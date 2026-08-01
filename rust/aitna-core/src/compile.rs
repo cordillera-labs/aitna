@@ -1589,8 +1589,8 @@ fn py_type_name(v: &Val) -> String {
 /// reference's `("axis", pivot, dir)` is minted by `anchor a = axis(…)`, and
 /// `Env::eval` has no `axis` builtin, so such a `by:` raises "unsupported head
 /// 'axis'" before it ever gets here (an unported construct → the shape SKIPs).
-fn source_handle(v: Val) -> seat::SourceHandle {
-    match v {
+fn source_handle(v: Val) -> Result<seat::SourceHandle, String> {
+    Ok(match v {
         Val::Frame { origin, normal, up, right } => seat::SourceHandle::Frame(seat::Frame {
             origin,
             normal,
@@ -1598,8 +1598,41 @@ fn source_handle(v: Val) -> seat::SourceHandle {
             right,
         }),
         Val::Vec(ref t) if t.len() == 3 => seat::SourceHandle::Point([t[0], t[1], t[2]]),
+        // A SURFACE `by:` names the seating FACE (`_seat_port_face`): its centre
+        // frame is the seat and its extent drives the inset (opsem §5, "Seat
+        // inset"). The `(t_v, t_u)` swap matches the target arm's.
+        Val::Geo(ref g) if crate::eval::is_surface_value(g) => {
+            let ch = chart::surface_chart(g);
+            if !ch.charted {
+                return Err(format!(
+                    "E-CAP: the `by:` port's face is not charted — {}",
+                    ch.reason
+                ));
+            }
+            let (o, nrm, tu, tv) = ch.sample(0.5, 0.5);
+            // The NEGATED comparison is the reference's own (`_seat_port_face`),
+            // and it is load-bearing: a NaN normal must take this arm, which
+            // `<= 1e-12` would let through.
+            #[allow(clippy::neg_cmp_op_on_partial_ord)]
+            if !(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2] > 1e-12) {
+                return Err("the `by:` port's face samples a ZERO normal — it has no seat \
+                            frame. Name a face with a real outward normal"
+                    .into());
+            }
+            seat::SourceHandle::Region {
+                frame: seat::Frame {
+                    origin: o,
+                    normal: nrm,
+                    up: tv,
+                    right: tu,
+                },
+                w_u: ch.e_u / 2.0,
+                w_v: ch.e_v / 2.0,
+                flat: ch.flat,
+            }
+        }
         other => seat::SourceHandle::Other(py_type_name(&other)),
-    }
+    })
 }
 
 /// `_subject_port` (`evaluator.py:1133`) — a bare `by:<port>` resolves ONLY in the
@@ -1635,6 +1668,14 @@ fn subject_port_raw(
                         AnchorGeom::Frame { origin, normal, up, right } => {
                             seat::SourceHandle::Frame(seat::Frame { origin, normal, up, right })
                         }
+                        AnchorGeom::Region {
+                            origin, normal, up, right, w_u, w_v, flat,
+                        } => seat::SourceHandle::Region {
+                            frame: seat::Frame { origin, normal, up, right },
+                            w_u,
+                            w_v,
+                            flat,
+                        },
                     };
                     (k.clone(), h)
                 })
@@ -1672,6 +1713,11 @@ fn mate_target<'a>(
             }
             AnchorGeom::Axis { origin, dir } => seat::MateTarget::Axis { origin, dir },
             AnchorGeom::Point(_) => seat::MateTarget::Other,
+            // filtered out one level up (`instance_port_geom`), so this arm is
+            // unreachable; the subsumption frame is the safe reading.
+            AnchorGeom::Region { origin, normal, up, right, .. } => {
+                seat::MateTarget::Frame(seat::Frame { origin, normal, up, right })
+            }
         });
     }
     // `to:<anchor>` where the anchor is an `axis (…)`: the reference's `env.eval`
@@ -1718,6 +1764,11 @@ fn mate_target<'a>(
         normal: n,
         t_u: tu,
         t_v: tv,
+        // the seat inset needs the HOST, and only this arm knows it: a
+        // `to:(S @ (u,v))` target arrives as a bare Frame, which carries no
+        // provenance (seating plan Part B), so it seats at zero inset.
+        seat: ch.seat,
+        v: uv[1],
     })))
 }
 
@@ -1756,7 +1807,7 @@ fn statement_attach_mat<'a>(
         Some(Expr { kind: ExprKind::Name(port), .. }) => {
             Some(subject_port_raw(subject, ports, port)?)
         }
-        Some(e) => Some(source_handle(env.eval(e)?)),
+        Some(e) => Some(source_handle(env.eval(e)?)?),
     };
     seat::attach_source_frame(raw.as_ref())?; // order-preserving `by:`-sort check
     let tgt = mate_target(to, at, env, dm, inst_ports)?;
@@ -2154,6 +2205,19 @@ enum AnchorGeom {
     Point([f64; 3]),
     Axis { origin: [f64; 3], dir: [f64; 3] },
     Frame { origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3] },
+    /// A REGION port (wire 2.2): the face's centre frame PLUS the rectangle the
+    /// seat inset maximises `g` over. The reference carries the live `Surface`
+    /// value here and re-charts it; this record crosses the instance boundary as
+    /// a compiled node, so it carries the measured face instead.
+    Region {
+        origin: [f64; 3],
+        normal: [f64; 3],
+        up: [f64; 3],
+        right: [f64; 3],
+        w_u: f64,
+        w_v: f64,
+        flat: bool,
+    },
 }
 
 /// One harvested instance's PORT RECORD — the reference's `Group.rig.anchors`
@@ -2201,6 +2265,33 @@ fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
                 right: cross3(up, nrm),
             }
         }
+        // A region rides the frame laws, and its EXTENT rides the pose's scale
+        // — the same factor `Chart::transformed` applies to `e_u`/`e_v`, which
+        // is what the reference re-charts through.
+        AnchorGeom::Region { origin, normal, up, w_u, w_v, flat, .. } => {
+            let nrm = m.xform_dir(normal, DirLaw::Covector);
+            let up = m.xform_dir(up, DirLaw::Vector);
+            let o0 = m.xform_point([0.0, 0.0, 0.0]);
+            let d = m.xform_point([1.0, 0.0, 0.0]);
+            let s = {
+                let dx = [d[0] - o0[0], d[1] - o0[1], d[2] - o0[2]];
+                let l = (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]).sqrt();
+                if l == 0.0 {
+                    1.0
+                } else {
+                    l
+                }
+            };
+            AnchorGeom::Region {
+                origin: m.xform_point(origin),
+                normal: nrm,
+                up,
+                right: cross3(up, nrm),
+                w_u: w_u * s,
+                w_v: w_v * s,
+                flat,
+            }
+        }
     }
 }
 
@@ -2221,6 +2312,15 @@ fn anchor_node_geom(a: &AnchorNode) -> Option<AnchorGeom> {
             up: v3(a.up.as_ref()?)?,
             right: v3(a.right.as_ref()?)?,
         }),
+        "region" => Some(AnchorGeom::Region {
+            origin,
+            normal: v3(a.axis.as_ref()?)?,
+            up: v3(a.up.as_ref()?)?,
+            right: v3(a.right.as_ref()?)?,
+            w_u: a.region_w_u,
+            w_v: a.region_w_v,
+            flat: a.region_flat,
+        }),
         _ => None,
     }
 }
@@ -2237,7 +2337,15 @@ fn instance_port_geom(e: &Expr, ports: &InstPorts) -> Option<AnchorGeom> {
     };
     if let ExprKind::Name(inst) = &base.kind {
         if let Some(g) = ports.get(inst.as_str()).and_then(|p| p.get(member.as_str())) {
-            return Some(*g);
+            // A REGION port is skipped HERE, on the TARGET side only: the
+            // reference charts the posed face and samples `at:(u,v)`, which
+            // this record cannot do, so the port keeps its pre-2.2 route rather
+            // than seating at a different place (TECH_DEBT — the measured
+            // residue of seating-plan §F.0 items 1–2). The `by:` side reads the
+            // record directly and does carry the region.
+            if !matches!(g, AnchorGeom::Region { .. }) {
+                return Some(*g);
+            }
         }
     }
     // `<inst>.<port>.normal|axis|up|right|origin|pos`
@@ -2352,6 +2460,12 @@ fn compile_anchor<'a>(
                     region_u1: Some(u1),
                     region_v0: Some(v0),
                     region_v1: Some(v1),
+                    // the face the seat inset maximises `g` over — half the
+                    // charted extent, which already carries any `@ (a..b,
+                    // c..d)` window (`subrange` scales `e_u`/`e_v`).
+                    region_w_u: ch.e_u / 2.0,
+                    region_w_v: ch.e_v / 2.0,
+                    region_flat: ch.flat,
                     extra,
                 });
             }
@@ -2390,6 +2504,9 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
+            region_w_u: 0.0,
+            region_w_v: 0.0,
+            region_flat: false,
             extra,
         },
         AnchorGeom::Axis { origin, dir } => AnchorNode {
@@ -2405,9 +2522,15 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
+            region_w_u: 0.0,
+            region_w_v: 0.0,
+            region_flat: false,
             extra,
         },
-        AnchorGeom::Frame {
+        // A region anchor returns its node in the Surface arm above, so this
+        // matcher never sees one; it exists to keep the match exhaustive.
+        AnchorGeom::Region { origin, normal, up, right, .. }
+        | AnchorGeom::Frame {
             origin,
             normal,
             up,
@@ -2425,6 +2548,9 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
+            region_w_u: 0.0,
+            region_w_v: 0.0,
+            region_flat: false,
             extra,
         },
     };
@@ -3123,7 +3249,10 @@ fn eval_direct_joints<'a>(
                         pivot = origin;
                         axis = dir;
                     }
-                    JointTarget::Anchor(AnchorGeom::Frame { origin, normal, .. }) => {
+                    JointTarget::Anchor(AnchorGeom::Frame { origin, normal, .. })
+                    | JointTarget::Anchor(AnchorGeom::Region { origin, normal, .. }) => {
+                        // subsumption: a frame consumer reads a region anchor
+                        // through its centre frame, unchanged.
                         pivot = origin;
                         axis = normal;
                     }

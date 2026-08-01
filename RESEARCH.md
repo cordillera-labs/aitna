@@ -1356,3 +1356,29 @@ around it — the test failed with a message that pointed at the WRAP
 machinery, which was innocent. A semantics change to an accepted spelling
 needs a grep over `test_*.py` inline sources and probe strings, not only
 `**/*.aitna`.
+
+## A parenless selector is a `Clause` over a `Name` in the Rust AST, and a `Call` in the reference — relation resolution saw no host
+
+Found 2026-08-01, building the seat inset (seating plan §D). A new fixture
+seated a plate on `cylindrical on barrel`, and `ir_equiv` reported the geometry
+byte-exact but three `attach_parent` edges missing on the Rust side.
+
+The cause is one AST shape. The reference parser folds a clause onto the call it
+follows, so `cylindrical on barrel` is a `Call(head='cylindrical')` carrying
+`clause_expr={'on': barrel}`. The Rust parser keeps the clause as its own node,
+so the same source is `Clause{word:"on", head: Name("cylindrical"), arg:
+Name("barrel")}` — a clause over a bare NAME, with no `Call` under it.
+`relations.rs::attach_host_parts` opened with `if base_call(node).is_none() {
+return HashSet::new() }`, and `base_call` peels clauses down to a `Call` only.
+So every parenless selector returned NO host and the part was left unparented.
+
+`planar(normal: (0,0,1)) on deck` hides the defect, because the parentheses put a
+real `Call` under the clause. The corpus attaches almost always spell the normal,
+so the whole class went unmeasured until a cylinder host — which takes no
+argument — appeared in an `attach`.
+
+Two lessons. A predicate written as "is there a `Call` here?" is a statement
+about ONE front end's AST, and the two front ends do not agree on where a call
+ends. And a differential that passes is only evidence for the spellings the
+corpus contains: this edge was wrong for as long as `attach … to:(<parenless
+selector> on <part>)` was absent from it.

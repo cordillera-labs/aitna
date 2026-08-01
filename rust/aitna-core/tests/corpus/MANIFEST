@@ -219,6 +219,7 @@ eval__programs__scanner_pylon.aitna ACCEPT
 eval__programs__scatter_dist_probe.aitna ACCEPT
 eval__programs__scatter_probe.aitna ACCEPT
 eval__programs__scuffed_deck_plate.aitna ACCEPT
+eval__programs__seat_inset_probe.aitna ACCEPT
 eval__programs__seat_joint_probe.aitna ACCEPT
 eval__programs__segment_probe.aitna ACCEPT
 eval__programs__semaphore_signal.aitna ACCEPT

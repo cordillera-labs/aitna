@@ -1016,6 +1016,124 @@ and `roll:θ`/`flip` compose after the seat as a RH rotation about the
 rigid map (normals as covectors, joint axes as pseudovectors), so a mated
 sub-shape's joints keep their sense with no driver negation.
 
+**Seat inset — how deep the seated face sits.** The mate above puts the port's
+frame ON the target frame. When the port names a FACE, and the consumer names
+the host SURFACE, the seat also sinks into the host until the face's boundary
+rests on it:
+
+> **inset = max(0, max over `p ∈ ∂F` of `g(p)`)**
+
+`F` is the seating face — the chart patch of the `Anchor(Surface)` region port
+(`chart.surface_chart` of the port value / `chart::surface_chart`); `∂F` is its
+boundary; `g(p)` is the signed distance from `p` to the host surface `H` along
+`−n̂`, positive where `p` stands off the host and negative where it is inside the
+material. `n̂` is the host chart's outward normal at the contact — the second
+component of `Chart.sample(u, v)`. The seat matrix becomes
+
+```
+M = translate(−inset · n̂) · mat(T) · inv(mate(S))
+```
+
+An inset of exactly `0.0` returns `mat(T) · inv(mate(S))` untouched, so every
+seat this law declines to deepen keeps the bytes it had before the law existed.
+
+**Three conditions, all decided before any mesh exists.** The inset is 0 unless
+all three hold:
+
+1. **The `by:` port names a FLAT face** — `Chart.flat`, set by the planar chart
+   constructors (`_flat_chart`, `_planar_on_solid`, `_planar_cut_chart`,
+   `_cap_chart_from`). A port that names a frame, an axis or a point has no
+   face: its `∂F` is the contact itself, where `g` is 0.
+2. **The consumer names the host.** `attach`/`joint` with `to:<Surface>
+   at:(u,v)`, and the stamping family `<layout> … on S of { solid }`, both know
+   `H`. A `to:(S @ (u,v))` target is a `Frame`, and a `Frame` carries no host,
+   so it seats at zero inset; `place(<FrameSet>)` seats at zero inset for the
+   same reason.
+3. **The host is a tier-1 analytic primitive** — `plane`, `cylinder`, `cone` or
+   `sphere`, carried on `Chart.seat`. Every other host falls back to
+   origin-at-frame, silently: an inset the IR cannot reproduce from the source
+   alone is worse than no inset, because it breaks reproducibility rather than
+   geometry.
+
+**Four corners decide the maximum.** `F` is a rectangle in one plane, and on a
+tier-1 host the solid that `H` bounds is convex on the side the face approaches.
+The "distance down to a convex body along a fixed direction" is a convex
+function of the start point, so `g` is convex over `F` and its maximum on `∂F`
+sits on a corner. The law therefore evaluates `g` at exactly the four corners.
+
+**The corner offsets.** `F`'s half-extents are `w_u = E_u / 2` and
+`w_v = E_v / 2` of the port's own chart, which already carries any `@ (a..b,
+c..d)` window (`_subrange` scales `E_u`/`E_v` by the window). The mate carries
+`F`'s `right` onto the target's `right` and NEGATES its `up`, so for
+`s_u, s_v ∈ {−1, +1}`:
+
+```
+X = s_u · w_u
+Y = −(s_v · w_v)
+x = X · (right · t̂_u) + Y · (up · t̂_u)
+y = X · (right · t̂_v) + Y · (up · t̂_v)
+```
+
+`right` and `up` are the TARGET frame's, after `roll:`/`flip` and after a
+layout's own in-plane turn, so the inset follows a rolled seat. `t̂_u` and `t̂_v`
+are the host chart's tangents at the contact, unrolled — `Chart.sample(u, v)`'s
+third and fourth components. The iteration order is `s_u` outer, `s_v` inner,
+and the running maximum keeps the earlier value on a tie.
+
+**`g` in closed form, per host.** `σ` is `+1.0` where the host curves AWAY from
+the mounted face and `−1.0` for a bore (`facing:inward`). The arithmetic order
+below is NORMATIVE: two back ends must agree bit-for-bit, so a back end that
+re-associates one of these expressions diverges the wire.
+
+```
+plane                    g = 0.0
+
+cylinder, radius R       d = R*R − x*x
+                         d < 0 → no hit
+                         g = σ * (R − sqrt(d))
+
+sphere, radius R         d = R*R − (x*x + y*y)
+                         d < 0 → no hit
+                         g = σ * (R − sqrt(d))
+
+cone, r0, dr = r1 − r0,  L = sqrt(h*h + dr*dr)
+      height h, contact  A = (r0 + dr*v) + y*dr/L
+      chart coord v      a = (h*h − dr*dr)/(h*h)
+                         b = A*L/h
+                         a == 0 → g = σ * (x*x/(2.0*b))   (b == 0 → no hit)
+                         D = b*b − a*(x*x)
+                         D < 0 → no hit
+                         g = σ * ((b − sqrt(D))/a)
+```
+
+The cone form is the ray–cone intersection written in the contact frame; it
+reduces to the cylinder sagitta at `dr = 0`, and `h*h − dr*dr` may be negative
+(a cone flatter than 45°) without changing which root is the first hit.
+
+**W1 and W2.** W1 refuses a port whose selector is a closed surface at
+declaration (a closed surface has `∂F = ∅` and the maximum is undefined) — a
+checker rule, already shipped. W2 keeps the rule usable where `F` overhangs `H`:
+a corner whose ray along `−n̂` misses the host is DROPPED, and the sign of the
+discriminant is the exact test — no epsilon and no search. When every corner
+misses, the inset is 0 and the body seats origin-at-frame; a plate far wider
+than the post it rests on therefore rests on it rather than sinking to the
+silhouette.
+
+**Scale and restriction.** `Chart.transformed` scales `E_u`/`E_v` by the single
+factor `s = |mat · x̂|`; the host descriptor's lengths scale by the SAME `s`,
+because `g` is homogeneous of degree 1 in the host lengths and the face offsets.
+A restriction `S @ (a..b, c..d)` keeps the descriptor, except that a cone
+re-parameterises onto the window (`r0 + dr·v0`, `dr·(v1−v0)`, `h·(v1−v0)`),
+which leaves `g` invariant. A `.back` side handle keeps only the plane
+descriptor: the far side of a curved host is inside the material and is not a
+mountable analytic surface.
+
+**Two rows named out loud.** A flat face on a CONCAVE host insets 0 — no
+placement of a flat face inside a bore touches everywhere, so the rim buries and
+`B-OVERLAP` reports the depth, which is the observable failure. A convex face
+that CONFORMS to a concave host insets 0 as well, and the definition gives that
+without a special case.
+
 ### 5.1 Relation resolution on one part
 
 Relation resolution is defined per TARGET PART. There are two relation families:

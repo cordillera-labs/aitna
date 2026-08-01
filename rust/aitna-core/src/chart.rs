@@ -106,6 +106,14 @@ pub struct Chart {
     contains_fn: Option<ContainsFn>,
     pub domain_u: Domain,
     pub domain_v: Domain,
+    /// The chart's image is a PLANE. A seating face must be flat for the seat
+    /// inset to read its extent as a rectangle in one tangent plane (opsem §5,
+    /// "Seat inset"). An affine map preserves it, so `transformed` carries it.
+    pub flat: bool,
+    /// The tier-1 analytic host the chart lies on, or `None`. NOT `metric`: a
+    /// cone is `metric = false` and still tier 1, because `g` casts a ray and
+    /// never divides a length by `e_u`.
+    pub seat: Option<crate::seat::SeatHost>,
 }
 
 impl Chart {
@@ -122,6 +130,8 @@ impl Chart {
             contains_fn: None,
             domain_u: Domain::Bounded,
             domain_v: Domain::Bounded,
+            flat: false,
+            seat: None,
         }
     }
 
@@ -183,6 +193,10 @@ impl Chart {
             contains_fn: self.contains_fn,
             domain_u: self.domain_u,
             domain_v: self.domain_v,
+            flat: self.flat,
+            // `g` is homogeneous of degree 1 in the host lengths and the face
+            // offsets, so the descriptor scales by the SAME `s` as `e_u`/`e_v`.
+            seat: self.seat.map(|h| h.scaled(s)),
         }
     }
 }
@@ -210,6 +224,8 @@ fn uncharted(reason: impl Into<String>) -> Chart {
         contains_fn: None,
         domain_u: Domain::Bounded,
         domain_v: Domain::Bounded,
+        flat: false,
+        seat: None,
     }
 }
 
@@ -332,6 +348,8 @@ fn flat_chart(prim_kind: &str, params: &Value) -> Chart {
         (o, n, t_u, t_v)
     });
     let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.flat = true;
+    ch.seat = Some(crate::seat::SeatHost::Plane);
     // disc/ngon: round face → the [0,1]² corners fall outside the rim.
     if prim_kind == "disc" || prim_kind == "ngon" {
         let r = geom_param(params, "r", 0.5);
@@ -427,7 +445,9 @@ fn planar_on_solid(host: &Geo, n: V3) -> Chart {
         );
         (o, n, t_u, t_v)
     });
-    let ch = Chart::new(sample_fn, e_u, e_v);
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.flat = true;
+    ch.seat = Some(crate::seat::SeatHost::Plane);
     if mat_is_identity(&mat) {
         ch
     } else {
@@ -506,6 +526,7 @@ fn cylindrical_on_solid(host: &Geo, facing: &str) -> Chart {
         (o, n, t_u, t_v)
     });
     let mut ch = Chart::new(sample_fn, TAU * r, h);
+    ch.seat = Some(crate::seat::SeatHost::Cylinder { r, sigma: flip });
     ch.domain_u = Domain::Periodic;
     if mat_is_identity(&mat) {
         ch
@@ -550,6 +571,7 @@ fn conical_on_solid(host: &Geo, facing: &str) -> Chart {
     });
     // E_v = hypot(h, dr): ported faithfully, but metric=false keeps it off the frame.
     let mut ch = Chart::new(sample_fn, TAU * (r0 + r1) / 2.0, h.hypot(dr));
+    ch.seat = Some(crate::seat::SeatHost::Cone { r0, dr, h, sigma: 1.0 });
     ch.metric = false;
     ch.metric_reason =
         "a cone develops to a wedge — circumference varies with height; use `spread`".into();
@@ -591,6 +613,7 @@ fn spherical_on_solid(host: &Geo, facing: &str) -> Chart {
         (o, dir, t_u, t_v)
     });
     let mut ch = Chart::new(sample_fn, TAU * r, pi * r);
+    ch.seat = Some(crate::seat::SeatHost::Sphere { r, sigma: 1.0 });
     ch.metric = false;
     ch.metric_reason = "a sphere is doubly-curved — no metric chart; use `spread`".into();
     ch.domain_u = Domain::Periodic;
@@ -626,6 +649,8 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
     };
     let domain_u = restrict(parent.domain_u, u0, u1);
     let domain_v = restrict(parent.domain_v, v0, v1);
+    let flat = parent.flat;
+    let seat = parent.seat.map(|h| h.restricted_v(v0, v1));
     let inner = parent;
     let sample_fn: SampleFn = Box::new(move |u, v| {
         inner.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
@@ -642,6 +667,12 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
         contains_fn: None,
         domain_u,
         domain_v,
+        // `flat` and `seat` survive a restriction: the window cuts the DOMAIN,
+        // and the host primitive under it does not change. A CONE reads the
+        // contact's `v`, so its descriptor re-parameterises onto the window;
+        // `g` is invariant under that map.
+        flat,
+        seat,
     }
 }
 
@@ -656,6 +687,14 @@ fn side(parent: Chart, which: &str) -> Chart {
     let metric_reason = parent.metric_reason.clone();
     let (domain_u, domain_v) = (parent.domain_u, parent.domain_v);
     let simply = parent.simply;
+    let flat = parent.flat;
+    // `.back` is the far side of a sheet. A PLANE seats the same from either
+    // side (`g ≡ 0`); on a curved host the far side is inside the material and
+    // is not a mountable analytic surface, so the descriptor drops (§E).
+    let seat = match parent.seat {
+        Some(crate::seat::SeatHost::Plane) => Some(crate::seat::SeatHost::Plane),
+        _ => None,
+    };
     let inner = parent;
     let sample_fn: SampleFn = Box::new(move |u, v| {
         let (o, n, tu, tv) = inner.sample(1.0 - u, v);
@@ -673,6 +712,8 @@ fn side(parent: Chart, which: &str) -> Chart {
         contains_fn: None,
         domain_u,
         domain_v,
+        flat,
+        seat,
     }
 }
 
@@ -1297,7 +1338,10 @@ fn cap_chart_from(o: V3, n_out: V3, e_u: f64, e_v: f64, t_u: V3, t_v: V3) -> Cha
         let oo = add(c, add(mul(tu, (u - 0.5) * eu), mul(tv, (v - 0.5) * ev)));
         (oo, n, tu, tv)
     });
-    Chart::new(sample_fn, e_u, e_v)
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.flat = true;
+    ch.seat = Some(crate::seat::SeatHost::Plane);
+    ch
 }
 
 /// `_profile_extent` (`chart.py:261`): (E_u, E_v) of a cap profile — its flat chart
@@ -1598,7 +1642,10 @@ fn planar_cut_chart(bmin: V3, bmax: V3, n_out: V3, p: V3) -> Chart {
         let o = add(c, add(mul(tu, (u - 0.5) * eu), mul(tv, (v - 0.5) * ev)));
         (o, nn, tu, tv)
     });
-    Chart::new(sample_fn, e_u, e_v)
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
+    ch.flat = true;
+    ch.seat = Some(crate::seat::SeatHost::Plane);
+    ch
 }
 
 // --------------------------------------------------------------------------- //

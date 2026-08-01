@@ -509,6 +509,17 @@ N=+Z → +X/+Y; +X side → +Y/+Z) — no hidden yaw, so a rectangular B keeps i
 relative to A. Prefer this to hand-computed `box`/`move` coordinates whenever B sits ON a
 face: the seat then tracks A's size and pose (resize or `|> rotx` A and B rides along).
 
+**Seat by a FACE, and it sinks until the face's rim rests on the host.** `by:` may name a
+face rather than a frame — `attach plate to:(cylindrical on barrel) at:(0.5,0.5)
+by:(planar(normal:(0,0,-1)) on plate)`, or the declared form `anchor sole = planar(normal:
+(0,0,-1)) on body` then `by:sole`. On a CURVED host a flat face touches at one point, so the
+seat pushes in by the sagitta and the rim sits flush: no hairline gap on a cylinder, cone or
+sphere, and no author arithmetic. The inset is 0 everywhere it is not exact — a flat host, a
+bore (the rim buries, and `B-OVERLAP` reports the depth), a host outside the four analytic
+primitives, a face that overhangs the host, and `place` over a `FrameSet` (a frame carries no
+host). `by:` with a FRAME port keeps today's behaviour exactly: a frame names no face, so
+there is nothing to rest. See `spec/aitna_operational_semantics.md` §5, "Seat inset".
+
 **Seat a CENTRED solid flush — give it a base at the origin.** `attach` lands the part's
 LOCAL ORIGIN on the face, so a centred solid (`cyl`/`cone`/`prism`/`cube`, origin at the
 centroid) rests on its base only when its base is at the origin. Build that base-at-origin

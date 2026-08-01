@@ -136,6 +136,21 @@ pub struct AnchorNode {
     pub region_v0: Option<f64>,
     #[serde(default)]
     pub region_v1: Option<f64>,
+    /// The seating face's half-extents and flatness, in WORLD units — what the
+    /// seat inset maximises `g` over (opsem §5, "Seat inset").
+    ///
+    /// NOT wire data, and `#[serde(skip)]` keeps it off the wire. The reference
+    /// needs no counterpart: its port record holds the live `Surface` VALUE and
+    /// re-charts it at seat time, while this port record crosses the instance
+    /// boundary as a compiled `AnchorNode` and has no value to re-chart. The
+    /// two front ends therefore carry the same face by different means, and
+    /// `ir_equiv` gates that they agree.
+    #[serde(skip)]
+    pub region_w_u: f64,
+    #[serde(skip)]
+    pub region_w_v: f64,
+    #[serde(skip)]
+    pub region_flat: bool,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }

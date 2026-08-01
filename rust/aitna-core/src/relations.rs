@@ -709,7 +709,13 @@ fn attach_host_parts(
         ExprKind::Field(base, _) => attach_host_parts(parts, dm, Some(base), seen),
         _ => {
             if base_call(node).is_none() {
-                return HashSet::new();
+                // A selector spelled WITHOUT parentheses (`cylindrical on
+                // barrel`) is a `Clause` over a bare `Name` here, where the
+                // reference has a `Call` carrying a `clause_expr`. Its host is
+                // still the `on`/`from` clause, so descend instead of giving
+                // up — the reference resolves that edge and this dropped it.
+                let host = clause_arg(node, "on").or_else(|| clause_arg(node, "from"));
+                return attach_host_parts(parts, dm, host, seen);
             }
             let head = base_call_head(node).unwrap_or("");
             let mut hosts = HashSet::new();

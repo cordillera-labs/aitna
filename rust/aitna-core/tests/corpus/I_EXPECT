@@ -71,6 +71,7 @@ eval__programs__revolve_probe.aitna I-LET:1
 eval__programs__rivet_field_panel.aitna I-RATIO:1
 eval__programs__scan_pylon_cluster.aitna I-LET:1
 eval__programs__scanner_pylon.aitna I-LET:1
+eval__programs__seat_inset_probe.aitna I-ARRAY:1,I-LET:1
 eval__programs__semaphore_signal.aitna I-LET:1
 eval__programs__sensor_mast_array.aitna I-LET:3
 eval__programs__spaceship_patrol.aitna I-LET:2

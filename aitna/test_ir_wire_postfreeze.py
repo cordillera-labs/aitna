@@ -68,6 +68,14 @@ ASSETS = [
         "aitna/eval/programs/region_port_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__region_port_probe.aitna",
     ),
+    # The seat inset (seating plan §D, opsem §5 "Seat inset"): four seats on the
+    # four tier-1 host classes. `curved`/`domed` carry a NONZERO inset in their
+    # part transform — the rows that move geometry — while `flat` (g ≡ 0) and
+    # `perch` (W2, no corner hits) keep origin-at-frame.
+    (
+        "aitna/eval/programs/seat_inset_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__seat_inset_probe.aitna",
+    ),
     # C3 joint layer: hinge on an axis anchor (pivot/axis/dof_kind/domain/cyclic),
     # slide with a ratio driver (fraction→distance rest, drivers map), travel on
     # an arc path (f64 trig — gated SEPARATELY for the trig-ULP stop-condition).

@@ -1120,11 +1120,83 @@ class Env:
         if isinstance(src, tuple) and len(src) == 3 and all(
                 isinstance(c, (int, float)) for c in src):
             return self._make_frame(src, (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
+        face = self._seat_port_face(src)
+        if face is not None:
+            # a REGION port (`Anchor(Surface)`, wire 2.2): the face's centre
+            # frame is the seat, and its extent drives the inset (§D).
+            return face[0]
         raise EvalError(
             "attach `by:` must evaluate to a Frame (or an anchor: a frame, an "
             "`axis`, or a point). Got " + type(src).__name__)
 
-    def _attach_target_frame(self, st):
+    # ---- the seat inset (opsem §5 "Seat inset"; seating plan §D) -------------
+    def _seat_port_face(self, raw):
+        """The seating face `F` a `by:` port names, as
+        `(centre frame, w_u, w_v, flat)` — the frame the mate law seats, the
+        rectangle's half-extents, and whether the face lies in ONE plane.
+
+        `None` when the port names no face at all (a frame / axis / point
+        handle). A port with no face, or a face that is not flat, seats at zero
+        inset: §D.1 maximises `g` over `∂F`, and a point boundary sits at the
+        contact where `g` is 0."""
+        if not self._is_surface_value(raw):
+            return None
+        ch = _chart.surface_chart(self, raw)
+        if not ch.charted:
+            raise EvalError(f"E-CAP: the `by:` port's face is not charted — {ch.reason}")
+        o, nrm, tu, tv = ch.sample(0.5, 0.5)
+        if not (nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2] > 1e-12):
+            raise EvalError(
+                "the `by:` port's face samples a ZERO normal — it has no seat "
+                "frame. Name a face with a real outward normal")
+        return (("frame", o, nrm, tv, tu), ch.E_u / 2.0, ch.E_v / 2.0, ch.flat)
+
+    @staticmethod
+    def _frame_normal(f: "G.Frame"):
+        """A layout frame's outward normal — the third column of its rotation
+        (`_chart_frames` builds the columns as `t̂_u`, `t̂_v`, `n̂`)."""
+        m = f.rot.m
+        return (m[2], m[6], m[10])
+
+    def _stamp_inset(self, seat_ctx, idx, face, f: "G.Frame"):
+        """§D.1's inset for stamped copy `idx`. The layout's host chart and the
+        copy's contact coordinate come from the side channel `_chart_frames`
+        fills; a `place`/`map` FrameSet has no host, so `seat_ctx` is empty and
+        the copy seats at zero inset (Part B)."""
+        if face is None or not seat_ctx:
+            return 0.0
+        ch = seat_ctx.get("chart")
+        coords = seat_ctx.get("coords")
+        if ch is None or coords is None or idx >= len(coords):
+            return 0.0
+        m = f.rot.m
+        return self._seat_inset(face, ch, coords[idx][0], coords[idx][1],
+                                (m[1], m[5], m[9]), (m[0], m[4], m[8]))
+
+    def _seat_inset(self, face, ch, u, v, up, right, scale=1.0):
+        """§D.1's `inset` for one seat: 0 unless the port names a FLAT face AND
+        the host is a tier-1 analytic primitive (`chart.Chart.seat`). Every
+        other host falls back to origin-at-frame (§E), silently and by design
+        (§D.4 — an inset the IR cannot reproduce is worse than none)."""
+        if face is None or not face[3] or ch is None or ch.seat is None:
+            return 0.0
+        _o, _n, tu, tv = ch.sample(u, v)
+        return _chart.seat_inset(
+            ch.seat, v, face[1] * scale, face[2] * scale,
+            self._dot3(right, tu), self._dot3(up, tu),
+            self._dot3(right, tv), self._dot3(up, tv))
+
+    @staticmethod
+    def _seat_push(mat, normal, d):
+        """Push a seat INTO its host by `d` along `−n̂`. A zero inset returns the
+        mate matrix untouched, so every seat the law declines to deepen keeps
+        its pre-§D bytes."""
+        if d == 0.0:
+            return mat
+        return G.Mat4.translate((-d * normal[0], -d * normal[1],
+                                 -d * normal[2])) @ mat
+
+    def _attach_target_frame(self, st, ctx=None):
         # `st` is an AttachStmt or a JointStmt-as-mount (joint `by:` seats reuse
         # this path — joints have no at:/roll:/flip slots, hence the getattrs).
         at = getattr(st, "at", None)
@@ -1152,6 +1224,11 @@ class Env:
             o, nrm, tu, tv = ch.sample(u, v)
             o = self._relieved(o, nrm)
             frame = ("frame", o, nrm, tv, tu)
+            if ctx is not None:
+                # the seat inset needs the HOST, and only this arm knows it: a
+                # `to:(S @ (u,v))` target arrives as a bare Frame, which carries
+                # no provenance (Part B), so it seats at zero inset.
+                ctx["chart"], ctx["u"], ctx["v"] = ch, u, v
         else:
             raise EvalError("attach `to:` must evaluate to a Frame or Surface")
         roll_e = getattr(st, "roll", None)
@@ -1203,7 +1280,8 @@ class Env:
         else:
             raw = None
         src = self._attach_source_frame(raw)
-        if isinstance(raw, tuple) and raw and raw[0] == "frame":
+        face = self._seat_port_face(raw)
+        if (isinstance(raw, tuple) and raw and raw[0] == "frame") or face is not None:
             # An explicit `by:<Frame>` is a MATE (glue two outward-authored
             # faces), not orient-and-drop. Gate on the RAW tag: axis/point
             # handles coerce to frames above but keep the co-align seat (a
@@ -1211,8 +1289,12 @@ class Env:
             # orient-out drop. `roll:`/`flip` ride the target frame, which is
             # RH about the TARGET's outward normal composed after the mate.
             src = self._mate_frame(src)
-        tgt = self._attach_target_frame(st)
-        return self._frame_mat(tgt) @ self._frame_inv(src)
+        ctx = {}
+        tgt = self._attach_target_frame(st, ctx=ctx)
+        d = self._seat_inset(face, ctx.get("chart"), ctx.get("u"), ctx.get("v"),
+                             tgt[3], tgt[4])
+        return self._seat_push(self._frame_mat(tgt) @ self._frame_inv(src),
+                               tgt[2], d)
 
     def _distribute_attach(self, group: "G.Group", st: A.AttachStmt) -> "G.Group":
         """Attach DISTRIBUTES over a stamp: instead of seating the whole group with
@@ -2487,11 +2569,13 @@ class Env:
                 f"shape; a body with no ports seats by its own origin (drop the "
                 f"`by:`)")
         src = self._attach_source_frame(raw)
-        if isinstance(raw, tuple) and raw and raw[0] == "frame":
+        face = self._seat_port_face(raw)
+        if (isinstance(raw, tuple) and raw and raw[0] == "frame") or face is not None:
             src = self._mate_frame(src)
-        return src
+        return src, face
 
-    def _stamp(self, fs: G.FrameSet, closure: A.Closure, by_port=None) -> G.Group:
+    def _stamp(self, fs: G.FrameSet, closure: A.Closure, by_port=None,
+               seat_ctx=None) -> G.Group:
         # Each copy evaluates the body; a sub-shape body evaluates to a Group{rig}
         # (value-level instancing — call()/_ev_Name/_ev_FieldAcc resolve a local or
         # IMPORTED sub-shape to its parts+rig), which is namespaced + frame-posed
@@ -2530,9 +2614,11 @@ class Env:
                 f"consumes the `Frame` binder and places each copy itself), so "
                 f"a port seat has no pose to adjust — fold the seat offset into "
                 f"the closure placement, or drop the `Frame` binder")
-        return self._stamp_frames(fs, body_at, frame_placed, by_port=by_port)
+        return self._stamp_frames(fs, body_at, frame_placed, by_port=by_port,
+                                  seat_ctx=seat_ctx)
 
-    def _stamp_cycle(self, fs: G.FrameSet, elems: list, by_port=None) -> G.Group:
+    def _stamp_cycle(self, fs: G.FrameSet, elems: list, by_port=None,
+                     seat_ctx=None) -> G.Group:
         """`<layout> … of [a, b, …]` — each frame stamps `elems[idx % len]`, the same
         cycling law as material cycles (`finish with:[m0,m1,…]`) and scatter kits, so
         the mounted thing's KIND/part/rigged sub-shape varies per copy. The list entries
@@ -2540,10 +2626,11 @@ class Env:
         like any seat body, and rigged entries carry their rig through `_stamp_frames`."""
         def body_at(idx, _f):
             return self.eval(elems[idx % len(elems)])
-        return self._stamp_frames(fs, body_at, frame_placed=False, by_port=by_port)
+        return self._stamp_frames(fs, body_at, frame_placed=False, by_port=by_port,
+                                  seat_ctx=seat_ctx)
 
     def _stamp_frames(self, fs: G.FrameSet, body_at, frame_placed: bool,
-                      by_port=None) -> G.Group:
+                      by_port=None, seat_ctx=None) -> G.Group:
         """Shared stamping core: evaluate `body_at(idx, frame)` per frame, pose it
         (unless the body frame-placed itself), and accumulate rig across copies. Both
         the closure stamper (`_stamp`) and the `of [list]` cycler (`_stamp_cycle`)
@@ -2560,8 +2647,10 @@ class Env:
             if by_port is not None:
                 # seat the copy by its port: f.mat() · frame_inv(port), the
                 # attach mate law with the layout frame as the target.
-                src = self._stamp_port_frame(val, by_port, idx)
+                src, face = self._stamp_port_frame(val, by_port, idx)
                 m = m @ self._frame_inv(src)
+                m = self._seat_push(m, self._frame_normal(f),
+                                    self._stamp_inset(seat_ctx, idx, face, f))
             stamp_mats.append(m)
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
@@ -2762,14 +2851,14 @@ class Env:
 
     # Combinator core args are positional OR colon-named (`ring 6 2` ≡
     # `ring count:6 radius:2`); options like `at`/`face_out` stay colon-only.
-    def _frames_for(self, n: A.Call) -> G.FrameSet:
+    def _frames_for(self, n: A.Call, ctx=None) -> G.FrameSet:
         """The FrameSet a stamping combinator lays down — the one source of truth
         for ring/radial/linear/grid/map/place, shared by the _call_* stampers and
         the instance-expansion pass (expand.py)."""
         h = n.head
         if h in ("grid", "linear", "ring", "radial") and \
                 n.clause_expr.get("on") is not None:
-            return self._chart_frames(n)
+            return self._chart_frames(n, ctx=ctx)
         if h == "place":
             fs = self.eval(n.pos[0])
             if not isinstance(fs, G.FrameSet):
@@ -2868,7 +2957,7 @@ class Env:
                                     f.rot) for f in fs.frames])
 
     # ---- surface mounting (§3.8): lay a combinator's frames in S's chart -------
-    def _chart_frames(self, n: A.Call) -> G.FrameSet:
+    def _chart_frames(self, n: A.Call, ctx=None) -> G.FrameSet:
         surf = self.eval(n.clause_expr["on"])
         # a DIRECT surface mount (`grid … on (revolve …) facing:inward`) carries facing on the
         # combinator; a selector host carries its own `facing:` (which wins inside surface_chart).
@@ -2877,6 +2966,11 @@ class Env:
             raise EvalError(f"E-CAP: cannot mount on this surface — {ch.reason}")
         coords = self._chart_layout(n, ch)
         self._layout_overflow(n, ch, coords)
+        if ctx is not None:
+            # the seat inset needs the HOST and each copy's contact coordinate;
+            # a `FrameSet` carries neither (Part B), so the layout hands them to
+            # the stamper on the side rather than on the value.
+            ctx["chart"], ctx["coords"] = ch, coords
         frames = []
         for (u, v, th) in coords:
             o, nrm, tu, tv = ch.sample(u, v)
@@ -3043,8 +3137,12 @@ class Env:
             pick = elems[int(_vocab._hash01(i, seed + 9) * len(elems)) % len(elems)]
             val = self.eval(pick)
             if by_port is not None:
-                src = self._stamp_port_frame(val, by_port, i)
+                src, face = self._stamp_port_frame(val, by_port, i)
                 mat = mat @ self._frame_inv(src)
+                mat = self._seat_push(mat, nrm, self._seat_inset(
+                    face, ch, u, v, av, au,
+                    scale=(slo + (shi - slo) * _vocab._hash01(i, seed + 4)
+                           if slo != 1.0 or shi != 1.0 else 1.0)))
             items.append(self._apply_mat(val, mat))
         return G.Group(items)
 
@@ -3276,12 +3374,13 @@ class Env:
             dm = self._maybe_distributed_mark(n)
             if dm is not None:
                 return dm
-        fs = self._frames_for(n)
+        ctx = {}
+        fs = self._frames_for(n, ctx=ctx)
         by_port = self._stamp_by_port(n)
         if "of" in n.blocks:
-            return self._stamp(fs, self._closure_arg(n), by_port=by_port)
+            return self._stamp(fs, self._closure_arg(n), by_port=by_port, seat_ctx=ctx)
         if cycle is not None:
-            return self._stamp_cycle(fs, cycle, by_port=by_port)
+            return self._stamp_cycle(fs, cycle, by_port=by_port, seat_ctx=ctx)
         return fs
 
     def _eval_closure_body_at(self, closure: A.Closure, idx: int):

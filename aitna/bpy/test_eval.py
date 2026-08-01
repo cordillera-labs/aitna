@@ -5007,6 +5007,164 @@ plate = shape {
        raises(base % (", by: (0,0,1)", "{ stud() }"), "bare port name"))
 
 
+def test_seat_inset():
+    # The depth law (opsem §5 "Seat inset"; seating plan §D), tier-1 analytic
+    # hosts only. A REGION port names the seating face `F`; the consumer names
+    # the host `H`; the seat sinks by `max(0, max over ∂F of g)`. Every asserted
+    # number is the closed form, compared EXACTLY — the law takes no epsilon,
+    # and the same values are pinned in `rust/aitna-core/src/seat.rs`.
+    PLATE = """
+plate = shape {
+  part body = box((-0.1, -0.2, -0.02), (0.1, 0.2, 0.02))
+  anchor sole = planar(normal: (0, 0, -1)) on body
+}
+"""
+
+    def seat(body, key="pad__body", head=PLATE):
+        prog = parse(head + "\nasm = shape {\n" + body + "\n}\n")
+        sd = next(x for x in prog if isinstance(x, A.ShapeDef) and x.name == "asm")
+        g = dict(E.eval_shape(sd, {}, program=prog))[key]
+        while isinstance(g, G.Group):
+            g = g.items[0]
+        return (g.mat.m[3], g.mat.m[7], g.mat.m[11])
+
+    # The plate's sole is its −Z bbox face: E_u = 0.2 across the host axis,
+    # E_v = 0.4 along it, so w_u = 0.1 and w_v = 0.2.
+    R = 0.5
+    sag_u = R - math.sqrt(R * R - 0.1 * 0.1)
+    x = seat("""
+  part barrel = cyl(0.5, 2.0)
+  part pad = plate()
+  attach pad to:(cylindrical on barrel) at:(0.5, 0.5) by:sole
+""")[0]
+    ok("flat on a CYLINDER insets by the exact sagitta R − √(R² − w²)",
+       x == 0.52 - sag_u, f"x={x!r} want={0.52 - sag_u!r}")
+
+    sag_s = R - math.sqrt(R * R - (0.1 * 0.1 + 0.2 * 0.2))
+    x = seat("""
+  part ball = sphere(0.5)
+  part pad = plate()
+  attach pad to:(spherical on ball) at:(0.5, 0.5) by:sole
+""")[0]
+    ok("flat on a SPHERE insets by R − √(R² − r²) on the corner radius",
+       x == 0.52 - sag_s, f"x={x!r} want={0.52 - sag_s!r}")
+
+    # cone(0.5, 2.0, 0.25) → r0 = 0.5, dr = −0.25, h = 2. The contact at v=0.5
+    # sits at radius 0.375; the deepest corner is the one up the slope, where
+    # the cone is narrowest. Recomputed here from the normative arithmetic.
+    r0, dr, h, v = 0.5, -0.25, 2.0, 0.5
+    L = math.sqrt(h * h + dr * dr)
+    a = (h * h - dr * dr) / (h * h)
+    Ar = (r0 + dr * v) + 0.2 * dr / L
+    b = Ar * L / h
+    d_cone = (b - math.sqrt(b * b - a * (0.1 * 0.1))) / a
+    nx, nz = 2.0 / math.sqrt(2.0 * 2.0 + 0.25 * 0.25), 0.25 / math.sqrt(2.0 * 2.0 + 0.25 * 0.25)
+    px, _py, pz = seat("""
+  part horn = cone(0.5, 2.0, 0.25)
+  part pad = plate()
+  attach pad to:(conical on horn) at:(0.5, 0.5) by:sole
+""")
+    ok("flat on a CONE insets by the ray–cone root at the deepest corner",
+       abs(px - (0.375 + 0.02 * nx - d_cone * nx)) < 1e-12
+       and abs(pz - (0.02 * nz - d_cone * nz)) < 1e-12,
+       f"x={px!r} z={pz!r} d={d_cone!r}")
+
+    z = seat("""
+  part deck = box((-1, -1, -0.1), (1, 1, 0.1))
+  part pad = plate()
+  attach pad to:(planar(normal: (0, 0, 1)) on deck) at:(0.5, 0.5) by:sole
+""")[2]
+    ok("flat on FLAT insets 0 — the no-op arm of the law", z == 0.1 + 0.02,
+       f"z={z!r}")
+
+    x = seat("""
+  part tube = annulus(0.4, 0.6) |> extrude(2.0)
+  part pad = plate()
+  attach pad to:(cylindrical(facing:inward) on tube) at:(0.5, 0.5) by:sole
+""")[0]
+    ok("flat on a CONCAVE bore insets 0 — the rim buries (B-OVERLAP reports it)",
+       x == 0.38, f"x={x!r}")
+
+    p = seat("""
+  part tube = annulus(0.4, 0.6) |> extrude(2.0)
+  part pad = saddle()
+  attach pad to:(cylindrical(facing:inward) on tube) at:(0.5, 0.5) by:rim
+""", head="""
+saddle = shape {
+  part body = cyl(0.4, 0.3)
+  anchor rim = cylindrical on body
+}
+""")
+    ok("a CONFORMING convex face on a concave bore insets 0",
+       p == (0.0, 0.0, 1.0), f"p={p!r}")
+
+    x = seat("""
+  part post = cyl(0.05, 1.0)
+  part pad = plate()
+  attach pad to:(cylindrical on post) at:(0.5, 0.5) by:sole
+""")[0]
+    ok("W2: a plate that OVERHANGS the host keeps origin-at-frame (no corner hits)",
+       x == 0.07, f"x={x!r}")
+
+    x = seat("""
+  part pipe = sweep(disc(0.3)) along catmull([(0,0,0), (0,0,0.5), (0,0,1)])
+  part pad = plate()
+  attach pad to:(tubular on pipe) at:(0.5, 0.5) by:sole
+""")[1]
+    ok("a NON-tier-1 host (a swept tube) falls back to §E, silently", x == 0.32,
+       f"y={x!r}")
+
+    p = seat("""
+  part barrel = cyl(0.5, 2.0)
+  part pads = place(ring(count: 2, radius: 0.6), by: sole) of { plate() }
+""", key="pads__0__body")
+    ok("place over a FrameSet has NO host, so it seats at zero inset (Part B)",
+       p == (0.6, 0.0, 0.02), f"p={p!r}")
+
+    px, py, _pz = seat("""
+  part barrel = cyl(0.5, 2.0)
+  part pads = grid(rows: 1, cols: 2, gap: 0.4, by: sole) on (cylindrical on barrel) of { plate() }
+""", key="pads__0__body")
+    # The primitive law, at the same numbers `rust/aitna-core/src/seat.rs` pins
+    # by bits — one divergence must redden BOTH suites, not only the wire gate.
+    from . import chart as _C
+    cyl, sph = ("cylinder", 0.5, 1.0), ("sphere", 0.5, 1.0)
+    bore, post = ("cylinder", 0.4, -1.0), ("cylinder", 0.05, 1.0)
+    cone = ("cone", 0.5, -0.25, 2.0, 1.0)
+    ok("g on a PLANE is 0 for every boundary point",
+       _C.seat_g(("plane",), 0.5, 0.1, 0.2) == 0.0)
+    ok("g on a CYLINDER reads the across-axis offset only",
+       _C.seat_g(cyl, 0.5, 0.1, 0.2) == 0.010102051443364402
+       and _C.seat_g(cyl, 0.5, 0.1, -7.0) == 0.010102051443364402)
+    ok("g on a SPHERE reads the whole tangential offset",
+       _C.seat_g(sph, 0.5, 0.1, 0.2) == 0.05278640450004207)
+    ok("g on a BORE is negative — the point is inside the material",
+       _C.seat_g(bore, 0.5, 0.1, 0.2) == -0.01270166537925832)
+    ok("g on a CONE is deeper up the slope, where the cone is narrower",
+       _C.seat_g(cone, 0.5, 0.1, 0.2) == 0.014459153170617826
+       and _C.seat_g(cone, 0.5, 0.1, -0.2) == 0.01260350488516952)
+    ok("a CONE with zero taper reduces to the cylinder sagitta exactly",
+       _C.seat_g(("cone", 0.5, 0.0, 2.0, 1.0), 0.5, 0.1, 0.2)
+       == _C.seat_g(cyl, 0.5, 0.1, 0.2))
+    ok("W2: a miss is None, and the silhouette itself still hits",
+       _C.seat_g(post, 0.5, 0.1, 0.2) is None
+       and _C.seat_g(sph, 0.5, 0.6, 0.0) is None
+       and _C.seat_g(post, 0.5, 0.05, 0.0) == 0.05)
+    ok("the inset takes the corner maximum",
+       _C.seat_inset(cyl, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0) == 0.010102051443364402
+       and _C.seat_inset(sph, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0) == 0.05278640450004207
+       and _C.seat_inset(cone, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0) == 0.014459153170617826)
+    ok("a quarter turn swaps which half-extent runs across the axis",
+       _C.seat_inset(cyl, 0.5, 0.1, 0.2, 0.0, -1.0, 1.0, 0.0) == 0.041742430504416006)
+    ok("three zero arms — a plane, a bore, and W2 — all return +0.0",
+       all(_C.seat_inset(h, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0) == 0.0
+           for h in (("plane",), bore, post)))
+
+    ok("the stamping family insets each copy against its own contact",
+       abs(math.sqrt(px * px + py * py) - (0.52 - sag_u)) < 1e-12,
+       f"radius={math.sqrt(px * px + py * py)!r}")
+
+
 def test_surface_port_across_instance():
     # §F.0 (seating plan): a port that names a FACE resolves across an instance
     # and rides its pose. Two gaps closed 2026-08-01: (1) `_pose_anchor_value`
@@ -5043,6 +5201,7 @@ asm = shape {
 def main():
     test_parser()
     test_stamp_by_port()
+    test_seat_inset()
     test_surface_port_across_instance()
     test_relief_fp_relation()
     test_periodic_axis_positions()

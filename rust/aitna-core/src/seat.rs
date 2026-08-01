@@ -98,6 +98,16 @@ pub enum SourceHandle {
     Axis { origin: V3, dir: V3 },
     /// A bare point (a 3-tuple of numbers).
     Point(V3),
+    /// A REGION port (`Anchor(Surface)`, wire 2.2): the seating face's centre
+    /// frame plus the rectangle the seat inset maximises `g` over. `flat` is
+    /// the face's own `Chart.flat` — a curved face has no rectangle in one
+    /// tangent plane, so it mates but never insets (opsem §5, "Seat inset").
+    Region {
+        frame: Frame,
+        w_u: f64,
+        w_v: f64,
+        flat: bool,
+    },
     /// Anything else. Carries the reference's `type(src).__name__`, which the
     /// rejection message appends verbatim.
     Other(String),
@@ -115,6 +125,141 @@ pub struct SurfaceSample {
     pub normal: V3,
     pub t_u: V3,
     pub t_v: V3,
+    /// The host's tier-1 analytic descriptor (`Chart.seat`), or `None` — the
+    /// third condition of the seat inset.
+    pub seat: Option<SeatHost>,
+    /// The contact's chart `v`. A cone's radius varies along it.
+    pub v: f64,
+}
+
+/// The tier-1 analytic host a chart lies on (seating plan §D.3 / §F.9). `sigma`
+/// is `+1.0` where the host curves AWAY from the mounted face and `-1.0` for a
+/// bore (`facing:inward`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SeatHost {
+    Plane,
+    Cylinder { r: f64, sigma: f64 },
+    Sphere { r: f64, sigma: f64 },
+    Cone { r0: f64, dr: f64, h: f64, sigma: f64 },
+}
+
+impl SeatHost {
+    /// The descriptor under a uniform scale `s` — the SAME factor
+    /// `Chart::transformed` applies to `e_u`/`e_v`.
+    pub fn scaled(self, s: f64) -> SeatHost {
+        match self {
+            SeatHost::Plane => SeatHost::Plane,
+            SeatHost::Cylinder { r, sigma } => SeatHost::Cylinder { r: r * s, sigma },
+            SeatHost::Sphere { r, sigma } => SeatHost::Sphere { r: r * s, sigma },
+            SeatHost::Cone { r0, dr, h, sigma } => SeatHost::Cone {
+                r0: r0 * s,
+                dr: dr * s,
+                h: h * s,
+                sigma,
+            },
+        }
+    }
+
+    /// The descriptor re-parameterised onto a chart sub-window `v ∈ [v0, v1]`.
+    /// Only a cone reads `v`; `g` is invariant under the map, so a sub-window
+    /// seats to the same depth as the full face.
+    pub fn restricted_v(self, v0: f64, v1: f64) -> SeatHost {
+        match self {
+            SeatHost::Cone { r0, dr, h, sigma } => SeatHost::Cone {
+                r0: r0 + dr * v0,
+                dr: dr * (v1 - v0),
+                h: h * (v1 - v0),
+                sigma,
+            },
+            other => other,
+        }
+    }
+}
+
+/// `chart.seat_g` — §D.1's `g` at ONE boundary point of the seating face, in
+/// closed form. `(x, y)` is the point's offset from the contact in the host
+/// chart's tangent basis `(t̂_u, t̂_v)`; `v` is the contact's chart v. `None` is
+/// W2's overhang: the ray along `−n̂` does not meet the host. The test is the
+/// sign of the discriminant, so it is exact and takes no epsilon.
+///
+/// The arithmetic order is NORMATIVE (opsem §5, "Seat inset") — it is the order
+/// the reference evaluates, and re-associating any line diverges the wire.
+pub fn seat_g(host: &SeatHost, v: f64, x: f64, y: f64) -> Option<f64> {
+    match *host {
+        SeatHost::Plane => Some(0.0),
+        SeatHost::Cylinder { r, sigma } => {
+            let d = r * r - x * x;
+            if d < 0.0 {
+                return None;
+            }
+            Some(sigma * (r - d.sqrt()))
+        }
+        SeatHost::Sphere { r, sigma } => {
+            let d = r * r - (x * x + y * y);
+            if d < 0.0 {
+                return None;
+            }
+            Some(sigma * (r - d.sqrt()))
+        }
+        SeatHost::Cone { r0, dr, h, sigma } => {
+            if h == 0.0 {
+                return None;
+            }
+            let l = (h * h + dr * dr).sqrt();
+            let a_r = (r0 + dr * v) + y * dr / l;
+            let a = (h * h - dr * dr) / (h * h);
+            let b = a_r * l / h;
+            if a == 0.0 {
+                if b == 0.0 {
+                    return None;
+                }
+                return Some(sigma * (x * x / (2.0 * b)));
+            }
+            let dd = b * b - a * (x * x);
+            if dd < 0.0 {
+                return None;
+            }
+            Some(sigma * ((b - dd.sqrt()) / a))
+        }
+    }
+}
+
+/// `chart.seat_inset` — §D.1's `inset = max(0, max over p ∈ ∂F of g(p))`,
+/// evaluated at the four corners of the seating rectangle (`g` is convex on a
+/// tier-1 host, so a rectangle's maximum sits on a corner). A corner whose ray
+/// misses the host is dropped (W2); when every corner misses the inset is 0 and
+/// the body seats origin-at-frame (§E). The `s_u`-outer / `s_v`-inner order and
+/// the strict `>` are normative — they decide which of two equal values the
+/// running maximum keeps.
+#[allow(clippy::too_many_arguments)]
+pub fn seat_inset(
+    host: &SeatHost,
+    v: f64,
+    w_u: f64,
+    w_v: f64,
+    e_uu: f64,
+    e_vu: f64,
+    e_uv: f64,
+    e_vv: f64,
+) -> f64 {
+    let mut best: Option<f64> = None;
+    for su in [-1.0f64, 1.0] {
+        for sv in [-1.0f64, 1.0] {
+            let x_f = su * w_u;
+            let y_f = -(sv * w_v); // the mate negates the port's `up`
+            let x = x_f * e_uu + y_f * e_vu;
+            let y = x_f * e_uv + y_f * e_vv;
+            if let Some(g) = seat_g(host, v, x, y) {
+                if best.is_none() || g > best.unwrap() {
+                    best = Some(g);
+                }
+            }
+        }
+    }
+    match best {
+        Some(d) if d > 0.0 => d,
+        _ => 0.0,
+    }
 }
 
 /// A `to:` target, already evaluated — the branches of `_attach_target_frame`
@@ -364,6 +509,7 @@ pub fn coerce_source_frame(src: &SourceHandle) -> Result<Frame, String> {
         SourceHandle::Frame(f) => Ok(*f),
         SourceHandle::Axis { origin, dir } => make_frame(*origin, *dir, None),
         SourceHandle::Point(p) => make_frame(*p, [0.0, 0.0, 1.0], Some([0.0, 1.0, 0.0])),
+        SourceHandle::Region { frame, .. } => Ok(*frame),
         SourceHandle::Other(ty) => Err(format!("{ERR_BY_SORT}{ty}")),
     }
 }
@@ -459,11 +605,59 @@ pub fn attach_mat(
     relieve: impl Fn(V3, V3) -> V3,
 ) -> Result<Mat4, String> {
     let mut src = attach_source_frame(raw)?;
-    if matches!(raw, Some(SourceHandle::Frame(_))) {
+    if matches!(
+        raw,
+        Some(SourceHandle::Frame(_)) | Some(SourceHandle::Region { .. })
+    ) {
+        // A REGION port names a FACE, so it presses like an explicit Frame.
         src = mate_frame(&src);
     }
+    let host = match tgt {
+        MateTarget::Surface(Some(s)) => Some(*s),
+        _ => None,
+    };
     let tgt = attach_target_frame(tgt, roll, flip, relieve)?;
-    Ok(frame_mat(&tgt).matmul(&frame_inv(&src)))
+    let m = frame_mat(&tgt).matmul(&frame_inv(&src));
+    Ok(seat_push(m, tgt.normal, seat_depth(raw, host.as_ref(), &tgt)))
+}
+
+/// §D.1's inset for one seat, or 0 where any of the three conditions fails: the
+/// `by:` port names no FLAT face, the consumer names no host, or the host is
+/// not tier 1. The host sample carries its own unrolled `(t̂_u, t̂_v)`; `tgt`
+/// carries `roll:`/`flip`.
+fn seat_depth(raw: Option<&SourceHandle>, host: Option<&SurfaceSample>, tgt: &Frame) -> f64 {
+    let (w_u, w_v) = match raw {
+        Some(SourceHandle::Region { w_u, w_v, flat: true, .. }) => (*w_u, *w_v),
+        _ => return 0.0,
+    };
+    let s = match host {
+        Some(s) => s,
+        None => return 0.0,
+    };
+    let seat = match &s.seat {
+        Some(h) => h,
+        None => return 0.0,
+    };
+    seat_inset(
+        seat,
+        s.v,
+        w_u,
+        w_v,
+        dot3(tgt.right, s.t_u),
+        dot3(tgt.up, s.t_u),
+        dot3(tgt.right, s.t_v),
+        dot3(tgt.up, s.t_v),
+    )
+}
+
+/// Push a seat INTO its host by `d` along `−n̂`. A zero inset returns the mate
+/// matrix untouched, so every seat the law declines to deepen keeps its pre-§D
+/// bytes.
+pub fn seat_push(mat: Mat4, normal: V3, d: f64) -> Mat4 {
+    if d == 0.0 {
+        return mat;
+    }
+    Mat4::translate([-d * normal[0], -d * normal[1], -d * normal[2]]).matmul(&mat)
 }
 
 // ══════════════════════════════ the gate ══════════════════════════════
@@ -1251,6 +1445,8 @@ mod tests {
             normal: [0.0, 0.0, 1.0],
             t_u: [1.0, 0.0, 0.0],
             t_v: [0.0, 1.0, 0.0],
+            seat: None,
+            v: 0.0,
         };
         let f = attach_target_frame(&MateTarget::Surface(Some(s)), None, false, no_relief).unwrap();
         bits_frame(&f, &SURF_FRAME);
@@ -1279,6 +1475,8 @@ mod tests {
             normal: [0.0, 0.0, 1.0],
             t_u: [1.0, 0.0, 0.0],
             t_v: [0.0, 1.0, 0.0],
+            seat: None,
+            v: 0.0,
         };
         bits_frame(
             &attach_target_frame(&MateTarget::Surface(Some(s)), None, false, emboss).unwrap(),
@@ -1482,5 +1680,177 @@ mod tests {
             AM_BY_FRAME_AXIS_TGT, AM_BY_FRAME_AXIS_TGT_NAIVE,
             "the naive/compensated discriminator stopped discriminating"
         );
+    }
+    // ───────────────────────── the seat inset (§D) ─────────────────────────
+    //
+    // Every literal below was minted from the reference
+    // (`aitna.bpy.chart.seat_g` / `seat_inset`) and is compared by BITS. The
+    // reference pins the identical numbers in `aitna/bpy/test_eval.py`
+    // (`test_seat_inset`), so one divergence reddens both suites.
+
+    const HOST_CYL: SeatHost = SeatHost::Cylinder { r: 0.5, sigma: 1.0 };
+    const HOST_SPH: SeatHost = SeatHost::Sphere { r: 0.5, sigma: 1.0 };
+    const HOST_BORE: SeatHost = SeatHost::Cylinder { r: 0.4, sigma: -1.0 };
+    const HOST_CONE: SeatHost = SeatHost::Cone { r0: 0.5, dr: -0.25, h: 2.0, sigma: 1.0 };
+    const HOST_POST: SeatHost = SeatHost::Cylinder { r: 0.05, sigma: 1.0 };
+
+    const G_CYL: f64 = 0.010102051443364402;
+    const G_SPH: f64 = 0.05278640450004207;
+    const G_BORE: f64 = -0.01270166537925832;
+    const G_CONE_UP: f64 = 0.014459153170617826;
+    const G_CONE_DOWN: f64 = 0.01260350488516952;
+    const INSET_CYL_ROLLED: f64 = 0.041742430504416006;
+
+    #[track_caller]
+    fn bits1(got: f64, want: f64) {
+        assert_eq!(
+            got.to_bits(),
+            want.to_bits(),
+            "got {got:?} ({:#x}), want {want:?} ({:#x})",
+            got.to_bits(),
+            want.to_bits()
+        );
+    }
+
+    /// A PLANE is the no-op arm, and it must exist: `g ≡ 0` for every boundary
+    /// point, so a flat host never insets.
+    #[test]
+    fn seat_g_plane_is_zero() {
+        bits1(seat_g(&SeatHost::Plane, 0.5, 0.1, 0.2).unwrap(), 0.0);
+        bits1(seat_g(&SeatHost::Plane, 0.0, 9.0, -9.0).unwrap(), 0.0);
+    }
+
+    /// The cylinder sagitta `R − √(R² − x²)`, on the ACROSS-AXIS component
+    /// only: `y` runs along the axis and cannot change the depth.
+    #[test]
+    fn seat_g_cylinder_is_the_sagitta() {
+        bits1(seat_g(&HOST_CYL, 0.5, 0.1, 0.2).unwrap(), G_CYL);
+        bits1(seat_g(&HOST_CYL, 0.5, 0.1, -7.0).unwrap(), G_CYL);
+        bits1(seat_g(&HOST_CYL, 0.5, 0.0, 0.2).unwrap(), 0.0);
+    }
+
+    /// A sphere reads the WHOLE tangential offset, so a rectangle's corner
+    /// radius decides it.
+    #[test]
+    fn seat_g_sphere_reads_both_offsets() {
+        bits1(seat_g(&HOST_SPH, 0.5, 0.1, 0.2).unwrap(), G_SPH);
+    }
+
+    /// `σ = −1` on a bore: the boundary point is INSIDE the material, so `g` is
+    /// negative and the maximum never lifts the seat.
+    #[test]
+    fn seat_g_bore_is_negative() {
+        bits1(seat_g(&HOST_BORE, 0.5, 0.1, 0.2).unwrap(), G_BORE);
+    }
+
+    /// The cone's root, and the asymmetry that makes the corner rule matter:
+    /// the corner UP the slope (where the cone is narrower) is deeper.
+    #[test]
+    fn seat_g_cone_varies_along_the_slope() {
+        bits1(seat_g(&HOST_CONE, 0.5, 0.1, 0.2).unwrap(), G_CONE_UP);
+        bits1(seat_g(&HOST_CONE, 0.5, 0.1, -0.2).unwrap(), G_CONE_DOWN);
+        assert!(
+            seat_g(&HOST_CONE, 0.5, 0.1, 0.2) > seat_g(&HOST_CONE, 0.5, 0.1, -0.2),
+            "the corner rule only matters because the two differ"
+        );
+    }
+
+    /// A cone with `dr == 0` IS a cylinder, and the closed form must reduce to
+    /// the sagitta exactly — not approximately.
+    #[test]
+    fn seat_g_cone_reduces_to_the_cylinder_at_zero_taper() {
+        let straight = SeatHost::Cone { r0: 0.5, dr: 0.0, h: 2.0, sigma: 1.0 };
+        bits1(seat_g(&straight, 0.5, 0.1, 0.2).unwrap(), G_CYL);
+    }
+
+    /// W2: the ray misses the host. The test is the SIGN of the discriminant —
+    /// exact, no epsilon — and a miss is `None`, not a clamped number.
+    #[test]
+    fn seat_g_misses_are_none() {
+        assert_eq!(seat_g(&HOST_POST, 0.5, 0.1, 0.2), None);
+        assert_eq!(seat_g(&HOST_SPH, 0.5, 0.6, 0.0), None);
+        // exactly ON the silhouette still hits: the discriminant is 0.
+        bits1(seat_g(&HOST_POST, 0.5, 0.05, 0.0).unwrap(), 0.05);
+    }
+
+    /// The inset over the four corners of an UNROLLED seat: the maximum is the
+    /// across-axis sagitta on a cylinder, the corner-radius one on a sphere,
+    /// and the up-slope root on a cone.
+    #[test]
+    fn seat_inset_takes_the_corner_maximum() {
+        bits1(seat_inset(&HOST_CYL, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), G_CYL);
+        bits1(seat_inset(&HOST_SPH, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), G_SPH);
+        bits1(seat_inset(&HOST_CONE, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), G_CONE_UP);
+    }
+
+    /// A quarter turn of the seat swaps which half-extent runs across the axis,
+    /// so the inset follows `roll:` rather than the face's authoring order.
+    #[test]
+    fn seat_inset_follows_the_roll() {
+        bits1(
+            seat_inset(&HOST_CYL, 0.5, 0.1, 0.2, 0.0, -1.0, 1.0, 0.0),
+            INSET_CYL_ROLLED,
+        );
+    }
+
+    /// Three zeros with three different causes: a plane (`g ≡ 0`), a bore
+    /// (every corner is inside the material), and W2 (no corner hits at all).
+    /// All three return `+0.0`, so the seat matrix is untouched.
+    #[test]
+    fn seat_inset_zero_arms() {
+        bits1(seat_inset(&SeatHost::Plane, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
+        bits1(seat_inset(&HOST_BORE, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
+        bits1(seat_inset(&HOST_POST, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
+    }
+
+    /// A zero inset returns the mate matrix ITSELF — the same object bits — so
+    /// every seat the law declines to deepen keeps its pre-§D wire.
+    #[test]
+    fn seat_push_is_inert_at_zero() {
+        let m = frame_mat(&TGT_FRAME);
+        bits_mat(&seat_push(m, [0.0, 0.0, 1.0], 0.0), frame_mat(&TGT_FRAME).m);
+    }
+
+    /// End to end, on the `seat_inset_probe` fixture's cylinder row: a REGION
+    /// `by:` handle mates AND insets, and the translation column carries
+    /// `0.52 − sagitta` — the byte the golden pins.
+    #[test]
+    fn attach_mat_insets_a_region_port_on_a_cylinder() {
+        let src = SourceHandle::Region {
+            frame: Frame {
+                origin: [0.0, 0.0, -0.02],
+                normal: [0.0, 0.0, -1.0],
+                up: [0.0, -1.0, 0.0],
+                right: [1.0, 0.0, 0.0],
+            },
+            w_u: 0.1,
+            w_v: 0.2,
+            flat: true,
+        };
+        let host = MateTarget::Surface(Some(SurfaceSample {
+            origin: [0.5, 0.0, 0.0],
+            normal: [1.0, 0.0, 0.0],
+            t_u: [0.0, 1.0, 0.0],
+            t_v: [0.0, 0.0, 1.0],
+            seat: Some(HOST_CYL),
+            v: 0.5,
+        }));
+        let m = attach_mat(Some(&src), &host, None, false, no_relief).unwrap();
+        bits1(m.m[3], 0.5098979485566356);
+        // a face that is NOT flat has no rectangle to maximise over: same mate,
+        // no inset.
+        let curved = SourceHandle::Region {
+            frame: Frame {
+                origin: [0.0, 0.0, -0.02],
+                normal: [0.0, 0.0, -1.0],
+                up: [0.0, -1.0, 0.0],
+                right: [1.0, 0.0, 0.0],
+            },
+            w_u: 0.1,
+            w_v: 0.2,
+            flat: false,
+        };
+        let m2 = attach_mat(Some(&curved), &host, None, false, no_relief).unwrap();
+        bits1(m2.m[3], 0.52);
     }
 }

@@ -1345,6 +1345,11 @@ either interpenetrate or they do not, and the depth is a number.
 
 ## G. Build order
 
+**Progress (2026-08-01, review session): STEP 5 IS DONE** — the seat inset,
+tier-1 hosts, in both front ends, with the law normative in
+`spec/aitna_operational_semantics.md` §5. See the step for the measurement. Only
+step 8 (tier 2, the monotone-revolve root find) remains.
+
 **Progress (2026-08-01, overnight):** steps 0, 1, 2, 3+4 and 6 are DONE, both
 front ends, all suites green (commits `d74cf4a`, `4d09ba9`, `0d07f48`+`a92e129`,
 `32887b2`). **Step 7 is DONE** — the stamping family (`grid`/`linear`/`ring`/
@@ -1435,6 +1440,27 @@ budget the port and a negative corpus case with each step.
 5. **The depth law (§D)**, tier-1 analytic hosts only — `plane`, `cylinder`,
    `cone`, `sphere` (§F.9). Behind a corpus measurement; it moves geometry, so it
    needs a golden review, not a regold.
+
+   **DONE 2026-08-01, both front ends.** The law is normative in
+   `spec/aitna_operational_semantics.md` §5 ("Seat inset") — the three
+   applicability conditions, the four-corner rule and its convexity argument, the
+   corner-offset construction, and the four closed forms with their arithmetic
+   ORDER. `Chart` gains `flat` and `seat` (the tier-1 host descriptor) in both
+   `chart.py` and `chart.rs`; `chart.seat_g`/`seat_inset` and `seat::seat_g`/
+   `seat_inset` are the law; the reference applies it in `_attach_mat` and in the
+   stamping path, and Rust in `seat::attach_mat`.
+
+   **Measured: NOTHING existing moved.** Every corpus shape (429) compiles to a
+   byte-identical IR against `77a4483`; no `ir_wire`, `ir_wire_postfreeze` or
+   `rigmath` golden changed. The law cannot touch the corpus, because a nonzero
+   inset needs a Surface-valued `by:`, which raised an `EvalError` before this
+   step, and because the flat-on-flat arm is `g ≡ 0`.
+
+   Two residues, both in `TECH_DEBT.md`: the stamping family's `by:` seat (and so
+   its inset) is Python-only, since step 3+4 ported only the checker half; and the
+   Rust port record carries the face as three `#[serde(skip)]` fields rather than
+   re-charting a value. §F.1 stays OPEN — the law still declines SILENTLY, and no
+   `B-SEAT-APPROX` was invented.
 
    **Prerequisites — §F.0's three work items, restated here so this list is
    self-contained:** a Surface-valued anchor that emits something, an evaluator

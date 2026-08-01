@@ -1,0 +1,24 @@
+# D (seating plan) - the seat inset, tier-1 analytic hosts (opsem 5, "Seat inset").
+# Each plate is seated by its own BOTTOM FACE (a region `by:`), so the law reads a
+# real boundary rectangle. Four rows, one host class each:
+#   * `curved` - on a CYLINDER wall: the part transform carries the sagitta
+#     R - sqrt(R^2 - w^2) along the contact normal, w = the face's half-width
+#     across the axis. This is the row that MOVES geometry.
+#   * `domed`  - on a SPHERE: the same form on the corner radius.
+#   * `flat`   - on a PLANE: the no-op arm, inset 0.
+#   * `perch`  - W2, an OVERHANGING face on a thin post: no boundary corner's ray
+#     meets the host, so the seat falls back to origin-at-frame (inset 0).
+seat_inset_probe = shape {
+  part barrel = cyl(0.5, 2.0)
+  part ball = sphere(0.5) |> move((2, 0, 0))
+  part deck = box((-0.5, -0.5, -0.05), (0.5, 0.5, 0.05)) |> move((0, 2, 0))
+  part post = cyl(0.05, 1.0) |> move((0, -2, 0))
+  part curved = box((-0.1, -0.2, -0.02), (0.1, 0.2, 0.02))
+  part domed = box((-0.1, -0.2, -0.02), (0.1, 0.2, 0.02))
+  part flat = box((-0.1, -0.2, -0.02), (0.1, 0.2, 0.02))
+  part perch = box((-0.1, -0.2, -0.02), (0.1, 0.2, 0.02))
+  attach curved to:(cylindrical on barrel) at:(0.5, 0.5) by:(planar(normal: (0, 0, -1)) on curved)
+  attach domed to:(spherical on ball) at:(0.5, 0.5) by:(planar(normal: (0, 0, -1)) on domed)
+  attach flat to:(planar(normal: (0, 0, 1)) on deck) at:(0.5, 0.5) by:(planar(normal: (0, 0, -1)) on flat)
+  attach perch to:(cylindrical on post) at:(0.5, 0.5) by:(planar(normal: (0, 0, -1)) on perch)
+}

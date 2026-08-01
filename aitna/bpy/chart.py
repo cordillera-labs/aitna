@@ -32,6 +32,24 @@ DOMAIN_PERIODIC = "periodic"
 DOMAIN_POLES = "poles"
 
 
+# --- tier-1 analytic seat hosts (seating plan §D.3 / §F.9) -------------------
+# `Chart.seat` names the HOST PRIMITIVE the chart lies on, when that primitive is
+# one of the four tier-1 quadrics the seat-inset law has a closed form for. It is
+# NOT `metric` and it is not a property of the chart: a cone is `metric=False`
+# and still tier 1, because `g` casts a ray and never divides a length by `E_u`
+# (§F.9). `None` means "no closed-form inset" — the consumer falls back to
+# origin-at-frame (§E).
+#
+#   ("plane",)                     g ≡ 0
+#   ("cylinder", R, sigma)         R = the wall radius
+#   ("sphere", R, sigma)           R = the sphere radius
+#   ("cone", r0, dr, h, sigma)     r0 = the radius at v=0, dr = r1 − r0
+#
+# `sigma` is +1.0 where the host curves AWAY from the mounted face (an outward
+# wall) and −1.0 where it curves around it (a bore, `facing:inward`).
+SEAT_PLANE = ("plane",)
+
+
 def _closed_loop(pts, eps=1e-6):
     """A point chain whose first ≈ last point closes → that axis is periodic."""
     return len(pts) >= 3 and math.dist(pts[0], pts[-1]) < eps
@@ -62,10 +80,19 @@ class Chart:
     """χ_S plus its placement metadata.  `sample(u,v)` → (origin, n̂, t̂_u, t̂_v)."""
     def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
                  metric=True, metric_reason="", simply=True, contains=None,
-                 domain_u=DOMAIN_BOUNDED, domain_v=DOMAIN_BOUNDED):
+                 domain_u=DOMAIN_BOUNDED, domain_v=DOMAIN_BOUNDED,
+                 flat=False, seat=None):
         self._sample = sample
         self.E_u = E_u
         self.E_v = E_v
+        # `flat` — the chart's image is a plane. A seating face must be flat for
+        # the seat-inset law to read its extent as a rectangle in one tangent
+        # plane (opsem §5, seat inset). An affine map preserves it, so
+        # `transformed` carries it through unchanged.
+        self.flat = flat
+        # `seat` — the tier-1 analytic host descriptor, or None. See the module
+        # header constants.
+        self.seat = seat
         self.charted = charted
         self.reason = reason            # why ¬charted (for the E-CAP hint)
         self.metric = metric
@@ -125,7 +152,95 @@ class Chart:
                      reason=self.reason, metric=self.metric,
                      metric_reason=self.metric_reason, simply=self.simply,
                      contains=self._contains,
-                     domain_u=self.domain_u, domain_v=self.domain_v)
+                     domain_u=self.domain_u, domain_v=self.domain_v,
+                     flat=self.flat, seat=seat_scaled(self.seat, s))
+
+
+def seat_scaled(seat, s):
+    """The tier-1 host descriptor under a uniform scale `s` — the SAME factor
+    `Chart.transformed` applies to `E_u`/`E_v`. `g` is homogeneous of degree 1
+    in the host lengths and the face offsets, so scaling the lengths scales the
+    inset (opsem §5, seat inset)."""
+    if seat is None or seat[0] == "plane":
+        return seat
+    if seat[0] == "cylinder" or seat[0] == "sphere":
+        return (seat[0], seat[1] * s, seat[2])
+    if seat[0] == "cone":
+        return ("cone", seat[1] * s, seat[2] * s, seat[3] * s, seat[4])
+    return None
+
+
+def seat_g(seat, v, x, y):
+    """§D.1's `g` at ONE boundary point of the seating face, in closed form.
+
+    `(x, y)` is the boundary point's offset from the contact point, in the host
+    chart's own tangent basis `(t̂_u, t̂_v)` at the contact; `v` is the contact's
+    chart v (the cone's radius varies along it). The return is the signed
+    distance from that point to the host along `−n̂`: positive where the point
+    stands off the host, negative where it is inside the material.
+
+    `None` means the ray along `−n̂` does not meet the host — W2's overhang. The
+    test is the sign of the discriminant, so it is exact and takes no epsilon.
+    """
+    kind = seat[0]
+    if kind == "plane":
+        return 0.0
+    if kind == "cylinder":
+        R, sg = seat[1], seat[2]
+        d = R * R - x * x
+        if d < 0.0:
+            return None
+        return sg * (R - math.sqrt(d))
+    if kind == "sphere":
+        R, sg = seat[1], seat[2]
+        d = R * R - (x * x + y * y)
+        if d < 0.0:
+            return None
+        return sg * (R - math.sqrt(d))
+    if kind == "cone":
+        r0, dr, h, sg = seat[1], seat[2], seat[3], seat[4]
+        if h == 0.0:
+            return None
+        L = math.sqrt(h * h + dr * dr)
+        A = (r0 + dr * v) + y * dr / L
+        a = (h * h - dr * dr) / (h * h)
+        b = A * L / h
+        if a == 0.0:
+            if b == 0.0:
+                return None
+            return sg * (x * x / (2.0 * b))
+        D = b * b - a * (x * x)
+        if D < 0.0:
+            return None
+        return sg * ((b - math.sqrt(D)) / a)
+    return None
+
+
+def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv):
+    """§D.1's `inset = max(0, max over p ∈ ∂F of g(p))`, evaluated at the four
+    corners of the seating rectangle `F` (opsem §5, seat inset — `g` is convex
+    on a tier-1 host, so a rectangle's max sits on a corner).
+
+    `(w_u, w_v)` are `F`'s half-extents in its own tangent basis. The four
+    `(e_··)` are the components of the target frame's `right`/`up` in the host
+    chart's `(t̂_u, t̂_v)`; they carry `roll:`/`flip` and a layout's own in-plane
+    turn. A corner whose ray misses the host is dropped (W2); when every corner
+    misses, the inset is 0 and the body seats origin-at-frame (§E)."""
+    best = None
+    for su in (-1.0, 1.0):
+        for sv in (-1.0, 1.0):
+            X = su * w_u
+            Y = -(sv * w_v)                 # the mate negates the port's `up`
+            x = X * e_uu + Y * e_vu
+            y = X * e_uv + Y * e_vv
+            g = seat_g(seat, v, x, y)
+            if g is None:
+                continue
+            if best is None or g > best:
+                best = g
+    if best is None or not (best > 0.0):
+        return 0.0
+    return best
 
 
 def _uncharted(reason):
@@ -212,7 +327,8 @@ def _flat_chart(ev, prim):
     elif k == "ngon":
         rr = prim.params.get("r", 0.5)
         contains = lambda u, v: ((u - 0.5) * E_u) ** 2 + ((v - 0.5) * E_v) ** 2 <= rr * rr + 1e-9
-    return Chart(smp, E_u, E_v, metric=True, simply=True, contains=contains)
+    return Chart(smp, E_u, E_v, metric=True, simply=True, contains=contains,
+                 flat=True, seat=SEAT_PLANE)
 
 
 def _axis_basis(N):
@@ -255,7 +371,8 @@ def _cap_chart_from(o, n_out, E_u, E_v, t_u, t_v):
     def smp(u, v, o=o, n=n_out, t_u=t_u, t_v=t_v, E_u=E_u, E_v=E_v):
         oo = _add(o, _add(_mul(t_u, (u - 0.5) * E_u), _mul(t_v, (v - 0.5) * E_v)))
         return (oo, n, t_u, t_v)
-    return Chart(smp, E_u, E_v, metric=True, simply=True)
+    return Chart(smp, E_u, E_v, metric=True, simply=True,
+                 flat=True, seat=SEAT_PLANE)
 
 
 def _profile_extent(ev, prof):
@@ -472,7 +589,7 @@ def _planar_on_solid(ev, host, N):
     def smp(u, v):
         o = _add(face_c, _add(_mul(t_u, (u - 0.5) * E_u), _mul(t_v, (v - 0.5) * E_v)))
         return (o, N, t_u, t_v)
-    ch = Chart(smp, E_u, E_v, metric=True, simply=True)
+    ch = Chart(smp, E_u, E_v, metric=True, simply=True, flat=True, seat=SEAT_PLANE)
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
@@ -512,7 +629,8 @@ def _planar_cut_chart(bmin, bmax, N_out, P):
     def smp(u, v):
         o = _add(face_c, _add(_mul(t_u, (u - 0.5) * E_u), _mul(t_v, (v - 0.5) * E_v)))
         return (o, N_out, t_u, t_v)
-    return Chart(smp, E_u, E_v, metric=True, simply=True)
+    return Chart(smp, E_u, E_v, metric=True, simply=True,
+                 flat=True, seat=SEAT_PLANE)
 
 
 def _cylindrical_on_solid(ev, host, facing="outward"):
@@ -564,7 +682,8 @@ def _cylindrical_on_solid(ev, host, facing="outward"):
         t_u = (flip * -sn, flip * cs, 0.0)              # flip a tangent too → frame stays right-handed
         t_v = (0.0, 0.0, 1.0)
         return (o, n, t_u, t_v)
-    ch = Chart(smp, TAU * r, h, metric=True, simply=True, domain_u=DOMAIN_PERIODIC)
+    ch = Chart(smp, TAU * r, h, metric=True, simply=True, domain_u=DOMAIN_PERIODIC,
+               seat=("cylinder", r, flip))
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
 
@@ -593,6 +712,7 @@ def _conical_on_solid(ev, host, facing="outward"):
         return (o, n, t_u, t_v)
     ch = Chart(smp, TAU * (r0 + r1) / 2, math.hypot(h, dr),
                metric=False, domain_u=DOMAIN_PERIODIC,
+               seat=("cone", r0, dr, h, 1.0),
                metric_reason="a cone develops to a wedge — circumference varies "
                              "with height; use `spread`")
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
@@ -620,6 +740,7 @@ def _spherical_on_solid(ev, host, facing="outward"):
         return (o, dir_, t_u, t_v)
     ch = Chart(smp, TAU * r, math.pi * r, metric=False,
                domain_u=DOMAIN_PERIODIC, domain_v=DOMAIN_POLES,
+               seat=("sphere", r, 1.0),
                metric_reason="a sphere is doubly-curved — no metric chart; use `spread`")
     return ch.transformed(mat) if not mat_is_identity(mat) else ch
 
@@ -1029,12 +1150,23 @@ def _subrange(parent, sub):
     def _restrict(dom, lo, hi):
         full = abs(lo) < 1e-9 and abs(hi - 1) < 1e-9
         return dom if full else DOMAIN_BOUNDED
+    # `flat` and `seat` survive a restriction: the window cuts the DOMAIN, and
+    # the host primitive under it does not change. A CONE reads the contact's
+    # `v`, so its descriptor is re-parameterised onto the window — the radius at
+    # local v=0 becomes `r0 + dr·v0`, and both `dr` and `h` shrink by the span.
+    # `g` is invariant under that map (the slope `dr/L` and `L/h` are), so a
+    # sub-window seats to the same depth as the full face.
+    seat = parent.seat
+    if seat is not None and seat[0] == "cone":
+        seat = ("cone", seat[1] + seat[2] * v0, seat[2] * (v1 - v0),
+                seat[3] * (v1 - v0), seat[4])
     return Chart(smp, parent.E_u * (u1 - u0), parent.E_v * (v1 - v0),
                  charted=charted, reason=reason,
                  metric=parent.metric, metric_reason=parent.metric_reason,
                  simply=True,
                  domain_u=_restrict(parent.domain_u, u0, u1),
-                 domain_v=_restrict(parent.domain_v, v0, v1))
+                 domain_v=_restrict(parent.domain_v, v0, v1),
+                 flat=parent.flat, seat=seat)
 
 
 def _side(parent, side):
@@ -1042,6 +1174,12 @@ def _side(parent, side):
         return parent
     if side == "front":
         return parent
+    # `.back` is the far side of a sheet. A PLANE seats the same from either
+    # side (`g ≡ 0`); on a curved host the far side is inside the material and
+    # is not a mountable analytic surface, so the seat descriptor drops and the
+    # consumer falls back to origin-at-frame (§E).
+    back_seat = parent.seat if (parent.seat is not None
+                                and parent.seat[0] == "plane") else None
     # .back: flip one tangent so n̂ stays outward (the layout mirrors in u)
 
     def smp(u, v):
@@ -1049,4 +1187,5 @@ def _side(parent, side):
         return (o, _mul(n, -1.0), _mul(tu, -1.0), tv)
     return Chart(smp, parent.E_u, parent.E_v, metric=parent.metric,
                  metric_reason=parent.metric_reason, simply=parent.simply,
-                 domain_u=parent.domain_u, domain_v=parent.domain_v)
+                 domain_u=parent.domain_u, domain_v=parent.domain_v,
+                 flat=parent.flat, seat=back_seat)
