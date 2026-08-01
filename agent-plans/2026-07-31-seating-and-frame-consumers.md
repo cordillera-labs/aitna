@@ -584,6 +584,53 @@ either interpenetrate or they do not, and the depth is a number.
 
 ---
 
+8. **`territory` — a named Voronoi partition of a chart (PROPOSED, Alex 2026-07-31).**
+   Partition a host surface into one cell per seed and let a consumer map over the
+   cells:
+
+   ```
+   surface cells = territory(rivets) on top
+   part facets = map(cells) of { c: Surface -> ... }
+   ```
+
+   **It is a restriction, so it fits §A0**: dimension 2 in, dimension 2 out,
+   yielding a `Group(Surface)` of cells rather than one rectangle — `SubSurf`
+   generalised from a rectangle to an arbitrary cell.
+
+   **The machinery exists.** `_voronoi_cells(seeds, rect2d)`
+   (`aitna/bpy/evaluator.py:1886`) already computes Voronoi cells of seeds in a 2-D
+   rectangle, built for `fracture`. Charts are arc-length parameterised
+   (`chart.py`'s meridian and rail tables), so chart-space distance tracks surface
+   distance closely on developable charts and exactly on an unrolled plane or
+   cylinder. A doubly-curved host (sphere) is where chart-space nearest genuinely
+   diverges from surface nearest, and needs its own answer.
+
+   **It MUST be explicit and named, not implicit on every mount.** The first form
+   of this idea gave every mount on a surface a cell automatically. Then `n` is a
+   property of the whole shape body, and adding one unrelated mount resizes every
+   other mount's territory — silently changing existing geometry for any consumer
+   that reads a cell. That is the same non-locality §B rejects for chart provenance,
+   one level up. Naming the seed set makes the dependency visible in the source.
+
+   **Why it earns its place** — three consumers with no current answer:
+   - a spacing lint: does the element at a mount overflow its territory?
+   - relief and decal footprint clipping to a bounded region;
+   - fill-my-cell sizing, so `of { fill }` sizes each element to its territory
+     instead of the author hand-computing a radius from a count.
+
+   **It lands on the EXACT side of the verification boundary.**
+   `agent-plans/2026-07-26-path-layout-and-frieze.md` Part F holds that a
+   piecewise-constant region arrangement stays byte-exact and watertight with
+   explicit step walls, while a CONTINUOUS heightmap needs a displaced tessellation
+   with a resolution knob and lands on the ε-equivalence side. A territory
+   partition is piecewise-constant by construction, so a per-cell height closure is
+   the exact kind — faceted armour, crystal facets, scales — not the tessellated
+   kind. That makes it cheap in the dimension this repo guards hardest.
+
+   **Blocked on the same question as Q7:** a Voronoi cell is a non-rectangular
+   region of a chart, so it needs `(u, v)` over a non-rectangular domain. Answer
+   that once and both land.
+
 ## G. Build order
 
 Each step is independently falsifiable and none needs the next.
