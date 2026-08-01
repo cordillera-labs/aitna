@@ -2878,12 +2878,17 @@ def test_periodic_mount_wraps():
     # (a torus wall) the negative-u frames must WRAP around the seam, not pile up at
     # u=0. Regression for the orbital_ring eval — pods clustered on one arc because the
     # placement clamped negative u instead of wrapping.
+    # `spread:(100%/12)` is a SCALAR normalized pitch (Ratio/Scalar = Ratio):
+    # 12 pods × 1/12 of the extent wrap the whole periodic u axis. The old
+    # spelling `spread:(0.0833,0)` became a RANGE "fill u from 0.0833 to 0"
+    # when charted `linear` went single-axis (decision 2, b7fd150) — this
+    # fixture was the one corpus-fallout site that commit missed.
     import math as _m
     from aitna.parse_any import parse as _parse
     src = """ring = shape {
       let torus = sweep (disc 0.08) along (circle 1.2)
       part ringbody = torus
-      part pods = linear count:12 spread:(0.0833,0) at:(0,0.5) on (tubular on torus)
+      part pods = linear count:12 spread:(100%/12) at:(0,0.5) on (tubular on torus)
                   of { box (-0.04,-0.04,0) (0.04,0.04,0.14) }
     }"""
     try:
