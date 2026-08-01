@@ -4014,6 +4014,19 @@ impl Sem {
                                 "E-SORT",
                                 format!("anchor '{name}' must be Frame/Axis/Path/Surface, got {}", ty.sort),
                             );
+                        } else if ty.sort == SURFACE && ty.has(CLOSED) {
+                            // W1 (seating §D.1, checker.py AnchorStmt arm): a
+                            // port names a BOUNDED patch — a closed shell has
+                            // ∂F = ∅, so a seat has no rim to press.
+                            self.err(
+                                "E-CAP",
+                                format!(
+                                    "anchor '{name}' names a closed surface — a \
+                                     closed shell (`∂ solid`) has no boundary for \
+                                     a seat to press; select one face for the \
+                                     port (§3.8)"
+                                ),
+                            );
                         }
                     }
                     NamedTag::Surface => {
@@ -6602,6 +6615,27 @@ impl Sem {
                 format!("`{h}` takes its settings by NAME (e.g. `depth:0.04`) — the positional value after the subject is dropped silently"),
             );
         }
+        // The stamping family's `by:` seat selector (§C) takes a BARE port name:
+        // the port resolves per copy in the STAMPED shape, so an inline selector
+        // (evaluated once, in the outer scope) cannot name it. Byte-identical to
+        // checker.py's gate; the evaluator (`_stamp_by_port`) carries the same
+        // contract at runtime.
+        if matches!(h, "place" | "grid" | "linear" | "ring" | "radial" | "scatter" | "map") {
+            if let Some((_, v)) = named.iter().find(|(k, _)| k == "by") {
+                if !matches!(&v.kind, ExprKind::Name(_)) {
+                    self.err_at(
+                        head.span,
+                        "E-ARG",
+                        format!(
+                            "`{h}` `by:` takes a bare port name (`by:foot`) — the \
+                             port resolves per copy, so an inline selector \
+                             (evaluated once, in the outer scope) cannot name it; \
+                             declare `anchor <port> = …` in the stamped shape"
+                        ),
+                    );
+                }
+            }
+        }
         // A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         // third axis for gap's z component to price, so a literal 3+-tuple
         // `gap:` is refused loudly rather than silently truncated (`grid_gap`,
@@ -7780,7 +7814,8 @@ impl Sem {
             }
             // ---- arrays / pose (coarse group return sorts) ----
             "scatter" | "fracture" => {
-                self.infer_call_args(pos, named, clauses, &[]);
+                let skip: &[&str] = if h == "scatter" { &["by"] } else { &[] };
+                self.infer_call_args(pos, named, clauses, skip); // scatter `by:` is a per-copy port name (§C)
                 // `scatter … on S` mounts (checker.py 5574); `fracture` does not.
                 if h == "scatter" {
                     self.check_mount_host(named, clauses);
@@ -7826,7 +7861,15 @@ impl Sem {
                             .into(),
                     );
                 }
-                self.infer_call_args(pos, named, clauses, &[]);
+                // `by:` is a per-copy port name (§C) — resolved in the
+                // STAMPED shape's ports, never in this scope (checker.py
+                // `_infer_named_policy`; `place` never infers named args).
+                let skip: &[&str] = if matches!(h, "radial" | "grid" | "linear" | "map" | "place") {
+                    &["by"]
+                } else {
+                    &[]
+                };
+                self.infer_call_args(pos, named, clauses, skip);
                 // `radial`/`grid`/`linear … on S` mount on a chartable Surface
                 // (checker.py 5583); `place`/`chain`/`connect` do not gate, and
                 // `map` no longer does either — its `on` is refused above instead
@@ -7868,7 +7911,7 @@ impl Sem {
                 group_of(Type::new(ANY), &[UNIFORM])
             }
             "ring" => {
-                self.infer_call_args(pos, named, clauses, &[]);
+                self.infer_call_args(pos, named, clauses, &["by"]); // `by:` is a per-copy port name (§C)
                 // Ported diagnostics from `_distributed_mark_type` (checker.py
                 // 521) — see the identical call in the `radial|grid|linear` arm.
                 self.check_distributed_mark_diagnostics(clauses);
@@ -10756,11 +10799,13 @@ fn all_scalar_literal_leaves(e: &Expr) -> Option<bool> {
 
 fn combinator_params(h: &str) -> Option<&'static [&'static str]> {
     match h {
-        "ring" | "radial" => Some(&["count", "radius", "at", "start", "facing"]),
-        "linear" => Some(&["count", "offset", "gap", "spread", "at", "facing"]),
-        "grid" => Some(&["rows", "cols", "gap", "spread", "at", "facing"]),
-        "map" => Some(&["count"]),
-        "place" => Some(&[]),
+        // `by:` names the stamped thing's seating PORT (§C site override) —
+        // vocab.py COMBINATOR_PARAMS carries the same rows.
+        "ring" | "radial" => Some(&["count", "radius", "at", "start", "facing", "by"]),
+        "linear" => Some(&["count", "offset", "gap", "spread", "at", "facing", "by"]),
+        "grid" => Some(&["rows", "cols", "gap", "spread", "at", "facing", "by"]),
+        "map" => Some(&["count", "by"]),
+        "place" => Some(&["by"]),
         _ => pipe_op_params(h),
     }
 }
@@ -11497,6 +11542,47 @@ mod tests {
     #[test]
     fn unresolved_name_flagged() {
         assert_eq!(codes("d = wibble"), vec!["E-NAME"]);
+    }
+
+    const STAMP_BY_PLATE: &str = concat!(
+        "stud = shape {\n",
+        "  part body = cyl(0.02, 0.05)\n",
+        "  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center\n",
+        "}\n",
+        "plate = shape {\n",
+        "  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n",
+        "  surface top = planar(normal: (0, 0, 1)) on slab\n",
+        "  let seats = ring(count:4, radius:0.1) on top\n",
+        "  part studs = place(seats, by: foot) of { stud() }\n",
+        "  part bank = grid(rows:2, cols:2, gap:0.1, by: foot) on top of { stud() }\n",
+        "}\n"
+    );
+
+    #[test]
+    fn stamp_by_port_checks_clean() {
+        // §C site override (seating plan step 3+4): `by:` names the stamped
+        // thing's port — a bare name, never resolved in the outer scope.
+        let cs = codes(STAMP_BY_PLATE);
+        assert!(cs.is_empty(), "expected clean, got {cs:?}");
+    }
+
+    #[test]
+    fn stamp_by_expression_is_refused() {
+        let src = STAMP_BY_PLATE.replace("by: foot) of { stud() }", "by: (0,0,1)) of { stud() }");
+        let cs = codes(&src);
+        assert!(cs.contains(&"E-ARG"), "expected E-ARG, got {cs:?}");
+    }
+
+    #[test]
+    fn anchor_port_on_a_closed_shell_is_refused() {
+        // W1 (seating §D.1): a closed shell has ∂F = ∅ — no rim to press.
+        let cs = codes(concat!(
+            "w = shape {\n",
+            "  part ball = sphere(0.5)\n",
+            "  anchor whole = ∂ ball\n",
+            "}\n"
+        ));
+        assert!(cs.contains(&"E-CAP"), "expected E-CAP, got {cs:?}");
     }
 
     #[test]

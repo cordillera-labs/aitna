@@ -2330,6 +2330,14 @@ class Checker:
             if ty.sort not in (FRAME, PATH, AXIS, SURFACE, POINT, "Any", EMPTY):
                 self.err("E-SORT",
                          f"anchor '{st.name}' must be Frame/Axis/Path/Surface, got {ty.sort} (§10)", st)
+            elif ty.sort == SURFACE and ty.has(CLOSED):
+                # W1 (seating §D.1): a port names a BOUNDED patch — a closed
+                # shell has ∂F = ∅, so a seat has no rim to press. The host-side
+                # twin of "a closed shell has no single chart" (`_check_mount`).
+                self.err("E-CAP",
+                         f"anchor '{st.name}' names a closed surface — a closed "
+                         f"shell (`∂ solid`) has no boundary for a seat to press; "
+                         f"select one face for the port (§3.8)", st)
         elif isinstance(st, A.SurfaceStmt):
             ty = self.infer(st.expr)
             # rebind with the INFERRED type so references see the facets (a
@@ -5083,6 +5091,17 @@ class Checker:
                         allowed = ", ".join(_cparams) or "none (positional only)"
                         self.err("E-ARG", f"`{h}` has no argument `{k}:` "
                                  f"(takes: {allowed})", e)
+        # The stamping family's `by:` seat selector (§C) takes a BARE port name:
+        # the port resolves per copy in the STAMPED shape, so an inline selector
+        # (evaluated once, in the outer scope) cannot name it. Same contract as
+        # the evaluator's `_stamp_by_port`, enforced at check time.
+        if (h in ("place", "grid", "linear", "ring", "radial", "scatter", "map")
+                and e.named.get("by") is not None
+                and not isinstance(e.named["by"], A.Name)):
+            self.err("E-ARG", f"`{h}` `by:` takes a bare port name (`by:foot`) — "
+                     f"the port resolves per copy, so an inline selector "
+                     f"(evaluated once, in the outer scope) cannot name it; "
+                     f"declare `anchor <port> = …` in the stamped shape", e)
         # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         # third axis for gap's z component to price, so a literal 3+-tuple
         # `gap:` is refused loudly rather than silently truncated (`_frames_grid`
@@ -5972,7 +5991,7 @@ class Checker:
             # enum words yaw:/dist: (NOT references, so not resolved).
             for p in e.pos: self.infer(p)
             for k, v in e.named.items():
-                if k not in ("yaw", "dist"):
+                if k not in ("yaw", "dist", "by"):   # `by:` is a per-copy port name (§C)
                     self.infer(v)
             if e.clause_expr.get("of") is not None:      # of [kit] (a list)
                 self.infer(e.clause_expr["of"])
@@ -6283,6 +6302,10 @@ class Checker:
         # is an enum literal (mitre/round/sphere/flat), not a name reference (§10).
         for k, v in e.named.items():
             if k in POLICY_ENUM_KEYS and isinstance(v, A.Name):
+                continue
+            if k == "by":
+                # a seat PORT name (§C): it resolves per copy in the STAMPED
+                # shape's ports, never in this scope — do not infer it here.
                 continue
             self.infer(v)
         for v in e.clause_expr.values():

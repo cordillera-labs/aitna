@@ -240,12 +240,14 @@ def is_chartable_flat_kind(kind):
 COMBINATOR_PARAMS = {
     # `facing:inward|outward` applies when the combinator MOUNTS on a direct surface (a
     # `revolve` shell / `sweep` tube) — it picks the concave/inner side; ignored otherwise.
-    "ring":   ("count", "radius", "at", "start", "facing"),
-    "radial": ("count", "radius", "at", "start", "facing"),
-    "linear": ("count", "offset", "gap", "spread", "at", "facing"),
-    "grid":   ("rows", "cols", "gap", "spread", "at", "facing"),
-    "map":    ("count",),
-    "place":  (),
+    # `by:` names the stamped thing's seating PORT (§C site override): copy i
+    # seats with that port's frame on layout frame i — the attach mate law.
+    "ring":   ("count", "radius", "at", "start", "facing", "by"),
+    "radial": ("count", "radius", "at", "start", "facing", "by"),
+    "linear": ("count", "offset", "gap", "spread", "at", "facing", "by"),
+    "grid":   ("rows", "cols", "gap", "spread", "at", "facing", "by"),
+    "map":    ("count", "by"),
+    "place":  ("by",),
 }
 
 # Face/solid PIPE ops (`solid |> panel …`): the evaluator reads EVERY knob by

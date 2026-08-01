@@ -1,3 +1,4 @@
+anchor_port_closed_shell.aitna E-CAP
 anim_dead_param_unref.aitna W-ANIM-DEAD
 anim_detach_move_replicated.aitna W-DETACH
 anim_feeds_geometry.aitna E-ANIM
@@ -98,6 +99,7 @@ shadow_const_name.aitna W-NAME-CONST
 shadow_operator_head.aitna W-SHADOW-HEAD
 shadow_result_keyword.aitna W-RESULT-NAME
 shell_surface.aitna E-SORT
+stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
 texture_bare.aitna E-ARG
 texture_both_source.aitna E-ARG

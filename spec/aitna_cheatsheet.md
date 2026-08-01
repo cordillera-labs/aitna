@@ -368,6 +368,11 @@ place     place fs of { pod }  ·  place fs of { f: Frame -> stud f }  ·  fs = 
             `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those
             frames is already gone); an `on` clause is refused (E-ARG). Lay out directly on a
             surface with `ring`/`grid`/`radial`/`linear … on S of { … }` instead.
+            `by:<port>` (also on grid/linear/ring/radial/scatter/map) seats each copy by ITS OWN
+            named port instead of its origin — `place(seats, by: foot) of { stud() }` stands every
+            stud on its foot, the same mate law as `attach … by:`. A bare port name only: the port
+            resolves per copy in the stamped shape, so an inline selector cannot name it (E-ARG).
+            Without `by:` the copy's own origin lands on the frame, unchanged.
 scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]   count:14 density:0.6 seed:3
             A STRUCTURED random arrangement of a real element (or a KIT — hashed pick per slot) on a face:
             `dist:` distribution — `jittered` (default: √count grid, jittered, density-culled — even & cheap),

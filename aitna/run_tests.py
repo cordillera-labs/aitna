@@ -910,8 +910,44 @@ riveted = shape {
 }
 """
 
+POS["stamp_seats_by_port"] = """
+# §C site override (seating plan step 3+4): `by:` names the stamped thing's
+# seating port; copy i seats with that port's frame on layout frame i.
+stud = shape {
+  part body = cyl(0.02, 0.05)
+  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center
+}
+plate = shape {
+  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  let seats = ring(count:4, radius:0.1) on top
+  part studs = place(seats, by: foot) of { stud() }
+  part bank = grid(rows:2, cols:2, gap:0.1, by: foot) on top of { stud() }
+}
+"""
+
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
 NEG = {}
+
+NEG["E-ARG stamp by: takes a bare port name"] = ("E-ARG", """
+stud = shape {
+  part body = cyl(0.02, 0.05)
+  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center
+}
+plate = shape {
+  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  let seats = ring(count:4, radius:0.1) on top
+  part studs = place(seats, by: (0,0,1)) of { stud() }
+}
+""")
+
+NEG["E-CAP anchor port on a closed shell (W1: no boundary to seat by)"] = ("E-CAP", """
+w = shape {
+  part ball = sphere(0.5)
+  anchor whole = ∂ ball
+}
+""")
 
 POS["align_pose"] = """
 dock = shape {

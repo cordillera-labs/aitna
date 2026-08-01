@@ -1,0 +1,4 @@
+w = shape {
+  part ball = sphere(0.5)
+  anchor whole = ∂ ball
+}

@@ -547,6 +547,19 @@ else, so an `on S` clause on `place` is accepted by the grammar and read by no c
 `map` binds a value per index, not a chart coordinate, so it has no chart layout to
 define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … on S of {…}`.
 
+**`by:<port>` — the stamping family's seat selector (§C of the seating decisions).**
+`place`, `grid`, `linear`, `ring`, `radial`, `scatter` and `map` take a named argument
+`by:` that names a PORT (`anchor <port> = …`) declared on the stamped thing. Copy `i`
+then seats with that port's frame on layout frame `i`, under the SAME mate law as
+`attach … by:` (§5): a frame-tagged port MATES (`mate(S) = mat(S)·diag(1,−1,−1)` — the
+outward normals press together), an `axis`/point port co-aligns. The copy's stamp map is
+`mat(fᵢ) · mat(port)⁻¹`. Without `by:` the copy's own origin lands on the frame,
+unchanged (the ratified origin-at-frame default). `by:` takes a BARE port name only —
+the port resolves per copy in the stamped shape, so an inline selector (evaluated once,
+in the outer scope) cannot name one; a non-name is `E-ARG` at check time. A port whose
+selector is a CLOSED surface is refused at its declaration (`E-CAP`): a closed shell has
+`∂F = ∅`, so a seat has no rim to press.
+
 **`uv:chart` — the chart is also a TEXTURE parameterization** (§ appearance). `finish <region>
 with:<tex> uv:chart` bakes the region's OWN chart UVs onto its realized faces, so an image /
 procedural pattern rides the surface (geometry-following, seam-correct wrap on the periodic

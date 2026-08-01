@@ -201,6 +201,22 @@ BOUNDARY = [
      "  surface side = planar(normal:(0,1,0)) on b\n"
      "  surface m = grid(rows:2, cols:2) on top of { disc(0.1) on side }\n}\n",
      "E-CAP"),
+    # The stamping family's `by:` seat selector (§C, seating plan step 3+4)
+    # takes a BARE port name — the port resolves per copy in the STAMPED shape,
+    # so an inline selector (evaluated once, in the outer scope) cannot name it.
+    ("stamp_by_takes_bare_port_name",
+     "stud = shape {\n  part body = cyl(0.02, 0.05)\n"
+     "  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center\n}\n"
+     "plate = shape {\n  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on slab\n"
+     "  let seats = ring(count:4, radius:0.1) on top\n"
+     "  part studs = place(seats, by: (0,0,1)) of { stud() }\n}\n",
+     "E-ARG"),
+    # W1 (seating §D.1): a port names a BOUNDED patch — a closed shell has
+    # ∂F = ∅, so a seat has no rim to press. Refused at the anchor declaration.
+    ("anchor_port_closed_shell",
+     "w = shape {\n  part ball = sphere(0.5)\n  anchor whole = ∂ ball\n}\n",
+     "E-CAP"),
     # ---- finish / relief STATEMENT-validation family + charted-mark host gates ----
     # (`check_finish` / `check_relief` / `_inf_charted_embed`; surfaced by the
     # fuzz_sem finish/relief lever. Each was unported to sem.rs until 2026-07-24.)
