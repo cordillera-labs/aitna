@@ -233,6 +233,54 @@ claiming `Closed` when it may not hold is the unsound direction.
 `Closed`, so until the propagation is fixed W1 would refuse a legitimate sub-rect
 port and read as a seating bug.
 
+### A0.7 There are TWO region forms, and they differ only in coordinate system
+
+A 2-D primitive placed in a chart is already a region selector, not just something
+projectable for texturing. `(disc(0.12) on top) @ (0.5, 0.5)` types as
+`T(SURFACE, ONESIDED, CHARTED)` and already composes — measured 2026-07-31, all
+clean: `ring(…) on spot of {…}`, `∂ spot`, `emboss spot depth:`, `attach post
+to:spot at:(…)`.
+
+So the language has two region forms:
+
+| form | extent expressed in | runtime value |
+|---|---|---|
+| `top @ (0.2..0.8, 0.2..0.8)` | **chart coordinates** — a `Ratio` | `G.SubSurf(surf, u0, u1, v0, v1)` |
+| `(quad(0.2, 0.1) on top) @ (0.5, 0.5)` | **world units** — a `Distance` | `ChartedMark(kind, params, host, u, v)` |
+
+Both denote a rectangular region of `top`. Nothing in either spelling says which
+coordinate system its numbers are in. That is the same axis as the charted
+`radius:`/`at:` finding — a `Distance` and a `Ratio` in one call, unmarked — and
+it is `agent-plans/2026-07-31-numeric-sorts.md` Part 4's question arriving here.
+
+**Settle the coordinate system before widening the vocabulary**, because widening
+commits more primitives to the world-units spelling.
+
+**The vocabulary is the real gap, and it is not a mechanism gap.** `ChartedMark.kind`
+is annotated `"disc" | "quad"`, and everything else is refused:
+
+| primitive as a chart region | result |
+|---|---|
+| `disc(0.12)`, `quad(0.2, 0.1)` | clean |
+| `ngon(6, 0.12)`, `annulus(0.06, 0.12)`, `sector(0.12, 0, 1.2)`, `polygon([…])` | `E-CAP` — "charted marks take a `disc` or `quad` profile" |
+
+All four refusals name prims that already produce a `Surface` elsewhere. So this
+needs no new syntax and no new mechanism — it is per-consumer work: relief extrudes
+the footprint, a decal needs its UV footprint, and mounting on the mark needs a
+chart over a non-rectangular domain. That last one is the only genuinely new
+question.
+
+**`@` is overloaded three ways, not two** (§A0.6 covers the first two):
+
+1. `base` is `Surface`, point coord → PROJECTION to `Frame`
+2. `base` is `Surface`, range coord → RESTRICTION to `SubSurf`
+3. `base` is `Charted` (a mark) → ANCHORING in the host chart; returns `base`, and a
+   range is refused: "a charted mark anchors at a POINT … not a range (§3.9)"
+
+Reading 3 is why a mark cannot be sub-restricted. Whether that refusal is right
+once marks are full regions is an open question — a sub-rect of a disc-shaped
+region is well defined.
+
 ---
 
 ## A. Marks consume a Surface. They are not frame consumers.
