@@ -43,7 +43,12 @@ from .bpy import geo as G
 # re-derives the shape's own finishes from source (the old realizer/IDE) would
 # double-count against a v2 wire; it must reject, not mis-render.
 IR_MAJOR = 2
-IR_MINOR = 1   # 2.1: additive — geo Bevel nodes now carry a `segments` field
+IR_MINOR = 2   # 2.2: additive — AnchorNode gains the region payload
+#              (`kind='region'` + nullable `region_form/region_host/region_u0/
+#              region_u1/region_v0/region_v1`): a Surface-valued anchor now
+#              emits a node. Forward-compatible: older readers ignore the new
+#              fields and read the row as its centre frame.
+#              2.1: additive — geo Bevel nodes now carry a `segments` field
 #              (author-set cut count; default 1). Forward-compatible: older
 #              readers ignore the new field.
 
@@ -162,11 +167,27 @@ class JointNode:
 @dataclass
 class AnchorNode:
     id: str
-    kind: str                            # point / axis / frame
+    kind: str                            # point / axis / frame / region
     origin: Tuple[float, ...] = (0.0, 0.0, 0.0)
     axis: Optional[Tuple[float, ...]] = None
     up: Optional[Tuple[float, ...]] = None
     right: Optional[Tuple[float, ...]] = None
+    # Region payload (wire 2.2, kind="region" only — null on every other kind).
+    # A Surface-valued anchor carries its face: `region_form` names the region's
+    # parameterisation ("subsurf" today; "disc"/"quad" are reserved for the
+    # chart-region forms of seating-plan §A0.7 and are NOT emitted yet),
+    # `region_host` is the part whose chart the region lives on (null when the
+    # host is not a named part), and `region_u0..region_v1` are the chart window
+    # in the ROOT surface's chart coordinates (a full face is 0,1,0,1).
+    # SUBSUMPTION: `origin/axis/up/right` hold the region's CENTRE frame — the
+    # chart sample at the window's midpoint, axis = the outward normal — so a
+    # frame consumer reads a region anchor unchanged.
+    region_form: Optional[str] = None
+    region_host: Optional[str] = None
+    region_u0: Optional[float] = None
+    region_u1: Optional[float] = None
+    region_v0: Optional[float] = None
+    region_v1: Optional[float] = None
     origin_x_source_ref: Optional[SourceRef] = None
     origin_y_source_ref: Optional[SourceRef] = None
     origin_z_source_ref: Optional[SourceRef] = None
@@ -544,6 +565,38 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
     env = E.Env(sd, params, base_dir=base_dir, outer=E._file_scope(program, base_dir),
                 source_path=source)
 
+    surface_stmt = {st.name: st for st in sd.body if isinstance(st, A.SurfaceStmt)}
+
+    def _surface_host_name(expr, seen=None):
+        """The PART whose chart a Surface-valued anchor lives on, read off the
+        selector AST: descend `@` restrictions, resolve names through `let` and
+        `surface` statements, and land on the `on` clause's host name. None when
+        the host is not a named part (e.g. an inline geo expression)."""
+        seen = set() if seen is None else seen
+        if isinstance(expr, A.At):
+            return _surface_host_name(expr.base, seen)
+        if isinstance(expr, A.Name):
+            if expr.id in seen:
+                return None
+            seen.add(expr.id)
+            if expr.id in part_src:
+                return expr.id
+            st2 = surface_stmt.get(expr.id) or let_stmt.get(expr.id)
+            return _surface_host_name(st2.expr, seen) if st2 is not None else None
+        if isinstance(expr, A.Call) and "on" in expr.clause_expr:
+            return _surface_host_name(expr.clause_expr["on"], seen)
+        return None
+
+    def _region_window(v):
+        """(u0, u1, v0, v1) of a (possibly nested) SubSurf in the ROOT surface's
+        chart coordinates; a bare Surface is the identity window."""
+        if isinstance(v, G.SubSurf):
+            bu0, bu1, bv0, bv1 = _region_window(v.base)
+            du, dv = bu1 - bu0, bv1 - bv0
+            return (bu0 + du * v.u0, bu0 + du * v.u1,
+                    bv0 + dv * v.v0, bv0 + dv * v.v1)
+        return (0.0, 1.0, 0.0, 1.0)
+
     direct_anchors = []
     for st in sd.body:
         if not isinstance(st, A.AnchorStmt):
@@ -602,6 +655,25 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 origin_z_source_ref=(origin_refs or [None, None, None])[2],
                 source_ref=anchor_src.get(st.name),
             ))
+        elif isinstance(val, (G.SurfaceSel, G.SubSurf)):
+            # A Surface-valued anchor is a REGION port (wire 2.2, seating plan
+            # §F.0): the node carries the chart window AND its centre frame, so
+            # a frame consumer reads it unchanged (the subsumption rule). An
+            # uncharted surface emits no node — the pre-2.2 behaviour.
+            ch = E._chart.surface_chart(env, val)
+            if ch.charted:
+                o, nrm, tu, tv = ch.sample(0.5, 0.5)
+                u0, u1, v0, v1 = _region_window(val)
+                direct_anchors.append(AnchorNode(
+                    id=st.name, kind="region",
+                    origin=_vec(o), axis=_vec(nrm),
+                    up=_vec(tv), right=_vec(tu),
+                    region_form="subsurf",
+                    region_host=_surface_host_name(st.expr),
+                    region_u0=float(u0), region_u1=float(u1),
+                    region_v0=float(v0), region_v1=float(v1),
+                    source_ref=anchor_src.get(st.name),
+                ))
     anchors = list(direct_anchors)
     anchor_kind_map = {a.id: a.kind for a in direct_anchors}
 
@@ -852,6 +924,10 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             anchors.append(AnchorNode(
                 id=_ns_inner(root, local.id), kind=local.kind,
                 origin=local.origin, axis=local.axis, up=local.up, right=local.right,
+                region_form=local.region_form,
+                region_host=local.region_host,
+                region_u0=local.region_u0, region_u1=local.region_u1,
+                region_v0=local.region_v0, region_v1=local.region_v1,
                 origin_x_source_ref=local.origin_x_source_ref,
                 origin_y_source_ref=local.origin_y_source_ref,
                 origin_z_source_ref=local.origin_z_source_ref,

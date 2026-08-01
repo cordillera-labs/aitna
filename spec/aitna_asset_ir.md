@@ -27,7 +27,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `channels`     | `animate` channels: name, mode, domain, period, ease *label*        |
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
-| `anchors`      | `AnchorNode`: resolved point/axis/frame anchors with source_ref |
+| `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
 | `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`) |
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
@@ -105,6 +105,11 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   The golden conformance test (`aitna/test_ir_wire.py`) pins the wire shape:
   any change to the serialized bytes fails the diff, forcing the major-vs-minor
   decision at review time.
+
+  Version history: **2.0** `finishes` carries every finish painting the
+  assembly. **2.1** geo `Bevel` nodes carry a `segments` field. **2.2**
+  `AnchorNode` gains the region payload (`kind="region"` + the `region_*`
+  fields below).
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); `Mat4` serializes as
@@ -132,9 +137,33 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `placement_anchor_kind`, `placement_value`, `placement_basis_u`,
   `placement_basis_v`, and `placement_source_ref`.
 - **Anchors** encode as resolved runtime geometry, not AST payloads:
-  `{"id","kind","origin","axis?","up?","right?","source_ref"}` where
-  `kind ∈ {"point","axis","frame"}` and `axis` is the axis direction /
+  `{"id","kind","origin","axis?","up?","right?","region_*","source_ref"}` where
+  `kind ∈ {"point","axis","frame","region"}` and `axis` is the axis direction /
   frame normal.
+- **Region anchors** (wire 2.2). A Surface-valued anchor (`anchor pad =
+  planar(normal:(0,0,1)) on plate`, or its restriction `… @ (a..b, c..d)`)
+  compiles to `kind="region"` and carries the face on six optional fields:
+  - `region_form` — the region's parameterisation. The compiler emits
+    `"subsurf"` (a rectangle in chart space). `"disc"` and `"quad"` are
+    RESERVED for chart-region forms and are not emitted yet.
+  - `region_host` — the part whose chart the region lives on, resolved from
+    the selector AST through `let` and `surface` statements. `null` when the
+    host is not a named part.
+  - `region_u0`,`region_u1`,`region_v0`,`region_v1` — the chart window in the
+    ROOT surface's chart coordinates. A full-face port is `0, 1, 0, 1`.
+    Nested restrictions compose into root coordinates.
+
+  The type parameter of `Anchor(T)` is INFERRED from the selector, never
+  written: `point(…)` / `axis(…)` / a frame projection (`… @ center`) / a
+  Surface-valued selector already name the kind.
+
+  **Subsumption rule:** `origin/axis/up/right` hold the region's CENTRE frame
+  — the chart sample at the window midpoint (`χ(0.5, 0.5)` of the sub-domain),
+  `axis` = the outward normal, `up` = the chart's `t_v`, `right` = `t_u`. A
+  frame consumer therefore reads a region anchor unchanged; a decoder older
+  than 2.2 ignores the `region_*` fields and sees exactly that frame. On every
+  non-region kind the six fields are `null`. An UNCHARTED surface anchor emits
+  no node (the pre-2.2 behavior).
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 

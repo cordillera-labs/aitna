@@ -28,9 +28,12 @@ use serde_json::Value;
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 2;
-/// Wire minor — an additive optional field bumps this. 2.1: geo `Bevel` nodes
-/// carry a `segments` cut-count field (default 1).
-pub const IR_MINOR: u32 = 1;
+/// Wire minor — an additive optional field bumps this.
+/// 2.2: `AnchorNode` gains the region payload (`kind="region"` + nullable
+/// `region_form/region_host/region_u0..region_v1`) — a Surface-valued anchor
+/// now emits a node. 2.1: geo `Bevel` nodes carry a `segments` cut-count field
+/// (default 1).
+pub const IR_MINOR: u32 = 2;
 
 /// Source-level provenance for one authored declaration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -103,7 +106,7 @@ pub struct JointNode {
     pub extra: BTreeMap<String, Value>,
 }
 
-/// An anchor — a named point/axis/frame.
+/// An anchor — a named point/axis/frame/region.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct AnchorNode {
     pub id: String,
@@ -116,6 +119,23 @@ pub struct AnchorNode {
     pub up: Option<Vec<f64>>,
     #[serde(default)]
     pub right: Option<Vec<f64>>,
+    /// Region payload (wire 2.2, `kind="region"` only — null on every other
+    /// kind). `region_form` is "subsurf" today ("disc"/"quad" reserved);
+    /// `region_host` the part the chart lives on; `region_u0..region_v1` the
+    /// chart window in ROOT chart coordinates. `origin/axis/up/right` hold the
+    /// region's CENTRE frame (subsumption: frame consumers read it unchanged).
+    #[serde(default)]
+    pub region_form: Option<String>,
+    #[serde(default)]
+    pub region_host: Option<String>,
+    #[serde(default)]
+    pub region_u0: Option<f64>,
+    #[serde(default)]
+    pub region_u1: Option<f64>,
+    #[serde(default)]
+    pub region_v0: Option<f64>,
+    #[serde(default)]
+    pub region_v1: Option<f64>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }

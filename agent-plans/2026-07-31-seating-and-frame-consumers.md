@@ -1087,12 +1087,26 @@ either interpenetrate or they do not, and the depth is a number.
    end in an `@` projection, and those are the sites where the region existed in
    the source and was collapsed at the declaration.
 
+   **Progress 2026-08-01 (review session): item 3 is DONE, pending the
+   review-commit; item 4 is RESOLVED.** Alex ratified shape (a) below — see
+   DECISIONS.md "A region port is `AnchorNode.kind='region'` …" for the WHY —
+   and the `Anchor(T)` parameter is INFERRED from the selector, never written
+   (item 4, same DECISIONS entry). Wire 2.2 ships it in both front ends:
+   `ir.py` + `ir.rs`/`compile.rs` emit `kind="region"` with
+   `region_form/region_host/region_u0..region_v1` and the centre-frame
+   subsumption row; `spec/aitna_asset_ir.md` is updated; the golden fixture is
+   `aitna/eval/programs/region_port_probe.aitna` (both golden sets regenerated,
+   Rust gate byte-exact). One measured residue: the Rust VALUE-level port
+   record (`PortRec`) is frame-shaped, so a surface port across an instance
+   (`attach post to:w.pad at:(u,v)`) still has no Rust counterpart — the wire
+   emission does, the seat consumer does not.
+
    **Progress 2026-08-01 (overnight):** items 1 and 2 below are DONE —
    `_pose_anchor_value` poses a surface handle (`Xf(mat, v)`), and
    `eval_anchors` exports named surfaces as mount handles, so
    `attach post to:w.pad at:(u,v)` and `to:w.lid` both work across a MOVED
    instance (test_eval `test_surface_port_across_instance`). Item 3 (the IR
-   region field) is measured but NOT implemented, deliberately:
+   region field) was measured overnight and held for review, deliberately:
 
    > **Measured:** the wire serializes EVERY `AnchorNode` field, nulls
    > included (`anchor_probe.ir.json` carries `"axis_end_x_source_ref": null`
@@ -1130,10 +1144,11 @@ either interpenetrate or they do not, and the depth is a number.
       Surface-valued anchor that emits something, and an IR field to carry a
       region. Measured in the table above.
    3. **One wire-format change** — gap 3 only. It needs a golden review, not a
-      regold.
-   4. **The `Anchor(T)` spelling.** Whether the parameter is written or inferred
-      from the selector is the one open sub-question, and it is a surface
-      question, not a semantic one. It does not gate steps 1–3.
+      regold. DONE 2026-08-01 (wire 2.2, shape (a)) — see the progress note at
+      the top of this entry.
+   4. **The `Anchor(T)` spelling.** RESOLVED 2026-08-01: the parameter is
+      INFERRED from the selector, never written (DECISIONS.md, same entry as
+      shape (a)).
 
    Build step 5 is therefore gated on the WORK above, not on a decision.
 
@@ -1339,9 +1354,10 @@ only, so the "both front ends" rule does not apply. An intensive-tier scan of th
 287-file corpus (0 errored) measured the effect: `B-LOOSE` fires dropped from 1025
 across 165 files to 977 across 146 files; `B-FLOAT` is unchanged at 326 fires
 across 91 files. No geometry changed. §F.0's items 1–2 are DONE (`442f081`); item 3
-(the IR region field) is measured and WAITING on the golden review — see the
-§F.0 progress note. Steps 5 and 8 remain: 5 needs item 3, 8 needs 5 plus its
-normative bisection scheme in the spec.
+(the IR region field, wire 2.2) is DONE pending the review-commit and item 4 is
+RESOLVED (inferred parameter) — see the §F.0 progress note and DECISIONS.md.
+Step 5's prerequisites are therefore ALL met. Steps 5 and 8 remain: 8 needs 5
+plus its normative bisection scheme in the spec.
 
 Each step is independently falsifiable and none needs the next, EXCEPT step 3,
 which needs step 0; step 5, which needs §F.0's three work items (restated on the

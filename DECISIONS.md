@@ -1522,3 +1522,31 @@ carries zero `map … on` calls, so the gate is neutral by measurement.
 The same review found `sem.rs` carries none of `_distributed_mark_type`'s
 diagnostics — a parity gap invisible to `sem_parity.rs` because the corpus is
 clean of the negative forms. The port lands with the gate, not later.
+
+## A region port is `AnchorNode.kind="region"` with payload fields on the SAME record; the `Anchor(T)` parameter is inferred (RATIFIED 2026-08-01)
+
+Source: seating plan §F.0 item 3, resolved from the three wire shapes the plan
+lists. The wire form of a Surface-valued anchor is shape (a): `AnchorNode.kind =
+"region"` plus nullable payload fields on the same `AnchorNode` record
+(`region_form` — "subsurf" now, "disc"/"quad" reserved for §A0.7's chart-region
+forms; `region_host`; `region_u0..region_v1` in root chart coordinates). Shapes
+(b) — a top-level `regions` list — and (c) — a side table keyed by anchor id —
+were rejected.
+
+WHY (Alex): `AnchorNode.kind` is the long-term shape, and we design for
+long-term clarity. §A0.5 types the container as ONE thing parameterised by its
+payload (`Anchor(T)`), so the wire mirrors the type structure. Shapes (b) and
+(c) buy a smaller golden diff today at the cost of a wire that misrepresents
+the type structure permanently: a reader of (c) must join two tables to know
+what an anchor is.
+
+The subsumption row rides the same record: `origin/axis/up/right` hold the
+region's CENTRE frame (chart sample at the window midpoint, axis = outward
+normal), so every existing frame consumer reads a region anchor unchanged, and
+a pre-2.2 decoder sees exactly that frame. Normative detail:
+`spec/aitna_asset_ir.md` (wire 2.2).
+
+**§F.0 item 4 closes with it: the `Anchor(T)` parameter is INFERRED from the
+selector, never written.** The author's selector already names the kind —
+`point(…)`, `axis(…)`, a frame projection (`… @ center`), or a Surface-valued
+selector — so a written type parameter would repeat what the source says.

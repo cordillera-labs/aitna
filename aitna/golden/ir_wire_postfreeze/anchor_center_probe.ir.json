@@ -1,6 +1,6 @@
 {
   "aitna_ir": 2,
-  "aitna_ir_minor": 1,
+  "aitna_ir_minor": 2,
   "anchors": [
     {
       "axis": [
@@ -27,6 +27,12 @@
       "origin_x_source_ref": null,
       "origin_y_source_ref": null,
       "origin_z_source_ref": null,
+      "region_form": null,
+      "region_host": null,
+      "region_u0": null,
+      "region_u1": null,
+      "region_v0": null,
+      "region_v1": null,
       "right": [
         1.0,
         0.0,
@@ -75,6 +81,12 @@
       "origin_x_source_ref": null,
       "origin_y_source_ref": null,
       "origin_z_source_ref": null,
+      "region_form": null,
+      "region_host": null,
+      "region_u0": null,
+      "region_u1": null,
+      "region_v0": null,
+      "region_v1": null,
       "right": [
         1.0,
         0.0,

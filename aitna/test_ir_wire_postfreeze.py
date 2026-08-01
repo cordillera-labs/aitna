@@ -59,6 +59,15 @@ ASSETS = [
         "aitna/eval/programs/anchor_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__anchor_probe.aitna",
     ),
+    # Region-carrying Surface ports (wire 2.2, seating plan §F.0): two restricted
+    # regions (through a named `surface` and through the inline selector), one
+    # full-face port (identity window 0,1,0,1), and the `@ center` frame CONTROL
+    # whose origin/axis/up/right must equal the region rows' centre frame while
+    # every region_* field stays null.
+    (
+        "aitna/eval/programs/region_port_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__region_port_probe.aitna",
+    ),
     # C3 joint layer: hinge on an axis anchor (pivot/axis/dof_kind/domain/cyclic),
     # slide with a ratio driver (fraction→distance rest, drivers map), travel on
     # an arc path (f64 trig — gated SEPARATELY for the trig-ULP stop-condition).

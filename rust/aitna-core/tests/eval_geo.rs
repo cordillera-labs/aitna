@@ -475,6 +475,26 @@ fn anchor_probe_provenance_matches_postfreeze_golden_byte_exact() {
     }
 }
 
+/// Wire 2.2 region ports (seating plan §F.0): `region_port_probe` — a
+/// Surface-valued anchor emits `kind:"region"` with the chart window
+/// (`region_u0..region_v1` in ROOT chart coords, full face = 0,1,0,1), the
+/// host part (`region_host`, resolved through a named `surface` and through
+/// the inline `on` clause), and the region's CENTRE frame on
+/// `origin/axis/up/right` (subsumption). The `@ center` control anchor stays
+/// `kind:"frame"` with every region_* field null.
+#[test]
+fn region_port_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__region_port_probe.aitna", "region_port_probe");
+}
+#[test]
+fn region_port_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__region_port_probe.aitna",
+        "region_port_probe",
+        "aitna/eval/programs/region_port_probe.aitna",
+    );
+}
+
 /// C3 strip_prov structural gate against the POST-FREEZE golden (the joint
 /// fixtures are post-freeze-only — the pre-freeze parser juxtaposes `0..tau
 /// rest: 0`). Validates joints/edges/drivers/owner structure sans provenance.

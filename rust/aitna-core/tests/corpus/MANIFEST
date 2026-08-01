@@ -205,6 +205,7 @@ eval__programs__reactor_lid.aitna ACCEPT
 eval__programs__reactor_lid_v2.aitna ACCEPT
 eval__programs__rect_rail_probe.aitna ACCEPT
 eval__programs__region_finish_probe.aitna ACCEPT
+eval__programs__region_port_probe.aitna ACCEPT
 eval__programs__relay_cabinet.aitna ACCEPT
 eval__programs__relay_mast_kit.aitna ACCEPT
 eval__programs__revolve_probe.aitna ACCEPT

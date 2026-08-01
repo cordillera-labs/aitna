@@ -248,6 +248,9 @@ struct Classifier<'a> {
     let_src: HashMap<&'a str, Value>,
     joint_src: HashMap<&'a str, Value>,
     anchor_kind: HashMap<&'a str, &'static str>,
+    /// `surface NAME = …` statement exprs — the region-anchor host resolver
+    /// (`ir.py::_surface_host_name`) follows a name through these.
+    surface_stmt: HashMap<&'a str, &'a Expr>,
 }
 
 impl<'a> Classifier<'a> {
@@ -258,6 +261,7 @@ impl<'a> Classifier<'a> {
         let mut let_src = HashMap::new();
         let mut joint_src = HashMap::new();
         let mut anchor_kind = HashMap::new();
+        let mut surface_stmt = HashMap::new();
         for st in body {
             match &st.kind {
                 StmtKind::Let { name, value, .. } => {
@@ -294,6 +298,13 @@ impl<'a> Classifier<'a> {
                         source_ref_value(src, source, st.span, "joint", name),
                     );
                 }
+                StmtKind::Named {
+                    tag: NamedTag::Surface,
+                    name,
+                    value,
+                } => {
+                    surface_stmt.insert(name.as_str(), value);
+                }
                 _ => {}
             }
         }
@@ -304,6 +315,35 @@ impl<'a> Classifier<'a> {
             let_src,
             joint_src,
             anchor_kind,
+            surface_stmt,
+        }
+    }
+
+    /// `ir.py::_surface_host_name`: the PART whose chart a Surface-valued anchor
+    /// lives on, read off the selector AST — descend `@` restrictions, resolve
+    /// names through `let` and `surface` statements, land on the `on` clause's
+    /// host name. `None` when the host is not a named part.
+    fn surface_host_name(&self, expr: &Expr, seen: &mut Vec<String>) -> Option<String> {
+        match &expr.kind {
+            ExprKind::At(base, _) => self.surface_host_name(base, seen),
+            ExprKind::Name(id) => {
+                if seen.iter().any(|s| s == id) {
+                    return None;
+                }
+                seen.push(id.clone());
+                if self.part_src.contains_key(id.as_str()) {
+                    return Some(id.clone());
+                }
+                let st = self
+                    .surface_stmt
+                    .get(id.as_str())
+                    .or_else(|| self.let_stmt.get(id.as_str()))?;
+                self.surface_host_name(st, seen)
+            }
+            ExprKind::Clause { word, arg, .. } if word == "on" => {
+                self.surface_host_name(arg, seen)
+            }
+            _ => None,
         }
     }
 
@@ -2230,7 +2270,6 @@ fn compile_anchor<'a>(
     source: Option<&str>,
     env: &mut Env,
 ) -> Result<AnchorNode, String> {
-    let geom = eval_anchor(value, env)?;
     let stmt_ref = source_ref_value(src, source, span, "anchor", name);
     let null3 = || [Value::Null, Value::Null, Value::Null];
 
@@ -2276,6 +2315,67 @@ fn compile_anchor<'a>(
     put("axis_end_z_source_ref", aez);
     put("source_ref", stmt_ref);
 
+    // A Surface-valued anchor is a REGION port (wire 2.2, `ir.py`'s
+    // `G.SurfaceSel | G.SubSurf` arm): the node carries the chart window and
+    // its centre frame (subsumption — frame consumers read it unchanged). The
+    // dispatch is on the EVALUATED value, exactly like the reference; the
+    // constructor heads keep the `eval_anchor` fast path below. An uncharted
+    // surface errs here, and the caller drops the anchor — the reference emits
+    // no node for it either.
+    let geom = match call_head_name(value) {
+        Some("point") | Some("axis") | Some("frame") | Some("pivot") => {
+            eval_anchor(value, env)?
+        }
+        _ => match env.eval(value)? {
+            Val::Geo(g)
+                if matches!(*g, Geo::SurfaceSel { .. } | Geo::SubSurf { .. }) =>
+            {
+                let ch = chart::surface_chart(&g);
+                if !ch.charted {
+                    return Err(format!(
+                        "anchor '{name}': surface is not charted — {}",
+                        ch.reason
+                    ));
+                }
+                let (o, nrm, tu, tv) = ch.sample(0.5, 0.5);
+                let (u0, u1, v0, v1) = region_window(&g);
+                return Ok(AnchorNode {
+                    id: name.to_string(),
+                    kind: "region".into(),
+                    origin: o.to_vec(),
+                    axis: Some(nrm.to_vec()),
+                    up: Some(tv.to_vec()),
+                    right: Some(tu.to_vec()),
+                    region_form: Some("subsurf".into()),
+                    region_host: cls.surface_host_name(value, &mut Vec::new()),
+                    region_u0: Some(u0),
+                    region_u1: Some(u1),
+                    region_v0: Some(v0),
+                    region_v1: Some(v1),
+                    extra,
+                });
+            }
+            // The reference dispatches on the `("frame", o, n, up, right)`
+            // 5-tuple shape (`ir.py:579`); everything else is a bare 3-vector
+            // point. This mirrors `eval_anchor`'s own fallback arm, inlined so
+            // the expression is evaluated exactly once.
+            Val::Frame {
+                origin,
+                normal,
+                up,
+                right,
+            } => AnchorGeom::Frame {
+                origin,
+                normal,
+                up,
+                right,
+            },
+            Val::Vec(t) if t.len() == 3 => AnchorGeom::Point([t[0], t[1], t[2]]),
+            Val::Num(n) => AnchorGeom::Point([n, n, n]),
+            other => return Err(format!("anchor value is not a point or frame: {other:?}")),
+        },
+    };
+
     let node = match geom {
         AnchorGeom::Point(o) => AnchorNode {
             id: name.to_string(),
@@ -2284,6 +2384,12 @@ fn compile_anchor<'a>(
             axis: None,
             up: None,
             right: None,
+            region_form: None,
+            region_host: None,
+            region_u0: None,
+            region_u1: None,
+            region_v0: None,
+            region_v1: None,
             extra,
         },
         AnchorGeom::Axis { origin, dir } => AnchorNode {
@@ -2293,6 +2399,12 @@ fn compile_anchor<'a>(
             axis: Some(dir.to_vec()),
             up: None,
             right: None,
+            region_form: None,
+            region_host: None,
+            region_u0: None,
+            region_u1: None,
+            region_v0: None,
+            region_v1: None,
             extra,
         },
         AnchorGeom::Frame {
@@ -2307,10 +2419,34 @@ fn compile_anchor<'a>(
             axis: Some(normal.to_vec()),
             up: Some(up.to_vec()),
             right: Some(right.to_vec()),
+            region_form: None,
+            region_host: None,
+            region_u0: None,
+            region_u1: None,
+            region_v0: None,
+            region_v1: None,
             extra,
         },
     };
     Ok(node)
+}
+
+/// `ir.py::_region_window`: the (u0, u1, v0, v1) chart window of a (possibly
+/// nested) `SubSurf` in the ROOT surface's chart coordinates; a bare Surface is
+/// the identity window.
+fn region_window(g: &Geo) -> (f64, f64, f64, f64) {
+    if let Geo::SubSurf { base: Some(b), u0, u1, v0, v1 } = g {
+        let (bu0, bu1, bv0, bv1) = region_window(b);
+        let (du, dv) = (bu1 - bu0, bv1 - bv0);
+        (
+            bu0 + du * u0,
+            bu0 + du * u1,
+            bv0 + dv * v0,
+            bv0 + dv * v1,
+        )
+    } else {
+        (0.0, 1.0, 0.0, 1.0)
+    }
 }
 
 /// Evaluate an anchor constructor to its geometry (`ir.py` calls `env.eval`; the
