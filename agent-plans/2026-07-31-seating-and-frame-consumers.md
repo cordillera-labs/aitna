@@ -248,6 +248,12 @@ the footprint, a decal needs its UV footprint, and mounting on the mark needs a
 chart over a non-rectangular domain. That last one is the only genuinely new
 question.
 
+**§A0.11 splits that per-consumer work, and one consumer is ready now.** A surface
+ANCHOR needs only the boundary curve, which §A0.8 says each refused primitive
+already implies — so the gate at `checker.py:494` refuses a port for reasons that
+belong to relief and decal. The last sentence above is also retired: §A0.8
+dissolved the non-rectangular-chart question.
+
 **`@` is overloaded three ways, not two** (§A0.6 covers the first two):
 
 1. `base` is `Surface`, point coord → PROJECTION to `Frame`
@@ -534,6 +540,94 @@ Independent of §G's steps, and each is falsifiable on its own.
    ε. Corpus measurement — it can reclassify a chart, so it moves geometry.
 4. Lift the facets to the `SURFACE` type and move the four `E-CAP` gates to the
    checker, leaving an eval-time fallback for a computed profile.
+
+#### A0.11 The 2-D primitive vocabulary IS the surface-anchor constructor
+
+**Raised by Alex, 2026-08-01: the way a primitive is declared in chart space is
+also how a non-rectangular surface anchor is spelled.** A circular port is
+`disc(r) on S`. This must work, and §A0.8 already says why it can: each of these
+primitives implies a closed boundary curve, and a region IS its boundary.
+
+##### Measured 2026-08-01 — half of it already works
+
+Every row is `anchor port = <prim> on top`, with `top` a planar face:
+
+| spelling | checker |
+|---|---|
+| `disc(0.02) on top` | **VALID** |
+| `quad(0.03, 0.02) on top` | **VALID** |
+| `ngon(6, 0.02) on top` | `E-CAP` |
+| `annulus(0.01, 0.02) on top` | `E-CAP` |
+| `sector(0.02, 0, 1.2) on top` | `E-CAP` |
+| `polygon([…]) on top` | `E-CAP` |
+
+So a Surface-valued anchor built from a 2-D primitive already type-checks for two
+of the six, and §A0.5's `Anchor(T)` needs no new syntax to hold it — `disc(0.02)
+on top` types as `T(SURFACE, ONESIDED, CHARTED)` and the anchor wraps what it
+names.
+
+##### The gate is on the producer, and it is scoped to the wrong consumer
+
+`checker.py:494`, in `_inf_charted_embed`. That function types the EXPRESSION
+`<prim> on <face>`, so its vocabulary restriction fires whatever consumes the
+result — including an `anchor` declaration, where the error text reads:
+
+> `` `ngon … on <face>` — charted marks take a `disc` or `quad` profile for now ``
+
+The author wrote an anchor. The restriction is justified by the relief and decal
+consumers — §A0.7 states it as per-consumer work: "relief extrudes the footprint,
+a decal needs its UV footprint". **A port needs neither.** It needs the boundary
+curve and nothing else, which §A0.8.3 already says each refused primitive implies.
+
+So the port consumer unblocks BEFORE relief and decal do, and it unblocks by
+moving the gate rather than by doing their work. The gate belongs on the consumer.
+
+##### The docstring's consumer list is stale — measured
+
+`_inf_charted_embed`'s docstring says the value "is NOT a free operand
+(booleans/attach/transforms refuse it)". Two counter-examples, both measured
+2026-08-01 and both VALID with no diagnostic:
+
+```
+anchor port = disc(0.02) on top            -- an anchor consumes it
+attach post to:spot at:(0.5, 0.5)          -- `attach` consumes it
+```
+
+§A0.7 recorded the second already. The first is new. The claim was true of an
+earlier consumer set and no longer describes the checker, so fix the docstring
+with the gate — a stale scope comment is what let the mark restriction reach a
+port unnoticed.
+
+##### What it buys §D directly
+
+§D.1's W1 works through the rivet case: mounting a small sphere on a large one is
+well behaved only once the author "names a cap on the small sphere" so `∂F` is its
+rim. A `disc` port says that in one term, on the seating side, in the vocabulary
+the author already uses for marks. `∂ port` is a circle, and §D.1 maximises `g`
+over it with no special case.
+
+##### GATED on the coordinate-system question, and this is the widening §A0.7 warns about
+
+§A0.7 says: "**Settle the coordinate system before widening the vocabulary**,
+because widening commits more primitives to the world-units spelling." This Part
+is exactly that widening. `disc(0.02) on top` is a `Distance`; `top @ (0.2..0.8,
+…)` is a `Ratio`; nothing in either spelling says which. Committing four more
+primitives to the world-units form before that is settled multiplies the surface
+the answer has to cover.
+
+So `agent-plans/2026-07-29-numeric-sorts.md` Part 4 gates this Part. It does NOT
+gate moving the gate to the consumer, which changes no spelling.
+
+##### Work
+
+1. **Move the vocabulary gate from `_inf_charted_embed` to the mark consumers**,
+   and correct the docstring's consumer list. No spelling changes, and the two
+   currently-legal primitives keep their behaviour — so the corpus cannot move,
+   and that is the measurement.
+2. **Then** widen to `ngon` / `annulus` / `sector` / `polygon` for the port
+   consumer, once the coordinate system is settled.
+3. Relief and decal widen separately, on their own evidence — each needs the work
+   §A0.7 names, not this Part's.
 
 ---
 
