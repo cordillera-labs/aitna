@@ -1046,3 +1046,56 @@ consumer discards.
 
 Author-facing syntax does not change. The wire does, so the goldens move for the
 110 axis anchors in the corpus's 273 — a reviewed contract diff, not a regold.
+
+## Numeric sorts are LOAD-BEARING; a bare `Scalar` is read by context (RATIFIED 2026-07-31)
+
+**Ratified (Alex): the sorts should become load-bearing.** A consumer reads the
+numeric kind of what it is given and behaves accordingly, rather than calling
+`float()` and discarding it.
+
+**A bare `Scalar` stays context-polymorphic (Alex).** Load-bearing does NOT mean
+every literal must be tagged. The rule is:
+
+- an untagged `Scalar` is interpreted by the SLOT — distance or ratio as that slot
+  requires;
+- a TAGGED kind that contradicts the slot is `E-SORT`;
+- an untagged literal in a slot with a preferred spelling gets the improvement-tier
+  nudge, not an error.
+
+Measured 2026-07-31 on charted `at:`, which already implements it:
+
+| `at:` component | result |
+|---|---|
+| `0.5` — bare Scalar | `I-RATIO` — a nudge |
+| `w` where `w: distance` | `E-SORT` |
+| `w * 0.5` | `E-SORT` — the tag survives arithmetic |
+| `w + w` | `E-SORT` — likewise |
+| `w / w` | clean — `Distance / Distance → Ratio`, which is what the slot wants |
+
+**The arithmetic prerequisite is already met**, contrary to a stale line in
+`agent-plans/2026-07-29-numeric-sorts.md` Part 3 that still reads "binary
+arithmetic ALWAYS ERASES to Scalar". `_inf_Bin` calls
+`_units.kind_join(e.op, lt.sort, rt.sort)` (`checker.py:4621`), ported at
+`rust/aitna-core/src/units.rs:43`, and `kind_join` makes `Scalar` the identity
+element — `Scalar * X → X`, `Scalar + X → X` — which is precisely what keeps an
+untagged literal polymorphic while a tagged value carries its meaning through an
+expression. Fix that stale line when the plan is next touched.
+
+**What this settles.** Two places where a `Distance` and a `Ratio` sit unmarked in
+one call now have an answer:
+
+1. Charted `radius:` is a world distance and `at:` is a chart fraction, with
+   nothing in the source saying so (`_chart_layout_raw` divides by `ch.E_u`/`E_v`).
+   `radius: 30%` parses today and means exactly `0.30`, because every consumer
+   reads through `float()`. Under this decision the sort decides the coordinate
+   system.
+2. The two region forms (`agent-plans/2026-07-31-seating-and-frame-consumers.md`
+   §A0.7) — `top @ (0.2..0.8, 0.2..0.8)` in chart coordinates versus
+   `(quad(0.2, 0.1) on top) @ (0.5, 0.5)` in world units — become one region
+   concept whose extent may be given in either system, with the sort saying which.
+
+**Scope note.** The consumers, not the checker, are the work: the checker already
+infers and propagates these kinds. Each `float(...)` on a sorted slot is a site
+that must read the kind instead. Land it slot by slot with a corpus measurement
+per slot, since a slot that starts honouring `Ratio` changes geometry for any
+asset that passed a fraction expecting world units.
