@@ -281,6 +281,90 @@ Reading 3 is why a mark cannot be sub-restricted. Whether that refusal is right
 once marks are full regions is an open question — a sub-rect of a disc-shaped
 region is well defined.
 
+### A0.8 Non-rectangular chart regions — a region is its boundary
+
+**Ratified (Alex, 2026-07-31): support non-rectangular chart regions.** Every
+chart in the language has a rectangular `(u, v)` domain today, which is why
+`ChartedMark.kind` stops at `disc | quad` (§A0.7), why a mark cannot be
+sub-restricted (§F.6), and why `territory` is blocked (§F.8).
+
+The sphere is the case that looks hard. It is two separate problems, and they have
+different answers.
+
+#### A0.8.1 Metric distortion — tier by the chart's first fundamental form
+
+Chart-space distance is surface distance only when the chart is isometric. Each
+chart's first fundamental form is closed-form:
+
+| chart | `ds²` | consequence |
+|---|---|---|
+| `planar` | `du² + dv²` | Euclidean — chart geometry IS surface geometry |
+| `cylindrical` (R) | `R² du² + dv²` | developable; unrolls isometrically |
+| `conical` | linear in the axial parameter | developable |
+| sweep / ribbon | arc-length tables (`aitna/bpy/chart.py`) | near-Euclidean by construction |
+| `spherical` (R) | `R² cos²v · du² + R² dv²` | NOT developable — `du` shrinks toward the poles |
+| general `revolve`, profile `(r(t), z(t))` | `r(t)² dθ² + (r'² + z'²) dt²` | not developable; geodesics need an ODE |
+
+Three tiers follow from the geometry rather than from a choice:
+
+1. **Developable** (plane, cylinder, cone, ribbon) — chart-space Euclidean IS
+   surface distance after unrolling. Exact, no new mathematics.
+2. **Sphere** — not developable, but geodesics are GREAT CIRCLES, so geodesic
+   distance is closed-form,
+   `d = R·arccos(sin v₁ sin v₂ + cos v₁ cos v₂ cos Δu)`,
+   and a spherical Voronoi diagram is an exact construction whose cells are
+   bounded by great-circle arcs. Still byte-exact; it needs spherical routines
+   rather than planar ones.
+3. **General surface of revolution** — Clairaut's relation gives a conserved
+   quantity along a geodesic (`r·sin θ = const`), but the path itself is a
+   generally non-elementary integral. This is where closed form stops and §D.4's
+   determinism constraint bites: a numerically solved geodesic makes the result a
+   function of solver tolerance rather than of the source.
+
+**So the sphere is not the hard case.** The general revolve is, and it is the same
+boundary §D.4 already draws for the seating-depth law — the two share one rule.
+
+#### A0.8.2 The coordinate singularity, and the representation it forces
+
+A spherical chart's `u` wraps, and at `v = ±90°` it is undefined: a `Δu` there has
+zero length. **Any region described as a `(u, v)` predicate inherits that**, so a
+cell containing a pole, or straddling the seam, has a degenerate description even
+when the region itself is perfectly well behaved.
+
+> **A non-rectangular chart region is defined by its closed boundary `Path` on the
+> host surface, not by a `(u, v)` predicate.**
+
+Three things fall out:
+
+1. **The singularity stops mattering.** A boundary is intrinsic — a closed curve on
+   the surface — and a pole is an ordinary point on it.
+2. **`∂F` comes for free.** That is exactly what §D's seating law reads and what
+   question 0 has been chasing. `let rim: Path = ∂ spot` already type-checks.
+3. **The vocabulary unifies.** `disc`, `quad`, `ngon`, `polygon` and a Voronoi cell
+   stop being five kinds and become one thing — a region bounded by a closed `Path`
+   on the surface — differing only in which curve their constructor produces.
+
+It also sits correctly in this Part: a region is dimension 2, its boundary is the
+dimension-1 value §A0.3 already assigns it, and the boundary is where every
+consumer needing extent actually reads.
+
+#### A0.8.3 What this closes
+
+- **§F.7** (what `(u, v)` means over a non-rectangular domain) — answered: nothing
+  has to. The region is its boundary; `(u, v)` remains the chart's own coordinates.
+- **§F.6** (may a mark be sub-restricted) — yes, once a mark is a boundary-defined
+  region: intersecting two regions is an operation on boundaries.
+- **§F.8** (`territory`) — unblocked. A Voronoi cell is a region bounded by a closed
+  curve, exact on developable charts and on the sphere.
+- **§A0.7's vocabulary gap** — `ngon`/`annulus`/`sector`/`polygon` as marks need no
+  new mechanism, only the boundary curve each already implies.
+
+**One question remains, and it is a determinism question, not a geometry one:**
+on a general doubly-curved revolve, are numerically solved geodesics acceptable,
+or is the region refused there? Answer it once for both this Part and §D.4.
+
+---
+
 ---
 
 ## A. Marks consume a Surface. They are not frame consumers.
@@ -583,6 +667,18 @@ either interpenetrate or they do not, and the depth is a number.
    mints several attachments, which has rig consequences that `place` does not.
 
 ---
+
+6. **May a mark be sub-restricted? — ANSWERED by §A0.8: yes.** `@` on a `Charted`
+   base means "anchor this mark in its host chart" and refuses a range: "a charted
+   mark anchors at a POINT … not a range (§3.9)". That was right when a mark was a
+   decal. Once a mark is a boundary-defined region, a sub-rect of a disc-shaped
+   region is well defined, and intersecting two regions is an operation on
+   boundaries. The refusal does not survive.
+
+7. **What does `(u, v)` mean over a non-rectangular domain? — DISSOLVED by §A0.8.**
+   Nothing has to answer it. A region is defined by its closed boundary `Path` on
+   the host surface, not by a `(u, v)` predicate, so `(u, v)` stays the chart's own
+   coordinates and the region never needs its own.
 
 8. **`territory` — a named Voronoi partition of a chart (PROPOSED, Alex 2026-07-31).**
    Partition a host surface into one cell per seed and let a consumer map over the
