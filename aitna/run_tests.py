@@ -966,6 +966,23 @@ asset = shape {
 }
 """)
 
+NEG["E-ARG place refuses an `on S` clause"] = ("E-ARG", """
+asset = shape {
+  part slab = box (-1,-1,-0.12) (1,1,0.12)
+  surface top = planar on slab normal:(0,0,1)
+  part frames = ring count:4 radius:0.05
+  part studs = place (frames) on top of { cyl 0.01 0.02 }
+}
+""")
+
+NEG["E-ARG map refuses an `on S` clause"] = ("E-ARG", """
+asset = shape {
+  part slab = box (-1,-1,-0.12) (1,1,0.12)
+  surface top = planar on slab normal:(0,0,1)
+  part cyls = map count:4 on top of { cyl 0.01 0.02 }
+}
+""")
+
 POS["materials_sugar_and_default"] = """
 asset = shape {
   part body = cube 1

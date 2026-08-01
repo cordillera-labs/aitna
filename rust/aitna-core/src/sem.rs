@@ -3851,6 +3851,72 @@ impl Sem {
         }
     }
 
+    /// Ported diagnostics from `_distributed_mark_type` (checker.py 521) — a
+    /// `grid`/`linear`/`ring`/`radial` … `on S of { <profile> }` distribution
+    /// classifies its FIRST `of`-entry: a legible flat profile (a `disc`/`quad`
+    /// or one of their aliases) marks this as a distributed charted mark, and
+    /// every entry is then checked for the two things such a mark refuses. An
+    /// opaque or non-flat-surface first entry defers silently to the normal
+    /// combinator path (a rigid seat bank), matching the reference's `return None`.
+    ///
+    /// DIAGNOSTICS ONLY — this is parity debt (seating plan §G step 2): `sem.rs`
+    /// has no distributed-mark `Surface` type yet, so unlike the Python original
+    /// this does not change what the caller returns.
+    fn check_distributed_mark_diagnostics(&mut self, clauses: &[(String, Expr)]) {
+        if Self::clause(clauses, "on").is_none() {
+            return;
+        }
+        let Some(of_arg) = Self::clause(clauses, "of") else {
+            return;
+        };
+        let bodies: Vec<&Expr> = match &of_arg.kind {
+            // A closure body WITH locals is `A.Block` in the reference, not
+            // `A.Call` — `isinstance(first, A.Call)` is False, so `head0` is
+            // `None` and the reference defers (not a mark distribution). Match
+            // that: only a locals-free body (`Block.result` alone) classifies.
+            ExprKind::Closure { body, .. } => {
+                if !body.locals.is_empty() {
+                    return;
+                }
+                vec![body.result.as_ref()]
+            }
+            ExprKind::List(items) => {
+                if items.is_empty() {
+                    return;
+                }
+                items.iter().collect()
+            }
+            _ => return,
+        };
+        let head0 = ref_call_head(bodies[0]).and_then(resolve_flat_prim_kind);
+        if head0.is_none() {
+            return;
+        }
+        for body in &bodies {
+            if body_has_on_clause(body) {
+                self.err(
+                    "E-CAP",
+                    "a mark inside `<layout> on S of {…}` already has its own \
+                     `on <face>` — drop it; the layout hosts it in S's chart \
+                     (§3.9)"
+                        .into(),
+                );
+                continue;
+            }
+            let head = ref_call_head(body).and_then(resolve_flat_prim_kind);
+            if !matches!(head, Some("disc") | Some("quad")) {
+                let shown = head.unwrap_or("None");
+                self.err(
+                    "E-CAP",
+                    format!(
+                        "a distributed charted mark takes `disc`/`quad` profiles \
+                         for now (an {shown} mark is a planned extension) (§3.9)"
+                    ),
+                );
+            }
+        }
+    }
+
     /// The head word of a mount host for the holed-flat check: the host's own head
     /// (`annulus(…)`), resolved through ONE `let`/`surface` binding hop for a bare
     /// Name (checker.py 454-458). `None` if it is not a headed call.
@@ -7732,10 +7798,45 @@ impl Sem {
                         );
                     }
                 }
+                // `place` poses its FrameSet argument (`pos[0]`) — the chart that
+                // made those frames is already gone (§A, `_chart_frames` discards
+                // it), so an `on` clause is accepted by the grammar and read by
+                // nothing. Refuse it loudly (checker.py ~6037).
+                if h == "place" && Self::clause(clauses, "on").is_some() {
+                    self.err(
+                        "E-ARG",
+                        "`place … on S` is accepted but never read — `place` poses \
+                         its FrameSet argument, and the `on` clause does not reach \
+                         it. Lay out directly on the surface instead: \
+                         `ring`/`grid`/`radial`/`linear` … `on S of { … }` (§3.8)"
+                            .into(),
+                    );
+                }
+                // `map` binds a value per index, not a chart coordinate — it has
+                // no chart layout to define, so an `on` clause is refused BEFORE
+                // `check_mount_host` runs (checker.py ~5990).
+                if h == "map" && Self::clause(clauses, "on").is_some() {
+                    self.err(
+                        "E-ARG",
+                        "`map … on S` is refused — `map` binds a value per index, \
+                         not a chart coordinate, so it has no chart layout to \
+                         define and the `on` clause is never read. Lay out \
+                         directly on the surface instead: \
+                         `ring`/`grid`/`radial`/`linear` … `on S of { … }` (§3.8)"
+                            .into(),
+                    );
+                }
                 self.infer_call_args(pos, named, clauses, &[]);
-                // `radial`/`grid`/`linear`/`map … on S` mount on a chartable
-                // Surface (checker.py 5583); `place`/`chain`/`connect` do not gate.
-                if matches!(h, "radial" | "grid" | "linear" | "map") {
+                // `radial`/`grid`/`linear … on S` mount on a chartable Surface
+                // (checker.py 5583); `place`/`chain`/`connect` do not gate, and
+                // `map` no longer does either — its `on` is refused above instead
+                // of validated.
+                if matches!(h, "radial" | "grid" | "linear") {
+                    // Ported diagnostics from `_distributed_mark_type` (checker.py
+                    // 521) — the two E-CAPs a distributed charted mark's `of`-body
+                    // can trip. Parity debt (seating plan §G step 2): DIAGNOSTICS
+                    // only, the return type below is unchanged.
+                    self.check_distributed_mark_diagnostics(clauses);
                     self.check_mount_host(named, clauses);
                 }
                 // I-UNIFORM (checker.py 5406): `map` is the per-instance (non-uniform)
@@ -7768,6 +7869,9 @@ impl Sem {
             }
             "ring" => {
                 self.infer_call_args(pos, named, clauses, &[]);
+                // Ported diagnostics from `_distributed_mark_type` (checker.py
+                // 521) — see the identical call in the `radial|grid|linear` arm.
+                self.check_distributed_mark_diagnostics(clauses);
                 self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if Self::clause(clauses, "of").is_some() {
                     group_of(Type::new(ANY), &[UNIFORM])
@@ -10282,6 +10386,44 @@ fn ref_call_head(e: &Expr) -> Option<&str> {
     }
 }
 
+/// `vocab.prim_kind` (`vocab.py:207`), restricted to what
+/// `check_distributed_mark_diagnostics` needs: the flat `SURFACE_PRIM_KINDS`
+/// (`disc`/`quad`/`ngon`/`polygon`/`annulus`/`sector`, `vocab.py:218`) plus their
+/// head aliases (`PRIM_HEAD_ALIASES`, `vocab.py:186`: `circle`→`disc`,
+/// `rect`/`square`/`plane`→`quad`). `None` for any other head, matching
+/// `prim_kind`'s `None` for a head outside `PRIM_TRAITS`.
+fn resolve_flat_prim_kind(head: &str) -> Option<&'static str> {
+    match head {
+        "circle" => Some("disc"),
+        "rect" | "square" | "plane" => Some("quad"),
+        "disc" => Some("disc"),
+        "quad" => Some("quad"),
+        "ngon" => Some("ngon"),
+        "polygon" => Some("polygon"),
+        "annulus" => Some("annulus"),
+        "sector" => Some("sector"),
+        _ => None,
+    }
+}
+
+/// Does a distributed-mark `of`-body carry its own `on <face>` clause
+/// (checker.py 521's `"on" in body.clause_expr` check)? A body is a `Clause`
+/// chain down to its base `Call`/`Name`; `on` may appear anywhere in that chain.
+fn body_has_on_clause(e: &Expr) -> bool {
+    let mut cur = e;
+    loop {
+        match &cur.kind {
+            ExprKind::Clause { word, head, .. } => {
+                if word == "on" {
+                    return true;
+                }
+                cur = head;
+            }
+            _ => return false,
+        }
+    }
+}
+
 /// `checker._taints_replication` — does a tainted value flow through a replication
 /// combinator (`_REPL_HEADS`) in any `let`/`part` value? Faithful to the reference
 /// `_walk_calls` + `_refs_any(call, …)`, which tests each REPL-headed call's WHOLE
@@ -11372,6 +11514,70 @@ mod tests {
             "}\n"
         ));
         assert!(cs.is_empty(), "expected clean, got {cs:?}");
+    }
+
+    #[test]
+    fn place_on_s_is_refused() {
+        // Seating plan §G step 1: `place` poses its FrameSet argument — the chart
+        // that made those frames is already gone, so an `on` clause is accepted
+        // by the grammar and read by nothing. Refuse it (E-ARG).
+        let cs = codes(concat!(
+            "asset = shape {\n",
+            "  part slab = box((-1,-1,-0.12), (1,1,0.12))\n",
+            "  surface top = planar(normal:(0,0,1)) on slab\n",
+            "  part frames = ring(count:4, radius:0.05)\n",
+            "  part studs = place(frames) on top of { cyl(0.01, 0.02) }\n",
+            "}\n"
+        ));
+        assert!(cs.contains(&"E-ARG"), "expected E-ARG, got {cs:?}");
+    }
+
+    #[test]
+    fn map_on_s_is_refused() {
+        // Seating plan §G step 2: `map` binds a value per index, not a chart
+        // coordinate — it has no chart layout to define. `E-ARG`, gated BEFORE
+        // `check_mount_host` (RATIFIED 2026-08-01, replacing the first draft that
+        // would have typed this as a distributed mark the evaluator can't honor).
+        let cs = codes(concat!(
+            "asset = shape {\n",
+            "  part slab = box((-1,-1,-0.12), (1,1,0.12))\n",
+            "  surface top = planar(normal:(0,0,1)) on slab\n",
+            "  part cyls = map(4) on top of { cyl(0.01, 0.02) }\n",
+            "}\n"
+        ));
+        assert!(cs.contains(&"E-ARG"), "expected E-ARG, got {cs:?}");
+    }
+
+    #[test]
+    fn distributed_mark_non_disc_quad_profile_is_capped() {
+        // Rust-parity port of `_distributed_mark_type`'s first E-CAP
+        // (checker.py 521) — a `<layout> on S of { <profile> }` distribution
+        // whose profile is a legible non-disc/quad prim (an `ngon`) is capped,
+        // not silently mis-typed as a rigid seat bank.
+        let cs = codes(concat!(
+            "asset = shape {\n",
+            "  part slab = box((-1,-1,-0.1), (1,1,0.1))\n",
+            "  surface top = planar(normal:(0,0,1)) on slab\n",
+            "  surface studs = grid(rows:2, cols:3, gap:0.3) on top of { ngon(6, 0.1) }\n",
+            "}\n"
+        ));
+        assert!(cs.contains(&"E-CAP"), "expected E-CAP, got {cs:?}");
+    }
+
+    #[test]
+    fn distributed_mark_nested_on_is_capped() {
+        // Rust-parity port of `_distributed_mark_type`'s second E-CAP
+        // (checker.py 521) — a mark inside a `<layout> on S of {…}` distribution
+        // must not carry its own `on <face>`; the layout already hosts it.
+        let cs = codes(concat!(
+            "asset = shape {\n",
+            "  part slab = box((-1,-1,-0.1), (1,1,0.1))\n",
+            "  surface top  = planar(normal:(0,0,1)) on slab\n",
+            "  surface side = planar(normal:(0,1,0)) on slab\n",
+            "  surface studs = grid(rows:2, cols:3, gap:0.3) on top of { disc(0.1) on side }\n",
+            "}\n"
+        ));
+        assert!(cs.contains(&"E-CAP"), "expected E-CAP, got {cs:?}");
     }
 
     #[test]

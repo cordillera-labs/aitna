@@ -183,6 +183,24 @@ BOUNDARY = [
     ("mount_grid_metric_on_conical",
      "s = shape {\n  part b = grid(gap:0.1) on (conical on cyl(1, 2)) of { cube(1) }\n}\n",
      "E-CAP"),
+    # `_distributed_mark_type`'s two E-CAPs (checker.py 521), ported to sem.rs
+    # with the seating plan's build step 2 (Rust-parity debt). A
+    # `<layout> on S of { <profile> }` distribution classifies by its FIRST
+    # `of`-entry: a legible flat profile is a distributed charted mark, and
+    # every entry is then checked. `ngon` is legible but not `disc`/`quad` →
+    # E-CAP (v1 marks take a `disc`/`quad` profile for now).
+    ("distributed_mark_non_disc_quad",
+     "s = shape {\n  surface m = grid(rows:2, cols:2) on "
+     "(planar(normal:(0,0,1)) on cube((1,1,1))) of { ngon(6, 0.1) }\n}\n",
+     "E-CAP"),
+    # A mark inside a `<layout> on S of {…}` distribution must not carry its own
+    # `on <face>` — the layout already hosts it in S's chart → E-CAP.
+    ("distributed_mark_nested_on",
+     "s = shape {\n  part b = cube((1,1,1))\n"
+     "  surface top  = planar(normal:(0,0,1)) on b\n"
+     "  surface side = planar(normal:(0,1,0)) on b\n"
+     "  surface m = grid(rows:2, cols:2) on top of { disc(0.1) on side }\n}\n",
+     "E-CAP"),
     # ---- finish / relief STATEMENT-validation family + charted-mark host gates ----
     # (`check_finish` / `check_relief` / `_inf_charted_embed`; surfaced by the
     # fuzz_sem finish/relief lever. Each was unported to sem.rs until 2026-07-24.)
@@ -339,6 +357,23 @@ BOUNDARY = [
     ("cap_at_enum", "d = cap(cyl(1,2), at:middle)\n", "E-ARG"),
     ("polyline_one_point", "d = polyline[(0,0,0)]\n", "E-ARG"),
     ("polyline_not_list", "d = polyline((0,0,0), (1,1,1))\n", "E-ARG"),
+    # Seating plan (agent-plans/2026-07-31-seating-and-frame-consumers.md) §G
+    # step 1: `place` poses its FrameSet argument (`pos[0]`) — the chart that
+    # made those frames is already gone, so an `on` clause is accepted by the
+    # grammar and read by nothing → E-ARG (checker.py ~6040).
+    ("place_on_s",
+     "s = shape {\n  let frames: FrameSet = ring(count:4, radius:0.05)\n"
+     "  part studs = place(frames) on (planar(normal:(0,0,1)) on cube((1,1,1))) "
+     "of { cube(0.1) }\n}\n",
+     "E-ARG"),
+    # Seating plan §G step 2 (RATIFIED 2026-08-01): `map` binds a value per
+    # index, not a chart coordinate — it has no chart layout to define, so an
+    # `on` clause is refused BEFORE the mark/mount checks run → E-ARG
+    # (checker.py ~5991).
+    ("map_on_s",
+     "s = shape {\n  part cyls = map(4) on "
+     "(planar(normal:(0,0,1)) on cube((1,1,1))) of { cube(0.1) }\n}\n",
+     "E-ARG"),
     # E-CALL (a non-callable binding applied to positional arguments). The GLUED
     # `a(2)` form parses under BOTH front ends; the corpus's own E-CALL
     # (`parts_drawer`'s `height-wall`) is a PRE-freeze unspaced-minus reparse the

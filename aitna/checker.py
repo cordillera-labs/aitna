@@ -5982,10 +5982,23 @@ class Checker:
         if h in ("radial", "grid", "linear", "map"):
             for p in e.pos: self.infer(p)
             self._infer_named_policy(e)   # + `facing:inward|outward` enum on a direct-surface mount
-            dm = self._distributed_mark_type(e)   # `<layout> on S of {disc/quad}` → a mark (§4)
-            if dm is not None:
-                return dm
-            self._check_mount(e)
+            # `map` binds a VALUE per index (§F.5/collections D6) — it has no chart
+            # layout to define, so an `on` clause is refused rather than typed as a
+            # distributed mark or a rigid seat bank. Gate BEFORE
+            # `_distributed_mark_type`/`_check_mount`: the evaluator never routes
+            # `map` through `_chart_frames`, so honoring `on` here would type a form
+            # the evaluator silently ignores (DECISIONS.md, "`map … on S` is refused").
+            if h == "map" and e.clause_expr.get("on") is not None:
+                self.err("E-ARG", "`map … on S` is refused — `map` binds a value "
+                         "per index, not a chart coordinate, so it has no chart "
+                         "layout to define and the `on` clause is never read. "
+                         "Lay out directly on the surface instead: "
+                         "`ring`/`grid`/`radial`/`linear` … `on S of { … }` (§3.8)", e)
+            else:
+                dm = self._distributed_mark_type(e)   # `<layout> on S of {disc/quad}` → a mark (§4)
+                if dm is not None:
+                    return dm
+                self._check_mount(e)
             elem = self._block_elem(e)
             # `map` is the per-instance (non-uniform) tier — if its closure ignores
             # the index, the copies are identical and a Uniform combinator is better.
@@ -6018,6 +6031,18 @@ class Checker:
             return T(FRAMESET)
         if h == "place":
             for p in e.pos: self.infer(p)
+            # `place` poses its FrameSet argument (`pos[0]`) — the chart that made
+            # those frames is already gone (§A, `_chart_frames` discards it), so an
+            # `on` clause is accepted by the grammar and read by nothing. Refuse it
+            # loudly rather than silently ignoring the host, matching the ratified
+            # refusal of bare `grid`'s `spread:` (a clause listed as legal that no
+            # code path consumes).
+            if e.clause_expr.get("on") is not None:
+                self.err("E-ARG", "`place … on S` is accepted but never read — "
+                         "`place` poses its FrameSet argument, and the `on` "
+                         "clause does not reach it. Lay out directly on the "
+                         "surface instead: `ring`/`grid`/`radial`/`linear` … "
+                         "`on S of { … }` (§3.8)", e)
             elem = self._block_elem(e)
             return group_of(elem, *((UNIFORM, RIGGED) if self._stamp_is_rigged(e) else (UNIFORM,)))
         if h == "chain":

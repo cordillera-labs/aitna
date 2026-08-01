@@ -365,6 +365,9 @@ linear    linear count:8 offset:(1,0,0) at:(0,0,1) of { rung }   (bare `at:` rec
             3-axis-point rule as grid/ring/radial; bare `spread:` refused — same reason as grid)
 ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
 place     place fs of { pod }  ·  place fs of { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
+            `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those
+            frames is already gone); an `on` clause is refused (E-ARG). Lay out directly on a
+            surface with `ring`/`grid`/`radial`/`linear … on S of { … }` instead.
 scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]   count:14 density:0.6 seed:3
             A STRUCTURED random arrangement of a real element (or a KIT — hashed pick per slot) on a face:
             `dist:` distribution — `jittered` (default: √count grid, jittered, density-culled — even & cheap),
@@ -385,6 +388,9 @@ map       THREE modes: `map count:n of { i: index -> … }` = n copies parameter
             = element-wise over a COLLECTION (closure gets each VALUE). `map (faces s) of { f: Surface -> f |>
             thicken t }` panels every face (add `normal:(0,0,1)` to map one face family); `map (group […]) of { s
             -> … }` transforms each member. (A FrameSet → use `place`, not `map`.)
+            `map` binds a VALUE per index — it has no chart layout to define, so an `on S`
+            clause is refused (E-ARG). Lay out directly on a surface with
+            `ring`/`grid`/`radial`/`linear … on S of { … }` instead.
 connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
 mirror    mirror axis:x of { wing }                    (reflected copies; plane through the origin)
           mirror normal:(1,1,0) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal

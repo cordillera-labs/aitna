@@ -26,6 +26,8 @@ charted_linear_3tuple_offset.aitna E-ARG
 combinator_bad_key.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
+distributed_mark_nested_on.aitna E-CAP
+distributed_mark_non_disc_quad.aitna E-CAP
 dof_units_railless_kind.aitna W-DOF-UNITS
 dof_units_undecidable.aitna W-DOF-UNITS
 ease_control_point_out_of_band.aitna W-EASE
@@ -41,6 +43,7 @@ frameset_part_ring.aitna W-FRAMESET-PART
 hinge_distance_dof.aitna E-DOF
 inset_size_3tuple.aitna E-ARG
 loft_topology_mismatch.aitna E-CAP
+map_on_s.aitna E-ARG
 mark_on_closed_shell.aitna E-CAP
 mark_on_nonsurface_host.aitna E-SORT
 mark_on_whole_solid.aitna E-SORT
@@ -60,6 +63,7 @@ path_part_circle_sibling.aitna W-PATH-PART
 path_part_polyline_generic.aitna W-PATH-PART
 path_part_rect_sibling.aitna W-PATH-PART
 pipe_op_positional.aitna E-ARG
+place_on_s.aitna E-ARG
 polygon_dropped_z.aitna E-POLYGON-FLAT
 polyline_not_list.aitna E-ARG
 polyline_one_point.aitna E-ARG

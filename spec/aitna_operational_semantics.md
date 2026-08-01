@@ -540,6 +540,13 @@ free**: a `Group{rig}` element poses through the chart frame (§5 rest pose), so
 pivots/axes map by `χ_S` — a button's slide-depress runs along `n̂` (depresses *into* the
 deck).
 
+**`place` and `map` refuse `on S` (`E-ARG`).** `C` in the rule above is `{grid, linear,
+ring, radial}` — the four heads that DEFINE a chart layout. `place` is the sole consumer
+of the `FrameSet` `C` produces; it poses that FrameSet's own frames and reads nothing
+else, so an `on S` clause on `place` is accepted by the grammar and read by no code path.
+`map` binds a value per index, not a chart coordinate, so it has no chart layout to
+define. Both cases are `E-ARG`, steering to `grid`/`linear`/`ring`/`radial … on S of {…}`.
+
 **`uv:chart` — the chart is also a TEXTURE parameterization** (§ appearance). `finish <region>
 with:<tex> uv:chart` bakes the region's OWN chart UVs onto its realized faces, so an image /
 procedural pattern rides the surface (geometry-following, seam-correct wrap on the periodic
