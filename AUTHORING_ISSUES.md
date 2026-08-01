@@ -1,4 +1,9 @@
-# Aitna — Author Feedback
+# Aitna — Authoring Issues
+
+> Renamed from `AUTHOR_FEEDBACK.md` (2026-08-01): these are issues FROM authors
+> TO the language designers — the old name read equally as guidance *for*
+> authors, and agents kept taking it that way. The `AF-n` entry ids are
+> historical and keep their prefix.
 
 A triage inbox for findings from **using** the language to author a real asset, as
 opposed to working on the implementation. Each entry is one problem hit in

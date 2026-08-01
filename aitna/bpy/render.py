@@ -2004,7 +2004,7 @@ def _logical_relations(sd):
                  so parts attached to a common host share a component.
 
     Also unions in two "rides on" edges `attach_parent` itself does not carry
-    (AF-2 in AUTHOR_FEEDBACK.md): a `let`-hosted attach target (`attach X
+    (AF-2 in AUTHORING_ISSUES.md): a `let`-hosted attach target (`attach X
     to:(planar on <let> …)`, resolved through the opaque wrapper to the part the
     `let`'s geometry lives in), and a surface-mounted stamping bank (`grid/ring/
     radial/linear/scatter … on S of {…}` bound as a part). `attach_parent`

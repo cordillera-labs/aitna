@@ -13,7 +13,7 @@ describe implementation detail an author does not need. Full detail is in the
 cited sections.
 
 If you cannot find an answer here that an author needs, that is a defect in this
-document — fix it here, or file it in `AUTHOR_FEEDBACK.md`.
+document — fix it here, or file it in `AUTHORING_ISSUES.md`.
 
 ### The algebra in one paragraph
 

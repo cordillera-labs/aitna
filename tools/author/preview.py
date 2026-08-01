@@ -1,4 +1,4 @@
-"""Render an .aitna file from an ARBITRARY view — prototype for AUTHOR_FEEDBACK AF-7.
+"""Render an .aitna file from an ARBITRARY view — prototype for AUTHORING_ISSUES AF-7.
 
 `render.py` fixes the camera on the +Y side (prefab forward), which shows the BACK
 of any asset deliberately modelled backwards — e.g. Reroute's pusher/laser/flamer,

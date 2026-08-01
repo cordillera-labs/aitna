@@ -726,7 +726,7 @@ already computes arc-lengths in `chart.py`) and never hands the author a scalar.
 | 1 | **Measured anchors/ratios** — `@ center`, `@ axis`, `@ t`, `@ (u,v)`, boundary handles | **already in the language, and the right answer.** Nothing to do but keep extending it (Part E's chart-path lift is exactly this) |
 | 2 | **Measured scalars in expressions** — `length(p)`, `bbox_min(part).z`, `volume(s)`, `area(f)`, `distance(a,b)` | **decline.** See below |
 | 3 | **Measured predicates** — `where bbox_min(part).z >= 0` at rest and under swept pose | stays parked (`DEFERRED.md` "Measured-geometry `where`"). This is *validation*, not authoring — a different axis, with its own advisory-vs-hard-fail call |
-| 4 | **Measured introspection** — "where did that actually land?" | **a TOOL, not a language feature.** `AUTHOR_FEEDBACK.md` AF-8 names this the *single most-repeated question when authoring with charts*, and its proposed fix is `aitna measure` (prototype committed at `tools/author/measure.py`: world bbox min/max/size per part, optionally at a posed param). Wanting to *inspect* a result is not wanting to *compute* with it |
+| 4 | **Measured introspection** — "where did that actually land?" | **a TOOL, not a language feature.** `AUTHORING_ISSUES.md` AF-8 names this the *single most-repeated question when authoring with charts*, and its proposed fix is `aitna measure` (prototype committed at `tools/author/measure.py`: world bbox min/max/size per part, optionally at a posed param). Wanting to *inspect* a result is not wanting to *compute* with it |
 
 ### Why tier 2 declines
 

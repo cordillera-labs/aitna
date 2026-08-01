@@ -1,4 +1,4 @@
-"""Print per-part WORLD bounding boxes — prototype for AUTHOR_FEEDBACK AF-8.
+"""Print per-part WORLD bounding boxes — prototype for AUTHORING_ISSUES AF-8.
 
 "Where did that actually land?" is the most-repeated question when authoring with
 `attach … to:(planar on H normal:n) at:(u,v)`, and there is currently no way to ask
