@@ -232,7 +232,9 @@ coordinate system its numbers are in. That is the same axis as the charted
 it is `agent-plans/2026-07-29-numeric-sorts.md` Part 4's question arriving here.
 
 **Settle the coordinate system before widening the vocabulary**, because widening
-commits more primitives to the world-units spelling.
+commits more primitives to the world-units spelling. **SETTLED by §A0.12 (Alex,
+2026-08-01): world units, and the `Ratio` form is refused** — so the widening in
+§A0.11 is unblocked.
 
 **The vocabulary is the real gap, and it is not a mechanism gap.** `ChartedMark.kind`
 is annotated `"disc" | "quad"`, and everything else is refused:
@@ -628,6 +630,117 @@ gate moving the gate to the consumer, which changes no spelling.
    consumer, once the coordinate system is settled.
 3. Relief and decal widen separately, on their own evidence — each needs the work
    §A0.7 names, not this Part's.
+
+#### A0.12 A chart-space primitive is in WORLD UNITS, and the ratio form is refused
+
+**Ratified (Alex, 2026-08-01).** This answers §A0.7's "settle the coordinate
+system before widening the vocabulary" for the primitive form, and so unblocks
+§A0.11's step 2.
+
+> `disc(0.02) on top` is in world units, because the language already has an
+> explicit marker for a ratio and this is not it.
+
+##### The marker exists and is normative
+
+`spec/GRAMMAR_SPEC.md:135` fixes it:
+
+```
+NUM       ([0-9]+ ('.' [0-9]+)? | '.' [0-9]+) '%'?  — the '%' is the GLUED
+          ratio suffix (20% = 0.2).
+```
+
+`%` glues to the final digit, a stray one is a lexical error (`:201`), and the
+suffix sorts the literal as `Ratio`. So "unmarked means world units" reads a
+distinction the grammar already draws. It is not a convention this Part invents,
+which is what makes it safe to rely on: an author who means a fraction has a way
+to say so, and did not use it.
+
+##### Why the ratio form is refused rather than defined
+
+`disc(20%) on top` requires the radius to be computed FROM `top`. The referent
+does not exist:
+
+- `top` is any mountable or chartable surface, so it has an arbitrary shape.
+- The closest generalised referent is something like the arc length of the longest
+  chord inside the chart domain — a generalised diameter.
+- That is non-intuitive, and on curved geometry it gives results an author cannot
+  predict from the source. §A0.9's tiers say why: on a general revolve, chart-space
+  chord length is not even surface length.
+
+And the intent has an existing exact spelling. An author who wants a radius
+relative to the host binds it:
+
+```
+let pad_r: Distance = body_r * 0.2
+anchor port = disc(pad_r) on top
+```
+
+That is visible in the source, exact, composes with everything, and needs no
+generalised diameter. **Refusing the ratio form costs an author one `let` and buys
+a referent that never surprises.** A defined-but-unpredictable `%` would cost more,
+because its failure is silent geometry.
+
+##### The measured defect this closes
+
+`disc(20%) on top` is **VALID today with no diagnostic** (measured 2026-08-01).
+`20%` lexes to `0.2`, prim size args do not enforce a numeric kind, so the disc
+takes radius **0.2 world units**. On the 0.10-radius face probed, that is a region
+wider than the host it sits on, from a spelling whose author plainly meant a fifth
+of the face.
+
+The kind is minted and not enforced anywhere on the path — also measured, `let x:
+Distance = 20%` is VALID (numeric-sorts Part 4 records cross-kind binding
+conformance as deliberately unchecked). So nothing catches this today at any tier.
+
+##### What stays a `Ratio`, and why the two forms differ
+
+§A0.7's other region form is unaffected: `top @ (0.2..0.8, 0.2..0.8)` stays chart
+coordinates and stays `Ratio`. The asymmetry is principled rather than
+conventional — **a chart's domain is normalized by construction, so a fraction of
+it has an exact referent; a primitive's size has no host-relative referent until
+one is invented.** So the two region forms are told apart by their operator AND by
+the `%` marker, and neither relies on the reader knowing a convention.
+
+##### Scope
+
+This settles the chart-region spelling. It does **not** settle numeric-sorts Part 4
+generally — prim size args elsewhere (`cyl(0.10, 0.04)`) keep taking a bare `num`,
+and that stays open on its own evidence.
+
+##### Work
+
+1. **Refuse a `Ratio`-kinded size argument to a chart-region primitive**, steering
+   to the computed-`let` form. Per numeric-sorts rule 1, gating a slot needs a spec
+   citation that fixes its kind — **this decision is that citation**, so it must
+   land in the spec before the gate.
+2. Corpus measured 2026-08-01 — **zero bare-`Ratio` size arguments, so the gate is
+   E-tier.** See below; the three `%` hits that exist are the endorsed idiom.
+
+##### `%` stays useful INSIDE the size expression, and the corpus already proves it
+
+Searching every `.aitna` for a `%` literal in a chart-region primitive returns
+three, all in `aitna/eval/programs/control_pedestal.aitna`:
+
+```
+surface pressed_ring = (disc(column_radius * 78%) on column_top) @ center
+surface raised_boss  = (disc(column_radius * 40%) on column_top) @ center
+surface label_panel  = (quad(column_radius * 120%, column_height * 55%) on column_wall) @ (50%, 50%)
+```
+
+**The gate accepts all three, and it must.** `kind_join('*', Distance, Ratio)` is
+`Distance` (verified against `aitna/units.py`), so each argument's kind is
+`Distance` by the time it reaches the call. What the rule refuses is a size
+argument whose kind is `Ratio` — a bare `disc(20%)` — not a `%` appearing anywhere
+in the expression.
+
+That is the decision working as intended rather than a lucky escape. `%` used as a
+SCALE FACTOR against a host dimension is the computed-relative spelling this Part
+recommends, written inline. The author names the referent — `column_radius` — so
+there is nothing for the language to guess. `label_panel`'s trailing `@ (50%, 50%)`
+is the chart-coordinate form and stays `Ratio`, correctly.
+
+So the corpus contains zero instances of the refused spelling and three of the
+endorsed one, in the same file.
 
 ---
 
