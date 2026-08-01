@@ -27,9 +27,9 @@ hidden state (§3.8, §12).
 ### Delimiters (one bracket, one meaning)
 
 ```
-(a, b, c)   vector / tuple — fixed-arity coords (Vec3/Vec2):  move (0,0,1), at:(0,0,0.35)
-[a, b, c]   list — variable ordered collection:  group [a,b], polygon [p0,p1], emit [x,y]
-            …and postfix subscript: (edges x)[k]
+(a, b, c)   vector / tuple — fixed-arity coords (Vec3/Vec2):  move((0,0,1)), at:(0,0,0.35)
+[a, b, c]   list — variable ordered collection:  group([a,b]), polygon([p0,p1]), emit [x,y]
+            …and postfix subscript: (edges(x))[k]
             `[…]` vs `(…)`: same role you LOOP → list; distinct roles you NAME → tuple (type may vary in either)
 <a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
 a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0.6
@@ -51,98 +51,98 @@ N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-d
 ### Sorts — and what produces each (`Shape` = any of these; subtyping = capability-subset)
 
 ```
-Solid(3)      cube s | cube (x,y,z) · box (xmin,ymin,zmin) (xmax,ymax,zmax) · cyl radius height
-              ⚠ `box` takes two CORNER POINTS, not W/D/H — `box 0.6 0.4 1.2` is WRONG (a scalar in a
-                corner slot is E-SORT). For a sized W×D×H box use `cube (0.6,0.4,1.2)`. (Primitive args
+Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) · cyl(radius, height)
+              ⚠ `box` takes two CORNER POINTS, not W/D/H — `box(0.6, 0.4, 1.2)` is WRONG (a scalar in a
+                corner slot is E-SORT). For a sized W×D×H box use `cube((0.6,0.4,1.2))`. (Primitive args
                 are sort-checked: a number for radius/height/size, a point for a box corner — E-SORT otherwise.)
-              cone r_base height [r_top] (r_top optional & trailing → frustum) · prism sides radius height
-              sphere radius · superfrustum … · halfspace normal:(0,0,1) at:(0,0,h)
+              cone(r_base, height, [r_top]) (r_top optional & trailing → frustum) · prism(sides, radius, height)
+              sphere(radius) · superfrustum(…) · halfspace(normal:(0,0,1), at:(0,0,h))
                 (halfspace fills the side the normal points INTO — keeps points p with (p−at)·normal ≥ 0;
                 `∩` it to cap/crop, e.g. sphere → dome, tilt the normal for a slanted shear.
-                Also accepts a plane arg: `halfspace (plane normal:… at:…)`)
-Surface(2)    disc radius · quad w h (square s) · ngon sides radius · polygon [a,b,c]   (filled 2-D)
-              annulus inner outer   (flat ring; sugar for `disc outer ∖ disc inner`)
-              sector radius a0 a1   (filled pie slice; `sector r a0 a1 ∖ disc i` = annular-sector ray)
-Path(1)       circle radius · rect w h · polyline [(x,y,z),…] · catmull [p,q,r] · elbow from:a via:c to:b
-              arc (cx,cy,cz) radius a0 a1   (open circular arc — the 1-D counterpart of sector)
+                Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`)
+Surface(2)    disc(radius) · quad(w, h) (square: quad(s)) · ngon(sides, radius) · polygon([a,b,c])   (filled 2-D)
+              annulus(inner, outer)   (flat ring; sugar for `disc(outer) ∖ disc(inner)`)
+              sector(radius, a0, a1)   (filled pie slice; `sector(r, a0, a1) ∖ disc(i)` = annular-sector ray)
+Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)
+              arc((cx,cy,cz), radius, a0, a1)   (open circular arc — the 1-D counterpart of sector)
               an open HOOK / J-curl is a swept partial arc stood upright — the gap is the mouth:
-              `(sweep (disc 0.017) along (arc (0,0,0) 0.09 0 (tau*0.65))) |> rotx (pi/2)`
+              `(sweep(disc(0.017)) along (arc((0,0,0), 0.09, 0, tau*0.65))) |> rotx(pi/2)`
               polyline = FACETED (straight segments between points); catmull = SMOOTH spline THROUGH them.
               Path prims lie in the local XY plane (like the Surface prims) — `circle`/`rect`/`arc`
-              are flat in XY, so `sweep (disc r) along (circle R)` gives a torus already lying flat.
+              are flat in XY, so `sweep(disc(r)) along (circle(R))` gives a torus already lying flat.
               A Path is an OUTLINE, not a renderable surface — a `part` that is a bare Path
               warns W-PATH-PART (a genuine path renders to nothing; `circle`/`rect` want the
               filled sibling `disc`/`quad`). Give it a body: `disc`/`quad` for a fill, or
               `sweep <profile> along` it for a tube. Conversely a filled Surface as a sweep
               RAIL (`along (disc …)`) notices N-RAIL-SURFACE (only its rim is used → `circle`).
-              Points may be COMPUTED, not just literals: `catmull [(r*cos(0),r*sin(0),0), (r*cos(t),r*sin(t),h), …]`
+              Points may be COMPUTED, not just literals: `catmull([(r*cos(0),r*sin(0),0), (r*cos(t),r*sin(t),h), …])`
               builds a parametric helix from a `param r` — wire your params into the point list, don't hardcode.
               ALL path constructors are Framed (have a tangent), so any of them is a valid `sweep … along` rail.
               CLOSED vs open: a path is CLOSED when its last point ≈ its first (return the loop to its
               start) — `travel` then WRAPS around it; an open path CLAMPS at the ends. (`circle`/`rect` are
               already closed loops; a `polyline`/`catmull` is closed only if you repeat the start point.)
-              segment a b   (a straight 2-point edge — the 1-D handle `axis (segment a b)` wants)
-Point/Frame   point (0,0,0) · frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)
-FrameSet      ring count:6 radius:2          Group   group [a,b]      ∅   empty Solid
+              segment(a, b)   (a straight 2-point edge — the 1-D handle `axis(segment(a, b))` wants)
+Point/Frame   point(0,0,0) · frame(origin:(0,0,1), normal:(0,0,1), up:(0,1,0))
+FrameSet      ring(count:6, radius:2)          Group   group([a,b])      ∅   empty Solid
 ```
-Argument order is fixed and positional (`cyl radius height`, `cone r_base height`,
-`box min max`). **`cube s` / `cube (w,d,h)` is CENTRED on the origin** (spans
+Argument order is fixed and positional (`cyl(radius, height)`, `cone(r_base, height)`,
+`box(min, max)`). **`cube(s)` / `cube(w,d,h)` is CENTRED on the origin** (spans
 ±w/2,±d/2,±h/2) — like `cyl`/`cone`/`prism`/`sphere`, and UNLIKE `box` (two explicit
 corners). So a part's local origin is its geometric centre; to seat a face flush on a
-mount, model it with `box (…,0)(…,t)` so its back sits at the origin instead. The round
-analogue of a centred `cyl` is `disc r |> extrude h` — a cylinder grown up from a base at
+mount, model it with `box((…,0), (…,t))` so its back sits at the origin instead. The round
+analogue of a centred `cyl` is `disc(r) |> extrude(h)` — a cylinder grown up from a base at
 the origin (see the flush-seat note under Seating for using it as a mount host).
 **The world is Z-up: XY is the GROUND plane.** Everything flat — `disc`, `annulus`,
 `circle`, `rect`, an `arc`, an `extrude` base — is born LYING on the ground with its
 face/normal up `+Z`. An upright feature (a wheel, a dial face, a hanging hook's C, a
 chain link's ring) lives in a VERTICAL plane: author it flat in XY, then stand it up
-with `|> rotx (pi/2)` (face → `+Y`; a wheel on a Y axle) or `|> roty (pi/2)` (face →
+with `|> rotx(pi/2)` (face → `+Y`; a wheel on a Y axle) or `|> roty(pi/2)` (face →
 `+X`). `travel` maps a part's `+Z` onto the path tangent, so a ring whose plane should
-CONTAIN the chain/rail gets the same `rotx (pi/2)` first.
+CONTAIN the chain/rail gets the same `rotx(pi/2)` first.
 `cyl`/`cone`/`prism` are CENTRED on the origin with their axis up
-`+Z`; to lay one along `+X` use `|> roty (pi/2)` (NOT `rotz`, which spins it about
-its own axis and leaves it vertical), along `+Y` use `|> rotx (pi/2)`. (A joint
+`+Z`; to lay one along `+X` use `|> roty(pi/2)` (NOT `rotz`, which spins it about
+its own axis and leaves it vertical), along `+Y` use `|> rotx(pi/2)`. (A joint
 anchored on `part @ axis` then tracks whichever way the part actually points.)
 `cube`/`prism`/`cone`/`cyl`/`box` are full
 `Solid{Field,Faces,Edges}`; `sphere`/`superfrustum` are `Solid{Field}` only (no
 faces/edges to select). The core solids (`cube box cyl cone prism sphere`) also
-take **colon-named** args for clarity, in any order — `cyl radius:0.3 height:1`,
-`cone r_base:0.5 height:1.2 r_top:0.2` (taper optional), `box min:(…) max:(…)` —
+take **colon-named** args for clarity, in any order — `cyl(radius:0.3, height:1)`,
+`cone(r_base:0.5, height:1.2, r_top:0.2)` (taper optional), `box(min:(…), max:(…))` —
 equivalent to the positional form (E-ARG on an unknown name, a doubly-filled slot,
 or wrong count).
 ONE uniform rule across the whole language: **a named argument always uses a colon
 (`name:value`); a bare word is a positional value.** This holds for primitives AND
-combinators — `cyl r 1` passes the variable `r` positionally; `ring count:6 radius:2`
-and `ring 6 2` are equivalent. (There is no space-form `name value` named-arg
+combinators — `cyl(r, 1)` passes the variable `r` positionally; `ring(count:6, radius:2)`
+and `ring(6, 2)` are equivalent. (There is no space-form `name value` named-arg
 syntax.) `of`/`with` introduce element blocks.
 
 ### Transforms — ALL positional, no named args (radians; `deg(45)` converts)
 
 ```
-move (x,y,z)                cube 1 |> move (0,0,1)          translate
-rotx a · roty a · rotz a    cyl 0.3 1 |> rotz (pi/4)        rotate about ONE axis (a in radians)
-rotate a (x,y,z)            part |> rotate (pi/2) (0,0,1)   rotate angle a about axis VECTOR (x,y,z)
-scale (x,y,z)               part |> scale (1,1,2)           uniform keeps Field; non-uniform drops it
+move((x,y,z))                cube(1) |> move((0,0,1))          translate
+rotx(a) · roty(a) · rotz(a)  cyl(0.3, 1) |> rotz(pi/4)          rotate about ONE axis (a in radians)
+rotate(a, (x,y,z))           part |> rotate(pi/2, (0,0,1))      rotate angle a about axis VECTOR (x,y,z)
+scale((x,y,z))                part |> scale((1,1,2))            uniform keeps Field; non-uniform drops it
                             transforms act on ANY geometry value — a Path too:
-                            circle 0.021 |> scale (1, 1.9, 1) is an ellipse rail (an oval link's sweep path)
-align (<frame>)          arm |> align (dock @ center) pose AT a frame (orient +Z→n̂ AND translate), NO parenting
+                            circle(0.021) |> scale((1, 1.9, 1)) is an ellipse rail (an oval link's sweep path)
+align(<frame>)            arm |> align(dock @ center) pose AT a frame (orient +Z→n̂ AND translate), NO parenting
 ```
 
-There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz angle`
-(one axis) or `rotate angle (x,y,z)` (arbitrary axis: angle + an axis VECTOR, grouped
+There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz(angle)`
+(one axis) or `rotate(angle, (x,y,z))` (arbitrary axis: angle + an axis VECTOR, grouped
 like `move`/`scale` — NOT bare scalars), all positional. A transform with a `name:`
 argument is an error. The angle arg's SORT is checked: a `Distance`/`Length`/`Ratio`-
 sorted value (a declared `param d: distance`, etc.) is E-SORT ("rotation takes an
 angle") — a bare Scalar or an `Angle`-kind value both build fine; a fraction needs
-an explicit turn (`rotz (frac * tau)`).
+an explicit turn (`rotz(frac * tau)`).
 
 **Aligning to a FRAME** (a `surf @ (u,v)`, a `pivot`, a `part @ center`) — three ops, by intent:
-- `part |> move (<frame>)` — translate to the frame's POSITION only; **discards orientation**
+- `part |> move(<frame>)` — translate to the frame's POSITION only; **discards orientation**
   (`move` is a translation; there is no `rotate <frame>` — `rotate` is angle + axis). Use for a
   symmetric / already-oriented part.
-- `part |> align (<frame>)` — the GEOMETRIC seat: orient the part's `+Z` → the frame's normal
+- `part |> align(<frame>)` — the GEOMETRIC seat: orient the part's `+Z` → the frame's normal
   AND translate onto it, as a pure transform — **but the part stays INDEPENDENT** (no parent/child
-  edge). This is a resting POSE (`arm |> align (dock @ center)`: the arm sits on the dock but
+  edge). This is a resting POSE (`arm |> align(dock @ center)`: the arm sits on the dock but
   isn't carried by it; it keeps its own joints/animation).
 - `attach <part> to:(<frame>)` — the same geometric seat AND makes the part a CHILD of the target
   (tree membership: it rides the target when the target moves/animates; a STATEMENT, not a pipe).
@@ -151,11 +151,11 @@ position + orientation + parenting. There is no `move |> rotate` composition to 
 
 ⚠ **Rotating a rigged instance rotates its JOINT AXES too** (anchors ride the transform —
 that's what keeps a posed limb's hinge on the limb). The trap: hand-placing radial copies
-with DIFFERENT flip rotations (`rotx pi` for north, `roty pi` for east) gives each copy a
+with DIFFERENT flip rotations (`rotx(pi)` for north, `roty(pi)` for east) gives each copy a
 differently-oriented hinge plane — the copies visibly swing in different planes. The idiom:
 apply ONE canonical tilt/flip, then place copies with `rotz` (which spins the whole assembly —
 axes and geometry together — about the up axis):
-`tendril(…) |> rotx (pi - tilt) |> rotz (-pi/2) |> move (x, 0, z)` — every copy keeps the same
+`tendril(…) |> rotx(pi - tilt) |> rotz(-pi/2) |> move((x, 0, z))` — every copy keeps the same
 local swing plane, rotated to its compass position.
 
 ### Capabilities — what gates each (the op that needs/adds/drops it)
@@ -165,25 +165,25 @@ local swing plane, rotated to its compass position.
 | facet | example — needs / adds / drops |
 |---|---|
 | `Field` | `smoothmin(a,b,k:0.2)` needs it · `field(s)` adds it · `mesh(f)` drops it |
-| `Faces` | `surface`/`loft`/`faces s` need it · `smoothmin`, `superfrustum` have none |
-| `Edges` | `edges s` → `[Path]` · selective `bevel` needs it |
+| `Faces` | `surface`/`loft`/`faces(s)` need it · `smoothmin`, `superfrustum` have none |
+| `Edges` | `edges(s)` → `[Path]` · selective `bevel` needs it |
 | `Planar` | `extrude`/`fuse`/`inset` need it (a flat region) |
 | `Closed` | `extrude` profiles & `fill` need it; for `loft`/`sweep`/`revolve` it picks seamless-tube vs open-sheet (SORT picks Surface vs Solid, §sweeps) · `∂ closed = ∅` |
-| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided front:a back:b` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name) |
+| `OneSided`/`TwoSided` | `disc` is OneSided · `quad … \|> double_sided(front:a, back:b)` (names 2 sides; survive `thicken`/`extrude` as the slab's 2 faces — bind materials by name) |
 | `Framed` | `sweep … along p` / `place (along p …)` need it |
 | `Uniform` | `place`/`radial` output → `InstancedMesh` |
 
 ### Operators (each with a minimal example)
 
 ```
-∪ ∩ ∖   slab ∖ cyl 0.2 1                booleans — two Solids→Solid, or two coplanar Surfaces→Surface
+∪ ∩ ∖   slab ∖ cyl(0.2, 1)               booleans — two Solids→Solid, or two coplanar Surfaces→Surface
         ASCII infix aliases: `union` `intersect` `difference` (`a union b` ≡ `a ∪ b`); ∩/intersect binds tighter
-▷       disc 0.5 ▷ extrude 0.2           pure value→value pipe. Spellings: `▷` (canonical) ≡ `|>` (ASCII twin) ≡ `⧐`
-        the pipe is the LOOSEST operator: `bed ∪ kerb ∪ rail |> bevel 0.004` bevels the WHOLE union
-        ("build everything, then transform"); pipe ONE operand with parens: `plate ∪ (boss |> move (0.05,0,0))`
+▷       disc(0.5) ▷ extrude(0.2)         pure value→value pipe. Spellings: `▷` (canonical) ≡ `|>` (ASCII twin) ≡ `⧐`
+        the pipe is the LOOSEST operator: `bed ∪ kerb ∪ rail |> bevel(0.004)` bevels the WHOLE union
+        ("build everything, then transform"); pipe ONE operand with parens: `plate ∪ (boss |> move((0.05,0,0)))`
 ∅       empty Solid                      bottom / identity for ∪
 ∂       ∂ box → Surface{Closed} (shell)  ·  ∂ surf → Path · ∂ path → endpoints · ∂∂x = ∅
-@       circle 1 @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
+@       circle(1) @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
 ```
 
 ### Build ↑ (raise dim) / extract ↓ (lower dim)
@@ -193,9 +193,9 @@ local swing plane, rotated to its compass position.
 --   a Path PROFILE (an outline: circle/rect/polyline) → a Surface (wall/shell)
 --   a Surface PROFILE (a filled region: disc/quad/…) → a Solid
 -- Want a SOLID cylinder/rod/torus? sweep the FILLED disc; `circle` gives the hollow shell.
-extrude   disc 0.5 |> extrude 0.3              LINEAR sweep (+Z): disc(Surface)→Solid; circle(Path)→tube SHELL; open path→fin wall
-thicken   panel |> thicken 0.02               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
-revolve   prof |> revolve tau                 lathes the profile about world +Z. PROFILE PLANE = XZ (x = radius
+extrude   disc(0.5) |> extrude(0.3)            LINEAR sweep (+Z): disc(Surface)→Solid; circle(Path)→tube SHELL; open path→fin wall
+thicken   panel |> thicken(0.02)               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
+revolve   prof |> revolve(tau)                 lathes the profile about world +Z. PROFILE PLANE = XZ (x = radius
             from the axis, z = height); disc(Surface)→Solid of revolution; an OPEN Path silhouette→an open
             lathed sheet (vase wall — `thicken` for a rim); a CLOSED Path loop→a WATERTIGHT lathed shell
             (circle→torus; physically solid-walled, sort Surface — want a true Solid, revolve the filled region).
@@ -206,43 +206,43 @@ revolve   prof |> revolve tau                 lathes the profile about world +Z.
             Author the
             profile as a `polyline`/`catmull` of `(radius, 0, height)` points in the XZ plane — these KEEP z. A
             CLOSED loop of points (trace outer wall up, across the rim, inner wall down, floor) lathes a SOLID
-            thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken t` for a wall). E.g. a cup:
-            `polyline [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)] |> revolve tau`.
-loft      loft profA profB                     two profiles (positional). BOTH filled Surfaces → capped Solid; ANY Path
+            thin wall + floor; an OPEN silhouette lathes a bare shell (add `|> thicken(t)` for a wall). E.g. a cup:
+            `polyline([(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.053,0,0.09),(0.053,0,0.012),(0.05,0,0.012)]) |> revolve(tau)`.
+loft      loft(profA, profB)                   two profiles (positional). BOTH filled Surfaces → capped Solid; ANY Path
             outline → uncapped Surface (band/tube shell). TOPOLOGY must agree (both open, or both closed loops) else E-CAP.
-            `loft (disc 0.4) (disc 0.2 |> move (0,0,1))` = solid frustum; `loft (circle…) (circle…)` = a shell band.
-bridge    bridge solidA solidB                 ZERO-DOF connector: seals a wall between two BUILT SOLIDS' nearest usable
+            `loft(disc(0.4), disc(0.2) |> move((0,0,1)))` = solid frustum; `loft(circle(…), circle(…))` = a shell band.
+bridge    bridge(solidA, solidB)               ZERO-DOF connector: seals a wall between two BUILT SOLIDS' nearest usable
             flat faces → ONE WATERTIGHT solid spanning both. NO profile/face args (that's the point — the link derives from the two
             solids' poses, adds no tunable DOF). Pipe elbows / linking subassemblies:
-            `bridge (cyl radius:0.1 height:0.5) (cyl radius:0.1 height:0.5 |> move (1,0,0))`. Args must be SOLIDS
+            `bridge(cyl(radius:0.1, height:0.5), cyl(radius:0.1, height:0.5) |> move((1,0,0)))`. Args must be SOLIDS
             (E-SORT on a Path/profile — use `loft` to skin between two PROFILES). A curved-only solid (a bare sphere,
             no flat face) can't be a bridge endpoint. (loft joins two PROFILES you supply; bridge auto-picks faces on two SOLIDS.)
-sweep     sweep (disc 0.05) along railPath     disc/quad/…(Surface)→Solid tube (annulus → HOLLOW pipe); circle(Path)→tube
+sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tube (annulus → HOLLOW pipe); circle(Path)→tube
             SHELL; open Path profile (segment/polyline)→ruled ribbon. Rail is always a Path. An OPEN profile
-            → an open ruled SURFACE (ribbon): a `segment a b` or an open `polyline`/`catmull` swept along a bent rail
-            (e.g. `sweep (segment (-0.5,0,0) (0.5,0,0)) along (catmull […])`) → a curved fin/shroud you can then `offset`.
-fill      fill (∂ shell)                       Closed→ the thing it bounds (∂⁻¹)
-offset    gear2d |> offset -0.02               Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
+            → an open ruled SURFACE (ribbon): a `segment(a, b)` or an open `polyline`/`catmull` swept along a bent rail
+            (e.g. `sweep(segment((-0.5,0,0), (0.5,0,0))) along (catmull([…]))`) → a curved fin/shroud you can then `offset`.
+fill      fill(∂ shell)                        Closed→ the thing it bounds (∂⁻¹)
+offset    gear2d |> offset(-0.02)              Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its normals (parallel surface)
-round     cube 1 |> round 0.05                 fillet-all (global counterpart of selective bevel)
-shell     cube 1 |> shell 0.04                 hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
+round     cube(1) |> round(0.05)               fillet-all (global counterpart of selective bevel)
+shell     cube(1) |> shell(0.04)               hollow a Solid to an even-thickness wall. Solid ONLY (a Surface has no
             interior — `shell <Surface>` is E-SORT → use `thicken` for thickness, `offset` for a parallel wall)
-faces     faces plate → [Surface]    edges plate → [Path]
-            `(faces s)[k]` indexes a CANONICAL order (sorted by normal then centroid) — stable, but position-
+faces     faces(plate) → [Surface]    edges(plate) → [Path]
+            `(faces(s))[k]` indexes a CANONICAL order (sorted by normal then centroid) — stable, but position-
             based and solid-specific ([0] is the −X face). For a SEMANTIC face prefer the selector
-            `faces s normal:(0,0,1)` (the +Z face on any solid) — realizer-order-independent.
-section   section solid (plane normal:(0,0,1) at:(px,py,pz))   the flat cross-section where the plane cuts the
+            `faces(s, normal:(0,0,1))` (the +Z face on any solid) — realizer-order-independent.
+section   section(solid, plane(normal:(0,0,1), at:(px,py,pz)))   the flat cross-section where the plane cuts the
             solid → a planar Surface (then extrude/thicken it). `at:` is OPTIONAL — omit it and the cut goes through
             the solid's CENTRE; `plane` carries the cut normal (and optional point).
-hull      hull (group [a, b, c])                the tightest CONVEX wrapper around a bundle of solids (cf. weld, which
-            keeps concavities). Takes a `group [...]`.
+hull      hull(group([a, b, c]))                the tightest CONVEX wrapper around a bundle of solids (cf. weld, which
+            keeps concavities). Takes a `group([...])`.
 ```
 
 `offset`/`round` are **sort-polymorphic, not field-gated** — offsetting one shape
 (B-rep Minkowski / 2-D contour / SDF `f(x)−d`) is native to every backend, so it
 works on a plain `cube` or a 2-D profile, not just field solids. (Only `smoothmin`
-is field-gated: a smooth-min of *two* fields is genuinely implicit-only.) `round r`
-fillets every edge (global `bevel`); `offset -d` insets; `shell t` hollows a Solid.
+is field-gated: a smooth-min of *two* fields is genuinely implicit-only.) `round(r)`
+fillets every edge (global `bevel`); `offset(-d)` insets; `shell(t)` hollows a Solid.
 **`offset` of a Surface keeps it a SHEET** (never slabs it — that's `thicken`): a flat
 region grows/shrinks its outline in its own plane, and a curved sheet (a swept
 ribbon) shifts one-sided along its normals (a parallel surface). `round` of a Surface
@@ -252,9 +252,9 @@ still needs it Planar (a curved sheet has no in-plane edges to fillet).
 
 | want | op | sorts |
 |---|---|---|
-| give a thin sheet solid thickness | `thicken t` | Surface → Solid (slab) |
-| hollow a solid to an even-thickness wall | `shell t` | Solid → Solid |
-| shift a sheet to a parallel copy / grow a solid | `offset d` | Surface or Solid |
+| give a thin sheet solid thickness | `thicken(t)` | Surface → Solid (slab) |
+| hollow a solid to an even-thickness wall | `shell(t)` | Solid → Solid |
+| shift a sheet to a parallel copy / grow a solid | `offset(d)` | Surface or Solid |
 
 `thicken`/`shell` both FILL the thickness solid; only `offset` leaves a parallel GAP
 (a second wall). For a hollow, reach for `shell` — don't hand-roll `outer ∖ inner` of
@@ -271,7 +271,7 @@ planar(normal:(0,0,1)) on s       a flat face, named in the host's OWN frame ((0
                                   an off-axis (1,1,0) on a box names no face → paints nothing)
 faces from notch                  a CURVED face a boolean made (provenance) → Group(Surface).
                                   X must NAME the operand (a `let`/part) — provenance keys on its
-                                  identity, so bind it first (an inline `faces from (halfspace …)`
+                                  identity, so bind it first (an inline `faces from (halfspace(…))`
                                   selects nothing → E-BIND). `finish (faces from cutter)` on a
                                   region that matches no face warns `B-FINISH-EMPTY` at build.
                                   Provenance survives `weld`/∪ folds: after `part chain_run =
@@ -279,15 +279,15 @@ faces from notch                  a CURVED face a boolean made (provenance) → 
                                   paints just the ring.
 faces from <halfspace>            the PLANAR face a `halfspace` cut — one selector for BOTH
                                   `finish` AND mount: `surface slant = faces from cutter` then
-                                  `finish slant …` OR `grid … on slant of {…}` (the slanted cut
+                                  `finish slant …` OR `grid(…) on slant of {…}` (the slanted cut
                                   face charts analytically, so a layout lands flush on the slope).
                                   A non-halfspace cutter can be finished but NOT mounted (no single
                                   planar face — cut with a `halfspace` to mount on the cut face).
 cylindrical(axis:(0,0,1)) on s    a native curved face (also conical / spherical)
-cap on s at:end                   the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION
+cap(at:end) on s                  the flat END cap of a profile-along-an-axis solid, by CONSTRUCTION
                                   (loft / open-rail sweep / sector `revolve` / extrude / cyl / cone /
                                   prism). at:start = the first profile / rail t=0 / θ=0 / base; at:end
-                                  = the second / t=1 / θ=angle / top (at:0 / at:1 also work). `caps s`
+                                  = the second / t=1 / θ=angle / top (at:0 / at:1 also work). `caps(s)`
                                   = BOTH ends; a pointed cone has only at:start (its base).
                                   Handles tapered, rail-posed, and rotated ends; the same selector
                                   MOUNTS and FINISHES the identical face.
@@ -295,18 +295,18 @@ tubular on (sweep(disc(r)) along rail) the wall of a SOLID swept tube (filled se
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
 edge @ 0.3..0.7                   a partial edge (sub-path)
-edges s direction:(0,0,1)         an edge FAMILY by predicate (also normal:) → Group(Path)
-faces s normal:(0,0,1)            a face family (faces from X normal:(0,0,1) / axis:(…) NARROWS a provenance
+edges(s, direction:(0,0,1))       an edge FAMILY by predicate (also normal:) → Group(Path)
+faces(s, normal:(0,0,1))          a face family (faces(normal:(0,0,1)) from X / axis:(…) NARROWS a provenance
                                   set to X's faces that also face that normal — e.g. an additive `panel`'s
                                   base-plate TOP, the seam floor, without the base's sides)
 ribbon.left_rail                  a named boundary edge of a swept/lofted/revolved Surface
 s @ center                        a parameter-robust anchor point of a Solid (also @ axis)
-s |> bevel SEL radius:r           chamfer just SEL (Path|Group); bevel r alone = all edges
-s |> round SEL radius:r corner:mitre   fillet SEL; corner:/taper: = how bevels meet/feather
-s |> bevel r segments:n           cut count across the edge (alias `cuts:`): 1 = single flat
+s |> bevel(SEL, radius:r)         chamfer just SEL (Path|Group); bevel(r) alone = all edges
+s |> round(SEL, radius:r, corner:mitre)   fillet SEL; corner:/taper: = how bevels meet/feather
+s |> bevel(r, segments:n)         cut count across the edge (alias `cuts:`): 1 = single flat
                                   45° chamfer (sharp — the `bevel` default), higher = rounder.
                                   `round` defaults to a multi-segment fillet. Applies to the
-                                  global and selective forms: `bevel r segments:3`, `round r cuts:6`.
+                                  global and selective forms: `bevel(r, segments:3)`, `round(r, cuts:6)`.
 ```
 Selectors must survive parameterization: prefer `faces from <operand>` for
 boolean-made faces (it alone tells two equal cuts apart), the shape selectors for
@@ -323,17 +323,17 @@ patch) and PARTIAL corners (only some edges selected — the bevel terminates at
 **`edges`/`∂`/`∩` are first-class PATH geometry** — usable anywhere a Path is, not just as
 a bevel selector:
 ```
-sweep (disc 0.02) along (edges cube direction:(0,0,1))   a tube up EACH of the 4 verticals (4 tubes)
-sweep (disc 0.02) along (∂ top)                          a tube around the top rim (one loop)
-map (edges frame) of { e -> … }                        one result per assembled edge-path
+sweep(disc(0.02)) along (edges(cube, direction:(0,0,1)))   a tube up EACH of the 4 verticals (4 tubes)
+sweep(disc(0.02)) along (∂ top)                             a tube around the top rim (one loop)
+map(edges(frame)) of { e -> … }                             one result per assembled edge-path
 ```
 Multiplicity — an edge value is many edges, so:
 - **Assembly (M1):** connected edges join into maximal polylines/loops. `∂ face` → the
   face's boundary: a simple face → one closed loop; a face with a HOLE punched through it
   (a boolean cut) → the outer rim AND each hole loop (∂ tracks the true region boundary,
   so `sweep … along (∂ top)` beads the outer edge and every hole edge and never crosses
-  the flat face — reach for `∂`, don't hand-place a `rect` per rim). `edges cube
-  direction:(0,0,1)` → 4 DISJOINT paths (they don't touch).
+  the flat face — reach for `∂`, don't hand-place a `rect` per rim). `edges(cube,
+  direction:(0,0,1))` → 4 DISJOINT paths (they don't touch).
 - **Group→map (M2):** a multi-path value used where one Path is expected MAPS — `sweep …
   along (edges …)` sweeps each path → a Group of tubes (the ordinary group-map rule).
 - **Bevel union (M3):** a group selector bevels ALL its edges in one pass.
@@ -352,34 +352,34 @@ every other corner and emits an endless tube (no end caps) — a clean 2-manifol
 ### Combinators
 
 ```
-radial    radial count:6 radius:2 of { bolt }   (WORLD XY only — no axis param; for a ring in
-            any other plane use `place (ring count:6 radius:2 at:(0,0,1))`, whose `at:` IS the axis)
-grid      grid rows:4 cols:3 gap:(2,2) at:(0,0,1) of { tile }   (2-D pitch only — a bare grid has no
+radial    radial(count:6, radius:2) of { bolt }   (WORLD XY only — no axis param; for a ring in
+            any other plane use `place(ring(count:6, radius:2, at:(0,0,1)))`, whose `at:` IS the axis)
+grid      grid(rows:4, cols:3, gap:(2,2), at:(0,0,1)) of { tile }   (2-D pitch only — a bare grid has no
             third axis to PRICE (gap:/spread:); a literal 3-tuple `gap:` is refused, E-ARG. `at:` IS
             a 3-axis world-space recentre translate of the lattice — a POINT, same as ring/radial's
             `at:` below. Bare `spread:` is refused (E-ARG — no bounded [0,1] domain in free space to
             normalize against; use `gap:`/`offset:` or mount `on <surface>` for the charted ratio-fill).
             `gap:` is a METRIC pitch (bare or charted) — a Ratio-sorted value there is E-SORT too,
             belongs in `spread:` instead
-linear    linear count:8 offset:(1,0,0) at:(0,0,1) of { rung }   (bare `at:` recentres the row, same
+linear    linear(count:8, offset:(1,0,0), at:(0,0,1)) of { rung }   (bare `at:` recentres the row, same
             3-axis-point rule as grid/ring/radial; bare `spread:` refused — same reason as grid)
-ring      ring count:6 radius:2 at:(0,0,1) start:(pi/4) → FrameSet  (or positional: ring 6 2; start:θ rotates the ring)
-place     place fs of { pod }  ·  place fs of { f: Frame -> stud f }  ·  fs = ANY bare combinator (place (linear/grid/radial …))
+ring      ring(count:6, radius:2, at:(0,0,1), start:(pi/4)) → FrameSet  (or positional: ring(6, 2); start:θ rotates the ring)
+place     place(fs) of { pod }  ·  place(fs) of { f: Frame -> stud(f) }  ·  fs = ANY bare combinator (place(linear(…)/grid(…)/radial(…)))
             `place` poses `fs`'s own frames — it takes no `on S` clause (the chart that made those
             frames is already gone); an `on` clause is refused (E-ARG). Lay out directly on a
-            surface with `ring`/`grid`/`radial`/`linear … on S of { … }` instead.
+            surface with `ring`/`grid`/`radial`/`linear(…) on S of { … }` instead.
             `by:<port>` (also on grid/linear/ring/radial/scatter/map) seats each copy by ITS OWN
             named port instead of its origin — `place(seats, by: foot) of { stud() }` stands every
             stud on its foot, the same mate law as `attach … by:`. A bare port name only: the port
             resolves per copy in the stamped shape, so an inline selector cannot name it (E-ARG).
             Without `by:` the copy's own origin lands on the frame, unchanged.
-scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]   count:14 density:0.6 seed:3
+scatter   scatter on (planar(normal:n)) of { e }   ·   scatter(count:14, density:0.6, seed:3) on S of [ kit ]
             A STRUCTURED random arrangement of a real element (or a KIT — hashed pick per slot) on a face:
             `dist:` distribution — `jittered` (default: √count grid, jittered, density-culled — even & cheap),
             `poisson` (dart-throwing min-spacing — the most even organic blue-noise), or `voronoi` (Lloyd-relaxed
             — very even, faintly hexagonal). flush to the face normal, yaw snapped (`yaw:quarter`, or `yaw:free`),
             `scale:(lo,hi)` size band. Deterministic per `seed` (a
-            discrete build knob). Standalone → a Group (compose it: `weld [hull, scatter …]`). This is
+            discrete build knob). Standalone → a Group (compose it: `weld([hull, scatter(…)])`). This is
             the operator for "greebling" — greeble the verb is an INTENT; `scatter` is the geometry op.
             Order-free: the `on <face>` and `of {…}`/`of […]` clauses and all count:/density:/seed:/yaw:/scale:
             args may appear in ANY order (like every combinator). `of { e }` = one element; `of [a,b,…]` = a kit
@@ -388,40 +388,40 @@ scatter   scatter on (planar normal:n) of { e }   ·   scatter on S of [ kit ]  
             SEATING: an element's local ORIGIN lands on the face point — model it so its base is at z=0 to sit ON
             the surface, or centred to half-embed (e.g. cobbles). COUNT: `count` is a TARGET, not a guarantee —
             jittered/voronoi honour density×count; `poisson` may place FEWER if the min-spacing can't fit them all.
-map       THREE modes: `map count:n of { i: index -> … }` = n copies parameterized by the INDEX (placement
-            computed from i); `place fs of { f: Frame -> … }` = one per layout FRAME; `map coll of { x -> f(x) }`
-            = element-wise over a COLLECTION (closure gets each VALUE). `map (faces s) of { f: Surface -> f |>
-            thicken t }` panels every face (add `normal:(0,0,1)` to map one face family); `map (group […]) of { s
+map       THREE modes: `map(count:n) of { i: index -> … }` = n copies parameterized by the INDEX (placement
+            computed from i); `place(fs) of { f: Frame -> … }` = one per layout FRAME; `map(coll) of { x -> f(x) }`
+            = element-wise over a COLLECTION (closure gets each VALUE). `map(faces(s)) of { f: Surface -> f |>
+            thicken(t) }` panels every face (add `normal:(0,0,1)` to map one face family); `map(group([…])) of { s
             -> … }` transforms each member. (A FrameSet → use `place`, not `map`.)
             `map` binds a VALUE per index — it has no chart layout to define, so an `on S`
             clause is refused (E-ARG). Lay out directly on a surface with
-            `ring`/`grid`/`radial`/`linear … on S of { … }` instead.
-connect   connect ringTop ringBot with strut box 0.16  (one strut per pair; a frustum truss)
-mirror    mirror axis:x of { wing }                    (reflected copies; plane through the origin)
-          mirror normal:(1,1,0) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal
-          mirror axis:x at:(0.4, 0, 0) of { wing }     `at:` = a POINT on the mirror plane (works with axis:/normal:); default origin
-panel     solid |> panel on (planar normal:n) rows:3 cols:3 gap:0.08              raised panels tiling the face; gaps = seams
-          solid |> panel on (planar normal:n) dist:voronoi count:24 gap:0.02 seed:3   ORGANIC irregular cell panels
+            `ring`/`grid`/`radial`/`linear(…) on S of { … }` instead.
+connect   connect(ringTop, ringBot) with strut(box, 0.16)  (one strut per pair; a frustum truss)
+mirror    mirror(axis:x) of { wing }                    (reflected copies; plane through the origin)
+          mirror(normal:(1,1,0)) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal
+          mirror(axis:x, at:(0.4, 0, 0)) of { wing }    `at:` = a POINT on the mirror plane (works with axis:/normal:); default origin
+panel     solid |> panel(rows:3, cols:3, gap:0.08) on (planar(normal:n))              raised panels tiling the face; gaps = seams
+          solid |> panel(dist:voronoi, count:24, gap:0.02, seed:3) on (planar(normal:n))   ORGANIC irregular cell panels
             `dist:` — `grid` (default: rows×cols rectangles) · `voronoi` (irregular cells, evenly-sized) · `poisson`
             (irregular cells, more varied). `depth:` sets the raise on EVERY dist (default 0.04 — bump it for a big
             panel so the seams read); `gap:` the seam width. ADDITIVE (base ∪ panels, no boolean), any cardinal face.
-inset     solid |> inset on (planar normal:n) size:(.7,.4)               a framed inset panel (border bars + recessed plate)
+inset     solid |> inset(size:(.7,.4)) on (planar(normal:n))               a framed inset panel (border bars + recessed plate)
             (`panelize` RETIRED → `panel`; `greeble` RETIRED → `scatter`. All name the OUTPUT, not the algorithm.)
-fracture  solid |> fracture dist:grid nx:4 ny:1 nz:2 gap:0.02                DESTRUCTIVE dice into nx×ny×nz block fragments
-          solid |> fracture dist:voronoi count:20 gap:0.01 seed:3            ORGANIC shards (solid ∩ Voronoi-cell per seed)
+fracture  solid |> fracture(dist:grid, nx:4, ny:1, nz:2, gap:0.02)                DESTRUCTIVE dice into nx×ny×nz block fragments
+          solid |> fracture(dist:voronoi, count:20, gap:0.01, seed:3)            ORGANIC shards (solid ∩ Voronoi-cell per seed)
             The 3-D sibling of `panel` — WHOLE-solid, NO `on <face>` host → a group of fragment solids. `dist:` — `grid`
             (block dice: nx/ny/nz) · `voronoi` (even shards) · `poisson` (varied shards); `count:` seeds (voronoi/poisson),
             `gap:` the crack kerf (interior cuts recede gap/2, outer surface untouched). Use for debris, cracked/shattered
             rock, diced masonry/blocks. (Reach for `panel` for RAISED plating on a face; `fracture` genuinely SPLITS a solid.)
-            ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel depth:0.2`, never `panel 0.2` (a bare
-            positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
+            ⚠ `panel`/`inset`/`fracture` take EVERY setting BY NAME — `panel(depth:0.2)`, never a bare positional
+            (a bare positional is dropped, depth silently stays 0.04 → E-ARG flags it now). Only the piped subject is positional.
 coerce    mesh(fieldExpr)  ·  field(solidExpr)  ·  hull(group)
 ```
 
 A per-element shape op (`bevel`/`round`/`offset`/`extrude`/`thicken`/`shell`/
-`revolve`/`double_sided`) **maps over a `Group{Uniform}`**: `radial 6 … of {cube 1}
-|> bevel 0.02` bevels each → a uniform group. Transforms (`move`/`rot`/`scale`) act
-on the whole array (container), and a heterogeneous `group [a,b]` won't auto-map
+`revolve`/`double_sided`) **maps over a `Group{Uniform}`**: `radial(count:6, …) of {cube(1)}
+|> bevel(0.02)` bevels each → a uniform group. Transforms (`move`/`rot`/`scale`) act
+on the whole array (container), and a heterogeneous `group([a,b])` won't auto-map
 (do it explicitly or before grouping).
 
 ### Mounting on a surface (lay a layout on a face/wall/ribbon)
@@ -436,10 +436,10 @@ surf @ (a..b, c..d)                a sub-patch: a restricted+rescaled Surface (r
 attach e to:(surf @ (u,v))         SEAT one part on the face: orient e's +Z → n̂ AND translate
 attach cover to:(planar(normal:(0,0,1)) on plate) at:(0.5,0.5)   the WHOLE idiom: seat cover CENTERED & square on
                                    plate's TOP face (select host face by normal → attach on it; center = (0.5,0.5))
-e |> move (surf @ (u,v))           only TRANSLATE e's origin to the chart point (NO reorient)
-grid  rows:R cols:C … on S of {e}  a bank of e on S — frames laid in the chart, +Z = n̂
-linear count:N …      on S of {e}  a row of e along the chart u-axis
-radial count:N radius:r on S of {e}  a ring of e on the face (ring = FrameSet for `place`)
+e |> move((surf @ (u,v)))          only TRANSLATE e's origin to the chart point (NO reorient)
+grid(rows:R, cols:C, …) on S of {e}  a bank of e on S — frames laid in the chart, +Z = n̂
+linear(count:N, …)      on S of {e}  a row of e along the chart u-axis
+radial(count:N, radius:r) on S of {e}  a ring of e on the face (ring = FrameSet for `place`)
 ```
 
 **Chart (u,v) directions (planar face).** `u` = the first of local +X, +Y, +Z NOT
@@ -459,7 +459,7 @@ refused (loud E-CAP, not a silent float). To mount on a slanted face: if it is a
 `halfspace` CUT (a wedge = `solid ∩/∖ halfspace`), name the cut face with `faces from
 <cutter>` and mount on that (it charts analytically); otherwise model the slant as its
 OWN flat prim (a `quad`/`box` rotated to it) and mount its cardinal face, or take a
-profile-along-axis end with `cap on <solid> at:end`.
+profile-along-axis end with `cap(at:end) on <solid>`.
 
 **`of` vs `with` — one law.** `of` is the CONTENT; `with` is an APPLIED RESOURCE.
 - **`of { … }`** = the body closure — uniform `of { e }`, per-index `of { i: index -> … }`,
@@ -468,7 +468,7 @@ profile-along-axis end with `cap on <solid> at:end`.
   its body under `of` — there is NO `of { … }` body block (it's a parse error).
 - **`with`** never introduces a body. It names a resource applied to the target:
   `finish <r> with:<m>` / `emboss <m> depth:d with:<mat>` (a Material/Texture, or a
-  `with:[m0,m1,…]` cycle), and `connect a b with <strut>` (the connector). Colon form
+  `with:[m0,m1,…]` cycle), and `connect(a, b) with <strut>` (the connector). Colon form
   `with:` for a keyword arg; bare `with <expr>` for connect.
 
 **ONE skeleton, dispatch on the ELEMENT type.** `<layout> on S of { <thing> }` is the
@@ -478,21 +478,21 @@ same statement whether `<thing>` is a part or a profile — the element's SORT p
 - a 2-D **profile** (`disc`/`quad`) → a distributed **charted MARK** — it embeds in the face
   chart (conforms to a cylinder wall), consumed by `emboss`/`engrave`/`finish` (see Marks). The
   SAME `of {…}` (uniform) / `of { i: index -> … }` (per-copy) applies; a `ring`/`radial`
-  orients each mark. (A single mark stays profile-first: `disc r on face @ (u,v)`.)
+  orients each mark. (A single mark stays profile-first: `disc(r) on face @ (u,v)`.)
 
 **`of [a, b, …]` CYCLES the mounted thing per copy** — the same law as material cycles
 (`finish with:[…]`) and scatter kits: entry `i` = `list[i mod len]`, so a short list repeats
 (`of [x, y]` over 6 frames → x,y,x,y,x,y) and a list as long as the count names each copy. Works
-for BOTH element sorts: profile kinds alternate a mark (`grid … on top of [disc 0.1, quad 0.14
-0.14]` → disc/quad footprints), and sub-shape seats cycle (`grid … on top of [bolt, nut]`,
+for BOTH element sorts: profile kinds alternate a mark (`grid(…) on top of [disc(0.1), quad(0.14,
+0.14)]` → disc/quad footprints), and sub-shape seats cycle (`grid(…) on top of [bolt, nut]`,
 rigged sub-shapes carry their rig per copy). Use `of {…}` for one uniform kind, `of [ … ]` to
 vary the kind, `of { i -> … }` only for a computed per-index body. The cycle works on the
 parallel stampers — `grid`/`linear`/`ring`/`radial`/`place` (and `scatter … of [kit]`, which
 picks RANDOMLY, not cycled). `chain` is a sequential fold (no per-copy kind) — `of { seg }` only.
 
 **Seating one part: `attach … to:` orients, `move` does not.** `attach e to:(surf @ (u,v))`
-lays `e` on the face the way a `grid … on S` bank lays each element — `e`'s local `+Z` turns
-to the outward normal `n̂` and `e` translates onto the chart point. `e |> move (surf @ (u,v))`
+lays `e` on the face the way a `grid(…) on S` bank lays each element — `e`'s local `+Z` turns
+to the outward normal `n̂` and `e` translates onto the chart point. `e |> move((surf @ (u,v)))`
 only moves `e`'s ORIGIN there (a `move` is a translation) — `e` keeps its world orientation, so
 on a tilted or side face it pokes the wrong way. Use `move` only for an already-oriented or
 rotationally-symmetric part (a knob, a light); reach for `attach … to:` to seat something that
@@ -512,14 +512,14 @@ face: the seat then tracks A's size and pose (resize or `|> rotx` A and B rides 
 **Seat a CENTRED solid flush — give it a base at the origin.** `attach` lands the part's
 LOCAL ORIGIN on the face, so a centred solid (`cyl`/`cone`/`prism`/`cube`, origin at the
 centroid) rests on its base only when its base is at the origin. Build that base-at-origin
-form: `disc r |> extrude h` grows a cylinder up from `z=0` — the round analogue of
-`box (…,0)(…,t)` for a cube — then `attach (disc r |> extrude h) to:(cap @ center)` rests
+form: `disc(r) |> extrude(h)` grows a cylinder up from `z=0` — the round analogue of
+`box((…,0), (…,t))` for a cube — then `attach (disc(r) |> extrude(h)) to:(cap @ center)` rests
 its BASE flush and centred on the named cap, and it rides the host. This keeps the
-named-surface mount-host binding that a hand-computed `move (0,0, base_z + h/2)` gives up.
+named-surface mount-host binding that a hand-computed `move((0,0, base_z + h/2))` gives up.
 
-`grid … on panel` seats a bank; a `Group{rig}` element rides for free — a button's
+`grid(…) on panel` seats a bank; a `Group{rig}` element rides for free — a button's
 slide-depress runs along `n̂` (into the deck). A mount is a `Group{Uniform}` (like any
-combinator): use it directly as a `part`, or `weld (…)` / boolean it to fold to a
+combinator): use it directly as a `part`, or `weld(…)` / boolean it to fold to a
 `Solid`. The chart tracks the host's FULL transform — move AND rotate — so `planar(normal:(0,0,1))
 on <tilted panel>` charts the panel's actual tilted face (`normal:` names a
 face in the host's OWN frame — `(0,0,1)` = its top — and the chart carries it wherever
@@ -539,9 +539,9 @@ of arc-lengths (`gap` is metric — needs a flat/cylindrical face; `spread:` is 
 normalized 0..1 pitch for any charted surface):
 ```
 surface deck_top = planar(normal:(0,0,1)) on deck
-part buttons = linear count:5 offset:0.18 on deck_top of { button }        -- a row along u
+part buttons = linear(count:5, offset:0.18) on deck_top of { button }      -- a row along u
 surface front = planar(normal:(0,1,0)) on cab
-part ports = grid rows:4 cols:1 gap:(0, 0.28) on front of { port }         -- a column: rows→v
+part ports = grid(rows:4, cols:1, gap:(0, 0.28)) on front of { port }      -- a column: rows→v
 ```
 
 **Seat + press a button on a (tilted) panel — one composition, no trig.** A `joint … to:<frame>`
@@ -549,8 +549,8 @@ BOTH seats the part on that frame (+Z→n̂) AND gives it the DOF — one statem
 `attach`. The frame's `n̂` is the slide axis, so it depresses straight into the deck however
 the panel is angled:
 ```
-part key = cube (0.1,0.1,0.04)
-joint depress = slide key to:(panel_face @ (0.25,0.82)) -> press: ratio in -0.3..0 = 0
+part key = cube((0.1,0.1,0.04))
+joint depress = slide key to:(panel_face @ (0.25,0.82)) -> press: ratio in -0.3..0 rest: 0
 ```
 (`panel_face = planar(normal:(0,0,1)) on cabinet`, tilted with the cabinet — the frame
 carries the tilt, so you never hand-compute a normal or a slide direction.) Use a bare
@@ -560,32 +560,32 @@ frame makes the attach dead code (`W-REL-OVERRIDE` — the joint already seats i
 **Fittings on a curved WALL — mount on the wall, don't hand-place a world ring.** For
 bolts/vents/lights wrapping a cylinder (or a cone/sphere/tube), mount on that wall's
 selector: a ring of bolts around a cylinder at height `h` is
-`linear count:N on (cylindrical on cyl @ (0..1, h..h)) of { bolt }` — the angle axis `u`
+`linear(count:N) on (cylindrical on cyl @ (0..1, h..h)) of { bolt }` — the angle axis `u`
 is periodic so the row wraps evenly around the seam, and each frame's `+Z = n̂` (the
 outward wall normal) with the axial height set by `v`, all for free. A bare
-`radial/ring count:N radius:r of { … }` lays frames in the WORLD XY plane instead, so you
+`radial(count:N, radius:r) of { … }` / `ring(count:N, radius:r) of { … }` lays frames in the WORLD XY plane instead, so you
 must hand-match the element's local axes to the frame (which axis points out, which is
 axial) — easy to get wrong (fittings end up at the wrong height / facing sideways). Reach
 for `… on (cylindrical on cyl)` whenever the fittings must sit ON a round wall.
 
 **Inner vs outer wall of a HOLLOW host — `facing:inward | outward`** (default `outward`). On a
-hollow band (`annulus … |> extrude`) or a hollow pipe (`sweep (annulus …) along rail`), the
+hollow band (`annulus(…) |> extrude(…)`) or a hollow pipe (`sweep(annulus(…)) along rail`), the
 selector defaults to the OUTER wall; add `facing:inward` to mount on the INNER bore wall instead
-(radius = the annulus inner, normal facing the axis): `cylindrical(facing:inward) on (annulus 0.4 0.6
-|> extrude 1)`. The SAME `facing:` also targets the bore for MATERIAL: `finish (cylindrical(facing:inward)
+(radius = the annulus inner, normal facing the axis): `cylindrical(facing:inward) on (annulus(0.4, 0.6)
+|> extrude(1))`. The SAME `facing:` also targets the bore for MATERIAL: `finish (cylindrical(facing:inward)
 on bore) with:glow` paints only the inner wall (works on ANY hollow — boolean-cut or
 annulus-extrude — no `faces from` handle needed). `finish (tubular(facing:inward) on <hollow pipe>)`
 likewise paints only the swept pipe's BORE wall (facing:outward, the default, only its outer wall).
 `facing:inward` on a SOLID host (a plain `cyl`, a disc-swept tube) or a `cone`/`sphere` (whose
 hollow form is an un-charted boolean) → E-CAP for a mount; a finish just selects nothing.
 More hollow hosts: a **`|> shell`ed** solid has a real inner wall at `radius − thickness` —
-`cylindrical(facing:inward) on (cyl 0.5 1 |> shell 0.06)` mounts on the shelled bore. A **`revolve`
+`cylindrical(facing:inward) on (cyl(0.5, 1) |> shell(0.06))` mounts on the shelled bore. A **`revolve`
 shell** (a vase/lathe/bowl/dish/dome) is a DIRECT surface, so its `facing:` rides the mount
-combinator instead of a selector: `grid … on (revolve … tau) facing:inward of { … }` seats on the
+combinator instead of a selector: `grid(facing:inward) on (revolve(…, tau)) of { … }` seats on the
 concave (interior) side (default `outward` = the convex outside). To make a bowl/dish you can mount INSIDE, revolve
-the wall's **outline** — a `polyline`/`catmull` is a Path, so `revolve (Path) tau` → a SHELL
-Surface (mountable, both concave/convex sides), by SORT not closedness. Then `grid … on
-(revolve (polyline […bowl wall…]) tau) facing:inward of {…}`. (A revolve of a FILLED region —
+the wall's **outline** — a `polyline`/`catmull` is a Path, so `revolve(Path, tau)` → a SHELL
+Surface (mountable, both concave/convex sides), by SORT not closedness. Then `grid(facing:inward) on
+(revolve(polyline([…bowl wall…]), tau)) of {…}`. (A revolve of a FILLED region —
 `disc`/`quad`/… — → a Solid; and don't `round` a curved shell, that's `E-CAP` — the shell needs
 no rounding to mount on.)
 
@@ -602,7 +602,7 @@ at:(u,v)        re-anchor the block centre (default (½,½))   ·  bare grid = f
 puts adjacent frames 0.8 of the extent apart — a 5-wide grid then runs 4×0.8 = 3.2 extents
 across and most frames fall off the face (`W-LAYOUT`). To lay N items evenly ACROSS a face
 (or a sub-patch), give a RATIO RANGE — `spread:(0.1..0.9, 0.1..0.9)` fills that band — or drop
-the keyword entirely (a bare `grid rows:R cols:C … on S` fills the whole `0..1` chart).
+the keyword entirely (a bare `grid(rows:R, cols:C, …) on S` fills the whole `0..1` chart).
 `linear` spells its pitch `offset:` (a length). `radial`/`ring` already fix spacing by
 `radius`+`count`, so `gap`/`spread` on them is `E-ARG`. Frames that run past the chart —
 off a flat face's edge, outside a round face's rim, or into a hole — raise `W-LAYOUT`
@@ -618,11 +618,11 @@ planar on solid  (cube/box/cyl-cap faces)    metric gap   ·  u = first cardinal
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
     · host = a `cyl`/`prism`, or a `disc`/`annulus` extruded into a band (a hollow collar). A
       BOOLEAN host (`cyl ∖ cyl`) is NOT charted — a subtraction can remove the very wall you'd
-      mount on, so build a real hollow band with `annulus |> extrude` instead (its wall is solid)
+      mount on, so build a real hollow band with `annulus(…) |> extrude(…)` instead (its wall is solid)
 sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
 tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
-    · a hollow pipe (`sweep (annulus …) along rail`) mounts on its OUTER wall (real material,
-      = the annulus outer radius swept — the swept sibling of `annulus |> extrude`)
+    · a hollow pipe (`sweep(annulus(…)) along rail`) mounts on its OUTER wall (real material,
+      = the annulus outer radius swept — the swept sibling of `annulus(…) |> extrude(…)`)
     · v-seam on a TORUS: v=0 is the INNER equator (faces the ring axis), v=0.5 the OUTER, winding
       inner→top(0.25)→outer(0.5)→bottom(0.75). Band the inward side with `@ (0..1, 0.9..1.0)`
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
@@ -635,7 +635,7 @@ a sub-range of a cone/sphere/tube is still spread-only, so a metric `gap`/`offse
 E-CAPs (at check) exactly as on the whole face — the sub-range escapes a HOLE, not the
 curvature. (`linear`'s pitch `offset:` is metric like `gap:`; on a curved face use `spread`.)
 Not mountable (`E-CAP`/`E-SORT`, with a hint): a holed/annular face (`annulus`,
-`quad ∖ disc` — use a standalone `radial count:N radius:r of {…}` with no `on`, or a
+`quad ∖ disc` — use a standalone `radial(count:N, radius:r) of {…}` with no `on`, or a
 hole-free **sub-range**), a closed
 shell (`∂ solid` — pick one face), a group of surfaces (map over `faces`), a
 field/smoothed face. A span that runs off the face (or wraps a cylinder) is a
@@ -643,9 +643,9 @@ field/smoothed face. A span that runs off the face (or wraps a cylinder) is a
 
 To mount along a SWEPT strip (a kerb, a track edge, a lip), the swept thing must be a
 **Surface**: sweep an OPEN profile (`segment`/open `polyline`) → a ribbon you mount on
-(`u`=rail arc-len). A `circle`-outline sweep (`sweep (circle r) along rail`) is a tube
+(`u`=rail arc-len). A `circle`-outline sweep (`sweep(circle(r)) along rail`) is a tube
 **SHELL** (a Surface) — mount on it directly (it *is* the wall). A `disc`-region sweep
-(`sweep (disc r) along rail`) is a **Solid tube** — `on` it directly is `E-SORT`; to wrap
+(`sweep(disc(r)) along rail`) is a **Solid tube** — `on` it directly is `E-SORT`; to wrap
 just its WALL (studs around a solid pipe/torus, excluding the end caps) use `tubular on
 <that solid sweep>`, which charts the tube skin (u along the rail — periodic if the rail
 closes → a torus — v around the section). Or mount on a flat FACE with `planar(normal:(0,0,1))
@@ -656,24 +656,24 @@ Booleans over groups (a Group is a functor → map, never silently fold):
 bolts ∖ cutter           map: group(left) ⊕ object → Group{Uniform}, each cut
 plate ∖ weld(holes)      fold: weld the pattern into one solid, then subtract
                          (x ∖ G with the group on the RIGHT errors → use weld)
-weld parts               ∪-fold a Group(Solid) → one Solid (non-convex; cf hull)
-weld blobs fillet:0.2    ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
+weld(parts)              ∪-fold a Group(Solid) → one Solid (non-convex; cf hull)
+weld(blobs, fillet:0.2)  ∪-fold with a rolling-ball FILLET on the seams (fillet:=radius)
 smoothmin(a, b, k:0.2)   organic smooth-min BLEND of two field solids — the join bulges
                          (k = smoothness, NOT a radius; Field-gated; ≠ weld's fillet)
-bounds g                 AABB box of a group → Solid (a fit/anchor handle)
+bounds(g)                AABB box of a group → Solid (a fit/anchor handle)
 g @ center               group centroid → Frame (animation pivot; also solid @ center/axis)
 ```
 
 Placement semantics (so positions are predictable):
-- `ring count:n radius:r at:(cx,cy,cz)` puts the n frame **origins** on a circle
-  of radius `r` centred at `(cx,cy,cz)`. `place fs of { e }` stamps `e` so **e's
+- `ring(count:n, radius:r, at:(cx,cy,cz))` puts the n frame **origins** on a circle
+  of radius `r` centred at `(cx,cy,cz)`. `place(fs) of { e }` stamps `e` so **e's
   own local origin lands on each frame origin** — so model the element around its
   own `(0,0,0)` and let `at:`/`radius` do the placing (don't also `move` it).
   A `Frame` is a full **pose**: `place` also applies each frame's **orientation**,
   so a ring frame *turns the element to face outward* — don't pre-rotate it. (This
-  is also how you make a pure rotational fan: `place (ring count:n radius:0) of { e }`
+  is also how you make a pure rotational fan: `place(ring(count:n, radius:0)) of { e }`
   stamps n copies at the origin, each rotated by `k·tau/n` — slots, blades, spokes.)
-- `connect ringA ringB with strut …` joins them **index-matched** (frame `i` of A
+- `connect(ringA, ringB) with strut …` joins them **index-matched** (frame `i` of A
   to frame `i` of B) — give both rings the same `count` and `start`.
 - `linear`/`grid`/`radial` start at the closure origin and extend by
   `offset`/`step` (they are **not** auto-centred) — pre-offset the body, or centre
@@ -688,18 +688,18 @@ Surfaces** → a (possibly holed, multi-contour) Planar Surface. Subtract `disc`
 hollow tubes:
 
 ```
-ring   = disc 0.5 ∖ disc 0.3                  -- annulus (flat ring) — or: annulus 0.3 0.5
-plate  = quad 1.0 1.0 ∖ disc 0.2             -- square flat with a round hole
-gear2d = ngon 24 0.5 ∖ disc 0.15             -- holed gear blank
-washer = extrude (annulus 0.3 0.5) 0.04      -- profile → solid (re-profilable, unlike a thin solid)
+ring   = disc(0.5) ∖ disc(0.3)                 -- annulus (flat ring) — or: annulus(0.3, 0.5)
+plate  = quad(1.0, 1.0) ∖ disc(0.2)            -- square flat with a round hole
+gear2d = ngon(24, 0.5) ∖ disc(0.15)            -- holed gear blank
+washer = extrude(annulus(0.3, 0.5), 0.04)      -- profile → solid (re-profilable, unlike a thin solid)
 ```
 
-Don't model a flat ring as a thin solid (`cyl o h ∖ cyl i h`) — it can't be
+Don't model a flat ring as a thin solid (`cyl(o, h) ∖ cyl(i, h)`) — it can't be
 re-profiled (lofted/swept to another section), and the checker suggests the
 profile form (`I-PLANAR-CSG`). Both operands must be **coplanar** (a build-time
 check) and **Planar** (a curved patch can't do 2-D CSG → `E-CAP`); mixing a
 Surface and a Solid is an `E-SORT`.
-group [a,b] : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into one)
+group([a,b]) : Group (bundle, kept separate)   vs   a ∪ b : Solid (welded into one)
 ```
 
 ### Marks on a face — emboss / engrave a charted profile (§3.9)
@@ -711,7 +711,7 @@ one piece, and the relief's own faces are a `finish` target:
 
 ```
 surface top   = planar(normal:(0,0,1)) on post    -- any face selector hosts a mark
-surface medal = disc 0.1 on top @ (50%,50%)       -- @ (u%,v%) anchors in the chart; @ center = the middle
+surface medal = disc(0.1) on top @ (50%,50%)      -- @ (u%,v%) anchors in the chart; @ center = the middle
 emboss  medal depth:0.03 with:hazard_red          -- raise + paint in one line (∪ into the part)
 engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line (∖ out of the part)
 ```
@@ -726,16 +726,16 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   set (one name, N copies). `of { … }` is uniform; `of { i: index -> … }`
   varies the profile per copy (size); a `ring`/`radial` orients each mark:
   ```
-  surface studs = grid rows:2 cols:5 gap:0.3 on top of { disc 0.1 }
+  surface studs = grid(rows:2, cols:5, gap:0.3) on top of { disc(0.1) }
   emboss studs depth:0.03                       -- a 2×5 field of raised pips
-  surface icons = linear count:4 gap:0.5 on front of { quad 0.2 0.2 }
+  surface icons = linear(count:4, gap:0.5) on front of { quad(0.2, 0.2) }
   finish icons with:(texture image:badge)       -- the SAME badge painted 4× in a row
-  surface ramp  = linear count:5 gap:0.3 on top of { i: index -> disc (0.04 + 0.01*i) }
-  surface tabs  = ring count:8 radius:0.7 on top of { quad 0.34 0.1 }   -- each faces outward
+  surface ramp  = linear(count:5, gap:0.3) on top of { i: index -> disc(0.04 + 0.01*i) }
+  surface tabs  = ring(count:8, radius:0.7) on top of { quad(0.34, 0.1) }   -- each faces outward
   ```
-  On a `ring`/`radial` a mark's `w` (first `quad w h` dim) runs RADIALLY (points out
-  toward the rim); `h` is tangential — so `quad 0.34 0.1` is a long radial spoke, `quad
-  0.1 0.34` a tangential bar. (The closure can add its own rotation on top.)
+  On a `ring`/`radial` a mark's `w` (first `quad(w, h)` dim) runs RADIALLY (points out
+  toward the rim); `h` is tangential — so `quad(0.34, 0.1)` is a long radial spoke,
+  `quad(0.1, 0.34)` a tangential bar. (The closure can add its own rotation on top.)
   Spacing keywords are IDENTICAL to mounting parts (above): `gap:`/`offset:` = metric
   pitch, `spread:` = normalized ratio (`(a..b, c..d)` fills the chart); a `grid`'s
   `cols` walk chart-u and `rows` walk chart-v (so `spread:(su, sv)` is `(u=cols, v=rows)`),
@@ -758,7 +758,7 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   with individual `@ (u%,v%)` anchors).
 - Hosts are the **metric** charts: any flat face/cap, or a cylinder wall
   (`cylindrical on …`). The host part must be a **Solid**. On a cylinder wall a
-  `quad w h` runs `w` **around** the wall (chart-u, the angle) and `h` **along**
+  `quad(w, h)` runs `w` **around** the wall (chart-u, the angle) and `h` **along**
   the axis (chart-v) — same u=around / v=along convention as mounting.
 - `with:m` is optional on both `emboss` and `engrave` — raise/recess and paint
   in one statement; or drop it and paint later with a separate `finish <mark>
@@ -770,10 +770,10 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   logo, a warning disc, a coloured patch). Same mark grammar, so `finish` and
   `emboss` are orthogonal consumers of one element:
   ```
-  surface tag = disc 0.12 on top @ center       -- `@ center` = the face-chart middle
+  surface tag = disc(0.12) on top @ center      -- `@ center` = the face-chart middle
   finish tag with:hazard_yellow                 -- flat painted spot, zero geometry
-  finish tag with:(texture pattern:checker scale:10 colors:[c1,c2])  -- a patterned decal
-  finish tag with:(texture image:"logos/reactor.png")   -- an imported picture / logo
+  finish tag with:texture(pattern:checker, scale:10, colors:[c1,c2])  -- a patterned decal
+  finish tag with:texture(image:"logos/reactor.png")   -- an imported picture / logo
   ```
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
@@ -784,7 +784,7 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   tiling) and honours the image's OWN transparency — a PNG with an alpha channel
   keys to its shape (a logo on a transparent background shows the surface
   through). A `disc` mark fits the image square (corners clipped to the circle);
-  a `quad w h` fits it to the rectangle. (Only RASTER images — there is no vector
+  a `quad(w, h)` fits it to the rectangle. (Only RASTER images — there is no vector
   / SVG import; a procedural `pattern:` decal tiles by `scale:` as usual.)
 - **Overlapping marks COMPOSE — heights add, in any statement order.** Marks
   on a face are an additive height field: the surface height at a point is the
@@ -795,9 +795,9 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   equal depth leaves the overlap flat. A real `part` you `attach` on the face
   seats on the final composed surface — it rides the relief, not the bare face:
   ```
-  surface pedestal = disc 0.16 on top @ center
+  surface pedestal = disc(0.16) on top @ center
   emboss pedestal depth:0.03
-  part  lamp = disc 0.03 |> extrude 0.3
+  part  lamp = disc(0.03) |> extrude(0.3)
   attach lamp to:(top @ center)   -- lamp stands ON the +0.03 pedestal, carried by the host
   ```
   Overlap freely — crossing and nesting both build. The only refusal is two
@@ -821,19 +821,19 @@ attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES
     sampled Frame = direct `attach` / `joint` target. Crossing Axis→Path is explicit:
     `path(<axis>)` (you rarely translate along a rotation line).
   Frame   attach panel to:wall.mount                              0 DOF — rigid
-          hinge barrel to:mount -> a: angle in -.4..8 = .2     a joint takes a Frame too:
+          hinge barrel to:mount -> a: angle in -.4..8 rest: .2 a joint takes a Frame too:
                                                                   pivot=frame.origin, axis=frame.normal
-  Axis    hinge door to:hinge_axis -> angle: angle in 0..tau = 0   1 DOF — rotate ABOUT
-          (`anchor hinge_axis = axis (segment …)`, a measured `@ axis`, or `frame.normal`)
-  Path    slide car  to:rail       -> s:     ratio in 0..1   = 0    move ALONG
-          (`anchor rail = segment …` — a ratio DOF scales by the rail length)
-          travel cart to:track     -> t:     ratio in 0..1   = .25   raw Path stays articulated
+  Axis    hinge door to:hinge_axis -> angle: angle in 0..tau rest: 0   1 DOF — rotate ABOUT
+          (`anchor hinge_axis = axis(segment(…))`, a measured `@ axis`, or `frame.normal`)
+  Path    slide car  to:rail       -> s:     ratio in 0..1   rest: 0    move ALONG
+          (`anchor rail = segment(…)` — a ratio DOF scales by the rail length)
+          travel cart to:track     -> t:     ratio in 0..1   rest: .25   raw Path stays articulated
           slide claw_r to:rail_r   -> s = grip            COUPLED DOF — derived off a driver param
 Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
 ```
 
 ⚠ **To seat a part ON another part, PREFER `attach` over a hand-typed `move`.** A literal
-`move (x,y,z)` to a host's surface coordinate is FRAGILE: it bakes numbers that don't track
+`move((x,y,z))` to a host's surface coordinate is FRAGILE: it bakes numbers that don't track
 the host. Resize the host (or change a build param) and the moved part
 silently drifts off the surface — it floats or sinks in. `attach part to:(planar(normal:…) on host
 @ (u,v))` re-samples the host's ACTUAL geometry every build, so the seat co-varies
@@ -854,8 +854,8 @@ attach b   to:(planar(normal:(0,0,1)) on deck @ center) by:foot
 **Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
 `cylindrical on …`) chart raw solids and cannot reach inside an instance: declare the
 mount as an `anchor` in the shape and read it off the instance (`to:py.top`).
-A port is any Frame: an inline selector (shown), a hand-built `anchor foot = frame
-origin:… normal:… up:…`, or a named instance's anchor read off THAT instance
+A port is any Frame: an inline selector (shown), a hand-built `anchor foot =
+frame(origin:…, normal:…, up:…)`, or a named instance's anchor read off THAT instance
 (`part b = beacon(stalk:0.9)` … `by:b.foot` — the port is positioned by b's args and
 rides b's pipeline transforms). `up`/`right` set the rest roll; `roll:θ`/`flip` twist
 about the target normal after the seat. Without `by:` the part's own +Z simply orients
@@ -884,13 +884,13 @@ no hand-tuned heights anywhere:
 ```aitna
 pedestal = shape {
   param mast_h: distance in 0.3..0.9 = 0.45
-  part body = cone r_base:0.36 height:mast_h r_top:0.16 |> move (0, 0, mast_h/2)
-  anchor top = (cap on body at:end) @ center      -- measured off the BUILT top face
+  part body = cone(r_base:0.36, height:mast_h, r_top:0.16) |> move((0, 0, mast_h/2))
+  anchor top = (cap(at:end) on body) @ center      -- measured off the BUILT top face
 }
 
 antenna_head = shape {
-  part collar = cyl 0.1 0.03
-  part rod    = cyl 0.02 0.3 |> move (0, 0, 0.165)
+  part collar = cyl(0.1, 0.03)
+  part rod    = cyl(0.02, 0.3) |> move((0, 0, 0.165))
   anchor foot = planar(normal:(0,0,-1)) on collar @ center   -- its own underside, outward
 }
 
@@ -913,8 +913,8 @@ build, so the `(u,v)` seat tracks a resize the same way a sampled port does.
 
 **A joint MOUNTS the same way — the identical seat, plus its DOF:**
 ```
-joint scan = spin turret(barrel_l:0.6) to:hardpoint by:foot -> az: angle in 0..tau = 0
-joint sway = spin rotor to:(planar(normal:(1,0,0)) on mast @ center) by:foot reversed -> a: angle in 0..tau = 0
+joint scan = spin turret(barrel_l:0.6) to:hardpoint by:foot -> az: angle in 0..tau rest: 0
+joint sway = spin rotor to:(planar(normal:(1,0,0)) on mast @ center) by:foot reversed -> a: angle in 0..tau rest: 0
 ```
 `by:` on a hinge/spin/slide seats the subject exactly like `attach … by:` (the same
 mate — a spinning turret is placed like a static beacon), then frees the DOF about the
@@ -927,7 +927,7 @@ coincident — nothing to press). Instance-call subjects work here too.
 
 **A SLIDING mount is an Axis×Axis mate** — the unit names its own glide LINE (a
 piston rod's spine, a drawer's runner, a trolley's clamp bore), the host names the
-track line (BOTH ports `axis (segment …)` — the Axis pair is the mate), and the
+track line (BOTH ports `axis(segment(…))` — the Axis pair is the mate), and the
 mate seats line-on-line: each line's MIDPOINT is its seat point (midpoints
 coincide — author the two segments so their midpoints are where the unit should
 rest), and axes authored in the SAME direction seat by pure translation (a drawer
@@ -935,21 +935,21 @@ authored upright slides upright). The DOF translates along the mated line; a
 `ratio` DOF is a fraction of the track's length:
 ```
 rod_unit = shape {
-  part rod = cyl 0.03 0.4 |> move (0, 0, 0.2)
-  anchor spine = axis (segment (0, 0, 0.05) (0, 0, 0.35))    -- its glide line
+  part rod = cyl(0.03, 0.4) |> move((0, 0, 0.2))
+  anchor spine = axis(segment((0, 0, 0.05), (0, 0, 0.35)))    -- its glide line
 }
 piston = shape {
   param stroke: ratio in 0..1 = 0.3
-  part body = cyl_body()                                  -- exposes `anchor bore = axis (…)`
+  part body = cyl_body()                                  -- exposes `anchor bore = axis(…)`
   joint push = slide rod_unit() to:body.bore by:spine -> s = stroke
 }
-joint pull = slide tray to:cabinet.track by:runner -> s: ratio in 0..1 = 0   -- a drawer
+joint pull = slide tray to:cabinet.track by:runner -> s: ratio in 0..1 rest: 0   -- a drawer
 ```
 For a unit that exposes no line port (a sealed library part with only a face
 `foot`), slide a CARRIAGE along the track and attach the unit to the carriage by
 its port — the carriage is the trolley, and the whole seated subtree rides its
 DOF (`joint feed = slide shoe to:gantry.track by:clamp` … `attach pod
-to:(planar on shoe …) by:foot`).
+to:(planar(normal:…) on shoe) by:foot`).
 
 **Multi-DOF mounts = stacked joints on one mounted unit** (the octopod law, on the
 mount surface): the `by:` joint seats the unit and frees DOF one; each further DOF is
@@ -972,9 +972,9 @@ mirror-symmetrically (twin scan dishes converge/diverge together).
 `grid`/`chain` of a rigged sub-shape seats EACH copy through its own stamp map (not the
 whole group onto one anchor). One line → the whole family:
 ```
-part arms = mirror axis:x of { arm }
+part arms = mirror(axis:x) of { arm }
 attach arms by:shoulder to:(planar(normal:(1,0,0)) on body @ (0.5,0.6))  -- +X side face; the mirror seats the twin on the −X side
-part bolts = ring count:6 radius:.4 of { bolt }
+part bolts = ring(count:6, radius:.4) of { bolt }
 attach bolts to:(planar(normal:(0,0,1)) on plate @ (0.5,0.5))            -- each bolt lifted onto the face at its ring angle
 ```
 Bare `by:shoulder` seats each copy by its OWN carried `anchor NAME` handle (its shoulder,
@@ -983,7 +983,7 @@ not its origin). Copies keep their joints; a mirror's reflected copy keeps corre
 SEPARATES: a ring radius, a side face, an off-centre `(u,v)`. A seat ON the symmetry axis (a
 `mirror`-plane centre like a face's `@ (0.5,0.5)` the mirror bisects) maps to ITSELF — the
 copies stack. For a symmetric spread that isn't a face seat (legs at body corners), a params-
-derived `move` in the shape's own frame is simpler and tracks too (`move (len/2-inset, …)`).
+derived `move` in the shape's own frame is simpler and tracks too (`move((len/2-inset, …))`).
 
 Relation resolution on ONE part:
 `attach` = static relation
@@ -999,13 +999,13 @@ replacing a joint that has live `on`-dependents → hard error
 ```
 let     let r: Distance = 0.3                     local value/template (private; `: T` optional)
         (sort names are CASE-INSENSITIVE: `Distance` = `distance`, `Solid` = `solid`, …)
-fn      fn cap(r: Distance): Surface = disc r     reusable typed function (returns a VALUE)
+fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (returns a VALUE)
         fn arm(p: Frame): Solid = { let a = …  let b = …  result a ∪ b }   block body: `let`/`fn`
         Legal at FILE scope and INSIDE a shape body alike (two r26 authors both hedged on this);
         a shape-body fn sees the shape's params/lets — passing them explicitly is fine but not required.
         locals then `result <expr>`. A fn/closure denotes a value, never a part — no `part`/
         `emit`/etc. inside (so emit stays shape-scoped). Closures take blocks too:
-        `of { f: Frame -> let s = stud(f)  result s |> bevel 0.01 }`. Single-expr form needs no
+        `of { f: Frame -> let s = stud(f)  result s |> bevel(0.01) }`. Single-expr form needs no
         braces. (`result` is the block-result keyword only inside `{}` — a free name elsewhere.)
         REACH FOR IT ON REPEATED STAGES. N near-identical bodies differing in a handful of
         constants (telescope segments, a stack of struts, tiers of a mast) is the textbook `fn`:
@@ -1013,7 +1013,7 @@ fn      fn cap(r: Distance): Surface = disc r     reusable typed function (retur
         (it matches sub-expressions TEXTUALLY, so no two stages collide) — I-FN is the rule that
         can. Worked example: `eval/programs/telescoping_mast_v2.aitna`, whose five segments are
         one `fn tube(…)` called five times while the joint chain stays explicit.
-part    part body = cube (1,1,1)                  output node (identity; emitted by default)
+part    part body = cube(1,1,1)                   output node (identity; emitted by default)
 param   param n: count in <3,4,6> = 4             interface param, set at build (BUILD DOF)
         kinds are DISTINCT types (count·index·angle·distance·length·scale·ratio·bool·choice);
         omit `in …` ⇒ full math domain. Hard: count/index = int≥0, length ≥0, default ∈ domain.
@@ -1031,23 +1031,23 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         base_color / emission / emission_strength / alpha / metallic / roughness pulses over the
         frame range (the renderer keyframes the shading node input per frame; no mesh rebuild, so it
         composes natively with the rig — a pulsing light on a spinning part). Spelling is the SAME
-        param→channel model: `param blink: ratio in 0..1`; `let lamp = material emission:(1,.1,.05)
-        emission_strength:(0.5 + 8*blink)`; `finish dome with:lamp`; `animate blink loop period:1.2`.
+        param→channel model: `param blink: ratio in 0..1`; `let lamp = material(emission:(1,.1,.05),
+        emission_strength:(0.5 + 8*blink))`; `finish dome with:lamp`; `animate blink loop period:1.2`.
         Emission needs an EEVEE/shaded preview to VISUALLY glow (base_color/alpha show in Workbench
         too). A GEOMETRIC blink (slide a lit lens out of a housing with a `slide` joint) is still
         valid and reads well when you want the light to physically move; the material channel is the
         direct route when only the appearance changes. Drive several lights as a travelling WAVE by
         giving each finish an `emission_strength` off one param with a per-index phase offset.
-        TRAVELLING TRACE (a glowing pulse that scrolls ALONG a shape): `material emission:(c)
-        emission_strength:k flow:<param> flow_width:0.15` — `flow` (0..1, animate it) is a bright
+        TRAVELLING TRACE (a glowing pulse that scrolls ALONG a shape): `material(emission:(c),
+        emission_strength:k, flow:<param>, flow_width:0.15)` — `flow` (0..1, animate it) is a bright
         band's position along the geometry's arc-length U (the U a `sweep` bakes into its tube),
-        `flow_width` its length. Ideal on an edge-swept wireframe: `part w = sweep (disc 0.02) along
-        (edges frame)`; `let trace = material emission:(0,1,1) emission_strength:9 flow:phase`;
+        `flow_width` its length. Ideal on an edge-swept wireframe: `part w = sweep(disc(0.02)) along
+        (edges(frame))`; `let trace = material(emission:(0,1,1), emission_strength:9, flow:phase)`;
         `finish w with:trace`; `animate phase loop`. With `flow` set, `emission_strength` is the
         band's PEAK brightness; the rest of the tube keeps a faint always-on glow (so the wire reads
         as a lit circuit with a charge running through it, not a band over a black tube).
         The band flows continuously across an assembled
-        loop (M1). For a coarser edge-by-edge CHASE instead, `map (edges s) of { e -> sweep p along
+        loop (M1). For a coarser edge-by-edge CHASE instead, `map(edges(s)) of { e -> sweep(p) along
         e }` then a material CYCLE `finish w with:[m0,m1,m2,…]` staggers a pulse copy-to-copy.
 constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; NOT a param)
                               a < b / relation must hold → `where a < b`  (pure check, compile-time;
@@ -1057,9 +1057,9 @@ constraints — route by kind:  a = expr  → `let a = expr` (derived, acyclic; 
                               (no solver: `where` is checked not solved; narrowing is a search-layer job.
                               The rule travels with the model — later automatic tuning re-checks it per
                               candidate, so an out-of-rule tuning is rejected, not silently built)
-anchor  anchor grip = frame origin:(0,0,1) normal:(0,0,1) up:(0,1,0)   (Frame|Path|Surface handle)
+anchor  anchor grip = frame(origin:(0,0,1), normal:(0,0,1), up:(0,1,0))   (Frame|Path|Surface handle)
 surface surface top = planar(normal:(0,0,1)) on plate   region-selector of a SOLID (not needed for a Surface part)
-joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 = 0.6   (independent DOF param)
+joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (independent DOF param)
         joint r = slide fb to:rail_r  -> s = grip                       (COUPLED: derive off a driver param.
           UNITS BY SORT: a `ratio`-typed DOF/driver slides a FRACTION of its anchor rail (0→1 = the whole
           segment — resize the rail and the motion follows); a `distance`/`length` one slides ABSOLUTE
@@ -1081,58 +1081,58 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 = 0.6   (indepen
           PATH (polyline/catmull/arc/.rail), the DOF an arc-length `ratio in 0..1` (0=start, 1=end), the part
           orienting +Z to the path tangent as it goes. CLOSED path ⇒ the fraction WRAPS (a conveyor/chain loop
           circulates). For a STRAIGHT axis use `slide`; `travel` is for curves (a slide on a curve won't trace it
-          → I-TRAVEL). Followers on one curve = `map count:n of { i -> cart(t: drive + i/n) }` (see instancing).
+          → I-TRAVEL). Followers on one curve = `map(count:n) of { i -> cart(t: drive + i/n) }` (see instancing).
           A travel part is RIGID — it gets ONE frame (point + tangent), so keep it SHORT along the path: geometry
           that extends far along the travel direction cuts curves as a chord and visibly disconnects from the
           surface it rides (→ I-TRAVEL-SEG). For a long shape (a belt cleat, a chain of plates), split it into
           short segments, one travel joint each, at staggered t offsets: the path then draws the shape and the
           pieces articulate. Sharp corners (end rollers) are fine — a rigid piece pivots there legitimately.)
-a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment a b) -> s` moves the part `s·(b−a)`,
+a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment(a, b)) -> s` moves the part `s·(b−a)`,
         so size the segment = the full stroke and `s` is a 0..1 fraction, OR use a unit-length segment and `s` is a
         raw length (the DOF's declared kind — `ratio`/`distance` — sets the domain/manifest, not the motion scale).
-anchor `to:` a joint by SORT — hinge: an Axis (`axis (segment a b)`, pivot=midpoint); slide: a Path rail
-        (`segment a b`); either also takes a Frame:
-        pivot (0,0,.2) about:(0,1,0)        sugar for `frame origin:(..) normal:(..)` — pivot=origin, axis=normal
-        joint pitch = hinge barrel to:(pivot (0,0,.2) about:(0,1,0)) -> a: angle in -.4..8 = .2
+anchor `to:` a joint by SORT — hinge: an Axis (`axis(segment(a, b))`, pivot=midpoint); slide: a Path rail
+        (`segment(a, b)`); either also takes a Frame:
+        pivot((0,0,.2), about:(0,1,0))       sugar for `frame(origin:(..), normal:(..))` — pivot=origin, axis=normal
+        joint pitch = hinge barrel to:(pivot((0,0,.2), about:(0,1,0))) -> a: angle in -.4..8 rest: .2
         rotor @ axis  ·  housing @ center   DERIVED frame MEASURED from geometry (cyl/cone/prism/revolve
           axis, bbox centroid): the pivot/axis TRACK build params instead of drifting off a literal —
-          prefer these for parametric/animated assets (`hinge rotor to:(rotor @ axis) -> a: angle in 0..tau = 0`)
+          prefer these for parametric/animated assets (`hinge rotor to:(rotor @ axis) -> a: angle in 0..tau rest: 0`)
         tube @ 0.5  ·  rail @ 0.5            point ALONG a spine (a sweep, or a Framed Path) at arc-fraction
           t, with the rail tangent — `@ 0.5` = halfway. (`hinge tube to:(tube @ 0.5) -> a: angle …`)
         2-DOF on ONE part = two hinges sharing ONE frame (origin auto-shared, axes via `.normal`/`.up`/`.right`):
-          let hip: Frame = pivot (0,0,0) about:(1,0,0)
-          joint swing = hinge thigh           to:hip.normal -> a: angle in -.6..6 = 0
-          joint lift  = hinge thigh on swing  to:hip.up     -> b: angle in 0..8   = .2
+          let hip: Frame = pivot((0,0,0), about:(1,0,0))
+          joint swing = hinge thigh           to:hip.normal -> a: angle in -.6..6 rest: 0
+          joint lift  = hinge thigh on swing  to:hip.up     -> b: angle in 0..8   rest: .2
 chains  `on <joint>` nests one joint INSIDE another's motion (the child rides the parent), so a
         kinematic chain composes — sliding/spinning the parent carries the whole subtree:
-          joint rail     = slide carriage to:track                -> shift: length in 0..1.4 = 0
-          joint shoulder = hinge upper on rail     to:sax         -> swing: angle in -.8..0.8 = 0
-          joint elbow    = hinge fore  on shoulder to:eax         -> bend:  angle in 0..2 = .4
+          joint rail     = slide carriage to:track                -> shift: length in 0..1.4 rest: 0
+          joint shoulder = hinge upper on rail     to:sax         -> swing: angle in -.8..0.8 rest: 0
+          joint elbow    = hinge fore  on shoulder to:eax         -> bend:  angle in 0..2 rest: .4
         Now rail·shoulder·elbow accumulate: the rail carries the arm, the shoulder carries the
         elbow+forearm, the elbow bends the forearm on top. Without `on`, nesting is INFERRED when
-        a part is positioned relative to another (forearm `|> move (upper @ center)` → forearm
+        a part is positioned relative to another (forearm `|> move((upper @ center))` → forearm
         rides upper's joint); but a chain threaded only through shared scalar lets (`elbow_z =
         lift + upper_len`) is NOT connected — joints stay independent and I-MOUNT flags it. Make
         the linkage explicit with `on` (robust to a build param changing a `move`).
 reuse   a helper `shape` can be used as an ordinary part VALUE, not only inside a stamp body:
-          pod = shape { part shell = cube 0.2 }
+          pod = shape { part shell = cube(0.2) }
           tower = shape {
-            part lower = pod |> move (0.3,0,0.2)
-            part upper = pod(scan: phase) |> move (0.3,0,0.7)
+            part lower = pod |> move((0.3,0,0.2))
+            part upper = pod(scan: phase) |> move((0.3,0,0.7))
           }
         Rule:
           bare `pod` = instantiate that helper shape with DEFAULT params
           `pod(args…)` = instantiate it with EXPLICIT param binding
           both evaluate to a reusable sub-assembly value (`Group{rig}` if it has joints)
-          rigid pipes preserve it (`pod |> move (…) |> rotz a`)
+          rigid pipes preserve it (`pod |> move(…) |> rotz(a)`)
         Use this for local reusable modules. It is VALUE-level reuse, not by itself a static
         membership edge — if separate authored parts must stay mounted to a moving host, say so
         with `attach` / `joint`.
 instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `fn`;
   a fn can't declare joints. Its rig replicates per copy, frame-posed, animated natively):
-  1 uniform   place (ring count:8 radius:r) of { leg }              all copies, leg's rig stamped 8×
-  2 per-inst  place (ring count:8 radius:r) of { i: index -> leg(phase: drive + i*…) }  wave/gait
-  3 sequential chain count:n of { i: index -> seg(bend: gait(phase - i*lag)) }  tentacle/spine (below)
+  1 uniform   place(ring(count:8, radius:r)) of { leg }              all copies, leg's rig stamped 8×
+  2 per-inst  place(ring(count:8, radius:r)) of { i: index -> leg(phase: drive + i*…) }  wave/gait
+  3 sequential chain(count:n) of { i: index -> seg(bend: gait(phase - i*lag)) }  tentacle/spine (below)
   4 explicit  separate parts/joints, each its own param            fully independent (n DOF)
   · the closure body resolves to the sub-shape: a bare `leg`/`leg(args)`, optionally posed by
     rig-preserving pipes (`leg(…) |> move`) or a `result` block — the rig survives. Prefer the
@@ -1145,21 +1145,21 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     `of { leg(…) }` evaluates ONCE and mirrors it (the sides move as mirror twins);
     `of { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side (i = 0 original,
     1 reflected) — per-side args, so a trot's antiphase pair is one line. EVERYTHING in the
-    block reflects, transforms included: `leg(…) |> move (0.2, 0, 0)` spreads the pair to
+    block reflects, transforms included: `leg(…) |> move((0.2, 0, 0))` spreads the pair to
     ±0.2 — write the one positive offset, never derive a signed offset from `i`. (A reflection
     param on a per-side instance is still the tool when the two sides differ GEOMETRICALLY
     beyond reflection, e.g. only one side carries an antenna.) `axis:` is `x`|`y`|`z`;
     `normal:(v)` mirrors about ANY plane orientation (a true reflection — a mirrored rig
     still keeps the correct hinge sense); `at:(p)` names a POINT on the mirror plane for a
     plane not through the origin (works with axis: and normal:). Mirrors COMPOSE —
-    nest them for higher symmetry: `mirror axis:y of { mirror axis:x of
-    { leg(…) |> move (0.2, 0.3, 0) } }` seats all four quadrant copies from one leg. The
+    nest them for higher symmetry: `mirror(axis:y) of { mirror(axis:x) of
+    { leg(…) |> move((0.2, 0.3, 0)) } }` seats all four quadrant copies from one leg. The
     per-copy `move` is fine for the pair's SPREAD (a distance in the shape's own frame); to
     land the copies ON a host face, `attach` the stamped part instead (it distributes — the
     ⚠ note in the attach section — so the seat tracks the host, a raw move to its surface
     does not).
-  · `map count:N` lays frames at the ORIGIN (copies stack) — for a fan use `place (ring …)`.
-    `map (ring …)` is an error: map takes a count, not a FrameSet (E-INSTANCE).
+  · `map(count:N)` lays frames at the ORIGIN (copies stack) — for a fan use `place(ring(…))`.
+    `map(ring(…))` is an error: map takes a count, not a FrameSet (E-INSTANCE).
   · the sub-shape must COUPLE a joint to the driven param (`joint h = … -> dof = …phase…`); an
     independent DOF (`-> dof: angle in …`) can't be driven and the rig stays inert → I-INERT.
   · a 2-DOF joint = two hinges on the SAME part, the 2nd `on` the 1st (`hip_swing … on hip_lift`).
@@ -1167,20 +1167,20 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
     its own internal chain) — a fan/ring of limbs. For a tentacle/spine where segment i rides i-1, use
     `chain` (below), the cross-copy sequential fold — no hand `on`-nesting.
 chain (sequential fold — tentacle / articulated spine; the cross-copy sibling of `place`):
-  part arm = chain count:5 of { i: index -> segment(bend: gait(phase - i*lag)) }
+  part arm = chain(count:5) of { i: index -> segment(bend: gait(phase - i*lag)) }
   · copies stack TIP-TO-TAIL along +Z (each copy's base seated on the previous copy's measured top —
     an accumulating fold, not a fixed offset), giving a straight BIND POSE; the curl emerges from the
     rig, not the static stack.
   · copy i's root joint is AUTO-WIRED to ride copy i−1's leaf (the cross-copy `on`-link `place` omits),
     so one driver curls the whole chain and the deflection COMPOUNDS toward the tip.
   · the segment's mating DOF MUST couple to the index/driver (`of { i -> seg(bend: …i…) }`) — a bare
-    `chain count:n of { seg }` leaves the per-copy DOFs uncoupled → inert (I-INERT). The segment is a
+    `chain(count:n) of { seg }` leaves the per-copy DOFs uncoupled → inert (I-INERT). The segment is a
     `shape` with ONE root joint (its own DOF is the link); `chain` reuses that, it adds no mate joint.
   · segments lay along the segment's +Z (cyl/cone axis); the tip-to-tail pitch is each copy's measured
     Z-extent (+ optional `gap:`). v1 is linear/+Z; curved bind poses + imported segments are later.
 emit    emit [back, seat]            OPTIONAL — reorder/exclude/collapse; else all parts emit
-scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror axis:x of {…} local
-import  import "lib/parts" as p      →     p.bolt(0.06, 0.12) · place fs of { p.tank }
+scope   at:(0,0,1) is local · at world:(0,0,1) global · mirror(axis:x) of {…} local
+import  import "lib/parts" as p      →     p.bolt(0.06, 0.12) · place(fs) of { p.tank }
 naming  Capital = sort (Surface, Frame) · lowercase = keyword (surface, frame)
 ```
 
@@ -1199,10 +1199,9 @@ fn bolt(head_r: distance, grip: distance): Solid = { … }
 -- asset.aitna
 import "lib/fasteners" as hw          -- path is RELATIVE to this file; .aitna implied
 widget = shape {
-  let a: Solid = hw.bolt(0.06, 0.12)  -- qualified member, paren call …
-  let b: Solid = hw.bolt 0.06 0.12    -- … or juxtaposed, like any fn
+  let a: Solid = hw.bolt(0.06, 0.12)  -- qualified member, paren call
   let t: distance = hw.wall           -- members can be values too
-  part body = a ∪ (cyl hw.wall 0.3)
+  part body = a ∪ (cyl(hw.wall, 0.3))
 }
 ```
 
@@ -1227,28 +1226,28 @@ and a `finish` block reads as the paint list.
 -- PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
 -- texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
 -- on `normal:` that range IS the bump amplitude:
-let steel: Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
-let scuffed: Material = material base_color:(0.6,0.62,0.65) metallic:0.9
-  roughness:(texture pattern:noise scale:16 range:(0.35,0.6))  -- grayscale drives roughness
-  normal:(texture pattern:noise scale:16 range:(0,0.25))       -- and a bump on the normal
+let steel: Material = material(base_color:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)
+let scuffed: Material = material(base_color:(0.6,0.62,0.65), metallic:0.9,
+  roughness:(texture(pattern:noise, scale:16, range:(0.35,0.6))),  -- grayscale drives roughness
+  normal:(texture(pattern:noise, scale:16, range:(0,0.25))))       -- and a bump on the normal
 -- surface texture on metal (validated recipes): wave = brushed/banded, voronoi = cast/
 -- hammered, dots = shot-peened. Material GRAIN uses `pitch:` (METRIC repeat: one band/
 -- cell/dot every N meters, world-space) so every part sharing the material gets the
 -- SAME physical grain whatever its size — `scale:` is per-region (right for bands/
 -- decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
 -- normal-range swing than stepped ones (dots/grid/checker) to read at equal depth:
-let brushed: Material = material base_color:(0.62,0.64,0.68) metallic:1.0
-  roughness:(texture pattern:wave pitch:0.006 range:(0.22,0.4))
-  normal:(texture pattern:wave pitch:0.006 range:(0,1.0))    -- a brush line every 6mm
-let cast: Material = material base_color:(0.42,0.43,0.46) metallic:0.85 roughness:0.55
-  normal:(texture pattern:voronoi pitch:0.01 range:(0,2.2))  -- hammer cells every 1cm
-let glass: Material = material base_color:(0.3,0.5,0.7) roughness:0.05 transmission:0.9 ior:1.45 alpha:0.4
-let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:6
+let brushed: Material = material(base_color:(0.62,0.64,0.68), metallic:1.0,
+  roughness:(texture(pattern:wave, pitch:0.006, range:(0.22,0.4))),
+  normal:(texture(pattern:wave, pitch:0.006, range:(0,1.0))))    -- a brush line every 6mm
+let cast: Material = material(base_color:(0.42,0.43,0.46), metallic:0.85, roughness:0.55,
+  normal:(texture(pattern:voronoi, pitch:0.01, range:(0,2.2))))  -- hammer cells every 1cm
+let glass: Material = material(base_color:(0.3,0.5,0.7), roughness:0.05, transmission:0.9, ior:1.45, alpha:0.4)
+let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), emission_strength:6)
 -- A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
--- param pulses over the frame range (blinking beacon, colour shift — see `animate`). A channel
--- that is an arithmetic expression must be PARENTHESISED:
--- `emission_strength:(k * 2)` — a bare `material … emission_strength:k * 2` makes the `* 2`
--- multiply the whole `material(…)` (→ Scalar), which then fails `finish with:` as "got Scalar".
+-- param pulses over the frame range (blinking beacon, colour shift — see `animate`). Every
+-- call's args live inside its own parens, so an arithmetic channel expression is unambiguous
+-- there — `emission_strength:k * 2` and `emission_strength:(k * 2)` both name the same
+-- value; parenthesize when it helps a human reader, not because the parser needs it.
 -- Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 -- Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
 -- gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
@@ -1258,27 +1257,27 @@ let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emi
 -- line/dot/cell-edge/crest); range:(lo,hi) remaps the pattern's [0,1] output (ANY
 -- channel — a grey-banded speckle on base_color, a narrowed roughness swing, the
 -- bump amplitude on normal:). `text` is not a texture.
-let rust: Texture = texture image:"textures/rust.png"
+let rust: Texture = texture(image:"textures/rust.png")
 -- `image:` is EITHER an external path (above — best for a shared texture reused across
 -- assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
 -- the whole asset is ONE self-contained, shareable file. Same field, same everywhere an
 -- image goes (a box texture, a flush decal). RASTER only (no SVG/vector). Keep the base64
 -- UNWRAPPED (one line — a string can't span newlines). A failed import (missing file /
 -- unreadable bytes) renders a loud MAGENTA-and-black checker, so a broken path is obvious:
-let badge: Texture = texture image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
+let badge: Texture = texture(image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJggg==")
 -- HOIST a path or a long data URI into a named `String` and reuse it — one place to keep
 -- big encoded blobs, referenced by name (order-independent: define it at the top OR the
 -- bottom of the file). `String` is a first-class value sort (annotation optional):
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
--- … then `image:logo` anywhere: finish a with:(texture image:logo)  (reuse freely)
-let grid: Texture = texture pattern:checker scale:8 colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)]
-let painted: Material = material base_color:rust roughness:0.6 normal:grid
+-- … then `image:logo` anywhere: finish a with:texture(image:logo)  (reuse freely)
+let grid: Texture = texture(pattern:checker, scale:8, colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)])
+let painted: Material = material(base_color:rust, roughness:0.6, normal:grid)
 
 asset = shape {
-  part hull   = cube 1 |> bevel 0.03      -- geometry: compact, unchanged
-  part canopy = sphere 0.4
-  let peg: Solid = cyl 0.12 1.4           -- a NAMED operand (provenance needs a name)
-  part tank  = (cyl 0.4 1.2) ∪ peg
+  part hull   = cube(1) |> bevel(0.03)    -- geometry: compact, unchanged
+  part canopy = sphere(0.4)
+  let peg: Solid = cyl(0.12, 1.4)         -- a NAMED operand (provenance needs a name)
+  part tank  = (cyl(0.4, 1.2)) ∪ peg
 
   finish hull   with:steel                 -- whole part
   finish canopy with:glass uv:box          -- uv: box | triplanar | generated | chart
@@ -1313,12 +1312,12 @@ asset = shape {
   be Materials or Textures; works on `linear`/`ring`/`radial`/`grid`/`place`/`mirror`.
   A cycle entry may reference an `animate`d param — then that entry PULSES (each copy it
   paints animates on the entry's phase). A full-length list with a per-index phase is a
-  travelling-wave instrument panel: `finish bank with:[material emission_strength:(f(wave,0)),
-  material emission_strength:(f(wave,1)), …]` + `animate wave loop`.
+  travelling-wave instrument panel: `finish bank with:[material(emission_strength:(f(wave,0))),
+  material(emission_strength:(f(wave,1))), …]` + `animate wave loop`.
 
 - **Sub-shape finishes PROPAGATE, and the composition site OVERRIDES them.** A library
   part defines its own look (`finish base with:steel  finish cap with:red` inside the
-  `button` shape); when you instance it (`part bank = place (ring …) of { i: index ->
+  `button` shape); when you instance it (`part bank = place(ring(…)) of { i: index ->
   button(…) }`), those finishes ride each copy as its DEFAULT. At the composition site,
   target a copy's named sub-part to override: **`finish bank.cap with:[red, lit, amber]`**
   (per-copy CYCLE over the caps) or `finish bank.base with:brass` (uniform). Composition
@@ -1376,12 +1375,12 @@ asset = shape {
   resolves when `pipe` was unioned several ops before a later cut.
 - **…and two operands that SHARE a base solid are not distinguishable.** Provenance is
   keyed on the source position of the node that INTRODUCED a face, so
-  `let a = base |> move (-0.2,0,0)` and `let b = base |> move (0.2,0,0)` both resolve
+  `let a = base |> move((-0.2,0,0))` and `let b = base |> move((0.2,0,0))` both resolve
   through `base` and each select the union: `finish (faces from a) with:red` then
   `finish (faces from b) with:blue` paints EVERYTHING blue, with no diagnostic. Give
   each bank its own base binding (a duplicated primitive, not a shared one) when you
   intend to finish them separately.
-- **`double_sided front:X back:Y`**: `X`/`Y` are required side-HANDLE labels (NOT
+- **`double_sided(front:X, back:Y)`**: `X`/`Y` are required side-HANDLE labels (NOT
   materials, and not the selectors). You select the faces with the fixed side words
   `finish part.front` / `finish part.back`. Needs a `thicken`/`extrude` first so the
   two faces physically exist.
@@ -1408,13 +1407,13 @@ The param feeds ONLY a rigid transform (rot*/move/scale), then `animate` drives 
 ```
 spinner = shape {
   param spin: angle in 0..tau = 0          -- a channel, not a build knob
-  part rotor = ngon 6 0.5 |> extrude 0.1 |> rotz spin   -- spin feeds a rotation
+  part rotor = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)   -- spin feeds a rotation
   animate spin loop                        -- 0→tau, wraps (a full turn)
 }
 ```
 
 `animate spin loop` is the override; `over 0..tau` is implied for an angle.
-E-ANIM if `spin` ever reaches a geometry arg (`cyl spin …`) — you can't resize a
+E-ANIM if `spin` ever reaches a geometry arg (`cyl(spin, …)`) — you can't resize a
 baked mesh at runtime.
 
 **(b) Articulated joint(s) — `hinge`/`slide` with a freed DOF, driven by name.**
@@ -1422,12 +1421,12 @@ The renderer pivots the part natively; chains compose via `on` (see `joint` abov
 
 ```
 arm = shape {
-  part upper = box (-.05,-.05,0) (.05,.05,.6) |> move (0,0,.1)
-  part fore  = box (-.04,-.04,0) (.04,.04,.5) |> move (0,0,.7)
-  anchor sax = axis (segment (0,-.1,.1) (0,.1,.1))
-  anchor eax = axis (segment (0,-.06,.7) (0,.06,.7))
-  joint shoulder = hinge upper to:sax              -> swing: angle in -.8..0.8 = 0
-  joint elbow    = hinge fore on shoulder to:eax   -> bend:  angle in 0..2 = .4
+  part upper = box((-.05,-.05,0), (.05,.05,.6)) |> move((0,0,.1))
+  part fore  = box((-.04,-.04,0), (.04,.04,.5)) |> move((0,0,.7))
+  anchor sax = axis(segment((0,-.1,.1), (0,.1,.1)))
+  anchor eax = axis(segment((0,-.06,.7), (0,.06,.7)))
+  joint shoulder = hinge upper to:sax              -> swing: angle in -.8..0.8 rest: 0
+  joint elbow    = hinge fore on shoulder to:eax   -> bend:  angle in 0..2 rest: .4
   animate shoulder over -.7..0.7 pingpong    -- drive the JOINT by name
   animate elbow    over .3..1.6 pingpong   -- both run at once, elbow rides shoulder
 }
@@ -1447,8 +1446,8 @@ synchronized-motion idiom (a gripper's two claws, a four-bar linkage).
 ```
 gripper = shape {
   param grip: length in 0..0.12 = 0.03            -- one knob for the whole jaw
-  part claw_l = … |> move (-0.12,0,0.08)
-  part claw_r = … |> move ( 0.12,0,0.08)
+  part claw_l = … |> move((-0.12,0,0.08))
+  part claw_r = … |> move((0.12,0,0.08))
   joint slide_l = slide claw_l to:rail_l -> s = grip   -- both derive the SAME
   joint slide_r = slide claw_r to:rail_r -> s = grip   -- driver (rails point in)
   animate grip over 0..0.1 pingpong               -- moves both claws together
@@ -1467,8 +1466,8 @@ it composes natively with the rig (a pulsing light on a spinning rotor).
 ```
 beacon = shape {
   param blink: ratio in 0..1 = 0
-  part dome = sphere 0.4
-  let lamp: Material = material emission:(1,0.14,0.05) emission_strength:(0.5 + 8*blink)
+  part dome = sphere(0.4)
+  let lamp: Material = material(emission:(1,0.14,0.05), emission_strength:(0.5 + 8*blink))
   finish dome with:lamp                            -- blink feeds the material
   animate blink loop period:1.2                    -- the emission pulses 0.5→8.5
 }
@@ -1516,11 +1515,11 @@ Constructors:
   stops([v0, v1, …])    -- piecewise-linear through these output values, EVENLY spaced
                         --   over [0,1] (e.g. [0,0,1,1] = dwell, sweep, dwell)
 Curve algebra (Ease → Ease):
-  reverse e             -- e(1−t) (mirror in time)
-  remap e lo hi         -- rescale the OUTPUT range to [lo,hi]
-  then e1 e2            -- CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
+  reverse(e)             -- e(1−t) (mirror in time)
+  remap(e, lo, hi)        -- rescale the OUTPUT range to [lo,hi]
+  then(e1, e2)           -- CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
                         --   e2 shapes 0.5→1 (meets smoothly; a MONOTONE 0→1 rise,
-                        --   NOT an out-and-back). then sine.in sine.out = smooth S.
+                        --   NOT an out-and-back). then(sine.in, sine.out) = smooth S.
                         --   (named `then`, not `chain` — `chain` is geometry.)
 Bind it like any value:  let punch: Ease = bezier(0.9, 0, 1, 0.3)
 Presets:  import "lib/idles" as fx  →  ease: fx.breathe   -- a preset IS an imported Ease let
@@ -1570,11 +1569,11 @@ Aitna is not — these keep every line readable in isolation (§1, local reasoni
 
 1. **Annotate where the kind isn't obvious.** Required on every `fn` signature and
    closure parameter, and on any `let` whose sort isn't clear from the RHS head:
-   `let drill: Path = catmull […]`, `{ f: Frame -> … }`. `sphere 2.5` needs none;
-   `a @ t`, `hull g`, `∂ x` do.
+   `let drill: Path = catmull([…])`, `{ f: Frame -> … }`. `sphere(2.5)` needs none;
+   `a @ t`, `hull(g)`, `∂ x` do.
 2. **Name arguments past the obvious two.** Positional only for 1–2 unambiguous
-   args (`sphere 2`, `move (x, y, z)`); named for the rest —
-   `elbow from:a via:c to:b fillet:0.1`, never `elbow a c b 0.1`. Argument-order
+   args (`sphere(2)`, `move((x, y, z))`); named for the rest —
+   `elbow(from:a, via:c, to:b, fillet:0.1)`, never `elbow(a, c, b, 0.1)`. Argument-order
    slips are the most common generation bug; named args delete the category.
 3. **`let` / `fn` / `part`, never a bare assignment** (§4) — the binding form must
    state whether a thing is a local value, reusable logic, or an output node.
@@ -1585,7 +1584,7 @@ Aitna is not — these keep every line readable in isolation (§1, local reasoni
    `f.origin` not `f.co`). Worked examples are reference material agents pattern-
    match against, so their names are house style, not throwaway. Don't name a
    binding after a conventional argument label (`radius`, `count`, `height`,
-   `fillet`, …) — it reads as that label next to colon-named calls (`cyl radius:…`);
+   `fillet`, …) — it reads as that label next to colon-named calls (`cyl(radius:…)`);
    qualify it (`barrel_radius`, `tank_count`). Lint: `I-LABEL-NAME`.
 
 The test for any line: *can its kind, frame, and effect be read without looking
@@ -1604,14 +1603,14 @@ coolant_stack = shape {
   param tanks: count    in <3,4,6>  = 4
   param tank_r: distance in 0.3..0.6 = 0.42
 
-  let tank: Solid    = cyl tank_r 1.1 |> bevel 0.03
-  let ring_t: FrameSet = ring count:tanks radius:0.9 at:(0, 0, 0.55)
+  let tank: Solid    = cyl(tank_r, 1.1) |> bevel(0.03)
+  let ring_t: FrameSet = ring(count:tanks, radius:0.9, at:(0, 0, 0.55))
 
-  part base = cube (2.2, 2.2, 0.2) |> bevel 0.04
-  part bank = place ring_t of { tank }
-  part cap  = cone 1.0 0.4 |> move (0, 0, 1.3)
+  part base = cube((2.2, 2.2, 0.2)) |> bevel(0.04)
+  part bank = place(ring_t) of { tank }
+  part cap  = cone(1.0, 0.4) |> move((0, 0, 1.3))
 
-  anchor top   = point (0, 0, 1.7)
+  anchor top   = point(0, 0, 1.7)
   surface shell = planar(normal:(0, 0, 1)) on base
 }
 ```
@@ -1621,26 +1620,26 @@ its one freed DOF as a `param` (this is what makes the model animatable):
 
 ```aitna
 service_arm = shape {
-  part base  = cyl 0.3 0.2
-  part upper = box (-0.05, -0.05, 0) (0.05, 0.05, 0.8) |> move (0, 0, 0.2)
-  part fore  = box (-0.04, -0.04, 0) (0.04, 0.04, 0.6)
+  part base  = cyl(0.3, 0.2)
+  part upper = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0, 0, 0.2))
+  part fore  = box((-0.04, -0.04, 0), (0.04, 0.04, 0.6))
 
-  anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))   -- Axis: a rotation line
-  anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
+  anchor shoulder = axis(segment((0, 0, 0.2), (0.2, 0, 0.2)))   -- Axis: a rotation line
+  anchor elbow    = axis(segment((0, 0, 1.0), (0.2, 0, 1.0)))
 
-  joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 = 0
-  joint e = hinge fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
+  joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 rest: 0
+  joint e = hinge fore  to:elbow    -> angle: angle in  0.0..2.4 rest: 0.6
 }
 ```
 
 ### Common mistakes the checker rejects
 
 - bare `name = …` inside a shape → use `let` / `part` / `fn` (every binding states its role).
-- `let x: Solid = group [a, b]` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
+- `let x: Solid = group([a, b])` → a `group` is a `Group`, not a `Solid`; use `: Group`, or `a ∪ b` to weld.
 - `surface f = planar on blob …` where `blob = smoothmin(…)` → a smoothed/field solid has **no Faces**; you can't select a face of it.
 - `extrude` on a non-`Planar` surface, `fill` on a non-`Closed` profile, `loft` of a closed loop *to* an open arc (profiles must agree), `smoothmin` on non-`Field` solids → capability errors.
-- `joint j = hinge a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain = default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
-- `hinge` over a Path / `slide` over an `axis(…)` → the ladder is by sort: hinge rotates ABOUT an Axis (`axis (segment …)`), slide moves ALONG a Path rail (`segment …`); a Frame serves either (pivot=origin, axis=normal).
+- `joint j = hinge a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain rest: default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
+- `hinge` over a Path / `slide` over an `axis(…)` → the ladder is by sort: hinge rotates ABOUT an Axis (`axis(segment(…))`), slide moves ALONG a Path rail (`segment(…)`); a Frame serves either (pivot=origin, axis=normal).
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
 
 Diagnostics have **five tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,
@@ -1693,14 +1692,14 @@ Scalar functions (all return a number, usable in any coordinate/size expression)
 into `[0, n)` — the prefix modulo for tiling/texture coords; there is no infix `%`.)
 Use them to derive
 points/sizes parametrically instead of hand-baking literals — e.g. a point on a
-ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2 dy dx`
+ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2(dy, dx)`
 recovers an angle (so a `param` radius stays robust). Angles are radians (`deg(45)`
-converts). For a radial array of N copies, prefer `place (ring count:n radius:0) of { e }`
+converts). For a radial array of N copies, prefer `place(ring(count:n, radius:0)) of { e }`
 (each copy auto-rotated `k·tau/n`) over emitting per-copy trig.
 
 DETERMINISTIC pseudo-random: `hash(i) → [0,1)`, `hash(i, k)` (k = a decorrelated stream —
 x vs y vs size), `rand(lo, hi, i)` / `rand(lo, hi, i, k)`. PURE (same args → same value),
-so it's reproducible — no stateful RNG. Pair with `map count:n of { i: index -> … }` for
-per-copy variation: `cube (rand 0.1 0.25 (hash i 2)) |> move (rand -0.5 0.5 (hash i 0), …)`.
+so it's reproducible — no stateful RNG. Pair with `map(count:n) of { i: index -> … }` for
+per-copy variation: `cube(rand(0.1, 0.25, hash(i, 2))) |> move((rand(-0.5, 0.5, hash(i, 0)), …))`.
 The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel.
