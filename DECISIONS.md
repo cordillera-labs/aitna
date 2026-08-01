@@ -1415,3 +1415,89 @@ Per numeric-sort rule 1, gating a slot needs a spec citation fixing its kind —
 **this decision is that citation**, so it lands in the spec before the gate. It does
 NOT settle numeric-sorts Part 4 generally; prim size args elsewhere (`cyl(0.10,
 0.04)`) keep taking a bare `num`.
+
+## The site override is spelled `by:`, in both grammatical categories (RATIFIED 2026-08-01)
+
+Source: `agent-plans/2026-07-31-seating-and-frame-consumers.md` §C, §F.2. Mounting
+one part two ways needs the call site to name which declared port seats:
+
+```
+part studs = place(seats, by: rim) of { stud() }
+```
+
+`by:` is statement grammar (`spec/GRAMMAR_SPEC.md:898`), parsed by `parse_attach`
+and `parse_joint`. Using it as a named argument on a combinator call puts one
+spelling in two categories, which is what made this a question.
+
+**Measured, and it settles it: `at` and `facing` are ALREADY dual-category.**
+Checking `vocab.COMBINATOR_PARAMS`/`PIPE_OP_PARAMS` against the statement clause
+words returns both — `attach post to:spot at:(0.5, 0.5)` and `grid(… at:(u,v))`
+both ship today. So `by:` is the third instance of an existing pattern, not a new
+kind of thing.
+
+**A second word was refused.** With `seat:`, an author would declare `anchor foot`
+and then write `by:foot` in a statement and `seat:foot` in a combinator — one
+meaning, two words. That is a worse cost than the dual category, and position
+disambiguates anyway: inside the parentheses it is an argument, after the statement
+it is a clause.
+
+## A single-frame consumer does NOT lift over a `FrameSet`; the stamping family registers the relation (RATIFIED 2026-08-01)
+
+Source: §B, §F.5. **The explicit distribution syntax already exists and it is
+`place`.** Measured 2026-08-01: `place(seats) of { cyl(0.005, 0.02) }` is VALID
+with no diagnostic, and `_call_place` → `_stamp(frames, closure)` poses one copy
+per frame. `map` is deliberately not that — `_map_over` binds "the VALUE (not an
+index or a frame — the distinction from `_stamp`)". `map` is a value functor,
+`place` is a poser, which `agent-plans/2026-07-11-collections-and-zip.md` D6
+already keeps distinct by input contract.
+
+So `map(<FrameSet>)` refusing is CORRECT. What is a defect is the STAGE:
+`map(seats) of { f: Frame -> … }` type-checks clean and dies at eval, and `attach
+stud to:seats` does the same. Both refusals move to the checker — correctness, not
+a design choice.
+
+**Automatic lifting was refused because `joint` shares the `to:` grammar.** Lifting
+it would make the DOF count a function of a set's cardinality, so adding one seat
+to a layout would silently change a shape's parameter surface — against the
+language's guarantee that DOF come only from explicit `param`s (§3.8, §12).
+
+**The real gap was the relation edge, not the lifting.** `place` poses N copies and
+registers no `attach_parent` edge, so `B-LOOSE` fires on correctly seated geometry.
+`AUTHOR_FEEDBACK.md` AF-2 measured the cost on a real asset: an author rewrote a
+bolt bank from `grid … on` to a hand-centred bank plus an explicit `attach` purely
+to satisfy the linter, and "the exported geometry is byte-identical". When the fix
+for a lint is bookkeeping rather than geometry, the lint measures the wrong thing.
+So the stamping family registers its edge. This closes AF-2, needs no grammar, and
+cannot touch the DOF surface because `place` mints no joints.
+
+## The seating law's analytic hosts — quadrics, plus a monotone `revolve` by fixed-iteration bisection (RATIFIED 2026-08-01)
+
+Source: §D, §F.9. The seating depth `g(p)` is a RAY CAST along one fixed direction,
+so it needs neither `Orthogonal` nor `ConstScale` — it needs the host surface to be
+analytically intersectable. That is a property of the HOST PRIMITIVE, not of the
+chart, which is why `Chart.metric` was the wrong flag to reach for.
+
+**Tier 1 — quadrics, exact.** `plane` (a `cube`/`box`/`prism` face), `cylinder`,
+`cone`, `sphere`. A closed-form quadratic root, and the host constructor is
+syntactically visible. This is exactly the list §D.3 already writes formulas for.
+
+**Tier 2 — a general `revolve` with a MONOTONE profile, by a 1-D root find.** The
+metric-tier decision refused a numeric geodesic, and that answer does not transfer:
+
+> It refused an ODE because the result becomes a function of SOLVER TOLERANCE
+> rather than of the source. A bisection with a spec-fixed iteration count and a
+> spec-fixed arithmetic order has no tolerance parameter. It is a pure
+> deterministic function of the source — approximate, but reproducibly so, with a
+> statable error bound.
+
+An adaptive integrator chooses its own step count from the data; a fixed-iteration
+bisection does not. **So the bracket, the iteration count and the arithmetic order
+are NORMATIVE** — two backends must agree bit-for-bit, and a backend that
+"improves" the solve diverges the wire. Monotonicity is what guarantees the bracket
+holds exactly one root; a non-monotone profile falls back to origin-at-frame.
+
+**The torus was NOT taken.** A `revolve` of a closed meridian is a quartic whose
+closed form suffers catastrophic cancellation near tangency — precisely the grazing
+case a seating inset hits. "Closed form" would stop implying "stable". A torus is
+reached through tier 2 where its profile is monotone over the span, and falls back
+otherwise.

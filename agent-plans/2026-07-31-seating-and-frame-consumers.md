@@ -1116,9 +1116,22 @@ either interpenetrate or they do not, and the depth is a number.
    restriction acceptable" but **"does §D owe the author a `B-SEAT-APPROX` at the
    moment it declines to compute the inset?"** `B-OVERLAP` fires on the symptom,
    not on the cause, and it cannot say "this host has no analytic inset".
-2. **The site-override spelling.** `place(seats, by: rim)` reuses the word in a
-   second grammatical category. A different word would keep the categories clean
-   at the cost of one more thing to learn.
+2. **The site-override spelling — ANSWERED (Alex, 2026-08-01): use `by:`.**
+   `place(seats, by: rim)`, as a named argument on the combinator call.
+
+   **The category objection is weaker than this question assumed, and the
+   measurement settles it.** Checking `vocab.COMBINATOR_PARAMS`/`PIPE_OP_PARAMS`
+   against the statement clause words, **`at` and `facing` are ALREADY
+   dual-category** — `attach post to:spot at:(0.5, 0.5)` and `grid(… at:(u,v))`
+   both ship. So `by:` in both categories is the third instance of an existing
+   pattern, not a new kind of thing.
+
+   The alternative — a second word such as `seat:` — was refused: an author would
+   declare `anchor foot`, then write `by:foot` in a statement and `seat:foot` in a
+   combinator. One meaning, two words, which is the failure this repo's writing
+   standard names, and a worse cost than the dual category. Position disambiguates
+   visually: inside the parentheses it is an argument, after the statement it is a
+   clause.
 3. **A bare-word seat** — `by: base`, meaning the extreme face against the frame
    normal, computed rather than declared. It would make the common case one word.
    It is a new built-in selector with its own naming question, so it needs a cold
@@ -1126,9 +1139,37 @@ either interpenetrate or they do not, and the depth is a number.
 4. **Does the concave case want its own Info lint?** §D.2 row 3 deliberately buries
    the rim. `B-OVERLAP` will report it, and an author who meant it has no way to
    say so.
-5. **Lifting a single-frame consumer over a `FrameSet` (§B corollary)** — is that
-   automatic for every such consumer, or opt-in per consumer? `attach` over a set
-   mints several attachments, which has rig consequences that `place` does not.
+5. **Lifting a single-frame consumer over a `FrameSet` — ANSWERED (Alex,
+   2026-08-01): no lifting. `place` registers the relation instead.**
+
+   **The explicit distribution syntax already exists and it is `place`.** Measured
+   2026-08-01: `place(seats) of { cyl(0.005, 0.02) }` is VALID today with no
+   diagnostic, and `_call_place` → `_stamp(frames, closure)` poses one copy per
+   frame. `map` is deliberately NOT that — `_map_over`'s docstring says it binds
+   "the VALUE (not an index or a frame — the distinction from `_stamp`)". `map`
+   is a value functor, `place` is a poser, and `agent-plans/2026-07-11-collections-and-zip.md`
+   D6 already keeps them distinct by input contract.
+
+   **So `map(seats)` refusing is CORRECT, and §0's defect 2 was half mis-framed.**
+   What IS a defect is the stage it refuses at: `map(seats) of { f: Frame -> … }`
+   type-checks clean and dies at eval with a good steer two stages too late, and
+   `attach stud to:seats` does the same. Closing both AT CHECK TIME is plain
+   correctness and needed no decision.
+
+   **The real gap is the relation edge, not the lifting.** `place` poses N copies
+   and registers no `attach_parent` edge, so `B-LOOSE` fires on them. That is
+   `AUTHOR_FEEDBACK.md` AF-2, measured on a real asset: an author rewrote a bolt
+   bank from `grid … on` to a hand-centred bank plus an explicit `attach` purely
+   to satisfy the linter, and "the exported geometry is byte-identical".
+
+   **Ratified: the stamping family registers the relation.** No grammar changes.
+   `attach X to:<FrameSet>` stays refused, now at check time. This cannot touch
+   the DOF surface, because `place` mints no joints — which is what made the
+   automatic-lifting option unsafe: `joint` shares the `to:` grammar, so lifting
+   it would make the DOF count a function of a set's cardinality, against the
+   language's guarantee that DOF come only from explicit `param`s (§3.8, §12).
+   AF-2 notes the resolution machinery exists —
+   `relation_resolution._attach_hidden_host_parts:149`.
 
 ---
 
@@ -1217,18 +1258,48 @@ either interpenetrate or they do not, and the depth is a number.
    §A0.10's three are properties of a CHART, and this one is a property of the
    HOST PRIMITIVE. A sphere is a quadric whatever chart is laid on it.
 
-   So the boundary is drawn by the host constructor — `plane`, `cylinder`, `cone`,
-   `sphere` exactly; a general `revolve` profile is a 1-D root find, which is the
-   same determinism question §A0.9 answered NO to for geodesics. Whether §A0.9's
-   answer transfers verbatim, or a 1-D root find on a monotone profile is
-   tractable enough to be exact where an ODE is not, is the open part.
+   **ANSWERED (Alex, 2026-08-01): quadrics AND the 1-D monotone revolve.**
 
-   Settle this before build step 5. It changes which hosts step 5 must measure.
+   **Tier 1 — quadrics, exact.** `plane` (a `cube`/`box`/`prism` face), `cylinder`,
+   `cone`, `sphere`. The ray-surface intersection is a closed-form quadratic root,
+   the host constructor is syntactically visible, and this is exactly the list §D.3
+   already writes formulas for — so §D.3 and §D.4 become consistent.
+
+   **Tier 2 — a general `revolve` with a MONOTONE profile, by a 1-D root find.**
+   §A0.9 answered NO to an ODE for geodesics, and that answer does NOT transfer,
+   for a reason worth stating precisely:
+
+   > §A0.9 refused a numeric geodesic because the result becomes a function of
+   > SOLVER TOLERANCE rather than of the source. A bisection with a spec-fixed
+   > iteration count and a spec-fixed arithmetic order has no tolerance parameter.
+   > It is a pure deterministic function of the source — approximate, but
+   > reproducibly so, with a statable error bound.
+
+   That distinction is the whole of the difference. An adaptive ODE integrator
+   chooses its own step count from the data; a fixed-iteration bisection does not.
+
+   **The condition this puts on the implementation is therefore NORMATIVE, not an
+   optimization.** Two backends must agree bit-for-bit, so the spec fixes the
+   bracket, the iteration count and the arithmetic order, and the reference
+   implementation is the definition. A backend that "improves" the solve diverges
+   the wire. Monotonicity of the profile is what guarantees the bracket contains
+   exactly one root; a non-monotone profile falls back to origin-at-frame.
+
+   **The torus was NOT taken.** A `revolve` of a closed meridian is a quartic, and
+   its closed form suffers catastrophic cancellation near tangency — which is
+   precisely the grazing case a seating inset hits. "Closed form" would stop
+   implying "stable", which is §A0.9's failure arriving by a different road. A
+   torus is reached instead through tier 2 when its profile is monotone over the
+   span, and falls back otherwise.
+
+   Build step 5 is unblocked. Tier 1 ships first and stands alone; tier 2 needs its
+   scheme in the spec before it ships.
 
 ## G. Build order
 
 Each step is independently falsifiable and none needs the next, EXCEPT step 3,
-which needs step 0.
+which needs step 0, and step 8, which needs step 5. **No step is gated on an open
+question any more** — §F.2, §F.5 and §F.9 were ratified 2026-08-01.
 
 **Every step lands in BOTH front ends.** A diagnostic added to
 `aitna/checker.py` needs its counterpart in `rust/aitna-core/src/sem.rs` (or
@@ -1266,8 +1337,24 @@ budget the port and a negative corpus case with each step.
    is refused at declaration. It is a checker-tier rule on the `Closed` facet, it
    needs none of the depth law, and it is what stops the small-sphere-on-large-
    sphere case from being silent.
-4. **The site override (§C)** once question 2 is answered.
-5. **The depth law (§D)**, analytic hosts only (§F.9), behind a corpus measurement — it moves
-   geometry, so it needs a golden review, not a regold.
-6. **Lift single-frame consumers over a `FrameSet` (§B)** once question 5 is
-   answered.
+4. **The site override (§C)** — `by:` as a named argument on the combinator call
+   (§F.2). Precedent measured: `at` and `facing` are already dual-category.
+5. **The depth law (§D)**, tier-1 analytic hosts only — `plane`, `cylinder`,
+   `cone`, `sphere` (§F.9). Behind a corpus measurement; it moves geometry, so it
+   needs a golden review, not a regold.
+6. **Close the two check-clean/eval-die holes** (§F.5): `map(<FrameSet>)` and
+   `attach X to:<FrameSet>` both type-check today and raise at eval with a good
+   steer. Move both refusals to the checker. No design content — the steers exist
+   and their text is already written.
+7. **The stamping family registers its relation edge** (§F.5, and it closes
+   `AUTHOR_FEEDBACK.md` AF-2). `place`/`grid`/`ring`/`radial`/`linear` … `of {…}`
+   pose copies onto a named host and emit no `attach_parent` edge, so `B-LOOSE`
+   fires on geometry that is correctly seated. AF-2 notes the resolution machinery
+   exists (`relation_resolution._attach_hidden_host_parts:149`). Measure that the
+   corpus's `B-LOOSE` fires DROP and that no geometry moves — this changes lint
+   output, not shape.
+8. **The depth law's tier 2** (§F.9) — a general `revolve` with a monotone profile,
+   by a 1-D root find. **The bracket, the iteration count and the arithmetic order
+   are NORMATIVE and land in the spec before the code.** Two backends must agree
+   bit-for-bit, so a backend that "improves" the solve diverges the wire. Ships
+   after step 5 and stands alone.

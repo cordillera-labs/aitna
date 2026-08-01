@@ -123,7 +123,12 @@ aliases, but it reads as a capability rather than a caveat.
 
 **Kind:** lint accuracy · causes real restructuring for zero geometric change
 
-**STATUS — OPEN, not yet triaged (2026-07-23).**
+**STATUS — TRIAGED 2026-08-01, fix RATIFIED, not yet implemented.** The finding
+stands and the proposed direction is adopted: the stamping family registers its
+relation edge. Ratified in `DECISIONS.md` ("A single-frame consumer does NOT lift
+over a `FrameSet`…", 2026-08-01) and scheduled as step 7 of
+`agent-plans/2026-07-31-seating-and-frame-consumers.md` §G. This entry leaves the
+inbox when that step lands.
 
 `relation_advisories` / `_logical_relations` (`aitna/bpy/render.py`) build their
 graph exclusively from `attach_parent` edges between parts. Two other constructs
