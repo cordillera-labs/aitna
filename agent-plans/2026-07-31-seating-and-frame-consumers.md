@@ -163,28 +163,6 @@ named `Surface`. It also predicts the measured evidence in question 0 without be
 fitted to it: a Surface-valued anchor emits nothing today precisely because the
 representation has no room for a dimension-2 payload.
 
-### A0.5 `Anchor` has no dimension, and that is the port defect
-
-`ANCHORV` is a sort (`types.py:16`) and is absent from `DIM`. An anchor names a
-point, an axis, or a face, so its dimension is whatever it names — and the type
-system has no way to say that.
-
-The mechanism already exists for exactly this shape. `Group(elem)` is parameterised
-by `Type.elem`. Parameterising the anchor the same way gives
-`dim(Anchor(T)) = dim(T)`, and the port question becomes static and analytic:
-
-> a port can serve a consumer that needs extent **iff** `dim(Anchor(T)) ≥ 1`,
-> and a seating-depth consumer (§D) **iff** `dim ≥ 2`.
-
-That answers question 0 from the hierarchy: the port carries what it names,
-`AnchorNode(kind='frame')` is the correct representation only for
-`Anchor(Point)` and `Anchor(Frame)`, and W1's closed-face refusal (§D.1) becomes
-`Closed` on the named `Surface` rather than a rule of its own.
-
-It also predicts the measured evidence in question 0 without being fitted to it. A
-Surface-valued anchor emits nothing today precisely because the representation has
-no room for a dimension-2 payload.
-
 ### A0.6 `@` is two operators, and the region value already exists
 
 `@` is discriminated by its coordinate, not by its base. `_inf_At`
@@ -787,7 +765,13 @@ either interpenetrate or they do not, and the depth is a number.
 
 ## F. Open questions
 
-0. **BLOCKING §D — a port cannot supply `∂F`.** Part C declares the seat as an
+0. **RESOLVED IN DESIGN (Alex, 2026-08-01) — the defect stands, the answer is
+   settled, the residue is implementation.** The text below states the defect and
+   still reads as open. It predates §A0.4–§A0.8, which answer it. Read the
+   resolution at the END of this entry; the diagnosis is kept because it is the
+   measured evidence the design rests on.
+
+   **The defect — a port cannot supply `∂F`.** Part C declares the seat as an
    anchor port. Part D needs the seating face's boundary. An anchor evaluates to a
    frame and the face is discarded:
 
@@ -810,7 +794,7 @@ either interpenetrate or they do not, and the depth is a number.
      carry breaks the same reproducibility contract that ruled out sampled insets.
    - **A separate seating-face declaration**, distinct from an anchor.
 
-   Decide this before build step 5. Steps 1–4 and 6 do not depend on it.
+   The WORK below gates build step 5. Steps 1–4 and 6 do not depend on it.
 
    **The region VALUE already exists — see §A0.6.** `S @ (a..b, c..d)` is a
    restriction, typed as the parent `Surface` and evaluating to
@@ -848,6 +832,52 @@ either interpenetrate or they do not, and the depth is a number.
    cannot yield a region. So one port kind serves the mating consumer and the
    seating consumer both, and `kind='frame'` stays only for anchors with no face —
    `point(…)` and `axis(…)`.
+
+   ---
+
+   #### The resolution — three Parts already answer this, and they compose
+
+   The first option above is the one taken, and it is no longer "a new `AnchorNode`
+   kind" invented for §D. Each half of it is a Part that stands on its own:
+
+   | need | answered by | what it gives |
+   |---|---|---|
+   | a type that can HOLD a face | **§A0.5** — `Anchor(T)`, parameterised the way `Group(elem)` already is | `dim(Anchor(T)) = dim(T)`; a port serves an extent consumer iff `dim ≥ 1`, and §D iff `dim ≥ 2` |
+   | a VALUE with extent to put in it | **§A0.6** — `S @ (a..b, c..d)` already mints `G.SubSurf` | the region value exists and ships; it needs no invention |
+   | `∂F` itself | **§A0.8** — a region IS its closed boundary `Path` | §A0.8.2 point 2: "`∂F` comes for free … exactly what §D's seating law reads and what question 0 has been chasing" |
+   | a NON-rectangular face | **§F.8** — `territory` generalises `SubSurf` from a rectangle to a Voronoi cell | one concept, differing only in which curve the constructor produces |
+
+   So the chain closes: `Anchor(Surface)` holds a `SubSurf` (or a `territory`
+   cell), and `∂` of that is the boundary §D.1 maximises `g` over. §D becomes
+   implementable on top of §C, and §C's "adds no grammar" claim is restored for
+   the §E default.
+
+   **It is opt-in and explicit, by the same argument §F.8 uses.** A port holds its
+   region only where the author declares a Surface-valued anchor. Nothing acquires
+   extent implicitly: an anchor that ends in `@ center` is `Anchor(Frame)` and
+   keeps today's behaviour and today's wire exactly. §F.8 rejects implicit
+   territories because a silent dependency on a whole seed set changes existing
+   geometry from a distance; the identical argument applies here, one level down.
+   §A0.5's corpus measurement says the cost is bounded — 44 of 273 anchors already
+   end in an `@` projection, and those are the sites where the region existed in
+   the source and was collapsed at the declaration.
+
+   **What is genuinely left**, none of it a design question:
+
+   1. **Fix §A0.6's `Closed` propagation.** Restriction returns `base` verbatim,
+      so a sub-rect of a shell keeps `Closed` and is refused as a mount host. This
+      is first — W1 depends on it, and it is filed in `TODO.md` already.
+   2. **Three named implementation gaps behind a checker that already says yes:**
+      an evaluator arm for surface member access across an instance, a
+      Surface-valued anchor that emits something, and an IR field to carry a
+      region. Measured in the table above.
+   3. **One wire-format change** — gap 3 only. It needs a golden review, not a
+      regold.
+   4. **The `Anchor(T)` spelling.** Whether the parameter is written or inferred
+      from the selector is the one open sub-question, and it is a surface
+      question, not a semantic one. It does not gate steps 1–3.
+
+   Build step 5 is therefore gated on the WORK above, not on a decision.
 
 1. **Is the analytic-only restriction acceptable?** It means the same source seats
    differently on a `revolve` host than on a mesh-equivalent one. The alternative
@@ -985,7 +1015,7 @@ Each step is independently falsifiable and none needs the next.
    needs none of the depth law, and it is what stops the small-sphere-on-large-
    sphere case from being silent.
 4. **The site override (§C)** once question 2 is answered.
-5. **The depth law (§D)**, metric hosts only, behind a corpus measurement — it moves
+5. **The depth law (§D)**, analytic hosts only (§F.9), behind a corpus measurement — it moves
    geometry, so it needs a golden review, not a regold.
 6. **Lift single-frame consumers over a `FrameSet` (§B)** once question 5 is
    answered.
