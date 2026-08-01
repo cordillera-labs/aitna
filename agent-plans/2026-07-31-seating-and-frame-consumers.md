@@ -1298,8 +1298,10 @@ either interpenetrate or they do not, and the depth is a number.
 ## G. Build order
 
 Each step is independently falsifiable and none needs the next, EXCEPT step 3,
-which needs step 0, and step 8, which needs step 5. **No step is gated on an open
-question any more** — §F.2, §F.5 and §F.9 were ratified 2026-08-01.
+which needs step 0; step 5, which needs §F.0's three work items (restated on the
+step); and step 8, which needs step 5. **No step is gated on an open question any
+more** — §F.2, §F.5 and §F.9 were ratified 2026-08-01, and steps 2 and 3+4 were
+corrected and re-ratified 2026-08-01 after a pre-implementation review.
 
 **Every step lands in BOTH front ends.** A diagnostic added to
 `aitna/checker.py` needs its counterpart in `rust/aitna-core/src/sem.rs` (or
@@ -1329,19 +1331,63 @@ budget the port and a negative corpus case with each step.
    `map` calls carrying an `on` clause. Both this step and step 2 close a hole in
    a form nobody writes, so a corpus diff of zero is the pass condition, not a
    hoped-for outcome.
-2. **Extend `_distributed_mark_type` to `map`.** Same three lines as the `ring`
-   arm. Converts a silent rigid-pose into the existing `E-CAP` steer.
-3. **Read the port in the stamping family (§C)** — after step 0. No grammar.
-   Default unchanged, so the corpus cannot move; measure that it does not.
+2. **Refuse `map … on S`** (`E-ARG`), steering to `grid/linear/ring/radial` —
+   the same gate shape as step 1. **RATIFIED (Alex, 2026-08-01), replacing this
+   step's first draft**, which said "extend `_distributed_mark_type` to `map`".
+   That draft was wrong on the mechanism: adding `map` to the head tuple makes
+   `map(4) on S of {disc}` TYPE as a distributed mark, but the evaluator can
+   never honor it — `_stamp_or_frames` (`evaluator.py:3208`) gates the mark path
+   on the four layout heads, `_frames_for` (`:2709`) routes only those four
+   through `_chart_frames`, and `map`'s own arm mints N identity frames at the
+   origin and never reads `on`. `map` has no chart layout to define: it is the
+   per-instance VALUE tier (§F.5, collections D6), and `place` over a `FrameSet`
+   is the idiomatic array author. So `map … on S` is refused for solid bodies
+   and profiles alike — both are silently host-ignored today, and the corpus
+   measurement above (zero `map … on`) proves the gate is neutral.
+
+   **Rust parity debt folds in here.** `sem.rs` has NO counterpart of
+   `_distributed_mark_type`'s diagnostics — the "distributed charted mark takes
+   `disc`/`quad` profiles" and "already has its own `on <face>`" `E-CAP`s exist
+   only in Python; only the single-mark gate (`sem.rs:8272`) is ported. The gap
+   is invisible to `sem_parity.rs` because the corpus is clean of the negative
+   forms. Port them with this step, with a `sem_cases/` fixture each, and
+   replace `sem.rs:7733`'s `check_mount_host` on `map` (it validates a host the
+   evaluator never reads) with the refusal.
+3. **Read the port in the stamping family (§C), and the `by:` argument that
+   selects it (§F.2)** — after step 0. **Steps 3 and 4 are ONE slice (Alex,
+   2026-08-01)**, because there is no port to read without `by:`: `seat.rs`'s
+   contract states the shipped model — the source frame is "its `by:` port, or
+   its own default frame when there is no `by:`" — and §E ratifies
+   origin-at-frame as that default. No mechanism designates a shape's default
+   seat, and this step must NOT invent one: an implicit sole-anchor default is
+   the tempting misreading of §C's "site override" phrasing. Precedent for the
+   dual-category word is measured: `at` and `facing` already ship in both.
+   Default (no `by:`) unchanged, so the corpus cannot move; measure that it
+   does not.
+
    Fold in **W1** (§D.1) with this step: a port whose selector is a closed surface
    is refused at declaration. It is a checker-tier rule on the `Closed` facet, it
    needs none of the depth law, and it is what stops the small-sphere-on-large-
    sphere case from being silent.
-4. **The site override (§C)** — `by:` as a named argument on the combinator call
-   (§F.2). Precedent measured: `at` and `facing` are already dual-category.
+4. *(merged into step 3 — kept so later step numbers stay stable.)*
 5. **The depth law (§D)**, tier-1 analytic hosts only — `plane`, `cylinder`,
    `cone`, `sphere` (§F.9). Behind a corpus measurement; it moves geometry, so it
    needs a golden review, not a regold.
+
+   **Prerequisites — §F.0's three work items, restated here so this list is
+   self-contained:** a Surface-valued anchor that emits something, an evaluator
+   arm for surface member access across an instance, and an IR field to carry a
+   region. The IR field is a wire-format change and takes the golden review.
+
+   **Applicability — the inset needs the host surface `H`, and only some
+   consumers know it.** Part B ratifies that a `FrameSet` carries no
+   provenance, so `place(seats, by: rim)` has no `H` and always seats at zero
+   inset — the port picks WHICH frame of the body lands on the target, and
+   nothing more. The inset applies exactly where the consumer names the host:
+   the direct `<layout> on S of { solid }` forms, and `attach`/`joint` whose
+   target carries a face (`Anchor(Surface)` or a `Surface`). This is a
+   consequence of the ratified Parts, stated so it is designed rather than
+   discovered.
 6. **Close the two check-clean/eval-die holes** (§F.5): `map(<FrameSet>)` and
    `attach X to:<FrameSet>` both type-check today and raise at eval with a good
    steer. Move both refusals to the checker. No design content — the steers exist

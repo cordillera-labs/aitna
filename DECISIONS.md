@@ -1501,3 +1501,24 @@ closed form suffers catastrophic cancellation near tangency — precisely the gr
 case a seating inset hits. "Closed form" would stop implying "stable". A torus is
 reached through tier 2 where its profile is monotone over the span, and falls back
 otherwise.
+
+## `map … on S` is refused — `map` has no chart layout (RATIFIED 2026-08-01)
+
+Source: the seating plan's build step 2, corrected in a pre-implementation review.
+The first draft extended `_distributed_mark_type` to `map`, so `map(4) on S of
+{disc}` would TYPE as a distributed mark. The evaluator can never honor that type:
+`_stamp_or_frames` gates the mark path on the four layout heads, `_frames_for`
+routes only those four through `_chart_frames`, and `map`'s own arm mints N
+identity frames at the origin and never reads `on`. The draft would have created a
+new check/eval divergence — the class of defect build step 6 removes.
+
+The refusal follows from what `map` IS. `map` is the per-instance VALUE tier
+(collections D6): it binds a value, not a chart coordinate, so it has no chart
+layout to define. `place` over a `FrameSet` is the idiomatic array author. So
+`map … on S` is `E-ARG` for solid bodies and profiles alike — both are silently
+host-ignored today — with the steer naming `grid/linear/ring/radial`. The corpus
+carries zero `map … on` calls, so the gate is neutral by measurement.
+
+The same review found `sem.rs` carries none of `_distributed_mark_type`'s
+diagnostics — a parity gap invisible to `sem_parity.rs` because the corpus is
+clean of the negative forms. The port lands with the gate, not later.
