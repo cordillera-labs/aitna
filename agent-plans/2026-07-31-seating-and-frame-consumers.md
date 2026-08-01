@@ -123,9 +123,11 @@ smuggled into a field named for a direction, so a consumer that normalizes
 discards it and one that does not uses it. One field, two readings, and no
 diagnostic either way.
 
-**Fix:** store a unit direction. Anything wanting a bounded 1-D value writes a
-`Path`. This is a wire-format change (`AnchorNode.axis` rides the IR) and it wants
-a corpus measurement first: 110 of the corpus's 273 anchors are axes.
+**RATIFIED (Alex, 2026-07-31): normalize the axis in the wire.** Store a unit
+direction. Anything wanting a bounded 1-D value writes a `Path`. This is a
+wire-format change (`AnchorNode.axis` rides the IR), so it needs a golden review,
+and it wants a corpus measurement first: 110 of the corpus's 273 anchors are axes.
+No decision is outstanding — this is work.
 
 ### A0.5 `Anchor` is a container, and its payload is the richest thing named
 
