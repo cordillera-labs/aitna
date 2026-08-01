@@ -185,6 +185,54 @@ It also predicts the measured evidence in question 0 without being fitted to it.
 Surface-valued anchor emits nothing today precisely because the representation has
 no room for a dimension-2 payload.
 
+### A0.6 `@` is two operators, and the region value already exists
+
+`@` is discriminated by its coordinate, not by its base. `_inf_At`
+(`aitna/checker.py:4390`) and `_ev_At` (`aitna/bpy/evaluator.py:520`) agree:
+
+| form | static type | runtime value | dim | extent |
+|---|---|---|---|---|
+| `S @ (u, v)` | `T(FRAME)` | `("frame", o, n, up, right)` | 2 → 0 | **lost** — a PROJECTION |
+| `S @ (a..b, c..d)` | `base` — the parent's Type | `G.SubSurf(surf, u0, u1, v0, v1)` | 2 → 2 | **preserved** — a RESTRICTION |
+| `S @ (a..b, v)` | `E-ARG` | `E-ARG` | — | a mix of a band and a point is refused, both front ends |
+
+```python
+# checker.py, _inf_At
+if is_range:
+    return base if base.sort in (PATH, SURFACE) else ANY
+...
+if base.sort == SURFACE:
+    return T(FRAME)
+```
+
+So the language already has the projection/restriction pair this Part predicts,
+and **`G.SubSurf` is the extent-bearing region value** — it carries the parent
+surface and a sub-domain of its chart. Question 0 does not need a region value
+invented; it needs the existing one to reach an anchor and the IR.
+
+`Path @ a..b` is the same restriction one dimension down, and it types the same way.
+
+**A propagation bug, filed in `TODO.md` (2026-07-31).** Restriction returns `base`
+verbatim, so `Closed` survives it. A proper sub-rect of a closed shell HAS a
+boundary and is exactly the patch an author wants to mount on, so mounting on one
+is refused today:
+
+```
+surface shell = ∂ ball                          -- Surface + Closed
+surface patch = shell @ (0.2..0.8, 0.2..0.8)    -- keeps Closed — WRONG
+ring(count: 4, radius: 0.05) on patch of { disc(0.01) }
+→ E-CAP: a closed shell (`∂ solid`) has no single chart
+```
+
+Restriction must drop `Closed` and preserve the rest — `Charted` (a sub-domain of
+a chart is still charted), `Planar`, the sidedness facets, `Incident`. Drop it
+unconditionally, including for `@ (0..1, 0..1)`: the range may be computed, and
+claiming `Closed` when it may not hold is the unsound direction.
+
+**This blocks W1.** §D.1's closed-face refusal decides "is `∂F` empty?" through
+`Closed`, so until the propagation is fixed W1 would refuse a legitimate sub-rect
+port and read as a seating bug.
+
 ---
 
 ## A. Marks consume a Surface. They are not frame consumers.
@@ -430,6 +478,13 @@ either interpenetrate or they do not, and the depth is a number.
    - **A separate seating-face declaration**, distinct from an anchor.
 
    Decide this before build step 5. Steps 1–4 and 6 do not depend on it.
+
+   **The region VALUE already exists — see §A0.6.** `S @ (a..b, c..d)` is a
+   restriction, typed as the parent `Surface` and evaluating to
+   `G.SubSurf(surf, u0, u1, v0, v1)`, which carries the parent surface and a
+   sub-domain of its chart. So this question is not "design a region value". It is
+   "let the existing one reach an anchor and the IR". Fix §A0.6's `Closed`
+   propagation first, since W1 depends on it.
 
    **Measured 2026-07-31: the first option is already half-declared.** Alex recalls
    designing a port that carries both a frame and a region extent, for consumers
