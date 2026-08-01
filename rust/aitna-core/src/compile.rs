@@ -3002,6 +3002,18 @@ fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<Vec<[f64; 3]>, String> {
     }
 }
 
+/// The steer for a region port offered as a joint `to:` target (ratified
+/// 2026-08-01, DECISIONS.md): a region determines a centre FRAME but no motion
+/// axis — a rectangular region has two hinge lines plus a normal, and the
+/// plausible default differs per joint kind, so no default is sound. Byte-
+/// identical to `checker.py`'s `check_joint` / `sem.rs`'s `check_joint_dof`
+/// message — those refuse the LITERAL `to:<region-anchor-name>` statically;
+/// this is the runtime backstop for a computed/cross-instance target
+/// (`to:w.pad`), which the checker cannot see.
+const REGION_JOINT_TARGET_MSG: &str =
+    "a region port is a face — a joint needs a pivot frame; project it: \
+     `to:(<port> @ center)` (or `@ (u, v)`)";
+
 /// Evaluate a joint `to:` target to the geometry its pivot/axis read from.
 fn eval_joint_target<'a>(
     to: &'a Expr,
@@ -3017,15 +3029,17 @@ fn eval_joint_target<'a>(
     // default to `pivot (0,0,0) / axis +Z` — which is exactly how `mast.top` read
     // before slice S5.
     if let Some(g) = instance_port_geom(to, ports) {
-        // A REGION port is skipped on the JOINT-target side. The joint layer reads
-        // a pivot and an axis, and a face's centre frame is not a rotation line the
-        // author declared — the subsumption row (§F.0) serves the SEAT consumer,
-        // which reaches the port through `statement_attach_mat` instead. Falling
-        // through keeps a `to:<inst>.<region port>` joint on exactly the route it
-        // took before wire 2.2.
-        if !matches!(g, AnchorGeom::Region(_)) {
-            return Ok(JointTarget::Anchor(g));
+        // A REGION port is REFUSED on the JOINT-target side (ratified 2026-08-01):
+        // the joint layer reads a pivot and an axis, and a face's centre frame is
+        // not a rotation line the author declared — the subsumption row (§F.0)
+        // serves the SEAT consumer, which reaches the port through
+        // `statement_attach_mat` instead. A LITERAL `to:<region-anchor-name>` is
+        // caught statically (`sem.rs::check_joint_dof`); this is the runtime
+        // backstop for the cross-instance case the checker cannot see.
+        if let AnchorGeom::Region(_) = g {
+            return Err(REGION_JOINT_TARGET_MSG.to_string());
         }
+        return Ok(JointTarget::Anchor(g));
     }
     let e = resolve_to_expr(to, dm);
     // A frame-basis selector used as a joint axis — `pf.normal`/`.axis`/`.up`/
@@ -3347,10 +3361,17 @@ fn eval_direct_joints<'a>(
         let mut pivot = [0.0, 0.0, 0.0];
         let mut axis = [0.0, 0.0, 1.0];
         if to.is_some() && !travel {
-            if let Ok(t) = eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
+            match eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
                 .map(|t| pose_joint_target(pose_mat.as_ref(), t))
             {
-                match t {
+                // A REGION port target (ratified 2026-08-01): LOUD, unlike every
+                // other `eval_joint_target` failure below, which stays a silent
+                // default pivot/axis (the pre-existing, unrelated behavior).
+                Err(e) if e == REGION_JOINT_TARGET_MSG => {
+                    skips.push(format!("{shape}:joint {name}: {e}"));
+                }
+                Err(_) => {}
+                Ok(t) => match t {
                     JointTarget::Anchor(AnchorGeom::Axis { origin, dir }) => {
                         pivot = origin;
                         axis = dir;
@@ -3359,7 +3380,7 @@ fn eval_direct_joints<'a>(
                         pivot = origin;
                         axis = normal;
                     }
-                    // A REGION never reaches here — `eval_joint_target` filters it.
+                    // A REGION never reaches here — `eval_joint_target` refuses it.
                     JointTarget::Anchor(AnchorGeom::Point(_))
                     | JointTarget::Anchor(AnchorGeom::Region(_)) => {}
                     JointTarget::Segment { a, b } => {

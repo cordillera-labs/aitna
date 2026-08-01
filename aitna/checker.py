@@ -3650,6 +3650,17 @@ class Checker:
             elif on_name == st.name:
                 self.err("E-NAME", f"joint '{st.name}' cannot ride itself", st)
         atype = self.anchor_type(st.to)
+        # A region port determines a centre FRAME but no motion axis — a rectangular
+        # region has two hinge lines plus a normal, and the plausible default differs
+        # per joint kind, so no default is sound (ratified 2026-08-01, DECISIONS.md).
+        # Refuse it here, before the per-kind sort ladder, so every joint kind gets
+        # the same steer instead of the generic "needs an Axis or a Frame" message.
+        if st.jkind != "travel" and atype is not None and atype.sort == SURFACE:
+            self.err("E-SORT",
+                     f"joint '{st.name}': a region port is a face — a joint needs "
+                     f"a pivot frame; project it: `to:(<port> @ center)` (or "
+                     f"`@ (u, v)`) (§10)", st)
+            return
         # A joint anchors on a 1-D axis (`axis(segment …)`, a `.rail`) OR a Frame
         # (`frame`/`pivot`/`@axis`/`.up`): the Frame supplies pivot=origin and
         # axis=normal, so its basis serves both attach and joint (§10).  `travel` is

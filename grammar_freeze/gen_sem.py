@@ -226,6 +226,15 @@ BOUNDARY = [
      "  let seats = ring(count:4, radius:0.1) on top\n"
      "  part stud = cyl(0.01, 0.02)\n  attach stud to:seats\n}\n",
      "E-SORT"),
+    # A region port offered as a joint `to:` target (ratified 2026-08-01,
+    # DECISIONS.md): a region determines a centre FRAME but no motion axis — no
+    # default pivot/axis is sound. Project it explicitly: `to:(<port> @ center)`.
+    ("joint_to_region_port",
+     "plate = shape {\n  part wall = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))\n"
+     "  surface top = planar(normal: (0, 0, 1)) on wall\n"
+     "  anchor pad = top @ (0.2..0.4, 0.3..0.7)\n"
+     "  joint swing = spin wall to:pad -> a: angle in 0..6.28 rest: 0\n}\n",
+     "E-SORT"),
     # W1 (seating §D.1): a port names a BOUNDED patch — a closed shell has
     # ∂F = ∅, so a seat has no rim to press. Refused at the anchor declaration.
     ("anchor_port_closed_shell",

@@ -961,6 +961,19 @@ plate = shape {
 }
 """)
 
+# A region port offered as a joint `to:` target (ratified 2026-08-01,
+# DECISIONS.md): a region determines a centre FRAME but no motion axis — a
+# rectangular region has two hinge lines plus a normal, so no default pivot is
+# sound. Project it explicitly: `to:(<port> @ center)`.
+NEG["E-SORT joint to: a region port (no default pivot)"] = ("E-SORT", """
+plate = shape {
+  part wall = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  surface top = planar(normal: (0, 0, 1)) on wall
+  anchor pad = top @ (0.2..0.4, 0.3..0.7)
+  joint swing = spin wall to:pad -> a: angle in 0..6.28 rest: 0
+}
+""")
+
 NEG["E-CAP anchor port on a closed shell (W1: no boundary to seat by)"] = ("E-CAP", """
 w = shape {
   part ball = sphere(0.5)
@@ -4100,6 +4113,33 @@ vase = shape {
   part cup = polygon [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
 }
 """)
+
+# A region port carries extent but no motion axis (ratified 2026-08-01,
+# DECISIONS.md) — `@ center` MINTS the pivot frame explicitly, the recommended
+# route for a joint that wants to rotate about a face's centre. In-shape form.
+POS["joint to: a region port projected via `@ center` (in-shape)"] = """
+plate = shape {
+  part wall = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  anchor pad = wall @ (0.2..0.4, 0.3..0.7)
+  anchor hub = pad @ center
+  joint swing = spin wall to:hub -> a: angle in 0..tau rest: 0
+}
+"""
+
+# The cross-instance twin: the pivot frame is minted at the JOINT SITE
+# (`to:(w.pad @ center)`), not smuggled through the region port's declaration.
+POS["joint to: a region port projected via `@ center` (cross-instance)"] = """
+widget = shape {
+  part body = box((-0.1,-0.1,-0.01), (0.1,0.1,0.01))
+  surface top = planar(normal: (0, 0, 1)) on body
+  anchor pad = top @ (0.2..0.4, 0.3..0.7)
+}
+rig = shape {
+  part w = widget() |> move((0, 0, 0.2))
+  part rotor = cyl(0.05, 0.1)
+  joint spin_r = spin rotor to:(w.pad @ center) -> a: angle in 0..tau rest: 0
+}
+"""
 
 
 def _import_tests():

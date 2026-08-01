@@ -44,6 +44,7 @@ fn_value_ret_sort_toplevel.aitna E-SORT
 frameset_part_ring.aitna W-FRAMESET-PART
 hinge_distance_dof.aitna E-DOF
 inset_size_3tuple.aitna E-ARG
+joint_to_region_port.aitna E-SORT
 loft_topology_mismatch.aitna E-CAP
 map_on_s.aitna E-ARG
 map_over_frameset.aitna E-SORT

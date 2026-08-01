@@ -1170,6 +1170,15 @@ either interpenetrate or they do not, and the depth is a number.
 
    Build step 5 is therefore gated on the WORK above, not on a decision.
 
+   **Does the subsumption row extend to a joint's `to:` target? RATIFIED (Alex,
+   2026-08-01): no — filed in DECISIONS.md, "A joint `to:` target must be
+   frame-like; a region port is refused, never defaulted".** The row serves a
+   consumer asking "where is the face?" (mate/seat); a joint asks "where is the
+   motion axis?", which a region does not answer without an author-chosen
+   default (§F.8's implicit-territory argument, one level down). A region
+   `to:` target is now refused, both front ends, with a steer to project it
+   explicitly (`to:(<port> @ center)`).
+
 1. **Is the analytic-only restriction acceptable?** It means the same source seats
    differently on a `revolve` host than on a mesh-equivalent one. The alternative
    is a non-reproducible IR wire (§D.4), so the restriction looks forced, but it

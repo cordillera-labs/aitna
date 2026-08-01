@@ -5232,6 +5232,21 @@ impl Sem {
         }
         let asort = to.and_then(|e| self.anchor_type(e)).map(|ty| ty.sort);
         let asort = asort.as_deref();
+        // A region port determines a centre FRAME but no motion axis — a rectangular
+        // region has two hinge lines plus a normal, and the plausible default differs
+        // per joint kind, so no default is sound (ratified 2026-08-01, DECISIONS.md).
+        // Refuse it here, before the per-kind sort ladder, so every joint kind gets
+        // the same steer instead of the generic "needs an Axis or a Frame" message.
+        if kind != "travel" && asort == Some(SURFACE) {
+            self.err(
+                "E-SORT",
+                format!(
+                    "joint '{name}': a region port is a face — a joint needs a pivot \
+                     frame; project it: `to:(<port> @ center)` (or `@ (u, v)`) (§10)"
+                ),
+            );
+            return;
+        }
         match kind {
             "travel" => {
                 if let Some(s) = asort {

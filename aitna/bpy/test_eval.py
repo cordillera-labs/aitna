@@ -1743,6 +1743,70 @@ def test_derived_anchor():
        _close(js4["k"]["pivot"], (0, 0, 2)), str(js4["k"]["pivot"]))
 
 
+def test_joint_target_region_refused():
+    # A region port carries extent but no motion axis (ratified 2026-08-01,
+    # DECISIONS.md) — the checker refuses a LITERAL `to:<region-anchor-name>`
+    # statically (run_tests.py NEG); this is the runtime BACKSTOP for the
+    # computed/cross-instance case the checker cannot see (`to:w.pad`), which
+    # used to silently default to pivot (0,0,0)/axis +Z.
+    region_msg = ("a region port is a face — a joint needs a pivot frame; "
+                  "project it: `to:(<port> @ center)` (or `@ (u, v)`)")
+
+    widget_rig = """
+    widget = shape {
+      part body = box (-0.1,-0.1,-0.01) (0.1,0.1,0.01)
+      surface top = planar (normal:(0,0,1)) on body
+      anchor pad = top @ (0.2..0.4, 0.3..0.7)
+    }
+    rig = shape {
+      part w = widget() |> move (0,0,0.2)
+      part rotor = cyl 0.05 0.1
+      joint spin_r = spin rotor to:(w.pad) -> a: angle in 0.0..6.28 = 0
+    }
+    """
+    nodes = parse(widget_rig)
+    rig = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    before = len(E.EVAL_SKIPS)
+    joints = E.eval_joints(rig, {}, program=nodes)
+    skips = [msg for _, _, msg in E.EVAL_SKIPS[before:]]
+    ok("region joint target: cross-instance backstop is LOUD (EVAL_SKIPS)",
+       any(msg == region_msg for msg in skips), str(skips))
+    j = next(j for j in joints if j["name"] == "spin_r")
+    ok("region joint target: the default pivot/axis still fires (no crash)",
+       _close(j["pivot"], (0, 0, 0)) and _close(j["axis"], (0, 0, 1)),
+       f'{j["pivot"]} / {j["axis"]}')
+
+    # The recommended route: `@ center` mints the pivot frame EXPLICITLY at the
+    # joint site — no default, no EVAL_SKIPS row, a real pivot on the port.
+    widget_rig_ok = widget_rig.replace("to:(w.pad)", "to:(w.pad @ center)")
+    nodes_ok = parse(widget_rig_ok)
+    rig_ok = next(n for n in nodes_ok if isinstance(n, A.ShapeDef) and n.name == "rig")
+    before2 = len(E.EVAL_SKIPS)
+    joints_ok = E.eval_joints(rig_ok, {}, program=nodes_ok)
+    skips_ok = [msg for _, _, msg in E.EVAL_SKIPS[before2:]]
+    ok("region joint target: `@ center` projection is clean (no EVAL_SKIPS)",
+       not skips_ok, str(skips_ok))
+    j_ok = next(j for j in joints_ok if j["name"] == "spin_r")
+    ok("region joint target: `@ center` projection yields a real pivot",
+       not _close(j_ok["pivot"], (0, 0, 0)), str(j_ok["pivot"]))
+
+    # In-shape twin: `anchor hub = pad @ center` then `to:hub` — same law, no
+    # cross-instance indirection.
+    src_inshape = """t = shape {
+      part wall = box (-0.2,-0.2,-0.025) (0.2,0.2,0.025)
+      anchor pad = wall @ (0.2..0.4, 0.3..0.7)
+      anchor hub = pad @ center
+      joint swing = spin wall to:hub -> a: angle in 0.0..6.28 = 0
+    }"""
+    before3 = len(E.EVAL_SKIPS)
+    j_in = E.eval_joints(_shape(src_inshape), {})[0]
+    skips_in = [msg for _, _, msg in E.EVAL_SKIPS[before3:]]
+    ok("region joint target: in-shape `@ center` composition is clean",
+       not skips_in, str(skips_in))
+    ok("region joint target: in-shape `@ center` yields a real pivot",
+       not _close(j_in["pivot"], (0, 0, 0)), str(j_in["pivot"]))
+
+
 def test_attach_mounts():
     # `attach` lowers into the assembly pass: a named part is posed onto either a
     # sampled surface frame (`to:(surf @ (u,v))`) or the surface + `at:(u,v)` form.

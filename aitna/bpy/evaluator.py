@@ -5039,7 +5039,18 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         if st.to is not None and not travel:
             try:
                 av = _pose_anchor(env.eval(st.to))
-                if isinstance(av, tuple) and av:
+                if not isinstance(av, tuple) and env._is_surface_value(av):
+                    # runtime backstop (checker.py's `check_joint` refuses a
+                    # LITERAL `to:<region-anchor-name>` statically; this catches
+                    # the computed/cross-instance case, e.g. `to:w.pad`, which
+                    # the checker cannot see — same steer, LOUD via EVAL_SKIPS
+                    # rather than the old silent default pivot (0,0,0)/axis +Z).
+                    msg = ("a region port is a face — a joint needs a pivot "
+                           "frame; project it: `to:(<port> @ center)` (or "
+                           "`@ (u, v)`)")
+                    print(f"  ! joint '{st.name}': {msg}")
+                    EVAL_SKIPS.append((sd.name, f"joint {st.name}", msg))
+                elif isinstance(av, tuple) and av:
                     if av[0] == "axis":
                         pivot, axis = av[1], av[2]
                     elif av[0] == "frame":
@@ -5052,7 +5063,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pivot = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
                                  (a[2] + b[2]) / 2)
                         axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
-                if av is not None and not isinstance(av, tuple):
+                elif av is not None:
                     pts = None
                     try:
                         pts = env._geo_path_pts(av)

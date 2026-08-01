@@ -1550,3 +1550,44 @@ a pre-2.2 decoder sees exactly that frame. Normative detail:
 selector, never written.** The author's selector already names the kind —
 `point(…)`, `axis(…)`, a frame projection (`… @ center`), or a Surface-valued
 selector — so a written type parameter would repeat what the source says.
+
+## A joint `to:` target must be frame-like; a region port is refused, never defaulted (RATIFIED 2026-08-01)
+
+Source: seating plan §F.0's subsumption row and §F.8's implicit-territory
+argument, closing the question the row leaves open.
+
+A region determines its centre frame but NOT a motion axis. The counterexample
+that closes it: a hinge's natural pivot is an edge of `∂F`, and a rectangular
+region has two natural hinge lines plus a normal — the region cannot choose,
+and the plausible default differs per joint kind (`spin` suggests the centroid
+normal; a hinge suggests an edge). Any default is a silent assumption about
+author intent.
+
+§F.8 rejected implicit territories, and the seating slice reused the argument
+for extent ("nothing acquires extent implicitly"). A pivot acquired implicitly
+from an extent is the same failure in the other direction. Subsumption (§F.0)
+serves consumers that ask "where is the face?" — mate/seat, where the centre
+frame is the right datum. A joint asks "where is the motion axis?", which the
+face does not answer. The subsumption row does NOT extend to joints.
+
+Composition already covers every intent with no new syntax: in-shape,
+`anchor pad = wall @ (0.2..0.4, 0.3..0.7)` then `anchor hub = pad @ center`
+then `joint swing = spin rotor to:hub -> a: angle in 0..tau rest: 0`;
+cross-instance, `joint spin_r = spin rotor to:(w.pad @ center) -> …` over
+`part w = widget() |> move((0,0,0.2))`. One selector yields as many ports as
+the author has intents: the region carries extent (inset, a future `∂F`
+consumer), `@ center` / `@ (u, v)` mints the pivot frame EXPLICITLY.
+
+A region `to:` target is now refused, both front ends, byte-identical steer:
+"a region port is a face — a joint needs a pivot frame; project it:
+`to:(<port> @ center)` (or `@ (u, v)`)" — `E-SORT`, at `check_joint`
+(`checker.py`) / `check_joint_dof` (`sem.rs`) for a literal
+`to:<region-anchor-name>`, which the checker sees statically; a runtime
+backstop (`eval_joints`/`_eval_direct_joints` in `evaluator.py`,
+`eval_joint_target` in `compile.rs`) catches the computed/cross-instance case
+(`to:w.pad`) the checker cannot see. `travel` is untouched — it already
+refuses a Surface target with its own (correct) "needs a Path" message, and
+the region steer would misdirect a travel author toward a frame instead of a
+rail. Before this change the reference silently defaulted an unseen region
+target to pivot (0,0,0)/axis +Z (measured); nothing consumed it, so the fix
+carries no golden diff.
