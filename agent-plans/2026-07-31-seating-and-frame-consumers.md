@@ -321,8 +321,20 @@ Three tiers follow from the geometry rather than from a choice:
    determinism constraint bites: a numerically solved geodesic makes the result a
    function of solver tolerance rather than of the source.
 
-**So the sphere is not the hard case.** The general revolve is, and it is the same
-boundary §D.4 already draws for the seating-depth law — the two share one rule.
+**So the sphere is not the hard case.** The general revolve is.
+
+**Correction (2026-08-01): this Part and §D.4 do NOT share one rule.** An earlier
+draft said they did. They draw their boundary at a similar place for a different
+reason, and they read different mathematics:
+
+| need | mathematics | closed-form where |
+|---|---|---|
+| seating depth (§D) — `g(p)`, distance from `p ∈ ∂F` to the host along `−n̂` | a **ray cast**, one fixed direction | plane, cylinder, cone, sphere exactly; a general profile is a 1-D root find |
+| `territory` (§F.8) — nearest seed | **geodesic distance** | developables and the sphere; a general revolve needs an ODE |
+| region boundary shape | a *definition* of "straight" | not a computation at all — a design choice |
+
+Only the middle row needs geodesics. So this question is narrower than "can regions
+exist on curved surfaces", and §D.4 stands on its own argument, not on this one.
 
 #### A0.8.2 The coordinate singularity, and the representation it forces
 
@@ -359,9 +371,75 @@ consumer needing extent actually reads.
 - **§A0.7's vocabulary gap** — `ngon`/`annulus`/`sector`/`polygon` as marks need no
   new mechanism, only the boundary curve each already implies.
 
-**One question remains, and it is a determinism question, not a geometry one:**
-on a general doubly-curved revolve, are numerically solved geodesics acceptable,
-or is the region refused there? Answer it once for both this Part and §D.4.
+The remaining question — are numerically solved geodesics acceptable on a general
+doubly-curved revolve — is answered in §A0.9.
+
+#### A0.9 The metric tier — exact where closed-form, chart-space elsewhere with a lint
+
+**Ratified (Alex, 2026-08-01).** A region construction uses geodesic distance
+where geodesic distance is closed-form, and falls back to chart-space distance
+elsewhere. The fallback emits a lint. The language does NOT solve geodesics
+numerically.
+
+| tier | charts | region construction | diagnostic |
+|---|---|---|---|
+| **developable** | `planar`, `cylindrical`, `conical`, sweep / ribbon | unroll, then Euclidean — exact | none |
+| **spherical** | `spherical` | great-circle distance; Voronoi cells bounded by great-circle arcs — exact | none |
+| **general** | general `revolve`, `loft`, swept tube | chart-space distance — metrically approximate | `B-REGION-APPROX` |
+
+##### Why not refuse the general tier, and why not solve it
+
+**A general revolve is a real host but a rare one for this construction.** Refusing
+the region there costs an author a whole class of shape for a partition that is
+approximate rather than wrong. Degrading with an announcement costs one lint. So
+the third tier degrades.
+
+**A numeric geodesic is refused for determinism, not for cost.** `ROADMAP.md:33-56`
+puts the verification boundary in a specific place: placement baking stays floats
+and transforms and stays byte-exact portable, and mesh baking is where
+ε-equivalence begins. A region boundary and a seat inset are **placement-tier** —
+they ride the IR wire as coordinates and transforms. An ODE solver there makes the
+wire a function of solver tolerance rather than of the source. It would be the
+first break of byte-exactness on the placement side, and it breaks it invisibly:
+identical source, two backends, two different wires. That is the same failure
+§D.4 rules out for a mesh-sampled inset, reached by a different road.
+
+The roadmap already flags `atan2` / `hypot` / `math.dist` as bit-exactness
+UNPROVEN at the curved tier. An iterative solve is far past what that note
+tolerates.
+
+##### What the author is told, and why the tier is honest
+
+The cost of this choice is that one source seats and partitions differently by
+host type — the same discomfort as §F.1, and it is the same answer: the
+alternative is a non-reproducible wire, so the restriction is forced rather than
+chosen. What makes it acceptable is that **the tier is a static property of the
+chart, so the checker states it before anything runs.** The author is never
+silently approximate.
+
+`B-REGION-APPROX` (Info tier — the result is usable, and on a shallow profile it
+is very close): *"a region on `<host>` uses chart-space distance, not surface
+distance — a general surface of revolution has no closed-form geodesic. The
+partition is approximate where the profile curves sharply."*
+
+##### LANDMINE — this tier is NOT `Chart.metric`
+
+`Chart.metric` (`aitna/bpy/chart.py:71`) exists and looks like the right flag. It
+is not, and reading it would put two charts in the wrong tier.
+
+`metric` answers **"is chart-space spacing uniform?"**, which a layout needs. This
+tier answers **"is geodesic distance closed-form?"**, which is developability. They
+disagree in both directions:
+
+- **`conical` is `metric=False`** — "a cone develops to a wedge — circumference
+  varies" (`chart.py:596`). That is a statement about uniform spacing. A cone
+  unrolls to a planar wedge **isometrically**, so it is tier 1 and exact.
+- **`spherical` is `metric=False`** — "a sphere is doubly-curved — no metric chart"
+  (`chart.py:623`). True, and irrelevant here: a sphere's geodesics are great
+  circles, so it is tier 2 and exact.
+
+So the implementation adds a separate three-valued property on `Chart` beside
+`metric`. Do not overload the boolean.
 
 ---
 
@@ -723,9 +801,18 @@ either interpenetrate or they do not, and the depth is a number.
    the exact kind — faceted armour, crystal facets, scales — not the tessellated
    kind. That makes it cheap in the dimension this repo guards hardest.
 
-   **Blocked on the same question as Q7:** a Voronoi cell is a non-rectangular
-   region of a chart, so it needs `(u, v)` over a non-rectangular domain. Answer
-   that once and both land.
+   **UNBLOCKED (2026-08-01).** Two things blocked it, and both are answered. §A0.8
+   removes the `(u, v)` question — a cell is its closed boundary `Path`, so it
+   needs no coordinates of its own. §A0.9 sets the distance it partitions by:
+   great-circle on a sphere and unrolled-Euclidean on a developable, both exact;
+   chart-space with `B-REGION-APPROX` on a general revolve.
+
+   One implementation note follows from that. `_voronoi_cells(seeds, rect2d)`
+   (`aitna/bpy/evaluator.py:1886`) serves tier 1 directly, since an unrolled
+   developable chart IS a plane. It does NOT serve tier 2 — a spherical Voronoi
+   diagram is a distinct construction, not the planar one run on `(u, v)`, and
+   running the planar one on a wrapping periodic domain is wrong at the seam as
+   well as at the poles.
 
 ## G. Build order
 

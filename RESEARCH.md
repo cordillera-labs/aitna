@@ -1243,3 +1243,27 @@ two nearly-identical rails either side of the threshold get frames ~90° apart.
 Unification is planned in `agent-plans/2026-07-26-path-layout-and-frieze.md` Part G.1 (adopt the RMF
 everywhere, retire `track_z_y`, re-mint). Until it lands, do not assume a rail's
 frame is consistent across consumers.
+
+## `Chart.metric` answers "is spacing uniform?", NOT "is the chart developable?"
+
+`Chart.metric` (`aitna/bpy/chart.py:71`, with `metric_reason` beside it) reads like
+a general "is chart space the same as surface space" flag. It is narrower than
+that. It answers **"is chart-space spacing uniform, so a layout can space elements
+in `(u, v)`?"** — which is what `spread` and the decal-distribution lints need.
+
+Two charts sit in the counter-intuitive place, and both are correct for that
+question and wrong for any other:
+
+- **`conical` is `metric=False`** — "a cone develops to a wedge — circumference
+  varies" (`chart.py:596`). A cone is nevertheless **developable**: it unrolls to a
+  planar wedge isometrically, so geodesic distance on a cone is exact, closed-form
+  and Euclidean after unrolling.
+- **`spherical` is `metric=False`** — "a sphere is doubly-curved — no metric chart"
+  (`chart.py:623`). True, and it still has closed-form geodesics: great circles.
+
+So any future distance-based construction on a chart — a Voronoi partition, a
+geodesic offset, a region boundary — must NOT branch on `metric`. It needs its own
+property, because developability and uniform spacing are different facts.
+`agent-plans/2026-07-31-seating-and-frame-consumers.md` §A0.9 ratifies the
+three-tier version (developable / spherical / general) and says why it stays a
+separate field rather than overloading the boolean.
