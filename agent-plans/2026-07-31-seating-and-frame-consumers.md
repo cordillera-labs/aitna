@@ -1332,10 +1332,16 @@ either interpenetrate or they do not, and the depth is a number.
 
 **Progress (2026-08-01, overnight):** steps 0, 1, 2, 3+4 and 6 are DONE, both
 front ends, all suites green (commits `d74cf4a`, `4d09ba9`, `0d07f48`+`a92e129`,
-`32887b2`). Step 7 is implemented and under measurement. §F.0's items 1–2 are
-DONE (`442f081`); item 3 (the IR region field) is measured and WAITING on the
-golden review — see the §F.0 progress note. Steps 5 and 8 remain: 5 needs item
-3, 8 needs 5 plus its normative bisection scheme in the spec.
+`32887b2`). **Step 7 is DONE** — the stamping family (`grid`/`linear`/`ring`/
+`radial`/`scatter … on S`) and `let`-hosted attach targets now register a "rides
+on" edge for the `B-LOOSE`/`B-FLOAT` lint (closes `AF-2`). Blender-backend lint
+only, so the "both front ends" rule does not apply. An intensive-tier scan of the
+287-file corpus (0 errored) measured the effect: `B-LOOSE` fires dropped from 1025
+across 165 files to 977 across 146 files; `B-FLOAT` is unchanged at 326 fires
+across 91 files. No geometry changed. §F.0's items 1–2 are DONE (`442f081`); item 3
+(the IR region field) is measured and WAITING on the golden review — see the
+§F.0 progress note. Steps 5 and 8 remain: 5 needs item 3, 8 needs 5 plus its
+normative bisection scheme in the spec.
 
 Each step is independently falsifiable and none needs the next, EXCEPT step 3,
 which needs step 0; step 5, which needs §F.0's three work items (restated on the

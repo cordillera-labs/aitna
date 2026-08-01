@@ -213,6 +213,23 @@ PIECE_MIRROR = """t = shape {
   part legs = mirror axis:x of { cyl 0.05 0.6 |> move (0.4,0,0) }
 }"""                                          # ONE part, two non-touching copies → 2 pieces
 
+# --- AF-2: the stamping family registers its relation edge (grid … on S bound as a
+# part touches its host and must NOT read as B-LOOSE/B-FLOAT).
+LOOSE_STAMPED_BANK = """t = shape {
+  part frame = cube (1, 1, 0.1)
+  part bolts = grid rows:1 cols:2 gap:0.3 on (planar on frame normal:(0,0,1)) of { cyl 0.05 0.1 }
+}"""                                          # bolts mount on frame's top face → touching, host resolved
+
+# --- AF-2: a `let`-hosted attach — the target traces through an opaque wrapper
+# (here `hull`, which `_attach_host_parts` does not walk) to the part the geometry
+# lives in. `_attach_hidden_host_parts` resolves it; the lint must now count it.
+LOOSE_LET_HOSTED_ATTACH = """t = shape {
+  part frame = cube (1, 1, 0.1)
+  let deck = hull frame
+  part cap = cyl 0.15 0.05
+  attach cap to:((planar on deck normal:(0,0,1)) @ center)
+}"""                                          # cap seats on deck's (= frame's) top face → touching
+
 # --- suppression: ignore the z-fight on one of its parts' lines
 ZF_SUPPRESSED = """t = shape {
   part floor = cube (1, 1, 0.1)
@@ -4818,6 +4835,16 @@ def main():
     check("loose silent in the standard tier", PIECE_TOUCH, "standard", absent=["B-LOOSE"])
     check("loose silent on an attached pair (intensive)", PIECE_SEATED,
           "intensive", absent=["B-LOOSE"])
+    check("loose silent on a stamped bank vs its `on` host (AF-2)",
+          LOOSE_STAMPED_BANK, "intensive", absent=["B-LOOSE", "B-FLOAT"])
+    check("float silent on a stamped bank vs its `on` host (AF-2)",
+          LOOSE_STAMPED_BANK, "standard", absent=["B-FLOAT"])
+    check("loose silent on a let-hosted attach through an opaque wrapper (AF-2)",
+          LOOSE_LET_HOSTED_ATTACH, "intensive", absent=["B-LOOSE", "B-FLOAT"])
+    check("float silent on a let-hosted attach through an opaque wrapper (AF-2)",
+          LOOSE_LET_HOSTED_ATTACH, "standard", absent=["B-FLOAT"])
+    check("loose still fires on an unrelated touching pair (AF-2 must not blind it)",
+          PIECE_TOUCH, "intensive", present=["B-LOOSE"])
     check("finish-ambiguous silent on a single-face planar", FINISH_MATCHES,
           "standard", absent=["B-FINISH-AMBIGUOUS"])
     check("off tier is silent", ZF_DECAL, "off", absent=["B-ZFIGHT", "B-CARRY"])

@@ -33,6 +33,7 @@ from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import geo as G                       # noqa: E402
 from aitna import rigmath as _rigmath                # noqa: E402
+from aitna import relation_resolution                # noqa: E402
 
 
 def _args():
@@ -1986,7 +1987,16 @@ def _logical_relations(sd):
       related  — parts that appear in ANY attach edge (host or child),
       artic    — parts driven by a joint (rig-governed; B-CARRY/B-DETACH own them),
       comp     — attach-connected component id per part (union-find over attach edges),
-                 so parts attached to a common host share a component."""
+                 so parts attached to a common host share a component.
+
+    Also unions in two "rides on" edges `attach_parent` itself does not carry
+    (AF-2 in AUTHOR_FEEDBACK.md): a `let`-hosted attach target (`attach X
+    to:(planar on <let> …)`, resolved through the opaque wrapper to the part the
+    `let`'s geometry lives in), and a surface-mounted stamping bank (`grid/ring/
+    radial/linear/scatter … on S of {…}` bound as a part). `attach_parent`
+    itself stays untouched — it carries rig/assembly semantics and a `let`
+    genuinely is not an assembly node — only the LINT's notion of "related"
+    widens, which is what feeds `B-LOOSE`/`B-FLOAT` below."""
     related, artic, parent = set(), set(), {}
 
     def find(a):
@@ -1996,21 +2006,33 @@ def _logical_relations(sd):
             a = parent[a]
         return a
 
+    def union(a, b):
+        related.add(a)
+        related.add(b)
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
     try:
         ap = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).attach_parent
         for child, host in ap.items():
             if host:
-                related.add(child)
-                related.add(host)
-                ra, rb = find(child), find(host)
-                if ra != rb:
-                    parent[ra] = rb
+                union(child, host)
     except Exception:
         pass
     try:
         for j in E.eval_joints(sd, {}, PROGRAM, BASE_DIR):
             if j.get("part"):
                 artic.add(j["part"])
+    except Exception:
+        pass
+    try:
+        rel = relation_resolution.analyze_shape_relations(sd)
+        for part, _node, host in rel.opaque_attach_warnings:
+            union(part, host)
+        for part, hosts in relation_resolution.stamped_host_parts(sd).items():
+            for host in hosts:
+                union(part, host)
     except Exception:
         pass
     return related, artic, {p: find(p) for p in parent}

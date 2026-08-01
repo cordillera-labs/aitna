@@ -181,6 +181,56 @@ def _attach_hidden_host_parts(sd: A.ShapeDef, node, dm=None, _seen=None):
     return set()
 
 
+# The stamping heads that mount copies onto a named host via an `on` clause.
+# `place` seats a FrameSet it is handed (no `on` host of its own), `map` never
+# reads `on` (§F.5 of the seating-and-frame-consumers plan), and `chain` self-hosts
+# its own copies tip-to-tail — none of the three has a host edge to register.
+_STAMP_HOST_HEADS = ("grid", "linear", "ring", "radial", "scatter")
+
+
+def _unwrap_stamp_call(node):
+    """Peel `A.At` / `A.FieldAcc` / `A.Pipe` wrappers to the stamping `Call`
+    underneath, if the statement's value is (or is built from) one — e.g.
+    `part bank = (grid … on S of {…}) |> move(…)` still counts; the host is the
+    stamp's, not the pipe's."""
+    while True:
+        if isinstance(node, A.At):
+            node = node.base
+        elif isinstance(node, A.FieldAcc):
+            node = node.base
+        elif isinstance(node, A.Pipe):
+            node = node.left
+        else:
+            return node
+
+
+def stamped_host_parts(sd: A.ShapeDef, dm=None) -> Dict[str, set]:
+    """part -> resolved host part(s), for PART statements defined by a stamping
+    call (`grid`/`linear`/`ring`/`radial`/`scatter`) carrying an `on` clause.
+
+    This is the surface-mount half of AF-2: `grid rows:3 cols:2 on (planar on
+    frame …) of { bolt_hex }` bound as a part mounts a bank on a host and
+    registers no `attach_parent` edge at all, so nothing resolves its host today.
+    Reuses `_attach_hidden_host_parts` — the same opaque-wrapper walk `let`-hosted
+    attach already uses — on the `on` clause's target."""
+    if dm is None:
+        dm = refgraph.defmap(sd)
+    out: Dict[str, set] = {}
+    for st in sd.body:
+        if not isinstance(st, A.PartStmt):
+            continue
+        call = _unwrap_stamp_call(st.expr)
+        if not (isinstance(call, A.Call) and call.head in _STAMP_HOST_HEADS):
+            continue
+        host = call.clause_expr.get("on")
+        if host is None:
+            continue
+        hosts = _attach_hidden_host_parts(sd, host, dm)
+        if hosts:
+            out[st.name] = hosts
+    return out
+
+
 def _body_combinator_calls(node, _out=None):
     """Every `Call` in `node` carrying an `of {…}`/`of {…}` block — a stamp /
     mirror / reflect combinator that re-emits its block body as INDEPENDENT copies.

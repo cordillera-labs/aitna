@@ -16,9 +16,9 @@ disagree, `STATUS` is the current truth: read it first. Discharged entries are b
 kept here deliberately for now rather than deleted; the permanent record of what
 shipped is the commit each `STATUS` names, and the ongoing work is in `TODO.md`.
 
-**Round-1 tally:** DONE — AF-4, AF-5, AF-6, AF-9, AF-10. PARTIAL — AF-1 (documented,
-not fixed). TRIAGED but not fixed, with its proposed fix rejected — AF-3. Still
-untriaged — AF-2, AF-7, AF-8, AF-11.
+**Round-1 tally:** DONE — AF-2, AF-4, AF-5, AF-6, AF-9, AF-10. PARTIAL — AF-1
+(documented, not fixed). TRIAGED but not fixed, with its proposed fix rejected —
+AF-3. Still untriaged — AF-7, AF-8, AF-11.
 
 **Provenance of this round.** One asset, one session (2026-07-22): the Reroute
 wall-mounted pusher — 14 parts, a 5-stage telescope on chained slide joints,
@@ -123,12 +123,17 @@ aliases, but it reads as a capability rather than a caveat.
 
 **Kind:** lint accuracy · causes real restructuring for zero geometric change
 
-**STATUS — TRIAGED 2026-08-01, fix RATIFIED, not yet implemented.** The finding
-stands and the proposed direction is adopted: the stamping family registers its
-relation edge. Ratified in `DECISIONS.md` ("A single-frame consumer does NOT lift
-over a `FrameSet`…", 2026-08-01) and scheduled as step 7 of
-`agent-plans/2026-07-31-seating-and-frame-consumers.md` §G. This entry leaves the
-inbox when that step lands.
+**STATUS — DONE (2026-08-01, step 7 of
+`agent-plans/2026-07-31-seating-and-frame-consumers.md` §G).** Both proposed pieces
+shipped. `relation_resolution.stamped_host_parts` unions in the `on` host of the
+stamping family (`grid`/`linear`/`ring`/`radial`/`scatter … on S`), through a new
+`_unwrap_stamp_call`; `_attach_hidden_host_parts`'s `let`-hosted attach edge now
+feeds the same graph, not only `opaque_attach_warnings`. `render.py`'s
+`_logical_relations` unions both edge kinds into the same union-find as
+`attach_parent`. An intensive-tier scan of the 287-file corpus (0 errored) measured
+the effect: `B-LOOSE` fires dropped from 1025 across 165 files to 977 across 146
+files; `B-FLOAT` is unchanged at 326 fires across 91 files. No geometry changed —
+the edit touches only the lint's relation graph.
 
 `relation_advisories` / `_logical_relations` (`aitna/bpy/render.py`) build their
 graph exclusively from `attach_parent` edges between parts. Two other constructs
