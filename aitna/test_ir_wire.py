@@ -45,6 +45,7 @@ ASSETS = [
     "aitna/eval/programs/anchor_probe.aitna",  # static point/axis/frame anchors (C1)
     "aitna/eval/programs/region_port_probe.aitna",  # region-carrying Surface ports (wire 2.2)
     "aitna/eval/programs/seat_inset_probe.aitna",  # the seat inset, tier-1 hosts (§D)
+    "aitna/eval/programs/region_seat_probe.aitna",  # a region port consumed ACROSS an instance (§F.0)
     "aitna/eval/programs/channel_probe.aitna",  # animate channel on a param (S8)
     # NOTE: the C3 joint fixtures (joint_probe/slide_probe/travel_probe) live in
     # the post-freeze set (`test_ir_wire_postfreeze.py`); their Rust strip_prov

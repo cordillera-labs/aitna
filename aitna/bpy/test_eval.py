@@ -5198,11 +5198,94 @@ asm = shape {
        abs(zs_ - 0.25) < 1e-12, f"z={zs_}")
 
 
+def test_region_port_transport_across_instance():
+    # A REGION port carries a live `Surface`, so it rides an instance pose AS a
+    # surface: `_pose_anchor_value` wraps one `G.Xf` per pose and the consumer
+    # charts the whole stack ONCE (`_peel_xf` accumulates the matrix,
+    # `Chart.transformed` applies it). The normal is a COVECTOR, `t̂_u` a vector,
+    # and `t̂_v` is RE-DERIVED as `n̂ × t̂_u` — which is what keeps the basis
+    # right-handed under a REFLECTION. Transporting the measured face by the
+    # FRAME law instead agrees only for a conformal non-reflecting pose; the
+    # `mirror` row below is where the two part company (the frame law gives
+    # `t̂_v = +ẑ`, the surface law `−ẑ`).
+    #
+    # Every number is compared EXACTLY, and the same numbers are pinned in
+    # `rust/aitna-core/tests/region_port_transport.rs`, so one divergence reddens
+    # both suites.
+    import aitna.bpy.chart as _C
+
+    ROWS = [
+        ("translate", "|> move((0.3, 0.1, 0.2))",
+         (0.8, 0.1, 0.2), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0),
+         3.141592653589793, 2.0, (0.8098979485566357, 0.1, 0.2)),
+        ("rotate", "|> rotz(0.7)",
+         (0.38242109364224425, 0.3221088436188455, 0.0),
+         (0.7648421872844885, 0.644217687237691, 0.0),
+         (-0.644217687237691, 0.7648421872844885, 0.0), (0.0, -0.0, 1.0),
+         3.141592653589793, 2.0,
+         (0.3899914622659308, 0.32848527714639897, 0.0)),
+        ("mirror", "|> scale((-1.0, 1.0, 1.0))",
+         (-0.5, 0.0, 0.0), (-1.0, -0.0, -0.0), (0.0, 1.0, 0.0),
+         (0.0, 0.0, -1.0),
+         3.141592653589793, 2.0, (-0.5098979485566356, 0.0, 0.0)),
+        ("stacked", "|> rotz(0.7) |> move((0.3, 0.1, 0.2))",
+         (0.6824210936422442, 0.4221088436188455, 0.2),
+         (0.7648421872844885, 0.644217687237691, 0.0),
+         (-0.644217687237691, 0.7648421872844885, 0.0), (0.0, -0.0, 1.0),
+         3.1415926535897927, 1.9999999999999998,
+         (0.6899914622659307, 0.42848527714639895, 0.2)),
+    ]
+
+    # the posed region VALUE, charted — the same `Xf`-wrapped surface the port
+    # record holds, spelled as a pipe so the test builds it through the evaluator
+    CHART_SRC = """
+probe = shape {
+  part drum = cyl(0.5, 2.0)
+  let wall: Surface = (cylindrical on drum) %s
+}
+"""
+    # the end-to-end seat: the region port as a `to:` target across an instance,
+    # sampled at:(0.5,0.5), with a FLAT `by:` face — a nonzero tier-1 inset
+    SEAT_SRC = """
+drumshape = shape {
+  part drum = cyl(0.5, 2.0)
+  anchor wall = cylindrical on drum
+}
+asm = shape {
+  part b = drumshape() %s
+  part pad = box((-0.1, -0.2, -0.02), (0.1, 0.2, 0.02))
+  attach pad to:b.wall at:(0.5, 0.5) by:(planar(normal: (0, 0, -1)) on pad)
+}
+"""
+
+    for name, pipe, o, n, tu, tv, E_u, E_v, want in ROWS:
+        prog = parse(CHART_SRC % pipe)
+        sd = next(x for x in prog if isinstance(x, A.ShapeDef))
+        env = E.Env(sd, {}, outer=E._file_scope(prog, None))
+        wall = env.eval(next(x.expr for x in sd.body if isinstance(x, A.LetStmt)))
+        ch = _C.surface_chart(env, wall)
+        got = ch.sample(0.5, 0.5)
+        ok(f"region port / {name}: the posed centre frame is the SURFACE law",
+           got == (o, n, tu, tv), f"{got!r}")
+        ok(f"region port / {name}: the charted extents scale ONCE",
+           (ch.E_u, ch.E_v) == (E_u, E_v), f"{(ch.E_u, ch.E_v)!r}")
+
+        prog = parse(SEAT_SRC % pipe)
+        sd = next(x for x in prog if isinstance(x, A.ShapeDef) and x.name == "asm")
+        g = dict(E.eval_shape(sd, {}, program=prog))["pad"]
+        while isinstance(g, G.Group):
+            g = g.items[0]
+        seat = (g.mat.m[3], g.mat.m[7], g.mat.m[11])
+        ok(f"region port / {name}: the seat across the instance, inset included",
+           seat == want, f"{seat!r} want {want!r}")
+
+
 def main():
     test_parser()
     test_stamp_by_port()
     test_seat_inset()
     test_surface_port_across_instance()
+    test_region_port_transport_across_instance()
     test_relief_fp_relation()
     test_periodic_axis_positions()
     test_material_name()

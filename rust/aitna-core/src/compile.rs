@@ -1053,6 +1053,11 @@ fn ref_eval_skip(err: &str, program: &[Stmt], body: &[Stmt]) -> Option<String> {
     if err == crate::eval::ERR_CHART_COORD_NONFINITE {
         return Some(format!("EvalError: {err}"));
     }
+    // The stamping family's missing-port raise (`_stamp_port_frame`): a plain
+    // reference `EvalError`, so it degrades to one skip row and drops the part.
+    if err.starts_with("`by:") && err.contains("has no port") {
+        return Some(format!("EvalError: {err}"));
+    }
     let head = err.strip_prefix(UNSUPPORTED_HEAD)?.strip_suffix('\'')?;
     let callable = |s: &Stmt| match &s.kind {
         StmtKind::Shape { name, .. } | StmtKind::Fn { name, .. } => name == head,
@@ -1656,33 +1661,75 @@ fn subject_port_raw(
     // its port record is the [`PortRec`] the harvest published — the same map, keyed
     // the same way, posed the same way. A direct part has none: the reference's
     // `anchors = {}` default, whose "(none declared)" listing is a real diagnostic.
-    let record: BTreeMap<String, seat::SourceHandle> = ports
-        .map(|p| {
-            p.iter()
-                .map(|(k, g)| {
-                    let h = match *g {
-                        AnchorGeom::Point(o) => seat::SourceHandle::Point(o),
-                        AnchorGeom::Axis { origin, dir } => {
-                            seat::SourceHandle::Axis { origin, dir }
-                        }
-                        AnchorGeom::Frame { origin, normal, up, right } => {
-                            seat::SourceHandle::Frame(seat::Frame { origin, normal, up, right })
-                        }
-                        AnchorGeom::Region {
-                            origin, normal, up, right, w_u, w_v, flat,
-                        } => seat::SourceHandle::Region {
-                            frame: seat::Frame { origin, normal, up, right },
-                            w_u,
-                            w_v,
-                            flat,
-                        },
-                    };
-                    (k.clone(), h)
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut record: BTreeMap<String, seat::SourceHandle> = BTreeMap::new();
+    if let Some(p) = ports {
+        for (k, g) in p.iter() {
+            // A REGION is charted LAZILY — only the port the statement names. The
+            // chart raises E-CAP on an unchartable face, and a sibling port must
+            // not fail a statement that never reads it.
+            if matches!(g, AnchorGeom::Region(_)) {
+                if k != port {
+                    // a placeholder so the missing-port listing still names it
+                    record.insert(k.clone(), seat::SourceHandle::Other(String::new()));
+                    continue;
+                }
+                record.insert(k.clone(), region_source_handle(g)?);
+                continue;
+            }
+            record.insert(k.clone(), anchor_source_handle(g));
+        }
+    }
     seat::subject_port(&record, port).cloned()
+}
+
+/// A non-region port value as the `by:` handle it stands for.
+fn anchor_source_handle(g: &AnchorGeom) -> seat::SourceHandle {
+    match *g {
+        AnchorGeom::Point(o) => seat::SourceHandle::Point(o),
+        AnchorGeom::Axis { origin, dir } => seat::SourceHandle::Axis { origin, dir },
+        AnchorGeom::Frame { origin, normal, up, right } => {
+            seat::SourceHandle::Frame(seat::Frame { origin, normal, up, right })
+        }
+        AnchorGeom::Region(_) => seat::SourceHandle::Other(String::new()),
+    }
+}
+
+/// `_seat_port_face` (`evaluator.py:1134`) on a REGION port: chart the posed
+/// surface, sample its centre, and read the rectangle the seat inset maximises `g`
+/// over off THAT chart. The pose is already inside the value as `Xf` wrappers, so
+/// `surface_chart` scales `e_u`/`e_v` once, by the accumulated matrix.
+fn region_source_handle(g: &AnchorGeom) -> Result<seat::SourceHandle, String> {
+    let AnchorGeom::Region(geo) = g else {
+        return Ok(anchor_source_handle(g));
+    };
+    let ch = chart::surface_chart(geo);
+    if !ch.charted {
+        return Err(format!(
+            "E-CAP: the `by:` port's face is not charted — {}",
+            ch.reason
+        ));
+    }
+    let (o, nrm, tu, tv) = ch.sample(0.5, 0.5);
+    // The NEGATED comparison is the reference's own (`_seat_port_face`), and it is
+    // load-bearing: a NaN normal must take this arm, which `<= 1e-12` would let
+    // through.
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    if !(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2] > 1e-12) {
+        return Err("the `by:` port's face samples a ZERO normal — it has no seat \
+                    frame. Name a face with a real outward normal"
+            .into());
+    }
+    Ok(seat::SourceHandle::Region {
+        frame: seat::Frame {
+            origin: o,
+            normal: nrm,
+            up: tv,
+            right: tu,
+        },
+        w_u: ch.e_u / 2.0,
+        w_v: ch.e_v / 2.0,
+        flat: ch.flat,
+    })
 }
 
 /// `_attach_target_frame`'s `tgt = self.eval(st.to)` dispatch (`evaluator.py:1088–1116`),
@@ -1706,19 +1753,21 @@ fn mate_target<'a>(
     };
     // `to:<inst>.<port>` — a rigged instance's own mount handle. A FRAME port mates,
     // an AXIS port co-aligns the line (D8), a bare point is `to:`-sort-illegal.
-    if let Some(g) = instance_port_geom(to, ports) {
-        return Ok(match g {
-            AnchorGeom::Frame { origin, normal, up, right } => {
-                seat::MateTarget::Frame(seat::Frame { origin, normal, up, right })
-            }
-            AnchorGeom::Axis { origin, dir } => seat::MateTarget::Axis { origin, dir },
-            AnchorGeom::Point(_) => seat::MateTarget::Other,
-            // filtered out one level up (`instance_port_geom`), so this arm is
-            // unreachable; the subsumption frame is the safe reading.
-            AnchorGeom::Region { origin, normal, up, right, .. } => {
-                seat::MateTarget::Frame(seat::Frame { origin, normal, up, right })
-            }
-        });
+    // A REGION port IS a Surface: it takes the `at:(u,v)` route below, on the posed
+    // face, exactly as `attach post to:w.pad at:(0.5, 0.5)` does in the reference.
+    let port_region = match instance_port_geom(to, ports) {
+        Some(AnchorGeom::Frame { origin, normal, up, right }) => {
+            return Ok(seat::MateTarget::Frame(seat::Frame { origin, normal, up, right }))
+        }
+        Some(AnchorGeom::Axis { origin, dir }) => {
+            return Ok(seat::MateTarget::Axis { origin, dir })
+        }
+        Some(AnchorGeom::Point(_)) => return Ok(seat::MateTarget::Other),
+        Some(AnchorGeom::Region(g)) => Some(g),
+        None => None,
+    };
+    if let Some(g) = port_region {
+        return surface_mate_target(&g, at, env);
     }
     // `to:<anchor>` where the anchor is an `axis (…)`: the reference's `env.eval`
     // yields the tagged `("axis", pivot, dir)` tuple directly, but `Env::eval` has no
@@ -1741,6 +1790,22 @@ fn mate_target<'a>(
     if !crate::eval::is_surface_value(g) {
         return Ok(seat::MateTarget::Other);
     }
+    surface_mate_target(g, at, env)
+}
+
+/// The Surface arm of `_attach_target_frame` (`evaluator.py:1099–1116`): read
+/// `at:(u,v)`, chart the surface, sample it, and hand [`seat`] the RAW sample plus
+/// the host descriptor the inset reads.
+///
+/// One chart, over the value as it stands. A REGION port across an instance arrives
+/// here as an `Xf`-wrapped surface, and `surface_chart` peels the whole stack into
+/// ONE accumulated matrix and applies ONE `Chart::transformed` — the reference's own
+/// single-scale route.
+fn surface_mate_target(
+    g: &Geo,
+    at: Option<&Expr>,
+    env: &mut Env,
+) -> Result<seat::MateTarget, String> {
     // `attach to:Surface needs at:(u,v)` — raised by `seat::attach_target_frame` on
     // a `Surface(None)`, so the wording lives in exactly one place.
     let Some(at) = at else {
@@ -2200,24 +2265,19 @@ fn json_v3(v: &Value) -> Option<[f64; 3]> {
 }
 
 /// The evaluated geometry of an anchor constructor.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum AnchorGeom {
     Point([f64; 3]),
     Axis { origin: [f64; 3], dir: [f64; 3] },
     Frame { origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3] },
-    /// A REGION port (wire 2.2): the face's centre frame PLUS the rectangle the
-    /// seat inset maximises `g` over. The reference carries the live `Surface`
-    /// value here and re-charts it; this record crosses the instance boundary as
-    /// a compiled node, so it carries the measured face instead.
-    Region {
-        origin: [f64; 3],
-        normal: [f64; 3],
-        up: [f64; 3],
-        right: [f64; 3],
-        w_u: f64,
-        w_v: f64,
-        flat: bool,
-    },
+    /// A REGION port (`Anchor(Surface)`, wire 2.2) — the LIVE surface value, the
+    /// same thing the reference's port record holds (`_pose_anchor_value`'s
+    /// `G.Xf(mat, v)` arm). A pose wraps it in one more `Geo::Xf`; a consumer
+    /// charts it, and `chart::surface_chart` peels the whole `Xf` stack into ONE
+    /// accumulated matrix and applies ONE `Chart::transformed`. So the face's
+    /// centre frame and its extent are DERIVED at the consumer, never measured
+    /// at the boundary and transported by a second law.
+    Region(Box<Geo>),
 }
 
 /// One harvested instance's PORT RECORD — the reference's `Group.rig.anchors`
@@ -2265,38 +2325,31 @@ fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
                 right: cross3(up, nrm),
             }
         }
-        // A region rides the frame laws, and its EXTENT rides the pose's scale
-        // — the same factor `Chart::transformed` applies to `e_u`/`e_v`, which
-        // is what the reference re-charts through.
-        AnchorGeom::Region { origin, normal, up, w_u, w_v, flat, .. } => {
-            let nrm = m.xform_dir(normal, DirLaw::Covector);
-            let up = m.xform_dir(up, DirLaw::Vector);
-            let o0 = m.xform_point([0.0, 0.0, 0.0]);
-            let d = m.xform_point([1.0, 0.0, 0.0]);
-            let s = {
-                let dx = [d[0] - o0[0], d[1] - o0[1], d[2] - o0[2]];
-                let l = (dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2]).sqrt();
-                if l == 0.0 {
-                    1.0
-                } else {
-                    l
-                }
-            };
-            AnchorGeom::Region {
-                origin: m.xform_point(origin),
-                normal: nrm,
-                up,
-                right: cross3(up, nrm),
-                w_u: w_u * s,
-                w_v: w_v * s,
-                flat,
-            }
-        }
+        // A REGION rides the pose as a SURFACE, not as a frame: wrap it in one
+        // more `Geo::Xf` and let the consumer's `Chart::transformed` apply the
+        // surface transport laws over the whole accumulated matrix. This is
+        // `_pose_anchor_value`'s `G.Xf(mat, v)` arm, transcribed.
+        AnchorGeom::Region(ref g) => AnchorGeom::Region(Box::new(xf_geo(m, (**g).clone()))),
+    }
+}
+
+/// `_apply_mat` on a Geo (`evaluator.py:1713`): wrap it in `Xf(mat, geo)`. The
+/// matrix rides as the `Geo::Mat4` node `chart::peel_xf` reads back.
+fn xf_geo(m: &Mat4, child: Geo) -> Geo {
+    Geo::Xf {
+        mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
+        child: Some(Box::new(child)),
     }
 }
 
 /// An `AnchorNode` (wire shape) read back as the port VALUE it was built from.
-/// Lossless: [`compile_anchor`] writes exactly these fields and nothing else.
+/// Lossless for `point`/`axis`/`frame`: [`compile_anchor`] writes exactly those
+/// fields and nothing else.
+///
+/// A `region` node returns `None` HERE ON PURPOSE. Its port value is the live
+/// `Surface`, and a compiled node is a first-order sample of that surface — the
+/// same lossy projection seating plan §F.0 names. The harvest re-evaluates the
+/// region anchor's own expression instead ([`shape_region_ports`]).
 fn anchor_node_geom(a: &AnchorNode) -> Option<AnchorGeom> {
     let v3 = |v: &Vec<f64>| (v.len() == 3).then(|| [v[0], v[1], v[2]]);
     let origin = v3(&a.origin)?;
@@ -2312,17 +2365,82 @@ fn anchor_node_geom(a: &AnchorNode) -> Option<AnchorGeom> {
             up: v3(a.up.as_ref()?)?,
             right: v3(a.right.as_ref()?)?,
         }),
-        "region" => Some(AnchorGeom::Region {
-            origin,
-            normal: v3(a.axis.as_ref()?)?,
-            up: v3(a.up.as_ref()?)?,
-            right: v3(a.right.as_ref()?)?,
-            w_u: a.region_w_u,
-            w_v: a.region_w_v,
-            flat: a.region_flat,
-        }),
         _ => None,
     }
+}
+
+/// One instance copy's PORT RECORD, posed by `mats` — the reference's
+/// `Group.rig.anchors` (`_pose_rig` → `_pose_anchor_value` over `eval_anchors`).
+///
+/// Two sources, because the two port classes carry different things. A
+/// `point`/`axis`/`frame` port is fully described by its compiled `AnchorNode`, so
+/// it is read back from the sub asset. A REGION port is a live `Surface`, and a
+/// compiled node is only a first-order sample of one — so it is re-evaluated from
+/// the declaration and posed as a VALUE.
+fn copy_ports(
+    sub: &AssetIR,
+    sub_body: &[Stmt],
+    bind: &BTreeMap<String, f64>,
+    program: &[Stmt],
+    mats: &[Mat4],
+) -> Result<PortRec, String> {
+    let mut ports: PortRec = BTreeMap::new();
+    for sa in &sub.anchors {
+        // A sub-anchor that is itself `::`-namespaced belongs to a NESTED instance
+        // and is not a port of THIS one (`rig.anchors` holds only the shape's own
+        // `anchor` statements).
+        if sa.id.contains("::") {
+            continue;
+        }
+        if let Some(g) = anchor_node_geom(sa) {
+            let posed = mats.iter().fold(g, |acc, m| pose_anchor_geom(m, &acc));
+            ports.insert(sa.id.clone(), posed);
+        }
+    }
+    // A named `surface` is a mount handle too, and only this pass sees it — it
+    // emits no anchor node.
+    for (name, g) in shape_region_ports(sub_body, bind, program)? {
+        let posed = mats.iter().fold(g, |acc, m| pose_anchor_geom(m, &acc));
+        ports.insert(name, posed);
+    }
+    Ok(ports)
+}
+
+/// The shape's REGION ports, as LIVE surface values keyed by the declared name —
+/// the reference's `eval_anchors` (`evaluator.py:5675`) restricted to the entries
+/// whose value is a `Surface`.
+///
+/// Both declaration forms reach it, exactly as the reference does: an `anchor`
+/// whose value is a Surface is a region port, and a named `surface` is a mount
+/// handle as well (`attach post to:w.lid at:(u,v)`). Only this pass sees the
+/// `surface` form — it emits no anchor node.
+fn shape_region_ports(
+    body: &[Stmt],
+    bind: &BTreeMap<String, f64>,
+    program: &[Stmt],
+) -> Result<BTreeMap<String, AnchorGeom>, String> {
+    let mut out: BTreeMap<String, AnchorGeom> = BTreeMap::new();
+    let mut env = Env::from_body_with_params(body, bind.clone().into_iter().collect());
+    env.add_file_lets(program);
+    for st in body {
+        let StmtKind::Named { tag, name, value } = &st.kind else {
+            continue;
+        };
+        if !matches!(tag, NamedTag::Anchor | NamedTag::Surface) {
+            continue;
+        }
+        // A value that does not evaluate is not a region port. An `anchor` in that
+        // state already lost its node in `compile_anchor` (which drops the whole
+        // anchor), and the reference drops a `surface` handle the same way — so
+        // both forms skip rather than fail the shape.
+        if let Ok(Val::Geo(g)) = env.eval(value) {
+            if crate::eval::is_surface_value(&g) {
+                out.insert(name.clone(), AnchorGeom::Region(g));
+            }
+        }
+        env.take_skips();
+    }
+    Ok(out)
 }
 
 /// `<inst>.<port>` and `<inst>.<port>.<basis member>` against a port record —
@@ -2337,15 +2455,7 @@ fn instance_port_geom(e: &Expr, ports: &InstPorts) -> Option<AnchorGeom> {
     };
     if let ExprKind::Name(inst) = &base.kind {
         if let Some(g) = ports.get(inst.as_str()).and_then(|p| p.get(member.as_str())) {
-            // A REGION port is skipped HERE, on the TARGET side only: the
-            // reference charts the posed face and samples `at:(u,v)`, which
-            // this record cannot do, so the port keeps its pre-2.2 route rather
-            // than seating at a different place (TECH_DEBT — the measured
-            // residue of seating-plan §F.0 items 1–2). The `by:` side reads the
-            // record directly and does carry the region.
-            if !matches!(g, AnchorGeom::Region { .. }) {
-                return Some(*g);
-            }
+            return Some(g.clone());
         }
     }
     // `<inst>.<port>.normal|axis|up|right|origin|pos`
@@ -2460,12 +2570,6 @@ fn compile_anchor<'a>(
                     region_u1: Some(u1),
                     region_v0: Some(v0),
                     region_v1: Some(v1),
-                    // the face the seat inset maximises `g` over — half the
-                    // charted extent, which already carries any `@ (a..b,
-                    // c..d)` window (`subrange` scales `e_u`/`e_v`).
-                    region_w_u: ch.e_u / 2.0,
-                    region_w_v: ch.e_v / 2.0,
-                    region_flat: ch.flat,
                     extra,
                 });
             }
@@ -2504,9 +2608,6 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
-            region_w_u: 0.0,
-            region_w_v: 0.0,
-            region_flat: false,
             extra,
         },
         AnchorGeom::Axis { origin, dir } => AnchorNode {
@@ -2522,15 +2623,15 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
-            region_w_u: 0.0,
-            region_w_v: 0.0,
-            region_flat: false,
             extra,
         },
         // A region anchor returns its node in the Surface arm above, so this
-        // matcher never sees one; it exists to keep the match exhaustive.
-        AnchorGeom::Region { origin, normal, up, right, .. }
-        | AnchorGeom::Frame {
+        // matcher never sees one; it exists to keep the match exhaustive. Its
+        // node shape is the CENTRE FRAME (the subsumption row, §F.0).
+        AnchorGeom::Region(_) => {
+            return Err(format!("anchor '{name}': a region anchor emits its node above"))
+        }
+        AnchorGeom::Frame {
             origin,
             normal,
             up,
@@ -2548,9 +2649,6 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
-            region_w_u: 0.0,
-            region_w_v: 0.0,
-            region_flat: false,
             extra,
         },
     };
@@ -2919,7 +3017,15 @@ fn eval_joint_target<'a>(
     // default to `pivot (0,0,0) / axis +Z` — which is exactly how `mast.top` read
     // before slice S5.
     if let Some(g) = instance_port_geom(to, ports) {
-        return Ok(JointTarget::Anchor(g));
+        // A REGION port is skipped on the JOINT-target side. The joint layer reads
+        // a pivot and an axis, and a face's centre frame is not a rotation line the
+        // author declared — the subsumption row (§F.0) serves the SEAT consumer,
+        // which reaches the port through `statement_attach_mat` instead. Falling
+        // through keeps a `to:<inst>.<region port>` joint on exactly the route it
+        // took before wire 2.2.
+        if !matches!(g, AnchorGeom::Region(_)) {
+            return Ok(JointTarget::Anchor(g));
+        }
     }
     let e = resolve_to_expr(to, dm);
     // A frame-basis selector used as a joint axis — `pf.normal`/`.axis`/`.up`/
@@ -3249,14 +3355,13 @@ fn eval_direct_joints<'a>(
                         pivot = origin;
                         axis = dir;
                     }
-                    JointTarget::Anchor(AnchorGeom::Frame { origin, normal, .. })
-                    | JointTarget::Anchor(AnchorGeom::Region { origin, normal, .. }) => {
-                        // subsumption: a frame consumer reads a region anchor
-                        // through its centre frame, unchanged.
+                    JointTarget::Anchor(AnchorGeom::Frame { origin, normal, .. }) => {
                         pivot = origin;
                         axis = normal;
                     }
-                    JointTarget::Anchor(AnchorGeom::Point(_)) => {}
+                    // A REGION never reaches here — `eval_joint_target` filters it.
+                    JointTarget::Anchor(AnchorGeom::Point(_))
+                    | JointTarget::Anchor(AnchorGeom::Region(_)) => {}
                     JointTarget::Segment { a, b } => {
                         pivot = mid3(a, b);
                         axis = chord3(a, b);
@@ -4926,6 +5031,10 @@ fn harvest_copy(
     // The stamping combinators overwrite every member's extra wholesale, so they
     // pass `None`.
     outer_extra: Option<&BTreeMap<String, Value>>,
+    // The stamping family's `by:` seat (opsem §5): copy `idx` seats with this port's
+    // frame ON its layout frame. `None` = the §E default, origin-at-frame, whose
+    // bytes are untouched.
+    stamp_seat: Option<&StampSeat>,
 ) -> Result<HarvestCopy, String> {
     // The sub-shape is instanced as a VALUE, and a value goes through
     // `_project_assembly_graph` (`evaluator.py:4485`) — which runs
@@ -4991,13 +5100,61 @@ fn harvest_copy(
             mats.push(m);
         }
     }
-    mats.extend_from_slice(extra_mats);
+    // The BODY transforms alone — the frame `_stamp_frames` reads the copy's port
+    // in (`val = body_at(idx, f)` is posed by its own pipe and by nothing else).
+    let body_mats = mats.clone();
     if index.is_some() {
         parent_env.pop_local();
     }
 
     // 3. compile the sub-shape to its OWN asset (un-posed, full provenance).
     let sub = compile_static(sub_name, sub_body, src, source, &bind, program)?;
+
+    // 3b. the stamping `by:` seat. `extra_mats[0]` is THIS level's layout frame;
+    // the seat replaces it with `layout · frame_inv(mate(port))`, pushed into the
+    // host by the inset — one matrix, exactly as `_stamp_frames` composes it.
+    if let Some(sp) = stamp_seat {
+        let local = copy_ports(&sub, sub_body, &bind, program, &body_mats)?;
+        let handle = match local.get(sp.port) {
+            Some(g @ AnchorGeom::Region(_)) => region_source_handle(g)?,
+            Some(g) => anchor_source_handle(g),
+            None => return Err(stamp_port_missing(sp.port, sp.idx, &local)),
+        };
+        let mut srcf = seat::attach_source_frame(Some(&handle))?;
+        if matches!(
+            handle,
+            seat::SourceHandle::Frame(_) | seat::SourceHandle::Region { .. }
+        ) {
+            srcf = seat::mate_frame(&srcf);
+        }
+        let layout = *extra_mats.first().unwrap_or(&Mat4::IDENT);
+        let m = layout.matmul(&seat::frame_inv(&srcf));
+        let (d, n) = match (&handle, sp.contact, &sp.host) {
+            (
+                seat::SourceHandle::Region { w_u, w_v, flat: true, .. },
+                Some(c),
+                Some(host),
+            ) => (
+                seat::seat_inset(
+                    host,
+                    c.v,
+                    *w_u,
+                    *w_v,
+                    seat::dot3(c.right, c.t_u),
+                    seat::dot3(c.up, c.t_u),
+                    seat::dot3(c.right, c.t_v),
+                    seat::dot3(c.up, c.t_v),
+                ),
+                c.normal,
+            ),
+            (_, Some(c), _) => (0.0, c.normal),
+            _ => (0.0, [0.0, 0.0, 1.0]),
+        };
+        mats.push(seat::seat_push(m, n, d));
+        mats.extend_from_slice(extra_mats.get(1..).unwrap_or(&[]));
+    } else {
+        mats.extend_from_slice(extra_mats);
+    }
     let st_name = instance_id;
 
     let anchor_ids: HashSet<&str> = sub.anchors.iter().map(|a| a.id.as_str()).collect();
@@ -5184,19 +5341,7 @@ fn harvest_copy(
     // anchors, keyed by their bare names and POSED by the pipe transforms — the
     // `_apply_mat` → `_pose_rig` → `_pose_anchor_value` chain. Distinct from the
     // `::`-namespaced anchor NODES above, which ride the wire un-posed.
-    let mut ports: PortRec = BTreeMap::new();
-    for sa in &sub.anchors {
-        // A sub-anchor that is itself `::`-namespaced belongs to a NESTED instance
-        // and is not a port of THIS one (`rig.anchors` holds only the shape's own
-        // `anchor` statements).
-        if sa.id.contains("::") {
-            continue;
-        }
-        if let Some(g) = anchor_node_geom(sa) {
-            let posed = mats.iter().fold(g, |acc, m| pose_anchor_geom(m, &acc));
-            ports.insert(sa.id.clone(), posed);
-        }
-    }
+    let ports = copy_ports(&sub, sub_body, &bind, program, &mats)?;
 
     Ok(HarvestCopy {
         parts,
@@ -5260,6 +5405,7 @@ fn harvest_instance(
         parent_env,
         parent_body,
         Some(&outer_extra),
+        None,
     )?;
     // An ANONYMOUS mount subject (`spin searchlight_head to:… by:foot`, `slide
     // drawer(w:…) to:… by:runner`) has NO `part` statement, and `_instance_asset`
@@ -5410,8 +5556,22 @@ pub(crate) fn combinator_stamps(
     env: &mut Env,
     skips: &mut Vec<String>,
 ) -> Result<Vec<Mat4>, String> {
+    let mut ctx = None;
+    combinator_stamps_ctx(head, env, skips, &mut ctx)
+}
+
+/// [`combinator_stamps`] plus the HOST contact each copy lands on — what the seat
+/// inset needs and only the charted arm knows (`_chart_frames`'s side channel,
+/// `evaluator.py:2709`). A chart-free layout leaves `ctx` untouched: a `FrameSet`
+/// carries no provenance, so a `place(…, by: p)` copy seats at zero inset (Part B).
+pub(crate) fn combinator_stamps_ctx(
+    head: &Expr,
+    env: &mut Env,
+    skips: &mut Vec<String>,
+    ctx: &mut Option<StampSeatCtx>,
+) -> Result<Vec<Mat4>, String> {
     if let Some((name, surf, comb_call)) = chart_mount_of(head) {
-        return chart_stamps(name, surf, comb_call, env, skips);
+        return chart_stamps(name, surf, comb_call, env, skips, ctx);
     }
     match call_head_name(head) {
         Some("mirror") => mirror_stamps(head, env),
@@ -6132,6 +6292,7 @@ fn chart_stamps(
     comb_call: &Expr,
     env: &mut Env,
     skips: &mut Vec<String>,
+    ctx: &mut Option<StampSeatCtx>,
 ) -> Result<Vec<Mat4>, String> {
     let surf = env.eval(surf_expr)?.geo()?;
     // A DIRECT surface mount (`radial … on (revolve …) facing:inward`) carries the
@@ -6145,8 +6306,12 @@ fn chart_stamps(
     }
     let coords = chart_mark_coords(head_name, comb_call, &ch, env, skips)?;
     let mut mats = Vec::with_capacity(coords.len());
+    let mut contacts: Vec<StampContact> = Vec::with_capacity(coords.len());
     for (u, v, th) in coords {
         let (o, n, mut tu, mut tv) = ch.sample(u, v);
+        // the host tangents at the contact, UNROLLED — `_stamp_inset` reads these
+        // and the copy frame's rolled columns separately (opsem §5, "Seat inset").
+        let (h_tu, h_tv) = (tu, tv);
         let o = env.relieved(o, n);
         // `_chart_frames` θ-roll (`evaluator.py:2698`): when θ≠0 rotate the in-face
         // tangent basis by θ about the normal (ring rolls by its polar angle;
@@ -6177,8 +6342,84 @@ fn chart_stamps(
         };
         // Frame.mat() = translate(pos) @ rot.
         mats.push(Mat4::translate(o).matmul(&rot));
+        contacts.push(StampContact {
+            v,
+            t_u: h_tu,
+            t_v: h_tv,
+            right: tu,
+            up: tv,
+            normal: n,
+        });
     }
+    *ctx = Some(StampSeatCtx {
+        seat: ch.seat,
+        contacts,
+    });
     Ok(mats)
+}
+
+/// `_stamp_by_port` (`evaluator.py:2537`): the stamping family's `by:` argument.
+/// Only a BARE port name resolves — an inline selector evaluates once, in the outer
+/// scope, and cannot name the copy's own port.
+pub(crate) fn stamp_by_port(head: &Expr) -> Result<Option<&str>, String> {
+    let call = chart_mount_of(head).map(|(_, _, c)| c).unwrap_or(head);
+    let Some(by) = named_expr(call, "by") else {
+        return Ok(None);
+    };
+    if let ExprKind::Name(id) = &by.kind {
+        return Ok(Some(id.as_str()));
+    }
+    let h = call_head_name(call).unwrap_or("");
+    Err(format!(
+        "`{h}` `by:` takes a bare port name (`by:foot`) — the port resolves per \
+         copy, so an inline selector (evaluated once, in the outer scope) cannot \
+         name it; declare `anchor <port> = …` in the stamped shape"
+    ))
+}
+
+/// `_stamp_port_frame`'s missing-port diagnostic (`evaluator.py:2562`) — distinct
+/// from `attach`'s, and it names the COPY.
+pub(crate) fn stamp_port_missing<T>(port: &str, idx: usize, anchors: &BTreeMap<String, T>) -> String {
+    let avail = if anchors.is_empty() {
+        "(none declared)".to_string()
+    } else {
+        anchors.keys().cloned().collect::<Vec<_>>().join(", ")
+    };
+    format!(
+        "`by:{port}`: copy {idx} has no port '{port}' — its ports: {avail}. Declare \
+         `anchor {port} = …` in the stamped shape; a body with no ports seats by its \
+         own origin (drop the `by:`)"
+    )
+}
+
+/// One copy's stamping seat: which port seats it, which copy it is, and the host
+/// contact its inset reads.
+struct StampSeat<'a> {
+    port: &'a str,
+    idx: usize,
+    contact: Option<StampContact>,
+    host: Option<seat::SeatHost>,
+}
+
+/// One stamped copy's contact with the HOST: the chart `v` at the contact, the
+/// host's UNROLLED tangents there, and the copy frame's own `right`/`up`/`normal`
+/// columns (which carry a layout's in-plane turn). `_stamp_inset`'s two inputs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StampContact {
+    v: f64,
+    t_u: [f64; 3],
+    t_v: [f64; 3],
+    right: [f64; 3],
+    up: [f64; 3],
+    normal: [f64; 3],
+}
+
+/// The host side of a stamping seat: the tier-1 analytic descriptor (or `None`)
+/// and one contact per copy.
+#[derive(Clone, Debug)]
+pub(crate) struct StampSeatCtx {
+    seat: Option<seat::SeatHost>,
+    contacts: Vec<StampContact>,
 }
 
 /// The `JointNode.extra` for a COMBINATOR member joint: unlike a direct instance
@@ -6280,7 +6521,14 @@ fn harvest_comb_level(
     out: &mut Vec<HarvestCopy>,
     skips: &mut Vec<String>,
 ) -> Result<(), String> {
-    let stamps = combinator_stamps(comb.head, parent_env, skips)?;
+    // `_stamp_by_port` (`evaluator.py:2537`): the stamping family's seat selector.
+    // It names a PORT on the stamped thing, so copy i seats with that port's frame
+    // ON layout frame i — the same mate law as `attach … by:`. Resolved BEFORE the
+    // frames, as `_stamp_or_frames`' own argument order does, so a non-bare `by:`
+    // is reported ahead of any layout fault.
+    let by_port = stamp_by_port(comb.head)?;
+    let mut seat_ctx: Option<StampSeatCtx> = None;
+    let stamps = combinator_stamps_ctx(comb.head, parent_env, skips, &mut seat_ctx)?;
     for (idx, stamp) in stamps.iter().enumerate() {
         let level_prefix = format!("{prefix}{idx}__");
         let mut mats = vec![*stamp];
@@ -6290,6 +6538,12 @@ fn harvest_comb_level(
             // wiring + measured extents); nesting one is not ported.
             if call_head_name(inner.head) == Some("chain") {
                 return Err("a nested `chain` combinator is not ported".into());
+            }
+            if let Some(port) = by_port {
+                // A nested combinator body namespaces its ports per inner copy
+                // (`0__foot`), so the outer `by:` names nothing. The reference
+                // raises exactly this, from `_stamp_port_frame`.
+                return Err(stamp_port_missing::<()>(port, idx, &BTreeMap::new()));
             }
             if let Some(iname) = comb.index_name {
                 parent_env.push_local(iname, Val::Num(idx as f64));
@@ -6315,6 +6569,12 @@ fn harvest_comb_level(
         }
         let inst = instance_of(comb.body, program)
             .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
+        let seat = by_port.map(|port| StampSeat {
+            port,
+            idx,
+            contact: seat_ctx.as_ref().and_then(|c| c.contacts.get(idx).copied()),
+            host: seat_ctx.as_ref().and_then(|c| c.seat),
+        });
         out.push(harvest_copy(
             st_name,
             &level_prefix,
@@ -6331,6 +6591,7 @@ fn harvest_comb_level(
             parent_env,
             parent_body,
             None,
+            seat.as_ref(),
         )?);
     }
     Ok(())
@@ -6568,6 +6829,7 @@ fn harvest_chain(
             source,
             parent_env,
             parent_body,
+            None,
             None,
         )?;
         // 3. cross-copy leaf-joint wire: THIS copy's leaf (computed BEFORE the

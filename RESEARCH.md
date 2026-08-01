@@ -1382,3 +1382,45 @@ about ONE front end's AST, and the two front ends do not agree on where a call
 ends. And a differential that passes is only evidence for the spellings the
 corpus contains: this edge was wrong for as long as `attach … to:(<parenless
 selector> on <part>)` was absent from it.
+
+## A region port poses as a SURFACE, not as a frame — the two laws part company under a reflection
+
+Found 2026-08-01, closing the Rust half of seating plan §F.0. A REGION port
+(`Anchor(Surface)`, wire 2.2) carries a face. Rust used to measure that face at
+the instance boundary — a centre frame plus scalar half-extents, read off the
+compiled `AnchorNode` — and then transport the MEASUREMENT under each pose by the
+FRAME law: `n̂` as a covector, `up` as a vector, `right = up × n̂`, with the
+extents scaled by `s = |M·x̂|`. The reference transports the VALUE instead:
+`_pose_anchor_value` wraps the live `Surface` in one more `G.Xf`, and the consumer
+charts the whole stack once, so the face rides the SURFACE law
+(`Chart.transformed`, `chart.py`): `n̂` normalized as a covector, `t̂_u` normalized
+as a vector, and `t̂_v` RE-DERIVED as `n̂ × t̂_u`.
+
+The two agree for a conformal, non-reflecting pose, which is why no test caught
+it. They disagree under a REFLECTION. On `drumstock() |> scale((-1, 1, 1))` the
+frame law transports `up = (0,0,1)` to `(0,0,1)` and the surface law re-derives
+`t̂_v = n̂ × t̂_u = (−1,0,0) × (0,1,0) = (0,0,−1)`. The surface law is the correct
+one: re-deriving is what keeps the seated basis right-handed when `det M < 0`, and
+`mirror` is a real construct, so the divergence was reachable from ordinary source.
+
+Two things made it invisible. No corpus asset crossed a region port over a
+mirrored or scaled instance. And the arm that carried the wrong law was reachable
+only through `by:` — the `to:` side SKIPPED a region entry outright, so half the
+divergence could not even be spelled.
+
+The fix is not to repair the law: it is to stop having a second one. The port
+record now holds `AnchorGeom::Region(Box<Geo>)` — the live value — a pose wraps a
+`Geo::Xf`, and every consumer re-charts. The bespoke transport arm is deleted, and
+the three `#[serde(skip)]` extent fields on `AnchorNode` with it.
+
+This is the same failure class as "A NEW handle kind in `rig.anchors` must be
+taught to `_pose_anchor_value`" above, one level down. There the pass-through tail
+was the hazard; here it is a SECOND transport law written for a value that already
+had one. When a port carries a value the consumer can re-derive from, carry the
+value — a derived quantity plus its own transport rule is a law that has to be
+kept in step by hand, and it will not be.
+
+The differential that catches it is `rust/aitna-core/tests/region_port_transport.rs`
+paired with `test_region_port_transport_across_instance`
+(`aitna/bpy/test_eval.py`): the same reference-minted vectors on both sides, over a
+translated, a rotated, a MIRRORED and a stacked pose.

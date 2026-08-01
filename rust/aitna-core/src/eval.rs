@@ -1804,6 +1804,9 @@ impl<'a> Env<'a> {
                 return Ok(Val::Mark(Box::new(m)));
             }
         }
+        // `_stamp_by_port` (`evaluator.py:2537`) — resolved BEFORE the frames, so a
+        // non-bare `by:` is reported ahead of any layout fault, as in the reference.
+        let by_port = crate::compile::stamp_by_port(head)?;
         // ---- the frames ----
         let mut skips = Vec::new();
         let mats = crate::compile::combinator_stamps(head, self, &mut skips)?;
@@ -1864,6 +1867,17 @@ impl<'a> Env<'a> {
                             .into(),
                     );
                 }
+            }
+            // `_stamp_frames`' `by:` arm (`evaluator.py:2452`): copy `idx` seats by
+            // its own port. A RAW-GEO body carries no rig and so no ports at all —
+            // the rigged branch bails above — so the reference's own missing-port
+            // raise is the whole of this arm here.
+            if let Some(port) = by_port {
+                return Err(crate::compile::stamp_port_missing::<()>(
+                    port,
+                    idx,
+                    &std::collections::BTreeMap::new(),
+                ));
             }
             let m = if frame_placed { Mat4::IDENT } else { *f };
             items.push(apply_mat(val, m).geo()?);

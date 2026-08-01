@@ -76,6 +76,14 @@ ASSETS = [
         "aitna/eval/programs/seat_inset_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__seat_inset_probe.aitna",
     ),
+    # A region port consumed ACROSS an instance boundary (seating plan §F.0):
+    # `plate` reaches it as a `to:` target on a MOVED+ROTATED instance, `pads`
+    # seats each stamped copy by its own `sole` port on a CURVED host. Both rows
+    # carry a nonzero inset, so both move geometry.
+    (
+        "aitna/eval/programs/region_seat_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__region_seat_probe.aitna",
+    ),
     # C3 joint layer: hinge on an axis anchor (pivot/axis/dof_kind/domain/cyclic),
     # slide with a ratio driver (fraction→distance rest, drivers map), travel on
     # an arc path (f64 trig — gated SEPARATELY for the trig-ULP stop-condition).

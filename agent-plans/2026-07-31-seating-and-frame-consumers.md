@@ -1096,10 +1096,28 @@ either interpenetrate or they do not, and the depth is a number.
    `region_form/region_host/region_u0..region_v1` and the centre-frame
    subsumption row; `spec/aitna_asset_ir.md` is updated; the golden fixture is
    `aitna/eval/programs/region_port_probe.aitna` (both golden sets regenerated,
-   Rust gate byte-exact). One measured residue: the Rust VALUE-level port
-   record (`PortRec`) is frame-shaped, so a surface port across an instance
-   (`attach post to:w.pad at:(u,v)`) still has no Rust counterpart — the wire
-   emission does, the seat consumer does not.
+   Rust gate byte-exact).
+
+   **Progress 2026-08-01 (later the same day): the residue is CLOSED.** The Rust
+   `PortRec` was frame-shaped, so a surface port across an instance
+   (`attach post to:w.pad at:(u,v)`) had no Rust counterpart. It now carries the
+   LIVE value — `AnchorGeom::Region(Box<Geo>)` — a pose wraps one `Geo::Xf`
+   (`_pose_anchor_value`'s own arm), and every consumer re-charts. Three things
+   fall out: the `to:` target arm works; the three `#[serde(skip)]` extent fields
+   on `AnchorNode` are deleted; and a REAL transport-law bug goes with them. The
+   old arm posed a region by the FRAME law, which disagrees with
+   `Chart.transformed` under a REFLECTION (see RESEARCH.md, "A region port poses
+   as a SURFACE, not as a frame"). The numeric differential is
+   `rust/aitna-core/tests/region_port_transport.rs` +
+   `test_region_port_transport_across_instance`, over a translated, a rotated, a
+   MIRRORED and a stacked pose; the corpus fixture is
+   `aitna/eval/programs/region_seat_probe.aitna`.
+
+   **One earlier residue note was WRONG, and this corrects it.** This entry and
+   the region-slice records reported `placement_anchor_kind` as a Rust
+   divergence. It is not, and it never was: `compile.rs:1263` post-passes the
+   field from the compiled anchors' own `.kind` generically, so `"region"` flows
+   through with no arm of its own (measured 2026-08-01 against `5245706`).
 
    **Progress 2026-08-01 (overnight):** items 1 and 2 below are DONE —
    `_pose_anchor_value` poses a surface handle (`Xf(mat, v)`), and
@@ -1345,6 +1363,16 @@ either interpenetrate or they do not, and the depth is a number.
 
 ## G. Build order
 
+**Progress (2026-08-01, follow-up session): the step-5 residues are CLOSED.**
+The stamping family's `by:` seat and its inset now ship in `compile.rs` too, and
+the Rust port record carries the live `Surface` instead of three
+`#[serde(skip)]` extent fields — which deletes a REAL transport-law divergence
+under a reflection (RESEARCH.md). Both `TECH_DEBT.md` entries are retired, plus
+the third (a region port as a `to:` target across an instance). Corpus fixture
+`aitna/eval/programs/region_seat_probe.aitna`; numeric differential
+`rust/aitna-core/tests/region_port_transport.rs` +
+`test_region_port_transport_across_instance`. ir_equiv PASS 357 → 360, FAIL 0.
+
 **Progress (2026-08-01, review session): STEP 5 IS DONE** — the seat inset,
 tier-1 hosts, in both front ends, with the law normative in
 `spec/aitna_operational_semantics.md` §5. See the step for the measurement. Only
@@ -1456,11 +1484,14 @@ budget the port and a negative corpus case with each step.
    inset needs a Surface-valued `by:`, which raised an `EvalError` before this
    step, and because the flat-on-flat arm is `g ≡ 0`.
 
-   Two residues, both in `TECH_DEBT.md`: the stamping family's `by:` seat (and so
-   its inset) is Python-only, since step 3+4 ported only the checker half; and the
-   Rust port record carries the face as three `#[serde(skip)]` fields rather than
-   re-charting a value. §F.1 stays OPEN — the law still declines SILENTLY, and no
-   `B-SEAT-APPROX` was invented.
+   Both residues are now CLOSED (2026-08-01, later the same day), and their
+   `TECH_DEBT.md` entries are retired. The stamping family's `by:` seat and its
+   inset ship in `compile.rs` (`harvest_comb_level` reads the `by:` argument,
+   `harvest_copy` mates the copy's port onto its layout frame and pushes the
+   inset; `chart_stamps` publishes the per-copy host contact the inset reads).
+   The Rust port record carries the live `Surface` rather than three
+   `#[serde(skip)]` fields — see the §F.0 progress note. §F.1 stays OPEN — the
+   law still declines SILENTLY, and no `B-SEAT-APPROX` was invented.
 
    **Prerequisites — §F.0's three work items, restated here so this list is
    self-contained:** a Surface-valued anchor that emits something, an evaluator
