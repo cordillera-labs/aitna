@@ -186,13 +186,26 @@ local swing plane, rotated to its compass position.
 @       circle(1) @ 0.25 → Frame   ·  path/tube @ t → Frame at arc-fraction t (+tangent; @.5=midpoint)  ·  path @ 0.2..0.6 → sub-Path
 ```
 
+A line that starts with `|>` continues the statement above it; a line that
+starts with an infix operator (`∪`, `∖`, `∩`) does NOT — the parser closes the
+statement at the newline and reports an error on the operator. Parenthesize
+the whole expression to break a boolean chain across lines instead:
+
+```
+let a: Solid = sphere(1)
+  |> move((0,0,1))                 # continues — `|>` may open a line
+
+let b: Solid = (sphere(1)
+  ∩ half())                        # `∩`/`∪`/`∖` need the wrapping parens
+```
+
 ### Build ↑ (raise dim) / extract ↓ (lower dim)
 
 ```
--- DIMENSION-RAISING SWEEPS (extrude/sweep/revolve/loft) all key on SORT, NOT closedness:
---   a Path PROFILE (an outline: circle/rect/polyline) → a Surface (wall/shell)
---   a Surface PROFILE (a filled region: disc/quad/…) → a Solid
--- Want a SOLID cylinder/rod/torus? sweep the FILLED disc; `circle` gives the hollow shell.
+# DIMENSION-RAISING SWEEPS (extrude/sweep/revolve/loft) all key on SORT, NOT closedness:
+#   a Path PROFILE (an outline: circle/rect/polyline) → a Surface (wall/shell)
+#   a Surface PROFILE (a filled region: disc/quad/…) → a Solid
+# Want a SOLID cylinder/rod/torus? sweep the FILLED disc; `circle` gives the hollow shell.
 extrude   disc(0.5) |> extrude(0.3)            LINEAR sweep (+Z): disc(Surface)→Solid; circle(Path)→tube SHELL; open path→fin wall
 thicken   panel |> thicken(0.02)               Surface→Solid (give a sheet solid thickness — a slab). Surface ONLY.
 revolve   prof |> revolve(tau)                 lathes the profile about world +Z. PROFILE PLANE = XZ (x = radius
@@ -550,9 +563,9 @@ of arc-lengths (`gap` is metric — needs a flat/cylindrical face; `spread:` is 
 normalized 0..1 pitch for any charted surface):
 ```
 surface deck_top = planar(normal:(0,0,1)) on deck
-part buttons = linear(count:5, offset:0.18) on deck_top of { button }      -- a row along u
+part buttons = linear(count:5, offset:0.18) on deck_top of { button }      # a row along u
 surface front = planar(normal:(0,1,0)) on cab
-part ports = grid(rows:4, cols:1, gap:(0, 0.28)) on front of { port }      -- a column: rows→v
+part ports = grid(rows:4, cols:1, gap:(0, 0.28)) on front of { port }      # a column: rows→v
 ```
 
 **Seat + press a button on a (tilted) panel — one composition, no trig.** A `joint … to:<frame>`
@@ -573,7 +586,11 @@ bolts/vents/lights wrapping a cylinder (or a cone/sphere/tube), mount on that wa
 selector: a ring of bolts around a cylinder at height `h` is
 `linear(count:N) on (cylindrical on cyl @ (0..1, h..h)) of { bolt }` — the angle axis `u`
 is periodic so the row wraps evenly around the seam, and each frame's `+Z = n̂` (the
-outward wall normal) with the axial height set by `v`, all for free. A bare
+outward wall normal) with the axial height set by `v`, all for free. With NO spacing
+keyword (`gap:`/`spread:`) `linear` fills the WHOLE periodic `u` span, evenly, at step
+`1/N` — matching `ring`'s `k/count`, not the bounded-axis `1/(N-1)`: `u=0` and `u=1` are
+the SAME point on a periodic axis, so an endpoint-inclusive step would double the last
+copy onto the first. A bare
 `radial(count:N, radius:r) of { … }` / `ring(count:N, radius:r) of { … }` lays frames in the WORLD XY plane instead, so you
 must hand-match the element's local axes to the frame (which axis points out, which is
 axial) — easy to get wrong (fittings end up at the wrong height / facing sideways). Reach
@@ -627,9 +644,6 @@ Which surfaces mount, and how (the chart is construction-derived, never a world 
 flat prim (disc/quad/ngon/convex polygon)   metric gap   ·  u = first winding edge (disc: local +X)
 planar on solid  (cube/box/cyl-cap faces)    metric gap   ·  u = first cardinal ∦ n̂, v = n̂×u (top: u,v=+X,+Y; a side face's v runs down/up by normal — see "Chart (u,v) directions")
 cylindrical on solid  (a cylinder wall)      metric gap   ·  u = angle, v = axis
-    · host = a `cyl`/`prism`, or a `disc`/`annulus` extruded into a band (a hollow collar). A
-      BOOLEAN host (`cyl ∖ cyl`) is NOT charted — a subtraction can remove the very wall you'd
-      mount on, so build a real hollow band with `annulus(…) |> extrude(…)` instead (its wall is solid)
 sweep RIBBON (open profile along rail)       metric gap   ·  u = rail arc-len, v = profile width
 tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (periodic if closed → torus), v = around the tube (periodic)
     · a hollow pipe (`sweep(annulus(…)) along rail`) mounts on its OUTER wall (real material,
@@ -637,10 +651,30 @@ tubular on <SOLID swept tube> (disc section)      spread ONLY  ·  u = rail (per
     · v-seam on a TORUS: v=0 is the INNER equator (faces the ring axis), v=0.5 the OUTER, winding
       inner→top(0.25)→outer(0.5)→bottom(0.75). Band the inward side with `@ (0..1, 0.9..1.0)`
 conical on solid                             spread ONLY  ·  gap ⇒ E-CAP (circumference varies)
-revolve shell · loft ribbon · sphere face    spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
+spherical on solid  (a sphere face)          spread ONLY  ·  u = angle, v = polar angle 0 (north pole) → 1 (south pole)
+revolve shell · loft ribbon                  spread ONLY  ·  doubly/variably curved (gap ⇒ E-CAP)
 S.front / S.back                             inherits S's chart (.back mirrors, n̂ stays outward)
 S @ (a..b,c..d)                              inherits S, rescaled — the canonical region-mount
 ```
+Every charted mount, curved or flat, samples `at:(u,v)` in the SAME **chart-fraction**
+space — both components in `[0,1]` (`0.5,0.5` = the chart's middle) — never a metric
+distance or a world angle; `χ:[0,1]²→Frame` (line 442) is the whole surface, whatever
+its shape. On `cylindrical`/`conical`/`spherical` the fraction still maps to an angle
+internally (`u=0.25` is a quarter-turn), but the AUTHORED coordinate stays `[0,1]`.
+
+⚠ **A BOOLEAN host is not chartable, for ANY curved selector** — `cylindrical`,
+`conical`, `spherical`, `tubular` alike. `cylindrical on (cyl ∖ cyl)` and `spherical on
+(sphere ∖ cutters)` both fail the SAME way: a subtraction can remove the very wall
+you'd mount on (it can reach past the outer radius from the inside), so the chart
+can't prove the surface survives without realizing the mesh. The CHECKER cannot see
+this — `surface dome = spherical on (sphere ∖ cutters)` passes with no diagnostic — the
+chart is only measured at build, where it E-CAPs (`chart.py`'s `_uncharted`). Build a
+real solid wall instead: `annulus(…) |> extrude(…)` for a cylinder collar, `cyl(...) |>
+shell(t)` for a shelled bore (the ONE boolean-shaped op the chart DOES see through —
+`chart.py` peels a `shell` back to its solid and charts that). There is no
+shell-based escape hatch for `spherical` — a hollow sphere has no chartable inner wall
+at all (mount on the outer face, the default).
+
 A sub-patch (`S @ (…)`) or side (`.front/.back`) inherits its parent's METRIC character:
 a sub-range of a cone/sphere/tube is still spread-only, so a metric `gap`/`offset` on it
 E-CAPs (at check) exactly as on the whole face — the sub-range escapes a HOLE, not the
@@ -684,6 +718,10 @@ Placement semantics (so positions are predictable):
   so a ring frame *turns the element to face outward* — don't pre-rotate it. (This
   is also how you make a pure rotational fan: `place(ring(count:n, radius:0)) of { e }`
   stamps n copies at the origin, each rotated by `k·tau/n` — slots, blades, spokes.)
+  A bare `ring`/`radial` frame's basis (no `on` host — the world-XY law above): local
+  `+X` points RADIALLY OUTWARD (away from the ring centre), local `+Y` is TANGENTIAL
+  (around the ring), local `+Z` stays the constant world `+Z` for every copy (the
+  ring's axis — unrotated, since spinning about `+Z` never moves `+Z`).
 - `connect(ringA, ringB) with strut …` joins them **index-matched** (frame `i` of A
   to frame `i` of B) — give both rings the same `count` and `start`.
 - `linear`/`grid`/`radial` start at the closure origin and extend by
@@ -699,10 +737,10 @@ Surfaces** → a (possibly holed, multi-contour) Planar Surface. Subtract `disc`
 hollow tubes:
 
 ```
-ring   = disc(0.5) ∖ disc(0.3)                 -- annulus (flat ring) — or: annulus(0.3, 0.5)
-plate  = quad(1.0, 1.0) ∖ disc(0.2)            -- square flat with a round hole
-gear2d = ngon(24, 0.5) ∖ disc(0.15)            -- holed gear blank
-washer = extrude(annulus(0.3, 0.5), 0.04)      -- profile → solid (re-profilable, unlike a thin solid)
+ring   = disc(0.5) ∖ disc(0.3)                 # annulus (flat ring) — or: annulus(0.3, 0.5)
+plate  = quad(1.0, 1.0) ∖ disc(0.2)            # square flat with a round hole
+gear2d = ngon(24, 0.5) ∖ disc(0.15)            # holed gear blank
+washer = extrude(annulus(0.3, 0.5), 0.04)      # profile → solid (re-profilable, unlike a thin solid)
 ```
 
 Don't model a flat ring as a thin solid (`cyl(o, h) ∖ cyl(i, h)`) — it can't be
@@ -721,10 +759,10 @@ badge bends around a cylinder wall) and the relief fuses into the host part —
 one piece, and the relief's own faces are a `finish` target:
 
 ```
-surface top   = planar(normal:(0,0,1)) on post    -- any face selector hosts a mark
-surface medal = disc(0.1) on top @ (50%,50%)      -- @ (u%,v%) anchors in the chart; @ center = the middle
-emboss  medal depth:0.03 with:hazard_red          -- raise + paint in one line (∪ into the part)
-engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line (∖ out of the part)
+surface top   = planar(normal:(0,0,1)) on post    # any face selector hosts a mark
+surface medal = disc(0.1) on top @ (50%,50%)      # @ (u%,v%) anchors in the chart; @ center = the middle
+emboss  medal depth:0.03 with:hazard_red          # raise + paint in one line (∪ into the part)
+engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (∖ out of the part)
 ```
 
 - The mark lives **on** its host: place it with the `@` anchor (fractions of the
@@ -738,11 +776,11 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   varies the profile per copy (size); a `ring`/`radial` orients each mark:
   ```
   surface studs = grid(rows:2, cols:5, gap:0.3) on top of { disc(0.1) }
-  emboss studs depth:0.03                       -- a 2×5 field of raised pips
+  emboss studs depth:0.03                       # a 2×5 field of raised pips
   surface icons = linear(count:4, gap:0.5) on front of { quad(0.2, 0.2) }
-  finish icons with:(texture image:badge)       -- the SAME badge painted 4× in a row
+  finish icons with:(texture image:badge)       # the SAME badge painted 4× in a row
   surface ramp  = linear(count:5, gap:0.3) on top of { i: index -> disc(0.04 + 0.01*i) }
-  surface tabs  = ring(count:8, radius:0.7) on top of { quad(0.34, 0.1) }   -- each faces outward
+  surface tabs  = ring(count:8, radius:0.7) on top of { quad(0.34, 0.1) }   # each faces outward
   ```
   On a `ring`/`radial` a mark's `w` (first `quad(w, h)` dim) runs RADIALLY (points out
   toward the rim); `h` is tangential — so `quad(0.34, 0.1)` is a long radial spoke,
@@ -781,10 +819,10 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   logo, a warning disc, a coloured patch). Same mark grammar, so `finish` and
   `emboss` are orthogonal consumers of one element:
   ```
-  surface tag = disc(0.12) on top @ center      -- `@ center` = the face-chart middle
-  finish tag with:hazard_yellow                 -- flat painted spot, zero geometry
-  finish tag with:texture(pattern:checker, scale:10, colors:[c1,c2])  -- a patterned decal
-  finish tag with:texture(image:"logos/reactor.png")   -- an imported picture / logo
+  surface tag = disc(0.12) on top @ center      # `@ center` = the face-chart middle
+  finish tag with:hazard_yellow                 # flat painted spot, zero geometry
+  finish tag with:texture(pattern:checker, scale:10, colors:[c1,c2])  # a patterned decal
+  finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
   The decal composites OVER whatever the face already carries (its finish, or
   bare clay), and stacked decals layer in source order. Metric hosts only (flat
@@ -809,7 +847,7 @@ engrave medal depth:0.01 with:hazard_red          -- recess + paint in one line 
   surface pedestal = disc(0.16) on top @ center
   emboss pedestal depth:0.03
   part  lamp = disc(0.03) |> extrude(0.3)
-  attach lamp to:(top @ center)   -- lamp stands ON the +0.03 pedestal, carried by the host
+  attach lamp to:(top @ center)   # lamp stands ON the +0.03 pedestal, carried by the host
   ```
   Overlap freely — crossing and nesting both build. The only refusal is two
   outlines running *exactly along* each other (a coincident edge → a degenerate
@@ -843,6 +881,16 @@ attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES
 Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
 ```
 
+⚠ **`attach` MATES; a joint's `to:` alone only PIVOTS — it does not mate.** `attach
+part to:F` moves `part` so its origin sits AT `F` (a real mate). `joint j = spin part
+to:F -> …` with NO `by:` sets the DOF's pivot and axis FROM `F` — `pivot=F.origin,
+axis=F.normal` — but leaves `part` exactly where it was built; the joint only ever
+rotates/slides it about that pivot from its built pose. Give the joint a `by:` port
+(`joint j = spin part to:F by:foot -> …`) to ALSO mate it there first — a `by:` mount
+desugars to the identical `attach` mate, then frees the DOF (previous section). Forget
+the `by:` on a part that needs seating and it spins in place, buried wherever it was
+built, not at the target.
+
 ⚠ **To seat a part ON another part, PREFER `attach` over a hand-typed `move`.** A literal
 `move((x,y,z))` to a host's surface coordinate is FRAGILE: it bakes numbers that don't track
 the host. Resize the host (or change a build param) and the moved part
@@ -858,9 +906,9 @@ and the mate presses them together: the part sits ON the target, right-side-up, 
 computed z. Ports track geometry, so resizing either part keeps the joint flush:
 ```
 attach cap to:(planar(normal:(0,0,1)) on tank @ center)
-           by:(planar(normal:(0,0,-1)) on cap @ center)   -- cap seats flat on the tank top
+           by:(planar(normal:(0,0,-1)) on cap @ center)   # cap seats flat on the tank top
 attach b   to:(planar(normal:(0,0,1)) on deck @ center) by:foot
-                                                          -- bare = b's OWN `anchor foot = frame …` port
+                                                          # bare = b's OWN `anchor foot = frame …` port
 ```
 **Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
 `cylindrical on …`) chart raw solids and cannot reach inside an instance: declare the
@@ -875,8 +923,8 @@ plain mount handle (pivot alignment), not a mate.
 
 **One-liner bolting — the subject can be an instance call:**
 ```
-attach beacon(dome_r:0.2) to:dorsal by:foot     -- seats a fresh beacon by ITS OWN foot
-attach beacon(dome_r:0.14) to:stbd_hp by:foot   -- a second one, its own args
+attach beacon(dome_r:0.2) to:dorsal by:foot     # seats a fresh beacon by ITS OWN foot
+attach beacon(dome_r:0.14) to:stbd_hp by:foot   # a second one, its own args
 ```
 Each anonymous attach mints an implicit part (auto-named `beacon`, `beacon_2`, … in
 output/IR). Bind the instance (`part b = beacon(…)`) when something else must address
@@ -896,19 +944,19 @@ no hand-tuned heights anywhere:
 pedestal = shape {
   param mast_h: distance in 0.3..0.9 = 0.45
   part body = cone(r_base:0.36, height:mast_h, r_top:0.16) |> move((0, 0, mast_h/2))
-  anchor top = (cap(at:end) on body) @ center      -- measured off the BUILT top face
+  anchor top = (cap(at:end) on body) @ center      # measured off the BUILT top face
 }
 
 antenna_head = shape {
   part collar = cyl(0.1, 0.03)
   part rod    = cyl(0.02, 0.3) |> move((0, 0, 0.165))
-  anchor foot = planar(normal:(0,0,-1)) on collar @ center   -- its own underside, outward
+  anchor foot = planar(normal:(0,0,-1)) on collar @ center   # its own underside, outward
 }
 
 relay_mast = shape {
   param mast_h: distance in 0.3..0.9 = 0.45
   part base = pedestal(mast_h: mast_h)
-  attach antenna_head to:base.top by:foot   -- ports mate: raise mast_h, the head rides along
+  attach antenna_head to:base.top by:foot   # ports mate: raise mast_h, the head rides along
 }
 ```
 
@@ -947,14 +995,14 @@ authored upright slides upright). The DOF translates along the mated line; a
 ```
 rod_unit = shape {
   part rod = cyl(0.03, 0.4) |> move((0, 0, 0.2))
-  anchor spine = axis(segment((0, 0, 0.05), (0, 0, 0.35)))    -- its glide line
+  anchor spine = axis(segment((0, 0, 0.05), (0, 0, 0.35)))    # its glide line
 }
 piston = shape {
   param stroke: ratio in 0..1 = 0.3
-  part body = cyl_body()                                  -- exposes `anchor bore = axis(…)`
+  part body = cyl_body()                                  # exposes `anchor bore = axis(…)`
   joint push = slide rod_unit() to:body.bore by:spine -> s = stroke
 }
-joint pull = slide tray to:cabinet.track by:runner -> s: ratio in 0..1 rest: 0   -- a drawer
+joint pull = slide tray to:cabinet.track by:runner -> s: ratio in 0..1 rest: 0   # a drawer
 ```
 For a unit that exposes no line port (a sealed library part with only a face
 `foot`), slide a CARRIAGE along the track and attach the unit to the carriage by
@@ -967,10 +1015,10 @@ mount surface): the `by:` joint seats the unit and frees DOF one; each further D
 a joint `on` the previous, its axis spelled off the SUBJECT's own ports (or a
 host-declared anchor written at the unit's authoring pose — it rides the seat):
 ```
-joint pan  = spin  head to:mast.top     by:foot -> az = sweep         -- seats + DOF 1
-joint tilt = hinge head on pan to:head.tilt_ax  -> el = nod           -- DOF 2 rides pan
-joint ride = slide pod to:gantry.track by:clamp -> s = glide          -- or a slide base…
-joint look = spin  pod on ride to:pod.pan_ax    -> az = 0.8*sin(phase) -- …with a spin on it
+joint pan  = spin  head to:mast.top     by:foot -> az = sweep         # seats + DOF 1
+joint tilt = hinge head on pan to:head.tilt_ax  -> el = nod           # DOF 2 rides pan
+joint ride = slide pod to:gantry.track by:clamp -> s = glide          # or a slide base…
+joint look = spin  pod on ride to:pod.pan_ax    -> az = 0.8*sin(phase) # …with a spin on it
 ```
 The stacked axis may also read the TARGET's port frame (`to:base.top.up` — pitch
 about the mount port's in-plane axis: a true interface gimbal with zero extra
@@ -984,9 +1032,9 @@ mirror-symmetrically (twin scan dishes converge/diverge together).
 whole group onto one anchor). One line → the whole family:
 ```
 part arms = mirror(axis:x) of { arm }
-attach arms by:shoulder to:(planar(normal:(1,0,0)) on body @ (0.5,0.6))  -- +X side face; the mirror seats the twin on the −X side
+attach arms by:shoulder to:(planar(normal:(1,0,0)) on body @ (0.5,0.6))  # +X side face; the mirror seats the twin on the −X side
 part bolts = ring(count:6, radius:.4) of { bolt }
-attach bolts to:(planar(normal:(0,0,1)) on plate @ (0.5,0.5))            -- each bolt lifted onto the face at its ring angle
+attach bolts to:(planar(normal:(0,0,1)) on plate @ (0.5,0.5))            # each bolt lifted onto the face at its ring angle
 ```
 Bare `by:shoulder` seats each copy by its OWN carried `anchor NAME` handle (its shoulder,
 not its origin). Copies keep their joints; a mirror's reflected copy keeps correct hinge sense.
@@ -1018,6 +1066,8 @@ fn      fn cap(r: Distance): Surface = disc(r)    reusable typed function (retur
         `emit`/etc. inside (so emit stays shape-scoped). Closures take blocks too:
         `of { f: Frame -> let s = stud(f)  result s |> bevel(0.01) }`. Single-expr form needs no
         braces. (`result` is the block-result keyword only inside `{}` — a free name elsewhere.)
+        A `fn` may take ZERO params — `fn boss(): Solid = cyl(0.05, 0.06)`, called `boss()` —
+        legal wherever any other fn is (a block body, a pipe, an instance seat).
         REACH FOR IT ON REPEATED STAGES. N near-identical bodies differing in a handful of
         constants (telescope segments, a stack of struts, tiers of a mast) is the textbook `fn`:
         hand-copied bodies are exactly where per-stage drift bugs live, and I-LET can't see them
@@ -1203,15 +1253,15 @@ exports; whatever you declare at file scope is what an importer can reach. A
 instead of pasting inline.
 
 ```
--- lib/fasteners.aitna  (a library: just top-level fns/lets, no shape needed)
+# lib/fasteners.aitna  (a library: just top-level fns/lets, no shape needed)
 let wall: distance = 0.02
 fn bolt(head_r: distance, grip: distance): Solid = { … }
 
--- asset.aitna
-import "lib/fasteners" as hw          -- path is RELATIVE to this file; .aitna implied
+# asset.aitna
+import "lib/fasteners" as hw          # path is RELATIVE to this file; .aitna implied
 widget = shape {
-  let a: Solid = hw.bolt(0.06, 0.12)  -- qualified member, paren call
-  let t: distance = hw.wall           -- members can be values too
+  let a: Solid = hw.bolt(0.06, 0.12)  # qualified member, paren call
+  let t: distance = hw.wall           # members can be values too
   part body = a ∪ (cyl(hw.wall, 0.3))
 }
 ```
@@ -1230,83 +1280,83 @@ or region BY NAME. So `part` defs stay pure geometry even in a file full of mate
 and a `finish` block reads as the paint list.
 
 ```
--- Materials are PBR (metallic-roughness), backend-agnostic. All channels colon-named
--- and optional: base_color (rgb 0..1) metallic roughness emission emission_strength
--- transmission ior alpha normal. A colour channel may take a Texture instead of rgb;
--- roughness/metallic may ALSO take a grayscale Texture (channel-valued — a worn/patchy
--- PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
--- texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
--- on `normal:` that range IS the bump amplitude:
+# Materials are PBR (metallic-roughness), backend-agnostic. All channels colon-named
+# and optional: base_color (rgb 0..1) metallic roughness emission emission_strength
+# transmission ior alpha normal. A colour channel may take a Texture instead of rgb;
+# roughness/metallic may ALSO take a grayscale Texture (channel-valued — a worn/patchy
+# PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
+# texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
+# on `normal:` that range IS the bump amplitude:
 let steel: Material = material(base_color:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)
 let scuffed: Material = material(base_color:(0.6,0.62,0.65), metallic:0.9,
-  roughness:(texture(pattern:noise, scale:16, range:(0.35,0.6))),  -- grayscale drives roughness
-  normal:(texture(pattern:noise, scale:16, range:(0,0.25))))       -- and a bump on the normal
--- surface texture on metal (validated recipes): wave = brushed/banded, voronoi = cast/
--- hammered, dots = shot-peened. Material GRAIN uses `pitch:` (METRIC repeat: one band/
--- cell/dot every N meters, world-space) so every part sharing the material gets the
--- SAME physical grain whatever its size — `scale:` is per-region (right for bands/
--- decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
--- normal-range swing than stepped ones (dots/grid/checker) to read at equal depth:
+  roughness:(texture(pattern:noise, scale:16, range:(0.35,0.6))),  # grayscale drives roughness
+  normal:(texture(pattern:noise, scale:16, range:(0,0.25))))       # and a bump on the normal
+# surface texture on metal (validated recipes): wave = brushed/banded, voronoi = cast/
+# hammered, dots = shot-peened. Material GRAIN uses `pitch:` (METRIC repeat: one band/
+# cell/dot every N meters, world-space) so every part sharing the material gets the
+# SAME physical grain whatever its size — `scale:` is per-region (right for bands/
+# decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
+# normal-range swing than stepped ones (dots/grid/checker) to read at equal depth:
 let brushed: Material = material(base_color:(0.62,0.64,0.68), metallic:1.0,
   roughness:(texture(pattern:wave, pitch:0.006, range:(0.22,0.4))),
-  normal:(texture(pattern:wave, pitch:0.006, range:(0,1.0))))    -- a brush line every 6mm
+  normal:(texture(pattern:wave, pitch:0.006, range:(0,1.0))))    # a brush line every 6mm
 let cast: Material = material(base_color:(0.42,0.43,0.46), metallic:0.85, roughness:0.55,
-  normal:(texture(pattern:voronoi, pitch:0.01, range:(0,2.2))))  -- hammer cells every 1cm
+  normal:(texture(pattern:voronoi, pitch:0.01, range:(0,2.2))))  # hammer cells every 1cm
 let glass: Material = material(base_color:(0.3,0.5,0.7), roughness:0.05, transmission:0.9, ior:1.45, alpha:0.4)
 let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), emission_strength:6)
--- A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
--- param pulses over the frame range (blinking beacon, colour shift — see `animate`). Every
--- call's args live inside its own parens, so an arithmetic channel expression is unambiguous
--- there — `emission_strength:k * 2` and `emission_strength:(k * 2)` both name the same
--- value; parenthesize when it helps a human reader, not because the parser needs it.
--- Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
--- Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
--- gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
--- Channels: image: | pattern: (one of); scale: OR pitch: (one of — scale = repeats
--- across the region, pitch = metric repeat in meters for material grain);
--- colors:[base, accent] two-tones ANY pattern (base tone first; accent = the
--- line/dot/cell-edge/crest); range:(lo,hi) remaps the pattern's [0,1] output (ANY
--- channel — a grey-banded speckle on base_color, a narrowed roughness swing, the
--- bump amplitude on normal:). `text` is not a texture.
+# A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
+# param pulses over the frame range (blinking beacon, colour shift — see `animate`). Every
+# call's args live inside its own parens, so an arithmetic channel expression is unambiguous
+# there — `emission_strength:k * 2` and `emission_strength:(k * 2)` both name the same
+# value; parenthesize when it helps a human reader, not because the parser needs it.
+# Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
+# Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
+# gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
+# Channels: image: | pattern: (one of); scale: OR pitch: (one of — scale = repeats
+# across the region, pitch = metric repeat in meters for material grain);
+# colors:[base, accent] two-tones ANY pattern (base tone first; accent = the
+# line/dot/cell-edge/crest); range:(lo,hi) remaps the pattern's [0,1] output (ANY
+# channel — a grey-banded speckle on base_color, a narrowed roughness swing, the
+# bump amplitude on normal:). `text` is not a texture.
 let rust: Texture = texture(image:"textures/rust.png")
--- `image:` is EITHER an external path (above — best for a shared texture reused across
--- assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
--- the whole asset is ONE self-contained, shareable file. Same field, same everywhere an
--- image goes (a box texture, a flush decal). RASTER only (no SVG/vector). Keep the base64
--- UNWRAPPED (one line — a string can't span newlines). A failed import (missing file /
--- unreadable bytes) renders a loud MAGENTA-and-black checker, so a broken path is obvious:
+# `image:` is EITHER an external path (above — best for a shared texture reused across
+# assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
+# the whole asset is ONE self-contained, shareable file. Same field, same everywhere an
+# image goes (a box texture, a flush decal). RASTER only (no SVG/vector). Keep the base64
+# UNWRAPPED (one line — a string can't span newlines). A failed import (missing file /
+# unreadable bytes) renders a loud MAGENTA-and-black checker, so a broken path is obvious:
 let badge: Texture = texture(image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJggg==")
--- HOIST a path or a long data URI into a named `String` and reuse it — one place to keep
--- big encoded blobs, referenced by name (order-independent: define it at the top OR the
--- bottom of the file). `String` is a first-class value sort (annotation optional):
+# HOIST a path or a long data URI into a named `String` and reuse it — one place to keep
+# big encoded blobs, referenced by name (order-independent: define it at the top OR the
+# bottom of the file). `String` is a first-class value sort (annotation optional):
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
--- … then `image:logo` anywhere: finish a with:texture(image:logo)  (reuse freely)
+# … then `image:logo` anywhere: finish a with:texture(image:logo)  (reuse freely)
 let grid: Texture = texture(pattern:checker, scale:8, colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)])
 let painted: Material = material(base_color:rust, roughness:0.6, normal:grid)
 
 asset = shape {
-  part hull   = cube(1) |> bevel(0.03)    -- geometry: compact, unchanged
+  part hull   = cube(1) |> bevel(0.03)    # geometry: compact, unchanged
   part canopy = sphere(0.4)
-  let peg: Solid = cyl(0.12, 1.4)         -- a NAMED operand (provenance needs a name)
+  let peg: Solid = cyl(0.12, 1.4)         # a NAMED operand (provenance needs a name)
   part tank  = (cyl(0.4, 1.2)) ∪ peg
 
-  finish hull   with:steel                 -- whole part
-  finish canopy with:glass uv:box          -- uv: box | triplanar | generated | chart
-  finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  -- chart = the region's OWN surface UVs:
-                                           --   geometry-following, seam-correct wrap around a wall,
-                                           --   square tiles (metric tier = any flat face/cap + cylinder
-                                           --   wall). Falls back to box on tubes/boolean faces. Prefer
-                                           --   uv:chart for a checker/grid/image that should ride the
-                                           --   surface; box for a world-space material look.
-  finish hull.front with:painted           -- a named double_sided side
-  finish (planar(normal:(0,0,1)) on hull) with:steel       -- a flat face, by normal
-  -- TWO selectors on ONE primitive paint DISJOINT face sets (they don't compete):
-  finish (cylindrical(axis:(0,0,1)) on tank) with:brass    -- the curved WALL only …
-  finish (planar(normal:(0,0,1)) on tank)    with:steel    -- … and its flat top cap (caps are
-  finish (planar(normal:(0,0,-1)) on tank)   with:steel    --     reached one normal each)
-  finish (tubular on pipe) with:brass      -- the WALL of a swept tube (torus/pipe); end caps stay clay
-  finish (faces from peg) with:neon        -- the faces the boolean shares with operand `peg`
-  finish pods with:[steel, brass]          -- a LIST cycles per element over an array part
+  finish hull   with:steel                 # whole part
+  finish canopy with:glass uv:box          # uv: box | triplanar | generated | chart
+  finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
+                                           #   geometry-following, seam-correct wrap around a wall,
+                                           #   square tiles (metric tier = any flat face/cap + cylinder
+                                           #   wall). Falls back to box on tubes/boolean faces. Prefer
+                                           #   uv:chart for a checker/grid/image that should ride the
+                                           #   surface; box for a world-space material look.
+  finish hull.front with:painted           # a named double_sided side
+  finish (planar(normal:(0,0,1)) on hull) with:steel       # a flat face, by normal
+  # TWO selectors on ONE primitive paint DISJOINT face sets (they don't compete):
+  finish (cylindrical(axis:(0,0,1)) on tank) with:brass    # the curved WALL only …
+  finish (planar(normal:(0,0,1)) on tank)    with:steel    # … and its flat top cap (caps are
+  finish (planar(normal:(0,0,-1)) on tank)   with:steel    #     reached one normal each)
+  finish (tubular on pipe) with:brass      # the WALL of a swept tube (torus/pipe); end caps stay clay
+  finish (faces from peg) with:neon        # the faces the boolean shares with operand `peg`
+  finish pods with:[steel, brass]          # a LIST cycles per element over an array part
 }
 ```
 
@@ -1417,9 +1467,9 @@ The param feeds ONLY a rigid transform (rot*/move/scale), then `animate` drives 
 
 ```
 spinner = shape {
-  param spin: angle in 0..tau = 0          -- a channel, not a build knob
-  part rotor = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)   -- spin feeds a rotation
-  animate spin loop                        -- 0→tau, wraps (a full turn)
+  param spin: angle in 0..tau = 0          # a channel, not a build knob
+  part rotor = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)   # spin feeds a rotation
+  animate spin loop                        # 0→tau, wraps (a full turn)
 }
 ```
 
@@ -1438,8 +1488,8 @@ arm = shape {
   anchor eax = axis(segment((0,-.06,.7), (0,.06,.7)))
   joint shoulder = hinge upper to:sax              -> swing: angle in -.8..0.8 rest: 0
   joint elbow    = hinge fore on shoulder to:eax   -> bend:  angle in 0..2 rest: .4
-  animate shoulder over -.7..0.7 pingpong    -- drive the JOINT by name
-  animate elbow    over .3..1.6 pingpong   -- both run at once, elbow rides shoulder
+  animate shoulder over -.7..0.7 pingpong    # drive the JOINT by name
+  animate elbow    over .3..1.6 pingpong   # both run at once, elbow rides shoulder
 }
 ```
 
@@ -1456,12 +1506,12 @@ synchronized-motion idiom (a gripper's two claws, a four-bar linkage).
 
 ```
 gripper = shape {
-  param grip: length in 0..0.12 = 0.03            -- one knob for the whole jaw
+  param grip: length in 0..0.12 = 0.03            # one knob for the whole jaw
   part claw_l = … |> move((-0.12,0,0.08))
   part claw_r = … |> move((0.12,0,0.08))
-  joint slide_l = slide claw_l to:rail_l -> s = grip   -- both derive the SAME
-  joint slide_r = slide claw_r to:rail_r -> s = grip   -- driver (rails point in)
-  animate grip over 0..0.1 pingpong               -- moves both claws together
+  joint slide_l = slide claw_l to:rail_l -> s = grip   # both derive the SAME
+  joint slide_r = slide claw_r to:rail_r -> s = grip   # driver (rails point in)
+  animate grip over 0..0.1 pingpong               # moves both claws together
 }
 ```
 
@@ -1479,8 +1529,8 @@ beacon = shape {
   param blink: ratio in 0..1 = 0
   part dome = sphere(0.4)
   let lamp: Material = material(emission:(1,0.14,0.05), emission_strength:(0.5 + 8*blink))
-  finish dome with:lamp                            -- blink feeds the material
-  animate blink loop period:1.2                    -- the emission pulses 0.5→8.5
+  finish dome with:lamp                            # blink feeds the material
+  animate blink loop period:1.2                    # the emission pulses 0.5→8.5
 }
 ```
 
@@ -1495,8 +1545,8 @@ full-length list with a per-index phase offset for a travelling wave).
 colon args on `animate`, in any order after the mode:
 
 ```
-animate spin loop          period: 2.4   ease: sine.inOut   -- 2.4 s per cycle, soft
-animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   -- 0.5 cycles/sec, overshoot
+animate spin loop          period: 2.4   ease: sine.inOut   # 2.4 s per cycle, soft
+animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, overshoot
 ```
 
 - **`period:` (seconds/cycle)** or **`rate:` (cycles/sec)** sets the timebase —
@@ -1519,21 +1569,21 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   -- 0.5 cycles/sec, 
 ```
 Ease families (bare name = .inOut; .in / .out select):
   linear  sine  quad  cubic  quart  quint  expo  circ  back  elastic  bounce  spring
-  sine.inOut   quad.out   back.in            -- all three variants exist for every family
+  sine.inOut   quad.out   back.in            # all three variants exist for every family
 Constructors:
-  bezier(x1,y1,x2,y2)   -- CSS cubic-bezier; control TIME x1,x2 ∈ [0,1] (else W-EASE)
-  steps(n)              -- n discrete stages (servo snap)
-  stops([v0, v1, …])    -- piecewise-linear through these output values, EVENLY spaced
-                        --   over [0,1] (e.g. [0,0,1,1] = dwell, sweep, dwell)
+  bezier(x1,y1,x2,y2)   # CSS cubic-bezier; control TIME x1,x2 ∈ [0,1] (else W-EASE)
+  steps(n)              # n discrete stages (servo snap)
+  stops([v0, v1, …])    # piecewise-linear through these output values, EVENLY spaced
+                        #   over [0,1] (e.g. [0,0,1,1] = dwell, sweep, dwell)
 Curve algebra (Ease → Ease):
-  reverse(e)             -- e(1−t) (mirror in time)
-  remap(e, lo, hi)        -- rescale the OUTPUT range to [lo,hi]
-  then(e1, e2)           -- CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
-                        --   e2 shapes 0.5→1 (meets smoothly; a MONOTONE 0→1 rise,
-                        --   NOT an out-and-back). then(sine.in, sine.out) = smooth S.
-                        --   (named `then`, not `chain` — `chain` is geometry.)
+  reverse(e)             # e(1−t) (mirror in time)
+  remap(e, lo, hi)        # rescale the OUTPUT range to [lo,hi]
+  then(e1, e2)           # CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
+                        #   e2 shapes 0.5→1 (meets smoothly; a MONOTONE 0→1 rise,
+                        #   NOT an out-and-back). then(sine.in, sine.out) = smooth S.
+                        #   (named `then`, not `chain` — `chain` is geometry.)
 Bind it like any value:  let punch: Ease = bezier(0.9, 0, 1, 0.3)
-Presets:  import "lib/idles" as fx  →  ease: fx.breathe   -- a preset IS an imported Ease let
+Presets:  import "lib/idles" as fx  →  ease: fx.breathe   # a preset IS an imported Ease let
 ```
 (Ease shapes a channel's PROGRESS; with `pingpong` the eased forward stroke is
 mirrored for the return. For an animated *scale factor* use the `scale` kind, not
@@ -1549,13 +1599,13 @@ animation, no new feature (this works today; it is just an authoring idiom).
 ```
 limb = shape {
   param phase: angle in 0..tau = 0
-  fn gait(p: angle): angle = sin(p) * 0.5          -- the motion, written once
+  fn gait(p: angle): angle = sin(p) * 0.5          # the motion, written once
 
-  -- three segments, each riding the one above (`on`), each lagging by `lag`:
+  # three segments, each riding the one above (`on`), each lagging by `lag`:
   joint j0 = hinge seg0          to:a0 -> bend = gait(phase)
   joint j1 = hinge seg1 on j0    to:a1 -> bend = gait(phase - 0.6)
   joint j2 = hinge seg2 on j1    to:a2 -> bend = gait(phase - 1.2)
-  animate phase loop period: 1.8                    -- one clock; the wave emerges
+  animate phase loop period: 1.8                    # one clock; the wave emerges
 }
 ```
 
@@ -1635,7 +1685,7 @@ service_arm = shape {
   part upper = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0, 0, 0.2))
   part fore  = box((-0.04, -0.04, 0), (0.04, 0.04, 0.6))
 
-  anchor shoulder = axis(segment((0, 0, 0.2), (0.2, 0, 0.2)))   -- Axis: a rotation line
+  anchor shoulder = axis(segment((0, 0, 0.2), (0.2, 0, 0.2)))   # Axis: a rotation line
   anchor elbow    = axis(segment((0, 0, 1.0), (0.2, 0, 1.0)))
 
   joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 rest: 0
@@ -1685,10 +1735,10 @@ warn+improve+notice are on by default and never block; improvements off with
 `--no-improve`; style is **opt-in** per rule or by profile (`--style=house`
 =conventions, `--style=art` =DESIGN.md, `--style=all`). Each suggestion carries
 the exact rewrite.
-**Comments & suppression:** `-- …` runs to end of line (the only comment form).
+**Comments & suppression:** `# …` runs to end of line (the only comment form).
 To silence a *false-positive* lint on an intentional design, add an ignore
-directive in a comment: `-- aitna-ignore: I-MOUNT, S-MAGIC` (this line),
-`-- aitna-ignore-next: I-CARRY` (the line below), or `-- aitna-ignore-file: …`
+directive in a comment: `# aitna-ignore: I-MOUNT, S-MAGIC` (this line),
+`# aitna-ignore-next: I-CARRY` (the line below), or `# aitna-ignore-file: …`
 (whole file; omit codes ⇒ all). Put it on the line the diagnostic reports.
 Hard errors (`E-*`) are **never** suppressible — you can't ignore your way to
 VALID; fix the program. The same directive silences build-tier `B-*` rules from
