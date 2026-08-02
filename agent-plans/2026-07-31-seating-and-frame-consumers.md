@@ -1547,53 +1547,73 @@ budget the port and a negative corpus case with each step.
    NORMATIVE and lands in the spec before the code.** Two backends must agree
    bit-for-bit. Ships after step 5 and stands alone.
 
-   **DRAFT scheme (2026-08-01, for ratification) — the meridian frustum walk.
-   The 1-D root find this step first sketched is superseded by a measured fact:
-   the chart's meridian is ALREADY a polyline.** `_revolve_shell`
-   (`aitna/bpy/chart.py`) builds the chart from `_meridian_pts`, and `mer_at`
-   interpolates LINEARLY between samples. The sampling is a pure function of the
-   source (`circle` = 48 fixed segments; `catmull` = fixed samples-per-point,
-   `pathmath.catmull_rom`; a polyline is verbatim), and it is already
-   wire-visible through `E_v` and the realizer. So the surface tier 2 seats
-   against is EXACTLY a stack of cone frustums — and tier 1 already owns the
-   exact, cancellation-tested closed form for a frustum (opsem §5's cone block,
-   `chart.seat_g`). A root find would solve a smooth equation the charted
-   geometry does not have. The scheme is therefore EXACT, with no iteration
-   count and no error bound — §F.9's ratified distinction (a deterministic
-   function of the source, no tolerance) is met by strengthening it to
-   exactness.
+   **DRAFT scheme (2026-08-01, REVISED same day, for ratification) — exact
+   pieces, fixed-count bisection on smooth pieces.** The first draft (the
+   "meridian frustum walk") seated against the chart's sampled polyline, on the
+   measured fact that `_revolve_shell` builds from `_meridian_pts` with fixed
+   sampling. **Alex redirected (2026-08-01): tessellation resolution is to
+   become a CONFIGURABLE render parameter** (previews vs final, per-backend
+   styles), so the denotation must not read sample counts — a seat that binds
+   to the polyline would move under a render-quality knob. The scheme therefore
+   binds to the EXACT profile, piece by piece:
+
+   - A profile is a sequence of exact PIECES as authored: line segments
+     (polyline, rect edges), circle arcs, catmull cubics. NOT the sampled
+     polyline.
+   - A LINEAR piece revolves to a cone frustum — §5's exact closed form,
+     verbatim. No iteration.
+   - A SMOOTH piece (cubic, arc) revolves to a surface whose ray intersection
+     has no stable closed form (the §F.9 torus argument). It takes the
+     originally sketched **fixed-count bisection**, now precisely scoped: the
+     bracket is the piece's parameter window (monotone by the gate below, so
+     it contains exactly one root); the iterate is
+     `v_mid = (v_lo + v_hi) * 0.5`, **N = 64 iterations exactly**, no early
+     exit, no epsilon; the residual is evaluated in a spec-fixed arithmetic
+     order (to be written with the piece formulas in the spec section). Error
+     bound: the window width × 2⁻⁶⁴ — statable, resolution-independent, and a
+     pure function of the source (§F.9's ratified distinction).
+   - Piece dispatch, the window, candidate validity, smallest-`t` selection and
+     the tie rule are shared across piece kinds (below).
+
+   Note the DEPENDENCY this creates: `Chart.seat`'s tier-2 descriptor must
+   carry the exact pieces, not `_meridian_pts` samples — and the resolution
+   survey (see the "resolution-invariant denotation" thread this redirect
+   spawned) decides how much of the surrounding chart machinery (`E_v`, `@ t`,
+   spacing) moves to exact curves with it. Step 8's spec should land on that
+   foundation, or at minimum bind only to pieces and stay silent on extents.
 
    The law, per boundary corner `p` of the seating rectangle `F` (the §5
    corner-offset construction, reused verbatim):
 
-   - **Descriptor.** `Chart.seat` gains `("revolve", M, σ)` where `M` is the
-     chart's own meridian polyline `[(r_0, z_0), …, (r_n, z_n)]` in the host's
-     axis frame, and `σ` is the §5 facing sign. `seat_scaled` scales every
-     `r_i, z_i` by the same `s`. A restriction re-windows `M` through the
-     arc-length table (`mer_at`'s own table — normative already), exactly as the
-     cone re-parameterises in §5.
-   - **The window.** `F`'s meridian span `[v_lo, v_hi]` = the contact `v` ±
-     `w_v`, mapped through the arc-length table. The segments whose spans
-     intersect the window are the walk set.
-   - **The gate — convex-monotone window.** Over the walk set: the sign of
-     `dr_i` is constant (zero allowed), AND successive segment directions turn
-     one way — `cross((dr_i, dz_i), (dr_{i+1}, dz_{i+1}))` one-signed (zero
-     allowed). Monotone alone does not keep `g` convex over `F` (a kink line
+   - **Descriptor.** `Chart.seat` gains `("revolve", pieces, σ)` where `pieces`
+     is the profile's EXACT piece list in the host's axis frame — per piece its
+     kind (line / arc / cubic) and exact coefficients — and `σ` is the §5
+     facing sign. `seat_scaled` scales coefficients by the same `s`. A
+     restriction re-windows the piece list by exact parameter, never by sampled
+     arc length.
+   - **The window.** `F`'s meridian span at the contact ± `w_v`, in the exact
+     piece parameterisation. The pieces whose spans intersect the window are
+     the candidate set.
+   - **The gate — convex-monotone window, checked on exact derivatives.**
+     Radius monotone: `dr` one-signed per linear piece; a cubic's `r'(v)` is a
+     quadratic — sign-constancy over the window is closed-form checkable; an
+     arc by quadrant. Convex: successive piece directions turn one way, and
+     each smooth piece turns one way internally (`r''` sign, closed form).
+     Monotone alone does not keep `g` convex over `F` (a kink or inflection
      under an edge can beat all four corners); convex-monotone does, so the §5
      four-corner rule stays EXACT with no new evaluation sites. A window that
      fails the gate falls back to §E, silently (§F.1 stays open and this step
      still does not answer it). A torus meridian windowed to a quarter-arc is
      convex-monotone, so the §F.9 torus route survives.
-   - **The walk.** Each segment `i` in the walk set is §5's cone with
-     `r0 = r_i`, `dr = r_{i+1} − r_i`, `h = z_{i+1} − z_i`, evaluated with §5's
-     EXACT arithmetic order (its `dr = 0` and `a == 0` arms included; a radial
-     segment `h = 0` is a flat annulus — the plane arm plus a radial
-     containment test). A candidate is VALID when its hit's `z` lies in the
-     segment's span. **The read is the valid candidate with the smallest ray
-     `t`; a tie (a hit on a shared vertex) resolves to the lower segment
+   - **The candidates.** A LINEAR piece is §5's cone (`r0`, `dr`, `h`; its
+     `dr = 0` and `a == 0` arms included; a radial `h = 0` piece is a flat
+     annulus — the plane arm plus a radial containment test). A SMOOTH piece is
+     the fixed-count bisection above. A candidate is VALID when its hit lies in
+     the piece's span. **The read is the valid candidate with the smallest ray
+     `t`; a tie (a hit on a shared piece boundary) resolves to the lower piece
      index.** Smallest-`t` is order-independent, so iteration order is not
-     normative — only the candidate set, the validity test, and the tie rule
-     are.
+     normative — only the candidate set, the validity test, the bisection
+     constants, and the tie rule are.
    - Corners, `max(0, max g)`, W2 (a corner whose every candidate misses is
      dropped; all four miss → §E) — all §5, unchanged.
 
