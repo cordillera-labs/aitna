@@ -290,17 +290,10 @@ which of at least three unrelated lookup mechanisms reads it, and they disagree:
   it (`kind = "SORT" if word[0].isupper() else "IDENT"`, lexer.py:100), so
   `param x: Distance` is a SYNTAX error, not merely inert.
 - **`let x: Distance` / `fn f(x: Distance)`** — resolves via `ANN_SORT`
-  (checker.py ~261), keyed CAPITALIZED. `parse_ann` accepts either an SORT or
-  IDENT token, so `let x: distance` (lowercase) parses FINE but silently
-  resolves to nothing in `ANN_SORT` — no mint, no error, just inert. CLOSED for
-  BOTH `let` (2026-07-29, TODO "`let` annotations are sort-transparent") AND
-  `fn` params/returns (2026-07-29, numeric-sort enforcement slice Phase D,
-  DECISIONS.md) — `_mint_let_sort`/`mint_let_sort` (for `let`) and `ann_type`
-  (for `fn`, also the fn-value-referenced-as-name path) both now try `ANN_SORT`
-  first, then fall back to `PARAM_KIND_SORT` filtered to NUMERIC kinds — so
-  `let` AND `fn` both accept either spelling for a numeric kind. Value-sort
-  resolution (Solid/Surface/Path/…) is untouched in both — `ANN_SORT` still
-  owns those exclusively, it has no lowercase counterpart to fall back to.
+  (checker.py ~261), keyed CAPITALIZED. Since 2026-07-29 both accept either
+  spelling for a NUMERIC kind (`ANN_SORT` first, then `PARAM_KIND_SORT`
+  filtered to numeric). Value-sort resolution (Solid/Surface/Path/…) stays
+  exclusively capitalized — `ANN_SORT` has no lowercase counterpart there.
 - **`units.py::dof_expr_kind`** (the slide/travel DOF-units decider,
   `units.py:40`) reads a `let`'s annotation directly against its OWN lowercase
   table (`m.ann in ("ratio", "distance", "length", "angle")`) — the OPPOSITE
@@ -567,10 +560,8 @@ so decision 2 (the general arg-shape sweep) knows where to look first:
    under-counts an arg-shape hole's actual reach; the Python test/fuzz sources
    need the same grep.
 
-**Decision 2 CLOSED for the surveyed cells (2026-07-28)** — both places above are
-now fixed (charted `grid`'s `gap:`/`spread:`, plus `at:` for every charted head
-and `inset`'s `size:`); see TODO's decision 2 status block for the fix list and
-the two escalated (unfixed) cells. Three findings from the sweep worth keeping:
+The surveyed cells are fixed (2026-07-28; TODO's decision-2 status block has
+the list and the two escalated cells). Three findings from the sweep stay live:
 
 **A `Range` and a flat 2-tuple are the SAME runtime value — the language has no
 way to tell them apart once evaluated.** `_ev_Range` (`evaluator.py:353`) is
@@ -861,41 +852,6 @@ its right spine `_ends_open_at`), regardless of operator. Separately, a NUMERIC
 LEXER eats `1.` as the float `1.0`. These two emitter fixes collapsed the CSG /
 where-boolean / surface-region / S-ANNOTATE "divergence" clusters AND drove
 generator-gaps to zero — they were all one parser-precedence family.
-
-### FIXED (2026-07-31) — `parser_postfreeze` mis-parsed a SINGLETON `{ result X }` block as a `result(…)` call
-
-A block whose ONLY statement was the result — `fn f() = { result X }` — used to be
-mis-parsed by the post-freeze REFERENCE parser (`parser_postfreeze`, reached via
-`parse_any`) as `Call(head="result", pos=[X])`: it read `result X` as a juxtaposition
-call and never saw X's structure. It emitted a spurious `E-NAME` ("unknown operator
-'result'") and dropped any diagnostic inside X. Rust parsed the same source correctly
-as a Block (result body), so in `fuzz_sem` this showed up as a phantom `missing
-E-NAME` — a REFERENCE-PARSER bug, not a Rust port gap. Add ANY preceding statement
-(`{ let a=1  result X }`) and both sides already agreed, parsing it as a Block —
-the bug was specific to the ZERO-locals case. Found by the 2026-07-24 fuzz_sem
-recon; `_sanitize` rule 8 collapsed `{ result X }` → `X` to mask it.
-
-**Root cause**: `parse_block_inner` (`aitna/parser_postfreeze.py`) only checked for
-and consumed the `result` keyword *inside* the `if stmts:` branch — with zero
-locals it fell straight through to `parse_expr()` with `result` sitting unconsumed
-as the current token. Since the lexer doesn't special-case `result` as a keyword
-(it's only reserved contextually, gated on `self._block_depth`, at the specific
-points the parser checks for it), `parse_expr` read it as an ordinary `Name`, then
-choked on the trailing `X` with "expected '}', got 'X'". `parse_any` caught that
-`ParseError` and fell back to the legacy pre-freeze parser, whose juxtaposition
-grammar lets ANY identifier take positional args — producing the
-`Call(head="result", …)` misread that reached the checker.
-
-**Fix**: consume a leading `result` whenever present, not only when `stmts` is
-non-empty (`elif stmts: raise ParseError(...)` now only fires when `result` is
-ABSENT and locals exist) — a 4-line, single-function change confined to
-`parse_block_inner`. Purely widening: `{ X }` with no `result` keyword parses
-exactly as before (unchanged single-expression form), and a block *with* locals is
-unaffected (the keyword was already mandatory there). Verified: `run_tests` 577/577,
-`oracle` 290/290 + 9/9 negatives + 4/4 boundary, `same_source_equiv --strict`
-(300 sources, 1 known class, 0 novel), `diag_surface` 0 divergent, `fuzz_sem` rule 8
-now measures CLEAN (0 of any kind) at N=8000×2 — `_sanitize` rule 8 retired
-(`grammar_freeze/fuzz_sem.py`).
 
 ### A per-branch generator probability does NOT predict a sanitizer rule's relaxed residue — recursion compounds it
 
@@ -1452,108 +1408,8 @@ pattern list — a raw `let` alias to something other than an anchor/pivot/frame
 At, a computed expression — reads `mount: null` today, silently, across the
 corpus.
 
-**CLOSED for the basis selectors (2026-08-01, the one-seating-law commit).**
-Both classifiers now PEEL a frame-basis selector off the target before they
-dispatch (`_mount_base_expr` in `ir.py`, `mount_base_expr` in `compile.rs`;
-the selector set is `normal`/`axis`/`up`/`right`, the set `_ev_FieldAcc`
-answers). The mount is the BASE — the anchor, `let` or part the author named —
-because the selector only picks WHICH axis of that frame the joint turns about,
-and the IR already carries the picked direction in `JointNode.axis`. The peel
-runs on the direct target and on a `let`-resolved one, so `let pf = pivot(…)`
-… `to:pf.normal` classifies as `pivot` too. This returned the 3 post-freeze
-goldens `f32ae7a` regolded to their pre-migration mount content, byte-exact
-except `source_ref` line/col (verified against `git show f32ae7a^:…`), and
-fixed one site the gap had hidden since before the migration
-(`chain_tentacle.flex`, `to:pf.normal`).
-
-A target the peel cannot reach still reads `mount: null` — an
+Basis selectors are handled since the one-seating-law commit: both
+classifiers peel `normal`/`axis`/`up`/`right` to the base before they
+dispatch (`_mount_base_expr` / `mount_base_expr`).
+The LIVE gap: A target the peel cannot reach still reads `mount: null` — an
 `axis(segment(...))` call, a computed expression. That residue stays a gap.
-
-## The seat pass MEMOIZES what it evaluates — and the joint pass then read it stale (CLOSED 2026-08-01)
-
-Found 2026-08-01, implementing the one-seating-law. `Env.lookup` (`evaluator.py`)
-caches a `let`/`anchor`/`surface` binding on FIRST read, permanently. The attach /
-seat pass runs BEFORE the world seats are baked, by design: a seat is computed in
-the HOST's local frame and composed onto the host's placement through
-`world_attach_mat`. So any name the seat pass touches is memoized against
-UN-SEATED geometry.
-
-That is correct for the seat itself. It is wrong for every later read that wants
-WORLD truth — and the joint pass is exactly such a reader.
-
-**Symptom 1, hit and fixed here.** Classifying a bare joint needs the target's
-evaluated SORT, so the seat pass evaluates `st.to` speculatively. Probing
-`reactor_lid`'s `to:(stem_top @ center)` pinned `stem_top` against the un-seated
-`stem`; the joint pass then read pivot `z = 0.16` instead of `0.66` — the host's
-local frame, half a metre low. Fixed by making the probe side-effect free:
-`_bare_joint_seats` (`evaluator.py`) snapshots `env.cache` and restores it, and
-`bare_joint_seats` (`compile.rs`) does the same through `Env::memo_snapshot` /
-`Env::memo_restore`. **A classification must not evaluate into the shared memo.**
-
-**Symptom 2, HISTORY — measured here, closed at the end of this entry.** The
-`by:` rung had the same hazard on its REAL (non-speculative) evaluation, and it
-fired. Repro, as it read before the fix:
-
-```
-part post = cyl(0.05, 1.0)
-part deck = box((-0.5,-0.5,0), (0.5,0.5,0.1))
-attach deck to:(planar(normal:(0,0,1)) on post @ center)
-surface deck_top = planar(normal:(0,0,1)) on deck
-part unit = kit()
-joint scan = spin unit to:(deck_top @ center) by:foot -> a: angle in 0..tau rest: 0
-```
-
-`unit` seated correctly at `z = 0.6` (post 0.5 + deck 0.1), because the seat WANTS
-the host-local frame. The joint's pivot read `(0, 0, 0.1)` — host-local — because
-`_attach_mat` memoized `deck_top` while `deck` was still un-seated, and
-`_eval_direct_joints` re-read the stale binding instead of re-deriving it. The
-bare rung inherited the same behavior, identically, by construction.
-
-`seat_joint_probe.aitna` narrates the case where this comes out RIGHT: there,
-`swing`'s `to:` is one expression evaluated twice and the two reads land on
-different values because the memo is not consulted in between. The difference is
-whether a DERIVED binding (a `surface`/`anchor` name) sits between the target
-expression and the seated part. When one did, the memo won and the later read was
-stale.
-
-**THE CLOSE.** The fix is a memo invalidation at the PHASE BOUNDARY — the point
-where the bake ends and every later reader wants world truth.
-`_invalidate_moved_memos` (`evaluator.py`) runs at the end of
-`_eval_assembly_graph`, before `_eval_direct_joints`, and drops every DERIVED
-memo (`let` / `anchor` / `surface`, never a `part` — a part memo IS the bake's
-own output) whose evaluation touched a part the bake moved. `deck_top` above now
-re-derives against the seated `deck`, and pivot and seat read one number, 0.6.
-
-The dependency record is a TOUCHED SET, not an expression re-walk. `Env` carries
-`deps: name → the def names its evaluation touched` and a `_dep_stack` of the
-resolutions in flight; `Env._note_dep` writes each resolved name, plus that
-name's own dep set, into every open frame. Transitivity is free: a name's dep set
-is complete before any reader can note it, so a chain of derived names through a
-moved part invalidates whole. The stack is empty except inside `_resolve_def`, so
-a shape with no derived binding pays nothing. `Env::invalidate_moved_memos` /
-`Env::note_dep` (`eval.rs`) are the twins, called from `attach_seat_pass`
-(`compile.rs`), and the wire is byte-identical.
-
-The MOUNT PASS's own pre-bake reads are deliberately untouched. Computing a local
-seat against pre-seat state is the contract — the world fold applies the parents
-afterwards — so `_bare_joint_seats`'s snapshot/restore (symptom 1) is NOT dead
-and stays: it guards the reads BEFORE the boundary, the invalidation guards the
-reads after. Measured: deleting the snapshot leaves the whole corpus and every
-golden green, so no committed asset separates them today, but they cover
-different phases and the argument, not the corpus, is what keeps both.
-
-Two witnesses hold the line. `seat_joint_probe.aitna` spells both selectors
-INLINE on purpose and keeps its 0.11-vs-0.55 phase reading byte-for-byte — an
-inline target re-evaluates, so no memo ever sat between it and the seated part.
-`test_seat_memo_invalidation` (`aitna/bpy/test_eval.py`, mirrored by
-`seat_memo_invalidation_named_handle_agrees_with_inline` in
-`rust/aitna-core/tests/eval_geo.rs`) adds the NAMED twin of that same joint and
-asserts the two spellings give ONE pivot (0.55; before the fix, 0.05 vs 0.55),
-a chained host-on-seated-host case (0.8), and the precision negative — a memo
-whose parts did not move survives the boundary by object identity.
-
-Surveyed before the fix, all 298 corpus shapes: 93 shapes reach the boundary with
-a moved part, 3574 derived memos are live there, and ZERO of them re-derive to a
-different value. The published goldens did not move — the defect needed a derived
-NAME between a joint target and a bake-moved part, and no committed asset spells
-one.
