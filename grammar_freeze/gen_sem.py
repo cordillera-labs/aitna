@@ -708,11 +708,15 @@ BOUNDARY = [
     # (inset 0) though `to:` names a host face too. The FIX drops the outer
     # `@ center` from `by:` (passes the face itself); that spelling is a
     # separate NEGATIVE guarded by the Rust cleanliness test, not a fixture.
+    # The host is CYLINDRICAL (not planar, r44b Refinement 2): on a flat host
+    # the face-vs-frame `by:` is inset-0 either way, so the lint would be
+    # noise there and stays silent (the excluded case is corpus-covered by
+    # radar_turret.aitna, whose `to:` traces to a statically-planar surface).
     ("attach_by_face_projected_tangent_seat",
-     "s = shape {\n  part slab = box((-0.2, -0.2, -0.05), (0.2, 0.2, 0.05))\n"
+     "s = shape {\n  part mast = cyl(0.15, 0.6)\n"
      "  part lid = cyl(0.1, 0.02)\n"
-     "  surface top = planar(normal:(0, 0, 1)) on slab\n"
-     "  attach lid to:(top @ (0.5, 0.5)) by:(planar(normal:(0, 0, -1)) on lid @ center)\n}\n",
+     "  surface wall = cylindrical(axis:(0, 0, 1)) on mast\n"
+     "  attach lid to:(wall @ (0, 0.3)) by:(planar(normal:(0, 0, -1)) on lid @ center)\n}\n",
      "I-SEAT-TANGENT"),
 ]
 

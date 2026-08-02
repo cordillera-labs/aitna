@@ -2831,19 +2831,22 @@ housing = shape {
 }
 """)
 
-# ---- I-SEAT-TANGENT (r44): `by:` projects the subject's own face to a Frame
-# BEFORE attach/joint ever see it — the seat inset silently reads 0, and the
-# part seats tangent, not at depth. Fires on the PORT's shape, not the host's
-# tier (see the helper docstring, checker.py `_lint_by_face_projection`).
+# ---- I-SEAT-TANGENT (r44, widened r44b): `by:` projects the subject's own
+# face to a Frame BEFORE attach/joint ever see it — the seat inset silently
+# reads 0, and the part seats tangent, not at depth. Fires on the PORT's
+# shape, MINUS a statically-planar host (r44b Refinement 2 — inset is 0
+# either way there, so the lint is noise). Both fixtures below use a
+# CYLINDRICAL host so the fire is genuine (see the helper docstring,
+# checker.py `_lint_by_face_projection`).
 IMPROVE["I-SEAT-TANGENT attach by: projects the subject's own face"] = ("I-SEAT-TANGENT", """
 cover = shape {
-  part disc = cyl(0.05, 0.01)
+  part pad = cyl(0.05, 0.01)
 }
 tank = shape {
   part body = cyl(0.3, 0.5)
-  surface top = planar(normal:(0,0,1)) on body
+  surface wall = cylindrical(axis:(0,0,1)) on body
   part lid = cover()
-  attach lid to:(top @ (0.5,0.5)) by:(planar(normal:(0,0,-1)) on lid @ center)
+  attach lid to:(wall @ (0, 0.3)) by:(planar(normal:(0,0,-1)) on lid @ center)
 }
 """)
 IMPROVE["I-SEAT-TANGENT joint by: mount projects the subject's own face"] = ("I-SEAT-TANGENT", """
@@ -2851,9 +2854,40 @@ turret_shape = shape {
   part body = cyl(0.1, 0.05)
 }
 rig = shape {
-  part deck = cube (1,1,0.2)
+  part mast = cyl(0.2, 1.0)
   part turret = turret_shape()
-  joint scan = spin turret to:(planar on deck normal:(0,0,1) @ center) by:(planar on turret normal:(0,0,-1) @ center) -> az: angle in 0..tau = 0
+  surface wall = cylindrical(axis:(0,0,1)) on mast
+  joint scan = spin turret to:(wall @ (0, 0.5)) by:((planar(normal:(0,0,-1)) on turret) @ center) -> az: angle in 0..tau rest: 0
+}
+""")
+# r44b Refinement 1: the widened attach arm — `by:` is a BARE port name
+# (`by:mount`) whose own anchor declaration on the SUBJECT's shape is the
+# projection (`anchor mount = planar(…) on housing @ center`); the collapse
+# happens at the port's declaration, invisible at the call site. Measured
+# r44b miss: `attach pod to:(wall @ (0, 0.3)) by:mount`.
+IMPROVE["I-SEAT-TANGENT attach by: bare port name resolves to a projected anchor (r44b)"] = ("I-SEAT-TANGENT", """
+sensor_pod = shape {
+  part housing = cube(0.1)
+  anchor mount = (planar(normal:(0,0,-1)) on housing) @ center
+}
+mast = shape {
+  part spar = cyl(0.03, 1.2)
+  surface wall = cylindrical(axis:(0,0,1)) on spar
+  part pod = sensor_pod()
+  attach pod to:(wall @ (0, 0.3)) by:mount
+}
+""")
+IMPROVE["I-SEAT-TANGENT joint by: bare port name resolves to a projected anchor (r44b)"] = ("I-SEAT-TANGENT", """
+dish_assembly = shape {
+  part post = cyl(0.035, 0.18)
+  anchor foot = (planar(normal:(0,0,-1)) on post) @ center
+}
+radar_turret = shape {
+  part cabinet = cube((0.8, 0.6, 1.0))
+  part mast = cyl(0.2, 1.0) |> move((0, 0, 1.2))
+  surface wall = cylindrical(axis:(0,0,1)) on mast
+  part dish_unit = dish_assembly()
+  joint turn = spin dish_unit to:(wall @ (0, 0.5)) by:foot -> az: angle in 0..tau rest: 0
 }
 """)
 
@@ -3054,6 +3088,59 @@ tank = shape {
   surface top = planar(normal:(0,0,1)) on body
   part lid = cover()
   attach lid to:(top @ (0.5,0.5))
+}
+""")
+# r44b Refinement 2: a STATICALLY PLANAR host makes the face-vs-frame `by:`
+# a no-op (inset 0 either way), and `to:(planar(…) on cover @ center)
+# by:foot` is the cheatsheet's own joint-mount idiom — noise, must stay
+# silent. Covers `planar` directly, a NAMED `surface` handle whose
+# declaration is `planar`, and the `cap` selector (also PLANAR-faceted).
+NO_IMPROVE["I-SEAT-TANGENT statically planar to: host is noise, not flagged (r44b)"] = ("I-SEAT-TANGENT", """
+cover = shape {
+  part disc = cyl(0.05, 0.01)
+}
+tank = shape {
+  part body = cyl(0.3, 0.5)
+  surface top = planar(normal:(0,0,1)) on body
+  part lid = cover()
+  attach lid to:(top @ (0.5,0.5)) by:(planar(normal:(0,0,-1)) on lid @ center)
+}
+""")
+NO_IMPROVE["I-SEAT-TANGENT statically planar to: host via cap selector is noise (r44b)"] = ("I-SEAT-TANGENT", """
+cover = shape {
+  part disc = cyl(0.05, 0.01)
+}
+tank = shape {
+  part body = cyl(0.3, 0.5, 0.5)
+  part lid = cover()
+  attach lid to:(cap on body at:end @ center) by:(planar(normal:(0,0,-1)) on lid @ center)
+}
+""")
+NO_IMPROVE["I-SEAT-TANGENT the r44b measured-noise joint-mount idiom stays silent"] = ("I-SEAT-TANGENT", """
+dish_assembly = shape {
+  part post = cyl(0.035, 0.18)
+  anchor foot = (planar(normal:(0,0,-1)) on post) @ center
+}
+radar_turret = shape {
+  part cabinet = cube((0.8, 0.6, 1.0))
+  surface cab_top = planar(normal:(0,0,1)) on cabinet
+  part dish_unit = dish_assembly()
+  joint turn = spin dish_unit to:(cab_top @ center) by:foot
+}
+""")
+# r44b Refinement 1's negative: a bare `by:` port name whose OWN anchor
+# declaration is NOT a face projection (a plain `point`) must stay silent —
+# there is no face collapsed at the declaration to lose.
+NO_IMPROVE["I-SEAT-TANGENT bare by: port declared as a plain point, not a face"] = ("I-SEAT-TANGENT", """
+cover = shape {
+  part disc = cyl(0.05, 0.01)
+  anchor mount = point((0,0,-0.01))
+}
+tank = shape {
+  part body = cyl(0.3, 0.5)
+  surface wall = cylindrical(axis:(0,0,1)) on body
+  part lid = cover()
+  attach lid to:(wall @ (0, 0.3)) by:mount
 }
 """)
 # I-RIG must NOT fire when the motion already IS the rig (a joint DOF channel) …

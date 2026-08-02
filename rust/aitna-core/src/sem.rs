@@ -1597,7 +1597,9 @@ impl Sem {
                             format!(
                                 "'{}' is seated twice — a later attach replaces this one \
                                  (placement is single-valued). Keep ONE attach per part; \
-                                 to reposition, edit that seat.",
+                                 to reposition, edit that seat. For N copies of one body, \
+                                 stamp them: `grid`/`linear`/`ring`(…, `by:<port>`) `on \
+                                 <host> of {{ <body> }}`.",
                                 ov.part
                             ),
                         );
@@ -4373,7 +4375,7 @@ impl Sem {
                                 Some(toe),
                                 by.as_ref(),
                             ) {
-                                self.lint_by_face_projection(Some(toe), by.as_ref());
+                                self.lint_by_face_projection(Some(toe), by.as_ref(), Some(subject));
                                 self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
                             }
                         }
@@ -4451,7 +4453,7 @@ impl Sem {
                             );
                         }
                     } else {
-                        self.lint_by_face_projection(to.as_ref(), by.as_ref());
+                        self.lint_by_face_projection(to.as_ref(), by.as_ref(), Some(of));
                         // `on <joint>` validation (`check_joint`, checker.py 3406):
                         // the ride-parent must NAME a declared joint (resolved
                         // against every joint in the shape, not just the surviving
@@ -5118,30 +5120,102 @@ impl Sem {
     /// non-travel joint), so its `to:` is legally `<face> @ (coord)`. Both name a
     /// host face; only the outer shape differs. Strip at most ONE `@` layer (a
     /// joint's pivot projection) and test the Surface sort underneath either way.
-    fn names_host_face(&mut self, to: &Expr) -> bool {
+    /// Returns the host face's TYPE (so a caller can read its PLANAR facet), or
+    /// `None` when `to` does not name a face at all.
+    fn names_host_face(&mut self, to: &Expr) -> Option<Type> {
         if let Some(ty) = self.anchor_type(to) {
             if ty.sort == SURFACE {
-                return true;
+                return Some(ty);
             }
         }
         if let ExprKind::At(base, _) = &to.kind {
+            let bty = self.infer(base);
+            if bty.sort == SURFACE {
+                return Some(bty);
+            }
+        }
+        None
+    }
+
+    /// `_decl_expr_is_face_projection` (checker.py): syntactic only — `expr`
+    /// lives in ANOTHER shape's body, so it can't be `infer`d in the current
+    /// scope. Does an anchor declaration collapse a Surface selector through an
+    /// immediate `@`? `anchor mount = planar(…) on housing @ center` matches; a
+    /// bare `frame(…)`/`point(…)` anchor, or a Surface anchor left unprojected,
+    /// does not.
+    fn decl_expr_is_face_projection(expr: &Expr) -> bool {
+        let mut e = expr;
+        while let ExprKind::Pipe(l, _) = &e.kind {
+            e = l; // ports ride pipes; transforms keep sort
+        }
+        let ExprKind::At(base, _) = &e.kind else {
+            return false;
+        };
+        // `planar(…) on housing` is a `Clause{word:"on", head: Call(planar,…),
+        // arg: housing}` in this AST (the Rust parser wraps a trailing relation
+        // clause around its base, unlike the reference's `clause_expr` map on
+        // the Call itself) — `base_head` unwraps the Clause chain down to the
+        // selector's own head.
+        matches!(
+            base_head(base),
+            Some("planar" | "cylindrical" | "spherical" | "tubular")
+        )
+    }
+
+    /// `_by_projects_face` (checker.py): does `by:` denote a Frame collapsed
+    /// from a face? Two spellings reach here: `<Surface> @ (coord)` written
+    /// INLINE at the call site (`by:((planar(…) on cap) @ center)`), or a bare
+    /// port NAME (`by:mount`) whose own anchor declaration on the SUBJECT's
+    /// shape is already such a projection (`anchor mount = planar(…) on
+    /// housing @ center`) — the collapse happened at the port's declaration,
+    /// invisible at the call site (r44b: `attach pod to:(wall @ (0,0.3))
+    /// by:mount`). Silent on any other `by:` shape, and on an opaque subject
+    /// (not a locally-instanced part — eval is the truth there).
+    fn by_projects_face(&mut self, by: &Expr, subject: Option<&Expr>) -> bool {
+        if let ExprKind::At(base, _) = &by.kind {
             return self.infer(base).sort == SURFACE;
+        }
+        if let ExprKind::Name(by_id) = &by.kind {
+            if let Some(ExprKind::Name(subj_id)) = subject.map(|s| &s.kind) {
+                if let Some(body) = self.instance_shape_def(subj_id) {
+                    if let Some(a) = body.iter().find_map(|m| match &m.kind {
+                        StmtKind::Named { tag: NamedTag::Anchor, name, value }
+                            if name == by_id =>
+                        {
+                            Some(value)
+                        }
+                        _ => None,
+                    }) {
+                        return Self::decl_expr_is_face_projection(a);
+                    }
+                }
+            }
         }
         false
     }
 
-    /// I-SEAT-TANGENT (r44): `by:` is `<face> @ center`/`@ (coord)` — a
-    /// PROJECTION that collapses the subject's mount face to a Frame before
-    /// `attach`/`joint` ever see it. The seat inset reads the FACE's extent
-    /// (opsem §5 "Seat inset"); a Frame carries no host/face (Part B, ratified)
-    /// and so seats with inset 0 — a silent TANGENT seat, not the depth the
-    /// author likely wanted. The value-level behavior is correct; this lint is
-    /// about intent lost at the syntax the author chose.
+    /// I-SEAT-TANGENT (r44, widened r44b): `by:` denotes `<face> @
+    /// center`/`@ (coord)` — a PROJECTION that collapses the subject's mount
+    /// face to a Frame before `attach`/`joint` ever see it (see
+    /// `by_projects_face` for the two spellings this covers). The seat inset
+    /// reads the FACE's extent (opsem §5 "Seat inset"); a Frame carries no
+    /// host/face (Part B, ratified) and so seats with inset 0 — a silent
+    /// TANGENT seat, not the depth the author likely wanted. The value-level
+    /// behavior is correct; this lint is about intent lost at the syntax the
+    /// author chose.
     ///
-    /// Gate is purely on the `by:` PORT's own shape (a Surface-sorted base under
-    /// an immediate `@`) plus the `to:` target carrying a face (`names_host_face`).
-    /// It does NOT look at the HOST's tier — whether a non-tier-1 host declines to
-    /// compute an inset at all is the separate, still-open §F.1 question
+    /// Gate is on the `by:` PORT's own shape (`by_projects_face`) plus the
+    /// `to:` target carrying a face (`names_host_face`), MINUS a
+    /// statically-planar host (r44b Refinement 2): on a flat chart the
+    /// face-vs-frame `by:` makes zero difference (the inset is 0 either way),
+    /// so flagging it there is pure noise — and `to:(planar(…) on cover @
+    /// center) by:foot` is the cheatsheet's own joint-mount idiom.
+    /// `names_host_face`'s Type carries the PLANAR facet through `planar`/
+    /// `cap`/a flat 2-D primitive AND through a named `surface`/anchor handle
+    /// (its declaration's inferred type is cached on the binding), so this
+    /// needs no separate curvature analysis. It does NOT otherwise look at the
+    /// HOST's tier — whether a non-tier-1 host declines to compute an inset at
+    /// all is the separate, still-open §F.1 question
     /// (agent-plans/2026-07-31-seating-and-frame-consumers.md); this lint must
     /// not, and does not, answer it.
     ///
@@ -5150,7 +5224,12 @@ impl Sem {
     /// frame has no face to lose — nothing to flag). `place(fs, by:port)` never
     /// reaches this method: it is called only from the Attach/Joint arms, and a
     /// FrameSet `to:` carries no provenance to project from either (Part B).
-    fn lint_by_face_projection(&mut self, to: Option<&Expr>, by: Option<&Expr>) {
+    fn lint_by_face_projection(
+        &mut self,
+        to: Option<&Expr>,
+        by: Option<&Expr>,
+        subject: Option<&Expr>,
+    ) {
         let to = match to {
             Some(e) => e,
             None => return,
@@ -5159,14 +5238,14 @@ impl Sem {
             Some(e) => e,
             None => return,
         };
-        let base = match &by.kind {
-            ExprKind::At(base, _) => base,
-            _ => return,
-        };
-        if self.infer(base).sort != SURFACE {
+        if !self.by_projects_face(by, subject) {
             return;
         }
-        if !self.names_host_face(to) {
+        let host_ty = match self.names_host_face(to) {
+            Some(ty) => ty,
+            None => return,
+        };
+        if host_ty.has(PLANAR) {
             return;
         }
         self.err(

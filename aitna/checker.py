@@ -3252,7 +3252,9 @@ class Checker:
                     self.err("E-RESEAT",
                              f"'{ov.part}' is seated twice — a later attach replaces "
                              f"this one (placement is single-valued). Keep ONE attach "
-                             f"per part; to reposition, edit that seat.", where)
+                             f"per part; to reposition, edit that seat. For N copies "
+                             f"of one body, stamp them: `grid`/`linear`/`ring`(…, "
+                             f"`by:<port>`) `on <host> of {{ <body> }}`.", where)
                 else:
                     self.err("W-REL-OVERRIDE",
                              f"this attach on '{ov.part}' is dead code — the joint "
@@ -4097,50 +4099,104 @@ class Checker:
                 return True
         return False
 
-    def _names_host_face(self, to: A.Node) -> bool:
+    def _names_host_face(self, to: A.Node) -> Optional[Type]:
         """Does an attach/joint `to:` NAME a host face? Two shapes: `attach`
         keeps a face `to:` UNPROJECTED (a bare Surface, pinned by `at:`/
         `roll:`); `joint` always projects its pivot (a Surface `to:` is
         hard-refused for a non-travel joint, §10) — so its `to:` is legally
         `<face> @ (coord)`. Both name a host face; only the outer shape
         differs. Strip at most ONE `@` layer (a joint's pivot projection) and
-        test the Surface sort underneath either way."""
+        test the Surface sort underneath either way. Returns the host face's
+        TYPE (so a caller can read its PLANAR facet), or None when `to` does
+        not name a face at all."""
         ty = self.anchor_type(to)
         if ty is not None and ty.sort == SURFACE:
-            return True
+            return ty
         if isinstance(to, A.At):
-            return self.infer(to.base).sort == SURFACE
+            bty = self.infer(to.base)
+            if bty.sort == SURFACE:
+                return bty
+        return None
+
+    def _decl_expr_is_face_projection(self, expr: A.Node) -> bool:
+        """Syntactic only — `expr` lives in ANOTHER shape's body, so it can't
+        be `infer`d in the current scope. Does an anchor declaration collapse
+        a Surface selector through an immediate `@`? `anchor mount =
+        planar(…) on housing @ center` matches; a bare `frame(…)`/`point(…)`
+        anchor, or a Surface anchor left unprojected, does not."""
+        e = expr
+        while isinstance(e, A.Pipe):     # ports ride pipes; transforms keep sort
+            e = e.left
+        if not isinstance(e, A.At):
+            return False
+        base = e.base
+        return isinstance(base, A.Call) and base.head in self._SURF_ANCHOR_HEADS
+
+    def _by_projects_face(self, by: A.Node, subject: Optional[A.Node]) -> bool:
+        """Does `by:` denote a Frame collapsed from a face? Two spellings
+        reach here: `<Surface> @ (coord)` written INLINE at the call site
+        (`by:((planar(…) on cap) @ center)`), or a bare port NAME (`by:mount`)
+        whose own anchor declaration on the SUBJECT's shape is already such a
+        projection (`anchor mount = planar(…) on housing @ center`) — the
+        collapse happened at the port's declaration, invisible at the call
+        site (r44b: `attach pod to:(wall @ (0,0.3)) by:mount`). Silent on any
+        other `by:` shape, and on an opaque subject (not a locally-instanced
+        part — eval is the truth there)."""
+        if isinstance(by, A.At):
+            return self.infer(by.base).sort == SURFACE
+        if isinstance(by, A.Name) and isinstance(subject, A.Name):
+            sd = self._instance_shape_def(subject.id)
+            if sd is not None:
+                a = next((s for s in sd.body if isinstance(s, A.AnchorStmt)
+                          and s.name == by.id), None)
+                if a is not None:
+                    return self._decl_expr_is_face_projection(a.expr)
         return False
 
     def _lint_by_face_projection(self, to: A.Node, by: Optional[A.Node], st: A.Node):
-        """I-SEAT-TANGENT (r44): `by:` is `<face> @ center`/`@ (coord)` — a
-        PROJECTION that collapses the subject's mount face to a Frame before
-        `attach`/`joint` ever see it. The seat inset reads the FACE's extent
-        (opsem §5 "Seat inset"); a Frame carries no host/face (Part B,
-        ratified) and so seats with inset 0 — a silent TANGENT seat, not the
-        depth the author likely wanted. The value-level behavior is correct;
-        this lint is about intent lost at the syntax the author chose.
+        """I-SEAT-TANGENT (r44, widened r44b): `by:` denotes `<face> @
+        center`/`@ (coord)` — a PROJECTION that collapses the subject's mount
+        face to a Frame before `attach`/`joint` ever see it (see
+        `_by_projects_face` for the two spellings this covers). The seat
+        inset reads the FACE's extent (opsem §5 "Seat inset"); a Frame
+        carries no host/face (Part B, ratified) and so seats with inset 0 —
+        a silent TANGENT seat, not the depth the author likely wanted. The
+        value-level behavior is correct; this lint is about intent lost at
+        the syntax the author chose.
 
-        Gate is purely on the `by:` PORT's own shape (a Surface-sorted base
-        under an immediate `@`) plus the `to:` target carrying a face. It does
-        NOT look at the HOST's tier — whether a non-tier-1 host declines to
+        Gate is on the `by:` PORT's own shape (`_by_projects_face`) plus the
+        `to:` target carrying a face (`_names_host_face`), MINUS a
+        statically-planar host (r44b Refinement 2): on a flat chart the
+        face-vs-frame `by:` makes zero difference (the inset is 0 either
+        way), so flagging it there is pure noise — and `to:(planar(…) on
+        cover @ center) by:foot` is the cheatsheet's own joint-mount idiom.
+        `_names_host_face`'s Type carries the PLANAR facet through `planar`/
+        `cap`/a flat 2-D primitive AND through a named `surface`/anchor
+        handle (its declaration's inferred type is cached on the binding),
+        so this needs no separate curvature analysis. It does NOT otherwise
+        look at the HOST's tier — whether a non-tier-1 host declines to
         compute an inset at all is the separate, still-open §F.1 question
         (agent-plans/2026-07-31-seating-and-frame-consumers.md); this lint
         must not, and does not, answer it.
 
-        Silent on a bare Surface `by:` (the correct spelling), on `by:` absent,
-        and on a projection whose base is already Frame-sorted (a
+        Silent on a bare Surface `by:` (the correct spelling), on `by:`
+        absent, and on a projection whose base is already Frame-sorted (a
         frame-projected-from-frame has no face to lose — nothing to flag).
-        `place(fs, by:port)` never reaches this helper: it is called only from
-        `check_attach`/`check_joint`, and a FrameSet `to:` carries no
+        `place(fs, by:port)` never reaches this helper: it is called only
+        from `check_attach`/`check_joint`, and a FrameSet `to:` carries no
         provenance to project from either (Part B).
         """
-        if by is None or not isinstance(by, A.At):
+        if by is None:
             return
-        base_ty = self.infer(by.base)
-        if base_ty.sort != SURFACE:
+        subject = getattr(st, "shape", None)
+        if subject is None:
+            subject = getattr(st, "of", None)
+        if not self._by_projects_face(by, subject):
             return
-        if not self._names_host_face(to):
+        host_ty = self._names_host_face(to)
+        if host_ty is None:
+            return
+        if host_ty.has(PLANAR):
             return
         self.err("I-SEAT-TANGENT",
                  "`by:` received a frame projected from a face — the seat "
