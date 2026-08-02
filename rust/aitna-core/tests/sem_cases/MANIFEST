@@ -11,6 +11,7 @@ anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
 arith_solid_plus.aitna E-SORT
 attach_1d_anchor.aitna E-DOF
+attach_by_face_projected_tangent_seat.aitna I-SEAT-TANGENT
 attach_to_frameset.aitna E-SORT
 bare_at_2tuple.aitna E-ARG
 bare_builtin_head_as_value.aitna E-NAME

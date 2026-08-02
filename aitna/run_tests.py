@@ -2830,6 +2830,33 @@ housing = shape {
   part case = outer ∖ inner
 }
 """)
+
+# ---- I-SEAT-TANGENT (r44): `by:` projects the subject's own face to a Frame
+# BEFORE attach/joint ever see it — the seat inset silently reads 0, and the
+# part seats tangent, not at depth. Fires on the PORT's shape, not the host's
+# tier (see the helper docstring, checker.py `_lint_by_face_projection`).
+IMPROVE["I-SEAT-TANGENT attach by: projects the subject's own face"] = ("I-SEAT-TANGENT", """
+cover = shape {
+  part disc = cyl(0.05, 0.01)
+}
+tank = shape {
+  part body = cyl(0.3, 0.5)
+  surface top = planar(normal:(0,0,1)) on body
+  part lid = cover()
+  attach lid to:(top @ (0.5,0.5)) by:(planar(normal:(0,0,-1)) on lid @ center)
+}
+""")
+IMPROVE["I-SEAT-TANGENT joint by: mount projects the subject's own face"] = ("I-SEAT-TANGENT", """
+turret_shape = shape {
+  part body = cyl(0.1, 0.05)
+}
+rig = shape {
+  part deck = cube (1,1,0.2)
+  part turret = turret_shape()
+  joint scan = spin turret to:(planar on deck normal:(0,0,1) @ center) by:(planar on turret normal:(0,0,-1) @ center) -> az: angle in 0..tau = 0
+}
+""")
+
 LINT["binding named result is flagged (W-RESULT-NAME)"] = ("W-RESULT-NAME", """
 thing = shape {
   let result: distance = 0.5
@@ -2980,6 +3007,55 @@ knob = shape {
   part b = grid rows:2 cols:2 at:(u, 0.3) on top of { cube 0.05 }
 }
 """)
+# I-SEAT-TANGENT boundaries (r44): the FIX spelling, `place`'s FrameSet `by:`
+# (no host/provenance to project from, Part B), a double projection whose
+# immediate base is already Frame-sorted (nothing left to lose), and no
+# `by:` at all must all stay SILENT.
+NO_IMPROVE["I-SEAT-TANGENT bare face by: is the correct spelling"] = ("I-SEAT-TANGENT", """
+cover = shape {
+  part disc = cyl(0.05, 0.01)
+}
+tank = shape {
+  part body = cyl(0.3, 0.5)
+  surface top = planar(normal:(0,0,1)) on body
+  part lid = cover()
+  attach lid to:(top @ (0.5,0.5)) by:(planar(normal:(0,0,-1)) on lid)
+}
+""")
+NO_IMPROVE["I-SEAT-TANGENT place by: never fires — a FrameSet carries no host face"] = ("I-SEAT-TANGENT", """
+stud = shape {
+  part body = cyl(0.02, 0.05)
+  anchor foot = (planar(normal: (0, 0, -1)) on body) @ center
+}
+plate = shape {
+  part slab = box((-0.2,-0.2,-0.025), (0.2,0.2,0.025))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  let seats = ring(count:4, radius:0.1) on top
+  part studs = place(seats, by: foot) of { stud() }
+}
+""")
+NO_IMPROVE["I-SEAT-TANGENT a frame projected from a frame has no face to lose"] = ("I-SEAT-TANGENT", """
+cover = shape {
+  part disc = cyl(0.05, 0.01)
+}
+tank = shape {
+  part body = cyl(0.3, 0.5)
+  surface top = planar(normal:(0,0,1)) on body
+  part lid = cover()
+  attach lid to:(top @ (0.5,0.5)) by:((lid @ center) @ center)
+}
+""")
+NO_IMPROVE["I-SEAT-TANGENT attach with no by: at all stays silent"] = ("I-SEAT-TANGENT", """
+cover = shape {
+  part disc = cyl(0.05, 0.01)
+}
+tank = shape {
+  part body = cyl(0.3, 0.5)
+  surface top = planar(normal:(0,0,1)) on body
+  part lid = cover()
+  attach lid to:(top @ (0.5,0.5))
+}
+""")
 # I-RIG must NOT fire when the motion already IS the rig (a joint DOF channel) …
 NO_IMPROVE["joint-driven gait is not flagged I-RIG"] = ("I-RIG", """
 strider = shape {
@@ -3022,6 +3098,20 @@ turret = shape {
   anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
   joint yaw  = hinge base to:yax -> angle: angle in 0..tau = 0
   joint tilt = hinge head to:tax -> angle: angle in 0..1   = 0  -- tilt is a mount  -- aitna-ignore: I-MOUNT
+}
+""")
+
+NO_IMPROVE["aitna-ignore works with the post-freeze `#` comment marker"] = ("I-MOUNT", """
+turret = shape {
+  param base_h: distance in 0.3..0.6 = 0.4
+  let topz: distance = base_h + 0.2
+  part base = cyl(0.2, 0.08) |> move((0,0,base_h))
+  part head = cyl(0.1, 0.1) |> move((0,0,topz))
+  anchor yax = axis(segment((0,0,base_h), (0,0,base_h+0.08)))
+  anchor tax = axis(segment((-0.1,0,topz), (0.1,0,topz)))
+  joint yaw  = hinge base to:yax -> angle: angle in 0..tau rest: 0
+  # aitna-ignore-next: I-MOUNT  # a `#` rationale must not enlist codes it mentions, e.g. I-LET
+  joint tilt = hinge head to:tax -> angle: angle in 0..1 rest: 0
 }
 """)
 

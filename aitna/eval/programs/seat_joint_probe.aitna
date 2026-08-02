@@ -87,6 +87,7 @@ seat_joint_probe = shape {
   # handles above): a handle memoizes its host on first use, which would pin
   # the pre-bake chart into every later read and destroy the 0.11-vs-0.55
   # phase witness this statement exists to carry.
+  # aitna-ignore-next: I-SEAT-TANGENT  # the tangent seat is the point: this probe pins the Frame-mount path
   joint swing = hinge arm to:((planar(normal: (0, 0, 1)) on boss) @ center) by:((planar(normal: (0, 0, -1)) on arm) @ center) -> yaw: angle in -1..1 rest: 0
   # no `by:`, target references no part => the ONLY re-posing branch
   joint tilt = hinge arm to:pin -> lean: angle in -0.5..0.5 rest: 0

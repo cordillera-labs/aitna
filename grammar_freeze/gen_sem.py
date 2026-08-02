@@ -702,6 +702,18 @@ BOUNDARY = [
     ("port_subject_other_part",
      "s = shape {\n  part a = cube(1)\n  part b = cube(1)\n  anchor seat = point((0,0,1))\n"
      "  attach b to:seat by:a.foot\n}\n", "E-PORT-SUBJECT"),
+    # I-SEAT-TANGENT (r44, `_lint_by_face_projection`, checker.py): `by:` is
+    # `<face> @ center` — the subject's own mount face collapsed to a Frame
+    # before the seat inset can read its extent, so the part seats TANGENT
+    # (inset 0) though `to:` names a host face too. The FIX drops the outer
+    # `@ center` from `by:` (passes the face itself); that spelling is a
+    # separate NEGATIVE guarded by the Rust cleanliness test, not a fixture.
+    ("attach_by_face_projected_tangent_seat",
+     "s = shape {\n  part slab = box((-0.2, -0.2, -0.05), (0.2, 0.2, 0.05))\n"
+     "  part lid = cyl(0.1, 0.02)\n"
+     "  surface top = planar(normal:(0, 0, 1)) on slab\n"
+     "  attach lid to:(top @ (0.5, 0.5)) by:(planar(normal:(0, 0, -1)) on lid @ center)\n}\n",
+     "I-SEAT-TANGENT"),
 ]
 
 

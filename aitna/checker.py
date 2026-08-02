@@ -142,7 +142,7 @@ _DIRECTIVE_RE = _re.compile(r"aitna-ignore(-next|-file)?\b\s*:?\s*(.*)")
 
 
 class _Suppressions:
-    """Per-line / per-file lint suppression parsed from `-- aitna-ignore…`
+    """Per-line / per-file lint suppression parsed from `# aitna-ignore…` (or `--` pre-freeze)
     comments. Hard errors are NEVER suppressible (checked at the call site)."""
     def __init__(self):
         self.file: set = set()           # codes; '*' = all
@@ -158,21 +158,30 @@ class _Suppressions:
 def scan_suppressions(src: str) -> _Suppressions:
     sup = _Suppressions()
     for idx, raw in enumerate(src.split("\n"), start=1):
-        p = raw.find("--")                       # '--' always starts a comment
-        if p < 0:
+        # `#` is the post-freeze comment marker; `--` is the pre-freeze one.
+        # The scanner accepts BOTH: it runs on raw text before any parse, and
+        # the pre-freeze corpus fixtures in the test suites still spell `--`.
+        # (Found by eval r44: this scan was `--`-only, so post-freeze source
+        # had NO working suppression spelling at all.)
+        ph, pd = raw.find("#"), raw.find("--")
+        starts = [(x, w) for x, w in ((ph, 1), (pd, 2)) if x >= 0]
+        if not starts:
             continue
+        p, width = min(starts)
+        body = raw[p + width:]
         # The directive may sit ANYWHERE in the comment, not only at its head: the
         # natural authoring order is prose first, machine directive appended
-        # (`-- wheel web  -- aitna-ignore: I-LET`), and a suppression that silently
+        # (`# wheel web  # aitna-ignore: I-LET`), and a suppression that silently
         # does nothing is worse than one that is strict and says so.
-        m = _DIRECTIVE_RE.search(raw[p + 2:])
+        m = _DIRECTIVE_RE.search(body)
         if not m:
             continue
         kind = m.group(1) or ""                  # '', '-next', '-file'
-        # Codes bind only up to the NEXT `--`, so a rationale appended after the
-        # directive ("-- aitna-ignore: I-LET -- unlike B-ZFIGHT, this one is fine")
-        # can't silently enlist the codes it merely mentions.
-        codes = set(_CODE_RE.findall(m.group(2).split("--")[0]))
+        # Codes bind only up to the NEXT comment marker, so a rationale appended
+        # after the directive ("# aitna-ignore: I-LET  # unlike B-ZFIGHT, this
+        # one is fine") can't silently enlist the codes it merely mentions.
+        codes = set(_CODE_RE.findall(
+            _re.split(r"#|--", m.group(2))[0]))
         payload = codes if codes else {"*"}      # no codes named ⇒ all
         if kind == "-file":
             sup.file |= payload
@@ -411,7 +420,7 @@ class Checker:
             if "all" not in self.styles_on and rule not in self.styles_on:
                 return
         ln = getattr(node, "line", 0); cl = getattr(node, "col", 0)
-        # `-- aitna-ignore` suppression — never silences a hard error (a program
+        # `# aitna-ignore` suppression — never silences a hard error (a program
         # can't ignore its way to VALID).
         if code not in HARD and self.suppress is not None and self.suppress.covers(code, ln):
             return
@@ -2924,7 +2933,7 @@ class Checker:
 
         Deliberate slow precession (a non-repeating idle) is a real technique
         — so this fires only when T exceeds 4× the longest period, and it is
-        suppressible (`-- aitna-ignore`).  The suggestion keeps the longest
+        suppressible (`# aitna-ignore`).  The suggestion keeps the longest
         period and snaps the rest to it over powers of two (a divisor chain:
         L, L/2, L/4 … always gives T = L)."""
         from fractions import Fraction
@@ -2967,7 +2976,7 @@ class Checker:
                  f"a short loop make every period a clean divisor of the "
                  f"longest, e.g. {stext} (loop = {longest:g} s). If the slow "
                  f"precession is deliberate (a non-repeating idle), suppress "
-                 f"with -- aitna-ignore.",
+                 f"with # aitna-ignore.",
                  chans[-1][2])
 
     def _taint_set(self, sd: A.ShapeDef, seed: str) -> set:
@@ -3636,6 +3645,7 @@ class Checker:
                             else "the subject"))
         if self._check_port_spellings(st.of, subj_label, st.to, st.by, st):
             return
+        self._lint_by_face_projection(st.to, st.by, st)
         if st.on is not None:
             # `on <joint>` — the parent joint this one rides; must be a declared
             # joint (and not itself). Resolves the rig nesting deterministically.
@@ -4087,6 +4097,58 @@ class Checker:
                 return True
         return False
 
+    def _names_host_face(self, to: A.Node) -> bool:
+        """Does an attach/joint `to:` NAME a host face? Two shapes: `attach`
+        keeps a face `to:` UNPROJECTED (a bare Surface, pinned by `at:`/
+        `roll:`); `joint` always projects its pivot (a Surface `to:` is
+        hard-refused for a non-travel joint, §10) — so its `to:` is legally
+        `<face> @ (coord)`. Both name a host face; only the outer shape
+        differs. Strip at most ONE `@` layer (a joint's pivot projection) and
+        test the Surface sort underneath either way."""
+        ty = self.anchor_type(to)
+        if ty is not None and ty.sort == SURFACE:
+            return True
+        if isinstance(to, A.At):
+            return self.infer(to.base).sort == SURFACE
+        return False
+
+    def _lint_by_face_projection(self, to: A.Node, by: Optional[A.Node], st: A.Node):
+        """I-SEAT-TANGENT (r44): `by:` is `<face> @ center`/`@ (coord)` — a
+        PROJECTION that collapses the subject's mount face to a Frame before
+        `attach`/`joint` ever see it. The seat inset reads the FACE's extent
+        (opsem §5 "Seat inset"); a Frame carries no host/face (Part B,
+        ratified) and so seats with inset 0 — a silent TANGENT seat, not the
+        depth the author likely wanted. The value-level behavior is correct;
+        this lint is about intent lost at the syntax the author chose.
+
+        Gate is purely on the `by:` PORT's own shape (a Surface-sorted base
+        under an immediate `@`) plus the `to:` target carrying a face. It does
+        NOT look at the HOST's tier — whether a non-tier-1 host declines to
+        compute an inset at all is the separate, still-open §F.1 question
+        (agent-plans/2026-07-31-seating-and-frame-consumers.md); this lint
+        must not, and does not, answer it.
+
+        Silent on a bare Surface `by:` (the correct spelling), on `by:` absent,
+        and on a projection whose base is already Frame-sorted (a
+        frame-projected-from-frame has no face to lose — nothing to flag).
+        `place(fs, by:port)` never reaches this helper: it is called only from
+        `check_attach`/`check_joint`, and a FrameSet `to:` carries no
+        provenance to project from either (Part B).
+        """
+        if by is None or not isinstance(by, A.At):
+            return
+        base_ty = self.infer(by.base)
+        if base_ty.sort != SURFACE:
+            return
+        if not self._names_host_face(to):
+            return
+        self.err("I-SEAT-TANGENT",
+                 "`by:` received a frame projected from a face — the seat "
+                 "inset reads the FACE's extent, and a frame seats tangent "
+                 "(inset 0); to seat by depth pass the face itself: "
+                 "`by:(planar(normal:…) on cover)` (--no-improve to silence.)",
+                 st)
+
     def check_attach(self, st: A.AttachStmt):
         sh = self.infer(st.shape)
         if sh.has(CHARTED):
@@ -4110,6 +4172,7 @@ class Checker:
             return
         if self._check_port_spellings(st.shape, subj_label, st.to, st.by, st):
             return
+        self._lint_by_face_projection(st.to, st.by, st)
         if self.infer(st.to).sort == FRAMESET:
             # step 6 (§F.5): this checked clean and died at eval two stages
             # later. attach seats ONE part; it does not distribute over a set —

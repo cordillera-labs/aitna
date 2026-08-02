@@ -877,6 +877,7 @@ fn boundary_positives() {
                     | "I-TRAVEL-SEG"
                     | "I-MOUNT"
                     | "I-CARRY"
+                    | "I-SEAT-TANGENT"
                     | "E-REL-SUBJECT"
                     | "E-PORT-DEFAULT"
                     | "E-PORT-MISSING"

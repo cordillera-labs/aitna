@@ -3361,7 +3361,7 @@ impl Sem {
                  exported GLB clip) must span all of it, so each cycle gets very few \
                  frames. For a short loop make every period a clean divisor of the \
                  longest, e.g. {stext} (loop = {} s). If the slow precession is \
-                 deliberate (a non-repeating idle), suppress with -- aitna-ignore.",
+                 deliberate (a non-repeating idle), suppress with # aitna-ignore.",
                 pyg(loop_secs),
                 loop_secs / longest,
                 pyg(longest),
@@ -4373,6 +4373,7 @@ impl Sem {
                                 Some(toe),
                                 by.as_ref(),
                             ) {
+                                self.lint_by_face_projection(Some(toe), by.as_ref());
                                 self.check_attach_dof(Some(toe), at.as_ref(), roll.as_ref());
                             }
                         }
@@ -4450,6 +4451,7 @@ impl Sem {
                             );
                         }
                     } else {
+                        self.lint_by_face_projection(to.as_ref(), by.as_ref());
                         // `on <joint>` validation (`check_joint`, checker.py 3406):
                         // the ride-parent must NAME a declared joint (resolved
                         // against every joint in the shape, not just the surviving
@@ -5107,6 +5109,74 @@ impl Sem {
             }
             _ => Some(self.infer(expr)),
         }
+    }
+
+    /// `_names_host_face` (checker.py, `_lint_by_face_projection`'s helper): does
+    /// an attach/joint `to:` NAME a host face? Two shapes reach here: `attach`
+    /// keeps a face `to:` UNPROJECTED (a bare Surface, pinned by `at:`/`roll:`);
+    /// `joint` always projects its pivot (a Surface `to:` is hard-refused for a
+    /// non-travel joint), so its `to:` is legally `<face> @ (coord)`. Both name a
+    /// host face; only the outer shape differs. Strip at most ONE `@` layer (a
+    /// joint's pivot projection) and test the Surface sort underneath either way.
+    fn names_host_face(&mut self, to: &Expr) -> bool {
+        if let Some(ty) = self.anchor_type(to) {
+            if ty.sort == SURFACE {
+                return true;
+            }
+        }
+        if let ExprKind::At(base, _) = &to.kind {
+            return self.infer(base).sort == SURFACE;
+        }
+        false
+    }
+
+    /// I-SEAT-TANGENT (r44): `by:` is `<face> @ center`/`@ (coord)` — a
+    /// PROJECTION that collapses the subject's mount face to a Frame before
+    /// `attach`/`joint` ever see it. The seat inset reads the FACE's extent
+    /// (opsem §5 "Seat inset"); a Frame carries no host/face (Part B, ratified)
+    /// and so seats with inset 0 — a silent TANGENT seat, not the depth the
+    /// author likely wanted. The value-level behavior is correct; this lint is
+    /// about intent lost at the syntax the author chose.
+    ///
+    /// Gate is purely on the `by:` PORT's own shape (a Surface-sorted base under
+    /// an immediate `@`) plus the `to:` target carrying a face (`names_host_face`).
+    /// It does NOT look at the HOST's tier — whether a non-tier-1 host declines to
+    /// compute an inset at all is the separate, still-open §F.1 question
+    /// (agent-plans/2026-07-31-seating-and-frame-consumers.md); this lint must
+    /// not, and does not, answer it.
+    ///
+    /// Silent on a bare Surface `by:` (the correct spelling), on `by:` absent, and
+    /// on a projection whose base is already Frame-sorted (a frame-projected-from-
+    /// frame has no face to lose — nothing to flag). `place(fs, by:port)` never
+    /// reaches this method: it is called only from the Attach/Joint arms, and a
+    /// FrameSet `to:` carries no provenance to project from either (Part B).
+    fn lint_by_face_projection(&mut self, to: Option<&Expr>, by: Option<&Expr>) {
+        let to = match to {
+            Some(e) => e,
+            None => return,
+        };
+        let by = match by {
+            Some(e) => e,
+            None => return,
+        };
+        let base = match &by.kind {
+            ExprKind::At(base, _) => base,
+            _ => return,
+        };
+        if self.infer(base).sort != SURFACE {
+            return;
+        }
+        if !self.names_host_face(to) {
+            return;
+        }
+        self.err(
+            "I-SEAT-TANGENT",
+            "`by:` received a frame projected from a face — the seat inset reads the \
+             FACE's extent, and a frame seats tangent (inset 0); to seat by depth pass \
+             the face itself: `by:(planar(normal:…) on cover)` (--no-improve to \
+             silence.)"
+                .into(),
+        );
     }
 
     /// `_instance_shape_def` (3236): the body of the shape that the local part
