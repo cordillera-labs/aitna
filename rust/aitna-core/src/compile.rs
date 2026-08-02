@@ -3997,8 +3997,8 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                             mount_kind = Some("anchor".into());
                             mount_ref = r.clone();
                         }
-                    } else if let Some(head) =
-                        call_head_name(resolved_expr).filter(|h| *h == "pivot" || *h == "frame")
+                    } else if let Some(head) = call_head_name(resolved_expr)
+                        .filter(|h| *h == "pivot" || *h == "frame" || *h == "axis")
                     {
                         mount_kind = Some(head.to_string());
                         mount_ref = rref.unwrap_or(Value::Null);
@@ -4007,11 +4007,15 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                             origin_refs = o;
                             normal_refs = n;
                             up_refs = u;
-                        } else {
+                        } else if head == "pivot" {
                             let (o, a) = cls.pivot_component_refs(resolved_expr);
                             origin_refs = o;
                             axis_refs = a;
                         }
+                        // `axis` (a raw `axis(segment(a, b))` call, not wrapped in an
+                        // anchor) has no dedicated origin/direction ref fields on the
+                        // wire — `mount_kind` alone names it; the joint's `pivot`/
+                        // `axis` fields already carry the resolved numbers.
                     } else if matches!(resolved_expr.kind, ExprKind::At(..)) {
                         // a `let`-aliased `@`-mount (`let seat = face @ (u,v)` …
                         // `to:seat`) — `ir.py:1045–1062`. Same three-way split as the
@@ -4042,7 +4046,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                     }
                 }
             }
-            _ if call_head_name(to) == Some("pivot") || call_head_name(to) == Some("frame") => {
+            _ if matches!(call_head_name(to), Some("pivot") | Some("frame") | Some("axis")) => {
                 let head = call_head_name(to).unwrap();
                 mount_kind = Some(head.to_string());
                 mount_ref = joint_ref.clone();
@@ -4051,11 +4055,14 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                     origin_refs = o;
                     normal_refs = n;
                     up_refs = u;
-                } else {
+                } else if head == "pivot" {
                     let (o, a) = cls.pivot_component_refs(to);
                     origin_refs = o;
                     axis_refs = a;
                 }
+                // `axis` (`to:(axis(segment(a, b)))` direct, no anchor/`let` hop): same
+                // ref gap as the `let`-alias arm above — `mount_kind` names it, the
+                // joint's `pivot`/`axis` fields already carry the resolved numbers.
             }
             // `to:(<surface> @ (u,v))` / `to:(<path> @ t)` — a SAMPLE mount
             // (`ir.py:1073–1083`): the literal coordinate rides the wire as
@@ -7698,6 +7705,64 @@ mod tests {
             ),
             (-7.066263325296099, -0.7504389499321794, -0.0),
             "basis_u = unit tangent × the EXACT arc length (spec §3.7.1)"
+        );
+    }
+
+    /// A raw `axis(segment(a, b))` joint `to:` target — direct, `let`-aliased, and a
+    /// genuinely COMPUTED sample coordinate — mirrors `test_ir.py::test_mount_source_refs`
+    /// (`aitna/test_ir.py`). Closes the RESEARCH.md gap: the classifier peeled
+    /// `pivot`/`frame` call heads but not `axis`, so an un-anchored `axis(segment(...))`
+    /// target read `mount_kind: null` even though the joint's `pivot`/`axis` numbers on
+    /// the wire were already correct. `axis` has no dedicated origin/direction ref
+    /// fields (unlike `pivot`/`frame`), so only `mount_kind` (and `mount_source_ref`)
+    /// populate — the RESIDUE that stays null is a computed sample coordinate
+    /// (`rail @ (0.1 + 0.1)`), which has no source-level mount name by design.
+    #[cfg(feature = "serde")]
+    #[test]
+    fn axis_call_joint_mount_classifies() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+
+        let src = "axis_probe = shape {\n  \
+             part hub = cyl(0.07, 0.11)\n  \
+             let rail: Path = polyline([(0, 0, 0), (0, 0, 1)])\n  \
+             joint direct = hinge hub to:(axis(segment((0, 0, 0.3), (0, 0, 0.5)))) -> a: angle in 0..1 rest: 0\n  \
+             let raw_axis = axis(segment((0, 0, 0.6), (0, 0, 0.8)))\n  \
+             joint aliased = hinge hub to:raw_axis -> b: angle in 0..1 rest: 0\n  \
+             joint computed = hinge hub to:(rail @ (0.1 + 0.1)) -> c: angle in 0..1 rest: 0\n\
+             }\n";
+        let prog = crate::parse(src).unwrap();
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "axis_probe" => Some(body),
+                _ => None,
+            })
+            .unwrap();
+        let ir = compile_static(
+            "axis_probe",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .unwrap();
+        let by_id = |id: &str| ir.joints.iter().find(|j| j.id == id).unwrap();
+        assert_eq!(
+            by_id("direct").extra["mount_kind"],
+            serde_json::json!("axis"),
+            "direct axis(segment(...)) call classifies mount_kind: axis"
+        );
+        assert_eq!(
+            by_id("aliased").extra["mount_kind"],
+            serde_json::json!("axis"),
+            "a `let`-aliased axis(segment(...)) call classifies mount_kind: axis"
+        );
+        assert_eq!(
+            by_id("computed").extra["mount_kind"],
+            serde_json::Value::Null,
+            "a computed sample coordinate has no source-level mount name — stays null by design"
         );
     }
 

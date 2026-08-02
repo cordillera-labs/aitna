@@ -1158,13 +1158,17 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                             mount_kind = "anchor"
                             mount = resolved.id
                             mount_ref = anchor_src.get(mount)
-                        if isinstance(resolved, A.Call) and resolved.head in ("pivot", "frame"):
+                        if isinstance(resolved, A.Call) and resolved.head in ("pivot", "frame", "axis"):
                             mount_kind = resolved.head
                             mount_ref = resolved_ref
                             if resolved.head == "frame":
                                 mount_origin_refs, mount_normal_refs, mount_up_refs = _frame_component_refs(resolved)
                             elif resolved.head == "pivot":
                                 mount_origin_refs, mount_axis_refs = _pivot_component_refs(resolved)
+                            # `axis` (a raw `axis(segment(a, b))` call, not wrapped in an
+                            # anchor) has no dedicated origin/direction ref fields on the
+                            # wire — `mount_kind` alone names it; the joint's `pivot`/
+                            # `axis` fields already carry the resolved numbers.
                         elif isinstance(resolved, A.At):
                             val = _literal_mount_value(resolved)
                             if isinstance(val, tuple):
@@ -1184,13 +1188,16 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                                     mount_kind = dkind
                                     mount = bname
                                     mount_ref = _resolve_name_ref(mount)
-            elif isinstance(to_node, A.Call) and to_node.head in ("pivot", "frame"):
+            elif isinstance(to_node, A.Call) and to_node.head in ("pivot", "frame", "axis"):
                 mount_kind = to_node.head
                 mount_ref = joint_src.get(st.name)
                 if to_node.head == "frame":
                     mount_origin_refs, mount_normal_refs, mount_up_refs = _frame_component_refs(to_node)
                 elif to_node.head == "pivot":
                     mount_origin_refs, mount_axis_refs = _pivot_component_refs(to_node)
+                # `axis` (`to:(axis(segment(a, b)))` direct, no anchor/`let` hop): same
+                # ref gap as the `let`-alias arm above — `mount_kind` names it, the
+                # joint's `pivot`/`axis` fields already carry the resolved numbers.
             elif isinstance(to_node, A.At):
                 val = _literal_mount_value(to_node)
                 if isinstance(val, tuple):

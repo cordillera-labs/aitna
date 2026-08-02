@@ -1439,8 +1439,40 @@ corpus.
 Basis selectors are handled since the one-seating-law commit: both
 classifiers peel `normal`/`axis`/`up`/`right` to the base before they
 dispatch (`_mount_base_expr` / `mount_base_expr`).
-The LIVE gap: A target the peel cannot reach still reads `mount: null` — an
-`axis(segment(...))` call, a computed expression. That residue stays a gap.
+
+Closed 2026-08-02: a raw `axis(segment(...))` call — direct (`to:(axis(segment(a,
+b)))`) or through one `let` hop (`let ax = axis(segment(a, b)); to:ax`) — now
+classifies `mount_kind: "axis"`, matching the `pivot`/`frame` call forms already
+handled (`ir.py:1161`/`:1187`, `compile.rs:4000`/`:4045`). `axis` has no dedicated
+origin/direction ref fields on the wire (unlike `pivot`'s `mount_origin_*`/
+`mount_axis_*` or `frame`'s `mount_origin_*`/`mount_normal_*`/`mount_up_*`) — only
+`mount_kind` and `mount_source_ref` populate; the joint's own `pivot`/`axis` fields
+already carry the resolved numbers. Measured over the corpus (`aitna/eval/`,
+`aitna/assets/lib/`, `aitna/gallery/`, 302 files, every `ShapeDef` at its declared
+param defaults): **zero** joints use a raw `axis(...)` call as their `to:` target
+today — every corpus `axis(segment(...))` is behind a named `anchor` (already
+`mount_kind: "anchor"`). The closure is defensive symmetry with `pivot`/`frame`,
+not a corpus fix; `aitna/test_ir.py::test_mount_source_refs` and
+`compile.rs::axis_call_joint_mount_classifies` cover it directly since the corpus
+does not exercise it.
+
+The census's REAL `mount_kind: null` residue, left untouched by this slice
+(out of scope — see the task that closed the `axis` case): a `FieldAcc` on a
+name that is not a basis selector (`.top`, `.track`, `.tilt_ax`, `.pan_axis`,
+`.bore`, `.tip`, …) — a face-named PORT read off an instance or a part, the
+same mechanism `442f081` taught the EVALUATOR to resolve but the mount
+classifier still does not peel; a raw `Name` that resolves to a whole `Path`
+(a `travel` joint riding the full rail, not a `@ t` sample — a different
+mount shape, not a hop the anchor/pivot/frame/`@` pattern list was ever meant
+to cover); and one genuinely computed call (`Call(head=arc)` in
+`belt_curve.aitna`, a curve builder, not a mount target at all). None of these
+is a `let`-hop to an axis/pivot/frame/`@` shape — they are outside this
+classifier's design, not inside it with a missed case.
+
+The boundary as DESIGNED, not as debt: a computed target — an arithmetic
+sample coordinate (`rail @ (0.1 + 0.1)`), an expression that is not a name, a
+call, or an `@`-sample — has no source-level mount name. `mount_kind: null`
+is the correct answer for it, not a gap to close.
 
 ## A STRICT bracket test in a safeguarded Newton DESTROYS the converged iterate
 

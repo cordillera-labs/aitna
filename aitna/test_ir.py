@@ -269,6 +269,10 @@ rig = shape {
   joint alias_spin = hinge body to:wheel_axis -> f: angle in 0..1 = 0
   let mast_alias: Path = mast
   joint mast_spin = hinge body to:mast_alias -> j: angle in 0..1 = 0
+  joint axis_direct = hinge body to:(axis (segment (0, 0, 0.3) (0, 0, 0.5))) -> k: angle in 0..1 = 0
+  let raw_axis = axis (segment (0, 0, 0.6) (0, 0, 0.8))
+  joint axis_alias = hinge body to:raw_axis -> l: angle in 0..1 = 0
+  joint axis_computed_null = hinge body to:(rail @ (0.1 + 0.1)) -> m: angle in 0..1 = 0
 }
 """
 
@@ -606,6 +610,21 @@ def test_mount_source_refs():
            and mast_spin.mount_source_ref.name == "mast")
     _check("mount source refs decode as SourceRef", isinstance(
         next(j for j in a2.joints if j.id == "alias_spin").mount_source_ref, ir.SourceRef))
+
+    axis_direct = next(j for j in a.joints if j.id == "axis_direct")
+    axis_alias = next(j for j in a.joints if j.id == "axis_alias")
+    axis_computed_null = next(j for j in a.joints if j.id == "axis_computed_null")
+    _check("direct axis call mount kind", axis_direct.mount_kind == "axis", axis_direct.mount_kind)
+    _check("direct axis call mount source ref", axis_direct.mount_source_ref is not None
+           and axis_direct.mount_source_ref.kind == "joint")
+    _check("aliased axis call mount kind", axis_alias.mount_kind == "axis", axis_alias.mount_kind)
+    _check("aliased axis call mount source ref", axis_alias.mount_source_ref is not None
+           and axis_alias.mount_source_ref.kind == "let"
+           and axis_alias.mount_source_ref.name == "raw_axis")
+    # A genuinely COMPUTED sample coordinate (`0.1 + 0.1`, not a literal) has no
+    # source-level mount name — `mount_kind` stays null by design, not by gap.
+    _check("computed sample coordinate stays mount_kind null",
+           axis_computed_null.mount_kind is None, axis_computed_null.mount_kind)
 
 
 def test_part_placement_refs():
