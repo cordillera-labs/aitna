@@ -216,6 +216,7 @@ eval__programs__region_seat_probe.aitna ACCEPT
 eval__programs__relay_cabinet.aitna ACCEPT
 eval__programs__relay_mast_kit.aitna ACCEPT
 eval__programs__revolve_probe.aitna ACCEPT
+eval__programs__revolve_seat_probe.aitna ACCEPT
 eval__programs__ring_bare_probe.aitna ACCEPT
 eval__programs__ring_on_face_probe.aitna ACCEPT
 eval__programs__rivet_field_panel.aitna ACCEPT

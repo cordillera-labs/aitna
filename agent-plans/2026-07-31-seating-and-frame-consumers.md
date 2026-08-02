@@ -1,11 +1,14 @@
 # Plan: Seating, and what consumes a Frame
 
 **Date:** 2026-07-31
-**Status:** DESIGN — not started. Parts A, B, C, D and E are RATIFIED and filed
-in `DECISIONS.md` (2026-08-01), as are §A0.1–§A0.5 and §A0.8–§A0.12. Nothing here
-is implemented. What remains LIVE is §F's open questions and §G's build order;
-the ratified Parts stay in this file because they carry the measured evidence the
-`DECISIONS.md` entries cite.
+**Status:** BUILD ORDER COMPLETE (2026-08-02). Parts A, B, C, D and E are
+RATIFIED and filed in `DECISIONS.md` (2026-08-01), as are §A0.1–§A0.5 and
+§A0.8–§A0.12. **Every §G step, 0 through 8, is now implemented in both front
+ends** — step 8 (the depth law's tier 2) was the LAST build-order item and
+landed 2026-08-02. What remains LIVE is §F.1 (no `B-SEAT-APPROX` lint: the law
+still declines SILENTLY) and the formal ratification of step 8's normative
+constants. The ratified Parts stay in this file because they carry the measured
+evidence the `DECISIONS.md` entries cite.
 **Scope:** State one law for how a rigid body meets a frame, and one boundary
 between the things that consume frames and the things that need a surface. Both
 laws are missing today, which is why three silent-geometry defects share a root.
@@ -1398,6 +1401,12 @@ the third (a region port as a `to:` target across an instance). Corpus fixture
 `rust/aitna-core/tests/region_port_transport.rs` +
 `test_region_port_transport_across_instance`. ir_equiv PASS 357 → 360, FAIL 0.
 
+**Progress (2026-08-02, overnight): STEP 8 IS DONE, and it was the LAST item —
+the §G build order is complete.** The depth law's tier 2 (a general `revolve`
+host, exact meridian pieces + a fixed-count bisection) is normative in
+`spec/aitna_operational_semantics.md` §5.4 and implemented in both front ends.
+See the step for the measurement and for the three departures from the draft.
+
 **Progress (2026-08-01, review session): STEP 5 IS DONE** — the seat inset,
 tier-1 hosts, in both front ends, with the law normative in
 `spec/aitna_operational_semantics.md` §5. See the step for the measurement. Only
@@ -1546,6 +1555,51 @@ budget the port and a negative corpus case with each step.
 8. **The depth law's tier 2** (§F.9) — a general `revolve` host. **The scheme is
    NORMATIVE and lands in the spec before the code.** Two backends must agree
    bit-for-bit. Ships after step 5 and stands alone.
+
+   **IMPLEMENTED per the revised draft (2026-08-02, overnight mandate); the
+   normative constants (N = 64, K = 16, the axial-plane gate) await formal
+   ratification.** The whole scheme is normative in
+   `spec/aitna_operational_semantics.md` §5.4 ("Seat inset — tier 2 (revolve
+   hosts)"), and both front ends implement THAT text: `chart._revolve_seat` /
+   `chart::revolve_seat` mint the descriptor, `chart.seat_inset` /
+   `seat::seat_inset` route a `("revolve", …)` host through the shared contact,
+   window and gate. Fixture `aitna/eval/programs/revolve_seat_probe.aitna`
+   (registered in both `ir_wire` sets); unit tests
+   `test_eval.test_seat_inset_tier2` and `seat.rs::tier2_*`, which pin the SAME
+   numbers by bits.
+
+   **Three departures from the draft, each with its measurement:**
+
+   - **The axial-plane gate is `+x` of the `xz` plane, not "any axial
+     half-plane".** Any other orientation needs a float rotation, and no test of
+     one is exact. MEASURED over 292 corpus files: all 4 `revolve` shell charts
+     pass the gate (every piece coefficient carries `y == 0.0` exactly and every
+     exact `x` range stays `≥ 0`), because the cheatsheet already teaches the
+     `(radius, 0, height)` idiom. The cost is real for an `arc` profile, which
+     the language can only put in the `xz` plane through `rotx(pi/2)` — and
+     `cos(pi/2)` is `6.1e-17`, not `0`. That profile declines to §E.
+   - **The window is `w_u + w_v`, not the draft's `w_v`.** A rolled seat carries
+     `w_u` into the meridian direction, so `w_v` alone can lose a corner's hit.
+   - **A smooth bracket SPLITS into `K = 16` sub-brackets before the
+     bisection.** The ray sweeps a hyperboloid, and a hyperbola crosses a convex
+     meridian TWICE — one sign test over the whole bracket read a pair of roots
+     as NONE and dropped two of the vase fixture's four corners, losing 1.5e-4
+     of inset. Measured, not reasoned about after the fact.
+
+   **Measured: NOTHING existing moved.** No corpus asset seats a flat face on a
+   `revolve` host (0 of the 8 face-seats in 292 files; 4 are `cylinder`, 2
+   `sphere`, 2 `plane`), so tier 2 cannot touch the corpus. Zero `ir_wire`,
+   `ir_wire_postfreeze` or `rigmath` golden changed; both new goldens are
+   additive. `ir_equiv` PASS 372 → 374 (the fixture's two shapes), FAIL 0.
+
+   **The numbers, independently checked.** A one-`Line` meridian seats
+   BIT-IDENTICALLY to the tier-1 `cone` (asserted in both suites). An `Arc`
+   meridian centred on the axis meets the tier-1 `sphere` closed form to
+   `2.2e-16` absolute (`1.9e-14` relative) — the float floor, far inside the
+   `2⁻⁶⁴ × window` bound. The fixture's `Cubic` vase reads `0.007405236322069438`
+   against `0.007405236322069613` from a brute-force 3-D ray march on the
+   revolved surface (`|Δ| = 1.8e-13`), and does not move when the constants are
+   raised to `N = 200` / `K = 256`.
 
    **DRAFT scheme (2026-08-01, REVISED same day, for ratification) — exact
    pieces, fixed-count bisection on smooth pieces.** The first draft (the

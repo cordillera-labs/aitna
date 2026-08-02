@@ -52,7 +52,28 @@ DOMAIN_POLES = "poles"
 #
 # `sigma` is +1.0 where the host curves AWAY from the mounted face (an outward
 # wall) and −1.0 where it curves around it (a bore, `facing:inward`).
+#
+# TIER 2 (opsem §5.4) adds ONE more shape, a general `revolve` host:
+#
+#   ("revolve", pieces, sigma, v0, v1)
+#
+# `pieces` is the profile's EXACT baked piece list — the meridian, because the
+# axial-plane gate makes r = x and z = z with no arithmetic — and `(v0, v1)` is
+# the chart's v axis as an arc-length FRACTION window of the whole meridian.
 SEAT_PLANE = ("plane",)
+
+# Bisection steps for a SMOOTH candidate piece (opsem §5.4). A spec constant,
+# not a tolerance: 64 halvings with no early exit and no epsilon, so the root
+# lands within `(b − a)·2⁻⁶⁴` of the bracket. That bound is statable, it is a
+# pure function of the source, and it does not read a tessellation resolution —
+# which is what separates it from the numeric geodesic the seating plan refused.
+SEAT_BISECT_STEPS = 64
+
+# Equal sub-brackets a candidate's parameter window splits into before the
+# bisection (opsem §5.4). The ray sweeps a HYPERBOLOID about the axis, and a
+# hyperbola meets a convex meridian TWICE, so one sign test over the whole
+# window reads a pair of roots as none. The split separates the pair first.
+SEAT_BRACKET_SPLITS = 16
 
 
 def _closed_loop(pts, eps=1e-6):
@@ -172,7 +193,26 @@ def seat_scaled(seat, s):
         return (seat[0], seat[1] * s, seat[2])
     if seat[0] == "cone":
         return ("cone", seat[1] * s, seat[2] * s, seat[3] * s, seat[4])
+    if seat[0] == "revolve":
+        # every stored coefficient scales; `û`/`v̂` are unit and do not, and an
+        # arc-length FRACTION is scale-invariant (opsem §5.4).
+        return ("revolve", [_piece_scaled(p, s) for p in seat[1]],
+                seat[2], seat[3], seat[4])
     return None
+
+
+def _piece_scaled(pc, s):
+    """One meridian piece under a uniform scale `s`."""
+    if isinstance(pc, G.Line):
+        return G.Line(_mul(pc.a, s), _mul(pc.b, s))
+    if isinstance(pc, G.Arc):
+        return G.Arc(_mul(pc.center, s), pc.radius * s, pc.a0, pc.a1, pc.u, pc.v)
+    if isinstance(pc, G.QuadBez):
+        return G.QuadBez(_mul(pc.p0, s), _mul(pc.p1, s), _mul(pc.p2, s))
+    if isinstance(pc, G.Cubic):
+        return G.Cubic(_mul(pc.c0, s), _mul(pc.c1, s), _mul(pc.c2, s),
+                       _mul(pc.c3, s), _mul(pc.end, s))
+    raise TypeError(f"unknown piece kind {type(pc).__name__}")
 
 
 def seat_g(seat, v, x, y):
@@ -230,7 +270,16 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv):
     `(e_··)` are the components of the target frame's `right`/`up` in the host
     chart's `(t̂_u, t̂_v)`; they carry `roll:`/`flip` and a layout's own in-plane
     turn. A corner whose ray misses the host is dropped (W2); when every corner
-    misses, the inset is 0 and the body seats origin-at-frame (§E)."""
+    misses, the inset is 0 and the body seats origin-at-frame (§E).
+
+    A TIER-2 `revolve` host (opsem §5.4) solves the contact, the window and the
+    convex-monotone gate ONCE, then reads the same four corners through the same
+    loop — so tier 1 keeps its bytes and the corner rule is single-sourced."""
+    ctx = None
+    if seat[0] == "revolve":
+        ctx = _revolve_ctx(seat, v, w_u + w_v)
+        if ctx is None:
+            return 0.0
     best = None
     for su in (-1.0, 1.0):
         for sv in (-1.0, 1.0):
@@ -238,7 +287,7 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv):
             Y = -(sv * w_v)                 # the mate negates the port's `up`
             x = X * e_uu + Y * e_vu
             y = X * e_uv + Y * e_vv
-            g = seat_g(seat, v, x, y)
+            g = _revolve_g(ctx, x, y) if ctx is not None else seat_g(seat, v, x, y)
             if g is None:
                 continue
             if best is None or g > best:
@@ -246,6 +295,340 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv):
     if best is None or not (best > 0.0):
         return 0.0
     return best
+
+
+# --------------------------------------------------------------------------- #
+#  Tier 2 — a general `revolve` host (opsem §5.4)                              #
+# --------------------------------------------------------------------------- #
+# The meridian is the profile's EXACT pieces, never `_meridian_pts`' samples: a
+# seat that bound to the sampled polyline would move under a render-quality knob
+# (D5). The axial-plane gate is what makes the piece list a meridian — inside
+# the +x half of the xz plane the map to (r, z) is the identity on x, so every
+# piece KIND survives it. Off that plane a Line maps to a hyperbola and no kind
+# holds one.
+
+def _revolve_ctx(seat, v, W):
+    """The per-seat tier-2 context: the contact, the ray, and the gated
+    candidate list — or None when the seat declines to §E.
+
+    `W = w_u + w_v` bounds the corner's meridian offset for EVERY roll of the
+    seat, so the window it cuts cannot lose a corner's hit."""
+    pieces, sigma, v0, v1 = seat[1], seat[2], seat[3], seat[4]
+    lens = [_curve.piece_length(p) for p in pieces]
+    L = sum(lens)
+    if not (L > 0.0):
+        return None
+    f = v0 + v * (v1 - v0)
+    f = 0.0 if f < 0.0 else (1.0 if f > 1.0 else f)
+    sc = f * L
+    # the contact walk — spec §3.7.1's `@ t` walk, with pieces
+    i_c, t_c, acc = len(pieces) - 1, 1.0, 0.0
+    for i, li in enumerate(lens):
+        if acc + li >= sc:
+            i_c, t_c = i, _curve.piece_invert(pieces[i], sc - acc, li)
+            break
+        acc += li
+    P = _curve.piece_point(pieces[i_c], t_c)
+    D = _curve.piece_deriv(pieces[i_c], t_c)
+    T = _norm((D[0], 0.0, D[2]))
+    t_r, t_z = T[0], T[2]
+    dX = -sigma * t_z
+    dZ = sigma * t_r
+    s_lo, s_hi = sc - W, sc + W
+    cands = []
+    base = 0.0
+    for i, li in enumerate(lens):
+        if li > 0.0 and base + li >= s_lo and base <= s_hi:
+            a = _curve.piece_invert(pieces[i], min(li, max(0.0, s_lo - base)), li)
+            b = _curve.piece_invert(pieces[i], min(li, max(0.0, s_hi - base)), li)
+            if b > a:
+                cands.append((i, pieces[i], a, b))
+        base += li
+    if not cands or not _revolve_gate(cands):
+        return None
+    return (sigma, i_c, t_c, P[0], P[2], t_r, t_z, dX, dZ, cands)
+
+
+def _revolve_gate(cands):
+    """The convex-monotone window test (opsem §5.4), on exact derivatives.
+
+    Monotone alone does NOT keep `g` convex over `F` — a kink or an inflection
+    under an edge can beat all four corners — so the gate also demands that
+    every piece, and every junction the window covers, turns ONE way. The test
+    is conservative: an undecided sign declines to §E, never a wrong inset."""
+    rs = 0
+    ts = 0
+    for _i, pc, a, b in cands:
+        sr = _mono_sign(pc, a, b)
+        st = _turn_sign(pc, a, b)
+        if sr is None or st is None:
+            return False
+        if sr != 0:
+            if rs != 0 and rs != sr:
+                return False
+            rs = sr
+        if st != 0:
+            if ts != 0 and ts != st:
+                return False
+            ts = st
+    for k in range(len(cands) - 1):
+        i1, p1, _a1, b1 = cands[k]
+        i2, p2, a2, _b2 = cands[k + 1]
+        if i2 != i1 + 1 or b1 != 1.0 or a2 != 0.0:
+            continue
+        d1 = _curve.piece_deriv(p1, 1.0)
+        d2 = _curve.piece_deriv(p2, 0.0)
+        cr = d1[0] * d2[2] - d1[2] * d2[0]
+        st = 1 if cr > 0.0 else (-1 if cr < 0.0 else 0)
+        if st != 0:
+            if ts != 0 and ts != st:
+                return False
+            ts = st
+    return True
+
+
+def _mono_sign(pc, a, b):
+    """The sign class of `r′(t)` over `[a, b]`: +1, −1, 0 (constant radius), or
+    None when the test cannot decide."""
+    if isinstance(pc, G.Line):
+        d = pc.b[0] - pc.a[0]
+        return 1 if d > 0.0 else (-1 if d < 0.0 else 0)
+    if isinstance(pc, G.Arc):
+        # r′ ∝ radius·(a1 − a0)·(−sin θ·u_x + cos θ·v_x). Its zeros are π apart,
+        # so a bracket shorter than π holds at most one — two ends of one sign
+        # then prove no zero inside.
+        span = pc.a1 - pc.a0
+        if abs(span * (b - a)) >= math.pi:
+            return None
+        e = []
+        for t in (a, b):
+            th = pc.a0 + span * t
+            e.append(-math.sin(th) * pc.u[0] + math.cos(th) * pc.v[0])
+        k = span * pc.radius
+        s0 = 1 if e[0] * k > 0.0 else (-1 if e[0] * k < 0.0 else 0)
+        s1 = 1 if e[1] * k > 0.0 else (-1 if e[1] * k < 0.0 else 0)
+        if s0 == 0 and s1 == 0:
+            return 0
+        return s0 if s0 == s1 else None
+    if isinstance(pc, G.QuadBez):
+        # r′(t) = 2·(A_x + B_x·t)
+        ax = pc.p1[0] - pc.p0[0]
+        bx = pc.p2[0] - 2 * pc.p1[0] + pc.p0[0]
+        return _poly_sign((2.0 * ax, 2.0 * bx), a, b)
+    if isinstance(pc, G.Cubic):
+        return _poly_sign((pc.c1[0], 2.0 * pc.c2[0], 3.0 * pc.c3[0]), a, b)
+    raise TypeError(f"unknown piece kind {type(pc).__name__}")
+
+
+def _turn_sign(pc, a, b):
+    """The sign class of `κ(t) = r′·z″ − z′·r″` over `[a, b]` — which way the
+    meridian turns. A straight piece returns 0 and is compatible with any."""
+    if isinstance(pc, G.Line):
+        return 0
+    if isinstance(pc, G.Arc):
+        cr = pc.u[0] * pc.v[2] - pc.u[2] * pc.v[0]
+        k = (pc.a1 - pc.a0) * cr
+        return 1 if k > 0.0 else (-1 if k < 0.0 else 0)
+    if isinstance(pc, G.QuadBez):
+        ax = pc.p1[0] - pc.p0[0]
+        az = pc.p1[2] - pc.p0[2]
+        bx = pc.p2[0] - 2 * pc.p1[0] + pc.p0[0]
+        bz = pc.p2[2] - 2 * pc.p1[2] + pc.p0[2]
+        k = 4.0 * (ax * bz - az * bx)
+        return 1 if k > 0.0 else (-1 if k < 0.0 else 0)
+    if isinstance(pc, G.Cubic):
+        a0, a1, a2 = pc.c1[0], 2.0 * pc.c2[0], 3.0 * pc.c3[0]
+        b0, b1, b2 = pc.c1[2], 2.0 * pc.c2[2], 3.0 * pc.c3[2]
+        return _poly_sign((a0 * b1 - a1 * b0, 2.0 * (a0 * b2 - a2 * b0),
+                           a1 * b2 - a2 * b1), a, b)
+    raise TypeError(f"unknown piece kind {type(pc).__name__}")
+
+
+def _binom(n, k):
+    c = 1.0
+    for i in range(k):
+        c = c * (n - i) / (i + 1)
+    return c
+
+
+def _ipow(x, m):
+    r = 1.0
+    for _ in range(m):
+        r = r * x
+    return r
+
+
+def _poly_sign(coeffs, a, b):
+    """The sign class of a power-basis polynomial of degree ≤ 3 over `[a, b]`,
+    by the BERNSTEIN convex-hull test (opsem §5.4).
+
+    Substitute `t = a + (b − a)·u`, convert to the Bernstein basis, and read the
+    coefficients: all ≥ 0 means the polynomial is ≥ 0 on the whole bracket,
+    because a Bézier curve lies in the convex hull of its control values. No
+    root finding, no epsilon. The test is CONSERVATIVE — a one-signed
+    polynomial can read undecided, and that costs a fallback to §E."""
+    n = len(coeffs) - 1
+    h = b - a
+    d = [0.0] * (n + 1)
+    for j, cj in enumerate(coeffs):
+        for k in range(j + 1):
+            d[k] = d[k] + cj * _binom(j, k) * _ipow(a, j - k) * _ipow(h, k)
+    bern = []
+    for k in range(n + 1):
+        s = 0.0
+        for i in range(k + 1):
+            s = s + (_binom(k, i) / _binom(n, i)) * d[i]
+        bern.append(s)
+    if all(c >= 0.0 for c in bern):
+        return 0 if all(c == 0.0 for c in bern) else 1
+    if all(c <= 0.0 for c in bern):
+        return -1
+    return None
+
+
+def _quad_roots(a, b, c):
+    """Roots of `a·t² + b·t + c`, through the cancellation-stable pair (spec
+    §3.7.1), in the fixed order `q/a` then `c/q`."""
+    if a == 0.0:
+        return [] if b == 0.0 else [-c / b]
+    disc = b * b - 4.0 * a * c
+    if disc < 0.0:
+        return []
+    sq = math.sqrt(disc)
+    q = -0.5 * (b + math.copysign(sq, b)) if b != 0.0 else -0.5 * sq
+    if q == 0.0:
+        return [0.0]
+    return [q / a, c / q]
+
+
+def _revolve_g(ctx, x, y):
+    """`g` at ONE boundary point of the seating face on a tier-2 revolve host —
+    the valid candidate with the SMALLEST ray parameter, or None (W2's
+    overhang) when no candidate is valid."""
+    _sigma, _i_c, _t_c, r_c, z_c, t_r, t_z, _dX, _dZ, cands = ctx
+    PX = r_c + y * t_r
+    PZ = z_c + y * t_z
+    best = None
+    for i, pc, a, b in cands:
+        for g in _revolve_hits(ctx, i, pc, a, b, x, y, PX, PZ):
+            if best is None or g < best:
+                best = g
+    return best
+
+
+def _revolve_hits(ctx, i, pc, a, b, x, y, PX, PZ):
+    """Every hit the ray takes on ONE candidate piece, in the normative order."""
+    sigma, i_c, t_c, _r_c, _z_c, _t_r, _t_z, dX, dZ, _cands = ctx
+    out = []
+    if isinstance(pc, G.Line):
+        r0, z0 = pc.a[0], pc.a[2]
+        dr, dz = pc.b[0] - pc.a[0], pc.b[2] - pc.a[2]
+        if i == i_c:
+            # the contact lies on this piece, so §5's cone form applies with no
+            # change — and a revolve of ONE Line seats bit-identically to the
+            # tier-1 cone of the same geometry.
+            g = seat_g(("cone", r0, dr, dz, sigma), t_c, x, y)
+            if g is None:
+                return out
+            if dz != 0.0:
+                tt = (PZ + g * dZ - z0) / dz
+            elif dr != 0.0:
+                tt = (math.hypot(PX + g * dX, x) - r0) / dr
+            else:
+                return out
+            if a <= tt <= b:
+                out.append(g)
+            return out
+        if dZ != 0.0:
+            q0 = (z0 - PZ) / dZ
+            q1 = dz / dZ
+            w0 = PX + dX * q0
+            w1 = dX * q1
+            A2 = dr * dr - w1 * w1
+            A1 = 2.0 * (r0 * dr - w0 * w1)
+            A0 = r0 * r0 - w0 * w0 - x * x
+            for t in _quad_roots(A2, A1, A0):
+                if a <= t <= b:
+                    out.append(q0 + q1 * t)
+            return out
+        if dz == 0.0:
+            # a horizontal Line revolves to a flat annulus, and the horizontal
+            # ray lies IN it: a segment of hits has no first hit.
+            return out
+        t = (PZ - z0) / dz
+        if a <= t <= b:
+            _armb(out, r0 + dr * t, x, PX, dX)
+        return out
+    # a SMOOTH piece — the fixed-count bisection, once per split sub-bracket
+    for t in _roots(pc, a, b, x, PX, PZ, dX, dZ):
+        p = _curve.piece_point(pc, t)
+        if dZ != 0.0:
+            out.append((p[2] - PZ) / dZ)
+        else:
+            _armb(out, p[0], x, PX, dX)
+    return out
+
+
+def _armb(out, r, x, PX, dX):
+    """Arm B's radius step: the ray is horizontal, so the meridian radius at the
+    root fixes the ray parameter. `|dX|` is exactly 1, so `1/dX = dX`."""
+    D = r * r - x * x
+    if D < 0.0:
+        return
+    u = math.sqrt(D)
+    out.append(dX * (u - PX))
+    out.append(dX * (-u - PX))
+
+
+def _residual(pc, t, x, PX, PZ, dX, dZ):
+    """The arm's residual at piece parameter `t` (opsem §5.4)."""
+    p = _curve.piece_point(pc, t)
+    if dZ == 0.0:
+        return p[2] - PZ
+    q = (p[2] - PZ) / dZ
+    w = PX + dX * q
+    return p[0] * p[0] - (w * w + x * x)
+
+
+def _roots(pc, a, b, x, PX, PZ, dX, dZ):
+    """Every root of the residual over `[a, b]`, by BISECTION on each of
+    `SEAT_BRACKET_SPLITS` equal sub-brackets.
+
+    The SPLIT is load-bearing, not an optimization. The gate makes the meridian
+    convex-monotone, but the ray sweeps a HYPERBOLOID about the axis, and a
+    hyperbola crosses a convex meridian TWICE. One sign test over the whole
+    bracket then reads two roots as none, and the corner drops with a real hit
+    under it — measured on the vase fixture, where it lost 1.5e-4 of inset.
+    Splitting first separates the pair.
+
+    Each sub-bracket takes `SEAT_BISECT_STEPS` halvings, with no early exit and
+    no epsilon, so the whole read stays a fixed-count, source-pure function."""
+    out = []
+    k = SEAT_BRACKET_SPLITS
+    prev = _residual(pc, a, x, PX, PZ, dX, dZ)
+    for j in range(k):
+        lo = a + (b - a) * j / k
+        hi = a + (b - a) * (j + 1) / k
+        flo = prev
+        fhi = _residual(pc, hi, x, PX, PZ, dX, dZ)
+        prev = fhi
+        if flo == 0.0:
+            out.append(lo)
+            continue
+        if fhi == 0.0:
+            out.append(hi)
+            continue
+        if (flo < 0.0) == (fhi < 0.0):
+            continue
+        for _ in range(SEAT_BISECT_STEPS):
+            mid = (lo + hi) * 0.5
+            fm = _residual(pc, mid, x, PX, PZ, dX, dZ)
+            if (fm < 0.0) == (flo < 0.0):
+                lo, flo = mid, fm
+            else:
+                hi = mid
+        out.append((lo + hi) * 0.5)
+    return out
 
 
 def _uncharted(reason):
@@ -827,6 +1210,47 @@ def _meridian_exact(ev, prof, mer):
     return (_curve.path_length(got), rng, zr)
 
 
+def _seat_piece_coeffs(pc):
+    """The stored coefficients of one piece — what the axial-plane gate tests."""
+    if isinstance(pc, G.Line):
+        return (pc.a, pc.b)
+    if isinstance(pc, G.Arc):
+        return (pc.center, pc.u, pc.v)
+    if isinstance(pc, G.QuadBez):
+        return (pc.p0, pc.p1, pc.p2)
+    if isinstance(pc, G.Cubic):
+        return (pc.c0, pc.c1, pc.c2, pc.c3, pc.end)
+    raise TypeError(f"unknown piece kind {type(pc).__name__}")
+
+
+def _revolve_seat(ev, prof, sigma):
+    """The tier-2 host descriptor of a `revolve` profile (opsem §5.4), or None.
+
+    THE AXIAL-PLANE GATE. `Φ(x, y, z) = (hypot(x, y), z)` maps any profile to a
+    meridian, but it is not kind-preserving: a Line off the axial plane maps to
+    a HYPERBOLA in (r, z) and a Cubic maps worse. Inside the +x half of the xz
+    plane `Φ` is the identity on x — `r = x`, `z = z`, no arithmetic — so the
+    baked pieces ARE the meridian pieces and every kind survives.
+
+    The test is EXACT: every stored coefficient carries a `y` of exactly 0.0,
+    and every piece's exact x range stays ≥ 0. A profile in another axial
+    half-plane meets the same geometry through a rotation, but no float test of
+    that rotation is exact, so tier 2 declines it — silently, to §E."""
+    rd = _curve.exact_read(ev._geo_path_pieces(prof))
+    if rd is None:
+        return None
+    pieces = _curve.transform_pieces(rd[0], rd[1])
+    if not pieces:
+        return None
+    for pc in pieces:
+        for c in _seat_piece_coeffs(pc):
+            if c[1] != 0.0:
+                return None
+        if _curve.piece_linear_range(pc, (1.0, 0.0, 0.0))[0] < 0.0:
+            return None
+    return ("revolve", pieces, sigma, 0.0, 1.0)
+
+
 def _profile_width(prof):
     if isinstance(prof, tuple) and prof and prof[0] == "segment":
         return _len(_sub(prof[2], prof[1]))
@@ -1112,7 +1536,8 @@ def _revolve_shell(ev, rev, facing="outward"):
     return Chart(smp, ang * (rmin + rmax) / 2, E_v,
                  metric=straight, domain_u=du, domain_v=dv,
                  metric_reason="a curved/slanted meridian develops non-rectangularly "
-                               "— use `spread`")
+                               "— use `spread`",
+                 seat=_revolve_seat(ev, rev.profile, flip))
 
 
 def _meridian_pts(ev, prof):
@@ -1255,10 +1680,17 @@ def _subrange(parent, sub):
     # local v=0 becomes `r0 + dr·v0`, and both `dr` and `h` shrink by the span.
     # `g` is invariant under that map (the slope `dr/L` and `L/h` are), so a
     # sub-window seats to the same depth as the full face.
+    # A tier-2 REVOLVE re-windows by EXACT parameter (opsem §5.4): the window is
+    # an arc-length FRACTION of the whole meridian, never a sampled arc length,
+    # and no piece is ever split.
     seat = parent.seat
     if seat is not None and seat[0] == "cone":
         seat = ("cone", seat[1] + seat[2] * v0, seat[2] * (v1 - v0),
                 seat[3] * (v1 - v0), seat[4])
+    elif seat is not None and seat[0] == "revolve":
+        s0, s1 = seat[3], seat[4]
+        seat = ("revolve", seat[1], seat[2],
+                s0 + (s1 - s0) * v0, s0 + (s1 - s0) * v1)
     return Chart(smp, parent.E_u * (u1 - u0), parent.E_v * (v1 - v0),
                  charted=charted, reason=reason,
                  metric=parent.metric, metric_reason=parent.metric_reason,

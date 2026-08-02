@@ -1226,3 +1226,26 @@ declared-facet seat) has to land FIRST, on its own terms as a mark-seating
 decision, before the chart interior sampler can safely read a variable
 resolution. Do not "fix" one of these samplers in isolation before then: the
 pair has to move together or mounted parts leave the surface.
+
+## Tier 2 reads an EXACT contact off a SAMPLED chart — the same D5 boundary
+
+The seat inset's tier 2 (opsem §5.4) solves the contact `(r_c, z_c)` and its
+meridian tangent from the profile's EXACT pieces, while the frame the part mates
+onto still comes from `Chart.sample`, which walks the SAMPLED meridian
+(`_meridian_pts`). The two disagree by the chord defect of today's constants,
+exactly as `E_v` (exact since D2) already disagrees with `mer_at`. This is the
+D5 boundary above, not a new one: the descriptor deliberately does not bind to
+sample counts, because a seat that did would move under `--quality`.
+
+**Exit:** the same one D5 names. When the chart's interior sampler reads the
+exact curve, the contact and the frame land on one geometry and the residual
+goes to zero. Nothing in §5.4 changes when that happens.
+
+## The lean Rust build (`cargo build -p aitna-core`, no features) does not compile
+
+Pre-dates the seating work — see RESEARCH.md, "`cargo build -p aitna-core`
+without `--features serde` does not compile". `rigmath` is ungated and reads the
+serde-gated `geo`/`curve` since wire 3.0. **Exit:** gate `Joint::path_pieces`
+and its readers, or move `Piece` out of the serde tier. Until then the Cargo.toml
+claim that the default build proves the front end stands alone is false, and
+`cargo test` cannot catch it (the self dev-dependency unifies the feature in).

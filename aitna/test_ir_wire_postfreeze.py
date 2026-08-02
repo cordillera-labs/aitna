@@ -85,6 +85,15 @@ ASSETS = [
         "aitna/eval/programs/region_seat_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__region_seat_probe.aitna",
     ),
+    # The seat inset on a TIER-2 host (opsem §5.4): a `revolve` shell whose
+    # meridian is EXACT pieces. `vase_pad` (Cubic candidates, the fixed-count
+    # bisection) and `cone_pad` (Line candidates, §5's cone form verbatim) both
+    # carry a nonzero inset; the `facing:inward` stamp row seats at zero, which
+    # is what a flat face on a CONCAVE host means.
+    (
+        "aitna/eval/programs/revolve_seat_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__revolve_seat_probe.aitna",
+    ),
     # C3 joint layer: hinge on an axis anchor (pivot/axis/dof_kind/domain/cyclic),
     # slide with a ratio driver (fraction→distance rest, drivers map), travel on
     # an arc path (f64 trig — gated SEPARATELY for the trig-ULP stop-condition).

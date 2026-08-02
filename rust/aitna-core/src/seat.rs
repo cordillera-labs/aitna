@@ -70,6 +70,8 @@
 //! module's behalf (it owns the `at:` evaluation and the chart) are exported as
 //! [`ERR_AT_SHAPE`] and [`err_uncharted`] so they cannot drift apart.
 
+use crate::curve;
+use crate::geo::Piece;
 use crate::mat4::Mat4;
 use crate::pathmath::neumaier_sum;
 use std::collections::{BTreeMap, BTreeSet};
@@ -119,7 +121,7 @@ pub enum SourceHandle {
 /// `origin` is deliberately NOT relief-corrected here: `_attach_target_frame`
 /// applies `_relieved` itself (`evaluator.py:1109`), so this module does too,
 /// through the `relieve` hook its entry points take.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SurfaceSample {
     pub origin: V3,
     pub normal: V3,
@@ -132,15 +134,32 @@ pub struct SurfaceSample {
     pub v: f64,
 }
 
-/// The tier-1 analytic host a chart lies on (seating plan §D.3 / §F.9). `sigma`
-/// is `+1.0` where the host curves AWAY from the mounted face and `-1.0` for a
+/// Bisection steps for a SMOOTH tier-2 candidate piece (opsem §5.4). A spec
+/// constant, not a tolerance: 64 halvings, no early exit, no epsilon.
+pub const SEAT_BISECT_STEPS: usize = 64;
+
+/// Equal sub-brackets a tier-2 candidate window splits into before the
+/// bisection (opsem §5.4). The ray sweeps a HYPERBOLOID about the axis and a
+/// hyperbola meets a convex meridian TWICE, so one sign test over the whole
+/// window reads a pair of roots as none.
+pub const SEAT_BRACKET_SPLITS: usize = 16;
+
+/// The analytic host a chart lies on (seating plan §D.3 / §F.9). `sigma` is
+/// `+1.0` where the host curves AWAY from the mounted face and `-1.0` for a
 /// bore (`facing:inward`).
-#[derive(Clone, Copy, Debug, PartialEq)]
+///
+/// The first four are TIER 1 (opsem §5): `g` has a closed form.
+/// [`SeatHost::Revolve`] is TIER 2 (opsem §5.4): it carries the profile's EXACT
+/// meridian pieces — never `meridian_pts`' samples, so the seat cannot move
+/// under a render-quality knob — plus the chart's `v` axis as an arc-length
+/// FRACTION window `(v0, v1)` of the whole meridian.
+#[derive(Clone, Debug, PartialEq)]
 pub enum SeatHost {
     Plane,
     Cylinder { r: f64, sigma: f64 },
     Sphere { r: f64, sigma: f64 },
     Cone { r0: f64, dr: f64, h: f64, sigma: f64 },
+    Revolve { pieces: Vec<Piece>, sigma: f64, v0: f64, v1: f64 },
 }
 
 impl SeatHost {
@@ -157,12 +176,22 @@ impl SeatHost {
                 h: h * s,
                 sigma,
             },
+            // every stored coefficient scales; `û`/`v̂` are unit and do not, and
+            // an arc-length FRACTION is scale-invariant (opsem §5.4).
+            SeatHost::Revolve { pieces, sigma, v0, v1 } => SeatHost::Revolve {
+                pieces: pieces.iter().map(|p| piece_scaled(p, s)).collect(),
+                sigma,
+                v0,
+                v1,
+            },
         }
     }
 
     /// The descriptor re-parameterised onto a chart sub-window `v ∈ [v0, v1]`.
-    /// Only a cone reads `v`; `g` is invariant under the map, so a sub-window
-    /// seats to the same depth as the full face.
+    /// A cone reads the contact's `v`, and a revolve re-windows by EXACT
+    /// parameter (never by a sampled arc length, and never by splitting a
+    /// piece). `g` is invariant under both maps, so a sub-window seats to the
+    /// same depth as the full face.
     pub fn restricted_v(self, v0: f64, v1: f64) -> SeatHost {
         match self {
             SeatHost::Cone { r0, dr, h, sigma } => SeatHost::Cone {
@@ -171,8 +200,42 @@ impl SeatHost {
                 h: h * (v1 - v0),
                 sigma,
             },
+            SeatHost::Revolve { pieces, sigma, v0: s0, v1: s1 } => SeatHost::Revolve {
+                pieces,
+                sigma,
+                v0: s0 + (s1 - s0) * v0,
+                v1: s0 + (s1 - s0) * v1,
+            },
             other => other,
         }
+    }
+}
+
+/// One meridian piece under a uniform scale `s` (`chart._piece_scaled`).
+fn piece_scaled(pc: &Piece, s: f64) -> Piece {
+    let m = |p: [f64; 3]| [p[0] * s, p[1] * s, p[2] * s];
+    match *pc {
+        Piece::Line { a, b } => Piece::Line { a: m(a), b: m(b) },
+        Piece::Arc { center, radius, a0, a1, u, v } => Piece::Arc {
+            center: m(center),
+            radius: radius * s,
+            a0,
+            a1,
+            u,
+            v,
+        },
+        Piece::QuadBez { p0, p1, p2 } => Piece::QuadBez {
+            p0: m(p0),
+            p1: m(p1),
+            p2: m(p2),
+        },
+        Piece::Cubic { c0, c1, c2, c3, end } => Piece::Cubic {
+            c0: m(c0),
+            c1: m(c1),
+            c2: m(c2),
+            c3: m(c3),
+            end: m(end),
+        },
     }
 }
 
@@ -186,6 +249,9 @@ impl SeatHost {
 /// the reference evaluates, and re-associating any line diverges the wire.
 pub fn seat_g(host: &SeatHost, v: f64, x: f64, y: f64) -> Option<f64> {
     match *host {
+        // TIER 2 has no per-point closed form — `seat_inset` routes a revolve
+        // host through `revolve_g`, which needs the shared contact and gate.
+        SeatHost::Revolve { .. } => None,
         SeatHost::Plane => Some(0.0),
         SeatHost::Cylinder { r, sigma } => {
             let d = r * r - x * x;
@@ -242,6 +308,16 @@ pub fn seat_inset(
     e_uv: f64,
     e_vv: f64,
 ) -> f64 {
+    // A TIER-2 revolve host (opsem §5.4) solves the contact, the window and the
+    // convex-monotone gate ONCE, then reads the same four corners through the
+    // same loop — so tier 1 keeps its bytes and the corner rule is single-sourced.
+    let ctx = match host {
+        SeatHost::Revolve { .. } => match revolve_ctx(host, v, w_u + w_v) {
+            Some(c) => Some(c),
+            None => return 0.0,
+        },
+        _ => None,
+    };
     let mut best: Option<f64> = None;
     for su in [-1.0f64, 1.0] {
         for sv in [-1.0f64, 1.0] {
@@ -249,7 +325,11 @@ pub fn seat_inset(
             let y_f = -(sv * w_v); // the mate negates the port's `up`
             let x = x_f * e_uu + y_f * e_vu;
             let y = x_f * e_uv + y_f * e_vv;
-            if let Some(g) = seat_g(host, v, x, y) {
+            let g = match &ctx {
+                Some(c) => revolve_g(c, x, y),
+                None => seat_g(host, v, x, y),
+            };
+            if let Some(g) = g {
                 if best.is_none() || g > best.unwrap() {
                     best = Some(g);
                 }
@@ -260,6 +340,455 @@ pub fn seat_inset(
         Some(d) if d > 0.0 => d,
         _ => 0.0,
     }
+}
+
+// ───────────────── tier 2 — a general `revolve` host (opsem §5.4) ─────────────
+//
+// The meridian is the profile's EXACT pieces, never the sampled polyline: a
+// seat that bound to the polyline would move under a render-quality knob. The
+// axial-plane gate (`chart::revolve_seat`) is what makes the piece list a
+// meridian — inside the +x half of the xz plane the map to (r, z) is the
+// identity on x, so every piece KIND survives it.
+
+/// The per-seat tier-2 context: the contact, the ray, and the gated candidate
+/// list — `None` when the seat declines to §E.
+struct RevolveCtx<'a> {
+    sigma: f64,
+    i_c: usize,
+    t_c: f64,
+    r_c: f64,
+    z_c: f64,
+    t_r: f64,
+    t_z: f64,
+    d_x: f64,
+    d_z: f64,
+    /// `(piece index, piece, bracket lo, bracket hi)`.
+    cands: Vec<(usize, &'a Piece, f64, f64)>,
+}
+
+/// `chart._revolve_ctx`. `w = w_u + w_v` bounds the corner's meridian offset for
+/// EVERY roll of the seat, so the window it cuts cannot lose a corner's hit.
+fn revolve_ctx(host: &SeatHost, v: f64, w: f64) -> Option<RevolveCtx<'_>> {
+    let (pieces, sigma, v0, v1) = match host {
+        SeatHost::Revolve { pieces, sigma, v0, v1 } => (pieces, *sigma, *v0, *v1),
+        _ => return None,
+    };
+    let lens: Vec<f64> = pieces.iter().map(curve::piece_length).collect();
+    let total = neumaier_sum(lens.iter().copied());
+    if total.is_nan() || total <= 0.0 {
+        return None;
+    }
+    let f = v0 + v * (v1 - v0);
+    // `0.0 if f < 0.0 else (1.0 if f > 1.0 else f)` — `clamp` matches it on
+    // every input, NaN included.
+    let f = f.clamp(0.0, 1.0);
+    let sc = f * total;
+    // the contact walk — spec §3.7.1's `@ t` walk, with pieces
+    let (mut i_c, mut t_c) = (pieces.len() - 1, 1.0);
+    let mut acc = 0.0;
+    for (i, li) in lens.iter().enumerate() {
+        if acc + li >= sc {
+            i_c = i;
+            t_c = curve::piece_invert(&pieces[i], sc - acc, *li);
+            break;
+        }
+        acc += li;
+    }
+    let p = curve::piece_point(&pieces[i_c], t_c);
+    let d = curve::piece_deriv(&pieces[i_c], t_c);
+    let t = norm3v([d[0], 0.0, d[2]]);
+    let (t_r, t_z) = (t[0], t[2]);
+    let d_x = -sigma * t_z;
+    let d_z = sigma * t_r;
+    let (s_lo, s_hi) = (sc - w, sc + w);
+    let mut cands: Vec<(usize, &Piece, f64, f64)> = Vec::new();
+    let mut base = 0.0;
+    for (i, li) in lens.iter().enumerate() {
+        if *li > 0.0 && base + li >= s_lo && base <= s_hi {
+            let a = curve::piece_invert(&pieces[i], li.min((s_lo - base).max(0.0)), *li);
+            let b = curve::piece_invert(&pieces[i], li.min((s_hi - base).max(0.0)), *li);
+            if b > a {
+                cands.push((i, &pieces[i], a, b));
+            }
+        }
+        base += li;
+    }
+    if cands.is_empty() || !revolve_gate(&cands) {
+        return None;
+    }
+    Some(RevolveCtx {
+        sigma,
+        i_c,
+        t_c,
+        r_c: p[0],
+        z_c: p[2],
+        t_r,
+        t_z,
+        d_x,
+        d_z,
+        cands,
+    })
+}
+
+/// The chart's `_norm` spelling: naive `sqrt(dot)`, a zero norm falling to 1.0.
+fn norm3v(a: V3) -> V3 {
+    let l = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]).sqrt();
+    let l = if l == 0.0 { 1.0 } else { l };
+    [a[0] / l, a[1] / l, a[2] / l]
+}
+
+/// `chart._revolve_gate` — the convex-monotone window test on exact derivatives.
+fn revolve_gate(cands: &[(usize, &Piece, f64, f64)]) -> bool {
+    let (mut rs, mut ts) = (0i32, 0i32);
+    for (_i, pc, a, b) in cands {
+        let (sr, st) = match (mono_sign(pc, *a, *b), turn_sign(pc, *a, *b)) {
+            (Some(sr), Some(st)) => (sr, st),
+            _ => return false,
+        };
+        if sr != 0 {
+            if rs != 0 && rs != sr {
+                return false;
+            }
+            rs = sr;
+        }
+        if st != 0 {
+            if ts != 0 && ts != st {
+                return false;
+            }
+            ts = st;
+        }
+    }
+    for k in 0..cands.len().saturating_sub(1) {
+        let (i1, p1, _a1, b1) = cands[k];
+        let (i2, p2, a2, _b2) = cands[k + 1];
+        if i2 != i1 + 1 || b1 != 1.0 || a2 != 0.0 {
+            continue;
+        }
+        let d1 = curve::piece_deriv(p1, 1.0);
+        let d2 = curve::piece_deriv(p2, 0.0);
+        let cr = d1[0] * d2[2] - d1[2] * d2[0];
+        let st = sign_of(cr);
+        if st != 0 {
+            if ts != 0 && ts != st {
+                return false;
+            }
+            ts = st;
+        }
+    }
+    true
+}
+
+fn sign_of(x: f64) -> i32 {
+    if x > 0.0 {
+        1
+    } else if x < 0.0 {
+        -1
+    } else {
+        0
+    }
+}
+
+/// `chart._mono_sign` — the sign class of `r′(t)` over `[a, b]`.
+fn mono_sign(pc: &Piece, a: f64, b: f64) -> Option<i32> {
+    match *pc {
+        Piece::Line { a: pa, b: pb } => Some(sign_of(pb[0] - pa[0])),
+        Piece::Arc { radius, a0, a1, u, v, .. } => {
+            // r′ ∝ radius·(a1 − a0)·(−sin θ·u_x + cos θ·v_x). Its zeros are π
+            // apart, so a bracket shorter than π holds at most one — two ends of
+            // one sign then prove no zero inside.
+            let span = a1 - a0;
+            if (span * (b - a)).abs() >= std::f64::consts::PI {
+                return None;
+            }
+            let k = span * radius;
+            let mut e = [0.0f64; 2];
+            for (j, t) in [a, b].iter().enumerate() {
+                let th = a0 + span * t;
+                e[j] = -th.sin() * u[0] + th.cos() * v[0];
+            }
+            let s0 = sign_of(e[0] * k);
+            let s1 = sign_of(e[1] * k);
+            if s0 == 0 && s1 == 0 {
+                return Some(0);
+            }
+            if s0 == s1 {
+                Some(s0)
+            } else {
+                None
+            }
+        }
+        Piece::QuadBez { p0, p1, p2 } => {
+            let ax = p1[0] - p0[0];
+            let bx = p2[0] - 2.0 * p1[0] + p0[0];
+            poly_sign(&[2.0 * ax, 2.0 * bx], a, b)
+        }
+        Piece::Cubic { c1, c2, c3, .. } => {
+            poly_sign(&[c1[0], 2.0 * c2[0], 3.0 * c3[0]], a, b)
+        }
+    }
+}
+
+/// `chart._turn_sign` — the sign class of `κ = r′·z″ − z′·r″` over `[a, b]`.
+fn turn_sign(pc: &Piece, a: f64, b: f64) -> Option<i32> {
+    match *pc {
+        Piece::Line { .. } => Some(0),
+        Piece::Arc { a0, a1, u, v, .. } => {
+            let cr = u[0] * v[2] - u[2] * v[0];
+            Some(sign_of((a1 - a0) * cr))
+        }
+        Piece::QuadBez { p0, p1, p2 } => {
+            let ax = p1[0] - p0[0];
+            let az = p1[2] - p0[2];
+            let bx = p2[0] - 2.0 * p1[0] + p0[0];
+            let bz = p2[2] - 2.0 * p1[2] + p0[2];
+            Some(sign_of(4.0 * (ax * bz - az * bx)))
+        }
+        Piece::Cubic { c1, c2, c3, .. } => {
+            let (a0, a1, a2) = (c1[0], 2.0 * c2[0], 3.0 * c3[0]);
+            let (b0, b1, b2) = (c1[2], 2.0 * c2[2], 3.0 * c3[2]);
+            poly_sign(
+                &[
+                    a0 * b1 - a1 * b0,
+                    2.0 * (a0 * b2 - a2 * b0),
+                    a1 * b2 - a2 * b1,
+                ],
+                a,
+                b,
+            )
+        }
+    }
+}
+
+fn binom(n: usize, k: usize) -> f64 {
+    let mut c = 1.0f64;
+    for i in 0..k {
+        c = c * (n as f64 - i as f64) / (i as f64 + 1.0);
+    }
+    c
+}
+
+fn ipow(x: f64, m: usize) -> f64 {
+    let mut r = 1.0f64;
+    for _ in 0..m {
+        r *= x;
+    }
+    r
+}
+
+/// `chart._poly_sign` — the BERNSTEIN convex-hull test for a power-basis
+/// polynomial of degree ≤ 3 over `[a, b]` (opsem §5.4). Conservative: an
+/// undecided sign declines to §E, never a wrong inset.
+fn poly_sign(coeffs: &[f64], a: f64, b: f64) -> Option<i32> {
+    let n = coeffs.len() - 1;
+    let h = b - a;
+    let mut d = vec![0.0f64; n + 1];
+    for (j, cj) in coeffs.iter().enumerate() {
+        for (k, dk) in d.iter_mut().enumerate().take(j + 1) {
+            *dk += cj * binom(j, k) * ipow(a, j - k) * ipow(h, k);
+        }
+    }
+    let mut bern = Vec::with_capacity(n + 1);
+    for k in 0..=n {
+        let mut s = 0.0f64;
+        for (i, di) in d.iter().enumerate().take(k + 1) {
+            s += (binom(k, i) / binom(n, i)) * di;
+        }
+        bern.push(s);
+    }
+    if bern.iter().all(|c| *c >= 0.0) {
+        return Some(if bern.iter().all(|c| *c == 0.0) { 0 } else { 1 });
+    }
+    if bern.iter().all(|c| *c <= 0.0) {
+        return Some(-1);
+    }
+    None
+}
+
+/// `chart._quad_roots` — the cancellation-stable pair, in the fixed order
+/// `q/a` then `c/q`.
+fn quad_roots(a: f64, b: f64, c: f64) -> Vec<f64> {
+    if a == 0.0 {
+        return if b == 0.0 { vec![] } else { vec![-c / b] };
+    }
+    let disc = b * b - 4.0 * a * c;
+    if disc < 0.0 {
+        return vec![];
+    }
+    let sq = disc.sqrt();
+    let q = if b != 0.0 {
+        -0.5 * (b + sq.copysign(b))
+    } else {
+        -0.5 * sq
+    };
+    if q == 0.0 {
+        return vec![0.0];
+    }
+    vec![q / a, c / q]
+}
+
+/// `chart._revolve_g` — `g` at ONE boundary point of the seating face on a
+/// tier-2 revolve host: the valid candidate with the SMALLEST ray parameter, or
+/// `None` (W2's overhang) when no candidate is valid.
+fn revolve_g(ctx: &RevolveCtx, x: f64, y: f64) -> Option<f64> {
+    let px = ctx.r_c + y * ctx.t_r;
+    let pz = ctx.z_c + y * ctx.t_z;
+    let mut best: Option<f64> = None;
+    let mut out: Vec<f64> = Vec::new();
+    for (i, pc, a, b) in ctx.cands.iter() {
+        out.clear();
+        revolve_hits(ctx, *i, pc, *a, *b, x, y, px, pz, &mut out);
+        for g in out.iter() {
+            if best.is_none() || *g < best.unwrap() {
+                best = Some(*g);
+            }
+        }
+    }
+    best
+}
+
+/// `chart._revolve_hits` — every hit the ray takes on ONE candidate piece.
+#[allow(clippy::too_many_arguments)]
+fn revolve_hits(
+    ctx: &RevolveCtx,
+    i: usize,
+    pc: &Piece,
+    a: f64,
+    b: f64,
+    x: f64,
+    y: f64,
+    px: f64,
+    pz: f64,
+    out: &mut Vec<f64>,
+) {
+    let (d_x, d_z) = (ctx.d_x, ctx.d_z);
+    if let Piece::Line { a: pa, b: pb } = *pc {
+        let (r0, z0) = (pa[0], pa[2]);
+        let (dr, dz) = (pb[0] - pa[0], pb[2] - pa[2]);
+        if i == ctx.i_c {
+            // the contact lies on this piece, so §5's cone form applies with no
+            // change — and a revolve of ONE Line seats bit-identically to the
+            // tier-1 cone of the same geometry.
+            let g = match seat_g(
+                &SeatHost::Cone { r0, dr, h: dz, sigma: ctx.sigma },
+                ctx.t_c,
+                x,
+                y,
+            ) {
+                Some(g) => g,
+                None => return,
+            };
+            let tt = if dz != 0.0 {
+                (pz + g * d_z - z0) / dz
+            } else if dr != 0.0 {
+                ((px + g * d_x).hypot(x) - r0) / dr
+            } else {
+                return;
+            };
+            if a <= tt && tt <= b {
+                out.push(g);
+            }
+            return;
+        }
+        if d_z != 0.0 {
+            let q0 = (z0 - pz) / d_z;
+            let q1 = dz / d_z;
+            let w0 = px + d_x * q0;
+            let w1 = d_x * q1;
+            let a2 = dr * dr - w1 * w1;
+            let a1 = 2.0 * (r0 * dr - w0 * w1);
+            let a0 = r0 * r0 - w0 * w0 - x * x;
+            for t in quad_roots(a2, a1, a0) {
+                if a <= t && t <= b {
+                    out.push(q0 + q1 * t);
+                }
+            }
+            return;
+        }
+        if dz == 0.0 {
+            // a horizontal Line revolves to a flat annulus, and the horizontal
+            // ray lies IN it: a segment of hits has no first hit.
+            return;
+        }
+        let t = (pz - z0) / dz;
+        if a <= t && t <= b {
+            arm_b(out, r0 + dr * t, x, px, d_x);
+        }
+        return;
+    }
+    // a SMOOTH piece — the fixed-count bisection, once per split sub-bracket
+    for t in roots(pc, a, b, x, px, pz, d_x, d_z) {
+        let p = curve::piece_point(pc, t);
+        if d_z != 0.0 {
+            out.push((p[2] - pz) / d_z);
+        } else {
+            arm_b(out, p[0], x, px, d_x);
+        }
+    }
+}
+
+/// Arm B's radius step: the ray is horizontal, so the meridian radius at the
+/// root fixes the ray parameter. `|d_X|` is exactly 1, so `1/d_X = d_X`.
+fn arm_b(out: &mut Vec<f64>, r: f64, x: f64, px: f64, d_x: f64) {
+    let d = r * r - x * x;
+    if d < 0.0 {
+        return;
+    }
+    let u = d.sqrt();
+    out.push(d_x * (u - px));
+    out.push(d_x * (-u - px));
+}
+
+/// `chart._residual` — the arm's residual at piece parameter `t`.
+#[allow(clippy::too_many_arguments)]
+fn residual(pc: &Piece, t: f64, x: f64, px: f64, pz: f64, d_x: f64, d_z: f64) -> f64 {
+    let p = curve::piece_point(pc, t);
+    if d_z == 0.0 {
+        return p[2] - pz;
+    }
+    let q = (p[2] - pz) / d_z;
+    let w = px + d_x * q;
+    p[0] * p[0] - (w * w + x * x)
+}
+
+/// `chart._roots` — every root of the residual over `[a, b]`, by bisection on
+/// each of `SEAT_BRACKET_SPLITS` equal sub-brackets. The split is load-bearing:
+/// the ray sweeps a hyperboloid, and a hyperbola crosses a convex meridian
+/// twice, so one sign test over the whole bracket reads two roots as none.
+#[allow(clippy::too_many_arguments)]
+fn roots(pc: &Piece, a: f64, b: f64, x: f64, px: f64, pz: f64, d_x: f64, d_z: f64) -> Vec<f64> {
+    let mut out = Vec::new();
+    let k = SEAT_BRACKET_SPLITS;
+    let mut prev = residual(pc, a, x, px, pz, d_x, d_z);
+    for j in 0..k {
+        let mut lo = a + (b - a) * j as f64 / k as f64;
+        let mut hi = a + (b - a) * (j + 1) as f64 / k as f64;
+        let mut flo = prev;
+        let fhi = residual(pc, hi, x, px, pz, d_x, d_z);
+        prev = fhi;
+        if flo == 0.0 {
+            out.push(lo);
+            continue;
+        }
+        if fhi == 0.0 {
+            out.push(hi);
+            continue;
+        }
+        if (flo < 0.0) == (fhi < 0.0) {
+            continue;
+        }
+        for _ in 0..SEAT_BISECT_STEPS {
+            let mid = (lo + hi) * 0.5;
+            let fm = residual(pc, mid, x, px, pz, d_x, d_z);
+            if (fm < 0.0) == (flo < 0.0) {
+                lo = mid;
+                flo = fm;
+            } else {
+                hi = mid;
+            }
+        }
+        out.push((lo + hi) * 0.5);
+    }
+    out
 }
 
 /// A `to:` target, already evaluated — the branches of `_attach_target_frame`
@@ -613,7 +1142,7 @@ pub fn attach_mat(
         src = mate_frame(&src);
     }
     let host = match tgt {
-        MateTarget::Surface(Some(s)) => Some(*s),
+        MateTarget::Surface(Some(s)) => Some(s.clone()),
         _ => None,
     };
     let tgt = attach_target_frame(tgt, roll, flip, relieve)?;
@@ -1448,7 +1977,7 @@ mod tests {
             seat: None,
             v: 0.0,
         };
-        let f = attach_target_frame(&MateTarget::Surface(Some(s)), None, false, no_relief).unwrap();
+        let f = attach_target_frame(&MateTarget::Surface(Some(s.clone())), None, false, no_relief).unwrap();
         bits_frame(&f, &SURF_FRAME);
         bits3(f.up, s.t_v);
         bits3(f.right, s.t_u);
@@ -1801,6 +2330,181 @@ mod tests {
         bits1(seat_inset(&SeatHost::Plane, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
         bits1(seat_inset(&HOST_BORE, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
         bits1(seat_inset(&HOST_POST, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
+    }
+
+    // ─────────────────── the seat inset, TIER 2 (opsem §5.4) ───────────────
+    //
+    // The same contract as tier 1: every literal is minted from the reference
+    // (`aitna.bpy.chart.seat_inset` on a `("revolve", …)` descriptor) and
+    // compared by BITS, and `aitna/bpy/test_eval.py::test_seat_inset_tier2`
+    // pins the identical numbers, so one divergence reddens both suites.
+
+    fn tier2_frustum() -> SeatHost {
+        SeatHost::Revolve {
+            pieces: vec![Piece::Line {
+                a: [0.5, 0.0, 0.0],
+                b: [0.34, 0.0, 0.9],
+            }],
+            sigma: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        }
+    }
+
+    /// A meridian ARC centred ON the axis IS a sphere, so the tier-1 closed
+    /// form is an independent answer for the bisection to hit.
+    fn tier2_dome() -> SeatHost {
+        SeatHost::Revolve {
+            pieces: vec![Piece::Arc {
+                center: [0.0, 0.0, 0.0],
+                radius: 1.3,
+                a0: 1.4,
+                a1: 0.2,
+                u: [0.0, 0.0, 1.0],
+                v: [1.0, 0.0, 0.0],
+            }],
+            sigma: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        }
+    }
+
+    fn tier2_bulge() -> SeatHost {
+        SeatHost::Revolve {
+            pieces: vec![Piece::Cubic {
+                c0: [0.40, 0.0, 0.0],
+                c1: [0.10, 0.0, 0.9],
+                c2: [-0.18, 0.0, 0.0],
+                c3: [0.0, 0.0, 0.0],
+                end: [0.32, 0.0, 0.9],
+            }],
+            sigma: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        }
+    }
+
+    /// A LINE candidate carrying the contact takes §5's cone form VERBATIM, so
+    /// a revolve of one Line seats BIT-IDENTICALLY to the tier-1 cone.
+    #[test]
+    fn tier2_line_meridian_reduces_to_the_cone() {
+        let host = tier2_frustum();
+        let cone = SeatHost::Cone {
+            r0: 0.5,
+            dr: -0.16,
+            h: 0.9,
+            sigma: 1.0,
+        };
+        for v in [0.25, 0.5, 0.75] {
+            bits1(
+                seat_inset(&host, v, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
+                seat_inset(&cone, v, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
+            );
+        }
+        bits1(
+            seat_inset(&host, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
+            0.012995881249421078,
+        );
+    }
+
+    /// The bisection on an ARC meridian must reach the tier-1 SPHERE form. The
+    /// spec's bound is `(b − a)·2⁻⁶⁴`; the measured gap is the float floor.
+    #[test]
+    fn tier2_arc_meridian_meets_the_sphere_form() {
+        let dome = tier2_dome();
+        let sphere = SeatHost::Sphere { r: 1.3, sigma: 1.0 };
+        for v in [0.3, 0.5, 0.7] {
+            let got = seat_inset(&dome, v, 0.1, 0.15, 1.0, 0.0, 0.0, 1.0);
+            let want = seat_inset(&sphere, v, 0.1, 0.15, 1.0, 0.0, 0.0, 1.0);
+            assert!((got - want).abs() < 1e-15, "v={v}: {got:?} vs {want:?}");
+        }
+    }
+
+    /// A CUBIC candidate, at the reference's bits.
+    #[test]
+    fn tier2_cubic_meridian_bisects_to_its_inset() {
+        bits1(
+            seat_inset(&tier2_bulge(), 0.5, 0.08, 0.12, 1.0, 0.0, 0.0, 1.0),
+            0.01134943463054318,
+        );
+    }
+
+    /// The gate. A window whose radius turns around declines to §E; the SAME
+    /// meridian read through a narrow window still seats.
+    #[test]
+    fn tier2_gate_refuses_a_non_monotone_window() {
+        let host = SeatHost::Revolve {
+            pieces: vec![Piece::Cubic {
+                c0: [0.40, 0.0, 0.0],
+                c1: [0.30, 0.0, 0.9],
+                c2: [-0.60, 0.0, 0.0],
+                c3: [0.0, 0.0, 0.0],
+                end: [0.40, 0.0, 0.9],
+            }],
+            sigma: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        };
+        bits1(seat_inset(&host, 0.5, 0.2, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
+        bits1(
+            seat_inset(&host, 0.5, 0.05, 0.05, 1.0, 0.0, 0.0, 1.0),
+            0.004578673309843528,
+        );
+    }
+
+    /// MONOTONE is not enough: three Lines whose two junctions turn apart put a
+    /// kink under an edge of `F`, where the four-corner rule would miss the
+    /// maximum. The window that sees only ONE junction still seats.
+    #[test]
+    fn tier2_gate_refuses_a_non_convex_window() {
+        let host = SeatHost::Revolve {
+            pieces: vec![
+                Piece::Line { a: [0.5, 0.0, 0.0], b: [0.4, 0.0, 0.5] },
+                Piece::Line { a: [0.4, 0.0, 0.5], b: [0.36, 0.0, 1.0] },
+                Piece::Line { a: [0.36, 0.0, 1.0], b: [0.2, 0.0, 1.5] },
+            ],
+            sigma: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        };
+        bits1(seat_inset(&host, 0.5, 0.4, 0.6, 1.0, 0.0, 0.0, 1.0), 0.0);
+        bits1(
+            seat_inset(&host, 0.5, 0.02, 0.03, 1.0, 0.0, 0.0, 1.0),
+            0.0005291730483643487,
+        );
+    }
+
+    /// W2 on a tier-2 host: a face far wider than the meridian drops every
+    /// corner, and the body seats origin-at-frame.
+    #[test]
+    fn tier2_w2_drops_every_corner() {
+        bits1(
+            seat_inset(&tier2_frustum(), 0.5, 5.0, 0.2, 1.0, 0.0, 0.0, 1.0),
+            0.0,
+        );
+    }
+
+    /// The descriptor's two maps: a restriction re-windows by EXACT parameter,
+    /// and a uniform scale carries `g`'s degree-1 homogeneity.
+    #[test]
+    fn tier2_descriptor_restriction_and_scale() {
+        let full = tier2_frustum();
+        let windowed = full.clone().restricted_v(0.25, 0.75);
+        bits1(
+            seat_inset(&windowed, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
+            seat_inset(&full, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
+        );
+        bits1(
+            seat_inset(&full.clone().scaled(2.0), 0.5, 0.2, 0.4, 1.0, 0.0, 0.0, 1.0),
+            2.0 * seat_inset(&full, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
+        );
+    }
+
+    /// `seat_g` has no tier-2 arm — a revolve host has no per-point closed form
+    /// and must route through `seat_inset`'s shared contact and gate.
+    #[test]
+    fn tier2_has_no_per_point_closed_form() {
+        assert_eq!(seat_g(&tier2_frustum(), 0.5, 0.1, 0.2), None);
     }
 
     /// A zero inset returns the mate matrix ITSELF — the same object bits — so

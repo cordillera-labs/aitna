@@ -1257,6 +1257,16 @@ Two sub-questions stay open in the plan's §F and neither reopens the law: §F.9
 (exactly which hosts are analytic — a property of the host primitive, not of the
 chart) and §F.1 (whether declining to compute an inset owes the author a lint).
 
+**Where the two tiers are written.** Tier 1 (`plane`, `cylinder`, `cone`,
+`sphere`) is normative in `spec/aitna_operational_semantics.md` §5, "Seat
+inset". **Tier 2 — a general `revolve` host, read from the profile's EXACT
+pieces and solved by a fixed-count bisection — is normative in §5.4** (the
+axial-plane gate, the descriptor, the window, the convex-monotone gate, the two
+residual arms, `N = 64` with `K = 16` sub-brackets, the smallest-`t` rule and
+the fallbacks). The WHY lives in the seating plan's §F.9 and in step 8's draft;
+§5.4 owns the arithmetic, down to the order. The constants are IMPLEMENTED and
+await formal ratification.
+
 ## A non-rectangular chart region is defined by its BOUNDARY, not by a `(u, v)` predicate (RATIFIED 2026-07-31)
 
 Source: §A0.8. Every chart has a rectangular `(u, v)` domain today, which is why

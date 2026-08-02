@@ -1303,10 +1303,10 @@ all three hold:
    so it seats at zero inset; `place(<FrameSet>)` seats at zero inset for the
    same reason.
 3. **The host is a tier-1 analytic primitive** — `plane`, `cylinder`, `cone` or
-   `sphere`, carried on `Chart.seat`. Every other host falls back to
-   origin-at-frame, silently: an inset the IR cannot reproduce from the source
-   alone is worse than no inset, because it breaks reproducibility rather than
-   geometry.
+   `sphere`, carried on `Chart.seat` — or a tier-2 `revolve` host that meets
+   §5.4's gate. Every other host falls back to origin-at-frame, silently: an
+   inset the IR cannot reproduce from the source alone is worse than no inset,
+   because it breaks reproducibility rather than geometry.
 
 **Four corners decide the maximum.** `F` is a rectangle in one plane, and on a
 tier-1 host the solid that `H` bounds is convex on the side the face approaches.
@@ -1560,6 +1560,252 @@ the sub-shape — records `attach_parent = the host part`. So the flat rig/IR
 shows every distributed copy riding its host directly (`legs::0__shin → body`),
 not merely the instance carrying the seat. This is the §5.2 carry rule applied
 per copy.
+
+### 5.4 Seat inset — tier 2 (revolve hosts)
+
+Tier 1 (§5, "Seat inset") gives `g` a closed form on four analytic hosts. Tier 2
+extends the SAME law to a `revolve` host: the same seating face `F`, the same
+four corners, the same `inset = max(0, max over ∂F of g)`, the same
+`M = translate(−inset·n̂) · mat(T) · inv(mate(S))`, the same W1 and W2. §5's
+conditions 1 and 2, its corner offsets `(x, y)`, its `s_u`-outer/`s_v`-inner
+iteration and its tie rule all hold unchanged. This section replaces only
+condition 3 and the closed forms under it.
+
+Implementations: `aitna/bpy/chart.py` (`_revolve_seat`, `seat_inset`) and
+`rust/aitna-core/src/seat.rs` (`SeatHost::Revolve`, `seat_inset`). The
+arithmetic order below is NORMATIVE — two front ends must agree bit-for-bit, so
+a front end that re-associates one of these expressions diverges the wire.
+
+**The axial-plane gate.** A `revolve` host reaches tier 2 only when its profile
+lies in the `+x` half of the `xz` plane. The condition is EXACT and takes no
+epsilon: after the profile's carried transform is baked into the pieces (§3.7.1,
+"Baking a transform into the pieces"), every stored coefficient of every piece
+has a `y` component of exactly `0.0`, and every piece's exact `x` range
+(§3.7.1, "Extremes of a linear functional", with `n = x̂`) has a lower bound
+`≥ 0.0`. The coefficients tested are `a`/`b` of a `Line`, `centre`/`û`/`v̂` of an
+`Arc`, `p0`/`p1`/`p2` of a `QuadBez`, and `c0`/`c1`/`c2`/`c3`/`end` of a
+`Cubic`.
+
+The gate is what makes the meridian EXACT. `Φ(x, y, z) = (hypot(x, y), z)` maps
+any 3-D profile to a meridian, but it is not kind-preserving: a `Line` off the
+axial plane maps to a HYPERBOLA in `(r, z)` and a `Cubic` maps worse. Inside the
+`+x` half of the `xz` plane `Φ` is the identity on `x` — `r = x` and `z = z`,
+with no arithmetic at all — so the profile's own pieces ARE the meridian pieces
+and every kind survives. A profile in another axial half-plane meets the same
+geometry through a rotation, but no float test of that rotation is exact, so
+tier 2 declines it. A host that fails the gate falls back to origin-at-frame
+(§E), SILENTLY, exactly as an untiered host does.
+
+**The descriptor.** `Chart.seat` carries `("revolve", pieces, σ, v₀, v₁)`:
+
+- `pieces` — the baked meridian pieces, in profile order. The pair
+  `(p(t)ₓ, p(t)_z)` is `(r, z)`.
+- `σ` — the §5 facing sign: `+1.0` outward, `−1.0` for `facing:inward`.
+- `(v₀, v₁)` — the chart's `v` axis as an arc-length FRACTION window of the whole
+  meridian. A full face carries `(0.0, 1.0)`.
+
+`seat_scaled` multiplies every stored coefficient by the uniform factor `s`
+(`radius` for an `Arc`; `û` and `v̂` are unit and do not scale), and leaves `σ`,
+`v₀` and `v₁` alone — `g` is homogeneous of degree 1 in the host lengths, and an
+arc-length fraction is scale-invariant. A restriction `S @ (a..b, c..d)`
+re-windows by EXACT parameter: `v₀' = v₀ + (v₁ − v₀)·c` and
+`v₁' = v₀ + (v₁ − v₀)·d`. It never re-windows by a sampled arc length and never
+splits a piece. A `.back` side handle drops the descriptor, as it does for every
+curved tier-1 host.
+
+**The contact.** `L` is the sum of the pieces' exact arc lengths (§3.7.1) in
+piece order. The contact's meridian station is
+`f = min(1.0, max(0.0, v₀ + v·(v₁ − v₀)))` and `s_c = f·L`. The walk is
+§3.7.1's `@ t` walk with pieces: take the FIRST piece whose accumulated length
+reaches `s_c`, and invert the remaining length inside it (`piece_invert`). That
+gives the contact piece index `i_c` and its local parameter `t_c`. Write
+`(r_c, z_c)` for `piece_point(pieces[i_c], t_c)` in `(x, z)`, and
+`(t_r, t_z)` for the `(x, z)` parts of the unit meridian tangent
+`norm((d_x, 0, d_z))` of `piece_deriv(pieces[i_c], t_c)` — `norm` is the chart's
+`sqrt(dot)` spelling with a zero norm falling back to `1.0`, the one
+`_revolve_shell` already uses for `t̂_v`.
+
+The RAY every corner casts is `−n̂`. Placed at the contact's azimuth it is
+`(d_X, 0, d_Z)` in the meridian half-plane, with
+
+```
+d_X = −σ · t_z
+d_Z =  σ · t_r
+```
+
+**The window.** `W = w_u + w_v` and the window is `[s_c − W, s_c + W]` in arc
+length. `W` bounds the corner's meridian offset `y` for every roll of the seat,
+so no corner can leave it; `w_v` alone does not, because a rolled seat carries
+`w_u` into the meridian direction. A piece whose arc-length span `[S, S + ℓ]`
+meets the window is a CANDIDATE, and its bracket is the local parameter
+interval `[a, b]`, where `a` and `b` invert the clamped window ends inside the
+piece (`piece_invert` of `min(ℓ, max(0, s_lo − S))` and of
+`min(ℓ, max(0, s_hi − S))`). A piece with `b ≤ a` is not a candidate. An empty
+candidate set declines to §E.
+
+**The gate — convex-monotone over the window, on exact derivatives.** Every
+candidate is tested over its own bracket, and the test is a SIGN CLASS in
+`{+1, −1, 0, indeterminate}`:
+
+- **Monotone radius.** The sign of `r′(t)`. A `Line` takes the sign of
+  `b_x − a_x`. A `QuadBez` and a `Cubic` take the polynomial test below. An
+  `Arc` has `r′ ∝ radius·(a₁ − a₀)·(−sin θ·û_x + cos θ·v̂_x)`: the bracket must
+  span less than `π` in `θ`, and the two ends must agree in sign — the zeros of
+  that expression are `π` apart, so one sign change cannot hide inside a shorter
+  span. The class is `0` when both ends are exactly `0.0` (the radius is
+  constant), and indeterminate otherwise.
+- **One-way turn.** The sign of `κ(t) = r′(t)·z″(t) − z′(t)·r″(t)`. A `Line` has
+  `κ ≡ 0`. A `QuadBez` has the constant `4·(A_x·B_z − A_z·B_x)` with `A` and `B`
+  as in §3.7.1. An `Arc` has the constant sign of
+  `(a₁ − a₀)·(û_x·v̂_z − û_z·v̂_x)`. A `Cubic` writes
+  `A = (c1_x, 2·c2_x, 3·c3_x)` and `B = (c1_z, 2·c2_z, 3·c3_z)` and takes the
+  polynomial test on the quadratic
+  `[A₀B₁ − A₁B₀, 2·(A₀B₂ − A₂B₀), A₁B₂ − A₂B₁]`.
+- **Junctions.** Where two candidates are consecutive pieces and the window
+  covers their junction (`b = 1.0` on the first and `a = 0.0` on the second),
+  the turn across the junction is the sign of
+  `T₁ₓ·T₂_z − T₁_z·T₂ₓ` on the two raw derivatives.
+
+The gate PASSES when every class is decided, all non-zero radius signs are
+equal, and all non-zero turn signs are equal. Otherwise tier 2 declines to §E
+for the whole seat. Monotone alone is not enough: a kink or an inflection under
+an edge of `F` can beat all four corners, and §5's four-corner rule would then
+report a maximum that is not the maximum. Convex-monotone keeps `g` convex over
+`F`, so the four corners stay EXACT and tier 2 adds no evaluation site.
+
+**The polynomial sign test.** For a polynomial of degree `n ≤ 3` in the power
+basis over a bracket `[a, b]`, the test is the BERNSTEIN convex-hull test, which
+decides one-signedness with no root finding and no epsilon. Substitute
+`t = a + (b − a)·u`, accumulating
+
+```
+d_k = Σ over j ≥ k of  c_j · C(j, k) · a^(j−k) · (b − a)^k
+```
+
+with `j` ascending outer and `k` ascending inner, `a^m` by repeated
+multiplication from `1.0`. Then take the Bernstein coefficients
+
+```
+B_k = Σ over i = 0..k of  (C(k, i) / C(n, i)) · d_i
+```
+
+with `i` ascending. The class is `+1` when every `B_k ≥ 0.0` and at least one is
+non-zero, `0` when every `B_k` is exactly `0.0`, `−1` when every `B_k ≤ 0.0` and
+at least one is non-zero, and indeterminate otherwise. The test is CONSERVATIVE:
+a one-signed polynomial can still read indeterminate, and the cost of that is a
+fallback to §E, never a wrong inset.
+
+**The candidates.** Per corner, §5 gives the offsets `(x, y)`; the corner sits at
+
+```
+P_X = r_c + y · t_r
+P_Z = z_c + y · t_z
+```
+
+in the meridian half-plane, and its azimuthal offset `x` enters only as `x·x`.
+Each candidate piece yields zero or more hits; `g` is the ray parameter at the
+hit. Two ARMS, selected by an exact test on `d_Z`, and the arm is a property of
+the CONTACT, not of the candidate:
+
+*Arm A (`d_Z ≠ 0.0`).* The ray meets each plane `z = const` exactly once, so the
+piece parameter determines the hit:
+
+```
+q(t) = (z(t) − P_Z) / d_Z
+w(t) = P_X + d_X · q(t)
+F(t) = r(t)·r(t) − (w(t)·w(t) + x·x)
+g    = q(t*) at a root t* of F
+```
+
+*Arm B (`d_Z == 0.0`).* The ray is horizontal, `|d_X|` is exactly `1.0`, and
+`1/d_X = d_X`. The root is on height alone and the ray parameter comes from the
+radius:
+
+```
+F(t) = z(t) − P_Z
+D    = r(t*)·r(t*) − x·x        D < 0.0 → no hit
+u    = sqrt(D)
+g ∈ { d_X·(u − P_X),  d_X·(−u − P_X) }
+```
+
+**A `Line` candidate takes a closed form — it never iterates.** Write
+`r₀ = a_x`, `z₀ = a_z`, `dr = b_x − a_x`, `dz = b_z − a_z`.
+
+- When the piece is the CONTACT's piece (`i = i_c`), the hit is §5's cone form
+  verbatim: `g = seat_g(("cone", r₀, dr, dz, σ), t_c, x, y)`. The contact lies on
+  this piece, so §5's derivation — a ray along the cone's own normal at chart
+  parameter `t_c` — applies with no change, and a `revolve` of one `Line`
+  therefore seats BIT-IDENTICALLY to the tier-1 `cone` of the same geometry. The
+  hit's local parameter is `(P_Z + g·d_Z − z₀)/dz` when `dz ≠ 0.0`, else
+  `(hypot(P_X + g·d_X, x) − r₀)/dr` when `dr ≠ 0.0`, and the candidate is
+  dropped when neither holds. The span test is where the two tiers part: §5's
+  `cone` is UNBOUNDED in `v`, so at a contact on the last `v` of the face it
+  answers as if the cone continued, and tier 2 drops that corner instead.
+- Otherwise, in arm A, `F` is a quadratic in `t`:
+
+  ```
+  q₀ = (z₀ − P_Z)/d_Z      q₁ = dz/d_Z
+  w₀ = P_X + d_X·q₀        w₁ = d_X·q₁
+  A₂ = dr·dr − w₁·w₁
+  A₁ = 2.0·(r₀·dr − w₀·w₁)
+  A₀ = r₀·r₀ − w₀·w₀ − x·x
+  ```
+
+  and its roots come from the cancellation-stable pair of §3.7.1 in the order
+  `q/A₂` then `A₀/q`. Each root inside `[a, b]` gives `g = q₀ + q₁·t`.
+- Otherwise, in arm B, `dz == 0.0` yields no candidate — a horizontal `Line`
+  revolves to a flat annulus that CONTAINS the horizontal ray, and a segment of
+  hits has no first hit. A non-zero `dz` gives `t = (P_Z − z₀)/dz`, and arm B's
+  radius step gives `g` when `t` is inside `[a, b]`.
+
+**A smooth candidate takes a fixed-count bisection.** An `Arc`, a `QuadBez` and
+a `Cubic` revolve to a surface whose ray intersection has no stable closed form,
+so the roots of `F` over `[a, b]` come from BISECTION. The bracket first SPLITS
+into `K = 16` equal sub-brackets in the piece parameter, and each sub-bracket
+with a sign change yields one root:
+
+```
+prev ← F(a)
+for j = 0 .. K−1:
+    lo ← a + (b − a)·j/K ;  hi ← a + (b − a)·(j+1)/K
+    f_lo ← prev ;  f_hi ← F(hi) ;  prev ← f_hi
+    f_lo == 0.0 → root lo, next j
+    f_hi == 0.0 → root hi, next j
+    (f_lo < 0.0) == (f_hi < 0.0) → no root here, next j
+    repeat N = 64 times, with no early exit and no epsilon:
+        mid ← (lo + hi) · 0.5
+        f_m ← F(mid)
+        if (f_m < 0.0) == (f_lo < 0.0) then lo, f_lo ← mid, f_m  else hi ← mid
+    root ← (lo + hi) · 0.5
+```
+
+The SPLIT is part of the law, not an optimization. The gate makes the meridian
+convex-monotone, but the ray sweeps a HYPERBOLOID about the axis, and a
+hyperbola crosses a convex meridian TWICE. One sign test over the whole bracket
+then reads a pair of roots as none, and the corner drops with a real hit under
+it — measured on the `revolve_seat_probe` vase, where it lost 1.5e-4 of inset.
+Splitting first separates the pair.
+
+`N = 64` is a spec constant, not a tolerance. Each sub-bracket halves 64 times,
+so a returned parameter sits within `(b − a)·2⁻⁶⁴/K` of its root — a statable
+bound, a pure function of the source, and independent of any tessellation
+resolution. That is the whole of what separates this from the numeric geodesic
+§A0.9 refused: an adaptive solver picks its step count from the data and returns
+a function of its own tolerance, and a fixed-count bisection with a fixed
+arithmetic order returns a function of the source. A front end that "improves"
+the solve diverges the wire.
+
+`F` is the arm's residual above, evaluated through `piece_point`. Every root is
+inside `[a, b]` by construction, so the sign test IS the validity test.
+
+**Selection.** `g` for one corner is the valid candidate with the SMALLEST ray
+parameter. The scan runs candidates in piece order and, inside a piece, in the
+root order above, and it keeps the earlier value on a tie — so a hit on a shared
+piece boundary resolves to the lower piece index. Smallest-`g` is
+order-independent, so the iteration order is not normative; the candidate set,
+the arm selection, the bisection constants and the tie rule are. A corner with
+no valid candidate is DROPPED (§5's W2). When every corner is dropped, or the
+gate declines, the inset is `0` and the body seats origin-at-frame.
 
 ---
 

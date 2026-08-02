@@ -5901,6 +5901,137 @@ saddle = shape {
        f"radius={math.sqrt(px * px + py * py)!r}")
 
 
+def test_seat_inset_tier2():
+    """The seat inset on a TIER-2 `revolve` host (opsem §5.4).
+
+    Every number here is pinned by BITS in `rust/aitna-core/src/seat.rs`
+    (`tier2_*`), so one divergence reddens both suites."""
+    from . import chart as _C
+    from . import curve as _CU
+
+    # ---- the descriptors, one per candidate piece kind -------------------
+    LINE = [G.Line((0.5, 0.0, 0.0), (0.34, 0.0, 0.9))]
+    FRUSTUM = ("revolve", LINE, 1.0, 0.0, 1.0)
+    CONE = ("cone", 0.5, -0.16, 0.9, 1.0)
+    # a meridian ARC centred ON the axis IS a sphere, so the tier-1 closed form
+    # is an INDEPENDENT answer for the bisection to hit.
+    ARC = [G.Arc((0.0, 0.0, 0.0), 1.3, 1.4, 0.2, (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))]
+    DOME = ("revolve", ARC, 1.0, 0.0, 1.0)
+    SPHERE = ("sphere", 1.3, 1.0)
+    BULGE = ("revolve", [G.Cubic((0.40, 0.0, 0.0), (0.10, 0.0, 0.9),
+                                 (-0.18, 0.0, 0.0), (0.0, 0.0, 0.0),
+                                 (0.32, 0.0, 0.9))], 1.0, 0.0, 1.0)
+
+    # A LINE candidate carrying the contact takes §5's cone form VERBATIM, so a
+    # revolve of one Line seats BIT-IDENTICALLY to the tier-1 cone.
+    same = all(_C.seat_inset(FRUSTUM, v, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0)
+               == _C.seat_inset(CONE, v, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0)
+               for v in (0.25, 0.5, 0.75))
+    ok("tier 2: a one-Line meridian reduces to the tier-1 cone BIT-for-bit", same,
+       repr([_C.seat_inset(FRUSTUM, v, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0)
+             for v in (0.25, 0.5, 0.75)]))
+    ok("tier 2: the frustum inset at v=0.5",
+       _C.seat_inset(FRUSTUM, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0)
+       == 0.012995881249421078)
+
+    # An ARC candidate bisects, and the sphere closed form says what it must
+    # reach. The bound is 2⁻⁶⁴ × the window; the measured gap is the float floor.
+    worst = max(abs(_C.seat_inset(DOME, v, 0.1, 0.15, 1.0, 0.0, 0.0, 1.0)
+                    - _C.seat_inset(SPHERE, v, 0.1, 0.15, 1.0, 0.0, 0.0, 1.0))
+                for v in (0.3, 0.5, 0.7))
+    ok("tier 2: an Arc meridian on the axis meets the tier-1 SPHERE form",
+       worst < 1e-15, f"worst |Δ| = {worst!r}")
+
+    # A CUBIC candidate. The value does not move when the constants are raised
+    # far past the spec's (measured at 200 steps / 256 splits), so N = 64 with 16
+    # splits is converged, not a tuning knob.
+    ok("tier 2: a Cubic meridian bisects to its pinned inset",
+       _C.seat_inset(BULGE, 0.5, 0.08, 0.12, 1.0, 0.0, 0.0, 1.0)
+       == 0.01134943463054318)
+
+    # ---- the gate --------------------------------------------------------
+    NONMONO = ("revolve", [G.Cubic((0.40, 0.0, 0.0), (0.30, 0.0, 0.9),
+                                   (-0.60, 0.0, 0.0), (0.0, 0.0, 0.0),
+                                   (0.40, 0.0, 0.9))], 1.0, 0.0, 1.0)
+    ok("tier 2: a window whose radius turns around DECLINES to §E",
+       _C.seat_inset(NONMONO, 0.5, 0.2, 0.2, 1.0, 0.0, 0.0, 1.0) == 0.0
+       and _C.seat_inset(NONMONO, 0.5, 0.05, 0.05, 1.0, 0.0, 0.0, 1.0)
+       == 0.004578673309843528)
+    KINK = ("revolve", [G.Line((0.5, 0.0, 0.0), (0.4, 0.0, 0.5)),
+                        G.Line((0.4, 0.0, 0.5), (0.36, 0.0, 1.0)),
+                        G.Line((0.36, 0.0, 1.0), (0.2, 0.0, 1.5))],
+            1.0, 0.0, 1.0)
+    ok("tier 2: MONOTONE but not CONVEX declines — two junctions turning apart",
+       _C.seat_inset(KINK, 0.5, 0.4, 0.6, 1.0, 0.0, 0.0, 1.0) == 0.0
+       and _C.seat_inset(KINK, 0.5, 0.02, 0.03, 1.0, 0.0, 0.0, 1.0)
+       == 0.0005291730483643487)
+    ok("tier 2: W2 — a face far wider than the host drops every corner",
+       _C.seat_inset(FRUSTUM, 0.5, 5.0, 0.2, 1.0, 0.0, 0.0, 1.0) == 0.0)
+
+    # ---- the descriptor's two maps ---------------------------------------
+    ok("tier 2: a restriction re-windows by EXACT parameter",
+       _C.seat_inset(("revolve", LINE, 1.0, 0.25, 0.75), 0.5,
+                     0.1, 0.2, 1.0, 0.0, 0.0, 1.0)
+       == _C.seat_inset(FRUSTUM, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0))
+    ok("tier 2: the descriptor scales — `g` is homogeneous of degree 1",
+       _C.seat_inset(_C.seat_scaled(FRUSTUM, 2.0), 0.5, 0.2, 0.4,
+                     1.0, 0.0, 0.0, 1.0)
+       == 2.0 * _C.seat_inset(FRUSTUM, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0))
+
+    # ---- the axial-plane gate at MINT time --------------------------------
+    class _Stub:
+        def __init__(self, got):
+            self.got = got
+
+        def _geo_path_pieces(self, prof):
+            return self.got
+
+    def mint(pieces):
+        return _C._revolve_seat(_Stub((pieces, G.Mat4())), None, 1.0)
+
+    ok("tier 2 gate: a meridian in the +x half of the xz plane MINTS",
+       mint(LINE) == FRUSTUM)
+    ok("tier 2 gate: a profile off the xz plane declines — Φ would bend a Line "
+       "into a hyperbola",
+       mint([G.Line((0.5, 0.001, 0.0), (0.34, 0.001, 0.9))]) is None)
+    ok("tier 2 gate: a profile that crosses the axis declines — Φ folds it",
+       mint([G.Line((-0.1, 0.0, 0.0), (0.4, 0.0, 0.9))]) is None)
+    ok("tier 2 gate: the test is EXACT — a coefficient y of -0.0 still passes",
+       mint([G.Line((0.5, -0.0, 0.0), (0.34, -0.0, 0.9))]) is not None)
+
+    # ---- end to end: the corpus fixture -----------------------------------
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    path = os.path.join(here, "eval", "programs", "revolve_seat_probe.aitna")
+    prog = parse(open(path).read())
+    sd = [n for n in prog if isinstance(n, A.ShapeDef)][-1]
+    seen = []
+    real = _C.seat_inset
+
+    def record(*args):
+        d = real(*args)
+        seen.append((args[0][0], args[1], d))
+        return d
+
+    _C.seat_inset = record
+    try:
+        parts = dict(E.eval_shape(sd, {}, program=prog,
+                                  base_dir=os.path.dirname(path), strict=True))
+    finally:
+        _C.seat_inset = real
+    ok("tier 2 fixture: every row evaluates",
+       set(parts) >= {"wall", "vase_pad", "frustum_wall", "cone_pad"},
+       repr(sorted(parts)))
+    ok("tier 2 fixture: every seat reads a REVOLVE host",
+       seen and all(k == "revolve" for k, _v, _d in seen), repr(seen[:2]))
+    got = sorted({d for _k, _v, d in seen})
+    # 0.0 is the `facing:inward` stamp row: a flat face on a CONCAVE host insets
+    # 0 by §5. The vase row is cross-checked against a brute-force 3-D ray march
+    # on the revolved surface — 0.007405236322069613, |Δ| = 1.8e-13 — and the
+    # frustum row against the tier-1 cone.
+    ok("tier 2 fixture: the three insets are the pinned ones",
+       got == [0.0, 0.0030421754584573045, 0.007405236322069438], repr(got))
+
+
 def test_surface_port_across_instance():
     # §F.0 (seating plan): a port that names a FACE resolves across an instance
     # and rides its pose. Two gaps closed 2026-08-01: (1) `_pose_anchor_value`
@@ -6020,6 +6151,7 @@ def main():
     test_parser()
     test_stamp_by_port()
     test_seat_inset()
+    test_seat_inset_tier2()
     test_surface_port_across_instance()
     test_region_port_transport_across_instance()
     test_relief_fp_relation()

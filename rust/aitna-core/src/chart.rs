@@ -656,7 +656,7 @@ fn subrange(parent: Chart, u0: f64, u1: f64, v0: f64, v1: f64) -> Chart {
     let domain_u = restrict(parent.domain_u, u0, u1);
     let domain_v = restrict(parent.domain_v, v0, v1);
     let flat = parent.flat;
-    let seat = parent.seat.map(|h| h.restricted_v(v0, v1));
+    let seat = parent.seat.clone().map(|h| h.restricted_v(v0, v1));
     let inner = parent;
     let sample_fn: SampleFn = Box::new(move |u, v| {
         inner.sample(u0 + (u1 - u0) * u, v0 + (v1 - v0) * v)
@@ -697,7 +697,7 @@ fn side(parent: Chart, which: &str) -> Chart {
     // `.back` is the far side of a sheet. A PLANE seats the same from either
     // side (`g ≡ 0`); on a curved host the far side is inside the material and
     // is not a mountable analytic surface, so the descriptor drops (§E).
-    let seat = match parent.seat {
+    let seat = match &parent.seat {
         Some(crate::seat::SeatHost::Plane) => Some(crate::seat::SeatHost::Plane),
         _ => None,
     };
@@ -1011,6 +1011,54 @@ fn meridian_exact(prof: &Geo) -> Option<(f64, (f64, f64), (f64, f64))> {
         return None; // the profile crosses the axis — Φ folds
     }
     Some((curve::path_length(Some((pieces, mat))).unwrap_or(0.0), rng, zr))
+}
+
+/// The stored coefficients of one piece — what the axial-plane gate tests.
+fn seat_piece_coeffs(pc: &crate::geo::Piece) -> Vec<V3> {
+    use crate::geo::Piece;
+    match *pc {
+        Piece::Line { a, b } => vec![a, b],
+        Piece::Arc { center, u, v, .. } => vec![center, u, v],
+        Piece::QuadBez { p0, p1, p2 } => vec![p0, p1, p2],
+        Piece::Cubic { c0, c1, c2, c3, end } => vec![c0, c1, c2, c3, end],
+    }
+}
+
+/// `_revolve_seat` (`chart.py`): the TIER-2 host descriptor of a `revolve`
+/// profile (opsem §5.4), or `None`.
+///
+/// THE AXIAL-PLANE GATE. `Φ(x, y, z) = (hypot(x, y), z)` maps any profile to a
+/// meridian, but it is not kind-preserving: a Line off the axial plane maps to
+/// a HYPERBOLA in (r, z) and a Cubic maps worse. Inside the +x half of the xz
+/// plane `Φ` is the identity on x — `r = x`, `z = z`, no arithmetic — so the
+/// baked pieces ARE the meridian pieces and every kind survives.
+///
+/// The test is EXACT: every stored coefficient carries a `y` of exactly 0.0,
+/// and every piece's exact x range stays ≥ 0. A profile in another axial
+/// half-plane meets the same geometry through a rotation, but no float test of
+/// that rotation is exact, so tier 2 declines it — silently, to §E.
+fn revolve_seat(prof: Option<&Geo>, sigma: f64) -> Option<crate::seat::SeatHost> {
+    let (pieces, mat, _s) = curve::exact_read(geo_path_pieces(prof?))?;
+    let pieces = curve::transform_pieces(&pieces, &mat)?;
+    if pieces.is_empty() {
+        return None;
+    }
+    for pc in pieces.iter() {
+        for c in seat_piece_coeffs(pc) {
+            if c[1] != 0.0 {
+                return None;
+            }
+        }
+        if curve::piece_linear_range(pc, [1.0, 0.0, 0.0], 0.0).0 < 0.0 {
+            return None;
+        }
+    }
+    Some(crate::seat::SeatHost::Revolve {
+        pieces,
+        sigma,
+        v0: 0.0,
+        v1: 1.0,
+    })
 }
 
 /// `_profile_width` (`chart.py:633`): the chord width of a sweep profile — the
@@ -1502,6 +1550,7 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
         "a curved/slanted meridian develops non-rectangularly — use `spread`".into();
     ch.domain_u = du;
     ch.domain_v = dv;
+    ch.seat = revolve_seat(profile, flip);
     ch
 }
 

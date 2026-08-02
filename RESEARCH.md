@@ -1674,3 +1674,56 @@ different version of this same cross-statement corruption — write every prim
 call parenthesized (`cyl(radius:…, height:…)`) to stay on the post-freeze
 parser and sidestep both. Worth a dedicated parser bisection; not attempted
 here.
+
+## A seat ray on a surface of revolution crosses a CONVEX meridian twice
+
+Found 2026-08-02 building the seat inset's tier 2 (opsem §5.4). The scheme casts
+a ray from a corner of the seating face along `−n̂` and finds where it meets the
+host, by bisection on the meridian piece's own parameter. The gate ahead of it
+makes the window convex-monotone, which reads like a guarantee of ONE root — and
+that reasoning is wrong. The ray is a 3-D line, not a line in the meridian
+half-plane: revolved about the axis it sweeps a HYPERBOLOID, and a hyperbola
+meets a convex meridian TWICE. A single sign test over the whole bracket then
+sees the same sign at both ends and reports NO HIT, so the corner drops as if it
+overhung the host.
+
+The failure is silent and it is not small. On `revolve_seat_probe`'s vase two of
+the four corners dropped, and the inset came out 1.5e-4 low — a wrong seat that
+no test would have called wrong, because both numbers look plausible. What
+caught it was an independent brute-force ray march on the revolved surface, not
+a review of the derivation.
+
+The fix is in the spec, not only in the code: the bracket SPLITS into `K = 16`
+equal sub-brackets before any bisection, and every sub-bracket with a sign
+change yields a root. `K` is normative for the same reason `N = 64` is — two
+front ends must pick the same roots.
+
+## The exact axial-plane gate costs the `arc` profile, and that is not a bug
+
+Same slice. Tier 2 needs the profile's pieces to BE the meridian, which holds
+only where the profile lies in one axial half-plane: `Φ(x, y, z) =
+(hypot(x, y), z)` takes a `Line` off that plane to a HYPERBOLA in `(r, z)`, and
+no piece kind holds one. The gate has to be exact (no epsilon), so it accepts
+only the `+x` half of the `xz` plane, where `r = x` with no arithmetic at all.
+
+That is not the narrow case it looks like. The cheatsheet already teaches a
+revolve profile as "a path of `(radius, 0, height)` points in the XZ plane", and
+all 4 `revolve` shell charts in the 292-file corpus pass the gate exactly. The
+spelling it DOES cost is `arc((cx,cy,cz), radius, a0, a1) |> rotx(pi/2)`: a Path
+prim is born in the XY plane, and `cos(pi/2)` is `6.1e-17`, not `0`, so the
+rotated coefficients miss the gate and the host declines to §E. A profile that
+"is obviously planar" is not exactly planar, and an exact gate is allowed to say
+so.
+
+## `cargo build -p aitna-core` without `--features serde` does not compile
+
+Measured 2026-08-02 at commit `287341c`, and it PREDATES that commit — nothing
+in the seating work touched it. `rigmath.rs` gained `Joint::path_pieces:
+Option<Vec<crate::geo::Piece>>` and a `crate::curve::sample_pieces` call with
+wire 3.0 (`4b5cff9`), but `geo` and `curve` are `#[cfg(feature = "serde")]`
+while `rigmath` is not. The lean build therefore fails on two `E0433`s. Nothing
+catches it: `cargo test` unifies the feature in through the self dev-dependency,
+so every suite is green. The Cargo.toml comment still claims the default build
+"proves the front end stands alone" — it does not, today. Fixing it means
+gating the field and its readers, which is a change to a public struct; left
+alone here deliberately, and recorded so the next reader does not re-measure it.

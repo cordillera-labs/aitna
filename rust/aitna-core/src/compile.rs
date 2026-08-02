@@ -6803,7 +6803,7 @@ fn harvest_comb_level(
             port,
             idx,
             contact: seat_ctx.as_ref().and_then(|c| c.contacts.get(idx).copied()),
-            host: seat_ctx.as_ref().and_then(|c| c.seat),
+            host: seat_ctx.as_ref().and_then(|c| c.seat.clone()),
         });
         out.push(harvest_copy(
             st_name,
