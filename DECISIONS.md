@@ -1759,3 +1759,37 @@ realized geometry is identical, not merely close.
 **Survey and phases:**
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
 (D4 done; D5 and D6 stay open there).
+
+## D5's knob: `--quality`/`--tess-scale`, realizer-only by construction (2026-08-02)
+
+**Pointer.** The profile design, the CLI surface, the byte-identity proof and
+the invariance proof (IR fixed, mesh vertex counts moving) are in the plan,
+phase D5. This entry owns the one call the plan states but does not argue: WHY
+the profile stops at `realize.py`'s boundary instead of reaching `chart.py`.
+
+**Ratified (by construction of D1–D4).** A resolution profile is sound
+EXACTLY when nothing denotation-coupled can read it — that was the whole
+argument for building the exact-curve pieces (D2), the exact extents (D3) and
+the pieces-only wire (D4) BEFORE this phase, rather than bolting a resolution
+parameter onto the sampled-polyline world directly. D5 collects on that: the
+profile lives as one module-global in `realize.py`
+(`Quality`/`set_quality`/`_QUALITY`), and every consumer that reads it —
+`_cyl_seg`/`_sph_seg`/`_mesh_pts` — is realizer code with no path back to a
+value, a chart, the checker, or the wire. `evaluator.py::_faces_count`/
+`_edges_count` are the one place the boundary needed active defence, not just
+absence: they realize a solid to size a `Group`, which makes them a
+denotation read routed through the realizer. `realize.canonical_quality()`
+pins them to "standard" for the call's duration.
+
+**Why three profiles plus a multiplier, not just a multiplier.** A bare
+`--tess-scale 1.7` answers "how much," never "for what" — a preview render and
+a hero shot want different points on the curve, not just different distances
+along it, and naming the two endpoints the way `preview`/`fine` do is what a
+render pipeline actually calls for. The multiplier stays as the escape hatch
+for the case a named profile does not cover, layered on top rather than
+replacing the named set.
+
+**Survey and phases:**
+[agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
+(D5 DONE-with-residue: the chart interior sampler stays fixed, narrowed in
+`TECH_DEBT.md` rather than closed; D6 DONE; riders 1, 4, 5 stay open).

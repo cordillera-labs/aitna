@@ -3677,7 +3677,11 @@ class Env:
         from . import realize as R
         import bmesh, bpy
         from mathutils import Vector
-        obj = R.realize(fn.child, G.Mat4())
+        # DENOTATION read (a Group's length) despite going through the realizer —
+        # pin the topology at "standard" regardless of the active render quality
+        # (realize.py::canonical_quality); see its docstring.
+        with R.canonical_quality():
+            obj = R.realize(fn.child, G.Mat4())
         if obj is None:
             return 0
         sb = bmesh.new(); sb.from_mesh(obj.data); sb.normal_update()
@@ -3697,8 +3701,10 @@ class Env:
         realize; only `map (edges …)` pays the bmesh cost, and only in Blender). The
         connectivity assembly is the realizer's, kept as one source of truth."""
         from . import realize as R
-        return len(R._edges_paths(G.Edges(en.child, by=en.by, vec=en.vec,
-                                          other=en.other), G.Mat4()))
+        # same DENOTATION pin as `_faces_count` — see its comment.
+        with R.canonical_quality():
+            return len(R._edges_paths(G.Edges(en.child, by=en.by, vec=en.vec,
+                                              other=en.other), G.Mat4()))
 
     def _map_over(self, elems, closure) -> "G.Group":
         """Apply `closure` to each element, binding the sole param to the VALUE (not an

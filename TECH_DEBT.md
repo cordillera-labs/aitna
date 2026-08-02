@@ -1197,8 +1197,32 @@ it, and the approximation improves monotonically with resolution. That is the
 right way round — the reverse (an exact sampler over an inexact extent) has no
 convergence story at all.
 
-**Exit:** phase D5. When the realizer takes its resolution as a parameter and
-the shared sampler becomes its product, the interior samplers read the same
-exact pieces and the residual goes to zero. Until then, do not "fix" one of
-these samplers in isolation: the pair has to move together or mounted parts
-leave the surface.
+**Narrowed 2026-08-02, phase D5.** D5 gave `realize.py` a resolution profile
+(`Quality`, `set_quality`, `agent-plans/2026-08-01-resolution-invariant-denotation.md`)
+that scales the MESH the realizer builds — a swept tube or a revolve shell now
+has more or fewer facets at `--quality fine` / `preview`. The chart's INTERIOR
+SAMPLER (`rail_at`, `sec_at`, `mer_at` in `chart.py`, and `_HOST_SEG`'s sagitta
+sink for mark seating) did NOT move: it stays a DENOTATION read — a mounted
+part's pose — and the hard rule this phase drew a line around is that nothing
+denotation-coupled reads the profile. `_HOST_SEG`'s sagitta sink is a mark
+SEATING decision (rider 4, still open), not a plumbing rename, so this phase
+left it untouched by design.
+
+One consequence worth stating plainly: before D5, the chart's approximation and
+the realizer's mesh read the SAME fixed constants (48/24/8/10), so a mounted
+part's computed pose and the mesh under it were built from the identical
+polygon. D5 breaks that coincidence at any non-"standard" profile — the pose is
+still the pre-D5 approximation, the mesh under it can now be finer or coarser.
+This is not a regression: both the pose and the mesh remain within the SAME
+sagitta band of the exact curve TECH_DEBT already priced in, because a finer
+mesh only moves CLOSER to the exact curve the pose already approximates. But it
+means raising `--quality` no longer tightens a mounted part's fit the way the
+original "exit" story below assumed — the two would have to read one shared
+resolution for that, and sharing it is exactly the change ruled out of reach in
+D5 for the denotation side.
+
+**Exit, restated:** rider 4 (`_HOST_SEG`'s sagitta sink — exact-surface seat vs
+declared-facet seat) has to land FIRST, on its own terms as a mark-seating
+decision, before the chart interior sampler can safely read a variable
+resolution. Do not "fix" one of these samplers in isolation before then: the
+pair has to move together or mounted parts leave the surface.

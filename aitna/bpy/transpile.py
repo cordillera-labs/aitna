@@ -1,6 +1,7 @@
 """Driver: transpile + render an Aitna file by shelling out to Blender.
 
     python -m aitna.bpy.transpile FILE.aitna [OUT] [--anim [param]] [--frames N] [--res N]
+        [--quality preview|standard|fine] [--tess-scale F]
     python -m aitna.bpy.transpile --all [DIR]      # render every *.aitna in DIR
 
 Runs `blender -b -P render.py -- …`. OUT defaults to renders/<name>.png (or .gif
@@ -19,13 +20,15 @@ OUT_DIR = os.path.join(HERE, "renders")
 BLENDER = os.environ.get("BLENDER", "blender")
 
 
-def render(src, out, anim=None, anim_flag=False, frames=24, res=720, geo="standard"):
+def render(src, out, anim=None, anim_flag=False, frames=24, res=720, geo="standard",
+           quality="standard", tess_scale=1.0):
     cmd = [BLENDER, "-b", "-P", RENDER, "--", src, out]
     if anim_flag:
         cmd.append("--anim")
         if anim:
             cmd.append(anim)
-    cmd += ["--geo-check", geo, "--frames", str(frames), "--res", str(res)]
+    cmd += ["--geo-check", geo, "--frames", str(frames), "--res", str(res),
+            "--quality", quality, "--tess-scale", str(tess_scale)]
     r = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                        text=True)
     tail = [ln for ln in r.stdout.splitlines()
@@ -55,6 +58,7 @@ def main(argv):
     anim = None
     frames, res = 24, 720
     geo = "standard"
+    quality, tess_scale = "standard", 1.0
     i = 1
     out = None
     while i < len(argv):
@@ -68,13 +72,17 @@ def main(argv):
             frames = int(argv[i + 1]); i += 1
         elif a == "--res":
             res = int(argv[i + 1]); i += 1
+        elif a == "--quality":         # mesh tessellation profile — realizer-only,
+            quality = argv[i + 1]; i += 1       # see aitna/bpy/realize.py:set_quality
+        elif a == "--tess-scale":      # escape-hatch multiplier layered on --quality
+            tess_scale = float(argv[i + 1]); i += 1
         elif not a.startswith("--"):
             out = a
         i += 1
     if out is None:
         base = os.path.basename(src)[:-6]
         out = os.path.join(OUT_DIR, base + (".gif" if anim_flag else ".png"))
-    ok = render(src, out, anim, anim_flag, frames, res, geo)
+    ok = render(src, out, anim, anim_flag, frames, res, geo, quality, tess_scale)
     return 0 if ok else 1
 
 

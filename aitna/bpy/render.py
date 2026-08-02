@@ -42,10 +42,12 @@ def _args():
     argv = argv[argv.index("--") + 1:] if "--" in argv else []
     if len(argv) < 2:
         print("usage: blender -b -P render.py -- FILE.aitna OUT[.png|.gif] "
-              "[--anim [param]] [--static] [--frames N] [--res N]")
+              "[--anim [param]] [--static] [--frames N] [--res N] "
+              "[--quality preview|standard|fine] [--tess-scale F]")
         sys.exit(2)
     opts = {"file": argv[0], "out": argv[1], "anim": None, "anim_flag": False,
-            "static": False, "frames": 24, "res": 720, "geo": "standard"}
+            "static": False, "frames": 24, "res": 720, "geo": "standard",
+            "quality": "standard", "tess_scale": 1.0}
     i = 2
     while i < len(argv):
         a = argv[i]
@@ -62,7 +64,11 @@ def _args():
             opts["frames"] = int(argv[i + 1]); i += 1
         elif a == "--res":
             opts["res"] = int(argv[i + 1]); i += 1
-        i += 1
+        elif a == "--quality":         # MESH tessellation profile — a realizer knob
+            opts["quality"] = argv[i + 1]; i += 1       # only; DECISIONS.md, "The
+        elif a == "--tess-scale":      # language denotes the EXACT curve". Geometry,
+            opts["tess_scale"] = float(argv[i + 1]); i += 1  # placement and the wire
+        i += 1                                          # never move with this flag.
     return opts
 
 
@@ -2096,6 +2102,7 @@ def relation_advisories(sd, objs, intensive=False, analysis=None):
 def main():
     global BASE_DIR, PROGRAM, MAIN_SHAPE
     o = _args()
+    R.set_quality(o["quality"], o["tess_scale"])
     BASE_DIR = os.path.dirname(os.path.abspath(o["file"]))
     MAIN_SHAPE = os.path.splitext(os.path.basename(o["file"]))[0]
     src = open(o["file"]).read()

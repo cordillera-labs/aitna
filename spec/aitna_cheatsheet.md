@@ -1799,3 +1799,14 @@ so it's reproducible — no stateful RNG. Pair with `map(count:n) of { i: index 
 per-copy variation: `cube(rand(0.1, 0.25, hash(i, 2))) |> move((rand(-0.5, 0.5, hash(i, 0)), …))`.
 The `seed` you feed is a DISCRETE build knob (it picks an arrangement at build),
 NOT an animatable channel.
+
+**Mesh quality is a RENDER flag, not source.** `blender -P render.py -- FILE OUT
+--quality preview|standard|fine [--tess-scale F]` (and `transpile.py`'s
+passthrough) picks how densely the Blender backend TESSELLATES a curved
+surface for meshing. It cannot change geometry: a Path value means its exact
+pieces (line/arc/cubic), and `--quality` only scales how many mesh facets the
+realizer samples them into. Placement, extents, `@ t`, and the wire read the
+pieces directly and never see this flag — the same asset at `preview` and
+`fine` compiles to byte-identical IR; only the mesh vertex count moves. There
+is no source-level spelling for this — it is not a shape param, and no
+`.aitna` construct reads it.

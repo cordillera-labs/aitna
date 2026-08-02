@@ -3,6 +3,7 @@ bpy/bmesh/mathutils).  Each Geo realizes to a single mesh object with its world
 transform baked into the vertices, so boolean modifiers compose in shared space.
 """
 import math
+import contextlib
 import bpy
 import bmesh
 import mathutils
@@ -10,9 +11,102 @@ from mathutils import Matrix, Vector, Quaternion
 
 from . import geo as G
 from .. import rigmath as _rigmath
+from . import curve as _curve
 
 _CYL_SEG = 48
 _SPH_SEG = 32
+
+
+# --------------------------------------------------------------------------- #
+#  resolution profile — REALIZER-ONLY (DECISIONS.md, "The language denotes    #
+#  the EXACT curve — sampling is a realizer act"). Nothing upstream of this   #
+#  module reads it: the checker, evaluator VALUES, charts, IR and the wire    #
+#  stay fixed at the D2/D4 canonical constants regardless of this setting.    #
+#  `mult == 1.0` (the default, "standard") reproduces every constant below    #
+#  EXACTLY — `round(48 * 1.0) == 48` — so a caller that never calls           #
+#  `set_quality` gets today's mesh, bit-for-bit.                              #
+# --------------------------------------------------------------------------- #
+class Quality:
+    """A named tessellation multiplier. `mult` scales a facet/segment COUNT for
+    meshing only; it never touches a value, a chart extent, or a wire field."""
+    __slots__ = ("name", "mult")
+
+    def __init__(self, name, mult):
+        self.name = name
+        self.mult = mult
+
+
+PROFILES = {
+    "preview": Quality("preview", 0.5),
+    "standard": Quality("standard", 1.0),   # today's constants, exactly
+    "fine": Quality("fine", 2.0),
+}
+
+_QUALITY = PROFILES["standard"]
+
+
+@contextlib.contextmanager
+def canonical_quality():
+    """Force the "standard" profile for the DURATION of the `with` block, then
+    restore whatever was active. `map (faces s)` / `map (edges s)` count a
+    realized solid's topology to size a Group — a DENOTATION read, even though
+    it goes through this realizer module to do it (`evaluator.py::_faces_count`,
+    `_edges_count`). Counting at the active render quality would make a Group's
+    LENGTH a function of a mesh-only knob, which the resolution-invariant
+    denotation decision (DECISIONS.md) rules out. Those two call sites use this
+    so the count stays pinned at today's constants regardless of `--quality`."""
+    global _QUALITY
+    saved = _QUALITY
+    _QUALITY = PROFILES["standard"]
+    try:
+        yield
+    finally:
+        _QUALITY = saved
+
+
+def set_quality(name="standard", tess_scale=1.0):
+    """Set the ACTIVE resolution profile for every realize.py call that follows,
+    until the next call. `name` selects a published profile; `tess_scale` is an
+    escape-hatch multiplier layered on top of it (1.0 = no change). The default
+    call — no args — restores `mult == 1.0`, today's mesh."""
+    global _QUALITY
+    if name not in PROFILES:
+        raise ValueError(f"unknown quality profile '{name}' "
+                          f"(known: {', '.join(sorted(PROFILES))})")
+    base = PROFILES[name]
+    _QUALITY = Quality(base.name, base.mult * tess_scale)
+
+
+def _scaled(n):
+    """A facet/segment count `n`, scaled by the active profile and floored at 3
+    (the fewest a closed ring can mesh with)."""
+    return max(3, round(n * _QUALITY.mult))
+
+
+def _cyl_seg():
+    return _scaled(_CYL_SEG)
+
+
+def _sph_seg():
+    return _scaled(_SPH_SEG)
+
+
+def _mesh_pts(path):
+    """The polyline realize.py meshes for a `G.Path` value, at the ACTIVE
+    quality profile. `path.pieces` carries the EXACT curve (DECISIONS.md); this
+    resamples it at a profile-scaled count PER PIECE — curved kinds (`Arc`,
+    `QuadBez`, `Cubic`) scale with the profile, `Line` stays at its canonical 1
+    (a straight edge gains no shape from extra colinear points). At the
+    "standard" profile every scaled count equals the canonical one, so this
+    returns the same bits `curve.sample_pieces(path.pieces)` would — measured
+    bit-equal to `path.pts` itself (plan D4). `path.pieces == []` (the
+    sweep-along-rim rail-bake hole, spec §3.7.1) falls back to `path.pts`
+    unscaled — there is no piece to rescale."""
+    if not path.pieces:
+        return path.pts
+    steps = [n if isinstance(pc, G.Line) else _scaled(n)
+             for pc, n in ((pc, _curve.canonical_steps(pc)) for pc in path.pieces)]
+    return _curve.sample_pieces(path.pieces, steps=steps)
 
 
 def _m4(mat: G.Mat4) -> Matrix:
@@ -66,7 +160,8 @@ def _bm_box(lo, hi):
     return bm
 
 
-def _bm_cone(r0, r1, h, seg=_CYL_SEG):
+def _bm_cone(r0, r1, h, seg=None):
+    seg = _cyl_seg() if seg is None else seg
     bm = bmesh.new()
     bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg,
                           radius1=r0, radius2=r1, depth=h)
@@ -74,13 +169,15 @@ def _bm_cone(r0, r1, h, seg=_CYL_SEG):
 
 
 def _bm_sphere(r):
+    s = _sph_seg()
     bm = bmesh.new()
-    bmesh.ops.create_uvsphere(bm, u_segments=_SPH_SEG, v_segments=_SPH_SEG // 2,
+    bmesh.ops.create_uvsphere(bm, u_segments=s, v_segments=max(2, s // 2),
                               radius=r)
     return bm
 
 
-def _bm_disc(r, seg=_CYL_SEG):
+def _bm_disc(r, seg=None):
+    seg = _cyl_seg() if seg is None else seg
     bm = bmesh.new()
     bmesh.ops.create_circle(bm, cap_ends=True, segments=seg, radius=r)
     return bm
@@ -115,7 +212,8 @@ def _bm_polygon(pts):
     return bm
 
 
-def _bm_annulus(inner, outer, seg=_CYL_SEG):
+def _bm_annulus(inner, outer, seg=None):
+    seg = _cyl_seg() if seg is None else seg
     bm = bmesh.new()
     inner_v, outer_v = [], []
     for k in range(seg):
@@ -130,7 +228,8 @@ def _bm_annulus(inner, outer, seg=_CYL_SEG):
     return bm
 
 
-def _bm_sector(r, a0, a1, seg=_CYL_SEG):
+def _bm_sector(r, a0, a1, seg=None):
+    seg = _cyl_seg() if seg is None else seg
     bm = bmesh.new()
     span = a1 - a0
     n = max(2, int(seg * abs(span) / (2 * math.pi)) + 1)
@@ -254,7 +353,7 @@ def _extrude_wall(prof_geo, height, mat):
     base, pmat = _unwrap_xf(prof_geo)
     if type(base).__name__ != "Path" or len(base.pts) < 2:
         return None
-    pts = [pmat.xform_point(p) for p in base.pts]
+    pts = [pmat.xform_point(p) for p in _mesh_pts(base)]
     bm = bmesh.new()
     bot = [bm.verts.new(p) for p in pts]
     top = [bm.verts.new((p[0], p[1], p[2] + height)) for p in pts]
@@ -307,7 +406,7 @@ def _profile_section(prof_geo):
         # a Path PROFILE (an outline) → a Surface, NEVER a solid: no end caps. An open
         # path gives a ribbon/wall; a closed outline (circle/rect) gives a tube SHELL.
         # (The filled sibling `disc`/`quad` is a Surface region → capped Solid below.)
-        pts = [mat.xform_point(p) for p in base.pts]
+        pts = [mat.xform_point(p) for p in _mesh_pts(base)]
         closed = len(pts) > 2 and (Vector(pts[0]) - Vector(pts[-1])).length < 1e-6
         if closed:
             pts = pts[:-1]                    # drop the repeated closing point
@@ -346,7 +445,7 @@ def _open_profile_obj(prof_geo, mat=None):
     if isinstance(base, tuple) and len(base) == 3 and base[0] == "segment":
         pts = [full.xform_point(base[1]), full.xform_point(base[2])]
     elif base is not None and type(base).__name__ == "Path":
-        pts = [full.xform_point(p) for p in base.pts]
+        pts = [full.xform_point(p) for p in _mesh_pts(base)]
     if not pts or len(pts) < 2:
         return None
     closed = (Vector(pts[0]) - Vector(pts[-1])).length < 1e-6
@@ -778,7 +877,7 @@ def _profile_loops_3d(geo):
         bpy.data.objects.remove(obj, do_unlink=True)
     base, mat = _unwrap_xf(geo) if geo is not None else (None, G.Mat4())
     if base is not None and type(base).__name__ == "Path":
-        pts = [Vector(mat.xform_point(p)) for p in base.pts]
+        pts = [Vector(mat.xform_point(p)) for p in _mesh_pts(base)]
         if len(pts) > 2 and (pts[0] - pts[-1]).length < 1e-6:
             pts = pts[:-1]
         return [pts]
@@ -1573,7 +1672,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
                     continue
                 objs.append(_obj_from_bm(_bm_sweep(g.profile, pts), "edge_tube"))
             return _join([o for o in objs if o is not None])
-        bm = _bm_sweep(g.profile, g.rail.pts if g.rail else [])
+        bm = _bm_sweep(g.profile, _mesh_pts(g.rail) if g.rail else [])
         _bake(bm, mat)
         return _heal_sweep(_obj_from_bm(bm, "sweep"))
 
@@ -1718,7 +1817,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         mod = obj.modifiers.new("screw", "SCREW")
         mod.angle = g.angle
         mod.axis = "Z"
-        mod.steps = 48
+        mod.steps = _cyl_seg()
         mod.use_merge_vertices = True
         _apply_mod(obj, mod)
         _xform_mesh(obj, mat)

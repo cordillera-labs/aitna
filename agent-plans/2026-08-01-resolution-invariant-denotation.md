@@ -1,6 +1,6 @@
 # Resolution-invariant denotation — exact curves in the value layer, sampling in the realizer
 
-**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2, D3, D4 and D6 DONE (D3 and D4 pending the owner's golden review), D5 pending. Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. Spawned 2026-08-01 by Alex's
+**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2, D3, D4, D5 (DONE-with-residue) and D6 DONE (D3 and D4 pending the owner's golden review). Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. Spawned 2026-08-01 by Alex's
 redirect on the depth law's tier 2: *tessellation resolution is to become a
 configurable render parameter* (previews vs final renders, per-backend styles).
 A configurable resolution is only sound if the DENOTATION — values, charts,
@@ -191,8 +191,91 @@ coincidence test — is closed-form reachable.
    bake mints no pieces, so a travel joint on one takes the §E.6 fallback — the
    sampled polyline written as one `Line` per span. No corpus program reaches
    it.
-5. **The knob**: realizer resolution parameter, quality profiles, transpiler
-   flag. Realizer-only by construction after 2–4.
+5. **DONE-with-residue.** **The knob**: `realize.py` gains `Quality` (a named
+   tessellation multiplier) and `set_quality(name, tess_scale)`. Three published
+   profiles — `preview` (0.5×), `standard` (1.0×, TODAY's constants exactly),
+   `fine` (2.0×) — plus the `tess_scale` escape hatch, layered on top. The CLI
+   surface: `aitna/bpy/render.py --quality NAME --tess-scale F` (the inside-
+   Blender entry) and `aitna/bpy/transpile.py` passing both through (the
+   outside driver). Flag naming is PROVISIONAL, pending the owner — it is a
+   UX surface, conservatively implemented and revisable.
+
+   **What the profile scales, single-sourced:** `realize.py`'s own facet
+   constants (`_CYL_SEG`, `_SPH_SEG`, and every `_bm_cone`/`_bm_disc`/
+   `_bm_annulus`/`_bm_sector` default, plus `Revolve`'s SCREW `mod.steps`) via
+   `_scaled(n) = max(3, round(n * mult))`; and — new this phase — the polyline
+   the REALIZER meshes for a `G.Path` value (`_extrude_wall`, `_profile_section`,
+   `_open_profile_obj`, `_bm_sweep`'s rail, `_profile_loops_3d`), read from
+   `path.pieces` via `curve.sample_pieces` at a per-piece count scaled by the
+   profile — `Line` stays at its canonical 1 (a straight edge gains nothing from
+   extra colinear points), curved kinds (`Arc`/`QuadBez`/`Cubic`) scale. At
+   `mult == 1.0` every scaled count equals the canonical one, and D4 already
+   measured `curve.sample_pieces` at canonical counts bit-equal to `path.pts` —
+   so the default profile reproduces today's mesh exactly, by construction, not
+   by a second code path kept in sync by hand.
+
+   **One HARD-RULE landmine found and closed.** `evaluator.py::_faces_count` /
+   `_edges_count` (`map (faces s)` / `map (edges s)`) realize a solid to COUNT
+   its topology and size a `Group` — a DENOTATION read that happens to go
+   through the realizer to get it. Left alone, a `Group`'s LENGTH would become
+   a function of `--quality`. Closed with `realize.canonical_quality()`, a
+   context manager pinning `mult == 1.0` for the call's duration; both call
+   sites use it. Verified directly (not just by absence of a corpus hit): a
+   `cyl`'s face count is 50 at preview/standard/fine alike, `with` the guard in
+   place, in a probe run under Blender.
+
+   **The residue — chart interior samplers, deliberately NOT touched.** Before
+   this phase, `chart.py`'s `rail_at`/`sec_at`/`mer_at` and the realizer's own
+   mesh read the SAME fixed constants, so a mounted part's computed pose and
+   the mesh under it came from the identical polygon. This phase's hard rule —
+   nothing denotation-coupled reads the profile — keeps the chart samplers
+   fixed, so that coincidence now only holds at `--quality standard`. Narrowed
+   in `TECH_DEBT.md` ("A chart's EXTENT is exact; its interior sampler still
+   walks the polyline") rather than retired: rider 4 (`_HOST_SEG`'s sagitta
+   sink) has to land first, as its own mark-seating decision, before the two
+   samplers can safely share a resolution.
+
+   **Byte-identity proof (default output, no flag).** `--quality standard
+   --tess-scale 1.0` (today's implicit behaviour) reproduces every constant
+   exactly: `round(48 * 1.0) == 48`. Measured directly (Blender headless, no
+   flags vs explicit `--quality standard --tess-scale 1.0`), vertex count +
+   face count + a sorted-multiset SHA-256 of every vertex coordinate, on
+   `duct_elbow.aitna`, `chalice.aitna`, `guard_rail.aitna`, `travel_probe.aitna`:
+   IDENTICAL on all four. `aitna/bpy/test_geo.py`: 166/166 passed, unchanged.
+   (One corpus asset, `fastener_rail.aitna`, was found to have PRE-EXISTING
+   vertex-order/position nondeterminism across repeated builds AT THE SAME
+   quality — unrelated to this phase, not investigated further here, swapped
+   out of the proof set for `guard_rail.aitna`.)
+
+   **The invariance proof (the thread's point).** IR compiled (`ir.compile_ir`
+   → `ir.asset_to_json` → SHA-256) at `preview`/`standard`/`fine`, alongside a
+   mesh build at each, for four curve-heavy corpus assets:
+
+   | asset | category | IR hash | verts (preview/standard/fine) |
+   |---|---|---|---|
+   | `duct_elbow.aitna` | tube mount (sweep) | fixed | 256 / 496 / 976 |
+   | `chalice.aitna` | revolve | fixed | 312 / 624 / 1248 |
+   | `guard_rail.aitna` | swept rail (all-`Line` pieces) | fixed | 96 / 96 / 96 |
+   | `travel_probe.aitna` | travel rail | fixed | 8 / 8 / 8 |
+
+   The IR hash is IDENTICAL across all three profiles for all four assets — the
+   knob turns, the denotation does not. `duct_elbow` and `chalice` show the
+   mesh moving with it (roughly halving/doubling, since their profiles carry
+   `Arc`/`Cubic` pieces). `guard_rail`'s sweep rail is `polyline`-built — all
+   `Line` pieces — so its canonical count (1) never scales; its vertex count
+   holding flat at 96 is the CORRECT reading of "a straight edge gains nothing
+   from resolution," not a miss. `travel_probe`'s `car` is a bare cube parented
+   to a travel joint; travel pose sampling reads `curve.sample_pieces` at its
+   OWN canonical count always (`render.py::keyframe_joint`, unaffected by
+   `set_quality` by construction — it never calls into `_mesh_pts`), so neither
+   its IR nor its mesh was ever going to move.
+
+   **Rust scope: measured, not assumed.** `rust/aitna-core` has no mesher at
+   all — `relief.rs::HOST_SEG` is the ONLY realizer-shaped facet constant on the
+   Rust side, and it exists to mirror `evaluator.py::_HOST_SEG` for the mark
+   sagitta sink (denotation-side, rider 4, untouched this phase). Nothing in
+   Rust builds a `bmesh`-equivalent output, so there is nothing for this phase
+   to parameterize there; scoped out with this note rather than assumed.
 6. **DONE.** **Relief footprint classifier** rewritten on closed-form
    coincidence (`evaluator.py::_fp_relation`, `relief.rs::fp_relation`). No
    probe count enters any verdict.
