@@ -4276,7 +4276,10 @@ class Checker:
                 self.err("E-DOF",
                          "attach over a 2-D (Surface) anchor must account for 3 DOF: "
                          "`at:(u,v) roll:θ` (or omit `roll:` only in the fully pinned "
-                         "`at:(u,v)` case; pin each or declare a param, §10)", st)
+                         "`at:(u,v)` case; pin each or declare a param, §10). For the "
+                         "face CENTRE: `at:(0.5, 0.5)` — the chart domain is [0,1]², "
+                         "so this is the fully pinned case (`roll:` defaults to 0).",
+                         st)
 
     # ---- value-binding cycle detection ----
     def check_binding_cycles(self, sd: A.ShapeDef):
