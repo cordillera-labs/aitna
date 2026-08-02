@@ -1639,3 +1639,30 @@ relation on one part is refused (`E-RESEAT` / `W-REL-OVERRIDE` statically where 
 checker can see it, a loud `EVAL_SKIPS` row at lowering where only the evaluated
 sort decides). The dispatch reads the EVALUATED target's sort, so it is denotational
 — the checker cannot decide it and does not try.
+
+## The language denotes the EXACT curve — sampling is a realizer act (2026-08-01)
+
+**Ratified (Alex).** A Path value means its exact pieces — line, arc, cubic,
+with coefficients. The sampled polyline is a realizer product, made at a
+resolution the backend chooses through compilation options. No sample count is
+semantics: not in values, charts, extents, placement, validity, or the wire.
+
+**Why.** The intent has always been multiple backends — mesh today, direct SDF
+eventually — and style agnosticism (not just low-poly). Both require the exact
+curve as the denotation: an SDF backend has no tessellation to agree with, and
+a style knob (resolution, tessellation options) must be free to turn without
+moving geometry, placement, or wire bytes. Today `circle` MEANS a 49-point
+ring wherever the value layer looks (`@ t`, chart extents, `spread` spacing,
+`JointNode.path` on the wire) — so a resolution knob would be a semantics knob.
+
+**What this accepts.** One corpus-wide golden review when extents move to
+closed forms (today's `E_v` is an inscribed-polygon perimeter, ≈0.14% short of
+2πr on a circle). A wire-format change for travel paths and mount bases. And
+the §F.9 pattern for the two spots with no closed form (cubic arc length, the
+turn integral): fixed-NODE quadrature with normative constants — deterministic
+and source-pure.
+
+**Survey, phases and open riders:**
+[agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
+(the measured consumer inventory; the riders — regold staging, the wire form
+for paths — stay open there until their phases).
