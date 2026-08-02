@@ -63,7 +63,10 @@ the asset-forge skill's stale pre-split snapshot; this copy is the live one.
 ## Steps
 
 1. **Pick the surface under test** and add design-level briefs to `aitna/eval/assets.py`
-   under a new round tag (`# ---- rN: <feature> ----`). Briefs describe the *asset* (what
+   under a new round tag (`# ---- rN: <feature> ----`). A brief's asset name MUST NOT
+   collide with an existing `aitna/eval/programs/*.aitna` — a blind author writes to
+   that path and will OVERWRITE the committed asset (r44's `sensor_mast` did exactly
+   this; check with `ls` first). Briefs describe the *asset* (what
    it is, what must articulate/mount/animate), NEVER the *implementation* — do not name the
    constructs (`@axis`, `on S`, `frame`, `spin`). The point is to see whether the author
    *discovers* the right construct. Pick briefs whose natural construction exercises what
@@ -112,9 +115,11 @@ the asset-forge skill's stale pre-split snapshot; this copy is the live one.
    confirm the fix closes the loop — then build again.
 
 8. **Write up** in `aitna/eval/FINDINGS.md` (a `## Round rN` section): the table, the
-   headline gap, each generalized fix. Keep valid assets as corpus; keep invalid ones
-   tagged with their codes. In both cases, the `.aitna` source stays saved under
-   `aitna/eval/programs/` as the durable corpus artifact.
+   headline gap, each generalized fix. VALID assets stay in `aitna/eval/programs/`
+   (the corpus). INVALID ones move to `eval-rounds/<rN>/` at the repo ROOT, tagged by
+   their codes in `results.jsonl` — `grammar_freeze/oracle.py` treats every
+   `aitna/**/*.aitna` as must-parse corpus, so an invalid program must not live under
+   `aitna/`. (r44 found this the hard way.)
 
 9. **Keep suites green** (`python3 -m aitna.run_tests`) and commit briefs + assets + fixes +
    tests + findings **together**.

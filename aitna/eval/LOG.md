@@ -1,5 +1,17 @@
 # Aitna subagent-authoring eval log
 
+## Round `r44` — 0/5 valid (0%)
+
+Failing codes: `E-PARSE`×5
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| buoy_cleats | static | ❌ | 23:79 E-PARSE [error] unexpected 'of' in shape body |
+| dive_helmet | static | ❌ | 37:49 E-PARSE [error] unexpected 'on' in shape body |
+| radar_turret | dynamic | ❌ | 10:41 E-PARSE [error] unexpected 'on' in shape body |
+| sensor_mast | static | ❌ | 18:42 E-PARSE [error] unexpected 'on' in shape body |
+| tank_ports | static | ❌ | 42:86 E-PARSE [error] expected ')', got 'on' |
+
 ## Round `r43` — 183/186 valid (98%)
 
 Failing codes: `E-CAP`×1, `E-CALL`×1, `E-SORT`×1

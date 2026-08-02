@@ -10,7 +10,11 @@ kept as **training data** (valid ones as positive examples; invalid ones tagged
 with their failing codes, as a record of the gap). So each round must produce
 *new* assets, not re-runs of old ones. That means every authored program must be
 saved to `aitna/eval/programs/<name>.aitna`; a result that exists only in agent
-chat output, `/tmp`, or a scratch buffer is not part of the corpus yet.
+chat output, `/tmp`, or a scratch buffer is not part of the corpus yet. Two
+placement rules (both r44 findings): a brief's name must not collide with an
+existing program (the author would overwrite it), and a program that grades
+INVALID moves to `eval-rounds/<rN>/` at the repo root — everything under
+`aitna/**/*.aitna` must parse for `grammar_freeze/oracle.py`.
 
 ## Principles
 

@@ -3,6 +3,67 @@
 > How to run a round: see [`PROCESS.md`](PROCESS.md). This file is the LOG of what
 > each round found; PROCESS.md is the procedure.
 
+## Round r44 — the seating family (first round in the aitna repo): 0/5 valid from ONE reference defect; the machinery itself scores 3/5 discovered cold
+
+First round after the harness port (the forge snapshot retired; this repo's
+`spec/aitna_cheatsheet.md` is the surface, `python3 -m aitna.eval.evaluate` the
+scorer). Surface under test: declared mount faces, flush seating on curved
+hosts (the step-5 depth law), a reusable unit mounted by its own pad, motion
+centred on a face. Five briefs, five cold Sonnet authors.
+
+| asset | surface | valid | build+LOOK (after `--`→`#` diagnosis) |
+|---|---|---|---|
+| `tank_ports` | seat-by-face on a cylinder | ❌ E-PARSE | covers on the wall, but TANGENT — rim gap = the exact sagitta (0.0171); the author's `by:(… @ center)` collapsed the face to a Frame |
+| `buoy_cleats` | ring of parts on a curved wall | ❌ E-PARSE | cleats placed by hand-computed radius (bare `radial`); charted mounting not discovered; orientation guessed |
+| `sensor_mast` | designated pad, cross-instance mount | ❌ E-PARSE | NEAR-PERFECT: pad port + `to:(cylindrical on spar) at:(u,v) by:pad` + `roll:` quarter-turn (verified by measure: pod sections swap 0.06×0.05→0.05×0.06); tangent seat via the same `@ center` slip |
+| `dive_helmet` | flush rivets on a sphere | ❌ E-PARSE | rivets DROPPED loudly at eval — `spherical on (sphere ∖ …)`: a boolean host is not charted; correct refusal, documented only under `cylindrical` |
+| `radar_turret` | joint centred on a face | ❌ E-PARSE | dish assembly BURIED inside its cabinet: the author assumed `spin X to:(top @ center)` mounts X; a joint only pivots |
+
+**Headline (F1, fixed `9762a4e`): the cheatsheet taught the PRE-freeze comment
+marker.** Line ~1688 declared `-- …` "the only comment form" (~140 usages);
+post-freeze only `#` lexes. 5/5 authors wrote `--`; 5/5 E-PARSEd. With comments
+converted, 4/5 were immediately checker-valid. The score measured the
+reference, which is the eval working as designed.
+
+**F2 (fixed `9762a4e`): `parse_any` masked every real error.** On
+double-rejection it propagated the PRE-freeze parser's message — nonsense
+("unexpected 'on'") pointing at valid post-freeze code. Now: furthest-progress
+message wins, legacy exception type kept.
+
+**F3 (fixed `1f734ca`, the round's new-surface find): `by:(<face> @ center)`
+silently zeroes the depth law.** 2 of 3 seat authors projected their `by:`
+port; a Frame carries no face (Part B), so the seat is tangent and the measured
+rim gap equals the sagitta the brief asked to remove. The behavior is ratified
+and correct; the SILENCE was the defect → `I-SEAT-TANGENT` (improve tier, both
+front ends). Discovered en route: `# aitna-ignore` was never scanned
+(`scan_suppressions` was `--`-only) — post-freeze source had NO working
+suppression spelling; fixed in the same commit.
+
+**F4 (fixed `9762a4e`): a joint does not move its part.** `attach` mates
+(origin-at-frame without `by:`); a joint's bare `to:` only sets the pivot
+(`_pose_anchor`, evaluator.py). The radar author assumed otherwise and the
+dish stayed inside the cabinet (measured z ≤ 0.631 vs the 0.85 top). The
+asymmetry is now stated loudly in the cheatsheet's joint section; whether it
+is a design oversight is filed as an open question in the seating plan.
+
+**F5 (fixed `9762a4e`): seven one-line confirmations** from the authors'
+guessing notes, each verified against source before writing: infix booleans do
+not continue across a newline (`|>` does); `at:(u,v)` is chart-fraction space;
+zero-arg `fn` is legal; `spherical` chart u=angle / v=polar 0→1 north→south;
+bare `radial` basis +X=outward +Y=tangential +Z=axis; boolean hosts are not
+chartable for ANY curved selector (was documented only under `cylindrical`);
+`linear(count:N)` on a periodic chart fills 0..1 endpoint-exclusive.
+
+**Harness adaptations (this round found them):** invalid round artifacts now
+live in `eval-rounds/<rN>/` at the repo ROOT — `grammar_freeze/oracle.py`
+treats every `aitna/**/*.aitna` as must-parse corpus, so tagged-invalid
+programs cannot stay in `aitna/eval/programs/`. And a brief's asset name MUST
+NOT collide with an existing program: r44's `sensor_mast` overwrote the
+committed r30 asset of the same name (restored from HEAD; the authored file
+kept as `eval-rounds/r44/sensor_mast_r44.aitna`).
+
+Re-run (r44b) with fresh cold authors against the fixed cheatsheet: pending.
+
 ## Round r40 — sliding mounts + multi-DOF mount stacks: 4/4 discover the blocks, one real language footgun found (E-CALL)
 
 The validation round for the creak-2 close-out: does the new cheatsheet surface
