@@ -2858,6 +2858,9 @@ class Checker:
                 r, a0, a1 = aarg(1, "radius"), aarg(2, "a0"), aarg(3, "a1")
                 if c is None or None in (r, a0, a1):
                     continue
+                # bare default = pathmath.ARC_STEPS, the `arc` VALUE's own
+                # resolution (evaluator.py::_call_arc) — this lint must sample
+                # the same curve the value builds, per pathmath.py's contract.
                 samples = pathmath.arc_points(c, r, a0, a1)
                 closed = abs(abs(a1 - a0) - 2 * _math.pi) < 1e-6
             else:

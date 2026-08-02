@@ -3101,7 +3101,7 @@ fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<Vec<[f64; 3]>, String> {
             let r = parg(pos, named, 1, "radius", env)?;
             let a0 = parg(pos, named, 2, "a0", env)?;
             let a1 = parg(pos, named, 3, "a1", env)?;
-            let steps = 24;
+            let steps = crate::pathmath::ARC_STEPS;
             let mut pts = Vec::with_capacity(steps + 1);
             for i in 0..=steps {
                 let ang = a0 + (a1 - a0) * (i as f64) / (steps as f64);

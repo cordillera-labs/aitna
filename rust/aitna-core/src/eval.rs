@@ -3005,7 +3005,7 @@ impl<'a> Env<'a> {
                 let r = self.parg(pos, named, 1, "radius")?.as_f64()?;
                 let a0 = self.parg(pos, named, 2, "a0")?.as_f64()?;
                 let a1 = self.parg(pos, named, 3, "a1")?.as_f64()?;
-                let steps = 24usize;
+                let steps = crate::pathmath::ARC_STEPS;
                 let pts: Vec<Value> = (0..=steps)
                     .map(|i| {
                         let ang = a0 + (a1 - a0) * (i as f64) / (steps as f64);

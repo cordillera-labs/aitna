@@ -1334,7 +1334,10 @@ impl Sem {
                 let (Some(r), Some(a0), Some(a1)) = (r, a0, a1) else {
                     continue;
                 };
-                samples = pm_arc_points(c, r, a0, a1, 48);
+                // ARC_STEPS = the `arc` VALUE's own resolution (eval.rs/compile.rs) —
+                // this lint must sample the SAME curve the value builds (bug: this
+                // used to pass a bare n=48 while the value used steps=24).
+                samples = crate::pathmath::arc_points(c, r, a0, a1, crate::pathmath::ARC_STEPS);
                 closed = ((a1 - a0).abs() - 2.0 * std::f64::consts::PI).abs() < 1e-6;
             } else {
                 continue;
@@ -11505,18 +11508,6 @@ fn pm_catmull_rom(p: &[[f64; 3]], spp: usize) -> Vec<[f64; 3]> {
     }
     out.push(p[p.len() - 1]);
     out
-}
-
-/// `pathmath.arc_points` (pathmath.py 66) — sample an `arc` (circle segment in the
-/// XY plane at `center[2]`).
-fn pm_arc_points(center: [f64; 3], radius: f64, a0: f64, a1: f64, n: usize) -> Vec<[f64; 3]> {
-    let (cx, cy, cz) = (center[0], center[1], center[2]);
-    (0..=n)
-        .map(|i| {
-            let a = a0 + (a1 - a0) * i as f64 / n as f64;
-            [cx + radius * a.cos(), cy + radius * a.sin(), cz]
-        })
-        .collect()
 }
 
 /// `pathmath.sustained_turn_fraction` (pathmath.py 90) — the fraction of arc length

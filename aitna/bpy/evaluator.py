@@ -1607,6 +1607,22 @@ class Env:
             r, seg = q["r"], max(3, int(q["sides"]))
             return [(r * math.cos(2 * math.pi * i / seg),
                      r * math.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
+        if k == "sector":
+            # the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to a1,
+            # then the two radial edges closing through the centre (a filled pie
+            # slice's rim is NOT the arc alone — a sector is not full-circle in
+            # general, so the two straight cuts are part of its boundary). u=0
+            # lands at the arc's own start (rim at a0), the sector's counterpart
+            # of disc's u=0 at angle 0 (disc has no a0 of its own to start from).
+            # The arc portion samples at pathmath.ARC_STEPS — the VALUE-layer
+            # `arc` convention (single-sourced with bug 1's fix), not the
+            # mesher's adaptive `_bm_sector` segment count.
+            r, a0, a1 = q["r"], q["a0"], q["a1"]
+            steps = _pathmath.ARC_STEPS
+            arc_pts = [(r * math.cos(a0 + (a1 - a0) * i / steps),
+                        r * math.sin(a0 + (a1 - a0) * i / steps), 0.0)
+                       for i in range(steps + 1)]
+            return arc_pts + [(0.0, 0.0, 0.0), arc_pts[0]]
         return None
 
     def _geo_axis(self, geo):
@@ -1682,7 +1698,12 @@ class Env:
         r = float(self._parg(n, 1, "radius"))
         a0 = float(self._parg(n, 2, "a0"))
         a1 = float(self._parg(n, 3, "a1"))
-        steps = 24
+        # single-sourced with the I-TRAVEL-SEG lint (`pathmath.ARC_STEPS`) — the
+        # lint must reason about the SAME curve this value builds (bug found by
+        # the resolution-invariant-denotation sampling survey: the lint used to
+        # sample at n=48, `pathmath.arc_points`'s own bare default, while this
+        # value used steps=24 — two different curves for one `arc`).
+        steps = _pathmath.ARC_STEPS
         pts = [(c[0] + r * math.cos(a0 + (a1 - a0) * i / steps),
                 c[1] + r * math.sin(a0 + (a1 - a0) * i / steps),
                 c[2]) for i in range(steps + 1)]

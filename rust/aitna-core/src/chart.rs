@@ -750,9 +750,10 @@ fn path_pts_to_v3(pts: &Value) -> Vec<V3> {
         .unwrap_or_default()
 }
 
-/// `_prim_rim` (`evaluator.py:1443`): the closed boundary loop of a planar Prim
-/// (the curve a `disc`/`quad`/`ngon` denotes), in local coords. `None` for a Prim
-/// with no planar rim. `2 * math.pi * i / seg` in the reference's exact order.
+/// `_prim_rim` (`evaluator.py:1594`): the closed boundary loop of a planar Prim
+/// (the curve a `disc`/`quad`/`ngon`/`sector` denotes), in local coords. `None`
+/// for a Prim with no planar rim. `2 * math.pi * i / seg` in the reference's
+/// exact order.
 fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
     use std::f64::consts::PI;
     match kind {
@@ -791,6 +792,30 @@ fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
                     })
                     .collect(),
             )
+        }
+        "sector" => {
+            // the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to
+            // a1, then the two radial edges closing through the centre — a
+            // sector is not full-circle in general, so the boundary is NOT the
+            // arc alone. u=0 lands at the arc's own start (rim at a0), the
+            // sector's counterpart of disc's u=0 at angle 0 (disc has no a0 of
+            // its own to start from). The arc portion samples at
+            // `pathmath::ARC_STEPS` — the VALUE-layer `arc` convention, not the
+            // mesher's adaptive `_bm_sector` segment count.
+            let r = geom_param(params, "r", 0.5);
+            let a0 = geom_param(params, "a0", 0.0);
+            let a1 = geom_param(params, "a1", 2.0 * PI);
+            let steps = crate::pathmath::ARC_STEPS;
+            let mut pts: Vec<V3> = (0..=steps)
+                .map(|i| {
+                    let a = a0 + (a1 - a0) * (i as f64) / (steps as f64);
+                    [r * a.cos(), r * a.sin(), 0.0]
+                })
+                .collect();
+            let start = pts[0];
+            pts.push([0.0, 0.0, 0.0]);
+            pts.push(start);
+            Some(pts)
         }
         _ => None,
     }

@@ -4881,6 +4881,49 @@ def test_path_constructors():
        str([type(g).__name__ for _, g in crail + rrail]))
 
 
+def test_sector_rim():
+    # D1 bug 2: `_prim_rim`'s docstring claimed `sector` but had no branch — a
+    # sector spine returned None and `@ t` silently passed the base through
+    # unchanged. The rim is the sector's closed boundary: the arc from a0 to
+    # a1, then the two radial edges closing through the centre. u=0 lands at
+    # the arc's own start (rim at a0) — the sector's counterpart of disc's u=0
+    # at angle 0. Exact numbers minted from `pathmath.sample_polyline` at
+    # r=1, a0=0, a1=pi/2 over the rim `arc_pts + [centre, arc_pts[0]]`.
+    from aitna.bpy.evaluator import sample_polyline
+    from .. import pathmath as _pm
+    src = """rig = shape {
+      param u: ratio in 0..1 = 0
+      part cart = box (-0.02,-0.02,-0.02) (0.02,0.02,0.02)
+      joint run = travel cart to:(sector(1.0, 0, pi/2)) -> t = u
+    }"""
+    sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef) and n.name == "rig")
+    nodes = parse(src)
+    j = E.eval_joints(sd, {"u": 0.0}, program=nodes)[0]
+    ok("sector: `@ t` mints a real frame (a rim, not None)",
+       j.get("path") is not None and len(j["path"]) > 2, str(j.get("path")))
+    p0, tan0 = sample_polyline(j["path"], 0.0)
+    ok("sector: t=0 lands at the arc start (r, 0, 0), tangent along the arc",
+       _close(p0, (1.0, 0.0, 0.0))
+       and _close(tan0, (-0.03271908282177656, 0.9994645874763655, 0.0)),
+       f"{p0} {tan0}")
+    p_arc, tan_arc = sample_polyline(j["path"], 0.1)
+    ok("sector: t on the arc follows the curve (not a chord)",
+       _close(p_arc, (0.9364116720687882, 0.34938633629361343, 0.0))
+       and _close(tan_arc, (-0.35225004792123404, 0.9359059267573255, 0.0)),
+       f"{p_arc} {tan_arc}")
+    p_rad, tan_rad = sample_polyline(j["path"], 0.8599642170939598)
+    ok("sector: t on the closing radial edge (rim(a1) -> centre -> rim(a0))",
+       _close(p_rad, (0.5, 0.0, 0.0)) and _close(tan_rad, (1.0, 0.0, 0.0)),
+       f"{p_rad} {tan_rad}")
+    # the arc lint (checker) and the arc VALUE (evaluator) must read the SAME
+    # sample count — bug 1's fix single-sources it in `pathmath.ARC_STEPS`.
+    ok("bug1: pathmath.ARC_STEPS is the arc value's own `steps`",
+       _pm.ARC_STEPS == 24, str(_pm.ARC_STEPS))
+    ok("bug1: pathmath.arc_points()'s bare default reads ARC_STEPS",
+       len(_pm.arc_points((0, 0, 0), 1.0, 0.0, math.pi)) == _pm.ARC_STEPS + 1,
+       str(len(_pm.arc_points((0, 0, 0), 1.0, 0.0, math.pi))))
+
+
 def test_uniform_scale_slide_rescale():
     # Scaling a rigged instance rescales a SLIDE's travel (a distance along its axis)
     # AND its domain — the geometry got bigger, so the prismatic travel must too.
@@ -5710,6 +5753,7 @@ def main():
     test_selector_single_source()
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
+    test_sector_rim()
     test_uniform_scale_slide_rescale()
     test_manifest()
     test_vocab_single_source()

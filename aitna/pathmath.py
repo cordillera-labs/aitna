@@ -63,7 +63,15 @@ def sample_polyline(pts, t):
     return (tuple(pts[-1]), _unit(tuple(pts[-1][k] - pts[-2][k] for k in range(3))))
 
 
-def arc_points(center, radius: float, a0: float, a1: float, n: int = 48):
+# The `arc` VALUE constructor's own resolution (`evaluator.py::_call_arc`, Rust
+# twins `eval.rs`/`compile.rs`) — the definition of "the curve" for `arc`. The
+# I-TRAVEL-SEG lint (`checker.py::check_travel_seg`) must sample the SAME curve
+# the value builds, not an independent resolution — this module's own contract
+# above. Single-sourced here so neither side can drift from the other again.
+ARC_STEPS = 24
+
+
+def arc_points(center, radius: float, a0: float, a1: float, n: int = ARC_STEPS):
     """Sample an `arc` (circle segment in the XY plane at center[2])."""
     cx, cy, cz = center
     return [(cx + radius * math.cos(a0 + (a1 - a0) * i / n),

@@ -109,6 +109,27 @@ pub fn catmull_rom(p: &[Vec3], spp: usize) -> Vec<Vec3> {
 /// accumulates `acc += d` NAIVELY while `total` is compensated — that asymmetry
 /// is the reference's own, so it is preserved deliberately; "fixing" it into a
 /// compensated walk breaks parity.
+/// The `arc` VALUE constructor's own resolution (`eval.rs`/`compile.rs`'s
+/// `arc` handling) — the definition of "the curve" for `arc`. A port of
+/// `pathmath.ARC_STEPS` (`pathmath.py`). The I-TRAVEL-SEG checker lint
+/// (`sem.rs`) must sample the SAME curve the value builds, not an
+/// independent resolution — the bug the resolution-invariant-denotation
+/// sampling survey found was the lint sampling at n=48 while the value used
+/// steps=24, two different curves for one `arc`.
+pub const ARC_STEPS: usize = 24;
+
+/// `pathmath.arc_points` (`pathmath.py`) — sample an `arc` (circle segment in
+/// the XY plane at `center[2]`) into an `n + 1`-point polyline.
+pub fn arc_points(center: Vec3, radius: f64, a0: f64, a1: f64, n: usize) -> Vec<Vec3> {
+    let (cx, cy, cz) = (center[0], center[1], center[2]);
+    (0..=n)
+        .map(|i| {
+            let ang = a0 + (a1 - a0) * (i as f64) / (n as f64);
+            [cx + radius * ang.cos(), cy + radius * ang.sin(), cz]
+        })
+        .collect()
+}
+
 pub fn sample_polyline(pts: &[Vec3], t: f64) -> Option<(Vec3, Vec3)> {
     if pts.is_empty() {
         return None;
