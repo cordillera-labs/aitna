@@ -146,6 +146,14 @@ class Env:
         self.cache: Dict[str, Any] = {}
         self.locals: List[Dict[str, Any]] = []
         self._resolving: set = set()
+        # Memo dependency record: name -> the set of THIS scope's def names its
+        # evaluation touched, transitively. `_resolve_def` fills it; the seat
+        # phase reads it to invalidate a memo the bake made stale
+        # (`_invalidate_moved_memos`). Empty until a def resolves, and only
+        # written while a resolution is in flight, so it costs nothing on a
+        # shape with no derived bindings.
+        self.deps: Dict[str, set] = {}
+        self._dep_stack: List[set] = []
 
     def _load_module(self, st: A.ImportStmt):
         """Resolve an `import` to a module Env over the imported file's top level.
@@ -180,9 +188,12 @@ class Env:
         if name in self.params:
             return self.params[name]
         if name in self.cache:
+            self._note_dep(name)
             return self.cache[name]
         if name in self.defs:
-            return self._resolve_def(name)
+            val = self._resolve_def(name)
+            self._note_dep(name)
+            return val
         if self.outer is not None:          # fall through to file-scope defs
             return self.outer.lookup(name)
         # built-in constants resolve LAST, at the root scope: a declared name
@@ -205,11 +216,24 @@ class Env:
                 f"eval_shape(sd, params, program=<file nodes>).")
         raise EvalError(f"unbound name '{name}'")
 
+    def _note_dep(self, name: str):
+        """Record `name` (and everything ITS evaluation touched) in every
+        resolution currently in flight. Transitive by construction: a name's own
+        dep set is complete before any reader can note it."""
+        if not self._dep_stack:
+            return
+        own = self.deps.get(name)
+        for frame in self._dep_stack:
+            frame.add(name)
+            if own:
+                frame |= own
+
     def _resolve_def(self, name: str):
         if name in self._resolving:
             raise EvalError(f"cyclic definition '{name}'")
         st = self.defs[name]
         self._resolving.add(name)
+        self._dep_stack.append(set())
         try:
             if isinstance(st, A.ParamStmt):
                 val = self.params.get(name)
@@ -227,6 +251,7 @@ class Env:
             else:
                 raise EvalError(f"cannot resolve '{name}' ({type(st).__name__})")
         finally:
+            self.deps[name] = self._dep_stack.pop()
             self._resolving.discard(name)
         return self.cache[name]
 
@@ -4498,6 +4523,9 @@ def _bare_joint_seats(env: "Env", st: A.JointStmt, sd: A.ShapeDef,
     # in `env.cache`, and the joint pass would then read a pivot in the host's
     # local frame (measured: `reactor_lid.valve_turn` 0.66 → 0.16). Snapshot
     # and restore, so classifying a joint has no evaluation side effect.
+    # This guards the MOUNT PASS's own reads, which all run before the bake.
+    # `_invalidate_moved_memos` guards the readers AFTER it. The two cover
+    # different phases: neither replaces the other.
     snap = dict(env.cache)
     try:
         return _joint_target_seats(st, env.eval(st.to))
@@ -4506,6 +4534,41 @@ def _bare_joint_seats(env: "Env", st: A.JointStmt, sd: A.ShapeDef,
     finally:
         env.cache.clear()
         env.cache.update(snap)
+
+
+_DERIVED_DEFS = (A.LetStmt, A.AnchorStmt, A.SurfaceStmt)
+
+
+def _invalidate_moved_memos(env: Env, moved: set):
+    """THE PHASE BOUNDARY. Drop every derived memo the bake made stale.
+
+    `Env.lookup` memoizes a `let`/`anchor`/`surface` on FIRST read, permanently.
+    The mount pass reads names BEFORE the bake, by design — a seat is computed in
+    the HOST's local frame and the world fold applies the parents afterwards. So
+    a name the mount pass touched is memoized against UN-SEATED geometry. That is
+    right for the seat and wrong for every later reader that wants WORLD truth,
+    and `_eval_direct_joints` is exactly such a reader: it derives a pivot.
+
+    The bake (`world_attach_mat` applied into `raw_parts` / `env.cache`) reports
+    which parts it MOVED. A derived memo whose evaluation touched one of them is
+    now stale, so this deletes it; the next read re-derives it against the seated
+    parts. `env.deps` carries the touched set, transitively, so a chain of
+    derived names through a moved part invalidates whole.
+
+    Precision matters both ways. A memo that touched NO moved part survives —
+    re-deriving it would cost time and, for an expression that samples a chart,
+    could churn provenance. The mount pass's own pre-bake reads are NOT touched:
+    they already happened, and their answers are the contract.
+    """
+    if not moved:
+        return
+    for name in list(env.cache):
+        st = env.defs.get(name)
+        if not isinstance(st, _DERIVED_DEFS):
+            continue                      # a part memo IS the bake's own output
+        if env.deps.get(name, ()) & moved:
+            del env.cache[name]
+            env.deps.pop(name, None)
 
 
 def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGraph:
@@ -4538,6 +4601,9 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         )
     attach_parent = _attach_parent_map(sd)
     local_attach_mats: Dict[str, G.Mat4] = {}
+    # parts the seating pass MOVES out of the frame they were built in — the
+    # input to the phase-boundary memo invalidation below
+    moved_parts: set = set()
     graph = _AssemblyGraph(
         attach_parent=attach_parent,
         raw_parts=raw_parts,
@@ -4648,6 +4714,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
                 seated = env._distribute_attach(subj, st)
                 raw_parts[part_ix[name]] = (name, seated)
                 env.cache[name] = seated
+                moved_parts.add(name)
                 # D11.5: the per-copy seats above are baked in the HOST's local
                 # frame — register an identity local seat so the stamped part
                 # rides its host's FINAL world seat through the same parenting
@@ -4755,6 +4822,9 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             # host never moved) — applying it is a no-op wrap
         raw_parts[idx] = (pname, env._apply_mat(geo, mat))
         env.cache[name] = raw_parts[idx][1]
+        moved_parts.add(name)
+    # the bake is complete: everything after this point reads WORLD truth
+    _invalidate_moved_memos(env, moved_parts)
     graph.assembly_edges = [
         _AssemblyEdge(kind="attach", child=child, parent=parent)
         for child, parent in graph.attach_parent.items() if parent

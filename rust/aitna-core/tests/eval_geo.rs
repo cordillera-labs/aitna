@@ -2877,3 +2877,85 @@ fn bare_grid_nonliteral_3tuple_gap_raises_at_compile() {
     compile_src("t = shape {\n  part b = grid(rows:2, cols:2, gap:0.3) of { cube(0.05) }\n}")
         .expect("a scalar gap must still compile");
 }
+
+/// THE PHASE BOUNDARY, Rust half of `test_seat_memo_invalidation`
+/// (`aitna/bpy/test_eval.py`) — `Env::invalidate_moved_memos`, called at the end
+/// of `attach_seat_pass`.
+///
+/// The seat pass reads names BEFORE the bake, by design: a seat is computed in
+/// the HOST's local frame and the world fold applies the parents afterwards. So
+/// every `let` / `anchor` / `surface` it touches is memoized against UN-SEATED
+/// geometry. `eval_direct_joints` then derives a pivot from the same names and
+/// wants WORLD truth. Without the invalidation the two disagree, and the
+/// discriminator is a NAME: an inline target re-evaluates and reads the seated
+/// host, a `surface` handle hands back the memo.
+///
+/// The measure is a SPELLING EQUIVALENCE, not a magic number: the same joint
+/// written inline and written through handles must give ONE pivot. Measured
+/// before the fix: inline 0.55, named 0.05.
+///
+/// `seat_joint_probe`'s own 0.11-vs-0.55 phase witness is UNAFFECTED and stays
+/// byte-identical — it spells both selectors inline on purpose, so no memo sits
+/// between its target and the seated part.
+#[test]
+fn seat_memo_invalidation_named_handle_agrees_with_inline() {
+    use aitna_core::compile::compile_static;
+    fn joints(src: &str) -> Vec<(String, Vec<f64>)> {
+        let prog = aitna_core::parse(src).expect("parse");
+        let body = prog
+            .iter()
+            .rev()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "t" => Some(body),
+                _ => None,
+            })
+            .expect("shape");
+        let ir = compile_static("t", body, src, None, &std::collections::BTreeMap::new(), &prog)
+            .expect("compile");
+        ir.joints.iter().map(|j| (j.id.clone(), j.pivot.clone())).collect()
+    }
+
+    // (1) the named twin of the inline witness: one `by:` mate, two spellings.
+    let base = |defs: &str, to: &str, by: &str| {
+        format!(
+            "t = shape {{\n\
+             \x20 part rail = sweep(disc(0.05)) along segment((0,0,0),(0,0,1))\n\
+             \x20 part boss = cube((0.24,0.24,0.1))\n\
+             \x20 part arm  = cube((0.5,0.16,0.12))\n\
+             \x20 attach boss to:(rail @ 0.5)\n\
+             {defs}\
+             \x20 joint swing = hinge arm to:{to} by:{by} -> yaw: angle in -1..1 rest: 0\n\
+             }}"
+        )
+    };
+    let inline = joints(&base(
+        "",
+        "((planar(normal: (0,0,1)) on boss) @ center)",
+        "((planar(normal: (0,0,-1)) on arm) @ center)",
+    ));
+    let named = joints(&base(
+        "  surface boss_top = planar(normal: (0,0,1)) on boss\n\
+         \x20 surface arm_foot = planar(normal: (0,0,-1)) on arm\n",
+        "(boss_top @ center)",
+        "(arm_foot @ center)",
+    ));
+    assert_eq!(inline[0].1, vec![0.0, 0.0, 0.55], "inline pivot");
+    assert_eq!(named, inline, "a `surface` handle is a NAME, not a phase");
+
+    // (2) CHAINED: a host seated on another seated host. post 0.5 + deck 0.1 +
+    // shelf 0.2 = 0.8, through two memoized handles.
+    let chained = joints(
+        "t = shape {\n\
+         \x20 part post  = cyl(0.05, 1.0)\n\
+         \x20 part deck  = box((-0.5,-0.5,0), (0.5,0.5,0.1))\n\
+         \x20 part shelf = box((-0.3,-0.3,0), (0.3,0.3,0.2))\n\
+         \x20 part unit  = cyl(0.1, 0.3)\n\
+         \x20 attach deck to:(planar(normal: (0,0,1)) on post @ center)\n\
+         \x20 surface deck_top = planar(normal: (0,0,1)) on deck\n\
+         \x20 attach shelf to:(deck_top @ center)\n\
+         \x20 surface shelf_top = planar(normal: (0,0,1)) on shelf\n\
+         \x20 joint spin_it = spin unit to:(shelf_top @ center) -> a: angle in 0..tau rest: 0\n\
+         }",
+    );
+    assert_eq!(chained[0].1, vec![0.0, 0.0, 0.8], "the pivot walks the whole chain");
+}

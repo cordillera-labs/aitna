@@ -2255,6 +2255,9 @@ fn attach_seat_pass(
 
     // ---- fold + bake (`evaluator.py:4258–4266`) ----
     let mut stack: HashSet<String> = HashSet::new();
+    // parts the bake MOVES out of the frame they were built in — the input to the
+    // phase-boundary memo invalidation below (`Env::invalidate_moved_memos`)
+    let mut moved: HashSet<String> = HashSet::new();
     let targets = part_ix
         .iter()
         .map(|(n, i)| (n.clone(), vec![*i]))
@@ -2270,6 +2273,7 @@ fn attach_seat_pass(
         if mat.m == Mat4::IDENT.m {
             continue;
         }
+        moved.insert(name.clone());
         for ix in ixs {
             let child: Geo =
                 serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?;
@@ -2299,6 +2303,8 @@ fn attach_seat_pass(
             }
         }
     }
+    // the bake is complete: everything after this point reads WORLD truth
+    env.invalidate_moved_memos(&moved);
     Ok(memo)
 }
 

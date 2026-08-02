@@ -2716,17 +2716,121 @@ def test_bare_joint_to_frame_seats():
     z = round(parts["unit"].mat.m[11], 9)
     ok("bare joint seat rides the host's own seat (parenting edge registered)",
        z == 0.6, f"z={z}")
-    # 🔴 The PIVOT of this same joint reads 0.1, not 0.6 — the host-LOCAL frame.
-    # That is the seat-pass memoization landmine (RESEARCH.md): `_attach_mat`
-    # evaluates `deck_top` while `deck` is still un-seated, `Env.lookup` memoizes
-    # the surface, and the joint pass then re-reads the stale binding. It is
-    # PRE-EXISTING and SHARED — a `by:` joint on a seated host reads the same
-    # 0.1 at HEAD, measured. Pinned here so the eventual fix shows up as a diff
-    # on a test that says what the right answer is.
+    # (5) …and the PIVOT reads the same 0.6 — WORLD truth, not the host-local
+    # 0.1. `_attach_mat` evaluates `deck_top` while `deck` is still un-seated
+    # and `Env.lookup` memoizes the surface, so this read was stale until the
+    # phase-boundary invalidation (`_invalidate_moved_memos`, evaluator.py)
+    # dropped every derived memo the bake moved. Seat and pivot are one number.
     piv = tuple(round(c, 9) for c in
                 next(j for j in joints if j["name"] == "spin_it")["pivot"])
-    ok("…pivot reads the host-LOCAL 0.1 (the shared memo landmine, not the law)",
-       piv == (0.0, 0.0, 0.1), f"pivot={piv} (the law wants (0, 0, 0.6))")
+    ok("bare joint pivot rides the host's seat too (0.6, seat and pivot agree)",
+       piv == (0.0, 0.0, 0.6), f"pivot={piv}")
+
+
+def test_seat_memo_invalidation():
+    """THE PHASE BOUNDARY (`_invalidate_moved_memos`, evaluator.py). The mount
+    pass reads names BEFORE the bake, so `Env.lookup` memoizes every `let` /
+    `anchor` / `surface` it touches against UN-SEATED geometry. That is right for
+    the seat (the world fold applies the parents afterwards) and wrong for the
+    joint pass, which derives a pivot and wants WORLD truth. The bake reports
+    which parts it MOVED; every derived memo whose evaluation touched one of them
+    is dropped, and the next read re-derives it.
+
+    The measure is a SPELLING EQUIVALENCE: an inline target and the same target
+    behind a `surface` handle must give one pivot. Before the fix they gave two."""
+    def rig(src):
+        nodes = parse(src)
+        sd = next(n for n in reversed(nodes) if isinstance(n, A.ShapeDef))
+        parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+        joints, _ = E.eval_rig(sd, {}, program=nodes)
+        return parts, joints
+
+    def pivot(joints, name):
+        return tuple(round(c, 9) for c in
+                     next(j for j in joints if j["name"] == name)["pivot"])
+
+    # (1) THE NAMED TWIN of `seat_joint_probe`'s inline phase witness. Same
+    # shape, same `by:` mate, one difference: the two selectors sit behind
+    # `surface` handles. The inline spelling charts the seated boss (z = 0.55);
+    # the named one read the memoized un-seated chart (0.05) until the boundary
+    # invalidation. Both now read 0.55 — a handle is a NAME, not a phase.
+    base = """
+    t = shape {{
+      part rail = sweep(disc(0.05)) along segment((0,0,0),(0,0,1))
+      part boss = cube((0.24,0.24,0.1))
+      part arm  = cube((0.5,0.16,0.12))
+      attach boss to:(rail @ 0.5)
+      {defs}
+      joint swing = hinge arm to:{to} by:{by} -> yaw: angle in -1..1 rest: 0
+    }}"""
+    inline_parts, inline_joints = rig(base.format(
+        defs="",
+        to="((planar(normal: (0,0,1)) on boss) @ center)",
+        by="((planar(normal: (0,0,-1)) on arm) @ center)"))
+    named_parts, named_joints = rig(base.format(
+        defs="surface boss_top = planar(normal: (0,0,1)) on boss\n"
+             "      surface arm_foot = planar(normal: (0,0,-1)) on arm",
+        to="(boss_top @ center)", by="(arm_foot @ center)"))
+    ok("named `surface` target: pivot matches the INLINE spelling (0.55)",
+       pivot(named_joints, "swing") == pivot(inline_joints, "swing")
+       == (0.0, 0.0, 0.55),
+       f"named {pivot(named_joints, 'swing')} vs inline {pivot(inline_joints, 'swing')}")
+    ok("…and the SEAT was already equal, and stays byte-identical",
+       named_parts["arm"].mat.m == inline_parts["arm"].mat.m,
+       f"{named_parts['arm'].mat.m} vs {inline_parts['arm'].mat.m}")
+
+    # (2) CHAINED: a host seated on another seated host. `shelf` rides `deck`
+    # rides `post`, and `shelf_top` is memoized against the un-seated shelf
+    # while `deck_top` is memoized against the un-seated deck. The pivot must
+    # walk the whole chain: post 0.5 + deck 0.1 + shelf 0.2 = 0.8.
+    parts, joints = rig("""
+    t = shape {
+      part post  = cyl(0.05, 1.0)
+      part deck  = box((-0.5,-0.5,0), (0.5,0.5,0.1))
+      part shelf = box((-0.3,-0.3,0), (0.3,0.3,0.2))
+      part unit  = cyl(0.1, 0.3)
+      attach deck to:(planar(normal: (0,0,1)) on post @ center)
+      surface deck_top = planar(normal: (0,0,1)) on deck
+      attach shelf to:(deck_top @ center)
+      surface shelf_top = planar(normal: (0,0,1)) on shelf
+      joint spin_it = spin unit to:(shelf_top @ center) -> a: angle in 0..tau rest: 0
+    }""")
+    ok("chained seat: shelf on deck on post lands at 0.6",
+       round(parts["shelf"].mat.m[11], 9) == 0.6, str(parts["shelf"].mat.m[11]))
+    ok("chained seat: the pivot walks the WHOLE chain (0.8)",
+       pivot(joints, "spin_it") == (0.0, 0.0, 0.8) and
+       round(parts["unit"].mat.m[11], 9) == 0.8,
+       f"{pivot(joints, 'spin_it')} / unit z={parts['unit'].mat.m[11]}")
+
+    # (3) INVALIDATION PRECISION, the negative. `free_top` charts a part the
+    # bake NEVER moved, so its memo must survive the boundary — same object,
+    # not a re-derivation. `deck_top` charts a moved part, so its memo is gone.
+    # Asserted through the internals (`Env` + `_eval_assembly_graph`), by
+    # IDENTITY: the shipped evaluator carries no counter for this.
+    nodes = parse("""
+    t = shape {
+      part post = cyl(0.05, 1.0)
+      part free = box((-0.4,-0.4,0), (0.4,0.4,0.2))
+      part deck = box((-0.5,-0.5,0), (0.5,0.5,0.1))
+      part flag = cyl(0.02, 0.1)
+      part unit = cyl(0.1, 0.3)
+      surface free_top = planar(normal: (0,0,1)) on free
+      surface deck_top = planar(normal: (0,0,1)) on deck
+      attach deck to:(planar(normal: (0,0,1)) on post @ center)
+      attach flag to:(free_top @ center)
+      joint spin_it = spin unit to:(deck_top @ center) -> a: angle in 0..tau rest: 0
+    }""")
+    sd = next(n for n in reversed(nodes) if isinstance(n, A.ShapeDef))
+    env = E.Env(sd, {}, base_dir=None, outer=E._file_scope(nodes, None))
+    before_free = env.lookup("free_top")
+    before_deck = env.lookup("deck_top")
+    E._eval_assembly_graph(sd, env, strict=True)
+    ok("precision: a memo whose parts did NOT move survives the boundary",
+       env.cache.get("free_top") is before_free, "free_top was re-derived")
+    ok("precision: a memo whose part the bake MOVED is dropped",
+       "deck_top" not in env.cache, "deck_top stayed memoized")
+    ok("…and the dropped memo re-derives to a DIFFERENT (world) value",
+       env.lookup("deck_top") != before_deck, "re-derivation matched the stale memo")
 
 
 def test_bare_joint_seat_carve_outs():
@@ -5577,6 +5681,7 @@ def main():
     test_frame_placed_family_bare_by_is_loud()
     test_joint_mount_seats_like_attach()
     test_bare_joint_to_frame_seats()
+    test_seat_memo_invalidation()
     test_bare_joint_seat_carve_outs()
     test_bare_joint_second_seat_is_loud()
     test_bare_joint_mount_r44_radar()

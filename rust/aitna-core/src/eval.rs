@@ -16,12 +16,12 @@
 //! plain attribute, never serialized), so this evaluator reproduces them
 //! byte-for-byte — no modulo. Only available with the `serde` feature.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use serde_json::{json, Value};
 
-use crate::ast::{Expr, ExprKind, Stmt, StmtKind};
+use crate::ast::{Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::chart;
 use crate::geo::Geo;
 use crate::mat4::Mat4;
@@ -366,6 +366,18 @@ pub struct Env<'a> {
     /// height fold is naive, not compensated — so this list is grown group by
     /// group exactly as the reference's `fps += [m["fp"] for m in members]`.
     relief_footprints: Vec<relief::Footprint>,
+    /// The DERIVED bindings of this shape body — `let` / `anchor` / `surface`,
+    /// never `part`. Only these are eligible for the phase-boundary invalidation
+    /// ([`Env::invalidate_moved_memos`]): a part memo IS the bake's own output.
+    derived: HashSet<String>,
+    /// Memo dependency record: name → the set of this scope's def names its
+    /// evaluation touched, transitively ([`Env::note_dep`] /
+    /// [`Env::invalidate_moved_memos`]).
+    deps: HashMap<String, HashSet<String>>,
+    /// One entry per resolution in flight; [`Env::note_dep`] writes into all of
+    /// them. Empty except inside `resolve_def`, so a shape with no derived
+    /// binding pays nothing.
+    dep_stack: Vec<HashSet<String>>,
 }
 
 impl<'a> Env<'a> {
@@ -380,13 +392,18 @@ impl<'a> Env<'a> {
         let mut defs = HashMap::new();
         let mut params = HashMap::new();
         let mut fns = HashMap::new();
+        let mut derived: HashSet<String> = HashSet::new();
         for st in body {
             match &st.kind {
                 StmtKind::Let { name, value, .. } => {
                     defs.insert(name.as_str(), value);
+                    derived.insert(name.clone());
                 }
-                StmtKind::Named { name, value, .. } => {
+                StmtKind::Named { tag, name, value } => {
                     defs.insert(name.as_str(), value);
+                    if *tag != NamedTag::Part {
+                        derived.insert(name.clone());
+                    }
                 }
                 StmtKind::Param { name, default, .. } => {
                     params.insert(name.as_str(), default.as_ref());
@@ -418,6 +435,9 @@ impl<'a> Env<'a> {
             cache_file: HashMap::new(),
             file_depth: 0,
             relief_footprints: Vec::new(),
+            derived,
+            deps: HashMap::new(),
+            dep_stack: Vec::new(),
         }
     }
 
@@ -482,6 +502,55 @@ impl<'a> Env<'a> {
         self.cache.remove(name);
     }
 
+    /// Record `name` (and everything ITS evaluation touched) in every resolution
+    /// currently in flight — `Env._note_dep` (`evaluator.py`). Transitive by
+    /// construction: a name's own dep set is complete before any reader notes it.
+    fn note_dep(&mut self, name: &str) {
+        if self.dep_stack.is_empty() {
+            return;
+        }
+        let own = self.deps.get(name).cloned();
+        for frame in &mut self.dep_stack {
+            frame.insert(name.to_string());
+            if let Some(o) = &own {
+                frame.extend(o.iter().cloned());
+            }
+        }
+    }
+
+    /// THE PHASE BOUNDARY — `_invalidate_moved_memos` (`evaluator.py`). Drop every
+    /// DERIVED memo whose evaluation touched a part the bake MOVED, so the next
+    /// read re-derives it against the seated geometry.
+    ///
+    /// The seat pass reads names BEFORE the bake, by design: a seat is computed in
+    /// the HOST's local frame and the world fold applies the parents afterwards. So
+    /// a name it touched is memoized against UN-SEATED geometry. That is right for
+    /// the seat and wrong for the joint pass, which derives a pivot and wants WORLD
+    /// truth. A memo that touched NO moved part survives untouched.
+    ///
+    /// This SUBSUMES [`Env::memo_snapshot`] for the classification probe's own
+    /// stale writes: whatever the probe pins pre-bake, the boundary drops if the
+    /// bake moved it. The snapshot stays because a probe must also leave no trace
+    /// on the reads the seat pass itself makes, which all run BEFORE this point.
+    pub fn invalidate_moved_memos(&mut self, moved: &HashSet<String>) {
+        if moved.is_empty() {
+            return;
+        }
+        let stale: Vec<String> = self
+            .cache
+            .keys()
+            .filter(|n| self.derived.contains(*n))
+            .filter(|n| {
+                self.deps.get(*n).is_some_and(|d| !d.is_disjoint(moved))
+            })
+            .cloned()
+            .collect();
+        for name in stale {
+            self.cache.remove(&name);
+            self.deps.remove(&name);
+        }
+    }
+
     /// Snapshot both memo tables, so a SPECULATIVE evaluation leaves no trace.
     ///
     /// The seat pass classifies a bare joint by EVALUATING its `to:` target (the
@@ -537,13 +606,17 @@ impl<'a> Env<'a> {
             return Ok(Val::Num(*n));
         }
         if let Some(v) = self.cache.get(name) {
-            return Ok(v.clone());
+            let v = v.clone();
+            self.note_dep(name);
+            return Ok(v);
         }
         if self.params.contains_key(name) {
             return self.resolve_param(name);
         }
         if self.defs.contains_key(name) {
-            return self.resolve_def(name);
+            let v = self.resolve_def(name);
+            self.note_dep(name);
+            return v;
         }
         if let Some(c) = const_val(name) {
             return Ok(Val::Num(c));
@@ -686,7 +759,10 @@ impl<'a> Env<'a> {
         }
         let expr = *self.defs.get(name).unwrap();
         self.resolving.push(name.to_string());
+        self.dep_stack.push(HashSet::new());
         let out = self.eval(expr);
+        let frame = self.dep_stack.pop().unwrap();
+        self.deps.insert(name.to_string(), frame);
         self.resolving.pop();
         let v = out?;
         self.cache.insert(name.to_string(), v.clone());

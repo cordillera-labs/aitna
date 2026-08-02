@@ -1469,7 +1469,7 @@ fixed one site the gap had hidden since before the migration
 A target the peel cannot reach still reads `mount: null` — an
 `axis(segment(...))` call, a computed expression. That residue stays a gap.
 
-## The seat pass MEMOIZES what it evaluates — and the joint pass then reads it stale
+## The seat pass MEMOIZES what it evaluates — and the joint pass then read it stale (CLOSED 2026-08-01)
 
 Found 2026-08-01, implementing the one-seating-law. `Env.lookup` (`evaluator.py`)
 caches a `let`/`anchor`/`surface` binding on FIRST read, permanently. The attach /
@@ -1490,9 +1490,9 @@ local frame, half a metre low. Fixed by making the probe side-effect free:
 `bare_joint_seats` (`compile.rs`) does the same through `Env::memo_snapshot` /
 `Env::memo_restore`. **A classification must not evaluate into the shared memo.**
 
-**Symptom 2, PRE-EXISTING, measured, NOT fixed.** The `by:` rung has the same
-hazard on its REAL (non-speculative) evaluation, and it fires. Repro, verified
-against HEAD before this slice touched anything:
+**Symptom 2, HISTORY — measured here, closed at the end of this entry.** The
+`by:` rung had the same hazard on its REAL (non-speculative) evaluation, and it
+fired. Repro, as it read before the fix:
 
 ```
 part post = cyl(0.05, 1.0)
@@ -1503,23 +1503,57 @@ part unit = kit()
 joint scan = spin unit to:(deck_top @ center) by:foot -> a: angle in 0..tau rest: 0
 ```
 
-`unit` seats correctly at `z = 0.6` (post 0.5 + deck 0.1), because the seat WANTS
-the host-local frame. The joint's pivot reads `(0, 0, 0.1)` — host-local — because
+`unit` seated correctly at `z = 0.6` (post 0.5 + deck 0.1), because the seat WANTS
+the host-local frame. The joint's pivot read `(0, 0, 0.1)` — host-local — because
 `_attach_mat` memoized `deck_top` while `deck` was still un-seated, and
 `_eval_direct_joints` re-read the stale binding instead of re-deriving it. The
-bare rung inherits the same behavior, identically, by construction.
+bare rung inherited the same behavior, identically, by construction.
 
 `seat_joint_probe.aitna` narrates the case where this comes out RIGHT: there,
 `swing`'s `to:` is one expression evaluated twice and the two reads land on
 different values because the memo is not consulted in between. The difference is
 whether a DERIVED binding (a `surface`/`anchor` name) sits between the target
-expression and the seated part. When one does, the memo wins and the later read is
+expression and the seated part. When one did, the memo won and the later read was
 stale.
 
-The eventual fix has to invalidate every memo entry whose defining expression
-reaches a part the bake moved — a dependency walk the code does not have today.
-That changes the wire for any asset with a joint mounted on a seated host, so it
-needs its own measured slice with Rust parity. Pinned meanwhile by
-`test_bare_joint_to_frame_seats` (`aitna/bpy/test_eval.py`), which asserts the
-stale `0.1` and says in its comment what the right answer is, so the fix shows up
-as a diff on a test that already names the law.
+**THE CLOSE.** The fix is a memo invalidation at the PHASE BOUNDARY — the point
+where the bake ends and every later reader wants world truth.
+`_invalidate_moved_memos` (`evaluator.py`) runs at the end of
+`_eval_assembly_graph`, before `_eval_direct_joints`, and drops every DERIVED
+memo (`let` / `anchor` / `surface`, never a `part` — a part memo IS the bake's
+own output) whose evaluation touched a part the bake moved. `deck_top` above now
+re-derives against the seated `deck`, and pivot and seat read one number, 0.6.
+
+The dependency record is a TOUCHED SET, not an expression re-walk. `Env` carries
+`deps: name → the def names its evaluation touched` and a `_dep_stack` of the
+resolutions in flight; `Env._note_dep` writes each resolved name, plus that
+name's own dep set, into every open frame. Transitivity is free: a name's dep set
+is complete before any reader can note it, so a chain of derived names through a
+moved part invalidates whole. The stack is empty except inside `_resolve_def`, so
+a shape with no derived binding pays nothing. `Env::invalidate_moved_memos` /
+`Env::note_dep` (`eval.rs`) are the twins, called from `attach_seat_pass`
+(`compile.rs`), and the wire is byte-identical.
+
+The MOUNT PASS's own pre-bake reads are deliberately untouched. Computing a local
+seat against pre-seat state is the contract — the world fold applies the parents
+afterwards — so `_bare_joint_seats`'s snapshot/restore (symptom 1) is NOT dead
+and stays: it guards the reads BEFORE the boundary, the invalidation guards the
+reads after. Measured: deleting the snapshot leaves the whole corpus and every
+golden green, so no committed asset separates them today, but they cover
+different phases and the argument, not the corpus, is what keeps both.
+
+Two witnesses hold the line. `seat_joint_probe.aitna` spells both selectors
+INLINE on purpose and keeps its 0.11-vs-0.55 phase reading byte-for-byte — an
+inline target re-evaluates, so no memo ever sat between it and the seated part.
+`test_seat_memo_invalidation` (`aitna/bpy/test_eval.py`, mirrored by
+`seat_memo_invalidation_named_handle_agrees_with_inline` in
+`rust/aitna-core/tests/eval_geo.rs`) adds the NAMED twin of that same joint and
+asserts the two spellings give ONE pivot (0.55; before the fix, 0.05 vs 0.55),
+a chained host-on-seated-host case (0.8), and the precision negative — a memo
+whose parts did not move survives the boundary by object identity.
+
+Surveyed before the fix, all 298 corpus shapes: 93 shapes reach the boundary with
+a moved part, 3574 derived memos are live there, and ZERO of them re-derive to a
+different value. The published goldens did not move — the defect needed a derived
+NAME between a joint target and a bake-moved part, and no committed asset spells
+one.
