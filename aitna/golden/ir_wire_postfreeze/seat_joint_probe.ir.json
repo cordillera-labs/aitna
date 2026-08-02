@@ -230,9 +230,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 157,
-        "end_line": 91,
+        "end_line": 90,
         "kind": "joint",
-        "line": 91,
+        "line": 90,
         "name": "swing",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       }
@@ -291,9 +291,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 68,
-        "end_line": 93,
+        "end_line": 92,
         "kind": "joint",
-        "line": 93,
+        "line": 92,
         "name": "tilt",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       }
