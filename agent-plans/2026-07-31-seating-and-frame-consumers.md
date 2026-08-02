@@ -1543,8 +1543,61 @@ budget the port and a negative corpus case with each step.
    exists (`relation_resolution._attach_hidden_host_parts:149`). Measure that the
    corpus's `B-LOOSE` fires DROP and that no geometry moves — this changes lint
    output, not shape.
-8. **The depth law's tier 2** (§F.9) — a general `revolve` with a monotone profile,
-   by a 1-D root find. **The bracket, the iteration count and the arithmetic order
-   are NORMATIVE and land in the spec before the code.** Two backends must agree
-   bit-for-bit, so a backend that "improves" the solve diverges the wire. Ships
-   after step 5 and stands alone.
+8. **The depth law's tier 2** (§F.9) — a general `revolve` host. **The scheme is
+   NORMATIVE and lands in the spec before the code.** Two backends must agree
+   bit-for-bit. Ships after step 5 and stands alone.
+
+   **DRAFT scheme (2026-08-01, for ratification) — the meridian frustum walk.
+   The 1-D root find this step first sketched is superseded by a measured fact:
+   the chart's meridian is ALREADY a polyline.** `_revolve_shell`
+   (`aitna/bpy/chart.py`) builds the chart from `_meridian_pts`, and `mer_at`
+   interpolates LINEARLY between samples. The sampling is a pure function of the
+   source (`circle` = 48 fixed segments; `catmull` = fixed samples-per-point,
+   `pathmath.catmull_rom`; a polyline is verbatim), and it is already
+   wire-visible through `E_v` and the realizer. So the surface tier 2 seats
+   against is EXACTLY a stack of cone frustums — and tier 1 already owns the
+   exact, cancellation-tested closed form for a frustum (opsem §5's cone block,
+   `chart.seat_g`). A root find would solve a smooth equation the charted
+   geometry does not have. The scheme is therefore EXACT, with no iteration
+   count and no error bound — §F.9's ratified distinction (a deterministic
+   function of the source, no tolerance) is met by strengthening it to
+   exactness.
+
+   The law, per boundary corner `p` of the seating rectangle `F` (the §5
+   corner-offset construction, reused verbatim):
+
+   - **Descriptor.** `Chart.seat` gains `("revolve", M, σ)` where `M` is the
+     chart's own meridian polyline `[(r_0, z_0), …, (r_n, z_n)]` in the host's
+     axis frame, and `σ` is the §5 facing sign. `seat_scaled` scales every
+     `r_i, z_i` by the same `s`. A restriction re-windows `M` through the
+     arc-length table (`mer_at`'s own table — normative already), exactly as the
+     cone re-parameterises in §5.
+   - **The window.** `F`'s meridian span `[v_lo, v_hi]` = the contact `v` ±
+     `w_v`, mapped through the arc-length table. The segments whose spans
+     intersect the window are the walk set.
+   - **The gate — convex-monotone window.** Over the walk set: the sign of
+     `dr_i` is constant (zero allowed), AND successive segment directions turn
+     one way — `cross((dr_i, dz_i), (dr_{i+1}, dz_{i+1}))` one-signed (zero
+     allowed). Monotone alone does not keep `g` convex over `F` (a kink line
+     under an edge can beat all four corners); convex-monotone does, so the §5
+     four-corner rule stays EXACT with no new evaluation sites. A window that
+     fails the gate falls back to §E, silently (§F.1 stays open and this step
+     still does not answer it). A torus meridian windowed to a quarter-arc is
+     convex-monotone, so the §F.9 torus route survives.
+   - **The walk.** Each segment `i` in the walk set is §5's cone with
+     `r0 = r_i`, `dr = r_{i+1} − r_i`, `h = z_{i+1} − z_i`, evaluated with §5's
+     EXACT arithmetic order (its `dr = 0` and `a == 0` arms included; a radial
+     segment `h = 0` is a flat annulus — the plane arm plus a radial
+     containment test). A candidate is VALID when its hit's `z` lies in the
+     segment's span. **The read is the valid candidate with the smallest ray
+     `t`; a tie (a hit on a shared vertex) resolves to the lower segment
+     index.** Smallest-`t` is order-independent, so iteration order is not
+     normative — only the candidate set, the validity test, and the tie rule
+     are.
+   - Corners, `max(0, max g)`, W2 (a corner whose every candidate misses is
+     dropped; all four miss → §E) — all §5, unchanged.
+
+   Open riders for the same ratification: (a) §F.1 — tier 2 shrinks the
+   declined set; decide the lint with it. (b) The swept-tube chart
+   (`_sweep_tube_chart`) can mint the same descriptor from its section
+   polyline later; this step scopes to `revolve` shells.
