@@ -62,12 +62,21 @@ coincidence test — is closed-form reachable.
 
 ## D. Work breakdown (each independently falsifiable)
 
-1. **Bug fixes, independent of the design, can go now:** (a) the arc
+1. **DONE** (`84ba1ad`). **Bug fixes, independent of the design:** (a) the arc
    value-vs-lint constant mismatch (24 vs 48 — the lint's own contract,
    `pathmath.py:1-3`, says it must reason about the same curve); (b) `sector`
    has no rim branch despite its docstring — a sector spine silently returns
    `None` and `@ t` passes the base through unchanged (`evaluator.py:482`),
    Rust mirroring the omission.
+   Landed as `pathmath.ARC_STEPS = 24`, single-sourced by the value
+   (`evaluator.py::_call_arc`) and the lint (`pathmath.arc_points`'s bare
+   default); Rust twin `pathmath::ARC_STEPS` + `pathmath::arc_points`, with
+   sem.rs's independent `pm_arc_points` transcription deleted in favor of the
+   shared function. Corpus measurement: 289 files, zero I-TRAVEL-SEG verdict
+   flips at 24 vs 48 (none currently fire). The sector rim is the arc from a0
+   to a1 at ARC_STEPS plus the two radial edges through the centre, u=0 at
+   rim(a0); no corpus use of sector-as-spine exists today, so no golden moved
+   (91/91 post-freeze goldens still match).
 2. **Curve identity on `G.Path`** — pieces alongside (initially: derived from)
    the constructor; the bottleneck returns them; nothing reads them yet.
 3. **Exact extents and `@ t`** for the closed-form curves; the catmull
