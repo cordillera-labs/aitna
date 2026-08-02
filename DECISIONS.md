@@ -1703,3 +1703,20 @@ has one.
 **Survey and phases:**
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
 (riders 2 and 6 answered here; 1, 3, 4, 5 stay open there).
+
+## The wire carries pieces only; the canonical sampler is spec text (2026-08-02)
+
+**Ratified (Alex), closing the resolution plan's §E.3.** A curve on the wire
+is its exact piece list — never a sampled polyline, and never a declared
+sample count beside the pieces. The canonical sampling recipe lives in the
+normative spec (an extension of opsem §3.7.1), not on the wire: the
+denotation stays exact, and backends that want one consistent polyline have
+a published target to hit.
+
+**Why.** A declared count on the wire is the evicted constant reborn with
+false authority: readers treat wire numbers as normative, so a realizer
+style change would move wire bytes again — the exact coupling the
+exact-curve decision removed. A spec-published sampler gives dumb readers
+bit-determinism without putting a resolution number in the format's most
+permanent layer. `JointNode.path`'s 49 baked circle points are the recorded
+warning for how sample-carrying starts.

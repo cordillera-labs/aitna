@@ -186,8 +186,9 @@ before it, if it stays silent on extents.
    margin. The 5-node constants are DERIVED from integer literals and `sqrt`,
    never transcribed, so the two front ends cannot drift on a pasted digit — a
    choice worth keeping for any future quadrature.
-3. Whether `JointNode.path`'s wire form is the piece list or piece list plus a
-   DECLARED sample count for dumb readers.
+3. RESOLVED (Alex, 2026-08-02, DECISIONS): pieces only; the canonical
+   sampler is spec text (§3.7.1 extension), giving backends a published
+   consistency target without a count on the wire.
 4. `_HOST_SEG`'s sagitta sink: exact-surface seat vs declared-facet seat for
    marks — the mark analogue of the depth-law question.
 5. I-TRAVEL-SEG's `sharp_thresh` vertex exclusion has no continuous-curve
