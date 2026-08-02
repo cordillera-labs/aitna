@@ -304,6 +304,13 @@ cap(at:end) on s                  the flat END cap of a profile-along-an-axis so
                                   = BOTH ends; a pointed cone has only at:start (its base).
                                   Handles tapered, rail-posed, and rotated ends; the same selector
                                   MOUNTS and FINISHES the identical face.
+`cap` vs `planar` on a round solid: `cap` reads a Faces-LESS profile chain (loft /
+sweep / sector `revolve` have no `planar` option — they carry no Faces facet, so
+`planar` E-CAPs there); `cyl`/`cone`/`prism`/`extrude` carry Faces, so either
+selector reaches the same end — prefer `cap`, since it stays correct if the end
+later becomes tapered/rail-posed/rotated, where `planar`'s axis-aligned bbox face
+does not apply. A cube/sphere/boolean has NO construction cap — `planar` (or
+`faces from`) is the only route there.
 tubular on (sweep(disc(r)) along rail) the wall of a SOLID swept tube (filled section) → mount around a pipe/torus
 (∂ top) ∩ (∂ front)               the one edge two faces share  (Path ∩ Path → Path)
 ∂ top                             a whole face's rim loop
@@ -532,6 +539,15 @@ bore (the rim buries, and `B-OVERLAP` reports the depth), a host outside the fou
 primitives, a face that overhangs the host, and `place` over a `FrameSet` (a frame carries no
 host). `by:` with a FRAME port keeps today's behaviour exactly: a frame names no face, so
 there is nothing to rest. See `spec/aitna_operational_semantics.md` §5, "Seat inset".
+
+The same law gates on the `to:` side too (opsem §5, "Seat inset", condition 2):
+`to:<Surface> at:(u,v)` (a bare selector, e.g. `to:(cylindrical(axis:…) on barrel)
+at:(0.5,0.5)`) names the HOST, so the sagitta inset above applies; `to:(surf @
+(u,v))` is a `Frame` — sampling `@ (u,v)` PROJECTS away the host, so it carries no
+face and seats tangent (inset 0), the same silent flattening `I-SEAT-TANGENT`
+already flags on `by:`. That lint covers only `by:`; on `to:` there is no lint —
+this line is the guardrail. Pick the form by what you want the seat to do, not by
+habit.
 
 **Seat a CENTRED solid flush — give it a base at the origin.** `attach` lands the part's
 LOCAL ORIGIN on the face, so a centred solid (`cyl`/`cone`/`prism`/`cube`, origin at the
@@ -918,6 +934,29 @@ has no face to press; a **Path** target and every `travel`; and a target derived
 the SUBJECT ITSELF (`hinge rotor to:(rotor @ axis)`). Use `F.normal` — not the bare
 `F` — when you mean "turn about this line, leave the part where I built it", and pick
 the basis member for the axis you want (`.normal` / `.up` / `.right`).
+
+**Worked: a horizontal spin axis held above a measured face.** A winch drum needs
+an axis that is NOT on the post's own face — it floats `drum_h` above the post's
+TOP, offset ±half the drum length along Y. Measure the face to a Frame, read its
+`.origin` (a `Vec`), and build the two `segment` endpoints by Vec arithmetic
+(component-wise `+`/`-`, evaluator-verified):
+
+```
+winch = shape {
+  part post   = cyl(radius: 0.05, height: 0.5)
+  anchor top  = (planar(normal:(0,0,1)) on post) @ center
+  let drum_h  = 0.12
+  let drum_l  = 0.2
+  anchor spin_axis = axis(segment(top.origin + (0, -drum_l/2, drum_h),
+                                   top.origin + (0,  drum_l/2, drum_h)))
+  part reel   = drum()
+  joint spin  = hinge reel to:spin_axis -> turn: angle in 0..tau rest: 0
+}
+```
+
+`spin_axis` is PIVOT GEOMETRY (the ⚠ above) — `reel` stays wherever you built
+it; only its rotation reads the axis. To also SEAT the drum there, wrap the same
+two points in a `frame(origin:…, normal:…)` instead and `attach`/`hinge to:` that.
 
 ⚠ **To seat a part ON another part, PREFER `attach` over a hand-typed `move`.** A literal
 `move((x,y,z))` to a host's surface coordinate is FRAGILE: it bakes numbers that don't track
