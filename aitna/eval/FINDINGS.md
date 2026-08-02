@@ -62,7 +62,33 @@ NOT collide with an existing program: r44's `sensor_mast` overwrote the
 committed r30 asset of the same name (restored from HEAD; the authored file
 kept as `eval-rounds/r44/sensor_mast_r44.aitna`).
 
-Re-run (r44b) with fresh cold authors against the fixed cheatsheet: pending.
+**Re-run r44b (fresh cold authors, fixed cheatsheet): 0/5 → 4/5 valid; 4/4 of
+the valid assets build AND look correct.** All five wrote `#` comments (F1
+closed on first contact). The four passes, verified by render + measure:
+`buoy_cleats` discovered the FULL stamping surface cold
+(`linear(count:6, by:foot) on (cylindrical on float @ (0..1, 0.5..0.5))` — the
+r44a author had hand-computed a radius); `radar_turret` mounted its dish with
+`joint … to:(cab_top @ center) by:foot` (F4's statement steering: the author
+knew a bare joint would not move the part); `dive_helmet` routed AROUND the
+boolean-host limitation by charting the pristine `let` sphere (the generalized
+F5 warning working), rivets verified banded at the crown by measure;
+`sensor_boom` seated two pods at distinct (u, v) with the `roll:` quarter turn.
+The one fail is a CORRECT refusal: `tank_ports` attached one `let` body three
+times, `E-RESEAT` ×2 (archived in `eval-rounds/r44b/`).
+
+**What r44b surfaced in turn (fixes follow-on):**
+- **The `@ center` port reflex is systematic — and the cheatsheet taught it.**
+  4/5 r44b authors projected their seating port. Root cause found: the worked
+  examples at the attach idiom and BOTH kit-pattern anchors spelled
+  `… @ center` (they predate the depth law, when a Surface-valued anchor did
+  not exist). Fixed: the examples keep the face, and a "do not project a
+  seating `by:`" rule sits beside them.
+- `I-SEAT-TANGENT` precision, both measured live: the attach arm missed a
+  PROJECTED target (`to:(wall @ (u,v))`, sensor_boom — tangent and silent),
+  and fired as pure noise on a PLANAR target (radar_turret's correct
+  joint-mount idiom). Widening + planar exclusion follow.
+- `E-RESEAT`'s steer is right but stops short of the N-copies intent — it
+  should point at the stamping family.
 
 ## Round r40 — sliding mounts + multi-DOF mount stacks: 4/4 discover the blocks, one real language footgun found (E-CALL)
 

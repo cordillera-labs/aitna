@@ -1,5 +1,17 @@
 # Aitna subagent-authoring eval log
 
+## Round `r44b` — 4/5 valid (80%)
+
+Failing codes: `E-RESEAT`×1
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| buoy_cleats | static | ✅ | — |
+| dive_helmet | static | ✅ | — |
+| radar_turret | dynamic | ✅ | — |
+| sensor_boom | static | ✅ | — |
+| tank_ports | static | ❌ | 35:3 E-RESEAT [error] 'cover' is seated twice — a later attach replaces this one (placement is single-valued). Keep ONE attach per part; to reposition, edit that seat.<br>37:3 E-RESEAT [error] 'cover' is seated twice — a later attach replaces this one (placement is single-valued). Keep ONE attach per part; to reposition, edit that seat. |
+
 ## Round `r44` — 0/5 valid (0%)
 
 Failing codes: `E-PARSE`×5

@@ -906,10 +906,15 @@ and the mate presses them together: the part sits ON the target, right-side-up, 
 computed z. Ports track geometry, so resizing either part keeps the joint flush:
 ```
 attach cap to:(planar(normal:(0,0,1)) on tank @ center)
-           by:(planar(normal:(0,0,-1)) on cap @ center)   # cap seats flat on the tank top
+           by:(planar(normal:(0,0,-1)) on cap)            # cap seats flat on the tank top
 attach b   to:(planar(normal:(0,0,1)) on deck @ center) by:foot
                                                           # bare = b's OWN `anchor foot = frame …` port
 ```
+**Keep the FACE in the `by:` port — do not project it.** `by:(… on cap)` carries
+the face, so on a curved host the seat sinks by the sagitta (the depth law reads
+the face's extent). `by:(… on cap @ center)` is a FRAME: it seats tangent, inset
+0, and `I-SEAT-TANGENT` flags it. Project with `@ center` only when you want a
+pure frame (a joint pivot, a measured point) — never in a seating `by:`.
 **Ports are a sub-shape instance's ONLY surface** — selectors (`planar`/`cap`/
 `cylindrical on …`) chart raw solids and cannot reach inside an instance: declare the
 mount as an `anchor` in the shape and read it off the instance (`to:py.top`).
@@ -950,7 +955,9 @@ pedestal = shape {
 antenna_head = shape {
   part collar = cyl(0.1, 0.03)
   part rod    = cyl(0.02, 0.3) |> move((0, 0, 0.165))
-  anchor foot = planar(normal:(0,0,-1)) on collar @ center   # its own underside, outward
+  anchor foot = planar(normal:(0,0,-1)) on collar   # its own underside FACE, outward
+                                                    # (no `@ center` — a seating port
+                                                    # keeps the face; see "Seat by a FACE")
 }
 
 relay_mast = shape {

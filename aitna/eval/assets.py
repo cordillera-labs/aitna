@@ -1117,4 +1117,11 @@ ASSETS = [
      "A rooftop radar unit: a cabinet whose flat top carries a dish assembly "
      "that rotates continuously about the centre of that top surface. The dish "
      "itself is tilted back from vertical."),
+    # ---- r44b: the r44 re-run against the fixed cheatsheet; `sensor_boom`
+    # replaces the colliding `sensor_mast` name (same brief) ----
+    ("sensor_boom", "static",
+     "A reusable sensor pod — a small rectangular housing, one face of which is "
+     "its designated mounting pad — and a mast that carries two of these pods "
+     "fixed to a vertical spar at different heights, one of them turned a "
+     "quarter turn relative to the other."),
 ]

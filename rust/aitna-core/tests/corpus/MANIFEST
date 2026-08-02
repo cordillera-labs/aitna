@@ -46,6 +46,7 @@ eval__programs__bore_roller_sleeve.aitna ACCEPT
 eval__programs__boundary_probe.aitna ACCEPT
 eval__programs__bulkhead_grid.aitna ACCEPT
 eval__programs__bullseye_target.aitna ACCEPT
+eval__programs__buoy_cleats.aitna ACCEPT
 eval__programs__cabinet_lamp_unit.aitna ACCEPT
 eval__programs__camera_dolly.aitna ACCEPT
 eval__programs__cap_probe.aitna ACCEPT
@@ -89,6 +90,7 @@ eval__programs__diced_cargo_ingot.aitna ACCEPT
 eval__programs__dish_sensor_bowl.aitna ACCEPT
 eval__programs__dish_sensor_bowl_v2.aitna ACCEPT
 eval__programs__dist_mark_probe.aitna ACCEPT
+eval__programs__dive_helmet.aitna ACCEPT
 eval__programs__dock_beacon.aitna ACCEPT
 eval__programs__dof_frozen_probe.aitna ACCEPT
 eval__programs__draped_cable.aitna ACCEPT
@@ -196,6 +198,7 @@ eval__programs__probe.aitna ACCEPT
 eval__programs__progress_sign.aitna ACCEPT
 eval__programs__pulse_beacon.aitna ACCEPT
 eval__programs__radar_sentry.aitna ACCEPT
+eval__programs__radar_turret.aitna ACCEPT
 eval__programs__radial_bare_probe.aitna ACCEPT
 eval__programs__radiator_bank.aitna ACCEPT
 eval__programs__raw_stamp_probe.aitna ACCEPT
@@ -224,6 +227,7 @@ eval__programs__seat_inset_probe.aitna ACCEPT
 eval__programs__seat_joint_probe.aitna ACCEPT
 eval__programs__segment_probe.aitna ACCEPT
 eval__programs__semaphore_signal.aitna ACCEPT
+eval__programs__sensor_boom.aitna ACCEPT
 eval__programs__sensor_dome.aitna ACCEPT
 eval__programs__sensor_freckles.aitna ACCEPT
 eval__programs__sensor_mast.aitna ACCEPT
