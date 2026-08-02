@@ -5558,13 +5558,18 @@ def test_relief_fp_relation():
     corner) must classify as `straddle` and BUILD, even when a crossing point
     lands EXACTLY on a perimeter sample of the other footprint (a `coincident`
     false-positive that dropped `tread_pad_back` in the r34 traction_plate).
-    Only a POSITIVE-LENGTH collinear overlap (edges running together) is
-    `coincident`."""
+    Only outlines that RUN TOGETHER — within the coincidence band along the
+    whole stretch where they pair up — are `coincident`."""
     def quad_fp(cx, cy, hw, hh, dz=0.02):
         # a planar quad footprint (n=+Z, unit tangents) as _relief_footprint emits
         return {"o": (cx, cy, 0.0), "n": (0.0, 0.0, 1.0),
                 "tu": (1.0, 0.0, 0.0), "tv": (0.0, 1.0, 0.0), "kind": "quad",
                 "hw": hw, "hh": hh, "dz": dz, "ztol": 1e-5, "ndot": 0.999}
+
+    def disc_fp(cx, cy, r, dz=0.02):
+        f = quad_fp(cx, cy, r, r, dz)
+        f["kind"] = "disc"
+        return f
 
     # 1) the traction_plate geometry verbatim — outlines cross at (-0.14, 0.10)
     #    and (0.06, -0.10), each landing exactly on the other's perimeter sample
@@ -5593,11 +5598,74 @@ def test_relief_fp_relation():
     ok("relief: far-apart marks are disjoint",
        E._fp_relation(a, far) == "disjoint", f"got {E._fp_relation(a, far)!r}")
 
-    # 4) _max_zero_run: a lone zero (crossing) < 2; an adjacent run (segment) ≥ 2;
-    #    cyclic (a run wrapping the seam counts)
-    ok("relief: lone boundary sample is not a run", E._max_zero_run([1, -1, 0, -1, 1]) == 1)
-    ok("relief: adjacent boundary samples are a run", E._max_zero_run([1, 0, 0, -1]) == 2)
-    ok("relief: zero-run wraps the cyclic seam", E._max_zero_run([0, -1, 1, 0]) == 2)
+    # ---- the relation lattice, one exact-value case per shape pair (D6) ----
+    # every verdict below is a closed-form consequence of the two outlines: no
+    # probe count enters, and the TIES (tangency, an edge exactly on a rim) are
+    # exact, so the boundary convention is the one the numbers state.
+    def rel(x, y):
+        r1, r2 = E._fp_relation(x, y), E._fp_relation(y, x)
+        flip = {"a_in_b": "b_in_a", "b_in_a": "a_in_b"}
+        ok(f"relief: relation is order-independent ({r1})",
+           r2 == flip.get(r1, r1), f"{r1!r} vs reversed {r2!r}")
+        return r1
+
+    # disc vs disc. m = COINCIDENCE_EPS_FRAC × the largest half-extent.
+    ok("relief: separated discs are disjoint",
+       rel(disc_fp(0, 0, 0.2), disc_fp(1.0, 0, 0.1)) == "disjoint")
+    ok("relief: a disc inside a disc is containment",
+       rel(disc_fp(0, 0, 0.1), disc_fp(0, 0, 0.3)) == "a_in_b")
+    ok("relief: overlapping discs straddle",
+       rel(disc_fp(0, 0, 0.2), disc_fp(0.25, 0, 0.2)) == "straddle")
+    # concentric within the band (m = 5e-4 × 0.20005 ≈ 1.0e-4, radii 5e-5 apart)
+    ok("relief: concentric rims within the band run together",
+       rel(disc_fp(0, 0, 0.2), disc_fp(0, 0, 0.20005)) == "coincident")
+    # EXACT tangency, both flavours: the rims meet at one point, so no stretch
+    # runs together and no containment holds by more than the band — straddle
+    ok("relief: externally tangent discs straddle (exact tie)",
+       rel(disc_fp(0, 0, 0.2), disc_fp(0.3, 0, 0.1)) == "straddle")
+    ok("relief: internally tangent discs straddle (exact tie)",
+       rel(disc_fp(0.2, 0, 0.1), disc_fp(0, 0, 0.3)) == "straddle")
+
+    # disc vs quad
+    ok("relief: a disc inside a quad is containment",
+       rel(disc_fp(0, 0, 0.1), quad_fp(0, 0, 0.3, 0.3)) == "a_in_b")
+    ok("relief: a quad crossing a disc rim straddles",
+       rel(disc_fp(0, 0, 0.5), quad_fp(0.5, 0, 0.1, 0.1)) == "straddle")
+    # a small pad butted against the rim: its left edge (x = 0.5, |y| ≤ 0.002)
+    # stays inside [r−m, r+m] = [0.49975, 0.50025] over its whole length
+    ok("relief: a pad edge butted on a disc rim runs together",
+       rel(disc_fp(0, 0, 0.5), quad_fp(0.502, 0, 0.002, 0.002)) == "coincident")
+
+    # quad vs quad: an edge pair NEARLY parallel (1e-4 rad) but within the band
+    # over the whole shared stretch — a degenerate zero-width wall all the same
+    th = 1e-4
+    tilted = quad_fp(0.4, 0.0, 0.2, 0.2)
+    tilted["tu"] = (math.cos(th), math.sin(th), 0.0)
+    tilted["tv"] = (-math.sin(th), math.cos(th), 0.0)
+    ok("relief: near-parallel edges inside the band run together",
+       rel(quad_fp(0, 0, 0.2, 0.2), tilted) == "coincident")
+
+    # degenerate branches: a zero-size footprint has no positive-length stretch
+    ok("relief: a zero-size mark on an edge never runs together",
+       rel(quad_fp(0, 0, 0.2, 0.2), quad_fp(0.2, 0, 0.0, 0.0)) == "straddle")
+
+    # parallel planes, offset past the slack: `_fp_side` scores every point −1,
+    # so identical outlines on two parallel planes stay disjoint
+    lifted = quad_fp(0.0, 0.0, 0.2, 0.2)
+    lifted["o"] = (0.0, 0.0, 0.01)
+    ok("relief: parallel planes past the slab are disjoint",
+       rel(quad_fp(0, 0, 0.2, 0.2), lifted) == "disjoint")
+
+    # planes NOT parallel (1° apart, inside the face gate): the slab decides —
+    # clear of it is disjoint, sharing it is an interaction, never a refusal
+    c, s = math.cos(math.radians(1.0)), math.sin(math.radians(1.0))
+    tip = quad_fp(0.0, 0.0, 0.2, 0.2)
+    tip["n"], tip["tu"], tip["tv"] = (0.0, -s, c), (1.0, 0.0, 0.0), (0.0, c, s)
+    ok("relief: a tipped face sharing the slab is an interaction",
+       rel(quad_fp(0, 0, 0.2, 0.2), tip) == "straddle")
+    far_tip = dict(tip, o=(0.0, 0.0, 0.05))
+    ok("relief: a tipped face clear of the slab is disjoint",
+       rel(quad_fp(0, 0, 0.2, 0.2), far_tip) == "disjoint")
 
 
 def test_periodic_axis_positions():

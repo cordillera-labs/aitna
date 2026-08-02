@@ -386,67 +386,286 @@ fn fp_side(fp: &Footprint, p: [f64; 3], m: f64) -> i32 {
     }
 }
 
-/// `_fp_samples` (`evaluator.py:3651`): a footprint's centre then `k` outline points
-/// walked in PERIMETER ORDER (so the coincidence run-test sees adjacent samples).
-fn fp_samples(fp: &Footprint) -> Vec<[f64; 3]> {
-    const K: i64 = 24;
-    let at = |x: f64, y: f64| -> [f64; 3] {
-        [
-            fp.o[0] + fp.tu[0] * x + fp.tv[0] * y,
-            fp.o[1] + fp.tu[1] * x + fp.tv[1] * y,
-            fp.o[2] + fp.tu[2] * x + fp.tv[2] * y,
-        ]
-    };
-    let mut pts = vec![fp.o];
-    if fp.kind == "disc" {
-        let r = fp.hw;
-        for i in 0..K {
-            let a = TAU * (i as f64) / (K as f64);
-            pts.push(at(r * a.cos(), r * a.sin()));
-        }
+/// `_fp_parallel` (`evaluator.py`): do the two footprints lie in PARALLEL planes?
+/// EXACT — the two normals must be the same vector componentwise, no epsilon.
+fn fp_parallel(a: &Footprint, b: &Footprint) -> bool {
+    a.n[0] == b.n[0] && a.n[1] == b.n[1] && a.n[2] == b.n[2]
+}
+
+/// `_fp_plane_offset`: the constant height of a's plane above b's, once parallel.
+fn fp_plane_offset(a: &Footprint, b: &Footprint) -> f64 {
+    let d = [a.o[0] - b.o[0], a.o[1] - b.o[1], a.o[2] - b.o[2]];
+    d[0] * b.n[0] + d[1] * b.n[1] + d[2] * b.n[2]
+}
+
+/// A footprint's outline in another footprint's tangent frame, as exact 2-D
+/// geometry (`_fp_outline`). A disc keeps its centre and radius; a quad keeps its
+/// four corners. The other footprint reads from its own `hw`/`hh` in that frame.
+struct Outline {
+    disc: bool,
+    c: [f64; 2],
+    r: f64,
+    corners: [[f64; 2]; 4],
+}
+
+fn fp_outline(a: &Footprint, b: &Footprint) -> Outline {
+    let d = [a.o[0] - b.o[0], a.o[1] - b.o[1], a.o[2] - b.o[2]];
+    let c = [
+        d[0] * b.tu[0] + d[1] * b.tu[1] + d[2] * b.tu[2],
+        d[0] * b.tv[0] + d[1] * b.tv[1] + d[2] * b.tv[2],
+    ];
+    if a.kind == "disc" {
+        return Outline {
+            disc: true,
+            c,
+            r: a.hw,
+            corners: [[0.0; 2]; 4],
+        };
+    }
+    let ux = a.tu[0] * b.tu[0] + a.tu[1] * b.tu[1] + a.tu[2] * b.tu[2];
+    let uy = a.tu[0] * b.tv[0] + a.tu[1] * b.tv[1] + a.tu[2] * b.tv[2];
+    let vx = a.tv[0] * b.tu[0] + a.tv[1] * b.tu[1] + a.tv[2] * b.tu[2];
+    let vy = a.tv[0] * b.tv[0] + a.tv[1] * b.tv[1] + a.tv[2] * b.tv[2];
+    let (hw, hh) = (a.hw, a.hh);
+    let mut corners = [[0.0f64; 2]; 4];
+    for (i, (sx, sy)) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .into_iter()
+        .enumerate()
+    {
+        corners[i] = [
+            c[0] + sx * hw * ux + sy * hh * vx,
+            c[1] + sx * hw * uy + sy * hh * vy,
+        ];
+    }
+    Outline {
+        disc: false,
+        c,
+        r: 0.0,
+        corners,
+    }
+}
+
+/// The four closed edges of a corner list.
+fn edges_of(corners: &[[f64; 2]; 4]) -> [([f64; 2], [f64; 2]); 4] {
+    [
+        (corners[0], corners[1]),
+        (corners[1], corners[2]),
+        (corners[2], corners[3]),
+        (corners[3], corners[0]),
+    ]
+}
+
+/// The four edges of the axis-aligned rectangle [-hw,hw]x[-hh,hh] (`_rect_edges`).
+fn rect_edges(hw: f64, hh: f64) -> [([f64; 2], [f64; 2]); 4] {
+    edges_of(&[[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]])
+}
+
+/// `_seg_point_range`: (min, max) of |x − c| over the segment p→q, closed form.
+/// The MAX sits at an endpoint (|x − c| is convex); the MIN at the foot of the
+/// perpendicular when it lands on the segment. Degenerate branch: a zero-length
+/// segment is the point itself.
+fn seg_point_range(p: [f64; 2], q: [f64; 2], c: [f64; 2]) -> (f64, f64) {
+    let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
+    let (px, py) = (p[0] - c[0], p[1] - c[1]);
+    let lp = px.hypot(py);
+    let lq = (q[0] - c[0]).hypot(q[1] - c[1]);
+    let l2 = dx * dx + dy * dy;
+    if l2 == 0.0 {
+        return (lp, lp);
+    }
+    let t = -(px * dx + py * dy) / l2;
+    let mn = if t <= 0.0 {
+        lp
+    } else if t >= 1.0 {
+        lq
     } else {
-        let (hw, hh) = (fp.hw, fp.hh);
-        let q = (K / 4).max(1);
-        for i in 0..q {
-            pts.push(at(-hw + 2.0 * hw * (i as f64) / (q as f64), -hh));
-        }
-        for i in 0..q {
-            pts.push(at(hw, -hh + 2.0 * hh * (i as f64) / (q as f64)));
-        }
-        for i in 0..q {
-            pts.push(at(hw - 2.0 * hw * (i as f64) / (q as f64), hh));
-        }
-        for i in 0..q {
-            pts.push(at(-hw, hh - 2.0 * hh * (i as f64) / (q as f64)));
-        }
-    }
-    pts
+        (px + t * dx).hypot(py + t * dy)
+    };
+    (mn, lp.max(lq))
 }
 
-/// `_max_zero_run` (`evaluator.py:3688`): longest run of consecutive 0s in a CYCLIC
-/// side-sign list (a collinear coincident segment vs a lone transversal crossing).
-fn max_zero_run(sides: &[i32]) -> usize {
-    let n = sides.len();
-    if n == 0 {
-        return 0;
+/// `_outline_radius_range`: (min, max) of |x − c| over the outline.
+fn outline_radius_range(out: &Outline, c: [f64; 2]) -> (f64, f64) {
+    let lo = (out.c[0] - c[0]).hypot(out.c[1] - c[1]);
+    if out.disc {
+        return ((lo - out.r).abs(), lo + out.r);
     }
-    if sides.iter().all(|&s| s == 0) {
-        return n;
+    let (mut mn, mut mx) = (f64::INFINITY, f64::NEG_INFINITY);
+    for (p, q) in edges_of(&out.corners) {
+        let (a, b) = seg_point_range(p, q, c);
+        mn = mn.min(a);
+        mx = mx.max(b);
     }
-    let start = sides.iter().position(|&s| s != 0).unwrap();
-    let (mut best, mut run) = (0usize, 0usize);
-    for j in 0..n {
-        if sides[(start + j) % n] == 0 {
-            run += 1;
-            best = best.max(run);
-        } else {
-            run = 0;
-        }
-    }
-    best
+    (mn, mx)
 }
 
-/// `_fp_relation` (`evaluator.py:3703`): the interaction between two footprints.
+/// `_outline_abs_extent`: (max|x|, max|y|) over the outline.
+fn outline_abs_extent(out: &Outline) -> (f64, f64) {
+    if out.disc {
+        return (out.c[0].abs() + out.r, out.c[1].abs() + out.r);
+    }
+    let mut e = (0.0f64, 0.0f64);
+    for p in out.corners.iter() {
+        e = (e.0.max(p[0].abs()), e.1.max(p[1].abs()));
+    }
+    e
+}
+
+/// `_seg_meets_rect`: Liang–Barsky. Degenerate branch: a direction component of
+/// exactly zero makes that coordinate constant, so the segment misses unless the
+/// constant already lies in the slab.
+fn seg_meets_rect(p: [f64; 2], q: [f64; 2], hw: f64, hh: f64) -> bool {
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    for (d, s, lo, hi) in [
+        (q[0] - p[0], p[0], -hw, hw),
+        (q[1] - p[1], p[1], -hh, hh),
+    ] {
+        if d == 0.0 {
+            if s < lo || s > hi {
+                return false;
+            }
+            continue;
+        }
+        let (mut a, mut b) = ((lo - s) / d, (hi - s) / d);
+        if a > b {
+            std::mem::swap(&mut a, &mut b);
+        }
+        t0 = t0.max(a);
+        t1 = t1.min(b);
+        if t0 > t1 {
+            return false;
+        }
+    }
+    true
+}
+
+/// `_outline_meets_rect`: does the outline meet the CLOSED rectangle? A circle
+/// meets it exactly when its radius lies between the nearest and the farthest
+/// distance from its centre to the rectangle.
+fn outline_meets_rect(out: &Outline, hw: f64, hh: f64) -> bool {
+    if !out.disc {
+        return edges_of(&out.corners)
+            .into_iter()
+            .any(|(p, q)| seg_meets_rect(p, q, hw, hh));
+    }
+    let nx = out.c[0].clamp(-hw, hw);
+    let ny = out.c[1].clamp(-hh, hh);
+    let mn = (out.c[0] - nx).hypot(out.c[1] - ny);
+    let mut mx = f64::NEG_INFINITY;
+    for (cx, cy) in [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)] {
+        mx = mx.max((out.c[0] - cx).hypot(out.c[1] - cy));
+    }
+    mn <= out.r && out.r <= mx
+}
+
+/// `_fp_all_inside`: is EVERY point of the outline strictly inside `b` by more
+/// than the band `m`?
+fn fp_all_inside(b: &Footprint, out: &Outline, m: f64) -> bool {
+    if b.kind == "disc" {
+        return outline_radius_range(out, [0.0, 0.0]).1 < b.hw - m;
+    }
+    let (ax, ay) = outline_abs_extent(out);
+    ax < b.hw - m && ay < b.hh - m
+}
+
+/// `_fp_all_outside`: is EVERY point of the outline strictly outside `b` by more
+/// than `m`? For a quad that is "the outline misses the rectangle grown by m".
+fn fp_all_outside(b: &Footprint, out: &Outline, m: f64) -> bool {
+    if b.kind == "disc" {
+        return outline_radius_range(out, [0.0, 0.0]).0 > b.hw + m;
+    }
+    !outline_meets_rect(out, b.hw + m, b.hh + m)
+}
+
+/// `_segs_run_together`: is the whole stretch over which two segments pair up
+/// within the band `m`? The stretch is the part of q0→q1 whose foot lands on
+/// p0→p1; the offset from p's line is affine along q, so the two ends bound it.
+/// A transversal crossing fails — it leaves the band before the stretch ends.
+fn segs_run_together(p0: [f64; 2], p1: [f64; 2], q0: [f64; 2], q1: [f64; 2], m: f64) -> bool {
+    let (dx, dy) = (p1[0] - p0[0], p1[1] - p0[1]);
+    let l2 = dx * dx + dy * dy;
+    if l2 == 0.0 {
+        return false;
+    }
+    let ln = l2.sqrt();
+    let (ux, uy) = (dx / ln, dy / ln);
+    let t0 = (q0[0] - p0[0]) * ux + (q0[1] - p0[1]) * uy;
+    let t1 = (q1[0] - p0[0]) * ux + (q1[1] - p0[1]) * uy;
+    let o0 = -(q0[0] - p0[0]) * uy + (q0[1] - p0[1]) * ux;
+    let o1 = -(q1[0] - p0[0]) * uy + (q1[1] - p0[1]) * ux;
+    let (lo, hi) = if t0 <= t1 { (t0, t1) } else { (t1, t0) };
+    let (s_lo, s_hi) = (lo.max(0.0), hi.min(ln));
+    if s_hi <= s_lo {
+        return false; // no shared stretch, or a single point
+    }
+    let f_lo = o0 + (o1 - o0) * (s_lo - t0) / (t1 - t0);
+    let f_hi = o0 + (o1 - o0) * (s_hi - t0) / (t1 - t0);
+    f_lo.abs() <= m && f_hi.abs() <= m
+}
+
+/// `_fp_run_together`: do the two OUTLINES run together — does a positive-length
+/// stretch of one stay within the band `m` of the other along the whole stretch
+/// where the two pair up? Edge vs edge, edge vs rim (the WHOLE edge in the band),
+/// rim vs rim (concentric to within `m`). A transversal crossing is not
+/// coincident at any angle; a zero-size outline never runs together.
+fn fp_run_together(b: &Footprint, out_a: &Outline, m: f64) -> bool {
+    let (ra, rb) = (out_a.r, b.hw);
+    if out_a.disc && b.kind == "disc" {
+        if ra <= 0.0 || rb <= 0.0 {
+            return false;
+        }
+        let lc = out_a.c[0].hypot(out_a.c[1]);
+        return lc + ra <= rb + m && (lc - ra).abs() >= rb - m;
+    }
+    if b.kind == "disc" {
+        if rb <= 0.0 {
+            return false;
+        }
+        return edges_of(&out_a.corners).into_iter().any(|(p, q)| {
+            if p == q {
+                return false;
+            }
+            let (mn, mx) = seg_point_range(p, q, [0.0, 0.0]);
+            mn >= rb - m && mx <= rb + m
+        });
+    }
+    if out_a.disc {
+        if ra <= 0.0 {
+            return false;
+        }
+        return rect_edges(b.hw, b.hh).into_iter().any(|(p, q)| {
+            if p == q {
+                return false;
+            }
+            let (mn, mx) = seg_point_range(p, q, out_a.c);
+            mn >= ra - m && mx <= ra + m
+        });
+    }
+    let eb = rect_edges(b.hw, b.hh);
+    edges_of(&out_a.corners)
+        .into_iter()
+        .any(|(pa, qa)| eb.into_iter().any(|(pb, qb)| segs_run_together(pa, qa, pb, qb, m)))
+}
+
+/// `_fp_slab_clear`: does the WHOLE of footprint `a` sit clear of `b`'s tangent
+/// slab |z| <= ztol — the test `fp_side` makes per point, taken over the
+/// footprint in closed form?
+fn fp_slab_clear(a: &Footprint, b: &Footprint) -> bool {
+    let d = [a.o[0] - b.o[0], a.o[1] - b.o[1], a.o[2] - b.o[2]];
+    let z0 = d[0] * b.n[0] + d[1] * b.n[1] + d[2] * b.n[2];
+    let zu = a.tu[0] * b.n[0] + a.tu[1] * b.n[1] + a.tu[2] * b.n[2];
+    let zv = a.tv[0] * b.n[0] + a.tv[1] * b.n[1] + a.tv[2] * b.n[2];
+    let amp = if a.kind == "disc" {
+        a.hw * zu.hypot(zv)
+    } else {
+        a.hw * zu.abs() + a.hh * zv.abs()
+    };
+    z0 - amp > b.ztol || z0 + amp < -b.ztol
+}
+
+/// `_fp_relation` (`evaluator.py`): the interaction between two footprints, in
+/// CLOSED FORM — every verdict is a function of the two outlines, never of a
+/// probe count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Relation {
     Disjoint,
@@ -461,18 +680,32 @@ pub fn fp_relation(a: &Footprint, b: &Footprint) -> Relation {
         return Relation::Disjoint;
     }
     let m = COINCIDENCE_EPS_FRAC * a.hw.max(a.hh).max(b.hw).max(b.hh);
-    let sa: Vec<i32> = fp_samples(a).iter().map(|&p| fp_side(b, p, m)).collect();
-    let sb: Vec<i32> = fp_samples(b).iter().map(|&p| fp_side(a, p, m)).collect();
-    if max_zero_run(&sa[1..]) >= 2 || max_zero_run(&sb[1..]) >= 2 {
+    if !fp_parallel(a, b) {
+        if fp_slab_clear(a, b) && fp_slab_clear(b, a) {
+            return Relation::Disjoint;
+        }
+        return Relation::Straddle;
+    }
+    // parallel planes: one plane offset, then exact 2-D. `off_a` says a's whole
+    // footprint sits outside b's slab, so `fp_side` scores every point of it −1
+    let z0 = fp_plane_offset(a, b).abs();
+    let (off_a, off_b) = (z0 > b.ztol, z0 > a.ztol);
+    let (out_a, out_b) = (fp_outline(a, b), fp_outline(b, a));
+    if !(off_a && off_b) && fp_run_together(b, &out_a, m) {
         return Relation::Coincident;
     }
-    if sa.iter().all(|&s| s > 0) {
+    let (ca, cb) = (fp_side(b, a.o, m), fp_side(a, b.o, m));
+    if ca > 0 && fp_all_inside(b, &out_a, m) {
         return Relation::AInB;
     }
-    if sb.iter().all(|&s| s > 0) {
+    if cb > 0 && fp_all_inside(a, &out_b, m) {
         return Relation::BInA;
     }
-    if sa.iter().all(|&s| s < 0) && sb.iter().all(|&s| s < 0) {
+    if ca < 0
+        && cb < 0
+        && (off_a || fp_all_outside(b, &out_a, m))
+        && (off_b || fp_all_outside(a, &out_b, m))
+    {
         return Relation::Disjoint;
     }
     Relation::Straddle
@@ -1130,6 +1363,101 @@ mod tests {
 
     fn flat(kind: &str, o: [f64; 3], hw: f64, hh: f64, dz: f64) -> Footprint {
         fp(o, UP, TU, TV, kind, hw, hh, dz, 1e-5, 0.999)
+    }
+
+    /// The §3.9 relation LATTICE, one exact-value case per shape pair — the byte
+    /// twin of `test_eval.py::test_relief_fp_relation` (D6). Every verdict is a
+    /// closed-form consequence of the two outlines: no probe count enters, and
+    /// the TIES (tangency, an edge exactly on a rim) are exact, so the boundary
+    /// convention is the one the numbers state.
+    #[test]
+    fn fp_relation_lattice_is_closed_form() {
+        let quad = |x: f64, y: f64, hw: f64, hh: f64| flat("quad", [x, y, 0.0], hw, hh, 0.02);
+        let disc = |x: f64, y: f64, r: f64| flat("disc", [x, y, 0.0], r, r, 0.02);
+        let rel = |a: &Footprint, b: &Footprint| {
+            let (r1, r2) = (fp_relation(a, b), fp_relation(b, a));
+            let flip = match r1 {
+                Relation::AInB => Relation::BInA,
+                Relation::BInA => Relation::AInB,
+                other => other,
+            };
+            assert_eq!(r2, flip, "relation is not order-independent: {r1:?}/{r2:?}");
+            r1
+        };
+
+        // disc vs disc. m = COINCIDENCE_EPS_FRAC × the largest half-extent.
+        assert_eq!(
+            rel(&disc(0.0, 0.0, 0.2), &disc(1.0, 0.0, 0.1)),
+            Relation::Disjoint
+        );
+        assert_eq!(
+            rel(&disc(0.0, 0.0, 0.1), &disc(0.0, 0.0, 0.3)),
+            Relation::AInB
+        );
+        assert_eq!(
+            rel(&disc(0.0, 0.0, 0.2), &disc(0.25, 0.0, 0.2)),
+            Relation::Straddle
+        );
+        // concentric within the band (m ≈ 1.0e-4, the radii 5e-5 apart)
+        assert_eq!(
+            rel(&disc(0.0, 0.0, 0.2), &disc(0.0, 0.0, 0.20005)),
+            Relation::Coincident
+        );
+        // EXACT tangency, both flavours: the rims meet at one point, so no
+        // stretch runs together and no containment holds by more than the band
+        assert_eq!(
+            rel(&disc(0.0, 0.0, 0.2), &disc(0.3, 0.0, 0.1)),
+            Relation::Straddle
+        );
+        assert_eq!(
+            rel(&disc(0.2, 0.0, 0.1), &disc(0.0, 0.0, 0.3)),
+            Relation::Straddle
+        );
+
+        // disc vs quad
+        assert_eq!(
+            rel(&disc(0.0, 0.0, 0.1), &quad(0.0, 0.0, 0.3, 0.3)),
+            Relation::AInB
+        );
+        assert_eq!(
+            rel(&disc(0.0, 0.0, 0.5), &quad(0.5, 0.0, 0.1, 0.1)),
+            Relation::Straddle
+        );
+        // a small pad butted on the rim: its left edge (x = 0.5, |y| ≤ 0.002)
+        // stays inside [r−m, r+m] = [0.49975, 0.50025] over its whole length
+        assert_eq!(
+            rel(&disc(0.0, 0.0, 0.5), &quad(0.502, 0.0, 0.002, 0.002)),
+            Relation::Coincident
+        );
+
+        // quad vs quad: an edge pair NEARLY parallel (1e-4 rad) but within the
+        // band over the whole shared stretch — a degenerate zero-width wall
+        let th: f64 = 1e-4;
+        let mut tilted = quad(0.4, 0.0, 0.2, 0.2);
+        tilted.tu = [th.cos(), th.sin(), 0.0];
+        tilted.tv = [-th.sin(), th.cos(), 0.0];
+        assert_eq!(rel(&quad(0.0, 0.0, 0.2, 0.2), &tilted), Relation::Coincident);
+
+        // degenerate branch: a zero-size footprint has no positive-length stretch
+        assert_eq!(
+            rel(&quad(0.0, 0.0, 0.2, 0.2), &quad(0.2, 0.0, 0.0, 0.0)),
+            Relation::Straddle
+        );
+
+        // parallel planes, offset past the slack: `fp_side` scores every point −1
+        let mut lifted = quad(0.0, 0.0, 0.2, 0.2);
+        lifted.o = [0.0, 0.0, 0.01];
+        assert_eq!(rel(&quad(0.0, 0.0, 0.2, 0.2), &lifted), Relation::Disjoint);
+
+        // planes NOT parallel (1° apart, inside the face gate): the slab decides
+        let (c, s) = (1.0f64.to_radians().cos(), 1.0f64.to_radians().sin());
+        let mut tip = quad(0.0, 0.0, 0.2, 0.2);
+        tip.n = [0.0, -s, c];
+        tip.tv = [0.0, c, s];
+        assert_eq!(rel(&quad(0.0, 0.0, 0.2, 0.2), &tip), Relation::Straddle);
+        let mut far_tip = tip.clone();
+        far_tip.o = [0.0, 0.0, 0.05];
+        assert_eq!(rel(&quad(0.0, 0.0, 0.2, 0.2), &far_tip), Relation::Disjoint);
     }
 
     fn assert_bits(what: &str, got: [f64; 3], want: [f64; 3]) {

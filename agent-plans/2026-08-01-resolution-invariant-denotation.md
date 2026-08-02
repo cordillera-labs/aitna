@@ -1,6 +1,6 @@
 # Resolution-invariant denotation — exact curves in the value layer, sampling in the realizer
 
-**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2 and D3 DONE (D3 pending the owner's golden review), D4–D6 pending. Riders 2 and 6 ANSWERED in D3; 1, 3, 4, 5 open. Spawned 2026-08-01 by Alex's
+**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2, D3 and D6 DONE, D4–D5 pending. Riders 2 and 6 ANSWERED in D3; 1, 3, 4, 5 open. Spawned 2026-08-01 by Alex's
 redirect on the depth law's tier 2: *tessellation resolution is to become a
 configurable render parameter* (previews vs final renders, per-backend styles).
 A configurable resolution is only sound if the DENOTATION — values, charts,
@@ -31,7 +31,7 @@ because `sem.rs` carries an independent transcription.
 | `arc` value (`evaluator.py:1685`) | steps = 24 | all of the above |
 | `arc` lint (`pathmath.py:66`) | n = 48 | I-TRAVEL-SEG reasons about a 49-point arc while the VALUE is 25 points — the lint and the value disagree today (see D1) |
 | `elbow` fillet (`evaluator.py:1708`) | steps = 8 | all of the above; a quadratic Bézier's arc length IS closed-form |
-| relief footprint probes (`evaluator.py:4102`) | k = 24 | E-CAP validity and boolean grouping — the coincidence verdict is a direct function of k |
+| relief footprint probes (`evaluator.py:4102`) | k = 24 — **GONE, D6** | E-CAP validity and boolean grouping — the coincidence verdict was a direct function of k |
 | `sustained_turn_fraction` (`pathmath.py:92`) | probes = 400 | I-TRAVEL-SEG |
 | `_HOST_SEG` (`evaluator.py:3931`) | 48 | borderline: the mesher's facet count leaking into a mark's seat — the sagitta sink shifts placement by `R(1−cos(π/48))` |
 
@@ -165,8 +165,44 @@ coincidence test — is closed-form reachable.
    review; reader compatibility per the MAJOR.minor rules.
 5. **The knob**: realizer resolution parameter, quality profiles, transpiler
    flag. Realizer-only by construction after 2–4.
-6. **Relief footprint classifier** rewritten on closed-form coincidence — a
-   genuine rewrite, scoped separately.
+6. **DONE.** **Relief footprint classifier** rewritten on closed-form
+   coincidence (`evaluator.py::_fp_relation`, `relief.rs::fp_relation`). No
+   probe count enters any verdict.
+
+   **The lattice as found** — `disjoint` | `a_in_b` | `b_in_a` | `straddle` |
+   `coincident`, over disc and quad footprints, with exactly TWO consumers, both
+   in `_apply_reliefs`: `== "coincident"` raises E-CAP and drops a mark, and
+   `!= "disjoint"` groups two marks into one arrangement. The three containment
+   verdicts are therefore INDISTINGUISHABLE downstream; they survive because the
+   tests and `fuzz.relief_relation_audit` assert them.
+
+   **The predicates.** A face gate on the normals (unchanged) comes first. Then
+   the pair reduces to 2-D when the two normals are BIT-EQUAL — measured: 730 of
+   the 730 corpus pairs that pass the face gate. The plane offset rides as a
+   constant height compared against `ztol` (the exact-zero test on it is a
+   landmine — RESEARCH). Containment and disjointness read the exact extremes of
+   `_fp_side`'s distance over each outline (a segment's min/max to a point, a
+   rim's `||c| ± r|`, Liang–Barsky for outline-meets-rectangle). Coincidence is
+   "the outlines RUN TOGETHER over the whole stretch where they pair up" — the
+   only constant-free reading (RESEARCH: a positive-length run in a band of
+   positive width catches every transversal crossing). Non-parallel planes carry
+   no 2-D relation: clear of each other's slab is disjoint, otherwise an
+   interaction, never a refusal.
+
+   **Boundary conventions, now exact.** Tangency is a straddle — internal or
+   external, the rims meet at one point, so nothing runs together and no
+   containment holds by more than the band. A crossing is a straddle at EVERY
+   angle. A near-parallel edge pair inside the band IS coincident (an exact
+   parallelism test would have missed it). A zero-size footprint never runs
+   together with anything.
+
+   **Corpus measurement:** 292 files, 2364 `_fp_relation` calls, verdicts
+   IDENTICAL before and after (2342 disjoint / 13 straddle / 9 b_in_a; the
+   corpus mints no coincident pair). Zero realized-geometry change follows by
+   construction. `fuzz --relations`: 800/800 manufactured seam configs correct.
+   Suites: run_tests 604, test_eval 963, geo 166, rigmath, ir_wire 12/12 +
+   91/91 post-freeze, cargo test 409+183+…, clippy clean, same_source_equiv
+   clean.
 
 Step 8 of the seating plan (the depth-law tier 2, drafted 2026-08-01) binds to
 exact PIECES already and is sequenced to land on phase 2's foundation — or

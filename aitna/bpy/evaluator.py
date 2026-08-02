@@ -4225,89 +4225,300 @@ def _fp_side(fp, p, m):
     return 1 if dist > m else (-1 if dist < -m else 0)
 
 
-def _fp_samples(fp, k=24):
-    """Probe points of a footprint: its centre (pts[0]) then k points walked
-    around its outline IN PERIMETER ORDER (so consecutive samples are adjacent
-    on the boundary — the coincidence run-test relies on this), on the original
-    surface — what the containment / straddle classification tests against the
-    OTHER footprint."""
-    o, tu, tv = fp["o"], fp["tu"], fp["tv"]
+def _fp_parallel(a, b):
+    """Do the two footprints lie in PARALLEL planes? The test is EXACT — no
+    epsilon: the two normals must be the same vector componentwise. Two marks on
+    one flat face, or on one chart at the same u, give exactly that — the chart
+    hands back the same floats. Measured over the corpus (2026-08-02): of the
+    730 footprint pairs that pass the face gate, 730 pass this test.
 
-    def at(x, y):
-        return (o[0] + tu[0] * x + tv[0] * y, o[1] + tu[1] * x + tv[1] * y,
-                o[2] + tu[2] * x + tv[2] * y)
-    pts = [tuple(o)]
-    if fp["kind"] == "disc":
-        r = fp["hw"]
-        pts += [at(r * math.cos(TAU * i / k), r * math.sin(TAU * i / k))
-                for i in range(k)]
+    Parallel planes are what makes the relation a 2-D question: every point of
+    one footprint then sits at the SAME height z0 above the other's plane, so
+    `_fp_side`'s slab test is one comparison and the rest is exact 2-D."""
+    an, bn = a["n"], b["n"]
+    return an[0] == bn[0] and an[1] == bn[1] and an[2] == bn[2]
+
+
+def _fp_plane_offset(a, b):
+    """The height of a's plane above b's — the constant z every point of a's
+    footprint has in b's frame once `_fp_parallel` holds."""
+    d = (a["o"][0] - b["o"][0], a["o"][1] - b["o"][1], a["o"][2] - b["o"][2])
+    return d[0] * b["n"][0] + d[1] * b["n"][1] + d[2] * b["n"][2]
+
+
+def _fp_outline(a, b):
+    """Footprint `a`'s OUTLINE written in `b`'s tangent frame as exact 2-D
+    geometry — `("disc", centre, radius, None)` or `("quad", centre, None,
+    [4 corners])`. `b`'s own outline in that frame is centred on the origin and
+    axis-aligned, so every predicate below reads `b` from its `hw`/`hh` alone.
+    Only meaningful once `_fp_plane_shared` holds: then the third component of
+    every mapped point is zero and the 2-D image is exact."""
+    d = (a["o"][0] - b["o"][0], a["o"][1] - b["o"][1], a["o"][2] - b["o"][2])
+    btu, btv = b["tu"], b["tv"]
+    c = (d[0] * btu[0] + d[1] * btu[1] + d[2] * btu[2],
+         d[0] * btv[0] + d[1] * btv[1] + d[2] * btv[2])
+    if a["kind"] == "disc":
+        return ("disc", c, a["hw"], None)
+    atu, atv = a["tu"], a["tv"]
+    ux = atu[0] * btu[0] + atu[1] * btu[1] + atu[2] * btu[2]
+    uy = atu[0] * btv[0] + atu[1] * btv[1] + atu[2] * btv[2]
+    vx = atv[0] * btu[0] + atv[1] * btu[1] + atv[2] * btu[2]
+    vy = atv[0] * btv[0] + atv[1] * btv[1] + atv[2] * btv[2]
+    hw, hh = a["hw"], a["hh"]
+    corners = [(c[0] + sx * hw * ux + sy * hh * vx,
+                c[1] + sx * hw * uy + sy * hh * vy)
+               for sx, sy in ((-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0))]
+    return ("quad", c, None, corners)
+
+
+def _fp_edges(out):
+    """The outline's four edges as (p, q) pairs, closed. A disc has none."""
+    corners = out[3]
+    if not corners:
+        return []
+    return [(corners[i], corners[(i + 1) % 4]) for i in range(4)]
+
+
+def _rect_edges(hw, hh):
+    """The four edges of the axis-aligned rectangle [-hw,hw]×[-hh,hh]."""
+    c = [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)]
+    return [(c[i], c[(i + 1) % 4]) for i in range(4)]
+
+
+def _seg_point_range(p, q, c):
+    """(min, max) of |x − c| over the segment p→q, closed form. |x − c| is
+    convex, so the MAX sits at an endpoint; the MIN sits at the foot of the
+    perpendicular when the foot lands on the segment, at an endpoint otherwise.
+    Degenerate branch: a zero-length segment is the point itself."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    px, py = p[0] - c[0], p[1] - c[1]
+    lp = math.hypot(px, py)
+    lq = math.hypot(q[0] - c[0], q[1] - c[1])
+    l2 = dx * dx + dy * dy
+    if l2 == 0.0:
+        return lp, lp
+    t = -(px * dx + py * dy) / l2
+    if t <= 0.0:
+        mn = lp
+    elif t >= 1.0:
+        mn = lq
     else:
-        hw, hh = fp["hw"], fp["hh"]
-        q = max(1, k // 4)
-        # walk the rectangle CCW as one continuous loop: bottom L→R, right B→T,
-        # top R→L, left T→B — so a run of consecutive zero-samples marks a
-        # collinear coincident segment (not an isolated transversal crossing)
-        for i in range(q):                       # bottom edge, y=-hh
-            pts.append(at(-hw + 2.0 * hw * i / q, -hh))
-        for i in range(q):                       # right edge, x=+hw
-            pts.append(at(hw, -hh + 2.0 * hh * i / q))
-        for i in range(q):                       # top edge, y=+hh
-            pts.append(at(hw - 2.0 * hw * i / q, hh))
-        for i in range(q):                       # left edge, x=-hw
-            pts.append(at(-hw, hh - 2.0 * hh * i / q))
-    return pts
+        mn = math.hypot(px + t * dx, py + t * dy)
+    return mn, max(lp, lq)
 
 
-def _max_zero_run(sides):
-    """Longest run of consecutive 0s in a CYCLIC list of side-signs. A collinear
-    coincident segment reads as many adjacent 0s; a lone transversal crossing
-    (two outlines meeting at a point) reads as an isolated 0. Distinguishing the
-    two is exactly the coincident-vs-straddle line (§3.9)."""
-    n = len(sides)
-    if n == 0:
-        return 0
-    if all(s == 0 for s in sides):
-        return n
-    start = next(i for i, s in enumerate(sides) if s != 0)
-    best = run = 0
-    for j in range(n):
-        if sides[(start + j) % n] == 0:
-            run += 1
-            best = max(best, run)
-        else:
-            run = 0
-    return best
+def _outline_radius_range(out, c=(0.0, 0.0)):
+    """(min, max) of |x − c| over the OUTLINE. A circle of radius r about o
+    gives (| |o−c| − r |, |o−c| + r) exactly; a quad takes the extremes over
+    its four edges."""
+    kind, o, r, corners = out
+    lo = math.hypot(o[0] - c[0], o[1] - c[1])
+    if kind == "disc":
+        return abs(lo - r), lo + r
+    mn = mx = None
+    for p, q in _fp_edges(out):
+        a, b = _seg_point_range(p, q, c)
+        mn = a if mn is None else min(mn, a)
+        mx = b if mx is None else max(mx, b)
+    return mn, mx
+
+
+def _outline_abs_extent(out):
+    """(max|x|, max|y|) over the outline. A circle's support along an axis is
+    |centre| + r; a quad's extremes sit at its corners."""
+    kind, o, r, corners = out
+    if kind == "disc":
+        return abs(o[0]) + r, abs(o[1]) + r
+    return (max(abs(p[0]) for p in corners), max(abs(p[1]) for p in corners))
+
+
+def _seg_meets_rect(p, q, hw, hh):
+    """Does the segment p→q meet the CLOSED rectangle [-hw,hw]×[-hh,hh]?
+    Liang–Barsky clipping. Degenerate branch: a direction component of exactly
+    zero makes that coordinate a constant, so the segment misses unless the
+    constant already lies in the slab."""
+    t0, t1 = 0.0, 1.0
+    for d, s, lo, hi in ((q[0] - p[0], p[0], -hw, hw),
+                         (q[1] - p[1], p[1], -hh, hh)):
+        if d == 0.0:
+            if s < lo or s > hi:
+                return False
+            continue
+        a, b = (lo - s) / d, (hi - s) / d
+        if a > b:
+            a, b = b, a
+        t0, t1 = max(t0, a), min(t1, b)
+        if t0 > t1:
+            return False
+    return True
+
+
+def _outline_meets_rect(out, hw, hh):
+    """Does the outline meet the CLOSED rectangle [-hw,hw]×[-hh,hh]? A circle
+    meets it exactly when its radius lies between the nearest and the farthest
+    distance from its centre to the rectangle."""
+    kind, o, r, corners = out
+    if kind != "disc":
+        return any(_seg_meets_rect(p, q, hw, hh) for p, q in _fp_edges(out))
+    nx = min(max(o[0], -hw), hw)
+    ny = min(max(o[1], -hh), hh)
+    mn = math.hypot(o[0] - nx, o[1] - ny)
+    mx = max(math.hypot(o[0] - cx, o[1] - cy)
+             for cx, cy in ((-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)))
+    return mn <= r <= mx
+
+
+def _fp_all_inside(b, out, m):
+    """Is EVERY point of the outline `out` (written in b's frame) strictly
+    inside `b` by more than the band m? The same predicate `_fp_side` applies
+    to one point, evaluated over the whole outline in closed form."""
+    if b["kind"] == "disc":
+        return _outline_radius_range(out)[1] < b["hw"] - m
+    ax, ay = _outline_abs_extent(out)
+    return ax < b["hw"] - m and ay < b["hh"] - m
+
+
+def _fp_all_outside(b, out, m):
+    """Is EVERY point of the outline strictly outside `b` by more than m? For a
+    quad that is 'the outline misses the rectangle grown by m' — the grown
+    rectangle is exactly the set `_fp_side` scores above −1."""
+    if b["kind"] == "disc":
+        return _outline_radius_range(out)[0] > b["hw"] + m
+    return not _outline_meets_rect(out, b["hw"] + m, b["hh"] + m)
+
+
+def _segs_run_together(p0, p1, q0, q1, m):
+    """Do two segments RUN TOGETHER — is the whole stretch over which they pair
+    within the band m? The pairing stretch is the part of q0→q1 whose foot lands
+    on p0→p1. The offset from p's line is affine along q, so the two ends of the
+    stretch bound it: the segments run together exactly when both end offsets
+    are within m. A transversal crossing fails — it is within m only around the
+    crossing point and leaves the band before the stretch ends. Degenerate
+    branches: a zero-length edge, and an edge perpendicular to the other (its
+    projection is a point), both give an empty stretch."""
+    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
+    l2 = dx * dx + dy * dy
+    if l2 == 0.0:
+        return False
+    ln = math.sqrt(l2)
+    ux, uy = dx / ln, dy / ln          # along p; the normal is (-uy, ux)
+    t0 = (q0[0] - p0[0]) * ux + (q0[1] - p0[1]) * uy
+    t1 = (q1[0] - p0[0]) * ux + (q1[1] - p0[1]) * uy
+    o0 = -(q0[0] - p0[0]) * uy + (q0[1] - p0[1]) * ux
+    o1 = -(q1[0] - p0[0]) * uy + (q1[1] - p0[1]) * ux
+    lo, hi = (t0, t1) if t0 <= t1 else (t1, t0)
+    s_lo, s_hi = max(lo, 0.0), min(hi, ln)
+    if s_hi <= s_lo:                   # no shared stretch, or a single point
+        return False
+    f_lo = o0 + (o1 - o0) * (s_lo - t0) / (t1 - t0)
+    f_hi = o0 + (o1 - o0) * (s_hi - t0) / (t1 - t0)
+    return abs(f_lo) <= m and abs(f_hi) <= m
+
+
+def _fp_run_together(b, out_a, m):
+    """Do the two OUTLINES run together — does a positive-length stretch of one
+    stay within the band m of the other along the whole stretch where the two
+    pair up? Closed form for each pair of shapes, and no sample count anywhere:
+
+      * edge vs edge — `_segs_run_together` (the butt joint, the shared edge);
+      * edge vs rim — the WHOLE edge lies in the rim's band;
+      * rim vs rim — the whole of a's rim lies in b's band, which for two
+        circles means concentric to within m with radii within m.
+
+    Two outlines that CROSS transversally are not coincident at any crossing
+    angle: they build into stepped regions (§3.9). A degenerate branch — an
+    outline of zero size — never runs together with anything."""
+    kind_a, ca, ra, _ = out_a
+    rb = b["hw"]
+    if kind_a == "disc" and b["kind"] == "disc":
+        if ra <= 0.0 or rb <= 0.0:
+            return False
+        lc = math.hypot(ca[0], ca[1])
+        return lc + ra <= rb + m and abs(lc - ra) >= rb - m
+    if b["kind"] == "disc":                    # a's edges along b's rim
+        if rb <= 0.0:
+            return False
+        for p, q in _fp_edges(out_a):
+            if p == q:
+                continue
+            mn, mx = _seg_point_range(p, q, (0.0, 0.0))
+            if mn >= rb - m and mx <= rb + m:
+                return True
+        return False
+    if kind_a == "disc":                       # a's rim along b's edges
+        if ra <= 0.0:
+            return False
+        for p, q in _rect_edges(b["hw"], b["hh"]):
+            if p == q:
+                continue
+            mn, mx = _seg_point_range(p, q, ca)
+            if mn >= ra - m and mx <= ra + m:
+                return True
+        return False
+    edges_b = _rect_edges(b["hw"], b["hh"])
+    return any(_segs_run_together(pa, qa, pb, qb, m)
+               for pa, qa in _fp_edges(out_a) for pb, qb in edges_b)
+
+
+def _fp_slab_clear(a, b):
+    """Does the WHOLE of footprint `a` sit clear of `b`'s tangent slab
+    |z| ≤ ztol — the test `_fp_side` makes per point, taken over the footprint
+    in closed form? The height of a's points above b's plane is affine over a
+    quad (extremes at the corners) and a single harmonic over a disc rim
+    (extremes at centre ± r·|(tu·n, tv·n)|)."""
+    d = (a["o"][0] - b["o"][0], a["o"][1] - b["o"][1], a["o"][2] - b["o"][2])
+    bn = b["n"]
+    z0 = d[0] * bn[0] + d[1] * bn[1] + d[2] * bn[2]
+    zu = a["tu"][0] * bn[0] + a["tu"][1] * bn[1] + a["tu"][2] * bn[2]
+    zv = a["tv"][0] * bn[0] + a["tv"][1] * bn[1] + a["tv"][2] * bn[2]
+    if a["kind"] == "disc":
+        amp = a["hw"] * math.hypot(zu, zv)
+    else:
+        amp = a["hw"] * abs(zu) + a["hh"] * abs(zv)
+    return z0 - amp > b["ztol"] or z0 + amp < -b["ztol"]
 
 
 def _fp_relation(a, b):
     """'a_in_b' | 'b_in_a' | 'disjoint' | 'straddle' | 'coincident' — the
-    interaction classification between two footprints. Marks on different
-    faces are disjoint (the plane test inside _fp_side rejects). All overlap
-    shapes BUILD (the §3.9 region law) — only 'coincident' refuses: a
-    POSITIVE-LENGTH stretch of one outline running within the coincidence band
-    of the other's (edges-on-edges make degenerate zero-width step walls; inset
-    one mark). Two outlines that merely CROSS at a point (a transversal
-    straddle — the corner where two pads overlap) are NOT coincident: they build
-    into stepped regions. The two are told apart by run length — a shared
-    segment reads as adjacent boundary-samples; a crossing reads as a lone one
-    (which may even land exactly on a perimeter sample for 'nice' placements)."""
+    interaction classification between two footprints, in CLOSED FORM: every
+    verdict is a function of the two outlines, never of a probe count.
+
+    Marks on different faces are disjoint (the face gate below). All overlap
+    shapes BUILD (the §3.9 region law) — only 'coincident' refuses: the two
+    outlines RUN TOGETHER, staying within the coincidence band along the whole
+    stretch where they pair up, which makes a degenerate zero-width step wall
+    (inset one mark). Two outlines that merely CROSS are NOT coincident: they
+    build into stepped regions.
+
+    The relation is a 2-D question and it is posed in the plane the two
+    footprints share. When their planes are NOT parallel — two tangent planes of
+    a curved host, or two flat faces at a slight angle — the classifier decides
+    only what the tangent slab decides: clear of each other's slab is disjoint,
+    anything else is an interaction (grouped, never refused)."""
     if a["n"][0] * b["n"][0] + a["n"][1] * b["n"][1] + a["n"][2] * b["n"][2] \
             < min(a["ndot"], b["ndot"]):
         return "disjoint"
     m = G.COINCIDENCE_EPS_FRAC * max(a["hw"], a["hh"], b["hw"], b["hh"])
-    sa = [_fp_side(b, p, m) for p in _fp_samples(a)]
-    sb = [_fp_side(a, p, m) for p in _fp_samples(b)]
-    # coincident ⇔ a shared collinear segment = a RUN of ≥2 adjacent
-    # boundary-samples (sa[0]/sb[0] are centres — exclude them from the loop).
-    if _max_zero_run(sa[1:]) >= 2 or _max_zero_run(sb[1:]) >= 2:
+    if not _fp_parallel(a, b):
+        if _fp_slab_clear(a, b) and _fp_slab_clear(b, a):
+            return "disjoint"
+        return "straddle"
+    # parallel planes: one plane offset, then exact 2-D. `off_a` says a's whole
+    # footprint sits outside b's slab, so `_fp_side` scores every point of it −1
+    z0 = abs(_fp_plane_offset(a, b))
+    off_a, off_b = z0 > b["ztol"], z0 > a["ztol"]
+    out_a, out_b = _fp_outline(a, b), _fp_outline(b, a)
+    if not (off_a and off_b) and _fp_run_together(b, out_a, m):
         return "coincident"
-    if all(s > 0 for s in sa):
+    ca, cb = _fp_side(b, a["o"], m), _fp_side(a, b["o"], m)
+    if ca > 0 and _fp_all_inside(b, out_a, m):
         return "a_in_b"
-    if all(s > 0 for s in sb):
+    if cb > 0 and _fp_all_inside(a, out_b, m):
         return "b_in_a"      # checked BEFORE straddle: a big mark's centre lies
     #                          inside a small nested one — that is containment
     #                          the other way round, not a partial overlap
-    if all(s < 0 for s in sa) and all(s < 0 for s in sb):
+    if ca < 0 and cb < 0 and (off_a or _fp_all_outside(b, out_a, m)) \
+            and (off_b or _fp_all_outside(a, out_b, m)):
         return "disjoint"
     return "straddle"
 

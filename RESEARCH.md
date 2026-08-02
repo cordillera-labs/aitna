@@ -1479,3 +1479,42 @@ point must be STABLE under the update. A guard that treats "did not move" as
 "failed to move" turns convergence into divergence, and it only shows up on
 the inputs that converge FAST — the easy cases, which is why a smoke test on
 one curve passes.
+
+## "A positive-length run in a band" is not a resolution-invariant coincidence test
+
+Found 2026-08-02, rewriting the §3.9 footprint relation on closed form (plan
+D6). The sampled classifier walked each mark outline at 24 points, scored each
+point against the other footprint (+1 inside, −1 outside, 0 within the
+coincidence band `m`), and called the pair COINCIDENT on a run of ≥2 adjacent
+zeros. Its docstring said the run measures "a positive-length stretch of one
+outline running within the band of the other".
+
+It does not, and the exact reading is worse than the sampled one. The band has
+positive WIDTH, so an outline that crosses the other TRANSVERSALLY at angle φ
+also spends a positive length inside it — `2m/sin φ`. Take the sample count to
+infinity and every straddle becomes coincident. What the 24-point walk really
+tested was "the stretch is long compared to the perimeter over 24", which is
+the sample count wearing a geometric disguise — and it misfires both ways
+(FINDINGS r34: a crossing that landed on a perimeter sample was refused as
+coincident).
+
+A length threshold does not rescue it. A crossing at angle φ runs `2m/sin φ`
+inside the band, so "longer than `c·m`" IS "shallower than `arcsin(2/c)`" — the
+threshold is an angle constant with no geometric origin. The constant-free
+limit of that family is the criterion we took: the two outlines run together
+when one stays within the band of the other along the WHOLE stretch over which
+the two pair up. For two edges the pairing stretch is the overlap of their
+projections, and the offset across it is affine, so the two ends of the stretch
+bound it — exact, and it admits the near-parallel pair (offset within `m` but
+not algebraically parallel) that an exact-parallelism test would miss.
+
+The second landmine sits in the reduction that makes any of this 2-D. Two
+footprints on one flat face have BIT-EQUAL normals — the chart hands back the
+same floats — so `n_a == n_b` componentwise is a sound exact test with no
+epsilon. The plane OFFSET is not: `(o_a − o_b)·n` is a dot product of three
+rounded products and lands on ~1e-17, not on 0. Testing the offset for exact
+zero rejected every manufactured frame in `fuzz.relief_relation_audit` (473 of
+800 configs misclassified) while passing all 730 corpus pairs, whose origins
+happen to come off one plane exactly. Gate on the normals alone; carry the
+offset as the constant plane height it is, and compare it against `ztol` — the
+slack the footprint already publishes for exactly this question.

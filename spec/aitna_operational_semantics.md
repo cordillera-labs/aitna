@@ -922,11 +922,19 @@ it is *not* a free operand — booleans, `attach`, transforms, `extrude`, and
   offsetting a concave cut region self-intersects the cutter). The ε/sagitta
   transversality rule stays where it is load-bearing: the VERTICAL base sink.
   STATEMENT ORDER IS IRRELEVANT: the arrangement is keyed on geometry alone.
-  Two refusals remain: outlines running WITHIN THE COINCIDENCE BAND of each
-  other (degenerate step walls — inset one; identical outlines instead MERGE,
+  Two refusals remain: outlines that RUN TOGETHER — one stays within the
+  COINCIDENCE BAND of the other along the WHOLE stretch over which the two pair
+  up (degenerate step walls — inset one; identical outlines instead MERGE,
   depths summing), and overlapping marks declared through DIFFERENT selector
   spellings on a curved host (exact only on a shared chart or a flat face —
-  bind one `surface` handle and put the marks on it).
+  bind one `surface` handle and put the marks on it). The relation is decided in
+  CLOSED FORM, never from probe points: the pairing stretch of two edges is the
+  overlap of their projections and the offset across it is affine, so its two
+  ends bound it; an edge pairs with a rim, and a rim with a rim, over its whole
+  length. Two outlines that CROSS transversally are not coincident at any
+  crossing angle — they build into stepped regions. Two footprints in
+  non-parallel planes carry no 2-D relation: clear of each other's tangent slab
+  they are disjoint, and otherwise they interact, but they are never refused.
 - *Face provenance of a region*: each arrangement cell's faces stamp to the
   MOST SPECIFIC contributing mark (smallest footprint area; walls stamp to the
   outline that made them) — `finish <mark>` paints the raised button, not the
