@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 2,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 3,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {
@@ -73,7 +73,7 @@
       "mount_value": null,
       "parent": null,
       "part": "car",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         1.0,
         0.0,

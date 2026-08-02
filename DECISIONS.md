@@ -1720,3 +1720,42 @@ exact-curve decision removed. A spec-published sampler gives dumb readers
 bit-determinism without putting a resolution number in the format's most
 permanent layer. `JointNode.path`'s 49 baked circle points are the recorded
 warning for how sample-carrying starts.
+
+## D4's wire form: baked WORLD pieces, and a MAJOR bump to 3.0 (2026-08-02)
+
+**Pointer.** The canonical sampling law and the bake rule are normative in
+`spec/aitna_operational_semantics.md` §3.7.1; the field itself is documented in
+`spec/aitna_asset_ir.md`. This entry owns the two calls the spec does not argue.
+
+**The wire carries WORLD pieces, not local pieces plus a matrix.** Pieces are
+LOCAL in the value layer, and D2 kept them that way on purpose. The wire is not
+the value layer: `pivot`, `axis` and every part transform on it are already
+world-space, and a reader that had to compose a matrix to place a rail would be
+the only consumer doing so. So the emitter bakes. The cost is that a curved piece
+under a NON-SIMILARITY cannot be baked — an ellipse has no kind — and the
+emitter then writes the sampled polyline as one `Line` per span. That refusal is
+loud by construction: a reader sees a chain of `Line`s where it expected one
+`Arc`. It never happens in the corpus (measured: 25 travel rails, all identity or
+similarity), and if it starts to, the page it points at is §E.6's conjugate
+semi-diameter form, not a silent wrong arc.
+
+**MAJOR to 3.0, not a minor with a new field.** The additive-shaped route —
+leave `path` in place, add `path_pieces`, bump the minor — was rejected on what a
+same-major reader DOES with the result. Removing `path` under a minor leaves a
+v2.2 reader with `_get(j, "path") or []`, which `sample_polyline` answers with
+`None`, which `joint_local` turns into the IDENTITY: the part sits at the shape
+origin instead of on its rail, silently, with no diagnostic. That is precisely
+the "must reject, not mis-render" case the v2 record set as the standard. Keeping
+BOTH fields was rejected for a different reason: the sampled polyline is the
+thing this thread exists to evict, and a wire that still carries it hands every
+reader a reason not to migrate. The major gate makes the break a refusal.
+
+**What the bump costs, measured.** 103 wire goldens changed; 98 by the version
+line alone, 5 by the version line plus the path field. Zero other structural or
+numeric change. `rigmath_golden.json` did not move. The canonical sampling of
+every emitted piece list is BIT-EQUAL to the polyline wire 2.2 carried, so the
+realized geometry is identical, not merely close.
+
+**Survey and phases:**
+[agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
+(D4 done; D5 and D6 stay open there).

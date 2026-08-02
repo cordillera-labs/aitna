@@ -2034,8 +2034,18 @@ class Env:
             law = "pseudovector" if j.get("kind") == "hinge" else "vector"
             new_axis = mat.xform_dir(j["axis"], law)
             nj["axis"] = new_axis
-            if j.get("path") is not None:        # a travel curve rides the pose too
-                nj["path"] = [mat.xform_point(p) for p in j["path"]]
+            if j.get("path_pieces") is not None:  # a travel curve rides the pose too
+                # the pieces bake through the pose exactly as the polyline used
+                # to ride it point by point (`curve.transform_pieces`). A pose
+                # that cannot be baked — a curved piece under a non-similarity,
+                # §E.6 — falls back to the canonical polyline through the matrix,
+                # written as Lines: the same points, said honestly.
+                pcs = j["path_pieces"]
+                baked = _curve.transform_pieces(pcs, mat)
+                if baked is None:
+                    w = [mat.xform_point(p) for p in _curve.sample_pieces(pcs)]
+                    baked = [G.Line(a, b) for a, b in zip(w, w[1:])]
+                nj["path_pieces"] = baked
             if j.get("kind") == "slide":
                 old_len = math.sqrt(sum(c * c for c in j["axis"]))
                 new_len = math.sqrt(sum(c * c for c in new_axis))
@@ -5505,6 +5515,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         pivot, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
         travel = st.jkind == "travel"
         path = None
+        path_pieces = None
         av = None
         if st.to is not None and not travel:
             try:
@@ -5592,6 +5603,12 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 rail, pts = None, None
             if pts:
                 path = [tuple(float(c) for c in p) for p in pts]
+                # THE WIRE CARRIES PIECES (DECISIONS.md 2026-08-02, plan D4): the
+                # travel rail's EXACT curve, baked into world space here because
+                # the wire is world-space. `path` stays a local variable — it
+                # feeds the exact reads below and the `closed` predicate, and it
+                # is the §E.6 fallback's source. It never leaves this function.
+                path_pieces = _curve.baked_pieces(env._geo_path_pieces(rail), path)
                 if dof_units == "absolute":      # distance-typed travel: arc
                     # units → arc-length fraction, over the EXACT curve (spec
                     # §3.7.1); the polyline underestimates every curved rail.
@@ -5634,8 +5651,8 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                "dof_value": dof_value, "drivers": drivers,
                "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic,
                "dof_units": dof_units}
-        if path is not None:
-            row["path"] = path
+        if path_pieces is not None:
+            row["path_pieces"] = path_pieces
         out.append(row)
     return out
 
@@ -6449,8 +6466,12 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
             r["dof_kind"] = j["dof_kind"]
         if j.get("domain") is not None:
             r["domain"] = [float(x) for x in j["domain"]]
-        if j.get("path") is not None:           # travel: the curve to ride (arc-frac)
-            r["path"] = [[round(float(c), 6) for c in p] for p in j["path"]]
+        if j.get("path_pieces") is not None:     # travel: the curve to ride (arc-frac)
+            # the LEGACY rig manifest is not the IR wire — it keeps its sampled
+            # polyline, now produced by the canonical sampler (spec §3.7.1) so
+            # the manifest and the wire agree on the same points.
+            r["path"] = [[round(float(c), 6) for c in p]
+                         for p in _curve.sample_pieces(j["path_pieces"])]
         return r
 
     def _pmeta(m):

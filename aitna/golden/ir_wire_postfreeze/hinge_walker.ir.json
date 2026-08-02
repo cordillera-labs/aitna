@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 2,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 3,
+  "aitna_ir_minor": 0,
   "anchors": [
     {
       "axis": [
@@ -569,7 +569,7 @@
       "mount_value": null,
       "parent": null,
       "part": "head",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.0,
         0.1,
@@ -627,7 +627,7 @@
       "mount_value": null,
       "parent": "pan",
       "part": "head",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.0,
         0.1,
@@ -679,7 +679,7 @@
       "mount_value": null,
       "parent": null,
       "part": "legs::0__shin",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.16,
         0.0,
@@ -734,7 +734,7 @@
       "mount_value": null,
       "parent": "legs::0__knee",
       "part": "legs::0__foot",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.16,
         0.0,
@@ -786,7 +786,7 @@
       "mount_value": null,
       "parent": null,
       "part": "legs::1__shin",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         -0.16,
         0.0,
@@ -841,7 +841,7 @@
       "mount_value": null,
       "parent": "legs::1__knee",
       "part": "legs::1__foot",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         -0.16,
         0.0,

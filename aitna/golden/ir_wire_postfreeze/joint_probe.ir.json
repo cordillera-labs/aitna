@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 2,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 3,
+  "aitna_ir_minor": 0,
   "anchors": [
     {
       "axis": [
@@ -114,7 +114,7 @@
       "mount_value": null,
       "parent": null,
       "part": "arm",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.0,
         0.0,

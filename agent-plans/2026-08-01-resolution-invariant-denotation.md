@@ -1,6 +1,6 @@
 # Resolution-invariant denotation — exact curves in the value layer, sampling in the realizer
 
-**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2, D3 and D6 DONE, D4–D5 pending. Riders 2 and 6 ANSWERED in D3; 1, 3, 4, 5 open. Spawned 2026-08-01 by Alex's
+**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2, D3, D4 and D6 DONE (D3 and D4 pending the owner's golden review), D5 pending. Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. Spawned 2026-08-01 by Alex's
 redirect on the depth law's tier 2: *tessellation resolution is to become a
 configurable render parameter* (previews vs final renders, per-backend styles).
 A configurable resolution is only sound if the DENOTATION — values, charts,
@@ -161,8 +161,36 @@ coincidence test — is closed-form reachable.
    (the extent shift; max 6.4e-5 relative), the mount basis (1.9e-16 relative),
    and one distance-typed travel `rest` (1.8e-4 relative). `rigmath_golden.json`
    did NOT move — the rig pose contract is unchanged.
-4. **The wire**: travel `path`, mount basis. Wire-format change; golden
-   review; reader compatibility per the MAJOR.minor rules.
+4. **DONE (pending the owner's golden review).** **The wire carries curves.**
+   `JointNode.path` — a sampled polyline — is REMOVED; `JointNode.path_pieces`
+   carries the travel rail's EXACT curve in WORLD space, as tagged geo pieces.
+   Wire **3.0**: a MAJOR bump, because a v2 reader given a v3 wire finds no
+   `path` and poses every travel joint at the IDENTITY (the reasoning is in
+   DECISIONS, "D4's wire form"). The mount basis needed no change — it was
+   already a derived scalar and vector, moved to the exact curve in D3.
+
+   **The canonical sampler became spec text.** §3.7.1 gains "Canonical
+   sampling": the per-piece counts (Line 1, Arc 48 on a full turn else 24,
+   QuadBez 8, Cubic 10), the junction rule, the endpoint pinning, and the
+   `Arc` angle's multiply-before-divide order. D2's test-only sampler is now
+   `curve.sample_pieces` / `curve::sample_pieces`, driven by the coherence
+   suites in both front ends and ported to JS as `pose.mjs::samplePieces`.
+   `rigmath`, `render.py`'s travel driver, `realize.py` and the IDE all read
+   pieces and sample canonically.
+
+   **Measured fallout.** 103 wire goldens changed — 98 by the version line
+   ONLY, 5 by the version line plus the path field — and **zero** other
+   structural or numeric change. `rigmath_golden.json` did not move. Over the
+   corpus, all 25 travel rails and all 434 spine reads sample BIT-EQUAL to the
+   pre-D4 polyline, under both orders (bake-then-sample and
+   sample-then-transform). `check_path_migration`
+   (`test_ir_wire_postfreeze.py`) holds the pre-D4 polylines and pins that
+   equality permanently.
+
+   ONE HOLE, inherited from D2 and unchanged: the `sweep … along <rim>` rail
+   bake mints no pieces, so a travel joint on one takes the §E.6 fallback — the
+   sampled polyline written as one `Line` per span. No corpus program reaches
+   it.
 5. **The knob**: realizer resolution parameter, quality profiles, transpiler
    flag. Realizer-only by construction after 2–4.
 6. **DONE.** **Relief footprint classifier** rewritten on closed-form
@@ -222,9 +250,10 @@ before it, if it stays silent on extents.
    margin. The 5-node constants are DERIVED from integer literals and `sqrt`,
    never transcribed, so the two front ends cannot drift on a pasted digit — a
    choice worth keeping for any future quadrature.
-3. RESOLVED (Alex, 2026-08-02, DECISIONS): pieces only; the canonical
-   sampler is spec text (§3.7.1 extension), giving backends a published
-   consistency target without a count on the wire.
+3. **ANSWERED and LANDED in D4.** Pieces only; the canonical sampler is spec
+   text (§3.7.1, "Canonical sampling"), giving backends a published
+   consistency target without a count on the wire. The wire form and the
+   version call are in DECISIONS, "D4's wire form".
 4. `_HOST_SEG`'s sagitta sink: exact-surface seat vs declared-facet seat for
    marks — the mark analogue of the depth-law question.
 5. I-TRAVEL-SEG's `sharp_thresh` vertex exclusion has no continuous-curve

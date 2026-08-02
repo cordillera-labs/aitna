@@ -3002,7 +3002,9 @@ struct JointRow<'a> {
     dof_kind: Option<String>,
     domain: Option<(f64, f64)>,
     cyclic: bool,
-    path: Option<Vec<[f64; 3]>>,
+    /// The travel rail's EXACT curve, baked into WORLD space — what the wire
+    /// carries (`curve::baked_pieces`). Never a sampled polyline.
+    path_pieces: Option<Vec<Piece>>,
     parent: Option<String>,
 }
 
@@ -3606,8 +3608,12 @@ fn eval_direct_joints<'a>(
             }
         }
 
-        // travel: sample the path spine (distance-typed → arc-length fraction).
+        // travel: read the path spine (distance-typed → arc-length fraction).
+        // The WIRE carries PIECES (DECISIONS 2026-08-02): `pts` stays a local,
+        // feeding the exact reads and the `closed` predicate, and it is the
+        // §E.6 fallback's source. `path_pieces` is what leaves this function.
         let mut path: Option<Vec<[f64; 3]>> = None;
+        let mut path_pieces: Option<Vec<Piece>> = None;
         if travel && to.is_some() {
             if let Ok(JointTarget::Path { pts, exact }) =
                 eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
@@ -3621,12 +3627,13 @@ fn eval_direct_joints<'a>(
                         dof_value /= plen;
                     }
                 }
-                let sample = curve::path_sample_at(exact, dof_value)
+                let sample = curve::path_sample_at(exact.clone(), dof_value)
                     .or_else(|| crate::pathmath::sample_polyline(&pts, dof_value));
                 if let Some((p, a)) = sample {
                     pivot = p;
                     axis = a;
                 }
+                path_pieces = curve::baked_pieces(exact, &pts);
                 path = Some(pts);
             }
         }
@@ -3682,7 +3689,7 @@ fn eval_direct_joints<'a>(
             dof_kind,
             domain,
             cyclic,
-            path,
+            path_pieces,
             parent: None,
         });
     }
@@ -4128,10 +4135,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         domain: j.domain.map(|(lo, hi)| vec![lo, hi]),
         cyclic: j.cyclic,
         drivers: j.drivers.iter().cloned().collect(),
-        path: j
-            .path
-            .as_ref()
-            .map(|pts| pts.iter().map(|p| p.to_vec()).collect()),
+        path_pieces: j.path_pieces.clone(),
         extra,
     }
 }
@@ -5425,10 +5429,20 @@ fn harvest_copy(
                 }
             }
         }
-        let path = sj.path.as_ref().map(|pts| {
-            pts.iter()
-                .map(|p| pose_point(&mats, [p[0], p[1], p[2]]).to_vec())
-                .collect()
+        // a travel curve rides the instance pose too: the pieces bake through
+        // it exactly as the polyline used to ride it point by point. A pose that
+        // cannot be baked — a curved piece under a non-similarity, §E.6 — falls
+        // back to the canonical polyline through the matrix, written as Lines.
+        let path_pieces = sj.path_pieces.as_ref().map(|pcs| {
+            mats.iter().fold(pcs.clone(), |acc, m| {
+                curve::transform_pieces(&acc, m).unwrap_or_else(|| {
+                    let w: Vec<[f64; 3]> = curve::sample_pieces(&acc)
+                        .into_iter()
+                        .map(|p| m.xform_point(p))
+                        .collect();
+                    crate::geo::line_pieces(&w)
+                })
+            })
         });
         let mut drivers: BTreeSet<String> = BTreeSet::new();
         for d in &sj.drivers {
@@ -5476,7 +5490,7 @@ fn harvest_copy(
             domain,
             cyclic: sj.cyclic,
             drivers: drivers.into_iter().collect(),
-            path,
+            path_pieces,
             extra: jextra,
         });
     }

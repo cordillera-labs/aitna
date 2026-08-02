@@ -28,7 +28,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
 | `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
 | `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
-| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`) |
+| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. A `travel` joint also carries `path_pieces` (wire 3.0) — see below. |
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
 | `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. |
@@ -109,7 +109,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   Version history: **2.0** `finishes` carries every finish painting the
   assembly. **2.1** geo `Bevel` nodes carry a `segments` field. **2.2**
   `AnchorNode` gains the region payload (`kind="region"` + the `region_*`
-  fields below).
+  fields below). **3.0** `JointNode.path` — a sampled polyline — is REMOVED and
+  `JointNode.path_pieces` — the travel rail's exact curve — takes its place
+  (see the `JointNode` row above). MAJOR because the field is gone: a v2 reader
+  given a v3 wire finds no `path` and poses every `travel` joint at the
+  identity, which seats the part at the shape origin instead of on its rail.
+  That is a mis-render, so the reader must reject on the major.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); `Mat4` serializes as
@@ -164,6 +169,25 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   than 2.2 ignores the `region_*` fields and sees exactly that frame. On every
   non-region kind the six fields are `null`. An UNCHARTED surface anchor emits
   no node (the pre-2.2 behavior).
+- **Travel curves** (wire 3.0). A `travel` joint rides a rail. The wire carries
+  that rail as its EXACT curve — `path_pieces`, an ordered list of tagged geo
+  pieces (`Line`, `Arc`, `QuadBez`, `Cubic`) in WORLD space — never a sampled
+  polyline and never a declared sample count (DECISIONS.md, "The wire carries
+  pieces only; the canonical sampler is spec text"). The field is `null` on every
+  non-travel joint, and on a `travel` joint whose `to:` target has no spine.
+
+  A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
+  to diff two assets — takes the CANONICAL SAMPLING of
+  `aitna_operational_semantics.md` §3.7.1. That law is normative and lives in the
+  spec, not on the wire: a count beside the pieces would be a resolution number
+  in the format's most permanent layer, and a realizer style change would move
+  wire bytes again. `pivot` and `axis` stay a derived point and tangent at the
+  rest fraction, read from the same exact curve.
+
+  When the emitter cannot express the world curve — a curved piece under a
+  non-similarity transform, §3.7.1's refusal — it writes the sampled polyline as
+  one `Line` per span. A reader sees a chain of `Line`s where it expected one
+  `Arc`, which is the honest statement of what the realizer built.
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 

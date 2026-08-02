@@ -22,6 +22,7 @@ Run:  python3 -m aitna.test_ir_wire_postfreeze            # verify against golde
       python3 -m aitna.test_ir_wire_postfreeze --update   # regenerate goldens
 """
 from __future__ import annotations
+import dataclasses
 import json
 import os
 import sys
@@ -899,6 +900,139 @@ def update() -> int:
     return 0
 
 
+# The pre-D4 travel polylines, captured from the goldens the wire carried at
+# wire 2.2 — the file the migration is measured against.
+PREMIGRATION = os.path.join(HERE, "golden", "travel_path_premigration.json")
+
+
+def check_path_migration() -> int:
+    """THE D4 MIGRATION CONTRACT. `JointNode.path` (a sampled polyline) became
+    `JointNode.path_pieces` (the exact curve) at wire 3.0. The migration moved
+    the REPRESENTATION and not one point: for every joint that carried a path
+    before, the CANONICAL sampling of the new pieces (spec §3.7.1) is BIT-EQUAL
+    to the polyline the old wire shipped.
+
+    This is what makes the phase safe to review — the geometry a realizer builds
+    from the wire is provably the same geometry, byte for byte, and it stays the
+    guard when D5 makes the realizer's own resolution a knob."""
+    import struct
+
+    from .bpy import curve as C
+
+    def bits(pts):
+        return [struct.pack("<3d", *(float(c) for c in p)) for p in pts]
+
+    want = json.load(open(PREMIGRATION))
+    fails = checked = 0
+    for rel, joints in sorted(want.items()):
+        gp = os.path.join(ROOT, rel)
+        if not os.path.exists(gp):
+            print(f"  FAIL  path migration: golden {rel} is missing")
+            fails += 1
+            continue
+        asset = ir.asset_from_json(json.load(open(gp)))
+        by = {j.id: j for j in asset.joints}
+        for jid, old in sorted(joints.items()):
+            j = by.get(jid)
+            if j is None or j.path_pieces is None:
+                print(f"  FAIL  path migration: {rel}:{jid} carries no path_pieces")
+                fails += 1
+                continue
+            got = C.sample_pieces(j.path_pieces)
+            if len(got) != len(old) or bits(got) != bits(old):
+                print(f"  FAIL  path migration: {rel}:{jid} — canonical sampling "
+                      f"gives {len(got)} points, the pre-D4 wire had {len(old)}")
+                fails += 1
+                continue
+            checked += 1
+    if not fails:
+        print(f"  ok    path migration: {checked} travel joint(s) sample "
+              f"BIT-EQUAL to the pre-D4 wire polyline")
+    return fails
+
+
+def check_piece_emission() -> int:
+    """THE WIRE SHAPE, stated inline. The goldens carry these bytes already; this
+    reads the intent back so a reviewer sees WHAT the wire says, not only that it
+    did not change. One case per piece kind, with exact values."""
+    fails = 0
+    gp = os.path.join(GOLDEN, "circle_rail_probe.ir.json")
+    joints = {j["id"]: j for j in json.load(open(gp))["joints"]}
+
+    def want(name: str, got, exp):
+        nonlocal fails
+        if got != exp:
+            print(f"  FAIL  piece emission: {name}\n        got  {got}\n        want {exp}")
+            fails += 1
+
+    # a `circle` RAIL is ONE full-turn Arc, in world space, with an orthonormal
+    # (û, v̂) — never 49 baked points.
+    want("circle rail is one full-turn Arc", joints["orbit_ride"]["path_pieces"],
+         [{"$": "Arc", "a0": 0.0, "a1": 6.283185307179586,
+           "center": [0.0, 0.0, 0.0], "radius": 0.4,
+           "u": [1.0, 0.0, 0.0], "v": [0.0, 1.0, 0.0]}])
+    # the same circle under a quarter turn about +X: the BAKE moved the plane
+    # into (û, v̂) and left `radius`/`a0`/`a1` alone (a rotation is a similarity
+    # with s = 1).
+    want("a rotated circle rail bakes into its plane basis",
+         joints["bead_ride"]["path_pieces"],
+         [{"$": "Arc", "a0": 0.0, "a1": 6.283185307179586,
+           "center": [0.0, 0.0, 0.0], "radius": 0.25,
+           "u": [1.0, 0.0, 0.0], "v": [0.0, 6.123233995736766e-17, 1.0]}])
+
+    gp2 = os.path.join(GOLDEN, "catmull_elbow_probe.ir.json")
+    j2 = {j["id"]: j for j in json.load(open(gp2))["joints"]}
+    # a `catmull` is one POWER-BASIS Cubic per span, each carrying its exact
+    # endpoint; a bare `elbow` is two Lines; a filleted one is Line + QuadBez +
+    # Line, the fillet staying QUADRATIC.
+    want("catmull is one Cubic per span",
+         [p["$"] for p in j2["traverse"]["path_pieces"]], ["Cubic"] * 4)
+    want("the first catmull span's coefficients", j2["traverse"]["path_pieces"][0],
+         {"$": "Cubic", "c0": [-0.7, 0.13, 0.0],
+          "c1": [0.22499999999999998, -0.22, 0.21],
+          "c2": [0.5, -1.0, 0.745],
+          "c3": [-0.27499999999999986, 0.78, -0.535],
+          "end": [-0.25, -0.31, 0.42]})
+    want("a bare elbow is two Lines",
+         j2["corner_ride"]["path_pieces"],
+         [{"$": "Line", "a": [-0.6, 0.0, 0.9], "b": [0.0, 0.0, 0.9]},
+          {"$": "Line", "a": [0.0, 0.0, 0.9], "b": [0.0, 0.45, 0.31]}])
+    want("a filleted elbow is Line + QUADRATIC Bezier + Line",
+         j2["fillet_ride"]["path_pieces"],
+         [{"$": "Line", "a": [-0.6, 0.0, 1.4], "b": [-0.17, 0.0, 1.4]},
+          {"$": "QuadBez", "p0": [-0.17, 0.0, 1.4], "p1": [0.0, 0.0, 1.4],
+           "p2": [0.0, 0.055, 1.365]},
+          {"$": "Line", "a": [0.0, 0.055, 1.365], "b": [0.0, 0.11, 1.33]}])
+    if not fails:
+        print("  ok    piece emission: Arc / Cubic / Line / QuadBez wire shapes")
+    return fails
+
+
+def check_version_gate() -> int:
+    """A wire whose MAJOR differs is REJECTED, never re-derived. D4 removed
+    `JointNode.path`, so a v2 reader handed a v3 wire would find no path and pose
+    every travel joint at the identity — the part silently at the shape origin.
+    The major gate is what turns that into a refusal."""
+    fails = 0
+    if ir.IR_MAJOR != 3 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the pieces-on-the-wire change is 3.0, not "
+              f"{ir.IR_MAJOR}.{ir.IR_MINOR}")
+        fails += 1
+    if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
+        print("  FAIL  version: JointNode still carries a sampled `path`")
+        fails += 1
+    stale = {"aitna_ir": 2, "aitna_ir_minor": 2, "shape": "x", "joints": []}
+    try:
+        ir.asset_from_json(stale)
+        print("  FAIL  version: a v2.2 wire was ACCEPTED by the v3 reader")
+        fails += 1
+    except ValueError:
+        pass
+    if not fails:
+        print("  ok    version: wire 3.0, `path` gone, a v2 wire is refused")
+    return fails
+
+
 def main(argv=None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
     if "--update" in argv:
@@ -928,6 +1062,9 @@ def main(argv=None) -> int:
             fails += 1
             continue
         print(f"  ok    {rel}")
+    fails += check_path_migration()
+    fails += check_piece_emission()
+    fails += check_version_gate()
     if fails:
         print(f"{fails} post-freeze golden(s) failed")
         return 1

@@ -1124,4 +1124,21 @@ ASSETS = [
      "its designated mounting pad — and a mast that carries two of these pods "
      "fixed to a vertical spar at different heights, one of them turned a "
      "quarter turn relative to the other."),
+    # ---- r45: the ONE-SEATING-LAW + seat depth — click-together kit units,
+    # bare-keyword mounting, flush seats on curved hosts; constructs unnamed ----
+    ("carousel_lamp", "dynamic",
+     "A street lamp whose head is a carousel of four identical shade units - "
+     "a reusable shade with its own fixing face - turning continuously atop "
+     "the lamp post."),
+    ("winch_drum", "dynamic",
+     "A deck winch: a base plate carrying a drum that spins about the centre "
+     "of the plate's top face, with a crank handle fixed to the drum's flat "
+     "end face so it turns with the drum."),
+    ("gauge_pod", "static",
+     "A cylindrical boiler with a pressure-gauge unit - a reusable dial "
+     "housing whose back face is its fixing pad - mounted snug against the "
+     "boiler's curved wall with no gap under the housing's rim."),
+    ("turnstile", "dynamic",
+     "A waist-high turnstile: a floor pedestal whose flat top carries a rotor "
+     "of three horizontal arms that spins about the top's centre."),
 ]

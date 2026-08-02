@@ -27,6 +27,7 @@ import os
 from . import ast as A
 from . import ir, pathmath, rigmath
 from .parse_any import parse  # post-freeze-first bridge (pre-freeze fallback for the not-yet-flipped corpus)
+from .bpy import geo as G
 from .bpy.geo import Mat4
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -75,7 +76,7 @@ def test_units():
     # travel on a straight +X path: at t=0.25 of a 2-long path → x=0.5, and
     # +Z must track +X (the track frame maps local Z to the tangent)
     j = {"name": "t", "kind": "travel", "pivot": (0, 0, 0), "axis": (1, 0, 0),
-         "path": [(0, 0, 0), (2, 0, 0)]}
+         "path_pieces": [G.Line((0, 0, 0), (2, 0, 0))]}
     got = rigmath.joint_local(j, 0.25)
     r = got.rows()
     _check("travel local position", abs(r[0][3] - 0.5) < 1e-9)
@@ -136,7 +137,7 @@ def test_moving_parent_law():
     js = [
         {"name": "ride", "kind": "travel", "pivot": (-0.8, 0, 1.04),
          "axis": (1, 0, 0), "parent": None,
-         "path": [(-0.8, 0, 1.04), (0.8, 0, 1.04)]},
+         "path_pieces": [G.Line((-0.8, 0, 1.04), (0.8, 0, 1.04))]},
         {"name": "sh", "kind": "hinge", "pivot": (0, 0, 1.14),
          "axis": (1, 0, 0), "parent": "ride"},
         {"name": "el", "kind": "hinge", "pivot": (0, 0, 1.54),

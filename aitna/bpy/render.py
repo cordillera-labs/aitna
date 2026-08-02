@@ -33,6 +33,7 @@ from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import geo as G                       # noqa: E402
 from aitna import rigmath as _rigmath                # noqa: E402
+from aitna.bpy import curve as _curve                # noqa: E402
 from aitna import relation_resolution                # noqa: E402
 
 
@@ -2679,7 +2680,10 @@ def keyframe_joint(info, vals):
     axis = info["axis"].normalized() if info["axis"].length > 1e-9 else Vector((0, 0, 1))
     pivot = info["pivot"]
     empty.rotation_mode = "QUATERNION"
-    pts = info.get("path")
+    # the joint carries its EXACT curve; the realizer samples it by the canonical
+    # law (spec §3.7.1) ONCE per joint, then rides that polyline per frame.
+    _pcs = info.get("path_pieces")
+    pts = _curve.sample_pieces(_pcs) if _pcs else None
     for i, val in enumerate(vals):
         f = i + 1
         if info["kind"] == "travel":

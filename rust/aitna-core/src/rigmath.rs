@@ -67,8 +67,10 @@ pub struct Joint {
     pub kind: JointKind,
     pub pivot: Vec3,
     pub axis: Vec3,
-    /// The travel path (polyline); empty/None for hinge/slide/spin.
-    pub path: Option<Vec<Vec3>>,
+    /// The travel rail's EXACT curve in world space (wire 3.0); None for
+    /// hinge/slide/spin. The pose samples it by the CANONICAL law of spec
+    /// §3.7.1 (`curve::sample_pieces`), so every port walks the same points.
+    pub path_pieces: Option<Vec<crate::geo::Piece>>,
     pub parent: Option<String>,
     pub rest: f64,
 }
@@ -186,8 +188,12 @@ pub fn joint_local(j: &Joint, dof: f64) -> Mat4 {
             pivot[2] + axis[2] * dof,
         ]),
         JointKind::Travel => {
-            let path = j.path.as_deref().unwrap_or(&[]);
-            match sample_polyline(path, dof) {
+            let path = j
+                .path_pieces
+                .as_deref()
+                .map(crate::curve::sample_pieces)
+                .unwrap_or_default();
+            match sample_polyline(&path, dof) {
                 None => Mat4::IDENT,
                 Some((pt, tang)) => Mat4::translate(pt).matmul(&quat_to_mat4(track_z_y(tang))),
             }

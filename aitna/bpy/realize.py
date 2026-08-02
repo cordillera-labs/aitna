@@ -1786,8 +1786,8 @@ def build_rig(objs_by_name, joints, part_owner=None):
         pivots[j["name"]] = pivot
         info = {"empty": empty, "kind": j["kind"], "pivot": pivot,
                 "axis": Vector(j["axis"]), "name": j["name"]}
-        if j.get("path") is not None:           # the curve a `travel` rides per frame
-            info["path"] = j["path"]
+        if j.get("path_pieces") is not None:     # the curve a `travel` rides per frame
+            info["path_pieces"] = j["path_pieces"]
         rig[j["name"]] = info
         if j.get("dof"):
             rig[j["dof"]] = info

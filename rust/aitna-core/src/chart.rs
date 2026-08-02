@@ -2088,88 +2088,20 @@ mod piece_coherence {
     use crate::mat4::Mat4;
     use serde_json::json;
 
-    /// The n+1 samples of ONE piece, at t = i/n for i in 0..=n.
-    fn sample_piece(pc: &Piece, n: usize) -> Vec<V3> {
-        let nf = n as f64;
-        (0..=n)
-            .map(|i| {
-                let t = (i as f64) / nf;
-                match pc {
-                    Piece::Line { a, b } => {
-                        if i == 0 {
-                            *a
-                        } else if i == n {
-                            *b
-                        } else {
-                            [
-                                a[0] + (b[0] - a[0]) * t,
-                                a[1] + (b[1] - a[1]) * t,
-                                a[2] + (b[2] - a[2]) * t,
-                            ]
-                        }
-                    }
-                    Piece::Arc {
-                        center,
-                        radius,
-                        a0,
-                        a1,
-                        u,
-                        v,
-                    } => {
-                        let th = a0 + (a1 - a0) * (i as f64) / nf;
-                        let (co, si) = (th.cos(), th.sin());
-                        let mut q = [0.0_f64; 3];
-                        for (k, qk) in q.iter_mut().enumerate() {
-                            *qk = center[k] + (radius * co) * u[k] + (radius * si) * v[k];
-                        }
-                        q
-                    }
-                    Piece::QuadBez { p0, p1, p2 } => {
-                        if i == 0 {
-                            *p0
-                        } else if i == n {
-                            *p2
-                        } else {
-                            let mut q = [0.0_f64; 3];
-                            for (k, qk) in q.iter_mut().enumerate() {
-                                *qk = (1.0 - t) * (1.0 - t) * p0[k]
-                                    + 2.0 * (1.0 - t) * t * p1[k]
-                                    + t * t * p2[k];
-                            }
-                            q
-                        }
-                    }
-                    Piece::Cubic {
-                        c0,
-                        c1,
-                        c2,
-                        c3,
-                        end,
-                    } => {
-                        if i == 0 {
-                            *c0
-                        } else if i == n {
-                            *end
-                        } else {
-                            let (t2, t3) = (t * t, t * t * t);
-                            let mut q = [0.0_f64; 3];
-                            for (k, qk) in q.iter_mut().enumerate() {
-                                *qk = c0[k] + c1[k] * t + c2[k] * t2 + c3[k] * t3;
-                            }
-                            q
-                        }
-                    }
-                }
-            })
-            .collect()
-    }
-
     /// The polyline a piece list denotes at `steps` samples per piece —
-    /// resolution is the SAMPLER's, never the piece's.
+    /// resolution is the SAMPLER's, never the piece's. It drives the SHIPPING
+    /// per-piece sampler (`curve::sample_piece`, D4's canonical law), so the
+    /// coherence invariant checks the normative code and not a test copy of it.
+    /// Every `steps` a test passes must be the piece's CANONICAL count.
     fn sample_pieces(pieces: &[Piece], steps: &[usize]) -> Vec<V3> {
         let mut out: Vec<V3> = Vec::new();
         for (j, (pc, n)) in pieces.iter().zip(steps.iter()).enumerate() {
-            let s = sample_piece(pc, *n);
+            assert_eq!(
+                crate::curve::canonical_steps(pc),
+                *n,
+                "the canonical count of {pc:?} is not the constructor's own"
+            );
+            let s = crate::curve::sample_piece(pc, *n);
             out.extend(if j == 0 { &s[..] } else { &s[1..] }.iter().copied());
         }
         out

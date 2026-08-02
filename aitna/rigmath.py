@@ -15,7 +15,9 @@ Frame laws (single source — previously implicit in bpy/mathutils calls):
 - hinge  — local = T(pivot) · R(axis, dof)
 - slide  — local = T(pivot + axis·dof)
 - travel — local = T(P(t)) · R(track_z_y(T'(t))), where (P, T') is
-           `pathmath.sample_polyline(path, dof)` — the same parameterization
+           `pathmath.sample_polyline(curve.sample_pieces(path_pieces), dof)` —
+           the joint carries its EXACT curve and this module samples it by the
+           CANONICAL law (spec §3.7.1), the same parameterization
            `@ t` samples — and `track_z_y` seats +Z along the tangent with a
            +Y-up-ish roll (Blender `to_track_quat("Z","Y")` parity; validated
            by the in-Blender fuzz in bpy/test_rig_parity.py). NOTE: this roll
@@ -42,6 +44,7 @@ import math
 from typing import Dict, List, Optional, Tuple
 
 from . import pathmath
+from .bpy import curve as _curve
 from .bpy.geo import Mat4
 
 Quat = Tuple[float, float, float, float]
@@ -148,7 +151,11 @@ def joint_local(j, dof: float) -> Mat4:
     if kind == "slide":
         return Mat4.translate(tuple(p + a * dof for p, a in zip(pivot, axis)))
     if kind == "travel":
-        s = pathmath.sample_polyline(_get(j, "path") or [], dof)
+        # the joint carries the EXACT curve (`path_pieces`, wire 3.0); the pose
+        # rides the CANONICAL polyline of spec §3.7.1, so every port — this
+        # module, the Rust twin, the browser — walks the same points.
+        pcs = _get(j, "path_pieces")
+        s = pathmath.sample_polyline(_curve.sample_pieces(pcs) if pcs else [], dof)
         if s is None:
             return Mat4()
         pt, tang = s

@@ -190,6 +190,183 @@ def piece_deriv(pc, t):
 
 
 # --------------------------------------------------------------------------- #
+#  CANONICAL SAMPLING — the published consistency target                      #
+# --------------------------------------------------------------------------- #
+# A piece list denotes a curve, not a polyline. A backend that needs ONE agreed
+# polyline — a wire reader posing a `travel` joint, a runtime port, a diff tool —
+# samples it by the CANONICAL law of spec §3.7.1 ("Canonical sampling"), which
+# this section implements. The law is normative; the constants below are its
+# numbers. It is not a resolution knob: the realizer is free to tessellate at any
+# resolution it likes (phase D5), and the canonical polyline stays what every
+# reader agrees the curve reduces to.
+#
+# The counts are TODAY's minting constants, keyed on the piece alone so a reader
+# with no source can reproduce them. Measured 2026-08-02 over the corpus
+# (434 spine reads, 25 travel rails): the canonical polyline is bit-equal to the
+# constructor's own `pts` in every case.
+
+# One full turn — the predicate that separates a `circle`/disc rim (48) from an
+# `arc`/sector rim (`pathmath.ARC_STEPS`). Both mint an `Arc`, so the ANGULAR
+# SPAN is what a reader keys on. The test is EXACT equality against `2·math.pi`,
+# not a tolerance: every full-turn minting site writes that literal.
+_TAU = 2 * math.pi
+FULL_TURN_SEG = 48        # `circle`, `disc` rim — the closed-ring constant
+ARC_SEG = 24              # `arc`, `sector` rim — `pathmath.ARC_STEPS`'s twin
+QUADBEZ_SEG = 8           # `elbow`'s fillet
+CUBIC_SEG = 10            # one `catmull` span
+
+
+def canonical_steps(pc):
+    """The canonical sample count of ONE piece — a pure function of the piece."""
+    if isinstance(pc, G.Line):
+        return 1
+    if isinstance(pc, G.Arc):
+        return FULL_TURN_SEG if abs(pc.a1 - pc.a0) == _TAU else ARC_SEG
+    if isinstance(pc, G.QuadBez):
+        return QUADBEZ_SEG
+    if isinstance(pc, G.Cubic):
+        return CUBIC_SEG
+    raise TypeError(f"unknown piece kind {type(pc).__name__}")
+
+
+def sample_piece(pc, n):
+    """The n+1 samples of ONE piece, at t = i/n for i in 0..n.
+
+    The ARITHMETIC is normative, not just the values. `Arc` forms its angle as
+    `a0 + (a1 − a0) * i / n` — the multiply BEFORE the divide — which is not
+    bit-equal to `a0 + (a1 − a0) * (i/n)` in general. `Line`, `QuadBez` and
+    `Cubic` PIN their endpoints: at i = 0 and i = n they return the stored point,
+    never the rounding of their own polynomial there."""
+    rng = range(n + 1)
+    if isinstance(pc, G.Line):
+        return [tuple(pc.a) if i == 0 else tuple(pc.b) if i == n else
+                tuple(pc.a[k] + (pc.b[k] - pc.a[k]) * (i / n) for k in range(3))
+                for i in rng]
+    if isinstance(pc, G.Arc):
+        out = []
+        for i in rng:
+            th = pc.a0 + (pc.a1 - pc.a0) * i / n
+            co, si = math.cos(th), math.sin(th)
+            out.append(tuple(pc.center[k] + (pc.radius * co) * pc.u[k]
+                             + (pc.radius * si) * pc.v[k] for k in range(3)))
+        return out
+    if isinstance(pc, G.QuadBez):
+        out = []
+        for i in rng:
+            if i == 0 or i == n:
+                out.append(tuple(pc.p0) if i == 0 else tuple(pc.p2))
+                continue
+            t = i / n
+            out.append(tuple((1 - t) * (1 - t) * pc.p0[k] + 2 * (1 - t) * t * pc.p1[k]
+                             + t * t * pc.p2[k] for k in range(3)))
+        return out
+    if isinstance(pc, G.Cubic):
+        out = []
+        for i in rng:
+            if i == 0 or i == n:
+                out.append(tuple(pc.c0) if i == 0 else tuple(pc.end))
+                continue
+            t = i / n
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(pc.c0[k] + pc.c1[k] * t + pc.c2[k] * t2 + pc.c3[k] * t3
+                             for k in range(3)))
+        return out
+    raise TypeError(f"unknown piece kind {type(pc).__name__}")
+
+
+def sample_pieces(pieces, steps=None):
+    """The polyline a piece list denotes. `steps` is an int, or one count per
+    piece; `None` takes the CANONICAL count of each piece.
+
+    Each piece samples INCLUSIVELY at t = i/n, and every piece after the first
+    DROPS its first sample — the junction belongs to the piece that ends there.
+    Resolution is the SAMPLER's, never the piece's."""
+    if steps is None:
+        ns = [canonical_steps(p) for p in pieces]
+    elif isinstance(steps, (list, tuple)):
+        ns = list(steps)
+    else:
+        ns = [steps] * len(pieces)
+    out = []
+    for j, (pc, n) in enumerate(zip(pieces, ns)):
+        s = sample_piece(pc, n)
+        out.extend(s if j == 0 else s[1:])
+    return out
+
+
+# --------------------------------------------------------------------------- #
+#  Baking a transform INTO the pieces                                         #
+# --------------------------------------------------------------------------- #
+
+def transform_pieces(pieces, mat):
+    """The piece list in the READ frame — the pieces with `mat` applied — or
+    `None` when the map cannot be baked.
+
+    Every kind is closed under a SIMILARITY: a `Line`, `QuadBez` or `Cubic` is a
+    polynomial and rides on its coefficients; an `Arc` keeps its orthonormal
+    (û, v̂) because a similarity scales both by the same `s`, and the scale moves
+    into `radius`. The refusal is §E.6's: a CURVED piece under a non-similarity
+    is an ELLIPSE and no kind holds one. An all-`Line` list bakes under any
+    affine map.
+
+    The direction transform is the TRUE VECTOR law by hand (tip minus origin),
+    matching `_geo_path_pts`'s point-by-point spelling, so a baked piece samples
+    to the same bits the polyline had."""
+    if not pieces:
+        return None
+    s = similarity_scale(mat)
+    if s is None and any(not isinstance(p, G.Line) for p in pieces):
+        return None
+    o = mat.xform_point((0.0, 0.0, 0.0))
+
+    def _dir(v):
+        w = mat.xform_point(v)
+        return (w[0] - o[0], w[1] - o[1], w[2] - o[2])
+
+    out = []
+    for pc in pieces:
+        if isinstance(pc, G.Line):
+            out.append(G.Line(mat.xform_point(pc.a), mat.xform_point(pc.b)))
+        elif isinstance(pc, G.QuadBez):
+            out.append(G.QuadBez(mat.xform_point(pc.p0), mat.xform_point(pc.p1),
+                                 mat.xform_point(pc.p2)))
+        elif isinstance(pc, G.Cubic):
+            out.append(G.Cubic(mat.xform_point(pc.c0), _dir(pc.c1), _dir(pc.c2),
+                               _dir(pc.c3), mat.xform_point(pc.end)))
+        elif isinstance(pc, G.Arc):
+            du, dv = _dir(pc.u), _dir(pc.v)
+            su = _norm3(du)
+            if su == 0.0:
+                return None
+            out.append(G.Arc(mat.xform_point(pc.center), pc.radius * su,
+                             pc.a0, pc.a1,
+                             tuple(c / su for c in du),
+                             tuple(c / su for c in dv)))
+        else:
+            raise TypeError(f"unknown piece kind {type(pc).__name__}")
+    return out
+
+
+def baked_pieces(got, pts):
+    """The WORLD-frame piece list for a `(pieces, mat)` pair — what the wire
+    carries. `pts` is the value's already-sampled world polyline, used ONLY for
+    the §E.6 fallback.
+
+    When the bake is refused (no pieces, or a curved piece under a
+    non-similarity) the answer is the sampled polyline written in the piece
+    vocabulary: one `Line` per span. That is exact for what it says — the
+    realized curve IS that polyline — and it is loud, because a reader sees a
+    chain of Lines where it expected one Arc. It is never a silent wrong arc."""
+    if got is not None:
+        baked = transform_pieces(got[0], got[1])
+        if baked is not None:
+            return baked
+    if not pts or len(pts) < 2:
+        return None
+    return [G.Line(tuple(a), tuple(b)) for a, b in zip(pts, pts[1:])]
+
+
+# --------------------------------------------------------------------------- #
 #  Arc length of ONE piece                                                    #
 # --------------------------------------------------------------------------- #
 

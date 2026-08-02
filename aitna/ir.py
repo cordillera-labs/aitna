@@ -46,8 +46,21 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # instanced ones — not just harvested-instance ones. MAJOR because a decoder that
 # re-derives the shape's own finishes from source (the old realizer/IDE) would
 # double-count against a v2 wire; it must reject, not mis-render.
-IR_MAJOR = 2
-IR_MINOR = 2   # 2.2: additive — AnchorNode gains the region payload
+# v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
+# text", 2026-08-02): `JointNode.path` — a sampled 49-point polyline — is GONE,
+# replaced by `JointNode.path_pieces`, the travel rail's EXACT curve in world
+# space (a list of geo `Line`/`Arc`/`QuadBez`/`Cubic` pieces). MAJOR because the
+# field is removed: a v2 reader given a v3 wire finds no `path`, and
+# `rigmath.joint_local` then poses the travel joint at the IDENTITY — the part
+# silently sits at the shape origin instead of on its rail. That is exactly the
+# "must reject, not mis-render" case the v2 note below records, so the reader
+# must reject on the major.
+IR_MAJOR = 3
+IR_MINOR = 0   # 3.0: BREAKING — `JointNode.path` (sampled polyline) removed;
+#              `JointNode.path_pieces` (exact curve, world space) added. A
+#              reader samples it by the CANONICAL law of spec
+#              `aitna_operational_semantics.md` §3.7.1 to recover a polyline.
+#              2.2: additive — AnchorNode gains the region payload
 #              (`kind='region'` + nullable `region_form/region_host/region_u0/
 #              region_u1/region_v0/region_v1`): a Surface-valued anchor now
 #              emits a node. Forward-compatible: older readers ignore the new
@@ -163,7 +176,12 @@ class JointNode:
     domain: Optional[Tuple[float, float]] = None
     cyclic: bool = False
     drivers: Tuple[str, ...] = ()        # params that actuate this joint
-    path: Optional[List[Tuple[float, ...]]] = None       # travel: sampled curve
+    # travel: the rail's EXACT curve in WORLD space — an ordered list of geo
+    # pieces (`Line` / `Arc` / `QuadBez` / `Cubic`), never a sampled polyline
+    # and never a declared sample count (wire 3.0). A reader that needs one
+    # agreed polyline takes the CANONICAL sampling of spec §3.7.1
+    # (`curve.sample_pieces`).
+    path_pieces: Optional[List[Any]] = None
     source_ref: Optional[SourceRef] = None
     mount_source_ref: Optional[SourceRef] = None
 
@@ -283,8 +301,9 @@ def geo_to_json(v: Any) -> Any:
         out = {"$": type(v).__name__}
         for f in dataclasses.fields(v):
             # a field marked `wire: False` is value-layer only and never encoded
-            # (`Path.pieces` — the exact curve identity; the wire still carries
-            # the sampled `pts` until phase D4 moves it).
+            # (`Path.pieces` — a geo Path node still ships its sampled `pts`;
+            # `JointNode.path_pieces` is the one curve on the wire today, and it
+            # carries the piece dataclasses through this same tagged encoder).
             if f.metadata.get("wire") is False:
                 continue
             out[f.name] = geo_to_json(getattr(v, f.name))
@@ -1105,7 +1124,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 domain=(float(dom[0]), float(dom[1])) if dom is not None else None,
                 cyclic=bool(j.get("cyclic")),
                 drivers=tuple(sorted(j.get("drivers", ()))),
-                path=[_vec(p) for p in j["path"]] if j.get("path") is not None else None,
+                path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
                 source_ref=local.source_ref,
                 mount_source_ref=local.mount_source_ref,
             ))
@@ -1213,7 +1232,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             domain=(float(dom[0]), float(dom[1])) if dom is not None else None,
             cyclic=bool(j.get("cyclic")),
             drivers=tuple(sorted(j.get("drivers", ()))),
-            path=[_vec(p) for p in j["path"]] if j.get("path") is not None else None,
+            path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
             source_ref=_local_ref(j["name"], joint_src) or _local_ref(j["name"], part_src),
             mount_source_ref=mount_ref,
         ))
@@ -1336,10 +1355,10 @@ def asset_from_json(data: dict) -> AssetIR:
     def fix_joint(j: JointNode) -> JointNode:
         if isinstance(j.drivers, list):
             j.drivers = tuple(j.drivers)
-        if j.path is not None and isinstance(j.path, tuple):
-            j.path = list(j.path)     # single-point path decoded as bare tuple
-        elif isinstance(j.path, list):
-            j.path = [tuple(p) if isinstance(p, list) else p for p in j.path]
+        # `path_pieces` decodes through `geo_from_json` into the geo piece
+        # dataclasses already — a one-piece list never collapses to a bare tuple
+        # the way the old point polyline could, because every piece is a tagged
+        # object. Nothing to repair here.
         return j
 
     return AssetIR(

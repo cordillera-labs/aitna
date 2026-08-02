@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 2,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 3,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -144,7 +144,7 @@
       "mount_value": null,
       "parent": null,
       "part": "spine::0__bar",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.5,
         0.0,
@@ -197,7 +197,7 @@
       "mount_value": null,
       "parent": "spine::0__flex",
       "part": "spine::1__bar",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.5,
         0.0,
@@ -250,7 +250,7 @@
       "mount_value": null,
       "parent": "spine::1__flex",
       "part": "spine::2__bar",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.5,
         0.0,

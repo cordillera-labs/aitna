@@ -68,8 +68,13 @@ npm run smoke # end-to-end browser smoke (needs chromium)
 **The golden files are contracts, not fixtures.** `aitna/golden/rigmath_golden.json`
 is what any port of the rig math (the JS one in `ide/src/pose.mjs`, the planned
 Rust/wasm core) must reproduce to 1e-9. `aitna/golden/ir_wire/*.json` pins the
-`aitna_ir` wire format. A diff in either is a semantic change to a published
-contract and gets reviewed as one — regenerate deliberately (`REGOLD=1`,
+`aitna_ir` wire format. `aitna/golden/travel_path_premigration.json` holds the
+travel polylines the wire carried at 2.2, and is NEVER regenerated: it is the
+fixed reference the D4 curve migration is measured against
+(`test_ir_wire_postfreeze.py::check_path_migration` samples the wire's exact
+pieces by the canonical law of opsem §3.7.1 and requires bit-equality with it).
+A diff in any of these is a semantic change to a published contract and gets
+reviewed as one — regenerate deliberately (`REGOLD=1`,
 `--update`), never to make a red test go green.
 
 **The spec is normative.** `spec/` holds the grammar, the operational semantics,

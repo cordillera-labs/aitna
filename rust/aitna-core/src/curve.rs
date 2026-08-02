@@ -219,6 +219,234 @@ pub fn piece_deriv(pc: &Piece, t: f64) -> Vec3 {
 }
 
 // --------------------------------------------------------------------------- //
+//  CANONICAL SAMPLING — the published consistency target                      //
+// --------------------------------------------------------------------------- //
+// A piece list denotes a curve, not a polyline. A backend that needs ONE agreed
+// polyline — a wire reader posing a `travel` joint, a runtime port, a diff tool —
+// samples it by the CANONICAL law of spec §3.7.1 ("Canonical sampling"), which
+// this section implements. The Python twin is `curve.sample_pieces`.
+
+/// One full turn — the predicate that separates a `circle`/disc rim
+/// (`FULL_TURN_SEG`) from an `arc`/sector rim (`ARC_SEG`). Both mint a
+/// [`Piece::Arc`], so the ANGULAR SPAN is what a reader keys on. The test is
+/// EXACT equality against `2·π`, not a tolerance.
+const TAU: f64 = std::f64::consts::TAU;
+/// `circle`, `disc` rim — the closed-ring constant.
+pub const FULL_TURN_SEG: usize = 48;
+/// `arc`, `sector` rim — `pathmath::ARC_STEPS`'s twin.
+pub const ARC_SEG: usize = 24;
+/// `elbow`'s fillet.
+pub const QUADBEZ_SEG: usize = 8;
+/// One `catmull` span.
+pub const CUBIC_SEG: usize = 10;
+
+/// The canonical sample count of ONE piece — a pure function of the piece.
+pub fn canonical_steps(pc: &Piece) -> usize {
+    match pc {
+        Piece::Line { .. } => 1,
+        Piece::Arc { a0, a1, .. } => {
+            if (a1 - a0).abs() == TAU {
+                FULL_TURN_SEG
+            } else {
+                ARC_SEG
+            }
+        }
+        Piece::QuadBez { .. } => QUADBEZ_SEG,
+        Piece::Cubic { .. } => CUBIC_SEG,
+    }
+}
+
+/// The n+1 samples of ONE piece, at t = i/n for i in 0..=n.
+///
+/// The ARITHMETIC is normative, not just the values. [`Piece::Arc`] forms its
+/// angle as `a0 + (a1 − a0) * i / n` — the multiply BEFORE the divide — which is
+/// not bit-equal to `a0 + (a1 − a0) * (i/n)` in general. `Line`, `QuadBez` and
+/// `Cubic` PIN their endpoints: at i = 0 and i = n they return the stored point,
+/// never the rounding of their own polynomial there.
+pub fn sample_piece(pc: &Piece, n: usize) -> Vec<Vec3> {
+    let nf = n as f64;
+    (0..=n)
+        .map(|i| {
+            let fi = i as f64;
+            match pc {
+                Piece::Line { a, b } => {
+                    if i == 0 {
+                        *a
+                    } else if i == n {
+                        *b
+                    } else {
+                        let t = fi / nf;
+                        [
+                            a[0] + (b[0] - a[0]) * t,
+                            a[1] + (b[1] - a[1]) * t,
+                            a[2] + (b[2] - a[2]) * t,
+                        ]
+                    }
+                }
+                Piece::Arc {
+                    center,
+                    radius,
+                    a0,
+                    a1,
+                    u,
+                    v,
+                } => {
+                    let th = a0 + (a1 - a0) * fi / nf;
+                    let (co, si) = (th.cos(), th.sin());
+                    [
+                        center[0] + (radius * co) * u[0] + (radius * si) * v[0],
+                        center[1] + (radius * co) * u[1] + (radius * si) * v[1],
+                        center[2] + (radius * co) * u[2] + (radius * si) * v[2],
+                    ]
+                }
+                Piece::QuadBez { p0, p1, p2 } => {
+                    if i == 0 {
+                        *p0
+                    } else if i == n {
+                        *p2
+                    } else {
+                        let t = fi / nf;
+                        std::array::from_fn(|k| {
+                            (1.0 - t) * (1.0 - t) * p0[k]
+                                + 2.0 * (1.0 - t) * t * p1[k]
+                                + t * t * p2[k]
+                        })
+                    }
+                }
+                Piece::Cubic {
+                    c0,
+                    c1,
+                    c2,
+                    c3,
+                    end,
+                } => {
+                    if i == 0 {
+                        *c0
+                    } else if i == n {
+                        *end
+                    } else {
+                        let t = fi / nf;
+                        let (t2, t3) = (t * t, t * t * t);
+                        std::array::from_fn(|k| c0[k] + c1[k] * t + c2[k] * t2 + c3[k] * t3)
+                    }
+                }
+            }
+        })
+        .collect()
+}
+
+/// The polyline a piece list denotes at the CANONICAL counts.
+///
+/// Each piece samples INCLUSIVELY at t = i/n, and every piece after the first
+/// DROPS its first sample — the junction belongs to the piece that ends there.
+pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
+    let mut out: Vec<Vec3> = Vec::new();
+    for (j, pc) in pieces.iter().enumerate() {
+        let s = sample_piece(pc, canonical_steps(pc));
+        out.extend(if j == 0 { &s[..] } else { &s[1..] });
+    }
+    out
+}
+
+// --------------------------------------------------------------------------- //
+//  Baking a transform INTO the pieces                                         //
+// --------------------------------------------------------------------------- //
+
+/// The piece list in the READ frame — the pieces with `mat` applied — or `None`
+/// when the map cannot be baked.
+///
+/// Every kind is closed under a SIMILARITY. The refusal is §E.6's: a CURVED
+/// piece under a non-similarity is an ELLIPSE and no kind holds one. An
+/// all-`Line` list bakes under any affine map. The direction transform is the
+/// TRUE VECTOR law by hand (tip minus origin), matching `geo_path_pts`'s
+/// point-by-point spelling, so a baked piece samples to the same bits.
+pub fn transform_pieces(pieces: &[Piece], mat: &Mat4) -> Option<Vec<Piece>> {
+    if pieces.is_empty() {
+        return None;
+    }
+    let s = similarity_scale(mat);
+    if s.is_none() && pieces.iter().any(|p| !matches!(p, Piece::Line { .. })) {
+        return None;
+    }
+    let o = mat.xform_point([0.0, 0.0, 0.0]);
+    let dir = |v: Vec3| -> Vec3 {
+        let w = mat.xform_point(v);
+        [w[0] - o[0], w[1] - o[1], w[2] - o[2]]
+    };
+    let mut out = Vec::with_capacity(pieces.len());
+    for pc in pieces {
+        out.push(match pc {
+            Piece::Line { a, b } => Piece::Line {
+                a: mat.xform_point(*a),
+                b: mat.xform_point(*b),
+            },
+            Piece::QuadBez { p0, p1, p2 } => Piece::QuadBez {
+                p0: mat.xform_point(*p0),
+                p1: mat.xform_point(*p1),
+                p2: mat.xform_point(*p2),
+            },
+            Piece::Cubic {
+                c0,
+                c1,
+                c2,
+                c3,
+                end,
+            } => Piece::Cubic {
+                c0: mat.xform_point(*c0),
+                c1: dir(*c1),
+                c2: dir(*c2),
+                c3: dir(*c3),
+                end: mat.xform_point(*end),
+            },
+            Piece::Arc {
+                center,
+                radius,
+                a0,
+                a1,
+                u,
+                v,
+            } => {
+                let (du, dv) = (dir(*u), dir(*v));
+                let su = norm3(du);
+                if su == 0.0 {
+                    return None;
+                }
+                Piece::Arc {
+                    center: mat.xform_point(*center),
+                    radius: radius * su,
+                    a0: *a0,
+                    a1: *a1,
+                    u: [du[0] / su, du[1] / su, du[2] / su],
+                    v: [dv[0] / su, dv[1] / su, dv[2] / su],
+                }
+            }
+        });
+    }
+    Some(out)
+}
+
+/// The WORLD-frame piece list for a `(pieces, mat)` pair — what the wire
+/// carries. `pts` is the value's already-sampled world polyline, used ONLY for
+/// the §E.6 fallback.
+///
+/// When the bake is refused (no pieces, or a curved piece under a
+/// non-similarity) the answer is the sampled polyline written in the piece
+/// vocabulary: one `Line` per span. That is exact for what it says — the
+/// realized curve IS that polyline — and it is loud, because a reader sees a
+/// chain of Lines where it expected one Arc. It is never a silent wrong arc.
+pub fn baked_pieces(got: Option<(Vec<Piece>, Mat4)>, pts: &[Vec3]) -> Option<Vec<Piece>> {
+    if let Some((pieces, mat)) = got {
+        if let Some(baked) = transform_pieces(&pieces, &mat) {
+            return Some(baked);
+        }
+    }
+    if pts.len() < 2 {
+        return None;
+    }
+    Some(crate::geo::line_pieces(pts))
+}
+
+// --------------------------------------------------------------------------- //
 //  Arc length of ONE piece                                                    //
 // --------------------------------------------------------------------------- //
 
@@ -651,6 +879,139 @@ mod tests {
 
     fn ident() -> Mat4 {
         Mat4::IDENT
+    }
+
+    /// THE CANONICAL COUNT LAW (spec §3.7.1, "Canonical sampling"). The count
+    /// is a pure function of the piece, and an `Arc`'s turns on the ANGULAR
+    /// SPAN — a full turn is a `circle`/disc rim at 48, anything else an
+    /// `arc`/sector rim at 24. Both mint the same kind, so the span is the only
+    /// thing a source-free reader can key on.
+    #[test]
+    fn canonical_counts_are_a_function_of_the_piece() {
+        let arc = |a0: f64, a1: f64| Piece::Arc {
+            center: [0.0, 0.0, 0.0],
+            radius: 1.0,
+            a0,
+            a1,
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+        };
+        let tau = std::f64::consts::TAU;
+        assert_eq!(canonical_steps(&arc(0.0, tau)), 48);
+        assert_eq!(canonical_steps(&arc(tau, 0.0)), 48, "a reversed full turn");
+        assert_eq!(canonical_steps(&arc(0.0, tau / 2.0)), 24);
+        assert_eq!(
+            canonical_steps(&Piece::Line {
+                a: [0.0, 0.0, 0.0],
+                b: [1.0, 0.0, 0.0]
+            }),
+            1
+        );
+        assert_eq!(
+            canonical_steps(&Piece::QuadBez {
+                p0: [0.0; 3],
+                p1: [1.0, 0.0, 0.0],
+                p2: [1.0, 1.0, 0.0]
+            }),
+            8
+        );
+        assert_eq!(
+            canonical_steps(&Piece::Cubic {
+                c0: [0.0; 3],
+                c1: [1.0, 0.0, 0.0],
+                c2: [0.0; 3],
+                c3: [0.0; 3],
+                end: [1.0, 0.0, 0.0]
+            }),
+            10
+        );
+    }
+
+    /// The junction rule: a piece samples n+1 points, and every piece after the
+    /// first drops its first sample, so a two-Line chain gives 3 points and not
+    /// 4. The shared junction belongs to the piece that ends there.
+    #[test]
+    fn canonical_sampling_drops_the_junction_once() {
+        let chain = vec![
+            Piece::Line {
+                a: [0.0, 0.0, 0.0],
+                b: [1.0, 0.0, 0.0],
+            },
+            Piece::Line {
+                a: [1.0, 0.0, 0.0],
+                b: [1.0, 1.0, 0.0],
+            },
+        ];
+        let pts = sample_pieces(&chain);
+        assert_eq!(pts.len(), 3);
+        assert_eq!(pts[0], [0.0, 0.0, 0.0]);
+        assert_eq!(pts[1], [1.0, 0.0, 0.0]);
+        assert_eq!(pts[2], [1.0, 1.0, 0.0]);
+    }
+
+    /// A curved piece under a NON-SIMILARITY refuses the bake (§E.6: an ellipse
+    /// has no kind); an all-`Line` list bakes under the same map, because a line
+    /// is closed under every affine map. `baked_pieces` then falls back to the
+    /// sampled polyline written as Lines — loud, and never a wrong arc.
+    #[test]
+    fn a_non_similarity_refuses_a_curved_bake_and_falls_back_to_lines() {
+        let m = Mat4::scale([1.0, 2.0, 1.0]);
+        let arc = Piece::Arc {
+            center: [0.0, 0.0, 0.0],
+            radius: 1.0,
+            a0: 0.0,
+            a1: std::f64::consts::TAU,
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+        };
+        assert!(transform_pieces(std::slice::from_ref(&arc), &m).is_none());
+        let line = Piece::Line {
+            a: [0.0, 0.0, 0.0],
+            b: [1.0, 1.0, 0.0],
+        };
+        let baked = transform_pieces(std::slice::from_ref(&line), &m).expect("lines bake");
+        assert_eq!(
+            baked,
+            vec![Piece::Line {
+                a: [0.0, 0.0, 0.0],
+                b: [1.0, 2.0, 0.0]
+            }]
+        );
+        let pts = vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0]];
+        let fb = baked_pieces(Some((vec![arc], m)), &pts).expect("fallback");
+        assert!(fb.iter().all(|p| matches!(p, Piece::Line { .. })));
+        assert_eq!(fb.len(), 2);
+    }
+
+    /// A similarity bake commutes with the canonical sampler: baking then
+    /// sampling gives the same BITS as sampling then transforming. That is the
+    /// property the world-space wire rests on.
+    #[test]
+    fn a_similarity_bake_commutes_with_canonical_sampling() {
+        let m = Mat4::rot('x', 0.7).matmul(&Mat4::scale([2.0, 2.0, 2.0]));
+        let pieces = vec![Piece::Arc {
+            center: [0.1, -0.2, 0.3],
+            radius: 0.5,
+            a0: 0.4,
+            a1: 2.7,
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 1.0, 0.0],
+        }];
+        let baked = transform_pieces(&pieces, &m).expect("similarity bakes");
+        let a: Vec<Vec3> = sample_pieces(&pieces)
+            .into_iter()
+            .map(|p| m.xform_point(p))
+            .collect();
+        let b = sample_pieces(&baked);
+        assert_eq!(a.len(), b.len());
+        for (p, q) in a.iter().zip(b.iter()) {
+            for k in 0..3 {
+                assert!(
+                    (p[k] - q[k]).abs() <= 8.0 * f64::EPSILON * p[k].abs().max(1.0),
+                    "bake/sample commute at {k}: {p:?} vs {q:?}"
+                );
+            }
+        }
     }
 
     /// A full circle's length is EXACTLY `radius * (a1 - a0)`, and equals

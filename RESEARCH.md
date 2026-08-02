@@ -1518,3 +1518,49 @@ zero rejected every manufactured frame in `fuzz.relief_relation_audit` (473 of
 happen to come off one plane exactly. Gate on the normals alone; carry the
 offset as the constant plane height it is, and compare it against `ztol` — the
 slack the footprint already publishes for exactly this question.
+
+## `circle` and `arc` mint the SAME piece kind at DIFFERENT sample counts
+
+Found 2026-08-02 designing D4's canonical sampler (the wire carries pieces, so a
+reader with no source must reproduce the polyline from the pieces alone). The
+count per piece looked kind-keyed — 1 for a `Line`, 8 for a `QuadBez`, 10 for a
+`Cubic` — until the `Arc` case. `circle` and the `disc` rim sample at 48;
+`arc` and the `sector` rim sample at `pathmath.ARC_STEPS = 24`. All four mint a
+`geo.Arc`, so KIND does not decide the count.
+
+The discriminator that works is the ANGULAR SPAN: a full turn is 48, anything
+else 24. It is exact — `|a1 − a0| == 2·math.pi` with no tolerance — because
+every full-turn minting site writes that literal (`TAU` in `_call_circle`,
+`2 * math.pi` in `_prim_rim_pieces`). Measured over the corpus (434 spine reads,
+25 travel rails): the law reproduces the constructor's own `pts` bit-for-bit in
+every case.
+
+The hole it leaves is real and worth knowing: `arc(c, r, 0, 2*pi)` mints a
+full-turn `Arc` that the VALUE samples at 24 and the canonical law would sample
+at 48. No corpus program writes it, and a full turn spelled as an `arc` is a
+`circle` said the long way, so nothing is wrong today. The moment the counts
+become a resolution knob (D5) the ambiguity disappears with them. Until then, do
+not "simplify" the canonical count to a kind lookup — it silently re-tessellates
+every circle rail, and the coherence suite is what catches you.
+
+## Sampling then transforming is not transforming then sampling — measure it
+
+Found 2026-08-02, D4. The wire is WORLD space, so the travel rail's pieces are
+baked at emission: the accumulated matrix goes INTO the pieces, and the reader
+samples them directly. The pre-D4 wire did the opposite — `_geo_path_pts`
+sampled the LOCAL pieces and pushed each point through the matrix, one `Xf`
+level at a time. In floats those two orders are not the same operation, and D4's
+whole claim is that the realized geometry does not move by one bit.
+
+They do agree here, and it was measured before it was assumed: 434 spine reads
+and 25 travel rails across 294 corpus files, bit-equal under both orders. Two
+things make it work. The bake writes an `Arc`'s new basis as `M·û / s` with
+`s = |M·û|`, so a rotation leaves `radius` untouched instead of round-tripping it
+through a scale. And directions transform as tip minus origin, the same spelling
+the point-by-point path used, rather than through a linear-part shortcut.
+
+Do not take the agreement as a theorem. It is a measurement over the transforms
+the corpus actually applies to a rail — identity and similarity, never a shear.
+The check that guards it is `check_path_migration` in
+`test_ir_wire_postfreeze.py`, which holds every pre-D4 polyline and compares the
+canonical sampling of the new pieces to it, bit for bit.

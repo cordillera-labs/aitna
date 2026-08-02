@@ -1,6 +1,6 @@
 {
- "aitna_ir": 2,
- "aitna_ir_minor": 2,
+ "aitna_ir": 3,
+ "aitna_ir_minor": 0,
  "anchors": [
   {
    "axis": [
@@ -219,7 +219,7 @@
    "mount_value": null,
    "parent": null,
    "part": "carriage",
-   "path": null,
+   "path_pieces": null,
    "pivot": [
     0.0,
     0.0,
@@ -280,7 +280,7 @@
    "mount_value": null,
    "parent": "ride",
    "part": "hook",
-   "path": null,
+   "path_pieces": null,
    "pivot": [
     0.0,
     0.12,
@@ -333,7 +333,7 @@
    "mount_value": null,
    "parent": "ride",
    "part": "arm_unit::upper",
-   "path": null,
+   "path_pieces": null,
    "pivot": [
     0.0,
     0.0,
@@ -378,7 +378,7 @@
    "mount_value": null,
    "parent": "arm_unit::sh",
    "part": "arm_unit::fore",
-   "path": null,
+   "path_pieces": null,
    "pivot": [
     0.0,
     0.0,

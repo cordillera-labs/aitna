@@ -35,7 +35,11 @@ fn bevel_segments_default() -> i64 {
 /// D3). Pieces are LOCAL to the value: a transform stays an `Xf` wrapper and a
 /// consumer composes the accumulated matrix when it reads
 /// (`chart::geo_path_pieces` returns the pair). Nothing reads them yet.
-#[derive(Clone, Debug, PartialEq)]
+/// The `$` tag is the reference geo type name (`Line`, `Arc`, `QuadBez`,
+/// `Cubic`), so the JSON matches `geo_to_json` exactly — a piece reaches the
+/// wire as `JointNode.path_pieces` (wire 3.0).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "$")]
 pub enum Piece {
     /// a → b.
     Line { a: [f64; 3], b: [f64; 3] },

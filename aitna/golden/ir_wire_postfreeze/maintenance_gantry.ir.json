@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 2,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 3,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [
     {
@@ -366,7 +366,7 @@
       "mount_value": null,
       "parent": null,
       "part": "upper",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.0,
         0.0,
@@ -427,7 +427,7 @@
       "mount_value": null,
       "parent": null,
       "part": "upper::arm",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         0.18,
         0.0,
@@ -480,7 +480,7 @@
       "mount_value": null,
       "parent": null,
       "part": "upper::arm__service__inspection_flap",
-      "path": null,
+      "path_pieces": null,
       "pivot": [
         3.1000000000000005,
         0.0,

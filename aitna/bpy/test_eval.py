@@ -984,10 +984,12 @@ def test_travel_joint():
     sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef) and n.name == "rig")
     nodes = parse(src)
     j = E.eval_joints(sd, {"u": 0.0}, program=nodes)[0]
-    ok("travel: kind + path carried, open path not cyclic",
-       j["kind"] == "travel" and j.get("path") and not j["cyclic"], str(j.get("kind")))
+    ok("travel: kind + exact path pieces carried, open path not cyclic",
+       j["kind"] == "travel" and j.get("path_pieces") and not j["cyclic"],
+       str(j.get("kind")))
+    _jpath = sample_pieces(j["path_pieces"])
     pos = {u: tuple(round(c, 3) for c in
-                    sample_polyline(j["path"], E.dof_values(sd, {"u": u}, program=nodes)["run"])[0])
+                    sample_polyline(_jpath, E.dof_values(sd, {"u": u}, program=nodes)["run"])[0])
            for u in (0.0, 0.5, 1.0)}
     ok("travel: the cart traces the L-corner (not a chord)",
        pos[0.0] == (0.0, 0.0, 0.0) and pos[0.5] == (1.0, 0.0, 0.0)
@@ -1016,8 +1018,9 @@ def test_travel_joint():
     spread = sorted(round(j["dof_value"], 3) for j in js)
     ok("travel: links spaced by 1/8 around the loop",
        spread == [round(i / 8, 3) for i in range(8)], str(spread))
-    p_wrap = tuple(round(c, 3) for c in sample_polyline(js[0]["path"], 1.25)[0])
-    p_quarter = tuple(round(c, 3) for c in sample_polyline(js[0]["path"], 0.25)[0])
+    _loop = sample_pieces(js[0]["path_pieces"])
+    p_wrap = tuple(round(c, 3) for c in sample_polyline(_loop, 1.25)[0])
+    p_quarter = tuple(round(c, 3) for c in sample_polyline(_loop, 0.25)[0])
     ok("travel: a fraction past 1 wraps on a closed loop", p_wrap == p_quarter,
        f"{p_wrap} vs {p_quarter}")
 
@@ -1891,12 +1894,13 @@ def test_attach_mounts():
       joint run = travel cart to:(polyline [(-0.2,0,0),(0.2,0,0)]) -> s: ratio in 0..1 = 0.25
     }"""
     j3 = E.eval_joints(_shape(src5), {})[0]
+    _p3 = sample_pieces(j3["path_pieces"]) if j3.get("path_pieces") else None
     ok("attach: later travel joint replaces earlier attach on the same part",
-       j3.get("path") is not None
-       and all(abs(p[2]) < 1e-6 for p in j3["path"])
-       and abs(math.dist(j3["path"][0], j3["path"][1]) - 0.4) < 1e-6
+       _p3 is not None
+       and all(abs(p[2]) < 1e-6 for p in _p3)
+       and abs(math.dist(_p3[0], _p3[1]) - 0.4) < 1e-6
        and abs(j3["pivot"][2]) < 1e-6,
-       f'{j3.get("path")} / {j3["pivot"]}')
+       f'{j3.get("path_pieces")} / {j3["pivot"]}')
 
 
 def test_bound_subrect_region():
@@ -4884,64 +4888,18 @@ def test_path_constructors():
 # ---------------------------------------------------------------------------
 #  Curve identity — `Path.pieces` and their coherence with `Path.pts`
 # ---------------------------------------------------------------------------
-# THE SAMPLER LIVES HERE ON PURPOSE. A Path value MEANS its pieces; `pts` is a
-# sample of them (DECISIONS.md, "The language denotes the EXACT curve — sampling
-# is a realizer act"). This function becomes the realizer's sampler in phase D5;
-# until then it must not sit on any denotation path, so it is test-only.
+# THE SAMPLER MOVED. D2 kept it here, test-only, so it could not sit on a
+# denotation path; D4 made it NORMATIVE — `curve.sample_pieces` is the canonical
+# sampler of spec §3.7.1 and the wire's published consistency target. This module
+# now drives that one, so the coherence invariant tests the shipping code.
 #
 # The convention: each piece samples INCLUSIVELY at t = i/n, and a following
 # piece drops its first sample (the junction belongs to the piece that ends
 # there). Line / QuadBez / Cubic PIN their endpoints — a piece ends ON the point
 # it interpolates, not on the rounding of its own polynomial at t = 1.
 
-def _sample_piece(pc, n):
-    """The n+1 samples of ONE piece, at t = i/n for i in 0..n."""
-    rng = range(n + 1)
-    if isinstance(pc, G.Line):
-        return [pc.a if i == 0 else pc.b if i == n else
-                tuple(pc.a[k] + (pc.b[k] - pc.a[k]) * (i / n) for k in range(3))
-                for i in rng]
-    if isinstance(pc, G.Arc):
-        out = []
-        for i in rng:
-            th = pc.a0 + (pc.a1 - pc.a0) * i / n
-            co, si = math.cos(th), math.sin(th)
-            out.append(tuple(pc.center[k] + (pc.radius * co) * pc.u[k]
-                             + (pc.radius * si) * pc.v[k] for k in range(3)))
-        return out
-    if isinstance(pc, G.QuadBez):
-        out = []
-        for i in rng:
-            if i == 0 or i == n:
-                out.append(pc.p0 if i == 0 else pc.p2)
-                continue
-            t = i / n
-            out.append(tuple((1 - t) * (1 - t) * pc.p0[k] + 2 * (1 - t) * t * pc.p1[k]
-                             + t * t * pc.p2[k] for k in range(3)))
-        return out
-    if isinstance(pc, G.Cubic):
-        out = []
-        for i in rng:
-            if i == 0 or i == n:
-                out.append(pc.c0 if i == 0 else pc.end)
-                continue
-            t = i / n
-            t2, t3 = t * t, t * t * t
-            out.append(tuple(pc.c0[k] + pc.c1[k] * t + pc.c2[k] * t2 + pc.c3[k] * t3
-                             for k in range(3)))
-        return out
-    raise AssertionError(f"unknown piece kind {type(pc).__name__}")
-
-
-def sample_pieces(pieces, steps):
-    """The polyline a piece list denotes at `steps` samples per piece (an int, or
-    one count per piece — resolution is the SAMPLER's, never the piece's)."""
-    ns = list(steps) if isinstance(steps, (list, tuple)) else [steps] * len(pieces)
-    out = []
-    for j, (pc, n) in enumerate(zip(pieces, ns)):
-        s = _sample_piece(pc, n)
-        out.extend(s if j == 0 else s[1:])
-    return out
+from . import curve as _C             # noqa: E402
+from .curve import sample_pieces      # noqa: E402  (the canonical sampler)
 
 
 def _bits(pts):
@@ -5107,6 +5065,13 @@ def test_path_pieces():
         return E.Env(sd, {}).eval(sd.body[0].expr)
 
     def coherent(name, path, steps):
+        # every count a constructor uses must be the piece's CANONICAL count —
+        # that is what lets a wire reader with no source reproduce the polyline
+        # (spec §3.7.1 "Canonical sampling").
+        want = [_C.canonical_steps(p) for p in path.pieces]
+        ns = list(steps) if isinstance(steps, (list, tuple)) else [steps] * len(want)
+        ok(f"canonical: {name} — the canonical counts are the constructor's own",
+           want == ns, f"{want} vs {ns}")
         got = sample_pieces(path.pieces, steps)
         ok(f"pieces: {name} — pts is EXACTLY the sampling of pieces",
            len(got) == len(path.pts) and _bits(got) == _bits(path.pts),
@@ -5210,19 +5175,20 @@ def test_sector_rim():
     sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef) and n.name == "rig")
     nodes = parse(src)
     j = E.eval_joints(sd, {"u": 0.0}, program=nodes)[0]
+    _rim = sample_pieces(j["path_pieces"]) if j.get("path_pieces") else None
     ok("sector: `@ t` mints a real frame (a rim, not None)",
-       j.get("path") is not None and len(j["path"]) > 2, str(j.get("path")))
-    p0, tan0 = sample_polyline(j["path"], 0.0)
+       _rim is not None and len(_rim) > 2, str(j.get("path_pieces")))
+    p0, tan0 = sample_polyline(_rim, 0.0)
     ok("sector: t=0 lands at the arc start (r, 0, 0), tangent along the arc",
        _close(p0, (1.0, 0.0, 0.0))
        and _close(tan0, (-0.03271908282177656, 0.9994645874763655, 0.0)),
        f"{p0} {tan0}")
-    p_arc, tan_arc = sample_polyline(j["path"], 0.1)
+    p_arc, tan_arc = sample_polyline(_rim, 0.1)
     ok("sector: t on the arc follows the curve (not a chord)",
        _close(p_arc, (0.9364116720687882, 0.34938633629361343, 0.0))
        and _close(tan_arc, (-0.35225004792123404, 0.9359059267573255, 0.0)),
        f"{p_arc} {tan_arc}")
-    p_rad, tan_rad = sample_polyline(j["path"], 0.8599642170939598)
+    p_rad, tan_rad = sample_polyline(_rim, 0.8599642170939598)
     ok("sector: t on the closing radial edge (rim(a1) -> centre -> rim(a0))",
        _close(p_rad, (0.5, 0.0, 0.0)) and _close(tan_rad, (1.0, 0.0, 0.0)),
        f"{p_rad} {tan_rad}")

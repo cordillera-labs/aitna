@@ -109,6 +109,77 @@ export function samplePolyline(pts, t) {
   return { point: [...b], tangent: unit([b[0] - a[0], b[1] - a[1], b[2] - a[2]]) };
 }
 
+// ------------------------------------------------ canonical sampling -------
+// The wire carries a travel rail as its EXACT pieces, never a polyline
+// (DECISIONS.md, "The wire carries pieces only; the canonical sampler is spec
+// text"). This block is the JS port of `curve.sample_pieces` — the CANONICAL
+// sampling law of spec `aitna_operational_semantics.md` §3.7.1. It is normative
+// down to the arithmetic order, so the browser walks the same points the Python
+// and Rust front ends do.
+const TAU = 2 * Math.PI;
+const FULL_TURN_SEG = 48;   // `circle`, `disc` rim
+const ARC_SEG = 24;         // `arc`, `sector` rim
+const QUADBEZ_SEG = 8;      // `elbow`'s fillet
+const CUBIC_SEG = 10;       // one `catmull` span
+
+/** The canonical sample count of ONE piece — a pure function of the piece. */
+export function canonicalSteps(pc) {
+  switch (pc.$) {
+    case "Line": return 1;
+    case "Arc": return Math.abs(pc.a1 - pc.a0) === TAU ? FULL_TURN_SEG : ARC_SEG;
+    case "QuadBez": return QUADBEZ_SEG;
+    case "Cubic": return CUBIC_SEG;
+    default: throw new Error(`unknown piece kind ${pc.$}`);
+  }
+}
+
+/** The n+1 samples of ONE piece, at t = i/n for i in 0..n. `Arc` forms its angle
+ *  as `a0 + (a1 - a0) * i / n` — the multiply BEFORE the divide. Line, QuadBez
+ *  and Cubic PIN their endpoints. */
+function samplePiece(pc, n) {
+  const out = [];
+  for (let i = 0; i <= n; i++) {
+    if (pc.$ === "Line") {
+      if (i === 0) { out.push([...pc.a]); continue; }
+      if (i === n) { out.push([...pc.b]); continue; }
+      const t = i / n;
+      out.push([0, 1, 2].map((k) => pc.a[k] + (pc.b[k] - pc.a[k]) * t));
+    } else if (pc.$ === "Arc") {
+      const th = pc.a0 + ((pc.a1 - pc.a0) * i) / n;
+      const co = Math.cos(th), si = Math.sin(th);
+      out.push([0, 1, 2].map(
+        (k) => pc.center[k] + pc.radius * co * pc.u[k] + pc.radius * si * pc.v[k]));
+    } else if (pc.$ === "QuadBez") {
+      if (i === 0) { out.push([...pc.p0]); continue; }
+      if (i === n) { out.push([...pc.p2]); continue; }
+      const t = i / n;
+      out.push([0, 1, 2].map(
+        (k) => (1 - t) * (1 - t) * pc.p0[k] + 2 * (1 - t) * t * pc.p1[k]
+               + t * t * pc.p2[k]));
+    } else if (pc.$ === "Cubic") {
+      if (i === 0) { out.push([...pc.c0]); continue; }
+      if (i === n) { out.push([...pc.end]); continue; }
+      const t = i / n, t2 = t * t, t3 = t * t * t;
+      out.push([0, 1, 2].map(
+        (k) => pc.c0[k] + pc.c1[k] * t + pc.c2[k] * t2 + pc.c3[k] * t3));
+    } else {
+      throw new Error(`unknown piece kind ${pc.$}`);
+    }
+  }
+  return out;
+}
+
+/** The polyline a piece list denotes at the CANONICAL counts. Each piece samples
+ *  inclusively at t = i/n; every piece after the first drops its first sample. */
+export function samplePieces(pieces) {
+  const out = [];
+  (pieces || []).forEach((pc, j) => {
+    const s = samplePiece(pc, canonicalSteps(pc));
+    out.push(...(j === 0 ? s : s.slice(1)));
+  });
+  return out;
+}
+
 // ------------------------------------------------- joint locals + worlds ----
 function normAxis(axis) {
   const n = Math.hypot(axis[0], axis[1], axis[2]);
@@ -116,7 +187,9 @@ function normAxis(axis) {
 }
 
 /** Joint node LOCAL matrix at DOF value (rigmath.joint_local). Joint records
- *  are canonical-IR JointNodes ({id, kind, pivot, axis, rest, parent, path}). */
+ *  are canonical-IR JointNodes ({id, kind, pivot, axis, rest, parent,
+ *  path_pieces}). A `travel` joint carries its EXACT curve; this samples it by
+ *  the canonical law first. */
 export function jointLocal(j, dof) {
   const pivot = j.pivot || [0, 0, 0];
   const axis = normAxis(j.axis || [0, 0, 1]);
@@ -125,7 +198,7 @@ export function jointLocal(j, dof) {
                       pivot[2] + axis[2] * dof]);
   }
   if (j.kind === "travel") {
-    const s = samplePolyline(j.path || [], dof);
+    const s = samplePolyline(samplePieces(j.path_pieces), dof);
     if (!s) return [...IDENT];
     return matmul(translate(s.point), quatToMat4(trackZY(s.tangent)));
   }

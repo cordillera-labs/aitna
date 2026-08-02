@@ -69,9 +69,9 @@ fn load_fixture(asset: &str) -> (Vec<Joint>, HashMap<String, String>) {
             kind: JointKind::from(j["kind"].as_str().unwrap()),
             pivot: vec3(&j["pivot"]),
             axis: vec3(&j["axis"]),
-            path: j["path"]
+            path_pieces: j["path_pieces"]
                 .as_array()
-                .map(|ps| ps.iter().map(vec3).collect::<Vec<Vec3>>()),
+                .map(|ps| ps.iter().map(|p| serde_json::from_value(p.clone()).unwrap()).collect()),
             parent: j["parent"].as_str().map(str::to_string),
             rest: j["rest"].as_f64().unwrap_or(0.0),
         })
@@ -189,7 +189,7 @@ fn frame_law_units() {
         kind: JointKind::Hinge,
         pivot: [1.0, 0.0, 0.0],
         axis: [0.0, 0.0, 1.0],
-        path: None,
+        path_pieces: None,
         parent: None,
         rest: 0.0,
     };
@@ -203,7 +203,7 @@ fn frame_law_units() {
         kind: JointKind::Slide,
         pivot: [0.0, 2.0, 0.0],
         axis: [1.0, 0.0, 0.0],
-        path: None,
+        path_pieces: None,
         parent: None,
         rest: 0.0,
     };
@@ -221,7 +221,10 @@ fn frame_law_units() {
         kind: JointKind::Travel,
         pivot: [0.0, 0.0, 0.0],
         axis: [1.0, 0.0, 0.0],
-        path: Some(vec![[0.0, 0.0, 0.0], [2.0, 0.0, 0.0]]),
+        path_pieces: Some(vec![aitna_core::geo::Piece::Line {
+            a: [0.0, 0.0, 0.0],
+            b: [2.0, 0.0, 0.0],
+        }]),
         parent: None,
         rest: 0.0,
     };

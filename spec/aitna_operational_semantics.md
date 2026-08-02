@@ -580,6 +580,58 @@ remaining local length inside it, and returns
 a path tangent is a displacement direction. A zero tangent reports `(0, 0, 1)`,
 matching `sample_polyline`.
 
+**Canonical sampling.** A piece list denotes a curve, not a polyline. A backend
+that needs ONE agreed polyline — a wire reader posing a `travel` joint, a runtime
+port, a diff tool — takes the CANONICAL sampling defined here. It is a published
+consistency target, not a resolution: a realizer tessellates at whatever
+resolution it chooses, and the canonical polyline stays what every reader agrees
+the curve reduces to. Implementations: `curve.sample_pieces` /
+`curve::sample_pieces`, ported to JS as `pose.mjs::samplePieces`.
+
+The count is a pure function of the piece, so a reader with no source reproduces
+it:
+
+| kind | count `n` |
+|---|---|
+| `Line` | 1 |
+| `Arc`, `\|a1 − a0\| = 2π` exactly | 48 — a `circle` or a `disc` rim |
+| `Arc`, otherwise | 24 — an `arc` or a `sector` rim (`pathmath.ARC_STEPS`) |
+| `QuadBez` | 8 — `elbow`'s fillet |
+| `Cubic` | 10 — one `catmull` span |
+
+The full-turn test is EXACT equality against `2·π`, not a tolerance: every
+full-turn minting site writes that literal. `Arc` needs the test because a
+`circle` and an `arc` mint the SAME kind, and the angular span is the only thing
+a source-free reader can key on.
+
+Each piece samples INCLUSIVELY at `t = i/n` for `i` in `0..n`, and every piece
+after the first DROPS its first sample — the junction belongs to the piece that
+ends there. The per-sample arithmetic is `sample_piece` above, and it is
+normative down to the order: `Arc` forms its angle as
+`a0 + (a1 − a0) * i / n`, the multiply BEFORE the divide, which is not bit-equal
+to `a0 + (a1 − a0) * (i/n)` in general.
+
+These counts are today's minting constants. MEASURED 2026-08-02 over the corpus
+(434 spine reads, 25 travel rails): the canonical polyline is bit-equal to the
+constructor's own `pts` in every case, and bit-equal to the polyline wire 2.2
+carried in `JointNode.path`.
+
+**Baking a transform into the pieces.** A curve reaches the WIRE in world space
+(`JointNode.path_pieces`), so the carried transform is applied to the pieces at
+emission rather than at read time. Every kind is closed under a SIMILARITY: a
+`Line`, `QuadBez` or `Cubic` is a polynomial and rides on its coefficients; an
+`Arc` keeps its orthonormal `(û, v̂)` because a similarity scales both by the same
+`s`, and the scale moves into `radius`. Directions transform by the TRUE VECTOR
+law taken as tip minus origin, matching the point-by-point spelling the sampled
+polyline used, so a baked piece samples to the same bits.
+
+The refusal is the same §E.6 case as the exact read: a CURVED piece under a
+non-similarity is an ELLIPSE and no kind holds one. The emitter then writes the
+SAMPLED polyline in the piece vocabulary — one `Line` per span. That is exact for
+what it says, because the realized curve IS that polyline, and it is loud,
+because a reader sees a chain of `Line`s where it expected one `Arc`. An emitter
+never writes a wrong arc.
+
 **Extremes of a linear functional.** Every EXTENT this reads is the range of some
 `f(p) = n·p` over the curve: a revolve meridian's radius takes `n` = the
 profile half-plane's radial direction, its height takes `n = ẑ`. The functional

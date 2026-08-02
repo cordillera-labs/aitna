@@ -24,16 +24,24 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// Wire major — a breaking change (renamed/removed/re-typed field) bumps this.
+// v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
+// text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
+// by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
+// reader handed a v3 wire finds no `path` and poses every travel joint at the
+// IDENTITY, so it must reject on the major rather than mis-render.
 // v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
-pub const IR_MAJOR: u32 = 2;
+pub const IR_MAJOR: u32 = 3;
 /// Wire minor — an additive optional field bumps this.
+/// 3.0: BREAKING — `JointNode.path` removed, `JointNode.path_pieces` added; a
+/// reader recovers a polyline by the CANONICAL sampling law of spec
+/// `aitna_operational_semantics.md` §3.7.1 (`curve::sample_pieces`).
 /// 2.2: `AnchorNode` gains the region payload (`kind="region"` + nullable
 /// `region_form/region_host/region_u0..region_v1`) — a Surface-valued anchor
 /// now emits a node. 2.1: geo `Bevel` nodes carry a `segments` cut-count field
 /// (default 1).
-pub const IR_MINOR: u32 = 2;
+pub const IR_MINOR: u32 = 0;
 
 /// Source-level provenance for one authored declaration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -99,8 +107,12 @@ pub struct JointNode {
     pub cyclic: bool,
     #[serde(default)]
     pub drivers: Vec<String>,
+    /// travel: the rail's EXACT curve in WORLD space — an ordered list of geo
+    /// pieces, never a sampled polyline and never a declared sample count
+    /// (wire 3.0). A reader that needs one agreed polyline takes the CANONICAL
+    /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
-    pub path: Option<Vec<Vec<f64>>>,
+    pub path_pieces: Option<Vec<crate::geo::Piece>>,
     /// Mount + provenance detail (`mount_*`, `*_source_ref`) carried verbatim.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
