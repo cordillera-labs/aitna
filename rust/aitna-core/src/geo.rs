@@ -24,6 +24,60 @@ fn bevel_segments_default() -> i64 {
     1
 }
 
+/// One exact piece of a `Path`'s curve — the port of `geo.py`'s `Line` / `Arc`
+/// / `QuadBez` / `Cubic`.
+///
+/// A Path VALUE means its pieces; `Path.pts` is a SAMPLE of them at the current
+/// constants (DECISIONS.md, "The language denotes the EXACT curve — sampling is
+/// a realizer act", 2026-08-01). Every piece takes its own natural parameter
+/// t ∈ [0, 1]; the whole-path parameter is piecewise by PIECE INDEX, and there
+/// is no global arc-length table (that needs the quadrature constants — phase
+/// D3). Pieces are LOCAL to the value: a transform stays an `Xf` wrapper and a
+/// consumer composes the accumulated matrix when it reads
+/// (`chart::geo_path_pieces` returns the pair). Nothing reads them yet.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Piece {
+    /// a → b.
+    Line { a: [f64; 3], b: [f64; 3] },
+    /// p(t) = center + radius·(cos θ·u + sin θ·v), θ = a0 + (a1 − a0)·t.
+    /// `u` is the plane's 0-angle axis, `v` its quarter-turn axis (n = u × v).
+    Arc {
+        center: [f64; 3],
+        radius: f64,
+        a0: f64,
+        a1: f64,
+        u: [f64; 3],
+        v: [f64; 3],
+    },
+    /// p(t) = (1−t)²·p0 + 2(1−t)t·p1 + t²·p2 — `elbow`'s fillet. It stays
+    /// QUADRATIC: degree elevation to a cubic is exact in ℝ, but its evaluation
+    /// is not bit-equal to the Bernstein form the constructor samples.
+    QuadBez {
+        p0: [f64; 3],
+        p1: [f64; 3],
+        p2: [f64; 3],
+    },
+    /// p(t) = c0 + c1·t + c2·t² + c3·t³, POWER basis (not Bézier) — `catmull`'s
+    /// own basis. `end` is the exact endpoint: equal to c0+c1+c2+c3 in ℝ, and
+    /// carried because the float sum is not the interpolated control point.
+    Cubic {
+        c0: [f64; 3],
+        c1: [f64; 3],
+        c2: [f64; 3],
+        c3: [f64; 3],
+        end: [f64; 3],
+    },
+}
+
+/// The exact pieces of a polyline: one [`Piece::Line`] per consecutive pair.
+/// Fewer than 2 points is a degenerate path with no pieces. The port of
+/// `evaluator.py::_line_pieces`.
+pub(crate) fn line_pieces(pts: &[[f64; 3]]) -> Vec<Piece> {
+    pts.windows(2)
+        .map(|w| Piece::Line { a: w[0], b: w[1] })
+        .collect()
+}
+
 /// A node in the symbolic geometry tree. The `$` tag is the reference geo type
 /// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -127,8 +181,15 @@ pub enum Geo {
         height: f64,
     },
 
-    /// A sampled polyline (a sweep rail / map target).
-    Path { pts: Value },
+    /// A sampled polyline (a sweep rail / map target) and, since phase D2, the
+    /// EXACT curve it samples. `pieces` is value-layer only: `#[serde(skip)]`
+    /// keeps it off the wire, exactly like the reference's `wire: False`
+    /// metadata on `Path.pieces`. See the `Piece` docs below.
+    Path {
+        pts: Value,
+        #[serde(skip)]
+        pieces: Vec<Piece>,
+    },
 
     /// A profile swept along a rail path.
     Sweep {

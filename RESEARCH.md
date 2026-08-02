@@ -675,6 +675,34 @@ annotation-mistyped closure param is ever found live.
 
 ## Geometry & Realize
 
+### A curve piece must reproduce its constructor's ARITHMETIC, not just its curve — which is why `elbow`'s fillet stays quadratic
+
+Found building the curve pieces of phase D2 (2026-08-01). `Path.pieces` is the
+exact curve and `Path.pts` is a sample of it, and the phase pins the two BIT-equal
+at today's constants. Two rewrites that are exact in ℝ behave differently in
+floats, and the difference decided the kind set:
+
+- **Folding a power-of-two factor into a coefficient is bit-exact.**
+  `catmull_rom` evaluates `0.5 * ((2·p1) + B·t + C·t² + D·t³)`; the `Cubic` piece
+  stores `c0 = 0.5·(2·p1)`, `c1 = 0.5·B`, … and evaluates `c0 + c1·t + c2·t² +
+  c3·t³`. Scaling by 2^k is exact and commutes with rounding, so every partial
+  sum matches. The sum ORDER still has to match term for term — that part is
+  ordinary float discipline (`pathmath.rs::catmull_rom`'s own contract).
+- **Degree elevation is NOT.** A quadratic Bézier elevates to a cubic exactly in
+  ℝ, but the elevated controls `(p0+2p1)/3` are not representable, so the cubic
+  evaluation differs from the Bernstein form in the last ULP. `elbow`'s fillet
+  therefore keeps a `QuadBez` kind of its own rather than collapsing into
+  `Cubic`. One extra kind is cheaper than a rounding-sized hole in the invariant.
+
+The same reasoning fixes two sampler conventions that look arbitrary and are not.
+`Line`/`QuadBez`/`Cubic` PIN their endpoints (a piece ends ON the point it
+interpolates, not on its polynomial's rounding at t = 1) — without the pin, a
+`catmull` knot lands an ULP away from the control point the constructor emits.
+An `Arc` does NOT pin: its endpoint is `θ = a0 + (a1 − a0)·n/n`, which is what
+the constructor computes and is not always `a1`. So a sector's closing line
+stores the IDEAL rim point at `a1`, and the concatenation rule (a following piece
+drops its first sample) is what keeps the two consistent.
+
 ### `box` takes two CORNER vectors — `box a b c` is a silent degenerate empty
 
 `box (xmin,ymin,zmin) (xmax,ymax,zmax)` — two corner points, not three scalar

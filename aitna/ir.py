@@ -282,6 +282,11 @@ def geo_to_json(v: Any) -> Any:
     if dataclasses.is_dataclass(v) and type(v).__name__ in _GEO_TYPES:
         out = {"$": type(v).__name__}
         for f in dataclasses.fields(v):
+            # a field marked `wire: False` is value-layer only and never encoded
+            # (`Path.pieces` — the exact curve identity; the wire still carries
+            # the sampled `pts` until phase D4 moves it).
+            if f.metadata.get("wire") is False:
+                continue
             out[f.name] = geo_to_json(getattr(v, f.name))
         return out
     if isinstance(v, dict):

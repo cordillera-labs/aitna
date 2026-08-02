@@ -1,6 +1,6 @@
 # Resolution-invariant denotation — exact curves in the value layer, sampling in the realizer
 
-**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases pending, riders (§E) open. Spawned 2026-08-01 by Alex's
+**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1 and D2 DONE, D3–D6 pending, riders (§E) open. Spawned 2026-08-01 by Alex's
 redirect on the depth law's tier 2: *tessellation resolution is to become a
 configurable render parameter* (previews vs final renders, per-backend styles).
 A configurable resolution is only sound if the DENOTATION — values, charts,
@@ -77,8 +77,58 @@ coincidence test — is closed-form reachable.
    to a1 at ARC_STEPS plus the two radial edges through the centre, u=0 at
    rim(a0); no corpus use of sector-as-spine exists today, so no golden moved
    (91/91 post-freeze goldens still match).
-2. **Curve identity on `G.Path`** — pieces alongside (initially: derived from)
-   the constructor; the bottleneck returns them; nothing reads them yet.
+2. **DONE.** **Curve identity on `G.Path`** — pieces alongside the constructor;
+   the bottleneck returns them; nothing reads them yet.
+
+   **The representation.** `Path` gains `pieces`, an ordered list of four kinds
+   (`geo.py`, `geo.rs::Piece`), each with its own natural parameter t ∈ [0, 1]:
+
+   | kind | fields | who mints it |
+   |---|---|---|
+   | `Line` | `a`, `b` | `rect` (4), `polyline` (n−1), `elbow` (2, or the 2 legs), `segment` (1), quad rim (4), ngon rim (n), sector rim (2 radial) |
+   | `Arc` | `center`, `radius`, `a0`, `a1`, `u`, `v` | `circle` (1 full), `arc` (1), disc rim (1 full), sector rim (1) |
+   | `QuadBez` | `p0`, `p1`, `p2` (Bézier) | `elbow`'s fillet (1) |
+   | `Cubic` | `c0..c3` (POWER basis), `end` | `catmull` (1 per span) |
+
+   `p(t) = center + radius·(cos θ·u + sin θ·v)`, `θ = a0 + (a1 − a0)·t`: the
+   plane rides as its two basis vectors, not as a normal, because a normal
+   leaves the 0-angle direction undefined. Every constructor mints `u = +X`,
+   `v = +Y` today — measured, not assumed: all path construction is in the
+   canonical XY plane.
+
+   **Power basis for `Cubic`, and why.** `catmull_rom` already evaluates in the
+   power basis, so minting a piece copies coefficients instead of changing
+   basis, and D3's derivative tests (step 8 of the seating plan reads `r'(v)`
+   and `r''(v)` sign-constancy in closed form) read them directly. `end` is
+   carried because `c0+c1+c2+c3` in floats is not the control point the span
+   interpolates.
+
+   **The fillet stays QUADRATIC.** Degree elevation to a cubic is exact in ℝ,
+   but the elevated coefficients `(p0+2p1)/3` are not representable, so the
+   cubic evaluation is not bit-equal to the Bernstein form the constructor
+   samples — and bit-equality IS this phase's deliverable. One more kind costs
+   less than a broken invariant.
+
+   **The coherence invariant.** For every minting constructor, `pts` is EXACTLY
+   the sampling of `pieces` at today's constants — bit-equal
+   (`struct.pack`/`to_bits`), not approximately:
+   `test_eval.py::test_path_pieces` (24 assertions) and
+   `chart.rs::piece_coherence` (11 tests). The shared sampler is TEST-ONLY in
+   both front ends (it becomes the realizer's sampler in D5). Its convention:
+   each piece samples inclusively at t = i/n and a following piece drops its
+   first sample; `Line`/`QuadBez`/`Cubic` PIN their endpoints, so a piece ends
+   ON the point it interpolates rather than on the rounding of its own
+   polynomial at t = 1. This is what makes D3 safe — the before/after
+   equivalence is already machine-checked at the representation level.
+
+   **Pieces are LOCAL and off the wire.** A transform stays an `Xf` wrapper;
+   `_geo_path_pieces` / `chart::geo_path_pieces` return `(pieces, mat)` and the
+   consumer composes. `Path.pieces` carries `metadata={"wire": False}`
+   (`geo_to_json` skips it) and `#[serde(skip)]` — no golden moved anywhere.
+
+   ONE HOLE, deliberate: the `sweep … along <rim>` rail rebuild
+   (`evaluator.py::_call_sweep`, `eval.rs`) makes a `Path` from world-baked rim
+   points and mints NO pieces, because baking is exactly what §E.6 defers.
 3. **Exact extents and `@ t`** for the closed-form curves; the catmull
    quadrature with its normative constants. EVERY chart-extent byte in the
    corpus moves (the 48-gon ≈ 0.9986 factor) — this is the thread's main
@@ -106,3 +156,15 @@ before it, if it stays silent on extents.
    marks — the mark analogue of the depth-law question.
 5. I-TRAVEL-SEG's `sharp_thresh` vertex exclusion has no continuous-curve
    analogue — the lint needs a curve-native reformulation in phase 2.
+6. **An `Arc` under a non-uniform scale is an ELLIPSE, and no piece kind holds
+   one.** D2 stores pieces LOCAL to the value and leaves the transform in its
+   `Xf` wrapper, so the question does not arise while nothing reads pieces. The
+   first consumer that composes the carried matrix must answer it. Three routes
+   are open, and the choice is not obvious: (a) add an `Ellipse` kind (an arc
+   with two radii — closed under affine maps, and its arc length then needs the
+   quadrature of rider 2 anyway); (b) keep the piece list local and make every
+   consumer read in the piece's own frame, pushing the matrix through the
+   consumer's own math; (c) refuse a non-uniform scale on a path-valued
+   transform. The corpus has no measurement yet — take one with the first
+   consumer, because the answer changes which of `E_v`, `@ t` and the seating
+   descriptor can stay closed-form.

@@ -89,6 +89,15 @@ class EvalError(Exception):
     pass
 
 
+def _line_pieces(pts):
+    """The exact pieces of a polyline: one `G.Line` per consecutive pair.
+
+    A Path VALUE means its pieces; `Path.pts` samples them (DECISIONS.md, "The
+    language denotes the EXACT curve", 2026-08-01). Fewer than 2 points is a
+    degenerate path with no pieces."""
+    return [G.Line(tuple(a), tuple(b)) for a, b in zip(pts, pts[1:])]
+
+
 # A NaN/±inf chart coordinate never errors today; what it *does* is an accident of
 # clamp spelling (TODO.md "non-finite chart coordinates are silently clamped").
 # `max(0.0, min(1.0, u))` (chart.py's arc-length sites: at_u/rail_at/sec_at/mer_at)
@@ -938,14 +947,16 @@ class Env:
         r = float(self._pargs(n, "circle")["radius"])
         seg = 48
         return G.Path([(r * math.cos(TAU * i / seg), r * math.sin(TAU * i / seg), 0.0)
-                       for i in range(seg + 1)])
+                       for i in range(seg + 1)],
+                      pieces=[G.Arc((0.0, 0.0, 0.0), r, 0.0, TAU)])
 
     def _call_rect(self, n: A.Call):
         # `rect w h` — a closed rectangular OUTLINE (a Path); `quad` is the filled sibling.
         a = self._pargs(n, "rect")
         w = float(a["w"]) / 2.0
         h = (float(a["h"]) if a["h"] is not None else float(a["w"])) / 2.0
-        return G.Path([(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)])
+        ring = [(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)]
+        return G.Path(ring, pieces=_line_pieces(ring))
 
     def _call_plane(self, n: A.Call):
         s = float(self.eval(n.pos[0])) if n.pos else 1.0
@@ -1625,6 +1636,62 @@ class Env:
             return arc_pts + [(0.0, 0.0, 0.0), arc_pts[0]]
         return None
 
+    def _prim_rim_pieces(self, p):
+        """The EXACT rim of a planar Prim — the pieces `_prim_rim` samples, in the
+        prim's LOCAL frame. `None` where `_prim_rim` is `None`.
+
+        Same rim convention: a disc/ngon starts at angle 0, a sector at `a0` and
+        closes through the centre."""
+        k, q = p.kind, p.params
+        if k == "disc":
+            return [G.Arc((0.0, 0.0, 0.0), q["r"], 0.0, 2 * math.pi)]
+        if k == "quad":
+            w, h = q["w"] / 2.0, q["h"] / 2.0
+            return _line_pieces([(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0),
+                                 (-w, h, 0.0), (-w, -h, 0.0)])
+        if k == "ngon":
+            # a regular polygon is EXACTLY its own edges — the vertices sit on the
+            # circumcircle, so the rim is a line piece per side, not an arc.
+            r, seg = q["r"], max(3, int(q["sides"]))
+            return _line_pieces([(r * math.cos(2 * math.pi * i / seg),
+                                  r * math.sin(2 * math.pi * i / seg), 0.0)
+                                 for i in range(seg + 1)])
+        if k == "sector":
+            r, a0, a1 = q["r"], q["a0"], q["a1"]
+            o = (0.0, 0.0, 0.0)
+            rim = lambda a: (r * math.cos(a), r * math.sin(a), 0.0)   # noqa: E731
+            return [G.Arc(o, r, a0, a1), G.Line(rim(a1), o), G.Line(o, rim(a0))]
+        return None
+
+    def _geo_path_pieces(self, geo):
+        """The EXACT curve of a path-like value: `(pieces, mat)`, where `pieces`
+        are LOCAL to the value that owns them and `mat` is the transform stack
+        accumulated above them. `None` if the value has no spine.
+
+        The carry is deliberate. Pieces stay local exactly like geometry does —
+        an `Xf` wrapper is the pose, and a consumer composes `mat` when it reads
+        (the pattern `AnchorGeom::Region` uses for a region anchor). Baking a
+        transform into a piece is not free: a non-uniform scale takes an ARC to
+        an ellipse, which no kind here can hold, and that question belongs to
+        the first consumer (the plan's §E), not to the minting phase.
+
+        Phase D2 mints; nothing reads yet."""
+        if isinstance(geo, G.Path):
+            return (list(geo.pieces), G.Mat4()) if geo.pieces else None
+        if isinstance(geo, tuple) and geo and geo[0] == "segment":
+            return ([G.Line(geo[1], geo[2])], G.Mat4())
+        if isinstance(geo, G.Prim):
+            pc = self._prim_rim_pieces(geo)
+            return (pc, G.Mat4()) if pc else None
+        if isinstance(geo, G.Sweep):
+            return self._geo_path_pieces(geo.rail) if geo.rail else None
+        if isinstance(geo, G.Xf):
+            got = self._geo_path_pieces(geo.child)
+            return (got[0], geo.mat @ got[1]) if got else None
+        if isinstance(geo, G.Bevel):
+            return self._geo_path_pieces(geo.child)
+        return None
+
     def _geo_axis(self, geo):
         """(origin, direction) of a geo's generating axis (local +Z of a cyl/cone/
         prism/disc/…), pushed through the transform stack; None if none found."""
@@ -1683,10 +1750,12 @@ class Env:
     # =================== paths ===================
     def _call_catmull(self, n: A.Call):
         ctrl = [self._v3(p) for p in self.eval(n.pos[0])]
-        return G.Path(self._catmull_rom(ctrl))
+        return G.Path(self._catmull_rom(ctrl),
+                      pieces=[G.Cubic(*c) for c in _pathmath.catmull_pieces(ctrl)])
 
     def _call_polyline(self, n: A.Call):
-        return G.Path([self._v3(p) for p in self.eval(n.pos[0])])
+        pts = [self._v3(p) for p in self.eval(n.pos[0])]
+        return G.Path(pts, pieces=_line_pieces(pts))
 
     def _call_arc(self, n: A.Call):
         # `arc (cx,cy,cz) radius a0 a1` — open circular arc in the XY plane (the 1-D
@@ -1707,7 +1776,7 @@ class Env:
         pts = [(c[0] + r * math.cos(a0 + (a1 - a0) * i / steps),
                 c[1] + r * math.sin(a0 + (a1 - a0) * i / steps),
                 c[2]) for i in range(steps + 1)]
-        return G.Path(pts)
+        return G.Path(pts, pieces=[G.Arc(c, r, a0, a1)])
 
     def _call_elbow(self, n: A.Call):
         # `elbow from:a via:c to:b [fillet:r]` — a 3-point corner path; `fillet`
@@ -1717,7 +1786,7 @@ class Env:
         c = self._v3(self.named(n, "to", (0.0, 0.0, 0.0)))
         fillet = float(self.named(n, "fillet", 0.0) or 0.0)
         if fillet <= 0.0:
-            return G.Path([a, b, c])
+            return G.Path([a, b, c], pieces=[G.Line(a, b), G.Line(b, c)])
 
         def _trim(p):
             d = (p[0] - b[0], p[1] - b[1], p[2] - b[2])
@@ -1730,7 +1799,12 @@ class Env:
         corner = [tuple((1 - t) * (1 - t) * p1[k] + 2 * (1 - t) * t * b[k] + t * t * p2[k]
                         for k in range(3))
                   for t in (i / steps for i in range(steps + 1))]
-        return G.Path([a] + corner + [c])
+        # the fillet is a QUADRATIC Bézier and stays one: degree elevation to a
+        # cubic is exact in ℝ but its evaluation is NOT bit-equal to the
+        # Bernstein form this constructor samples, and D2's deliverable is that
+        # equality (see the plan's D2 note).
+        return G.Path([a] + corner + [c],
+                      pieces=[G.Line(a, p1), G.QuadBez(p1, b, p2), G.Line(p2, c)])
 
     @staticmethod
     def _catmull_rom(P, spp=10):

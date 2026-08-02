@@ -4881,6 +4881,173 @@ def test_path_constructors():
        str([type(g).__name__ for _, g in crail + rrail]))
 
 
+# ---------------------------------------------------------------------------
+#  Curve identity — `Path.pieces` and their coherence with `Path.pts`
+# ---------------------------------------------------------------------------
+# THE SAMPLER LIVES HERE ON PURPOSE. A Path value MEANS its pieces; `pts` is a
+# sample of them (DECISIONS.md, "The language denotes the EXACT curve — sampling
+# is a realizer act"). This function becomes the realizer's sampler in phase D5;
+# until then it must not sit on any denotation path, so it is test-only.
+#
+# The convention: each piece samples INCLUSIVELY at t = i/n, and a following
+# piece drops its first sample (the junction belongs to the piece that ends
+# there). Line / QuadBez / Cubic PIN their endpoints — a piece ends ON the point
+# it interpolates, not on the rounding of its own polynomial at t = 1.
+
+def _sample_piece(pc, n):
+    """The n+1 samples of ONE piece, at t = i/n for i in 0..n."""
+    rng = range(n + 1)
+    if isinstance(pc, G.Line):
+        return [pc.a if i == 0 else pc.b if i == n else
+                tuple(pc.a[k] + (pc.b[k] - pc.a[k]) * (i / n) for k in range(3))
+                for i in rng]
+    if isinstance(pc, G.Arc):
+        out = []
+        for i in rng:
+            th = pc.a0 + (pc.a1 - pc.a0) * i / n
+            co, si = math.cos(th), math.sin(th)
+            out.append(tuple(pc.center[k] + (pc.radius * co) * pc.u[k]
+                             + (pc.radius * si) * pc.v[k] for k in range(3)))
+        return out
+    if isinstance(pc, G.QuadBez):
+        out = []
+        for i in rng:
+            if i == 0 or i == n:
+                out.append(pc.p0 if i == 0 else pc.p2)
+                continue
+            t = i / n
+            out.append(tuple((1 - t) * (1 - t) * pc.p0[k] + 2 * (1 - t) * t * pc.p1[k]
+                             + t * t * pc.p2[k] for k in range(3)))
+        return out
+    if isinstance(pc, G.Cubic):
+        out = []
+        for i in rng:
+            if i == 0 or i == n:
+                out.append(pc.c0 if i == 0 else pc.end)
+                continue
+            t = i / n
+            t2, t3 = t * t, t * t * t
+            out.append(tuple(pc.c0[k] + pc.c1[k] * t + pc.c2[k] * t2 + pc.c3[k] * t3
+                             for k in range(3)))
+        return out
+    raise AssertionError(f"unknown piece kind {type(pc).__name__}")
+
+
+def sample_pieces(pieces, steps):
+    """The polyline a piece list denotes at `steps` samples per piece (an int, or
+    one count per piece — resolution is the SAMPLER's, never the piece's)."""
+    ns = list(steps) if isinstance(steps, (list, tuple)) else [steps] * len(pieces)
+    out = []
+    for j, (pc, n) in enumerate(zip(pieces, ns)):
+        s = _sample_piece(pc, n)
+        out.extend(s if j == 0 else s[1:])
+    return out
+
+
+def _bits(pts):
+    import struct
+    return [struct.pack("<3d", *(float(c) for c in p)) for p in pts]
+
+
+def test_path_pieces():
+    """THE COHERENCE INVARIANT. For every minting constructor, `pts` is EXACTLY
+    the sampling of `pieces` at today's normative constants — bit-equal, not
+    approximately. This is what makes phase D3 safe: when a consumer moves from
+    `pts` to `pieces`, the equivalence is already machine-checked here."""
+    from .. import pathmath as _pm
+    AS = _pm.ARC_STEPS
+
+    def _path(expr):
+        src = "t = shape { let p: Path = " + expr + " }"
+        sd = _shape(src)
+        return E.Env(sd, {}).eval(sd.body[0].expr)
+
+    def coherent(name, path, steps):
+        got = sample_pieces(path.pieces, steps)
+        ok(f"pieces: {name} — pts is EXACTLY the sampling of pieces",
+           len(got) == len(path.pts) and _bits(got) == _bits(path.pts),
+           f"{len(got)} vs {len(path.pts)} points")
+
+    # --- the Path constructors ------------------------------------------------
+    circ = _path("circle(0.6)")
+    ok("pieces: circle is ONE full arc", len(circ.pieces) == 1
+       and isinstance(circ.pieces[0], G.Arc), str(circ.pieces))
+    coherent("circle (seg=48)", circ, 48)
+
+    rect = _path("rect(1.2, 0.8)")
+    ok("pieces: rect is FOUR lines", [type(x).__name__ for x in rect.pieces]
+       == ["Line"] * 4, str(rect.pieces))
+    coherent("rect (exact)", rect, 1)
+
+    poly = _path("polyline([(0,0,0), (1,0,0), (1,2,0.5), (-1,2,0)])")
+    ok("pieces: polyline is one line per span", len(poly.pieces) == 3, str(poly.pieces))
+    coherent("polyline (exact)", poly, 1)
+
+    cat = _path("catmull([(0,0,0), (1,0.5,0), (2,-0.5,0.25), (3,0,0)])")
+    ok("pieces: catmull is one cubic per span",
+       [type(x).__name__ for x in cat.pieces] == ["Cubic"] * 3, str(cat.pieces))
+    coherent("catmull (spp=10)", cat, 10)
+
+    arc = _path("arc((0.1,-0.2,0.3), 0.5, 0.4, 2.7)")
+    ok("pieces: arc is ONE arc", len(arc.pieces) == 1
+       and isinstance(arc.pieces[0], G.Arc), str(arc.pieces))
+    coherent("arc (ARC_STEPS)", arc, AS)
+
+    bare = _path("elbow(from:(-2,0,0), via:(0,0,0), to:(2,1,0))")
+    ok("pieces: elbow without a fillet is TWO lines",
+       [type(x).__name__ for x in bare.pieces] == ["Line"] * 2, str(bare.pieces))
+    coherent("elbow bare (exact)", bare, 1)
+
+    fil = _path("elbow(from:(-2,0,0), via:(0,0,0), to:(0,2,0), fillet:0.5)")
+    ok("pieces: elbow with a fillet is line + QUADRATIC Bézier + line",
+       [type(x).__name__ for x in fil.pieces] == ["Line", "QuadBez", "Line"],
+       str(fil.pieces))
+    coherent("elbow fillet (steps=8)", fil, [1, 8, 1])
+
+    # --- the bottleneck: `segment`, prim rims, and the transform carry ---------
+    ev = E.Env(_shape("t = shape { }"), {})
+    seg = ("segment", (0.0, 0.0, 0.0), (1.0, 2.0, 3.0))
+    sp, sm = ev._geo_path_pieces(seg)
+    ok("pieces: segment is ONE line", [type(x).__name__ for x in sp] == ["Line"], str(sp))
+    ok("pieces: segment — pts is EXACTLY the sampling of pieces",
+       _bits(sample_pieces(sp, 1)) == _bits(ev._geo_path_pts(seg)), str(sp))
+
+    for name, prim, steps in [
+        ("disc rim (seg=48)", G.Prim("disc", {"r": 0.4}), [48]),
+        ("quad rim (exact)", G.Prim("quad", {"w": 1.2, "h": 0.8}), 1),
+        ("ngon rim (exact)", G.Prim("ngon", {"r": 0.5, "sides": 7}), 1),
+        ("sector rim (ARC_STEPS)", G.Prim("sector", {"r": 1.0, "a0": 0.0, "a1": math.pi / 2}),
+         [AS, 1, 1]),
+    ]:
+        pc = ev._prim_rim_pieces(prim)
+        got = sample_pieces(pc, steps)
+        rim = ev._prim_rim(prim)
+        ok(f"pieces: {name} — the rim is EXACTLY the sampling of pieces",
+           len(got) == len(rim) and _bits(got) == _bits(rim),
+           f"{len(got)} vs {len(rim)} points")
+    ok("pieces: sector rim is arc + two radial lines",
+       [type(x).__name__ for x in ev._prim_rim_pieces(G.Prim("sector", {
+           "r": 1.0, "a0": 0.0, "a1": 1.0}))] == ["Arc", "Line", "Line"])
+
+    # pieces stay LOCAL: a transform rides as the carried matrix, never baked.
+    moved = G.Xf(G.Mat4.translate((5.0, 0.0, 0.0)), _path("circle(0.6)"))
+    mp, mm = ev._geo_path_pieces(moved)
+    ok("pieces: an Xf carries its matrix and leaves the pieces LOCAL",
+       mp[0].center == (0.0, 0.0, 0.0) and mm.xform_point((0.0, 0.0, 0.0)) == (5.0, 0.0, 0.0),
+       f"{mp[0]} {mm.m}")
+    # …and the carried matrix reproduces the world polyline the sampler is not
+    # allowed to bake (the D3 consumer's job, once the composition rule lands).
+    ok("pieces: carried matrix ∘ local sampling == the world spine",
+       _bits([mm.xform_point(p) for p in sample_pieces(mp, 48)])
+       == _bits(ev._geo_path_pts(moved)))
+
+    # the wire stays clean: pieces are value-layer only.
+    from .. import ir as _ir
+    ok("pieces: `pieces` never reaches the wire",
+       "pieces" not in _ir.geo_to_json(_path("circle(0.6)")),
+       str(sorted(_ir.geo_to_json(_path("circle(0.6)")).keys())))
+
+
 def test_sector_rim():
     # D1 bug 2: `_prim_rim`'s docstring claimed `sector` but had no branch — a
     # sector spine returned None and `@ t` silently passed the base through
@@ -5753,6 +5920,7 @@ def main():
     test_selector_single_source()
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
+    test_path_pieces()
     test_sector_rim()
     test_uniform_scale_slide_rescale()
     test_manifest()

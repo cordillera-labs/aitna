@@ -96,6 +96,48 @@ pub fn catmull_rom(p: &[Vec3], spp: usize) -> Vec<Vec3> {
     out
 }
 
+/// The EXACT cubic pieces of `catmull_rom(p)` — a port of
+/// `pathmath.catmull_pieces`. One piece per span, as `(c0, c1, c2, c3, end)` in
+/// POWER basis `c0 + c1·t + c2·t² + c3·t³` over t ∈ [0, 1], plus the span's
+/// exact endpoint (the control point it interpolates).
+///
+/// Same endpoint doubling as [`catmull_rom`], and the coefficients are that
+/// function's own terms with its `0.5` factor folded in. Folding is safe:
+/// multiplication by a power of two is exact and commutes with rounding, so the
+/// two agree bit-for-bit — `piece_coherence` pins it. Empty for < 2 points.
+///
+/// The caller wraps each tuple in a `geo::Piece::Cubic`; this module stays free
+/// of the geo layer, exactly as the reference keeps `pathmath` free of it.
+#[allow(clippy::type_complexity)]
+pub fn catmull_pieces(p: &[Vec3]) -> Vec<(Vec3, Vec3, Vec3, Vec3, Vec3)> {
+    let n = p.len();
+    if n < 2 {
+        return Vec::new();
+    }
+    let ext = |i: usize| -> Vec3 {
+        if i == 0 {
+            p[0]
+        } else if i > n {
+            p[n - 1]
+        } else {
+            p[i - 1]
+        }
+    };
+    let mut out = Vec::with_capacity(n - 1);
+    for i in 1..n {
+        let (p0, p1, p2, p3) = (ext(i - 1), ext(i), ext(i + 1), ext(i + 2));
+        let mut c = [[0.0_f64; 3]; 4];
+        for k in 0..3 {
+            c[0][k] = 0.5 * (2.0 * p1[k]);
+            c[1][k] = 0.5 * (-p0[k] + p2[k]);
+            c[2][k] = 0.5 * (2.0 * p0[k] - 5.0 * p1[k] + 4.0 * p2[k] - p3[k]);
+            c[3][k] = 0.5 * (-p0[k] + 3.0 * p1[k] - 3.0 * p2[k] + p3[k]);
+        }
+        out.push((c[0], c[1], c[2], c[3], p2));
+    }
+    out
+}
+
 /// `(point, unit tangent)` at arc-length fraction `t ∈ [0, 1]` along a polyline.
 ///
 /// A CLOSED path (first ≈ last) wraps the fraction (`t mod 1`); an OPEN path

@@ -23,7 +23,7 @@ use serde_json::{json, Value};
 
 use crate::ast::{Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::chart;
-use crate::geo::Geo;
+use crate::geo::{line_pieces, Geo, Piece};
 use crate::mat4::Mat4;
 use crate::relief::{self, MarkGeom};
 use crate::vocab;
@@ -1495,7 +1495,13 @@ impl<'a> Env<'a> {
                             })?;
                             let arr: Vec<Value> =
                                 pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect();
-                            Geo::Path { pts: json!(arr) }
+                            // NB no pieces: this rail is a rim BAKED to world
+                            // coords by `geo_path_pts`, and phase D2 does not
+                            // bake a transform into a piece (see the plan's §E).
+                            Geo::Path {
+                                pts: json!(arr),
+                                pieces: Vec::new(),
+                            }
                         }
                     };
                     return Ok(Val::Geo(Box::new(Geo::Sweep {
@@ -2994,7 +3000,17 @@ impl<'a> Env<'a> {
                         json!([r * a.cos(), r * a.sin(), 0.0])
                     })
                     .collect();
-                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+                Ok(Val::Geo(Box::new(Geo::Path {
+                    pts: json!(pts),
+                    pieces: vec![Piece::Arc {
+                        center: [0.0, 0.0, 0.0],
+                        radius: r,
+                        a0: 0.0,
+                        a1: std::f64::consts::TAU,
+                        u: [1.0, 0.0, 0.0],
+                        v: [0.0, 1.0, 0.0],
+                    }],
+                })))
             }
             // `arc((cx,cy,cz), r, a0, a1)` — an open circular arc in a Z-plane,
             // sampled as a 25-point polyline (`_call_arc`, `steps=24`). A sweep RAIL.
@@ -3012,7 +3028,17 @@ impl<'a> Env<'a> {
                         json!([c[0] + r * ang.cos(), c[1] + r * ang.sin(), c[2]])
                     })
                     .collect();
-                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+                Ok(Val::Geo(Box::new(Geo::Path {
+                    pts: json!(pts),
+                    pieces: vec![Piece::Arc {
+                        center: c,
+                        radius: r,
+                        a0,
+                        a1,
+                        u: [1.0, 0.0, 0.0],
+                        v: [0.0, 1.0, 0.0],
+                    }],
+                })))
             }
             // `polyline([p0, p1, …])` — an open sampled polyline (`_call_polyline`).
             // A sweep RAIL or an OPEN sweep PROFILE (a ruled ribbon's cross-section).
@@ -3022,11 +3048,16 @@ impl<'a> Env<'a> {
                     _ => return Err("polyline() needs a list of points".into()),
                 };
                 let mut pts = Vec::with_capacity(items.len());
+                let mut v3s: Vec<[f64; 3]> = Vec::with_capacity(items.len());
                 for it in items {
                     let p = self.eval(it)?.v3()?;
                     pts.push(json!([p[0], p[1], p[2]]));
+                    v3s.push(p);
                 }
-                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+                Ok(Val::Geo(Box::new(Geo::Path {
+                    pts: json!(pts),
+                    pieces: line_pieces(&v3s),
+                })))
             }
             // `catmull [p0, p1, …]` — the SMOOTH sibling of `polyline`: a uniform
             // Catmull-Rom spline THROUGH the control points, endpoint-doubled
@@ -3048,7 +3079,14 @@ impl<'a> Env<'a> {
                     .into_iter()
                     .map(|q| json!([q[0], q[1], q[2]]))
                     .collect();
-                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+                let pieces = crate::pathmath::catmull_pieces(&ctrl)
+                    .into_iter()
+                    .map(|(c0, c1, c2, c3, end)| Piece::Cubic { c0, c1, c2, c3, end })
+                    .collect();
+                Ok(Val::Geo(Box::new(Geo::Path {
+                    pts: json!(pts),
+                    pieces,
+                })))
             }
             // `elbow from:a via:c to:b [fillet:r]` — a corner path (`_call_elbow`,
             // `evaluator.py:1540`). Bare: the 3 points verbatim. With `fillet:`:
@@ -3081,7 +3119,10 @@ impl<'a> Env<'a> {
                         [b[0], b[1], b[2]],
                         [c[0], c[1], c[2]],
                     ]);
-                    return Ok(Val::Geo(Box::new(Geo::Path { pts })));
+                    return Ok(Val::Geo(Box::new(Geo::Path {
+                        pts,
+                        pieces: vec![Piece::Line { a, b }, Piece::Line { a: b, b: c }],
+                    })));
                 }
                 let trim = |p: [f64; 3]| -> [f64; 3] {
                     let d = [p[0] - b[0], p[1] - b[1], p[2] - b[2]];
@@ -3106,7 +3147,16 @@ impl<'a> Env<'a> {
                     pts.push(json!([q[0], q[1], q[2]]));
                 }
                 pts.push(json!([c[0], c[1], c[2]]));
-                Ok(Val::Geo(Box::new(Geo::Path { pts: json!(pts) })))
+                // the fillet is a QUADRATIC Bézier and stays one — see
+                // `Piece::QuadBez`'s note on degree elevation.
+                Ok(Val::Geo(Box::new(Geo::Path {
+                    pts: json!(pts),
+                    pieces: vec![
+                        Piece::Line { a, b: p1 },
+                        Piece::QuadBez { p0: p1, p1: b, p2 },
+                        Piece::Line { a: p2, b: c },
+                    ],
+                })))
             }
             // `quad w h?` — a filled planar rectangle (`_call_quad`); `h` defaults
             // to `w`. A mountable flat Surface prim.
@@ -3137,7 +3187,16 @@ impl<'a> Env<'a> {
                     [-w, h, 0.0],
                     [-w, -h, 0.0],
                 ]);
-                Ok(Val::Geo(Box::new(Geo::Path { pts })))
+                Ok(Val::Geo(Box::new(Geo::Path {
+                    pts,
+                    pieces: line_pieces(&[
+                        [-w, -h, 0.0],
+                        [w, -h, 0.0],
+                        [w, h, 0.0],
+                        [-w, h, 0.0],
+                        [-w, -h, 0.0],
+                    ]),
+                })))
             }
             // `revolve(profile, angle?)` — an open meridian lathed about Z into a
             // Surface shell (`_call_revolve`); `angle` is POSITIONAL (defaults τ).
@@ -3325,6 +3384,7 @@ impl<'a> Env<'a> {
                 let b = self.eval(&pos[1])?.v3()?;
                 Ok(Val::Geo(Box::new(Geo::Path {
                     pts: json!([vec_json(a), vec_json(b)]),
+                    pieces: vec![Piece::Line { a, b }],
                 })))
             }
             "point" => {
@@ -4666,7 +4726,10 @@ mod fold_tests {
 
     #[test]
     fn open_path_meridian_never_folds() {
-        let path = Geo::Path { pts: json!([[0.5, 0.0, -0.5], [0.5, 0.0, 0.5]]) };
+        let path = Geo::Path {
+            pts: json!([[0.5, 0.0, -0.5], [0.5, 0.0, 0.5]]),
+            pieces: Vec::new(),
+        };
         assert!(matches!(revolve_or_fold(path, TAU), Geo::Revolve { .. }));
     }
 }

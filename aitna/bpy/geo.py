@@ -302,9 +302,79 @@ class Revolve:
     axis: str = "z"
 
 
+# --------------------------------------------------------------------------- #
+#  Curve pieces — the EXACT identity of a Path                                 #
+# --------------------------------------------------------------------------- #
+# A Path VALUE means its pieces; `Path.pts` is a SAMPLE of them at the current
+# constants (DECISIONS.md, "The language denotes the EXACT curve — sampling is a
+# realizer act", 2026-08-01). Four kinds cover every constructor:
+#
+#   Line   a → b
+#   Arc    centre + radius + angle span, in the plane spanned by (u, v)
+#   QuadBez  quadratic Bézier (3 control points) — `elbow`'s fillet
+#   Cubic  power basis c0 + c1·t + c2·t² + c3·t³ — `catmull`
+#
+# Every piece takes its own natural parameter t ∈ [0, 1]. The whole-path
+# parameter is piecewise by PIECE INDEX; there is no global arc-length table
+# (that needs the quadrature constants, and is phase D3's work).
+#
+# Pieces are LOCAL to the value, exactly like the geometry they describe: a
+# transform stays an `Xf` wrapper, and a consumer composes the accumulated
+# matrix when it reads (`Evaluator._geo_path_pieces` returns the pair). Nothing
+# reads pieces yet — phase D2 mints them and pins their coherence with `pts`.
+#
+# Pieces never reach the wire in this phase: `metadata={"wire": False}` on the
+# `Path.pieces` field keeps `ir.geo_to_json` off them.
+
+
+@dataclass
+class Line:
+    a: Vec = (0.0, 0.0, 0.0)
+    b: Vec = (0.0, 0.0, 0.0)
+
+
+@dataclass
+class Arc:
+    # p(t) = centre + radius·(cos θ·u + sin θ·v),  θ = a0 + (a1 − a0)·t
+    center: Vec = (0.0, 0.0, 0.0)
+    radius: float = 1.0
+    a0: float = 0.0
+    a1: float = 2 * math.pi
+    u: Vec = (1.0, 0.0, 0.0)        # the plane's 0-angle axis
+    v: Vec = (0.0, 1.0, 0.0)        # the plane's quarter-turn axis (n = u × v)
+
+
+@dataclass
+class QuadBez:
+    # p(t) = (1−t)²·p0 + 2(1−t)t·p1 + t²·p2
+    p0: Vec = (0.0, 0.0, 0.0)
+    p1: Vec = (0.0, 0.0, 0.0)       # the control point (OFF the curve)
+    p2: Vec = (0.0, 0.0, 0.0)
+
+
+@dataclass
+class Cubic:
+    # p(t) = c0 + c1·t + c2·t² + c3·t³, POWER basis (not Bézier): `catmull`'s
+    # own basis, so minting a piece from a Catmull-Rom span is a copy of the
+    # coefficients and not a change of basis. `end` is the exact endpoint —
+    # equal to c0+c1+c2+c3 in ℝ, carried explicitly because the float sum is
+    # not the interpolated control point and a sampler must land ON it.
+    c0: Vec = (0.0, 0.0, 0.0)
+    c1: Vec = (0.0, 0.0, 0.0)
+    c2: Vec = (0.0, 0.0, 0.0)
+    c3: Vec = (0.0, 0.0, 0.0)
+    end: Vec = (0.0, 0.0, 0.0)
+
+
+Piece = "Line | Arc | QuadBez | Cubic"
+
+
 @dataclass
 class Path:
     pts: List[Vec] = field(default_factory=list)   # sampled polyline points
+    # the EXACT curve `pts` samples — see the block above. Off the wire.
+    pieces: List["Piece"] = field(default_factory=list,
+                                  metadata={"wire": False})
 
 
 @dataclass

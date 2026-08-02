@@ -235,10 +235,10 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
             ))
         }
         Geo::Sweep { rail, .. } => match rail.as_deref() {
-            Some(Geo::Path { pts }) => pts_aabb(pts),
+            Some(Geo::Path { pts, .. }) => pts_aabb(pts),
             _ => None,
         },
-        Geo::Path { pts } => pts_aabb(pts),
+        Geo::Path { pts, .. } => pts_aabb(pts),
         _ => None,
     }
 }

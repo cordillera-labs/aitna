@@ -30,7 +30,7 @@
 
 use serde_json::{json, Value};
 
-use crate::geo::Geo;
+use crate::geo::{line_pieces, Geo, Piece};
 use crate::geom;
 use crate::mat4::{DirLaw, Mat4};
 use crate::pathmath::{neumaier_sum, sample_polyline};
@@ -821,15 +821,111 @@ fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
     }
 }
 
+/// `_prim_rim_pieces` (`evaluator.py`): the EXACT rim of a planar Prim — the
+/// pieces [`prim_rim`] samples, in the prim's LOCAL frame. `None` where
+/// `prim_rim` is `None`. Same rim convention: a disc/ngon starts at angle 0, a
+/// sector at `a0` and closes through the centre.
+fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
+    use std::f64::consts::PI;
+    let (ux, vy) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    match kind {
+        "disc" => Some(vec![Piece::Arc {
+            center: [0.0, 0.0, 0.0],
+            radius: geom_param(params, "r", 0.5),
+            a0: 0.0,
+            a1: 2.0 * PI,
+            u: ux,
+            v: vy,
+        }]),
+        "quad" => {
+            let w = geom_param(params, "w", 1.0) / 2.0;
+            let h = geom_param(params, "h", 1.0) / 2.0;
+            Some(line_pieces(&[
+                [-w, -h, 0.0],
+                [w, -h, 0.0],
+                [w, h, 0.0],
+                [-w, h, 0.0],
+                [-w, -h, 0.0],
+            ]))
+        }
+        "ngon" => {
+            // a regular polygon is EXACTLY its own edges — the vertices sit on
+            // the circumcircle, so the rim is a line piece per side, not an arc.
+            let r = geom_param(params, "r", 0.5);
+            let sides = params.get("sides").and_then(Value::as_f64).unwrap_or(3.0);
+            let seg = (sides as i64).max(3) as usize;
+            let ring: Vec<V3> = (0..=seg)
+                .map(|i| {
+                    let a = 2.0 * PI * (i as f64) / (seg as f64);
+                    [r * a.cos(), r * a.sin(), 0.0]
+                })
+                .collect();
+            Some(line_pieces(&ring))
+        }
+        "sector" => {
+            let r = geom_param(params, "r", 0.5);
+            let a0 = geom_param(params, "a0", 0.0);
+            let a1 = geom_param(params, "a1", 2.0 * PI);
+            let o = [0.0, 0.0, 0.0];
+            let rim = |a: f64| [r * a.cos(), r * a.sin(), 0.0];
+            Some(vec![
+                Piece::Arc {
+                    center: o,
+                    radius: r,
+                    a0,
+                    a1,
+                    u: ux,
+                    v: vy,
+                },
+                Piece::Line { a: rim(a1), b: o },
+                Piece::Line { a: o, b: rim(a0) },
+            ])
+        }
+        _ => None,
+    }
+}
+
+/// `_geo_path_pieces` (`evaluator.py`): the EXACT curve of a path-like value —
+/// `(pieces, mat)`, where `pieces` are LOCAL to the value that owns them and
+/// `mat` is the transform stack accumulated above them. `None` if the value has
+/// no spine.
+///
+/// The carry is deliberate. Pieces stay local exactly like geometry does — an
+/// `Xf` wrapper is the pose, and a consumer composes `mat` when it reads. Baking
+/// a transform into a piece is not free: a non-uniform scale takes an ARC to an
+/// ellipse, which no `Piece` kind can hold, and that question belongs to the
+/// first consumer (the plan's §E), not to the minting phase. Phase D2 mints;
+/// nothing reads yet.
+#[allow(dead_code)]
+pub(crate) fn geo_path_pieces(geo: &Geo) -> Option<(Vec<Piece>, Mat4)> {
+    match geo {
+        Geo::Path { pieces, .. } => {
+            if pieces.is_empty() {
+                None
+            } else {
+                Some((pieces.clone(), Mat4::IDENT))
+            }
+        }
+        Geo::Prim { kind, params } => prim_rim_pieces(kind, params).map(|p| (p, Mat4::IDENT)),
+        Geo::Sweep { rail, .. } => geo_path_pieces(rail.as_deref()?),
+        Geo::Xf { mat, child: Some(c) } => {
+            let (pieces, inner) = geo_path_pieces(c)?;
+            Some((pieces, as_mat4(mat).matmul(&inner)))
+        }
+        Geo::Bevel { child: Some(c), .. } => geo_path_pieces(c),
+        _ => None,
+    }
+}
+
 /// `_geo_path_pts` (`evaluator.py:1417`): the 1-D spine of a path-like value (a
 /// `Path`, a `Prim`'s rim, a `Sweep`'s rail, through `Xf`/`Bevel`). `None` if the
 /// value has no spine. The `segment`-tuple arm has no Rust twin (no tuple value).
 pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
     match geo {
-        Geo::Path { pts } => Some(path_pts_to_v3(pts)),
+        Geo::Path { pts, .. } => Some(path_pts_to_v3(pts)),
         Geo::Prim { kind, params } => prim_rim(kind, params),
         Geo::Sweep { rail, .. } => match rail.as_deref() {
-            Some(Geo::Path { pts }) => Some(path_pts_to_v3(pts)),
+            Some(Geo::Path { pts, .. }) => Some(path_pts_to_v3(pts)),
             _ => None,
         },
         Geo::Xf { mat, child: Some(c) } => {
@@ -846,7 +942,7 @@ pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
 /// naive `_len` (sqrt) of the end-to-end span for a `Path`, a `quad`'s `w`, else 1.
 fn profile_width(prof: &Geo) -> f64 {
     match prof {
-        Geo::Path { pts } => {
+        Geo::Path { pts, .. } => {
             let p = path_pts_to_v3(pts);
             if p.len() >= 2 {
                 length(sub(p[p.len() - 1], p[0]))
@@ -952,7 +1048,7 @@ fn at_u_ribbon(pts: &[V3], frames: &[(V3, V3, V3)], seglen: &[f64], total: f64, 
 /// periodic-u if the rail closes.
 fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Chart {
     let pts: Vec<V3> = match rail {
-        Some(Geo::Path { pts }) => path_pts_to_v3(pts),
+        Some(Geo::Path { pts, .. }) => path_pts_to_v3(pts),
         _ => Vec::new(),
     };
     if pts.len() < 2 {
@@ -1043,7 +1139,7 @@ fn sec_at(sec2d: &[[f64; 2]], per: &[f64], perim: f64, n: usize, v: f64) -> ([f6
 /// `seglen`/`per` are `math.dist` (`vector_norm`).
 fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Option<Chart> {
     let rail_pts: Vec<V3> = match rail {
-        Some(Geo::Path { pts }) => path_pts_to_v3(pts),
+        Some(Geo::Path { pts, .. }) => path_pts_to_v3(pts),
         _ => Vec::new(),
     };
     if rail_pts.len() < 2 {
@@ -1816,5 +1912,303 @@ pub fn surface_chart_facing(geo: &Geo, facing: &str) -> Chart {
             "a group of surfaces has many charts — map the mount over the faces instead",
         ),
         _ => uncharted("not a charted surface"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+//  Curve identity — the coherence invariant between `pieces` and `pts`
+// ---------------------------------------------------------------------------
+#[cfg(test)]
+mod piece_coherence {
+    //! THE COHERENCE INVARIANT (phase D2). For every minting constructor, `pts`
+    //! is EXACTLY the sampling of `pieces` at today's normative constants —
+    //! bit-equal (`to_bits`), not approximately. This is what makes phase D3
+    //! safe: when a consumer moves from `pts` to `pieces`, the equivalence is
+    //! already machine-checked here. The twin of
+    //! `aitna/bpy/test_eval.py::test_path_pieces`.
+    //!
+    //! THE SAMPLER LIVES HERE ON PURPOSE. A Path value MEANS its pieces; `pts`
+    //! samples them. `sample_pieces` becomes the realizer's sampler in phase
+    //! D5; until then it must not sit on any denotation path, so it is
+    //! `#[cfg(test)]`.
+    //!
+    //! The convention: each piece samples INCLUSIVELY at t = i/n, and a
+    //! following piece drops its first sample (the junction belongs to the
+    //! piece that ends there). Line / QuadBez / Cubic PIN their endpoints — a
+    //! piece ends ON the point it interpolates, not on the rounding of its own
+    //! polynomial at t = 1.
+    use super::{geo_path_pieces, geo_path_pts, prim_rim, prim_rim_pieces, V3};
+    use crate::ast::StmtKind;
+    use crate::eval::Env;
+    use crate::geo::{Geo, Piece};
+    use crate::mat4::Mat4;
+    use serde_json::json;
+
+    /// The n+1 samples of ONE piece, at t = i/n for i in 0..=n.
+    fn sample_piece(pc: &Piece, n: usize) -> Vec<V3> {
+        let nf = n as f64;
+        (0..=n)
+            .map(|i| {
+                let t = (i as f64) / nf;
+                match pc {
+                    Piece::Line { a, b } => {
+                        if i == 0 {
+                            *a
+                        } else if i == n {
+                            *b
+                        } else {
+                            [
+                                a[0] + (b[0] - a[0]) * t,
+                                a[1] + (b[1] - a[1]) * t,
+                                a[2] + (b[2] - a[2]) * t,
+                            ]
+                        }
+                    }
+                    Piece::Arc {
+                        center,
+                        radius,
+                        a0,
+                        a1,
+                        u,
+                        v,
+                    } => {
+                        let th = a0 + (a1 - a0) * (i as f64) / nf;
+                        let (co, si) = (th.cos(), th.sin());
+                        let mut q = [0.0_f64; 3];
+                        for (k, qk) in q.iter_mut().enumerate() {
+                            *qk = center[k] + (radius * co) * u[k] + (radius * si) * v[k];
+                        }
+                        q
+                    }
+                    Piece::QuadBez { p0, p1, p2 } => {
+                        if i == 0 {
+                            *p0
+                        } else if i == n {
+                            *p2
+                        } else {
+                            let mut q = [0.0_f64; 3];
+                            for (k, qk) in q.iter_mut().enumerate() {
+                                *qk = (1.0 - t) * (1.0 - t) * p0[k]
+                                    + 2.0 * (1.0 - t) * t * p1[k]
+                                    + t * t * p2[k];
+                            }
+                            q
+                        }
+                    }
+                    Piece::Cubic {
+                        c0,
+                        c1,
+                        c2,
+                        c3,
+                        end,
+                    } => {
+                        if i == 0 {
+                            *c0
+                        } else if i == n {
+                            *end
+                        } else {
+                            let (t2, t3) = (t * t, t * t * t);
+                            let mut q = [0.0_f64; 3];
+                            for (k, qk) in q.iter_mut().enumerate() {
+                                *qk = c0[k] + c1[k] * t + c2[k] * t2 + c3[k] * t3;
+                            }
+                            q
+                        }
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// The polyline a piece list denotes at `steps` samples per piece —
+    /// resolution is the SAMPLER's, never the piece's.
+    fn sample_pieces(pieces: &[Piece], steps: &[usize]) -> Vec<V3> {
+        let mut out: Vec<V3> = Vec::new();
+        for (j, (pc, n)) in pieces.iter().zip(steps.iter()).enumerate() {
+            let s = sample_piece(pc, *n);
+            out.extend(if j == 0 { &s[..] } else { &s[1..] }.iter().copied());
+        }
+        out
+    }
+
+    fn bits(pts: &[V3]) -> Vec<[u64; 3]> {
+        pts.iter()
+            .map(|p| [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()])
+            .collect()
+    }
+
+    /// Evaluate `let p: Path = <expr>` in an empty shape.
+    fn path(expr: &str) -> Geo {
+        let src = format!("t = shape {{\n  let p: Path = {expr}\n}}");
+        let prog = crate::parse(&src).expect("parse");
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { body, .. } => Some(body),
+                _ => None,
+            })
+            .expect("shape body");
+        let value = body
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Let { value, .. } => Some(value),
+                _ => None,
+            })
+            .expect("let");
+        Env::from_body(body).eval(value).expect("eval").geo().unwrap()
+    }
+
+    fn parts(g: &Geo) -> (Vec<V3>, Vec<Piece>) {
+        match g {
+            Geo::Path { pts, pieces } => (super::path_pts_to_v3(pts), pieces.clone()),
+            other => panic!("not a Path: {other:?}"),
+        }
+    }
+
+    fn coherent(name: &str, g: &Geo, steps: &[usize]) {
+        let (pts, pieces) = parts(g);
+        assert_eq!(pieces.len(), steps.len(), "{name}: piece count");
+        let got = sample_pieces(&pieces, steps);
+        assert_eq!(
+            bits(&got),
+            bits(&pts),
+            "{name}: pts is NOT exactly the sampling of pieces"
+        );
+    }
+
+    fn kinds(pieces: &[Piece]) -> Vec<&'static str> {
+        pieces
+            .iter()
+            .map(|p| match p {
+                Piece::Line { .. } => "Line",
+                Piece::Arc { .. } => "Arc",
+                Piece::QuadBez { .. } => "QuadBez",
+                Piece::Cubic { .. } => "Cubic",
+            })
+            .collect()
+    }
+
+    #[test]
+    fn circle_is_one_full_arc() {
+        let g = path("circle(0.6)");
+        assert_eq!(kinds(&parts(&g).1), ["Arc"]);
+        coherent("circle (seg=48)", &g, &[48]);
+    }
+
+    #[test]
+    fn rect_is_four_lines() {
+        let g = path("rect(1.2, 0.8)");
+        assert_eq!(kinds(&parts(&g).1), ["Line"; 4]);
+        coherent("rect (exact)", &g, &[1; 4]);
+    }
+
+    #[test]
+    fn polyline_is_one_line_per_span() {
+        let g = path("polyline([(0,0,0), (1,0,0), (1,2,0.5), (-1,2,0)])");
+        assert_eq!(kinds(&parts(&g).1), ["Line"; 3]);
+        coherent("polyline (exact)", &g, &[1; 3]);
+    }
+
+    #[test]
+    fn catmull_is_one_cubic_per_span() {
+        let g = path("catmull([(0,0,0), (1,0.5,0), (2,-0.5,0.25), (3,0,0)])");
+        assert_eq!(kinds(&parts(&g).1), ["Cubic"; 3]);
+        coherent("catmull (spp=10)", &g, &[10; 3]);
+    }
+
+    #[test]
+    fn arc_is_one_arc() {
+        let g = path("arc((0.1,-0.2,0.3), 0.5, 0.4, 2.7)");
+        assert_eq!(kinds(&parts(&g).1), ["Arc"]);
+        coherent("arc (ARC_STEPS)", &g, &[crate::pathmath::ARC_STEPS]);
+    }
+
+    #[test]
+    fn elbow_bare_is_two_lines() {
+        let g = path("elbow(from:(-2,0,0), via:(0,0,0), to:(2,1,0))");
+        assert_eq!(kinds(&parts(&g).1), ["Line"; 2]);
+        coherent("elbow bare (exact)", &g, &[1; 2]);
+    }
+
+    #[test]
+    fn elbow_fillet_is_line_quadbez_line() {
+        let g = path("elbow(from:(-2,0,0), via:(0,0,0), to:(0,2,0), fillet:0.5)");
+        assert_eq!(kinds(&parts(&g).1), ["Line", "QuadBez", "Line"]);
+        coherent("elbow fillet (steps=8)", &g, &[1, 8, 1]);
+    }
+
+    #[test]
+    fn segment_is_one_line() {
+        let g = path("segment((0,0,0), (1,2,3))");
+        assert_eq!(kinds(&parts(&g).1), ["Line"]);
+        coherent("segment (exact)", &g, &[1]);
+    }
+
+    #[test]
+    fn prim_rims_are_exactly_their_pieces() {
+        let cases: [(&str, &str, serde_json::Value, Vec<usize>); 4] = [
+            ("disc rim (seg=48)", "disc", json!({ "r": 0.4 }), vec![48]),
+            (
+                "quad rim (exact)",
+                "quad",
+                json!({ "w": 1.2, "h": 0.8 }),
+                vec![1; 4],
+            ),
+            (
+                "ngon rim (exact)",
+                "ngon",
+                json!({ "r": 0.5, "sides": 7 }),
+                vec![1; 7],
+            ),
+            (
+                "sector rim (ARC_STEPS)",
+                "sector",
+                json!({ "r": 1.0, "a0": 0.0, "a1": std::f64::consts::FRAC_PI_2 }),
+                vec![crate::pathmath::ARC_STEPS, 1, 1],
+            ),
+        ];
+        for (name, kind, params, steps) in cases {
+            let pieces = prim_rim_pieces(kind, &params).expect("pieces");
+            let rim = prim_rim(kind, &params).expect("rim");
+            assert_eq!(pieces.len(), steps.len(), "{name}: piece count");
+            assert_eq!(
+                bits(&sample_pieces(&pieces, &steps)),
+                bits(&rim),
+                "{name}: the rim is NOT exactly the sampling of pieces"
+            );
+        }
+        assert_eq!(
+            kinds(&prim_rim_pieces("sector", &json!({"r": 1.0, "a0": 0.0, "a1": 1.0})).unwrap()),
+            ["Arc", "Line", "Line"]
+        );
+    }
+
+    #[test]
+    fn an_xf_carries_its_matrix_and_leaves_the_pieces_local() {
+        let moved = Geo::Xf {
+            mat: Box::new(Geo::Mat4 {
+                m: Mat4::translate([5.0, 0.0, 0.0]).m.to_vec(),
+            }),
+            child: Some(Box::new(path("circle(0.6)"))),
+        };
+        let (pieces, mat) = geo_path_pieces(&moved).expect("pieces");
+        match &pieces[0] {
+            Piece::Arc { center, .. } => assert_eq!(*center, [0.0, 0.0, 0.0]),
+            other => panic!("expected an Arc, got {other:?}"),
+        }
+        assert_eq!(mat.xform_point([0.0, 0.0, 0.0]), [5.0, 0.0, 0.0]);
+        // …and the carried matrix reproduces the world spine the sampler is not
+        // allowed to bake (the D3 consumer's job, once the composition rule lands).
+        let world: Vec<V3> = sample_pieces(&pieces, &[48])
+            .into_iter()
+            .map(|p| mat.xform_point(p))
+            .collect();
+        assert_eq!(bits(&world), bits(&geo_path_pts(&moved).unwrap()));
+    }
+
+    #[test]
+    fn pieces_never_reach_the_wire() {
+        let v = serde_json::to_value(path("circle(0.6)")).unwrap();
+        assert!(v.get("pieces").is_none(), "pieces leaked onto the wire: {v}");
     }
 }

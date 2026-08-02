@@ -29,6 +29,31 @@ def catmull_rom(P, spp: int = 10):
     return out
 
 
+def catmull_pieces(P):
+    """The EXACT cubic pieces of `catmull_rom(P)` — one per span, in POWER basis
+    `c0 + c1·t + c2·t² + c3·t³` over t ∈ [0, 1], plus the span's exact endpoint.
+
+    Same endpoint-doubling convention as `catmull_rom`, and the coefficient
+    expressions are that function's own terms with its `0.5` factor folded in
+    (multiplication by a power of two is exact, so the two agree bit-for-bit —
+    `test_eval.py::path_pieces` pins it). Returns [] for fewer than 2 points.
+
+    The evaluator wraps each tuple in a `geo.Cubic`; this module stays free of
+    the geo layer so the checker can import it."""
+    if len(P) < 2:
+        return []
+    ext = [P[0]] + list(P) + [P[-1]]
+    out = []
+    for i in range(1, len(ext) - 2):
+        p0, p1, p2, p3 = ext[i - 1], ext[i], ext[i + 1], ext[i + 2]
+        c0 = tuple(0.5 * (2 * p1[k]) for k in range(3))
+        c1 = tuple(0.5 * (-p0[k] + p2[k]) for k in range(3))
+        c2 = tuple(0.5 * (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) for k in range(3))
+        c3 = tuple(0.5 * (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) for k in range(3))
+        out.append((c0, c1, c2, c3, tuple(p2)))
+    return out
+
+
 def sample_polyline(pts, t):
     """(point, unit tangent) at arc-length fraction t∈[0,1] along a polyline.  The
     ONE parameterization shared by `@ t` spine sampling (evaluator), the `travel`
