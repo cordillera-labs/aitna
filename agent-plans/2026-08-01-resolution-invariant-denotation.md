@@ -1,0 +1,99 @@
+# Resolution-invariant denotation — exact curves in the value layer, sampling in the realizer
+
+**Status:** DESIGN — surveyed, not ratified. Spawned 2026-08-01 by Alex's
+redirect on the depth law's tier 2: *tessellation resolution is to become a
+configurable render parameter* (previews vs final renders, per-backend styles).
+A configurable resolution is only sound if the DENOTATION — values, charts,
+placement, validity, the wire — never reads a sample count. Today it does, in
+one structural place and many consumers.
+
+## A. The structural fact
+
+There is exactly one bottleneck: `_geo_path_pts` / `_prim_rim`
+(`aitna/bpy/evaluator.py:1568`, `:1594`; Rust `chart.rs:802`, `:756`). Every
+path-flavoured denotation — `@ t`, joint axes, travel paths, tube charts,
+revolve shells, loft ribbons, tube caps — goes through it, and it returns a
+POLYLINE with no curve identity attached. The fixed constants are therefore not
+mesher details; they are the *definition* of "the curve" for the whole value
+layer.
+
+## B. The inventory (measured 2026-08-01)
+
+Sampling sources and their DENOTATION-COUPLED consumers. The byte-pairing map
+(every Python constant's Rust twins) is at the end — three-way for catmull,
+because `sem.rs` carries an independent transcription.
+
+| source | constant | denotation-coupled consumers |
+|---|---|---|
+| `circle` (`evaluator.py:939`) | seg = 48 | `@ t` frames; joint axis chord (`:5200` — degenerates to a ZERO chord on a closed circle); travel `JointNode.path` — the 49 samples ride the WIRE verbatim (`ir.py:1101`); mount basis (`ir.py:486`, `compile.rs:740`); tube chart `E_v` = inscribed 48-gon perimeter ≈ 0.9986·2πr (`chart.py:863`), which feeds `_axis_positions` → every mounted seat's v; `contains` / W-LAYOUT |
+| `_prim_rim` (`evaluator.py:1594`) | disc 48 / ngon exact / quad exact | same set. ngon/quad rims are already exact polylines. |
+| `catmull` (`pathmath.py:10`) | spp = 10 | all of the above via `G.Path`; I-TRAVEL-SEG (`checker.py:2844`) |
+| `arc` value (`evaluator.py:1685`) | steps = 24 | all of the above |
+| `arc` lint (`pathmath.py:66`) | n = 48 | I-TRAVEL-SEG reasons about a 49-point arc while the VALUE is 25 points — the lint and the value disagree today (see D1) |
+| `elbow` fillet (`evaluator.py:1708`) | steps = 8 | all of the above; a quadratic Bézier's arc length IS closed-form |
+| relief footprint probes (`evaluator.py:4102`) | k = 24 | E-CAP validity and boolean grouping — the coincidence verdict is a direct function of k |
+| `sustained_turn_fraction` (`pathmath.py:92`) | probes = 400 | I-TRAVEL-SEG |
+| `_HOST_SEG` (`evaluator.py:3931`) | 48 | borderline: the mesher's facet count leaking into a mark's seat — the sagitta sink shifts placement by `R(1−cos(π/48))` |
+
+REALIZER-ONLY (allowed to sample, off the change list): `realize.py` facet
+counts, `_disc_grid`/quad-grid tessellation (builds `MeshData`, which never
+reaches the wire), `_mark_poly_2d`, `_voronoi_coords`, preview poses.
+
+Where closed-form exactness is IMPOSSIBLE: arc length / `@ t` inversion on a
+cubic Catmull-Rom, and the turn integral over one. The §F.9 pattern applies:
+fixed-NODE Gauss-Legendre quadrature + fixed-count Newton inversion — a
+deterministic function of the source with a statable bound, trading a
+sampling constant for a better-converging normative one. Everything else —
+circles, arcs, ngons, quads, quadratic Béziers, the disc/rect footprint
+coincidence test — is closed-form reachable.
+
+## C. The design north star (for ratification)
+
+1. **A Path VALUE carries its exact pieces** (line / arc / cubic, with
+   coefficients); the sampled polyline becomes a realizer product, produced at
+   the backend's chosen resolution. The bottleneck returns pieces.
+2. **Denotation consumers read pieces**: closed forms where they exist;
+   fixed-node quadrature (normative constants) where they do not.
+3. **The wire carries curves, not samples**: `JointNode.path` (travel) moves
+   from a 49-point polyline to the exact piece list — a wire-format change and
+   a golden review, likely the largest single diff of the thread.
+4. **Then, and only then, resolution becomes a knob**: a transpiler/render
+   parameter (quality profiles) consumed exclusively by the realizer.
+
+## D. Work breakdown (each independently falsifiable)
+
+1. **Bug fixes, independent of the design, can go now:** (a) the arc
+   value-vs-lint constant mismatch (24 vs 48 — the lint's own contract,
+   `pathmath.py:1-3`, says it must reason about the same curve); (b) `sector`
+   has no rim branch despite its docstring — a sector spine silently returns
+   `None` and `@ t` passes the base through unchanged (`evaluator.py:482`),
+   Rust mirroring the omission.
+2. **Curve identity on `G.Path`** — pieces alongside (initially: derived from)
+   the constructor; the bottleneck returns them; nothing reads them yet.
+3. **Exact extents and `@ t`** for the closed-form curves; the catmull
+   quadrature with its normative constants. EVERY chart-extent byte in the
+   corpus moves (the 48-gon ≈ 0.9986 factor) — this is the thread's main
+   golden review, and it should land as ONE reviewed regold, not a trickle.
+4. **The wire**: travel `path`, mount basis. Wire-format change; golden
+   review; reader compatibility per the MAJOR.minor rules.
+5. **The knob**: realizer resolution parameter, quality profiles, transpiler
+   flag. Realizer-only by construction after 2–4.
+6. **Relief footprint classifier** rewritten on closed-form coincidence — a
+   genuine rewrite, scoped separately.
+
+Step 8 of the seating plan (the depth-law tier 2, drafted 2026-08-01) binds to
+exact PIECES already and is sequenced to land on phase 2's foundation — or
+before it, if it stays silent on extents.
+
+## E. Open questions
+
+1. Golden fallout strategy for phase 3: one big reviewed regold vs staging
+   exact-extents behind the wire minor bump.
+2. The catmull quadrature's node count and Newton iteration count (normative;
+   propose with measured error bounds, same style as tier 2's N = 64).
+3. Whether `JointNode.path`'s wire form is the piece list or piece list plus a
+   DECLARED sample count for dumb readers.
+4. `_HOST_SEG`'s sagitta sink: exact-surface seat vs declared-facet seat for
+   marks — the mark analogue of the depth-law question.
+5. I-TRAVEL-SEG's `sharp_thresh` vertex exclusion has no continuous-curve
+   analogue — the lint needs a curve-native reformulation in phase 2.
