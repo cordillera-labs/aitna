@@ -1735,12 +1735,20 @@ def test_derived_anchor():
       joint j = hinge tube to:(tube @ 0.5) -> a: angle in 0.0..1.0 = 0
       joint k = hinge tube to:(rail @ 0.5) -> b: angle in 0.0..1.0 = 0
     }"""
+    # 🔴 EXACTLY ONE of these two joints SEATS `tube` (the one-seating-law):
+    #   * `k`'s target `rail @ 0.5` is a Frame off a `let`-bound Path — it names
+    #     no part, so it is a seating relation and it moves `tube` to (0, 0, 2);
+    #   * `j`'s target `tube @ 0.5` is derived from the SUBJECT ITSELF, which is
+    #     the subject-derived carve-out — pivot geometry, never a seat.
+    # `j` therefore reads the TRANSPORTED value: `tube` now starts at z = 2, so
+    # its own midpoint is at z = 4. No diagnostic is due — the single-seat law
+    # fires on two SEATING relations and there is only one here.
     js4 = {j["name"]: j for j in E.eval_joints(_shape(src4), {})}
-    ok("@t: `tube @ 0.5` = rail midpoint with tangent",
-       _close(js4["j"]["pivot"], (0, 0, 2)) and _close(js4["j"]["axis"], (0, 0, 1)),
-       f'{js4["j"]["pivot"]} / {js4["j"]["axis"]}')
-    ok("@t: `rail @ 0.5` samples the path the same way",
-       _close(js4["k"]["pivot"], (0, 0, 2)), str(js4["k"]["pivot"]))
+    ok("@t: `rail @ 0.5` seats `tube` at the rail midpoint, with tangent",
+       _close(js4["k"]["pivot"], (0, 0, 2)) and _close(js4["k"]["axis"], (0, 0, 1)),
+       f'{js4["k"]["pivot"]} / {js4["k"]["axis"]}')
+    ok("@t: `tube @ 0.5` (subject-derived, no seat) samples the SEATED tube",
+       _close(js4["j"]["pivot"], (0, 0, 4)), str(js4["j"]["pivot"]))
 
 
 def test_joint_target_region_refused():
@@ -2651,6 +2659,178 @@ def test_joint_mount_seats_like_attach():
     ax = tuple(round(c, 6) for c in jr["axis"])
     ok("joint mount: `reversed` flips ONLY the sense — seat untouched",
        j2 == (0.0, 0.0, 0.15) and ax == (0.0, 0.0, -1.0), f"{j2} {ax}")
+
+
+def test_bare_joint_to_frame_seats():
+    """THE ONE SEATING LAW (DECISIONS 2026-08-01): a BARE `joint … to:<Frame>`
+    seats its subject exactly as `attach … to:<Frame>` does — `M = mat(T)`,
+    orient-out — then frees the DOF about pivot = the frame origin, axis = its
+    normal. The keyword says how many DOFs survive; it does not change WHERE the
+    part goes. Measured against the attach twin, matrix for matrix."""
+    base = """
+    t = shape {{
+      part deck = box((-0.5,-0.5,0), (0.5,0.5,0.1))
+      surface deck_top = planar(normal: (0,0,1)) on deck
+      part unit = cyl(0.1, 0.3)
+      {stmt}
+    }}"""
+
+    def build(stmt):
+        nodes = parse(base.format(stmt=stmt))
+        return nodes, next(n for n in nodes if isinstance(n, A.ShapeDef))
+
+    # (1) the seat: a bare spin moves the part onto the face, +0.1 in z — the
+    # deck is 0.1 thick, so the seat is a PURE translation to the top face.
+    nodes, sd = build("joint spin_it = spin unit to:(deck_top @ center)"
+                      " -> a: angle in 0..tau rest: 0")
+    j_parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    j_mat = j_parts["unit"].mat.m
+    ok("bare joint to:<Frame>: the subject SEATS (exact translation)",
+       j_mat == [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                 0.0, 0.0, 1.0, 0.1, 0.0, 0.0, 0.0, 1.0], str(j_mat))
+
+    # (2) THE KEYWORD LADDER: convert the joint to an attach and the placement is
+    # byte-identical. This is the argued principle — `attach` → `spin` is a
+    # keyword change, not a placement change.
+    nodes_a, sd_a = build("attach unit to:(deck_top @ center)")
+    a_mat = dict(E.eval_shape(sd_a, {}, program=nodes_a, strict=True))["unit"].mat.m
+    ok("keyword conversion: attach and bare spin place identically",
+       a_mat == j_mat, f"attach {a_mat} vs spin {j_mat}")
+
+    # (3) …and the spin ADDS the DOF the attach has not got: pivot at the frame
+    # origin, axis its normal — the same numbers the pre-flip pivot read.
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    jr = next(j for j in joints if j["name"] == "spin_it")
+    piv = tuple(round(c, 9) for c in jr["pivot"])
+    ax = tuple(round(c, 9) for c in jr["axis"])
+    ok("bare joint to:<Frame>: pivot = frame origin, axis = its normal",
+       piv == (0.0, 0.0, 0.1) and ax == (0.0, 0.0, 1.0), f"{piv} {ax}")
+
+    # (4) the seat takes the same HOST EDGE an attach would, so it rides the
+    # host's own placement: post 1.0 tall → deck top at 0.5 + 0.1 = 0.6.
+    nodes, sd = build("""part post = cyl(0.05, 1.0)
+      attach deck to:(planar(normal: (0,0,1)) on post @ center)
+      joint spin_it = spin unit to:(deck_top @ center) -> a: angle in 0..tau rest: 0""")
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    z = round(parts["unit"].mat.m[11], 9)
+    ok("bare joint seat rides the host's own seat (parenting edge registered)",
+       z == 0.6, f"z={z}")
+    # 🔴 The PIVOT of this same joint reads 0.1, not 0.6 — the host-LOCAL frame.
+    # That is the seat-pass memoization landmine (RESEARCH.md): `_attach_mat`
+    # evaluates `deck_top` while `deck` is still un-seated, `Env.lookup` memoizes
+    # the surface, and the joint pass then re-reads the stale binding. It is
+    # PRE-EXISTING and SHARED — a `by:` joint on a seated host reads the same
+    # 0.1 at HEAD, measured. Pinned here so the eventual fix shows up as a diff
+    # on a test that says what the right answer is.
+    piv = tuple(round(c, 9) for c in
+                next(j for j in joints if j["name"] == "spin_it")["pivot"])
+    ok("…pivot reads the host-LOCAL 0.1 (the shared memo landmine, not the law)",
+       piv == (0.0, 0.0, 0.1), f"pivot={piv} (the law wants (0, 0, 0.6))")
+
+
+def test_bare_joint_seat_carve_outs():
+    """The four targets that are PIVOT GEOMETRY and never seat. Each keeps the
+    pre-flip bytes: the subject stays exactly where it was built."""
+    base = """
+    t = shape {{
+      anchor pin = frame(origin: (0,0,0.4), normal: (0,0,1))
+      part deck = box((-0.5,-0.5,0), (0.5,0.5,0.1))
+      part unit = cyl(0.1, 0.3)
+      {stmt}
+    }}"""
+
+    def build(stmt):
+        nodes = parse(base.format(stmt=stmt))
+        return nodes, next(n for n in nodes if isinstance(n, A.ShapeDef))
+
+    # (a) an AXIS target — a line has no face to press.
+    nodes, sd = build("joint a1 = spin unit to:pin.normal -> a: angle in 0..tau rest: 0")
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    joints, _ = E.eval_rig(sd, {}, program=nodes)
+    jr = next(j for j in joints if j["name"] == "a1")
+    ok("carve-out: an Axis target pivots in place, no seat",
+       not isinstance(parts["unit"], G.Xf)
+       and tuple(round(c, 9) for c in jr["pivot"]) == (0.0, 0.0, 0.4),
+       f'{type(parts["unit"]).__name__} {jr["pivot"]}')
+
+    # (b) a STACKED joint (`on <joint>`) — the parent joint places it.
+    nodes, sd = build("""joint j1 = spin deck to:pin.normal -> x: angle in 0..tau rest: 0
+      joint j2 = hinge unit on j1 to:pin -> y: angle in 0..1 rest: 0""")
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    ok("carve-out: a stacked joint pivots in place, no seat",
+       not isinstance(parts["unit"], G.Xf), type(parts["unit"]).__name__)
+
+    # (c) a target derived from the SUBJECT ITSELF — a part cannot seat onto its
+    # own face, and the seat would be a self-edge in the parenting graph.
+    src = """t = shape {
+      part rotor = revolve (quad 0.2 0.4 |> rotx (pi/2) |> move (0.6,0,0))
+      joint spin = hinge rotor to:(rotor @ axis) -> a: angle in 0..6.28 = 0
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+    ok("carve-out: a subject-derived target pivots in place, no self-edge",
+       not isinstance(parts["rotor"], G.Xf), type(parts["rotor"]).__name__)
+
+
+def test_bare_joint_second_seat_is_loud():
+    """A part carries exactly ONE seat. Two SEATING relations on one part hit the
+    existing single-seat machinery, and the outcome is LOUD — an EVAL_SKIPS row,
+    not a silently-dropped placement."""
+    src = """t = shape {
+      part deck = box((-0.5,-0.5,0), (0.5,0.5,0.1))
+      surface deck_top = planar(normal: (0,0,1)) on deck
+      anchor pin = frame(origin: (0.2,0,0.4), normal: (0,0,1))
+      part unit = cyl(0.1, 0.3)
+      joint a1 = spin unit to:(deck_top @ center) -> a: angle in 0..tau rest: 0
+      joint a2 = hinge unit to:pin -> b: angle in 0..1 rest: 0
+    }"""
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    E.EVAL_SKIPS.clear()
+    parts = dict(E.eval_shape(sd, {}, program=nodes))
+    rows = [r for r in E.EVAL_SKIPS if "already carries a seat" in r[2]]
+    ok("two seating joints on one part: the second is refused, LOUDLY",
+       len(rows) == 1 and rows[0][1] == "joint a2", str(E.EVAL_SKIPS))
+    ok("…and the FIRST seat stands (placement is single-valued)",
+       round(parts["unit"].mat.m[11], 9) == 0.1, str(parts["unit"].mat.m))
+
+
+def test_bare_joint_mount_r44_radar():
+    """The measured trigger for the law (eval r44): a cold author wrote
+    `spin <kit unit> to:(top @ center)` and the assembly stayed buried inside the
+    cabinet, because a bare joint used only to PIVOT. Under the one-seating-law
+    the bare form mounts, and it agrees with the `by:` form it was the author's
+    job to guess."""
+    kit = """
+    kit_unit = shape {{
+      part body = cyl(0.12, 0.25)
+      anchor foot = frame(origin: (0,0,0), normal: (0,0,-1))
+    }}
+    t = shape {{
+      part cabinet = box((-0.4,-0.4,0), (0.4,0.4,0.6))
+      surface top = planar(normal: (0,0,1)) on cabinet
+      part unit = kit_unit()
+      {stmt}
+    }}"""
+
+    def z_of(stmt):
+        nodes = parse(kit.format(stmt=stmt))
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "t")
+        parts = dict(E.eval_shape(sd, {}, program=nodes, strict=True))
+        joints, _ = E.eval_rig(sd, {}, program=nodes)
+        jr = next(j for j in joints if j["name"] == "scan")
+        return (_world_mat_pos(parts["unit__body"]),
+                tuple(round(c, 9) for c in jr["pivot"]))
+
+    bare = z_of("joint scan = spin unit to:(top @ center) -> az: angle in 0..tau rest: 0")
+    byform = z_of("joint scan = spin unit to:(top @ center) by:foot"
+                  " -> az: angle in 0..tau rest: 0")
+    ok("r44: a BARE spin mounts the kit unit on the cabinet top (z = 0.6)",
+       bare == ((0.0, 0.0, 0.6), (0.0, 0.0, 0.6)), str(bare))
+    ok("r44: the `by:foot` form agrees — the ladder holds on both rungs",
+       byform == bare, f"bare {bare} vs by: {byform}")
 
 
 def test_joint_mount_sense_survives_mirror():
@@ -5396,6 +5576,10 @@ def main():
     test_variant_cycle_per_copy_ports()
     test_frame_placed_family_bare_by_is_loud()
     test_joint_mount_seats_like_attach()
+    test_bare_joint_to_frame_seats()
+    test_bare_joint_seat_carve_outs()
+    test_bare_joint_second_seat_is_loud()
+    test_bare_joint_mount_r44_radar()
     test_joint_mount_sense_survives_mirror()
     test_joint_mount_bare_axis_coalign()
     test_joint_mount_anonymous_subject()

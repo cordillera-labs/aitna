@@ -1591,3 +1591,51 @@ the region steer would misdirect a travel author toward a frame instead of a
 rail. Before this change the reference silently defaulted an unseen region
 target to pivot (0,0,0)/axis +Z (measured); nothing consumed it, so the fix
 carries no golden diff.
+
+## A part's seating relation seats it — `attach`, `joint … by:` and a bare `joint … to:<Frame>` all mount identically (RATIFIED 2026-08-01)
+
+**Decision.** A part's SEATING RELATION seats it. `attach … to:<Frame>`,
+`joint … by:<port>` and — this is the change — a bare `joint … to:<Frame>` all
+mount through the identical Seat construction (`spec/aitna_operational_semantics.md`,
+§ "Seat construction"): bare takes the orient-out row `M = mat(T)`, `by:` takes
+the mate row. `attach ⊆ joint` now holds on every rung. The keyword says how many
+degrees of freedom survive, and nothing else. A joint then frees its DOF about
+pivot = the target frame's origin, axis = its normal — the same `(pivot, axis)`
+the pre-flip reading gave, so a part authored at its own origin articulates
+exactly as before, once it is placed.
+
+Four targets stay PIVOT GEOMETRY and never seat: a STACKED joint (`on <joint>`),
+an Axis or Path target, `travel`, and a target derived from the subject itself.
+The carve-out table in the spec owns the reasons.
+
+**Why, argument 1 — the keyword ladder.** The difference between `attach` and
+`joint` should be purely about the DOF. Syntax and behavior are otherwise as close
+to identical as is reasonable, so an author converts an attachment into a simple
+animated joint on a keyword change alone. Before this decision that held only on
+the `by:` rung: a bare `to:<Frame>` silently changed PLACEMENT under the same
+keyword change. One rung of a ladder that behaves differently from the others is
+the defect, not the feature.
+
+**Why, argument 2 — parts-library click-together.** A library asset must mount
+consistently, because the same asset makes sense as a static mount in one consumer
+and as a joint in another. The asset cannot know which, so its mounting behavior
+must not depend on which relation the consumer reaches for.
+
+**What the old behavior had going for it: no argument.** The old reading — "a
+joint pivots in place; the part is authored at its rest pose" — was spec text with
+NO DECISIONS entry behind it. It described implemented behavior. The ladder is the
+argued principle, so it wins.
+
+**Measured trigger.** Eval round r44: a cold author wrote
+`spin X to:(top @ center)` expecting it to mount `X`, and got silently buried
+geometry — the failure class the seating plan hunts. The corpus was migrated ahead
+of the flip (`f32ae7a` for 15 sites; 2 more found by the flip itself), so the law
+lands with zero geometry movement anywhere in the corpus.
+
+**Consequences.** A seating joint takes the same host edge in the parenting graph
+an `attach` would, so its seat rides the host's final placement, and it emits an
+`attach`-kind assembly edge. A part carries exactly one seat: a second seating
+relation on one part is refused (`E-RESEAT` / `W-REL-OVERRIDE` statically where the
+checker can see it, a loud `EVAL_SKIPS` row at lowering where only the evaluated
+sort decides). The dispatch reads the EVALUATED target's sort, so it is denotational
+— the checker cannot decide it and does not try.

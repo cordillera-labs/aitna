@@ -1370,26 +1370,21 @@ either interpenetrate or they do not, and the depth is a number.
    Build step 5 is unblocked. Tier 1 ships first and stands alone; tier 2 needs its
    scheme in the spec before it ships.
 
-10. **Is attach-mounts / joint-pivots an oversight? (OPEN, Alex 2026-08-01, raised
-    off eval r44.)** `attach` mates its part onto the target (origin-at-frame
-    without `by:`, §E); a joint's bare `to:` only sets the pivot and the part
-    stays where it was built (`_pose_anchor`, evaluator.py — a `joint … by:`
-    DOES desugar to the attach mate, seat.rs header). A cold r44 author assumed
-    `spin X to:(top @ center)` mounts X; the dish assembly stayed buried inside
-    its cabinet — silent wrong geometry, the class this plan hunts.
+10. **Is attach-mounts / joint-pivots an oversight? — RETIRED 2026-08-01.**
+    Answered (c): the symmetry IS a design principle. A part's seating relation
+    seats it, and `attach`, `joint … by:` and a bare `joint … to:<Frame>` now
+    mount through the identical construction. See the DECISIONS.md entry "A
+    part's seating relation seats it" for Alex's two arguments (the keyword
+    ladder; parts-library click-together) and for why the old behavior had no
+    argument behind it — it was spec text describing an implementation.
 
-    What blocks "make a bare joint mate like attach": the corpus. The shipped
-    idiom builds a part IN PLACE (`|> move(...)`) and then joints it; a mate on
-    the bare `to:` would re-seat every such part — a breaking semantic change
-    with corpus-wide golden fallout, so it needs its own measured slice, not a
-    quick fix. The cheap alternative that catches the observed failure without
-    changing semantics: a B-tier advisory when a jointed part's geometry does
-    not contain (or come near) its pivot frame — the buried dish fails that
-    test; every well-built corpus joint passes it. Options, for ratification:
-    (a) status quo + the cheatsheet statement (SHIPPED, `9762a4e`) only;
-    (b) add the pivot-proximity advisory (measure corpus first);
-    (c) ratify bare-joint-mates and migrate the corpus (largest; only if the
-    symmetry is judged a design principle, not a convenience).
+    The corpus objection this item raised turned out to be a MIGRATION, not a
+    blocker: `f32ae7a` moved 15 bare Frame-target joints to `.normal` Axis
+    targets (identical `(pivot, axis)` by D7, future-proof under both laws), the
+    flip found 2 more, and the law then landed with ZERO geometry movement across
+    all 400 corpus shapes. The proposed pivot-proximity advisory (option b) is
+    not needed and is not built: the failure it would have warned about is now
+    simply not a failure.
 
 ## G. Build order
 

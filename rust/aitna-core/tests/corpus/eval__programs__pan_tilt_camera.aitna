@@ -36,7 +36,7 @@ pan_tilt_camera = shape {
   # ── joints ───────────────────────────────────────────────────────────────
   # Pan joint: yaw_base rotates about the vertical axis (+Z = mount_pivot.normal).
   # DOF coupled to `alert`: sweeps ±0.9 rad as alert goes 0→1.
-  joint pan = hinge yaw_base to:mount_pivot -> pan_angle = (alert - 0.5) * 1.8  # −0.9..+0.9 rad
+  joint pan = hinge yaw_base to:mount_pivot.normal -> pan_angle = (alert - 0.5) * 1.8  # −0.9..+0.9 rad
   # Tilt joint: camera_body tilts about the horizontal axis (+Y = mount_pivot.up),
   # nested inside pan so it rides the yaw rotation.
   # DOF coupled to `alert`: tilts nose down as alert rises.

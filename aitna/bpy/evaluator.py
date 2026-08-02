@@ -4461,6 +4461,53 @@ def _mark_poly_2d(m, cx, cy, frame=None):
             for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 
 
+def _joint_target_seats(st: A.JointStmt, val) -> bool:
+    """Does a BARE joint (no `by:`) seat its subject on this target value?
+
+    THE ONE SEATING LAW (DECISIONS 2026-08-01). A part's seating relation seats
+    it, and the keyword — `attach` or `joint` — only says how many degrees of
+    freedom survive. So a bare `joint … to:<Frame>` mounts exactly as a bare
+    `attach … to:<Frame>` does (`M = mat(T)`, orient-out), then frees the DOF
+    about pivot = the frame origin, axis = its normal.
+
+    Four targets are PIVOT GEOMETRY and never seat:
+      * a STACKED joint (`on <joint>`) — it rides a parent joint, which places it;
+      * an AXIS or PATH target — a line has no face to press;
+      * `travel` — it follows a Path and has no mount seat at all;
+      * a target derived from the SUBJECT ITSELF (`hinge rotor to:(rotor @ axis)`)
+        — a part cannot be seated onto its own face, and the seat would be a
+        self-edge in the parenting graph.
+    The Frame test reads the EVALUATED value's tag, so it is the D7 sort ladder,
+    not a syntactic guess."""
+    return (st.by is None and st.on is None and st.jkind != "travel"
+            and isinstance(val, tuple) and len(val) == 5 and val[0] == "frame")
+
+
+def _bare_joint_seats(env: "Env", st: A.JointStmt, sd: A.ShapeDef,
+                      part: Optional[str]) -> bool:
+    """`_joint_target_seats` over the joint's target, evaluated in `env`.
+    A target that does not evaluate is not a seat — the joint pass reports it."""
+    if st.by is not None or st.on is not None or st.to is None \
+            or st.jkind == "travel":
+        return False
+    if part is not None and part in refgraph.ref_closure(sd, st.to):
+        return False        # the target reads the subject — pivot geometry
+    # 🔴 The probe must not MEMOIZE. `Env.lookup` caches a `surface`/`anchor`
+    # binding on first read, and the seat pass runs BEFORE the world seats are
+    # baked — a probe of `to:(stem_top @ center)` would pin the UN-SEATED face
+    # in `env.cache`, and the joint pass would then read a pivot in the host's
+    # local frame (measured: `reactor_lid.valve_turn` 0.66 → 0.16). Snapshot
+    # and restore, so classifying a joint has no evaluation side effect.
+    snap = dict(env.cache)
+    try:
+        return _joint_target_seats(st, env.eval(st.to))
+    except Exception:
+        return False
+    finally:
+        env.cache.clear()
+        env.cache.update(snap)
+
+
 def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGraph:
     """Evaluate one shape's static assembly graph.
 
@@ -4624,19 +4671,25 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             print(f"  ! attach '{name}' skipped: {type(e).__name__}: {e}")
             continue
 
-    # Joint-as-mount seats (plan §6.2 — DESUGAR, not a third seat path): a
-    # live joint with a `by:` slot registers the SAME attach-seat as an
-    # `attach` would (identical mate, identical parenting edge — the D8 law:
-    # a spinning turret is placed exactly like a static beacon), and the
-    # existing annotation pass then reads that placement and adds the DOF.
+    # Joint-as-mount seats (the ONE SEATING LAW, DECISIONS 2026-08-01 — a
+    # DESUGAR, not a third seat path): a live joint whose relation SEATS
+    # registers the SAME attach-seat as an `attach` would (identical
+    # construction, identical parenting edge — a spinning turret is placed
+    # exactly like a static beacon), and the existing annotation pass then
+    # reads that placement and adds the DOF. `by:` seats by the mate; a BARE
+    # `to:<Frame>` seats orient-out, `M = mat(T)`, the attach no-`by:` law.
     for st in sd.body:
-        if not isinstance(st, A.JointStmt) or st.by is None:
-            continue
-        if st.name in dead_joint_names:
+        if not isinstance(st, A.JointStmt) or st.name in dead_joint_names:
             continue
         name = subj_names.get(id(st)) or (
             st.of.id if isinstance(st.of, A.Name) else None)
+        if st.by is None and not _bare_joint_seats(env, st, sd, name):
+            continue
         if name is None or name not in part_ix:
+            if st.by is None:
+                # the bare rung takes a NAMED part (the checker refuses an
+                # instance-call subject without `by:`) — no seat, no new row.
+                continue
             err = EvalError(
                 f"joint '{st.name}': a `by:` mount needs a named part or an "
                 f"instance-call subject")
@@ -4655,9 +4708,18 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
             if name in local_attach_mats:
                 raise EvalError(
                     f"joint '{st.name}': '{name}' already carries a seat — a "
-                    f"part is seated exactly once (one attach OR one `by:` "
+                    f"part is seated exactly once (one attach OR one seating "
                     f"joint)")
             local_attach_mats[name] = env._attach_mat(st, subject=subj)
+            if st.by is None:
+                # the bare rung takes the SAME host edge in the parenting graph
+                # as an attach would, so its seat rides the host's final
+                # placement. Registered HERE, not in the static relation pass:
+                # only the evaluated target sort says whether a bare joint
+                # seats, and a NON-seating joint must keep its edge-free wire.
+                hosts = sorted(relation_resolution._attach_host_parts(sd, st.to))
+                graph.attach_parent.setdefault(
+                    name, hosts[0] if len(hosts) == 1 else None)
         except Exception as e:
             if strict:
                 raise
@@ -5023,10 +5085,11 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         target_on_sibling = bool((tocl & all_parts) - {part})
 
         def _pose_anchor(val):
-            # a joint-as-mount (`by:`) SEATED the part BY this target — the
-            # target is host-frame truth, never re-posed by the part's seat
-            # (the seat exists to bring the part TO it).
-            if st.by is not None:
+            # a joint that SEATS was placed BY this target — the target is
+            # host-frame truth, never re-posed by the part's seat (the seat
+            # exists to bring the part TO it). `by:` on either rung, and the
+            # bare Frame rung since the one-seating-law.
+            if st.by is not None or _joint_target_seats(st, val):
                 return val
             if part_mat is None or target_depends_on_part or target_on_sibling:
                 return val

@@ -482,6 +482,23 @@ impl<'a> Env<'a> {
         self.cache.remove(name);
     }
 
+    /// Snapshot both memo tables, so a SPECULATIVE evaluation leaves no trace.
+    ///
+    /// The seat pass classifies a bare joint by EVALUATING its `to:` target (the
+    /// one-seating-law dispatches on the target's sort), and it runs BEFORE the
+    /// world seats are baked. Without this, the probe pins the UN-SEATED face in
+    /// the memo and the joint pass then reads a pivot in the host's local frame —
+    /// see the reference's `_bare_joint_seats` and the RESEARCH.md entry.
+    pub fn memo_snapshot(&self) -> (HashMap<String, Val>, HashMap<String, Val>) {
+        (self.cache.clone(), self.cache_file.clone())
+    }
+
+    /// Restore a [`Env::memo_snapshot`].
+    pub fn memo_restore(&mut self, snap: (HashMap<String, Val>, HashMap<String, Val>)) {
+        self.cache = snap.0;
+        self.cache_file = snap.1;
+    }
+
     /// Bind a single local (`push`/`pop` a one-name scope) — used to bind a
     /// combinator closure's copy-index `i` while evaluating a copy's args.
     pub fn push_local(&mut self, name: &str, v: Val) {

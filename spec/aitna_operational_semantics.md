@@ -953,23 +953,43 @@ Every freed DOF is **pinned** (literal/expr) or a **`param`**/derived expr — n
 implicit (brief §3.8/§10). `hinge`/`slide` over a `Surface`/`Solid` anchor is a sort
 error (only `Path`/`Frame`); a `Path` anchor without a joint is a "missing DOF param" error.
 
-**Rest pose (brief §10):** `attach` (0-DOF, Frame) *seats* the part (origin→anchor,
-moving it); a joint (1-DOF, Path/Frame) *pivots in place* — the part is authored at its
-rest pose and the anchor is the pivot geometry, with the DOF zero at the default.
-The important split is therefore by RELATION kind, not just syntax: `attach` is the
-static assembly relation, `joint` is the articulated assembly relation, and both may
-consume a `Frame` value. This is denotational (lowering), not a static check; the
-checker only verifies the DOF is accounted for.
+**Rest pose (brief §10) — THE ONE SEATING LAW.** A part's **seating relation seats
+it**. `attach … to:<Frame>`, `joint … to:<…> by:<port>` and a bare
+`joint … to:<Frame>` all mount through the **identical** Seat construction below.
+The keyword says how many degrees of freedom survive, and nothing else: `attach`
+is the static assembly relation, `joint` the articulated one, and converting one
+into the other is a keyword change, not a placement change. A joint then frees its
+DOF about pivot = the target frame's origin, axis = its normal, with the DOF zero
+at the default — the SAME `(pivot, axis)` the pre-seat reading gave, so a part
+authored at its own origin articulates exactly as before, after being placed.
+
+Four joint targets are **pivot geometry** and never seat. Each keeps the part
+exactly where it was built:
+
+| carve-out | why |
+|---|---|
+| a STACKED joint (`on <joint>`) | the parent joint places it; a second seat would fight it |
+| an **Axis** target (`frame.normal`, `axis (segment …)`, `@ axis`) | a line has no face to press |
+| a **Path** target, and every `travel` | `travel` follows a curve; it has no mount seat and no rotation sense |
+| a target derived from the **subject itself** (`hinge rotor to:(rotor @ axis)`) | a part cannot seat onto its own face; the seat would be a self-edge in the parenting graph, the cyclic-ancestry refusal `attach` already makes |
+
+The seat is a **denotational** fact (lowering), not a static check: the dispatch
+reads the EVALUATED target's sort, so the checker cannot decide it and only
+verifies the DOF is accounted for. A seating joint takes the same **host edge** in
+the parenting graph an `attach` would, so its seat rides the host's final
+placement; a part carries **exactly one seat**, and a second seating relation on
+one part is refused (the `E-RESEAT` / `W-REL-OVERRIDE` class).
 
 **Seat construction (the mating law).** The seat is ONE rigid matrix `M`,
 dispatched on the RAW `by:` value (before anchor coercion — a `let`/anchor hop
-does not change the classification, the value's tag does):
+does not change the classification, the value's tag does). The `no by:` row is the
+row a bare `attach` AND a bare seating `joint` both take:
 
 ```
 no by:                 M = mat(T)                       orient-out: B's local +Z
-                                                        aligns to T's outward normal
+(attach OR joint)                                       aligns to T's outward normal
 by:<Frame port S>      M = mat(T) · inv(mate(S))        MATE: the two faces press
-                       mate(S) = mat(S) · diag(1,−1,−1) together — normals ANTI-align,
+(attach OR joint)      mate(S) = mat(S) · diag(1,−1,−1) together — normals ANTI-align,
                                                         `right` co-aligns, det(M)=+1
 by:<axis | point>      the handle coerces to a frame    co-align seat (a shared line
                        (axis → normal at its pivot,     has no face to press)
@@ -987,10 +1007,11 @@ IR, manifest), not a source binding — to address an instance from source
 anonymous attach is its own part, so repeated anonymous instances of one
 shape coexist and never trip the single-seat law against each other.
 
-**Joint-as-mount.** A hinge/spin/slide with a `by:` slot SEATS its subject
-through the SAME construction (the identical mate — `attach ⊆ joint`: a
-spinning turret is placed exactly like a static beacon), then frees the DOF
-about the port: pivot = the port's origin, axis = its outward normal. The seat
+**Joint-as-mount.** A hinge/spin/slide SEATS its subject through the SAME
+construction an `attach` uses, on BOTH rungs — `attach ⊆ joint`, whole: a `by:`
+slot takes the mate row, a bare `to:<Frame>` takes the orient-out row, and a
+spinning turret is placed exactly like a static beacon either way. It then frees
+the DOF about the target: pivot = its origin, axis = its outward normal. The seat
 determines position and the axis LINE; the rotation SIGN is not recoverable
 from two outward frames — it is a free authoring parameter: positive DOF is
 the right-hand rule about the port's outward normal, and the bare `reversed`
@@ -999,8 +1020,11 @@ pseudovector law preserves a chosen sense through later mirrors/mates with no
 driver negation. A `by:` mount onto a bare **Axis** target CO-aligns the line
 (origins coincident — there is no face to press); the rest roll falls out of
 both sides deriving their in-plane bases from the same canonical-transverse
-rule, so same-direction axes seat by pure translation. `travel` takes no
-`by:` (it follows a Path; it has no mount seat and no rotation sense).
+rule, so same-direction axes seat by pure translation. A BARE joint onto an Axis
+target is the other case and it does NOT seat — with no `by:` there is no second
+frame to co-align, so the Axis is pivot geometry (the carve-out table above).
+`travel` takes no `by:` (it follows a Path; it has no mount seat and no rotation
+sense).
 
 Both ports are authored **outward** (a foot's normal points out of the sole, a
 deck's out of the deck); the mate anti-aligns them so the part sits on the

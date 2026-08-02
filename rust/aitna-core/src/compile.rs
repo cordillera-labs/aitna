@@ -1135,7 +1135,10 @@ pub fn compile_static<'a>(
     // rather than merely "before the seat pass" because the AMBIGUITY raise below
     // fires BEFORE the reference has evaluated a single part, so a shape that is
     // both ambiguous AND carries a broken part must report the ambiguity.
-    let rel = relations::analyze_shape_relations(body);
+    // MUTABLE: the seat pass appends a host edge for every BARE joint that turns
+    // out to SEAT (the one-seating-law) — only the EVALUATED target sort says so, so
+    // the static pass cannot know it (`evaluator.py`, `graph.attach_parent`).
+    let mut rel = relations::analyze_shape_relations(body);
     // An `attach` whose target is a frame REBUILT from several host parts has no
     // single parenting edge, and the reference refuses rather than guessing
     // (`evaluator.py:4058–4066`). Loud on BOTH sides — this raise is outside the
@@ -1401,7 +1404,7 @@ pub fn compile_static<'a>(
     // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
     // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
     let seat_mats = attach_seat_pass(
-        shape, body, src, &mut env, &rel, &mut parts, &mut skips, &mut inst_ports,
+        shape, body, src, &mut env, &mut rel, &mut parts, &mut skips, &mut inst_ports,
     )?;
 
     // ---- joint layer (C3) ----
@@ -1945,6 +1948,57 @@ fn world_attach_mat(
     Ok(mat)
 }
 
+/// `_joint_target_seats` (`evaluator.py`): does a BARE joint (no `by:`) seat its
+/// subject on this target?
+///
+/// THE ONE SEATING LAW (DECISIONS 2026-08-01). A part's seating relation seats it,
+/// and the keyword — `attach` or `joint` — only says how many degrees of freedom
+/// survive. So a bare `joint … to:<Frame>` mounts exactly as a bare
+/// `attach … to:<Frame>` does (`M = mat(T)`, orient-out), then frees the DOF about
+/// pivot = the frame origin, axis = its normal.
+///
+/// Four targets are PIVOT GEOMETRY and never seat: a STACKED joint (`on <joint>`),
+/// an AXIS or PATH target (a line has no face to press), `travel` (it follows a
+/// Path), and a target derived from the SUBJECT ITSELF (a part cannot seat onto its
+/// own face; the seat would be a self-edge in the parenting graph).
+fn joint_target_seats(t: &JointTarget) -> bool {
+    matches!(t, JointTarget::Anchor(AnchorGeom::Frame { .. }))
+}
+
+/// [`joint_target_seats`] over the joint's target, evaluated in `env`
+/// (`_bare_joint_seats`, `evaluator.py`). A target that does not evaluate is not a
+/// seat — the joint pass reports it.
+fn bare_joint_seats(
+    st: &Stmt,
+    body: &[Stmt],
+    part: Option<&str>,
+    env: &mut Env,
+    dm: &HashMap<&str, &Expr>,
+    ports: &InstPorts,
+) -> bool {
+    let StmtKind::Joint { kind, on, to, by, .. } = &st.kind else {
+        return false;
+    };
+    if by.is_some() || on.is_some() || to.is_none() || kind == "travel" {
+        return false;
+    }
+    let to = to.as_ref().unwrap();
+    if let Some(p) = part {
+        // the target reads the SUBJECT — pivot geometry, never a seat
+        if crate::sem::ref_closure(body, to).contains(p) {
+            return false;
+        }
+    }
+    // 🔴 The probe must not MEMOIZE — see [`Env::memo_snapshot`]. Measured:
+    // `reactor_lid.valve_turn`'s pivot 0.66 → 0.16 without the restore.
+    let snap = env.memo_snapshot();
+    let seats = eval_joint_target(to, env, dm, ports)
+        .map(|t| joint_target_seats(&t))
+        .unwrap_or(false);
+    env.memo_restore(snap);
+    seats
+}
+
 /// The whole attach half of `_eval_assembly_graph` (`evaluator.py:4142–4270`).
 ///
 /// Returns the `world_attach_mats` MEMO — the map `_seat_plane` composes into a
@@ -1957,7 +2011,7 @@ fn attach_seat_pass(
     body: &[Stmt],
     src: &str,
     env: &mut Env,
-    rel: &relations::RelationAnalysis,
+    rel: &mut relations::RelationAnalysis,
     parts: &mut [PartNode],
     skips: &mut Vec<String>,
     inst_ports: &mut InstPorts,
@@ -1967,8 +2021,15 @@ fn attach_seat_pass(
     // joint-as-mount DESUGAR (`evaluator.py:4199–4232`) registers the SAME seat an
     // `attach` would, so both gates open the same door.
     let has_attach = body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. }));
+    // A joint opens the seat door when it MAY seat: a `by:` slot always does, and
+    // since the one-seating-law a bare non-stacked, non-travel `to:` does too — the
+    // per-statement loop below then evaluates the target and decides for real.
     let has_mount_joint = body.iter().any(|st| match &st.kind {
-        StmtKind::Joint { name, by: Some(_), .. } => !rel.dead_joint_names.contains(name),
+        StmtKind::Joint { name, by, on, kind, to, .. } => {
+            !rel.dead_joint_names.contains(name)
+                && (by.is_some()
+                    || (on.is_none() && to.is_some() && kind != "travel"))
+        }
         _ => false,
     });
     if !has_attach && !has_mount_joint {
@@ -2086,7 +2147,7 @@ fn attach_seat_pass(
     // Its skip rows are labelled `joint {st.name}` — NOT `attach {name}` — and every
     // message below is wire data, byte-exact.
     for (idx, st) in body.iter().enumerate() {
-        let StmtKind::Joint { name: jname, of, by: Some(_), .. } = &st.kind else {
+        let StmtKind::Joint { name: jname, of, by, .. } = &st.kind else {
             continue;
         };
         if rel.dead_joint_names.contains(jname) {
@@ -2097,8 +2158,20 @@ fn attach_seat_pass(
             ExprKind::Name(id) => Some(id.clone()),
             _ => None,
         });
+        // THE ONE SEATING LAW: a bare `to:<Frame>` seats too. `bare_joint_seats`
+        // evaluates the target and applies the four carve-outs.
+        if by.is_none()
+            && !bare_joint_seats(st, body, name.as_deref(), env, &dm, &*inst_ports)
+        {
+            continue;
+        }
         let seated_name = name.filter(|n| slot(n).is_some() || boundary(n));
         let Some(name) = seated_name else {
+            if by.is_none() {
+                // the bare rung takes a NAMED part (the checker refuses an
+                // instance-call subject without `by:`) — no seat, no new row.
+                continue;
+            }
             let err = format!(
                 "joint '{jname}': a `by:` mount needs a named part or an \
                  instance-call subject"
@@ -2144,7 +2217,7 @@ fn attach_seat_pass(
         if local.contains_key(&name) {
             let err = format!(
                 "joint '{jname}': '{name}' already carries a seat — a part is seated \
-                 exactly once (one attach OR one `by:` joint)"
+                 exactly once (one attach OR one seating joint)"
             );
             skips.push(format!("{shape}:joint {jname}: EvalError: {err}"));
             continue;
@@ -2152,6 +2225,26 @@ fn attach_seat_pass(
         match statement_attach_mat(st, direct.as_ref(), ports.as_ref(), env, &dm, &*inst_ports) {
             Ok(m) => {
                 local.insert(name.clone(), m);
+                if by.is_none() {
+                    // the bare rung takes the SAME host edge in the parenting graph
+                    // as an attach would, so its seat rides the host's final
+                    // placement. Registered HERE, not in the static relation pass:
+                    // only the evaluated target sort says whether a bare joint
+                    // seats, and a NON-seating joint must keep its edge-free wire.
+                    let to = match &st.kind {
+                        StmtKind::Joint { to, .. } => to.as_ref(),
+                        _ => None,
+                    };
+                    let mut hosts: Vec<String> =
+                        relations::seat_host_parts(body, to).into_iter().collect();
+                    hosts.sort();
+                    if let std::collections::hash_map::Entry::Vacant(e) =
+                        rel.attach_parent.entry(name.clone())
+                    {
+                        e.insert(if hosts.len() == 1 { Some(hosts[0].clone()) } else { None });
+                        rel.attach_parent_order.push(name.clone());
+                    }
+                }
             }
             Err(e) => match seat_skip(&e) {
                 Some(note) => skips.push(format!("{shape}:joint {jname}: {note}")),
@@ -3328,17 +3421,18 @@ fn eval_direct_joints<'a>(
         // NOT, or the seat is applied twice.
         //
         // Three suppressions, all of them measured bugs when missing:
-        //   * `st.by is not None` — a joint-as-mount SEATED the part BY this target,
-        //     so the target IS the host frame the seat brought the part to;
+        //   * the joint SEATS — `by:` on either rung, and since the one-seating-law a
+        //     bare `to:<Frame>` too: the target IS the host frame the seat brought
+        //     the part to, so re-posing it would apply the seat twice;
         //   * `target_depends_on_part` — the target reads the subject itself
         //     (`head.tilt_ax`), whose value already came out of the seated part;
         //   * `target_on_sibling` — the target reads ANOTHER placed part
         //     (`base.top.up`); that value carries THAT part's placement (the gimbal
         //     pod orbited off its seat).
         // Only a target referencing NO part at all is re-posed.
-        let by_slot = match &st.kind {
-            StmtKind::Joint { by, .. } => by.as_ref(),
-            _ => None,
+        let (by_slot, st_on) = match &st.kind {
+            StmtKind::Joint { by, on, .. } => (by.as_ref(), on.as_ref()),
+            _ => (None, None),
         };
         let part_mat: Option<Mat4> = part.as_ref().and_then(|p| seat_mats.get(p)).copied();
         let tocl: HashSet<String> = match to {
@@ -3378,10 +3472,19 @@ fn eval_direct_joints<'a>(
         // pivot/axis from the target (non-travel); seats empty → pose = identity.
         let mut pivot = [0.0, 0.0, 0.0];
         let mut axis = [0.0, 0.0, 1.0];
+        // A BARE joint whose target evaluates FRAME-sorted seated its subject, so
+        // the target is host-frame truth exactly as a `by:` target is
+        // (`_joint_target_seats`, `evaluator.py`).
+        let bare_rung = by_slot.is_none() && st_on.is_none() && !travel;
+        let pose = |t: JointTarget| -> JointTarget {
+            if bare_rung && joint_target_seats(&t) {
+                t
+            } else {
+                pose_joint_target(pose_mat.as_ref(), t)
+            }
+        };
         if to.is_some() && !travel {
-            match eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
-                .map(|t| pose_joint_target(pose_mat.as_ref(), t))
-            {
+            match eval_joint_target(to.as_ref().unwrap(), env, &dm, ports).map(pose) {
                 // A REGION port target (ratified 2026-08-01): LOUD, unlike every
                 // other `eval_joint_target` failure below, which stays a silent
                 // default pivot/axis (the pre-existing, unrelated behavior).
@@ -3814,7 +3917,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                     let (resolved, rref) = cls.resolve_name_expr_ref(name, &mut Vec::new());
                     let rref = rref.or_else(|| cls.let_src.get(name.as_str()).cloned());
                     let resolved_expr = mount_base_expr(match &resolved {
-                        Some(Resolved::Expr(e)) => *e,
+                        Some(Resolved::Expr(e)) => e,
                         _ => letv,
                     });
                     if let ExprKind::Name(inner) = &resolved_expr.kind {
@@ -7310,7 +7413,7 @@ mod tests {
             ir.skips,
             vec![
                 "dbl_seat:joint twist: EvalError: joint 'twist': 'arm' already carries \
-                 a seat — a part is seated exactly once (one attach OR one `by:` joint)"
+                 a seat — a part is seated exactly once (one attach OR one seating joint)"
                     .to_string()
             ],
             "the SECOND `by:` joint must be refused, labelled `joint <joint name>`"

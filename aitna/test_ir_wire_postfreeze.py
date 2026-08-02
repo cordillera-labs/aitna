@@ -759,6 +759,23 @@ ASSETS = [
         "aitna/eval/programs/seat_joint_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__seat_joint_probe.aitna",
     ),
+    # `bare_seat_probe`: THE ONE SEATING LAW (DECISIONS.md, 2026-08-01) — a BARE
+    # `joint … to:<Frame>` seats its subject exactly as `attach … to:<Frame>`
+    # does, and the four carve-outs that do not. Pins, in one wire:
+    #   * `mount_spin` — a bare `spin` SEATS `dish` (`Xf` z 0 -> 0.6) AND takes
+    #     the host edge onto `cabinet` (the `attach`-kind assembly edge and
+    #     `part.attach_parent`), then frees the DOF about pivot = the frame
+    #     origin, axis = its normal. This is the eval-r44 case that triggered the
+    #     law: before it, `dish` stayed buried inside the cabinet.
+    #   * `lift` — the same rung on a `slide`, onto a `let`-bound Frame, with a
+    #     non-zero `rest` beside a real seat.
+    #   * `tilt` — a STACKED joint (`on mount_spin`): NO `Xf` on `vane`.
+    #   * `whirl` — an AXIS target (`spindle.normal`): NO `Xf` on `rotor`, and
+    #     `mount`/`mount_kind` classify THROUGH the selector to `spindle`.
+    (
+        "aitna/eval/programs/bare_seat_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__bare_seat_probe.aitna",
+    ),
     # `|> panel on <face>` (`_xf_panel`) — the face-detail SUGAR: grid rows×cols
     # boxes, the Voronoi/Poisson organic cells (seeded scatter → half-plane cell
     # clipping → inset → extrude), the +Z selector-normal fallback, and the

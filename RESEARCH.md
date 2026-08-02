@@ -1468,3 +1468,58 @@ fixed one site the gap had hidden since before the migration
 
 A target the peel cannot reach still reads `mount: null` — an
 `axis(segment(...))` call, a computed expression. That residue stays a gap.
+
+## The seat pass MEMOIZES what it evaluates — and the joint pass then reads it stale
+
+Found 2026-08-01, implementing the one-seating-law. `Env.lookup` (`evaluator.py`)
+caches a `let`/`anchor`/`surface` binding on FIRST read, permanently. The attach /
+seat pass runs BEFORE the world seats are baked, by design: a seat is computed in
+the HOST's local frame and composed onto the host's placement through
+`world_attach_mat`. So any name the seat pass touches is memoized against
+UN-SEATED geometry.
+
+That is correct for the seat itself. It is wrong for every later read that wants
+WORLD truth — and the joint pass is exactly such a reader.
+
+**Symptom 1, hit and fixed here.** Classifying a bare joint needs the target's
+evaluated SORT, so the seat pass evaluates `st.to` speculatively. Probing
+`reactor_lid`'s `to:(stem_top @ center)` pinned `stem_top` against the un-seated
+`stem`; the joint pass then read pivot `z = 0.16` instead of `0.66` — the host's
+local frame, half a metre low. Fixed by making the probe side-effect free:
+`_bare_joint_seats` (`evaluator.py`) snapshots `env.cache` and restores it, and
+`bare_joint_seats` (`compile.rs`) does the same through `Env::memo_snapshot` /
+`Env::memo_restore`. **A classification must not evaluate into the shared memo.**
+
+**Symptom 2, PRE-EXISTING, measured, NOT fixed.** The `by:` rung has the same
+hazard on its REAL (non-speculative) evaluation, and it fires. Repro, verified
+against HEAD before this slice touched anything:
+
+```
+part post = cyl(0.05, 1.0)
+part deck = box((-0.5,-0.5,0), (0.5,0.5,0.1))
+attach deck to:(planar(normal:(0,0,1)) on post @ center)
+surface deck_top = planar(normal:(0,0,1)) on deck
+part unit = kit()
+joint scan = spin unit to:(deck_top @ center) by:foot -> a: angle in 0..tau rest: 0
+```
+
+`unit` seats correctly at `z = 0.6` (post 0.5 + deck 0.1), because the seat WANTS
+the host-local frame. The joint's pivot reads `(0, 0, 0.1)` — host-local — because
+`_attach_mat` memoized `deck_top` while `deck` was still un-seated, and
+`_eval_direct_joints` re-read the stale binding instead of re-deriving it. The
+bare rung inherits the same behavior, identically, by construction.
+
+`seat_joint_probe.aitna` narrates the case where this comes out RIGHT: there,
+`swing`'s `to:` is one expression evaluated twice and the two reads land on
+different values because the memo is not consulted in between. The difference is
+whether a DERIVED binding (a `surface`/`anchor` name) sits between the target
+expression and the seated part. When one does, the memo wins and the later read is
+stale.
+
+The eventual fix has to invalidate every memo entry whose defining expression
+reaches a part the bake moved — a dependency walk the code does not have today.
+That changes the wire for any asset with a joint mounted on a seated host, so it
+needs its own measured slice with Rust parity. Pinned meanwhile by
+`test_bare_joint_to_frame_seats` (`aitna/bpy/test_eval.py`), which asserts the
+stale `0.1` and says in its comment what the right answer is, so the fix shows up
+as a diff on a test that already names the law.

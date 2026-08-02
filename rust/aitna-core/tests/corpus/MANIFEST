@@ -34,6 +34,7 @@ eval__programs__attach_probe.aitna ACCEPT
 eval__programs__banked_curve.aitna ACCEPT
 eval__programs__banked_racetrack.aitna ACCEPT
 eval__programs__bare_at_probe.aitna ACCEPT
+eval__programs__bare_seat_probe.aitna ACCEPT
 eval__programs__beacon_plinth.aitna ACCEPT
 eval__programs__beacon_tower.aitna ACCEPT
 eval__programs__beam_scanner.aitna ACCEPT

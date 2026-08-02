@@ -862,8 +862,10 @@ attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES
   expressions — never `part p = attach …` / `let f = joint …`. To seat a free Solid onto
   a derived frame, attach it: `attach valve to:(spine @ 0.5)` (a part by that name appears).
   Think in terms of the VALUE consumed — the ladder is dispatched by SORT:
-    Frame → static mate (`attach`; a joint takes it too — its normal is the axis)
-    Axis  → rotating   (`hinge`/`spin` rotate ABOUT it — a straight directed line)
+    Frame → SEATS (`attach` OR a joint — both mount identically; a joint then
+                    frees its DOF about the frame's origin and normal)
+    Axis  → rotating   (`hinge`/`spin` rotate ABOUT it — a straight directed line;
+                    pivot geometry, never a seat: a line has no face to press)
     Path  → translating (`slide`/`travel` move ALONG it — any shape)
     `attach` consumes a Frame or a Surface; `path @ t` gives a Frame you may STATICALLY
     attach to. `surf @ (u,v)` is the surface analogue: raw Surface = 2-D seating domain,
@@ -881,15 +883,41 @@ attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES
 Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
 ```
 
-⚠ **`attach` MATES; a joint's `to:` alone only PIVOTS — it does not mate.** `attach
-part to:F` moves `part` so its origin sits AT `F` (a real mate). `joint j = spin part
-to:F -> …` with NO `by:` sets the DOF's pivot and axis FROM `F` — `pivot=F.origin,
-axis=F.normal` — but leaves `part` exactly where it was built; the joint only ever
-rotates/slides it about that pivot from its built pose. Give the joint a `by:` port
-(`joint j = spin part to:F by:foot -> …`) to ALSO mate it there first — a `by:` mount
-desugars to the identical `attach` mate, then frees the DOF (previous section). Forget
-the `by:` on a part that needs seating and it spins in place, buried wherever it was
-built, not at the target.
+**THE KEYWORD LADDER: `attach` and a joint SEAT the same way; the keyword only adds
+the DOF.** `attach part to:F` and `joint j = spin part to:F -> …` place `part`
+IDENTICALLY — origin at `F`, oriented out of `F`'s normal. The spin then frees a
+turn about `pivot=F.origin, axis=F.normal`. So converting a static mount into an
+animated one is a one-keyword edit:
+
+```
+lamp_head = shape {
+  part shade = cone(r_base: 0.12, height: 0.14, r_top: 0.06)
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1))
+}
+bench = shape {
+  param swivel: angle in 0..tau = 0
+  part top = box((-0.4, -0.3, 0), (0.4, 0.3, 0.04))
+  surface top_face = planar(normal: (0, 0, 1)) on top
+  part head = lamp_head()
+  attach head to:(top_face @ center)                              # static  — head at z 0.04
+  joint swing = spin head to:(top_face @ center) -> az = swivel   # animated — SAME z 0.04
+}
+```
+
+(Write ONE of the last two lines: two seating relations on one part is `E-RESEAT` /
+`W-REL-OVERRIDE` — a part carries exactly one seat.) Add `by:<port>` on either
+keyword to MATE a named face of the subject against the target instead of dropping
+its origin there (`attach head to:F by:foot` / `spin head to:F by:foot`) — the two
+outward faces press together, which is what you want when the subject's mounting
+face is not its local origin.
+
+⚠ **Four joint targets are PIVOT GEOMETRY and do NOT seat** — the part stays exactly
+where it was built, and the target only supplies the pivot: a STACKED joint
+(`on <joint>`); an **Axis** target (`F.normal`, `axis(segment …)`, `@ axis`) — a line
+has no face to press; a **Path** target and every `travel`; and a target derived from
+the SUBJECT ITSELF (`hinge rotor to:(rotor @ axis)`). Use `F.normal` — not the bare
+`F` — when you mean "turn about this line, leave the part where I built it", and pick
+the basis member for the axis you want (`.normal` / `.up` / `.right`).
 
 ⚠ **To seat a part ON another part, PREFER `attach` over a hand-typed `move`.** A literal
 `move((x,y,z))` to a host's surface coordinate is FRAGILE: it bakes numbers that don't track

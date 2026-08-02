@@ -678,6 +678,22 @@ fn refd_names_block(block: &Block, out: &mut HashSet<String>) {
     refd_names(&block.result, out);
 }
 
+/// [`attach_host_parts`] over a whole shape body — the entry point the SEAT PASS
+/// uses. A bare joint that turns out to seat (the one-seating-law) takes the same
+/// host edge an `attach` would, but only the EVALUATED target sort says whether it
+/// seats, so the edge is registered at seat time rather than here.
+pub fn seat_host_parts(body: &[Stmt], to: Option<&Expr>) -> HashSet<String> {
+    let dm = crate::sem::defmap(body);
+    let part_names: HashSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    attach_host_parts(&part_names, &dm, to, &mut HashSet::new())
+}
+
 /// `_attach_host_parts` (reference 55–103): the host part(s) an attach/seat target
 /// is structurally derived from. Follows `Name` through the defmap (with a seen
 /// set), `At`/`Field` to their base, and the `frame`/`pivot`/`on`/`from`
