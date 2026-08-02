@@ -2721,6 +2721,82 @@ def test_subshape_finish_inherit_override():
         PASS.append("subshape finish inherit/override: library defaults propagate; composition overrides (cap cycle, base inherited)")
 
 
+def test_subshape_finish_names_and_seat():
+    # Regression (eval r45 find 1, `gauge_pod.aitna`): an instanced sub-shape with
+    # BOTH a jointed part and a plain part, whose WHOLE instance is `attach`ed onto
+    # a curved host by a face port, dropped every one of its own finishes two ways:
+    #
+    #  1) `eval_shape`/`eval_rig` — called for the sub-shape's OWN geometry/rig
+    #     during the outer shape's `eval_materials` (seat-matrix recompute) — went
+    #     through `eval_assembly`, whose `EVAL_FINISHES[:] = …` global write
+    #     clobbered the OUTER, already-namespaced manifest with the INNER
+    #     sub-shape's un-namespaced one. `finish body`/`finish needle` then missed
+    #     every real (namespaced) object and printed "is not a part"/"no part …".
+    #  2) even once named right, a `planar on <seated part>` finish PROPAGATED from
+    #     the sub-shape still carried its plane frozen in the sub-shape's OWN
+    #     pre-seat frame — the instance's world attach seat (baked into the
+    #     GEOMETRY) was never composed into that frozen plane, so the region
+    #     matched no realized face (B-FINISH-EMPTY).
+    from aitna.parse_any import parse as _parse
+    src = """probe = shape {
+      let m1: Material = material(base_color:(0.8,0.1,0.1))
+      let m2: Material = material(base_color:(0.1,0.8,0.1))
+      let m3: Material = material(base_color:(0.1,0.1,0.8))
+      part body = cyl(radius:0.05, height:0.02)
+      anchor back = planar(normal:(0,0,-1)) on body
+      surface top = planar(normal:(0,0,1)) on body
+      part needle = box(min:(-0.002,0,0.01), max:(0.002,0.03,0.012))
+      anchor pivot = axis(segment((0,0,0.01),(0,0,0.015)))
+      joint swing = hinge needle to:pivot -> angle = 0.2
+      finish body with:m1
+      finish top with:m2
+      finish needle with:m3
+    }
+    host = shape {
+      part drum = cyl(radius:0.3, height:0.6)
+      surface wall = cylindrical(axis:(0,0,1)) on drum
+      part gauge = probe()
+      attach gauge to:wall at:(0.25, 0.5) by:back
+    }"""
+    try:
+        Rnd.clear_scene(); Rnd.MAIN_SHAPE = "host"
+        nodes = _parse(src)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            objs, _ = Rnd.build(nodes, {})
+        out = buf.getvalue()
+        by = {o.name: o for o in objs}
+        fails = []
+        if "is not a part" in out or "no part" in out:
+            fails.append(f"stray finish warning: {out.strip()!r}")
+        body = by.get("gauge__body")
+        needle = by.get("gauge__needle")
+        if body is None or needle is None:
+            fails.append(f"expected 'gauge__body'/'gauge__needle', got {sorted(by)}")
+        else:
+            def cols(o):
+                return {tuple(round(c, 2) for c in m.diffuse_color[:3])
+                        for m in o.data.materials}
+            RED, GREEN, BLUE = (0.8, 0.1, 0.1), (0.1, 0.8, 0.1), (0.1, 0.1, 0.8)
+            if RED not in cols(body):
+                fails.append(f"'gauge__body' missing its own m1 (red): {cols(body)}")
+            if GREEN not in cols(body):
+                fails.append(f"'gauge__body' missing the seated 'top' region m2 "
+                             f"(green) — the seat wasn't composed into the frozen "
+                             f"plane: {cols(body)}")
+            if BLUE not in cols(needle):
+                fails.append(f"'gauge__needle' missing its own m3 (blue): {cols(needle)}")
+        if fails:
+            FAIL.append("subshape finish names+seat: " + "; ".join(fails))
+        else:
+            PASS.append("subshape finish names+seat: an instanced jointed+plain "
+                        "part pair, attached by a face port, keeps its own names "
+                        "and its seated planar region paints real faces")
+    except Exception as exc:
+        FAIL.append(f"subshape finish names+seat: raised {type(exc).__name__}: {exc}")
+
+
 def test_material_channel_anim():
     # Material-channel animation: a `param` fed into a `finish` material's
     # emission_strength, driven by `animate`, keyframes the Principled node input
@@ -4764,6 +4840,7 @@ def main():
     test_provenance_substrate()
     test_material_cycle()
     test_subshape_finish_inherit_override()
+    test_subshape_finish_names_and_seat()
     test_material_channel_anim()
     test_material_cycle_anim()
     test_cycle_survives_transform()

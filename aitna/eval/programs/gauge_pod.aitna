@@ -21,7 +21,7 @@ dial_housing = shape {
   emboss tick_marks depth:0.001 with:needle_material
 
   finish housing_body with:case_material
-  finish dial_face     with:dial_material
+  finish (faces from housing_body(normal:(0,0,1))) with:dial_material
   finish needle        with:needle_material
 }
 

@@ -5358,8 +5358,13 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
                     part=p,
                     host_part=st_name,
                 ))
+            # the instance's own WORLD attach seat (already baked into its
+            # GEOMETRY above via `_apply_mat`) must also move any analytic
+            # plane a propagated finish already froze (`_seat_finish_region`),
+            # or the plane goes stale against the now-seated mesh.
+            inst_mat = graph.world_attach_mats.get(st_name)
             for f in val.rig.finishes:
-                finishes.append(_ns_finish(f, ns))
+                finishes.append(_seat_finish_region(_ns_finish(f, ns), inst_mat))
             # carry the sub-shape's OWN attach seats into the assembly, namespaced
             # under this instancing part (graph-local `::` names; projection flattens
             # them to export names alongside the parts they parent). Gives instanced
@@ -5669,9 +5674,16 @@ def eval_shape(sd: A.ShapeDef, params: Dict[str, float],
     that fails to evaluate instead of skipping it (see eval_assembly).
 
     `program` (the file's top-level nodes) + `base_dir` enable cross-file
-    `import`s and file-scope bindings; omit them for a self-contained shape."""
-    parts, _, _ = eval_assembly(sd, params, program, base_dir, strict=strict)
-    return parts
+    `import`s and file-scope bindings; omit them for a self-contained shape.
+
+    Calls `_full_assembly_graph` directly rather than `eval_assembly` — it must
+    NOT stamp the process-global `EVAL_FINISHES` sink. `eval_shape` is used for
+    an INNER geometry-only re-evaluation too (an instanced sub-shape's OWN parts,
+    harvested inside `_eval_subshape_value`); going through `eval_assembly` there
+    clobbered an outer, already-namespaced `EVAL_FINISHES` with the inner
+    sub-shape's un-namespaced one (RESEARCH: EVAL_FINISHES nested-clobber)."""
+    graph = _full_assembly_graph(sd, params, program, base_dir, strict=strict)
+    return graph.assembly_parts
 
 
 def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
@@ -5831,6 +5843,41 @@ def _seat_plane(point, normal, seat_mats, owner):
     if mat is None:
         return point, normal
     return mat.xform_point(point), mat.xform_dir(normal, law="covector")
+
+
+def _seat_finish_region(f: "G.Finish", mat: Optional["G.Mat4"]) -> "G.Finish":
+    """Compose an INSTANCE's world attach seat into a finish region ALREADY baked
+    to an analytic plane (`planarplane`/`capplanes`) — the harvest-time twin of
+    `_seat_plane`. A sub-shape's own `eval_materials` charts a `planar on P`/
+    `cap on P` face and freezes its (point, outward-normal) in the sub-shape's
+    OWN pre-seat frame — it has no notion that the whole instance will later be
+    attached at the composition site (`attach gauge to:boiler_wall … by:back`).
+    The harvest bakes that seat into the instance's GEOMETRY (`_apply_mat`
+    above); the frozen plane must move with it, or its face-membership match
+    goes stale and the finish paints nothing (B-FINISH-EMPTY). A `side`/
+    `lateral`/`tubular`/`normal`/`provenance`/`whole` region resolves against
+    the REALIZED (already-seated) mesh at APPLY time, so it needs no
+    compensation here — only the two analytic-plane kinds do."""
+    if mat is None or mat.m == G.Mat4().m:
+        return f
+    t = f.target
+    if t[0] != "region" or not isinstance(t[2], dict):
+        return f
+    kind = t[2].get("kind")
+    if kind == "planarplane":
+        nt = dict(t[2])
+        nt["point"] = mat.xform_point(t[2]["point"])
+        nt["normal"] = mat.xform_dir(t[2]["normal"], law="covector")
+        return G.Finish((t[0], t[1], nt), f.material, f.uv, f.specificity, f.cycle)
+    if kind == "capplanes":
+        nt = dict(t[2])
+        nt["planes"] = [
+            {"point": mat.xform_point(p["point"]),
+             "normal": mat.xform_dir(p["normal"], law="covector")}
+            for p in (t[2].get("planes") or [])
+        ]
+        return G.Finish((t[0], t[1], nt), f.material, f.uv, f.specificity, f.cycle)
+    return f
 
 
 def _mark_expr(node):
@@ -6182,9 +6229,15 @@ def eval_rig(sd: A.ShapeDef, params: Dict[str, float], program=None, base_dir=No
     with the rigs harvested off instanced Group{rig} values (eval_assembly).
     Each joint carries a `parent` field (the joint it rides, None = world) and
     part_owner maps part name → the deepest joint that moves it.  Chains compose
-    because a child joint's empty parents under its parent joint's empty."""
-    _, joints, part_owner = eval_assembly(sd, params, program, base_dir)
-    return joints, part_owner
+    because a child joint's empty parents under its parent joint's empty.
+
+    Calls `_full_assembly_graph` directly rather than `eval_assembly` — same
+    reason as `eval_shape`: this is used for an INNER re-evaluation too (a
+    sub-shape's own rig, harvested inside `_eval_subshape_value`), and must not
+    stamp the process-global `EVAL_FINISHES` sink over an outer, already-
+    namespaced manifest (RESEARCH: EVAL_FINISHES nested-clobber)."""
+    graph = _full_assembly_graph(sd, params, program, base_dir)
+    return graph.assembly_joints, graph.assembly_part_owner
 
 
 def eval_anchors(sd: A.ShapeDef, params: Dict[str, float],

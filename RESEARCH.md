@@ -1596,3 +1596,81 @@ the corpus actually applies to a rail — identity and similarity, never a shear
 The check that guards it is `check_path_migration` in
 `test_ir_wire_postfreeze.py`, which holds every pre-D4 polyline and compares the
 canonical sampling of the new pieces to it, bit for bit.
+
+## `eval_shape`/`eval_rig` must NOT go through `eval_assembly` — it stamps a process-global
+
+Found 2026-08-02 (eval r45 find 1, `gauge_pod.aitna`). `eval_assembly` is the ONE
+function that writes the process-global `EVAL_FINISHES` sink
+(`EVAL_FINISHES[:] = graph.assembly_finishes`, `evaluator.py`); `render.py`'s
+`build()` reads that global right after calling it at the TOP level. `eval_shape`
+and `eval_rig` used to be one-line wrappers around `eval_assembly` that discarded
+the finishes it returned — looking harmless, since neither claims to touch
+appearance.
+
+Both are also called for an INNER, geometry-only re-evaluation: `_eval_subshape_
+value` (the instanced sub-shape harvester) calls `eval_shape(sub, …)` and
+`eval_rig(sub, …)` to get a sub-shape's OWN parts/rig, and this runs INSIDE
+`eval_materials`' own seat-matrix recompute (`_full_assembly_graph(seed_own_
+finishes=False).world_attach_mats`, gated on the outer shape having an `attach`).
+Going through `eval_assembly` there re-stamped the global with the INNER
+sub-shape's un-namespaced finishes (`housing_body`, not `gauge__housing_body`),
+clobbering the OUTER, already-correct manifest `build()` had just set. Every
+finish on an instanced, jointed-or-plain part inside an ATTACHED sub-shape then
+missed its real (namespaced) object at apply time — `! finish: 'housing_body' is
+not a part`, printed as if the target were a typo, though the manifest built at
+the top level was already right.
+
+The fix: `eval_shape`/`eval_rig` call `_full_assembly_graph` directly and read
+the ONE field each needs (`assembly_parts` / `assembly_joints`+`assembly_part_
+owner`) — `EVAL_FINISHES` is `eval_assembly`'s to write, once, at the top of
+`build()`, never from a nested re-evaluation. Grep before adding a NEW top-level
+`eval_assembly` call site: if it can be reached while `build()` is still holding
+an outer manifest it hasn't read yet, it needs the same bypass.
+
+## A `planar`/`cap` finish PROPAGATED from an instanced sub-shape needs the INSTANCE's seat composed too
+
+Found 2026-08-02, same bug. `eval_materials`' own seat composition
+(`_seat_plane`) only fires for a `finish` statement written directly in the
+SEATING shape's own body — it walks `sd.body`, and a sub-shape's `finish dial_
+face with:…` is not in `gauge_pod`'s body, it is PROPAGATED up through `_propagated_
+finishes`/`_ns_finish` at harvest time. A `planar on P`/`cap on P` selector
+freezes P's (point, outward-normal) at EVAL time, in the sub-shape's OWN pre-seat
+frame — `dial_housing` has no idea its `gauge` instance will later be `attach`ed
+to `boiler_wall`. The harvest bakes that instance's WORLD seat into its
+GEOMETRY (`_apply_mat`, next to `world_attach_mats`), but nothing moved the
+finish's already-frozen plane with it, so the region matched zero realized faces
+(B-FINISH-EMPTY) once the naming bug above was fixed and the finish could finally
+reach its target object.
+
+Fixed by `_seat_finish_region` (`evaluator.py`, next to `_seat_plane`): at the
+SAME harvest point that namespaces a propagated finish (`_ns_finish`), also
+compose `graph.world_attach_mats.get(st_name)` — the identical matrix `_apply_
+mat` already baked into the instance's geometry — into any `planarplane`/
+`capplanes` region's point/normal. A `side`/`lateral`/`tubular`/`normal`/
+`provenance`/`whole` region needs no such fix: those resolve against the
+REALIZED (already-seated) mesh at APPLY time in `render.py`, not against a
+frozen analytic plane.
+
+## A bare `on`/`from` clause after a PAREN call corrupts a LATER bare clause elsewhere in the file
+
+Found 2026-08-02 while writing the regression test for the two entries above —
+NOT fixed here (parser.py/parser_postfreeze.py are outside this slice's file
+fence). `finish (faces from X normal:N) with:m` (the bare bare-clause narrowing
+spelling `RESEARCH.md`'s panel/inset entry recommends) fails to parse with
+`unexpected 'normal:': arguments go in parentheses` whenever the SAME file ALSO
+has a `surface`/`anchor` statement of the shape `<selector>(…) on <part>` (a
+PARENTHESIZED selector call followed by a bare `on` clause) ANYWHERE — same
+shape or a different one, before or after. Order does not matter; only
+co-occurrence does. Minimal repro: two shapes, each with exactly one `on` clause
+of that shape, is enough (`aitna/bpy/test_geo.py`'s new `test_subshape_finish_
+names_and_seat` hit this while drafting and worked around it by keeping every
+selector's operand un-parenthesized before the trailing clause, e.g. `faces from
+housing_body(normal:(0,0,1))` instead of `faces from housing_body normal:
+(0,0,1))` — same AST (`clause_expr["from"]` is a `Call` with `named["normal"]`
+either way), parses clean). Also: `part p = cyl 0.05 0.02` (bare positional
+args, the retired pre-freeze juxtaposition spelling) silently routes the WHOLE
+file through the pre-freeze parser fallback in `parse_any`, which has its own,
+different version of this same cross-statement corruption — write every prim
+call parenthesized (`cyl(radius:…, height:…)`) to stay on the post-freeze
+parser and sidestep both. Worth a dedicated parser bisection; not attempted
+here.
