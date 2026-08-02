@@ -17,9 +17,14 @@ caught here (the evaluator raises the spec's E-CAP), not silently mis-placed.
 """
 import math
 from . import geo as G
+from . import curve as _curve
 from .. import vocab
 
 TAU = 2 * math.pi
+
+# How far off its plane a revolve profile may sit and still be read as a
+# MERIDIAN (see `_meridian_exact`). Relative to the profile's own radial extent.
+MERIDIAN_PLANARITY_REL = 1e-9
 
 # --- per-axis parameter-domain topology (opsem §3.8) --------------------------
 # Each chart axis is one of: a bounded interval, a periodic circle (u wraps a
@@ -492,7 +497,7 @@ def _sweep_end_cap(ev, sweep, which):
     if ext is None:
         return None
     t, sgn = (0.0, -1.0) if which == "start" else (1.0, 1.0)
-    o, tan = ev._path_sample_at(pts, t)
+    o, tan = ev._path_at(sweep.rail, pts, t)   # exact end frame (spec §3.7.1)
     if _dot(tan, tan) < 1e-12:
         return None
     n_out = _norm(_mul(tan, sgn))
@@ -513,8 +518,15 @@ def _revolve_end_cap(ev, rev, which):
     if len(mer) < 2:
         return None
     rs = [m[0] for m in mer]; zs = [m[1] for m in mer]
-    r_c = (min(rs) + max(rs)) / 2; z_c = (min(zs) + max(zs)) / 2
-    E_u, E_v = (max(rs) - min(rs)), (max(zs) - min(zs))
+    r0, r1, z0, z1 = min(rs), max(rs), min(zs), max(zs)
+    got_mer = _meridian_exact(ev, rev.profile, mer)
+    if got_mer is not None:
+        # the cap IS the meridian in its radial/Z plane, so its extents are the
+        # EXACT extremes of the two linear functionals (spec §3.7.1) — a sampled
+        # curve's extremes sit inside the true ones by the sagitta.
+        (r0, r1), (z0, z1) = got_mer[1], got_mer[2]
+    r_c = (r0 + r1) / 2; z_c = (z0 + z1) / 2
+    E_u, E_v = (r1 - r0), (z1 - z0)
     th = 0.0 if which == "start" else ang         # SCREW lathes θ: 0 → angle
     cs, sn = math.cos(th), math.sin(th)
     radial, zc = (cs, sn, 0.0), (0.0, 0.0, 1.0)
@@ -751,6 +763,70 @@ def mat_is_identity(mat):
 
 
 # ---- ribbons / shells (ruled surfaces) ------------------------------------ #
+def exact_or_sampled_length(ev, geo, pts):
+    """The EXTENT of a path-like value: its exact arc length from the pieces
+    (spec §3.7.1), or the sampled polyline's length when the exact read is
+    refused.
+
+    The extent is the DENOTATION — what a metric coordinate divides by, what
+    `_axis_positions` spaces seats along, what `contains` bounds. The chart's
+    interior samplers keep walking the polyline for now: they must land on the
+    realized mesh, and the realizer still tessellates at the D2 constants. So the
+    extent becomes resolution-free here and the surface EVALUATION follows in D5,
+    when the realizer takes its resolution as a parameter. The residual between
+    them is the chord defect of today's constants (0.0714 % on a 48-segment
+    circle) and it shrinks to zero as that parameter rises — which is exactly the
+    property this phase exists to buy."""
+    L = _curve.path_length(ev._geo_path_pieces(geo))
+    if L is not None:
+        return L
+    return sum(math.dist(a, b) for a, b in zip(pts, pts[1:])) if pts else 0.0
+
+
+def _meridian_exact(ev, prof, mer):
+    """The exact meridian read of a revolve profile: `(length, (rmin, rmax),
+    (zmin, zmax))`, or None when the profile is not a meridian this phase can
+    read exactly.
+
+    A revolve profile is a MERIDIAN when it lies in a half-plane bounded by the
+    Z axis. There the map Φ(x, y, z) = (hypot(x, y), z) is an ISOMETRY on the
+    curve, so the meridian's arc length IS the profile's own 3-D arc length, and
+    the radius `r` is the LINEAR functional `n̂·p` for the half-plane's radial
+    direction n̂ — which `curve.path_linear_range` ranges exactly over every
+    piece kind. Measured 2026-08-02: all 14 corpus meridian reads satisfy this.
+
+    n̂ comes from the piece ENDPOINTS (exact curve points, not samples): the one
+    furthest from the axis, over the list of every piece's START in piece order
+    followed by every piece's END in piece order, with the FIRST maximum winning
+    a tie. The order is normative — a tie must break the same way in both front
+    ends. The half-plane claim is then VERIFIED, not assumed: the perpendicular
+    functional's range must vanish and the radial range must stay
+    non-negative."""
+    got = ev._geo_path_pieces(prof)
+    rd = _curve.exact_read(got)
+    if rd is None:
+        return None
+    pieces, mat, _s = rd
+    ends = [mat.xform_point(_curve.piece_start(p)) for p in pieces]
+    ends += [mat.xform_point(_curve.piece_end(p)) for p in pieces]
+    far = max(ends, key=lambda p: math.hypot(p[0], p[1]))
+    rad = math.hypot(far[0], far[1])
+    if rad == 0.0:
+        return None                       # the whole profile sits ON the axis
+    n = (far[0] / rad, far[1] / rad, 0.0)
+    perp = (-n[1], n[0], 0.0)
+    off = _curve.path_linear_range(got, perp)
+    rng = _curve.path_linear_range(got, n)
+    zr = _curve.path_linear_range(got, (0.0, 0.0, 1.0))
+    if off is None or rng is None or zr is None:
+        return None
+    if max(abs(off[0]), abs(off[1])) > MERIDIAN_PLANARITY_REL * rad:
+        return None                       # not planar with the axis
+    if rng[0] < 0.0:
+        return None                       # the profile crosses the axis — Φ folds
+    return (_curve.path_length(got), rng, zr)
+
+
 def _profile_width(prof):
     if isinstance(prof, tuple) and prof and prof[0] == "segment":
         return _len(_sub(prof[2], prof[1]))
@@ -776,7 +852,9 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
     # _section_frames: profile +X = ref×t, profile +Y = t×u). chord = +X.
     frames = _section_frames(pts)
     seglen = [math.dist(a, b) for a, b in zip(pts, pts[1:])]
-    total = sum(seglen) or 1.0
+    total = sum(seglen) or 1.0            # the WALK total (`at_u` steps this)
+    # E_u is the DENOTATION — the rail's exact arc length (`exact_or_sampled_length`)
+    E_u = exact_or_sampled_length(ev, sweep.rail, pts) or total
     W = _profile_width(sweep.profile)
 
     def at_u(u):
@@ -805,7 +883,7 @@ def _sweep_ribbon(ev, sweep, facing="outward"):
     # re-enters. (v stays bounded: charting a closed *section* as a tube v-loop
     # is structural composition, a separate tier — see the charting ADR.)
     du = DOMAIN_PERIODIC if _closed_loop(pts) else DOMAIN_BOUNDED
-    return Chart(smp, total, W, metric=True, simply=True, domain_u=du)
+    return Chart(smp, E_u, W, metric=True, simply=True, domain_u=du)
 
 
 def _lerp_dir(a, b, f):
@@ -845,10 +923,14 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
         ri = prof_base.params.get("inner", ro * 0.5)
         radius = ri if facing == "inward" else ro
         facing_flip = -1.0 if facing == "inward" else 1.0
-        local = ev._geo_path_pts(G.Prim("disc", {"r": radius})) or []
+        sec_geo = G.Prim("disc", {"r": radius})
+        local = ev._geo_path_pts(sec_geo) or []
         sec = ([prof_mat.xform_point(p) for p in local]
                if not mat_is_identity(prof_mat) else local)
+        if not mat_is_identity(prof_mat):
+            sec_geo = G.Xf(prof_mat, sec_geo)
     else:
+        sec_geo = sweep.profile
         sec = ev._geo_path_pts(sweep.profile) or []
     if not _closed_loop(sec):
         return None
@@ -859,9 +941,14 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
 
     frames = _section_frames(rail)                  # (P, e_u, e_v) per rail point
     seglen = [math.dist(a, b) for a, b in zip(rail, rail[1:])]
-    total = sum(seglen) or 1.0
+    total = sum(seglen) or 1.0                      # the WALK totals — `rail_at`
     per = [math.dist(sec2d[i], sec2d[(i + 1) % n]) for i in range(n)]
-    perim = sum(per) or 1.0
+    perim = sum(per) or 1.0                         # and `sec_at` step these
+    # …while the EXTENTS are the exact curve's (spec §3.7.1). E_v on a circular
+    # section was the inscribed 48-gon's perimeter, 0.0714 % short of 2πr; every
+    # mounted seat's v divided by it.
+    E_u = exact_or_sampled_length(ev, sweep.rail, rail) or total
+    E_v = exact_or_sampled_length(ev, sec_geo, sec) or perim
 
     def rail_at(u):
         # bounds-clamp only — non-finite u is refused upstream (`_require_finite_uv`,
@@ -905,7 +992,7 @@ def _sweep_tube_chart(ev, sweep, facing="outward"):
         t_v = _norm(_add(_mul(eu, dx), _mul(ev_, dy)))  # around the tube
         return (o, nrm, t, t_v)
     du = DOMAIN_PERIODIC if _closed_loop(rail) else DOMAIN_BOUNDED
-    return Chart(smp, total, perim, metric=False,
+    return Chart(smp, E_u, E_v, metric=False,
                  domain_u=du, domain_v=DOMAIN_PERIODIC,
                  metric_reason="a swept tube is doubly-curved — use `spread`")
 
@@ -975,9 +1062,16 @@ def _revolve_shell(ev, rev, facing="outward"):
     ang = getattr(rev, "angle", TAU) or TAU
     rs = [m[0] for m in mer]
     rmin, rmax = min(rs), max(rs)
-    # meridian arc-length param table
+    # meridian arc-length param table — the WALK (`mer_at` steps this)
     seg = [math.dist(mer[i], mer[i + 1]) for i in range(len(mer) - 1)]
     total = sum(seg) or 1.0
+    # the EXTENTS are the exact meridian's: E_v its arc length, E_u the mean
+    # radius swept through `ang` (spec §3.7.1, `_meridian_exact`).
+    E_v = total
+    got_mer = _meridian_exact(ev, rev.profile, mer)
+    if got_mer is not None:
+        E_v = got_mer[0] or total
+        rmin, rmax = got_mer[1]
 
     def mer_at(v):
         # bounds-clamp only — non-finite v is refused upstream (`_require_finite_uv`,
@@ -1015,7 +1109,7 @@ def _revolve_shell(ev, rev, facing="outward"):
     # the axis) → a torus, doubly periodic.
     du = DOMAIN_PERIODIC if abs(ang - TAU) < 1e-6 else DOMAIN_BOUNDED
     dv = DOMAIN_PERIODIC if _closed_loop(mer) else DOMAIN_BOUNDED
-    return Chart(smp, ang * (rmin + rmax) / 2, total,
+    return Chart(smp, ang * (rmin + rmax) / 2, E_v,
                  metric=straight, domain_u=du, domain_v=dv,
                  metric_reason="a curved/slanted meridian develops non-rectangularly "
                                "— use `spread`")
@@ -1040,6 +1134,10 @@ def _loft_ribbon(ev, loft):
         return _uncharted("loft ribbon needs two open profiles")
 
     def samp(pts, u):
+        # the ribbon's INTERIOR evaluation stays on the sampled profiles: it has
+        # to land on the realized mesh, which the realizer still builds from
+        # those same samples. Only the EXTENT `la` moves to the exact curve
+        # (`exact_or_sampled_length`, and the note there on D5).
         s = ev._path_sample_at(pts, u)
         return s[0] if s else pts[0]
 
@@ -1051,7 +1149,8 @@ def _loft_ribbon(ev, loft):
         t_v = _norm(_sub(pb, pa))
         n = _norm(_cross(t_u, t_v))
         return (o, n, t_u, t_v)
-    la = sum(math.dist(a[i], a[i + 1]) for i in range(len(a) - 1))
+    # E_u is the first profile's EXACT arc length (spec §3.7.1)
+    la = exact_or_sampled_length(ev, loft.a, a)
     # a closed profile (both rings closed) makes u wrap around the band
     du = DOMAIN_PERIODIC if (_closed_loop(a) and _closed_loop(b)) else DOMAIN_BOUNDED
     return Chart(smp, la, 1.0, metric=False, domain_u=du,

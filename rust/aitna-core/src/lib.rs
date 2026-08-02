@@ -30,6 +30,8 @@ pub mod checker;
 #[cfg(feature = "serde")]
 pub mod compile;
 #[cfg(feature = "serde")]
+pub mod curve;
+#[cfg(feature = "serde")]
 pub mod eval;
 #[cfg(feature = "serde")]
 pub mod geo;

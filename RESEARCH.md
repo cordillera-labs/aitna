@@ -1441,3 +1441,41 @@ classifiers peel `normal`/`axis`/`up`/`right` to the base before they
 dispatch (`_mount_base_expr` / `mount_base_expr`).
 The LIVE gap: A target the peel cannot reach still reads `mount: null` — an
 `axis(segment(...))` call, a computed expression. That residue stays a gap.
+
+## A STRICT bracket test in a safeguarded Newton DESTROYS the converged iterate
+
+Found 2026-08-02, building the exact arc-length inversion for phase D3
+(`aitna/bpy/curve.py::piece_invert`, spec §3.7.1). The iteration is a textbook
+safeguarded Newton: keep a bracket `[lo, hi]`, take the Newton step, and fall
+back to a bisection step when the candidate leaves the bracket. It ran a FIXED
+count of steps with no early exit — the style this repo uses for a normative
+numerical law, so the result is a pure function of the source.
+
+The first version wrote the guard as `if not (lo < nt < hi): nt = (lo+hi)/2`.
+That is wrong, and it is wrong in the most misleading way: the iteration
+CONVERGES and then walks away from the answer.
+
+The mechanism. Once Newton reaches the root, `f` is exactly `0.0`, so the next
+candidate `nt = t - f/d` EQUALS `t`. But the bracket update ran first and set
+`lo = t` (or `hi = t`) on that same step. A strict test therefore rejects the
+converged candidate, bisection throws the iterate to the middle of a bracket
+that is still wide on one side, and the remaining fixed-count steps wander
+around the root without ever re-converging. Measured over the 107 cubic pieces
+the corpus evaluates: the worst relative residual was **2e-2** — from a routine
+that reached **1e-16** at step 4 and then lost it. The convergence profile is
+the tell: the residual halved per step (bisection) instead of squaring
+(Newton), which reads as "Newton is not engaging" and sends you hunting in the
+derivative, the quadrature and the bracket direction — everywhere except the
+comparison operator.
+
+The fix is one character class: `if not (lo <= nt <= hi)`. Non-strict still
+guarantees the candidate stays inside the bracket, which is the safeguard's
+only job, and it makes the converged point a FIXED POINT of the iteration — so
+running out the remaining steps costs nothing and no early exit is needed. A
+NaN candidate still fails the test in both spellings and falls to bisection.
+
+The general rule: when a fixed-count iteration has no early exit, its fixed
+point must be STABLE under the update. A guard that treats "did not move" as
+"failed to move" turns convergence into divergence, and it only shows up on
+the inputs that converge FAST — the easy cases, which is why a smoke test on
+one curve passes.

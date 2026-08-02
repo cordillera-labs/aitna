@@ -428,6 +428,175 @@ p @ lo..hi : Path             surf @ (a..b, c..d) : Surface   (range → same-so
 ```
 On a non-`Framed`/non-oriented source `@ coord` yields `Point`.
 
+### 3.7.1 Exact curve arithmetic (arc length, `@ t`, extremes)
+
+A `Path` value MEANS its exact PIECES, not a sampled polyline (DECISIONS.md,
+"The language denotes the EXACT curve — sampling is a realizer act"). Every
+denotation that reads a length, an arc-length fraction, or an extent of a path
+reads it from the pieces by the rules below. This section is normative to the
+ARITHMETIC ORDER: two front ends must agree bit-for-bit, so the order of
+operations is part of the law, not an implementation choice.
+Implementations: `aitna/bpy/curve.py`, `rust/aitna-core/src/curve.rs`.
+
+**The four kinds and their parameters.** Each piece takes its own natural
+parameter `t ∈ [0, 1]`.
+
+| kind | `p(t)` | `p′(t)` |
+|---|---|---|
+| `Line` | `a + (b − a)·t` | `b − a` |
+| `Arc` | `c + radius·(cos θ·û + sin θ·v̂)`, `θ = a0 + (a1 − a0)·t` | `radius·(a1 − a0)·(−sin θ·û + cos θ·v̂)` |
+| `QuadBez` | `(1−t)²·p0 + 2(1−t)t·p1 + t²·p2` | `2·(A + B·t)`, `A = p1 − p0`, `B = p2 − 2·p1 + p0` |
+| `Cubic` | `c0 + c1·t + c2·t² + c3·t³` (power basis) | `c1 + 2·c2·t + 3·c3·t²` |
+
+`û` and `v̂` are ORTHONORMAL — every constructor mints `û = +X`, `v̂ = +Y`.
+`Line`, `QuadBez` and `Cubic` PIN their endpoints: at `t = 0.0` and `t = 1.0`
+they return the stored point (`a`/`b`, `p0`/`p2`, `c0`/`end`), not the rounding
+of their own polynomial there. `Arc` evaluates its formula at every `t`.
+
+**Norms.** `|v|` is `math.hypot(v₀, v₁, v₂)` — CPython's correctly-rounded
+`vector_norm`, mirrored by `vecnorm::vector_norm`. The one exception is the
+TANGENT normalization, which keeps `pathmath.sample_polyline`'s older spelling
+`sqrt(sum(cᵢ²))` with a zero norm falling back to `1.0`; the two differ in the
+last ULP and this site is already pinned.
+
+**Arc length of one piece.** `L(pc) ≜ F(pc, 1.0)`, where `F` is the partial
+length below — defined this way so the whole and the partial cannot disagree at
+the upper end.
+
+- `Line`: `F = math.dist(a, b) · t`.
+- `Arc`: `F = radius · |a1 − a0| · t` (the speed is constant because `û ⟂ v̂`).
+- `QuadBez`: the closed form. With `a = B·B`, `b = A·B`, `S(τ) = |A + B·τ|` and
+  `Δ = |A × B|²`:
+
+  ```
+  F(T) = [ (a·τ + b)·S(τ)/a + (Δ/(a·√a))·asinh((a·τ + b)/√Δ) ]  from τ = 0 to T
+  ```
+
+  evaluated as `hi − lo` with `hi` the `τ = T` bracket and `lo` the `τ = 0` one,
+  and `√Δ` computed as `|A × B|` (never as `sqrt(a·c − b²)`, which cancels).
+  Two degeneracies take EXACT componentwise-zero predicates, never an epsilon:
+
+  - `B = (0,0,0)` — the controls are equally spaced on a line, the speed `2·|A|`
+    is constant: `F(T) = 2·|A|·T`.
+  - `A × B = (0,0,0)` with `B ≠ 0` — the controls are collinear, the curve lies
+    ON a line, and `S(τ) = √a·|τ − τ*|` with `τ* = −b/a`. Writing
+    `s₀ = √a·|0 − τ*|` and `s₁ = √a·|T − τ*|`: `F(T) = (s₀² + s₁²)/√a` when
+    `0 < τ* < T` (a cusp inside the interval, where the two halves add), and
+    `F(T) = s₀ + s₁` otherwise.
+
+- `Cubic`: no closed form. COMPOSITE GAUSS-LEGENDRE, 5 nodes per panel over
+  `K = 24` equal panels of `[0, T]`, no early exit and no adaptive refinement.
+  Panel `j ∈ [0, K)` has half-width `h = T/(2·K)` and centre
+  `m_j = T·(2j+1)/(2·K)`; the term at node `ξ_i` with weight `w_i` is
+  `h · w_i · |p′(m_j + h·ξ_i)|`. The `5·K` terms are summed in PANEL-MAJOR,
+  node order by a compensated sum (`sum()` in Python 3.12+,
+  `pathmath::neumaier_sum` in Rust).
+
+  The 5-node rule on `[−1, 1]` is DERIVED, never transcribed — every constant is
+  a closed form over integer literals and `sqrt`, and IEEE-754 `sqrt` is
+  correctly rounded, so both front ends compute bit-identical values:
+
+  ```
+  inner  = sqrt(5 − 2·sqrt(10/7)) / 3      w_inner = (322 + 13·sqrt(70)) / 900
+  outer  = sqrt(5 + 2·sqrt(10/7)) / 3      w_outer = (322 − 13·sqrt(70)) / 900
+                                            w_mid   = 128 / 225
+  nodes   = (−outer, −inner, 0, +inner, +outer)
+  weights = (w_outer, w_inner, w_mid, w_inner, w_outer)
+  ```
+
+  `K = 24` is measured, not guessed. Over the 107 distinct cubic pieces the
+  corpus evaluates, against the same rule at 1024 panels, the worst RELATIVE
+  error is 3.5e-12. The sweep: `K = 8` → 2.2e-8, `12` → 2.9e-10, `16` → 5.2e-11,
+  `24` → 3.5e-12, `32` → 2.4e-13.
+
+**Arc-length inversion inside one piece.** Given `s ∈ [0, L]`, the parameter `t`
+with `F(pc, t) = s`. `Line` and `Arc` travel at constant speed, so `t = s/L`
+exactly. `QuadBez` and `Cubic` use SAFEGUARDED NEWTON:
+
+```
+lo, hi ← 0.0, 1.0 ;  t ← s/L
+repeat NEWTON_STEPS = 8 times, with no early exit:
+    f  ← F(pc, t) − s
+    if f > 0 then hi ← t else lo ← t
+    d  ← |p′(t)|
+    nt ← t − f/d          if d > 0, else (lo + hi)/2
+    if not (lo ≤ nt ≤ hi) then nt ← (lo + hi)/2
+    t  ← nt
+```
+
+The bracket test is NON-STRICT and that is load-bearing. Once Newton converges
+`f` is exactly 0, so the next candidate EQUALS the current `t`, which the bracket
+update has just made an endpoint; a strict test rejects it and bisects away from
+the answer, and the remaining fixed-count steps wander. Non-strict makes the
+converged point a fixed point of the iteration, so running out the step count
+costs nothing. A NaN candidate still fails the test and bisects. Measured over
+the same 107 cubics: the residual reaches the quadrature floor by 6 steps and
+does not move after it.
+
+**The carried transform.** Pieces are LOCAL to the value; the transform above
+them stays an `Xf` wrapper, and the reader composes it
+(`_geo_path_pieces` / `geo_path_pieces` return `(pieces, mat)`). One rule
+governs the composition: **arc length is a similarity invariant up to the scale
+factor.** A similarity multiplies every length by exactly `s` and leaves every
+arc-length FRACTION unchanged, so `@ t` inverts in the piece's own frame and only
+the resulting point and tangent go through the matrix. `s = |M·x̂|`, the same
+spelling `Chart.transformed` uses, so an extent read here and an extent scaled
+there compose consistently. A reflection IS a similarity — `mirror` keeps an arc
+an arc.
+
+`mat` is a similarity when its three linear COLUMNS are equal in norm and
+pairwise orthogonal to a relative tolerance of `1e-9`. This is a classification
+of a float matrix, so it cannot be tolerance-free; the constant is normative.
+
+**When the exact read is REFUSED.** Two structural cases, and in both the
+consumer keeps the sampled-polyline answer that was already shipping — a refusal
+is never a diagnostic:
+
+1. the value carries no pieces (today only the `sweep … along <rim>` rail bake,
+   `evaluator.py::_call_sweep`, which bakes world points);
+2. a CURVED piece under a NON-similarity matrix. A non-uniform scale takes an
+   `Arc` to an ELLIPSE and no piece kind holds one. A piece list of `Line`s only
+   is closed under every affine map and passes, measured between its transformed
+   endpoints.
+
+Measured 2026-08-02 over 294 corpus files and 458 spine reads: every denotation
+consumer — `@ t`, the chart extents, the joint axis, the mount basis — sees an
+identity or a similarity, never a non-uniform scale or a shear. The single
+non-uniform site in the corpus is the taught ellipse-rail idiom
+(`circle(r) |> scale((1, k, 1))`, cheatsheet "Paths"), and it reaches case 1
+first: `_call_sweep` bakes that rail, so no piece survives to be misread.
+
+**`@ t` over a whole piece list.** Structurally `pathmath.sample_polyline` with
+pieces where it had segments. Per-piece lengths in the READ frame; the total is
+their sum in piece order. The path is CLOSED when the first piece's start and the
+last piece's end are within `1e-9` — the same predicate `sample_polyline` uses,
+and taken on the TRANSFORMED (read-frame) endpoints as it is there, because
+`1e-9` is an absolute distance and a scaled path must not pick a different
+branch than the sampled path it replaces. A
+closed path WRAPS `t` (`t mod 1`), an open one CLAMPS it to `[0, 1]`. The walk
+takes the FIRST piece whose accumulated length reaches `t·total`, inverts the
+remaining local length inside it, and returns
+`(mat·p(t), unit(M·p′(t)))` — the tangent by the TRUE VECTOR law (§3.2.1), since
+a path tangent is a displacement direction. A zero tangent reports `(0, 0, 1)`,
+matching `sample_polyline`.
+
+**Extremes of a linear functional.** Every EXTENT this reads is the range of some
+`f(p) = n·p` over the curve: a revolve meridian's radius takes `n` = the
+profile half-plane's radial direction, its height takes `n = ẑ`. The functional
+pulls back through the carried transform by the TRANSPOSE of the linear part
+(`n·(M·p + τ) = (Mᵀ·n)·p + n·τ`) — not by the covector law, which carries the
+inverse and the `1/det`. In the piece's own frame `f ∘ p` is then a trigonometric
+polynomial (`Arc`) or a polynomial of degree ≤ 3, so its stationary points are
+closed-form roots and the range is exact:
+
+- `Line`: the two endpoints.
+- `Arc`: `f(θ) = n·c + radius·((n·û)·cos θ + (n·v̂)·sin θ)`, stationary at
+  `θ = φ` and `θ = φ + π` with `φ = atan2(radius·(n·v̂), radius·(n·û))`; take
+  those that map into `(0, 1)`, plus the endpoints.
+- `QuadBez`: `f′` is linear, one root.
+- `Cubic`: `f′` is quadratic, up to two roots, taken through the
+  cancellation-stable pair `q = −½(b + sign(b)·√disc)`, roots `q/a` and `c/q`.
+
 ### 3.8 Surface placement (`@` charts, `on`-mounting, `gap`/`spread` regimes)
 
 A `Surface` is a **2-parameter placement domain** — the codimension-1 sibling of the

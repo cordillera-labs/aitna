@@ -497,9 +497,11 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             pts = env._geo_path_pts(base)
             if not pts or len(pts) < 2:
                 return None, None
-            plen = sum((((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2) ** 0.5)
-                       for a, b in zip(pts, pts[1:]))
-            s = env._path_sample_at(pts, val)
+            # the mount basis carries the rail's LENGTH on its tangent, so both
+            # come from the exact curve (spec §3.7.1) — the sampled polyline
+            # under-measured every curved rail by its chord defect.
+            plen = env._path_length(base, pts)
+            s = env._path_at(base, pts, val)
             if not s or plen <= 1e-12:
                 return None, None
             tan = tuple(float(c) for c in s[1])

@@ -23,6 +23,7 @@ use serde_json::{json, Value};
 
 use crate::ast::{Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::chart;
+use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
 use crate::mat4::Mat4;
 use crate::relief::{self, MarkGeom};
@@ -968,7 +969,12 @@ impl<'a> Env<'a> {
                 if let Some(pts) = chart::geo_path_pts(g) {
                     if !pts.is_empty() {
                         if let Val::Num(t) = self.eval(coord)? {
-                            if let Some((p, tan)) = crate::pathmath::sample_polyline(&pts, t) {
+                            // the exact `@ t` (spec §3.7.1), with the sampled
+                            // polyline as the fallback (`Env::_path_at`).
+                            let exact = curve::path_sample_at(chart::geo_path_pieces(g), t);
+                            if let Some((p, tan)) =
+                                exact.or_else(|| crate::pathmath::sample_polyline(&pts, t))
+                            {
                                 return Ok(make_frame_val(p, tan));
                             }
                         }

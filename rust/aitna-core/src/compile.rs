@@ -19,7 +19,8 @@ use serde_json::{json, Map, Value};
 
 use crate::ast::{Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::chart;
-use crate::geo::Geo;
+use crate::curve;
+use crate::geo::{Geo, Piece};
 use crate::geom::Aabb;
 use crate::ir::{ChannelRec, EdgeRec, InstanceNode, JointNode, SourceRef};
 use crate::mat4::{DirLaw, Mat4};
@@ -743,17 +744,25 @@ impl<'a> Classifier<'a> {
                 if pts.len() < 2 {
                     return (None, None);
                 }
-                // `sum(((b0-a0)**2 + (b1-a1)**2 + (b2-a2)**2) ** 0.5 for a, b in
-                // zip(pts, pts[1:]))` — the OUTER sum is builtin (compensated), each
-                // term an explicit naive chain then `sqrt`.
-                let plen = crate::pathmath::neumaier_sum(pts.windows(2).map(|w| {
-                    let (a, b) = (w[0], w[1]);
-                    ((b[0] - a[0]) * (b[0] - a[0])
-                        + (b[1] - a[1]) * (b[1] - a[1])
-                        + (b[2] - a[2]) * (b[2] - a[2]))
-                        .sqrt()
-                }));
-                let Some((_, tan)) = crate::pathmath::sample_polyline(&pts, t) else {
+                // the mount basis carries the rail's LENGTH on its tangent, so
+                // both come from the exact curve (spec §3.7.1) — the sampled
+                // polyline under-measured every curved rail by its chord
+                // defect. `sum(...)` fallback is the pre-D3 answer: the
+                // OUTER sum is builtin (compensated), each term an explicit
+                // naive chain then `sqrt`.
+                let exact = chart::geo_path_pieces(&geo);
+                let plen = curve::path_length(exact.clone()).unwrap_or_else(|| {
+                    crate::pathmath::neumaier_sum(pts.windows(2).map(|w| {
+                        let (a, b) = (w[0], w[1]);
+                        ((b[0] - a[0]) * (b[0] - a[0])
+                            + (b[1] - a[1]) * (b[1] - a[1])
+                            + (b[2] - a[2]) * (b[2] - a[2]))
+                            .sqrt()
+                    }))
+                });
+                let Some((_, tan)) = curve::path_sample_at(exact, t)
+                    .or_else(|| crate::pathmath::sample_polyline(&pts, t))
+                else {
                     return (None, None);
                 };
                 if plen <= 1e-12 {
@@ -3001,7 +3010,15 @@ struct JointRow<'a> {
 enum JointTarget {
     Anchor(AnchorGeom),
     Segment { a: [f64; 3], b: [f64; 3] },
-    Path(Vec<[f64; 3]>),
+    /// A generic geo rail. `exact` is the value's exact curve pieces + carried
+    /// transform (spec §3.7.1, `chart::geo_path_pieces`) when the value has
+    /// one — `None` for the synthetic `arc()` special case below, which
+    /// leaves this to the `pts` polyline fallback. The chord/length/`@ t`
+    /// readers all try `exact` first.
+    Path {
+        pts: Vec<[f64; 3]>,
+        exact: Option<(Vec<Piece>, Mat4)>,
+    },
 }
 
 /// `_pose_anchor`'s transport step (`evaluator.py:4606`, `env._apply_mat(val,
@@ -3022,10 +3039,13 @@ fn pose_joint_target(m: Option<&Mat4>, t: JointTarget) -> JointTarget {
             b: m.xform_point(b),
         },
         // `_apply_mat` on a Geo wraps it in `Xf(mat, geo)`; `_geo_path_pts` then
-        // reads the spine back through that same matrix, point by point.
-        JointTarget::Path(pts) => {
-            JointTarget::Path(pts.into_iter().map(|p| m.xform_point(p)).collect())
-        }
+        // reads the spine back through that same matrix, point by point — and
+        // `exact`'s carried matrix gets the SAME outer wrap, so a later exact
+        // read composes it exactly like `geo_path_pieces` does for an `Xf`.
+        JointTarget::Path { pts, exact } => JointTarget::Path {
+            pts: pts.into_iter().map(|p| m.xform_point(p)).collect(),
+            exact: exact.map(|(pieces, mat)| (pieces, m.matmul(&mat))),
+        },
     }
 }
 
@@ -3090,8 +3110,12 @@ fn parg(
 /// The 1-D spine of a path constructor, in world coords — the joint-relevant
 /// slice of `_geo_path_pts` + `_call_arc` (`evaluator.py:1417`/`1524`). Only the
 /// forms a static joint target uses (arc, segment) are handled; other path geo
-/// (sweeps, prim rims) is deferred.
-fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<Vec<[f64; 3]>, String> {
+/// (sweeps, prim rims) is deferred. `exact` mints the SAME `Piece::Arc` the
+/// reference `_call_arc` builds (`G.Arc(c, r, a0, a1)`, u=+X/v=+Y — geo.py's
+/// defaults), so an `arc(...)` joint target reads exactly (spec §3.7.1) rather
+/// than falling to the `ARC_STEPS` polyline.
+#[allow(clippy::type_complexity)]
+fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<(Vec<[f64; 3]>, Option<(Vec<Piece>, Mat4)>), String> {
     match call_head_name(expr) {
         Some("arc") => {
             let ExprKind::Call { pos, named, .. } = &expr.kind else {
@@ -3107,13 +3131,24 @@ fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<Vec<[f64; 3]>, String> {
                 let ang = a0 + (a1 - a0) * (i as f64) / (steps as f64);
                 pts.push([c[0] + r * ang.cos(), c[1] + r * ang.sin(), c[2]]);
             }
-            Ok(pts)
+            let exact = Some((
+                vec![Piece::Arc {
+                    center: c,
+                    radius: r,
+                    a0,
+                    a1,
+                    u: [1.0, 0.0, 0.0],
+                    v: [0.0, 1.0, 0.0],
+                }],
+                Mat4::IDENT,
+            ));
+            Ok((pts, exact))
         }
         Some("segment") => {
             let ExprKind::Call { pos, .. } = &expr.kind else {
                 unreachable!()
             };
-            Ok(vec![eval_v3(&pos[0], env)?, eval_v3(&pos[1], env)?])
+            Ok((vec![eval_v3(&pos[0], env)?, eval_v3(&pos[1], env)?], None))
         }
         _ => Err(format!("path spine unsupported for {:?}", call_head_name(expr))),
     }
@@ -3199,7 +3234,10 @@ fn eval_joint_target<'a>(
             }
             Err("segment(): needs 2 points".into())
         }
-        Some("arc") => Ok(JointTarget::Path(eval_path_pts(e, env)?)),
+        Some("arc") => {
+            let (pts, exact) = eval_path_pts(e, env)?;
+            Ok(JointTarget::Path { pts, exact })
+        }
         _ => match eval_anchor(e, env) {
             Ok(a) => Ok(JointTarget::Anchor(a)),
             // GENERIC GEO RAIL. The reference does not head-match at all here —
@@ -3211,9 +3249,14 @@ fn eval_joint_target<'a>(
             // take any Geo with a 1-D spine — `geo_path_pts` peels `Xf`/`Bevel`
             // and transforms the points, so this covers `circle`/`rect`/
             // `polyline`/`catmull`/a swept rail/a prim rim, piped or not.
+            // `exact` rides alongside — the twin `geo_path_pieces` read, for
+            // an exact chord/length/`@ t` (spec §3.7.1).
             Err(anchor_err) => match env.eval(e) {
                 Ok(Val::Geo(g)) => match chart::geo_path_pts(&g) {
-                    Some(pts) if !pts.is_empty() => Ok(JointTarget::Path(pts)),
+                    Some(pts) if !pts.is_empty() => {
+                        let exact = chart::geo_path_pieces(&g);
+                        Ok(JointTarget::Path { pts, exact })
+                    }
                     _ => Err(anchor_err),
                 },
                 _ => Err(anchor_err),
@@ -3514,11 +3557,21 @@ fn eval_direct_joints<'a>(
                         pivot = mid3(a, b);
                         axis = chord3(a, b);
                     }
-                    JointTarget::Path(pts) => {
-                        if pts.len() >= 2 {
-                            let last = pts[pts.len() - 1];
-                            pivot = mid3(pts[0], last);
-                            axis = chord3(pts[0], last);
+                    JointTarget::Path { pts, exact } => {
+                        // The CHORD of a generic geo rail: first point to
+                        // last, read from the exact curve's endpoints where
+                        // the value carries pieces (spec §3.7.1,
+                        // `curve::path_chord` — the twin of
+                        // `evaluator.py::_eval_direct_joints`'s
+                        // `pts[0]`/`pts[-1]`). Which cases DEGENERATE is
+                        // unchanged by construction: a CLOSED curve's chord
+                        // stays exactly zero, and an open curve's sampled
+                        // endpoints already sat ON the curve.
+                        let chord = curve::path_chord(exact)
+                            .or_else(|| (pts.len() >= 2).then(|| (pts[0], pts[pts.len() - 1])));
+                        if let Some((a, b)) = chord {
+                            pivot = mid3(a, b);
+                            axis = chord3(a, b);
                         }
                     }
                 }
@@ -3556,16 +3609,21 @@ fn eval_direct_joints<'a>(
         // travel: sample the path spine (distance-typed → arc-length fraction).
         let mut path: Option<Vec<[f64; 3]>> = None;
         if travel && to.is_some() {
-            if let Ok(JointTarget::Path(pts)) = eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
-                .map(|t| pose_joint_target(pose_mat.as_ref(), t))
+            if let Ok(JointTarget::Path { pts, exact }) =
+                eval_joint_target(to.as_ref().unwrap(), env, &dm, ports)
+                    .map(|t| pose_joint_target(pose_mat.as_ref(), t))
             {
                 if dof_units == Some("absolute") {
-                    let plen = poly_len(&pts);
+                    // units → arc-length fraction, over the EXACT curve (spec
+                    // §3.7.1); the polyline underestimates every curved rail.
+                    let plen = curve::path_length(exact.clone()).unwrap_or_else(|| poly_len(&pts));
                     if plen > 1e-12 {
                         dof_value /= plen;
                     }
                 }
-                if let Some((p, a)) = crate::pathmath::sample_polyline(&pts, dof_value) {
+                let sample = curve::path_sample_at(exact, dof_value)
+                    .or_else(|| crate::pathmath::sample_polyline(&pts, dof_value));
+                if let Some((p, a)) = sample {
                     pivot = p;
                     axis = a;
                 }
@@ -7576,6 +7634,15 @@ mod tests {
     /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source (`spin hub
     /// to:(rail @ 0.37)`); the post-freeze spelling below came from the migration
     /// codemod (the retired `apply_codemod`).
+    ///
+    /// RE-MINTED 2026-08-02 (resolution-invariant denotation, phase D3, spec
+    /// §3.7.1): `rail` is a `Path` value, so its length and its `@ t` sample
+    /// now come from the EXACT `Arc` piece rather than the `ARC_STEPS`-segment
+    /// polyline. Old value `(-7.091452382654757, -0.28111286328575474, 0.0)`
+    /// (the compensated polyline sum) → new value
+    /// `(-7.066263325296099, -0.7504389499321794, -0.0)` (the exact arc
+    /// length/tangent), reproduced by `aitna.ir.compile_ir` on the same
+    /// source.
     #[cfg(feature = "serde")]
     #[test]
     fn path_sample_mount_basis_sums_the_rail_compensated() {
@@ -7615,8 +7682,8 @@ mod tests {
                 bu[1].as_f64().unwrap(),
                 bu[2].as_f64().unwrap(),
             ),
-            (-7.091452382654757, -0.28111286328575474, 0.0),
-            "basis_u = unit tangent × the COMPENSATED polyline length"
+            (-7.066263325296099, -0.7504389499321794, -0.0),
+            "basis_u = unit tangent × the EXACT arc length (spec §3.7.1)"
         );
     }
 

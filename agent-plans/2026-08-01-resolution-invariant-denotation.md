@@ -1,6 +1,6 @@
 # Resolution-invariant denotation — exact curves in the value layer, sampling in the realizer
 
-**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1 and D2 DONE, D3–D6 pending, riders (§E) open. Spawned 2026-08-01 by Alex's
+**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2 and D3 DONE (D3 pending the owner's golden review), D4–D6 pending. Riders 2 and 6 ANSWERED in D3; 1, 3, 4, 5 open. Spawned 2026-08-01 by Alex's
 redirect on the depth law's tier 2: *tessellation resolution is to become a
 configurable render parameter* (previews vs final renders, per-backend styles).
 A configurable resolution is only sound if the DENOTATION — values, charts,
@@ -25,7 +25,7 @@ because `sem.rs` carries an independent transcription.
 
 | source | constant | denotation-coupled consumers |
 |---|---|---|
-| `circle` (`evaluator.py:939`) | seg = 48 | `@ t` frames; joint axis chord (`:5200` — degenerates to a ZERO chord on a closed circle); travel `JointNode.path` — the 49 samples ride the WIRE verbatim (`ir.py:1101`); mount basis (`ir.py:486`, `compile.rs:740`); tube chart `E_v` = inscribed 48-gon perimeter ≈ 0.9986·2πr (`chart.py:863`), which feeds `_axis_positions` → every mounted seat's v; `contains` / W-LAYOUT |
+| `circle` (`evaluator.py:939`) | seg = 48 | `@ t` frames; joint axis chord (`:5200` — degenerates to a ZERO chord on a closed circle); travel `JointNode.path` — the 49 samples ride the WIRE verbatim (`ir.py:1101`); mount basis (`ir.py:486`, `compile.rs:740`); tube chart `E_v` = inscribed 48-gon perimeter = 0.9992862·2πr (`chart.py:863`), which feeds `_axis_positions` → every mounted seat's v; `contains` / W-LAYOUT |
 | `_prim_rim` (`evaluator.py:1594`) | disc 48 / ngon exact / quad exact | same set. ngon/quad rims are already exact polylines. |
 | `catmull` (`pathmath.py:10`) | spp = 10 | all of the above via `G.Path`; I-TRAVEL-SEG (`checker.py:2844`) |
 | `arc` value (`evaluator.py:1685`) | steps = 24 | all of the above |
@@ -129,10 +129,38 @@ coincidence test — is closed-form reachable.
    ONE HOLE, deliberate: the `sweep … along <rim>` rail rebuild
    (`evaluator.py::_call_sweep`, `eval.rs`) makes a `Path` from world-baked rim
    points and mints NO pieces, because baking is exactly what §E.6 defers.
-3. **Exact extents and `@ t`** for the closed-form curves; the catmull
-   quadrature with its normative constants. EVERY chart-extent byte in the
-   corpus moves (the 48-gon ≈ 0.9986 factor) — this is the thread's main
-   golden review, and it should land as ONE reviewed regold, not a trickle.
+3. **DONE (pending the owner's golden review).** **Exact extents and `@ t`.**
+   The arithmetic is `spec/aitna_operational_semantics.md` §3.7.1 "Exact curve
+   arithmetic" — normative down to the arithmetic order — implemented by
+   `aitna/bpy/curve.py` and `rust/aitna-core/src/curve.rs`. Closed forms for
+   `Line` / `Arc` / `QuadBez` (with two exact componentwise-zero degenerate
+   branches); composite Gauss-Legendre for `Cubic`, 5 nodes per panel over
+   `K = 24` panels, the nodes DERIVED from integer literals and `sqrt` rather
+   than transcribed; a fixed 8-step safeguarded Newton for the inversion.
+   Rider §E.2 is answered with measured bounds (below).
+
+   Consumers moved: the chart EXTENTS (`_sweep_tube_chart` `E_u`/`E_v`,
+   `_sweep_ribbon` `E_u`, `_revolve_shell` `E_v` + `rmin`/`rmax`,
+   `_revolve_end_cap` both, `_loft_ribbon` `E_u`), `@ t` (`_ev_At`,
+   `_sweep_end_cap`, the travel joint's pose and its distance-typed `plen`), the
+   joint-axis chord, and the mount basis `plen`/tangent.
+
+   **The line this phase draws.** An EXTENT is the denotation and goes exact; a
+   chart's INTERIOR sampler (`rail_at`, `sec_at`, `mer_at`, the loft ribbon's
+   `samp`) keeps walking the sampled polyline, because it has to land on the
+   realized mesh and the realizer still tessellates at the D2 constants. The
+   residual between the two is the chord defect of those constants (0.0714 % on
+   a 48-segment circle) and it goes to zero as D5's resolution parameter rises —
+   which is the property the thread exists to buy. Carried in TECH_DEBT with D5
+   as its exit.
+
+   Corpus fallout (294 files, before/after IR wire): 14 files, 21 field paths,
+   **zero structural or non-numeric changes**. Four classes and nothing else —
+   travel `axis`/`pivot` (the `@ t` tangent, now the true tangent instead of the
+   containing chord; max 0.057 absolute on a unit vector), seat pose matrices
+   (the extent shift; max 6.4e-5 relative), the mount basis (1.9e-16 relative),
+   and one distance-typed travel `rest` (1.8e-4 relative). `rigmath_golden.json`
+   did NOT move — the rig pose contract is unchanged.
 4. **The wire**: travel `path`, mount basis. Wire-format change; golden
    review; reader compatibility per the MAJOR.minor rules.
 5. **The knob**: realizer resolution parameter, quality profiles, transpiler
@@ -148,23 +176,55 @@ before it, if it stays silent on extents.
 
 1. Golden fallout strategy for phase 3: one big reviewed regold vs staging
    exact-extents behind the wire minor bump.
-2. The catmull quadrature's node count and Newton iteration count (normative;
-   propose with measured error bounds, same style as tier 2's N = 64).
+2. **ANSWERED in D3, filed in spec §3.7.1.** Composite Gauss-Legendre, 5 nodes
+   per panel, `K = 24` panels per cubic piece, no early exit; 8 safeguarded-Newton
+   steps for the inversion. Measured over the 107 distinct cubic pieces the
+   corpus evaluates, against the same rule at 1024 panels: worst RELATIVE error
+   3.5e-12. The sweep — `K = 8`: 2.2e-8, `12`: 2.9e-10, `16`: 5.2e-11, `24`:
+   3.5e-12, `32`: 2.4e-13 — is in the spec. The inversion residual reaches the
+   quadrature floor by 6 steps and does not move after, so 8 carries two steps of
+   margin. The 5-node constants are DERIVED from integer literals and `sqrt`,
+   never transcribed, so the two front ends cannot drift on a pasted digit — a
+   choice worth keeping for any future quadrature.
 3. Whether `JointNode.path`'s wire form is the piece list or piece list plus a
    DECLARED sample count for dumb readers.
 4. `_HOST_SEG`'s sagitta sink: exact-surface seat vs declared-facet seat for
    marks — the mark analogue of the depth-law question.
 5. I-TRAVEL-SEG's `sharp_thresh` vertex exclusion has no continuous-curve
    analogue — the lint needs a curve-native reformulation in phase 2.
-6. **An `Arc` under a non-uniform scale is an ELLIPSE, and no piece kind holds
-   one.** D2 stores pieces LOCAL to the value and leaves the transform in its
-   `Xf` wrapper, so the question does not arise while nothing reads pieces. The
-   first consumer that composes the carried matrix must answer it. Three routes
-   are open, and the choice is not obvious: (a) add an `Ellipse` kind (an arc
-   with two radii — closed under affine maps, and its arc length then needs the
-   quadrature of rider 2 anyway); (b) keep the piece list local and make every
-   consumer read in the piece's own frame, pushing the matrix through the
-   consumer's own math; (c) refuse a non-uniform scale on a path-valued
-   transform. The corpus has no measurement yet — take one with the first
-   consumer, because the answer changes which of `E_v`, `@ t` and the seating
-   descriptor can stay closed-form.
+6. **ANSWERED in D3 — (b) for the general case, (c) narrowly for the residue.**
+   An `Arc` under a non-uniform scale is an ELLIPSE and no piece kind holds one.
+
+   **The measurement** (2026-08-02, 294 corpus files, 458 spine reads, taken by
+   instrumenting `_geo_path_pts` and classifying the matrix
+   `_geo_path_pieces` carries): 272 identity, 183 similarity, **1 non-uniform,
+   0 shear**. Every DENOTATION consumer — `@ t`, `_sweep_tube_chart`,
+   `_meridian_pts`, `_loft_ribbon`, `_sweep_end_cap`, the joint axis, the mount
+   basis — reads identity or similarity ONLY. The single non-uniform site is
+   `hanging_chain.aitna`'s oval link, `circle(r) |> scale((1, k, 1))` — the
+   ellipse-rail idiom the cheatsheet TEACHES (line 127), and it reaches
+   `_call_sweep`'s rail bake, which mints no pieces, so no piece survives to be
+   misread. That last fact is why (c)-as-REFUSAL was never available: refusing a
+   non-uniform scale on a path-valued transform would break a documented idiom.
+
+   **What landed.** Route (b) as the general law, and cheaply: arc length is a
+   SIMILARITY INVARIANT up to the scale factor `s`, so every arc-length fraction
+   is invariant and `@ t` inverts in the piece's own frame with only the point
+   and tangent going through the matrix. A reflection is a similarity, so
+   `mirror` needs no special case. Route (c) covers only the residue: a CURVED
+   piece under a NON-similarity refuses the exact read and the consumer keeps its
+   sampled answer (`curve.exact_read`, spec §3.7.1). A refusal is never a
+   diagnostic. An all-`Line` piece list passes under any affine map, measured
+   between its transformed endpoints.
+
+   **For whoever needs (a) later** — and the ellipse-rail idiom means somebody
+   will, the moment a tube chart on one wants a true extent: it costs ONE field
+   change, not a new kind. `Arc`'s stored form is already
+   `p(t) = c + radius·(cos θ·u + sin θ·v)`. Drop the shared `radius` and let `u`
+   and `v` be arbitrary CONJUGATE SEMI-DIAMETERS and the same formula is exactly
+   the affine image of a circle — `M` maps `(c, u, v)` to `(M·c + τ, M·u, M·v)`,
+   closed under every affine map, with the circle recovered as `|u| = |v|`,
+   `u·v = 0`. `Line`, `QuadBez` and `Cubic` are polynomials and already closed;
+   `Arc` is the only kind that is not. Its arc length then needs the Gauss-
+   Legendre machinery rider 2 built anyway, and the closed form stays available
+   on the `|u| = |v| ⟂` special case so nothing regresses.

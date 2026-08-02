@@ -1656,8 +1656,9 @@ ring wherever the value layer looks (`@ t`, chart extents, `spread` spacing,
 `JointNode.path` on the wire) — so a resolution knob would be a semantics knob.
 
 **What this accepts.** One corpus-wide golden review when extents move to
-closed forms (today's `E_v` is an inscribed-polygon perimeter, ≈0.14% short of
-2πr on a circle). A wire-format change for travel paths and mount bases. And
+closed forms (today's `E_v` is an inscribed-polygon perimeter; a 48-segment
+circle's is 0.0714 % short of 2πr — `sin(π/48)/(π/48)`, measured 2026-08-02,
+correcting the 0.14 % first written here). A wire-format change for travel paths and mount bases. And
 the §F.9 pattern for the two spots with no closed form (cubic arc length, the
 turn integral): fixed-NODE quadrature with normative constants — deterministic
 and source-pure.
@@ -1666,3 +1667,39 @@ and source-pure.
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
 (the measured consumer inventory; the riders — regold staging, the wire form
 for paths — stay open there until their phases).
+
+## D3's exact-curve arithmetic, and the line between an EXTENT and a SAMPLER (2026-08-02)
+
+**Pointer.** The arithmetic itself is normative in
+`spec/aitna_operational_semantics.md` §3.7.1, "Exact curve arithmetic": the four
+piece parameterisations, the three closed forms with their degenerate branches,
+the Gauss-Legendre constants and count, the safeguarded-Newton law, the
+similarity rule and the two refusals. This entry owns only what the spec does
+not: WHY the phase stopped where it did.
+
+**The line.** A chart EXTENT moved to the exact curve; a chart's INTERIOR
+SAMPLER did not. An extent is denotation — it is what a metric coordinate
+divides by, what `spread` spaces along, what `contains` bounds — and it must not
+read a sample count. A sampler places a mounted part, and a part must sit on the
+geometry the realizer actually built, which is still tessellated at the D2
+constants. Moving the sampler first would float every mounted part off the
+surface by the sagitta, in the name of exactness.
+
+So the denotation is exact and resolution-free NOW, and the evaluation
+approximates it with an error that goes to zero as D5's resolution parameter
+rises. The reverse ordering — an exact sampler over a sampled extent — has no
+convergence story: the two would never meet. Carried in `TECH_DEBT.md` with D5
+as its exit.
+
+**Why the quadrature constants are DERIVED, not transcribed.** The 5-node
+Gauss-Legendre rule is written as closed forms over integer literals and `sqrt`
+(`sqrt(5 − 2·sqrt(10/7))/3`, `(322 + 13·sqrt(70))/900`, …) in both front ends.
+IEEE-754 `sqrt` is correctly rounded, so the two compute bit-identical values
+from the same expressions. A pasted 17-digit table cannot make that guarantee,
+and a one-digit transcription slip in a table is invisible in review and fatal
+to a bit-for-bit port. Prefer this form for any future numerical constant that
+has one.
+
+**Survey and phases:**
+[agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
+(riders 2 and 6 answered here; 1, 3, 4, 5 stay open there).

@@ -4949,6 +4949,150 @@ def _bits(pts):
     return [struct.pack("<3d", *(float(c) for c in p)) for p in pts]
 
 
+def test_exact_curve():
+    """THE D3 FLIP SIDE of the coherence invariant. D2 pinned `pts == sample(pieces)`;
+    this pins what the DENOTATION now reads off those pieces — by hand or by closed
+    form, never by an eyeball epsilon (spec §3.7.1). Rust bit-compares the same
+    numbers in `curve.rs`."""
+    from . import curve as C
+
+    IDENT = G.Mat4()
+    r = 0.6
+    circ = G.Arc((0.0, 0.0, 0.0), r, 0.0, 2 * math.pi)
+
+    # --- lengths: the closed forms, EXACT ------------------------------------
+    ok("exact: a circle's length is EXACTLY radius·|a1−a0|",
+       C.piece_length(circ) == r * abs(2 * math.pi - 0.0), repr(C.piece_length(circ)))
+    ok("exact: a circle's length IS 2πr (the 48-gon was 0.0714 % short)",
+       abs(C.piece_length(circ) - 2 * math.pi * r) <= 2 * 2.3e-16 * math.pi * r,
+       f"{C.piece_length(circ)!r} vs {2 * math.pi * r!r}")
+    ok("exact: a 3-4-5 line's length is EXACTLY 5",
+       C.piece_length(G.Line((0.0, 0.0, 0.0), (3.0, 4.0, 0.0))) == 5.0)
+    ok("exact: a quarter arc of unit radius is EXACTLY π/2",
+       C.piece_length(G.Arc((0, 0, 0), 1.0, 0.0, math.pi / 2)) == math.pi / 2)
+
+    # --- `@ t`: the quarter point, by hand ------------------------------------
+    p, tan = C.path_sample_at(([circ], IDENT), 0.25)
+    ok("exact: circle @ 0.25 is the quarter point (0, r, 0)",
+       abs(p[0]) < 1e-15 and abs(p[1] - r) < 1e-15 and p[2] == 0.0, repr(p))
+    ok("exact: circle @ 0.25's tangent is (−1, 0, 0)",
+       abs(tan[0] + 1.0) < 1e-15 and abs(tan[1]) < 1e-15, repr(tan))
+    p2, _ = C.path_sample_at(([circ], IDENT), 0.5)
+    ok("exact: circle @ 0.5 is the antipode (−r, 0, 0)",
+       abs(p2[0] + r) < 1e-15 and abs(p2[1]) < 1e-15, repr(p2))
+    # a CLOSED path wraps, an open one clamps — the `sample_polyline` contract
+    pw, _ = C.path_sample_at(([circ], IDENT), 1.25)
+    ok("exact: a closed path WRAPS t (1.25 == 0.25)", _close(pw, p), repr(pw))
+    line = G.Line((0.0, 0.0, 0.0), (2.0, 0.0, 0.0))
+    pc_, _ = C.path_sample_at(([line], IDENT), 3.0)
+    ok("exact: an open path CLAMPS t", _close(pc_, (2.0, 0.0, 0.0)), repr(pc_))
+
+    # --- the QuadBez closed form, on every branch ------------------------------
+    def dense(pc, n=200000):
+        return sum(C._norm3(C.piece_deriv(pc, (i + 0.5) / n)) / n for i in range(n))
+
+    fillet = G.QuadBez((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (1.0, 1.0, 0.0))
+    ok("exact: a right-angle QuadBez matches a dense reference to 1e-10",
+       abs(C.piece_length(fillet) - dense(fillet)) / dense(fillet) < 1e-10,
+       repr(C.piece_length(fillet)))
+    even = G.QuadBez((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (2.0, 0.0, 0.0))
+    ok("exact: QuadBez degenerate B = 0 gives EXACTLY 2·|A|",
+       C.piece_length(even) == 2.0, repr(C.piece_length(even)))
+    mono = G.QuadBez((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (3.0, 0.0, 0.0))
+    ok("exact: QuadBez collinear-monotone gives EXACTLY the traversed span 3",
+       C.piece_length(mono) == 3.0, repr(C.piece_length(mono)))
+    cusp = G.QuadBez((0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (-1.0, 0.0, 0.0))
+    ok("exact: QuadBez collinear with an INTERIOR cusp adds both halves (5/3)",
+       abs(C.piece_length(cusp) - 5.0 / 3.0) < 1e-15, repr(C.piece_length(cusp)))
+
+    # --- the cubic quadrature, within its STATED bound -------------------------
+    # `catmull` through 4 points; the bound is the measured 3.5e-12 of §3.7.1,
+    # not an eyeball epsilon.
+    from .. import pathmath as _pm
+    worst = 0.0
+    for c in _pm.catmull_pieces([(0, 0, 0), (1, 0.4, 0), (2, -0.3, 0.2), (3, 0.6, 0)]):
+        pc = G.Cubic(*c)
+        ref = dense(pc, 400000)
+        worst = max(worst, abs(C.piece_length(pc) - ref) / ref)
+    ok("exact: the cubic quadrature is inside spec §3.7.1's 3.5e-12 bound",
+       worst < 3.5e-12, f"worst {worst:.3e}")
+
+    # --- the GL-5 rule is DERIVED and well-formed -----------------------------
+    ok("exact: the GL-5 weights sum to 2 (the [−1,1] measure)",
+       abs(sum(C.GL5_WEIGHTS) - 2.0) < 4 * 2.3e-16, repr(sum(C.GL5_WEIGHTS)))
+    ok("exact: the GL-5 nodes are symmetric about 0",
+       C.GL5_NODES[0] == -C.GL5_NODES[4] and C.GL5_NODES[1] == -C.GL5_NODES[3]
+       and C.GL5_NODES[2] == 0.0, repr(C.GL5_NODES))
+
+    # --- the §E.6 gate --------------------------------------------------------
+    rot = G.Mat4.rot("z", 0.7)
+    ok("exact: a rotation is a similarity of scale 1",
+       abs(C.similarity_scale(rot) - 1.0) < 1e-15, repr(C.similarity_scale(rot)))
+    mir = G.Mat4.scale((-1.0, 1.0, 1.0))
+    ok("exact: a MIRROR is a similarity — a reflected arc is still an arc",
+       C.similarity_scale(mir) == 1.0, repr(C.similarity_scale(mir)))
+    uni = G.Mat4.scale((2.0, 2.0, 2.0))
+    ok("exact: a uniform scale reports its factor",
+       C.similarity_scale(uni) == 2.0, repr(C.similarity_scale(uni)))
+    nonu = G.Mat4.scale((1.0, 2.0, 1.0))
+    ok("exact: a NON-uniform scale is not a similarity",
+       C.similarity_scale(nonu) is None, repr(C.similarity_scale(nonu)))
+    ok("exact: §E.6 — a CURVED piece under a non-uniform scale refuses the "
+       "exact read (an ellipse has no piece kind)",
+       C.exact_read(([circ], nonu)) is None)
+    ok("exact: §E.6 — an all-LINE piece list passes under one (a line is closed "
+       "under every affine map)",
+       C.exact_read(([line], nonu)) is not None)
+    ok("exact: a value with NO pieces refuses the exact read",
+       C.exact_read(([], IDENT)) is None and C.exact_read(None) is None)
+    # …and the length under a uniform scale is exactly s times the local one
+    ok("exact: a uniform scale multiplies the length by exactly s",
+       C.path_length(([circ], uni)) == 2.0 * C.piece_length(circ),
+       repr(C.path_length(([circ], uni))))
+
+    # --- exact extremes of a linear functional --------------------------------
+    rng = C.piece_linear_range(circ, (1.0, 0.0, 0.0))
+    ok("exact: a full circle's x-range is EXACTLY [−r, r] (a 48-gon's was inside it)",
+       abs(rng[0] + r) < 1e-15 and abs(rng[1] - r) < 1e-15, repr(rng))
+    half = G.Arc((0.0, 0.0, 0.0), 1.0, 0.0, math.pi)
+    ry = C.piece_linear_range(half, (0.0, 1.0, 0.0))
+    ok("exact: a half arc's y-range tops out at EXACTLY 1 (the stationary point)",
+       abs(ry[1] - 1.0) < 1e-15 and abs(ry[0]) < 1e-15, repr(ry))
+
+    # --- the CONSUMER: a swept tube's extents are the exact curve's ------------
+    # This is the byte that moves corpus-wide. E_v was the inscribed 48-gon's
+    # perimeter, 0.0714 % short of 2πr, and every mounted seat's v divided by it.
+    src = """t = shape {
+      part tube = sweep(circle(0.05)) along (segment((0,0,0), (0,0,1.0)))
+    }"""
+    import aitna.bpy.chart as _C
+    sd = next(n for n in parse(src) if isinstance(n, A.ShapeDef))
+    env = E.Env(sd, {})
+    tube = env.eval(sd.body[0].expr)
+    ch = _C.surface_chart(env, tube)
+    ok("exact: a swept tube's E_v IS the section's 2πr, not its 48-gon perimeter",
+       abs(ch.E_v - 2 * math.pi * 0.05) < 1e-15, f"{ch.E_v!r} vs {2 * math.pi * 0.05!r}")
+    ok("exact: a swept tube's E_u IS the rail's own length",
+       abs(ch.E_u - 1.0) < 1e-15, repr(ch.E_u))
+
+    # --- the CONSUMER: a travel joint on a circle rail lands on the ANALYTIC
+    # point and tangent, bit-for-bit. Hand-computed, not regolded from output.
+    src2 = """r = shape {
+      part cart = box((-0.02,-0.02,-0.02), (0.02,0.02,0.02))
+      joint run = travel cart to:circle(0.4) -> t: ratio in 0..1 = 0.3
+    }"""
+    nodes2 = parse(src2)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef))
+    j = E.eval_joints(sd2, {}, program=nodes2)[0]
+    th = 0.3 * 2 * math.pi
+    ok("exact: travel @ 0.3 on a circle pivots at EXACTLY r·(cos θ, sin θ)",
+       j["pivot"][0] == 0.4 * math.cos(th) and j["pivot"][1] == 0.4 * math.sin(th),
+       f"{j['pivot']} vs {(0.4 * math.cos(th), 0.4 * math.sin(th))}")
+    ok("exact: travel @ 0.3 on a circle takes EXACTLY the tangent (−sin θ, cos θ)",
+       j["axis"][0] == -math.sin(th) and j["axis"][1] == math.cos(th),
+       f"{j['axis']} vs {(-math.sin(th), math.cos(th))}")
+
+
 def test_path_pieces():
     """THE COHERENCE INVARIANT. For every minting constructor, `pts` is EXACTLY
     the sampling of `pieces` at today's normative constants — bit-equal, not
@@ -5921,6 +6065,7 @@ def main():
     test_shape_wrapper_rig_resolution()
     test_path_constructors()
     test_path_pieces()
+    test_exact_curve()
     test_sector_rim()
     test_uniform_scale_slide_rescale()
     test_manifest()

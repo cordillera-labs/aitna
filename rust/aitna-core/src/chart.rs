@@ -30,12 +30,18 @@
 
 use serde_json::{json, Value};
 
+use crate::curve;
 use crate::geo::{line_pieces, Geo, Piece};
 use crate::geom;
 use crate::mat4::{DirLaw, Mat4};
 use crate::pathmath::{neumaier_sum, sample_polyline};
 use crate::vecnorm::{dist2, dist3, hypot2};
 use crate::vocab;
+
+/// How far off its plane a revolve profile may sit and still be read as a
+/// MERIDIAN (see [`meridian_exact`]). Relative to the profile's own radial
+/// extent — spec §3.7.1.
+const MERIDIAN_PLANARITY_REL: f64 = 1e-9;
 
 // ---- per-axis parameter-domain topology (opsem §3.8) ------------------------
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -938,6 +944,75 @@ pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
     }
 }
 
+/// `exact_or_sampled_length` (`chart.py`): the EXTENT of a path-like value —
+/// its exact arc length from the pieces (spec §3.7.1), or the sampled
+/// polyline's length when the exact read is refused.
+///
+/// The extent is the DENOTATION — what a metric coordinate divides by, what
+/// the chart's arc-length walk spaces seats along. The chart's INTERIOR
+/// samplers keep walking the polyline: they have to land on the realized
+/// mesh, which the realizer still tessellates at the D2 constants.
+fn exact_or_sampled_length(geo: &Geo, pts: &[V3]) -> f64 {
+    if let Some(l) = curve::path_length(geo_path_pieces(geo)) {
+        return l;
+    }
+    neumaier_sum(pts.windows(2).map(|w| dist3(w[0], w[1])))
+}
+
+/// `_meridian_exact` (`chart.py`): the exact meridian read of a revolve
+/// profile: `(length, (rmin, rmax), (zmin, zmax))`, or `None` when the
+/// profile is not a meridian this phase can read exactly.
+///
+/// A revolve profile is a MERIDIAN when it lies in a half-plane bounded by
+/// the Z axis. There the map `Φ(x, y, z) = (hypot(x, y), z)` is an ISOMETRY
+/// on the curve, so the meridian's arc length IS the profile's own 3-D arc
+/// length, and the radius `r` is the LINEAR functional `n̂·p` for the
+/// half-plane's radial direction `n̂` — which [`curve::path_linear_range`]
+/// ranges exactly over every piece kind.
+///
+/// `n̂` comes from the piece ENDPOINTS (exact curve points, not samples): the
+/// one furthest from the axis. The half-plane claim is then VERIFIED, not
+/// assumed — the perpendicular functional's range must vanish and the
+/// radial range must stay non-negative.
+#[allow(clippy::type_complexity)]
+fn meridian_exact(prof: &Geo) -> Option<(f64, (f64, f64), (f64, f64))> {
+    let got = geo_path_pieces(prof);
+    let (pieces, mat, _s) = curve::exact_read(got.clone())?;
+    // n̂ is the endpoint furthest from the Z axis, searched over every piece's
+    // START in piece order FOLLOWED BY every piece's END in piece order, with
+    // the FIRST maximum winning a tie (`max(ends, key=...)`, Python's `max`
+    // keeps the first). `Iterator::max_by` keeps the LAST maximum on a tie, so
+    // a strict `>` fold (not `>=`) is used instead to match.
+    let mut ends: Vec<V3> = pieces.iter().map(|p| mat.xform_point(curve::piece_start(p))).collect();
+    ends.extend(pieces.iter().map(|p| mat.xform_point(curve::piece_end(p))));
+    let mut ends_iter = ends.into_iter();
+    let mut far = ends_iter.next()?;
+    let mut far_r = hypot2(far[0], far[1]);
+    for p in ends_iter {
+        let r = hypot2(p[0], p[1]);
+        if r > far_r {
+            far = p;
+            far_r = r;
+        }
+    }
+    let rad = hypot2(far[0], far[1]);
+    if rad == 0.0 {
+        return None; // the whole profile sits ON the axis
+    }
+    let n: V3 = [far[0] / rad, far[1] / rad, 0.0];
+    let perp: V3 = [-n[1], n[0], 0.0];
+    let off = curve::path_linear_range(got.clone(), perp)?;
+    let rng = curve::path_linear_range(got.clone(), n)?;
+    let zr = curve::path_linear_range(got, [0.0, 0.0, 1.0])?;
+    if off.0.abs().max(off.1.abs()) > MERIDIAN_PLANARITY_REL * rad {
+        return None; // not planar with the axis
+    }
+    if rng.0 < 0.0 {
+        return None; // the profile crosses the axis — Φ folds
+    }
+    Some((curve::path_length(Some((pieces, mat))).unwrap_or(0.0), rng, zr))
+}
+
 /// `_profile_width` (`chart.py:633`): the chord width of a sweep profile — the
 /// naive `_len` (sqrt) of the end-to-end span for a `Path`, a `quad`'s `w`, else 1.
 fn profile_width(prof: &Geo) -> f64 {
@@ -1060,12 +1135,22 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Char
     }
     let frames = section_frames(&pts);
     let seglen: Vec<f64> = pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
+    // `total` is the WALK total — `at_u` steps this, sampled, deliberately.
     let total = {
         let s = neumaier_sum(seglen.iter().copied());
         if s == 0.0 {
             1.0
         } else {
             s
+        }
+    };
+    // `E_u` is the DENOTATION — the rail's exact arc length (spec §3.7.1).
+    let e_u = {
+        let l = exact_or_sampled_length(rail.unwrap(), &pts);
+        if l == 0.0 {
+            total
+        } else {
+            l
         }
     };
     let w = profile.map(profile_width).unwrap_or(1.0);
@@ -1081,7 +1166,7 @@ fn sweep_ribbon(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> Char
         let n = norm(cross(t, chord));
         (o, n, t, chord)
     });
-    let mut ch = Chart::new(sample_fn, total, w);
+    let mut ch = Chart::new(sample_fn, e_u, w);
     ch.domain_u = du;
     ch
 }
@@ -1152,6 +1237,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
     if facing == "inward" && !is_annulus {
         return None; // no inner wall on a solid (disc) tube
     }
+    let mut sec_geo: Geo;
     let sec: Vec<V3> = if is_annulus {
         // A hollow (annulus) section: chart the outer or inner disc wall (facing).
         let (ro, ri) = if let Geo::Prim { params, .. } = prof_base {
@@ -1166,13 +1252,22 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
         };
         let radius = if facing == "inward" { ri } else { ro };
         facing_flip = if facing == "inward" { -1.0 } else { 1.0 };
-        let local = prim_rim("disc", &json!({ "r": radius })).unwrap_or_default();
+        let disc_params = json!({ "r": radius });
+        sec_geo = Geo::Prim { kind: "disc".to_string(), params: disc_params.clone() };
+        let local = prim_rim("disc", &disc_params).unwrap_or_default();
         if mat_is_identity(&prof_mat) {
             local
         } else {
+            // the profile matrix isn't identity: wrap the synthetic disc in the
+            // same `Xf` so `geo_path_pieces` reads ITS pieces (spec §3.7.1).
+            sec_geo = Geo::Xf {
+                mat: Box::new(Geo::Mat4 { m: prof_mat.m.to_vec() }),
+                child: Some(Box::new(sec_geo)),
+            };
             local.iter().map(|p| prof_mat.xform_point(*p)).collect()
         }
     } else {
+        sec_geo = profile.clone();
         geo_path_pts(profile).unwrap_or_default()
     };
     if !closed_loop3(&sec) {
@@ -1184,6 +1279,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
     let cy = neumaier_sum(sec2d.iter().map(|p| p[1])) / (n as f64);
 
     let frames = section_frames(&rail_pts);
+    // `seglen`/`total` are the WALK totals — `rail_at` steps this, sampled.
     let seglen: Vec<f64> = rail_pts.windows(2).map(|w| dist3(w[0], w[1])).collect();
     let total = {
         let s = neumaier_sum(seglen.iter().copied());
@@ -1193,6 +1289,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
             s
         }
     };
+    // `per`/`perim` are the WALK totals for `sec_at`, sampled likewise.
     let per: Vec<f64> = (0..n).map(|i| dist2(sec2d[i], sec2d[(i + 1) % n])).collect();
     let perim = {
         let s = neumaier_sum(per.iter().copied());
@@ -1200,6 +1297,23 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
             1.0
         } else {
             s
+        }
+    };
+    // …while the EXTENTS are the exact curve's (spec §3.7.1).
+    let e_u = {
+        let l = exact_or_sampled_length(rail.unwrap(), &rail_pts);
+        if l == 0.0 {
+            total
+        } else {
+            l
+        }
+    };
+    let e_v = {
+        let l = exact_or_sampled_length(&sec_geo, &sec);
+        if l == 0.0 {
+            perim
+        } else {
+            l
         }
     };
     let du = if closed_loop3(&rail_pts) {
@@ -1222,7 +1336,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
         let t_v = norm(add(mul(eu, dx), mul(evv, dy))); // around the tube
         (o, nrm, t, t_v)
     });
-    let mut ch = Chart::new(sample_fn, total, perim);
+    let mut ch = Chart::new(sample_fn, e_u, e_v);
     ch.metric = false;
     ch.metric_reason = "a swept tube is doubly-curved — use `spread`".into();
     ch.domain_u = du;
@@ -1335,9 +1449,10 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
     }
     // `getattr(rev, "angle", TAU) or TAU`: a falsy (zero) angle folds to τ.
     let ang = if angle == 0.0 { TAU } else { angle };
-    let (rmin, rmax) = mer.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
+    let (mut rmin, mut rmax) = mer.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
         (lo.min(m[0]), hi.max(m[0]))
     });
+    // `seg`/`total` are the WALK — `mer_at` steps this, sampled, deliberately.
     let seg: Vec<f64> = mer.windows(2).map(|w| dist2(w[0], w[1])).collect();
     let total = {
         let s = neumaier_sum(seg.iter().copied());
@@ -1347,8 +1462,19 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
             s
         }
     };
+    // the EXTENTS are the exact meridian's: E_v its arc length, E_u the mean
+    // radius swept through `ang` (spec §3.7.1, `meridian_exact`).
+    let mut e_v = total;
+    if let Some(profile) = profile {
+        if let Some((len, (r0, r1), _zr)) = meridian_exact(profile) {
+            e_v = if len == 0.0 { total } else { len };
+            rmin = r0;
+            rmax = r1;
+        }
+    }
     let flip = if facing == "inward" { -1.0 } else { 1.0 };
-    let straight = (rmax - rmin) < 1e-6; // vertical meridian ⇒ cylinder ⇒ metric
+    // vertical meridian (POSSIBLY the exact rmin/rmax) ⇒ cylinder ⇒ metric.
+    let straight = (rmax - rmin) < 1e-6;
     let du = if (ang - TAU).abs() < 1e-6 {
         Domain::Periodic
     } else {
@@ -1370,7 +1496,7 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
         let n = mul(norm(cross([-sn, cs, 0.0], t_v)), flip);
         (o, n, t_u, t_v)
     });
-    let mut ch = Chart::new(sample_fn, ang * (rmin + rmax) / 2.0, total);
+    let mut ch = Chart::new(sample_fn, ang * (rmin + rmax) / 2.0, e_v);
     ch.metric = straight;
     ch.metric_reason =
         "a curved/slanted meridian develops non-rectangularly — use `spread`".into();
@@ -1407,7 +1533,10 @@ fn loft_ribbon(a: Option<&Geo>, b: Option<&Geo>) -> Chart {
     if a_pts.is_empty() || b_pts.is_empty() {
         return uncharted("loft ribbon needs two open profiles");
     }
-    let la = neumaier_sum(a_pts.windows(2).map(|w| dist3(w[0], w[1])));
+    // `E_u` is the first profile's EXACT arc length (spec §3.7.1); the
+    // interior `samp` walk below STAYS sampled — it has to land on the
+    // realized mesh, which the realizer still builds from those samples.
+    let la = exact_or_sampled_length(a.unwrap(), &a_pts);
     let du = if closed_loop3(&a_pts) && closed_loop3(&b_pts) {
         Domain::Periodic
     } else {
@@ -1564,7 +1693,11 @@ fn sweep_end_cap(rail: Option<&Geo>, profile: Option<&Geo>, which: &str) -> Opti
     }
     let ext = profile.and_then(profile_extent)?;
     let (t, sgn) = if which == "start" { (0.0, -1.0) } else { (1.0, 1.0) };
-    let (o, tan) = sample_polyline(&pts, t)?;
+    // the exact end frame (spec §3.7.1), with the sampled polyline as fallback.
+    let (o, tan) = match curve::path_sample_at(rail.and_then(geo_path_pieces), t) {
+        Some(s) => s,
+        None => sample_polyline(&pts, t)?,
+    };
     if dot(tan, tan) < 1e-12 {
         return None;
     }
@@ -1585,16 +1718,27 @@ fn revolve_end_cap(profile: Option<&Geo>, angle: f64, which: &str) -> Option<Cha
     if mer.len() < 2 {
         return None;
     }
-    let (rmin, rmax) = mer
+    let (mut rmin, mut rmax) = mer
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
             (lo.min(m[0]), hi.max(m[0]))
         });
-    let (zmin, zmax) = mer
+    let (mut zmin, mut zmax) = mer
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), m| {
             (lo.min(m[1]), hi.max(m[1]))
         });
+    // the cap IS the meridian in its radial/Z plane, so its extents are the
+    // EXACT extremes of the two linear functionals (spec §3.7.1) — a sampled
+    // curve's extremes sit inside the true ones by the sagitta.
+    if let Some(profile) = profile {
+        if let Some((_len, (r0, r1), (z0, z1))) = meridian_exact(profile) {
+            rmin = r0;
+            rmax = r1;
+            zmin = z0;
+            zmax = z1;
+        }
+    }
     let r_c = (rmin + rmax) / 2.0;
     let z_c = (zmin + zmax) / 2.0;
     let e_u = rmax - rmin;

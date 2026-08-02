@@ -1174,3 +1174,31 @@ that paints nothing is an advisory, and a bevel that silently returns the unmodi
 solid is a refusal.
 
 From `agent-plans/completed/2026-07-02-selective-edge-ops.md`.
+
+## A chart's EXTENT is exact; its interior sampler still walks the polyline
+
+Phase D3 of the resolution-invariant thread
+(`agent-plans/2026-08-01-resolution-invariant-denotation.md`) moved the chart
+extents to the exact curve: a swept tube's `E_v` is `2πr`, not the inscribed
+48-gon's perimeter. The chart's INTERIOR samplers — `rail_at`, `sec_at`,
+`mer_at` in `chart.py` / `chart.rs`, and `_loft_ribbon`'s `samp` — still walk
+the sampled polyline, with their own sampled walk totals.
+
+This is deliberate, and it is also a gap. A sampler has to land on the REALIZED
+mesh, and the realizer still tessellates at the D2 constants; making the sampler
+exact today would float every mounted part off the geometry by the sagitta. So a
+seat at metric offset `d` along `v` gets `v = d/E_v` from the exact extent, and
+the sampler then places it at `v·perimeter_polygon` of polygon arc length — a
+0.0714 % shortfall on a 48-segment circle, and proportionally less on anything
+coarser-curved.
+
+The DENOTATION is now correct and resolution-free; the evaluation approximates
+it, and the approximation improves monotonically with resolution. That is the
+right way round — the reverse (an exact sampler over an inexact extent) has no
+convergence story at all.
+
+**Exit:** phase D5. When the realizer takes its resolution as a parameter and
+the shared sampler becomes its product, the interior samplers read the same
+exact pieces and the residual goes to zero. Until then, do not "fix" one of
+these samplers in isolation: the pair has to move together or mounted parts
+leave the surface.

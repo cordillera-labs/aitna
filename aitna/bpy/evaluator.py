@@ -22,6 +22,7 @@ from .. import relation_resolution
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
 from . import geo as G
+from . import curve as _curve
 from .. import units as _units
 from . import chart as _chart
 from . import arrange as _arrange
@@ -483,7 +484,7 @@ class Env:
             if pts:
                 tv = self.eval(n.coord)
                 if isinstance(tv, (int, float)):
-                    s = self._path_sample_at(pts, float(tv))
+                    s = self._path_at(base, pts, float(tv))
                     if s:
                         return self._make_frame(s[0], s[1])
             return base
@@ -1568,6 +1569,36 @@ class Env:
             return (0.0, 0.0, 0.0)
         (x0, y0, z0), (x1, y1, z1) = bb
         return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+
+    def _path_at(self, geo, pts, t):
+        """(point, unit tangent) at arc-length fraction `t` along a path-like
+        VALUE — the exact `@ t`, read from the value's pieces (spec §3.7.1) with
+        the sampled polyline as the fallback.
+
+        The fallback is not a fallback in the failure sense: a value with no
+        pieces, or a curved piece under a non-uniform scale, has no exact answer
+        this phase can give, and the sampled one is what was already shipping
+        (`curve.exact_read`)."""
+        s = _curve.path_sample_at(self._geo_path_pieces(geo), t)
+        return s if s is not None else self._path_sample_at(pts, t)
+
+    def _path_chord(self, geo, pts):
+        """(start, end) of a path-like VALUE — the two points a chord read spans
+        — exact from its pieces, else the first and last sample."""
+        rd = _curve.exact_read(self._geo_path_pieces(geo))
+        if rd is not None:
+            pieces, mat, _s = rd
+            return (mat.xform_point(_curve.piece_start(pieces[0])),
+                    mat.xform_point(_curve.piece_end(pieces[-1])))
+        return (pts[0], pts[-1])
+
+    def _path_length(self, geo, pts):
+        """The arc length of a path-like VALUE — exact from its pieces, else the
+        sampled polyline's length (the pre-D3 answer)."""
+        L = _curve.path_length(self._geo_path_pieces(geo))
+        if L is not None:
+            return L
+        return sum(math.dist(a, b) for a, b in zip(pts, pts[1:])) if pts else 0.0
 
     def _path_sample_at(self, pts, t):
         """(point, unit tangent) at arc-length fraction t∈[0,1] along a polyline —
@@ -5298,7 +5329,16 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     except EvalError:
                         pass
                     if pts and len(pts) >= 2:
-                        a, b = pts[0], pts[-1]
+                        # The CHORD of a generic geo rail: first point to last,
+                        # read from the exact curve's endpoints where the value
+                        # carries pieces (spec §3.7.1). Which cases DEGENERATE is
+                        # unchanged by construction — a CLOSED curve's start and
+                        # end are the same point, so its chord is still exactly
+                        # zero, and an open curve's sampled endpoints already sat
+                        # ON the curve (every sampler pins them). The move buys
+                        # resolution-invariance by construction rather than by
+                        # the sampler's good manners.
+                        a, b = env._path_chord(av, pts)
                         pivot = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
                                  (a[2] + b[2]) / 2)
                         axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
@@ -5335,17 +5375,19 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                 dof_value *= alen                # fraction of the rail → distance
         if travel and st.to is not None:
             try:
-                pts = env._geo_path_pts(_pose_anchor(env.eval(st.to)))
+                rail = _pose_anchor(env.eval(st.to))
+                pts = env._geo_path_pts(rail)
             except EvalError:
-                pts = None
+                rail, pts = None, None
             if pts:
                 path = [tuple(float(c) for c in p) for p in pts]
                 if dof_units == "absolute":      # distance-typed travel: arc
-                    plen = sum(math.dist(a, b)   # units → arc-length fraction
-                               for a, b in zip(path, path[1:]))
+                    # units → arc-length fraction, over the EXACT curve (spec
+                    # §3.7.1); the polyline underestimates every curved rail.
+                    plen = env._path_length(rail, path)
                     if plen > 1e-12:
                         dof_value /= plen
-                s = env._path_sample_at(path, dof_value)
+                s = env._path_at(rail, path, dof_value)
                 if s is not None:
                     pivot, axis = s[0], s[1]
         if st.dof_expr is not None:
