@@ -39,11 +39,22 @@
 #      `swing` — `st.by is not None`, so the target is host-frame truth and is
 #        used verbatim (the seat exists to bring the part TO it). Its target
 #        also reads a SIBLING (`boss`), so `target_on_sibling` agrees.
-#      `tilt`  — no `by:`, target `pin` references NO part, and `arm` HAS a
-#        seat, so `part_mat` IS applied: the wire's pivot is `pin` transported
-#        onto the seated arm, not the authored `(0.2, 0, 0)`. This is the only
-#        branch that multiplies, and it needs a seated-AND-jointed part to
-#        exist at all.
+#      `tilt`  — no `by:`, target `pin.normal` references NO part, and `arm`
+#        HAS a seat, so `part_mat` IS applied: the wire's pivot is `pin`
+#        transported onto the seated arm, not the authored `(0.2, 0, 0)`. This
+#        is the only branch that multiplies, and it needs a seated-AND-jointed
+#        part to exist at all.
+#        `pin.normal` reads an AXIS (`_apply_mat` transports its direction as
+#        a VECTOR), where bare `pin` read a FRAME (transported as a COVECTOR)
+#        — the pre-flip migration for the one-seating-law (§F.10) moved every
+#        bare Frame-target joint pivot here to an Axis target, so the target
+#        keeps pivoting in place once a bare `joint … to:<Frame>` starts
+#        SEATING like `attach`. Vector and covector transport agree bit-for-
+#        bit here because `arm`'s seat (`swing`'s mate) is a pure rotation +
+#        translation — no scale, so the linear part is orthogonal and its
+#        inverse-transpose equals itself. Confirmed on the wire: pivot
+#        `(0, -0.2, 0.61)` and axis `(1, 0, 0)` are byte-identical to the
+#        pre-migration `to:pin` spelling.
 #
 # 3. `_seat_plane` (evaluator.py:4881-4892, :5168-5179). The finish pass builds
 #    its OWN `Env`, so `planar on <part>` charts the UN-seated part there; the
@@ -89,7 +100,7 @@ seat_joint_probe = shape {
   # phase witness this statement exists to carry.
   joint swing = hinge arm to:((planar(normal: (0, 0, 1)) on boss) @ center) by:((planar(normal: (0, 0, -1)) on arm) @ center) -> yaw: angle in -1..1 rest: 0
   # no `by:`, target references no part => the ONLY re-posing branch
-  joint tilt = hinge arm to:pin -> lean: angle in -0.5..0.5 rest: 0
+  joint tilt = hinge arm to:pin.normal -> lean: angle in -0.5..0.5 rest: 0
   finish boss_top with:plating
   finish arm_top with:paint
 }

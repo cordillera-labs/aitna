@@ -23,7 +23,7 @@ centrifuge = shape {
   anchor hinge_axis = axis(segment((-drum_radius, drum_radius, lid_base_z), (drum_radius, drum_radius, lid_base_z)))
   # ── joints ─────────────────────────────────────────────────────────────────
   # continuous spin of the drum about its own cylinder axis (derived, tracks resize)
-  joint drum_spin = hinge drum to:(drum @ axis) -> drum_spin: angle in 0..tau
+  joint drum_spin = hinge drum to:(drum @ axis).normal -> drum_spin: angle in 0..tau
   # lid swings open upward/backward about the rear edge hinge
   joint lid_hinge = hinge lid to:hinge_axis -> open_angle: angle in 0..deg(110) rest: 0
   # ── animation ──────────────────────────────────────────────────────────────

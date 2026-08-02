@@ -4,7 +4,7 @@ surveillance_pod = shape {
   part mount = (cube((0.18, 0.12, 0.04)) |> move((0, 0, 0.02))) ∪ (cube((0.14, 0.08, 0.1)) |> move((0.07, 0, 0.07)))
   part pan_base = (cyl(radius: 0.07, height: 0.05) |> move((0, 0, 0.065))) ∪ (cube((0.12, 0.18, 0.05)) |> move((0, 0, 0.115))) ∪ (cube((0.04, 0.16, 0.15)) |> move((0, 0.07, 0.18))) ∪ (cube((0.04, 0.16, 0.15)) |> move((0, -0.07, 0.18)))
   part head = (cube((0.2, 0.13, 0.12)) |> move((0.1, 0, 0))) ∪ (cyl(radius: 0.036, height: 0.08) |> roty(pi / 2) |> move((0.2, 0, 0))) ∪ (cyl(radius: 0.018, height: 0.04) |> rotx(pi / 2) |> move((0.01, 0.055, 0))) ∪ (cyl(radius: 0.018, height: 0.04) |> rotx(pi / 2) |> move((0.01, -0.055, 0))) ∪ (cyl(radius: 0.042, height: 0.022) |> move((0.06, 0, 0.071))) |> move((0, 0, 0.18))
-  joint pan_joint = hinge pan_base to:pivot((0, 0, 0.065), about: (0, 0, 1)) -> r = pan
+  joint pan_joint = hinge pan_base to:pivot((0, 0, 0.065), about: (0, 0, 1)).normal -> r = pan
   joint tilt_joint = hinge head on pan_joint to:pivot((0, 0, 0.18), about: (0, 1, 0)) -> a = tilt
 }
 

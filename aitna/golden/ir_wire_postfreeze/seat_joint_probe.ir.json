@@ -41,9 +41,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 61,
-        "end_line": 83,
+        "end_line": 94,
         "kind": "anchor",
-        "line": 83,
+        "line": 94,
         "name": "pin",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       },
@@ -230,9 +230,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 157,
-        "end_line": 90,
+        "end_line": 101,
         "kind": "joint",
-        "line": 90,
+        "line": 101,
         "name": "swing",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       }
@@ -253,28 +253,20 @@
       "drivers": [],
       "id": "tilt",
       "kind": "hinge",
-      "mount": "pin",
+      "mount": null,
       "mount_axis_x_source_ref": null,
       "mount_axis_y_source_ref": null,
       "mount_axis_z_source_ref": null,
       "mount_basis_u": null,
       "mount_basis_v": null,
-      "mount_kind": "anchor",
+      "mount_kind": null,
       "mount_normal_x_source_ref": null,
       "mount_normal_y_source_ref": null,
       "mount_normal_z_source_ref": null,
       "mount_origin_x_source_ref": null,
       "mount_origin_y_source_ref": null,
       "mount_origin_z_source_ref": null,
-      "mount_source_ref": {
-        "col": 3,
-        "end_col": 61,
-        "end_line": 83,
-        "kind": "anchor",
-        "line": 83,
-        "name": "pin",
-        "path": "aitna/eval/programs/seat_joint_probe.aitna"
-      },
+      "mount_source_ref": null,
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
       "mount_up_z_source_ref": null,
@@ -290,10 +282,10 @@
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 68,
-        "end_line": 92,
+        "end_col": 75,
+        "end_line": 103,
         "kind": "joint",
-        "line": 92,
+        "line": 103,
         "name": "tilt",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       }
@@ -362,9 +354,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 85,
-        "end_line": 71,
+        "end_line": 82,
         "kind": "part",
-        "line": 71,
+        "line": 82,
         "name": "rail",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       }
@@ -444,9 +436,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 55,
-        "end_line": 72,
+        "end_line": 83,
         "kind": "part",
-        "line": 72,
+        "line": 83,
         "name": "boss",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       }
@@ -526,9 +518,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 41,
-        "end_line": 73,
+        "end_line": 84,
         "kind": "part",
-        "line": 73,
+        "line": 84,
         "name": "arm",
         "path": "aitna/eval/programs/seat_joint_probe.aitna"
       }

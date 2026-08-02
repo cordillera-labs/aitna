@@ -48,6 +48,6 @@ coolant_loop = shape {
   # ── Spin joint: wheel rotates about the pipe axis at the midpoint ─────────────
   # spine @ 0.5 is a Frame whose normal is the pipe tangent — that is the spin axis.
   # `spin` is cyclic 0..tau and auto-loops; animate overrides period.
-  joint valve_spin = hinge valve_wheel to:(spine @ 0.5) -> valve_spin: angle in 0..tau
+  joint valve_spin = hinge valve_wheel to:(spine @ 0.5).normal -> valve_spin: angle in 0..tau
   animate valve_spin loop period: 3 ease: linear
 }

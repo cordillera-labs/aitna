@@ -1424,3 +1424,34 @@ The differential that catches it is `rust/aitna-core/tests/region_port_transport
 paired with `test_region_port_transport_across_instance`
 (`aitna/bpy/test_eval.py`): the same reference-minted vectors on both sides, over a
 translated, a rotated, a MIRRORED and a stacked pose.
+
+## `JointNode.mount`/`mount_kind` is a SYNTACTIC pattern match on `st.to`, not a
+## semantic read of its SORT — wrapping the target in `.normal` nulls it out
+
+Found 2026-08-01, migrating the corpus off bare Frame-target joint pivots (the
+pre-flip for the one-seating-law, §F.10). `ir.py`'s `mount`/`mount_kind` fields
+exist to give tooling (the IDE) a human-readable label for a joint's `to:`
+target — "anchor", "pivot", "frame", "derived-axis", "derived-center",
+"surface-sample", "path-sample" — read by INSPECTING THE AST SHAPE of `st.to`
+(`isinstance(st.to, A.Name)`, `isinstance(st.to, A.Call)` with head `pivot`/
+`frame`, `isinstance(st.to, A.At)` with coord `axis`/`center`, and the same
+through one `let`/anchor hop). It is a classifier over source SYNTAX, not over
+the evaluated value's tag.
+
+Appending a selector — `to:pin` → `to:pin.normal`, `to:(drum @ axis)` →
+`to:(drum @ axis).normal` — wraps `st.to` in an `A.Attr` node the classifier
+does not unwrap. `mount`/`mount_kind`/`mount_value`/`mount_basis_u`/
+`mount_basis_v`/`mount_*_source_ref` all go to `null`, even though the
+target's SORT (Axis, via `frame.normal`/`.up`/`.right` → `("axis", o, n)`,
+evaluator.py:290) is exactly what the migration wants, and the joint's actual
+`pivot`/`axis` numbers on the wire are byte-identical — confirmed by compiling
+every touched corpus asset to IR before and after, modulo `source_ref`s.
+
+This is expected, not a bug to chase: the classifier is already partial (any
+`to:` target syntax outside its pattern list — a raw `let` alias to something
+other than an anchor/pivot/frame/At, a computed expression — already reads
+`mount: null` today, silently, across the corpus). A future pass that wants
+`.normal`/`.up`/`.right`/`axis(segment(...))` to keep a mount label needs a
+second classifier branch over `A.Attr(base=<recognized pattern>, name="normal"
+| "up" | "right")`. Filed as a gap, not fixed here — this slice's contract is
+zero geometry movement, not tooling-label completeness.

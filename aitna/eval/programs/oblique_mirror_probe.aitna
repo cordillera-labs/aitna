@@ -15,7 +15,7 @@ vane = shape {
   param tilt: angle in -0.4..0.4 = 0
   part blade = cube((0.08, 0.08, 0.24)) |> move((0.3, 0, 0.12))
   anchor root = pivot((0.3, 0, 0), about: (1, 0, 0))
-  joint flex = hinge blade to:root -> bend = tilt
+  joint flex = hinge blade to:root.normal -> bend = tilt
 }
 
 oblique_mirror_probe = shape {
