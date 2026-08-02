@@ -56,6 +56,7 @@ eval__programs__cardreader_desk.aitna ACCEPT
 eval__programs__cargo_crane.aitna ACCEPT
 eval__programs__cargo_drum.aitna ACCEPT
 eval__programs__carnival_marquee.aitna ACCEPT
+eval__programs__carousel_lamp.aitna ACCEPT
 eval__programs__catmull_elbow_probe.aitna ACCEPT
 eval__programs__centrifuge.aitna ACCEPT
 eval__programs__chain_probe.aitna ACCEPT
@@ -113,6 +114,7 @@ eval__programs__fuel_depot.aitna ACCEPT
 eval__programs__galvanized_pipe.aitna ACCEPT
 eval__programs__gantry_arm.aitna ACCEPT
 eval__programs__gantry_dolly.aitna ACCEPT
+eval__programs__gauge_pod.aitna ACCEPT
 eval__programs__gauge_tick_dial.aitna ACCEPT
 eval__programs__gauges.aitna ACCEPT
 eval__programs__gear_spinner_beacon.aitna ACCEPT
@@ -279,6 +281,7 @@ eval__programs__truss_probe.aitna ACCEPT
 eval__programs__tuned_silo.aitna ACCEPT
 eval__programs__turbine_intake.aitna ACCEPT
 eval__programs__turned_vase.aitna ACCEPT
+eval__programs__turnstile.aitna ACCEPT
 eval__programs__turntable.aitna ACCEPT
 eval__programs__twin_pod_hauler.aitna ACCEPT
 eval__programs__vent_collar.aitna ACCEPT

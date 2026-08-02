@@ -3,6 +3,40 @@
 > How to run a round: see [`PROCESS.md`](PROCESS.md). This file is the LOG of what
 > each round found; PROCESS.md is the procedure.
 
+## Round r45 — the one-seating-law + seat depth, cold: 3/4 valid, the flip and the depth law both validated blind
+
+Four fresh briefs on the week's surface (bare-keyword mounting, kit fixing
+faces, flush seats on curved hosts), four cold Sonnet authors, first round
+against the post-flip cheatsheet.
+
+| asset | valid | build+LOOK |
+|---|---|---|
+| `carousel_lamp` | ✅ | PASS — composed the WHOLE surface cold: bare-face kit ports at two nesting levels, `radial(count:4, radius:…, by:foot) on (cap …)`, and the mount+spin ladder (`spin head to:post_top by:foot`) |
+| `turnstile` | ✅ | PASS — rotor authored at origin, `spin rotor to:post_top` bare; the ONE-SEATING-LAW mounted it exactly as the author assumed (pre-flip this was the buried-dish failure) |
+| `gauge_pod` | ✅ | PASS geometrically — bare-face `back` port (no `@ center`: the r44b example fix changed cold behavior in one round), and the housing back measured sunk by EXACTLY the sagitta (0.42−√(0.42²−0.07²)=0.0059) — the depth law verified blind. Two finish warnings = the round's real find, below |
+| `winch_drum` | ❌ E-DOF | a CORRECT refusal (Surface attach target with no `at:`); archived in `eval-rounds/r45/` |
+
+**The flip's validation is the headline**: two authors relied on bare-joint
+mounting unprompted and both got exactly what they expected. The r44 radar
+failure class is extinct one round after the law changed.
+
+**Finds:**
+1. **(implementation) Instance finish propagation is partial at the APPLY
+   layer.** The manifest carries namespaced targets correctly (probed:
+   `g__body`, `g__needle` both present), but gauge_pod's build skips
+   `finish housing_body` (un-namespaced name at apply time) and mispoints
+   `finish needle` ("not a part") — the gap is specific to surface-handle
+   finishes and jointed parts inside an instance. Fix slice queued (waits on
+   render.py being free).
+2. **(diagnostic) E-DOF's steer** on a Surface attach target could name the
+   centre spelling (`at:(0.5, 0.5)`, or `@ center` on the target) — the winch
+   author wanted the face centre and had no spelled path to it.
+3. **(docs, from guessing notes)** cap-vs-planar preference on round solids;
+   "a horizontal axis above a measured face centroid" has no worked idiom;
+   whether the sagitta seat requires the unsampled `to:<Surface> at:` form
+   (it does — `I-SEAT-TANGENT` polices the projected form) deserves one
+   confirming line beside the mount example.
+
 ## Round r44 — the seating family (first round in the aitna repo): 0/5 valid from ONE reference defect; the machinery itself scores 3/5 discovered cold
 
 First round after the harness port (the forge snapshot retired; this repo's

@@ -1,5 +1,16 @@
 # Aitna subagent-authoring eval log
 
+## Round `r45` — 3/4 valid (75%)
+
+Failing codes: `E-DOF`×1
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| carousel_lamp | dynamic | ✅ | — |
+| gauge_pod | static | ✅ | — |
+| turnstile | dynamic | ✅ | — |
+| winch_drum | dynamic | ❌ | 42:3 E-DOF [error] attach over a 2-D (Surface) anchor must account for 3 DOF: `at:(u,v) roll:θ` (or omit `roll:` only in the fully pinned `at:(u,v)` case; pin each or declare a param, §10) |
+
 ## Round `r44b` — 4/5 valid (80%)
 
 Failing codes: `E-RESEAT`×1
