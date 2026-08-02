@@ -116,7 +116,12 @@ ALLOW = {
         'parse-time spin desugar (kind->hinge + synthesized Animate). INTENTIONAL phase '
         'difference, not a bug — the PEG has no desugar phase. This is the SOLE remaining '
         'catalogued class and is PERMANENT by design (RD == RUST; only the PEG prototype '
-        'differs); see parser.rs desugar_spins + parser.py _desugar_spins. Never reconciled.',
+        'differs); see parser.rs desugar_spins + parser.py _desugar_spins. Never reconciled — '
+        'this LIVE-PARSER divergence stays. The AST goldens (`gen_ast.py`, checked by Rust\'s '
+        '`ast_parity` test) are a separate concern: they serialize the raw PEG tree, so '
+        '`ast_canon.fold_spin_desugar_program` folds this same desugar into that tree at '
+        'golden-generation time — RD/Rust and the PEG-AS-CANONICALIZED-FOR-GOLDENS phase-match, '
+        'while `grammar_peg.py` itself is untouched.',
     # RECONCILED (freeze amendment 'reconcile to neg'): unary/op-spelling — `-`
     # negation and the `boundary` keyword now emit the RD-canonical Unary.op names
     # ('neg' and '∂') from the PEG (p_unary/p_operand via _UNARY_OP) and the Rust

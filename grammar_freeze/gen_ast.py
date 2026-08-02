@@ -33,6 +33,7 @@ import json
 import os
 import sys
 
+from grammar_freeze import ast_canon as C
 from grammar_freeze import grammar_peg as G
 
 CORPUS = os.path.join('rust', 'aitna-core', 'tests', 'corpus')
@@ -55,6 +56,12 @@ def _golden_text(name: str) -> str:
     """The canonical golden bytes for one fixture (compact JSON + trailing \\n)."""
     src = open(os.path.join(CORPUS, name)).read()
     tree = G.parse(src)  # list of toplevel stmt tuples
+    # The PEG stays a pure grammar (a `spin` joint parses as 'spin', no DOF
+    # default, no auto-`animate`); fold the parse-time spin desugar in here so
+    # the golden phase-matches the RD/Rust tree that DOES run it at parse time.
+    # See ast_canon.fold_spin_desugar_program and same_source_equiv.py's
+    # 'joint/spin-desugar' catalogue entry.
+    tree = C.fold_spin_desugar_program(tree)
     return json.dumps(canon(tree), ensure_ascii=False,
                       separators=(',', ':'), sort_keys=False) + '\n'
 

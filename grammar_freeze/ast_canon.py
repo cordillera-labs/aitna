@@ -266,3 +266,169 @@ def _first_diff(a, b, path=''):
             if d:
                 return d
     return f'{path}: {a!r} vs {b!r}'
+
+
+# ------------------------------------------------------------ spin desugar fold
+# `grammar_peg.py` is a pure grammar: a `spin` joint stays tagged 'spin', with no
+# synthesized DOF default and no auto-`animate` (CATALOGUED, INTENTIONAL — class
+# 'joint/spin-desugar' in `same_source_equiv.py`). The reference parser
+# (`aitna/parser_postfreeze.py`) and the Rust parser both run a parse-time
+# desugar instead: `parse_joint`'s spin block (~line 542) fills the DOF, and
+# `_desugar_spins` (~line 205) renames the joint kind and appends the auto-loop.
+# `gen_ast.py` serializes the RAW PEG tuple tree as the AST golden, so without
+# this fold every corpus fixture with a `spin` joint is structurally red against
+# the Rust/RD tree (`ast_parity`). This fold reproduces that desugar over the
+# raw PEG tuple vocabulary — the PEG module itself is untouched.
+SPIN_KIND = 'spin'
+SPIN_SUGAR_TARGET = 'hinge'   # aitna.vocab.JOINT_KIND_SUGAR['spin']
+
+
+def _fold_spin_joint(t):
+    """Fold one raw PEG ('joint', name, kind, of, on, to, by, reversed, dof)
+    tuple. Mirrors `parse_joint`'s spin block: a wholly-omitted DOF (`dof is
+    None`, i.e. no `->` clause at all) defaults its name to the joint's own
+    name; an UNCOUPLED dof ('dof', …) defaults its kind to 'angle' and its
+    domain to 0..tau, whichever of the two is still unset. A COUPLED dof
+    ('dof-expr', …, driver expr) is untouched beyond the kind rename — the
+    driver controls it. Returns `(folded_tuple, autoloop_dof_name | None)`;
+    the second value is the DOF name `_desugar_spins` would auto-loop (None
+    for a non-spin joint or a coupled spin, which is never auto-looped)."""
+    _, name, kind, of, on, to, by, reversed_, dof = t
+    if kind != SPIN_KIND:
+        return t, None
+    if dof is None:                          # bare `spin` — DOF named after the joint
+        dof = ('dof', name, None, None, None)
+    if dof[0] == 'dof-expr':                  # coupled — rename only, no auto-loop
+        return ('joint', name, SPIN_SUGAR_TARGET, of, on, to, by, reversed_, dof), None
+    _, dname, dkind, ddomain, ddefault = dof
+    dkind = dkind or 'angle'
+    if ddomain is None:
+        ddomain = ('range', ('num', '0'), ('name', 'tau'))
+    dof = ('dof', dname, dkind, ddomain, ddefault)
+    return ('joint', name, SPIN_SUGAR_TARGET, of, on, to, by, reversed_, dof), dname
+
+
+def fold_spin_desugar(body):
+    """Fold every `spin` joint in one shape body (a list of raw PEG shape-stmt
+    tuples) to match the reference/Rust parse-time desugar: rename 'spin' to
+    'hinge', fill its DOF defaults, and append a trailing
+    ('animate', dof_name, None, 'loop', None, None, None) for a bare/uncoupled
+    spin that nothing else already animates. Mirrors `_desugar_spins`
+    (parser_postfreeze.py ~line 205) exactly, including its "and" gate: the
+    auto-loop fires only when NEITHER the dof name NOR the joint's own name is
+    already the target of an author `animate` statement elsewhere in the body.
+    Non-joint statements, and joints that are not `spin`, pass through as-is."""
+    animated = {s[1] for s in body if s[0] == 'animate'}
+    folded, extra = [], []
+    for s in body:
+        if s[0] == 'joint':
+            folded_stmt, autoloop_name = _fold_spin_joint(s)
+            folded.append(folded_stmt)
+            if autoloop_name and autoloop_name not in animated and s[1] not in animated:
+                extra.append(('animate', autoloop_name, None, 'loop', None, None, None))
+        else:
+            folded.append(s)
+    return folded + extra
+
+
+def fold_spin_desugar_program(tree):
+    """Apply `fold_spin_desugar` to every shape body in a raw PEG program tree
+    (the list of toplevel stmt tuples `grammar_peg.parse` returns). Shapes are
+    a toplevel-only form (`p_shape_def` matches only there), so this does not
+    recurse into `let`/`fn` bodies — a spin joint cannot occur inside one."""
+    out = []
+    for t in tree:
+        if t[0] == 'shape':
+            out.append(('shape', t[1], fold_spin_desugar(t[2])))
+        else:
+            out.append(t)
+    return out
+
+
+# ------------------------------------------------------------ self-check
+def _spin_fold_cases():
+    """(label, body, expected_folded_body) — raw PEG shape-stmt tuple lists."""
+    OF = ('name', 'p')
+    TAU_RANGE = ('range', ('num', '0'), ('name', 'tau'))
+    cases = []
+
+    # 1. bare spin: no `->` at all — DOF named after the joint, kind/domain
+    #    default, and the joint gets the auto-loop (nothing else animates it).
+    cases.append((
+        'bare spin',
+        [('joint', 'turn', 'spin', OF, None, None, None, False, None)],
+        [('joint', 'turn', 'hinge', OF, None, None, None, False,
+          ('dof', 'turn', 'angle', TAU_RANGE, None)),
+         ('animate', 'turn', None, 'loop', None, None, None)],
+    ))
+
+    # 2. explicit independent DOF (`-> name: kind in domain rest: default`) —
+    #    an author-given kind/domain/default is left untouched; the DOF's own
+    #    name (not the joint's name) gets the auto-loop.
+    explicit_dof = ('dof', 'ang', 'angle', ('range', ('num', '0'), ('num', '90')), ('num', '10'))
+    cases.append((
+        'explicit independent dof',
+        [('joint', 'j', 'spin', OF, None, None, None, False, explicit_dof)],
+        [('joint', 'j', 'hinge', OF, None, None, None, False, explicit_dof),
+         ('animate', 'ang', None, 'loop', None, None, None)],
+    ))
+
+    # 3. coupled spin (`-> name = expr`) — rename only, no DOF defaulting and
+    #    no auto-loop (the driver controls it).
+    coupled_dof = ('dof-expr', 'drv', ('name', 'other_joint'))
+    cases.append((
+        'coupled spin',
+        [('joint', 'j2', 'spin', OF, None, None, None, False, coupled_dof)],
+        [('joint', 'j2', 'hinge', OF, None, None, None, False, coupled_dof)],
+    ))
+
+    # 4a. the joint's own name already carries an author `animate` (defaulted
+    #     dof_name == joint name) — the auto-loop must NOT fire.
+    cases.append((
+        'dof name already animated (defaulted dof == joint name)',
+        [('joint', 'turn', 'spin', OF, None, None, None, False, None),
+         ('animate', 'turn', None, 'once', None, None, None)],
+        [('joint', 'turn', 'hinge', OF, None, None, None, False,
+          ('dof', 'turn', 'angle', TAU_RANGE, None)),
+         ('animate', 'turn', None, 'once', None, None, None)],
+    ))
+
+    # 4b. the JOINT's name is animated even though its DOF has a DIFFERENT
+    #     name that is itself unanimated — `_desugar_spins` ANDs both checks,
+    #     so the auto-loop still must NOT fire.
+    cases.append((
+        'joint name already animated (dof name differs, unanimated)',
+        [('joint', 'j3', 'spin', OF, None, None, None, False,
+          ('dof', 'ang', None, None, None)),
+         ('animate', 'j3', None, 'once', None, None, None)],
+        [('joint', 'j3', 'hinge', OF, None, None, None, False,
+          ('dof', 'ang', 'angle', TAU_RANGE, None)),
+         ('animate', 'j3', None, 'once', None, None, None)],
+    ))
+
+    return cases
+
+
+def _self_check():
+    errs = []
+    for label, body, want in _spin_fold_cases():
+        got = fold_spin_desugar(body)
+        if got != want:
+            errs.append(f'{label}:\n  got  {got!r}\n  want {want!r}')
+    # non-spin joints and non-joint statements pass through untouched.
+    passthrough = [('joint', 'h', 'hinge', ('name', 'p'), None, None, None, False, None),
+                   ('let', 'x', ('num', '1'))]
+    if fold_spin_desugar(passthrough) != passthrough:
+        errs.append('passthrough: a non-spin body must be returned unchanged')
+    return errs
+
+
+if __name__ == '__main__':
+    import sys as _sys
+    _errs = _self_check()
+    if _errs:
+        print(f'FAILED: {len(_errs)} spin-desugar-fold case(s)')
+        for e in _errs:
+            print(f'  {e}')
+        _sys.exit(1)
+    print(f'OK: {len(_spin_fold_cases())} spin-desugar-fold case(s) + passthrough')
