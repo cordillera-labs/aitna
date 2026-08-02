@@ -30,6 +30,10 @@ from typing import Any, Dict, List, Optional, Tuple
 from . import ast as A
 from .bpy import geo as G
 
+# The frame-basis selectors (`_ev_FieldAcc`, evaluator.py): each names ONE axis of
+# a Frame, so the mount stays the frame the selector reads.
+_BASIS_SELECTORS = ("normal", "axis", "up", "right")
+
 # Wire version is major.minor (glTF-style). MAJOR bumps on a BREAKING change
 # (a field renamed / removed / re-typed, or a semantic change) — a reader rejects
 # a wire whose major differs from its own. MINOR bumps on an ADDITIVE change (a
@@ -439,6 +443,19 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         if isinstance(expr, A.Unary) and expr.op == "neg" and isinstance(expr.operand, A.Num):
             return -float(expr.operand.val)
         return None
+
+    def _mount_base_expr(expr):
+        """Peel a FRAME-BASIS SELECTOR off a joint `to:` target.
+
+        `f.normal` / `f.up` / `f.right` (and the `.axis` alias) select ONE axis
+        out of the frame `f`; the mount is still `f`. The IR already carries the
+        selected direction in `JointNode.axis`, so the selector adds nothing to
+        the mount metadata — it only hid the base from the classifier (the 15
+        sites `f32ae7a` migrated all read `mount: null`). Peel it here so the
+        mount is the anchor / `let` / part the author named."""
+        while isinstance(expr, A.FieldAcc) and expr.name in _BASIS_SELECTORS:
+            expr = expr.base
+        return expr
 
     def _derived_mount_kind(expr):
         if isinstance(expr, A.At) and isinstance(expr.coord, A.Name) \
@@ -1087,7 +1104,10 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             ))
             continue
         st = joint_stmt.get(j["name"])
-        mount = st.to.id if st is not None and isinstance(st.to, A.Name) else None
+        # classify through a frame-basis selector to the BASE (`to:pin.normal`
+        # mounts on `pin`); `_mount_base_expr` says why.
+        to_node = _mount_base_expr(st.to) if st is not None else None
+        mount = to_node.id if isinstance(to_node, A.Name) else None
         mount_kind = None
         mount_ref = None
         mount_value = None
@@ -1097,8 +1117,8 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         mount_normal_refs = None
         mount_up_refs = None
         mount_axis_refs = None
-        if st is not None and st.to is not None:
-            if isinstance(st.to, A.Name):
+        if st is not None and to_node is not None:
+            if isinstance(to_node, A.Name):
                 if mount in anchor_src:
                     mount_kind = "anchor"
                     mount_ref = anchor_src.get(mount)
@@ -1106,7 +1126,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                     letv = let_stmt.get(mount)
                     if isinstance(letv, A.LetStmt):
                         resolved, resolved_ref = _resolve_name_expr_ref(mount)
-                        resolved = resolved or letv.expr
+                        resolved = _mount_base_expr(resolved or letv.expr)
                         resolved_ref = resolved_ref or let_src.get(mount)
                         if isinstance(resolved, A.Name) and resolved.id in anchor_src:
                             mount_kind = "anchor"
@@ -1138,28 +1158,28 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                                     mount_kind = dkind
                                     mount = bname
                                     mount_ref = _resolve_name_ref(mount)
-            elif isinstance(st.to, A.Call) and st.to.head in ("pivot", "frame"):
-                mount_kind = st.to.head
+            elif isinstance(to_node, A.Call) and to_node.head in ("pivot", "frame"):
+                mount_kind = to_node.head
                 mount_ref = joint_src.get(st.name)
-                if st.to.head == "frame":
-                    mount_origin_refs, mount_normal_refs, mount_up_refs = _frame_component_refs(st.to)
-                elif st.to.head == "pivot":
-                    mount_origin_refs, mount_axis_refs = _pivot_component_refs(st.to)
-            elif isinstance(st.to, A.At):
-                val = _literal_mount_value(st.to)
+                if to_node.head == "frame":
+                    mount_origin_refs, mount_normal_refs, mount_up_refs = _frame_component_refs(to_node)
+                elif to_node.head == "pivot":
+                    mount_origin_refs, mount_axis_refs = _pivot_component_refs(to_node)
+            elif isinstance(to_node, A.At):
+                val = _literal_mount_value(to_node)
                 if isinstance(val, tuple):
                     mount_kind = "surface-sample"
                     mount_ref = joint_src.get(st.name)
                     mount_value = val
-                    mount_basis_u, mount_basis_v = _sample_mount_basis(st.to)
+                    mount_basis_u, mount_basis_v = _sample_mount_basis(to_node)
                 elif isinstance(val, float):
                     mount_kind = "path-sample"
                     mount_ref = joint_src.get(st.name)
                     mount_value = val
-                    mount_basis_u, mount_basis_v = _sample_mount_basis(st.to)
+                    mount_basis_u, mount_basis_v = _sample_mount_basis(to_node)
                 else:
-                    dkind = _derived_mount_kind(st.to)
-                    bname = _resolve_base_name(st.to)
+                    dkind = _derived_mount_kind(to_node)
+                    bname = _resolve_base_name(to_node)
                     if dkind and bname:
                         mount_kind = dkind
                         mount = bname

@@ -1447,11 +1447,24 @@ evaluator.py:290) is exactly what the migration wants, and the joint's actual
 `pivot`/`axis` numbers on the wire are byte-identical — confirmed by compiling
 every touched corpus asset to IR before and after, modulo `source_ref`s.
 
-This is expected, not a bug to chase: the classifier is already partial (any
-`to:` target syntax outside its pattern list — a raw `let` alias to something
-other than an anchor/pivot/frame/At, a computed expression — already reads
-`mount: null` today, silently, across the corpus). A future pass that wants
-`.normal`/`.up`/`.right`/`axis(segment(...))` to keep a mount label needs a
-second classifier branch over `A.Attr(base=<recognized pattern>, name="normal"
-| "up" | "right")`. Filed as a gap, not fixed here — this slice's contract is
-zero geometry movement, not tooling-label completeness.
+The classifier is partial by construction: any `to:` target syntax outside its
+pattern list — a raw `let` alias to something other than an anchor/pivot/frame/
+At, a computed expression — reads `mount: null` today, silently, across the
+corpus.
+
+**CLOSED for the basis selectors (2026-08-01, the one-seating-law commit).**
+Both classifiers now PEEL a frame-basis selector off the target before they
+dispatch (`_mount_base_expr` in `ir.py`, `mount_base_expr` in `compile.rs`;
+the selector set is `normal`/`axis`/`up`/`right`, the set `_ev_FieldAcc`
+answers). The mount is the BASE — the anchor, `let` or part the author named —
+because the selector only picks WHICH axis of that frame the joint turns about,
+and the IR already carries the picked direction in `JointNode.axis`. The peel
+runs on the direct target and on a `let`-resolved one, so `let pf = pivot(…)`
+… `to:pf.normal` classifies as `pivot` too. This returned the 3 post-freeze
+goldens `f32ae7a` regolded to their pre-migration mount content, byte-exact
+except `source_ref` line/col (verified against `git show f32ae7a^:…`), and
+fixed one site the gap had hidden since before the migration
+(`chain_tentacle.flex`, `to:pf.normal`).
+
+A target the peel cannot reach still reads `mount: null` — an
+`axis(segment(...))` call, a computed expression. That residue stays a gap.

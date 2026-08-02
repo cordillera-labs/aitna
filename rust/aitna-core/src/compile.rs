@@ -180,6 +180,24 @@ fn literal_mount_value(at_expr: &Expr) -> Option<MountVal> {
     }
 }
 
+/// The frame-basis selectors (`_ev_FieldAcc`, `evaluator.py`): each names ONE axis
+/// of a Frame, so the mount stays the frame the selector reads.
+const BASIS_SELECTORS: [&str; 4] = ["normal", "axis", "up", "right"];
+
+/// `_mount_base_expr` (`ir.py`): peel a frame-basis selector off a joint `to:`
+/// target. `f.normal` / `f.up` / `f.right` select ONE axis out of `f`; the mount is
+/// still `f`, and the IR already carries the selected direction in `JointNode.axis`.
+fn mount_base_expr(expr: &Expr) -> &Expr {
+    let mut e = expr;
+    while let ExprKind::Field(base, name) = &e.kind {
+        if !BASIS_SELECTORS.contains(&name.as_str()) {
+            break;
+        }
+        e = base;
+    }
+    e
+}
+
 /// `_derived_mount_kind` (`ir.py:422`): a `<base> @ axis|center|centre|centroid`
 /// target measures the base geometry — `@ axis` yields a `derived-axis` mount,
 /// the centre forms a `derived-center` mount.
@@ -3781,6 +3799,9 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         StmtKind::Joint { to, .. } => to.as_ref(),
         _ => None,
     };
+    // classify through a frame-basis selector to the BASE (`to:pin.normal` mounts
+    // on `pin`); `mount_base_expr` says why.
+    let to = to.map(mount_base_expr);
     if let Some(to) = to {
         match &to.kind {
             ExprKind::Name(name) => {
@@ -3792,10 +3813,10 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                     // a `let` alias for an anchor / pivot / frame mount.
                     let (resolved, rref) = cls.resolve_name_expr_ref(name, &mut Vec::new());
                     let rref = rref.or_else(|| cls.let_src.get(name.as_str()).cloned());
-                    let resolved_expr = match &resolved {
+                    let resolved_expr = mount_base_expr(match &resolved {
                         Some(Resolved::Expr(e)) => *e,
                         _ => letv,
-                    };
+                    });
                     if let ExprKind::Name(inner) = &resolved_expr.kind {
                         if let Some(r) = cls.anchor_src.get(inner.as_str()) {
                             mount = Some(inner.clone());
