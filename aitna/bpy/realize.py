@@ -655,6 +655,17 @@ def _planar_boolean(a, b, op):
         except ValueError:
             pass                             # skip a degenerate/duplicate triangle
     nb.normal_update()
+    # THE LAW: the rebuilt profile is wound to the OPERAND SURFACE'S OWN normal
+    # `n`, so `a ∖ b` faces the same way `a` did and `extrude` sweeps the same
+    # LOCAL direction however the value is rotated in the world before the
+    # boolean. `tessellate_polygon` picks its winding from the contour's
+    # orientation in the WORLD frame, and `normal_update` only refreshes the
+    # cached normals — neither chooses a side, so a rotated copy of one value
+    # came back wound the other way and extruded down instead of up.
+    wrong = [f for f in nb.faces if f.normal.dot(n) < 0.0]
+    if wrong:
+        bmesh.ops.reverse_faces(nb, faces=wrong)
+        nb.normal_update()
     return _obj_from_bm(nb, "planar_csg")
 
 
