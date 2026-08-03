@@ -161,7 +161,8 @@ coincidence test — is closed-form reachable.
    (the extent shift; max 6.4e-5 relative), the mount basis (1.9e-16 relative),
    and one distance-typed travel `rest` (1.8e-4 relative). `rigmath_golden.json`
    did NOT move — the rig pose contract is unchanged.
-4. **DONE (pending the owner's golden review).** **The wire carries curves.**
+4. **DONE — golden review PASSED (Alex ratified the 3.0 bump, 2026-08-02: exact
+   is what the wire is for).** **The wire carries curves.**
    `JointNode.path` — a sampled polyline — is REMOVED; `JointNode.path_pieces`
    carries the travel rail's EXACT curve in WORLD space, as tagged geo pieces.
    Wire **3.0**: a MAJOR bump, because a v2 reader given a v3 wire finds no
