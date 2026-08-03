@@ -1,4 +1,4 @@
 smoke_imported = shape {
   let imported_s = 2
-  part remote_tip = cube 0.4 |> scale imported_s
+  part remote_tip = cube(0.4) |> scale(imported_s)
 }

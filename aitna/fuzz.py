@@ -50,6 +50,20 @@ from math import cos as _cos, sin as _sin
 from .checker import check_text, DISTRIBUTIVE_UNARY, _GEOM_PRIM_HEADS
 
 
+def _postfreeze(src: str) -> str:
+    """Bridge: every generator below builds SOURCE with the dense juxtaposed
+    templates the pre-freeze grammar reads (`cyl radius:x height:y`, no parens) —
+    rewriting each template to the post-freeze call syntax is a large, purely
+    mechanical diff with no audit value. Re-emit through the post-freeze printer
+    instead: parse with the legacy `aitna.parser` (still in-tree as the migration
+    tool's reader — DECISIONS "The pre-freeze fallback is removed"), then print
+    with `emit_postfreeze`, which is AST-identical. Every generator return funnels
+    through here, so the surviving parser always reads its own dialect."""
+    from .parser import parse as _parse_pre
+    from grammar_freeze.emit_postfreeze import emit_program
+    return emit_program(_parse_pre(src))
+
+
 def _f(r, lo, hi, nd=2):
     return round(r.uniform(lo, hi), nd)
 
@@ -800,7 +814,7 @@ def generate_structured(seed: int):
                       f"-> nz{u}: angle in -1..1 = 0")
 
     body = params + lets + anchors + parts + joints + finishes + attaches + animates
-    return name, prelude + f"{name} = shape {{\n" + "\n".join(body) + "\n}"
+    return name, _postfreeze(prelude + f"{name} = shape {{\n" + "\n".join(body) + "\n}")
 
 
 def generate_fnscope(seed: int):
@@ -830,7 +844,7 @@ fn fz_cap(w: distance): Solid = cube (w, w, {_f(r, 0.05, 0.15)}) |> bevel {_f(r,
   joint j = hinge arm to:ax -> b = fz_gait(phase)
   animate phase loop
 }}"""
-    return name, src
+    return name, _postfreeze(src)
 
 
 _COPLANAR_MODES = ("notch", "cap", "flush_slab", "intersect", "tangent")
@@ -878,7 +892,7 @@ def gen_boolean_coplanar(seed: int):
     B = (f"box ({_n(los[0])},{_n(los[1])},{_n(los[2])}) "
          f"({_n(his[0])},{_n(his[1])},{_n(his[2])})")
     src = f"{name} = shape {{\n  part p = ({A}) {op} ({B})\n}}"
-    return name, src
+    return name, _postfreeze(src)
 
 
 def _n(x):
@@ -918,7 +932,7 @@ def gen_revolve_straddle(seed: int):
         p = f"({p}) |> rotz {_f(r, 0.2, 1.0, 3)}"
     angle = "tau" if r.random() < 0.5 else _f(r, 1.0, 5.0, 3)
     src = f"{name} = shape {{\n  part p = revolve ({p}) {angle}\n}}"
-    return name, src
+    return name, _postfreeze(src)
 
 
 _DEGEN_INSTANCE_MODES = ("mirror", "linear", "grid", "radial")
@@ -950,7 +964,7 @@ def gen_degenerate_instancing(seed: int):
         expr = f"grid rows:{rows} cols:{cols} gap:(0,0) of {{ {box} }}"
     else:                                             # radial at r=0 → copies stack at centre
         expr = f"radial count:{r.randint(3, 8)} radius:0 of {{ {cyl} }}"
-    return name, f"{name} = shape {{\n  part p = {expr}\n}}"
+    return name, _postfreeze(f"{name} = shape {{\n  part p = {expr}\n}}")
 
 
 _UVCHART_MODES = ("plate", "tall_cyl", "thin_cyl", "wide_plate", "tilted_plate")
@@ -994,7 +1008,7 @@ def gen_uv_chart(seed: int):
             rad, ht = _f(r, 0.01, 0.03, 3), _f(r, 0.3, 0.8, 3)
         body = (f"  part post = cyl {rad} {ht}\n  {decl}\n"
                 f"  finish (cylindrical on post axis:(0,0,1)) with:paint uv:chart")
-    return name, f"{name} = shape {{\n{body}\n}}"
+    return name, _postfreeze(f"{name} = shape {{\n{body}\n}}")
 
 
 def generate(seed: int):
@@ -1014,7 +1028,7 @@ def generate(seed: int):
     for i in range(nparts):
         lines.append(f"  part p{i} = {_part_expr(r)}")
     lines.append("}")
-    return name, "\n".join(lines)
+    return name, _postfreeze("\n".join(lines))
 
 
 def valid_program(seed: int, tries: int = 12):
@@ -1110,7 +1124,7 @@ def generate_invalid(seed: int):
     body, why = gen(r)
     name = f"bad{seed}"
     src = f"{name} = shape {{\n{body}\n}}"
-    return name, src, f"{fam}: {why}"
+    return name, _postfreeze(src), f"{fam}: {why}"
 
 
 def soundness(n: int = 400):
@@ -1315,14 +1329,14 @@ def _gen_finish_nest(seed: int):
             body.append(f"  finish {pn} with:m{r.randrange(nmat)}")
         shapes.append(f"s{lvl} = shape {{\n" + "\n".join(body) + "\n}")
         prev = f"s{lvl}"
-    return prev, "\n".join(mats) + "\n\n" + "\n\n".join(shapes)
+    return prev, _postfreeze("\n".join(mats) + "\n\n" + "\n\n".join(shapes))
 
 
 def finish_coverage(n: int = 300):
     """Audit finish propagation through nesting. Returns (checked, failures) with
     failures = [(seed, unfinished_parts, src)]. `checked` counts checker-valid
     generated programs (invalid random combos are skipped, like the other audits)."""
-    from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
+    from .parser_postfreeze import parse
     from .bpy import evaluator as E
     checked, failures = 0, []
     for s in range(n):

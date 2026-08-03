@@ -21,7 +21,7 @@ from dataclasses import fields
 from . import ast as A
 from . import ir
 from . import service
-from .parse_any import parse  # post-freeze-first bridge (pre-freeze fallback for the not-yet-flipped corpus + inline fixtures)
+from .parser_postfreeze import parse
 from .bpy import geo as G
 
 HERE = os.path.dirname(os.path.abspath(__file__))

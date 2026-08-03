@@ -14,136 +14,132 @@ POS = {}
 
 POS["inline_base64_image_texture"] = """
 inlined = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on slab normal:(0,0,1)
-  surface badge = disc 0.4 on top @ center
-  finish slab with:(material base_color:(0.2,0.4,0.5))
-  finish badge with:(texture image:"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface badge = (disc(0.4) on top) @ center
+  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish badge with:texture(image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")
 }
 """
 
 POS["string_let_reused_for_image"] = """
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC"
+
 reused = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on slab normal:(0,0,1)
-  surface a = disc 0.3 on top @ (30%,50%)
-  surface b = disc 0.3 on top @ (70%,50%)
-  finish slab with:(material base_color:(0.2,0.4,0.5))
-  finish a with:(texture image:logo)     -- a String binding, defined once …
-  finish b with:(texture image:logo)     -- … reused (order-independent: could be at file end)
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface a = (disc(0.3) on top) @ (30%, 50%)
+  surface b = (disc(0.3) on top) @ (70%, 50%)
+  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish a with:texture(image: logo)  # a String binding, defined once …
+  finish b with:texture(image: logo)  # … reused (order-independent: could be at file end)
 }
 """
 
 POS["mark_distributes_over_a_layout"] = """
 studded = shape {
-  part slab = box (-1,-1,-0.12) (1,1,0.12)
-  surface top = planar on slab normal:(0,0,1)
-  -- LAYOUT-first (§4): the combinator hosts a `disc`/`quad` profile → N charted marks
-  surface studs  = grid rows:2 cols:5 gap:0.3 on top of { disc 0.1 }      -- a field of pips
-  surface badges = linear count:3 gap:0.5 on top of { quad 0.2 0.2 }      -- a row of decals
+  part slab = box((-1, -1, -0.12), (1, 1, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  # LAYOUT-first (§4): the combinator hosts a `disc`/`quad` profile → N charted marks
+  surface studs = grid(rows: 2, cols: 5, gap: 0.3) on top of { disc(0.1) }  # a field of pips
+  surface badges = linear(count: 3, gap: 0.5) on top of { quad(0.2, 0.2) }  # a row of decals
   emboss studs depth:0.03
-  finish slab with:(material base_color:(0.3,0.32,0.36))
-  finish badges with:(material base_color:(0.9,0.2,0.1))
+  finish slab with:material(base_color: (0.3, 0.32, 0.36))
+  finish badges with:material(base_color: (0.9, 0.2, 0.1))
 }
 """
 
 POS["mark_distribution_varies_per_index"] = """
 ramp = shape {
-  part slab = box (-1,-1,-0.12) (1,1,0.12)
-  surface top = planar on slab normal:(0,0,1)
-  -- `of { i: index -> … }` varies the profile per copy (size in v1, §9 step 2)
-  surface pips = linear count:5 gap:0.3 on top of { i: index -> disc (0.04 + 0.01*i) }
+  part slab = box((-1, -1, -0.12), (1, 1, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  # `of { i: index -> … }` varies the profile per copy (size in v1, §9 step 2)
+  surface pips = linear(count: 5, gap: 0.3) on top of { i: index -> disc(0.04 + 0.01 * i) }
   emboss pips depth:0.02
 }
 """
 
 POS["finish_unraised_mark_is_a_flush_decal"] = """
 badge = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = disc 0.1 on top @ (50%,50%)
-  finish mark with:(material base_color:(1,0,0))   -- un-raised → a flush painted decal (§3.9)
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface mark = (disc(0.1) on top) @ (50%, 50%)
+  finish mark with:material(base_color: (1, 0, 0))  # un-raised → a flush painted decal (§3.9)
 }
 """
 
 POS["flush_decal_and_emboss_are_orthogonal"] = """
 plate = shape {
-  part slab = cube 1.0
-  surface top = planar on slab normal:(0,0,1)
-  surface a = disc 0.2 on top @ (30%,30%)
-  surface b = quad 0.3 0.2 on top @ (70%,60%)
-  emboss a depth:0.02                              -- raised: paints its relief faces
-  finish a with:(material base_color:(0.9,0.7,0.1))
-  finish b with:(texture pattern:checker scale:8)  -- un-raised: a flush decal
+  part slab = cube(1)
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface a = (disc(0.2) on top) @ (30%, 30%)
+  surface b = (quad(0.3, 0.2) on top) @ (70%, 60%)
+  emboss a depth:0.02  # raised: paints its relief faces
+  finish a with:material(base_color: (0.9, 0.7, 0.1))
+  finish b with:texture(pattern: checker, scale: 8)  # un-raised: a flush decal
 }
 """
 
 POS["lamp"] = """
 lamp = shape {
-  param arm_count: count in <2,3,4,5> = 3
-  param arm_angle: angle in 0.0..1.57 = 0.52
+  param arm_count: count in <2, 3, 4, 5> = 3
+  param arm_angle: angle in 0..1.57 = 0.52
   param arm_length: distance in 0.3..1.5 = 0.8
   where arm_length > 0.4
-
-  part base  = cyl 0.3 0.1
-  let  arm   = cyl 0.04 arm_length |> rotx arm_angle
-  part arms  = radial count:arm_count radius:0.2 of { arm }
-  part shade = cone 0.25 0.4
-
-  anchor bulb  = point (0, 0, arm_length)
-  surface metal = group [base, arms]
-  surface exterior = skin shade
+  part base = cyl(0.3, 0.1)
+  let arm = cyl(0.04, arm_length) |> rotx(arm_angle)
+  part arms = radial(count: arm_count, radius: 0.2) of { arm }
+  part shade = cone(0.25, 0.4)
+  anchor bulb = point((0, 0, arm_length))
+  surface metal = group([base, arms])
+  surface exterior = skin(shade)
 }
 """
 
 POS["rig_legs"] = """
 rig_legs = shape {
-  param feet_radius: distance in 1.4..2.0 = 1.7
-  part legs = connect (ring count:4 radius:1.25 at:(0, 0, 0.35) start:(pi/4))
-                      (ring count:4 radius:feet_radius at:(0, 0, -1.0) start:(pi/4))
-                      with strut box 0.16
+  param feet_radius: distance in 1.4..2 = 1.7
+  part legs = connect(ring(count: 4, radius: 1.25, at: (0, 0, 0.35), start: pi / 4), ring(count: 4, radius: feet_radius, at: (0, 0, -1), start: pi / 4)) with strut(box, 0.16)
 }
 """
 
 POS["animate_mode_before_range"] = """
 tick = shape {
-  part hand = box (-0.02, -0.02, 0) (0.02, 0.02, 0.4)
-  anchor ax = axis (segment (0, -0.1, 0) (0, 0.1, 0))
-  joint sweep = hinge hand to:ax -> a: angle in -0.5..0.5 = 0
-  animate sweep pingpong over -0.5..0.5
+  part hand = box((-0.02, -0.02, 0), (0.02, 0.02, 0.4))
+  anchor ax = axis(segment((0, -0.1, 0), (0, 0.1, 0)))
+  joint sweep = hinge hand to:ax -> a: angle in -0.5..0.5 rest: 0
+  animate sweep over -0.5..0.5 pingpong
 }
 """
 
 POS["sign_post"] = """
 sign_post = shape {
-  part post  = cyl 0.04 1.6
-  part plate = polygon [(-0.5, 0), (0.5, 0), (0.5, 0.3), (-0.5, 0.3)] |> extrude 0.04
-                       |> move (0, 0, 1.5)
-  part flag  = quad 0.6 0.4 |> double_sided front:obverse back:reverse |> move (0.4, 0, 1.2)
+  part post = cyl(0.04, 1.6)
+  part plate = polygon([(-0.5, 0), (0.5, 0), (0.5, 0.3), (-0.5, 0.3)]) |> extrude(0.04) |> move((0, 0, 1.5))
+  part flag = quad(0.6, 0.4) |> double_sided(front: obverse, back: reverse) |> move((0.4, 0, 1.2))
   surface obverse = flag.front
   surface reverse = flag.back
-  anchor  base    = point (0, 0, 0)
+  anchor base = point((0, 0, 0))
 }
 """
 
 POS["robot_arm"] = """
 robot_arm = shape {
-  part base    = cyl 0.3 0.2
-  part upper   = box (-0.05, -0.05, 0) (0.05, 0.05, 0.8) |> move (0, 0, 0.2)
-  part fore    = box (-0.04, -0.04, 0) (0.04, 0.04, 0.6)
-  anchor shoulder = axis (segment (0, 0, 0.2) (0.2, 0, 0.2))
-  anchor elbow    = axis (segment (0, 0, 1.0) (0.2, 0, 1.0))
-  joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 = 0
-  joint e = hinge fore  to:elbow    -> angle: angle in  0.0..2.4 = 0.6
+  part base = cyl(0.3, 0.2)
+  part upper = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0, 0, 0.2))
+  part fore = box((-0.04, -0.04, 0), (0.04, 0.04, 0.6))
+  anchor shoulder = axis(segment((0, 0, 0.2), (0.2, 0, 0.2)))
+  anchor elbow = axis(segment((0, 0, 1), (0.2, 0, 1)))
+  joint s = hinge upper to:shoulder -> angle: angle in -1.2..1.2 rest: 0
+  joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6
 }
 """
 
 POS["frame_joint"] = """
 turret = shape {
-  part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
-  anchor mount = frame origin:(0,0,0.2) normal:(0,1,0)
-  joint pitch = hinge barrel to:mount -> angle: angle in -0.4..0.8 = 0.2
+  part barrel = box((-0.04, -0.04, 0), (0.04, 0.04, 0.7))
+  anchor mount = frame(origin: (0, 0, 0.2), normal: (0, 1, 0))
+  joint pitch = hinge barrel to:mount -> angle: angle in -0.4..0.8 rest: 0.2
 }
 """
 
@@ -151,9 +147,9 @@ turret = shape {
 # (a fraction of a FULL turn, scaled ×τ by the evaluator) are BOTH valid.
 POS["hinge_ratio_is_a_normalized_turn"] = """
 dial = shape {
-  part pip = box (-0.05,-0.05,0) (0.05,0.05,0.04)
-  anchor ax = axis (segment (0,0,0) (0,0,0.1))
-  joint turn = hinge pip to:ax -> t: ratio in 0..1 = 25%
+  part pip = box((-0.05, -0.05, 0), (0.05, 0.05, 0.04))
+  anchor ax = axis(segment((0, 0, 0), (0, 0, 0.1)))
+  joint turn = hinge pip to:ax -> t: ratio in 0..1 rest: 25%
   animate turn loop
 }
 """
@@ -164,58 +160,59 @@ dial = shape {
 POS["hinge_unprovable_dof_kinds_pass"] = """
 rig = shape {
   param phase: angle in 0..tau = 0
-  part flap = box (-0.04,-0.04,0) (0.04,0.04,0.5)
-  anchor ax = axis (segment (0,0,0) (0.2,0,0))
-  joint hold  = hinge flap to:ax -> ride = 0
+  part flap = box((-0.04, -0.04, 0), (0.04, 0.04, 0.5))
+  anchor ax = axis(segment((0, 0, 0), (0.2, 0, 0)))
+  joint hold = hinge flap to:ax -> ride = 0
   joint swing = hinge flap on hold to:ax -> s = sin(phase) * 0.32
 }
 """
 
 POS["surface_attach_fully_pinned_roll_default"] = """
 thing = shape {
-  part tile = quad 1 1
-  part deck = cube (4,4,0.2)
-  surface top = planar on deck normal:(0,0,1)
-  attach tile to:top at:(0.5,0.5)
+  part tile = quad(1, 1)
+  part deck = cube((4, 4, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on deck
+  attach tile to:top at:(0.5, 0.5)
 }
 """
 
 POS["pivot_sugar"] = """
 turret = shape {
-  part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
-  let m: Frame = pivot (0,0,0.2) about:(0,1,0)
-  joint pitch = hinge barrel to:m -> angle: angle in -0.4..0.8 = 0.2
+  part barrel = box((-0.04, -0.04, 0), (0.04, 0.04, 0.7))
+  let m: Frame = pivot((0, 0, 0.2), about: (0, 1, 0))
+  joint pitch = hinge barrel to:m -> angle: angle in -0.4..0.8 rest: 0.2
 }
 """
 
 POS["frame_two_dof"] = """
 leg = shape {
-  -- a 2-DOF hip: both hinges share ONE frame (origin + two basis axes)
-  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  let hip: Frame = pivot (0,0,0) about:(1,0,0)
-  joint swing = hinge thigh to:hip.normal -> a: angle in -0.6..0.6 = 0
-  joint lift  = hinge thigh on swing to:hip.up -> b: angle in 0.0..0.8 = 0.2
+  # a 2-DOF hip: both hinges share ONE frame (origin + two basis axes)
+  part thigh = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  let hip: Frame = pivot((0, 0, 0), about: (1, 0, 0))
+  joint swing = hinge thigh to:hip.normal -> a: angle in -0.6..0.6 rest: 0
+  joint lift = hinge thigh on swing to:hip.up -> b: angle in 0..0.8 rest: 0.2
 }
 """
 
 POS["spin_on_spin"] = """
 gear_rig = shape {
-  -- ride a SPINNING part: a bare spin's DOF defaults to the joint's own name, which
-  -- must NOT shadow the joint binding for `on <that joint>` to resolve.
-  let ax: Frame = pivot (0,0,0) about:(0,0,1)
-  part gear = cyl 0.8 0.12
-  part hub  = cyl 0.2 0.2 |> move (0,0,0.12)
-  joint gear_spin = spin gear to:ax
-  joint hub_spin  = spin hub on gear_spin to:ax
+  # ride a SPINNING part: a bare spin's DOF defaults to the joint's own name, which
+  # must NOT shadow the joint binding for `on <that joint>` to resolve.
+  let ax: Frame = pivot((0, 0, 0), about: (0, 0, 1))
+  part gear = cyl(0.8, 0.12)
+  part hub = cyl(0.2, 0.2) |> move((0, 0, 0.12))
+  joint gear_spin = hinge gear to:ax -> gear_spin: angle in 0..tau
+  joint hub_spin = hinge hub on gear_spin to:ax -> hub_spin: angle in 0..tau
   animate gear_spin loop
+  animate hub_spin loop
 }
 """
 
 POS["travel_curve"] = """
 cart_rig = shape {
   param u: ratio in 0..1 = 0
-  let track: Path = polyline [(0,0,0),(1,0,0),(1,1,0)]
-  part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
+  let track: Path = polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)])
+  part cart = box((-0.1, -0.1, 0), (0.1, 0.1, 0.1))
   joint run = travel cart to:track -> t = u
   animate u loop
 }
@@ -223,138 +220,131 @@ cart_rig = shape {
 
 POS["spine_sample_anchor"] = """
 pipe = shape {
-  let rail: Path = polyline [(0,0,0),(0,0,2),(2,0,2)]
-  part tube = sweep (circle 0.1) along rail
-  joint bend = hinge tube to:(tube @ 0.5) -> a: angle in -0.5..0.5 = 0
+  let rail: Path = polyline([(0, 0, 0), (0, 0, 2), (2, 0, 2)])
+  part tube = sweep(circle(0.1)) along rail
+  joint bend = hinge tube to:(tube @ 0.5) -> a: angle in -0.5..0.5 rest: 0
 }
 """
 
 POS["asteroid_rig"] = """
 asteroid_rig = shape {
-  param tanks:       count    in <3,4,6>  = 4
-  param feet_radius: distance in 1.4..2.0 = 1.7
-  param manifold_z:  distance in 1.5..2.4 = 1.72
-
-  fn ore_pipe(f: Frame, manifold_z: Distance): Path =
-    elbow from:f.origin via:(f.origin.x, f.origin.y, manifold_z) to:(0, 0.42, manifold_z) fillet:0.1
-
-  let tank:   Solid    = cyl 0.32 0.95 |> bevel 0.04
-  let ring_t: FrameSet = ring count:tanks radius:1.05 at:(0, 0, 1.13)
-
-  part deck = cube (3, 3, 0.32) |> bevel 0.05 |> move (0, 0, 0.5)
-  part legs = connect (ring count:4 radius:1.25  at:(0, 0, 0.35))
-                      (ring count:4 radius:feet_radius at:(0, 0, -1.0)) with strut box 0.16
-  part tank_bank = place ring_t of { tank }
-  part pipes     = place ring_t of { f: Frame ->
-                     sweep (circle 0.055) along ore_pipe(f, manifold_z) }
-
-  part tower    = cube (0.9, 0.9, 1.8) |> bevel 0.05 |> move (0, 0.7, 1.6)
-  part readout  = quad 0.52 0.34 |> move (0, 0.24, 2.0)
-
-  let wing: Group = group [ cyl 0.05 0.7 |> roty (pi/2) |> move (0.85, 0.6, 1.78),
-                            quad 0.62 0.46 |> rotx 0.3   |> move (1.4, 0.6, 1.8) ]
-  part wings = mirror axis:x of { wing }
+  param tanks: count in <3, 4, 6> = 4
+  param feet_radius: distance in 1.4..2 = 1.7
+  param manifold_z: distance in 1.5..2.4 = 1.72
+  fn ore_pipe(f: Frame, manifold_z: Distance): Path = elbow(from: f.origin, via: (f.origin.x, f.origin.y, manifold_z), to: (0, 0.42, manifold_z), fillet: 0.1)
+  let tank: Solid = cyl(0.32, 0.95) |> bevel(0.04)
+  let ring_t: FrameSet = ring(count: tanks, radius: 1.05, at: (0, 0, 1.13))
+  part deck = cube((3, 3, 0.32)) |> bevel(0.05) |> move((0, 0, 0.5))
+  part legs = connect(ring(count: 4, radius: 1.25, at: (0, 0, 0.35)), ring(count: 4, radius: feet_radius, at: (0, 0, -1))) with strut(box, 0.16)
+  part tank_bank = place(ring_t) of { tank }
+  part pipes = place(ring_t) of { f: Frame -> sweep(circle(0.055)) along ore_pipe(f, manifold_z) }
+  part tower = cube((0.9, 0.9, 1.8)) |> bevel(0.05) |> move((0, 0.7, 1.6))
+  part readout = quad(0.52, 0.34) |> move((0, 0.24, 2))
+  let wing: Group = group([cyl(0.05, 0.7) |> roty(pi / 2) |> move((0.85, 0.6, 1.78)), quad(0.62, 0.46) |> rotx(0.3) |> move((1.4, 0.6, 1.8))])
+  part wings = mirror(axis: x) of { wing }
 }
 """
 
 POS["octopod_uniform"] = """
 leg = shape {
-  param lift: angle in 0.0..1.2 = 0.2
-  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  anchor hip = axis (segment (0,0,0) (0.2,0,0))
-  joint h = hinge thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+  param lift: angle in 0..1.2 = 0.2
+  part thigh = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor hip = axis(segment((0, 0, 0), (0.2, 0, 0)))
+  joint h = hinge thigh to:hip -> angle: angle in 0..1.2 rest: 0.2
 }
+
 octopod = shape {
-  part body = cyl 0.6 0.3
-  -- TIER 1: uniform radial instancing — all 8 legs share leg's one DOF (shared)
-  part legs = place (ring count:8 radius:0.7 at:(0,0,0.15)) of { leg }
+  part body = cyl(0.6, 0.3)
+  # TIER 1: uniform radial instancing — all 8 legs share leg's one DOF (shared)
+  part legs = place(ring(count: 8, radius: 0.7, at: (0, 0, 0.15))) of { leg }
 }
 """
 
 POS["octopod_gait"] = """
 leg = shape {
-  param lift: angle in 0.0..1.2 = 0.2
-  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  anchor hip = axis (segment (0,0,0) (0.2,0,0))
-  joint h = hinge thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+  param lift: angle in 0..1.2 = 0.2
+  part thigh = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor hip = axis(segment((0, 0, 0), (0.2, 0, 0)))
+  joint h = hinge thigh to:hip -> angle: angle in 0..1.2 rest: 0.2
 }
+
 octopod = shape {
-  param gait_phase: angle in 0.0..6.28 = 0
-  part body = cyl 0.6 0.3
-  -- TIER 2: per-instance derived DOF off one driver + the index i (non-uniform)
-  part legs = map count:8 of { i -> leg(lift: gait_phase + i * (6.28 / 8)) }
+  param gait_phase: angle in 0..6.28 = 0
+  part body = cyl(0.6, 0.3)
+  # TIER 2: per-instance derived DOF off one driver + the index i (non-uniform)
+  part legs = map(count: 8) of { i -> leg(lift: gait_phase + i * (6.28 / 8)) }
 }
 """
 
 POS["instanced_rig"] = """
 leg = shape {
   param phase: angle in 0..tau = 0
-  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
-  anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
-  joint hip_lift  = hinge limb to:lift_ax              -> e = 0.3 * max(0, sin(phase))
+  part limb = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor lift_ax = axis(segment((-0.06, 0, 0), (0.06, 0, 0)))
+  anchor swing_ax = axis(segment((0, 0, -0.06), (0, 0, 0.06)))
+  joint hip_lift = hinge limb to:lift_ax -> e = 0.3 * max(0, sin(phase))
   joint hip_swing = hinge limb on hip_lift to:swing_ax -> s = 0.3 * cos(phase)
 }
+
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
-  part body = cyl 0.4 0.2
-  part legs = place (ring count:4 radius:0.4) of { leg(phase: phase) }
+  part body = cyl(0.4, 0.2)
+  part legs = place(ring(count: 4, radius: 0.4)) of { leg(phase: phase) }
 }
 """
 
 POS["coupled_gripper"] = """
 gripper = shape {
-  param grip: distance in 0.0..0.4 = 0.1          -- ONE driver knob (search + rig)
-  part palm     = cube (0.4, 0.4, 0.15)
-  part finger_l = box (-0.04, -0.03, 0) (0.04, 0.03, 0.3) |> move (-0.12, 0, 0.15)
-  part finger_r = box (-0.04, -0.03, 0) (0.04, 0.03, 0.3) |> move ( 0.12, 0, 0.15)
-  anchor rail_l = segment (-0.18, 0, 0.2) (0.0, 0, 0.2)
-  anchor rail_r = segment ( 0.18, 0, 0.2) (0.0, 0, 0.2)
-  joint slide_l = slide finger_l to:rail_l -> s = grip        -- coupled to the driver
-  joint slide_r = slide finger_r to:rail_r -> s = grip        -- both fingers, one DOF
+  param grip: distance in 0..0.4 = 0.1  # ONE driver knob (search + rig)
+  part palm = cube((0.4, 0.4, 0.15))
+  part finger_l = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((-0.12, 0, 0.15))
+  part finger_r = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((0.12, 0, 0.15))
+  anchor rail_l = segment((-0.18, 0, 0.2), (0, 0, 0.2))
+  anchor rail_r = segment((0.18, 0, 0.2), (0, 0, 0.2))
+  joint slide_l = slide finger_l to:rail_l -> s = grip  # coupled to the driver
+  joint slide_r = slide finger_r to:rail_r -> s = grip  # both fingers, one DOF
 }
 """
 
 POS["prim_named_args"] = """
 shapes = shape {
-  -- primitives take args positionally OR by colon-name (compact vs clear), and a
-  -- variable named like a label is just a positional value (no gotcha).
+  # primitives take args positionally OR by colon-name (compact vs clear), and a
+  # variable named like a label is just a positional value (no gotcha).
   let r: distance = 0.3
-  part a = cyl 0.3 1                              -- positional (compact)
-  part b = cyl radius:0.3 height:1 |> move (1,0,0)   -- colon-named (clear)
-  part c = cyl r 1 |> move (2,0,0)               -- variable `r`, positional
-  part d = cone r_base:0.5 height:1.2 r_top:0.2 |> move (3,0,0)   -- named, any order
-  part e = box min:(-0.1,-0.1,0) max:(0.1,0.1,0.4) |> move (4,0,0)
+  part a = cyl(0.3, 1)  # positional (compact)
+  part b = cyl(radius: 0.3, height: 1) |> move((1, 0, 0))  # colon-named (clear)
+  part c = cyl(r, 1) |> move((2, 0, 0))  # variable `r`, positional
+  part d = cone(r_base: 0.5, height: 1.2, r_top: 0.2) |> move((3, 0, 0))  # named, any order
+  part e = box(min: (-0.1, -0.1, 0), max: (0.1, 0.1, 0.4)) |> move((4, 0, 0))
 }
 """
 
 POS["face_pipe_ops_named_args"] = """
 detailed = shape {
-  -- panel/inset/fracture take every setting BY NAME (the counterpart to the
-  -- NEG positional-drop cases) — these named forms stay valid.
-  part deck   = cube (1, 1, 0.1) |> panel on (planar normal:(0,0,1)) rows:4 cols:6 gap:0.01 depth:0.02
-  part hatch  = cube (0.6, 0.6, 0.1) |> inset on (planar normal:(0,0,1)) size:(0.4,0.3) border:0.04 depth:0.03 |> move (2,0,0)
-  part rubble = cube 0.5 |> fracture dist:voronoi count:8 gap:0.02 seed:3 |> move (4,0,0)
+  # panel/inset/fracture take every setting BY NAME (the counterpart to the
+  # NEG positional-drop cases) — these named forms stay valid.
+  part deck = cube((1, 1, 0.1)) |> (panel(rows: 4, cols: 6, gap: 0.01, depth: 0.02) on planar(normal: (0, 0, 1)))
+  part hatch = cube((0.6, 0.6, 0.1)) |> (inset(size: (0.4, 0.3), border: 0.04, depth: 0.03) on planar(normal: (0, 0, 1))) |> move((2, 0, 0))
+  part rubble = cube(0.5) |> fracture(dist: voronoi, count: 8, gap: 0.02, seed: 3) |> move((4, 0, 0))
 }
 """
 
 POS["material_cycle"] = """
 panel = shape {
-  let steel: Material = material base_color:(0.6,0.62,0.66) metallic:1.0
-  let amber: Material = material base_color:(0.9,0.6,0.1)
-  part pods = place (ring count:8 radius:1.0) of { cyl 0.18 0.4 }
+  let steel: Material = material(base_color: (0.6, 0.62, 0.66), metallic: 1)
+  let amber: Material = material(base_color: (0.9, 0.6, 0.1))
+  part pods = place(ring(count: 8, radius: 1)) of { cyl(0.18, 0.4) }
   finish pods with:[steel, amber]
 }
 """
 
 POS["thick_sign"] = """
 sign = shape {
-  part post  = cyl 0.05 1.4
-  -- double_sided introduces side-names obverse/reverse; thicken lifts them onto
-  -- the two faces of the resulting solid, still material-bindable by name (§9.5)
-  part panel = quad 1.2 0.5 |> double_sided front:obverse back:reverse
-                            |> thicken 0.04 |> move (0, 0, 1.5)
+  part post = cyl(0.05, 1.4)
+  # double_sided introduces side-names obverse/reverse; thicken lifts them onto
+  # the two faces of the resulting solid, still material-bindable by name (§9.5)
+  part panel = quad(1.2, 0.5) |> double_sided(front: obverse, back: reverse) |> thicken(0.04) |> move((0, 0, 1.5))
   surface obverse_mat = obverse
   surface reverse_mat = reverse
 }
@@ -362,118 +352,111 @@ sign = shape {
 
 POS["proportion_constants"] = """
 thing = shape {
-  part a = cyl phi 1.0
-  part b = cube (plastic, supergolden, 1.0)
-  part c = cube 1 |> scale (varpi, 1.0, 1.0)
-  part d = cube 1 |> move (ϖ, 0, 0)
+  part a = cyl(phi, 1)
+  part b = cube((plastic, supergolden, 1))
+  part c = cube(1) |> scale((varpi, 1, 1))
+  part d = cube(1) |> move((ϖ, 0, 0))
 }
 """
 
 POS["sqrt_sugar"] = """
 thing = shape {
   let diag: Distance = √2
-  part a = cyl √2 1.0
-  part b = cube 1 |> move (√(1.0 + 1.0), 0, 0)
+  part a = cyl(√2, 1)
+  part b = cube(1) |> move((√(1 + 1), 0, 0))
 }
 """
 
 POS["compact"] = """
 solid = shape {
-  part body = sphere 2 ∪ cube 1
-  part cut  = body ∖ cyl 0.2 1
+  part body = sphere(2) ∪ cube(1)
+  part cut = body ∖ cyl(0.2, 1)
 }
 """
 
 POS["planar_csg"] = """
 profiles = shape {
-  -- §9.5 coplanar 2-D CSG yields a Planar Surface that feeds the raisers
-  let plate:  Surface = quad 1.0 1.0 ∖ disc 0.2          -- square with a round hole
-  let ring:   Surface = disc 0.5 ∖ disc 0.3              -- a flat annular profile
-  let gear2d: Surface = ngon 24 0.5 ∖ disc 0.15          -- holed gear blank
-  part bracket = extrude plate 0.05
-  part washer  = extrude ring 0.02
-  part gear    = extrude gear2d 0.1
+  # §9.5 coplanar 2-D CSG yields a Planar Surface that feeds the raisers
+  let plate: Surface = quad(1, 1) ∖ disc(0.2)  # square with a round hole
+  let ring: Surface = disc(0.5) ∖ disc(0.3)  # a flat annular profile
+  let gear2d: Surface = ngon(24, 0.5) ∖ disc(0.15)  # holed gear blank
+  part bracket = extrude(plate, 0.05)
+  part washer = extrude(ring, 0.02)
+  part gear = extrude(gear2d, 0.1)
 }
 """
 
 POS["annulus_sugar"] = """
 hub = shape {
-  part flange = extrude (annulus 0.3 0.5) 0.06       -- annulus inner outer (sugar)
-  part collar = annulus 0.3 0.32 |> extrude 0.4      -- a thin pipe wall
+  part flange = extrude(annulus(0.3, 0.5), 0.06)  # annulus inner outer (sugar)
+  part collar = annulus(0.3, 0.32) |> extrude(0.4)  # a thin pipe wall
 }
 """
 
 POS["materials"] = """
 asset = shape {
-  part hull   = cube 1 |> double_sided front:outer back:inner
-  part canopy = sphere 0.4
-  part strip  = cyl 0.5 0.1
-
-  let steel:   Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
-  let glass:   Material = material base_color:(0.3,0.5,0.7) roughness:0.05 transmission:0.9 ior:1.45 alpha:0.4
-  let glow:    Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:6
-  let grid:    Texture  = texture pattern:checker scale:8
-  let rust:    Texture  = texture image:"textures/rust.png"
-  let painted: Material = material base_color:rust roughness:0.6 normal:grid
-
-  finish hull   with:steel
+  part hull = cube(1) |> double_sided(front: outer, back: inner)
+  part canopy = sphere(0.4)
+  part strip = cyl(0.5, 0.1)
+  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
+  let glass: Material = material(base_color: (0.3, 0.5, 0.7), roughness: 0.05, transmission: 0.9, ior: 1.45, alpha: 0.4)
+  let glow: Material = material(base_color: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 6)
+  let grid: Texture = texture(pattern: checker, scale: 8)
+  let rust: Texture = texture(image: "textures/rust.png")
+  let painted: Material = material(base_color: rust, roughness: 0.6, normal: grid)
+  finish hull with:steel
   finish canopy with:glass uv:box
-  finish strip  with:glow
+  finish strip with:glow
   finish hull.front with:painted
-  finish (planar on hull normal:(0,0,1)) with:steel
+  finish (planar(normal: (0, 0, 1)) on hull) with:steel
 }
 """
 
 POS["uv_chart"] = """
 asset = shape {
-  part plate = box (-1,-1,-0.1) (1,1,0.1)
-  part post  = cyl 0.5 2
-  let grid: Texture = texture pattern:checker scale:6
-  finish (planar on plate normal:(0,0,1)) with:grid uv:chart
-  finish (cylindrical on post axis:(0,0,1)) with:grid uv:chart
+  part plate = box((-1, -1, -0.1), (1, 1, 0.1))
+  part post = cyl(0.5, 2)
+  let grid: Texture = texture(pattern: checker, scale: 6)
+  finish (planar(normal: (0, 0, 1)) on plate) with:grid uv:chart
+  finish (cylindrical(axis: (0, 0, 1)) on post) with:grid uv:chart
 }
 """
 
 POS["channel_texture"] = """
 asset = shape {
-  part plate = box (-1,-1,-0.1) (1,1,0.1)
-  -- roughness/metallic driven by a grayscale texture; range remaps its [0,1] output
-  let worn: Material = material base_color:(0.55,0.58,0.62) metallic:1.0
-    roughness:(texture pattern:noise scale:9 range:(0.3,0.65))
-    normal:(texture pattern:noise scale:22)
-  finish (planar on plate normal:(0,0,1)) with:worn uv:chart
+  part plate = box((-1, -1, -0.1), (1, 1, 0.1))
+  # roughness/metallic driven by a grayscale texture; range remaps its [0,1] output
+  let worn: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
+  finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
 }
 """
 
 POS["pattern_vocabulary"] = """
 asset = shape {
-  part plate = box (-1,-1,-0.1) (1,1,0.1)
-  -- every procedural pattern word; colors:[base, accent] two-tones any of them
-  let a: Texture = texture pattern:checker scale:6 colors:[(0.85,0.82,0.74),(0.1,0.11,0.14)]
-  let b: Texture = texture pattern:grid scale:6 colors:[(0.85,0.82,0.74),(0.1,0.11,0.14)]
-  let c: Texture = texture pattern:dots scale:8 colors:[(0.85,0.82,0.74),(0.92,0.45,0.12)]
-  let d: Texture = texture pattern:voronoi scale:7 colors:[(0.85,0.82,0.74),(0.1,0.11,0.14)]
-  let e2: Texture = texture pattern:wave scale:9 colors:[(0.85,0.82,0.74),(0.1,0.11,0.14)]
-  -- surface texture on metal: the pattern drives roughness + normal; on normal:
-  -- the range remap is the bump amplitude. pitch: = METRIC repeat (material grain,
-  -- one band/cell every N meters, same physical size on every part)
-  let brushed: Material = material base_color:(0.62,0.64,0.68) metallic:1.0
-    roughness:(texture pattern:wave pitch:0.006 range:(0.22,0.4))
-    normal:(texture pattern:wave pitch:0.006 range:(0,1.0))
-  let cast: Material = material base_color:(0.42,0.43,0.46) metallic:0.85 roughness:0.55
-    normal:(texture pattern:voronoi pitch:0.01 range:(0,2.2))
+  part plate = box((-1, -1, -0.1), (1, 1, 0.1))
+  # every procedural pattern word; colors:[base, accent] two-tones any of them
+  let a: Texture = texture(pattern: checker, scale: 6, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let b: Texture = texture(pattern: grid, scale: 6, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let c: Texture = texture(pattern: dots, scale: 8, colors: [(0.85, 0.82, 0.74), (0.92, 0.45, 0.12)])
+  let d: Texture = texture(pattern: voronoi, scale: 7, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let e2: Texture = texture(pattern: wave, scale: 9, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  # surface texture on metal: the pattern drives roughness + normal; on normal:
+  # the range remap is the bump amplitude. pitch: = METRIC repeat (material grain,
+  # one band/cell every N meters, same physical size on every part)
+  let brushed: Material = material(base_color: (0.62, 0.64, 0.68), metallic: 1, roughness: texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4)), normal: texture(pattern: wave, pitch: 0.006, range: (0, 1)))
+  let cast: Material = material(base_color: (0.42, 0.43, 0.46), metallic: 0.85, roughness: 0.55, normal: texture(pattern: voronoi, pitch: 0.01, range: (0, 2.2)))
   finish plate with:cast
-  finish (planar on plate normal:(0,0,1)) with:brushed
+  finish (planar(normal: (0, 0, 1)) on plate) with:brushed
 }
 """
 
 POS["material_name"] = """
 asset = shape {
-  part hull = cube 1
-  part lamp = sphere 0.3
-  -- a stable palette/export NAME (E7 P1) — a string channel, not a shading channel
-  let frost: Material = material name:"FrostWhite" base_color:(0.8,0.85,0.9) roughness:0.4
-  let amber: Material = material name:"AmberGlow" emission:(1,0.6,0.1) emission_strength:4
+  part hull = cube(1)
+  part lamp = sphere(0.3)
+  # a stable palette/export NAME (E7 P1) — a string channel, not a shading channel
+  let frost: Material = material(name: "FrostWhite", base_color: (0.8, 0.85, 0.9), roughness: 0.4)
+  let amber: Material = material(name: "AmberGlow", emission: (1, 0.6, 0.1), emission_strength: 4)
   finish hull with:frost
   finish lamp with:amber
 }
@@ -484,428 +467,413 @@ asset = shape {
 # _v3 coercion) must all pass clean.
 POS["prim arg sorts accept the right kinds"] = """
 sized = shape {
-  part a = box (0,0,0) (0.6,0.4,1.2)
-  part b = box min:(-0.5,-0.5,0) max:(0.5,0.5,1) |> move (2,0,0)
-  part c = cube (0.6,0.4,1.2)
-  part d = cube 0.5 |> move (4,0,0)
-  part e = cyl radius:0.3 height:1 |> move (6,0,0)
-  part corner = box (a @ center) (1,1,1) |> move (8,0,0)
+  part a = box((0, 0, 0), (0.6, 0.4, 1.2))
+  part b = box(min: (-0.5, -0.5, 0), max: (0.5, 0.5, 1)) |> move((2, 0, 0))
+  part c = cube((0.6, 0.4, 1.2))
+  part d = cube(0.5) |> move((4, 0, 0))
+  part e = cyl(radius: 0.3, height: 1) |> move((6, 0, 0))
+  part corner = box(a @ center, (1, 1, 1)) |> move((8, 0, 0))
 }
 """
 
 POS["hash_rand"] = """
 seeded = shape {
-  -- deterministic pseudo-random: hash(i)/hash(i,k) in [0,1), rand(lo,hi,i)
-  part scatter = map count:6 of { i: index ->
-    cube (rand 0.1 0.25 (hash i 2))
-      |> move (rand -0.5 0.5 (hash i 0), rand -0.5 0.5 (hash i 1), 0) }
+  # deterministic pseudo-random: hash(i)/hash(i,k) in [0,1), rand(lo,hi,i)
+  part scatter = map(count: 6) of { i: index -> cube(rand(0.1, 0.25, hash(i, 2))) |> move((rand(-0.5, 0.5, hash(i, 0)), rand(-0.5, 0.5, hash(i, 1)), 0)) }
 }
 """
 
 POS["weld_variadic"] = """
 welds = shape {
-  -- weld folds a Group/list OR loose operands (uniform solids)
-  part a = weld (radial count:3 radius:1 of { sphere 0.5 })   -- group
-  part b = weld [sphere 0.5, cube 1] |> move (3,0,0)          -- list
-  part c = weld (sphere 0.5) (cube 1) |> move (6,0,0)         -- loose variadic
+  # weld folds a Group/list OR loose operands (uniform solids)
+  part a = weld(radial(count: 3, radius: 1) of { sphere(0.5) })  # group
+  part b = weld([sphere(0.5), cube(1)]) |> move((3, 0, 0))  # list
+  part c = weld(sphere(0.5), cube(1)) |> move((6, 0, 0))  # loose variadic
 }
 """
 
 POS["offset_round"] = """
 metric = shape {
-  -- offset/round are representation-general (NOT Field-gated): a Solid, a
-  -- field-less B-rep solid, and a 2-D Planar profile all offset.
-  part rounded = cube 1 |> round 0.06                  -- B-rep / SDF fillet-all
-  part chamfered = cube 1 |> bevel 0.1 |> round 0.02   -- bevel drops Field; round still fine
-  part grown   = sphere 0.5 |> offset 0.05             -- pure-field offset
-  part inset2d = extrude (quad 1.0 1.0 |> offset -0.05) 0.1   -- 2-D contour inset → raise
-  part wall    = cube 1 |> shell 0.04                  -- hollow a solid to a wall
+  # offset/round are representation-general (NOT Field-gated): a Solid, a
+  # field-less B-rep solid, and a 2-D Planar profile all offset.
+  part rounded = cube(1) |> round(0.06)  # B-rep / SDF fillet-all
+  part chamfered = cube(1) |> bevel(0.1) |> round(0.02)  # bevel drops Field; round still fine
+  part grown = sphere(0.5) |> offset(0.05)  # pure-field offset
+  part inset2d = extrude(quad(1, 1) |> offset(-0.05), 0.1)  # 2-D contour inset → raise
+  part wall = cube(1) |> shell(0.04)  # hollow a solid to a wall
 }
 """
 
 POS["sweep_ribbon"] = """
 ribbon = shape {
-  let rail: Path = catmull [(0,0,0), (1,0,0.2), (2,0,0)]
-  -- an OPEN profile sweeps to a ruled Surface strip; thicken it for thickness.
-  let strip: Surface = sweep (segment (-0.2,0,0) (0.2,0,0)) along rail
-  part deck = strip |> thicken 0.03
-  -- a CLOSED profile still sweeps to a Solid tube
-  part cable = sweep (circle 0.04) along rail
+  let rail: Path = catmull([(0, 0, 0), (1, 0, 0.2), (2, 0, 0)])
+  # an OPEN profile sweeps to a ruled Surface strip; thicken it for thickness.
+  let strip: Surface = sweep(segment((-0.2, 0, 0), (0.2, 0, 0))) along rail
+  part deck = strip |> thicken(0.03)
+  # a CLOSED profile still sweeps to a Solid tube
+  part cable = sweep(circle(0.04)) along rail
 }
 """
 
 POS["mount_grid_on_disc"] = """
 panel = shape {
-  -- a Cartesian grid mounted on a flat face; spread = normalized pitch
-  part pads = grid rows:2 cols:3 spread:(0.4,0.4) on (disc 1.0) of { sphere 0.05 }
+  # a Cartesian grid mounted on a flat face; spread = normalized pitch
+  part pads = grid(rows: 2, cols: 3, spread: (0.4, 0.4)) on disc(1) of { sphere(0.05) }
 }
 """
 
 POS["mod_function"] = """
 tiled = shape {
-  -- modulo is the prefix fn `mod(x,n)` (no infix `%`); wraps into [0,n)
+  # modulo is the prefix fn `mod(x,n)` (no infix `%`); wraps into [0,n)
   let phase = mod(7, 3)
-  part p = cube (mod(5, 2), 1, 0.2)
+  part p = cube((mod(5, 2), 1, 0.2))
 }
 """
 
 POS["ratio_percent_literal"] = """
 dial = shape {
   param turn: ratio in 0..1 = 25%
-  part plate = cube (1, 1, 0.1)
-  part pip   = box (-0.05,-0.05,0) (0.05,0.05,0.04)
-  -- `20%` is a ratio literal (0.2); chart coords read it directly
-  surface top = planar on plate normal:(0,0,1)
+  part plate = cube((1, 1, 0.1))
+  part pip = box((-0.05, -0.05, 0), (0.05, 0.05, 0.04))
+  # `20%` is a ratio literal (0.2); chart coords read it directly
+  surface top = planar(normal: (0, 0, 1)) on plate
   attach pip to:(top @ (20%, 50%))
-  anchor ax = axis (segment (0,0,0) (0,0,0.1))
+  anchor ax = axis(segment((0, 0, 0), (0, 0, 0.1)))
   joint spin = hinge pip to:ax -> a = turn
 }
 """
 
 POS["attach_to_face_center_keyword"] = """
 box = shape {
-  part plate = cube (1, 1, 0.1)
-  part cover = box (-0.2, -0.1, 0) (0.2, 0.1, 0.05)
-  -- `face @ center` is the chart-centre seat, same Frame as `@ (0.5,0.5)`
-  surface top = planar on plate normal:(0,0,1)
+  part plate = cube((1, 1, 0.1))
+  part cover = box((-0.2, -0.1, 0), (0.2, 0.1, 0.05))
+  # `face @ center` is the chart-centre seat, same Frame as `@ (0.5,0.5)`
+  surface top = planar(normal: (0, 0, 1)) on plate
   attach cover to:(top @ center)
 }
 """
 
 POS["mount_metric_gap_on_cylinder"] = """
 tank = shape {
-  let body = cyl 1.0 2.0
-  -- metric `gap` is legal on a cylinder wall (metric-rectangular)
-  part rivets = grid rows:3 cols:4 gap:(0.3,0.3)
-    on (cylindrical on body axis:(0,0,1)) of { sphere 0.05 }
+  let body = cyl(1, 2)
+  # metric `gap` is legal on a cylinder wall (metric-rectangular)
+  part rivets = grid(rows: 3, cols: 4, gap: (0.3, 0.3)) on (cylindrical(axis: (0, 0, 1)) on body) of { sphere(0.05) }
 }
 """
 
 POS["mount_radial_on_cap_and_subrange"] = """
 hub = shape {
-  let body = cyl 1.0 0.4
-  part bolts = radial count:6 radius:0.6
-    on (planar on body normal:(0,0,1)) of { cyl 0.05 0.1 }
-  -- a hole-free sub-range is a charted region-mount
-  part strip = grid rows:1 cols:3 spread:(0.4,0.4)
-    on ((disc 1.0) @ (0.1..0.9, 0.4..0.6)) of { sphere 0.04 }
+  let body = cyl(1, 0.4)
+  part bolts = radial(count: 6, radius: 0.6) on (planar(normal: (0, 0, 1)) on body) of { cyl(0.05, 0.1) }
+  # a hole-free sub-range is a charted region-mount
+  part strip = grid(rows: 1, cols: 3, spread: (0.4, 0.4)) on (disc(1) @ (0.1..0.9, 0.4..0.6)) of { sphere(0.04) }
 }
 """
 
 POS["extrude_closed_outline_is_a_solid"] = """
 peg = shape {
-  -- extrude = linear sweep: a closed outline (circle) extrudes to a solid, like disc
-  part rod = circle 0.3 |> extrude 1.0
+  # extrude = linear sweep: a closed outline (circle) extrudes to a solid, like disc
+  part rod = circle(0.3) |> extrude(1)
 }
 """
 
 POS["extrude_open_path_is_a_wall"] = """
 fin = shape {
-  -- an OPEN path extrudes to a ruled wall Surface (thicken it for a solid)
-  part wall = polyline [(0,0,0),(0.5,0,0),(0.5,0.5,0)] |> extrude 0.6 |> thicken 0.02
+  # an OPEN path extrudes to a ruled wall Surface (thicken it for a solid)
+  part wall = polyline([(0, 0, 0), (0.5, 0, 0), (0.5, 0.5, 0)]) |> extrude(0.6) |> thicken(0.02)
 }
 """
 
 POS["mount_tubular_on_swept_torus"] = """
 donut = shape {
-  -- the WALL of a swept-tube torus is a doubly-periodic mountable surface (spread-only)
-  part studs = grid rows:3 cols:12 spread:(0.2,0.1)
-    on (tubular on (sweep (disc 0.2) along (circle 0.6))) of { cube 0.03 }
+  # the WALL of a swept-tube torus is a doubly-periodic mountable surface (spread-only)
+  part studs = grid(rows: 3, cols: 12, spread: (0.2, 0.1)) on (tubular on (sweep(disc(0.2)) along circle(0.6))) of { cube(0.03) }
 }
 """
 
 POS["mount_ribbon_and_side"] = """
 console = shape {
-  let rail: Path = catmull [(-1,0,0.5), (0,0.4,0.6), (1,0,0.5)]
-  part lights = linear count:5
-    on (sweep (segment (-0.1,0,0) (0.1,0,0)) along rail) of { sphere 0.04 }
-  let face = quad 1.0 0.6 |> double_sided front:a back:c
-  part btns = grid rows:2 cols:3 spread:(0.25,0.25) on face.front of { sphere 0.03 }
+  let rail: Path = catmull([(-1, 0, 0.5), (0, 0.4, 0.6), (1, 0, 0.5)])
+  part lights = linear(count: 5) on (sweep(segment((-0.1, 0, 0), (0.1, 0, 0))) along rail) of { sphere(0.04) }
+  let face = quad(1, 0.6) |> double_sided(front: a, back: c)
+  part btns = grid(rows: 2, cols: 3, spread: (0.25, 0.25)) on face.front of { sphere(0.03) }
 }
 """
 
 POS["mount_spread_on_revolve_shell"] = """
 dome = shape {
-  -- a surface of revolution (open meridian) is spread-only; mount through a binding
-  let shell: Surface = revolve (polyline [(0.8,0,-0.5),(1.0,0,0),(0.8,0,0.5)]) tau
-  part panels = grid rows:3 cols:8 spread:(0.12,0.3) on shell of { sphere 0.04 }
+  # a surface of revolution (open meridian) is spread-only; mount through a binding
+  let shell: Surface = revolve(polyline([(0.8, 0, -0.5), (1, 0, 0), (0.8, 0, 0.5)]), tau)
+  part panels = grid(rows: 3, cols: 8, spread: (0.12, 0.3)) on shell of { sphere(0.04) }
 }
 """
 
 POS["mount_spread_on_cone"] = """
 nose = shape {
-  let body = cone 0.6 0.2 1.0
-  -- a cone is normalized-only: spread works, gap would be E-CAP
-  part studs = grid rows:3 cols:6 spread:(0.16,0.25)
-    on (conical on body axis:(0,0,1)) of { sphere 0.04 }
+  let body = cone(0.6, 0.2, 1)
+  # a cone is normalized-only: spread works, gap would be E-CAP
+  part studs = grid(rows: 3, cols: 6, spread: (0.16, 0.25)) on (conical(axis: (0, 0, 1)) on body) of { sphere(0.04) }
 }
 """
 
 POS["loft_open_surface"] = """
 membrane = shape {
-  let topRail: Path = catmull [(0,0,1), (1,0,1.2), (2,0,1)]
-  let botRail: Path = catmull [(0,0,0), (1,0,0), (2,0,0)]
-  -- two OPEN profiles loft to a ruled Surface (uncapped); thicken for thickness
-  part skin = loft topRail botRail |> thicken 0.02
-  -- two CLOSED profiles still cap to a Solid
-  part hull = loft (circle 0.5) (circle 0.3)
-  -- a Surface region is cappable (no Closed facet needed) → Solid
-  part plug = loft (disc 0.5) (disc 0.3)
+  let topRail: Path = catmull([(0, 0, 1), (1, 0, 1.2), (2, 0, 1)])
+  let botRail: Path = catmull([(0, 0, 0), (1, 0, 0), (2, 0, 0)])
+  # two OPEN profiles loft to a ruled Surface (uncapped); thicken for thickness
+  part skin = loft(topRail, botRail) |> thicken(0.02)
+  # two CLOSED profiles still cap to a Solid
+  part hull = loft(circle(0.5), circle(0.3))
+  # a Surface region is cappable (no Closed facet needed) → Solid
+  part plug = loft(disc(0.5), disc(0.3))
 }
 """
 
 POS["revolve_open_surface"] = """
 lathe = shape {
-  -- an OPEN Path generatrix revolves to a Surface of revolution (a lathed shell)
-  let profile: Path = catmull [(0.4,0,0), (0.3,0,0.5), (0.45,0,1.0)]
-  part vase = revolve profile tau |> thicken 0.02
-  -- a 2-D Surface region revolves to a Solid of revolution
-  part knob = revolve (disc 0.2) tau
+  # an OPEN Path generatrix revolves to a Surface of revolution (a lathed shell)
+  let profile: Path = catmull([(0.4, 0, 0), (0.3, 0, 0.5), (0.45, 0, 1)])
+  part vase = revolve(profile, tau) |> thicken(0.02)
+  # a 2-D Surface region revolves to a Solid of revolution
+  part knob = revolve(disc(0.2), tau)
 }
 """
 
 POS["edge_selectors"] = """
 brackets = shape {
-  let body: Solid = box (0,0,0) (1.2, 0.8, 0.4)
-  -- edge identity: the one edge shared by two flat faces (∂ rim ∩ ∂ rim)
-  let top:     Surface = planar on body normal:(0,  0, 1)
-  let front:   Surface = planar on body normal:(0, -1, 0)
-  let leading: Path = (∂ top) ∩ (∂ front)
-  part b1 = body |> bevel leading radius:0.06        -- selective chamfer of one edge
-  part b2 = body |> round (∂ top) radius:0.03         -- a whole face rim, filleted
-  part b3 = body |> bevel (leading @ 0.3..0.7) radius:0.04   -- partial edge via @
-  part b4 = body |> bevel 0.02                        -- global form still works
+  let body: Solid = box((0, 0, 0), (1.2, 0.8, 0.4))
+  # edge identity: the one edge shared by two flat faces (∂ rim ∩ ∂ rim)
+  let top: Surface = planar(normal: (0, 0, 1)) on body
+  let front: Surface = planar(normal: (0, -1, 0)) on body
+  let leading: Path = ∂ top ∩ ∂ front
+  part b1 = body |> bevel(leading, radius: 0.06)  # selective chamfer of one edge
+  part b2 = body |> round(∂ top, radius: 0.03)  # a whole face rim, filleted
+  part b3 = body |> bevel(leading @ (0.3..0.7), radius: 0.04)  # partial edge via @
+  part b4 = body |> bevel(0.02)  # global form still works
 }
 """
 
 POS["curved_face_selectors"] = """
 machined = shape {
-  let slab:  Solid = cube (2, 1, 0.3)
-  let notch: Solid = cyl 0.3 0.3 |> move (1, 0, 0.15)
+  let slab: Solid = cube((2, 1, 0.3))
+  let notch: Solid = cyl(0.3, 0.3) |> move((1, 0, 0.15))
   let plate: Solid = slab ∖ notch
-  -- native curved-face selector names the single cylindrical notch wall
-  let wall: Surface = cylindrical on plate axis:(0,0,1)
-  let top:  Surface = planar on plate normal:(0,0,1)
-  part p = plate |> round ((∂ wall) ∩ (∂ top)) radius:0.02
-  -- provenance: the faces the cut tool contributed (a group; parameter-robust)
+  # native curved-face selector names the single cylindrical notch wall
+  let wall: Surface = cylindrical(axis: (0, 0, 1)) on plate
+  let top: Surface = planar(normal: (0, 0, 1)) on plate
+  part p = plate |> round(∂ wall ∩ ∂ top, radius: 0.02)
+  # provenance: the faces the cut tool contributed (a group; parameter-robust)
   part cut_faces = faces from notch
-  -- a sphere-cap selector and a cone side, both curved
+  # a sphere-cap selector and a cone side, both curved
   let dome: Surface = spherical on plate
-  let drum: Solid = cyl 0.4 1.0
-  let side: Surface = cylindrical on drum axis:(0,0,1)
+  let drum: Solid = cyl(0.4, 1)
+  let side: Surface = cylindrical(axis: (0, 0, 1)) on drum
   part d = drum
 }
 """
 
 POS["selector_filters_and_policy"] = """
 fancy = shape {
-  let body: Solid = box (0,0,0) (1, 1, 2)
-  -- directional edge family → selective chamfer with corner/taper policy
-  let verticals = edges body direction:(0,0,1)
-  part b = body |> bevel verticals radius:0.03 corner:mitre taper:0.1
-  -- face family filter, and a provenance set narrowed by axis
-  let caps  = faces body normal:(0,0,1)
-  let notch: Solid = cyl 0.2 0.5 |> move (0.5, 0.5, 1.5)
+  let body: Solid = box((0, 0, 0), (1, 1, 2))
+  # directional edge family → selective chamfer with corner/taper policy
+  let verticals = edges(body, direction: (0, 0, 1))
+  part b = body |> bevel(verticals, radius: 0.03, corner: mitre, taper: 0.1)
+  # face family filter, and a provenance set narrowed by axis
+  let caps = faces(body, normal: (0, 0, 1))
+  let notch: Solid = cyl(0.2, 0.5) |> move((0.5, 0.5, 1.5))
   let drilled: Solid = body ∖ notch
-  let cut_walls = faces from notch axis:(0,0,1)
+  let cut_walls = faces from notch(axis: (0, 0, 1))
   part d = drilled
 }
 """
 
 POS["surface_edge_roles_and_center"] = """
 rigging = shape {
-  -- named boundary edge of a ribbon distinguishes the two parallel rails
-  let rail: Path = catmull [(0,0,0), (1,0,0.3), (2,0,0)]
-  let ribbon: Surface = sweep (segment (0,-0.2,0) (0,0.2,0)) along rail
-  let left:  Path = ribbon.left_rail
+  # named boundary edge of a ribbon distinguishes the two parallel rails
+  let rail: Path = catmull([(0, 0, 0), (1, 0, 0.3), (2, 0, 0)])
+  let ribbon: Surface = sweep(segment((0, -0.2, 0), (0, 0.2, 0))) along rail
+  let left: Path = ribbon.left_rail
   let right: Path = ribbon.right_rail
-  part deck = ribbon |> thicken 0.02
-  -- @ center derives a parameter-robust anchor to disambiguate a sphere cap
-  let blk:   Solid = cube 2
-  let ball:  Solid = sphere 0.6 |> move (1, 0, 0)
-  let dome:  Solid = blk ∩ ball
-  let cap:   Surface = spherical on dome center:(ball @ center)
+  part deck = ribbon |> thicken(0.02)
+  # @ center derives a parameter-robust anchor to disambiguate a sphere cap
+  let blk: Solid = cube(2)
+  let ball: Solid = sphere(0.6) |> move((1, 0, 0))
+  let dome: Solid = blk ∩ ball
+  let cap: Surface = spherical(center: ball @ center) on dome
   part p = dome
 }
 """
 
 POS["uniform_group_distributes"] = """
 arrays = shape {
-  -- a per-element shape op maps over a Group{Uniform} from a combinator (§3.5)
-  let bolts = radial count:6 radius:2 of { cube 1 }
-  part b = bolts |> bevel 0.02            -- → Group{Uniform}(Solid), each beveled
-  part r = bolts |> round 0.03
-  let discs = grid rows:3 cols:3 gap:(1,1) of { disc 0.4 }
-  part tiles = discs |> extrude 0.1        -- each surface raised → group of prisms
-  part moved = bolts |> move (0,0,1)       -- transforms still act on the whole array
+  # a per-element shape op maps over a Group{Uniform} from a combinator (§3.5)
+  let bolts = radial(count: 6, radius: 2) of { cube(1) }
+  part b = bolts |> bevel(0.02)  # → Group{Uniform}(Solid), each beveled
+  part r = bolts |> round(0.03)
+  let discs = grid(rows: 3, cols: 3, gap: (1, 1)) of { disc(0.4) }
+  part tiles = discs |> extrude(0.1)  # each surface raised → group of prisms
+  part moved = bolts |> move((0, 0, 1))  # transforms still act on the whole array
 }
 """
 
 POS["arc_sector_trig"] = """
 sunburst = shape {
   param r: distance in 0.3..0.8 = 0.55
-  param slots: count in <8,12,16> = 12
+  param slots: count in <8, 12, 16> = 12
   param hub: distance in 0.05..0.2 = 0.1
-  -- sector = filled pie slice (Surface{Planar}); minus a disc = annular-sector ray
-  let ray: Surface = sector r 0.0 (tau / 48) ∖ disc hub
-  let fan: FrameSet = ring count:slots radius:0 at:(0, 0, 0)
-  let perforations: Surface = weld (place fan of { ray })
-  part plate = (disc r ∖ disc hub ∖ perforations) |> extrude 0.05
-  -- arc = open Path counterpart of sector; trig functions resolve to scalars
-  let rib: Path = arc (0, 0, 0) r 0.0 (tau / 3)
-  let rim_pt = point (r * cos(tau / 8), r * sin(tau / 8), 0.05)
-  let lean = atan2 0.5 1.0
+  # sector = filled pie slice (Surface{Planar}); minus a disc = annular-sector ray
+  let ray: Surface = sector(r, 0, tau / 48) ∖ disc(hub)
+  let fan: FrameSet = ring(count: slots, radius: 0, at: (0, 0, 0))
+  let perforations: Surface = weld(place(fan) of { ray })
+  part plate = disc(r) ∖ disc(hub) ∖ perforations |> extrude(0.05)
+  # arc = open Path counterpart of sector; trig functions resolve to scalars
+  let rib: Path = arc((0, 0, 0), r, 0, tau / 3)
+  let rim_pt = point((r * cos(tau / 8), r * sin(tau / 8), 0.05))
+  let lean = atan2(0.5, 1)
 }
 """
 
 POS["fn_block_body"] = """
 gizmo = shape {
   param lift: distance in 0..0.3 = 0.1
-  let hub: Solid = cyl 0.1 0.4
-  -- fn body as a { let/fn locals … in result } block; a Frame arg PLACES the blade
-  -- (the closure consumes `f`, so the stamp gives the frame but doesn't re-pose — §7.1)
-  fn blade(pivot: Frame): Solid = {
-    let raw    = cyl 0.05 0.3 |> rotz (tau / 12)
-    let lifted = raw |> move (0, 0, lift)
-    result (lifted ∪ hub) |> align pivot
-  }
-  let frames: FrameSet = ring count:6 radius:0.4 at:(0, 0, 0)
-  -- closure body with locals too
-  part blades = place frames of { f: Frame ->
-    let body = blade(f)
-    result body |> bevel 0.01
-  }
-  -- brace-less fn still valid (single expression, no result keyword)
-  fn cap(r: distance): Surface = disc r
-  part lid = cap(0.5) |> extrude 0.05
-  -- `result` is reserved ONLY inside a {} body — a free identifier elsewhere
+  let hub: Solid = cyl(0.1, 0.4)
+  # fn body as a { let/fn locals … in result } block; a Frame arg PLACES the blade
+  # (the closure consumes `f`, so the stamp gives the frame but doesn't re-pose — §7.1)
+  fn blade(pivot: Frame): Solid = { 
+  let raw = cyl(0.05, 0.3) |> rotz(tau / 12)
+  let lifted = raw |> move((0, 0, lift))
+  result lifted ∪ hub |> align(pivot)
+}
+  let frames: FrameSet = ring(count: 6, radius: 0.4, at: (0, 0, 0))
+  # closure body with locals too
+  part blades = place(frames) of { f: Frame -> 
+  let body = blade(f)
+  result body |> bevel(0.01)
+}
+  # brace-less fn still valid (single expression, no result keyword)
+  fn cap(r: distance): Surface = disc(r)
+  part lid = cap(0.5) |> extrude(0.05)
+  # `result` is reserved ONLY inside a {} body — a free identifier elsewhere
   let result: angle = tau / 4
-  part spun = cube 1 |> rotz result
+  part spun = cube(1) |> rotz(result)
 }
 """
 
 POS["param_no_domain"] = """
 spinner = shape {
-  -- omitting `in <domain>` means the full math domain for the kind (brief §12);
-  -- the canonical case is a continuously-spinning driver param.
+  # omitting `in <domain>` means the full math domain for the kind (brief §12);
+  # the canonical case is a continuously-spinning driver param.
   param spin: angle = 0
   param scale_k: scale = 1
-  part rotor = cyl 0.3 0.1 |> rotz spin |> scale (scale_k, scale_k, 1)
+  part rotor = cyl(0.3, 0.1) |> rotz(spin) |> scale((scale_k, scale_k, 1))
 }
 """
 
 POS["animate_transform_channel"] = """
 spinner = shape {
-  -- a runtime channel: drives ONLY a rigid transform, so it's animatable.
+  # a runtime channel: drives ONLY a rigid transform, so it's animatable.
   param spin: angle = 0
   param aperture: ratio in 0..1 = 0
   animate spin loop
   animate aperture over 0..1 pingpong
-  part rotor = cyl 0.3 0.1 |> rotz spin |> scale (1, 1, aperture)
+  part rotor = cyl(0.3, 0.1) |> rotz(spin) |> scale((1, 1, aperture))
 }
 """
 
 POS["animate_joint_default"] = """
 turntable = shape {
-  anchor ax = axis (segment (0, 0, -0.2) (0, 0, 0.2))
-  part rotor = cyl 0.3 0.1
-  joint spin = hinge rotor to:ax -> angle: angle in 0..tau = 0
+  anchor ax = axis(segment((0, 0, -0.2), (0, 0, 0.2)))
+  part rotor = cyl(0.3, 0.1)
+  joint spin = hinge rotor to:ax -> angle: angle in 0..tau rest: 0
   animate spin loop
 }
 """
 
 POS["unary_minus_binds_call"] = """
 hinge = shape {
-  -- unary minus must negate the WHOLE glued call, not just the head:
-  -- `-deg(20)` is `-(deg(20))`, not `(-deg)(20)`.
-  part femur = box (-0.035, 0.0, -0.03) (0.035, 0.6, 0.03) |> rotx (-deg(20))
+  # unary minus must negate the WHOLE glued call, not just the head:
+  # `-deg(20)` is `-(deg(20))`, not `(-deg)(20)`.
+  part femur = box((-0.035, 0, -0.03), (0.035, 0.6, 0.03)) |> rotx(-deg(20))
 }
 """
 
 POS["boolean_over_groups"] = """
 machining = shape {
-  let bolts = radial count:6 radius:2 of { cube 1 }
-  let cutter: Solid = cyl 0.3 5
-  part each_cut = bolts ∖ cutter             -- map: each element cut → Group{Uniform}
-  -- fold: aggregate a hole pattern with weld, then subtract → one solid
-  let holes = radial count:4 radius:1 of { cyl 0.1 1 }
-  part plate = cube (3,3,0.2) ∖ weld(holes)
-  part merged = weld(bolts)                   -- plain ∪-fold → one solid
-  -- rounded weld (smooth union) via fillet:, needs Field elements
-  let blobs = radial count:3 radius:1 of { sphere 0.5 }
-  part organic = weld blobs fillet:0.2
-  -- bounds + group centroid as animation anchors
-  part fit = bounds bolts
+  let bolts = radial(count: 6, radius: 2) of { cube(1) }
+  let cutter: Solid = cyl(0.3, 5)
+  part each_cut = bolts ∖ cutter  # map: each element cut → Group{Uniform}
+  # fold: aggregate a hole pattern with weld, then subtract → one solid
+  let holes = radial(count: 4, radius: 1) of { cyl(0.1, 1) }
+  part plate = cube((3, 3, 0.2)) ∖ weld(holes)
+  part merged = weld(bolts)  # plain ∪-fold → one solid
+  # rounded weld (smooth union) via fillet:, needs Field elements
+  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
+  part organic = weld(blobs, fillet: 0.2)
+  # bounds + group centroid as animation anchors
+  part fit = bounds(bolts)
   anchor spin = bolts @ center
 }
 """
 
 POS["r21_bevel_loft_revolve"] = """
 edge_ops = shape {
-  -- a loft/revolve is a hard-surface solid: its EDGES are bevel-able / selectable
-  -- (realizer verified) — was wrongly E-CAP'd as edgeless (r21 eval finding).
-  part a = loft (disc 0.5) (disc 0.3 |> move (0,0,0.6)) |> bevel 0.03
-  part b = revolve (sector 0.4 0 2.0) tau |> round 0.02
-  part c = sweep (disc 0.02) along (edges (loft (disc 0.5) (disc 0.3 |> move (0,0,0.6))))
+  # a loft/revolve is a hard-surface solid: its EDGES are bevel-able / selectable
+  # (realizer verified) — was wrongly E-CAP'd as edgeless (r21 eval finding).
+  part a = loft(disc(0.5), disc(0.3) |> move((0, 0, 0.6))) |> bevel(0.03)
+  part b = revolve(sector(0.4, 0, 2), tau) |> round(0.02)
+  part c = sweep(disc(0.02)) along edges(loft(disc(0.5), disc(0.3) |> move((0, 0, 0.6))))
 }
 """
 
 POS["r22_facing_shell_revolve"] = """
 hosts = shape {
-  -- `facing:inward` extends to a `|> shell`ed solid's bore (selector arg) and a `revolve`
-  -- shell's concave interior (combinator arg, since a revolve is a direct surface).
-  part cup = cyl 0.5 1.0 |> shell 0.06
-  part liner = grid rows:2 cols:6 spread:(0.3,0.3)
-               on (cylindrical on (cyl 0.5 1.0 |> shell 0.06) facing:inward) of { sphere 0.02 }
-  part vase = revolve (polyline [(0.5,0,0),(0.6,0,0.5),(0.5,0,1.0)]) tau
-  part studs = grid rows:2 cols:8 spread:(0.3,0.3)
-               on (revolve (polyline [(0.5,0,0),(0.6,0,0.5),(0.5,0,1.0)]) tau) facing:inward
-               of { sphere 0.02 }
+  # `facing:inward` extends to a `|> shell`ed solid's bore (selector arg) and a `revolve`
+  # shell's concave interior (combinator arg, since a revolve is a direct surface).
+  part cup = cyl(0.5, 1) |> shell(0.06)
+  part liner = grid(rows: 2, cols: 6, spread: (0.3, 0.3)) on (cylindrical(facing: inward) on (cyl(0.5, 1) |> shell(0.06))) of { sphere(0.02) }
+  part vase = revolve(polyline([(0.5, 0, 0), (0.6, 0, 0.5), (0.5, 0, 1)]), tau)
+  part studs = grid(rows: 2, cols: 8, spread: (0.3, 0.3), facing: inward) on revolve(polyline([(0.5, 0, 0), (0.6, 0, 0.5), (0.5, 0, 1)]), tau) of { sphere(0.02) }
 }
 """
 
 POS["r22_facing_inner_wall"] = """
 bore = shape {
-  -- `facing:inward` (default outward) selects a hollow host's inner bore wall — for BOTH a
-  -- mount host and a material target (the selector is single-sourced).
-  part pipe = (annulus 0.4 0.6) |> extrude 1.0
-  part ribs = grid rows:2 cols:6 spread:(0.3,0.3)
-              on (cylindrical on ((annulus 0.4 0.6) |> extrude 1.0) facing:inward)
-              of { box (-0.02,-0.02,0) (0.02,0.02,0.1) }
-  let glow: Material = material base_color:(0.1,0.8,1.0) emission:(0.1,0.8,1.0) emission_strength:6
-  finish (cylindrical on pipe facing:inward) with:glow
+  # `facing:inward` (default outward) selects a hollow host's inner bore wall — for BOTH a
+  # mount host and a material target (the selector is single-sourced).
+  part pipe = annulus(0.4, 0.6) |> extrude(1)
+  part ribs = grid(rows: 2, cols: 6, spread: (0.3, 0.3)) on (cylindrical(facing: inward) on (annulus(0.4, 0.6) |> extrude(1))) of { box((-0.02, -0.02, 0), (0.02, 0.02, 0.1)) }
+  let glow: Material = material(base_color: (0.1, 0.8, 1), emission: (0.1, 0.8, 1), emission_strength: 6)
+  finish (cylindrical(facing: inward) on pipe) with:glow
 }
 """
 
 POS["r21_mount_on_annulus_pipe"] = """
 pipe = shape {
-  -- a hollow pipe (annulus swept along a rail) mounts on its OUTER wall via `tubular on`
-  -- (the swept sibling of `annulus |> extrude`; the outer wall is real material).
-  part body = sweep (annulus 0.15 0.3) along (circle 1.0)
-  part bolts = grid rows:2 cols:8 spread:(0.3,0.3)
-               on (tubular on (sweep (annulus 0.15 0.3) along (circle 1.0))) of { cube 0.04 }
+  # a hollow pipe (annulus swept along a rail) mounts on its OUTER wall via `tubular on`
+  # (the swept sibling of `annulus |> extrude`; the outer wall is real material).
+  part body = sweep(annulus(0.15, 0.3)) along circle(1)
+  part bolts = grid(rows: 2, cols: 8, spread: (0.3, 0.3)) on (tubular on (sweep(annulus(0.15, 0.3)) along circle(1))) of { cube(0.04) }
 }
 """
 
 POS["r21_mount_on_extruded_band"] = """
 collar = shape {
-  -- a disc/annulus extruded into a band charts as a cylinder wall — mount a ring of
-  -- fittings around it (r21 eval: the natural hollow-collar form must be mountable).
-  let band = (annulus 0.44 0.5) |> extrude 0.12
+  # a disc/annulus extruded into a band charts as a cylinder wall — mount a ring of
+  # fittings around it (r21 eval: the natural hollow-collar form must be mountable).
+  let band = annulus(0.44, 0.5) |> extrude(0.12)
   part ring = band
-  part bolts = linear count:12 on ((cylindrical on band) @ (0..1, 0.3..0.3))
-               of { prism 6 0.03 0.03 }
+  part bolts = linear(count: 12) on ((cylindrical on band) @ (0..1, 0.3..0.3)) of { prism(6, 0.03, 0.03) }
 }
 """
 
 POS["mount_on_a_sub_rect_of_a_closed_shell"] = """
--- a RESTRICTION drops `Closed` (seating plan step 0): a proper sub-rect of a
--- closed shell HAS a boundary and is exactly the patch an author mounts on.
+# a RESTRICTION drops `Closed` (seating plan step 0): a proper sub-rect of a
+# closed shell HAS a boundary and is exactly the patch an author mounts on.
 riveted = shape {
-  part ball = sphere 0.5
+  part ball = sphere(0.5)
   surface casing = ∂ ball
   surface patch = casing @ (0.2..0.8, 0.2..0.8)
-  surface pips = ring count:4 radius:0.05 on patch of { disc 0.01 }
+  surface pips = ring(count: 4, radius: 0.05) on patch of { disc(0.01) }
   emboss pips depth:0.01
 }
 """
@@ -983,22 +951,21 @@ w = shape {
 
 POS["align_pose"] = """
 dock = shape {
-  part stand = cube (0.4, 0.4, 0.6)
-  -- align = orient + translate onto a frame, NO parenting (a resting pose, independent).
-  part arm = box (-0.05,-0.05,0) (0.05,0.05,0.5)
-             |> align ((planar on stand normal:(0,0,1)) @ (0.5, 0.9))
+  part stand = cube((0.4, 0.4, 0.6))
+  # align = orient + translate onto a frame, NO parenting (a resting pose, independent).
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.5)) |> align((planar(normal: (0, 0, 1)) on stand) @ (0.5, 0.9))
 }
 """
 
 NEG["E-SORT align needs a Frame not a vector"] = ("E-SORT", """
 asset = shape {
-  part p = cube 0.3 |> align (0, 0, 1)
+  part p = cube(0.3) |> align((0, 0, 1))
 }
 """)
 
 NEG["r7 loose pipe: unparenthesized piped operand fails LOUD"] = ("E-SORT", """
 asset = shape {
-  part p = cube 0.3 |> move (0, 0, 1) ∪ sphere 0.2
+  part p = cube(0.3) |> move((0, 0, 1)) ∪ sphere(0.2)
 }
 """)
 # `|>` is the loosest binary (spec r7): the trailing `∪ sphere` lands INSIDE the
@@ -1013,71 +980,67 @@ asset = shape {
 
 NEG["E-ARG elbow rejects an unknown named arg"] = ("E-ARG", """
 asset = shape {
-  let r: Path = elbow from:(0,0,0) via:(0,0,1) to:(1,0,1) wibble:0.2
-  let prof: Surface = disc 0.05
-  part p = sweep prof along r
+  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), wibble: 0.2)
+  let prof: Surface = disc(0.05)
+  part p = sweep(prof) along r
 }
 """)
 NEG["E-ARG facing needs inward/outward"] = ("E-ARG", """
 asset = shape {
-  part m = grid rows:2 cols:2 spread:(0.3,0.3)
-           on (cylindrical on ((annulus 0.4 0.6) |> extrude 1.0) facing:sideways)
-           of { sphere 0.03 }
+  part m = grid(rows: 2, cols: 2, spread: (0.3, 0.3)) on (cylindrical(facing: sideways) on (annulus(0.4, 0.6) |> extrude(1))) of { sphere(0.03) }
 }
 """)
 
 NEG["E-CAP planar-mount on a loft (has EDGES, not a face chart)"] = ("E-CAP", """
 asset = shape {
-  part p = grid rows:2 cols:2 spread:(0.3,0.3)
-           on (planar on (loft (disc 0.5) (disc 0.3 |> move (0,0,0.6))) normal:(0,0,1))
-           of { sphere 0.03 }
+  part p = grid(rows: 2, cols: 2, spread: (0.3, 0.3)) on (planar(normal: (0, 0, 1)) on loft(disc(0.5), disc(0.3) |> move((0, 0, 0.6)))) of { sphere(0.03) }
 }
 """)
 
 NEG["E-ARG place refuses an `on S` clause"] = ("E-ARG", """
 asset = shape {
-  part slab = box (-1,-1,-0.12) (1,1,0.12)
-  surface top = planar on slab normal:(0,0,1)
-  part frames = ring count:4 radius:0.05
-  part studs = place (frames) on top of { cyl 0.01 0.02 }
+  part slab = box((-1, -1, -0.12), (1, 1, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  part frames = ring(count: 4, radius: 0.05)
+  part studs = place(frames) on top of { cyl(0.01, 0.02) }
 }
 """)
 
 NEG["E-ARG map refuses an `on S` clause"] = ("E-ARG", """
 asset = shape {
-  part slab = box (-1,-1,-0.12) (1,1,0.12)
-  surface top = planar on slab normal:(0,0,1)
-  part cyls = map count:4 on top of { cyl 0.01 0.02 }
+  part slab = box((-1, -1, -0.12), (1, 1, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  part cyls = map(count: 4) on top of { cyl(0.01, 0.02) }
 }
 """)
 
 POS["materials_sugar_and_default"] = """
 asset = shape {
-  part body = cube 1
-  part lamp = sphere 0.3 |> move (0,0,0.9)
-  surface top = planar on body normal:(0,0,1)
-  let base: Material = material base_color:(0.3,0.3,0.32) roughness:0.6
-  let glow: Material = material base_color:(1,0.5,0.1) emission:(1,0.5,0.1) emission_strength:5
-  let grid: Texture  = texture pattern:checker scale:8
-  finish all with:base            -- shape-wide base coat
-  finish lamp with:glow           -- whole-part override
-  finish body with:grid           -- a bare Texture finishes as sugar (base_color)
-  finish top with:base            -- finish a `surface` binding by name
+  part body = cube(1)
+  part lamp = sphere(0.3) |> move((0, 0, 0.9))
+  surface top = planar(normal: (0, 0, 1)) on body
+  let base: Material = material(base_color: (0.3, 0.3, 0.32), roughness: 0.6)
+  let glow: Material = material(base_color: (1, 0.5, 0.1), emission: (1, 0.5, 0.1), emission_strength: 5)
+  let grid: Texture = texture(pattern: checker, scale: 8)
+  finish all with:base  # shape-wide base coat
+  finish lamp with:glow  # whole-part override
+  finish body with:grid  # a bare Texture finishes as sugar (base_color)
+  finish top with:base  # finish a `surface` binding by name
 }
 """
 
 NEG["E-SORT finish a path"] = ("E-SORT", """
 asset = shape {
-  let edge: Path = circle 0.5
-  let m: Material = material roughness:0.4
+  let edge: Path = circle(0.5)
+  let m: Material = material(roughness: 0.4)
   finish edge with:m
 }
 """)
 
 NEG["E-SORT finish with non-material"] = ("E-SORT", """
 asset = shape {
-  part h = cube 1
-  let notmat: Solid = cube 0.5
+  part h = cube(1)
+  let notmat: Solid = cube(0.5)
   finish h with:notmat
 }
 """)
@@ -1086,62 +1049,61 @@ asset = shape {
 # built `X on S @ (u,v)` seat sugar — steer to `attach … to:(face @ (u,v))`.
 NEG["E-ARG solid on a face steers to attach"] = ("E-ARG", """
 asset = shape {
-  part deck = cube (1,1,0.2)
-  surface top = planar on deck normal:(0,0,1)
-  part wheel = cyl 0.3 0.1 on top @ (0.5,0.5)
+  part deck = cube((1, 1, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on deck
+  part wheel = (cyl(0.3, 0.1) on top) @ (0.5, 0.5)
 }
 """)
 
 NEG["E-SORT mount on a solid"] = ("E-SORT", """
 asset = shape {
-  part p = grid rows:2 cols:2 spread:(0.2,0.2) on (box (0,0,0) (1,1,1)) of { sphere 0.05 }
+  part p = grid(rows: 2, cols: 2, spread: (0.2, 0.2)) on box((0, 0, 0), (1, 1, 1)) of { sphere(0.05) }
 }
 """)
 
 NEG["E-CAP mount on a holed annulus"] = ("E-CAP", """
 asset = shape {
-  part p = radial count:6 radius:0.4 on (annulus 0.3 0.5) of { sphere 0.05 }
+  part p = radial(count: 6, radius: 0.4) on annulus(0.3, 0.5) of { sphere(0.05) }
 }
 """)
 
 NEG["E-CAP metric gap on a tubular tube wall"] = ("E-CAP", """
 asset = shape {
-  part p = grid rows:3 cols:8 gap:(0.1,0.1)
-    on (tubular on (sweep (disc 0.2) along (circle 0.6))) of { sphere 0.03 }
+  part p = grid(rows: 3, cols: 8, gap: (0.1, 0.1)) on (tubular on (sweep(disc(0.2)) along circle(0.6))) of { sphere(0.03) }
 }
 """)
 
 NEG["E-SORT tubular on a non-solid (a bare path)"] = ("E-SORT", """
 asset = shape {
-  part p = grid rows:2 cols:2 spread:(0.2,0.2) on (tubular on (circle 0.2)) of { sphere 0.03 }
+  part p = grid(rows: 2, cols: 2, spread: (0.2, 0.2)) on (tubular on circle(0.2)) of { sphere(0.03) }
 }
 """)
 
 NEG["E-CAP metric gap on a cone"] = ("E-CAP", """
 asset = shape {
-  let body = cone 0.6 0.2 1.0
-  part p = grid rows:3 cols:6 gap:(0.1,0.1) on (conical on body axis:(0,0,1)) of { sphere 0.04 }
+  let body = cone(0.6, 0.2, 1)
+  part p = grid(rows: 3, cols: 6, gap: (0.1, 0.1)) on (conical(axis: (0, 0, 1)) on body) of { sphere(0.04) }
 }
 """)
 
 NEG["E-CAP metric gap on a cone via a binding"] = ("E-CAP", """
 asset = shape {
-  let body = cone 0.6 0.2 1.0
-  surface wall = conical on body axis:(0,0,1)
-  part p = grid rows:3 cols:6 gap:(0.1,0.1) on wall of { sphere 0.04 }
+  let body = cone(0.6, 0.2, 1)
+  surface wall = conical(axis: (0, 0, 1)) on body
+  part p = grid(rows: 3, cols: 6, gap: (0.1, 0.1)) on wall of { sphere(0.04) }
 }
 """)
 
 NEG["E-CAP mount on annulus via a binding"] = ("E-CAP", """
 asset = shape {
-  let bezel = annulus 0.3 0.5
-  part p = radial count:8 radius:0.4 on bezel of { sphere 0.04 }
+  let bezel = annulus(0.3, 0.5)
+  part p = radial(count: 8, radius: 0.4) on bezel of { sphere(0.04) }
 }
 """)
 
 NEG["E-ARG gap on a polar ring"] = ("E-ARG", """
 asset = shape {
-  part p = radial count:6 radius:0.4 gap:0.1 on (disc 1.0) of { sphere 0.05 }
+  part p = radial(count: 6, radius: 0.4, gap: 0.1) on disc(1) of { sphere(0.05) }
 }
 """)
 
@@ -1149,9 +1111,9 @@ asset = shape {
 # (§4) — distribution is written LAYOUT-first (`<layout> on <face> of {<profile>}`).
 NEG["E-CAP retired profile-first mark distribution"] = ("E-CAP", """
 asset = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on slab normal:(0,0,1)
-  surface studs = disc 0.1 on top @ (grid rows:2 cols:5 gap:0.3)
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface studs = (disc(0.1) on top) @ (grid(rows: 2, cols: 5, gap: 0.3))
   emboss studs depth:0.02
 }
 """)
@@ -1161,9 +1123,9 @@ asset = shape {
 # would silently mis-bind a float at runtime).
 NEG["E-CAP mark closure Frame binder not yet supported"] = ("E-CAP", """
 asset = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on slab normal:(0,0,1)
-  surface studs = grid rows:2 cols:3 gap:0.3 on top of { f: Frame -> disc 0.1 }
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface studs = grid(rows: 2, cols: 3, gap: 0.3) on top of { f: Frame -> disc(0.1) }
   emboss studs depth:0.02
 }
 """)
@@ -1172,9 +1134,9 @@ asset = shape {
 # profile (ngon/annulus/…) is the planned extension, flagged rather than mis-built.
 NEG["E-CAP distributed mark non-disc-quad profile"] = ("E-CAP", """
 asset = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on slab normal:(0,0,1)
-  surface studs = grid rows:2 cols:3 gap:0.3 on top of { ngon 6 0.1 }
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface studs = grid(rows: 2, cols: 3, gap: 0.3) on top of { ngon(6, 0.1) }
   emboss studs depth:0.02
 }
 """)
@@ -1183,17 +1145,17 @@ asset = shape {
 # — the layout hosts it (§3.9); a nested `on` is a contradiction, flagged not silent.
 NEG["E-CAP nested on inside a mark distribution"] = ("E-CAP", """
 asset = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  surface top  = planar on slab normal:(0,0,1)
-  surface side = planar on slab normal:(0,1,0)
-  surface studs = grid rows:2 cols:3 gap:0.3 on top of { disc 0.1 on side }
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface side = planar(normal: (0, 1, 0)) on slab
+  surface studs = grid(rows: 2, cols: 3, gap: 0.3) on top of { disc(0.1) on side }
   emboss studs depth:0.02
 }
 """)
 
 NEG["E-ARG unknown combinator arg is not silently dropped"] = ("E-ARG", """
 asset = shape {
-  part p = ring count:4 radius:1.0 foo:2 of { cube 0.1 }
+  part p = ring(count: 4, radius: 1, foo: 2) of { cube(0.1) }
 }
 """)
 
@@ -1204,7 +1166,7 @@ asset = shape {
 # is what's wrong, not the value.
 NEG["E-ARG bare grid 3-tuple gap has no third axis"] = ("E-ARG", """
 asset = shape {
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3, 0.9)) of { cube(0.05) }
 }
 """)
 
@@ -1212,7 +1174,7 @@ asset = shape {
 # 2-D metric pitch and stays valid (no E-ARG) — pins the fix didn't over-refuse.
 POS["bare_grid_2tuple_gap"] = """
 asset = shape {
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3)) of { cube(0.05) }
 }
 """
 
@@ -1224,25 +1186,25 @@ asset = shape {
 # never gains a third axis.
 NEG["E-ARG charted grid 3-tuple gap has no third axis"] = ("E-ARG", """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part bank = grid rows:2 cols:2 gap:(0.3, 0.3, 0.9) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part bank = grid(rows: 2, cols: 2, gap: (0.3, 0.3, 0.9)) on top of { cube(0.05) }
 }
 """)
 NEG["E-ARG charted grid 3-tuple spread has no third axis"] = ("E-ARG", """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part bank = grid rows:2 cols:2 spread:(0.2, 0.2, 0.5) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part bank = grid(rows: 2, cols: 2, spread: (0.2, 0.2, 0.5)) on top of { cube(0.05) }
 }
 """)
 # Boundary: a 2-tuple `gap:` on a CHARTED grid is the intended 2-D metric
 # pitch and stays valid — pins the fix didn't over-refuse.
 POS["charted_grid_2tuple_gap"] = """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part bank = grid rows:2 cols:2 gap:(0.3, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part bank = grid(rows: 2, cols: 2, gap: (0.3, 0.3)) on top of { cube(0.05) }
 }
 """
 
@@ -1250,23 +1212,23 @@ asset = shape {
 # radial) — same 2-D-domain reasoning, same fix family.
 NEG["E-ARG charted at: 3-tuple has no third axis (grid)"] = ("E-ARG", """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part bank = grid rows:2 cols:2 gap:(0.1, 0.1) at:(0.5, 0.5, 0.9) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part bank = grid(rows: 2, cols: 2, gap: (0.1, 0.1), at: (0.5, 0.5, 0.9)) on top of { cube(0.05) }
 }
 """)
 NEG["E-ARG charted at: 3-tuple has no third axis (ring)"] = ("E-ARG", """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part bolts = ring count:4 radius:0.3 at:(0.5, 0.5, 0.9) on top of { cube 0.02 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part bolts = ring(count: 4, radius: 0.3, at: (0.5, 0.5, 0.9)) on top of { cube(0.02) }
 }
 """)
 POS["charted_at_2tuple"] = """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part bank = grid rows:2 cols:2 gap:(0.1, 0.1) at:(0.5, 0.5) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part bank = grid(rows: 2, cols: 2, gap: (0.1, 0.1), at: (0.5, 0.5)) on top of { cube(0.05) }
 }
 """
 
@@ -1277,9 +1239,9 @@ asset = shape {
 # bound — see the charted_linear_2tuple_is_a_range POS below).
 NEG["E-ARG charted linear 3-tuple offset has no meaning"] = ("E-ARG", """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part row = linear count:3 offset:(0.3, 0.9, 0.9) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part row = linear(count: 3, offset: (0.3, 0.9, 0.9)) on top of { cube(0.05) }
 }
 """)
 # `linear` has no second axis — grid's dual-axis `spread:(u_spec, v_spec)`
@@ -1289,8 +1251,8 @@ asset = shape {
 # documented way to anchor the row off-centre on v.
 NEG["E-ARG charted linear dual-axis spread has no second axis"] = ("E-ARG", """
 asset = shape {
-  let pad: Surface = disc 0.5
-  part row = linear count:5 spread:(0..1, 0.3..0.3) on pad of { cube 0.02 }
+  let pad: Surface = disc(0.5)
+  part row = linear(count: 5, spread: (0..1, 0.3..0.3)) on pad of { cube(0.02) }
 }
 """)
 # Boundary: a 2-tuple `offset:`/`gap:`/`spread:` on a CHARTED linear IS the
@@ -1299,8 +1261,8 @@ asset = shape {
 # mis-truncated to just `lo` — see test_eval.py for the frame-position pin).
 POS["charted_linear_2tuple_is_a_range"] = """
 asset = shape {
-  let pad: Surface = disc 0.5
-  part row = linear count:3 spread:(0.1..0.9) on pad of { cube 0.02 }
+  let pad: Surface = disc(0.5)
+  part row = linear(count: 3, spread: 0.1..0.9) on pad of { cube(0.02) }
 }
 """
 
@@ -1308,23 +1270,23 @@ asset = shape {
 # has no third axis either.
 NEG["E-ARG inset size 3-tuple has no third axis"] = ("E-ARG", """
 asset = shape {
-  part base = cube (0.6, 0.6, 0.1)
-  part hatch = base |> inset on (planar normal:(0,0,1)) size:(0.4, 0.3, 0.9)
+  part base = cube((0.6, 0.6, 0.1))
+  part hatch = base |> (inset(size: (0.4, 0.3, 0.9)) on planar(normal: (0, 0, 1)))
 }
 """)
 POS["inset_size_2tuple"] = """
 asset = shape {
-  part base = cube (0.6, 0.6, 0.1)
-  part hatch = base |> inset on (planar normal:(0,0,1)) size:(0.4, 0.3)
+  part base = cube((0.6, 0.6, 0.1))
+  part hatch = base |> (inset(size: (0.4, 0.3)) on planar(normal: (0, 0, 1)))
 }
 """
 
 # `cap … at:` picks the end by CONSTRUCTION — start/end (or 0/1), never a computed value.
 NEG["E-ARG cap at: is start/end, not a free word"] = ("E-ARG", """
 asset = shape {
-  let red: Material = material base_color:(0.8,0.2,0.2)
-  part tube = sweep (disc 0.05) along (catmull [(0,0,0),(0.3,0,0.2),(0.6,0,0)])
-  finish (cap on tube at:middle) with:red
+  let red: Material = material(base_color: (0.8, 0.2, 0.2))
+  part tube = sweep(disc(0.05)) along catmull([(0, 0, 0), (0.3, 0, 0.2), (0.6, 0, 0)])
+  finish (cap(at: middle) on tube) with:red
 }
 """)
 
@@ -1333,17 +1295,17 @@ asset = shape {
 # needed (loft/sweep withhold it — the gap `cap` closes). A user `fn cap(…)` shadows it.
 POS["cap_selector_family"] = """
 rig = shape {
-  let red: Material = material base_color:(0.8,0.2,0.2)
-  part tube  = sweep (disc 0.06) along (catmull [(0,0,0),(0.2,0,0.25),(0.5,0,0.25)])
-  part body  = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0,0,0.5))
-  part wedge = revolve (disc 0.06 |> rotx (pi/2) |> move (0.35,0,0)) (pi*0.5)
-  part post  = disc 0.1 |> extrude 0.4
-  finish (cap on tube at:end)   with:red
-  finish (cap on body at:start) with:red
-  finish (caps wedge)           with:red
-  finish (cap on post at:0)     with:red
-  attach m to:((cap on tube at:end) @ center)
-  part m = cube 0.02
+  let red: Material = material(base_color: (0.8, 0.2, 0.2))
+  part tube = sweep(disc(0.06)) along catmull([(0, 0, 0), (0.2, 0, 0.25), (0.5, 0, 0.25)])
+  part body = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
+  part wedge = revolve(disc(0.06) |> rotx(pi / 2) |> move((0.35, 0, 0)), pi * 0.5)
+  part post = disc(0.1) |> extrude(0.4)
+  finish (cap(at: end) on tube) with:red
+  finish (cap(at: start) on body) with:red
+  finish caps(wedge) with:red
+  finish (cap(at: 0) on post) with:red
+  attach m to:((cap(at: end) on tube) @ center)
+  part m = cube(0.02)
 }
 """
 
@@ -1351,149 +1313,149 @@ rig = shape {
 # to set depth) is silently dropped by the evaluator, so the checker must reject it.
 NEG["E-ARG panel positional arg is dropped, not depth"] = ("E-ARG", """
 asset = shape {
-  part deck = cube (1, 1, 0.1) |> panel 0.2 rows:4 cols:6 gap:0.01
+  part deck = cube((1, 1, 0.1)) |> panel(0.2, rows: 4, cols: 6, gap: 0.01)
 }
 """)
 NEG["E-ARG fracture positional arg is dropped"] = ("E-ARG", """
 asset = shape {
-  part rock = cube 1 |> fracture 0.02 dist:voronoi count:8
+  part rock = cube(1) |> fracture(0.02, dist: voronoi, count: 8)
 }
 """)
 NEG["E-ARG unknown named arg on a face pipe op"] = ("E-ARG", """
 asset = shape {
-  part deck = cube (1, 1, 0.1) |> panel bogus:0.2 rows:4 cols:6
+  part deck = cube((1, 1, 0.1)) |> panel(bogus: 0.2, rows: 4, cols: 6)
 }
 """)
 
 NEG["E-ARG atan2 with a spaced vector arg"] = ("E-ARG", """
 asset = shape {
-  let a: angle = atan2 (1.0, 2.0)
-  part p = cube 1 |> rotz a
+  let a: angle = atan2((1, 2))
+  part p = cube(1) |> rotz(a)
 }
 """)
 
 NEG["E-ARG rotate with a bare-scalar axis (dropped form)"] = ("E-ARG", """
 asset = shape {
-  part p = cube 1 |> rotate 0.5 0 0 1
+  part p = cube(1) |> rotate(0.5, 0, 0, 1)
 }
 """)
 
 NEG["E-SORT shell of a surface (use thicken)"] = ("E-SORT", """
 asset = shape {
-  part panel = quad 1.2 0.8 |> shell 0.04
+  part panel = quad(1.2, 0.8) |> shell(0.04)
 }
 """)
 
 NEG["E-SORT circle annotated Surface (suggest disc)"] = ("E-SORT", """
 asset = shape {
-  let ring: Surface = circle 0.5
-  part p = extrude ring 0.1
+  let ring: Surface = circle(0.5)
+  part p = extrude(ring, 0.1)
 }
 """)
 
 NEG["E-SORT thicken a Path profile (suggest disc)"] = ("E-SORT", """
 asset = shape {
-  part p = circle 0.5 |> thicken 0.1
+  part p = circle(0.5) |> thicken(0.1)
 }
 """)
 
 NEG["E-NAME smin near-miss (suggest smoothmin)"] = ("E-NAME", """
 asset = shape {
-  part p = smin(cube 1, sphere 0.6, k:0.1)
+  part p = smin(cube(1), sphere(0.6), k: 0.1)
 }
 """)
 
 NEG["E-NAME typo'd head near-miss"] = ("E-NAME", """
 asset = shape {
-  part p = extrud (disc 0.5) 0.1
+  part p = extrud(disc(0.5), 0.1)
 }
 """)
 
 NEG["E-ARG polyline points not in a list"] = ("E-ARG", """
 asset = shape {
-  part p = sweep (segment (-.1,0,0) (.1,0,0)) along (polyline (0,0,0) (0,0,1))
+  part p = sweep(segment((-0.1, 0, 0), (0.1, 0, 0))) along polyline((0, 0, 0), (0, 0, 1))
 }
 """)
 
 NEG["E-SORT polyline of scalars not points"] = ("E-SORT", """
 asset = shape {
-  part p = sweep (segment (-.1,0,0) (.1,0,0)) along (polyline [0, 0.5, 1.0])
+  part p = sweep(segment((-0.1, 0, 0), (0.1, 0, 0))) along polyline([0, 0.5, 1])
 }
 """)
 
 NEG["E-ARG polyline single point (subscript misparse)"] = ("E-ARG", """
 asset = shape {
-  part p = sweep (segment (-.1,0,0) (.1,0,0)) along (polyline [(0,0,0)])
+  part p = sweep(segment((-0.1, 0, 0), (0.1, 0, 0))) along polyline[(0, 0, 0)]
 }
 """)
 
 NEG["E-ARG unknown material channel"] = ("E-ARG", """
 asset = shape {
-  part h = cube 1
-  let m: Material = material shininess:5
+  part h = cube(1)
+  let m: Material = material(shininess: 5)
   finish h with:m
 }
 """)
 
 NEG["E-SORT material color not a vec"] = ("E-SORT", """
 asset = shape {
-  part h = cube 1
-  let m: Material = material base_color:0.5
+  part h = cube(1)
+  let m: Material = material(base_color: 0.5)
   finish h with:m
 }
 """)
 
 NEG["E-ARG texture scale and pitch together"] = ("E-ARG", """
 asset = shape {
-  part plate = cube 1
-  finish plate with:(texture pattern:noise scale:8 pitch:0.01)
+  part plate = cube(1)
+  finish plate with:texture(pattern: noise, scale: 8, pitch: 0.01)
 }
 """)
 
 NEG["E-ARG texture pitch must be positive"] = ("E-ARG", """
 asset = shape {
-  part plate = cube 1
-  finish plate with:(texture pattern:noise pitch:0)
+  part plate = cube(1)
+  finish plate with:texture(pattern: noise, pitch: 0)
 }
 """)
 
 NEG["E-ARG unknown texture pattern"] = ("E-ARG", """
 asset = shape {
-  part plate = cube 1
-  finish plate with:(texture pattern:swirl scale:4)
+  part plate = cube(1)
+  finish plate with:texture(pattern: swirl, scale: 4)
 }
 """)
 
 NEG["E-ARG texture needs a source"] = ("E-ARG", """
 asset = shape {
-  part h = cube 1
-  let t: Texture = texture scale:4
-  let m: Material = material base_color:t
+  part h = cube(1)
+  let t: Texture = texture(scale: 4)
+  let m: Material = material(base_color: t)
   finish h with:m
 }
 """)
 
 NEG["E-DELIM bad uv mode"] = ("E-DELIM", """
 asset = shape {
-  part h = cube 1
-  let m: Material = material roughness:0.4
+  part h = cube(1)
+  let m: Material = material(roughness: 0.4)
   finish h with:m uv:sideways
 }
 """)
 
 NEG["E-ARG texture range not a 2-tuple"] = ("E-ARG", """
 asset = shape {
-  part h = cube 1
-  let m: Material = material roughness:(texture pattern:noise range:0.5)
+  part h = cube(1)
+  let m: Material = material(roughness: texture(pattern: noise, range: 0.5))
   finish h with:m
 }
 """)
 
 NEG["E-SORT transmission is not texturable"] = ("E-SORT", """
 asset = shape {
-  part h = cube 1
-  let t: Texture = texture pattern:noise
-  let m: Material = material transmission:t
+  part h = cube(1)
+  let t: Texture = texture(pattern: noise)
+  let m: Material = material(transmission: t)
   finish h with:m
 }
 """)
@@ -1526,7 +1488,7 @@ thing = shape {
 # refused, not silently a no-op.
 NEG["E-FINISH-NOWITH finish with no with:"] = ("E-FINISH-NOWITH", """
 thing = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  part slab = box((-1,-1,-0.1), (1,1,0.1))
   finish slab
 }
 """)
@@ -1535,18 +1497,18 @@ thing = shape {
 # refused, not silently a no-op.
 NEG["E-RELIEF-NODEPTH emboss with no depth:"] = ("E-RELIEF-NODEPTH", """
 thing = shape {
-  part post = cyl 0.3 1.2
-  surface cap_top = planar on post normal:(0,0,1)
-  surface medal = disc 0.1 on cap_top @ (50%,50%)
+  part post = cyl(0.3, 1.2)
+  surface cap_top = planar(normal:(0,0,1)) on post
+  surface medal = disc(0.1) on cap_top @ (50%,50%)
   emboss medal
 }
 """)
 
 NEG["E-RELIEF-NODEPTH engrave with no depth:"] = ("E-RELIEF-NODEPTH", """
 thing = shape {
-  part post = cyl 0.3 1.2
-  surface cap_top = planar on post normal:(0,0,1)
-  surface slot = quad 0.2 0.05 on cap_top @ (50%,25%)
+  part post = cyl(0.3, 1.2)
+  surface cap_top = planar(normal:(0,0,1)) on post
+  surface slot = quad(0.2, 0.05) on cap_top @ (50%,25%)
   engrave slot
 }
 """)
@@ -1555,8 +1517,8 @@ thing = shape {
 # the checker rejects the chained `..` (a range's low end can't be a range).
 NEG["E-RANGE-CHAIN chained range"] = ("E-RANGE-CHAIN", """
 thing = shape {
-  let r = 1..2..3
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  let r = (1..2)..3
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
 }
 """)
 
@@ -1565,14 +1527,15 @@ thing = shape {
 NEG["E-BIND clause word as binding name"] = ("E-BIND", """
 thing = shape {
   let on = 0.5
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
 }
 """)
 
 NEG["E-BIND word-operator alias as binding name"] = ("E-BIND", """
-union = 3
+let union = 3
+
 thing = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
 }
 """)
 
@@ -1582,7 +1545,7 @@ POS["boundary_and_empty_are_bindable"] = """
 thing = shape {
   let boundary = 0.5
   let empty = 0.3
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
 }
 """
 
@@ -1590,15 +1553,15 @@ thing = shape {
 # (§13.F): use `angle`/`ratio` for a hinge, or `slide` for a linear stroke.
 NEG["E-DOF distance unit on a hinge"] = ("E-DOF", """
 asset = shape {
-  part arm = box (-0.04,-0.04,0) (0.04,0.04,0.6)
-  anchor ax = axis (segment (0,0,0) (0.2,0,0))
-  joint swing = hinge arm to:ax -> s: distance in 0..0.5 = 0.1
+  part arm = box((-0.04, -0.04, 0), (0.04, 0.04, 0.6))
+  anchor ax = axis(segment((0, 0, 0), (0.2, 0, 0)))
+  joint swing = hinge arm to:ax -> s: distance in 0..0.5 rest: 0.1
 }
 """)
 
 NEG["E-BIND bare assignment"] = ("E-BIND", """
 thing = shape {
-  body = cube 1
+  body = cube(1)
 }
 """)
 
@@ -1621,22 +1584,22 @@ thing = shape {
   param k: scale in 0.5..2 = 1
   animate k loop
   let h: distance = k * 0.4
-  part p = cyl 0.1 h
+  part p = cyl(0.1, h)
 }
 """)
 
 NEG["E-NAME animate unknown channel"] = ("E-NAME", """
 thing = shape {
   animate ghost loop
-  part p = cube 1
+  part p = cube(1)
 }
 """)
 
 NEG["E-DOF travel needs a Path not a Frame"] = ("E-DOF", """
 thing = shape {
-  let f: Frame = pivot (0,0,0) about:(0,0,1)
-  part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
-  joint run = travel cart to:f -> t: ratio in 0..1 = 0
+  let f: Frame = pivot((0, 0, 0), about: (0, 0, 1))
+  part cart = box((-0.1, -0.1, 0), (0.1, 0.1, 0.1))
+  joint run = travel cart to:f -> t: ratio in 0..1 rest: 0
 }
 """)
 
@@ -1644,7 +1607,7 @@ thing = shape {
 NEG["E-SORT ease: is not an Ease"] = ("E-SORT", """
 thing = shape {
   param spin: angle in 0..tau = 0
-  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  part p = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
   animate spin loop ease: 0.5
 }
 """)
@@ -1652,7 +1615,7 @@ thing = shape {
 NEG["E-ANIM period and rate together"] = ("E-ANIM", """
 thing = shape {
   param spin: angle in 0..tau = 0
-  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  part p = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
   animate spin loop period: 2 rate: 0.5
 }
 """)
@@ -1660,41 +1623,41 @@ thing = shape {
 NEG["E-CONSTR period must be positive"] = ("E-CONSTR", """
 thing = shape {
   param spin: angle in 0..tau = 0
-  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
-  animate spin loop period: -1
+  part p = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
+  animate spin loop period: (-1)
 }
 """)
 
 NEG["E-SORT reverse takes an Ease"] = ("E-SORT", """
 thing = shape {
   param spin: angle in 0..tau = 0
-  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  part p = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
   animate spin loop ease: reverse(0.4)
 }
 """)
 
 NEG["E-ARG primitive wrong arity"] = ("E-ARG", """
 thing = shape {
-  part p = cyl 0.3
+  part p = cyl(0.3)
 }
 """)
 
 NEG["E-ARG unknown named arg on primitive"] = ("E-ARG", """
 thing = shape {
-  part p = cyl radius:0.3 bogus:1
+  part p = cyl(radius: 0.3, bogus: 1)
 }
 """)
 
 NEG["E-ARG primitive slot filled twice"] = ("E-ARG", """
 thing = shape {
-  part p = cyl 0.3 radius:0.4
+  part p = cyl(0.3, radius: 0.4)
 }
 """)
 
 NEG["declared-wins: a user fn shadowing a builtin head IS the call"] = ("E-SORT", """
 asset = shape {
-  fn segment(r: distance, h: distance): Solid = cyl r h
-  part base = cyl 0.5 0.2
+  fn segment(r: distance, h: distance): Solid = cyl(r, h)
+  part base = cyl(0.5, 0.2)
   anchor rail = segment(0.3, 0.8)
 }
 """)
@@ -1707,76 +1670,76 @@ asset = shape {
 NEG["aitna-ignore cannot suppress a hard error"] = ("E-ANIM", """
 thing = shape {
   param k: scale in 0.5..2 = 1
-  animate k loop                    -- aitna-ignore: E-ANIM
+  animate k loop  # aitna-ignore: E-ANIM
   let h: distance = k * 0.4
-  part p = cyl 0.1 h
+  part p = cyl(0.1, h)
 }
 """)
 
 NEG["E-SORT group as solid"] = ("E-SORT", """
 thing = shape {
-  let parts: Solid = group [cube 1, sphere 1]
-  part body = cube 2
+  let parts: Solid = group([cube(1), sphere(1)])
+  part body = cube(2)
 }
 """)
 
 NEG["E-CAP surface on smoothed"] = ("E-CAP", """
 thing = shape {
-  let blob = smoothmin(sphere 0.6, cyl 0.2 1.5, k:0.2)
-  surface face = planar on blob normal:(0,0,1)
+  let blob = smoothmin(sphere(0.6), cyl(0.2, 1.5), k: 0.2)
+  surface face = planar(normal: (0, 0, 1)) on blob
   part b = blob
 }
 """)
 
 NEG["E-CAP extrude open path-ish"] = ("E-CAP", """
 thing = shape {
-  part p = arc (0,0,0) 1 0.0 1.0 |> fill
+  part p = arc((0, 0, 0), 1, 0, 1) |> fill
 }
 """)
 
 NEG["E-CAP smoothmin needs field"] = ("E-CAP", """
 thing = shape {
-  let plate = cube (1,1,0.1) |> bevel 0.02
-  part b = smoothmin(plate, plate, k:0.1)
+  let plate = cube((1, 1, 0.1)) |> bevel(0.02)
+  part b = smoothmin(plate, plate, k: 0.1)
 }
 """)
 
 NEG["E-NAME attach as expression"] = ("E-NAME", """
 thing = shape {
-  part a = cube 1
-  anchor m = frame origin:(0,0,1) normal:(0,0,1)
-  part b = attach a to:m
+  part a = cube(1)
+  anchor m = frame(origin: (0, 0, 1), normal: (0, 0, 1))
+  part b = attach(a, to: m)
 }
 """)
 
 NEG["E-DOF hinge missing param"] = ("E-DOF", """
 thing = shape {
-  part a = cube 1
-  anchor ax = axis (segment (0,0,0) (1,0,0))
+  part a = cube(1)
+  anchor ax = axis(segment((0, 0, 0), (1, 0, 0)))
   joint j = hinge a to:ax
 }
 """)
 
 NEG["E-DOF surface attach underspecified"] = ("E-DOF", """
 thing = shape {
-  part tile = quad 1 1
-  part deck = cube (4,4,0.2)
-  surface top = planar on deck normal:(0,0,1)
+  part tile = quad(1, 1)
+  part deck = cube((4, 4, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on deck
   attach tile to:top
 }
 """)
 
 NEG["E-NAME unresolved"] = ("E-NAME", """
 thing = shape {
-  part a = cube 1 |> move offset_vec
+  part a = cube(1) |> move(offset_vec)
 }
 """)
 
 NEG["E-CONSTR where not boolean"] = ("E-CONSTR", """
 thing = shape {
-  param n: count in <1,2,3> = 2
+  param n: count in <1, 2, 3> = 2
   where n
-  part a = cube 1
+  part a = cube(1)
 }
 """)
 
@@ -1784,7 +1747,7 @@ NEG["E-CONSTR let cycle"] = ("E-CONSTR", """
 thing = shape {
   let a = b
   let b = a
-  part p = cube 1
+  part p = cube(1)
 }
 """)
 
@@ -1794,7 +1757,7 @@ thing = shape {
 NEG["E-CONSTR part shadows param self-cycle"] = ("E-CONSTR", """
 thing = shape {
   param rail_r: distance in 0.03..0.09 = 0.05
-  part rail_r = sweep (circle rail_r) along (segment (0,0,0) (1,0,0))
+  part rail_r = sweep(circle(rail_r)) along segment((0, 0, 0), (1, 0, 0))
 }
 """)
 
@@ -1803,28 +1766,28 @@ thing = shape {
 NEG["E-CONSTR part/let mutual cycle"] = ("E-CONSTR", """
 thing = shape {
   let a = p
-  part p = a |> move (0,0,1)
+  part p = a |> move((0, 0, 1))
 }
 """)
 
 NEG["E-CONSTR count:negative"] = ("E-CONSTR", """
 thing = shape {
   param n: count in 0..5 = -2
-  part p = cube 1
+  part p = cube(1)
 }
 """)
 
 NEG["E-CONSTR count:fractional"] = ("E-CONSTR", """
 thing = shape {
   param n: count in 1..4 = 2.5
-  part p = cube 1
+  part p = cube(1)
 }
 """)
 
 NEG["E-CONSTR default outside domain"] = ("E-CONSTR", """
 thing = shape {
-  param d: distance in 0.3..1.5 = 2.0
-  part p = cube 1
+  param d: distance in 0.3..1.5 = 2
+  part p = cube(1)
 }
 """)
 
@@ -1834,145 +1797,147 @@ thing = shape { let r = √ 2   part p = cube 1 }
 
 NEG["E-NAME bad DOF on shape instance"] = ("E-NAME", """
 leg = shape {
-  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  anchor hip = axis (segment (0,0,0) (0.2,0,0))
-  joint h = hinge thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+  part thigh = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor hip = axis(segment((0, 0, 0), (0.2, 0, 0)))
+  joint h = hinge thigh to:hip -> angle: angle in 0..1.2 rest: 0.2
 }
+
 bot = shape {
-  param g: angle in 0.0..6.28 = 0
-  part legs = map count:4 of { i -> leg(nope: g + i) }
-  part body = cyl 0.5 0.3
+  param g: angle in 0..6.28 = 0
+  part legs = map(count: 4) of { i -> leg(nope: g + i) }
+  part body = cyl(0.5, 0.3)
 }
 """)
 NEG["E-NAME dead overridden DOF not drivable on shape instance"] = ("E-NAME", """
 leg = shape {
-  part thigh = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  anchor hip = axis (segment (0,0,0) (0.2,0,0))
-  let seat: Frame = pivot (0,0,0.2) about:(0,0,1)
-  joint h = hinge thigh to:hip -> angle: angle in 0.0..1.2 = 0.2
+  part thigh = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor hip = axis(segment((0, 0, 0), (0.2, 0, 0)))
+  let seat: Frame = pivot((0, 0, 0.2), about: (0, 0, 1))
+  joint h = hinge thigh to:hip -> angle: angle in 0..1.2 rest: 0.2
   attach thigh to:seat
 }
+
 bot = shape {
-  param g: angle in 0.0..6.28 = 0
-  part legs = map count:4 of { i -> leg(angle: g + i) }
-  part body = cyl 0.5 0.3
+  param g: angle in 0..6.28 = 0
+  part legs = map(count: 4) of { i -> leg(angle: g + i) }
+  part body = cyl(0.5, 0.3)
 }
 """)
 
 NEG["E-SORT mix surface and solid in boolean"] = ("E-SORT", """
 thing = shape {
-  part p = quad 1.0 1.0 ∖ cyl 0.2 1
+  part p = quad(1, 1) ∖ cyl(0.2, 1)
 }
 """)
 
 NEG["E-CAP curved surface CSG"] = ("E-CAP", """
 thing = shape {
-  part p = skin (cone 0.25 0.4) ∖ disc 0.2
+  part p = skin(cone(0.25, 0.4)) ∖ disc(0.2)
 }
 """)
 
 NEG["E-SORT offset of a path"] = ("E-SORT", """
 thing = shape {
-  part p = circle 0.5 |> offset 0.1
+  part p = circle(0.5) |> offset(0.1)
 }
 """)
 
 NEG["E-CAP round a curved surface"] = ("E-CAP", """
 thing = shape {
-  part p = skin (cone 0.25 0.4) |> round 0.05
+  part p = skin(cone(0.25, 0.4)) |> round(0.05)
 }
 """)
 
 NEG["E-SORT boolean fold needs weld (group on the right)"] = ("E-SORT", """
 thing = shape {
-  let holes = radial count:4 radius:1 of { cyl 0.1 1 }
-  part p = cube (3,3,0.2) ∖ holes
+  let holes = radial(count: 4, radius: 1) of { cyl(0.1, 1) }
+  part p = cube((3, 3, 0.2)) ∖ holes
 }
 """)
 
 NEG["E-CAP rounded weld needs Field elements"] = ("E-CAP", """
 thing = shape {
-  let plates = radial count:3 radius:1 of { cube (1,1,0.1) |> bevel 0.02 }
-  part p = weld plates fillet:0.1
+  let plates = radial(count: 3, radius: 1) of { cube((1, 1, 0.1)) |> bevel(0.02) }
+  part p = weld(plates, fillet: 0.1)
 }
 """)
 
 NEG["E-SORT shape op over a heterogeneous group"] = ("E-SORT", """
 thing = shape {
-  let mixed = group [cube 1, sphere 1]
-  part p = mixed |> round 0.02
+  let mixed = group([cube(1), sphere(1)])
+  part p = mixed |> round(0.02)
 }
 """)
 
 NEG["E-CAP bevel along a free (non-solid) path"] = ("E-CAP", """
 thing = shape {
-  let body: Solid = cube 1
-  let curve: Path = catmull [(0,0,0), (0.5,0,0.5), (1,0,0)]
-  part p = body |> bevel curve radius:0.05
+  let body: Solid = cube(1)
+  let curve: Path = catmull([(0, 0, 0), (0.5, 0, 0.5), (1, 0, 0)])
+  part p = body |> bevel(curve, radius: 0.05)
 }
 """)
 
 NEG["E-CAP round along a bare surface's rim"] = ("E-CAP", """
 thing = shape {
-  let body: Solid = cube 1
-  let d: Surface = disc 0.5
-  part p = body |> round (∂ d) radius:0.05
+  let body: Solid = cube(1)
+  let d: Surface = disc(0.5)
+  part p = body |> round(∂ d, radius: 0.05)
 }
 """)
 
 NEG["E-SORT path union (only ∩ on paths)"] = ("E-SORT", """
 thing = shape {
-  let body: Solid = cube 1
-  let top:   Surface = planar on body normal:(0,0,1)
-  let front: Surface = planar on body normal:(0,1,0)
-  part p = body |> bevel ((∂ top) ∪ (∂ front)) radius:0.05
+  let body: Solid = cube(1)
+  let top: Surface = planar(normal: (0, 0, 1)) on body
+  let front: Surface = planar(normal: (0, 1, 0)) on body
+  part p = body |> bevel(∂ top ∪ ∂ front, radius: 0.05)
 }
 """)
 
 NEG["E-SORT weld of paths"] = ("E-SORT", """
 thing = shape {
-  part p = weld [circle 0.2, circle 0.3]
+  part p = weld([circle(0.2), circle(0.3)])
 }
 """)
 
 NEG["E-SORT weld of mixed sorts"] = ("E-SORT", """
 thing = shape {
-  part p = weld [sphere 1, disc 0.3]
+  part p = weld([sphere(1), disc(0.3)])
 }
 """)
 
 NEG["E-SORT faces from a non-solid"] = ("E-SORT", """
 thing = shape {
-  part p = faces from (disc 0.5)
+  part p = faces from disc(0.5)
 }
 """)
 
 NEG["E-SORT curved selector needs on <solid>"] = ("E-SORT", """
 thing = shape {
-  let s: Surface = cylindrical axis:(0,0,1)
-  part p = cube 1
+  let s: Surface = cylindrical(axis: (0, 0, 1))
+  part p = cube(1)
 }
 """)
 
 NEG["E-SORT bevel selector must be a Path"] = ("E-SORT", """
 thing = shape {
-  let body: Solid = cube 1
-  let face: Surface = planar on body normal:(0,0,1)
-  part p = body |> bevel face radius:0.05
+  let body: Solid = cube(1)
+  let face: Surface = planar(normal: (0, 0, 1)) on body
+  part p = body |> bevel(face, radius: 0.05)
 }
 """)
 
 NEG["E-CAP loft mismatched open + closed profiles"] = ("E-CAP", """
 thing = shape {
-  let arc_prof: Path = catmull [(0,0,0), (0.5,0,0.3), (1,0,0)]
-  part p = loft (circle 0.5) arc_prof
+  let arc_prof: Path = catmull([(0, 0, 0), (0.5, 0, 0.3), (1, 0, 0)])
+  part p = loft(circle(0.5), arc_prof)
 }
 """)
 
 NEG["E-SORT thicken a filled-profile sweep (it is a Solid)"] = ("E-SORT", """
 thing = shape {
-  let rail: Path = catmull [(0,0,0), (1,0,0), (2,0,0)]
-  part tube = sweep (disc 0.05) along rail |> thicken 0.02
+  let rail: Path = catmull([(0, 0, 0), (1, 0, 0), (2, 0, 0)])
+  part tube = (sweep(disc(0.05)) along rail) |> thicken(0.02)
 }
 """)
 
@@ -1984,8 +1949,8 @@ thing = shape {
 _LEG = """
 leg = shape {
   param phase: angle in 0..tau = 0
-  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
+  part limb = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor ax = axis(segment((-0.06, 0, 0), (0.06, 0, 0)))
   joint h = hinge limb to:ax -> e = 0.3 * sin(phase)
 }
 """
@@ -1993,7 +1958,7 @@ NEG["E-INSTANCE map fed a FrameSet not a count"] = ("E-INSTANCE", _LEG + """
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
-  part legs = map (ring count:4 radius:0.4) of { i -> leg(phase: phase) }
+  part legs = map(ring(count: 4, radius: 0.4)) of { i -> leg(phase: phase) }
 }
 """)
 # The value path carries rig on the value, so these replicate fine — the rig
@@ -2002,15 +1967,17 @@ POS["instanced_piped_block_body"] = _LEG + """
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
-  part legs = place (ring count:4 radius:0.4) of { i -> let q: angle = i*0.1
-              result leg(phase: phase) |> move (0,0,q) }
+  part legs = place(ring(count: 4, radius: 0.4)) of { i ->
+  let q: angle = i * 0.1
+  result leg(phase: phase) |> move((0, 0, q))
+}
 }
 """
 POS["instanced_whole_group_pose"] = _LEG + """
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
-  part legs = place (ring count:4 radius:0.4) of { leg(phase: phase) } |> move (0,0,0.1)
+  part legs = (place(ring(count: 4, radius: 0.4)) of { leg(phase: phase) }) |> move((0, 0, 0.1))
 }
 """
 
@@ -2024,24 +1991,24 @@ strider = shape {
 # component — the reverse confusion).
 NEG["E-ARG bare grid spread: has no domain to normalize against"] = ("E-ARG", """
 asset = shape {
-  part p = grid rows:2 cols:2 spread:(0.2, 0.3) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, spread: (0.2, 0.3)) of { cube(0.05) }
 }
 """)
 NEG["E-ARG bare linear spread: has no domain to normalize against"] = ("E-ARG", """
 asset = shape {
-  part p = linear count:3 spread:0.2 of { cube 0.05 }
+  part p = linear(count: 3, spread: 0.2) of { cube(0.05) }
 }
 """)
 # The boundary case: `gap:`/`offset:` (the metric siblings) stay legal in bare
 # mode — only `spread:` (the normalized-ratio spelling) is refused.
 POS["bare_grid_gap_stays_legal"] = """
 asset = shape {
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3)) of { cube(0.05) }
 }
 """
 POS["bare_linear_offset_stays_legal"] = """
 asset = shape {
-  part p = linear count:3 offset:(0.2, 0, 0) of { cube 0.05 }
+  part p = linear(count: 3, offset: (0.2, 0, 0)) of { cube(0.05) }
 }
 """
 
@@ -2050,12 +2017,12 @@ asset = shape {
 # stays VALID, no diagnostics, for any tuple length up to 3.
 POS["bare_grid_at_recentre_stays_legal"] = """
 asset = shape {
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(1, 2, 3) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3), at: (1, 2, 3)) of { cube(0.05) }
 }
 """
 POS["bare_linear_at_recentre_stays_legal"] = """
 asset = shape {
-  part p = linear count:3 offset:(0.2, 0, 0) at:(1, 2, 3) of { cube 0.05 }
+  part p = linear(count: 3, offset: (0.2, 0, 0), at: (1, 2, 3)) of { cube(0.05) }
 }
 """
 
@@ -2067,17 +2034,17 @@ asset = shape {
 NEG["E-SORT charted grid at: refuses a distance-sorted component"] = ("E-SORT", """
 asset = shape {
   param d: distance in 0..1 = 0.3
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 at:(d, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, at: (d, 0.3)) on top of { cube(0.05) }
 }
 """)
 NEG["E-SORT charted grid spread: refuses a distance-sorted component"] = ("E-SORT", """
 asset = shape {
   param d: distance in 0..1 = 0.3
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 spread:(d, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, spread: (d, 0.3)) on top of { cube(0.05) }
 }
 """)
 # The boundary case: the SAME distance-typed param plugged into `gap:`
@@ -2086,15 +2053,15 @@ asset = shape {
 POS["charted_grid_gap_distance_stays_legal"] = """
 asset = shape {
   param d: distance in 0..1 = 0.3
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 gap:(d, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, gap: (d, 0.3)) on top of { cube(0.05) }
 }
 """
 POS["bare_grid_at_distance_stays_legal"] = """
 asset = shape {
   param d: distance in 0..1 = 0.3
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(d, 0, 0) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3), at: (d, 0, 0)) of { cube(0.05) }
 }
 """
 
@@ -2103,12 +2070,12 @@ asset = shape {
 # is refused too.
 NEG["E-SORT bare grid at: refuses a ratio-sorted component"] = ("E-SORT", """
 asset = shape {
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(50%, 0, 0) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3), at: (50%, 0, 0)) of { cube(0.05) }
 }
 """)
 NEG["E-SORT bare ring at: refuses a ratio-sorted component"] = ("E-SORT", """
 asset = shape {
-  part p = ring count:4 radius:1.0 at:(50%, 0, 0) of { cube 0.05 }
+  part p = ring(count: 4, radius: 1, at: (50%, 0, 0)) of { cube(0.05) }
 }
 """)
 # The boundary case: a charted `at:`'s RATIO literal is exactly its
@@ -2116,9 +2083,9 @@ asset = shape {
 # IMPROVE["charted grid at: scalar literal suggests I-RATIO"] below).
 POS["charted_grid_at_ratio_stays_legal"] = """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 at:(50%, 30%) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, at: (50%, 30%)) on top of { cube(0.05) }
 }
 """
 
@@ -2128,46 +2095,46 @@ asset = shape {
 # consumed as a metric length. Fires on BOTH bare and charted grid.
 NEG["E-SORT charted grid gap: refuses a ratio-sorted component"] = ("E-SORT", """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 gap:(50%, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, gap: (50%, 0.3)) on top of { cube(0.05) }
 }
 """)
 NEG["E-SORT bare grid gap: refuses a ratio-sorted component"] = ("E-SORT", """
 asset = shape {
-  part p = grid rows:2 cols:2 gap:(50%, 0.3) at:(0, 0, 0) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (50%, 0.3), at: (0, 0, 0)) of { cube(0.05) }
 }
 """)
 NEG["E-SORT charted grid gap: refuses a declared ratio param"] = ("E-SORT", """
 asset = shape {
   param f: ratio in 0..1 = 0.3
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 gap:(f, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, gap: (f, 0.3)) on top of { cube(0.05) }
 }
 """)
 # a RANGED gap: (`gap:(a..b, …)`) is walked endpoint-wise, same as the
 # DISTANCE-in-spread: gate — a ratio endpoint anywhere in the range fires too.
 NEG["E-SORT charted grid gap: refuses a ratio endpoint inside a ranged form"] = ("E-SORT", """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 gap:(0.1..50%, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, gap: (0.1..50%, 0.3)) on top of { cube(0.05) }
 }
 """)
 # The boundary case: a distance/plain-scalar `gap:` — and the SAME ratio moved
 # to `spread:`, its legitimate home — stay VALID.
 POS["charted_grid_gap_ratio_moved_to_spread_stays_legal"] = """
 asset = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 spread:(50%, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, spread: (50%, 0.3)) on top of { cube(0.05) }
 }
 """
 POS["bare_grid_gap_distance_stays_legal"] = """
 asset = shape {
   param d: distance in 0..1 = 0.3
-  part p = grid rows:2 cols:2 gap:(d, 0.3) at:(0, 0, 0) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (d, 0.3), at: (0, 0, 0)) of { cube(0.05) }
 }
 """
 
@@ -2179,25 +2146,25 @@ asset = shape {
 NEG["E-SORT rotz refuses a distance-sorted angle arg"] = ("E-SORT", """
 asset = shape {
   param d: distance in 0..1 = 0.3
-  part p = cube 1 |> rotz d
+  part p = cube(1) |> rotz(d)
 }
 """)
 NEG["E-SORT rotx refuses a length-sorted angle arg"] = ("E-SORT", """
 asset = shape {
   param l: length in 0.1..1 = 0.3
-  part p = cube 1 |> rotx l
+  part p = cube(1) |> rotx(l)
 }
 """)
 NEG["E-SORT roty refuses a ratio-sorted angle arg"] = ("E-SORT", """
 asset = shape {
   param f: ratio in 0..1 = 0.3
-  part p = cube 1 |> roty f
+  part p = cube(1) |> roty(f)
 }
 """)
 NEG["E-SORT rotate refuses a distance-sorted angle arg"] = ("E-SORT", """
 asset = shape {
   param d: distance in 0..1 = 0.3
-  part p = cube 1 |> rotate d (0, 0, 1)
+  part p = cube(1) |> rotate(d, (0, 0, 1))
 }
 """)
 # The boundary case: an Angle-kind param, and a bare unannotated Scalar, both
@@ -2205,12 +2172,12 @@ asset = shape {
 POS["rotz_angle_kind_stays_legal"] = """
 asset = shape {
   param a: angle in 0..6.28 = 0.3
-  part p = cube 1 |> rotz a
+  part p = cube(1) |> rotz(a)
 }
 """
 POS["rotz_bare_scalar_stays_legal"] = """
 asset = shape {
-  part p = cube 1 |> rotz 0.3
+  part p = cube(1) |> rotz(0.3)
 }
 """
 
@@ -2222,17 +2189,17 @@ asset = shape {
 NEG["E-SORT charted grid at: refuses a LET-declared distance"] = ("E-SORT", """
 asset = shape {
   let d: Distance = 0.3
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 at:(d, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, at: (d, 0.3)) on top of { cube(0.05) }
 }
 """)
 NEG["E-SORT charted linear spread: refuses a LET-declared distance"] = ("E-SORT", """
 asset = shape {
   let d: Distance = 0.3
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = linear count:3 spread:(d, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = linear(count: 3, spread: (d, 0.3)) on top of { cube(0.05) }
 }
 """)
 # TWO spellings mint here (agent-plans/2026-07-29-numeric-sorts.md): the CAPITALIZED ANN_SORT
@@ -2245,15 +2212,15 @@ asset = shape {
 NEG["E-SORT charted grid at: refuses a LOWERCASE-kind LET-declared distance (TODO's own repro)"] = ("E-SORT", """
 asset = shape {
   let d: distance = 0.4
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 at:(d, 0.5) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, at: (d, 0.5)) on top of { cube(0.05) }
 }
 """)
 NEG["E-SORT bare grid at: refuses a LOWERCASE-kind LET-declared ratio"] = ("E-SORT", """
 asset = shape {
   let r: ratio = 50%
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(r, 0, 0) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3), at: (r, 0, 0)) of { cube(0.05) }
 }
 """)
 # The reverse confusion (decision 4): a LET-declared Ratio fed into a bare
@@ -2261,7 +2228,7 @@ asset = shape {
 NEG["E-SORT bare grid at: refuses a LET-declared ratio"] = ("E-SORT", """
 asset = shape {
   let r: Ratio = 50%
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(r, 0, 0) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3), at: (r, 0, 0)) of { cube(0.05) }
 }
 """)
 # An UNANNOTATED let is unchanged — it already carried its RHS's inferred sort
@@ -2271,9 +2238,9 @@ NEG["E-SORT charted grid at: refuses an UNANNOTATED let of a distance param"] = 
 asset = shape {
   param d: distance in 0..1 = 0.3
   let e = d
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 at:(e, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, at: (e, 0.3)) on top of { cube(0.05) }
 }
 """)
 # The boundary case: a LET-declared distance plugged into `gap:` (metric,
@@ -2282,15 +2249,15 @@ asset = shape {
 POS["charted_grid_gap_let_distance_stays_legal"] = """
 asset = shape {
   let d: Distance = 0.3
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 gap:(d, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, gap: (d, 0.3)) on top of { cube(0.05) }
 }
 """
 POS["bare_grid_at_let_distance_stays_legal"] = """
 asset = shape {
   let d: Distance = 0.3
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(d, 0, 0) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3), at: (d, 0, 0)) of { cube(0.05) }
 }
 """
 # CONFORMANCE is deliberately UNCHECKED for a cross-numeric-kind let (pinning
@@ -2303,19 +2270,20 @@ POS["let_distance_from_ratio_param_unchecked_at_binding"] = """
 asset = shape {
   param r: ratio in 0..1 = 0.5
   let d: Distance = r
-  part p = cube d
+  part p = cube(d)
 }
 """
 # The `_inf_Block` binding site (a closure/fn-BODY block-local let, distinct
 # from the shape-body/file-scope sites above) mints too — an fn body's
 # `let d: Distance = 0.3` fed into a charted `at:` fires the same E-SORT.
 NEG["E-SORT block-local let (fn body) mints Distance into charted at:"] = ("E-SORT", """
-fn mk(): Solid = {
-  let base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  let top: Surface = planar on base normal:(0,0,1)
+fn mk(): Solid = { 
+  let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  let top: Surface = planar(normal: (0, 0, 1)) on base
   let d: Distance = 0.3
-  result grid rows:2 cols:2 at:(d, 0.3) on top of { cube 0.05 }
+  result grid(rows: 2, cols: 2, at: (d, 0.3)) on top of { cube(0.05) }
 }
+
 asset = shape {
   part b = mk()
 }
@@ -2330,11 +2298,12 @@ asset = shape {
 # landmine). Observable via the charted `at:` gate, which only fires on a
 # Distance-kind leaf.
 NEG["E-SORT fn param LOWERCASE numeric-kind mint reaches charted at:"] = ("E-SORT", """
-fn mk(rr: distance): Solid = {
-  let base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  let top: Surface = planar on base normal:(0,0,1)
-  result grid rows:2 cols:2 at:(rr, 0.3) on top of { cube 0.05 }
+fn mk(rr: distance): Solid = { 
+  let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  let top: Surface = planar(normal: (0, 0, 1)) on base
+  result grid(rows: 2, cols: 2, at: (rr, 0.3)) on top of { cube(0.05) }
 }
+
 asset = shape {
   part b = mk(0.3)
 }
@@ -2342,11 +2311,12 @@ asset = shape {
 # the CAPITALIZED spelling already worked before this phase (ANN_SORT) — this
 # phase adds the lowercase table, doesn't remove the capitalized one.
 NEG["E-SORT fn param CAPITALIZED numeric-kind mint reaches charted at: (unaffected)"] = ("E-SORT", """
-fn mk(rr: Distance): Solid = {
-  let base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  let top: Surface = planar on base normal:(0,0,1)
-  result grid rows:2 cols:2 at:(rr, 0.3) on top of { cube 0.05 }
+fn mk(rr: Distance): Solid = { 
+  let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  let top: Surface = planar(normal: (0, 0, 1)) on base
+  result grid(rows: 2, cols: 2, at: (rr, 0.3)) on top of { cube(0.05) }
 }
+
 asset = shape {
   part b = mk(0.3)
 }
@@ -2354,11 +2324,12 @@ asset = shape {
 # boundary: the SAME param fed into `gap:` (its legitimate metric home) stays
 # clean — the mint doesn't over-fire.
 POS["fn_param_lowercase_numeric_kind_gap_stays_legal"] = """
-fn mk(rr: distance): Solid = {
-  let base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  let top: Surface = planar on base normal:(0,0,1)
-  result grid rows:2 cols:2 gap:(rr, 0.3) on top of { cube 0.05 }
+fn mk(rr: distance): Solid = { 
+  let base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  let top: Surface = planar(normal: (0, 0, 1)) on base
+  result grid(rows: 2, cols: 2, gap: (rr, 0.3)) on top of { cube(0.05) }
 }
+
 asset = shape {
   part b = mk(0.3)
 }
@@ -2367,7 +2338,8 @@ asset = shape {
 # minted by this fix (value-sort resolution untouched) — smoke-pins that
 # adding the numeric fallback didn't widen scope to non-numeric kinds.
 POS["fn_param_bool_kind_unaffected"] = """
-fn mk(b: bool): Solid = cube 1
+fn mk(b: bool): Solid = cube(1)
+
 asset = shape {
   part b = mk(true)
 }
@@ -2392,29 +2364,41 @@ asset = shape {
   let pct = 50%..80%
   let dr = 0.1..d
   where pct + dr == pct + dr
-  part c = cube (1,1,1)
+  part c = cube((1, 1, 1))
 }
 """)
 
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
 LINT["angle beyond ±tau"] = ("W-RANGE", """
-thing = shape { param a: angle in 0.0..10.0 = 9.0   part p = cube 1 }
+thing = shape {
+  param a: angle in 0..10 = 9
+  part p = cube(1)
+}
 """)
 LINT["ratio outside [0,1]"] = ("W-RANGE", """
-thing = shape { param r: ratio in 0.0..1.5 = 0.5   part p = cube 1 }
+thing = shape {
+  param r: ratio in 0..1.5 = 0.5
+  part p = cube(1)
+}
 """)
 LINT["scale <= 0"] = ("W-RANGE", """
-thing = shape { param s: scale in -2.0..2.0 = 1.0   part p = cube 1 }
+thing = shape {
+  param s: scale in -2..2 = 1
+  part p = cube(1)
+}
 """)
 LINT["single-value param (W-CONST)"] = ("W-CONST", """
-thing = shape { param x: distance in 0.5..0.5 = 0.5   part p = cube 1 }
+thing = shape {
+  param x: distance in 0.5..0.5 = 0.5
+  part p = cube(1)
+}
 """)
 LINT["animate drives an unreferenced param (W-ANIM-DEAD)"] = ("W-ANIM-DEAD", """
 thing = shape {
   param spin: angle in 0..tau = 0
   param ghost: angle in 0..tau = 0
-  part rotor = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  part rotor = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
   animate spin loop
   animate ghost loop
 }
@@ -2424,10 +2408,10 @@ thing = shape {
 POS["material_channel_anim"] = """
 beacon = shape {
   param blink: ratio in 0..1 = 0
-  part dome = sphere 0.4
-  let lamp: Material = material emission:(1,0.14,0.05) emission_strength:(0.5 + 8*blink)
+  part dome = sphere(0.4)
+  let lamp: Material = material(emission: (1, 0.14, 0.05), emission_strength: 0.5 + 8 * blink)
   finish dome with:lamp
-  animate blink loop period:1.2
+  animate blink loop period: 1.2
 }
 """
 # a finish CYCLE whose entries reference an animated param is a valid material channel
@@ -2435,75 +2419,72 @@ beacon = shape {
 POS["material_cycle_anim"] = """
 panel = shape {
   param wave: ratio in 0..1 = 0
-  let tile = cube 0.2
-  part bank = radial count:4 radius:0.6 of { tile }
-  finish bank with:[
-    material emission:(0,1,0.3) emission_strength:(0.3 + 6*wave),
-    material emission:(0,1,0.3) emission_strength:(0.3 + 6*(1-wave))
-  ]
-  animate wave loop period:1.0
+  let tile = cube(0.2)
+  part bank = radial(count: 4, radius: 0.6) of { tile }
+  finish bank with:[material(emission: (0, 1, 0.3), emission_strength: 0.3 + 6 * wave), material(emission: (0, 1, 0.3), emission_strength: 0.3 + 6 * (1 - wave))]
+  animate wave loop period: 1
 }
 """
 # a FLAT XY prim (disc/quad/ngon/flat polygon) revolved directly about +Z lathes a flat
 # washer — steer to a polyline/catmull generatrix in the XZ plane.
 LINT["flat prim revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 washer = shape {
-  part w = disc 0.5 |> revolve tau
+  part w = disc(0.5) |> revolve(tau)
 }
 """)
 LINT["annulus revolved about Z is the soup landmine (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 ring = shape {
-  part r = (annulus 0.07 0.32) |> revolve 3.43
+  part r = annulus(0.07, 0.32) |> revolve(3.43)
 }
 """)
 LINT["part named after a combinator head shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
 asset = shape {
-  part hull = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0,0,0.5))
+  part hull = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
 }
 """)
 
 LINT["fn named after the segment anchor ctor shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
 asset = shape {
-  fn segment(r: distance, h: distance): Solid = cyl r h
+  fn segment(r: distance, h: distance): Solid = cyl(r, h)
   part stage = segment(0.3, 0.8)
 }
 """)
 
 LINT["shadow head as a fn param is caught (recursive W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
 asset = shape {
-  fn f(hull: distance): Solid = cyl hull 0.2
-  part b = f 0.3
+  fn f(hull: distance): Solid = cyl(hull, 0.2)
+  part b = f(0.3)
 }
 """)
 
 LINT["shadow head in a block-local let is caught (recursive W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
 asset = shape {
-  fn stack(h: distance): Solid = {
-    let ring = cyl 0.1 h
-    result ring
-  }
-  part b = stack 0.5
+  fn stack(h: distance): Solid = { 
+  let ring = cyl(0.1, h)
+  result ring
+}
+  part b = stack(0.5)
 }
 """)
 
 LINT["param shadowing a built-in constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
   param phi: ratio in 0..1 = 0
-  part p = cube (0.2 + phi * 0.1)
+  part p = cube(0.2 + phi * 0.1)
 }
 """)
 LINT["joint DOF named after a constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
-  part p = cube 0.2 |> move (0,0,0.3)
-  anchor r = segment (0,0,0.3) (0,0,1.0)
-  joint j = slide p to:r -> tau: distance in 0..0.5 = 0
+  part p = cube(0.2) |> move((0, 0, 0.3))
+  anchor r = segment((0, 0, 0.3), (0, 0, 1))
+  joint j = slide p to:r -> tau: distance in 0..0.5 rest: 0
 }
 """)
 LINT["untyped slide DOF can't pick units (W-DOF-UNITS)"] = ("W-DOF-UNITS", """
 pusher = shape {
   param go: ratio in 0..1 = 0
-  part ram = cube 0.2 |> move (0,0,0.3)
-  anchor rail = segment (0,0,0.3) (0,0,1.0)
+  part ram = cube(0.2) |> move((0, 0, 0.3))
+  anchor rail = segment((0, 0, 0.3), (0, 0, 1))
   joint push = slide ram to:rail -> s = 0.5
   animate go loop
 }
@@ -2511,20 +2492,20 @@ pusher = shape {
 LINT["angle-typed slide DOF has no rail units (W-DOF-UNITS)"] = ("W-DOF-UNITS", """
 swayer = shape {
   param a: angle in 0..1 = 0
-  part ram = cube 0.2 |> move (0,0,0.3)
-  anchor rail = segment (0,0,0.3) (0,0,1.0)
+  part ram = cube(0.2) |> move((0, 0, 0.3))
+  anchor rail = segment((0, 0, 0.3), (0, 0, 1))
   joint push = slide ram to:rail -> s = a
 }
 """)
 LINT["sector revolved about Z lathes flat (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
 wedge = shape {
-  part w = (sector 0.3 0 2.0) |> revolve tau
+  part w = sector(0.3, 0, 2) |> revolve(tau)
 }
 """)
 LINT["bezier control time outside [0,1] (W-EASE)"] = ("W-EASE", """
 thing = shape {
   param spin: angle in 0..tau = 0
-  part p = ngon 6 0.5 |> extrude 0.1 |> rotz spin
+  part p = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
   animate spin loop ease: bezier(1.4, 0, 0.2, 1)
 }
 """)
@@ -2534,12 +2515,12 @@ LINT["animated translate detaches a replicated limb (W-DETACH)"] = ("W-DETACH", 
 walker = shape {
   param ph: angle in 0..tau = 0
   animate ph loop
-  fn limb(t: angle): Solid = {
-    let lift: distance = 0.1 * sin(t)
-    result (box (-0.04,-0.04,0) (0.04,0.04,0.4)) |> move (0, 0, lift)
-  }
-  part legs = place (ring count:4 radius:0.3) of { limb(ph) }
-  part body = cyl 0.3 0.1
+  fn limb(t: angle): Solid = { 
+  let lift: distance = 0.1 * sin(t)
+  result box((-0.04, -0.04, 0), (0.04, 0.04, 0.4)) |> move((0, 0, lift))
+}
+  part legs = place(ring(count: 4, radius: 0.3)) of { limb(ph) }
+  part body = cyl(0.3, 0.1)
 }
 """)
 LINT["two transform channels — only one renders (W-ANIM-MULTI)"] = ("W-ANIM-MULTI", """
@@ -2548,7 +2529,7 @@ scanner = shape {
   param tilt: angle in -0.4..0.4 = 0
   animate spin loop
   animate tilt pingpong
-  part head = box (-0.1,-0.1,0) (0.1,0.1,0.2) |> rotx tilt |> rotz spin
+  part head = box((-0.1, -0.1, 0), (0.1, 0.1, 0.2)) |> rotx(tilt) |> rotz(spin)
 }
 """)
 LINT["where constraint false at rest defaults (W-WHERE-REST)"] = ("W-WHERE-REST", """
@@ -2556,17 +2537,17 @@ squat_tank = shape {
   param body_w: distance in 0.1..1 = 0.8
   param body_h: distance in 0.1..1 = 0.2
   where body_h > body_w
-  part body = cube (body_w, body_w, body_h)
+  part body = cube((body_w, body_w, body_h))
 }
 """)
 LINT["incommensurate periods blow up the shared loop (W-ANIM-LCM)"] = ("W-ANIM-LCM", """
 crawler_bot = shape {
   param drive: angle in 0..tau = 0
   param scan: angle in 0..tau = 0
-  part rotor = ngon 6 0.5 |> extrude 0.1
-  part head = cube (0.1, 0.1, 0.1) |> move (0, 0, 0.3)
-  anchor rotor_axis = axis (segment (0, 0, 0) (0, 0, 0.1))
-  anchor head_axis = axis (segment (0, 0, 0.25) (0, 0, 0.35))
+  part rotor = ngon(6, 0.5) |> extrude(0.1)
+  part head = cube((0.1, 0.1, 0.1)) |> move((0, 0, 0.3))
+  anchor rotor_axis = axis(segment((0, 0, 0), (0, 0, 0.1)))
+  anchor head_axis = axis(segment((0, 0, 0.25), (0, 0, 0.35)))
   joint whirl = hinge rotor to:rotor_axis -> a = drive
   joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
   animate drive loop period: 1.1
@@ -2575,27 +2556,27 @@ crawler_bot = shape {
 """)
 LINT["bare ring part renders nothing (W-FRAMESET-PART)"] = ("W-FRAMESET-PART", """
 panel = shape {
-  part windows = ring count:6 radius:1.0
+  part windows = ring(count: 6, radius: 1)
 }
 """)
 # an outline sibling (circle) as a part → steer to the filled disc (W-PATH-PART)
 LINT["circle outline as a part → disc (W-PATH-PART)"] = ("W-PATH-PART", """
 badge = shape {
-  part face = circle 0.5
+  part face = circle(0.5)
 }
 """)
 # a genuine open path as a part renders to nothing → steer to sweep (W-PATH-PART)
 LINT["bare open path as a part renders nothing (W-PATH-PART)"] = ("W-PATH-PART", """
 wire = shape {
-  part trace = catmull [(0,0,0),(1,0,0),(1,1,0)]
+  part trace = catmull([(0, 0, 0), (1, 0, 0), (1, 1, 0)])
 }
 """)
 LINT["animate dead overridden joint (W-ANIM-DEAD)"] = ("W-ANIM-DEAD", """
 mounted = shape {
-  part arm = box (-0.05,-0.05,0) (0.05,0.05,0.4)
-  anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
-  let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-  joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.4))
+  anchor ax = axis(segment((-0.1, 0, 0), (0.1, 0, 0)))
+  let seat: Frame = pivot((0, 0, 0.5), about: (0, 0, 1))
+  joint swing = hinge arm to:ax -> a: angle in -1..1 rest: 0
   attach arm to:seat
   animate swing loop
 }
@@ -2603,73 +2584,94 @@ mounted = shape {
 # (repeated attach was W-REL-OVERRIDE here; it is now the hard E-RESEAT — see NEG)
 LINT["attach then joint is warned (W-REL-OVERRIDE)"] = ("W-REL-OVERRIDE", """
 mount = shape {
-  part base = cube 1
-  part arm  = box (-0.05,-0.05,0) (0.05,0.05,0.4)
-  let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-  anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
+  part base = cube(1)
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.4))
+  let seat: Frame = pivot((0, 0, 0.5), about: (0, 0, 1))
+  anchor ax = axis(segment((-0.1, 0, 0), (0.1, 0, 0)))
   attach arm to:seat
-  joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
+  joint swing = hinge arm to:ax -> a: angle in -1..1 rest: 0
 }
 """)
 LINT["isolated joint then attach is warned (W-REL-OVERRIDE)"] = ("W-REL-OVERRIDE", """
 mount = shape {
-  part arm = box (-0.05,-0.05,0) (0.05,0.05,0.4)
-  anchor ax = axis (segment (-0.1,0,0) (0.1,0,0))
-  let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-  joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.4))
+  anchor ax = axis(segment((-0.1, 0, 0), (0.1, 0, 0)))
+  let seat: Frame = pivot((0, 0, 0.5), about: (0, 0, 1))
+  joint swing = hinge arm to:ax -> a: angle in -1..1 rest: 0
   attach arm to:seat
 }
 """)
 LINT["opaque user frame wrapper on attach is warned (W-REL-OPAQUE)"] = ("W-REL-OPAQUE", """
 t = shape {
-  fn keep(f: Frame): Frame = pivot f.origin about:f.normal
-  part base = cube 0.4
-  part pod = cube 0.1
+  fn keep(f: Frame): Frame = pivot(f.origin, about: f.normal)
+  part base = cube(0.4)
+  part pod = cube(0.1)
   let mount: Frame = keep(base @ center)
   attach pod to:mount
 }
 """)
 LINT["attaching then stamping a part drops its seat (W-REL-STAMP)"] = ("W-REL-STAMP", """
 t = shape {
-  part deck = cube 1
-  part pod  = cube 0.2
-  surface top = planar on deck normal:(0,0,1)
-  attach pod to:(top @ (0.5,0.5))
-  part pods = mirror axis:x of { pod }
+  part deck = cube(1)
+  part pod = cube(0.2)
+  surface top = planar(normal: (0, 0, 1)) on deck
+  attach pod to:(top @ (0.5, 0.5))
+  part pods = mirror(axis: x) of { pod }
 }
 """)
 
 # ---- STYLE (opt-in, per rule): off by default, on when its rule is enabled ----
 STYLE = {}
 STYLE["chamfer hard solids (bevel)"] = ("bevel", "S-BEVEL", """
-thing = shape { part deck = cube (3,3,0.3)   part col = box (-0.1,-0.1,0)(0.1,0.1,1) }
+thing = shape {
+  part deck = cube((3, 3, 0.3))
+  part col = box((-0.1, -0.1, 0), (0.1, 0.1, 1))
+}
 """)
 STYLE["flag smooth blends (smooth)"] = ("smooth", "S-SMOOTH", """
-thing = shape { part b = smoothmin(sphere 0.6, sphere 0.5, k:0.2) }
+thing = shape {
+  part b = smoothmin(sphere(0.6), sphere(0.5), k: 0.2)
+}
 """)
 STYLE["name positional args (namedargs)"] = ("namedargs", "S-NAMEDARGS", """
-thing = shape { part p = arc (0,0,0) 1.0 0.0 1.0   part q = cube 1 }
+thing = shape {
+  part p = arc((0, 0, 0), 1, 0, 1)
+  part q = cube(1)
+}
 """)
 STYLE["named math constants (consts)"] = ("consts", "S-CONSTS", """
-thing = shape { part p = cube 1 |> rotz 1.5708 }
+thing = shape {
+  part p = cube(1) |> rotz(1.5708)
+}
 """)
 STYLE["proportion constant literal (consts)"] = ("consts", "S-CONSTS", """
-thing = shape { part p = cyl 1.3247 1.0 }
+thing = shape {
+  part p = cyl(1.3247, 1)
+}
 """)
 STYLE["annotate non-obvious let (annotate)"] = ("annotate", "S-ANNOTATE", """
-thing = shape { part grp = group [cube 1, sphere 1]   let blob = hull grp   part out = blob }
+thing = shape {
+  part grp = group([cube(1), sphere(1)])
+  let blob = hull(grp)
+  part out = blob
+}
 """)
 STYLE["self-evident names (naming)"] = ("naming", "S-NAMING", """
-thing = shape { param r: distance in 0.1..1.0 = 0.3   part body = cube 1 }
+thing = shape {
+  param r: distance in 0.1..1 = 0.3
+  part body = cube(1)
+}
 """)
 STYLE["√ shorthand for sqrt (sqrt)"] = ("sqrt", "S-SQRT", """
-thing = shape { part p = cyl sqrt(2.0) 1.0 }
+thing = shape {
+  part p = cyl(sqrt(2), 1)
+}
 """)
 STYLE["extract magic numbers (magic)"] = ("magic", "S-MAGIC", """
 thing = shape {
-  part a = cube 1 |> move (0.37, 0, 0)
-  part b = cube 1 |> move (0, 0.37, 0)
-  part c = cube 1 |> move (0, 0, 0.37)
+  part a = cube(1) |> move((0.37, 0, 0))
+  part b = cube(1) |> move((0, 0.37, 0))
+  part c = cube(1) |> move((0, 0, 0.37))
 }
 """)
 
@@ -2681,8 +2683,8 @@ IMPROVE = {}
 IMPROVE["slide on a curved path wants travel (I-TRAVEL)"] = ("I-TRAVEL", """
 thing = shape {
   param u: length in 0..1 = 0
-  part cart = box (-0.1,-0.1,0) (0.1,0.1,0.1)
-  joint run = slide cart to:(arc (0,0,0) 1 0 1.57) -> s = u
+  part cart = box((-0.1, -0.1, 0), (0.1, 0.1, 0.1))
+  joint run = slide cart to:arc((0, 0, 0), 1, 0, 1.57) -> s = u
 }
 """)
 # an animated param that ROTATES a replicated limb works, but is hand-rolled
@@ -2691,51 +2693,51 @@ IMPROVE["animated rotate on a replicated limb wants the rig (I-RIG)"] = ("I-RIG"
 spinner = shape {
   param ph: angle in 0..tau = 0
   animate ph loop
-  fn vane(t: angle): Solid = {
-    let leaf: Solid = box (-0.04,-0.04,0) (0.04,0.04,0.4)
-    result leaf |> rotz t
-  }
-  part vanes = place (ring count:4 radius:0.3) of { vane(ph) }
-  part hub = cyl 0.3 0.1
+  fn vane(t: angle): Solid = { 
+  let leaf: Solid = box((-0.04, -0.04, 0), (0.04, 0.04, 0.4))
+  result leaf |> rotz(t)
+}
+  part vanes = place(ring(count: 4, radius: 0.3)) of { vane(ph) }
+  part hub = cyl(0.3, 0.1)
 }
 """)
 IMPROVE["binding named like an arg label suggests rename"] = ("I-LABEL-NAME", """
 thing = shape {
   let radius: distance = 0.3
-  part p = cyl radius 1
+  part p = cyl(radius, 1)
 }
 """)
 IMPROVE["fn param named like an arg label suggests rename"] = ("I-LABEL-NAME", """
 thing = shape {
-  fn knuckle(count: distance): Solid = cyl count 0.1
+  fn knuckle(count: distance): Solid = cyl(count, 0.1)
   part p = knuckle(0.2)
 }
 """)
 IMPROVE["weld k: suggests canonical fillet:"] = ("I-FILLET", """
 thing = shape {
-  let blobs = radial count:3 radius:1 of { sphere 0.5 }
-  part b = weld blobs k:0.2
+  let blobs = radial(count: 3, radius: 1) of { sphere(0.5) }
+  part b = weld(blobs, k: 0.2)
 }
 """)
 IMPROVE["elbow k: suggests canonical fillet:"] = ("I-FILLET", """
 thing = shape {
-  let r: Path = elbow from:(0,0,0) via:(0,0,1) to:(1,0,1) k:0.2
-  let prof: Surface = disc 0.05
-  part p = sweep prof along r
+  let r: Path = elbow(from: (0, 0, 0), via: (0, 0, 1), to: (1, 0, 1), k: 0.2)
+  let prof: Surface = disc(0.05)
+  part p = sweep(prof) along r
 }
 """)
 IMPROVE["redundant animate over repeats the domain (I-ANIM-OVER)"] = ("I-ANIM-OVER", """
 thing = shape {
   param lift: distance in 0..0.2 = 0
-  part p = cyl 0.3 0.2 |> move (0, 0, lift)
+  part p = cyl(0.3, 0.2) |> move((0, 0, lift))
   animate lift over 0..0.2 pingpong ease: sine.inOut
 }
 """)
 IMPROVE["repeated parts suggest a combinator"] = ("I-ARRAY", """
 thing = shape {
-  part b1 = cyl 0.03 0.1 |> move (0.2,0,0)
-  part b2 = cyl 0.03 0.1 |> move (0.4,0,0)
-  part b3 = cyl 0.03 0.1 |> move (0.6,0,0)
+  part b1 = cyl(0.03, 0.1) |> move((0.2, 0, 0))
+  part b2 = cyl(0.03, 0.1) |> move((0.4, 0, 0))
+  part b3 = cyl(0.03, 0.1) |> move((0.6, 0, 0))
 }
 """)
 IMPROVE["an indexed series of one body suggests a fn"] = ("I-FN", """
@@ -2743,25 +2745,27 @@ mast = shape {
   let r0: distance = 0.42
   let r1: distance = 0.34
   let r2: distance = 0.27
-  part segment_0 = extrude (annulus (r0 - 0.05) r0) 1.0 |> move (0,0,0.3)
-  part segment_1 = extrude (annulus (r1 - 0.04) r1) 0.8 |> move (0,0,0.5)
-  part segment_2 = extrude (annulus (r2 - 0.03) r2) 0.6 |> move (0,0,0.7)
+  part segment_0 = extrude(annulus(r0 - 0.05, r0), 1) |> move((0, 0, 0.3))
+  part segment_1 = extrude(annulus(r1 - 0.04, r1), 0.8) |> move((0, 0, 0.5))
+  part segment_2 = extrude(annulus(r2 - 0.03, r2), 0.6) |> move((0, 0, 0.7))
 }
 """)
 IMPROVE["mirror pair suggests mirror"] = ("I-MIRROR", """
 thing = shape {
-  part wl = box (-0.1,-0.1,0) (0.1,0.1,1) |> move (-0.5,0,0)
-  part wr = box (-0.1,-0.1,0) (0.1,0.1,1) |> move ( 0.5,0,0)
+  part wl = box((-0.1, -0.1, 0), (0.1, 0.1, 1)) |> move((-0.5, 0, 0))
+  part wr = box((-0.1, -0.1, 0), (0.1, 0.1, 1)) |> move((0.5, 0, 0))
 }
 """)
 IMPROVE["duplicate subexpr suggests let"] = ("I-LET", """
 thing = shape {
-  part a = cyl 0.32 0.95 |> bevel 0.04 |> move (1,0,0)
-  part c = cyl 0.32 0.95 |> bevel 0.04 |> move (2,0,0)
+  part a = cyl(0.32, 0.95) |> bevel(0.04) |> move((1, 0, 0))
+  part c = cyl(0.32, 0.95) |> bevel(0.04) |> move((2, 0, 0))
 }
 """)
 IMPROVE["one-sided flat suggests double_sided"] = ("I-DOUBLE-SIDED", """
-thing = shape { part sign = quad 1.4 0.8 |> move (0,0,1) }
+thing = shape {
+  part sign = quad(1.4, 0.8) |> move((0, 0, 1))
+}
 """)
 # ---- I-TRAVEL-SEG: a rigid part too long ALONG a curving travel path ----
 # a full-width swept-back chevron riding a smooth catmull loop: its along-
@@ -2771,10 +2775,8 @@ thing = shape { part sign = quad 1.4 0.8 |> move (0,0,1) }
 IMPROVE["long rigid chevron on a smooth travel loop (I-TRAVEL-SEG)"] = ("I-TRAVEL-SEG", """
 belt = shape {
   param drive: ratio in 0..1 = 0
-  let loop: Path = catmull [(0.5,0,0.05),(0.35,0.35,0.05),(0,0.5,0.05),
-                            (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
-                            (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
-  part cleat = box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8) |> move (0,0,0.06)
+  let loop: Path = catmull([(0.5, 0, 0.05), (0.35, 0.35, 0.05), (0, 0.5, 0.05), (-0.35, 0.35, 0.05), (-0.5, 0, 0.05), (-0.35, -0.35, 0.05), (0, -0.5, 0.05), (0.35, -0.35, 0.05), (0.5, 0, 0.05)])
+  part cleat = box((-0.3, 0, -0.01), (0.3, 0.02, 0.01)) |> roty(pi / 8) |> move((0, 0, 0.06))
   joint run = travel cleat to:loop -> t = drive
 }
 """)
@@ -2783,8 +2785,8 @@ belt = shape {
 IMPROVE["arc footprint just past the turn threshold (I-TRAVEL-SEG)"] = ("I-TRAVEL-SEG", """
 slider = shape {
   param drive: ratio in 0..1 = 0
-  part shoe = box (-0.02,-0.02,-0.06) (0.02,0.02,0.06)
-  joint run = travel shoe to:(arc (0,0,0) 0.5 0 1.5707963) -> t = drive
+  part shoe = box((-0.02, -0.02, -0.06), (0.02, 0.02, 0.06))
+  joint run = travel shoe to:arc((0, 0, 0), 0.5, 0, 1.5708) -> t = drive
 }
 """)
 # a declared param that nothing reads is dead — the author hardcoded the value it
@@ -2792,7 +2794,7 @@ slider = shape {
 IMPROVE["dangling param suggests wiring it in (I-UNUSED-PARAM)"] = ("I-UNUSED-PARAM", """
 coil = shape {
   param r: distance in 0.4..1.2 = 0.7
-  part p = sweep (disc 0.05) along (catmull [(0.7,0,0),(0,0.7,0.3),(-0.7,0,0.6)])
+  part p = sweep(disc(0.05)) along catmull([(0.7, 0, 0), (0, 0.7, 0.3), (-0.7, 0, 0.6)])
 }
 """)
 
@@ -2800,33 +2802,33 @@ IMPROVE["I-MOUNT joints share a positional dependency"] = ("I-MOUNT", """
 turret = shape {
   param base_h: distance in 0.3..0.6 = 0.4
   let topz: distance = base_h + 0.2
-  part base = cyl 0.2 0.08 |> move (0,0,base_h)
-  part head = cyl 0.1 0.1 |> move (0,0,topz)
-  anchor yax = axis (segment (0,0,base_h) (0,0,base_h+0.08))
-  anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
-  joint yaw  = hinge base to:yax -> angle: angle in 0..tau = 0
-  joint tilt = hinge head to:tax -> angle: angle in 0..1   = 0
+  part base = cyl(0.2, 0.08) |> move((0, 0, base_h))
+  part head = cyl(0.1, 0.1) |> move((0, 0, topz))
+  anchor yax = axis(segment((0, 0, base_h), (0, 0, base_h + 0.08)))
+  anchor tax = axis(segment((-0.1, 0, topz), (0.1, 0, topz)))
+  joint yaw = hinge base to:yax -> angle: angle in 0..tau rest: 0
+  joint tilt = hinge head to:tax -> angle: angle in 0..1 rest: 0
 }
 """)
 
 IMPROVE["I-CARRY coordinate-mounted part on a moving joint target"] = ("I-CARRY", """
 turret = shape {
-  part turntable = cyl 0.3 0.08
-  part gun = box (-0.05,-0.05,0) (0.05,0.4,0.1) |> move (turntable @ center)
-  anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
-  joint yaw = hinge turntable to:ax -> angle: angle in 0..tau = 0
+  part turntable = cyl(0.3, 0.08)
+  part gun = box((-0.05, -0.05, 0), (0.05, 0.4, 0.1)) |> move(turntable @ center)
+  anchor ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  joint yaw = hinge turntable to:ax -> angle: angle in 0..tau rest: 0
 }
 """)
 
 IMPROVE["thin-solid ring suggests planar profile"] = ("I-PLANAR-CSG", """
 hub = shape {
-  part ring = cyl 0.5 0.04 ∖ cyl 0.3 0.04
+  part ring = cyl(0.5, 0.04) ∖ cyl(0.3, 0.04)
 }
 """)
 IMPROVE["concentric same-shape difference suggests shell"] = ("I-HOLLOW", """
 housing = shape {
-  let outer: Solid = box (-0.5,-0.4,-0.3) (0.5,0.4,0.3)
-  let inner: Solid = box (-0.46,-0.36,-0.26) (0.46,0.36,0.26)
+  let outer: Solid = box((-0.5, -0.4, -0.3), (0.5, 0.4, 0.3))
+  let inner: Solid = box((-0.46, -0.36, -0.26), (0.46, 0.36, 0.26))
   part case = outer ∖ inner
 }
 """)
@@ -2894,36 +2896,36 @@ radar_turret = shape {
 LINT["binding named result is flagged (W-RESULT-NAME)"] = ("W-RESULT-NAME", """
 thing = shape {
   let result: distance = 0.5
-  part b = cyl result 0.1
+  part b = cyl(result, 0.1)
 }
 """)
 LINT["block-local named result is flagged (W-RESULT-NAME)"] = ("W-RESULT-NAME", """
 thing = shape {
-  fn stack(h: distance): Solid = {
-    let result = cyl 0.1 h
-    result result |> move (0,0,h)
-  }
-  part b = stack 0.5
+  fn stack(h: distance): Solid = { 
+  let result = cyl(0.1, h)
+  result result |> move((0, 0, h))
+}
+  part b = stack(0.5)
 }
 """)
 
 IMPROVE["map ignoring index suggests uniform"] = ("I-UNIFORM", """
 bot = shape {
-  part studs = map count:6 of { i -> cyl 0.05 0.1 }
-  part body  = cyl 0.5 0.3
+  part studs = map(count: 6) of { i -> cyl(0.05, 0.1) }
+  part body = cyl(0.5, 0.3)
 }
 """)
 
 IMPROVE["parallel slides suggest coupling"] = ("I-COUPLE", """
 gripper = shape {
-  param a: ratio in 0.0..1.0 = 0
-  param b: ratio in 0.0..1.0 = 0
-  part fl = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move (-0.12,0,0.15)
-  part fr = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12,0,0.15)
-  anchor rl = segment (-0.18,0,0.2) (0,0,0.2)
-  anchor rr = segment ( 0.18,0,0.2) (0,0,0.2)
-  joint jl = slide fl to:rl -> s: ratio in 0.0..1.0 = 0
-  joint jr = slide fr to:rr -> s: ratio in 0.0..1.0 = 0
+  param a: ratio in 0..1 = 0
+  param b: ratio in 0..1 = 0
+  part fl = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((-0.12, 0, 0.15))
+  part fr = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((0.12, 0, 0.15))
+  anchor rl = segment((-0.18, 0, 0.2), (0, 0, 0.2))
+  anchor rr = segment((0.18, 0, 0.2), (0, 0, 0.2))
+  joint jl = slide fl to:rl -> s: ratio in 0..1 rest: 0
+  joint jr = slide fr to:rr -> s: ratio in 0..1 rest: 0
 }
 """)
 
@@ -2931,35 +2933,37 @@ gripper = shape {
 # (no `-> dof = …driver…`), so the instances can't move — a valid-but-dead rig.
 IMPROVE["off-axis flat revolve suggests the annulus equivalent (I-REVOLVE-BAND)"] = ("I-REVOLVE-BAND", """
 halo = shape {
-  part h = (disc 0.2 |> move (0.6,0,0)) |> revolve tau
+  part h = disc(0.2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
 IMPROVE["inert driver into an uncoupled rig instance"] = ("I-INERT", """
 ileg = shape {
   param phase: angle in 0..tau = 0
-  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
-  joint h = hinge limb to:ax -> a: angle in -1..1 = 0
+  part limb = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor ax = axis(segment((-0.06, 0, 0), (0.06, 0, 0)))
+  joint h = hinge limb to:ax -> a: angle in -1..1 rest: 0
 }
+
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
-  part body = cyl 0.3 0.1
-  part legs = place (ring count:4 radius:0.4) of { ileg(phase: phase) }
+  part body = cyl(0.3, 0.1)
+  part legs = place(ring(count: 4, radius: 0.4)) of { ileg(phase: phase) }
 }
 """)
 IMPROVE["I-INERT through a local fn wrapper around a rigged shape"] = ("I-INERT", """
 ileg = shape {
   param phase: angle in 0..tau = 0
-  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)
-  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))
-  joint h = hinge limb to:ax -> a: angle in -1..1 = 0
+  part limb = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor ax = axis(segment((-0.06, 0, 0), (0.06, 0, 0)))
+  joint h = hinge limb to:ax -> a: angle in -1..1 rest: 0
 }
+
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
   fn wrap(v: angle): Group = ileg(phase: v)
-  part legs = place (ring count:4 radius:0.4) of { wrap(phase) }
+  part legs = place(ring(count: 4, radius: 0.4)) of { wrap(phase) }
 }
 """)
 
@@ -2967,30 +2971,30 @@ strider = shape {
 NOTICE = {}
 NOTICE["duplicate finish target (N-FINISH-OVERRIDE)"] = ("N-FINISH-OVERRIDE", """
 panel = shape {
-  part p = cube 1
-  let a: Material = material roughness:0.3
-  let b: Material = material roughness:0.6
+  part p = cube(1)
+  let a: Material = material(roughness: 0.3)
+  let b: Material = material(roughness: 0.6)
   finish p with:a
   finish p with:b
 }
 """)
 NOTICE["array of one (N-SINGLETON-ARRAY)"] = ("N-SINGLETON-ARRAY", """
 panel = shape {
-  part p = linear count:1 offset:(0.2,0,0) of { cube 0.2 }
+  part p = linear(count: 1, offset: (0.2, 0, 0)) of { cube(0.2) }
 }
 """)
 # a filled Surface where a Path (sweep rail) is wanted → its rim is used (reverse of
 # W-PATH-PART); works, so a notice steering to the outline sibling `circle`.
 NOTICE["filled Surface as a sweep rail (N-RAIL-SURFACE)"] = ("N-RAIL-SURFACE", """
 tube = shape {
-  let prof: Path = segment (-0.1,0,0) (0.1,0,0)
-  part skin = sweep prof along (disc 1.0)
+  let prof: Path = segment((-0.1, 0, 0), (0.1, 0, 0))
+  part skin = sweep(prof) along disc(1)
 }
 """)
 NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
 panel = shape {
-  let a: Material = material roughness:0.3
-  part buttons = linear count:3 offset:(0.25,0,0) of { cube 0.18 }
+  let a: Material = material(roughness: 0.3)
+  part buttons = linear(count: 3, offset: (0.25, 0, 0)) of { cube(0.18) }
   finish buttons with:[a, a, a, a]
 }
 """)
@@ -3000,16 +3004,16 @@ panel = shape {
 # as a chart fraction rather than a worldspace distance).
 IMPROVE["I-RATIO charted grid at: scalar literal suggests ratio spelling"] = ("I-RATIO", """
 knob = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 at:(0.5, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, at: (0.5, 0.3)) on top of { cube(0.05) }
 }
 """)
 IMPROVE["I-RATIO charted grid spread: scalar literal suggests ratio spelling"] = ("I-RATIO", """
 knob = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 spread:(0.2, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, spread: (0.2, 0.3)) on top of { cube(0.05) }
 }
 """)
 
@@ -3019,16 +3023,16 @@ NO_IMPROVE = {}
 # ratio spelling to suggest.
 NO_IMPROVE["I-RATIO bare grid at: is not charted, no ratio spelling to suggest"] = ("I-RATIO", """
 asset = shape {
-  part p = grid rows:2 cols:2 gap:(0.3, 0.3) at:(1, 2, 3) of { cube 0.05 }
+  part p = grid(rows: 2, cols: 2, gap: (0.3, 0.3), at: (1, 2, 3)) of { cube(0.05) }
 }
 """)
 # I-RATIO must NOT fire when the literal is ALREADY a ratio spelling —
 # nothing left to improve.
 NO_IMPROVE["I-RATIO charted grid at: already-ratio literal has nothing to improve"] = ("I-RATIO", """
 knob = shape {
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 at:(50%, 30%) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, at: (50%, 30%)) on top of { cube(0.05) }
 }
 """)
 # I-RATIO must NOT fire when a component isn't a static literal at all
@@ -3036,9 +3040,9 @@ knob = shape {
 NO_IMPROVE["I-RATIO charted grid at: non-literal component has nothing to rewrite"] = ("I-RATIO", """
 knob = shape {
   let u: Ratio = 0.5
-  part base = box (-0.5,-0.5,-0.1) (0.5,0.5,0.1)
-  surface top = planar on base normal:(0,0,1)
-  part b = grid rows:2 cols:2 at:(u, 0.3) on top of { cube 0.05 }
+  part base = box((-0.5, -0.5, -0.1), (0.5, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on base
+  part b = grid(rows: 2, cols: 2, at: (u, 0.3)) on top of { cube(0.05) }
 }
 """)
 # I-SEAT-TANGENT boundaries (r44): the FIX spelling, `place`'s FrameSet `by:`
@@ -3146,10 +3150,10 @@ tank = shape {
 # I-RIG must NOT fire when the motion already IS the rig (a joint DOF channel) …
 NO_IMPROVE["joint-driven gait is not flagged I-RIG"] = ("I-RIG", """
 strider = shape {
-  part base  = cyl 0.3 0.1
-  part upper = box (-0.05,-0.05,0) (0.05,0.05,0.6) |> move (0,0,0.1)
-  anchor sax = axis (segment (0,-0.1,0.1) (0,0.1,0.1))
-  joint shoulder = hinge upper to:sax -> a: angle in -1..1 = 0
+  part base = cyl(0.3, 0.1)
+  part upper = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6)) |> move((0, 0, 0.1))
+  anchor sax = axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))
+  joint shoulder = hinge upper to:sax -> a: angle in -1..1 rest: 0
   animate shoulder loop
 }
 """)
@@ -3159,19 +3163,19 @@ NO_IMPROVE["single spinner is not flagged I-RIG"] = ("I-RIG", """
 fan = shape {
   param spin: angle in 0..tau = 0
   animate spin loop
-  part dish = cyl 0.3 0.05 |> rotz spin
+  part dish = cyl(0.3, 0.05) |> rotz(spin)
 }
 """)
 NO_IMPROVE["aitna-ignore suppresses I-MOUNT on its line"] = ("I-MOUNT", """
 turret = shape {
   param base_h: distance in 0.3..0.6 = 0.4
   let topz: distance = base_h + 0.2
-  part base = cyl 0.2 0.08 |> move (0,0,base_h)
-  part head = cyl 0.1 0.1 |> move (0,0,topz)
-  anchor yax = axis (segment (0,0,base_h) (0,0,base_h+0.08))
-  anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
-  joint yaw  = hinge base to:yax -> angle: angle in 0..tau = 0
-  joint tilt = hinge head to:tax -> angle: angle in 0..1   = 0  -- aitna-ignore: I-MOUNT
+  part base = cyl(0.2, 0.08) |> move((0, 0, base_h))
+  part head = cyl(0.1, 0.1) |> move((0, 0, topz))
+  anchor yax = axis(segment((0, 0, base_h), (0, 0, base_h + 0.08)))
+  anchor tax = axis(segment((-0.1, 0, topz), (0.1, 0, topz)))
+  joint yaw = hinge base to:yax -> angle: angle in 0..tau rest: 0
+  joint tilt = hinge head to:tax -> angle: angle in 0..1 rest: 0  # aitna-ignore: I-MOUNT
 }
 """)
 
@@ -3179,12 +3183,12 @@ NO_IMPROVE["aitna-ignore is honoured after prose in the same comment"] = ("I-MOU
 turret = shape {
   param base_h: distance in 0.3..0.6 = 0.4
   let topz: distance = base_h + 0.2
-  part base = cyl 0.2 0.08 |> move (0,0,base_h)
-  part head = cyl 0.1 0.1 |> move (0,0,topz)
-  anchor yax = axis (segment (0,0,base_h) (0,0,base_h+0.08))
-  anchor tax = axis (segment (-0.1,0,topz) (0.1,0,topz))
-  joint yaw  = hinge base to:yax -> angle: angle in 0..tau = 0
-  joint tilt = hinge head to:tax -> angle: angle in 0..1   = 0  -- tilt is a mount  -- aitna-ignore: I-MOUNT
+  part base = cyl(0.2, 0.08) |> move((0, 0, base_h))
+  part head = cyl(0.1, 0.1) |> move((0, 0, topz))
+  anchor yax = axis(segment((0, 0, base_h), (0, 0, base_h + 0.08)))
+  anchor tax = axis(segment((-0.1, 0, topz), (0.1, 0, topz)))
+  joint yaw = hinge base to:yax -> angle: angle in 0..tau rest: 0
+  joint tilt = hinge head to:tax -> angle: angle in 0..1 rest: 0  # tilt is a mount  -- aitna-ignore: I-MOUNT
 }
 """)
 
@@ -3204,77 +3208,77 @@ turret = shape {
 
 NO_IMPROVE["I-FN not fired for a series of bare primitives"] = ("I-FN", """
 pylon = shape {
-  part tier0 = cube (0.9, 0.9, 0.2) |> move (0,0,0.1)
-  part tier1 = cube (0.7, 0.7, 0.2) |> move (0,0,0.3)
-  part tier2 = cube (0.5, 0.5, 0.2) |> move (0,0,0.5)
+  part tier0 = cube((0.9, 0.9, 0.2)) |> move((0, 0, 0.1))
+  part tier1 = cube((0.7, 0.7, 0.2)) |> move((0, 0, 0.3))
+  part tier2 = cube((0.5, 0.5, 0.2)) |> move((0, 0, 0.5))
 }
 """)
 
 NO_IMPROVE["I-FN not fired when the body already calls a fn"] = ("I-FN", """
 spiral = shape {
-  fn wedge(r: distance, h: distance): Solid = cyl r h |> bevel 0.002
-  part chamber0 = wedge(0.09, 0.05) |> move (0,0,0.1)
-  part chamber1 = wedge(0.11, 0.06) |> move (0,0,0.2)
-  part chamber2 = wedge(0.13, 0.07) |> move (0,0,0.3)
+  fn wedge(r: distance, h: distance): Solid = cyl(r, h) |> bevel(0.002)
+  part chamber0 = wedge(0.09, 0.05) |> move((0, 0, 0.1))
+  part chamber1 = wedge(0.11, 0.06) |> move((0, 0, 0.2))
+  part chamber2 = wedge(0.13, 0.07) |> move((0, 0, 0.3))
 }
 """)
 
 NO_IMPROVE["I-FN leaves identical bodies to I-ARRAY"] = ("I-FN", """
 rack = shape {
-  part rung_0 = cyl 0.03 0.6 |> bevel 0.004 |> move (0,0,0.2)
-  part rung_1 = cyl 0.03 0.6 |> bevel 0.004 |> move (0,0,0.4)
-  part rung_2 = cyl 0.03 0.6 |> bevel 0.004 |> move (0,0,0.6)
+  part rung_0 = cyl(0.03, 0.6) |> bevel(0.004) |> move((0, 0, 0.2))
+  part rung_1 = cyl(0.03, 0.6) |> bevel(0.004) |> move((0, 0, 0.4))
+  part rung_2 = cyl(0.03, 0.6) |> bevel(0.004) |> move((0, 0, 0.6))
 }
 """)
 
 NO_IMPROVE["I-FN not fired for unrelated parts sharing a primitive"] = ("I-FN", """
 arm = shape {
-  part boom    = box (-0.1,-0.1,0) (0.1,0.1,1.0) |> bevel 0.01
-  part forearm = box (-0.08,-0.08,0) (0.08,0.08,0.7) |> bevel 0.01 |> move (0,0,1.0)
-  part palm    = box (-0.06,-0.06,0) (0.06,0.06,0.2) |> bevel 0.01 |> move (0,0,1.7)
+  part boom = box((-0.1, -0.1, 0), (0.1, 0.1, 1)) |> bevel(0.01)
+  part forearm = box((-0.08, -0.08, 0), (0.08, 0.08, 0.7)) |> bevel(0.01) |> move((0, 0, 1))
+  part palm = box((-0.06, -0.06, 0), (0.06, 0.06, 0.2)) |> bevel(0.01) |> move((0, 0, 1.7))
 }
 """)
 
 NO_IMPROVE["I-CARRY not fired for a static mount"] = ("I-CARRY", """
 turret = shape {
-  part base  = cyl 0.3 0.08
-  part rotor = cyl 0.1 0.2 |> move (0,0,0.3)
-  part gun   = box (-0.05,-0.05,0) (0.05,0.4,0.1) |> move (0,0,0.08)
-  surface deck = planar on base normal:(0,0,1)
-  attach gun to:deck at:(0,0) roll:0
-  anchor ax = axis (segment (0,0,0.2) (0,0,0.4))
-  joint spin = hinge rotor to:ax -> angle: angle in 0..tau = 0
+  part base = cyl(0.3, 0.08)
+  part rotor = cyl(0.1, 0.2) |> move((0, 0, 0.3))
+  part gun = box((-0.05, -0.05, 0), (0.05, 0.4, 0.1)) |> move((0, 0, 0.08))
+  surface deck = planar(normal: (0, 0, 1)) on base
+  attach gun to:deck at:(0, 0) roll:0
+  anchor ax = axis(segment((0, 0, 0.2), (0, 0, 0.4)))
+  joint spin = hinge rotor to:ax -> angle: angle in 0..tau rest: 0
 }
 """)
 NO_IMPROVE["I-CARRY not fired for nested attach carry under a moving host"] = ("I-CARRY", """
 turret = shape {
-  part base = cyl 0.3 0.08
-  part bracket = cube 0.12
-  part sensor = cube 0.08
-  surface deck = planar on base normal:(0,0,1)
-  surface top = planar on bracket normal:(0,0,1)
-  attach bracket to:(deck @ (0.5,0.5))
-  attach sensor to:(top @ (0.5,0.5))
-  anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
-  joint yaw = hinge base to:ax -> angle: angle in 0..tau = 0
+  part base = cyl(0.3, 0.08)
+  part bracket = cube(0.12)
+  part sensor = cube(0.08)
+  surface deck = planar(normal: (0, 0, 1)) on base
+  surface top = planar(normal: (0, 0, 1)) on bracket
+  attach bracket to:(deck @ (0.5, 0.5))
+  attach sensor to:(top @ (0.5, 0.5))
+  anchor ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  joint yaw = hinge base to:ax -> angle: angle in 0..tau rest: 0
 }
 """)
 NO_IMPROVE["I-CARRY not fired for a dead overridden joint"] = ("I-CARRY", """
 turret = shape {
-  part turntable = cyl 0.3 0.08
-  part gun = box (-0.05,-0.05,0) (0.05,0.4,0.1) |> move (0,0,0.08)
-  surface deck = planar on turntable normal:(0,0,1)
-  attach gun to:deck at:(0,0) roll:0
-  anchor ax = axis (segment (0,0,-0.1) (0,0,0.1))
-  let seat: Frame = pivot (1,0,0) about:(0,0,1)
-  joint yaw = hinge turntable to:ax -> angle: angle in 0..tau = 0
+  part turntable = cyl(0.3, 0.08)
+  part gun = box((-0.05, -0.05, 0), (0.05, 0.4, 0.1)) |> move((0, 0, 0.08))
+  surface deck = planar(normal: (0, 0, 1)) on turntable
+  attach gun to:deck at:(0, 0) roll:0
+  anchor ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  let seat: Frame = pivot((1, 0, 0), about: (0, 0, 1))
+  joint yaw = hinge turntable to:ax -> angle: angle in 0..tau rest: 0
   attach turntable to:seat
 }
 """)
 NO_IMPROVE["free frame attach is not warned W-REL-OPAQUE"] = ("W-REL-OPAQUE", """
 t = shape {
-  part pod = cube 0.1
-  let mount: Frame = pivot (1,0,0.2) about:(0,0,1)
+  part pod = cube(0.1)
+  let mount: Frame = pivot((1, 0, 0.2), about: (0, 0, 1))
   attach pod to:mount
 }
 """)
@@ -3288,10 +3292,8 @@ t = shape {
 NO_IMPROVE["short segment on a smooth travel loop is fine"] = ("I-TRAVEL-SEG", """
 belt = shape {
   param drive: ratio in 0..1 = 0
-  let loop: Path = catmull [(0.5,0,0.05),(0.35,0.35,0.05),(0,0.5,0.05),
-                            (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
-                            (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
-  part seg = box (-0.05,0,-0.01) (0.05,0.02,0.01) |> roty (pi/8)
+  let loop: Path = catmull([(0.5, 0, 0.05), (0.35, 0.35, 0.05), (0, 0.5, 0.05), (-0.35, 0.35, 0.05), (-0.5, 0, 0.05), (-0.35, -0.35, 0.05), (0, -0.5, 0.05), (0.35, -0.35, 0.05), (0.5, 0, 0.05)])
+  part seg = box((-0.05, 0, -0.01), (0.05, 0.02, 0.01)) |> roty(pi / 8)
   joint run = travel seg to:loop -> t = drive
 }
 """)
@@ -3301,16 +3303,16 @@ belt = shape {
 NO_IMPROVE["arc footprint just under the turn threshold"] = ("I-TRAVEL-SEG", """
 slider = shape {
   param drive: ratio in 0..1 = 0
-  part shoe = box (-0.02,-0.02,-0.035) (0.02,0.02,0.035)
-  joint run = travel shoe to:(arc (0,0,0) 0.5 0 1.5707963) -> t = drive
+  part shoe = box((-0.02, -0.02, -0.035), (0.02, 0.02, 0.035))
+  joint run = travel shoe to:arc((0, 0, 0), 0.5, 0, 1.5708) -> t = drive
 }
 """)
 # a dead-straight path never turns: any footprint length is fine.
 NO_IMPROVE["long part on a straight travel path is fine"] = ("I-TRAVEL-SEG", """
 rail = shape {
   param drive: ratio in 0..1 = 0
-  part carriage = box (-0.05,-0.05,-0.4) (0.05,0.05,0.4)
-  joint run = travel carriage to:(polyline [(0,0,0),(0,1,0),(0,2,0)]) -> t = drive
+  part carriage = box((-0.05, -0.05, -0.4), (0.05, 0.05, 0.4))
+  joint run = travel carriage to:polyline([(0, 0, 0), (0, 1, 0), (0, 2, 0)]) -> t = drive
 }
 """)
 # a rectangular loop bends ONLY at sharp corners (>= 45 deg at one vertex):
@@ -3319,9 +3321,8 @@ rail = shape {
 NO_IMPROVE["sharp-corner loop is the roller-wrap idiom, not a curve"] = ("I-TRAVEL-SEG", """
 belt = shape {
   param drive: ratio in 0..1 = 0
-  let loop: Path = polyline [(0,-0.4,0.06),(0,0.4,0.06),(0,0.4,0.02),
-                             (0,-0.4,0.02),(0,-0.4,0.06)]
-  part cleat = box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8) |> move (0,0,0.07)
+  let loop: Path = polyline([(0, -0.4, 0.06), (0, 0.4, 0.06), (0, 0.4, 0.02), (0, -0.4, 0.02), (0, -0.4, 0.06)])
+  part cleat = box((-0.3, 0, -0.01), (0.3, 0.02, 0.01)) |> roty(pi / 8) |> move((0, 0, 0.07))
   joint run = travel cleat to:loop -> t = drive
 }
 """)
@@ -3330,10 +3331,8 @@ belt = shape {
 NO_IMPROVE["part long across but thin along travel is fine"] = ("I-TRAVEL-SEG", """
 belt = shape {
   param drive: ratio in 0..1 = 0
-  let loop: Path = catmull [(0.5,0,0.05),(0.35,0.35,0.05),(0,0.5,0.05),
-                            (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
-                            (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
-  part bar = box (-0.3,0,-0.01) (0.3,0.02,0.01)
+  let loop: Path = catmull([(0.5, 0, 0.05), (0.35, 0.35, 0.05), (0, 0.5, 0.05), (-0.35, 0.35, 0.05), (-0.5, 0, 0.05), (-0.35, -0.35, 0.05), (0, -0.5, 0.05), (0.35, -0.35, 0.05), (0.5, 0, 0.05)])
+  part bar = box((-0.3, 0, -0.01), (0.3, 0.02, 0.01))
   joint run = travel bar to:loop -> t = drive
 }
 """)
@@ -3342,42 +3341,40 @@ belt = shape {
 NO_IMPROVE["statically unreadable part stays silent"] = ("I-TRAVEL-SEG", """
 belt = shape {
   param drive: ratio in 0..1 = 0
-  let loop: Path = catmull [(0.5,0,0.05),(0.35,0.35,0.05),(0,0.5,0.05),
-                            (-0.35,0.35,0.05),(-0.5,0,0.05),(-0.35,-0.35,0.05),
-                            (0,-0.5,0.05),(0.35,-0.35,0.05),(0.5,0,0.05)]
-  part cleat = (box (-0.3,0,-0.01) (0.3,0.02,0.01) |> roty (pi/8)) ∖ (box (0,0,-1) (0.01,0.01,1))
+  let loop: Path = catmull([(0.5, 0, 0.05), (0.35, 0.35, 0.05), (0, 0.5, 0.05), (-0.35, 0.35, 0.05), (-0.5, 0, 0.05), (-0.35, -0.35, 0.05), (0, -0.5, 0.05), (0.35, -0.35, 0.05), (0.5, 0, 0.05)])
+  part cleat = (box((-0.3, 0, -0.01), (0.3, 0.02, 0.01)) |> roty(pi / 8)) ∖ box((0, 0, -1), (0.01, 0.01, 1))
   joint run = travel cleat to:loop -> t = drive
 }
 """)
 NO_IMPROVE["I-LET not fired for a trivial wrap of one bound name"] = ("I-LET", """
 t = shape {
-  part deck = cube 0.4
-  surface face = planar on deck normal:(0,0,1)
+  part deck = cube(0.4)
+  surface face = planar(normal: (0, 0, 1)) on deck
   let mount_frame: Frame = face @ (0.5, 0.5)
-  part a = cube 0.1 |> move mount_frame
-  part b = cyl 0.1 0.2 |> move mount_frame
+  part a = cube(0.1) |> move(mount_frame)
+  part b = cyl(0.1, 0.2) |> move(mount_frame)
 }
 """)
 
 NO_IMPROVE["already coupled → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
-  param grip: ratio in 0.0..1.0 = 0
-  part fl = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move (-0.12,0,0.15)
-  part fr = box (-0.04,-0.03,0) (0.04,0.03,0.3) |> move ( 0.12,0,0.15)
-  anchor rl = segment (-0.18,0,0.2) (0,0,0.2)
-  anchor rr = segment ( 0.18,0,0.2) (0,0,0.2)
-  joint jl = slide fl to:rl -> s: ratio in 0.0..1.0 = 0
+  param grip: ratio in 0..1 = 0
+  part fl = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((-0.12, 0, 0.15))
+  part fr = box((-0.04, -0.03, 0), (0.04, 0.03, 0.3)) |> move((0.12, 0, 0.15))
+  anchor rl = segment((-0.18, 0, 0.2), (0, 0, 0.2))
+  anchor rr = segment((0.18, 0, 0.2), (0, 0, 0.2))
+  joint jl = slide fl to:rl -> s: ratio in 0..1 rest: 0
   joint jr = slide fr to:rr -> s = grip
 }
 """)
 NO_IMPROVE["different domains → no I-COUPLE"] = ("I-COUPLE", """
 g = shape {
-  part u = box (-0.05,-0.05,0) (0.05,0.05,0.8) |> move (0.3,0,0)
-  part f = box (-0.05,-0.05,0) (0.05,0.05,0.8) |> move (0.6,0,0)
-  anchor sh = axis (segment (0,0,0.2) (0.2,0,0.2))
-  anchor el = axis (segment (0,0,1.0) (0.2,0,1.0))
-  joint s = hinge u to:sh -> angle: angle in -1.0..1.2 = 0
-  joint e = hinge f to:el -> angle: angle in  0.0..2.4 = 0.5
+  part u = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0.3, 0, 0))
+  part f = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0.6, 0, 0))
+  anchor sh = axis(segment((0, 0, 0.2), (0.2, 0, 0.2)))
+  anchor el = axis(segment((0, 0, 1), (0.2, 0, 1)))
+  joint s = hinge u to:sh -> angle: angle in -1..1.2 rest: 0
+  joint e = hinge f to:el -> angle: angle in 0..2.4 rest: 0.5
 }
 """)
 
@@ -3395,7 +3392,7 @@ NO_LINT = {}
 NO_LINT["a shadowed geom-prim head does not taint an animate channel"] = ("E-ANIM", """
 t = shape {
   param lift: distance in 0.1..0.5 = 0.2
-  fn cube(a: distance): Solid = cyl 0.1 0.1 |> move (0, 0, a)
+  fn cube(a: distance): Solid = cyl(0.1, 0.1) |> move((0, 0, a))
   part riser = cube(lift)
   animate lift loop
 }
@@ -3403,25 +3400,25 @@ t = shape {
 
 NO_LINT["a descriptive part name does not trip W-SHADOW-HEAD"] = ("W-SHADOW-HEAD", """
 asset = shape {
-  part body = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0,0,0.5))
+  part body = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
 }
 """)
 
 NO_LINT["plain mirror of an unattached part is not flagged (W-REL-STAMP)"] = ("W-REL-STAMP", """
 t = shape {
-  part deck = cube 1
-  part pod  = cube 0.2
-  part pods = mirror axis:x of { pod }
+  part deck = cube(1)
+  part pod = cube(0.2)
+  part pods = mirror(axis: x) of { pod }
 }
 """)
 NO_LINT["a stamp of a different part near an attach is not flagged (W-REL-STAMP)"] = ("W-REL-STAMP", """
 t = shape {
-  part deck = cube 1
-  part pod  = cube 0.2
-  part stud = cube 0.05
-  surface top = planar on deck normal:(0,0,1)
-  attach pod to:(top @ (0.5,0.5))
-  part studs = ring count:6 radius:0.4 of { stud }
+  part deck = cube(1)
+  part pod = cube(0.2)
+  part stud = cube(0.05)
+  surface top = planar(normal: (0, 0, 1)) on deck
+  attach pod to:(top @ (0.5, 0.5))
+  part studs = ring(count: 6, radius: 0.4) of { stud }
 }
 """)
 # a profile REORIENTED into the XZ plane (rotx) then revolved is a legit solid of
@@ -3434,17 +3431,17 @@ tall_tank = shape {
   param body_h: distance in 0.1..1 = 0.7
   where body_h > body_w
   where body_h < 2 * body_w + 0.2
-  part body = cube (body_w, body_w, body_h)
+  part body = cube((body_w, body_w, body_h))
 }
 """)
 NO_LINT["commensurate periods are not flagged W-ANIM-LCM"] = ("W-ANIM-LCM", """
 rover_like = shape {
   param drive: angle in 0..tau = 0
   param scan: angle in 0..tau = 0
-  part rotor = ngon 6 0.5 |> extrude 0.1
-  part head = cube (0.1, 0.1, 0.1) |> move (0, 0, 0.3)
-  anchor rotor_axis = axis (segment (0, 0, 0) (0, 0, 0.1))
-  anchor head_axis = axis (segment (0, 0, 0.25) (0, 0, 0.35))
+  part rotor = ngon(6, 0.5) |> extrude(0.1)
+  part head = cube((0.1, 0.1, 0.1)) |> move((0, 0, 0.3))
+  anchor rotor_axis = axis(segment((0, 0, 0), (0, 0, 0.1)))
+  anchor head_axis = axis(segment((0, 0, 0.25), (0, 0, 0.35)))
   joint whirl = hinge rotor to:rotor_axis -> a = drive
   joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
   animate drive loop period: 1.2
@@ -3453,36 +3450,36 @@ rover_like = shape {
 """)
 NO_LINT["off-axis flat revolve is a real band, not the flat-washer warning"] = ("W-REVOLVE-FLAT", """
 halo = shape {
-  part h = (disc 0.2 |> move (0.6,0,0)) |> revolve tau
+  part h = disc(0.2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
 NO_LINT["tipped off-axis revolve is a true ring — no band improvement to offer"] = ("I-REVOLVE-BAND", """
 ring = shape {
-  part r = (quad 0.2 0.4 |> rotx (pi/2) |> move (0.6,0,0)) |> revolve tau
+  part r = quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
 NO_LINT["closed-path revolve is a watertight shell, not one-sided (r25 vase finding)"] = ("I-DOUBLE-SIDED", """
 halo_tube = shape {
-  part ring = (circle 0.12 |> rotx (pi/2) |> move (0.5,0,0)) |> revolve tau
+  part ring = circle(0.12) |> rotx(pi / 2) |> move((0.5, 0, 0)) |> revolve(tau)
 }
 """)
 NO_LINT["param `e` is a FREE name now (euler/ℯ own the constant)"] = ("W-NAME-CONST", """
 t = shape {
   param e: ratio in 0..1 = 0
-  part p = cube (0.2 + e * 0.1)
+  part p = cube(0.2 + e * 0.1)
 }
 """)
 NO_LINT["ordinary names near constant use don't warn (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
   param ext: ratio in 0..1 = 0
-  part p = cube (0.2 + ext * 0.1) |> rotz (pi / 3)
+  part p = cube(0.2 + ext * 0.1) |> rotz(pi / 3)
 }
 """)
 NO_LINT["ratio slide DOF has clear units — fraction of the rail"] = ("W-DOF-UNITS", """
 lifter = shape {
   param ext: ratio in 0..1 = 0
-  part ram = cube 0.2 |> move (0,0,0.3)
-  anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
+  part ram = cube(0.2) |> move((0, 0, 0.3))
+  anchor rail = axis(segment((0, 0, 0.3), (0, 0, 1)))
   joint push = slide ram to:rail -> s = ext
 }
 """)
@@ -3490,32 +3487,32 @@ NO_LINT["ratio × typed length slide DOF is a clear absolute stroke"] = ("W-DOF-
 strider = shape {
   param ext: ratio in 0..1 = 0
   let stroke_len: distance = 0.4
-  part ram = cube 0.2 |> move (0,0,0.3)
-  anchor rail = axis (segment (0,0,0.3) (0,0,1.0))
+  part ram = cube(0.2) |> move((0, 0, 0.3))
+  anchor rail = axis(segment((0, 0, 0.3), (0, 0, 1)))
   joint push = slide ram to:rail -> s = ext * stroke_len
 }
 """)
 NO_LINT["reoriented disc revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
 torus = shape {
-  part t = disc 0.2 |> rotx (1.5708) |> move (1,0,0) |> revolve tau
+  part t = disc(0.2) |> rotx(1.5708) |> move((1, 0, 0)) |> revolve(tau)
 }
 """)
 # a polyline/catmull generatrix in XZ is the CORRECT revolve profile — no warning.
 NO_LINT["polyline revolve is not flagged W-REVOLVE-FLAT"] = ("W-REVOLVE-FLAT", """
 cup = shape {
-  part c = polyline [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
+  part c = polyline([(0.05, 0, 0), (0.06, 0, 0), (0.06, 0, 0.09), (0.05, 0, 0.08)]) |> revolve(tau)
 }
 """)
 
 NEG["E-REL-OVERRIDE replacing a live joint with dependents is invalid"] = ("E-REL-OVERRIDE", """
 mount = shape {
-  part arm  = box (-0.05,-0.05,0) (0.05,0.05,0.4)
-  part hand = box (-0.04,-0.04,0) (0.04,0.04,0.2) |> move (0,0,0.4)
-  anchor shoulder = axis (segment (-0.1,0,0) (0.1,0,0))
-  anchor wrist = axis (segment (-0.08,0,0.4) (0.08,0,0.4))
-  let seat: Frame = pivot (0,0,0.5) about:(0,0,1)
-  joint swing = hinge arm to:shoulder -> a: angle in -1..1 = 0
-  joint bend = hinge hand on swing to:wrist -> b: angle in -1..1 = 0
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.4))
+  part hand = box((-0.04, -0.04, 0), (0.04, 0.04, 0.2)) |> move((0, 0, 0.4))
+  anchor shoulder = axis(segment((-0.1, 0, 0), (0.1, 0, 0)))
+  anchor wrist = axis(segment((-0.08, 0, 0.4), (0.08, 0, 0.4)))
+  let seat: Frame = pivot((0, 0, 0.5), about: (0, 0, 1))
+  joint swing = hinge arm to:shoulder -> a: angle in -1..1 rest: 0
+  joint bend = hinge hand on swing to:wrist -> b: angle in -1..1 rest: 0
   attach arm to:seat
 }
 """)
@@ -3523,339 +3520,367 @@ mount = shape {
 # would broadcast to a degenerate box. Now a hard E-SORT (was silently coerced).
 NEG["E-SORT scalar where a box corner point is expected"] = ("E-SORT", """
 mistaken = shape {
-  part b = box 0.5 0.4
+  part b = box(0.5, 0.4)
 }
 """)
 # a VECTOR where a scalar radius is expected — the general prim-arg sort gap, now closed.
 NEG["E-SORT vector where a sphere radius is expected"] = ("E-SORT", """
 oops = shape {
-  part b = sphere (1,2,3)
+  part b = sphere((1, 2, 3))
 }
 """)
 # attach `to:` a SOLID — a solid is not an anchor (the evaluator needs a Frame/Surface/
 # Path). Found by the structured fuzzer as a checker↔realize drop; now E-SORT.
 NEG["E-SORT attach to: a solid (not a Frame/Surface anchor)"] = ("E-SORT", """
 rig = shape {
-  part base = cube 0.4
-  part arm  = cube 0.3 |> move (1,0,0)
+  part base = cube(0.4)
+  part arm = cube(0.3) |> move((1, 0, 0))
   attach arm to:base
 }
 """)
 NEG["E-REL-CYCLE attach ancestry cycle is invalid"] = ("E-REL-CYCLE", """
 loop = shape {
-  part a = cube 0.2
-  part b = cube 0.2
+  part a = cube(0.2)
+  part b = cube(0.2)
   attach a to:(b @ center)
   attach b to:(a @ center)
 }
 """)
 NEG["E-REL-CYCLE self-attach is a 1-node cycle"] = ("E-REL-CYCLE", """
 t = shape {
-  part x = cube 0.2
-  surface s = planar on x normal:(0,0,1)
-  attach x to:s at:(0.5,0.5)
+  part x = cube(0.2)
+  surface s = planar(normal: (0, 0, 1)) on x
+  attach x to:s at:(0.5, 0.5)
 }
 """)
 NEG["E-PORT-DEFAULT shape-dotted by: reads a fresh default"] = ("E-PORT-DEFAULT", """
 beacon = shape {
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part stalk = cyl 0.05 0.4
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part stalk = cyl(0.05, 0.4)
 }
+
 rig = shape {
-  part deck = cube (1,1,0.2)
+  part deck = cube((1, 1, 0.2))
   part b = beacon
-  attach b to:(planar on deck normal:(0,0,1) @ center) by:beacon.foot
+  attach b to:((planar(normal: (0, 0, 1)) on deck) @ center) by:beacon.foot
 }
 """)
 NEG["E-PORT-DEFAULT shape-dotted to: reads a fresh default"] = ("E-PORT-DEFAULT", """
 pylon = shape {
-  anchor top = frame origin:(0,0,0.5) normal:(0,0,1) up:(0,1,0)
-  part mast = cyl 0.06 1.0
+  anchor top = frame(origin: (0, 0, 0.5), normal: (0, 0, 1), up: (0, 1, 0))
+  part mast = cyl(0.06, 1)
 }
+
 rig = shape {
   part py = pylon
-  part cap = cube 0.2
+  part cap = cube(0.2)
   attach cap to:pylon.top
 }
 """)
 POS["anonymous_instance_call_attach_subject"] = """
 beacon = shape {
   param dome_r: distance in 0.1..0.4 = 0.2
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part dome = sphere dome_r
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part dome = sphere(dome_r)
 }
+
 rig = shape {
-  part deck = cube (1,1,0.2)
-  attach beacon(dome_r:0.3) to:(planar on deck normal:(0,0,1) @ (0.3,0.5)) by:foot
-  attach beacon(dome_r:0.15) to:(planar on deck normal:(0,0,1) @ (0.7,0.5)) by:foot
+  part deck = cube((1, 1, 0.2))
+  attach beacon(dome_r: 0.3) to:((planar(normal: (0, 0, 1)) on deck) @ (0.3, 0.5)) by:foot
+  attach beacon(dome_r: 0.15) to:((planar(normal: (0, 0, 1)) on deck) @ (0.7, 0.5)) by:foot
 }
 """
 NEG["E-REL-SUBJECT attach subject must be a part name or instance call"] = ("E-REL-SUBJECT", """
 beacon = shape {
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part dome = sphere 0.2
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part dome = sphere(0.2)
 }
+
 rig = shape {
-  part deck = cube (1,1,0.2)
+  part deck = cube((1, 1, 0.2))
   part b = beacon
-  attach b.foot to:(planar on deck normal:(0,0,1) @ center)
+  attach b.foot to:((planar(normal: (0, 0, 1)) on deck) @ center)
 }
 """)
 POS["part_dotted_by_port_is_legal"] = """
 beacon = shape {
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part stalk = cyl 0.05 0.4
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part stalk = cyl(0.05, 0.4)
 }
+
 rig = shape {
-  part deck = cube (1,1,0.2)
+  part deck = cube((1, 1, 0.2))
   part b = beacon
-  attach b to:(planar on deck normal:(0,0,1) @ center) by:b.foot
+  attach b to:((planar(normal: (0, 0, 1)) on deck) @ center) by:b.foot
 }
 """
 NEG["E-PORT-DEFAULT stamped shape-dotted by: is the fresh-default trap too"] = ("E-PORT-DEFAULT", """
 leg = shape {
-  anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
-  part shin = cyl 0.03 0.35
+  anchor hip = frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0))
+  part shin = cyl(0.03, 0.35)
 }
+
 critter = shape {
-  part body = cube (0.8, 0.4, 0.2)
-  part legs = mirror axis:x of { leg }
-  attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+  part body = cube((0.8, 0.4, 0.2))
+  part legs = mirror(axis: x) of { leg }
+  attach legs to:((planar(normal: (0, 0, -1)) on body) @ (0.5, 0.5)) by:leg.hip
 }
 """)
 POS["bare_by_reads_subject_port"] = """
 beacon = shape {
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part stalk = cyl 0.05 0.4
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part stalk = cyl(0.05, 0.4)
 }
+
 rig = shape {
-  part deck = cube (1,1,0.2)
+  part deck = cube((1, 1, 0.2))
   part b = beacon
-  attach b to:(planar on deck normal:(0,0,1) @ center) by:foot
+  attach b to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot
 }
 """
 POS["bare_by_on_stamped_subject_reads_subshape_port"] = """
 leg = shape {
-  anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
-  part shin = cyl 0.03 0.35
+  anchor hip = frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0))
+  part shin = cyl(0.03, 0.35)
 }
+
 critter = shape {
-  part body = cube (0.8, 0.4, 0.2)
-  part legs = mirror axis:x of { leg }
-  attach legs by:hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+  part body = cube((0.8, 0.4, 0.2))
+  part legs = mirror(axis: x) of { leg }
+  attach legs to:((planar(normal: (0, 0, -1)) on body) @ (0.5, 0.5)) by:hip
 }
 """
 NEG["E-PORT-MISSING bare by: never captures a host anchor"] = ("E-PORT-MISSING", """
 beacon = shape {
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part stalk = cyl 0.05 0.4
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part stalk = cyl(0.05, 0.4)
 }
+
 rig = shape {
-  anchor nofoot = frame origin:(0,0,0.5) normal:(0,0,1) up:(0,1,0)
-  part deck = cube (1,1,0.2)
+  anchor nofoot = frame(origin: (0, 0, 0.5), normal: (0, 0, 1), up: (0, 1, 0))
+  part deck = cube((1, 1, 0.2))
   part b = beacon
-  attach b to:(planar on deck normal:(0,0,1) @ center) by:nofoot
+  attach b to:((planar(normal: (0, 0, 1)) on deck) @ center) by:nofoot
 }
 """)
 NEG["E-PORT-SUBJECT dotted by: must name the subject"] = ("E-PORT-SUBJECT", """
 beacon = shape {
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part stalk = cyl 0.05 0.4
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part stalk = cyl(0.05, 0.4)
 }
+
 rig = shape {
-  part deck = cube (1,1,0.2)
+  part deck = cube((1, 1, 0.2))
   part b = beacon
   part c = beacon
-  attach c to:(planar on deck normal:(0,0,1) @ center) by:b.foot
+  attach c to:((planar(normal: (0, 0, 1)) on deck) @ center) by:b.foot
 }
 """)
 POS["variant_cycle_bare_by_port_on_every_variant"] = """
 pad_a = shape {
-  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
-  part slab = cube (0.1, 0.1, 0.2)
+  anchor foot = frame(origin: (0, 0, -0.1), normal: (0, 0, -1), up: (0, -1, 0))
+  part slab = cube((0.1, 0.1, 0.2))
 }
+
 pad_b = shape {
-  anchor foot = frame origin:(0,0,-0.3) normal:(0,0,-1) up:(0,-1,0)
-  part slab = cube (0.1, 0.1, 0.6)
+  anchor foot = frame(origin: (0, 0, -0.3), normal: (0, 0, -1), up: (0, -1, 0))
+  part slab = cube((0.1, 0.1, 0.6))
 }
+
 t = shape {
-  part deck = cube (2, 2, 0.2)
-  part pads = ring count:2 radius:0.6 of [pad_a, pad_b]
-  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+  part deck = cube((2, 2, 0.2))
+  part pads = ring(count: 2, radius: 0.6) of [pad_a, pad_b]
+  attach pads to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot
 }
 """
 NEG["E-PORT-MISSING variant cycle missing the port on one variant"] = ("E-PORT-MISSING", """
 pad_a = shape {
-  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
-  part slab = cube (0.1, 0.1, 0.2)
+  anchor foot = frame(origin: (0, 0, -0.1), normal: (0, 0, -1), up: (0, -1, 0))
+  part slab = cube((0.1, 0.1, 0.2))
 }
+
 bare_pad = shape {
-  part slab = cube (0.1, 0.1, 0.6)
+  part slab = cube((0.1, 0.1, 0.6))
 }
+
 t = shape {
-  part deck = cube (2, 2, 0.2)
-  part pads = ring count:2 radius:0.6 of [pad_a, bare_pad]
-  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+  part deck = cube((2, 2, 0.2))
+  part pads = ring(count: 2, radius: 0.6) of [pad_a, bare_pad]
+  attach pads to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot
 }
 """)
 NEG["E-PORT-VARIANT mixed port kinds across variants"] = ("E-PORT-VARIANT", """
 pad_a = shape {
-  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
-  part slab = cube (0.1, 0.1, 0.2)
+  anchor foot = frame(origin: (0, 0, -0.1), normal: (0, 0, -1), up: (0, -1, 0))
+  part slab = cube((0.1, 0.1, 0.2))
 }
+
 pad_c = shape {
-  anchor foot = axis (segment (0,0,-0.3) (0,0,0.3))
-  part slab = cube (0.1, 0.1, 0.6)
+  anchor foot = axis(segment((0, 0, -0.3), (0, 0, 0.3)))
+  part slab = cube((0.1, 0.1, 0.6))
 }
+
 t = shape {
-  part deck = cube (2, 2, 0.2)
-  part pads = ring count:2 radius:0.6 of [pad_a, pad_c]
-  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+  part deck = cube((2, 2, 0.2))
+  part pads = ring(count: 2, radius: 0.6) of [pad_a, pad_c]
+  attach pads to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot
 }
 """)
 POS["slide_on_segment_rail_and_path_coercion"] = """
 t = shape {
-  part deck = cube (2,2,0.2)
-  part car = cube 0.1
-  part car2 = cube 0.1
-  anchor rail = segment (0,0,0.1) (0,0,0.9)
-  anchor spin_ax = axis (segment (0,0,0) (0,0,0.4))
-  joint run  = slide car  to:rail -> s: ratio in 0..1 = 0.25
-  joint run2 = slide car2 to:(path(spin_ax)) -> t: ratio in 0..1 = 0.5
+  part deck = cube((2, 2, 0.2))
+  part car = cube(0.1)
+  part car2 = cube(0.1)
+  anchor rail = segment((0, 0, 0.1), (0, 0, 0.9))
+  anchor spin_ax = axis(segment((0, 0, 0), (0, 0, 0.4)))
+  joint run = slide car to:rail -> s: ratio in 0..1 rest: 0.25
+  joint run2 = slide car2 to:path(spin_ax) -> t: ratio in 0..1 rest: 0.5
 }
 """
 NEG["E-SORT hinge on a curve (the D7 ladder)"] = ("E-SORT", """
 t = shape {
-  part deck = cube (2,2,0.2)
-  part rotor = cube 0.1
-  joint j = hinge rotor to:(catmull [(0,0,0), (0.2,0.1,0), (0.4,0,0)]) -> a: angle in -1..1 = 0
+  part deck = cube((2, 2, 0.2))
+  part rotor = cube(0.1)
+  joint j = hinge rotor to:catmull([(0, 0, 0), (0.2, 0.1, 0), (0.4, 0, 0)]) -> a: angle in -1..1 rest: 0
 }
 """)
 NEG["E-SORT slide on a rotation axis"] = ("E-SORT", """
 t = shape {
-  part deck = cube (2,2,0.2)
-  part car = cube 0.1
-  anchor ax = axis (segment (0,0,0.1) (0,0,0.9))
-  joint run = slide car to:ax -> s: ratio in 0..1 = 0.25
+  part deck = cube((2, 2, 0.2))
+  part car = cube(0.1)
+  anchor ax = axis(segment((0, 0, 0.1), (0, 0, 0.9)))
+  joint run = slide car to:ax -> s: ratio in 0..1 rest: 0.25
 }
 """)
 NEG["E-SORT path() wants an Axis"] = ("E-SORT", """
 t = shape {
-  part deck = cube (2,2,0.2)
-  part car = cube 0.1
-  joint run = slide car to:(path(deck)) -> s: ratio in 0..1 = 0.25
+  part deck = cube((2, 2, 0.2))
+  part car = cube(0.1)
+  joint run = slide car to:path(deck) -> s: ratio in 0..1 rest: 0.25
 }
 """)
 POS["joint_as_mount_spin_by_port"] = """
 turret = shape {
   param barrel_l: distance in 0.2..1 = 0.5
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part cradle = cyl 0.1 0.12
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part cradle = cyl(0.1, 0.12)
 }
+
 t = shape {
-  part deck = cube (1,1,0.2)
+  part deck = cube((1, 1, 0.2))
   part tr = turret
-  joint scan = spin tr to:(planar on deck normal:(0,0,1) @ center) by:foot -> az: angle in 0..tau = 0
+  joint scan = hinge tr to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot -> az: angle in 0..tau rest: 0
+  animate az loop
 }
 """
 POS["joint_as_mount_anonymous_instance_subject"] = """
 turret = shape {
   param barrel_l: distance in 0.2..1 = 0.5
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part cradle = cyl 0.1 0.12
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part cradle = cyl(0.1, 0.12)
 }
+
 t = shape {
-  part deck = cube (1,1,0.2)
-  joint scan = spin turret(barrel_l:0.6) to:(planar on deck normal:(0,0,1) @ center) by:foot reversed -> az: angle in 0..tau = 0
+  part deck = cube((1, 1, 0.2))
+  joint scan = hinge turret(barrel_l: 0.6) to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot reversed -> az: angle in 0..tau rest: 0
+  animate az loop
 }
 """
 NEG["E-DOF travel takes no by: mount"] = ("E-DOF", """
 t = shape {
-  part deck = cube (4,4,0.2)
-  part cart = cube 0.1
-  joint run = travel cart to:(polyline [(-0.2,0,0),(0.2,0,0)]) by:(planar on cart normal:(0,0,-1) @ center) -> s: ratio in 0..1 = 0.25
+  part deck = cube((4, 4, 0.2))
+  part cart = cube(0.1)
+  joint run = travel cart to:polyline([(-0.2, 0, 0), (0.2, 0, 0)]) by:((planar(normal: (0, 0, -1)) on cart) @ center) -> s: ratio in 0..1 rest: 0.25
 }
 """)
 NEG["E-REL-SUBJECT instance-call joint subject needs by:"] = ("E-REL-SUBJECT", """
 turret = shape {
-  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,1,0)
-  part cradle = cyl 0.1 0.12
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, 1, 0))
+  part cradle = cyl(0.1, 0.12)
 }
+
 t = shape {
-  part deck = cube (1,1,0.2)
-  joint scan = spin turret() to:(planar on deck normal:(0,0,1) @ center) -> az: angle in 0..tau = 0
+  part deck = cube((1, 1, 0.2))
+  joint scan = hinge turret() to:((planar(normal: (0, 0, 1)) on deck) @ center) -> az: angle in 0..tau rest: 0
+  animate az loop
 }
 """)
 NEG["E-RESEAT two by: joints on one part"] = ("E-RESEAT", """
 gizmo = shape {
-  anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
-  part hull = cube (0.3, 0.3, 0.1)
+  anchor foot = frame(origin: (0, 0, -0.05), normal: (0, 0, -1), up: (0, -1, 0))
+  part hull = cube((0.3, 0.3, 0.1))
 }
+
 t = shape {
-  part deck = cube (1,1,0.2)
+  part deck = cube((1, 1, 0.2))
   part g = gizmo
-  joint a1 = spin g to:(planar on deck normal:(0,0,1) @ (0.3,0.5)) by:foot -> a: angle in 0..tau = 0
-  joint a2 = spin g to:(planar on deck normal:(0,0,1) @ (0.7,0.5)) by:foot -> b: angle in 0..tau = 0
+  joint a1 = hinge g to:((planar(normal: (0, 0, 1)) on deck) @ (0.3, 0.5)) by:foot -> a: angle in 0..tau rest: 0
+  joint a2 = hinge g to:((planar(normal: (0, 0, 1)) on deck) @ (0.7, 0.5)) by:foot -> b: angle in 0..tau rest: 0
+  animate a loop
+  animate b loop
 }
 """)
 NEG["E-PORT-PLACED bare by: on a frame-placed family"] = ("E-PORT-PLACED", """
 pad = shape {
-  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
-  part slab = cube (0.1, 0.1, 0.2)
+  anchor foot = frame(origin: (0, 0, -0.1), normal: (0, 0, -1), up: (0, -1, 0))
+  part slab = cube((0.1, 0.1, 0.2))
 }
+
 t = shape {
-  part deck = cube (2, 2, 0.2)
-  part pads = ring count:3 radius:0.6 of { f: Frame -> pad |> move f.origin }
-  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+  part deck = cube((2, 2, 0.2))
+  part pads = ring(count: 3, radius: 0.6) of { f: Frame -> pad |> move(f.origin) }
+  attach pads to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot
 }
 """)
 POS["unused_frame_binder_is_not_frame_placed"] = """
 pad = shape {
-  anchor foot = frame origin:(0,0,-0.1) normal:(0,0,-1) up:(0,-1,0)
-  part slab = cube (0.1, 0.1, 0.2)
+  anchor foot = frame(origin: (0, 0, -0.1), normal: (0, 0, -1), up: (0, -1, 0))
+  part slab = cube((0.1, 0.1, 0.2))
 }
+
 t = shape {
-  part deck = cube (2, 2, 0.2)
-  part pads = ring count:3 radius:0.6 of { f: Frame -> pad }
-  attach pads by:foot to:(planar on deck normal:(0,0,1) @ center)
+  part deck = cube((2, 2, 0.2))
+  part pads = ring(count: 3, radius: 0.6) of { f: Frame -> pad }
+  attach pads to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot
 }
 """
 NEG["E-PORT-SUBJECT let-bound instance alias in by:"] = ("E-PORT-SUBJECT", """
 gizmo = shape {
-  anchor foot = frame origin:(0,0,-0.05) normal:(0,0,-1) up:(0,-1,0)
-  part k = cube (0.3, 0.3, 0.1)
+  anchor foot = frame(origin: (0, 0, -0.05), normal: (0, 0, -1), up: (0, -1, 0))
+  part k = cube((0.3, 0.3, 0.1))
 }
+
 t = shape {
-  part deck = cube (1, 1, 0.2)
+  part deck = cube((1, 1, 0.2))
   part g = gizmo
-  let other = gizmo |> move (0.5, 0, 0)
-  attach g to:(planar on deck normal:(0,0,1) @ center) by:other.foot
+  let other = gizmo |> move((0.5, 0, 0))
+  attach g to:((planar(normal: (0, 0, 1)) on deck) @ center) by:other.foot
 }
 """)
 NEG["E-REL-CSG attach target selected on a raw CSG expression"] = ("E-REL-CSG", """
 t = shape {
-  part a = cube 0.4
-  part c = cube 0.4 |> move (1,0,0)
-  part x = cube 0.1
-  attach x to:(planar on (a + c) normal:(0,0,1) @ center)
+  part a = cube(0.4)
+  part c = cube(0.4) |> move((1, 0, 0))
+  part x = cube(0.1)
+  attach x to:((planar(normal: (0, 0, 1)) on (a + c)) @ center)
 }
 """)
 NEG["E-RESEAT a part seated twice is an error"] = ("E-RESEAT", """
 t = shape {
-  part deck = cube (1,1,0.2)
-  part b = cube 0.2
-  attach b to:(planar on deck normal:(0,0,1) @ (0.3,0.5))
-  attach b to:(planar on deck normal:(0,0,1) @ (0.7,0.5))
+  part deck = cube((1, 1, 0.2))
+  part b = cube(0.2)
+  attach b to:((planar(normal: (0, 0, 1)) on deck) @ (0.3, 0.5))
+  attach b to:((planar(normal: (0, 0, 1)) on deck) @ (0.7, 0.5))
 }
 """)
 NEG["E-REL-AMBIG rebuilt attach target with multiple hosts is invalid"] = ("E-REL-AMBIG", """
 bad = shape {
-  part a = cube 1
-  part b = cube 1 |> move (2,0,0)
-  part x = cube 0.2
+  part a = cube(1)
+  part b = cube(1) |> move((2, 0, 0))
+  part x = cube(0.2)
   let fa: Frame = a @ center
   let fb: Frame = b @ center
-  let mount: Frame = frame origin:fa.origin normal:fb.normal
+  let mount: Frame = frame(origin: fa.origin, normal: fb.normal)
   attach x to:mount
 }
 """)
@@ -3864,22 +3889,22 @@ bad = shape {
 
 POS["charted mark: emboss + engrave + finish the relief"] = """
 bollard = shape {
-  part post = cyl 0.3 1.2
-  surface cap_top = planar on post normal:(0,0,1)
-  surface medal = disc 0.1 on cap_top @ (50%,50%)
-  surface slot  = quad 0.2 0.05 on cap_top @ (50%,25%)
+  part post = cyl(0.3, 1.2)
+  surface cap_top = planar(normal: (0, 0, 1)) on post
+  surface medal = (disc(0.1) on cap_top) @ (50%, 50%)
+  surface slot = (quad(0.2, 0.05) on cap_top) @ (50%, 25%)
   emboss medal depth:0.03
   engrave slot depth:0.01
-  finish medal with:(material base_color:(0.9,0.2,0.1))
+  finish medal with:material(base_color: (0.9, 0.2, 0.1))
 }
 """
 
 POS["charted mark: @ center anchor + with: sugar on a wall"] = """
 drum = shape {
-  part body = cyl 0.4 0.8
+  part body = cyl(0.4, 0.8)
   surface wall = cylindrical on body
-  surface badge = quad 0.25 0.18 on wall @ center
-  emboss badge depth:0.02 with:(material base_color:(0.9,0.7,0.1))
+  surface badge = (quad(0.25, 0.18) on wall) @ center
+  emboss badge depth:0.02 with:material(base_color: (0.9, 0.7, 0.1))
 }
 """
 
@@ -3887,17 +3912,17 @@ drum = shape {
 # clause present must stay valid (no over-rejection).
 POS["finish with with: present"] = """
 thing = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  finish slab with:(material base_color:(0.2,0.4,0.5))
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  finish slab with:material(base_color: (0.2, 0.4, 0.5))
 }
 """
 
 POS["emboss/engrave with depth: present"] = """
 thing = shape {
-  part post = cyl 0.3 1.2
-  surface cap_top = planar on post normal:(0,0,1)
-  surface medal = disc 0.1 on cap_top @ (50%,50%)
-  surface slot  = quad 0.2 0.05 on cap_top @ (50%,25%)
+  part post = cyl(0.3, 1.2)
+  surface cap_top = planar(normal: (0, 0, 1)) on post
+  surface medal = (disc(0.1) on cap_top) @ (50%, 50%)
+  surface slot = (quad(0.2, 0.05) on cap_top) @ (50%, 25%)
   emboss medal depth:0.03
   engrave slot depth:0.01
 }
@@ -3905,92 +3930,118 @@ thing = shape {
 
 POS["stacked marks: nested emboss/engrave compose (any order)"] = """
 tiered = shape {
-  part post = cyl 0.3 1.2
-  surface top = cap on post at:end
-  surface pedestal = disc 0.16 on top @ center
-  surface button   = disc 0.07 on top @ center
-  surface groove   = disc 0.04 on top @ center
-  emboss button   depth:0.02
+  part post = cyl(0.3, 1.2)
+  surface top = cap(at: end) on post
+  surface pedestal = (disc(0.16) on top) @ center
+  surface button = (disc(0.07) on top) @ center
+  surface groove = (disc(0.04) on top) @ center
+  emboss button depth:0.02
   emboss pedestal depth:0.03
-  engrave groove  depth:0.005
+  engrave groove depth:0.005
 }
 """
 
 POS["cap selector on a cyl / cone prim hosts a mark"] = """
 post = shape {
-  part body = cyl 0.3 1.2
-  part nose = cone 0.4 0.8 0.25
-  surface top = cap on body at:end
-  surface medal = disc 0.1 on top @ center
+  part body = cyl(0.3, 1.2)
+  part nose = cone(0.4, 0.8, 0.25)
+  surface top = cap(at: end) on body
+  surface medal = (disc(0.1) on top) @ center
   emboss medal depth:0.03
-  surface nose_top = cap on nose at:end
-  finish nose_top with:(material base_color:(0.8,0.6,0.2))
+  surface nose_top = cap(at: end) on nose
+  finish nose_top with:material(base_color: (0.8, 0.6, 0.2))
 }
 """
 
 POS["distributed mark: `of [disc, quad]` cycles mixed profile KINDS (§4)"] = """
 plate = shape {
-  part slab = box (-1.6,-0.5,-0.12) (1.6,0.5,0.12)
-  surface top = planar on slab normal:(0,0,1)
-  surface marks = linear count:4 gap:0.7 on top of [disc 0.14, quad 0.24 0.24]
+  part slab = box((-1.6, -0.5, -0.12), (1.6, 0.5, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface marks = linear(count: 4, gap: 0.7) on top of [disc(0.14), quad(0.24, 0.24)]
   emboss marks depth:0.05
 }
 """
 
 POS["distribution `of [list]` seats a CYCLE of sub-shapes (§4)"] = """
-bolt = shape { part b = cyl 0.05 0.2 }
-nut  = shape { part n = cyl 0.12 0.05 }
+bolt = shape {
+  part b = cyl(0.05, 0.2)
+}
+
+nut = shape {
+  part n = cyl(0.12, 0.05)
+}
+
 rack = shape {
-  part board = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on board normal:(0,0,1)
-  part studs = grid rows:2 cols:3 gap:0.5 on top of [bolt, nut]
+  part board = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on board
+  part studs = grid(rows: 2, cols: 3, gap: 0.5) on top of [bolt, nut]
 }
 """
 
 POS["first/only shape whose part calls a local fn checks (no _sd crash in rig-interface)"] = """
-fn mk(): Solid = cube 1.0
-x = shape { part p = mk() }
+fn mk(): Solid = cube(1)
+
+x = shape {
+  part p = mk()
+}
 """
 
 POS["`place (frames) of [a, b]` cycles the stamped body per frame (§4)"] = """
-bolt = shape { part b = cyl 0.05 0.2 }
-nut  = shape { part n = cyl 0.12 0.05 }
-rack = shape { part studs = place (ring count:4 radius:0.5) of [bolt, nut] }
+bolt = shape {
+  part b = cyl(0.05, 0.2)
+}
+
+nut = shape {
+  part n = cyl(0.12, 0.05)
+}
+
+rack = shape {
+  part studs = place(ring(count: 4, radius: 0.5)) of [bolt, nut]
+}
 """
 
 NEG["E-ARG chain rejects an `of [list]` cycle (a fold has no per-copy kind)"] = ("E-ARG", """
-seg = shape { part b = cyl 0.05 0.1 }
-bad = shape { part tail = chain count:4 of [seg, seg] }
+seg = shape {
+  part b = cyl(0.05, 0.1)
+}
+
+bad = shape {
+  part tail = chain(count: 4) of [seg, seg]
+}
 """)
 
 # ---- slide-as-MOUNT target law (creak 2): Axis|Frame seat, Path steers ----
 
 POS["slide MOUNT against an Axis port pair (piston: D8 co-align seat, §10)"] = """
 rod_unit = shape {
-  part rod = cyl 0.03 0.4 |> move (0, 0, 0.2)
-  anchor spine = axis (segment (0, 0, 0.05) (0, 0, 0.35))
+  part rod = cyl(0.03, 0.4) |> move((0, 0, 0.2))
+  anchor spine = axis(segment((0, 0, 0.05), (0, 0, 0.35)))
 }
+
 cyl_body = shape {
-  part barrel = cyl 0.06 0.5 |> move (0, 0, 0.25)
-  anchor bore = axis (segment (0, 0, 0.1) (0, 0, 0.5))
+  part barrel = cyl(0.06, 0.5) |> move((0, 0, 0.25))
+  anchor bore = axis(segment((0, 0, 0.1), (0, 0, 0.5)))
 }
+
 piston = shape {
   param stroke: ratio in 0..1 = 0.3
   part body = cyl_body()
-  part rod  = rod_unit()
+  part rod = rod_unit()
   joint push = slide rod to:body.bore by:spine -> s = stroke
 }
 """
 
 NEG["E-SORT slide MOUNT against a Path rail (nothing to mate — steer to axis/carriage)"] = ("E-SORT", """
 pod_unit = shape {
-  part sled = box (-0.05, -0.05, 0) (0.05, 0.05, 0.08)
-  anchor foot = planar on sled normal:(0,0,-1) @ center
+  part sled = box((-0.05, -0.05, 0), (0.05, 0.05, 0.08))
+  anchor foot = (planar(normal: (0, 0, -1)) on sled) @ center
 }
+
 gantry = shape {
-  part beam = box (-0.6, -0.05, 0.3) (0.6, 0.05, 0.4)
-  anchor rail = segment (-0.5, 0, 0.35) (0.5, 0, 0.35)
+  part beam = box((-0.6, -0.05, 0.3), (0.6, 0.05, 0.4))
+  anchor rail = segment((-0.5, 0, 0.35), (0.5, 0, 0.35))
 }
+
 dolly = shape {
   param glide: ratio in 0..1 = 0.5
   part g = gantry()
@@ -4001,12 +4052,13 @@ dolly = shape {
 
 NEG["E-SORT instance-port sorts resolve through the read (an Axis port is not a Frame)"] = ("E-SORT", """
 wheel_unit = shape {
-  part disk = cyl 0.2 0.05
-  anchor hub = axis (segment (0, 0, -0.05) (0, 0, 0.05))
+  part disk = cyl(0.2, 0.05)
+  anchor hub = axis(segment((0, 0, -0.05), (0, 0, 0.05)))
 }
+
 cart = shape {
   part w = wheel_unit()
-  joint roll = slide w to:w.hub -> s: ratio in 0..1 = 0
+  joint roll = slide w to:w.hub -> s: ratio in 0..1 rest: 0
 }
 """)
 
@@ -4014,7 +4066,7 @@ NEG["E-CALL unspaced subtraction juxtaposes a call on a scalar binding (r40)"] =
 chest = shape {
   param height: distance in 0.2..0.6 = 0.3
   param wall: distance = 0.02
-  part carcass = box (0, 0, 0) (0.5, 0.35, height-wall)
+  part carcass = box((0, 0, 0), (0.5, 0.35, height(-wall)))
 }
 """)
 
@@ -4022,14 +4074,14 @@ NEG["E-SORT arithmetic minus on a call result (unparenthesized argument)"] = ("E
 t = shape {
   param height: distance in 0.2..0.6 = 0.3
   param wall: distance = 0.02
-  part p = cyl 0.05 height - wall
+  part p = cyl(0.05, height) - wall
 }
 """)
 
 NEG["E-SORT arithmetic minus between Solids (steer to the CSG op)"] = ("E-SORT", """
 t = shape {
-  part b1 = box (0,0,0) (0.5,0.5,0.5)
-  part b2 = box (0.2,0.2,0.2) (0.7,0.7,0.7)
+  part b1 = box((0, 0, 0), (0.5, 0.5, 0.5))
+  part b2 = box((0.2, 0.2, 0.2), (0.7, 0.7, 0.7))
   part p = b1 - b2
 }
 """)
@@ -4041,17 +4093,17 @@ t = shape {
 NEG["E-DOF param-referencing DOF default (the frozen-turret pun)"] = ("E-DOF", """
 t = shape {
   param sweep_a: angle in 0..tau = 0
-  animate sweep_a loop period:4
-  part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
-  anchor ax = axis (segment (0,0,0.1) (0,0,0.2))
-  joint j = hinge arm to:ax -> a: angle in 0..tau = sweep_a
+  animate sweep_a loop period: 4
+  part arm = box((-0.02, -0.02, 0.1), (0.02, 0.02, 0.5))
+  anchor ax = axis(segment((0, 0, 0.1), (0, 0, 0.2)))
+  joint j = hinge arm to:ax -> a: angle in 0..tau rest: sweep_a
 }
 """)
 
 POS["√ glues to a number, an identifier, or a paren expr"] = """
 t = shape {
   let side: distance = 0.3
-  part p = box (0, 0, 0) (√2 * 0.1, √side, √(side*side + 0.04))
+  part p = box((0, 0, 0), (√2 * 0.1, √side, √(side * side + 0.04)))
 }
 """
 
@@ -4063,16 +4115,16 @@ t = shape {
 
 NEG["E-CONSTR omitted DOF rest with a domain excluding 0 (rest must be declared)"] = ("E-CONSTR", """
 t = shape {
-  part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
-  anchor ax = axis (segment (0,0,0.1) (0,0,0.2))
+  part arm = box((-0.02, -0.02, 0.1), (0.02, 0.02, 0.5))
+  anchor ax = axis(segment((0, 0, 0.1), (0, 0, 0.2)))
   joint j = hinge arm to:ax -> a: angle in 0.2..0.8
 }
 """)
 
 POS["omitted DOF rest is legal when 0 is in the domain (rest = authored pose)"] = """
 t = shape {
-  part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
-  anchor ax = axis (segment (0,0,0.1) (0,0,0.2))
+  part arm = box((-0.02, -0.02, 0.1), (0.02, 0.02, 0.5))
+  anchor ax = axis(segment((0, 0, 0.1), (0, 0, 0.2)))
   joint j = hinge arm to:ax -> a: angle in -1..1
 }
 """
@@ -4080,12 +4132,12 @@ t = shape {
 POS["constant DOF rest values stay legal (literal, const expr, param-free let)"] = """
 t = shape {
   let start_tilt: angle = 0.25
-  part arm = box (-0.02,-0.02,0.1) (0.02,0.02,0.5)
-  part arm2 = box (0.1,-0.02,0.1) (0.14,0.02,0.5)
-  anchor ax  = axis (segment (0,0,0.1) (0,0,0.2))
-  anchor ax2 = axis (segment (0.12,0,0.1) (0.12,0,0.2))
-  joint j  = hinge arm  to:ax  -> a: angle in -1..1 = start_tilt
-  joint j2 = hinge arm2 to:ax2 -> b: angle in 0..tau = pi/2
+  part arm = box((-0.02, -0.02, 0.1), (0.02, 0.02, 0.5))
+  part arm2 = box((0.1, -0.02, 0.1), (0.14, 0.02, 0.5))
+  anchor ax = axis(segment((0, 0, 0.1), (0, 0, 0.2)))
+  anchor ax2 = axis(segment((0.12, 0, 0.1), (0.12, 0, 0.2)))
+  joint j = hinge arm to:ax -> a: angle in -1..1 rest: start_tilt
+  joint j2 = hinge arm2 to:ax2 -> b: angle in 0..tau rest: pi / 2
 }
 """
 
@@ -4099,36 +4151,36 @@ bad = shape {
 
 NEG["E-CAP a distributed-mark `of [list]` entry must stay a disc/quad profile"] = ("E-CAP", """
 bad = shape {
-  part slab = box (-1,-1,-0.12) (1,1,0.12)
-  surface top = planar on slab normal:(0,0,1)
-  surface marks = grid rows:2 cols:3 gap:0.4 on top of [disc 0.1, cube 0.2]
+  part slab = box((-1, -1, -0.12), (1, 1, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface marks = grid(rows: 2, cols: 3, gap: 0.4) on top of [disc(0.1), cube(0.2)]
   emboss marks depth:0.05
 }
 """)
 
 NEG["E-CAP a charted mark is not a part"] = ("E-CAP", """
 bad = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  part mark = disc 0.1 on top @ (50%,50%)
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  part mark = (disc(0.1) on top) @ (50%, 50%)
 }
 """)
 
 NEG["E-CAP a charted mark is not a boolean operand"] = ("E-CAP", """
 bad = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = disc 0.1 on top @ (50%,50%)
-  part hybrid = (cube 0.4) ∪ mark
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface mark = (disc(0.1) on top) @ (50%, 50%)
+  part hybrid = cube(0.4) ∪ mark
 }
 """)
 
 NEG["E-ARG inline image data URI must be a base64 image"] = ("E-ARG", """
 bad = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on slab normal:(0,0,1)
-  surface m = disc 0.3 on top @ center
-  finish m with:(texture image:"data:text/plain,hello")
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface m = (disc(0.3) on top) @ center
+  finish m with:texture(image: "data:text/plain,hello")
 }
 """)
 
@@ -4139,9 +4191,9 @@ bad = shape {
 # shell instead of the per-face element) stay/become clean.
 POS["map (faces s) panels every face AND marks every face (no false Closed)"] = """
 badged = shape {
-  part blk    = cube (0.5, 0.5, 0.5)
-  part panels = map (faces blk) of { f: Surface -> f |> thicken 0.01 }
-  surface badges = map (faces blk) of { f: Surface -> disc 0.1 on f @ center }
+  part blk = cube((0.5, 0.5, 0.5))
+  part panels = map(faces(blk)) of { f: Surface -> f |> thicken(0.01) }
+  surface badges = map(faces(blk)) of { f: Surface -> (disc(0.1) on f) @ center }
 }
 """
 
@@ -4149,8 +4201,8 @@ badged = shape {
 # boundary, not one selected face) still has no single chart to mark on.
 NEG["E-CAP mounting a mark on a genuinely closed shell (∂ solid) still refuses"] = ("E-CAP", """
 bad = shape {
-  part blk = cube (0.5, 0.5, 0.5)
-  surface badge = disc 0.1 on (∂ blk) @ center
+  part blk = cube((0.5, 0.5, 0.5))
+  surface badge = (disc(0.1) on (∂ blk)) @ center
 }
 """)
 
@@ -4159,8 +4211,8 @@ bad = shape {
 # no longer optimistically hands it Closed either.
 POS["map (edges s) chases every edge with a sweep"] = """
 edgy = shape {
-  part blk = cube (0.5, 0.5, 0.5)
-  part rails = map (edges blk) of { e: Path -> sweep (disc 0.02) along e }
+  part blk = cube((0.5, 0.5, 0.5))
+  part rails = map(edges(blk)) of { e: Path -> sweep(disc(0.02)) along e }
 }
 """
 
@@ -4170,104 +4222,104 @@ edgy = shape {
 # validated; see RESEARCH.md.
 NEG["E-CAP fill of a single `map (edges s)` edge — genuinely not Closed"] = ("E-CAP", """
 bad = shape {
-  part blk = cube (0.5, 0.5, 0.5)
-  part filled = map (edges blk) of { e: Path -> fill e }
+  part blk = cube((0.5, 0.5, 0.5))
+  part filled = map(edges(blk)) of { e: Path -> fill(e) }
 }
 """)
 
 NEG["E-ARG inline image base64 is malformed"] = ("E-ARG", """
 bad = shape {
-  part slab = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on slab normal:(0,0,1)
-  surface m = disc 0.3 on top @ center
-  finish m with:(texture image:"data:image/png;base64,iVBOR@@@not_base64")
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface m = (disc(0.3) on top) @ center
+  finish m with:texture(image: "data:image/png;base64,iVBOR@@@not_base64")
 }
 """)
 
 NEG["E-CAP a charted mark can't extrude (use emboss)"] = ("E-CAP", """
 bad = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = disc 0.1 on top @ (50%,50%)
-  part tower = extrude mark 0.5
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface mark = (disc(0.1) on top) @ (50%, 50%)
+  part tower = extrude(mark, 0.5)
 }
 """)
 
 NEG["E-CAP a charted mark can't move (anchor places it)"] = ("E-CAP", """
 bad = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = disc 0.1 on top @ (50%,50%)
-  part slid = mark |> move (0,0,0.2)
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface mark = (disc(0.1) on top) @ (50%, 50%)
+  part slid = mark |> move((0, 0, 0.2))
 }
 """)
 
 NEG["E-CAP mark profile beyond disc/quad is future work"] = ("E-CAP", """
 bad = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = ngon 6 0.1 on top @ (50%,50%)
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface mark = (ngon(6, 0.1) on top) @ (50%, 50%)
   emboss mark depth:0.02
 }
 """)
 
 NEG["E-CAP emboss host must be a Solid (not a shell)"] = ("E-CAP", """
 bad = shape {
-  part shell = extrude (circle 0.4) 0.6
-  surface wall = planar on shell normal:(0,0,1)
-  surface mark = disc 0.1 on wall @ (50%,50%)
+  part shell = extrude(circle(0.4), 0.6)
+  surface wall = planar(normal: (0, 0, 1)) on shell
+  surface mark = (disc(0.1) on wall) @ (50%, 50%)
   emboss mark depth:0.02
 }
 """)
 
 NEG["E-SORT mark embeds on a face, not a whole solid"] = ("E-SORT", """
 bad = shape {
-  part post = cyl 0.3 1.2
-  surface mark = disc 0.1 on post @ (50%,50%)
+  part post = cyl(0.3, 1.2)
+  surface mark = (disc(0.1) on post) @ (50%, 50%)
   emboss mark depth:0.02
 }
 """)
 
 NEG["E-SORT emboss target must be a named charted mark"] = ("E-SORT", """
 bad = shape {
-  part post = cyl 0.3 1.2
+  part post = cyl(0.3, 1.2)
   emboss post depth:0.02
 }
 """)
 
 NEG["E-CONSTR relief depth must be positive"] = ("E-CONSTR", """
 bad = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = disc 0.1 on top @ (50%,50%)
-  emboss mark depth:-0.02
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface mark = (disc(0.1) on top) @ (50%, 50%)
+  emboss mark depth:(-0.02)
 }
 """)
 
 NEG["E-ANIM relief depth is topology, not an animation channel"] = ("E-ANIM", """
 bad = shape {
   param bump: length in 0.01..0.05 = 0.02
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = disc 0.1 on top @ (50%,50%)
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface mark = (disc(0.1) on top) @ (50%, 50%)
   emboss mark depth:bump
-  animate bump period:2
+  animate bump period: 2
 }
 """)
 
 NEG["E-ARG mark anchors at a point, not a range"] = ("E-ARG", """
 bad = shape {
-  part post = cyl 0.3 1.2
-  surface top = planar on post normal:(0,0,1)
-  surface mark = disc 0.1 on top @ (10%..40%, 50%)
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface mark = (disc(0.1) on top) @ (10%..40%, 50%)
   emboss mark depth:0.02
 }
 """)
 
 NEG["E-BIND faces from an inline operand must be named"] = ("E-BIND", """
 bad = shape {
-  part w = (box (-0.5,-0.5,0)(0.5,0.5,0.6)) ∩ (halfspace normal:(0,0,1) at:(0,0,0.4))
-  finish (faces from (halfspace normal:(0,0,1) at:(0,0,0.4))) with:(material base_color:(0.5,0.5,0.5))
+  part w = box((-0.5, -0.5, 0), (0.5, 0.5, 0.6)) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0.4))
+  finish (faces from halfspace(normal: (0, 0, 1), at: (0, 0, 0.4))) with:material(base_color: (0.5, 0.5, 0.5))
 }
 """)
 # an explicit literal z:0 on a polygon point stays LEGAL (and clean) — writing it
@@ -4276,8 +4328,7 @@ bad = shape {
 # already exercises the bare-2-tuple form.
 POS["polygon_explicit_zero_z"] = """
 tray = shape {
-  part base = polygon [(0.4, 0.05, 0), (0.5, 0.3, 0), (0.1, 0.35, 0), (-0.05, 0.15, 0)]
-              |> extrude 0.03
+  part base = polygon([(0.4, 0.05, 0), (0.5, 0.3, 0), (0.1, 0.35, 0), (-0.05, 0.15, 0)]) |> extrude(0.03)
 }
 """
 # `polygon` lays its points in the XY plane and FORCES z to 0 — a point with a
@@ -4287,7 +4338,7 @@ tray = shape {
 # `polygon_explicit_zero_z`/`plate` above).
 NEG["polygon point carries a non-zero z (E-POLYGON-FLAT)"] = ("E-POLYGON-FLAT", """
 vase = shape {
-  part cup = polygon [(0.05,0,0),(0.06,0,0),(0.06,0,0.09),(0.05,0,0.08)] |> revolve tau
+  part cup = polygon([(0.05, 0, 0), (0.06, 0, 0), (0.06, 0, 0.09), (0.05, 0, 0.08)]) |> revolve(tau)
 }
 """)
 
@@ -4337,26 +4388,38 @@ def _import_tests():
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, "lib"))
         with open(os.path.join(d, "lib", "parts.aitna"), "w") as f:
-            f.write("fn boltcyl(r: distance): Solid = cyl r 0.1\n"
-                    "tank = shape { part body = cyl 0.3 0.5 }\n")
+            f.write("""
+fn boltcyl(r: distance): Solid = cyl(r, 0.1)
+
+tank = shape {
+  part body = cyl(0.3, 0.5)
+}
+""")
         with open(os.path.join(d, "lib", "radar.aitna"), "w") as f:
             f.write(
-                "scanner = shape {\n"
-                "  param az: angle in 0..tau = 0\n"
-                "  param el: angle in -1..1 = 0\n"
-                "  part mast = cyl 0.03 0.12\n"
-                "  part dish = box (-0.08,-0.02,0) (0.08,0.02,0.04) |> move (0,0,0.12)\n"
-                "  anchor yaw_ax = axis (segment (0,0,0) (0,0,0.08))\n"
-                "  anchor pitch_ax = axis (segment (-0.08,0,0.12) (0.08,0,0.12))\n"
-                "  joint azimuth = hinge mast to:yaw_ax -> a = az\n"
-                "  joint elevate = hinge dish on azimuth to:pitch_ax -> b = el\n"
-                "}\n"
+                """
+scanner = shape {
+  param az: angle in 0..tau = 0
+  param el: angle in -1..1 = 0
+  part mast = cyl(0.03, 0.12)
+  part dish = box((-0.08, -0.02, 0), (0.08, 0.02, 0.04)) |> move((0, 0, 0.12))
+  anchor yaw_ax = axis(segment((0, 0, 0), (0, 0, 0.08)))
+  anchor pitch_ax = axis(segment((-0.08, 0, 0.12), (0.08, 0, 0.12)))
+  joint azimuth = hinge mast to:yaw_ax -> a = az
+  joint elevate = hinge dish on azimuth to:pitch_ax -> b = el
+}
+"""
             )
         # valid: alias.member resolves (fn call) + a bare member value
         good = os.path.join(d, "good.aitna")
         with open(good, "w") as f:
-            f.write('import "lib/parts" as p\n'
-                    "widget = shape { part body = p.boltcyl(0.12) |> move (0,0,0.2) }\n")
+            f.write("""
+import "lib/parts" as p
+
+widget = shape {
+  part body = p.boltcyl(0.12) |> move((0, 0, 0.2))
+}
+""")
         r = check_file(good)
         want("valid resolution", r.valid, r.report())
 
@@ -4372,34 +4435,45 @@ def _import_tests():
         # missing file -> E-IMPORT
         miss = os.path.join(d, "miss.aitna")
         with open(miss, "w") as f:
-            f.write('import "lib/ghost" as p\n'
-                    "widget = shape { part body = cyl 0.3 0.5 }\n")
+            f.write("""
+import "lib/ghost" as p
+
+widget = shape {
+  part body = cyl(0.3, 0.5)
+}
+""")
         r = check_file(miss)
         want("missing file -> E-IMPORT",
              "E-IMPORT" in {x.code for x in r.errors}, r.report())
 
         # ---- anchor export across imports (anchor plan step 6) ----
         with open(os.path.join(d, "lib", "pylon.aitna"), "w") as f:
-            f.write("pylon = shape {\n"
-                    "  param h: distance in 0.5..3 = 1.0\n"
-                    "  anchor top  = frame origin:(0,0,h) normal:(0,0,1) up:(0,1,0)\n"
-                    "  anchor foot = frame origin:(0,0,0) normal:(0,0,-1) up:(0,-1,0)\n"
-                    "  part mast = cyl 0.06 h |> move (0, 0, h/2)\n"
-                    "}\n")
+            f.write("""
+pylon = shape {
+  param h: distance in 0.5..3 = 1
+  anchor top = frame(origin: (0, 0, h), normal: (0, 0, 1), up: (0, 1, 0))
+  anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
+  part mast = cyl(0.06, h) |> move((0, 0, h / 2))
+}
+""")
         ok_imp = os.path.join(d, "ports.aitna")
         with open(ok_imp, "w") as f:
-            f.write('import "lib/pylon" as p\n'
-                    "hat = shape {\n"
-                    "  anchor foot = frame origin:(0,0,-0.03) normal:(0,0,-1) up:(0,-1,0)\n"
-                    "  part lid = cyl 0.1 0.06\n"
-                    "}\n"
-                    "station = shape {\n"
-                    "  part deck = cube (1, 1, 0.2)\n"
-                    "  part py = p.pylon(h: 2.0)\n"
-                    "  attach py to:(planar on deck normal:(0,0,1) @ center) by:foot\n"
-                    "  part cover = hat\n"
-                    "  attach cover to:py.top by:foot\n"
-                    "}\n")
+            f.write("""
+import "lib/pylon" as p
+
+hat = shape {
+  anchor foot = frame(origin: (0, 0, -0.03), normal: (0, 0, -1), up: (0, -1, 0))
+  part lid = cyl(0.1, 0.06)
+}
+
+station = shape {
+  part deck = cube((1, 1, 0.2))
+  part py = p.pylon(h: 2)
+  attach py to:((planar(normal: (0, 0, 1)) on deck) @ center) by:foot
+  part cover = hat
+  attach cover to:py.top by:foot
+}
+""")
         r = check_file(ok_imp)
         want("imported instance ports (bare by: + part-dotted to:)", r.valid, r.report())
 
@@ -4418,24 +4492,30 @@ def _import_tests():
 
         bad_port = os.path.join(d, "modport.aitna")
         with open(bad_port, "w") as f:
-            f.write('import "lib/pylon" as p\n'
-                    "station = shape {\n"
-                    "  part deck = cube (1, 1, 0.2)\n"
-                    "  part py = p.pylon(h: 2.0)\n"
-                    "  attach py to:(planar on deck normal:(0,0,1) @ center) by:p.pylon.foot\n"
-                    "}\n")
+            f.write("""
+import "lib/pylon" as p
+
+station = shape {
+  part deck = cube((1, 1, 0.2))
+  part py = p.pylon(h: 2)
+  attach py to:((planar(normal: (0, 0, 1)) on deck) @ center) by:p.pylon.foot
+}
+""")
         r = check_file(bad_port)
         want("module-alias port read -> E-PORT-DEFAULT (U3)",
              "E-PORT-DEFAULT" in {x.code for x in r.errors}, r.report())
 
         bad_miss = os.path.join(d, "portmiss.aitna")
         with open(bad_miss, "w") as f:
-            f.write('import "lib/pylon" as p\n'
-                    "station = shape {\n"
-                    "  part deck = cube (1, 1, 0.2)\n"
-                    "  part py = p.pylon(h: 2.0)\n"
-                    "  attach py to:(planar on deck normal:(0,0,1) @ center) by:sole\n"
-                    "}\n")
+            f.write("""
+import "lib/pylon" as p
+
+station = shape {
+  part deck = cube((1, 1, 0.2))
+  part py = p.pylon(h: 2)
+  attach py to:((planar(normal: (0, 0, 1)) on deck) @ center) by:sole
+}
+""")
         r = check_file(bad_miss)
         want("imported instance missing port -> E-PORT-MISSING lists ports",
              "E-PORT-MISSING" in {x.code for x in r.errors}
@@ -4452,7 +4532,7 @@ def _import_tests():
 
         # the imported fn actually EVALUATES (geometry resolves cross-file)
         try:
-            from .parse_any import parse
+            from .parser_postfreeze import parse
             from .bpy import evaluator as E
             nodes = parse(open(good).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -4467,184 +4547,219 @@ def _import_tests():
         # and evaluate with correct mixed local/imported carry under an outer host.
         with open(os.path.join(d, "lib", "pod.aitna"), "w") as f:
             f.write(
-                'import "radar" as radar\n'
-                "pod = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part shell = cube 0.2\n"
-                "  part scanner = radar.scanner(az: scan, el: 0.2)\n"
-                "  surface top = planar on shell normal:(0,0,1)\n"
-                "  attach scanner to:(top @ (0.5,0.5))\n"
-                "}\n"
-                "pod_swivel = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part shell = cube 0.2\n"
-                "  part scanner = radar.scanner(az: scan, el: 0.2)\n"
-                "  surface top = planar on shell normal:(0,0,1)\n"
-                "  anchor spin_ax = axis (segment (0,0,-0.05) (0,0,0.05))\n"
-                "  attach scanner to:(top @ (0.5,0.5))\n"
-                "  joint swivel = hinge shell to:spin_ax -> a: angle in 0..1 = 0\n"
-                "}\n"
-                "pod_warn = shape {\n"
-                "  part shell = cube 0.2\n"
-                "  anchor spin_ax = axis (segment (0,0,-0.05) (0,0,0.05))\n"
-                "  let seat: Frame = pivot (0,0,0.1) about:(0,0,1)\n"
-                "  attach shell to:seat\n"
-                "  joint swivel = hinge shell to:spin_ax -> a: angle in 0..1 = 0\n"
-                "}\n"
+                """
+import "radar" as radar
+
+pod = shape {
+  param scan: angle in 0..tau = 0
+  part shell = cube(0.2)
+  part scanner = radar.scanner(az: scan, el: 0.2)
+  surface top = planar(normal: (0, 0, 1)) on shell
+  attach scanner to:(top @ (0.5, 0.5))
+}
+
+pod_swivel = shape {
+  param scan: angle in 0..tau = 0
+  part shell = cube(0.2)
+  part scanner = radar.scanner(az: scan, el: 0.2)
+  surface top = planar(normal: (0, 0, 1)) on shell
+  anchor spin_ax = axis(segment((0, 0, -0.05), (0, 0, 0.05)))
+  attach scanner to:(top @ (0.5, 0.5))
+  joint swivel = hinge shell to:spin_ax -> a: angle in 0..1 rest: 0
+}
+
+pod_warn = shape {
+  part shell = cube(0.2)
+  anchor spin_ax = axis(segment((0, 0, -0.05), (0, 0, 0.05)))
+  let seat: Frame = pivot((0, 0, 0.1), about: (0, 0, 1))
+  attach shell to:seat
+  joint swivel = hinge shell to:spin_ax -> a: angle in 0..1 rest: 0
+}
+"""
             )
         with open(os.path.join(d, "lib", "wrapped_rig.aitna"), "w") as f:
             f.write(
-                "ileg = shape {\n"
-                "  param phase: angle in 0..tau = 0\n"
-                "  part limb = box (-0.05,-0.05,0) (0.05,0.05,0.6)\n"
-                "  anchor ax = axis (segment (-0.06,0,0) (0.06,0,0))\n"
-                "  joint h = hinge limb to:ax -> a: angle in -1..1 = 0\n"
-                "}\n"
-                "fn wrap(v: angle): Group = ileg(phase: v)\n"
+                """
+ileg = shape {
+  param phase: angle in 0..tau = 0
+  part limb = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6))
+  anchor ax = axis(segment((-0.06, 0, 0), (0.06, 0, 0)))
+  joint h = hinge limb to:ax -> a: angle in -1..1 rest: 0
+}
+
+fn wrap(v: angle): Group = ileg(phase: v)
+"""
             )
         with open(os.path.join(d, "lib", "capsule.aitna"), "w") as f:
             f.write(
-                'import "pod" as pod\n'
-                "capsule = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part frame = cube 0.24\n"
-                "  part module = pod.pod_swivel(scan: scan)\n"
-                "  surface top = planar on frame normal:(0,0,1)\n"
-                "  attach module to:(top @ (0.5,0.5))\n"
-                "}\n"
+                """
+import "pod" as pod
+
+capsule = shape {
+  param scan: angle in 0..tau = 0
+  part frame = cube(0.24)
+  part module = pod.pod_swivel(scan: scan)
+  surface top = planar(normal: (0, 0, 1)) on frame
+  attach module to:(top @ (0.5, 0.5))
+}
+"""
             )
         with open(os.path.join(d, "lib", "badpod.aitna"), "w") as f:
             f.write(
-                "cycle_wrap = shape {\n"
-                "  part shell = cube 0.2\n"
-                "  part cap = cube 0.1\n"
-                "  attach shell to:(cap @ center)\n"
-                "  attach cap to:(shell @ center)\n"
-                "}\n"
-                "override_wrap = shape {\n"
-                "  part arm = box (-0.05,-0.05,0) (0.05,0.05,0.3)\n"
-                "  part hand = box (-0.04,-0.04,0) (0.04,0.04,0.18) |> move (0,0,0.3)\n"
-                "  anchor shoulder = axis (segment (-0.08,0,0) (0.08,0,0))\n"
-                "  anchor wrist = axis (segment (-0.08,0,0.3) (0.08,0,0.3))\n"
-                "  let seat: Frame = pivot (0,0,0.2) about:(0,0,1)\n"
-                "  joint swing = hinge arm to:shoulder -> a: angle in -1..1 = 0\n"
-                "  joint bend = hinge hand on swing to:wrist -> b: angle in -1..1 = 0\n"
-                "  attach arm to:seat\n"
-                "}\n"
-                "attached_override = shape {\n"
-                "  part arm = box (-0.05,-0.05,0) (0.05,0.05,0.3)\n"
-                "  part payload = box (-0.04,-0.04,0) (0.04,0.04,0.18)\n"
-                "  surface top = planar on arm normal:(0,0,1)\n"
-                "  anchor shoulder = axis (segment (-0.08,0,0) (0.08,0,0))\n"
-                "  anchor wrist = axis (segment (-0.08,0,0.3) (0.08,0,0.3))\n"
-                "  let seat: Frame = pivot (0,0,0.2) about:(0,0,1)\n"
-                "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint swing = hinge arm to:shoulder -> a: angle in -1..1 = 0\n"
-                "  joint bend = hinge payload on swing to:wrist -> b: angle in -1..1 = 0\n"
-                "  attach arm to:seat\n"
-                "}\n"
-                "ambig_wrap = shape {\n"
-                "  part a = cube 1\n"
-                "  part b = cube 1 |> move (2,0,0)\n"
-                "  part x = cube 0.2\n"
-                "  let fa: Frame = a @ center\n"
-                "  let fb: Frame = b @ center\n"
-                "  let mount: Frame = frame origin:fa.origin normal:fb.normal\n"
-                "  attach x to:mount\n"
-                "}\n"
+                """
+cycle_wrap = shape {
+  part shell = cube(0.2)
+  part cap = cube(0.1)
+  attach shell to:(cap @ center)
+  attach cap to:(shell @ center)
+}
+
+override_wrap = shape {
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.3))
+  part hand = box((-0.04, -0.04, 0), (0.04, 0.04, 0.18)) |> move((0, 0, 0.3))
+  anchor shoulder = axis(segment((-0.08, 0, 0), (0.08, 0, 0)))
+  anchor wrist = axis(segment((-0.08, 0, 0.3), (0.08, 0, 0.3)))
+  let seat: Frame = pivot((0, 0, 0.2), about: (0, 0, 1))
+  joint swing = hinge arm to:shoulder -> a: angle in -1..1 rest: 0
+  joint bend = hinge hand on swing to:wrist -> b: angle in -1..1 rest: 0
+  attach arm to:seat
+}
+
+attached_override = shape {
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.3))
+  part payload = box((-0.04, -0.04, 0), (0.04, 0.04, 0.18))
+  surface top = planar(normal: (0, 0, 1)) on arm
+  anchor shoulder = axis(segment((-0.08, 0, 0), (0.08, 0, 0)))
+  anchor wrist = axis(segment((-0.08, 0, 0.3), (0.08, 0, 0.3)))
+  let seat: Frame = pivot((0, 0, 0.2), about: (0, 0, 1))
+  attach payload to:(top @ (0.5, 0.5))
+  joint swing = hinge arm to:shoulder -> a: angle in -1..1 rest: 0
+  joint bend = hinge payload on swing to:wrist -> b: angle in -1..1 rest: 0
+  attach arm to:seat
+}
+
+ambig_wrap = shape {
+  part a = cube(1)
+  part b = cube(1) |> move((2, 0, 0))
+  part x = cube(0.2)
+  let fa: Frame = a @ center
+  let fb: Frame = b @ center
+  let mount: Frame = frame(origin: fa.origin, normal: fb.normal)
+  attach x to:mount
+}
+"""
             )
         with open(os.path.join(d, "lib", "badcapsule.aitna"), "w") as f:
             f.write(
-                'import "badpod" as bad\n'
-                "capsule_cycle = shape {\n"
-                "  part frame = cube 0.24\n"
-                "  part module = bad.cycle_wrap\n"
-                "}\n"
-                "capsule_override = shape {\n"
-                "  part frame = cube 0.24\n"
-                "  part module = bad.override_wrap\n"
-                "}\n"
+                """
+import "badpod" as bad
+
+capsule_cycle = shape {
+  part frame = cube(0.24)
+  part module = bad.cycle_wrap
+}
+
+capsule_override = shape {
+  part frame = cube(0.24)
+  part module = bad.override_wrap
+}
+"""
             )
         carry = os.path.join(d, "carry.aitna")
         with open(carry, "w") as f:
             f.write(
-                'import "lib/pod" as pod\n'
-                "carrier = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part base = cube 0.4\n"
-                "  part mast = cube 0.15\n"
-                "  part payload = pod.pod(scan: scan)\n"
-                "  surface deck = planar on base normal:(0,0,1)\n"
-                "  surface top = planar on mast normal:(0,0,1)\n"
-                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
-                "  attach mast to:(deck @ (0.5,0.5))\n"
-                "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
-                "}\n"
+                """
+import "lib/pod" as pod
+
+carrier = shape {
+  param scan: angle in 0..tau = 0
+  part base = cube(0.4)
+  part mast = cube(0.15)
+  part payload = pod.pod(scan: scan)
+  surface deck = planar(normal: (0, 0, 1)) on base
+  surface top = planar(normal: (0, 0, 1)) on mast
+  anchor yaw_ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  attach mast to:(deck @ (0.5, 0.5))
+  attach payload to:(top @ (0.5, 0.5))
+  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 rest: 0
+}
+"""
             )
         carry_swivel = os.path.join(d, "carry_swivel.aitna")
         with open(carry_swivel, "w") as f:
             f.write(
-                'import "lib/pod" as pod\n'
-                "carrier = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part base = cube 0.4\n"
-                "  part mast = cube 0.15\n"
-                "  part payload = pod.pod_swivel(scan: scan)\n"
-                "  surface deck = planar on base normal:(0,0,1)\n"
-                "  surface top = planar on mast normal:(0,0,1)\n"
-                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
-                "  attach mast to:(deck @ (0.5,0.5))\n"
-                "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
-                "}\n"
+                """
+import "lib/pod" as pod
+
+carrier = shape {
+  param scan: angle in 0..tau = 0
+  part base = cube(0.4)
+  part mast = cube(0.15)
+  part payload = pod.pod_swivel(scan: scan)
+  surface deck = planar(normal: (0, 0, 1)) on base
+  surface top = planar(normal: (0, 0, 1)) on mast
+  anchor yaw_ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  attach mast to:(deck @ (0.5, 0.5))
+  attach payload to:(top @ (0.5, 0.5))
+  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 rest: 0
+}
+"""
             )
         carry_ref = os.path.join(d, "carry_ref.aitna")
         with open(carry_ref, "w") as f:
             f.write(
-                'import "lib/pod" as pod\n'
-                "carrier = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part base = cube 0.4\n"
-                "  part mast = cube 0.15\n"
-                "  part payload = pod.pod\n"
-                "  surface deck = planar on base normal:(0,0,1)\n"
-                "  surface top = planar on mast normal:(0,0,1)\n"
-                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
-                "  attach mast to:(deck @ (0.5,0.5))\n"
-                "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
-                "}\n"
+                """
+import "lib/pod" as pod
+
+carrier = shape {
+  param scan: angle in 0..tau = 0
+  part base = cube(0.4)
+  part mast = cube(0.15)
+  part payload = pod.pod
+  surface deck = planar(normal: (0, 0, 1)) on base
+  surface top = planar(normal: (0, 0, 1)) on mast
+  anchor yaw_ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  attach mast to:(deck @ (0.5, 0.5))
+  attach payload to:(top @ (0.5, 0.5))
+  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 rest: 0
+}
+"""
             )
         carry_bank = os.path.join(d, "carry_bank.aitna")
         with open(carry_bank, "w") as f:
             f.write(
-                'import "lib/pod" as pod\n'
-                "carrier = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part base = cube 0.4\n"
-                "  part bank = linear count:2 offset:(0.5,0,0) of { pod.pod_swivel(scan: scan) }\n"
-                "  surface deck = planar on base normal:(0,0,1)\n"
-                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
-                "  attach bank to:deck at:(0.5,0.5)\n"
-                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
-                "}\n"
+                """
+import "lib/pod" as pod
+
+carrier = shape {
+  param scan: angle in 0..tau = 0
+  part base = cube(0.4)
+  part bank = linear(count: 2, offset: (0.5, 0, 0)) of { pod.pod_swivel(scan: scan) }
+  surface deck = planar(normal: (0, 0, 1)) on base
+  anchor yaw_ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  attach bank to:deck at:(0.5, 0.5)
+  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 rest: 0
+}
+"""
             )
         carry_twins = os.path.join(d, "carry_twins.aitna")
         with open(carry_twins, "w") as f:
             f.write(
-                'import "lib/pod" as pod\n'
-                "carrier = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part base = cube 0.4\n"
-                "  part left = pod.pod_swivel(scan: scan)\n"
-                "  part right = pod.pod_swivel(scan: scan)\n"
-                "  surface deck = planar on base normal:(0,0,1)\n"
-                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
-                "  attach left to:deck at:(0.2,0.5)\n"
-                "  attach right to:deck at:(0.8,0.5)\n"
-                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
-                "}\n"
+                """
+import "lib/pod" as pod
+
+carrier = shape {
+  param scan: angle in 0..tau = 0
+  part base = cube(0.4)
+  part left = pod.pod_swivel(scan: scan)
+  part right = pod.pod_swivel(scan: scan)
+  surface deck = planar(normal: (0, 0, 1)) on base
+  anchor yaw_ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  attach left to:deck at:(0.2, 0.5)
+  attach right to:deck at:(0.8, 0.5)
+  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 rest: 0
+}
+"""
             )
         good_warn_import = os.path.join(d, "good_warn_import.aitna")
         with open(good_warn_import, "w") as f:
@@ -4657,29 +4772,35 @@ def _import_tests():
         inert_wrapped_import = os.path.join(d, "inert_wrapped_import.aitna")
         with open(inert_wrapped_import, "w") as f:
             f.write(
-                'import "lib/wrapped_rig" as wr\n'
-                "carrier = shape {\n"
-                "  param phase: angle in 0..tau = 0\n"
-                "  animate phase loop\n"
-                "  part legs = place (ring count:4 radius:0.4) of { wr.wrap(phase) }\n"
-                "}\n"
+                """
+import "lib/wrapped_rig" as wr
+
+carrier = shape {
+  param phase: angle in 0..tau = 0
+  animate phase loop
+  part legs = place(ring(count: 4, radius: 0.4)) of { wr.wrap(phase) }
+}
+"""
             )
         carry_capsule = os.path.join(d, "carry_capsule.aitna")
         with open(carry_capsule, "w") as f:
             f.write(
-                'import "lib/capsule" as cap\n'
-                "carrier = shape {\n"
-                "  param scan: angle in 0..tau = 0\n"
-                "  part base = cube 0.4\n"
-                "  part mast = cube 0.15\n"
-                "  part payload = cap.capsule(scan: scan)\n"
-                "  surface deck = planar on base normal:(0,0,1)\n"
-                "  surface top = planar on mast normal:(0,0,1)\n"
-                "  anchor yaw_ax = axis (segment (0,0,-0.1) (0,0,0.1))\n"
-                "  attach mast to:(deck @ (0.5,0.5))\n"
-                "  attach payload to:(top @ (0.5,0.5))\n"
-                "  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 = 0\n"
-                "}\n"
+                """
+import "lib/capsule" as cap
+
+carrier = shape {
+  param scan: angle in 0..tau = 0
+  part base = cube(0.4)
+  part mast = cube(0.15)
+  part payload = cap.capsule(scan: scan)
+  surface deck = planar(normal: (0, 0, 1)) on base
+  surface top = planar(normal: (0, 0, 1)) on mast
+  anchor yaw_ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  attach mast to:(deck @ (0.5, 0.5))
+  attach payload to:(top @ (0.5, 0.5))
+  joint yaw = hinge base to:yaw_ax -> a: angle in 0..1 rest: 0
+}
+"""
             )
         bad_cycle_import = os.path.join(d, "bad_cycle_import.aitna")
         with open(bad_cycle_import, "w") as f:
@@ -4776,7 +4897,7 @@ def _import_tests():
         want("warning-only imported library does not escalate to E-IMPORT",
              "E-IMPORT" not in {x.code for x in r.errors}, r.report())
         try:
-            from .parse_any import parse
+            from .parser_postfreeze import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -4794,7 +4915,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file wrapper carry evaluates", False, repr(ex))
         try:
-            from .parse_any import parse
+            from .parser_postfreeze import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_swivel).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -4815,7 +4936,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file wrapper + joint carry evaluates", False, repr(ex))
         try:
-            from .parse_any import parse
+            from .parser_postfreeze import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_ref).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -4830,7 +4951,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file shape-ref carry evaluates", False, repr(ex))
         try:
-            from .parse_any import parse
+            from .parser_postfreeze import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_capsule).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -4855,7 +4976,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file multi-layer wrapper carry evaluates", False, repr(ex))
         try:
-            from .parse_any import parse
+            from .parser_postfreeze import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_bank).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -4873,7 +4994,7 @@ def _import_tests():
         except Exception as ex:                       # pragma: no cover
             want("cross-file combinator imported carry evaluates", False, repr(ex))
         try:
-            from .parse_any import parse
+            from .parser_postfreeze import parse
             from .bpy import evaluator as E
             nodes = parse(open(carry_twins).read())
             sd = next(n for n in nodes if hasattr(n, "body"))
@@ -5055,8 +5176,16 @@ def main():
         # via a fn whose body references the local's charted-at: confusion, so
         # the E-SORT gate is the observable (the block scope isn't exported).
         _blk = check_text(
-            "fn mk(): Solid = { let d: Distance = 0.3\n result cube 1 }\n"
-            "t = shape { part p = mk() }", "block-local-mint-smoke")
+            """
+fn mk(): Solid = { 
+  let d: Distance = 0.3
+  result cube(1)
+}
+
+t = shape {
+  part p = mk()
+}
+""", "block-local-mint-smoke")
         # (mk's body never actually consumes `d` — this only smoke-tests that a
         # numeric-annotated block-local let doesn't crash inference; the real
         # sort-propagation proof for block-locals is the fn-body NEG case below.)
@@ -5070,11 +5199,13 @@ def main():
         fails.append(("LET numeric mint import/eval", repr(_e)))
     # an ANIMATED length channel resting at 0 must NOT raise the degenerate-zero
     # W-RANGE (0 is the rest position, not a zero-size geometry).
-    _anim0 = check_text("""t = shape {
-      param lift: length in 0..0.2 = 0
-      part p = cyl 0.3 0.2 |> move (0, 0, lift)
-      animate lift pingpong ease: sine.inOut
-    }""", "anim-zero-rest")
+    _anim0 = check_text("""
+t = shape {
+  param lift: length in 0..0.2 = 0
+  part p = cyl(0.3, 0.2) |> move((0, 0, lift))
+  animate lift pingpong ease: sine.inOut
+}
+""", "anim-zero-rest")
     if not any("degenerate" in d.msg for d in _anim0.lints):
         npass += 1
     else:
@@ -5083,11 +5214,32 @@ def main():
     # steering-lint MESSAGES — the actionable hint text IS the feature, so guard it
     # (the code-level NEG/LINT cases above only check the code fires).
     _hint_cases = [
-        ("circle-as-Surface suggests disc", "h = shape { let r: Surface = circle 0.5\n part p = extrude r 0.1 }", "disc"),
-        ("thicken Path suggests disc", "h = shape { part p = circle 0.5 |> thicken 0.1 }", "disc"),
-        ("smin suggests smoothmin", "h = shape { part p = smin(cube 1, sphere 0.5, k:0.1) }", "smoothmin"),
-        ("typo'd head did-you-mean", "h = shape { part p = extrud (disc 0.5) 0.1 }", "extrude"),
-        ("FrameSet part suggests place", "h = shape { part w = ring count:6 radius:1 }", "place"),
+        ("circle-as-Surface suggests disc", """
+h = shape {
+  let r: Surface = circle(0.5)
+  part p = extrude(r, 0.1)
+}
+""", "disc"),
+        ("thicken Path suggests disc", """
+h = shape {
+  part p = circle(0.5) |> thicken(0.1)
+}
+""", "disc"),
+        ("smin suggests smoothmin", """
+h = shape {
+  part p = smin(cube(1), sphere(0.5), k: 0.1)
+}
+""", "smoothmin"),
+        ("typo'd head did-you-mean", """
+h = shape {
+  part p = extrud(disc(0.5), 0.1)
+}
+""", "extrude"),
+        ("FrameSet part suggests place", """
+h = shape {
+  part w = ring(count: 6, radius: 1)
+}
+""", "place"),
         ("stray % points to glued ratio", "h = shape { part p = cube (20 % 3, 1, 1) }", "GLUE"),
         ("stray % points to mod() for modulo", "h = shape { part p = cube (20 % 3, 1, 1) }", "mod(x, n)"),
     ]
@@ -5233,55 +5385,70 @@ def main():
     _range_dom = [
         ("bound param domain valid", True, """
 let dom = 0..tau
+
 t = shape {
   param spin: angle in dom = 0
-  part p = cyl 0.3 0.2 |> rotz spin
-}"""),
+  part p = cyl(0.3, 0.2) |> rotz(spin)
+}
+"""),
         ("scaled bound domain valid", True, """
 let dom = 0..tau
+
 t = shape {
   param spin: angle in dom * 0.5 = 0
-  part p = cyl 0.3 0.2 |> rotz spin
-}"""),
+  part p = cyl(0.3, 0.2) |> rotz(spin)
+}
+"""),
         ("scalar as domain rejected", False, """
 let bad = 5
+
 t = shape {
   param x: distance in bad = 1
-  part p = cube 1
-}"""),
+  part p = cube(1)
+}
+"""),
         ("default outside bound domain", False, """
 let dom = 0..1
+
 t = shape {
   param x: distance in dom = 5
-  part p = cube 1
-}"""),
+  part p = cube(1)
+}
+"""),
         ("mode-first over bound range", True, """
 let dom = 0..tau
-let half = 0..(tau/2)
+
+let half = 0..tau / 2
+
 t = shape {
   param spin: angle in dom = 0
-  part p = cyl 0.3 0.2 |> rotz spin
-  animate spin loop over half
-}"""),
+  part p = cyl(0.3, 0.2) |> rotz(spin)
+  animate spin over half loop
+}
+"""),
         ("reversed range is a legal value", True, """
 t = shape {
   param spin: angle in tau..0 = 1
-  part p = cyl 0.3 0.2 |> rotz spin
-}"""),
+  part p = cyl(0.3, 0.2) |> rotz(spin)
+}
+"""),
         # a NON-range in a range-only domain must be LOUD (review c1331f3):
         ("vector as `over` domain rejected", False, """
 t = shape {
   param spin: angle in 0..tau = 0
-  part p = cyl 0.3 0.2 |> rotz spin
-  animate spin loop over (0.5, 2.0)
-}"""),
+  part p = cyl(0.3, 0.2) |> rotz(spin)
+  animate spin over (0.5, 2) loop
+}
+"""),
         ("illegal arith in DOF domain rejected", False, """
 let d = 0..tau
+
 t = shape {
-  anchor ax = axis (segment (0,0,-0.2) (0,0,0.2))
-  part rotor = cyl 0.3 0.1
+  anchor ax = axis(segment((0, 0, -0.2), (0, 0, 0.2)))
+  part rotor = cyl(0.3, 0.1)
   joint yaw = hinge rotor to:ax -> a: angle in d + 1
-}"""),
+}
+"""),
     ]
     for label, want_valid, src in _range_dom:
         r = check_text(src, label)
@@ -5293,12 +5460,15 @@ t = shape {
 
     # a param that SHADOWS a top-level `let <range>` of the same name must NOT
     # fabricate that let's endpoints as its domain (review c1331f3, F1).
-    _shadow = check_text("""let swing = 3..4
+    _shadow = check_text("""
+let swing = 3..4
+
 a = shape {
   param swing: angle in 0..tau = 0
   param x: angle in swing = 0
-  part p = cyl 0.3 0.2 |> rotz (swing + x)
-}""", "range-shadow")
+  part p = cyl(0.3, 0.2) |> rotz(swing + x)
+}
+""", "range-shadow")
     if not any("3.0..4.0" in d.msg for d in _shadow.diagnostics):
         npass += 1
     else:
@@ -5425,31 +5595,39 @@ a = shape {
         # bound sub-rect region-mount is VALID (a SubSurf feeds `on`)
         ("bound sub-rect region-mount", True, """
 let du = 0.2..0.8
+
 let dv = 0.1..0.9
+
 dock = shape {
-  part stand = cube (0.4, 0.4, 0.6)
-  surface top = planar on stand normal:(0,0,1)
-  part studs = grid rows:2 cols:2 spread:(0.3,0.3) on (top @ (du, dv)) of { cube (0.05,0.05,0.05) }
-}"""),
+  part stand = cube((0.4, 0.4, 0.6))
+  surface top = planar(normal: (0, 0, 1)) on stand
+  part studs = grid(rows: 2, cols: 2, spread: (0.3, 0.3)) on (top @ (du, dv)) of { cube((0.05, 0.05, 0.05)) }
+}
+"""),
         # a region is NOT a seat point — attaching to it is a loud E-SORT (parity
         # with the literal `attach to:(surf @ (a..b,c..d))`), not a silent crash
         ("bound sub-rect is not a seat", False, """
 let du = 0.2..0.8
+
 let dv = 0.1..0.9
+
 dock = shape {
-  part stand = cube (0.4, 0.4, 0.6)
-  part probe = cube (0.05,0.05,0.05)
-  surface top = planar on stand normal:(0,0,1)
+  part stand = cube((0.4, 0.4, 0.6))
+  part probe = cube((0.05, 0.05, 0.05))
+  surface top = planar(normal: (0, 0, 1)) on stand
   attach probe to:(top @ (du, dv))
-}"""),
+}
+"""),
         # a MIXED coord (one band, one point) is nonsense — loud, both spellings
         ("mixed range/point coord rejected", False, """
 let du = 0.2..0.8
+
 dock = shape {
-  part stand = cube (0.4, 0.4, 0.6)
-  surface top = planar on stand normal:(0,0,1)
-  part studs = grid rows:2 cols:2 spread:(0.3,0.3) on (top @ (du, 0.5)) of { cube (0.05,0.05,0.05) }
-}"""),
+  part stand = cube((0.4, 0.4, 0.6))
+  surface top = planar(normal: (0, 0, 1)) on stand
+  part studs = grid(rows: 2, cols: 2, spread: (0.3, 0.3)) on (top @ (du, 0.5)) of { cube((0.05, 0.05, 0.05)) }
+}
+"""),
     ]
     for label, want_valid, src in _subrect:
         r = check_text(src, label)
@@ -5461,18 +5639,20 @@ dock = shape {
 
     # replacing a live host joint that already carries an attached descendant and an
     # articulated dependent must remain a hard relation error.
-    _rel_mix = check_text("""bad = shape {
-      part arm = box (-0.05,-0.05,0) (0.05,0.05,0.3)
-      part payload = box (-0.04,-0.04,0) (0.04,0.04,0.18)
-      surface top = planar on arm normal:(0,0,1)
-      anchor shoulder = axis (segment (-0.08,0,0) (0.08,0,0))
-      anchor wrist = axis (segment (-0.08,0,0.3) (0.08,0,0.3))
-      let seat: Frame = pivot (0,0,0.2) about:(0,0,1)
-      attach payload to:(top @ (0.5,0.5))
-      joint swing = hinge arm to:shoulder -> a: angle in -1..1 = 0
-      joint bend = hinge payload on swing to:wrist -> b: angle in -1..1 = 0
-      attach arm to:seat
-    }""", "attached-live-override")
+    _rel_mix = check_text("""
+bad = shape {
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.3))
+  part payload = box((-0.04, -0.04, 0), (0.04, 0.04, 0.18))
+  surface top = planar(normal: (0, 0, 1)) on arm
+  anchor shoulder = axis(segment((-0.08, 0, 0), (0.08, 0, 0)))
+  anchor wrist = axis(segment((-0.08, 0, 0.3), (0.08, 0, 0.3)))
+  let seat: Frame = pivot((0, 0, 0.2), about: (0, 0, 1))
+  attach payload to:(top @ (0.5, 0.5))
+  joint swing = hinge arm to:shoulder -> a: angle in -1..1 rest: 0
+  joint bend = hinge payload on swing to:wrist -> b: angle in -1..1 rest: 0
+  attach arm to:seat
+}
+""", "attached-live-override")
     if "E-REL-OVERRIDE" in {d.code for d in _rel_mix.errors}:
         npass += 1
     else:
@@ -5482,7 +5662,7 @@ dock = shape {
     # evaluator lays in the chart (the pure-Python backend that the mesh realizer
     # then meshes — so this IS the backend-geometry check, no Blender needed).
     import math as _m
-    from .parse_any import parse as _parse
+    from .parser_postfreeze import parse as _parse
     from .bpy import evaluator as _E
     from .bpy import geo as _G
 
@@ -5512,7 +5692,7 @@ dock = shape {
 
     # grid on a disc: 6 centred, symmetric copies (spread 0.4 over E=2 ⇒ pitch 0.8)
     g_disc = _leaves("""d = shape {
-      part p = grid rows:2 cols:3 spread:(0.4,0.4) on (disc 1.0) of { sphere 0.05 } }""")
+      part p = grid(rows:2, cols:3, spread:(0.4,0.4)) on (disc(1.0)) of { sphere(0.05) } }""")
     geo_want("grid-on-disc count", len(g_disc) == 6, str(g_disc))
     geo_want("grid-on-disc centred",
              abs(sum(p[0] for p in g_disc)) < 1e-9 and abs(sum(p[1] for p in g_disc)) < 1e-9,
@@ -5521,9 +5701,9 @@ dock = shape {
 
     # grid on a cylinder WALL: every copy sits at radius ≈ r on the wall
     g_cyl = _leaves("""d = shape {
-      let t = cyl 1.0 2.0
-      part p = grid rows:3 cols:4 spread:(0.2,0.2)
-        on (cylindrical on t axis:(0,0,1)) of { sphere 0.05 } }""")
+      let t = cyl(1.0, 2.0)
+      part p = grid(rows:3, cols:4, spread:(0.2,0.2))
+        on (cylindrical(axis:(0,0,1)) on t) of { sphere(0.05) } }""")
     geo_want("grid-on-cyl count", len(g_cyl) == 12, str(len(g_cyl)))
     geo_want("grid-on-cyl seated on wall",
              all(abs(_m.hypot(p[0], p[1]) - 1.0) < 1e-6 for p in g_cyl), str(g_cyl[:3]))
@@ -5532,9 +5712,9 @@ dock = shape {
 
     # ribbon (sweep) — copies ride the rail (z rises toward the mid control point)
     g_rib = _leaves("""d = shape {
-      let rail: Path = catmull [(-1,0,0.5), (0,0.4,0.6), (1,0,0.5)]
-      part p = linear count:5
-        on (sweep (segment (-0.1,0,0) (0.1,0,0)) along rail) of { sphere 0.04 } }""")
+      let rail: Path = catmull([(-1,0,0.5), (0,0.4,0.6), (1,0,0.5)])
+      part p = linear(count:5)
+        on (sweep(segment((-0.1,0,0), (0.1,0,0))) along rail) of { sphere(0.04) } }""")
     geo_want("ribbon count", len(g_rib) == 5, str(len(g_rib)))
     geo_want("ribbon rides rail (mid highest)",
              max(range(len(g_rib)), key=lambda i: g_rib[i][2]) == 2, str([round(p[2], 3) for p in g_rib]))
@@ -5550,7 +5730,7 @@ dock = shape {
                 p = g.mat.xform_point(d)
                 return (p[0] - o[0], p[1] - o[1], p[2] - o[2])
         return None
-    r_dir = _xf_dir("d = shape { part p = cube 1 |> rotate (tau/4) (0,1,0) }", (1.0, 0.0, 0.0))
+    r_dir = _xf_dir("d = shape { part p = cube(1) |> rotate(tau/4, (0,1,0)) }", (1.0, 0.0, 0.0))
     geo_want("rotate(a (x,y,z)) turns +X→−Z about Y",
              r_dir is not None and abs(r_dir[0]) < 0.1 and r_dir[2] < -0.9,
              f"+X maps to {r_dir} (a 90° turn about Y should give ~(0,0,-1))")
@@ -5558,9 +5738,9 @@ dock = shape {
     # build-time E-CAP: metric gap on a curved/non-metric surface rejects at eval
     try:
         _leaves("""d = shape {
-          let c = cone 0.6 0.2 1.0
-          part p = grid rows:2 cols:4 gap:(0.1,0.1)
-            on (conical on c axis:(0,0,1)) of { sphere 0.04 } }""")
+          let c = cone(0.6, 0.2, 1.0)
+          part p = grid(rows:2, cols:4, gap:(0.1,0.1))
+            on (conical(axis:(0,0,1)) on c) of { sphere(0.04) } }""")
         geo_want("cone metric gap rejects at build", False, "no error raised")
     except Exception as ex:
         geo_want("cone metric gap rejects at build", "E-CAP" in str(ex), str(ex))
@@ -5632,7 +5812,12 @@ dock = shape {
             nfail += 1
             fails.append(("STYLE " + name + f" (want opt-in {code})", on.report()))
     # style profiles expand to the right rule sets
-    psrc = "t = shape { part a = arc (0,0,0) 1 0 1   part d = cube (3,3,0.3) }"
+    psrc = """
+t = shape {
+  part a = arc((0, 0, 0), 1, 0, 1)
+  part d = cube((3, 3, 0.3))
+}
+"""
     hc = {d.code for d in check_text(psrc, "house", styles={"house"}).styles}
     ac = {d.code for d in check_text(psrc, "art", styles={"art"}).styles}
     if "S-NAMEDARGS" in hc and "S-BEVEL" not in hc and "S-BEVEL" in ac and "S-NAMEDARGS" not in ac:
@@ -5643,7 +5828,12 @@ dock = shape {
     # S-SQRT glyph-exemption: `√x` parses to a Unary("√") (not a `sqrt` Call), so the
     # style must fire on the `sqrt(x)` call form yet stay silent on the glyph — even
     # with the rule ON. (The reconciled √-as-unary representation; see SAME_SOURCE_EQUIV.md.)
-    ssrc = "t = shape { part a = cyl √2.0 1.0   part b = cyl sqrt(3.0) 1.0 }"
+    ssrc = """
+t = shape {
+  part a = cyl(√2, 1)
+  part b = cyl(sqrt(3), 1)
+}
+"""
     sst = {d.code for d in check_text(ssrc, "sqrt-glyph-exempt", styles={"sqrt"}).styles}
     if "S-SQRT" in sst and sum("S-SQRT" == d.code for d in
                                check_text(ssrc, "sqrt-glyph-exempt", styles={"sqrt"}).styles) == 1:

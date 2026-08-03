@@ -22,7 +22,7 @@ import math
 import bpy
 import mathutils
 
-from aitna.parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
+from aitna.parser_postfreeze import parse
 from aitna import ast as A
 from aitna.bpy import geo as G
 from aitna.bpy import evaluator as E

@@ -18,7 +18,7 @@ SKILL = os.path.dirname(os.path.dirname(HERE))
 if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
-from aitna.parse_any import parse                       # noqa: E402
+from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as Rnd                  # noqa: E402
 
 PASS, FAIL = [], []
@@ -114,127 +114,165 @@ def check(name, src, mode, present=(), absent=(), anim_target=None):
 
 
 # --- z-fight: flush co-facing exposed coincidence fires; buried interface doesn't
-ZF_DECAL = """t = shape {
-  part floor = cube (1, 1, 0.1)
-  part decal = cube (0.4, 0.4, 0.02) |> move (0, 0, 0.04)
-}"""
-ZF_STACK = """t = shape {
-  part floor = cube (1, 1, 0.1)
-  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.15)
-}"""
+ZF_DECAL = """
+t = shape {
+  part floor = cube((1, 1, 0.1))
+  part decal = cube((0.4, 0.4, 0.02)) |> move((0, 0, 0.04))
+}
+"""
+ZF_STACK = """
+t = shape {
+  part floor = cube((1, 1, 0.1))
+  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.15))
+}
+"""
 
 # --- carry: seated-not-carried fires (animated); gimbal gap doesn't
-CARRY_SEATED = """t = shape {
-  part base = cyl 0.3 0.1
-  part flag = cube (0.1, 0.1, 0.3) |> move (0, 0, 0.2)
-  anchor ax = axis (segment (0, 0, -0.1) (0, 0, 0.1))
-  joint spin = hinge base to:ax -> angle: angle in 0..tau = 0
+CARRY_SEATED = """
+t = shape {
+  part base = cyl(0.3, 0.1)
+  part flag = cube((0.1, 0.1, 0.3)) |> move((0, 0, 0.2))
+  anchor ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  joint spin = hinge base to:ax -> angle: angle in 0..tau rest: 0
   animate spin loop
-}"""
+}
+"""
 CARRY_STATIC = CARRY_SEATED.replace("  animate spin loop\n", "")
-CARRY_GIMBAL = """t = shape {
-  part base = cyl 0.3 0.1
-  part dish = cube (0.4, 0.4, 0.05) |> move (0, 0, 0.6)
-  anchor ax = axis (segment (0, 0, -0.1) (0, 0, 0.1))
-  joint spin = hinge base to:ax -> angle: angle in 0..tau = 0
+CARRY_GIMBAL = """
+t = shape {
+  part base = cyl(0.3, 0.1)
+  part dish = cube((0.4, 0.4, 0.05)) |> move((0, 0, 0.6))
+  anchor ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  joint spin = hinge base to:ax -> angle: angle in 0..tau rest: 0
   animate spin loop
-}"""
+}
+"""
 
 # --- hidden: a part fully inside another solid
-HIDDEN = """t = shape {
-  part shell = cube 1
-  part core = sphere 0.2
-}"""
+HIDDEN = """
+t = shape {
+  part shell = cube(1)
+  part core = sphere(0.2)
+}
+"""
 
 # --- empty: a boolean that removes everything (B fully contains A) → 0-vertex part.
 # The good part builds; the annihilated one must be flagged, not silently vanish.
-EMPTY_ANNIH = """t = shape {
-  part solid = cube 1
-  part gone = (cone 0.23 0.07 0.41) ∖ ((prism 7 0.38 0.4) |> scale 1.6)
-}"""
-EMPTY_OK = """t = shape {
-  part solid = cube 1
-  part real = (cone 0.4 0.1 0.6) ∖ (cyl 0.12 1.2)
-}"""
+EMPTY_ANNIH = """
+t = shape {
+  part solid = cube(1)
+  part gone = cone(0.23, 0.07, 0.41) ∖ (prism(7, 0.38, 0.4) |> scale(1.6))
+}
+"""
+EMPTY_OK = """
+t = shape {
+  part solid = cube(1)
+  part real = cone(0.4, 0.1, 0.6) ∖ cyl(0.12, 1.2)
+}
+"""
 
 # --- B-FINISH-EMPTY: a region finish that resolves to zero faces paints nothing
-FINISH_OFFAXIS = """t = shape {
-  let m: Material = material base_color:(0.8,0.2,0.2)
-  part box = cube 1
-  finish (planar on box normal:(1,1,0)) with:m
-}"""
-FINISH_MATCHES = """t = shape {
-  let m: Material = material base_color:(0.8,0.2,0.2)
-  part box = cube 1
-  finish (planar on box normal:(0,0,1)) with:m
-}"""
-FINISH_PROV_CARVED = """t = shape {
-  let m: Material = material base_color:(0.2,0.3,0.9)
-  let peg: Solid = cyl 0.1 2
-  part plate = cube (1, 1, 0.2)
-  finish (faces from peg normal:(0,0,1)) with:m
-}"""
+FINISH_OFFAXIS = """
+t = shape {
+  let m: Material = material(base_color: (0.8, 0.2, 0.2))
+  part box = cube(1)
+  finish (planar(normal: (1, 1, 0)) on box) with:m
+}
+"""
+FINISH_MATCHES = """
+t = shape {
+  let m: Material = material(base_color: (0.8, 0.2, 0.2))
+  part box = cube(1)
+  finish (planar(normal: (0, 0, 1)) on box) with:m
+}
+"""
+FINISH_PROV_CARVED = """
+t = shape {
+  let m: Material = material(base_color: (0.2, 0.3, 0.9))
+  let peg: Solid = cyl(0.1, 2)
+  part plate = cube((1, 1, 0.2))
+  finish (faces from peg(normal: (0, 0, 1))) with:m
+}
+"""
 # --- B-FINISH-AMBIGUOUS: `planar` (names ONE face) catching two disjoint coplanar
 # faces — two side-by-side tabs share the +Z normal + top plane, so the selector paints
 # both. The cardinality rule flags it (narrow with provenance / a specific selector).
-FINISH_AMBIG = """t = shape {
-  let m: Material = material base_color:(0.8,0.2,0.2)
-  part twins = (cube 0.3 |> move (-0.5,0,0)) ∪ (cube 0.3 |> move (0.5,0,0))
-  finish (planar on twins normal:(0,0,1)) with:m
-}"""
+FINISH_AMBIG = """
+t = shape {
+  let m: Material = material(base_color: (0.8, 0.2, 0.2))
+  part twins = (cube(0.3) |> move((-0.5, 0, 0))) ∪ (cube(0.3) |> move((0.5, 0, 0)))
+  finish (planar(normal: (0, 0, 1)) on twins) with:m
+}
+"""
 # --- attach-seated finish: a face-region finish on an ATTACHED part must land on the
 # SEATED faces. `plug`'s top cap is charted in plug's OWN (un-seated) frame, so the
 # attach seat must be composed into the finish plane or the plane-membership match
 # misses (regression: `finish (planar on <attached part> …)` painted nothing).
-FINISH_ATTACHED = """t = shape {
-  let m: Material = material base_color:(0.2,0.9,0.3)
-  part base = disc 0.5 |> extrude 0.2
-  part plug = disc 0.15 |> extrude 0.4
-  surface base_top = planar on base normal:(0,0,1)
+FINISH_ATTACHED = """
+t = shape {
+  let m: Material = material(base_color: (0.2, 0.9, 0.3))
+  part base = disc(0.5) |> extrude(0.2)
+  part plug = disc(0.15) |> extrude(0.4)
+  surface base_top = planar(normal: (0, 0, 1)) on base
   attach plug to:(base_top @ center)
-  finish (planar on plug normal:(0,0,1)) with:m
-}"""
+  finish (planar(normal: (0, 0, 1)) on plug) with:m
+}
+"""
 
 # --- connected_pieces: geometric contiguity across realized parts (attach/move/mirror)
-PIECE_FLOAT = """t = shape {
-  part plate = cube (1,1,0.1)
-  part block = cube 0.3 |> move (0,0,0.6)
-}"""                                          # block hovers with a gap → 2 pieces
-PIECE_TOUCH = """t = shape {
-  part plate = cube (1,1,0.1)
-  part block = cube 0.3 |> move (0,0,0.2)
-}"""                                          # block rests on the plate → 1 piece
-PIECE_SEATED = """t = shape {
-  part plate = cube (1,1,0.1)
-  part post = disc 0.15 |> extrude 0.5
-  attach post to:((planar on plate normal:(0,0,1)) @ center)
-}"""                                          # post's rim rests on the plate's FACE interior → 1 piece
-PIECE_MIRROR = """t = shape {
-  part legs = mirror axis:x of { cyl 0.05 0.6 |> move (0.4,0,0) }
-}"""                                          # ONE part, two non-touching copies → 2 pieces
+PIECE_FLOAT = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part block = cube(0.3) |> move((0, 0, 0.6))
+}
+"""                                          # block hovers with a gap → 2 pieces
+PIECE_TOUCH = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part block = cube(0.3) |> move((0, 0, 0.2))
+}
+"""                                          # block rests on the plate → 1 piece
+PIECE_SEATED = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part post = disc(0.15) |> extrude(0.5)
+  attach post to:((planar(normal: (0, 0, 1)) on plate) @ center)
+}
+"""                                          # post's rim rests on the plate's FACE interior → 1 piece
+PIECE_MIRROR = """
+t = shape {
+  part legs = mirror(axis: x) of { cyl(0.05, 0.6) |> move((0.4, 0, 0)) }
+}
+"""                                          # ONE part, two non-touching copies → 2 pieces
 
 # --- AF-2: the stamping family registers its relation edge (grid … on S bound as a
 # part touches its host and must NOT read as B-LOOSE/B-FLOAT).
-LOOSE_STAMPED_BANK = """t = shape {
-  part frame = cube (1, 1, 0.1)
-  part bolts = grid rows:1 cols:2 gap:0.3 on (planar on frame normal:(0,0,1)) of { cyl 0.05 0.1 }
-}"""                                          # bolts mount on frame's top face → touching, host resolved
+LOOSE_STAMPED_BANK = """
+t = shape {
+  part frame = cube((1, 1, 0.1))
+  part bolts = grid(rows: 1, cols: 2, gap: 0.3) on (planar(normal: (0, 0, 1)) on frame) of { cyl(0.05, 0.1) }
+}
+"""                                          # bolts mount on frame's top face → touching, host resolved
 
 # --- AF-2: a `let`-hosted attach — the target traces through an opaque wrapper
 # (here `hull`, which `_attach_host_parts` does not walk) to the part the geometry
 # lives in. `_attach_hidden_host_parts` resolves it; the lint must now count it.
-LOOSE_LET_HOSTED_ATTACH = """t = shape {
-  part frame = cube (1, 1, 0.1)
-  let deck = hull frame
-  part cap = cyl 0.15 0.05
-  attach cap to:((planar on deck normal:(0,0,1)) @ center)
-}"""                                          # cap seats on deck's (= frame's) top face → touching
+LOOSE_LET_HOSTED_ATTACH = """
+t = shape {
+  part frame = cube((1, 1, 0.1))
+  let deck = hull(frame)
+  part cap = cyl(0.15, 0.05)
+  attach cap to:((planar(normal: (0, 0, 1)) on deck) @ center)
+}
+"""                                          # cap seats on deck's (= frame's) top face → touching
 
 # --- suppression: ignore the z-fight on one of its parts' lines
-ZF_SUPPRESSED = """t = shape {
-  part floor = cube (1, 1, 0.1)
-  part decal = cube (0.4, 0.4, 0.02) |> move (0, 0, 0.04)  -- aitna-ignore: B-ZFIGHT
-}"""
+ZF_SUPPRESSED = """
+t = shape {
+  part floor = cube((1, 1, 0.1))
+  part decal = cube((0.4, 0.4, 0.02)) |> move((0, 0, 0.04))  # aitna-ignore: B-ZFIGHT
+}
+"""
 
 # --- seam (B-SEAM, intensive): a small block hand-moved to hover a tiny gap above a
 # plate's top face, no attach — the "should have attached" footgun. Plate top at
@@ -247,64 +285,80 @@ SEAT_APPROX_UNTIERED = """t = shape {
   let ribbon: Surface = sweep(segment((-0.1,0,0),(0.1,0,0))) along (arc((0,0,0), radius:0.6, a0:0, a1:3.0))
   attach pad to:ribbon at:(0.3, 0.5) by:(planar(normal:(0,0,-1)) on pad)
 }"""
-SEAM_GAP = """t = shape {
-  part plate = cube (1.0, 1.0, 0.1)
-  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.16)
-}"""
+SEAM_GAP = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.16))
+}
+"""
 # properly ATTACHED (related pair excluded) → no seam
-SEAM_ATTACHED = """t = shape {
-  part plate = cube (1.0, 1.0, 0.1)
-  part block = cube (0.3, 0.3, 0.2)
-  attach block to:(planar on plate normal:(0,0,1) @ (0.5, 0.5))
-}"""
+SEAM_ATTACHED = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part block = cube((0.3, 0.3, 0.2))
+  attach block to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
+}
+"""
 # a deliberately floating prop (wide gap) → not a missed seat
 SEAM_FLOATING = SEAM_GAP.replace("(0, 0, 0.16)", "(0, 0, 0.6)")
 # two comparable side-by-side runs a hair apart → coincidental adjacency, not a seat
-SEAM_PARALLEL = """t = shape {
-  part rail_a = box (-0.5, -0.02, 0) (0.5, 0.02, 0.04)
-  part rail_b = box (-0.5,  0.03, 0) (0.5, 0.07, 0.04)
-}"""
+SEAM_PARALLEL = """
+t = shape {
+  part rail_a = box((-0.5, -0.02, 0), (0.5, 0.02, 0.04))
+  part rail_b = box((-0.5, 0.03, 0), (0.5, 0.07, 0.04))
+}
+"""
 # suppression on the seated part's line
-SEAM_SUPPRESSED = """t = shape {
-  part plate = cube (1.0, 1.0, 0.1)
-  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.16)  -- aitna-ignore: B-SEAM
-}"""
+SEAM_SUPPRESSED = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.16))  # aitna-ignore: B-SEAM
+}
+"""
 # SCALE INVARIANCE: SEAM_GAP at a ×1000 grid — same PROPORTIONS (gap = 1% of the
 # face). The band is relative to face size at BOTH ends, so it must fire exactly
 # like the fractional-grid version (a large unitless coordinate grid reads the same).
-SEAM_LARGE_GRID = """t = shape {
-  part plate = cube (1000, 1000, 100)
-  part block = cube (300, 300, 200) |> move (0, 0, 160)
-}"""
+SEAM_LARGE_GRID = """
+t = shape {
+  part plate = cube((1000, 1000, 100))
+  part block = cube((300, 300, 200)) |> move((0, 0, 160))
+}
+"""
 # a flush pair on the SAME large grid: a 0.05 gap is 0.017% of the 300-unit face —
 # effectively touching, below the relative floor → NOT a seam (the absolute-floor
 # bug would have false-fired here).
-SEAM_LARGE_TOUCH = """t = shape {
-  part plate = cube (1000, 1000, 100)
-  part block = cube (300, 300, 200) |> move (0, 0, 150.05)
-}"""
+SEAM_LARGE_TOUCH = """
+t = shape {
+  part plate = cube((1000, 1000, 100))
+  part block = cube((300, 300, 200)) |> move((0, 0, 150.05))
+}
+"""
 # a wider (but still hand-slop) gap: 0.018 = 6% of the 0.3 face — inside the 6.5%
 # band, so it fires. Pins the band raised from 5% → 6.5% (corpus-calibrated to
 # recover structural seats like a base ring on a plinth / a dish on a bus).
-SEAM_WIDER = """t = shape {
-  part plate = cube (1.0, 1.0, 0.1)
-  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.168)
-}"""
+SEAM_WIDER = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.168))
+}
+"""
 
 
 # --- chain composition: a child joint rides its parent (the whole reason for
 # `on`/nesting). shoulder→upper, elbow→fore mounted `on shoulder`.
-CHAIN = """t = shape {
-  part base  = cyl 0.3 0.1
-  part upper = box (-0.05, -0.05, 0) (0.05, 0.05, 0.6) |> move (0, 0, 0.1)
-  part fore  = box (-0.04, -0.04, 0) (0.04, 0.04, 0.5) |> move (0, 0, 0.7)
-  anchor sax = axis (segment (0, -0.1, 0.1) (0, 0.1, 0.1))
-  anchor eax = axis (segment (0, -0.06, 0.7) (0, 0.06, 0.7))
-  joint shoulder = hinge upper to:sax -> a: angle in -1.6..1.6 = 0
-  joint elbow    = hinge fore on shoulder to:eax -> b: angle in -1.6..1.6 = 0
+CHAIN = """
+t = shape {
+  part base = cyl(0.3, 0.1)
+  part upper = box((-0.05, -0.05, 0), (0.05, 0.05, 0.6)) |> move((0, 0, 0.1))
+  part fore = box((-0.04, -0.04, 0), (0.04, 0.04, 0.5)) |> move((0, 0, 0.7))
+  anchor sax = axis(segment((0, -0.1, 0.1), (0, 0.1, 0.1)))
+  anchor eax = axis(segment((0, -0.06, 0.7), (0, 0.06, 0.7)))
+  joint shoulder = hinge upper to:sax -> a: angle in -1.6..1.6 rest: 0
+  joint elbow = hinge fore on shoulder to:eax -> b: angle in -1.6..1.6 rest: 0
   animate shoulder pingpong
   animate elbow pingpong
-}"""
+}
+"""
 
 
 def _world_center(name):
@@ -359,7 +413,7 @@ def _best_frame(part, nframes):
 
 def test_chain_composition():
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(CHAIN)
@@ -388,21 +442,23 @@ def test_chain_composition():
 
 
 # --- coupled DOF: ONE driver param feeds two joints; both move in lockstep.
-GRIPPER = """t = shape {
+GRIPPER = """
+t = shape {
   param grip: length in 0..0.12 = 0
-  part claw_l = box (-0.03,-0.03,0) (0.03,0.03,0.22) |> move (-0.12,0,0.08)
-  part claw_r = box (-0.03,-0.03,0) (0.03,0.03,0.22) |> move ( 0.12,0,0.08)
-  anchor rl = axis (segment (-0.12,0,0.12) ( 0.12,0,0.12))
-  anchor rr = axis (segment ( 0.12,0,0.12) (-0.12,0,0.12))
+  part claw_l = box((-0.03, -0.03, 0), (0.03, 0.03, 0.22)) |> move((-0.12, 0, 0.08))
+  part claw_r = box((-0.03, -0.03, 0), (0.03, 0.03, 0.22)) |> move((0.12, 0, 0.08))
+  anchor rl = axis(segment((-0.12, 0, 0.12), (0.12, 0, 0.12)))
+  anchor rr = axis(segment((0.12, 0, 0.12), (-0.12, 0, 0.12)))
   joint slide_l = slide claw_l to:rl -> s = grip
   joint slide_r = slide claw_r to:rr -> s = grip
   animate grip over 0..0.1 pingpong
-}"""
+}
+"""
 
 
 def test_coupled_composition():
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(GRIPPER)
@@ -432,19 +488,22 @@ def test_coupled_composition():
 def test_subshape_value_build():
     try:
         Rnd.clear_scene()
-        nodes = parse("""pod = shape {
-          param tilt: angle in -1..1 = 0.2
-          part body = cube 0.2
-          part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
-          anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
-          joint bend = hinge dish to:ax -> a = tilt
-        }
-        tower = shape {
-          param scan: angle in -1..1 = 0.35
-          part mast = cube 0.4
-          part lower = pod |> move (0.3,0,0.2)
-          part upper = pod(tilt: scan) |> move (0.3,0,0.7)
-        }""")
+        nodes = parse("""
+pod = shape {
+  param tilt: angle in -1..1 = 0.2
+  part body = cube(0.2)
+  part dish = box((-0.04, -0.02, 0), (0.04, 0.02, 0.1))
+  anchor ax = axis(segment((-0.05, 0, 0), (0.05, 0, 0)))
+  joint bend = hinge dish to:ax -> a = tilt
+}
+
+tower = shape {
+  param scan: angle in -1..1 = 0.35
+  part mast = cube(0.4)
+  part lower = pod |> move((0.3, 0, 0.2))
+  part upper = pod(tilt: scan) |> move((0.3, 0, 0.7))
+}
+""")
         Rnd.MAIN_SHAPE = "tower"
         Rnd.PROGRAM = nodes
         Rnd.BASE_DIR = None
@@ -465,19 +524,22 @@ def test_subshape_value_build():
 def test_geo_review_keeps_subshape_scope():
     try:
         Rnd.clear_scene()
-        src = """pod = shape {
-          param tilt: angle in -1..1 = 0.2
-          part body = cube 0.2
-          part dish = box (-0.04,-0.02,0.0) (0.04,0.02,0.1)
-          anchor ax = axis (segment (-0.05,0,0.0) (0.05,0,0.0))
-          joint bend = hinge dish to:ax -> a = tilt
-        }
-        tower = shape {
-          param scan: angle in -1..1 = 0.35
-          part mast = cube 0.4
-          part lower = pod |> move (0.3,0,0.2)
-          part upper = pod(tilt: scan) |> move (0.3,0,0.7)
-        }"""
+        src = """
+pod = shape {
+  param tilt: angle in -1..1 = 0.2
+  part body = cube(0.2)
+  part dish = box((-0.04, -0.02, 0), (0.04, 0.02, 0.1))
+  anchor ax = axis(segment((-0.05, 0, 0), (0.05, 0, 0)))
+  joint bend = hinge dish to:ax -> a = tilt
+}
+
+tower = shape {
+  param scan: angle in -1..1 = 0.35
+  part mast = cube(0.4)
+  part lower = pod |> move((0.3, 0, 0.2))
+  part upper = pod(tilt: scan) |> move((0.3, 0, 0.7))
+}
+"""
         nodes = parse(src)
         sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef" and n.name == "tower")
         Rnd.MAIN_SHAPE = "tower"
@@ -497,12 +559,11 @@ def test_geo_review_keeps_subshape_scope():
 
 
 def test_polygon_realizes():
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene()
         # an L-shaped (non-convex, 6-point) polygon extruded to a solid
-        src = ("t = shape { part p = polygon "
-               "[(0,0),(0.6,0),(0.6,0.2),(0.2,0.2),(0.2,0.6),(0,0.6)] |> extrude 0.1 }")
+        src = ('t = shape {\n  part p = polygon([(0, 0), (0.6, 0), (0.6, 0.2), (0.2, 0.2), (0.2, 0.6), (0, 0.6)]) |> extrude(0.1)\n}')
         objs, _ = Rnd.build(_parse(src), {})
         o = next((x for x in objs if x.name == "p"), None)
         if o is None or len(o.data.polygons) == 0 or len(o.data.vertices) < 12:
@@ -521,8 +582,8 @@ def _neck(o):
     return (max(zs) - min(zs)) if zs else 0.0
 
 def test_smoothmin_bulges():
-    from aitna.parse_any import parse as _parse
-    SPH = "sphere 0.5 |> move ({0}0.35,0,0)"
+    from aitna.parser_postfreeze import parse as _parse
+    SPH = "sphere(0.5) |> move(({0}0.35,0,0))"
     try:
         Rnd.clear_scene()
         u = Rnd.build(_parse(f"t = shape {{ part p = ({SPH.format('-')}) ∪ ({SPH.format('')}) }}"), {})[0][0]
@@ -542,9 +603,9 @@ def test_smoothmin_bulges():
 def test_weld_coplanarity():
     # coplanar planar surfaces weld fine; non-coplanar ones are rejected at build
     # (the type says Planar but can't verify it — realize must enforce).
-    from aitna.parse_any import parse as _parse
-    COP = "t = shape { part p = weld [quad 1 1, disc 0.3 |> move (0.2,0,0)] }"
-    NON = "t = shape { part p = weld [quad 1 1, disc 0.3 |> rotx 0.8 |> move (0,0,0.3)] }"
+    from aitna.parser_postfreeze import parse as _parse
+    COP = 't = shape {\n  part p = weld([quad(1, 1), disc(0.3) |> move((0.2, 0, 0))])\n}'
+    NON = 't = shape {\n  part p = weld([quad(1, 1), disc(0.3) |> rotx(0.8) |> move((0, 0, 0.3))])\n}'
     try:
         Rnd.clear_scene()
         co = Rnd.build(_parse(COP), {})[0]
@@ -562,15 +623,17 @@ def test_weld_coplanarity():
 
 
 # --- sweep: a non-angle animated channel must honour its declared domain
-SWEEP_DIST = """t = shape {
-  param h: distance in 0.0..0.5 = 0.0
+SWEEP_DIST = """
+t = shape {
+  param h: distance in 0..0.5 = 0
   animate h loop
-  part body = box (-0.1, -0.1, 0) (0.1, 0.1, 0.1) |> move (0, 0, h)
-}"""
+  part body = box((-0.1, -0.1, 0), (0.1, 0.1, 0.1)) |> move((0, 0, h))
+}
+"""
 
 
 def test_sweep_respects_distance_domain():
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import evaluator as _E
     try:
         sd = next(n for n in _parse(SWEEP_DIST) if n.__class__.__name__ == "ShapeDef")
@@ -592,23 +655,25 @@ def test_sweep_respects_distance_domain():
 INSTANCED = """
 leg = shape {
   param phase: angle in 0..tau = 0
-  part limb = box (-0.04,-0.04,0) (0.04,0.04,0.5) |> move (0,0.1,0)
-  anchor lift_ax  = axis (segment (-0.06,0,0) (0.06,0,0))
-  anchor swing_ax = axis (segment (0,0,-0.06) (0,0,0.06))
-  joint hip_lift  = hinge limb to:lift_ax              -> e = 0.6 * max(0, sin(phase))
+  part limb = box((-0.04, -0.04, 0), (0.04, 0.04, 0.5)) |> move((0, 0.1, 0))
+  anchor lift_ax = axis(segment((-0.06, 0, 0), (0.06, 0, 0)))
+  anchor swing_ax = axis(segment((0, 0, -0.06), (0, 0, 0.06)))
+  joint hip_lift = hinge limb to:lift_ax -> e = 0.6 * max(0, sin(phase))
   joint hip_swing = hinge limb on hip_lift to:swing_ax -> s = 0.4 * cos(phase)
 }
+
 strider = shape {
   param phase: angle in 0..tau = 0
   animate phase loop
-  part hub  = cyl 0.3 0.12
-  part legs = place (ring count:4 radius:0.4) of { leg(phase: phase) }
-}"""
+  part hub = cyl(0.3, 0.12)
+  part legs = place(ring(count: 4, radius: 0.4)) of { leg(phase: phase) }
+}
+"""
 
 
 def test_instanced_rig_animates():
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import evaluator as _E
     try:
         Rnd.clear_scene()
@@ -689,7 +754,7 @@ def test_rest_pose_dof_baked():
     # radar's `elevate` (el default 0.35) rest-rotates its empty, so a still shows
     # the dish tilted (parity with how a geometry param's value shapes the mesh).
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene()
         path = os.path.join(SKILL, "aitna", "eval", "programs", "lib", "radar.aitna")
@@ -716,10 +781,10 @@ def test_rest_pose_dof_baked():
 # coincident at rest and must still fire.
 TRAVEL_PHASED = """t = shape {{
   param drive: ratio in 0..1 = 0
-  let rail: Path = arc (0, 0, 0.09) 0.4 pi (pi/2)
-  part bed = sweep (disc 0.03) along (arc (0, 0, 0.05) 0.4 pi (pi/2))
-  part crate_a = cube (0.06, 0.06, 0.06) |> move (0, 0, 0.09)
-  part crate_b = cube (0.06, 0.06, 0.06) |> move (0, 0, 0.09)
+  let rail: Path = arc((0, 0, 0.09), 0.4, pi, pi/2)
+  part bed = sweep(disc(0.03)) along (arc((0, 0, 0.05), 0.4, pi, pi/2))
+  part crate_a = cube((0.06, 0.06, 0.06)) |> move((0, 0, 0.09))
+  part crate_b = cube((0.06, 0.06, 0.06)) |> move((0, 0, 0.09))
   joint ride_a = travel crate_a to:rail -> t = drive
   joint ride_b = travel crate_b to:rail -> t = drive + {phase}
 }}"""
@@ -741,42 +806,50 @@ def test_rest_pose_analysis():
 # (continuous depth≈0 contact) must also stay silent.
 CLASH_SWING = """t = shape {{
   param swing: angle in 0..{hi} = 0
-  let hip: Frame = pivot (0, 0, 0.3) about:(0, 0, 1)
-  part post = cube (0.1, 0.1, 0.6) |> move (0, 0.4, 0.3)
-  part arm  = cube (0.7, 0.06, 0.06) |> move (0.35, 0, 0.3)
+  let hip: Frame = pivot((0, 0, 0.3), about:(0, 0, 1))
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm  = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
   joint sweep = hinge arm to:hip.normal -> a = swing
   animate swing loop
 }}"""
-CLASH_SLIDER = """t = shape {
+CLASH_SLIDER = """
+t = shape {
   param run: ratio in 0..1 = 0
-  part rail = cube (1.2, 0.14, 0.1)  |> move (0, 0, 0.05)
-  part car  = cube (0.16, 0.14, 0.08) |> move (-0.5, 0, 0.14)
-  joint ride = slide car to:(segment (-0.5, 0, 0.14) (0.5, 0, 0.14)) -> s = run
+  part rail = cube((1.2, 0.14, 0.1)) |> move((0, 0, 0.05))
+  part car = cube((0.16, 0.14, 0.08)) |> move((-0.5, 0, 0.14))
+  joint ride = slide car to:segment((-0.5, 0, 0.14), (0.5, 0, 0.14)) -> s = run
   animate run loop
-}"""
+}
+"""
 # a pin that LIVES inside its knuckle and spins there: rest interpenetration is
 # by design (the static overlap metric's concern) — motion that merely keeps it
 # must not fire
-CLASH_PIN = """t = shape {
+CLASH_PIN = """
+t = shape {
   param turn: angle in 0..tau = 0
-  let axle: Frame = pivot (0, 0, 0.1) about:(0, 0, 1)
-  part knuckle = cube (0.2, 0.2, 0.2) |> move (0, 0, 0.1)
-  part pin = cyl 0.05 0.3 |> move (0, 0, 0.05)
+  let axle: Frame = pivot((0, 0, 0.1), about: (0, 0, 1))
+  part knuckle = cube((0.2, 0.2, 0.2)) |> move((0, 0, 0.1))
+  part pin = cyl(0.05, 0.3) |> move((0, 0, 0.05))
   joint spin = hinge pin to:axle.normal -> a = turn
   animate turn loop
-}"""
+}
+"""
 
 
 # --- B-OVERLAP means PENETRATION, never contact: a flush stack (the attach-seat
 # geometry) must stay silent; a block half-buried in the floor must be named.
-OV_FLUSH = """t = shape {
-  part floor = cube (1, 1, 0.1)
-  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.15)
-}"""
-OV_BURIED = """t = shape {
-  part floor = cube (1, 1, 0.1)
-  part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.05)
-}"""
+OV_FLUSH = """
+t = shape {
+  part floor = cube((1, 1, 0.1))
+  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.15))
+}
+"""
+OV_BURIED = """
+t = shape {
+  part floor = cube((1, 1, 0.1))
+  part block = cube((0.3, 0.3, 0.2)) |> move((0, 0, 0.05))
+}
+"""
 
 
 def test_overlap_semantics():
@@ -801,13 +874,15 @@ def test_motion_clash():
 # the DECLARED animation only sweeps a safe subrange. A game asset is judged
 # by what it ships (animation tier: silent); a physical object is judged by
 # every pose a hand can reach (mechanism tier: fires).
-CLASH_LADDER = """t = shape {
-  let hip: Frame = pivot (0, 0, 0.3) about:(0, 0, 1)
-  part post = cube (0.1, 0.1, 0.6) |> move (0, 0.4, 0.3)
-  part arm  = cube (0.7, 0.06, 0.06) |> move (0.35, 0, 0.3)
-  joint sweep = hinge arm to:hip.normal -> a: angle in 0..pi = 0
+CLASH_LADDER = """
+t = shape {
+  let hip: Frame = pivot((0, 0, 0.3), about: (0, 0, 1))
+  part post = cube((0.1, 0.1, 0.6)) |> move((0, 0.4, 0.3))
+  part arm = cube((0.7, 0.06, 0.06)) |> move((0.35, 0, 0.3))
+  joint sweep = hinge arm to:hip.normal -> a: angle in 0..pi rest: 0
   animate a over 0..0.6 pingpong
-}"""
+}
+"""
 
 
 def test_mechanism_tier():
@@ -823,21 +898,23 @@ def test_mechanism_tier():
 # back to animating a geometry param because the stamp didn't exist.)
 IDLE_INST = """
 rotor_head = shape {
-  part face_plate = disc 0.1 |> thicken 0.01 |> move (0, 0, 0.2)
-  part needle = box (0, -0.005, 0.19) (0.08, 0.005, 0.21)
-  anchor spin_ax = axis (segment (0, 0, 0.15) (0, 0, 0.25))
-  joint whirl = spin needle to:spin_ax
+  part face_plate = disc(0.1) |> thicken(0.01) |> move((0, 0, 0.2))
+  part needle = box((0, -0.005, 0.19), (0.08, 0.005, 0.21))
+  anchor spin_ax = axis(segment((0, 0, 0.15), (0, 0, 0.25)))
+  joint whirl = hinge needle to:spin_ax -> whirl: angle in 0..tau
+  animate whirl loop
 }
+
 gauge_post = shape {
-  part post = cyl 0.02 0.3 |> move (0, 0, 0.15)
-  part head = rotor_head() |> move (0, 0, 0.2)
+  part post = cyl(0.02, 0.3) |> move((0, 0, 0.15))
+  part head = rotor_head() |> move((0, 0, 0.2))
 }
 """
 
 
 def test_instanced_idle_channel():
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(IDLE_INST)
@@ -873,21 +950,23 @@ def test_instanced_idle_channel():
 TENTACLE = """
 segment = shape {
   param bend: angle in -1..1 = 0
-  let pf: Frame = pivot (0,0,0) about:(1,0,0)
-  part link = cyl 0.08 0.5 |> move (0,0,0.25)
+  let pf: Frame = pivot((0, 0, 0), about: (1, 0, 0))
+  part link = cyl(0.08, 0.5) |> move((0, 0, 0.25))
   joint flex = hinge link to:pf.normal -> a = bend
 }
+
 tentacle = shape {
   param phase: angle in 0..tau = 0
-  fn gait(p: angle): angle = sin p * 0.5
+  fn gait(p: angle): angle = sin(p) * 0.5
   animate phase loop
-  part arm = chain count:5 of { i: index -> segment(bend: gait(phase - i*0.6)) }
-}"""
+  part arm = chain(count: 5) of { i: index -> segment(bend: gait(phase - i * 0.6)) }
+}
+"""
 
 
 def test_chain_tentacle_curls():
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import evaluator as _E
     try:
         Rnd.clear_scene()
@@ -933,17 +1012,18 @@ def test_chain_tentacle_curls():
 LTRACK = """
 rig = shape {
   param u: ratio in 0..1 = 0
-  let track: Path = polyline [(0,0,0),(1,0,0),(1,1,0)]
-  part cart = box (-0.08,-0.08,0) (0.08,0.08,0.08)
+  let track: Path = polyline([(0, 0, 0), (1, 0, 0), (1, 1, 0)])
+  part cart = box((-0.08, -0.08, 0), (0.08, 0.08, 0.08))
   joint run = travel cart to:track -> t = u
   animate u loop
-}"""
+}
+"""
 
 
 def test_travel_follows_curve():
     import bpy
     from mathutils import Vector
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(LTRACK)
@@ -982,20 +1062,22 @@ def test_travel_follows_curve():
 PULLEY = """
 link = shape {
   param u: ratio in 0..1 = 0
-  let loop: Path = polyline [(0,0,0.6),(0.5,0,0.6),(0.5,0,-0.6),(0,0,-0.6),(0,0,0.6)]
-  part body = box (-0.05,-0.05,-0.05) (0.05,0.05,0.05)
+  let loop: Path = polyline([(0, 0, 0.6), (0.5, 0, 0.6), (0.5, 0, -0.6), (0, 0, -0.6), (0, 0, 0.6)])
+  part body = box((-0.05, -0.05, -0.05), (0.05, 0.05, 0.05))
   joint ride = travel body to:loop -> t = u
 }
+
 chain_loop = shape {
   param phase: ratio in 0..1 = 0
-  part links = map count:8 of { i: index -> link(u: phase + i/8) }
+  part links = map(count: 8) of { i: index -> link(u: phase + i / 8) }
   animate phase loop
-}"""
+}
+"""
 
 
 def test_chain_circulates():
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import evaluator as _E
     try:
         Rnd.clear_scene()
@@ -1031,16 +1113,16 @@ def test_sweep_arbitrary_profile():
     # polygon → that polygon's section, an annulus → a hollow pipe (the hole rides
     # through). The profile's vert count drives the section, so a disc tube has many
     # more cross-section verts than a quad bar, and an annulus has TWO boundary loops.
-    from aitna.parse_any import parse as _parse
-    RAIL = "polyline [(0,0,0),(0.5,0,0),(1,0,0.3)]"
+    from aitna.parser_postfreeze import parse as _parse
+    RAIL = "polyline([(0,0,0),(0.5,0,0),(1,0,0.3)])"
     try:
         def sweep_counts(prof):
             Rnd.clear_scene()
-            o = Rnd.build(_parse(f"t = shape {{ part h = sweep ({prof}) along ({RAIL}) }}"), {})[0][0]
+            o = Rnd.build(_parse(f"t = shape {{ part h = sweep({prof}) along ({RAIL}) }}"), {})[0][0]
             return len(o.data.vertices), len(o.data.polygons)   # read NOW (next clear frees it)
-        quad_v, _ = sweep_counts("quad 0.1 0.1")
-        disc_v, disc_f = sweep_counts("disc 0.1")
-        _, ann_f = sweep_counts("annulus 0.05 0.1")
+        quad_v, _ = sweep_counts("quad(0.1, 0.1)")
+        disc_v, disc_f = sweep_counts("disc(0.1)")
+        _, ann_f = sweep_counts("annulus(0.05, 0.1)")
         round_ok = disc_v > quad_v * 3                  # round section, not a square
         hollow_ok = ann_f > disc_f                      # annulus pipe is hollow (2 walls)
         if round_ok and hollow_ok:
@@ -1059,7 +1141,7 @@ def test_sweep_open_profile_ribbon():
     # lofts to a watertight TUBE (no boundary). Before this, realize(Path)→None sent
     # every Path profile to the square fallback, ignoring the profile entirely.
     import bmesh
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def boundary_edges(o):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -1072,20 +1154,19 @@ def test_sweep_open_profile_ribbon():
     try:
         Rnd.clear_scene()
         rib = Rnd.build(_parse(
-            "t = shape { part b = sweep (polyline [(-0.5,0,0),(0.5,0.2,0)]) "
-            "along (polyline [(0,0,0),(0,0,1.0)]) }"), {})[0][0]
+            't = shape {\n  part b = sweep(polyline([(-0.5, 0, 0), (0.5, 0.2, 0)])) along polyline([(0, 0, 0), (0, 0, 1)])\n}'), {})[0][0]
         rb, rf, rspan = boundary_edges(rib)
         Rnd.clear_scene()
         # a CLOSED-outline Path profile (circle) sweeps to a tube SHELL — open (no caps),
         # by SORT not closedness.
         shell = Rnd.build(_parse(
-            "t = shape { part t = sweep (circle 0.1) along (polyline [(0,0,0),(0,0,0.5)]) }"
+            't = shape {\n  part t = sweep(circle(0.1)) along polyline([(0, 0, 0), (0, 0, 0.5)])\n}'
         ), {})[0][0]
         sb, sf, _ = boundary_edges(shell)
         Rnd.clear_scene()
         # the FILLED sibling (disc) sweeps to a watertight Solid tube (capped).
         solid = Rnd.build(_parse(
-            "t = shape { part t = sweep (disc 0.1) along (polyline [(0,0,0),(0,0,0.5)]) }"
+            't = shape {\n  part t = sweep(disc(0.1)) along polyline([(0, 0, 0), (0, 0, 0.5)])\n}'
         ), {})[0][0]
         db, df, _ = boundary_edges(solid)
         # ribbon: an open strip (every edge a boundary on a single quad row), the
@@ -1107,7 +1188,7 @@ def test_extrude_linear_sweep():
     # (outline) → a Surface WALL — a closed outline (circle) is a tube SHELL (open, no
     # caps); a Surface (disc) → a Solid. Want a solid cylinder? extrude the filled disc.
     import bmesh
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def topo(src):
         Rnd.clear_scene()
@@ -1117,16 +1198,15 @@ def test_extrude_linear_sweep():
         bm.free()
         return len(o.data.vertices), len(o.data.polygons), open_e
     try:
-        cv, cf, co = topo("t = shape { part p = circle 0.4 |> extrude 1.0 }")
-        dv, df, do = topo("t = shape { part p = disc 0.4 |> extrude 1.0 }")
+        cv, cf, co = topo('t = shape {\n  part p = circle(0.4) |> extrude(1)\n}')
+        dv, df, do = topo('t = shape {\n  part p = disc(0.4) |> extrude(1)\n}')
         # circle → an OPEN tube shell (boundary edges at both rims, no caps);
         # disc → a watertight SOLID (no boundary edges).
         if co > 0 and do == 0 and cf > 0:
             PASS.append("extrude: circle→tube shell (open), disc→solid — sort, not closedness")
         else:
             FAIL.append(f"extrude circle-shell vs disc-solid: circle={cv,cf,co} disc={dv,df,do}")
-        wv, wf, wo = topo("t = shape { part p = polyline "
-                          "[(0,0,0),(0.5,0,0),(0.5,0.5,0)] |> extrude 0.6 }")
+        wv, wf, wo = topo('t = shape {\n  part p = polyline([(0, 0, 0), (0.5, 0, 0), (0.5, 0.5, 0)]) |> extrude(0.6)\n}')
         # 3 points → 2 quad rows of wall, every edge on a single face (open shell)
         if wf == 2 and wo > 0:
             PASS.append("extrude: open path → ruled wall surface (open, no caps)")
@@ -1141,12 +1221,14 @@ def test_sweep_along_segment():
     # (segment …)` must build a straight tube (the checker types segment as a Path; eval
     # used to reject it as a rail — a checker↔eval drift). Also `@ t` samples the segment.
     import math as _m
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "segsweep"
-        objs, _ = Rnd.build(_parse("""segsweep = shape {
-          part tube = sweep (disc 0.08) along (segment (0,0,0) (0,0,1.0))
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+segsweep = shape {
+  part tube = sweep(disc(0.08)) along segment((0, 0, 0), (0, 0, 1))
+}
+"""), {})
         tube = next(o for o in objs if o.name == "tube")
         zs = [v.co.z for v in tube.data.vertices]
         rr = [_m.hypot(v.co.x, v.co.y) for v in tube.data.vertices]
@@ -1242,7 +1324,7 @@ def test_sweep_no_self_intersection():
     # We sweep a disc 0.1 around a 90° corner of radius ~0.12 (≈ the profile radius)
     # and assert the result has NO self-intersecting face pairs.
     import bmesh, mathutils
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def self_intersections(o):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -1263,9 +1345,9 @@ def test_sweep_no_self_intersection():
         import math as _m
         cx = ["(%.3f,%.3f,0)" % (0.05 * _m.cos(a), 0.05 * _m.sin(a))
               for a in [_m.radians(d) for d in range(-90, 1, 15)]]
-        rail = "polyline [" + ",".join(cx) + "]"
+        rail = "polyline([" + ",".join(cx) + "])"
         Rnd.clear_scene()
-        bend = Rnd.build(_parse(f"t = shape {{ part h = sweep (disc 0.1) along ({rail}) }}"), {})[0][0]
+        bend = Rnd.build(_parse(f"t = shape {{ part h = sweep(disc(0.1)) along ({rail}) }}"), {})[0][0]
         xings = self_intersections(bend)
         if xings == 0:
             PASS.append("sweep: tight bend does not self-intersect")
@@ -1281,7 +1363,7 @@ def test_planar_csg_dispatch():
     # clean annular ring: flat, with a hole) instead of the degenerate coplanar 3-D
     # boolean. `cyl ∖ cyl` is a real solid → it stays on the 3-D boolean path.
     import bmesh
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def loops_and_flat(o):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -1304,13 +1386,13 @@ def test_planar_csg_dispatch():
         return nloops, flat
     try:
         Rnd.clear_scene()
-        ring = Rnd.build(_parse("t = shape { part p = disc 0.3 ∖ disc 0.15 }"), {})[0][0]
+        ring = Rnd.build(_parse('t = shape {\n  part p = disc(0.3) ∖ disc(0.15)\n}'), {})[0][0]
         nloops, flat = loops_and_flat(ring)
         Rnd.clear_scene()
-        cut = Rnd.build(_parse("t = shape { part p = quad 0.6 0.6 ∖ disc 0.15 }"), {})[0][0]
+        cut = Rnd.build(_parse('t = shape {\n  part p = quad(0.6, 0.6) ∖ disc(0.15)\n}'), {})[0][0]
         nl2, flat2 = loops_and_flat(cut)
         Rnd.clear_scene()
-        solid = Rnd.build(_parse("t = shape { part p = cyl 0.3 0.5 ∖ cyl 0.15 0.5 }"), {})[0][0]
+        solid = Rnd.build(_parse('t = shape {\n  part p = cyl(0.3, 0.5) ∖ cyl(0.15, 0.5)\n}'), {})[0][0]
         sbm = bmesh.new(); sbm.from_mesh(solid.data)
         solid_3d = (max(v.co.z for v in sbm.verts) - min(v.co.z for v in sbm.verts)) > 0.2
         sbm.free()
@@ -1331,7 +1413,7 @@ def test_annulus_subsumed_by_csg():
     # washer (equal volume, both have a through-hole). If this ever diverges, the
     # "annulus is just sugar" rationale is broken and the deferral must be revisited.
     import bmesh
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     i, o, h = 0.15, 0.30, 0.20
 
     def washer(src):
@@ -1347,8 +1429,8 @@ def test_annulus_subsumed_by_csg():
         bm.free()
         return vol, genus
     try:
-        v_prim, g_prim = washer(f"annulus {i} {o} |> extrude {h}")
-        v_csg,  g_csg  = washer(f"(disc {o} ∖ disc {i}) |> extrude {h}")
+        v_prim, g_prim = washer(f"annulus({i}, {o}) |> extrude({h})")
+        v_csg,  g_csg  = washer(f"(disc({o}) ∖ disc({i})) |> extrude({h})")
         import math as _m
         v_ideal = _m.pi * (o * o - i * i) * h
         vol_match = abs(v_prim - v_csg) / v_ideal < 0.02      # same washer to <2%
@@ -1367,7 +1449,7 @@ def test_realizer_ops():
     # The five ops the broadened fuzzer found had no realizer (checker-accepted, dropped
     # at build): shell / offset / hull / loft / section. Each must now BUILD non-empty
     # geometry with the right character.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def build1(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -1376,19 +1458,19 @@ def test_realizer_ops():
 
     cases = {
         # shell hollows a closed solid → an inner skin, so MORE faces than the solid
-        "shell":   ("(cube 0.6) |> shell 0.06", lambda o: len(o.data.polygons) > 6),
+        "shell":   ("cube(0.6) |> shell(0.06)", lambda o: len(o.data.polygons) > 6),
         # offset grows a solid → still a closed solid with volume
-        "offset":  ("(cube 0.5) |> offset 0.06", lambda o: len(o.data.vertices) > 8),
-        "offsetn": ("(box (-0.3,-0.3,-0.3) (0.3,0.3,0.3)) |> offset -0.05",
+        "offset":  ("cube(0.5) |> offset(0.06)", lambda o: len(o.data.vertices) > 8),
+        "offsetn": ("box((-0.3,-0.3,-0.3), (0.3,0.3,0.3)) |> offset(-0.05)",
                     lambda o: len(o.data.vertices) > 8),
         # hull of two separated spheres → one convex blob spanning both
-        "hull":    ("hull (group [sphere 0.3, (sphere 0.2) |> move (0.7,0,0)])",
+        "hull":    ("hull(group([sphere(0.3), sphere(0.2) |> move((0.7,0,0))]))",
                     lambda o: o.dimensions.x > 0.9),
         # loft two rings at different Z → a skinned solid taller than either profile
-        "loft":    ("loft (circle 0.35) ((circle 0.18) |> move (0,0,0.6))",
+        "loft":    ("loft(circle(0.35), circle(0.18) |> move((0,0,0.6)))",
                     lambda o: len(o.data.polygons) > 4 and o.dimensions.z > 0.4),
         # section of a sphere by z=0 → a flat (z≈const) disc surface
-        "section": ("section (sphere 0.5) (plane normal:(0,0,1))",
+        "section": ("section(sphere(0.5), plane(normal:(0,0,1)))",
                     lambda o: len(o.data.polygons) >= 1
                     and (max(v.co.z for v in o.data.vertices)
                          - min(v.co.z for v in o.data.vertices)) < 1e-3),
@@ -1412,7 +1494,7 @@ def test_realizer_ops():
     # to convex_hull left them coincident with the hull faces (100+ over-manifold edges,
     # multiplied by any combinator around it). Built from verts only, it's watertight.
     import bmesh as _bm
-    ho = build1("hull (group [cyl 0.47 0.33, prism 5 0.17 0.5])")
+    ho = build1("hull(group([cyl(0.47, 0.33), prism(5, 0.17, 0.5)]))")
     bmh = _bm.new(); bmh.from_mesh(ho.data)
     om = sum(1 for e in bmh.edges if len(e.link_faces) > 2)
     bd = sum(1 for e in bmh.edges if len(e.link_faces) < 2)
@@ -1425,9 +1507,7 @@ def test_realizer_ops():
     # ORTHONORMAL frame, not a singular one — a zero-normal seat COLLAPSES anything
     # attached to it (the box below squashed to a line).
     Rnd.clear_scene()
-    fn = parse("t = shape { part p0 = (quad 0.36 0.73) |> revolve 5.79  "
-               "part p1 = box (-0.08,-0.08,-0.27) (0.1,0.25,-0.11)  "
-               "attach p1 to:(p0 @ center) }")
+    fn = parse('t = shape {\n  part p0 = quad(0.36, 0.73) |> revolve(5.79)\n  part p1 = box((-0.08, -0.08, -0.27), (0.1, 0.25, -0.11))\n  attach p1 to:(p0 @ center)\n}')
     fo = {o.name: o for o in Rnd.build(fn, {})[0]}.get("p1")
     fd = fo.dimensions if fo else None
     okc = fd is not None and min(fd.x, fd.y, fd.z) > 1e-3
@@ -1439,8 +1519,8 @@ def test_realizer_ops():
     # coplanar coincident faces (over-manifold junctions) on operand faces that share a
     # plane; _clean_coincident merges them (surface unchanged) so a benign build doesn't
     # read as coincident-face soup.
-    bo = build1("((box (-0.27,-0.49,-0.06) (0.06,-0.13,0.35)) ∖ (prism 4 0.49 0.49)) ∖ "
-                "((box (-0.19,-0.4,-0.26) (0.18,-0.09,0.01)) ∩ (cyl 0.47 0.61))")
+    bo = build1("((box((-0.27,-0.49,-0.06), (0.06,-0.13,0.35))) ∖ (prism(4, 0.49, 0.49))) ∖ "
+                "((box((-0.19,-0.4,-0.26), (0.18,-0.09,0.01))) ∩ (cyl(0.47, 0.61)))")
     bmb = _bm.new(); bmb.from_mesh(bo.data)
     bom = sum(1 for e in bmb.edges if len(e.link_faces) > 2)
     bmb.free()
@@ -1454,15 +1534,17 @@ def test_materials_finish():
     # onto each part by name (geometry IR untouched). Assert each part carries its own
     # material with the right flat colour + metallic, and that an emissive material
     # actually sets emission on the Principled node (the EEVEE/PBR path).
-    from aitna.parse_any import parse as _parse
-    src = """matpart = shape {
-      part hull  = cube 1
-      part lamp  = sphere 0.3 |> move (0,0,0.9)
-      let steel: Material = material base_color:(0.55,0.58,0.62) metallic:1.0 roughness:0.3
-      let glow:  Material = material base_color:(0.9,0.4,0.1) emission:(1,0.4,0.1) emission_strength:5
-      finish hull with:steel
-      finish lamp with:glow
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+matpart = shape {
+  part hull = cube(1)
+  part lamp = sphere(0.3) |> move((0, 0, 0.9))
+  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
+  let glow: Material = material(base_color: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 5)
+  finish hull with:steel
+  finish lamp with:glow
+}
+"""
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -1496,16 +1578,18 @@ def test_uv_chart():
     # cylinder wall wraps u a full turn with v scaled by circumference (square tiles,
     # seam-correct). Assert the `aitna_chart` UV layer exists on both painted parts
     # with the right coordinate ranges, and that a uv:box control does NOT bake it.
-    from aitna.parse_any import parse as _parse
-    src = """uvpart = shape {
-      part plate = box (-1,-1,-0.1) (1,1,0.1)
-      part post  = cyl 0.5 2 |> move (3,0,1)
-      part boxed = cyl 0.5 2 |> move (6,0,1)
-      let grid: Texture = texture pattern:checker scale:6
-      finish (planar on plate normal:(0,0,1)) with:grid uv:chart
-      finish (cylindrical on post axis:(0,0,1)) with:grid uv:chart
-      finish (cylindrical on boxed axis:(0,0,1)) with:grid uv:box
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+uvpart = shape {
+  part plate = box((-1, -1, -0.1), (1, 1, 0.1))
+  part post = cyl(0.5, 2) |> move((3, 0, 1))
+  part boxed = cyl(0.5, 2) |> move((6, 0, 1))
+  let grid: Texture = texture(pattern: checker, scale: 6)
+  finish (planar(normal: (0, 0, 1)) on plate) with:grid uv:chart
+  finish (cylindrical(axis: (0, 0, 1)) on post) with:grid uv:chart
+  finish (cylindrical(axis: (0, 0, 1)) on boxed) with:grid uv:box
+}
+"""
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -1553,14 +1637,14 @@ def test_channel_texture():
     # normal:texture wires a bump. Assert the Principled Roughness input is LINKED to a
     # MapRange (the remap), Metallic stays a scalar const, the Normal input is linked
     # (bump), and the driving textures read the aitna_chart UV (uv:chart composes).
-    from aitna.parse_any import parse as _parse
-    src = """chanpart = shape {
-      part plate = box (-1,-1,-0.1) (1,1,0.1)
-      let worn: Material = material base_color:(0.55,0.58,0.62) metallic:1.0
-        roughness:(texture pattern:noise scale:9 range:(0.3,0.65))
-        normal:(texture pattern:noise scale:22)
-      finish (planar on plate normal:(0,0,1)) with:worn uv:chart
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+chanpart = shape {
+  part plate = box((-1, -1, -0.1), (1, 1, 0.1))
+  let worn: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
+  finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
+}
+"""
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -1606,19 +1690,21 @@ def test_pattern_nodes():
     # repeats-across-the-region everywhere. Wave's node Scale is s/π (the node
     # has an internal π band frequency).
     import math
-    from aitna.parse_any import parse as _parse
-    src = """pats = shape {
-      part p_checker = box (0,0,0) (1,1,0.1)
-      part p_grid = box (2,0,0) (3,1,0.1)
-      part p_dots = box (4,0,0) (5,1,0.1)
-      part p_voro = box (6,0,0) (7,1,0.1)
-      part p_wave = box (8,0,0) (9,1,0.1)
-      finish p_checker with:(texture pattern:checker scale:8)
-      finish p_grid with:(texture pattern:grid scale:8)
-      finish p_dots with:(texture pattern:dots scale:8)
-      finish p_voro with:(texture pattern:voronoi scale:8)
-      finish p_wave with:(texture pattern:wave scale:8)
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+pats = shape {
+  part p_checker = box((0, 0, 0), (1, 1, 0.1))
+  part p_grid = box((2, 0, 0), (3, 1, 0.1))
+  part p_dots = box((4, 0, 0), (5, 1, 0.1))
+  part p_voro = box((6, 0, 0), (7, 1, 0.1))
+  part p_wave = box((8, 0, 0), (9, 1, 0.1))
+  finish p_checker with:texture(pattern: checker, scale: 8)
+  finish p_grid with:texture(pattern: grid, scale: 8)
+  finish p_dots with:texture(pattern: dots, scale: 8)
+  finish p_voro with:texture(pattern: voronoi, scale: 8)
+  finish p_wave with:texture(pattern: wave, scale: 8)
+}
+"""
     want = {"p_checker": "TEX_CHECKER", "p_grid": "TEX_BRICK",
             "p_dots": "TEX_VORONOI", "p_voro": "TEX_VORONOI",
             "p_wave": "TEX_WAVE"}
@@ -1662,14 +1748,15 @@ def test_pattern_nodes():
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
         Rnd.MAIN_SHAPE = "grain"
-        src2 = """grain = shape {
-          let mach: Material = material base_color:(0.6,0.6,0.62) metallic:1.0
-            roughness:(texture pattern:noise pitch:0.01 range:(0.3,0.5))
-          part big = box (0,0,0) (2,2,0.2)
-          part small = box (3,0,0) (3.2,0.2,0.2)
-          finish big with:mach
-          finish small with:mach
-        }"""
+        src2 = """
+grain = shape {
+  let mach: Material = material(base_color: (0.6, 0.6, 0.62), metallic: 1, roughness: texture(pattern: noise, pitch: 0.01, range: (0.3, 0.5)))
+  part big = box((0, 0, 0), (2, 2, 0.2))
+  part small = box((3, 0, 0), (3.2, 0.2, 0.2))
+  finish big with:mach
+  finish small with:mach
+}
+"""
         objs2, _ = Rnd.build(_parse(src2), {})
         mats = {m.name: m for o in objs2 for m in o.data.materials
                 if m.use_nodes and m.name != "aitna_clay"}
@@ -1703,18 +1790,20 @@ def test_flush_decal():
     # (2) that UV is CENTRED on the mark (footprint verts straddle 0 in both axes);
     # (3) an emboss+finish on the SAME mark is orthogonal — it paints RELIEF faces, no
     # decal layer (the two consumers don't collide).
-    from aitna.parse_any import parse as _parse
-    src = """decpart = shape {
-      part slab = box (-1,-1,-0.1) (1,1,0.1)
-      surface top = planar on slab normal:(0,0,1)
-      surface flat_mark = disc 0.3 on top @ (50%,50%)
-      part post = cyl 0.4 1.0 |> move (4,0,0.5)
-      surface top2 = planar on post normal:(0,0,1)
-      surface raised = disc 0.15 on top2 @ (50%,50%)
-      finish flat_mark with:(material base_color:(0.9,0.2,0.1))
-      emboss raised depth:0.03
-      finish raised with:(material base_color:(0.1,0.6,0.9))
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+decpart = shape {
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface flat_mark = (disc(0.3) on top) @ (50%, 50%)
+  part post = cyl(0.4, 1) |> move((4, 0, 0.5))
+  surface top2 = planar(normal: (0, 0, 1)) on post
+  surface raised = (disc(0.15) on top2) @ (50%, 50%)
+  finish flat_mark with:material(base_color: (0.9, 0.2, 0.1))
+  emboss raised depth:0.03
+  finish raised with:material(base_color: (0.1, 0.6, 0.9))
+}
+"""
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -1761,15 +1850,15 @@ def test_inline_image_decal():
     # well as an external path — `_load_image` decodes the data URI to a temp file and
     # loads it. Assert an inline-image decal builds a material carrying a TEX_IMAGE node
     # (the picture actually decoded + wired), not a dropped/None texture.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k"
           "AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")   # 2×2 PNG
     src = ("""imgpart = shape {
-      part slab = box (-1,-1,-0.1) (1,1,0.1)
-      surface top = planar on slab normal:(0,0,1)
-      surface badge = disc 0.4 on top @ center
-      finish slab with:(material base_color:(0.2,0.4,0.5))
-      finish badge with:(texture image:\"""" + px + "\")\n    }")
+      part slab = box((-1,-1,-0.1), (1,1,0.1))
+      surface top = planar(normal:(0,0,1)) on slab
+      surface badge = disc(0.4) on top @ center
+      finish slab with:(material(base_color:(0.2,0.4,0.5)))
+      finish badge with:(texture(image:\"""" + px + "\"))\n    }")
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -1791,11 +1880,13 @@ def test_missing_texture_marker():
     # A texture whose image FAILS to load (missing file / unreadable bytes) must render the
     # loud magenta 'missing texture' checker — NOT a silent flat colour someone could mistake
     # for the intended look. Assert the material carries a TEX_CHECKER whose Color1 is magenta.
-    from aitna.parse_any import parse as _parse
-    src = """misstex = shape {
-      part slab = box (-1,-1,-0.1) (1,1,0.1)
-      finish (planar on slab normal:(0,0,1)) with:(texture image:"nope/does_not_exist.png")
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+misstex = shape {
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  finish (planar(normal: (0, 0, 1)) on slab) with:texture(image: "nope/does_not_exist.png")
+}
+"""
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -1826,17 +1917,19 @@ def test_distributed_marks():
     # combinator hosts a `disc`/`quad` profile → N charted marks — the SAME machinery that
     # mounts parts on a surface — placing the mark at N chart positions: `emboss` → N reliefs,
     # `finish` → N flush decals (§3.9). `of { i -> … }` varies size per index; a ring orients.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         # distributed EMBOSS: a grid of studs — the raised region must SPAN the grid, not sit
         # as one centred bump (proves the anchors distributed, via real relief geometry).
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_e"
-        objs, _ = Rnd.build(_parse("""dm_e = shape {
-          part slab = box (-1,-1,-0.12) (1,1,0.12)
-          surface top = planar on slab normal:(0,0,1)
-          surface studs = grid rows:2 cols:3 gap:0.55 on top of { disc 0.1 }
-          emboss studs depth:0.05
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+dm_e = shape {
+  part slab = box((-1, -1, -0.12), (1, 1, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface studs = grid(rows: 2, cols: 3, gap: 0.55) on top of { disc(0.1) }
+  emboss studs depth:0.05
+}
+"""), {})
         slab = next(o for o in objs if o.name == "slab")
         raised = [v.co for v in slab.data.vertices if v.co.z > 0.12 + 0.02]
         xs = [c.x for c in raised]
@@ -1845,13 +1938,15 @@ def test_distributed_marks():
         # distributed DECAL: flat host → per-pixel object-space path (a TEX_COORD node feeds
         # the mask); it must build without a UV layer and without smearing.
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_d"
-        objs, _ = Rnd.build(_parse("""dm_d = shape {
-          part slab = box (-1,-1,-0.1) (1,1,0.1)
-          surface top = planar on slab normal:(0,0,1)
-          surface row = linear count:4 gap:0.4 on top of { disc 0.12 }
-          finish slab with:(material base_color:(0.2,0.4,0.5))
-          finish row with:(material base_color:(0.9,0.2,0.1))
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+dm_d = shape {
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface row = linear(count: 4, gap: 0.4) on top of { disc(0.12) }
+  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish row with:material(base_color: (0.9, 0.2, 0.1))
+}
+"""), {})
         slab = next(o for o in objs if o.name == "slab")
         decal_ok = any(m and any(n.type == "TEX_COORD" for n in m.node_tree.nodes)
                        for m in slab.data.materials if m)
@@ -1859,12 +1954,14 @@ def test_distributed_marks():
         # per-index SIZE (§9 step 2): `of { i -> disc (r0 + k*i) }` — the emboss caps must
         # span a RANGE of radii, not one uniform size (proves variants flow to the footprints).
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_v"
-        objs, _ = Rnd.build(_parse("""dm_v = shape {
-          part slab = box (-1.4,-0.4,-0.12) (1.4,0.4,0.12)
-          surface top = planar on slab normal:(0,0,1)
-          surface pips = linear count:4 gap:0.6 on top of { i: index -> disc (0.06 + 0.05*i) }
-          emboss pips depth:0.05
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+dm_v = shape {
+  part slab = box((-1.4, -0.4, -0.12), (1.4, 0.4, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface pips = linear(count: 4, gap: 0.6) on top of { i: index -> disc(0.06 + 0.05 * i) }
+  emboss pips depth:0.05
+}
+"""), {})
         slab = next(o for o in objs if o.name == "slab")
         raised = [v.co for v in slab.data.vertices if v.co.z > 0.12 + 0.02]
         # group raised verts into per-cap columns by x-band and measure each cap's y-extent
@@ -1878,12 +1975,14 @@ def test_distributed_marks():
         # ring θ ORIENTATION (§9 step 3): a `quad` distributed on a `ring` turns to face
         # outward — the embossed quad at φ≈0 is wider in y than a chart-axis-aligned one.
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_r"
-        objs, _ = Rnd.build(_parse("""dm_r = shape {
-          part disc0 = cyl 1.2 0.16
-          surface top = planar on disc0 normal:(0,0,1)
-          surface tabs = ring count:8 radius:0.7 on top of { quad 0.34 0.10 }
-          emboss tabs depth:0.05
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+dm_r = shape {
+  part disc0 = cyl(1.2, 0.16)
+  surface top = planar(normal: (0, 0, 1)) on disc0
+  surface tabs = ring(count: 8, radius: 0.7) on top of { quad(0.34, 0.1) }
+  emboss tabs depth:0.05
+}
+"""), {})
         disc0 = next(o for o in objs if o.name == "disc0")
         raised = [v.co for v in disc0.data.vertices if v.co.z > 0.08 + 0.02]
         # the tab near +x (φ≈0): rotated so its LONG axis (0.34) points radially (+x), its
@@ -1897,12 +1996,14 @@ def test_distributed_marks():
         # base), not along a single world axis. (The plan claims relief distributes on cyl
         # walls; the flat cases above never exercise the conforming lift.)
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "dm_c"
-        objs, _ = Rnd.build(_parse("""dm_c = shape {
-          part drum = cyl 0.6 1.4
-          surface wall = cylindrical on drum axis:(0,0,1)
-          surface studs = grid rows:2 cols:8 spread:(0.2,0.4) on wall of { quad 0.12 0.12 }
-          emboss studs depth:0.04
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+dm_c = shape {
+  part drum = cyl(0.6, 1.4)
+  surface wall = cylindrical(axis: (0, 0, 1)) on drum
+  surface studs = grid(rows: 2, cols: 8, spread: (0.2, 0.4)) on wall of { quad(0.12, 0.12) }
+  emboss studs depth:0.04
+}
+"""), {})
         drum = next(o for o in objs if o.name == "drum")
         rr = [_m.hypot(v.co.x, v.co.y) for v in drum.data.vertices]
         # bare wall sits at r≈0.6; embossed studs push OUT to ≈0.64, and around the WHOLE
@@ -1927,18 +2028,20 @@ def test_distribution_of_list_cycle():
     # `<layout> … of [a, b, …]` cycles the entries over the frames (the SAME law as
     # material cycles / scatter kits): the mounted thing's KIND varies per copy, so a
     # distribution can alternate mark profiles OR seat sub-shapes. list<N repeats.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     import math as _m
     try:
         # (a) MARK cycle: `of [disc, quad]` embossed — BOTH footprints must appear (a
         # round cap AND a square cap), proving the kind alternated, not one kind reused.
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_m"
-        objs, _ = Rnd.build(_parse("""cyc_m = shape {
-          part slab = box (-1.6,-0.5,-0.12) (1.6,0.5,0.12)
-          surface top = planar on slab normal:(0,0,1)
-          surface marks = linear count:4 gap:0.7 on top of [disc 0.14, quad 0.24 0.24]
-          emboss marks depth:0.05
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+cyc_m = shape {
+  part slab = box((-1.6, -0.5, -0.12), (1.6, 0.5, 0.12))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface marks = linear(count: 4, gap: 0.7) on top of [disc(0.14), quad(0.24, 0.24)]
+  emboss marks depth:0.05
+}
+"""), {})
         slab = next(o for o in objs if o.name == "slab")
         raised = [v.co for v in slab.data.vertices if v.co.z > 0.12 + 0.02]
         # split raised caps into columns by x, then classify each by its aspect: a disc
@@ -1955,13 +2058,21 @@ def test_distribution_of_list_cycle():
         # (b) SEAT cycle: `of [bolt, nut]` — 6 frames → 6 parts, alternating radius; the
         # part names carry the source sub-shape, and radii cycle bolt(0.05)/nut(0.12).
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_s"
-        objs, _ = Rnd.build(_parse("""bolt = shape { part b = cyl 0.05 0.2 }
-nut  = shape { part n = cyl 0.12 0.05 }
+        objs, _ = Rnd.build(_parse("""
+bolt = shape {
+  part b = cyl(0.05, 0.2)
+}
+
+nut = shape {
+  part n = cyl(0.12, 0.05)
+}
+
 cyc_s = shape {
-  part board = box (-1,-1,-0.1) (1,1,0.1)
-  surface top = planar on board normal:(0,0,1)
-  part studs = grid rows:2 cols:3 gap:0.5 on top of [bolt, nut]
-}"""), {})
+  part board = box((-1, -1, -0.1), (1, 1, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on board
+  part studs = grid(rows: 2, cols: 3, gap: 0.5) on top of [bolt, nut]
+}
+"""), {})
         studs = [o for o in objs if o.name.startswith("studs")]
         radii = sorted(round((max(v.co.x for v in o.data.vertices)
                               - min(v.co.x for v in o.data.vertices)) / 2, 3)
@@ -1971,13 +2082,21 @@ cyc_s = shape {
 
         # (c) list SHORTER than the frame count REPEATS (3 frames, 2 entries → a,b,a)
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_r"
-        objs, _ = Rnd.build(_parse("""bolt = shape { part b = cyl 0.05 0.2 }
-nut  = shape { part n = cyl 0.12 0.05 }
+        objs, _ = Rnd.build(_parse("""
+bolt = shape {
+  part b = cyl(0.05, 0.2)
+}
+
+nut = shape {
+  part n = cyl(0.12, 0.05)
+}
+
 cyc_r = shape {
-  part board = box (-1,-0.4,-0.1) (1,0.4,0.1)
-  surface top = planar on board normal:(0,0,1)
-  part studs = linear count:3 gap:(0.5,0.0) on top of [bolt, nut]
-}"""), {})
+  part board = box((-1, -0.4, -0.1), (1, 0.4, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on board
+  part studs = linear(count: 3, gap: (0.5, 0)) on top of [bolt, nut]
+}
+"""), {})
         studs = [o for o in objs if o.name.startswith("studs")]
         rad3 = [round((max(v.co.x for v in o.data.vertices)
                        - min(v.co.x for v in o.data.vertices)) / 2, 3)
@@ -1988,19 +2107,24 @@ cyc_r = shape {
         # rig carries per copy (namespaced), so 4 frames → 4 joints alternating the two
         # kinds. Proves rigged instancing rides the cycle for free (via `_stamp_frames`).
         from aitna.bpy.evaluator import eval_rig
-        prog = _parse("""flap = shape {
-  part panel = box (-0.1,-0.02,0) (0.1,0.02,0.2)
-  joint swing = hinge panel to:(0,0,0) -> a: angle in 0..1.2
+        prog = _parse("""
+flap = shape {
+  part panel = box((-0.1, -0.02, 0), (0.1, 0.02, 0.2))
+  joint swing = hinge panel to:(0, 0, 0) -> a: angle in 0..1.2
 }
+
 spin = shape {
-  part rotor = cyl 0.08 0.04
-  joint whirl = spin rotor to:(0,0,0) -> s: angle in 0..6.28
+  part rotor = cyl(0.08, 0.04)
+  joint whirl = hinge rotor to:(0, 0, 0) -> s: angle in 0..6.28
+  animate s loop
 }
+
 rack = shape {
-  part board = box (-1,-0.3,-0.05) (1,0.3,0.05)
-  surface top = planar on board normal:(0,0,1)
-  part units = linear count:4 gap:(0.5,0.0) on top of [flap, spin]
-}""")
+  part board = box((-1, -0.3, -0.05), (1, 0.3, 0.05))
+  surface top = planar(normal: (0, 0, 1)) on board
+  part units = linear(count: 4, gap: (0.5, 0)) on top of [flap, spin]
+}
+""")
         rack = next(n for n in prog if getattr(n, "name", None) == "rack")
         joints, _ = eval_rig(rack, {}, program=prog, base_dir=".")
         # each copy namespaces its source joint: flap→swing, spin→whirl. The names must
@@ -2015,13 +2139,15 @@ rack = shape {
         # `of [list]` form like the checker's `_charted_binding` does — else the finish
         # falls back to a whole-face material with no decal record.
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_d"
-        objs, _ = Rnd.build(_parse("""cyc_d = shape {
-          part slab = box (-1.6,-0.5,-0.1) (1.6,0.5,0.1)
-          surface top = planar on slab normal:(0,0,1)
-          surface marks = linear count:4 gap:0.7 on top of [disc 0.14, quad 0.24 0.24]
-          finish slab with:(material base_color:(0.2,0.4,0.5))
-          finish marks with:(material base_color:(0.9,0.2,0.1))
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+cyc_d = shape {
+  part slab = box((-1.6, -0.5, -0.1), (1.6, 0.5, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on slab
+  surface marks = linear(count: 4, gap: 0.7) on top of [disc(0.14), quad(0.24, 0.24)]
+  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish marks with:material(base_color: (0.9, 0.2, 0.1))
+}
+"""), {})
         slab = next(o for o in objs if o.name == "slab")
         decal_ok = any(m and any(nd.type == "TEX_COORD" for nd in m.node_tree.nodes)
                        for m in slab.data.materials if m)
@@ -2031,9 +2157,19 @@ rack = shape {
         # the evaluator DROPPED the part ("needs an `of {...}` block"); it must now build
         # 4 alternating-radius copies like the layout combinators.
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "cyc_p"
-        objs, _ = Rnd.build(_parse("""bolt = shape { part b = cyl 0.05 0.2 }
-nut  = shape { part n = cyl 0.12 0.05 }
-cyc_p = shape { part studs = place (ring count:4 radius:0.5) of [bolt, nut] }"""), {})
+        objs, _ = Rnd.build(_parse("""
+bolt = shape {
+  part b = cyl(0.05, 0.2)
+}
+
+nut = shape {
+  part n = cyl(0.12, 0.05)
+}
+
+cyc_p = shape {
+  part studs = place(ring(count: 4, radius: 0.5)) of [bolt, nut]
+}
+"""), {})
         studs = [o for o in objs if o.name.startswith("studs")]
         pr = sorted(round((max(v.co.x for v in o.data.vertices)
                            - min(v.co.x for v in o.data.vertices)) / 2, 3)
@@ -2062,7 +2198,7 @@ def test_surface_offset():
     # along its normals (parallel surface). Regression — a planar/curved surface used
     # to inflate into a slab via the solid SDF offset.
     import bmesh
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def stats(o):
         bm = bmesh.new(); bm.from_mesh(o.data)
@@ -2081,8 +2217,8 @@ def test_surface_offset():
     fails = []
     # 1) flat disc → CONTOUR offset: outline grows ~2d wider, stays an OPEN flat sheet
     try:
-        _, _, bdim, _ = stats(build1("disc 0.5"))
-        gb, _, gdim, _ = stats(build1("disc 0.5 |> offset 0.12"))
+        _, _, bdim, _ = stats(build1("disc(0.5)"))
+        gb, _, gdim, _ = stats(build1("disc(0.5) |> offset(0.12)"))
         if not (gb > 0 and gdim[0] > bdim[0] + 0.15 and gdim[2] < 1e-3):
             fails.append(f"flat-contour: open={gb>0} dx {bdim[0]:.2f}->{gdim[0]:.2f} z={gdim[2]:.3f}")
     except Exception as exc:
@@ -2091,10 +2227,10 @@ def test_surface_offset():
     # 2) curved ribbon → PARALLEL surface: the sheet shifts along its normals, stays
     #    OPEN with ~the same face count (a slab would close it and ~double the faces).
     try:
-        rail = "along (catmull [(0,0,0),(0,0.3,0.5),(0,0,1.0)])"
-        prof = "sweep (polyline [(-0.4,0,0),(0.4,0,0)]) "
+        rail = "along (catmull([(0,0,0),(0,0.3,0.5),(0,0,1.0)]))"
+        prof = "sweep(polyline([(-0.4,0,0),(0.4,0,0)])) "
         rb, rf, _, rc = stats(build1(prof + rail))
-        ob, of, _, oc = stats(build1("(" + prof + rail + ") |> offset 0.12"))
+        ob, of, _, oc = stats(build1("(" + prof + rail + ") |> offset(0.12)"))
         shift = sum((oc[k] - rc[k]) ** 2 for k in range(3)) ** 0.5
         if not (rb > 0 and ob > 0 and abs(of - rf) <= max(2, rf * 0.2) and shift > 0.04):
             fails.append(f"ribbon-parallel: open={ob>0} f {rf}->{of} shift={shift:.3f}")
@@ -2105,10 +2241,10 @@ def test_surface_offset():
     #    closed 2-vert strip that slabs under offset (the checker accepts it, so realize
     #    must agree). Guard the drift fix.
     try:
-        rail = "along (catmull [(0,0,0),(0,0.3,0.5),(0,0,1.0)])"
-        sb, sf, _, _ = stats(build1("sweep (segment (-0.4,0,0) (0.4,0,0)) " + rail))
-        ob, of, _, _ = stats(build1("(sweep (segment (-0.4,0,0) (0.4,0,0)) " + rail
-                                    + ") |> offset 0.1"))
+        rail = "along (catmull([(0,0,0),(0,0.3,0.5),(0,0,1.0)]))"
+        sb, sf, _, _ = stats(build1("sweep(segment((-0.4,0,0), (0.4,0,0))) " + rail))
+        ob, of, _, _ = stats(build1("(sweep(segment((-0.4,0,0), (0.4,0,0))) " + rail
+                                    + ") |> offset(0.1)"))
         if not (sb > 0 and ob > 0 and abs(of - sf) <= max(2, sf * 0.2)):
             fails.append(f"segment-ribbon: open={sb>0} offset-open={ob>0} f {sf}->{of}")
     except Exception as exc:
@@ -2125,7 +2261,7 @@ def test_precise_face_finish():
     # finish must paint ONLY its faces (its own material slot), not the whole part —
     # exercised on the hard shapes (cube face, cylinder wall, cone slope, sphere,
     # boolean provenance, double_sided side).
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def slots_used(o):                       # distinct material indices actually on faces
         return {p.material_index for p in o.data.polygons}
@@ -2143,11 +2279,13 @@ def test_precise_face_finish():
     # 1) cube TOP face only — exactly one extra slot, painted on a minority of faces
     #    (the +Z faces), the rest staying clay.
     try:
-        b = build("""t = shape {
-          part box = cube 1
-          let red: Material = material base_color:(0.8,0.1,0.1)
-          finish (planar on box normal:(0,0,1)) with:red
-        }""")
+        b = build("""
+t = shape {
+  part box = cube(1)
+  let red: Material = material(base_color: (0.8, 0.1, 0.1))
+  finish (planar(normal: (0, 0, 1)) on box) with:red
+}
+""")
         o = b["box"]
         nz = sum(1 for p in o.data.polygons if p.normal.z > 0.5)
         painted = sum(1 for p in o.data.polygons
@@ -2160,11 +2298,13 @@ def test_precise_face_finish():
     # 2) cylinder WALL (cylindrical) — paints the round lateral faces, leaves the two
     #    flat caps clay.
     try:
-        b = build("""t = shape {
-          part can = cyl 0.4 1.2
-          let steel: Material = material base_color:(0.6,0.6,0.65) metallic:1.0
-          finish (cylindrical on can axis:(0,0,1)) with:steel
-        }""")
+        b = build("""
+t = shape {
+  part can = cyl(0.4, 1.2)
+  let steel: Material = material(base_color: (0.6, 0.6, 0.65), metallic: 1)
+  finish (cylindrical(axis: (0, 0, 1)) on can) with:steel
+}
+""")
         o = b["can"]
         caps = [p for p in o.data.polygons if abs(p.normal.normalized().z) > 0.8]
         wall = [p for p in o.data.polygons if abs(p.normal.normalized().z) <= 0.8]
@@ -2177,11 +2317,13 @@ def test_precise_face_finish():
 
     # 3) cone SLOPE (conical) vs its base cap — slope painted, base clay.
     try:
-        b = build("""t = shape {
-          part horn = cone 0.5 1.0
-          let gold: Material = material base_color:(0.9,0.7,0.2) metallic:1.0
-          finish (conical on horn axis:(0,0,1)) with:gold
-        }""")
+        b = build("""
+t = shape {
+  part horn = cone(0.5, 1)
+  let gold: Material = material(base_color: (0.9, 0.7, 0.2), metallic: 1)
+  finish (conical(axis: (0, 0, 1)) on horn) with:gold
+}
+""")
         o = b["horn"]
         base = [p for p in o.data.polygons if p.normal.normalized().z < -0.8]
         slope = [p for p in o.data.polygons if p.normal.normalized().z >= -0.8]
@@ -2195,12 +2337,14 @@ def test_precise_face_finish():
     # 4) boolean PROVENANCE — `faces from peg` paints the faces the union shares with
     #    the operand `peg`, in whichever part absorbed it.
     try:
-        b = build("""t = shape {
-          let peg: Solid = cyl 0.18 1.4
-          part body = (cube 1) ∪ peg
-          let neon: Material = material base_color:(0.1,0.9,0.9) emission:(0.1,0.9,0.9)
-          finish (faces from peg) with:neon
-        }""")
+        b = build("""
+t = shape {
+  let peg: Solid = cyl(0.18, 1.4)
+  part body = cube(1) ∪ peg
+  let neon: Material = material(base_color: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
+  finish (faces from peg) with:neon
+}
+""")
         o = b["body"]
         painted = sum(1 for p in o.data.polygons
                       if mat_of(o, p.material_index).name != "aitna_clay")
@@ -2213,11 +2357,13 @@ def test_precise_face_finish():
     #     the curved wall is painted, the caps stay clay (the finish selector honoured,
     #     not a whole-part fallback).
     try:
-        b = build("""t = shape {
-          part pipe = sweep (disc 0.2) along (polyline [(0,0,0),(0,0,0.5),(0,0,1.0)])
-          let brass: Material = material base_color:(0.8,0.6,0.2) metallic:1.0
-          finish (tubular on pipe) with:brass
-        }""")
+        b = build("""
+t = shape {
+  part pipe = sweep(disc(0.2)) along polyline([(0, 0, 0), (0, 0, 0.5), (0, 0, 1)])
+  let brass: Material = material(base_color: (0.8, 0.6, 0.2), metallic: 1)
+  finish (tubular on pipe) with:brass
+}
+""")
         o = b["pipe"]
         caps = [p for p in o.data.polygons if abs(p.normal.normalized().z) > 0.8]
         wall = [p for p in o.data.polygons if abs(p.normal.normalized().z) <= 0.8]
@@ -2233,13 +2379,15 @@ def test_precise_face_finish():
     # 5) specificity — `finish part` then `finish region` → region wins on its faces,
     #    the rest keep the part material (neither is clay).
     try:
-        b = build("""t = shape {
-          part slab = cube 1
-          let grey: Material = material base_color:(0.5,0.5,0.5)
-          let red:  Material = material base_color:(0.8,0.1,0.1)
-          finish slab with:grey
-          finish (planar on slab normal:(0,0,1)) with:red
-        }""")
+        b = build("""
+t = shape {
+  part slab = cube(1)
+  let grey: Material = material(base_color: (0.5, 0.5, 0.5))
+  let red: Material = material(base_color: (0.8, 0.1, 0.1))
+  finish slab with:grey
+  finish (planar(normal: (0, 0, 1)) on slab) with:red
+}
+""")
         o = b["slab"]
         names = {mat_of(o, p.material_index).name for p in o.data.polygons}
         top_red = [p for p in o.data.polygons if p.normal.z > 0.5]
@@ -2256,14 +2404,16 @@ def test_precise_face_finish():
     #    must face +Z. (The `normal:` binds to the operand in the grammar; the resolver
     #    peels it and the realizer intersects provenance ∩ +Z.)
     try:
-        b = build("""t = shape {
-          let plate: Solid = cube (0.5, 0.56, 0.06)
-          part deck = plate |> panel depth:0.045 rows:4 cols:6 gap:0.045
-          let glass: Material = material base_color:(0.05,0.08,0.30)
-          let steel: Material = material base_color:(0.9,0.92,0.95) metallic:0.1
-          finish deck with:glass
-          finish (faces from plate normal:(0,0,1)) with:steel
-        }""")
+        b = build("""
+t = shape {
+  let plate: Solid = cube((0.5, 0.56, 0.06))
+  part deck = plate |> panel(depth: 0.045, rows: 4, cols: 6, gap: 0.045)
+  let glass: Material = material(base_color: (0.05, 0.08, 0.3))
+  let steel: Material = material(base_color: (0.9, 0.92, 0.95), metallic: 0.1)
+  finish deck with:glass
+  finish (faces from plate(normal: (0, 0, 1))) with:steel
+}
+""")
         o = b["deck"]
         steel_polys = [p for p in o.data.polygons
                        if abs(mat_of(o, p.material_index).diffuse_color[0] - 0.9) < 0.05]
@@ -2282,11 +2432,13 @@ def test_precise_face_finish():
     #    fix: before it, finish matched the authored normal against world normals directly
     #    and painted the wrong face on any rotated/scaled host.
     try:
-        b = build("""t = shape {
-          part box = cube 1 |> rotx (pi/2)
-          let red: Material = material base_color:(0.8,0.1,0.1)
-          finish (planar on box normal:(0,0,1)) with:red
-        }""")
+        b = build("""
+t = shape {
+  part box = cube(1) |> rotx(pi / 2)
+  let red: Material = material(base_color: (0.8, 0.1, 0.1))
+  finish (planar(normal: (0, 0, 1)) on box) with:red
+}
+""")
         o = b["box"]
         painted = [p for p in o.data.polygons
                    if mat_of(o, p.material_index).name != "aitna_clay"]
@@ -2318,7 +2470,7 @@ def test_selector_synth():
     # provenance face → a `faces from <op>` selector; author it; rebuild and assert it
     # paints; PERTURB a param, rebuild, assert the SAME selector text still paints.
     import aitna.bpy.synth as SY
-    from aitna.parse_any import parse as _parse  # migration: reads the post-freeze fixture + authored post-freeze finish
+    from aitna.parser_postfreeze import parse as _parse
     import mathutils
 
     SRC = """synthbox = shape {
@@ -2386,13 +2538,15 @@ def test_synth_tris():
     # face-index mapping across the export's triangulation. Assert every candidate's tris are
     # well-formed (multiple of 9 floats, non-empty) and consistent with its `faces` count.
     import aitna.bpy.synth as SY
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
-    SRC = """synthbox = shape {
-      param h: distance in 1.0..1.8 = 1.4
-      let peg: Solid = cyl 0.18 h
-      part body = (cube 1) ∪ peg
-    }"""
+    SRC = """
+synthbox = shape {
+  param h: distance in 1..1.8 = 1.4
+  let peg: Solid = cyl(0.18, h)
+  part body = cube(1) ∪ peg
+}
+"""
     HIT = (0.18, 0.0, 0.62)   # the protruding peg wall (a provenance face)
 
     fails = []
@@ -2437,7 +2591,7 @@ def test_selector_synth_tiers():
     # FLAT face); a flat prim face gets `planar` (exactly one face); a click where the
     # normal names TWO disjoint coplanar faces gets NO `planar` (ambiguous) — only a family.
     import aitna.bpy.synth as SY
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def synth(src, part, pt):
         prog = _parse(src)
@@ -2450,26 +2604,25 @@ def test_selector_synth_tiers():
     fails = []
     try:
         # cylinder WALL → cylindrical present, planar absent (facet-cone ≠ flat face)
-        cw = synth("c = shape { part can = cyl 0.4 1.2 }", "can", (0.4, 0.0, 0.2))
+        cw = synth('c = shape {\n  part can = cyl(0.4, 1.2)\n}', "can", (0.4, 0.0, 0.2))
         if "cylindrical" not in kinds(cw) or "planar" in kinds(cw):
             fails.append(f"cyl wall: {[(c['kind'], c['text']) for c in cw]}")
         # cone SLOPE → conical present, planar absent
-        cs = synth("c = shape { part horn = cone 0.5 1.0 }", "horn", (0.32, 0.0, 0.1))
+        cs = synth('c = shape {\n  part horn = cone(0.5, 1)\n}', "horn", (0.32, 0.0, 0.1))
         if "conical" not in kinds(cs) or "planar" in kinds(cs):
             fails.append(f"cone slope: {[(c['kind'], c['text']) for c in cs]}")
         # flat cube face → planar present, exactly one face
-        cf = synth("c = shape { part b = cube 1 }", "b", (0.5, 0.0, 0.0))
+        cf = synth('c = shape {\n  part b = cube(1)\n}', "b", (0.5, 0.0, 0.0))
         planar = [c for c in cf if c["kind"] == "planar"]
         if not planar or planar[0]["faces"] != 1:
             fails.append(f"cube face: {[(c['kind'], c['faces'], c['text']) for c in cf]}")
         # thin slab → a `side` (.front/.back) candidate is offered
-        sl = synth("s = shape { part panel = box (-0.5,-0.4,-0.02) (0.5,0.4,0.02) }",
+        sl = synth('s = shape {\n  part panel = box((-0.5, -0.4, -0.02), (0.5, 0.4, 0.02))\n}',
                    "panel", (0.0, 0.0, 0.02))
         if "side" not in kinds(sl):
             fails.append(f"slab side: {[(c['kind'], c['text']) for c in sl]}")
         # two disjoint coplanar tabs → planar dropped (cardinality); a family remains
-        tw = synth("s = shape { part twins = (cube 0.3 |> move (-0.5,0,0)) "
-                   "∪ (cube 0.3 |> move (0.5,0,0)) }", "twins", (-0.5, 0.0, 0.15))
+        tw = synth('s = shape {\n  part twins = (cube(0.3) |> move((-0.5, 0, 0))) ∪ (cube(0.3) |> move((0.5, 0, 0)))\n}', "twins", (-0.5, 0.0, 0.15))
         if "planar" in kinds(tw) or not any(c["family"] for c in tw):
             fails.append(f"ambiguous tabs: {[(c['kind'], c['family'], c['text']) for c in tw]}")
     except Exception as exc:
@@ -2492,7 +2645,7 @@ def test_naming_path():
     # add_finish authors, and which paints stably across a param change. Proves the seam
     # turns an un-nameable face into a named, reparameterization-stable finish.
     import aitna.bpy.synth as SY
-    from aitna.parse_any import parse as _parse  # migration: reads the post-freeze fixture + hoisted/authored post-freeze source
+    from aitna.parser_postfreeze import parse as _parse
     from aitna import ast as A
     import mathutils
 
@@ -2569,14 +2722,16 @@ def test_provenance_substrate():
     # not proximity; (b) forward `faces from X` resolves by id; (c) reverse `_hit_prov`
     # maps a hit on a NAMED operand back to its name (no isolable offered).
     import aitna.bpy.synth as SY
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna import ast as A
     from aitna.bpy import evaluator as E, geo as G, realize as R
 
-    SRC = """provbox = shape {
-      let bore: Solid = cyl 0.2 3 |> move (0.3, 0, 0)
-      part body = (cube 1) ∖ bore
-    }"""
+    SRC = """
+provbox = shape {
+  let bore: Solid = cyl(0.2, 3) |> move((0.3, 0, 0))
+  part body = cube(1) ∖ bore
+}
+"""
     fails = []
     try:
         prog = _parse(SRC)
@@ -2638,19 +2793,21 @@ def test_material_cycle():
     # array merges to one mesh, so the cycle is applied per-item BEFORE the join — the
     # merged mesh ends with one slot per distinct material and faces split evenly.
     from collections import Counter
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def build(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         return {o.name: o for o in objs}
 
-    src = """t = shape {
-      let red:  Material = material base_color:(0.85,0.1,0.1)
-      let blue: Material = material base_color:(0.1,0.2,0.85)
-      part buttons = linear count:6 offset:(0.25,0,0) of { cube 0.18 }
-      finish buttons with:[red, blue]
-    }"""
+    src = """
+t = shape {
+  let red: Material = material(base_color: (0.85, 0.1, 0.1))
+  let blue: Material = material(base_color: (0.1, 0.2, 0.85))
+  part buttons = linear(count: 6, offset: (0.25, 0, 0)) of { cube(0.18) }
+  finish buttons with:[red, blue]
+}
+"""
     fails = []
     try:
         o = build(src)["buttons"]
@@ -2675,7 +2832,7 @@ def test_subshape_finish_inherit_override():
     # look), and a composition-site finish OVERRIDES them — incl. a per-copy cycle on
     # a sub-part. The button bank: base inherits gunmetal, cap default red is overridden
     # per-button by a cycling list.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def build(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "bank"
@@ -2687,24 +2844,27 @@ def test_subshape_finish_inherit_override():
 
     GUN, RED = (0.2, 0.22, 0.26), (0.7, 0.12, 0.1)
     A, B = (0.9, 0.6, 0.1), (0.1, 0.3, 0.85)
-    lib = """button = shape {
-      param press: length in 0..0.06 = 0
-      let gun: Material = material base_color:(0.2,0.22,0.26) metallic:0.8
-      let red: Material = material base_color:(0.7,0.12,0.1)
-      part base = cyl 0.16 0.08
-      part cap  = cyl 0.12 0.06 |> move (0,0,0.08)
-      anchor rail = axis (segment (0,0,0.08) (0,0,0.02))
-      joint depress = slide cap to:rail -> s = press
-      finish base with:gun
-      finish cap with:red
-    }
-    bank = shape {
-      param drive: length in 0..0.05 = 0
-      let amber: Material = material base_color:(0.9,0.6,0.1)
-      let blue:  Material = material base_color:(0.1,0.3,0.85)
-      part bank = place (ring count:4 radius:1.2) of { i: index -> button(press: drive) }
-      __OVERRIDE__
-    }"""
+    lib = """
+button = shape {
+  param press: length in 0..0.06 = 0
+  let gun: Material = material(base_color: (0.2, 0.22, 0.26), metallic: 0.8)
+  let red: Material = material(base_color: (0.7, 0.12, 0.1))
+  part base = cyl(0.16, 0.08)
+  part cap = cyl(0.12, 0.06) |> move((0, 0, 0.08))
+  anchor rail = axis(segment((0, 0, 0.08), (0, 0, 0.02)))
+  joint depress = slide cap to:rail -> s = press
+  finish base with:gun
+  finish cap with:red
+}
+
+bank = shape {
+  param drive: length in 0..0.05 = 0
+  let amber: Material = material(base_color: (0.9, 0.6, 0.1))
+  let blue: Material = material(base_color: (0.1, 0.3, 0.85))
+  part bank = place(ring(count: 4, radius: 1.2)) of { i: index -> button(press: drive) }
+  __OVERRIDE__
+}
+"""
     fails = []
     try:
         # 1) propagation only — every base gun, every cap the library red
@@ -2745,7 +2905,7 @@ def test_subshape_finish_names_and_seat():
     #     pre-seat frame — the instance's world attach seat (baked into the
     #     GEOMETRY) was never composed into that frozen plane, so the region
     #     matched no realized face (B-FINISH-EMPTY).
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     src = """probe = shape {
       let m1: Material = material(base_color:(0.8,0.1,0.1))
       let m2: Material = material(base_color:(0.1,0.8,0.1))
@@ -2813,14 +2973,16 @@ def test_material_channel_anim():
     # (2) drive_materials keyframes the Emission Strength socket, and (3) the socket
     # sweeps its declared range (0.5 → 8.5) across the frame loop.
     import bpy
-    from aitna.parse_any import parse as _parse
-    src = """beacon = shape {
-      param pulse: ratio in 0..1 = 0.0
-      part dome = sphere 0.4
-      let lamp: Material = material base_color:(1,0.15,0.1) emission:(1,0.15,0.1) emission_strength:(0.5 + 8*pulse)
-      finish dome with:lamp
-      animate pulse loop period:1.2
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+beacon = shape {
+  param pulse: ratio in 0..1 = 0
+  part dome = sphere(0.4)
+  let lamp: Material = material(base_color: (1, 0.15, 0.1), emission: (1, 0.15, 0.1), emission_strength: 0.5 + 8 * pulse)
+  finish dome with:lamp
+  animate pulse loop period: 1.2
+}
+"""
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "beacon"
         nodes = _parse(src)
@@ -2867,17 +3029,16 @@ def test_material_cycle_anim():
     # phase). Assert the two cycle materials keyframe in ANTI-PHASE (when entry 0 is
     # bright, entry 1 is dim, and vice versa), proving the per-element wave is live.
     import bpy
-    from aitna.parse_any import parse as _parse
-    src = """panel = shape {
-      param wave: ratio in 0..1 = 0
-      let tile = cube 0.2
-      part bank = radial count:4 radius:0.6 of { tile }
-      finish bank with:[
-        material emission:(0,1,0.3) emission_strength:(0.3 + 6*wave),
-        material emission:(0,1,0.3) emission_strength:(0.3 + 6*(1-wave))
-      ]
-      animate wave loop period:1.0
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+panel = shape {
+  param wave: ratio in 0..1 = 0
+  let tile = cube(0.2)
+  part bank = radial(count: 4, radius: 0.6) of { tile }
+  finish bank with:[material(emission: (0, 1, 0.3), emission_strength: 0.3 + 6 * wave), material(emission: (0, 1, 0.3), emission_strength: 0.3 + 6 * (1 - wave))]
+  animate wave loop period: 1
+}
+"""
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "panel"
         nodes = _parse(src)
@@ -2927,16 +3088,14 @@ def test_cycle_survives_transform():
     # (`linear … of {…} |> move`) must still cycle — the Group is inside an Xf, so a
     # bare-Group check would collapse the whole merged bank to the first material.
     # Regression for the indicator-console eval finding (unwrap_group).
-    from aitna.parse_any import parse as _parse
-    src = """panel = shape {
-      let tile = cube 0.1
-      part bank = linear count:4 offset:(0.3,0,0) of { tile } |> move (0,0,0.5)
-      finish bank with:[
-        material base_color:(0.9,0.1,0.1),
-        material base_color:(0.1,0.9,0.1),
-        material base_color:(0.1,0.1,0.9)
-      ]
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+panel = shape {
+  let tile = cube(0.1)
+  part bank = (linear(count: 4, offset: (0.3, 0, 0)) of { tile }) |> move((0, 0, 0.5))
+  finish bank with:[material(base_color: (0.9, 0.1, 0.1)), material(base_color: (0.1, 0.9, 0.1)), material(base_color: (0.1, 0.1, 0.9))]
+}
+"""
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "panel"
         objs, _ = Rnd.build(_parse(src), {})
@@ -2968,13 +3127,14 @@ def test_periodic_mount_wraps():
     # when charted `linear` went single-axis (decision 2, b7fd150) — this
     # fixture was the one corpus-fallout site that commit missed.
     import math as _m
-    from aitna.parse_any import parse as _parse
-    src = """ring = shape {
-      let torus = sweep (disc 0.08) along (circle 1.2)
-      part ringbody = torus
-      part pods = linear count:12 spread:(100%/12) at:(0,0.5) on (tubular on torus)
-                  of { box (-0.04,-0.04,0) (0.04,0.04,0.14) }
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+ring = shape {
+  let torus = sweep(disc(0.08)) along circle(1.2)
+  part ringbody = torus
+  part pods = linear(count: 12, spread: 100% / 12, at: (0, 0.5)) on (tubular on torus) of { box((-0.04, -0.04, 0), (0.04, 0.04, 0.14)) }
+}
+"""
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "ring"
         objs, _ = Rnd.build(_parse(src), {})
@@ -3010,13 +3170,14 @@ def test_surf_at_mount():
     # surf-mount fuzz FOUND: a metric pitch (`gap`/`offset`) on a curved surface — or its
     # `@`-sub-patch, which inherits the curvature — must E-CAP at CHECK, not drop at build.
     import math as _m
-    from aitna.parse_any import parse as _parse
-    src = """t = shape {
-      part base = quad 1.4 1.4
-      part seat = sphere 0.06 |> move ((quad 1.4 1.4) @ (0.3, 0.7))
-      part bank = grid rows:2 cols:2 spread:(0.3,0.3)
-                  on ((quad 1.4 1.4) @ (0.2..0.8, 0.2..0.8)) of { sphere 0.05 }
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+t = shape {
+  part base = quad(1.4, 1.4)
+  part seat = sphere(0.06) |> move(quad(1.4, 1.4) @ (0.3, 0.7))
+  part bank = grid(rows: 2, cols: 2, spread: (0.3, 0.3)) on (quad(1.4, 1.4) @ (0.2..0.8, 0.2..0.8)) of { sphere(0.05) }
+}
+"""
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
@@ -3036,8 +3197,8 @@ def test_surf_at_mount():
         # a named SIDE flips n̂: a box banked on `.front` extrudes +Z, on `.back` extrudes -Z
         zc = {}
         for side in ("front", "back"):
-            ssrc = (f"s = shape {{ part b = grid rows:2 cols:2 gap:(0.2,0.2) on "
-                    f"((quad 1.4 1.4).{side}) of {{ box (-0.04,-0.04,0) (0.04,0.04,0.25) }} }}")
+            ssrc = (f"s = shape {{ part b = grid(rows:2, cols:2, gap:(0.2,0.2)) on "
+                    f"((quad(1.4, 1.4)).{side}) of {{ box((-0.04,-0.04,0), (0.04,0.04,0.25)) }} }}")
             Rnd.clear_scene(); Rnd.MAIN_SHAPE = "s"
             sobjs, _ = Rnd.build(_parse(ssrc), {})
             sv = [o2.matrix_world @ v.co for o2 in sobjs for v in o2.data.vertices]
@@ -3047,14 +3208,12 @@ def test_surf_at_mount():
                         f"back z {zc['back']:.2f}) — sides mount the same way"); return
         # radial/ring lay a ring on the face (radius-spaced, no metric issue on any chart)
         Rnd.clear_scene(); Rnd.MAIN_SHAPE = "r"
-        robjs, _ = Rnd.build(_parse("r = shape { part ring = radial count:6 radius:0.25 on "
-                                    "(spherical on (sphere 0.7)) of { sphere 0.04 } }"), {})
+        robjs, _ = Rnd.build(_parse('r = shape {\n  part ring = radial(count: 6, radius: 0.25) on (spherical on sphere(0.7)) of { sphere(0.04) }\n}'), {})
         if sum(len(o2.data.vertices) for o2 in robjs) == 0:
             FAIL.append("surf @ mount: radial-on-surface built nothing"); return
         Rnd.MAIN_SHAPE = "t"
         from aitna.checker import check_text
-        bad = ("t2 = shape { part p = grid rows:2 cols:2 gap:(0.1,0.1) on "
-               "((conical on (cone 0.5 0.2 1.0)) @ (0.2..0.8,0.2..0.8)) of { sphere 0.04 } }")
+        bad = ('t2 = shape {\n  part p = grid(rows: 2, cols: 2, gap: (0.1, 0.1)) on ((conical on cone(0.5, 0.2, 1)) @ (0.2..0.8, 0.2..0.8)) of { sphere(0.04) }\n}')
         codes = [d.code for d in check_text(bad, "t2").diagnostics if d.severity == "error"]
         if "E-CAP" not in codes:
             FAIL.append(f"surf @ mount: metric `gap` on a curved sub-patch not caught at "
@@ -3071,13 +3230,14 @@ def test_mount_on_extruded_band():
     # must chart as a cylinder wall so a ring of fittings mounts flush + outward-facing at a
     # chosen height (was a checker-pass / build-E-CAP divergence — only a bare `cyl` charted).
     import math as _m
-    from aitna.parse_any import parse as _parse
-    src = """t = shape {
-      let band = (annulus 0.44 0.5) |> extrude 0.24
-      part ring = band
-      part bolts = linear count:12 on ((cylindrical on band) @ (0..1, 0.3..0.3))
-                   of { prism 6 0.03 0.03 }
-    }"""
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+t = shape {
+  let band = annulus(0.44, 0.5) |> extrude(0.24)
+  part ring = band
+  part bolts = linear(count: 12) on ((cylindrical on band) @ (0..1, 0.3..0.3)) of { prism(6, 0.03, 0.03) }
+}
+"""
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
@@ -3109,13 +3269,13 @@ def test_planar_chart_tracks_rotation():
     # work with no hand-trig: `attach key to:(panel @ (u,v))` + `joint slide of key to:(panel @
     # (u,v))` both read the tilted frame. Axis-aligned hosts are unchanged (world-Z).
     import math as _m
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import evaluator as _E
 
     def seat_axis(host):                               # world long-axis of a marker seated on the face
         src = (f"t = shape {{ part panel = {host}\n"
-               f"  part m = box (-0.02,-0.02,0) (0.02,0.02,0.4)\n"
-               f"  attach m to:((planar on panel normal:(0,0,1)) @ (0.5,0.5)) }}")
+               f"  part m = box((-0.02,-0.02,0), (0.02,0.02,0.4))\n"
+               f"  attach m to:((planar(normal:(0,0,1)) on panel) @ (0.5,0.5)) }}")
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         m = next(o for o in objs if o.name == "m")
@@ -3135,23 +3295,18 @@ def test_planar_chart_tracks_rotation():
 
     try:
         # axis-aligned host: n̂ stays world-Z (regression guard)
-        flat = seat_axis("cube 0.6")
+        flat = seat_axis("cube(0.6)")
         if abs(abs(flat[2]) - 1.0) > 0.1:
             FAIL.append(f"planar rotation: axis-aligned face no longer world-Z ({[round(x,2) for x in flat]})"); return
         # rotated host: n̂ follows the tilt (0, sin.6, cos.6) ≈ (0, 0.56, 0.83)
-        rot = seat_axis("cube 0.6 |> rotx (-0.6)")
+        rot = seat_axis("cube(0.6) |> rotx(-0.6)")
         want = (0.0, _m.sin(0.6), _m.cos(0.6))
         if abs(abs(sum(rot[i] * want[i] for i in range(3))) - 1.0) > 0.06:
             FAIL.append(f"planar rotation: seated n̂ {[round(x,2) for x in rot]} doesn't track the "
                         f"rotx tilt {[round(x,2) for x in want]} — chart ignored host rotation"); return
         # the depress composition: a slide joint to the tilted panel frame runs along the tilt
         jax = joint_axis(
-            "console = shape {\n"
-            "  part panel = cube (0.6,0.4,0.05) |> rotx (-0.5)\n"
-            "  part key = cube (0.08,0.08,0.03)\n"
-            "  attach key to:((planar on panel normal:(0,0,1)) @ (0.5,0.5))\n"
-            "  joint depress = slide key to:((planar on panel normal:(0,0,1)) @ (0.5,0.5)) "
-            "-> press: ratio in -0.3..0 = 0\n}", "console")
+            'console = shape {\n  part panel = cube((0.6, 0.4, 0.05)) |> rotx(-0.5)\n  part key = cube((0.08, 0.08, 0.03))\n  attach key to:((planar(normal: (0, 0, 1)) on panel) @ (0.5, 0.5))\n  joint depress = slide key to:((planar(normal: (0, 0, 1)) on panel) @ (0.5, 0.5)) -> press: ratio in -0.3..0 rest: 0\n}', "console")
         wantj = (0.0, _m.sin(0.5), _m.cos(0.5))
         if abs(abs(sum(jax[i] * wantj[i] for i in range(3))) - 1.0) > 0.05:
             FAIL.append(f"planar rotation: depress slide axis {[round(x,2) for x in jax]} isn't the "
@@ -3169,15 +3324,16 @@ def test_facing_inner_outer_wall():
     # inward → fittings seat on the inner radius facing the axis; finish inward → only the bore
     # faces paint. A solid host has no bore → `facing:inward` E-CAPs.
     import math as _m
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import evaluator as _E
 
     def mount_radial(facing):
-        host = "(annulus 0.4 0.6) |> extrude 1.0"
-        fc = f" facing:{facing}" if facing else ""
+        host = "(annulus(0.4, 0.6)) |> extrude(1.0)"
+        fc = f"facing:{facing}" if facing else ""
+        cyl = f"cylindrical({fc}) on ({host})" if fc else f"cylindrical on ({host})"
         src = (f"t = shape {{ part body = {host}\n"
-               f"  part m = grid rows:2 cols:6 spread:(0.3,0.3) on (cylindrical on ({host}){fc}) "
-               f"of {{ sphere 0.03 }} }}")
+               f"  part m = grid(rows:2, cols:6, spread:(0.3,0.3)) on ({cyl}) "
+               f"of {{ sphere(0.03) }} }}")
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         m = next((o for o in objs if o.name == "m"), None)
@@ -3194,18 +3350,13 @@ def test_facing_inner_outer_wall():
                         f"inward r≈{inn:.2f} want<0.45)"); return
         # solid host + facing:inward → no bore → the mount must E-CAP (drop), not silently place
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"; _E.EVAL_SKIPS.clear()
-        nodes = _parse("t = shape { part body = cyl 0.6 1.0\n  part m = grid rows:2 cols:4 "
-                       "spread:(0.3,0.3) on (cylindrical on (cyl 0.6 1.0) facing:inward) "
-                       "of { sphere 0.03 } }")
+        nodes = _parse('t = shape {\n  part body = cyl(0.6, 1)\n  part m = grid(rows: 2, cols: 4, spread: (0.3, 0.3)) on (cylindrical(facing: inward) on cyl(0.6, 1)) of { sphere(0.03) }\n}')
         _E.eval_assembly(Rnd.main_shape(nodes), {}, program=nodes)
         if not any("facing:inward" in e[2] or "HOLLOW" in e[2] for e in _E.EVAL_SKIPS):
             FAIL.append("facing: `facing:inward` on a solid cylinder didn't E-CAP (no bore)"); return
         # finish inward paints ONLY the bore faces (normals toward the axis), not outer/caps
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
-        fsrc = ("t = shape {\n  part bushing = (annulus 0.14 0.32) |> extrude 0.22\n"
-                "  let a: Material = material base_color:(0.5,0.5,0.5)\n"
-                "  let b: Material = material base_color:(0.1,0.8,1.0) emission:(0.1,0.8,1.0) emission_strength:6\n"
-                "  finish bushing with:a\n  finish (cylindrical on bushing facing:inward) with:b\n}")
+        fsrc = ('t = shape {\n  part bushing = annulus(0.14, 0.32) |> extrude(0.22)\n  let a: Material = material(base_color: (0.5, 0.5, 0.5))\n  let b: Material = material(base_color: (0.1, 0.8, 1), emission: (0.1, 0.8, 1), emission_strength: 6)\n  finish bushing with:a\n  finish (cylindrical(facing: inward) on bushing) with:b\n}')
         objs, _ = Rnd.build(_parse(fsrc), {})
         o = objs[0]; me = o.data
         ctr = [(min(v.co[i] for v in me.vertices) + max(v.co[i] for v in me.vertices)) / 2 for i in range(3)]
@@ -3231,12 +3382,12 @@ def test_align_poses_without_parenting():
     # normal) AND translate onto the frame origin, as a pure pipe transform — but it creates
     # NO parent/child edge (unlike `attach`), so the part stays independent (a resting pose,
     # not tree membership). A robot arm can rest on a stand without the stand carrying it.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna import relation_resolution as _RR
-    F = "(planar on (cube 1) normal:(1,0,0)) @ (0.5,0.5)"
+    F = "(planar(normal:(1,0,0)) on (cube(1))) @ (0.5,0.5)"
 
     def long_axis(expr):
-        src = f"t = shape {{ part body = cube 1\n  part c = {expr} }}"
+        src = f"t = shape {{ part body = cube(1)\n  part c = {expr} }}"
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         c = next((o for o in objs if o.name == "c"), None)
@@ -3249,8 +3400,8 @@ def test_align_poses_without_parenting():
     try:
         # a cone (local +Z long axis) on the +X face: align orients it to +X and seats it;
         # move only translates (stays +Z).
-        a = long_axis(f"cone 0.06 0.3 |> align ({F})")
-        m = long_axis(f"cone 0.06 0.3 |> move ({F})")
+        a = long_axis(f"cone(0.06, 0.3) |> align(({F}))")
+        m = long_axis(f"cone(0.06, 0.3) |> move(({F}))")
         if a is None or m is None:
             FAIL.append("align: a part dropped"); return
         if a[0] != "X":
@@ -3260,16 +3411,19 @@ def test_align_poses_without_parenting():
         if m[0] != "Z":
             FAIL.append(f"align: `move` unexpectedly reoriented (long axis {m[0]})"); return
         # the key contract: align creates NO attach_parent edge; attach does.
-        al = """asm = shape {
-          part stand = cube (0.4,0.4,0.6)
-          part arm = box (-0.05,-0.05,0) (0.05,0.05,0.5)
-                     |> align ((planar on (cube (0.4,0.4,0.6)) normal:(0,0,1)) @ (0.5,0.5))
-        }"""
-        at = """asm = shape {
-          part stand = cube (0.4,0.4,0.6)
-          part arm = box (-0.05,-0.05,0) (0.05,0.05,0.5)
-          attach arm to:((planar on stand normal:(0,0,1)) @ (0.5,0.5))
-        }"""
+        al = """
+asm = shape {
+  part stand = cube((0.4, 0.4, 0.6))
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.5)) |> align((planar(normal: (0, 0, 1)) on cube((0.4, 0.4, 0.6))) @ (0.5, 0.5))
+}
+"""
+        at = """
+asm = shape {
+  part stand = cube((0.4, 0.4, 0.6))
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.5))
+  attach arm to:((planar(normal: (0, 0, 1)) on stand) @ (0.5, 0.5))
+}
+"""
         sd_al = next(n for n in _parse(al) if type(n).__name__ == "ShapeDef")
         sd_at = next(n for n in _parse(at) if type(n).__name__ == "ShapeDef")
         if dict(_RR.analyze_shape_relations(sd_al).attach_parent):
@@ -3290,24 +3444,25 @@ def test_tubular_finish_facing():
     # (bore = inner, outer = outer) — a clean bimodal split. A SOLID (disc) tube: outward =
     # whole skin, inward = nothing.
     import math as _m
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def glow_radii(target, facing):
-        fc = f" facing:{facing}" if facing else ""
-        src = ("t = shape {\n  part pipe = sweep (annulus 0.15 0.3) along (circle 1.0)\n"
-               "  let base: Material = material base_color:(0.5,0.5,0.5)\n"
-               "  let glow: Material = material base_color:(0.1,0.9,1.0) "
-               "emission:(0.1,0.9,1.0) emission_strength:6\n"
+        fc = f"facing:{facing}" if facing else ""
+        tgt = target.format(fc=fc)
+        src = ("t = shape {\n  part pipe = sweep(annulus(0.15, 0.3)) along (circle(1.0))\n"
+               "  let base: Material = material(base_color:(0.5,0.5,0.5))\n"
+               "  let glow: Material = material(base_color:(0.1,0.9,1.0), "
+               "emission:(0.1,0.9,1.0), emission_strength:6)\n"
                "  finish pipe with:base\n"
-               f"  finish ({target}{fc}) with:glow\n}}")
+               f"  finish ({tgt}) with:glow\n}}")
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         me = objs[0].data
         gl = [p for p in me.polygons if p.material_index == 1]
         return [_m.hypot(_m.hypot(p.center[0], p.center[1]) - 1.0, p.center[2]) for p in gl]
     try:
-        inn = glow_radii("tubular on pipe", "inward")
-        out = glow_radii("tubular on pipe", "outward")
+        inn = glow_radii("tubular({fc}) on pipe", "inward")
+        out = glow_radii("tubular({fc}) on pipe", "outward")
         if not inn or not out:
             FAIL.append("tubular finish facing: a wall painted nothing"); return
         if max(inn) > 0.22:
@@ -3315,7 +3470,7 @@ def test_tubular_finish_facing():
         if min(out) < 0.24:
             FAIL.append(f"tubular finish outward: painted the bore (min r {min(out):.2f})"); return
         # the `_first_name` fix: an INLINE sweep + facing must not grab the enum as a part name
-        inl = glow_radii("tubular on (sweep (annulus 0.15 0.3) along (circle 1.0))", "inward")
+        inl = glow_radii("tubular({fc}) on (sweep(annulus(0.15, 0.3)) along (circle(1.0)))", "inward")
         if not inl or max(inl) > 0.22:
             FAIL.append("tubular finish facing: inline-sweep target + facing misfired "
                         "(_first_name grabbed the enum?)"); return
@@ -3332,14 +3487,15 @@ def test_facing_shell_and_revolve():
     # `revolve` shell (a vase/lathe) is a direct surface whose concave INNER side is reached by
     # `facing:inward` on the MOUNT combinator (`grid … on (revolve …) facing:inward`).
     import math as _m
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def shell_radial(facing):
-        SH = "cyl 0.5 1.0 |> shell 0.06"          # outer 0.50, bore 0.44
-        fc = f" facing:{facing}" if facing else ""
+        SH = "cyl(0.5, 1.0) |> shell(0.06)"          # outer 0.50, bore 0.44
+        fc = f"facing:{facing}" if facing else ""
+        cyl = f"cylindrical({fc}) on ({SH})" if fc else f"cylindrical on ({SH})"
         src = (f"t = shape {{ part body = {SH}\n"
-               f"  part m = grid rows:2 cols:6 spread:(0.3,0.3) on (cylindrical on ({SH}){fc}) "
-               f"of {{ box (-0.02,-0.02,0) (0.02,0.02,0.08) }} }}")
+               f"  part m = grid(rows:2, cols:6, spread:(0.3,0.3)) on ({cyl}) "
+               f"of {{ box((-0.02,-0.02,0), (0.02,0.02,0.08)) }} }}")
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         m = next((o for o in objs if o.name == "m"), None)
@@ -3348,11 +3504,11 @@ def test_facing_shell_and_revolve():
         return [_m.hypot(v.co[0], v.co[1]) for v in m.data.vertices]
 
     def revolve_span(facing):
-        P = "polyline [(0.5,0,0),(0.65,0,0.4),(0.45,0,0.8),(0.55,0,1.1)]"
-        fc = f" facing:{facing}" if facing else ""
-        src = (f"t = shape {{ part vase = revolve ({P}) tau\n"
-               f"  part m = grid rows:2 cols:8 spread:(0.3,0.3) on (revolve ({P}) tau){fc} "
-               f"of {{ box (-0.02,-0.02,0) (0.02,0.02,0.08) }} }}")
+        P = "polyline([(0.5,0,0),(0.65,0,0.4),(0.45,0,0.8),(0.55,0,1.1)])"
+        fc = f"facing:{facing}, " if facing else ""
+        src = (f"t = shape {{ part vase = revolve({P}, tau)\n"
+               f"  part m = grid({fc}rows:2, cols:8, spread:(0.3,0.3)) on (revolve({P}, tau)) "
+               f"of {{ box((-0.02,-0.02,0), (0.02,0.02,0.08)) }} }}")
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         m = next((o for o in objs if o.name == "m"), None)
@@ -3385,11 +3541,11 @@ def test_annulus_sweep_mounts_outer_wall():
     # sibling of `annulus |> extrude`. Fittings must sit on the OUTER wall, not the inner.
     # (Was uncharted: `_prim_rim` has no annulus loop → the section wasn't a closed loop.)
     import math as _m
-    from aitna.parse_any import parse as _parse
-    host = "sweep (annulus 0.15 0.3) along (circle 1.0)"
+    from aitna.parser_postfreeze import parse as _parse
+    host = "sweep(annulus(0.15, 0.3)) along (circle(1.0))"
     src = (f"t = shape {{ part body = {host}\n"
-           f"  part m = grid rows:2 cols:8 spread:(0.3,0.3) on (tubular on ({host})) "
-           f"of {{ cube 0.04 }} }}")
+           f"  part m = grid(rows:2, cols:8, spread:(0.3,0.3)) on (tubular on ({host})) "
+           f"of {{ cube(0.04) }} }}")
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
@@ -3421,26 +3577,24 @@ def test_boolean_wall_not_charted():
     # INNER radius). The analytic chart can't prove the wall survives, so it must E-CAP loudly,
     # never silently mount onto a wall that isn't there. The sound hollow-band form
     # (`annulus |> extrude`, whose outer wall IS real material) still charts — that's the fix.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import evaluator as _E
     def mount_drops(host):
         src = (f"t = shape {{ part body = {host}\n"
-               f"  part m = linear count:8 on ((cylindrical on ({host})) @ (0..1,0.5..0.5)) "
-               f"of {{ cube 0.03 }} }}")
+               f"  part m = linear(count:8) on ((cylindrical on ({host})) @ (0..1,0.5..0.5)) "
+               f"of {{ cube(0.03) }} }}")
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"; _E.EVAL_SKIPS.clear()
         nodes = _parse(src); sd = Rnd.main_shape(nodes)
         _E.eval_assembly(sd, {}, program=nodes)
         return any("cannot mount" in e[2] or "cylindrical wall" in e[2] for e in _E.EVAL_SKIPS)
     try:
-        if not mount_drops("(cyl 0.6 1.0) ∖ (cyl 0.5 1.2)"):
+        if not mount_drops("(cyl(0.6, 1.0)) ∖ (cyl(0.5, 1.2))"):
             FAIL.append("boolean wall: `cyl ∖ cyl` was charted — an unsound mount onto a wall "
                         "the subtraction may have removed (must E-CAP, not silently place)"); return
         # the SOUND alternative still charts: an extruded annulus's outer wall is real material
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"; _E.EVAL_SKIPS.clear()
         objs, _ = Rnd.build(_parse(
-            "t = shape {\n  part body = (annulus 0.5 0.6) |> extrude 1.0\n"
-            "  part m = linear count:8 on ((cylindrical on ((annulus 0.5 0.6) |> extrude 1.0)) "
-            "@ (0..1,0.5..0.5)) of { cube 0.03 } }"), {})
+            't = shape {\n  part body = annulus(0.5, 0.6) |> extrude(1)\n  part m = linear(count: 8) on ((cylindrical on (annulus(0.5, 0.6) |> extrude(1))) @ (0..1, 0.5..0.5)) of { cube(0.03) }\n}'), {})
         m = next((o for o in objs if o.name == "m"), None)
         if m is None or len(m.data.vertices) == 0 or _E.EVAL_SKIPS:
             FAIL.append("boolean wall: the SOUND `annulus |> extrude` band no longer charts"); return
@@ -3454,9 +3608,9 @@ def test_seat_attach_orients_move_translates():
     # `attach e to:(surf @ (u,v))` seats e ORIENTED (e's +Z → the face normal); a plain
     # `e |> move (surf @ (u,v))` only translates (e keeps world orientation). A cone (long
     # axis +Z) on a +X side face: attach → long axis X (points out); move → long axis Z.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     def long_axis(part_src):
-        src = ("t = shape {\n  part body = cube 1\n  " + part_src + "\n}")
+        src = ("t = shape {\n  part body = cube(1)\n  " + part_src + "\n}")
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         o = next((x for x in objs if x.name == "c"), None)
@@ -3465,10 +3619,10 @@ def test_seat_attach_orients_move_translates():
         wv = [o.matrix_world @ v.co for v in o.data.vertices]
         ext = [max(p[i] for p in wv) - min(p[i] for p in wv) for i in range(3)]
         return "XYZ"[ext.index(max(ext))]
-    F = "planar on (cube 1) normal:(1,0,0)"
+    F = "planar(normal:(1,0,0)) on (cube(1))"
     try:
-        a = long_axis(f"part c = cone 0.08 0.3\n  attach c to:(({F}) @ (0.5,0.5))")
-        m = long_axis(f"part c = cone 0.08 0.3 |> move (({F}) @ (0.5,0.5))")
+        a = long_axis(f"part c = cone(0.08, 0.3)\n  attach c to:(({F}) @ (0.5,0.5))")
+        m = long_axis(f"part c = cone(0.08, 0.3) |> move((({F}) @ (0.5,0.5)))")
         if a != "X":
             FAIL.append(f"seat orient: attach-to-@ didn't orient the cone to the +X normal (long axis {a})")
         elif m != "Z":
@@ -3488,7 +3642,7 @@ def test_charted_marks():
     # `finish <mark>` paints exactly the relief's faces via boolean provenance —
     # including on an ATTACHED (seated) host, the class the seat-aware finish
     # work exists for.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     import bmesh as _bmesh
 
     def build(src):
@@ -3512,13 +3666,15 @@ def test_charted_marks():
     #    only the relief's faces painted (a strict upgrade on a separate medallion
     #    part, which reads as 2 pieces).
     try:
-        b = build("""t = shape {
-          part post = cyl 0.3 1.2
-          surface top = planar on post normal:(0,0,1)
-          surface medal = disc 0.1 on top @ (50%,50%)
-          emboss medal depth:0.03
-          finish medal with:(material base_color:(0.9,0.2,0.1))
-        }""")
+        b = build("""
+t = shape {
+  part post = cyl(0.3, 1.2)
+  surface top = planar(normal: (0, 0, 1)) on post
+  surface medal = (disc(0.1) on top) @ (50%, 50%)
+  emboss medal depth:0.03
+  finish medal with:material(base_color: (0.9, 0.2, 0.1))
+}
+""")
         o = b["post"]
         zmax = max(v.co.z for v in o.data.vertices)
         pieces, _isl = Rnd.connected_pieces(list(b.values()))
@@ -3533,12 +3689,14 @@ def test_charted_marks():
     # 2) cylinder WALL: the quad CONFORMS (bends) around the wall — outer radius
     #    grows by exactly the depth, still one manifold piece.
     try:
-        b = build("""t = shape {
-          part drum = cyl 0.4 0.8
-          surface wall = cylindrical on drum
-          surface badge = quad 0.25 0.18 on wall @ (25%,50%)
-          emboss badge depth:0.02
-        }""")
+        b = build("""
+t = shape {
+  part drum = cyl(0.4, 0.8)
+  surface wall = cylindrical on drum
+  surface badge = (quad(0.25, 0.18) on wall) @ (25%, 50%)
+  emboss badge depth:0.02
+}
+""")
         o = b["drum"]
         rmax = max((v.co.x ** 2 + v.co.y ** 2) ** 0.5 for v in o.data.vertices)
         pieces, _isl = Rnd.connected_pieces(list(b.values()))
@@ -3550,12 +3708,14 @@ def test_charted_marks():
 
     # 3) engrave: a recess, floor at (top − depth), cutter faces finishable.
     try:
-        b = build("""t = shape {
-          part plate = cube (0.6, 0.6, 0.1)
-          surface top = planar on plate normal:(0,0,1)
-          surface slot = quad 0.3 0.1 on top @ center
-          engrave slot depth:0.04 with:(material base_color:(0.1,0.1,0.6))
-        }""")
+        b = build("""
+t = shape {
+  part plate = cube((0.6, 0.6, 0.1))
+  surface top = planar(normal: (0, 0, 1)) on plate
+  surface slot = (quad(0.3, 0.1) on top) @ center
+  engrave slot depth:0.04 with:material(base_color: (0.1, 0.1, 0.6))
+}
+""")
         o = b["plate"]
         floor = min(v.co.z for v in o.data.vertices
                     if abs(v.co.x) < 0.16 and abs(v.co.y) < 0.06)
@@ -3571,15 +3731,17 @@ def test_charted_marks():
     #    resolves by provenance (seat-independent) — painted faces land at the
     #    SEATED height, not the part-local one.
     try:
-        b = build("""t = shape {
-          part base = cube (0.6, 0.6, 0.4)
-          part plate = cube (0.4, 0.4, 0.1)
-          surface ptop = planar on plate normal:(0,0,1)
-          surface mark = disc 0.08 on ptop @ (50%,50%)
-          attach plate to:((planar on base normal:(0,0,1)) @ (0.5,0.5))
-          emboss mark depth:0.03
-          finish mark with:(material base_color:(0.1,0.8,0.2))
-        }""")
+        b = build("""
+t = shape {
+  part base = cube((0.6, 0.6, 0.4))
+  part plate = cube((0.4, 0.4, 0.1))
+  surface ptop = planar(normal: (0, 0, 1)) on plate
+  surface mark = (disc(0.08) on ptop) @ (50%, 50%)
+  attach plate to:((planar(normal: (0, 0, 1)) on base) @ (0.5, 0.5))
+  emboss mark depth:0.03
+  finish mark with:material(base_color: (0.1, 0.8, 0.2))
+}
+""")
         o = b["plate"]
         pf = painted(o)
         wz = [(o.matrix_world @ o.data.vertices[vi].co).z
@@ -3596,12 +3758,14 @@ def test_charted_marks():
     #    B-DROP in the IDE), the part itself still builds.
     try:
         from aitna.bpy import evaluator as EV
-        b = build("""t = shape {
-          part ball = sphere 0.5
-          surface skin = spherical on ball
-          surface mark = disc 0.1 on skin @ (50%,50%)
-          emboss mark depth:0.02
-        }""")
+        b = build("""
+t = shape {
+  part ball = sphere(0.5)
+  surface skin = spherical on ball
+  surface mark = (disc(0.1) on skin) @ (50%, 50%)
+  emboss mark depth:0.02
+}
+""")
         o = b.get("ball")
         skip = next((s for s in EV.EVAL_SKIPS if s[1].startswith("emboss")), None)
         if not (o is not None and skip is not None and "METRIC" in skip[2]):
@@ -3614,27 +3778,33 @@ def test_charted_marks():
     #    apex is a point (at:end drops cleanly, at:start = the base works).
     try:
         from aitna.bpy import evaluator as EV
-        b = build("""t = shape {
-          part post = cyl 0.3 1.2
-          surface top = cap on post at:end
-          surface medal = disc 0.1 on top @ center
-          emboss medal depth:0.03
-        }""")
+        b = build("""
+t = shape {
+  part post = cyl(0.3, 1.2)
+  surface top = cap(at: end) on post
+  surface medal = (disc(0.1) on top) @ center
+  emboss medal depth:0.03
+}
+""")
         o = b["post"]
         zmax = max(v.co.z for v in o.data.vertices)
-        b2 = build("""t = shape {
-          part nose = cone 0.4 0.8 0.25
-          surface tc = cap on nose at:end
-          surface m = disc 0.1 on tc @ center
-          emboss m depth:0.03
-        }""")
+        b2 = build("""
+t = shape {
+  part nose = cone(0.4, 0.8, 0.25)
+  surface tc = cap(at: end) on nose
+  surface m = (disc(0.1) on tc) @ center
+  emboss m depth:0.03
+}
+""")
         z2 = max(v.co.z for v in b2["nose"].data.vertices)
-        build("""t = shape {
-          part spike = cone 0.4 0.8
-          surface tip = cap on spike at:end
-          surface m = disc 0.05 on tip @ center
-          emboss m depth:0.02
-        }""")
+        build("""
+t = shape {
+  part spike = cone(0.4, 0.8)
+  surface tip = cap(at: end) on spike
+  surface m = (disc(0.05) on tip) @ center
+  emboss m depth:0.02
+}
+""")
         apex_skip = next((s for s in EV.EVAL_SKIPS if "emboss" in s[1]), None)
         if not (abs(zmax - 0.63) < 1e-3 and abs(z2 - 0.43) < 1e-3
                 and apex_skip is not None and "apex" in apex_skip[2]):
@@ -3649,34 +3819,40 @@ def test_charted_marks():
     #    drops to the recess floor, and a seat OUTSIDE the footprint is
     #    untouched. Keeps attach/joint chains flush with the boolean's output.
     try:
-        b = build("""t = shape {
-          part post = cyl 0.3 1.2
-          surface top = cap on post at:end
-          surface medal = disc 0.1 on top @ center
-          emboss medal depth:0.03
-          part flag = cyl 0.02 0.1
-          attach flag to:(top @ (0.5,0.5))
-        }""")
+        b = build("""
+t = shape {
+  part post = cyl(0.3, 1.2)
+  surface top = cap(at: end) on post
+  surface medal = (disc(0.1) on top) @ center
+  emboss medal depth:0.03
+  part flag = cyl(0.02, 0.1)
+  attach flag to:(top @ (0.5, 0.5))
+}
+""")
         f = b["flag"]
         z_on = min((f.matrix_world @ v.co).z for v in f.data.vertices)
-        b2 = build("""t = shape {
-          part plate = cube (0.6,0.6,0.2)
-          surface top = planar on plate normal:(0,0,1)
-          surface pocket = quad 0.3 0.3 on top @ center
-          engrave pocket depth:0.06
-          part peg = cyl 0.03 0.08
-          attach peg to:(top @ (0.5,0.5))
-        }""")
+        b2 = build("""
+t = shape {
+  part plate = cube((0.6, 0.6, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on plate
+  surface pocket = (quad(0.3, 0.3) on top) @ center
+  engrave pocket depth:0.06
+  part peg = cyl(0.03, 0.08)
+  attach peg to:(top @ (0.5, 0.5))
+}
+""")
         z_in = min((b2["peg"].matrix_world @ v.co).z
                    for v in b2["peg"].data.vertices)
-        b3 = build("""t = shape {
-          part plate = cube (0.8,0.8,0.2)
-          surface top = planar on plate normal:(0,0,1)
-          surface pocket = quad 0.2 0.2 on top @ center
-          engrave pocket depth:0.06
-          part peg = cyl 0.03 0.08
-          attach peg to:(top @ (0.9,0.9))
-        }""")
+        b3 = build("""
+t = shape {
+  part plate = cube((0.8, 0.8, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on plate
+  surface pocket = (quad(0.2, 0.2) on top) @ center
+  engrave pocket depth:0.06
+  part peg = cyl(0.03, 0.08)
+  attach peg to:(top @ (0.9, 0.9))
+}
+""")
         z_out = min((b3["peg"].matrix_world @ v.co).z
                     for v in b3["peg"].data.vertices)
         # emboss: origin on the raised top 0.63, cyl half-h 0.05 → 0.58
@@ -3710,12 +3886,12 @@ def test_charted_marks():
             bm.free()
             return out, nonman
         tpl = """t = shape {
-          part post = cyl 0.3 1.2
-          surface top = cap on post at:end
-          surface pedestal = disc 0.16 on top @ center
-          surface button   = disc 0.07 on top @ center
+          part post = cyl(0.3, 1.2)
+          surface top = cap(at:end) on post
+          surface pedestal = disc(0.16) on top @ center
+          surface button   = disc(0.07) on top @ center
           %s
-          part flag = cyl 0.02 0.1
+          part flag = cyl(0.02, 0.1)
           attach flag to:(top @ (0.5,0.5))
         }"""
 
@@ -3728,35 +3904,41 @@ def test_charted_marks():
             return zmax, len(o.data.vertices), seat
         a = run("emboss pedestal depth:0.03\n          emboss button depth:0.02")
         c = run("emboss button depth:0.02\n          emboss pedestal depth:0.03")
-        g = build("""t = shape {
-          part post = cyl 0.3 1.2
-          surface top = cap on post at:end
-          surface pedestal = disc 0.16 on top @ center
-          surface groove = disc 0.05 on top @ center
-          emboss pedestal depth:0.03
-          engrave groove depth:0.01
-        }""")["post"]
+        g = build("""
+t = shape {
+  part post = cyl(0.3, 1.2)
+  surface top = cap(at: end) on post
+  surface pedestal = (disc(0.16) on top) @ center
+  surface groove = (disc(0.05) on top) @ center
+  emboss pedestal depth:0.03
+  engrave groove depth:0.01
+}
+""")["post"]
         (gf,), _n = surf_probe(g, [(0.0, 0.0)])
         # STRADDLE builds: overlap of +0.03 and +0.02 discs sums to 0.05
-        s = build("""t = shape {
-          part plate = cube (0.8,0.8,0.2)
-          surface top = planar on plate normal:(0,0,1)
-          surface a = disc 0.15 on top @ (40%,50%)
-          surface b = disc 0.15 on top @ (60%,50%)
-          emboss a depth:0.03
-          emboss b depth:0.02
-        }""")["plate"]
+        s = build("""
+t = shape {
+  part plate = cube((0.8, 0.8, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on plate
+  surface a = (disc(0.15) on top) @ (40%, 50%)
+  surface b = (disc(0.15) on top) @ (60%, 50%)
+  emboss a depth:0.03
+  emboss b depth:0.02
+}
+""")["plate"]
         (s_a, s_ab, s_b), s_nm = surf_probe(
             s, [(-0.16, 0.0), (0.0, 0.0), (0.16, 0.0)])
         # CANCELLATION: emboss 0.03 ∩ engrave 0.03 → the overlap stays FLAT
-        cc = build("""t = shape {
-          part plate = cube (0.8,0.8,0.2)
-          surface top = planar on plate normal:(0,0,1)
-          surface a = disc 0.15 on top @ (40%,50%)
-          surface c = disc 0.15 on top @ (60%,50%)
-          emboss a depth:0.03
-          engrave c depth:0.03
-        }""")["plate"]
+        cc = build("""
+t = shape {
+  part plate = cube((0.8, 0.8, 0.2))
+  surface top = planar(normal: (0, 0, 1)) on plate
+  surface a = (disc(0.15) on top) @ (40%, 50%)
+  surface c = (disc(0.15) on top) @ (60%, 50%)
+  emboss a depth:0.03
+  engrave c depth:0.03
+}
+""")["plate"]
         (c_a, c_ac, c_c), c_nm = surf_probe(
             cc, [(-0.16, 0.0), (0.0, 0.0), (0.16, 0.0)])
         if not (a == c and abs(a[0] - 0.65) < 1e-3 and abs(a[2] - 0.60) < 2e-3
@@ -3793,7 +3975,7 @@ def test_relief_fuzz():
     from mathutils.bvhtree import BVHTree
     from mathutils import Vector as _V
     import bmesh as _bm3
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     fails = []
     for seed in range(10):
         r = _rnd.Random(1000 + seed)
@@ -3805,11 +3987,11 @@ def test_relief_fuzz():
             dims = ((r.uniform(0.06, 0.16),) if kind == "disc"
                     else (r.uniform(0.1, 0.3), r.uniform(0.1, 0.3)))
             marks.append((kind, cx, cy, dims, dz))
-        lines = ["t = shape {", "  part plate = cube (1.0, 1.0, 0.2)",
-                 "  surface top = planar on plate normal:(0,0,1)"]
+        lines = ["t = shape {", "  part plate = cube((1.0, 1.0, 0.2))",
+                 "  surface top = planar(normal:(0,0,1)) on plate"]
         for i, (kind, cx, cy, dims, dz) in enumerate(marks):
-            prof = (f"disc {dims[0]:.4f}" if kind == "disc"
-                    else f"quad {dims[0]:.4f} {dims[1]:.4f}")
+            prof = (f"disc({dims[0]:.4f})" if kind == "disc"
+                    else f"quad({dims[0]:.4f}, {dims[1]:.4f})")
             lines.append(f"  surface m{i} = {prof} on top "
                          f"@ ({(cx + 0.5) * 100:.2f}%,{(cy + 0.5) * 100:.2f}%)")
             lines.append(f"  {'emboss' if dz > 0 else 'engrave'} m{i} "
@@ -3953,16 +4135,18 @@ def test_frame_joint_poses():
     # to the Blender empty — its location is the frame origin and its rest rotation
     # is about the frame normal by the DOF default.
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
         Rnd.MAIN_SHAPE = "turret"
-        src = """turret = shape {
-          part barrel = box (-0.04,-0.04,0) (0.04,0.04,0.7)
-          let m: Frame = pivot (0,0,0.2) about:(0,1,0)
-          joint pitch = hinge barrel to:m -> a: angle in -0.4..0.8 = 0.3
-        }"""
+        src = """
+turret = shape {
+  part barrel = box((-0.04, -0.04, 0), (0.04, 0.04, 0.7))
+  let m: Frame = pivot((0, 0, 0.2), about: (0, 1, 0))
+  joint pitch = hinge barrel to:m -> a: angle in -0.4..0.8 rest: 0.3
+}
+"""
         nodes = _parse(src)
         objs, rig = Rnd.build(nodes, {})
         bpy.context.scene.frame_set(1)
@@ -3992,19 +4176,23 @@ def test_frame_binder_places():
     # ~1), not doubled (~2) nor stacked at the origin (~0). A closure that IGNORES the
     # frame is still posed as before.
     import math as _m
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "fb"
-        objs, _ = Rnd.build(_parse("""fb = shape {
-          part studs = place (ring count:6 radius:1.0) of { f: Frame -> cube 0.06 |> move f.origin }
-        }"""), {})
+        objs, _ = Rnd.build(_parse("""
+fb = shape {
+  part studs = place(ring(count: 6, radius: 1)) of { f: Frame -> cube(0.06) |> move(f.origin) }
+}
+"""), {})
         r1 = [_m.hypot(v.co.x, v.co.y) for v in next(o for o in objs if o.name == "studs").data.vertices]
         placed_ok = bool(r1) and 0.9 < min(r1) and max(r1) < 1.1   # on the ring, not 2× / 0
 
         Rnd.clear_scene(); Rnd.MAIN_SHAPE = "fi"
-        objs2, _ = Rnd.build(_parse("""fi = shape {
-          part studs = place (ring count:6 radius:1.0) of { f: Frame -> cube 0.06 }
-        }"""), {})
+        objs2, _ = Rnd.build(_parse("""
+fi = shape {
+  part studs = place(ring(count: 6, radius: 1)) of { f: Frame -> cube(0.06) }
+}
+"""), {})
         r2 = [_m.hypot(v.co.x, v.co.y) for v in next(o for o in objs2 if o.name == "studs").data.vertices]
         posed_ok = bool(r2) and 0.9 < min(r2) and max(r2) < 1.1    # frame-ignoring → still posed
 
@@ -4024,7 +4212,7 @@ def test_edges():
     # connectivity (M1): a direction/normal family stays disjoint; a face rim (`∂`) is
     # one closed loop; `∂A ∩ ∂B` is the shared edge. Bare edges render nothing (like a
     # Path); solid `∩` still booleans (regression).
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import realize as _RZ
     from aitna.bpy import evaluator as _E
 
@@ -4035,19 +4223,18 @@ def test_edges():
 
     try:
         # direction family: 4 vertical edges of a cube, disjoint → 4 paths of 2 pts
-        d = paths("s = shape { part e = edges (cube 1) direction:(0,0,1) }", "s")[0]
+        d = paths('s = shape {\n  part e = edges(cube(1), direction: (0, 0, 1))\n}', "s")[0]
         dir_ok = len(d) == 4 and all(len(p) == 2 for p in d)
         # ∂ of the top face → one closed loop (5 pts: 4 edges + return)
-        b = paths("s = shape { part e = ∂ (planar on (cube 1) normal:(0,0,1)) }", "s")[0]
+        b = paths('s = shape {\n  part e = ∂ (planar(normal: (0, 0, 1)) on cube(1))\n}', "s")[0]
         bnd_ok = len(b) == 1 and len(b[0]) == 5
         # ∂top ∩ ∂front → one shared edge (2 pts)
-        sh = paths("s = shape { part e = (∂ (planar on (cube 1) normal:(0,0,1))) "
-                   "∩ (∂ (planar on (cube 1) normal:(1,0,0))) }", "s")[0]
+        sh = paths('s = shape {\n  part e = ∂ (planar(normal: (0, 0, 1)) on cube(1)) ∩ ∂ (planar(normal: (1, 0, 0)) on cube(1))\n}', "s")[0]
         shr_ok = len(sh) == 1 and len(sh[0]) == 2
         # regression: two solids still boolean to a real solid (not an edge value)
         Rnd.clear_scene(); Rnd.MAIN_SHAPE = "s"
         prts, _, _ = _E.eval_assembly(
-            Rnd.main_shape(_parse("s = shape { part e = (cube 1) ∩ (sphere 0.6) }"), "s"), {})
+            Rnd.main_shape(_parse('s = shape {\n  part e = cube(1) ∩ sphere(0.6)\n}'), "s"), {})
         obj = _RZ.realize(prts[0][1])
         bool_ok = obj is not None and len(obj.data.polygons) > 50
 
@@ -4076,10 +4263,8 @@ def test_edges():
             nonman = sum(1 for e in b.edges if len(e.link_faces) != 2)
             b.free()
             return isl, (min(us), max(us)) if us else None, nonman
-        i4, u4, nm4 = sweep_stats("s = shape { part t = sweep (disc 0.04) along "
-                                  "(edges (cube 1) direction:(0,0,1)) }")
-        i1, u1, nm1 = sweep_stats("s = shape { part t = sweep (disc 0.04) along "
-                                  "(∂ (planar on (cube 1) normal:(0,0,1))) }")
+        i4, u4, nm4 = sweep_stats('s = shape {\n  part t = sweep(disc(0.04)) along edges(cube(1), direction: (0, 0, 1))\n}')
+        i1, u1, nm1 = sweep_stats('s = shape {\n  part t = sweep(disc(0.04)) along (∂ (planar(normal: (0, 0, 1)) on cube(1)))\n}')
         # the closed rim tube must be a CLEAN 2-manifold torus: the seam corner is
         # mitred (cyclic frames) and carries no doubled end-caps — every edge borders
         # exactly two faces (nm1 == 0). A butted/double-capped seam would leave
@@ -4098,7 +4283,7 @@ def test_edges():
         from mathutils import Vector as _Vec
         # a box punched fully THROUGH the top (height 1.4 > cube's 1.0) → a clean
         # square hole in the top plane, no blind-pocket floor to confuse the check.
-        SOLID = ("(cube (2,2,1)) ∖ ((cube (0.7,0.7,1.4)) |> move (0.3,0.2,0))")
+        SOLID = ("(cube((2,2,1))) ∖ ((cube((0.7,0.7,1.4))) |> move((0.3,0.2,0)))")
         Rnd.clear_scene(); Rnd.MAIN_SHAPE = "s"
         objs, _ = Rnd.build(_parse(f"s = shape {{ part p = {SOLID} }}"), {})
         bmS = _bmesh2.new(); bmS.from_mesh(objs[0].data); bmS.normal_update()
@@ -4116,7 +4301,7 @@ def test_edges():
                     bndk.add(k)
         bmS.free()
         # the ∂ path edge-set, from the actual selector output
-        sp = paths(f"s = shape {{ part e = ∂ (planar on ({SOLID}) normal:(0,0,1)) }}", "s")[0]
+        sp = paths(f"s = shape {{ part e = ∂ (planar(normal:(0,0,1)) on ({SOLID})) }}", "s")[0]
         seg_keys = set()
         for p in sp:
             for a, b2 in zip(p, p[1:]):
@@ -4146,7 +4331,7 @@ def test_curved_boundary():
     # a strip of facets; the region-boundary rule (edges on exactly one selected facet)
     # then merges that strip into ONE clean rim and drops the interior tessellation seams
     # — the same fix that excludes boolean seams. Asserts real geometry, not facet counts.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna.bpy import realize as _RZ
     from aitna.bpy import evaluator as _E
     import math
@@ -4161,20 +4346,20 @@ def test_curved_boundary():
 
     try:
         # (1) cyl top rim: one closed circle in the top plane (z≈0.5, radius≈0.5)
-        top = loops("s = shape { part e = ∂ (planar on (cyl 0.5 1.0) normal:(0,0,1)) }")
+        top = loops('s = shape {\n  part e = ∂ (planar(normal: (0, 0, 1)) on cyl(0.5, 1))\n}')
         tp = [pt for p in top for pt in p]
         top_ok = (len(top) == 1 and closed(top[0])
                   and all(abs(pt[2] - 0.5) < 1e-3 for pt in tp)
                   and all(abs(math.hypot(pt[0], pt[1]) - 0.5) < 1e-2 for pt in tp))
         # (2) cyl side (∂ +X) on the CURVED wall: the facet cone merges into ONE loop
         # (no leaked vertical tessellation seams), spanning the full height, on the wall.
-        side = loops("s = shape { part e = ∂ (planar on (cyl 0.5 1.0) normal:(1,0,0)) }")
+        side = loops('s = shape {\n  part e = ∂ (planar(normal: (1, 0, 0)) on cyl(0.5, 1))\n}')
         sp = [pt for p in side for pt in p]
         side_ok = (len(side) == 1 and closed(side[0])
                    and min(q[2] for q in sp) < -0.4 and max(q[2] for q in sp) > 0.4
                    and all(math.hypot(q[0], q[1]) > 0.48 and q[0] > 0 for q in sp))
         # (3) sphere cap (∂ +Z): one closed latitude circle above the equator
-        sph = loops("s = shape { part e = ∂ (planar on (sphere 0.6) normal:(0,0,1)) }")
+        sph = loops('s = shape {\n  part e = ∂ (planar(normal: (0, 0, 1)) on sphere(0.6))\n}')
         hp = [pt for p in sph for pt in p]
         z0 = hp[0][2]
         sph_ok = (len(sph) == 1 and closed(sph[0]) and z0 > 0.5
@@ -4197,16 +4382,18 @@ def test_edge_wireframe_anim():
     # a bright band along the tube's arc-length U — an `aitna_flow` Value node keyframed
     # per frame (native EEVEE shader, no mesh rebuild; exports as a scrolling emissive).
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         # (1) pulsing wireframe
-        pulse_src = """glow = shape {
-          param pulse: ratio in 0..1 = 0.0
-          part wires = sweep (disc 0.03) along (edges (cube 1))
-          let neon: Material = material emission:(0.2,0.9,1.0) emission_strength:(1 + 8*pulse)
-          finish wires with:neon
-          animate pulse loop period:1.5
-        }"""
+        pulse_src = """
+glow = shape {
+  param pulse: ratio in 0..1 = 0
+  part wires = sweep(disc(0.03)) along edges(cube(1))
+  let neon: Material = material(emission: (0.2, 0.9, 1), emission_strength: 1 + 8 * pulse)
+  finish wires with:neon
+  animate pulse loop period: 1.5
+}
+"""
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "glow"
         nodes = _parse(pulse_src)
         sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
@@ -4222,13 +4409,15 @@ def test_edge_wireframe_anim():
         pulse_ok = [n for n, _ in material] == ["pulse"] and (max(pv) - min(pv)) > 4.0
 
         # (2) travelling trace
-        trace_src = """tracer = shape {
-          param phase: ratio in 0..1 = 0.0
-          part wires = sweep (disc 0.03) along (edges (cube 1))
-          let tr: Material = material emission:(1,0.4,0.1) emission_strength:9 flow:phase flow_width:0.15
-          finish wires with:tr
-          animate phase loop period:2
-        }"""
+        trace_src = """
+tracer = shape {
+  param phase: ratio in 0..1 = 0
+  part wires = sweep(disc(0.03)) along edges(cube(1))
+  let tr: Material = material(emission: (1, 0.4, 0.1), emission_strength: 9, flow: phase, flow_width: 0.15)
+  finish wires with:tr
+  animate phase loop period: 2
+}
+"""
         Rnd.clear_scene(); Rnd.MAIN_SHAPE = "tracer"
         nodes = _parse(trace_src)
         sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
@@ -4258,25 +4447,20 @@ def test_selective_bevel():
     # against the solid's bmesh by exact position match. Must handle corners where several
     # selected edges meet AND partial corners (only some edges selected). Global bevel
     # (all edges) is unchanged.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     def nf(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
         objs, _ = Rnd.build(_parse(src), {})
         return sum(len(o.data.polygons) for o in objs)
     try:
-        base = nf("t = shape { part p = cube 1 }")                       # 6
-        glob = nf("t = shape { part p = cube 1 |> bevel 0.08 }")         # all 12 edges
-        top = nf("t = shape { part p = cube 1 |> round "
-                 "(∂ (planar on (cube 1) normal:(0,0,1))) radius:0.08 }")  # 4-edge rim + corners
-        vert = nf("t = shape { part p = cube 1 |> bevel "
-                  "(edges (cube 1) direction:(0,0,1)) radius:0.08 }")      # 4 verticals
-        one = nf("t = shape { part p = cube 1 |> bevel "
-                 "((∂ (planar on (cube 1) normal:(0,0,1))) ∩ "
-                 "(∂ (planar on (cube 1) normal:(1,0,0)))) radius:0.08 }")  # 1 shared edge
+        base = nf('t = shape {\n  part p = cube(1)\n}')                       # 6
+        glob = nf('t = shape {\n  part p = cube(1) |> bevel(0.08)\n}')         # all 12 edges
+        top = nf('t = shape {\n  part p = cube(1) |> round(∂ (planar(normal: (0, 0, 1)) on cube(1)), radius: 0.08)\n}')  # 4-edge rim + corners
+        vert = nf('t = shape {\n  part p = cube(1) |> bevel(edges(cube(1), direction: (0, 0, 1)), radius: 0.08)\n}')      # 4 verticals
+        one = nf('t = shape {\n  part p = cube(1) |> bevel(∂ (planar(normal: (0, 0, 1)) on cube(1)) ∩ ∂ (planar(normal: (1, 0, 0)) on cube(1)), radius: 0.08)\n}')  # 1 shared edge
         # partial corner on a triangular prism (3-edge apex; select just the 3 side edges)
-        prism = nf("t = shape { part p = prism 3 0.5 0.8 |> bevel "
-                   "(edges (prism 3 0.5 0.8) direction:(0,0,1)) radius:0.05 }")
-        prism_base = nf("t = shape { part p = prism 3 0.5 0.8 }")
+        prism = nf('t = shape {\n  part p = prism(3, 0.5, 0.8) |> bevel(edges(prism(3, 0.5, 0.8), direction: (0, 0, 1)), radius: 0.05)\n}')
+        prism_base = nf('t = shape {\n  part p = prism(3, 0.5, 0.8)\n}')
         # ordering: each selective count sits strictly between base and global; a single
         # shared edge is the smallest change; the prism gained geometry from its bevel.
         ok = (base < one < top <= glob and base < one < vert < glob
@@ -4294,12 +4478,8 @@ def test_selective_bevel():
 def test_bridge():
     # E7 P3: `bridge a b` auto-skins a zero-DOF wall between two built solids' nearest
     # usable faces and returns ONE solid spanning both — no profile/face args.
-    from aitna.parse_any import parse as _parse
-    src = ('bt = shape {\n'
-           '  let a: Solid = cyl radius:0.3 height:0.5\n'
-           '  let b: Solid = cyl radius:0.3 height:0.5 |> move (1.6, 0, 0)\n'
-           '  part joined = bridge a b\n'
-           '}')
+    from aitna.parser_postfreeze import parse as _parse
+    src = ('bt = shape {\n  let a: Solid = cyl(radius: 0.3, height: 0.5)\n  let b: Solid = cyl(radius: 0.3, height: 0.5) |> move((1.6, 0, 0))\n  part joined = bridge(a, b)\n}')
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -4336,7 +4516,7 @@ def test_fill_and_faces():
     # E7/fuzzer follow-up: `fill (closed path)` → a planar Surface (the region it
     # bounds); `faces(solid)[k]` → the k-th face as a Surface (subscript). Both were
     # checker-accepted but realizer-dropped (found by the fuzzer); now realized.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def build(src, part="p"):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -4349,27 +4529,26 @@ def test_fill_and_faces():
 
     try:
         # fill a circle → a single planar face
-        f = build("t = shape { part p = fill (circle 0.4) }")
+        f = build('t = shape {\n  part p = fill(circle(0.4))\n}')
         fill_ok = f is not None and len(f.data.polygons) == 1 and len(f.data.vertices) >= 3
         # fill then thicken → a closed slab (a solid, >1 face)
-        fs = build("t = shape { part p = fill (rect 0.6 0.4) |> thicken 0.05 }")
+        fs = build('t = shape {\n  part p = fill(rect(0.6, 0.4)) |> thicken(0.05)\n}')
         slab_ok = fs is not None and len(fs.data.polygons) >= 5
         # faces(cube)[k] → one quad face (4 verts, 1 poly)
-        fk = build("t = shape { part p = (faces (cube 1))[2] }")
+        fk = build('t = shape {\n  part p = faces(cube(1))[2]\n}')
         face_ok = fk is not None and len(fk.data.polygons) == 1 and len(fk.data.vertices) == 4
         # bare faces(cube) → all six faces
-        fa = build("t = shape { part p = faces (cube 1) }")
+        fa = build('t = shape {\n  part p = faces(cube(1))\n}')
         all_ok = fa is not None and len(fa.data.polygons) == 6
         # CANONICAL order: [0] is the -X face (most-negative normal) on cube AND cyl —
         # stable across solids, not the realizer's emission order.
-        canon_ok = (n0("t = shape { part p = (faces (cube 1))[0] }") == (-1.0, 0.0, 0.0)
-                    and n0("t = shape { part p = (faces (cyl 0.4 0.8))[0] }")[0] == -1.0)
+        canon_ok = (n0('t = shape {\n  part p = faces(cube(1))[0]\n}') == (-1.0, 0.0, 0.0)
+                    and n0('t = shape {\n  part p = faces(cyl(0.4, 0.8))[0]\n}')[0] == -1.0)
         # PRINCIPLED selector: normal:(0,0,1) picks the +Z face on any solid.
-        sel_ok = (n0("t = shape { part p = (faces (cube 1) normal:(0,0,1))[0] }") == (0.0, 0.0, 1.0)
-                  and n0("t = shape { part p = (faces (cyl 0.4 0.8) normal:(0,0,1))[0] }") == (0.0, 0.0, 1.0))
+        sel_ok = (n0('t = shape {\n  part p = faces(cube(1), normal: (0, 0, 1))[0]\n}') == (0.0, 0.0, 1.0)
+                  and n0('t = shape {\n  part p = faces(cyl(0.4, 0.8), normal: (0, 0, 1))[0]\n}') == (0.0, 0.0, 1.0))
         # skin THROUGH ≥2 profiles → an uncapped surface bridging consecutive loops
-        sk = build("t = shape { part p = skin [circle 0.4, circle 0.2 |> move (0,0,0.5), "
-                   "circle 0.4 |> move (0,0,1)] }")
+        sk = build('t = shape {\n  part p = skin([circle(0.4), circle(0.2) |> move((0, 0, 0.5)), circle(0.4) |> move((0, 0, 1))])\n}')
         skin_ok = sk is not None and len(sk.data.polygons) > 0 and len(sk.data.vertices) > 0
         if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok and skin_ok:
             PASS.append("fill/faces/skin: fill loop; faces canonical+normal: selector; skin bridges profiles")
@@ -4384,7 +4563,7 @@ def test_detail_ops():
     # `panel`/`inset` are SUGAR: additive composites on a cardinal face (from the
     # analytic AABB), not booleans. panel dist:grid = rows×cols raised plates; panel
     # dist:voronoi = organic cells (half-plane-clip → inset → extrude); inset = a frame.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def nf(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -4393,20 +4572,15 @@ def test_detail_ops():
 
     try:
         # base cube (6) + 3×3 = 9 plates × 6 = 54  → 60
-        grid_ok = nf("t = shape { part p = cube 1 |> panel on (planar normal:(0,0,1)) "
-                     "rows:3 cols:3 gap:0.06 }") == 60
+        grid_ok = nf('t = shape {\n  part p = cube(1) |> (panel(rows: 3, cols: 3, gap: 0.06) on planar(normal: (0, 0, 1)))\n}') == 60
         # base cube (6) + 4 frame bars (24) + 1 plate (6) = 36
-        ins_ok = nf("t = shape { part p = cube 1 |> inset on (planar normal:(0,0,1)) "
-                    "size:(0.7,0.5) }") == 36
+        ins_ok = nf('t = shape {\n  part p = cube(1) |> (inset(size: (0.7, 0.5)) on planar(normal: (0, 0, 1)))\n}') == 36
         # a side face works too (any cardinal): base + 4 plates = 30
-        side_ok = nf("t = shape { part p = cube 1 |> panel on (planar normal:(1,0,0)) "
-                     "dist:grid rows:2 cols:2 gap:0.05 }") == 30
+        side_ok = nf('t = shape {\n  part p = cube(1) |> (panel(dist: grid, rows: 2, cols: 2, gap: 0.05) on planar(normal: (1, 0, 0)))\n}') == 30
         # gaps swallow the face → graceful (base only)
-        graceful = nf("t = shape { part p = cube 1 |> panel on (planar normal:(0,0,1)) "
-                      "rows:3 cols:3 gap:0.5 }") == 6
+        graceful = nf('t = shape {\n  part p = cube(1) |> (panel(rows: 3, cols: 3, gap: 0.5) on planar(normal: (0, 0, 1)))\n}') == 6
         # dist:voronoi → organic cell panels: base (6) + N cell prisms (each >6 faces)
-        vor = nf("t = shape { part p = cube 1 |> panel on (planar normal:(0,0,1)) "
-                 "dist:voronoi count:12 gap:0.02 seed:3 }")
+        vor = nf('t = shape {\n  part p = cube(1) |> (panel(dist: voronoi, count: 12, gap: 0.02, seed: 3) on planar(normal: (0, 0, 1)))\n}')
         vor_ok = vor > 60          # clearly more than the base + a few grid plates
         if grid_ok and ins_ok and side_ok and graceful and vor_ok:
             PASS.append("detail: panel dist:grid + dist:voronoi cells + inset (sugar, any cardinal)")
@@ -4422,7 +4596,7 @@ def test_fracture():
     # (the 3-D sibling of `panel`). dist:grid dices the bbox into nx×ny×nz blocks;
     # dist:voronoi / dist:poisson carve organic shards (solid ∩ Voronoi-cell per seed).
     # Correctness = the mesh really separates into N connected components (islands).
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     import bmesh as _bmesh
 
     def islands(src):
@@ -4448,16 +4622,13 @@ def test_fracture():
 
     try:
         # grid dice: 4×1×2 = 8 separate block fragments
-        grid_n = islands("t = shape { part p = cube (1,0.4,0.6) |> "
-                         "fracture dist:grid nx:4 ny:1 nz:2 gap:0.03 }")
+        grid_n = islands('t = shape {\n  part p = cube((1, 0.4, 0.6)) |> fracture(dist: grid, nx: 4, ny: 1, nz: 2, gap: 0.03)\n}')
         grid_ok = grid_n == 8
         # voronoi shards: a cube split into several organic pieces (≥3 survive)
-        vor_n = islands("t = shape { part p = cube (1.2,1.2,1.2) |> "
-                        "fracture dist:voronoi count:8 gap:0.03 seed:2 }")
+        vor_n = islands('t = shape {\n  part p = cube((1.2, 1.2, 1.2)) |> fracture(dist: voronoi, count: 8, gap: 0.03, seed: 2)\n}')
         vor_ok = vor_n >= 3
         # poisson shards: likewise several pieces
-        poi_n = islands("t = shape { part p = cube (1,0.8,0.8) |> "
-                        "fracture dist:poisson count:10 gap:0.02 seed:5 }")
+        poi_n = islands('t = shape {\n  part p = cube((1, 0.8, 0.8)) |> fracture(dist: poisson, count: 10, gap: 0.02, seed: 5)\n}')
         poi_ok = poi_n >= 3
         if grid_ok and vor_ok and poi_ok:
             PASS.append("fracture: grid dice (8 blocks) + voronoi/poisson shards (islands)")
@@ -4471,7 +4642,7 @@ def test_fracture():
 def test_scatter():
     # scatter: a structured random arrangement of an element (or kit) on a face —
     # jittered/density-culled/flush, deterministic per seed.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def counts(src):
         # capture (nfaces, nverts) IMMEDIATELY — a later build clears the scene and
@@ -4482,18 +4653,18 @@ def test_scatter():
                 sum(len(o.data.vertices) for o in objs))
 
     try:
-        base = "t = shape { let s: Surface = quad 2 2\n  part p = "
-        a = counts(base + "scatter on s of { cube 0.15 } count:12 seed:3 }")
+        base = "t = shape { let s: Surface = quad(2, 2)\n  part p = "
+        a = counts(base + "scatter(count:12, seed:3) on s of { cube(0.15) } }")
         single_ok = a[0] > 6
         # deterministic: same seed → identical face/vertex counts
-        b = counts(base + "scatter on s of { cube 0.15 } count:12 seed:3 }")
+        b = counts(base + "scatter(count:12, seed:3) on s of { cube(0.15) } }")
         det_ok = a == b
         # kit picks vary the element → still builds
-        k = counts(base + "scatter on s of [cube 0.12, sphere 0.1] count:14 seed:1 }")
+        k = counts(base + "scatter(count:14, seed:1) on s of [cube(0.12), sphere(0.1)] }")
         kit_ok = k[0] > 6
         # density < 1 culls slots → fewer faces than density 1.0
-        full = counts(base + "scatter on s of { cube 0.1 } count:16 density:1.0 seed:2 }")
-        sparse = counts(base + "scatter on s of { cube 0.1 } count:16 density:0.4 seed:2 }")
+        full = counts(base + "scatter(count:16, density:1.0, seed:2) on s of { cube(0.1) } }")
+        sparse = counts(base + "scatter(count:16, density:0.4, seed:2) on s of { cube(0.1) } }")
         dens_ok = sparse[0] < full[0]
         if single_ok and det_ok and kit_ok and dens_ok:
             PASS.append("scatter: element + kit, deterministic per seed, density culls")
@@ -4506,7 +4677,7 @@ def test_scatter():
 def test_map_element():
     # element-wise functional `map`: the closure gets each VALUE (a face-Surface, a
     # group member) — distinct from indexed `map count:` and frame-driven `place`.
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
 
     def nf(src):
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
@@ -4515,17 +4686,13 @@ def test_map_element():
 
     try:
         # panel every face: 6 cube faces, each thickened to a 6-face slab = 36
-        faces_ok = nf("t = shape { part p = map (faces (cube 1)) "
-                      "of { f: Surface -> f |> thicken 0.05 } }") == 36
+        faces_ok = nf('t = shape {\n  part p = map(faces(cube(1))) of { f: Surface -> f |> thicken(0.05) }\n}') == 36
         # normal: filter → only the +Z face is mapped (one slab = 6)
-        filt_ok = nf("t = shape { part p = map (faces (cube 1) normal:(0,0,1)) "
-                     "of { f: Surface -> f |> thicken 0.05 } }") == 6
+        filt_ok = nf('t = shape {\n  part p = map(faces(cube(1), normal: (0, 0, 1))) of { f: Surface -> f |> thicken(0.05) }\n}') == 6
         # map over a group of VALUES (each member transformed)
-        grp_ok = nf("t = shape { part p = map (group [sphere 0.2, cube 0.3]) "
-                    "of { s -> s |> move (1,0,0) } }") > 0
+        grp_ok = nf('t = shape {\n  part p = map(group([sphere(0.2), cube(0.3)])) of { s -> s |> move((1, 0, 0)) }\n}') > 0
         # indexed `map count:` still works (regression)
-        cnt_ok = nf("t = shape { part p = map count:3 "
-                    "of { i: index -> sphere 0.1 |> move (i*0.4,0,0) } }") > 0
+        cnt_ok = nf('t = shape {\n  part p = map(count: 3) of { i: index -> sphere(0.1) |> move((i * 0.4, 0, 0)) }\n}') > 0
         if faces_ok and filt_ok and grp_ok and cnt_ok:
             PASS.append("map: element-wise over faces/group (+ normal:) and indexed count")
         else:
@@ -4543,17 +4710,19 @@ def test_map_faces_marks():
     # node per face); this pins BOTH tiers end-to-end: the checker now accepts the
     # badges idiom with zero diagnostics, AND the evaluator actually produces one
     # ChartedMark per face (not a Group{Closed} degenerate).
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     from aitna import ast as A
     from aitna.checker import check_text, HARD
     from aitna.bpy import evaluator as E
     from aitna.bpy import geo as G
 
-    src = """badged = shape {
-  part blk       = cube (0.5, 0.5, 0.5)
-  part panels    = map (faces blk) of { f: Surface -> f |> thicken 0.01 }
-  surface badges = map (faces blk) of { f: Surface -> disc 0.1 on f @ center }
-}"""
+    src = """
+badged = shape {
+  part blk = cube((0.5, 0.5, 0.5))
+  part panels = map(faces(blk)) of { f: Surface -> f |> thicken(0.01) }
+  surface badges = map(faces(blk)) of { f: Surface -> (disc(0.1) on f) @ center }
+}
+"""
     try:
         r = check_text(src, name="<map_faces_marks>")
         # VALID means zero HARD-error diagnostics (checker.py docstring) — an
@@ -4579,10 +4748,12 @@ def test_map_faces_marks():
         FAIL.append(f"map faces marks: raised {type(exc).__name__}: {exc}")
 
     # control: a genuinely closed shell (∂ solid, the WHOLE boundary) still refuses.
-    closed_src = """bad = shape {
-  part blk = cube (0.5, 0.5, 0.5)
-  surface badge = disc 0.1 on (∂ blk) @ center
-}"""
+    closed_src = """
+bad = shape {
+  part blk = cube((0.5, 0.5, 0.5))
+  surface badge = (disc(0.1) on (∂ blk)) @ center
+}
+"""
     r2 = check_text(closed_src, name="<map_faces_marks_closed>")
     still_refuses = any(d.code == "E-CAP" and "closed shell" in d.msg for d in r2.diagnostics)
     if still_refuses:
@@ -4595,16 +4766,8 @@ def test_map_faces_marks():
 def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
     # a runtime palette inherits by name; an anonymous finish keeps the default name.
-    from aitna.parse_any import parse as _parse
-    src = ('mn = shape {\n'
-           '  part hull = cube 1\n'
-           '  part lamp = sphere 0.3 |> move (0,0,0.9)\n'
-           '  let steel: Material = material name:"FrostWhite" '
-           'base_color:(0.55,0.58,0.62) metallic:1.0\n'
-           '  let plain: Material = material base_color:(0.2,0.2,0.2)\n'
-           '  finish hull with:steel\n'
-           '  finish lamp with:plain\n'
-           '}')
+    from aitna.parser_postfreeze import parse as _parse
+    src = ('mn = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3) |> move((0, 0, 0.9))\n  let steel: Material = material(name: "FrostWhite", base_color: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_color: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None
@@ -4627,15 +4790,16 @@ def test_material_name_slot():
 MIRROR_PADDLES = """
 paddle_unit = shape {
   param stroke: angle in 0..tau = 0
-  part hub = cyl radius:0.04 height:0.1 |> roty (pi / 2) |> move (0.2, 0, 0.3)
-  part blade = cube (0.03, 0.3, 0.06) |> move (0.2, 0.18, 0.3)
+  part hub = cyl(radius: 0.04, height: 0.1) |> roty(pi / 2) |> move((0.2, 0, 0.3))
+  part blade = cube((0.03, 0.3, 0.06)) |> move((0.2, 0.18, 0.3))
   joint row = hinge blade to:(hub @ axis) -> b = 0.15 + 0.5 * sin(stroke)
 }
+
 rower = shape {
   param stroke: angle in 0..tau = 0
   animate stroke loop
-  part hull_box = cube (0.3, 0.5, 0.2) |> move (0, 0, 0.3)
-  part paddles = mirror axis:x of { paddle_unit(stroke: stroke) }
+  part hull_box = cube((0.3, 0.5, 0.2)) |> move((0, 0, 0.3))
+  part paddles = mirror(axis: x) of { paddle_unit(stroke: stroke) }
 }
 """
 
@@ -4647,7 +4811,7 @@ def test_mirror_pose_world_symmetry():
     # pseudovectors, the reflected copy swung the opposite way (anti-mirror)
     # and its blade ended up at a different height.
     import bpy
-    from aitna.parse_any import parse as _parse
+    from aitna.parser_postfreeze import parse as _parse
     try:
         Rnd.clear_scene()
         nodes = _parse(MIRROR_PADDLES)
@@ -4706,12 +4870,16 @@ def test_mirror_winding_outward():
         return total
 
     try:
-        single = signed_volume("""w = shape {
-          part fin = cube 0.3 |> bevel 0.04 |> move (0.4, 0, 0.15)
-        }""")
-        pair = signed_volume("""w = shape {
-          part fins = mirror axis:x of { cube 0.3 |> bevel 0.04 |> move (0.4, 0, 0.15) }
-        }""")
+        single = signed_volume("""
+w = shape {
+  part fin = cube(0.3) |> bevel(0.04) |> move((0.4, 0, 0.15))
+}
+""")
+        pair = signed_volume("""
+w = shape {
+  part fins = mirror(axis: x) of { cube(0.3) |> bevel(0.04) |> move((0.4, 0, 0.15)) }
+}
+""")
         if single <= 0.01:
             FAIL.append(f"mirror-winding: single lobe volume degenerate ({single:.4f})")
         elif abs(pair - 2 * single) < 0.1 * single:
@@ -4724,7 +4892,7 @@ def test_mirror_winding_outward():
 
 
 def _parse_src(src):
-    from aitna.parse_any import parse as _p
+    from aitna.parser_postfreeze import parse as _p
     return _p(src)
 
 
@@ -4758,7 +4926,7 @@ def test_revolve_offaxis_and_angled():
     try:
         # angled: quad 0.2x0.4 tipped upright, moved to x=0.6, full turn
         rmin, rmax, zmin, zmax, over, bound, farside = measure(
-            "t = shape { part p = (quad 0.2 0.4 |> rotx (pi/2) |> move (0.6,0,0)) |> revolve tau }")
+            't = shape {\n  part p = quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0)) |> revolve(tau)\n}')
         if not (abs(rmin - 0.5) < 0.02 and abs(rmax - 0.7) < 0.02
                 and abs(zmin + 0.2) < 0.02 and abs(zmax - 0.2) < 0.02
                 and over == 0 and bound == 0 and farside > 0):
@@ -4769,7 +4937,7 @@ def test_revolve_offaxis_and_angled():
 
         # off-axis flat: disc r=0.2 at d=0.6, full turn -> flat band [0.4, 0.8]
         rmin, rmax, zmin, zmax, over, bound, farside = measure(
-            "t = shape { part p = (disc 0.2 |> move (0.6,0,0)) |> revolve tau }")
+            't = shape {\n  part p = disc(0.2) |> move((0.6, 0, 0)) |> revolve(tau)\n}')
         # `farside` (verts at x < -0.3) is the anti-fold discriminator: a WRONGLY
         # folded off-axis disc has the same radial extents but never reaches the
         # far side of the ring — the true swept band wraps the whole way round.
@@ -4783,7 +4951,7 @@ def test_revolve_offaxis_and_angled():
 
         # centered sector + full wrap folds to a disc (radius kept, no soup)
         rmin, rmax, zmin, zmax, over, bound, farside = measure(
-            "t = shape { part p = (sector 0.3 0 2.0) |> revolve tau }")
+            't = shape {\n  part p = sector(0.3, 0, 2) |> revolve(tau)\n}')
         if not (abs(rmax - 0.3) < 0.02 and over == 0):
             FAIL.append(f"revolve-sector-fold: r=[{rmin:.2f},{rmax:.2f}] over={over}")
         else:
@@ -4959,65 +5127,76 @@ def main():
     check("seam catches a wider hand-slop gap (6% of face, inside the 6.5% band)",
           SEAM_WIDER, "intensive", present=["B-SEAM"])
     # --- seat lift (anti-z-fight): a flush attach is nudged +n̂ at render/export time
-    LIFT_FLUSH = """t = shape {
-      part plate = cube (1.0, 1.0, 0.1)
-      part decal = box (-0.2,-0.2,0) (0.2,0.2,0.02)
-      attach decal to:(planar on plate normal:(0,0,1) @ (0.5, 0.5))
-    }"""
+    LIFT_FLUSH = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part decal = box((-0.2, -0.2, 0), (0.2, 0.2, 0.02))
+  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
+}
+"""
     check_lift("seat lift: flush decal nudged +Z by 5e-4 (host max extent 1.0)",
                LIFT_FLUSH, "decal", (4.9e-4, 5.1e-4))
     # scale-invariant: the SAME seat on a ×1000 grid lifts ×1000
-    LIFT_LARGE = """t = shape {
-      part plate = cube (1000, 1000, 100)
-      part decal = box (-200,-200,0) (200,200,20)
-      attach decal to:(planar on plate normal:(0,0,1) @ (0.5, 0.5))
-    }"""
+    LIFT_LARGE = """
+t = shape {
+  part plate = cube((1000, 1000, 100))
+  part decal = box((-200, -200, 0), (200, 200, 20))
+  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
+}
+"""
     check_lift("seat lift: scale-invariant — ×1000 grid lifts by 0.5",
                LIFT_LARGE, "decal", (0.49, 0.51))
     # a deeply embedded part (not a flush face coincidence) is NOT lifted
-    LIFT_EMBED = """t = shape {
-      part plate = cube (1.0, 1.0, 0.1)
-      part chip = cube (0.4, 0.4, 0.4)
-      attach chip to:(planar on plate normal:(0,0,1) @ (0.5, 0.5))
-    }"""
+    LIFT_EMBED = """
+t = shape {
+  part plate = cube((1, 1, 0.1))
+  part chip = cube((0.4, 0.4, 0.4))
+  attach chip to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
+}
+"""
     check_lift("seat lift: an embedded/penetrating part is left alone",
                LIFT_EMBED, "chip", (-1e-9, 1e-9))
     # PROPAGATION: a flush chain base<-plate<-decal — each rides its ancestors' lift
     # PLUS its own, so separations stay clean. plate own = 5e-4*2 = 1e-3; decal own =
     # 5e-4*1 = 5e-4, riding plate's 1e-3 → total 1.5e-3.
-    LIFT_CHAIN = """t = shape {
-      part base = cube (2, 2, 0.2)
-      part plate = box (-0.5,-0.5,0) (0.5,0.5,0.1)
-      attach plate to:(planar on base normal:(0,0,1) @ (0.5,0.5))
-      part decal = box (-0.2,-0.2,0) (0.2,0.2,0.02)
-      attach decal to:(planar on plate normal:(0,0,1) @ (0.5,0.5))
-    }"""
+    LIFT_CHAIN = """
+t = shape {
+  part base = cube((2, 2, 0.2))
+  part plate = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  attach plate to:((planar(normal: (0, 0, 1)) on base) @ (0.5, 0.5))
+  part decal = box((-0.2, -0.2, 0), (0.2, 0.2, 0.02))
+  attach decal to:((planar(normal: (0, 0, 1)) on plate) @ (0.5, 0.5))
+}
+"""
     check_lift("seat lift: chain — plate lifts by its own 1e-3", LIFT_CHAIN, "plate",
                (0.99e-3, 1.01e-3))
     check_lift("seat lift: chain — decal rides plate + its own (1.5e-3)", LIFT_CHAIN,
                "decal", (1.49e-3, 1.51e-3))
     # a jointed arm on a base that is itself flush-attached to a ground slab inherits
     # the base's lift (own lift 0 — a pivot mate isn't a flush seat).
-    LIFT_JOINTED = """t = shape {
-      part ground = cube (3, 3, 0.2)
-      part base = box (-0.4,-0.4,0) (0.4,0.4,0.3)
-      attach base to:(planar on ground normal:(0,0,1) @ (0.5,0.5))
-      part arm = box (-0.05,-0.05,0) (0.05,0.05,0.8) |> move (0,0,0.3)
-      anchor ax = axis (segment (-0.1,0,0.3) (0.1,0,0.3))
-      joint swing = hinge arm to:ax -> a: angle in -1..1 = 0
-    }"""
+    LIFT_JOINTED = """
+t = shape {
+  part ground = cube((3, 3, 0.2))
+  part base = box((-0.4, -0.4, 0), (0.4, 0.4, 0.3))
+  attach base to:((planar(normal: (0, 0, 1)) on ground) @ (0.5, 0.5))
+  part arm = box((-0.05, -0.05, 0), (0.05, 0.05, 0.8)) |> move((0, 0, 0.3))
+  anchor ax = axis(segment((-0.1, 0, 0.3), (0.1, 0, 0.3)))
+  joint swing = hinge arm to:ax -> a: angle in -1..1 rest: 0
+}
+"""
     check_lift("seat lift: a jointed arm rides its lifted base (1.5e-3)", LIFT_JOINTED,
                "arm", (1.49e-3, 1.51e-3))
 
     # --- surface mounting (§3.8): the realized MESH is seated on the chart -------
     import math as _m
     # grid on a cylinder wall — every mounted bead's vertices hug radius ≈ 1.0
-    check_mount("mount: grid seats on the cylinder wall", """t = shape {
-      let body = cyl 1.0 2.0
-      part wall = body
-      part beads = grid rows:3 cols:6 spread:(0.16,0.2)
-        on (cylindrical on body axis:(0,0,1)) of { sphere 0.05 }
-    }""", lambda vs: (
+    check_mount("mount: grid seats on the cylinder wall", """
+t = shape {
+  let body = cyl(1, 2)
+  part wall = body
+  part beads = grid(rows: 3, cols: 6, spread: (0.16, 0.2)) on (cylindrical(axis: (0, 0, 1)) on body) of { sphere(0.05) }
+}
+""", lambda vs: (
         # the bead vertices (radius within ~0.05 of the wall) exist and straddle the wall
         (any(0.95 < _m.hypot(p[0], p[1]) < 1.06 for p in vs)
          and max(_m.hypot(p[0], p[1]) for p in vs) < 1.06),
@@ -5026,42 +5205,44 @@ def main():
     # a BEVELED cyl is still a valid cylindrical mount host — a bevel is a cosmetic
     # edge treatment, not a new solid, so charting peels it (else `cyl |> bevel` — a
     # natural finish — silently E-CAP-drops the mounted part though the checker passed).
-    check_mount("mount: seats on a BEVELED cylinder wall", """t = shape {
-      let body = cyl 1.0 2.0 |> bevel 0.03
-      part wall = body
-      part beads = grid rows:3 cols:6 spread:(0.16,0.2)
-        on (cylindrical on body axis:(0,0,1)) of { sphere 0.05 }
-    }""", lambda vs: (
+    check_mount("mount: seats on a BEVELED cylinder wall", """
+t = shape {
+  let body = cyl(1, 2) |> bevel(0.03)
+  part wall = body
+  part beads = grid(rows: 3, cols: 6, spread: (0.16, 0.2)) on (cylindrical(axis: (0, 0, 1)) on body) of { sphere(0.05) }
+}
+""", lambda vs: (
         any(0.95 < _m.hypot(p[0], p[1]) < 1.06 for p in vs),
         f"no beads on the wall — beveled cyl lost its host (max r="
         f"{max(_m.hypot(p[0], p[1]) for p in vs):.3f})"))
 
     # a bevel-wrapped SURFACE VALUE is still chartable — surface_chart peels the
     # cosmetic bevel (same class as the beveled solid host, one level up).
-    check_mount("mount: seats on a BEVELED flat surface value", """t = shape {
-      part beads = grid rows:2 cols:3 spread:(0.3,0.3)
-        on (quad 1.4 1.4 |> bevel 0.03) of { sphere 0.05 }
-    }""", lambda vs: (len(vs) > 50, f"only {len(vs)} verts — beveled surface lost its chart"))
+    check_mount("mount: seats on a BEVELED flat surface value", """
+t = shape {
+  part beads = grid(rows: 2, cols: 3, spread: (0.3, 0.3)) on (quad(1.4, 1.4) |> bevel(0.03)) of { sphere(0.05) }
+}
+""", lambda vs: (len(vs) > 50, f"only {len(vs)} verts — beveled surface lost its chart"))
 
     # `cap on X at:start|end` — the flat END cap(s) of a profile-along-an-axis solid,
     # named by construction order (not a geometric normal), one chart for mount+finish.
     # Each marker is a flag that pokes 0.05 OUT along the cap's outward normal (base at
     # the seat), so a vertex past the host along that normal proves the cap was found at
     # the right end AND oriented outward — distinguishing it from the host's own geometry.
-    FLAG = "box (-0.012,-0.012,0) (0.012,0.012,0.05)"
+    FLAG = "box((-0.012,-0.012,0), (0.012,0.012,0.05))"
 
     # loft: start = profile a (big quad, z=0), end = profile b (small quad, z=0.5)
     check_mount("mount: cap on a loft at:end seats on the far profile", f"""t = shape {{
-      part body = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0, 0, 0.5))
+      part body = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
       part f = {FLAG}
-      attach f to:((cap on body at:end) @ center)
+      attach f to:((cap(at:end) on body) @ center)
     }}""", lambda vs: (
         any(p[2] > 0.53 and abs(p[0]) < 0.03 and abs(p[1]) < 0.03 for p in vs),
         "loft cap at:end did not seat on the +Z profile (0,0,0.5)"))
     check_mount("mount: cap on a loft at:start seats on the near profile", f"""t = shape {{
-      part body = loft (quad 0.4 0.3) (quad 0.2 0.15 |> move (0, 0, 0.5))
+      part body = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
       part f = {FLAG}
-      attach f to:((cap on body at:start) @ center)
+      attach f to:((cap(at:start) on body) @ center)
     }}""", lambda vs: (
         any(p[2] < -0.03 and abs(p[0]) < 0.03 and abs(p[1]) < 0.03 for p in vs),
         "loft cap at:start did not seat on the −Z profile (0,0,0) facing outward"))
@@ -5069,20 +5250,20 @@ def main():
     # sweep: end = profile at rail t=1 (here the rail ends going +X at z=0.25). The flag
     # pokes past x=0.5 at z≈0.25 — a bbox cap would sit at bbox mid-height (z≈0.12).
     check_mount("mount: cap on a swept tube at:end seats at the rail endpoint", f"""t = shape {{
-      part tube = sweep (disc 0.06) along (catmull [(0,0,0),(0.2,0,0.25),(0.5,0,0.25)])
+      part tube = sweep(disc(0.06)) along (catmull([(0,0,0),(0.2,0,0.25),(0.5,0,0.25)]))
       part f = {FLAG}
-      attach f to:((cap on tube at:end) @ center)
+      attach f to:((cap(at:end) on tube) @ center)
     }}""", lambda vs: (
         any(p[0] > 0.53 and abs(p[1]) < 0.03 and 0.21 < p[2] < 0.29 for p in vs),
         "sweep cap at:end did not seat at the rail endpoint (0.5,0,0.25)"))
 
     # extrude: start = base profile (z=0, −Z), end = top (z=height, +Z)
     check_mount("mount: cap on an extrude at:end/start seats at the two ends", f"""t = shape {{
-      part post = disc 0.1 |> extrude 0.4
+      part post = disc(0.1) |> extrude(0.4)
       part fe = {FLAG}
       part fs = {FLAG}
-      attach fe to:((cap on post at:end) @ center)
-      attach fs to:((cap on post at:start) @ center)
+      attach fe to:((cap(at:end) on post) @ center)
+      attach fs to:((cap(at:start) on post) @ center)
     }}""", lambda vs: (
         any(p[2] > 0.43 and abs(p[0]) < 0.03 for p in vs)
         and any(p[2] < -0.03 and abs(p[0]) < 0.03 for p in vs),
@@ -5093,11 +5274,11 @@ def main():
     # and θ=90° (+Y, facing −X). The flags poke off the wedge (−Y and −X).
     check_mount("mount: cap on a sector revolve at:start/end seats at θ=0 and θ=angle",
                 f"""t = shape {{
-      part wedge = revolve (disc 0.06 |> rotx (pi/2) |> move (0.35,0,0)) (pi*0.5)
+      part wedge = revolve(disc(0.06) |> rotx(pi/2) |> move((0.35,0,0)), pi*0.5)
       part fs = {FLAG}
       part fe = {FLAG}
-      attach fs to:((cap on wedge at:start) @ center)
-      attach fe to:((cap on wedge at:end) @ center)
+      attach fs to:((cap(at:start) on wedge) @ center)
+      attach fe to:((cap(at:end) on wedge) @ center)
     }}""", lambda vs: (
         any(p[1] < -0.03 and 0.30 < p[0] < 0.40 for p in vs)
         and any(p[0] < -0.03 and 0.30 < p[1] < 0.40 for p in vs),
@@ -5108,9 +5289,9 @@ def main():
     # caps still mount/paint (regression: it used to drop the cap → finish painted the
     # WHOLE pipe). `@ center` sits at the ring centre (over the bore) at the rail end.
     check_mount("mount: cap on a hollow (annulus) pipe seats at the rim end", f"""t = shape {{
-      part pipe = sweep (annulus 0.05 0.08) along (polyline [(0,0,0),(0,0,0.6)])
+      part pipe = sweep(annulus(0.05, 0.08)) along (polyline([(0,0,0),(0,0,0.6)]))
       part f = {FLAG}
-      attach f to:((cap on pipe at:end) @ center)
+      attach f to:((cap(at:end) on pipe) @ center)
     }}""", lambda vs: (
         any(p[2] > 0.63 and abs(p[0]) < 0.03 and abs(p[1]) < 0.03 for p in vs),
         "annulus-section cap dropped — pipe rim not paintable/mountable"))
@@ -5120,11 +5301,13 @@ def main():
     # NOT centered on θ=0. Here the 90° wedge has material only at θ∈[0°,90°] (y≥0), so a
     # marker mounted at u=0 must sit at θ=0 (y≈0); the old centered chart put u=0 at
     # θ=−45° (y<0, off the wedge). Guards `_revolve_shell`'s angular convention.
-    check_mount("mount: sector-revolve wall u=0 sits at θ=0 (not centered)", """t = shape {
-      part wedge = revolve (disc 0.06 |> rotx (pi/2) |> move (0.35,0,0)) (pi*0.5)
-      part m0 = cube 0.02
-      attach m0 to:(wedge @ (0.0, 0.5))
-    }""", lambda vs: (
+    check_mount("mount: sector-revolve wall u=0 sits at θ=0 (not centered)", """
+t = shape {
+  part wedge = revolve(disc(0.06) |> rotx(pi / 2) |> move((0.35, 0, 0)), pi * 0.5)
+  part m0 = cube(0.02)
+  attach m0 to:(wedge @ (0, 0.5))
+}
+""", lambda vs: (
         not any(p[1] < -0.06 for p in vs),
         "sector wall charted centered — u=0 landed at θ=−angle/2 (below the wedge)"))
 
@@ -5135,9 +5318,9 @@ def main():
     # (A `cyl`/`cone`/`prism` DOES have construction caps now — the positive below.)
     check_mount("mount: cap on a cap-less solid drops the seat (no phantom mount)",
                 f"""t = shape {{
-      part block = cube 0.4
+      part block = cube(0.4)
       part f = {FLAG}
-      attach f to:((cap on block at:end) @ center)
+      attach f to:((cap(at:end) on block) @ center)
     }}""", lambda vs: (
         not any(abs(p[0]) < 0.03 and abs(p[1]) < 0.03 and p[2] > 0.24 for p in vs),
         "a cap-less host should E-CAP-drop the flag, but something seated past the cube top"))
@@ -5146,44 +5329,49 @@ def main():
     # axis family) — at:end seats on the cyl TOP (z=+h/2); a POINTED cone's apex is
     # a point, so at:end drops (only at:start, the base, is a cap).
     check_mount("mount: cap on a cyl prim seats at the top", f"""t = shape {{
-      part drum = cyl 0.2 0.4
+      part drum = cyl(0.2, 0.4)
       part f = {FLAG}
-      attach f to:((cap on drum at:end) @ center)
+      attach f to:((cap(at:end) on drum) @ center)
     }}""", lambda vs: (
         any(abs(p[0]) < 0.03 and abs(p[1]) < 0.03 and p[2] > 0.24 for p in vs),
         "cap on a cyl prim did not seat the flag on the top face"))
     check_mount("mount: cap at:end on a POINTED cone drops (apex is a point)",
                 f"""t = shape {{
-      part spike = cone 0.3 0.5
+      part spike = cone(0.3, 0.5)
       part f = {FLAG}
-      attach f to:((cap on spike at:end) @ center)
+      attach f to:((cap(at:end) on spike) @ center)
     }}""", lambda vs: (
         not any(p[2] > 0.28 for p in vs),
         "a pointed cone's apex should E-CAP-drop the seat, but something landed there"))
 
     # revolve of an OPEN profile (a lathed shell) then thicken — used to crash
     # ('NoneType modifiers': realize(Path)=None fed straight to the SCREW modifier).
-    check_mount("revolve open profile thickens to a shell", """t = shape {
-      let prof: Path = catmull [(1.2,0,0), (0.8,0,3), (0.95,0,6)]
-      part shell = prof |> revolve tau |> thicken 0.07
-    }""", lambda vs: (len(vs) > 100, f"only {len(vs)} verts — open profile didn't lathe"))
+    check_mount("revolve open profile thickens to a shell", """
+t = shape {
+  let prof: Path = catmull([(1.2, 0, 0), (0.8, 0, 3), (0.95, 0, 6)])
+  part shell = prof |> revolve(tau) |> thicken(0.07)
+}
+""", lambda vs: (len(vs) > 100, f"only {len(vs)} verts — open profile didn't lathe"))
 
     # a MOVED revolve must lathe about its own axis then translate — not collapse to
     # the world origin (SCREW spins about world Z; baking the move first breaks it).
-    check_mount("revolve moved off-axis keeps its centre", """t = shape {
-      let prof: Path = catmull [(1.0,0,0), (0.7,0,2), (0.9,0,4)]
-      part shell = prof |> revolve tau |> thicken 0.06 |> move (3.0, 0, 0)
-    }""", lambda vs: (
+    check_mount("revolve moved off-axis keeps its centre", """
+t = shape {
+  let prof: Path = catmull([(1, 0, 0), (0.7, 0, 2), (0.9, 0, 4)])
+  part shell = prof |> revolve(tau) |> thicken(0.06) |> move((3, 0, 0))
+}
+""", lambda vs: (
         min(p[0] for p in vs) > 1.5 and max(p[0] for p in vs) < 4.5,
         f"x range [{min(p[0] for p in vs):.2f},{max(p[0] for p in vs):.2f}] — not centred at x=3"))
 
     # tubular: studs mounted around a swept-tube TORUS wall — every stud vertex sits
     # on the tube surface, i.e. its distance to the tube centreline (a ring of radius
     # 3.0) is ≈ the tube radius 0.5 (± the stud's own half-size).
-    check_mount("mount: studs seat on a swept-tube (torus) wall", """t = shape {
-      part studs = grid rows:3 cols:16 spread:(0.3,0.15)
-        on (tubular on (sweep (disc 0.5) along (circle 3.0))) of { cube 0.06 }
-    }""", lambda vs: (
+    check_mount("mount: studs seat on a swept-tube (torus) wall", """
+t = shape {
+  part studs = grid(rows: 3, cols: 16, spread: (0.3, 0.15)) on (tubular on (sweep(disc(0.5)) along circle(3))) of { cube(0.06) }
+}
+""", lambda vs: (
         len(vs) > 100 and all(
             abs(_m.sqrt((_m.hypot(p[0], p[1]) - 3.0) ** 2 + p[2] ** 2) - 0.5) < 0.13
             for p in vs),
@@ -5198,28 +5386,31 @@ def main():
     # fails if `facing:inward` wrongly seats on the 0.45 outer wall. (`finish`-facing has its
     # own test; this proves the MOUNT — frame placement — reaches both surfaces.)
     _tdist = lambda p, R: _m.sqrt((_m.hypot(p[0], p[1]) - R) ** 2 + p[2] ** 2)
-    check_mount("mount: studs seat on the OUTER wall of a hollow (annulus) swept tube", """t = shape {
-      part studs = grid rows:3 cols:16 spread:(0.3,0.15)
-        on (tubular on (sweep (annulus 0.2 0.45) along (circle 2.5)) facing:outward) of { cube 0.05 }
-    }""", lambda vs: (
+    check_mount("mount: studs seat on the OUTER wall of a hollow (annulus) swept tube", """
+t = shape {
+  part studs = grid(rows: 3, cols: 16, spread: (0.3, 0.15)) on (tubular(facing: outward) on (sweep(annulus(0.2, 0.45)) along circle(2.5))) of { cube(0.05) }
+}
+""", lambda vs: (
         len(vs) > 100 and all(abs(_tdist(p, 2.5) - 0.45) < 0.14 for p in vs),
         f"n={len(vs)} outer-wall dev max="
         f"{max(abs(_tdist(p, 2.5) - 0.45) for p in vs):.3f}" if vs else "no verts"))
 
-    check_mount("mount: studs seat on the INNER BORE wall of a hollow swept tube (facing:inward)", """t = shape {
-      part studs = grid rows:3 cols:16 spread:(0.3,0.15)
-        on (tubular on (sweep (annulus 0.2 0.45) along (circle 2.5)) facing:inward) of { cube 0.05 }
-    }""", lambda vs: (
+    check_mount("mount: studs seat on the INNER BORE wall of a hollow swept tube (facing:inward)", """
+t = shape {
+  part studs = grid(rows: 3, cols: 16, spread: (0.3, 0.15)) on (tubular(facing: inward) on (sweep(annulus(0.2, 0.45)) along circle(2.5))) of { cube(0.05) }
+}
+""", lambda vs: (
         len(vs) > 100 and all(_tdist(p, 2.5) < 0.30 for p in vs),
         f"n={len(vs)} bore max-dist={max(_tdist(p, 2.5) for p in vs):.3f} "
         f"(must be <0.30 — on the 0.20 bore, not the 0.45 outer wall)" if vs else "no verts"))
 
     # ring of bolts on a flat cap — bolt vertices ring the cap at z≈+h/2, radius≈0.6
-    check_mount("mount: radial bolts ring the cap", """t = shape {
-      let body = cyl 1.0 0.4
-      part bolts = radial count:8 radius:0.6
-        on (planar on body normal:(0,0,1)) of { cyl 0.06 0.12 }
-    }""", lambda vs: (
+    check_mount("mount: radial bolts ring the cap", """
+t = shape {
+  let body = cyl(1, 0.4)
+  part bolts = radial(count: 8, radius: 0.6) on (planar(normal: (0, 0, 1)) on body) of { cyl(0.06, 0.12) }
+}
+""", lambda vs: (
         all(p[2] > 0.1 for p in vs if _m.hypot(p[0], p[1]) > 0.4),
         "some bolt vertices sit below the cap"))
 

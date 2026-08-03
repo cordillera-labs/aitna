@@ -25,7 +25,7 @@ if SKILL not in sys.path:
     sys.path.insert(0, SKILL)
 
 from aitna import ast as A  # noqa: E402
-from aitna.parse_any import parse  # noqa: E402  (migration bridge: post-freeze-first, pre-freeze fallback)
+from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.checker import check_file  # noqa: E402
 from aitna.bpy import evaluator as E  # noqa: E402
 

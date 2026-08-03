@@ -1029,7 +1029,12 @@ differently from the raised cells, use provenance: `finish (faces from plate)
 with:…`, which flows through the additive union. Do NOT reach for `planar on deck
 normal:(0,0,1)` (it grabs cell tops AND the seam floor — same +Z normal), and don't
 split the deck into two parts (re-includes a copy → z-fights). Narrow with `faces
-from plate normal:(0,0,1)` (the grammar binds `normal:` to the from-operand).
+from plate(normal:(0,0,1))` — the `normal:` argument goes INSIDE the operand's
+parentheses. (An earlier version of this entry recommended the bare spelling
+`faces from plate normal:(0,0,1)`; that is juxtaposition, which the post-freeze
+grammar rejects — it only ever parsed through the now-removed pre-freeze
+fallback. See "The 'cross-statement parse corruption' was the pre-freeze
+fallback" below.)
 
 ---
 
@@ -1276,6 +1281,11 @@ own header says so).
 Rule: in a post-freeze inline fixture, use `#` comments (or none). A stray
 `--` in an otherwise post-freeze source does not "just comment" — it can
 change which grammar judges the file.
+
+**Superseded 2026-08-02: the fallback is removed** (DECISIONS, "The pre-freeze
+fallback is removed"), so exactly ONE grammar judges every file and a `--`
+line is a plain lex/parse error. The entry stays as the record of one more
+symptom the union-language shim produced.
 
 ## A NEW handle kind in `rig.anchors` must be taught to `_pose_anchor_value`, or instances chart bind-pose geometry silently
 
@@ -1674,6 +1684,44 @@ different version of this same cross-statement corruption — write every prim
 call parenthesized (`cyl(radius:…, height:…)`) to stay on the post-freeze
 parser and sidestep both. Worth a dedicated parser bisection; not attempted
 here.
+
+**Superseded 2026-08-02 (same day) — the bisection ran, and there was no
+parser bug. See the next entry.**
+
+## The "cross-statement parse corruption" was the pre-freeze fallback — no parser was ever non-local
+
+Diagnosed 2026-08-02, closing the entry above. The bisection took three
+measurements and the mystery collapsed:
+
+1. `finish (faces from body normal:(0,0,1)) with:m` fails the POST-freeze
+   parser even ALONE — bare `normal:` after a complete operand is
+   juxtaposition, rejected by the freeze BY DESIGN. It was never post-freeze
+   grammar.
+2. `surface top = planar(…) on body` fails the PRE-freeze parser even alone —
+   pre-freeze has no paren-call-then-bare-`on` shape.
+3. A file with both is in NEITHER dialect. Both parsers reject it, and
+   `parse_any` (the migration shim) surfaced whichever diagnosis got further.
+
+So the "corruption" was an illusion of the SHIM: it accepted the UNION of the
+two dialects, decided per file. A file that secretly parsed as pre-freeze
+flipped to an error when one post-freeze-only statement joined it — non-local
+behavior, but the non-locality lived in the router, not in any parser. Every
+post-freeze parser (RD, PEG, Rust) is local and correct, and the equivalence
+harness proved exactly that. The harness never caught the union language
+because it never runs the shim: `oracle.py` and `same_source_equiv` compare
+PARSERS, and no comparison can prove a router equivalent to a parser whose
+language it widens.
+
+Three lessons. First: when a parse error moves under a distant edit, suspect
+the DISPATCH layer before the parser — a correct parser cannot act at a
+distance through a fresh `Parser(lex(src))`. Second: a compatibility shim that
+accepts a union language re-creates the ambiguity a grammar freeze exists to
+end, and it sits outside every conformance perimeter unless it is put inside
+one. Third: a doc that recommends a spelling is part of the language surface —
+this trap was armed by a RESEARCH entry recommending a spelling only the shim
+could parse (fixed in the panel/inset entry above). The shim is deleted
+(DECISIONS, "The pre-freeze fallback is removed"); the legacy spelling now
+fails everywhere with the juxtaposition steer, which names the fix.
 
 ## A seat ray on a surface of revolution crosses a CONVEX meridian twice
 

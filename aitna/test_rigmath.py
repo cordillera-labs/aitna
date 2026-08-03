@@ -26,7 +26,7 @@ import os
 
 from . import ast as A
 from . import ir, pathmath, rigmath
-from .parse_any import parse  # post-freeze-first bridge (pre-freeze fallback for the not-yet-flipped corpus)
+from .parser_postfreeze import parse
 from .bpy import geo as G
 from .bpy.geo import Mat4
 

@@ -16,9 +16,9 @@ from . import vocab
 from . import modules as _modules
 from . import easing as _easing
 from . import pathmath
-from .lexer import LexError
-from .parser import ParseError
-from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
+from .lexer_postfreeze import LexError
+from .parser_postfreeze import ParseError
+from .parser_postfreeze import parse
 from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY,
                     RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,

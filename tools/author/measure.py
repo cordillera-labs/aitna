@@ -23,7 +23,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-from aitna.parse_any import parse                             # noqa: E402  (post-freeze-first, pre-freeze fallback)
+from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as RD                            # noqa: E402
 
 argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

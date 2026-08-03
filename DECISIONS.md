@@ -1858,3 +1858,31 @@ rule each shrank it. Every remaining decline is one actionable sentence:
 converts a fire into a computed depth — the swept-tube descriptor is the
 first known one (TODO). The lint's fire set is exactly the law's declined
 set, so narrowing one narrows the other for free.
+
+## The pre-freeze fallback is removed — one grammar judges every file (RATIFIED 2026-08-02)
+
+**Decision.** `aitna/parse_any.py` — the migration shim that tried the
+post-freeze parser and fell back to pre-freeze — is DELETED. Every caller
+parses with `aitna.parser_postfreeze` alone and catches its error classes.
+The pre-freeze `aitna/parser.py`/`aitna/lexer.py` stay in-tree only as the
+standalone legacy modules the migration tool (`grammar_freeze/
+emit_postfreeze.py`) reads old sources with; nothing on a production path
+imports them.
+
+**Why.** The shim accepted the UNION of the two dialects, decided per file —
+which produced non-local behavior no parser had: adding one post-freeze-only
+statement to a file that secretly parsed as pre-freeze flipped the whole file
+to an error (RESEARCH, "The 'cross-statement parse corruption' was the
+pre-freeze fallback"). One legacy-spelled line also silently changed which
+grammar judged every other line. The shim sat outside the conformance
+perimeter — `oracle.py` and `same_source_equiv` compare parsers, not the
+router — so the union language was never measured. Its own docstring
+scheduled this deletion for migration stage 4; the corpus went fully
+post-freeze at the S4 flip (2026-07-28). Alex ratified the removal
+2026-08-02.
+
+**Consequence for authors.** A legacy spelling now fails LOUDLY everywhere
+with the post-freeze diagnosis (the juxtaposition steer names the fix). The
+two IDE smoke fixtures were the only in-repo sources still on the fallback;
+both are converted. The archived r44 eval submissions stay as-is — they are
+preserved E-PARSE failure artifacts.

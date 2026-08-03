@@ -19,9 +19,9 @@ import dataclasses
 from typing import List, Optional, Tuple
 
 from . import ast as A
-from .parser import ParseError
-from .parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
-from .lexer import LexError
+from .parser_postfreeze import ParseError
+from .parser_postfreeze import parse
+from .lexer_postfreeze import LexError
 
 
 # --------------------------------------------------------------------------- #

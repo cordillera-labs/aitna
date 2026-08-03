@@ -21,7 +21,7 @@ import sys, math, os
 sys.path.insert(0, os.getcwd())
 
 import bpy  # noqa: E402
-from aitna.parse_any import parse                       # noqa: E402
+from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna import fuzz as F                           # noqa: E402
 from aitna.bpy import evaluator as E                  # noqa: E402
 from aitna.bpy import realize as R                    # noqa: E402
@@ -166,7 +166,7 @@ def degenerate_instancing_audit(n):
     the within-part z-fight pass must catch. Failure = B-ZFIGHT MISSING (the whole
     point is to prove the lint fires; verified real guard — pass off → none fire).
     Returns (checked, failures)."""
-    from aitna.parse_any import parse
+    from aitna.parser_postfreeze import parse
     failures = []
     for s in range(n):
         _, src = F.gen_degenerate_instancing(s)
@@ -195,7 +195,7 @@ def uv_chart_audit(n):
     near-zero radius, tall-thin/short-fat walls, and a near-world-X normal. Every case
     MUST build ok AND bake finite UVs. Returns (checked, failures)."""
     import math as _m
-    from aitna.parse_any import parse
+    from aitna.parser_postfreeze import parse
     failures = []
     for s in range(n):
         _, src = F.gen_uv_chart(s)

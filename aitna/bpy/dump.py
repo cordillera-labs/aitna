@@ -8,7 +8,7 @@ choked on) so we can see what the bpy backend still needs.
 import sys
 import glob
 
-from ..parse_any import parse  # migration bridge: post-freeze-first, pre-freeze fallback
+from ..parser_postfreeze import parse
 from . import evaluator as E
 from .. import ast as A
 
