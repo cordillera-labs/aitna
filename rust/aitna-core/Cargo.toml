@@ -8,25 +8,16 @@ repository.workspace = true
 
 [dependencies]
 peg = "0.8"
-serde = { version = "1", optional = true, default-features = false, features = ["derive", "alloc"] }
+# serde is REQUIRED, not a feature: the lean (no-serde) tier was retired
+# 2026-08-02 (DECISIONS, "The lean build tier is retired") — wire 3.0 made the
+# ungated pose core read exact curve pieces on purpose, and the one intended
+# consumer (the client-side wasm IDE) needs the FULL realize tier, so the
+# front-end-only build had no consumer left to serve.
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
 # float_roundtrip: a correctly-rounded float parser, required to read the IR
 # wire back to the exact f64 bits Python wrote (the default fast parser is off
 # by up to 1 ULP — see tests/ir_wire.rs).
-serde_json = { version = "1.0.150", optional = true, features = ["float_roundtrip"] }
-
-[features]
-# Derive serde Serialize/Deserialize on the public AST, Mat4, and pose types, and
-# enable the geometry/eval/IR tier (chart, geo, geom, eval, compile, ir, relief).
-# Enabled by the CLI and wasm front-ends; OFF by default so a consumer that only
-# wants the lexer/parser/checker front end doesn't inherit serde.
-serde = ["dep:serde", "dep:serde_json"]
+serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
 
 [dev-dependencies]
 serde_json = { version = "1.0.150", features = ["float_roundtrip"] }
-# Tests ALWAYS run with `serde` on — most of the suite (eval, IR wire, corpus,
-# rigmath parity) exercises the gated tier, so a bare `cargo test` without it used
-# to fail to COMPILE rather than skip. A dev-dependency on ourselves unifies the
-# feature into every test target while leaving the default build lean; keeping it
-# off by default is what makes `cargo build -p aitna-core` still prove the front
-# end stands alone.
-aitna-core = { path = ".", features = ["serde"] }

@@ -8,7 +8,6 @@
 //! each `part`, evaluate its expression, and compare the resulting `Geo` to the
 //! golden part's `geo` by id.
 
-#![cfg(feature = "serde")]
 
 use std::fs;
 use std::path::Path;

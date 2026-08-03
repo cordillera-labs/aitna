@@ -14,7 +14,6 @@ dependencies = [
 name = "aitna-core"
 version = "0.1.0"
 dependencies = [
- "aitna-core",
  "peg",
  "serde",
  "serde_json",

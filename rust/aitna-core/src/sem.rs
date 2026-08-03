@@ -135,7 +135,7 @@ use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, D
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
 /// rather than an enum, so new rows add codes without churning a type.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct SemDiag {
     /// The wire code, identical to the Python `Diagnostic.code` string.
     pub code: &'static str,
@@ -153,7 +153,7 @@ pub struct SemDiag {
     /// CLI builds its `check --json` object manually from `code`/`msg`, and the
     /// only serde use of `SemDiag` must stay byte-for-byte, so the span is
     /// `skip`ped here and rehydrates to its `Default` on deserialize.
-    #[cfg_attr(feature = "serde", serde(skip))]
+    #[serde(skip)]
     pub span: Span,
 }
 

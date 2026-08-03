@@ -1877,3 +1877,8 @@ so every suite is green. The Cargo.toml comment still claims the default build
 "proves the front end stands alone" — it does not, today. Fixing it means
 gating the field and its readers, which is a change to a public struct; left
 alone here deliberately, and recorded so the next reader does not re-measure it.
+
+**Superseded 2026-08-02: the tier is deleted, not fixed** — serde is a
+required dependency and every gate is stripped, including the test-file
+`#![cfg]`s that would otherwise have silently skipped whole suites
+(DECISIONS, "The lean build tier is retired").

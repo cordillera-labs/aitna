@@ -20,7 +20,6 @@
 //! `aitna/bpy/test_eval.py::test_region_port_transport_across_instance`, so one
 //! divergence reddens both suites.
 
-#![cfg(feature = "serde")]
 
 use aitna_core::chart;
 use aitna_core::compile::compile_static;

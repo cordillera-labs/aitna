@@ -1241,7 +1241,11 @@ sample counts, because a seat that did would move under `--quality`.
 exact curve, the contact and the frame land on one geometry and the residual
 goes to zero. Nothing in §5.4 changes when that happens.
 
-## The lean Rust build (`cargo build -p aitna-core`, no features) does not compile
+## The lean Rust build (`cargo build -p aitna-core`, no features) does not compile — RETIRED (2026-08-02)
+
+**Closed by deleting the tier, not by fixing it** — the lean build had no
+consumer left to serve (DECISIONS, "The lean build tier is retired"). The
+original entry follows as the record.
 
 Pre-dates the seating work — see RESEARCH.md, "`cargo build -p aitna-core`
 without `--features serde` does not compile". `rigmath` is ungated and reads the

@@ -14,7 +14,6 @@
 //! Every expectation below was MINTED from CPython `json.dumps` (never typed by
 //! hand) — see the module doc of `aitna_core::pyjson` for the rule.
 
-#![cfg(feature = "serde")]
 // Several literals below (`9.999999999999999e15`, …) carry MORE digits than the
 // nearest `f64`'s shortest form — deliberately: they are the values that round
 // UP across a decade boundary before formatting, which is precisely the case a

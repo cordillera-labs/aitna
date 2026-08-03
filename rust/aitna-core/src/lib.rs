@@ -24,32 +24,23 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
-#[cfg(feature = "serde")]
 pub mod chart;
 pub mod checker;
-#[cfg(feature = "serde")]
 pub mod compile;
-#[cfg(feature = "serde")]
 pub mod curve;
-#[cfg(feature = "serde")]
 pub mod eval;
-#[cfg(feature = "serde")]
 pub mod geo;
-#[cfg(feature = "serde")]
 pub mod geom;
-#[cfg(feature = "serde")]
 pub mod ir;
 pub mod lexer;
 pub mod mat4;
 pub mod modules;
 pub mod parser;
 pub mod pathmath;
-#[cfg(feature = "serde")]
 pub mod pyjson;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
 // the same gated tier as them — ungated it silently broke the lean (no-feature) build.
-#[cfg(feature = "serde")]
 pub mod relief;
 pub mod rigmath;
 pub mod seat;

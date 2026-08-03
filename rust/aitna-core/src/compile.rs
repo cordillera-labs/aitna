@@ -7349,7 +7349,6 @@ mod tests {
     /// C3/C5 land the assets that use them): a `move`/`scale`/`rotz` arg that is a
     /// NAME resolving through `let`s to a literal picks the RIGHT sub-expression
     /// span. Verified against the reference `compile_ir` on the same source.
-    #[cfg(feature = "serde")]
     #[test]
     fn classifier_resolves_component_scale_and_rotation_refs() {
         use crate::ast::StmtKind;
@@ -7436,7 +7435,6 @@ mod tests {
     /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source:
     /// `compile_ir` yields `stud` as an `Extrude` (not an `Xf`), `skips == []`, and
     /// `edges == []` (an anchor target names no part, so there is no attach edge).
-    #[cfg(feature = "serde")]
     #[test]
     fn identity_world_seat_emits_no_xf_wrap() {
         use crate::ast::StmtKind;
@@ -7495,7 +7493,6 @@ mod tests {
     /// translation: arm's own `(0,0,-1)` underside centre mated to `home`), and gives
     /// `twist` the un-posed `away` pivot `(0.4, 0, 0.12)` (a `by:` joint's target is
     /// host-frame truth — `_pose_anchor` suppresses on `st.by is not None`).
-    #[cfg(feature = "serde")]
     #[test]
     fn a_part_is_seated_once_and_the_second_by_joint_is_refused() {
         use crate::ast::StmtKind;
@@ -7575,7 +7572,6 @@ mod tests {
     /// MINTED FROM THE REFERENCE on the pre-freeze twin of this source: `lid` is
     /// seated to `z + 0.44` and the finish plane point is now `(0, 0, 0.48)` — the
     /// SEATED top (0.44 + the centred cube's 0.04 half-height).
-    #[cfg(feature = "serde")]
     #[test]
     fn by_joint_seat_reaches_the_finish_plane() {
         use crate::ast::StmtKind;
@@ -7636,7 +7632,6 @@ mod tests {
     /// one part carries a frozen-DOF skip (`-> angle = drive`, `drive` unbound) and
     /// the body also has an `attach` — the skip must appear EXACTLY ONCE. Reverting
     /// (re-adding the `skips.extend`) makes this 2 and fails.
-    #[cfg(feature = "serde")]
     #[test]
     fn a_skip_is_not_doubled_by_a_co_occurring_attach() {
         use crate::ast::StmtKind;
@@ -7697,7 +7692,6 @@ mod tests {
     /// `(-7.066263325296099, -0.7504389499321794, -0.0)` (the exact arc
     /// length/tangent), reproduced by `aitna.ir.compile_ir` on the same
     /// source.
-    #[cfg(feature = "serde")]
     #[test]
     fn path_sample_mount_basis_sums_the_rail_compensated() {
         use crate::ast::StmtKind;
@@ -7750,7 +7744,6 @@ mod tests {
     /// fields (unlike `pivot`/`frame`), so only `mount_kind` (and `mount_source_ref`)
     /// populate — the RESIDUE that stays null is a computed sample coordinate
     /// (`rail @ (0.1 + 0.1)`), which has no source-level mount name by design.
-    #[cfg(feature = "serde")]
     #[test]
     fn axis_call_joint_mount_classifies() {
         use crate::ast::StmtKind;
@@ -7808,7 +7801,6 @@ mod tests {
     /// `mount_source_ref` is the joint's own `to:` ref in both cases — chasing the
     /// port's declaration into the sub-shape's own file is out of scope for a
     /// metadata-only fix (see the `ir.py` comment at the same site).
-    #[cfg(feature = "serde")]
     #[test]
     fn field_acc_port_joint_mount_classifies() {
         use crate::ast::StmtKind;
@@ -7968,7 +7960,6 @@ mod tests {
     /// `ease_label` branches no gated fixture exercises (channel_probe has no
     /// ease): a bare Name, a dotted Field (`sine.inOut`), and a Call head
     /// (`bezier(…)` → `bezier`). Verified against the reference `_ease_label`.
-    #[cfg(feature = "serde")]
     #[test]
     fn channel_ease_label_name_field_and_call() {
         use crate::ast::StmtKind;

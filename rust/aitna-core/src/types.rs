@@ -138,7 +138,7 @@ use std::collections::BTreeSet;
 /// Facets are held in a `BTreeSet` so a `Type`'s string form is deterministic
 /// (sorted), matching the Python reference's `",".join(sorted(...))`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Type {
     /// The sort tag (one of the sort constants above).
     pub sort: String,

@@ -31,7 +31,7 @@ pub type Quat = [f64; 4];
 /// The joint kind — a hinge/slide/travel/spin distinction. `spin` shares the
 /// hinge frame law (rotation about an axis); only hinge/slide/travel differ.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum JointKind {
     Hinge,
     Spin,
@@ -61,7 +61,7 @@ impl From<&str> for JointKind {
 /// A joint node — the pose-relevant subset of the IR `JointNode` (the rest of
 /// the IR record is metadata the pose math never reads).
 #[derive(Clone, Debug)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Joint {
     pub id: String,
     pub kind: JointKind,
@@ -282,7 +282,7 @@ pub fn part_worlds(
 
 /// Channel metadata for a driver sweep.
 #[derive(Clone, Debug, Default)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ChannelMeta {
     pub kind: Option<String>,
     /// `(lo, hi)` domain, or `None` to default per kind.

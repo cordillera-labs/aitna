@@ -1913,3 +1913,33 @@ its own entry, not as a pun on `*`.
 **Ruled in Alex's absence** on the zero-usage measurement; revisable — the
 refusal is loud, so any author who wants an accidental arm will surface
 immediately with a clear E-SORT in hand.
+
+## The lean build tier is retired — one crate, one build, serde required (RATIFIED 2026-08-02)
+
+**Decision.** `aitna-core`'s `serde` feature is deleted; `serde`/`serde_json`
+are required dependencies; every module and test gate on the feature is
+stripped. `cargo build -p aitna-core` builds the whole crate.
+
+**Why.** The lean tier existed to prove a layering claim — the
+lexer/parser/checker front end stands alone — for a hypothetical
+checker-only consumer. Two things ended it. First, wire 3.0 dissolved the
+layer ON PURPOSE: the pose core reads exact curve pieces
+(`Joint::path_pieces`), because resolution-invariant posing needs the exact
+curve — so the lean build stopped compiling, and no gate noticed
+(TECH_DEBT, retired entry; `cargo test` unified the feature in through the
+self dev-dependency). Second, the strategy has exactly one wasm consumer:
+the client-side IDE, which must FULLY REALIZE a model in the browser — no
+server Blender, which cannot ship through the browser in any case — so it
+needs the whole tier plus the future mesh kernel (DEFERRED,
+"Geometry-kernel direction for mesh unwrap"). A build tier whose one
+measured property is false and whose one intended consumer needs the
+opposite serves nobody; keeping it would mean feature-forking `rigmath`'s
+semantics and its golden contract.
+
+**What guards the lesson.** The feature-gated test files carried
+`#![cfg(feature = "serde")]`; with the feature deleted those would have
+SILENTLY skipped — the same suite-vanishes failure mode as the `test_ir`
+regression — so the gates were stripped from the tests in the same motion,
+and the suite total (690) is the number to notice shrinking. If a genuine
+checker-only embed ever appears, reintroduce a tier from measurement of that
+consumer, not speculatively.

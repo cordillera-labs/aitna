@@ -12,7 +12,7 @@ pub type Vec3 = [f64; 3];
 
 /// A 4×4 row-major affine matrix (`m[i*4 + j]` is row `i`, column `j`).
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Mat4 {
     pub m: [f64; 16],
 }
@@ -250,7 +250,7 @@ impl Mat4 {
 
 /// The direction transformation law (see `geo.Mat4.xform_dir`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum DirLaw {
     /// `v' = M·v` — a true direction (translation / slide axis / velocity).
     Vector,

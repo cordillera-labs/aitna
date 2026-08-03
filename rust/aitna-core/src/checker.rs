@@ -21,7 +21,7 @@ use crate::token::Span;
 
 /// A checker error code. Each maps to a HARD code in the Python reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Code {
     /// `E-RANGE-CHAIN` — a `..` whose low endpoint is itself a `..` (`1..2..3`).
     RangeChain,

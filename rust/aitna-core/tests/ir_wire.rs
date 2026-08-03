@@ -67,7 +67,6 @@ fn ir_wire_passthrough_is_byte_exact() {
 /// golden. This proves the wire model captures every field (a dropped field
 /// would change the re-emitted bytes) and that the emitter reproduces Python's
 /// exact wire — the contract the IDE/wasm build depend on. Needs `--features serde`.
-#[cfg(feature = "serde")]
 #[test]
 fn ir_wire_typed_roundtrip_is_byte_exact() {
     use aitna_core::ir::AssetIR;
@@ -109,7 +108,6 @@ fn ir_wire_typed_roundtrip_is_byte_exact() {
 /// value into `geo::Geo`, re-serialize, and assert Value-equality against the
 /// original. This proves the typed geometry model (the tree the evaluator will
 /// build) matches the wire — the data-model half of the compile_ir port (D2).
-#[cfg(feature = "serde")]
 #[test]
 fn geo_typed_roundtrip_matches_wire() {
     use aitna_core::geo::Geo;
@@ -165,7 +163,6 @@ fn geo_typed_roundtrip_matches_wire() {
 /// exactly the failure this pins. Each literal below is the wire the REFERENCE
 /// emits (`geo_to_json` walks every dataclass field, so `None`/empty fields ride
 /// too).
-#[cfg(feature = "serde")]
 #[test]
 fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
     use aitna_core::geo::Geo;

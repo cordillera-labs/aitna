@@ -33,7 +33,6 @@ impl ExprKind {
     }
 }
 
-#[cfg(feature = "serde")]
 impl serde::Serialize for Expr {
     fn serialize<S>(&self, s: S) -> Result<S::Ok, S::Error>
     where
@@ -43,7 +42,6 @@ impl serde::Serialize for Expr {
     }
 }
 
-#[cfg(feature = "serde")]
 impl<'de> serde::Deserialize<'de> for Expr {
     fn deserialize<D>(d: D) -> Result<Self, D::Error>
     where
@@ -55,7 +53,7 @@ impl<'de> serde::Deserialize<'de> for Expr {
 
 /// The kind of an expression node (the variants formerly on `Expr`).
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum ExprKind {
     /// Numeric literal (verbatim text, e.g. `"0.36"`, `"25%"`).
     Num(String),
@@ -112,7 +110,7 @@ pub enum ExprKind {
 
 /// A block body: zero or more locals then a result expression.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Block {
     pub locals: Vec<Stmt>,
     pub result: Box<Expr>,
@@ -120,7 +118,7 @@ pub struct Block {
 
 /// A parameter/DOF domain.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Domain {
     /// A range domain (a `..` expression).
     Range(Expr),
@@ -130,7 +128,7 @@ pub enum Domain {
 
 /// The kind tag distinguishing the three `KW NAME '=' expr` statements.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum NamedTag {
     Part,
     Anchor,
@@ -139,7 +137,7 @@ pub enum NamedTag {
 
 /// A joint degree-of-freedom clause.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum Dof {
     /// Derived (coupled): `name = expr`.
     Coupled { name: String, expr: Expr },
@@ -176,7 +174,6 @@ impl StmtKind {
     }
 }
 
-#[cfg(feature = "serde")]
 impl serde::Serialize for Stmt {
     fn serialize<S>(&self, s: S) -> Result<S::Ok, S::Error>
     where
@@ -186,7 +183,6 @@ impl serde::Serialize for Stmt {
     }
 }
 
-#[cfg(feature = "serde")]
 impl<'de> serde::Deserialize<'de> for Stmt {
     fn deserialize<D>(d: D) -> Result<Self, D::Error>
     where
@@ -199,7 +195,7 @@ impl<'de> serde::Deserialize<'de> for Stmt {
 /// A statement (top-level, shape body, or block local): the variants formerly
 /// on `Stmt`.
 #[derive(Clone, Debug, PartialEq)]
-#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum StmtKind {
     Let {
         name: String,

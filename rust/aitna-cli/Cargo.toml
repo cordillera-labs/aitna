@@ -11,5 +11,5 @@ name = "aitna"
 path = "src/main.rs"
 
 [dependencies]
-aitna-core = { path = "../aitna-core", features = ["serde"] }
+aitna-core = { path = "../aitna-core" }
 serde_json = "1"
