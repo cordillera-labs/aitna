@@ -1831,3 +1831,30 @@ keep their bytes.
 the window; the arms; the `Line` closed forms; the selection and tie rules.
 The `Arc` path adds a `u = tan(θ/2)` substitution with a branch split at odd
 multiples of `π` — spelled normatively in §5.4.
+
+## §F.1 closed: the depth law declines WITH a `B-SEAT-APPROX` advisory (RATIFIED 2026-08-02)
+
+**Decision.** When the depth law declines to compute an inset for an attach
+that names a seating face, the seat still falls back to origin-at-frame (§E,
+unchanged) — and the build now emits a `B-SEAT-APPROX` advisory naming the
+CAUSE. The advisory is Blender-lint tier (`B-*`), like `B-LOOSE`/`B-ZFIGHT`:
+no Rust port, no gate, geometry stays valid. A bare frame attach with no face
+port takes no inset and no lint — the law was never asked for depth there.
+
+**Why now.** §A0.9 set the precedent (degrade-with-a-lint over silent
+degradation), and §D was the odd one out: it degraded silently, leaving
+`B-OVERLAP` to fire on the SYMPTOM with no way to say "this host has no
+analytic inset". The lint became shippable when the declined set became small
+and nameable — tier 2 (step 8), then exact root isolation, then the Cauchy Arc
+rule each shrank it. Every remaining decline is one actionable sentence:
+
+1. the host kind has no analytic inset yet (swept tube, mesh-derived solid);
+2. the profile is off the `+x` axial half-plane, or crosses the axis;
+3. the seat window fails the convex-monotone gate;
+4. the port face is not flat;
+5. W2 — every corner of the seating face overhangs the host.
+
+**Scope shrinks over time, by design.** Each new analytic inset branch
+converts a fire into a computed depth — the swept-tube descriptor is the
+first known one (TODO). The lint's fire set is exactly the law's declined
+set, so narrowing one narrows the other for free.

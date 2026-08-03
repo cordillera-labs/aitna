@@ -1208,3 +1208,26 @@ This is load-bearing beyond the immediate refusal: W1 in
 `agent-plans/2026-07-31-seating-and-frame-consumers.md` uses `Closed` to decide
 whether a seating face's boundary is empty, so it inherits this false refusal
 until the propagation is fixed.
+
+## lint: shrink `B-SEAT-APPROX`'s fire set with new analytic inset branches
+
+`B-SEAT-APPROX` fires exactly where the depth law declines (DECISIONS, "§F.1
+closed", 2026-08-02). Every new analytic inset branch converts a fire into a
+computed depth, so the lint's scope reduces branch by branch. Known candidates,
+in rough order of value:
+
+1. **The swept-tube descriptor.** `_sweep_tube_chart` can mint the same
+   `("revolve", …)`-class descriptor from its section — the open rider on
+   step 8 (seating plan §G). This retires reason 1 (untiered host kind) for
+   tubes, the one reason expected to fire often.
+2. **Non-similarity transforms.** A sheared host declines today; an inset in
+   the host's own metric may be statable. Unsurveyed.
+3. **Relaxing the convex-monotone gate.** The gate declines windows where an
+   EDGE of `F` could beat the four corners. Exact edge maximization (the same
+   derivative-chain machinery, one dimension up) could compute those instead
+   of declining. Survey before believing it — the four-corner rule is what
+   keeps the evaluation count fixed.
+
+Each branch is a normative spec change (opsem §5.4) landing in both front
+ends; the lint itself is Blender-tier and needs no port work when a branch
+lands — its fire set narrows for free.
