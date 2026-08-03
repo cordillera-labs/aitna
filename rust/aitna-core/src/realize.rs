@@ -920,6 +920,37 @@ fn bm_sweep(prof: Option<&Geo>, rail: &[Vec3]) -> Result<Mesh, String> {
     Ok(m)
 }
 
+/// Extrude an OPEN path straight up (+Z) into a ruled wall Surface — no caps
+/// (`realize.py::_extrude_wall`).
+///
+/// The reference builds the wall in the PROFILE's own frame and poses it with
+/// the accumulated transform afterwards, exactly like `revolve`, so an offset or
+/// rotated extrude lands in the right place. A profile that is not a `Path` of
+/// at least two points has no wall, and the reference returns no mesh.
+fn extrude_wall(prof: Option<&Geo>, height: f64, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let Some(g) = prof else { return Ok(None) };
+    let (base, pmat) = unwrap_xf(g);
+    let Some(pts) = base.and_then(path_points) else {
+        return Ok(None);
+    };
+    if pts.len() < 2 {
+        return Ok(None);
+    }
+    let pts: Vec<Vec3> = pts.iter().map(|&p| pmat.xform_point(p)).collect();
+    let mut m = Mesh::new();
+    let bot: Vec<u32> = pts.iter().map(|&p| m.vert(p)).collect();
+    let top: Vec<u32> = pts
+        .iter()
+        .map(|&p| m.vert([p[0], p[1], p[2] + height]))
+        .collect();
+    for i in 0..pts.len() - 1 {
+        m.face(&[bot[i], bot[i + 1], top[i + 1], top[i]]);
+    }
+    m.recalc_normals();
+    m.transform(mat);
+    Ok(Some(m))
+}
+
 /// An open profile's 3-D point chain in its own frame — the meridian a
 /// `revolve` lathes (`realize.py::_open_profile_obj`).
 /// `(chain, closed)` — a chain whose first and last points coincide loses the
@@ -1504,6 +1535,50 @@ fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             crate::csg::boolean(&ma, &mb, op)
         }
 
+        // The solidify family (`crate::solidify`). The reference realizes the
+        // profile FIRST and dispatches on what came back: a filled region
+        // solidifies to a prism, and an OPEN path — which realizes to no mesh at
+        // all — extrudes to a ruled wall with no caps.
+        Geo::Extrude { profile, height } => {
+            let child = match profile.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            match child {
+                Some(c) => Ok(Some(crate::solidify::solidify(&c, *height, false))),
+                None => extrude_wall(profile.as_deref(), *height, mat),
+            }
+        }
+
+        Geo::Shell { child, thickness } => {
+            let c = match child.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            // `_shell` takes `abs(t)`: a wall has no direction to be negative in.
+            Ok(c.map(|m| crate::solidify::solidify(&m, thickness.abs(), true)))
+        }
+
+        Geo::Offset { child, distance } => {
+            let c = match child.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            let Some(m) = c else { return Ok(None) };
+            // the reference's first line in BOTH offset legs: an offset of
+            // nothing is the object itself.
+            if distance.abs() < 1e-9 {
+                return Ok(Some(m));
+            }
+            if crate::solidify::is_open(&m) {
+                Ok(Some(crate::solidify::surface_offset(&m, *distance)))
+            } else {
+                Err("unsupported: Geo::Offset{Solid} — the closed-solid Minkowski \
+                     offset is the SDF bucket (plan Part 6 step 6)"
+                    .to_string())
+            }
+        }
+
         Geo::Fracture { child, .. } => {
             let src = match child.as_deref() {
                 Some(g) => realize_in(g, mat)?,
@@ -1784,10 +1859,12 @@ mod tests {
 
     #[test]
     fn unported_nodes_name_themselves() {
-        let g = Geo::Shell {
+        let g = Geo::Bevel {
+            width: 0.1,
             child: None,
-            thickness: 0.1,
+            sel: None,
+            segments: 1,
         };
-        assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::Shell");
+        assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::Bevel");
     }
 }

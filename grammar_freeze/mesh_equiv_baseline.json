@@ -5,9 +5,9 @@
     "no_golden": 0,
     "no_shape": 4,
     "partial": 7,
-    "pass": 1011,
+    "pass": 1175,
     "ref_fail": 0,
-    "skip": 516
+    "skip": 352
   },
   "recipe": {
     "halton_bases": [

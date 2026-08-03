@@ -2198,3 +2198,106 @@ the right grid, because the crate downcasts to f32 on import regardless. The sam
 weld is what fuses two f64 values that differ only in their last bits, which is
 how a cut point computed along an edge from two different faces reaches the
 kernel as one vertex.
+
+## Blender's SOLIDIFY grows a shell OUTWARD at `offset = 1.0` — the reference's own comment says the opposite
+
+`realize.py::_shell` sets `mod.offset = 1.0` and comments "wall goes INWARD from
+the original surface". Measured on Blender 5.2, it does not. A cube of side 2
+with `thickness = 0.2` comes back with vertices at `±1.0` and `±1.2`: the
+original surface becomes the INNER wall and the new wall stands OUTSIDE it. A
+flat quad in the XY plane with normal `+Z` and `thickness = 0.5` comes back as
+the slab `0 ≤ z ≤ 0.5`, on the `+n̂` side.
+
+So `shell(t)` GROWS a solid by `t` and hollows it to a wall of that thickness; it
+does not eat `t` out of the original volume. The goldens record the grown body,
+`solidify.rs` reproduces it, and the comment is the only thing that is wrong.
+Read the coordinates, not the comment, before you port a modifier.
+
+## Blender's even-thickness SOLIDIFY weights each face by the TURN angle `|π − θ|`, not by the corner angle
+
+`_shell` sets `use_even_offset = True`, which scales each vertex's displacement
+so the wall keeps its thickness where faces meet at an angle. The scale is a
+WEIGHTED MEAN over the faces `c` at that vertex:
+
+    s = Σ_c w_c · 1/|n̂·f̂_c|  ÷  Σ_c w_c ,   w_c = |π − θ_c|
+
+with `θ_c` the corner's interior angle and `n̂` the corner-angle-weighted vertex
+normal. The weight is the TURN angle, not `θ_c`. Every obvious alternative was
+measured and is wrong: interior-angle weighting, area weighting, uniform
+weighting and inverse-angle weighting miss by 1e-3 to 6e-2 on an irregular
+pyramid and on two triangles at a shared edge, where the turn-angle weighting
+reproduces all seven measured vertices to six decimal places. A symmetric vertex
+(a box corner, a lathe ring) cannot tell the rules apart — every `1/|n̂·f̂_c|` is
+equal there and the weights cancel. Fit the rule on an ASYMMETRIC case or you
+will pin the wrong one.
+
+Ruling Q-b forbids reading Blender's source, so this rule comes from a probe that
+applies the modifier and reads the coordinates back
+(`solidify.rs::even_scales`, and the module docstring's measurement list).
+
+## A triangulated cap breaks the even-thickness weight — merge the corners at a vertex BY PLANE
+
+`|π − θ|` is not additive, so a face split into triangles does not carry the face's
+weight: an n-gon cap of 48 triangles contributes 48 weights of `π − θᵢ` where the
+reference contributes one weight of `π − Σθᵢ`. The port's `Mesh` holds triangles
+only, so this is not a corner case — it is every prim cap.
+
+It is a FIRST-order error, not a rounding one, because the cap is the face whose
+normal is furthest from the vertex normal. Measured on `cyl(0.12, 0.3) |>
+shell(0.01)` at 48 segments: the reference gives `max|x| = 0.130037084`, the
+n-gon rule reproduces `0.130037096`, and the same rule over the fan-triangulated
+cap gives `0.130220938` — 1.8e-4 out, which the ε gate reports as four FAILing
+parts.
+
+`solidify.rs::even_scales` therefore merges the corners at a vertex by PLANE
+before it weights them. The merge needs no adjacency walk: two corners at ONE
+vertex with the same face normal lie in the same plane, because a plane through a
+point with a given normal is unique. The merge reconstructs the reference's face
+wherever that face is a maximal planar region — every prim cap, every box side,
+every extrusion wall, and every boolean result, since the reference's
+`_clean_coincident` runs `dissolve_limit` after each boolean and merges its
+coplanar faces itself. It over-merges only where the reference SPLITS a plane
+into faces of its own; the `sector` prim's triangle fan is the corpus's one
+example.
+
+## The reference's PLANAR boolean gave its flat profile an orientation-dependent winding — the same tile extruded up or down by where it stood (FIXED)
+
+`realize.py::_planar_boolean` rebuilds its result with
+`mathutils.geometry.tessellate_polygon` and then calls only `nb.normal_update()`.
+That updates the cached normals; it does not make the winding CONSISTENT, and it
+does not choose a side. The winding the tessellator returns depends on the
+contour's orientation in the world frame — and `realize` bakes the accumulated
+transform into the operands BEFORE the boolean, so a rotated copy of one value
+can come back wound the other way.
+
+`Extrude` then reads that winding as its direction, because SOLIDIFY sweeps along
+the vertex normal. Measured on Blender 5.2, one `sector ∖ disc` profile extruded
+by 0.42 and rotated about Z:
+
+    0° → z ∈ [0, 0.42]     45°..180° → z ∈ [−0.42, 0]     225°..315° → z ∈ [0, 0.42]
+
+`cooling_towers`'s `hazard_collar` is 16 rotated copies of one `tile_solid`, and
+the reference bakes 8 of them upward and 8 downward — its collar is 0.84 tall
+where the program denotes 0.42. The golden records that faithfully, so the two
+`hazard_collar` parts FAILED the ε gate against a port whose planar boolean
+returns ONE consistently wound region (`csg.rs::planar_boolean`, the ratified
+clipper2 route).
+
+**The fix** (2026-08-03, `realize.py::_planar_boolean`) states the law the
+tessellator does not: the rebuilt profile is wound to the OPERAND SURFACE'S OWN
+normal `n` — the plane normal `_mesh_plane(a)` reads off operand `a` BEFORE the
+solidify-and-cut, transform already baked. A rigid transform carries that normal
+with the value, so `a ∖ b` faces the way `a` faced, and SOLIDIFY sweeps the same
+LOCAL direction at every rotation. The code reverses each rebuilt face whose
+normal has a negative dot product with `n`; `normal_update` alone only refreshes
+a cache and chooses no side. The probe above now reads `z ∈ [0, 0.42]` at all
+eight angles.
+
+Three corpus assets carried the defect, not one. `cooling_towers`'s two
+`hazard_collar` parts fell from a 0.84-tall band to the denoted 0.42.
+`nautilus_ornament` built chambers 0/1/4/5 below the plane and 2/3/6/7 above it —
+the whorl was a broken staircase, and it is now flat. `iris_hatch`'s `blade_ring`
+spanned 0.10 for a 0.05 blade. In every case the VOLUME is unchanged and only the
+AABB and the sampled distances move, because a flipped slab has the same measure.
+That is the signature to look for: a part whose z-extent is 2× its thickness, or
+sits on the wrong side of its own base plane, while its volume is right.

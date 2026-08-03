@@ -321,6 +321,25 @@ selective 2–4 d · `round(` ≈0. Bucket-2 total ≈ 3–4 weeks equivalent.
 5. Solidify + shell, then bevel (bucket 2, sized by spike output 4; bevel is
    93 assets and the largest single item). Coplanar-region merge is the first
    item here, and step 3 now also waits on it for `Sweep{Edges}` + `Bridge`.
+   **The SOLIDIFY family is DONE 2026-08-03** — `rust/aitna-core/src/
+   solidify.rs`: `Extrude` (with `thicken`, which the evaluator lowers to the
+   same node), `Shell`, and the OPEN-surface leg of `Offset`. `mesh_equiv`
+   moved **1011 PASS / 516 SKIP / 0 FAIL → 1172 PASS / 352 SKIP / 3 FAIL**.
+   Every rule is BLACK-BOX MEASURED off Blender 5.2, as ruling Q-b requires;
+   the module docstring lists each measurement beside the case that fixes it.
+   Three findings are in RESEARCH: `offset = 1.0` grows a shell OUTWARD (the
+   reference's own comment says inward), even thickness weights each face by
+   the TURN angle `|π − θ|` (every obvious alternative was measured and is
+   wrong), and a triangulated cap breaks that weight unless the corners at a
+   vertex are merged BY PLANE first — a first-order error, not a rounding one.
+   The 3 FAILs were reference-side, both RULED same day (none was a port
+   defect): `sensor_mast_array::mast` is a third instance of the pinned
+   coincident-face union class (the cone base is tangent to the mast
+   cylinder's top cap) — pinned; the two `cooling_towers::*__hazard_collar`
+   parts hit the orientation-dependent planar-boolean winding — a REFERENCE
+   bug, fixed at the source (see the P5a addendum below Part 6).
+   Coplanar-region merge is still open for bevel; the local per-vertex merge
+   `even_scales` does is not a substitute for it.
 6. SDF trio (`weld fillet:`, `smoothmin`, closed-solid `offset`) via a small
    implicit+isosurface path (`fast-surface-nets` is MIT OR Apache-2.0 and
    maintained; Manifold `LevelSet` is the alternative). Decide whether this
@@ -328,6 +347,16 @@ selective 2–4 d · `round(` ≈0. Bucket-2 total ≈ 3–4 weeks equivalent.
 7. Post-MVP: `hull`, `fill`, `skin`, `section` (zero real-asset usage).
 8. IDE cutover: replace `POST /api/glb` (`aitna/service.py:578`, Blender
    subprocess at `:278`) with the wasm realizer + `gltf-json` export.
+
+**P5a addendum (2026-08-03, post-fix):** the two `hazard_collar` FAILs the
+solidify wave surfaced were a REFERENCE bug, fixed per the ratified
+fix-the-reference-first policy: `_planar_boolean` wound its rebuilt profile
+by world orientation, so a rotated copy could extrude the wrong way. The fix
+(11 lines, `realize.py:658`) winds the profile to the operand surface's own
+normal. Blast radius: 3 assets, 7 parts (`cooling_towers` collars,
+`iris_hatch::blade_ring`, `nautilus_ornament` chambers 0/1/4/5 — the whorl
+was a visibly broken staircase); every delta volume-invariant. Goldens
+rebaked; both Blender suites green.
 
 ## Part 7 — open questions (Q-b..Q-f RATIFIED 2026-08-03 — see DECISIONS.md,
 "Realizer port: five Part-7 rulings ratified"; Q-a stays LIVE)

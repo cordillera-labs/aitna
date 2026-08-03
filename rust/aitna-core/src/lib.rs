@@ -48,6 +48,7 @@ pub mod relief;
 pub mod rigmath;
 pub mod seat;
 pub mod sem;
+pub mod solidify;
 pub mod token;
 pub mod types;
 pub mod units;
