@@ -1,11 +1,13 @@
 # Plan — the realizer port (client-side wasm geometry, no Blender)
 
 **Date:** 2026-08-03
-**Status:** SURVEYED, UNRATIFIED. Nothing here is a decision. The one prior
-ratified decision this plan builds on is `DECISIONS.md` "Geometry backend: a
-MESH kernel (`manifold`) + our sampler + `gltf-json`" (2026-07-22,
-provisional-until-spiked). This plan REFRESHES that decision's evidence,
-names the gaps it left open, and proposes the entry gate and build order.
+**Status:** SURVEYED; Part 7's Q-b..Q-f RATIFIED 2026-08-03 (`DECISIONS.md`,
+"Realizer port: five Part-7 rulings ratified") — Q-a and the build order stay
+open pending the Part 5 spike. The prior ratified decision this plan builds
+on is `DECISIONS.md` "Geometry backend: a MESH kernel (`manifold`) + our
+sampler + `gltf-json`" (2026-07-22, provisional-until-spiked). This plan
+REFRESHES that decision's evidence, names the gaps it left open, and
+proposes the entry gate and build order.
 **How this file retires:** each Part below lands in `DECISIONS.md`
 (ratified) or `DEFERRED.md` (parked with a trigger); the file then moves to
 `agent-plans/completed/`.
@@ -194,24 +196,35 @@ The old spike needed cmake + emscripten. The new one needs only cargo +
 8. IDE cutover: replace `POST /api/glb` (`aitna/service.py:578`, Blender
    subprocess at `:278`) with the wasm realizer + `gltf-json` export.
 
-## Part 7 — LIVE open questions
+## Part 7 — open questions (Q-b..Q-f RATIFIED 2026-08-03 — see DECISIONS.md,
+"Realizer port: five Part-7 rulings ratified"; Q-a stays LIVE)
 
-- **Q-a.** Does `manifold-rust` reproduce C++ v3.5.0 bit-for-bit on OUR
-  corpus? (Spike output 1. If no: fall back to FFI, two builds one meaning —
-  and must the ε-gate then run against both?)
-- **Q-b.** What is the bevel/solidify port's true size, and from which
-  permissive source? (Spike output 4. GPL contamination check is part of the
-  answer.)
-- **Q-c.** SDF trio: own grid path vs `fast-surface-nets` vs Manifold
-  `LevelSet`; inside or outside the ε-gate? Low corpus count (2+21 files)
-  but structurally the hardest ops.
-- **Q-d.** The ε-gate's tolerances and golden format: committed Blender-baked
-  goldens (repo weight) vs a bake-on-demand cache keyed by asset hash?
-- **Q-e.** Which vendored transcendental implementation (the Rust `libm`
-  crate ported to Python? a table of the few functions we use?) — and does
-  Python adopt it too, or does the byte-exact tier pin Python's `math` as
-  normative and make Rust match per-platform?
-- **Q-f.** Bundle-size budget for the IDE (a number to hold the spike to).
+- **Q-a — LIVE.** Does `manifold-rust` reproduce C++ v3.5.0 bit-for-bit on
+  OUR corpus? Settled by the spike's measurement (output 1), not by
+  argument. Fallback: the FFI binding, two builds one meaning, ε-gate
+  against both.
+- **Q-b — RATIFIED.** Bevel/solidify from first principles, never from
+  Blender source (GPL). Condition: reopens if the spike's sizing pass
+  (output 4) comes back huge.
+- **Q-c — RATIFIED.** SDF trio on our own grid + `fast-surface-nets`
+  (MIT OR Apache-2.0), inside the ε-gate with its own documented tolerance.
+- **Q-d — RATIFIED.** Metric-vector goldens (volume, AABB,
+  genus/components, sampled surface distances), committed — not baked
+  meshes, not a bake-on-demand cache.
+- **Q-e — RATIFIED.** Both front ends vendor the Rust `libm` crate's
+  algorithms for the functions the geometry uses; one deliberate regold,
+  byte-exact probe first, before any kernel work. CPython's `math` cannot
+  be normative — it delegates to the platform libm.
+- **Q-f — RATIFIED.** ≤ 1 MB brotli, SOFT: the realizer bundle lazy-loads
+  after the IDE interface is functional, so an overshoot is a reviewed
+  finding, not a rejection.
+
+**Spike toolchain note (this box, checked 2026-08-03):** `manifold-rust`
+needs only cargo (wasm32-unknown-unknown target already installed). Missing
+for the spike: `cmake` (C++ reference build for output 1 — g++ is present),
+`binaryen` (`wasm-opt`) and `brotli` (output 3). `sudo apt install cmake
+binaryen brotli` covers it; the determinism leg (output 2) can run under
+Node, so `wasm-pack`/emscripten stay unnecessary.
 
 Key sources: github.com/elalish/manifold (+releases, issue #192),
 github.com/larsbrubaker/manifold-rust, github.com/zmerlynn/manifold-csg,

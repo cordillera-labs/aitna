@@ -1943,3 +1943,38 @@ regression — so the gates were stripped from the tests in the same motion,
 and the suite total (690) is the number to notice shrinking. If a genuine
 checker-only embed ever appears, reintroduce a tier from measurement of that
 consumer, not speculatively.
+
+### Realizer port: five Part-7 rulings ratified; the entry spike is the remaining gate
+
+Ratified by Alex, 2026-08-03, on the open questions of
+[agent-plans/2026-08-03-realizer-port.md](agent-plans/2026-08-03-realizer-port.md)
+Part 7. The plan file holds the full evidence; this entry holds the rulings.
+
+- **Q-b — bevel and solidify come from first principles**, written against
+  `realize.py`'s observable behavior and `test_geo`'s invariants — never
+  ported from Blender source (GPL). One condition: the spike's sizing pass
+  (Part 5, output 4) must not come back "huge"; if it does, the ruling
+  reopens.
+- **Q-c — the SDF trio** (`weld fillet:`, `smoothmin`, closed-solid
+  `offset`) runs on **our own SDF grid + `fast-surface-nets`**
+  (MIT OR Apache-2.0), not Manifold `LevelSet`, mirroring the reference's
+  own Geometry-Nodes SDF pipelines.
+- **Q-d — the ε mesh differential commits METRIC-VECTOR goldens** (volume,
+  AABB, genus/component count, sampled nearest-surface distances), not baked
+  meshes — the `ir_equiv_baseline.json` shape. CI and contributors need no
+  Blender to run the gate.
+- **Q-e — both front ends vendor the Rust `libm` crate's transcendental
+  algorithms** for the few functions the geometry uses. CPython's `math`
+  delegates to the platform libm, so it cannot be the normative side. The
+  switch takes one deliberate regold of trig-dependent goldens, gated by a
+  byte-exact probe, and lands BEFORE any kernel work.
+- **Q-f — the wasm bundle budget is ≤ 1 MB brotli, SOFT.** The IDE is a
+  substantial browser application; the realizer bundle can lazy-load after
+  the interface is functional, because a user does not usually render a
+  model at load time. An overshoot is a finding to review, not a rejection.
+
+**Q-a stays open by design**: `manifold-rust`'s bit-parity claim is settled
+by the spike's measurement (Part 5, output 1 — C++ v3.5.0 built once,
+triangle-for-triangle comparison), not by argument. The FFI binding
+(`manifold-csg`) is the documented fallback; if the fallback is taken, the
+ε-gate runs against both builds.
