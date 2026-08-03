@@ -4342,6 +4342,99 @@ vase = shape {
 }
 """)
 
+# Vec arithmetic (DECISIONS.md 2026-08-02 "Vector arithmetic: the documented
+# table is the language"; `_inf_Bin`'s Vec arm, checker.py ~4738): exactly
+# four legal forms type `Vec`; the other five shapes the evaluator's old
+# op-blind broadcaster accidentally computed are refused (E-SORT), mirrored
+# in `eval.rs`'s `num_or_vec`/`num_or_vec_div` and evaluator.py's `_num_or_vec`.
+POS["vec_plus_vec_flows_into_move"] = """
+rig = shape {
+  part post = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let a = (0.1, 0.0, 0.0)
+  let b = (0.0, 0.2, 0.0)
+  part tip = sphere(0.03) |> move(a + b)
+}
+"""
+# the winch worked example from the cheatsheet — `Vec ± Vec` built by
+# component-wise `+`/`-` into a `segment`'s two endpoints.
+POS["vec_minus_vec_builds_segment_endpoints"] = """
+winch = shape {
+  part post   = cyl(radius: 0.05, height: 0.5)
+  anchor top  = (planar(normal:(0,0,1)) on post) @ center
+  let drum_h  = 0.12
+  let drum_l  = 0.2
+  anchor spin_axis = axis(segment(top.origin - (0, drum_l/2, -drum_h),
+                                   top.origin + (0, drum_l/2, drum_h)))
+  part reel   = cyl(radius:0.03, height:drum_l)
+  joint spin  = hinge reel to:spin_axis -> turn: angle in 0..tau rest: 0
+}
+"""
+POS["vec_scalar_scaling_both_orders"] = """
+rig = shape {
+  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let dir = (0.1, 0.0, 0.0)
+  part cap_a = sphere(0.02) |> move(dir * 2.0)
+  part cap_b = cyl(radius:0.02, height:0.05) |> move(2.0 * dir)
+}
+"""
+POS["vec_div_scalar_scales"] = """
+rig = shape {
+  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let span = (0.4, 0.0, 0.0)
+  part tip = sphere(0.02) |> move(span / 4.0)
+}
+"""
+# a vector sum TYPES as `Vec` — an explicit `let s: Vec = a + b` checks clean
+# (this is the exact under-typing the TODO entry named: before the Vec arm,
+# `a + b` inferred Scalar and this annotation would have been a spurious
+# E-LET-TYPE).
+POS["vec_sum_types_as_vec_via_explicit_annotation"] = """
+rig = shape {
+  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let a = (0.1, 0.0, 0.0)
+  let b = (0.0, 0.2, 0.0)
+  let s: Vec = a + b
+  part tip = sphere(0.03) |> move(s)
+}
+"""
+NEG["E-SORT Vec × Vec has no component-wise product"] = ("E-SORT", """
+bad = shape {
+  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let a = (0.1, 0.0, 0.0)
+  let b = (0.0, 0.2, 0.0)
+  part tip = sphere(0.03) |> move(a * b)
+}
+""")
+NEG["E-SORT Vec ÷ Vec has no component-wise division"] = ("E-SORT", """
+bad = shape {
+  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let a = (0.4, 0.2, 0.1)
+  let b = (2.0, 2.0, 2.0)
+  part tip = sphere(0.03) |> move(a / b)
+}
+""")
+NEG["E-SORT Vec + Scalar has no uniform-shift form"] = ("E-SORT", """
+bad = shape {
+  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let a = (0.1, 0.0, 0.0)
+  part tip = sphere(0.03) |> move(a + 0.05)
+}
+""")
+NEG["E-SORT Scalar + Vec has no uniform-shift form"] = ("E-SORT", """
+bad = shape {
+  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let a = (0.1, 0.0, 0.0)
+  part tip = sphere(0.03) |> move(0.05 + a)
+}
+""")
+NEG["E-SORT Scalar ÷ Vec can't divide a scalar by a Vec"] = ("E-SORT", """
+bad = shape {
+  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))
+  let a = (0.1, 0.2, 0.4)
+  part tip = sphere(0.03) |> move(1.0 / a)
+}
+""")
+
 # A region port carries extent but no motion axis (ratified 2026-08-01,
 # DECISIONS.md) — `@ center` MINTS the pivot frame explicitly, the recommended
 # route for a joint that wants to rotate about a face's centre. In-shape form.

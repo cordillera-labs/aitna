@@ -1886,3 +1886,30 @@ with the post-freeze diagnosis (the juxtaposition steer names the fix). The
 two IDE smoke fixtures were the only in-repo sources still on the fallback;
 both are converted. The archived r44 eval submissions stay as-is — they are
 preserved E-PARSE failure artifacts.
+
+## Vector arithmetic: the documented table is the language; the accidental arms are refused (2026-08-02)
+
+**Decision.** The value layer defines exactly four vector-arithmetic forms:
+`Vec + Vec` and `Vec − Vec` (component-wise), `Scalar × Vec` / `Vec × Scalar`
+(scaling), and `Vec ÷ Scalar` (scaling). The checker types them `Vec`
+(`_inf_Bin` gains a Vec arm; today it under-types them Scalar). The other
+four shapes the runtime accidentally computed — `Vec × Vec`, `Vec ÷ Vec`,
+`Vec ± Scalar`, `Scalar ÷ Vec` — are REFUSED with `E-SORT`, and the
+evaluator's generic broadcaster (`_num_or_vec`) narrows to match, so the
+checker and the runtime state the same law.
+
+**Why.** The runtime's broadcaster was op-blind, so it silently computed a
+component-wise `Vec × Vec` (a Hadamard product), `Vec + Scalar` (a
+coordinate shift), and their kin. None of these is documented; the spec and
+cheatsheet name only the four forms above. A measured census (every corpus
+file — 293 — evaluated at default params, every arithmetic Bin producing a
+tuple counted) found ZERO vector arithmetic of ANY shape executing, so
+refusing the accidental arms breaks nothing. Blessing them instead would
+give `*` two meanings on the same sorts (scale and Hadamard) — the failure
+mode the writing standard names, in the operator grammar. If a
+component-wise product is ever wanted, it should arrive as a NAMED op with
+its own entry, not as a pun on `*`.
+
+**Ruled in Alex's absence** on the zero-usage measurement; revisable — the
+refusal is loud, so any author who wants an accidental arm will surface
+immediately with a clear E-SORT in hand.

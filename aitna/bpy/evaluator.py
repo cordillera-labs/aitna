@@ -385,26 +385,54 @@ class Env:
             return self.eval(n.right)
         a, b = self.eval(n.left), self.eval(n.right)
         if op == "+":
-            return self._num_or_vec(a, b, lambda x, y: x + y)
+            return self._num_or_vec(op, a, b, lambda x, y: x + y)
         if op == "-":
-            return self._num_or_vec(a, b, lambda x, y: x - y)
+            return self._num_or_vec(op, a, b, lambda x, y: x - y)
         if op == "*":
-            return self._num_or_vec(a, b, lambda x, y: x * y)
+            return self._num_or_vec(op, a, b, lambda x, y: x * y)
         if op == "/":
-            return self._num_or_vec(a, b, lambda x, y: x / y)
+            return self._num_or_vec(op, a, b, lambda x, y: x / y)
         if op in ("<", ">", "<=", ">=", "==", "!="):
             return float(eval(f"a {op} b", {"a": a, "b": b}))
         raise EvalError(f"unsupported binary op '{op}'")
 
     @staticmethod
-    def _num_or_vec(a, b, f):
+    def _num_or_vec(op, a, b, f):
+        # Vec arithmetic — exactly four legal forms (DECISIONS.md 2026-08-02
+        # "Vector arithmetic: the documented table is the language", mirrored
+        # in the checker's `_inf_Bin` Vec arm): Vec ± Vec component-wise,
+        # Scalar × Vec / Vec × Scalar and Vec ÷ Scalar scaling. Vec × Vec,
+        # Vec ÷ Vec, Vec ± Scalar and Scalar ÷ Vec are refused — the checker
+        # already rejects them statically, so reaching here at runtime means
+        # an `Any`-typed operand slipped through; refuse LOUDLY rather than
+        # silently computing the accidental (undocumented) result.
         av, bv = isinstance(a, tuple), isinstance(b, tuple)
         if av and bv:
-            return tuple(f(x, y) for x, y in zip(a, b))
+            if op in ("+", "-"):
+                return tuple(f(x, y) for x, y in zip(a, b))
+            if op == "*":
+                raise EvalError("E-SORT: '*' has no component-wise product — "
+                                 "scale with `Vec × Scalar`, or build the tuple "
+                                 "explicitly (§3.3)")
+            raise EvalError("E-SORT: '/' has no component-wise Vec ÷ Vec "
+                             "division — scale with `Vec ÷ Scalar`, or build "
+                             "the tuple explicitly (§3.3)")
         if av:
-            return tuple(f(x, b) for x in a)
+            if op in ("*", "/"):
+                return tuple(f(x, b) for x in a)
+            raise EvalError(f"E-SORT: '{op}' has no Vec {op} Scalar form — add "
+                             f"a Vec, e.g. `v {op} (d, d, d)` if a uniform "
+                             f"shift is meant (§3.3)")
         if bv:
-            return tuple(f(a, y) for y in b)
+            if op == "*":
+                return tuple(f(a, y) for y in b)
+            if op == "/":
+                raise EvalError("E-SORT: '/' can't divide a scalar by a Vec — "
+                                 "divide a Vec by a scalar (`v / k`), not a "
+                                 "scalar by a Vec (§3.3)")
+            raise EvalError(f"E-SORT: '{op}' has no Vec {op} Scalar form — add "
+                             f"a Vec, e.g. `v {op} (d, d, d)` if a uniform "
+                             f"shift is meant (§3.3)")
         return f(a, b)
 
     def _ev_Range(self, n: A.Range):

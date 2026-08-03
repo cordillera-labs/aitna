@@ -4775,6 +4775,53 @@ class Checker:
                              f"'{e.op}' mixes {lt.sort} and {rt.sort} — "
                              f"arithmetic needs numeric operands.{hint}", e)
                 return T(SCALAR)
+            # Vec arithmetic — exactly four legal forms (DECISIONS.md 2026-08-02
+            # "Vector arithmetic: the documented table is the language"): Vec ± Vec
+            # component-wise, Scalar × Vec / Vec × Scalar and Vec ÷ Scalar scaling.
+            # The evaluator's broadcaster ALSO used to compute Vec × Vec (a Hadamard
+            # product), Vec ÷ Vec, Vec ± Scalar and Scalar ÷ Vec — none of those is
+            # documented, and a full corpus census found zero uses of any shape, so
+            # those five are refused here (and the evaluator narrows to match).
+            lv, rv = lt.sort == VEC, rt.sort == VEC
+            if lv or rv:
+                def _permissive(t: Type) -> bool:
+                    return t.sort in ("Any", EMPTY)
+                if e.op in ("+", "-"):
+                    if lv and rv:
+                        return T(VEC)
+                    other = rt if lv else lt
+                    if _permissive(other):
+                        return T(VEC)
+                    self.err("E-SORT",
+                             f"'{e.op}' has no Vec {e.op} Scalar form — add a Vec, "
+                             f"e.g. `v {e.op} (d, d, d)` if a uniform shift is meant "
+                             f"(§3.3)", e)
+                    return T(VEC)
+                # * or /
+                if lv and rv:
+                    if e.op == "*":
+                        self.err("E-SORT",
+                                 "'*' has no component-wise product — scale with "
+                                 "`Vec × Scalar`, or build the tuple explicitly "
+                                 "(§3.3)", e)
+                    else:
+                        self.err("E-SORT",
+                                 "'/' has no component-wise Vec ÷ Vec division — "
+                                 "scale with `Vec ÷ Scalar`, or build the tuple "
+                                 "explicitly (§3.3)", e)
+                    return T(VEC)
+                if e.op == "/" and rv:
+                    self.err("E-SORT",
+                             "'/' can't divide a scalar by a Vec — divide a Vec "
+                             "by a scalar (`v / k`), not a scalar by a Vec (§3.3)", e)
+                    return T(VEC)
+                other = rt if lv else lt
+                if other.sort in NUMERIC or _permissive(other):
+                    return T(VEC)
+                self.err("E-SORT",
+                         f"'{e.op}' mixes {lt.sort} and {rt.sort} — "
+                         f"arithmetic needs numeric operands.", e)
+                return T(VEC)
             if lt.sort in NUMERIC and rt.sort in NUMERIC:
                 return T(_units.kind_join(e.op, lt.sort, rt.sort))
             return T(SCALAR)

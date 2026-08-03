@@ -1238,7 +1238,7 @@ decline inside an instanced sub-shape's own internal `attach` does not surface
 a lint. Thread the record through the instance harvest (`_namespace_rig`, the
 same namespacing the finishes take) if an author report ever hits it.
 
-## checker: `Vec + Vec` infers Scalar — `_inf_Bin` has no vector arithmetic arm
+## checker: `Vec + Vec` infers Scalar — `_inf_Bin` has no vector arithmetic arm — DONE (2026-08-02)
 
 Found 2026-08-02 while verifying a doc one-liner (the r45 fix round). The
 evaluator adds vectors component-wise, correctly. The checker's `_inf_Bin`
@@ -1249,3 +1249,11 @@ v + w` also checks clean today. The cost is downstream: a sort-gated arg fed
 a mistyped vector sum gets a wrong or missing E-SORT. Fix: give `_inf_Bin` a
 Vec arm (`Vec ± Vec → Vec`, `Vec */ Scalar → Vec`), mirror in the Rust
 checker, and add a NEG fixture per arm.
+
+**Fixed 2026-08-02, and the survey found MORE than the entry assumed**: the
+runtime's op-blind broadcaster also computed `Vec × Vec` (Hadamard),
+`Vec ÷ Vec`, `Vec ± Scalar` and `Scalar ÷ Vec` — all undocumented, all with
+zero corpus uses (293-file census at default params). Ratified as four legal
+forms + five refusals (DECISIONS, "Vector arithmetic: the documented table is
+the language"); checker arm + narrowed evaluator in both front ends, 10 new
+fixtures (5 POS / 5 NEG) plus the Rust mirror set.

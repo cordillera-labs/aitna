@@ -938,8 +938,11 @@ the basis member for the axis you want (`.normal` / `.up` / `.right`).
 **Worked: a horizontal spin axis held above a measured face.** A winch drum needs
 an axis that is NOT on the post's own face — it floats `drum_h` above the post's
 TOP, offset ±half the drum length along Y. Measure the face to a Frame, read its
-`.origin` (a `Vec`), and build the two `segment` endpoints by Vec arithmetic
-(component-wise `+`/`-`, evaluator-verified):
+`.origin` (a `Vec`), and build the two `segment` endpoints by Vec arithmetic.
+The vector-arithmetic table is exactly four forms: `Vec ± Vec` component-wise,
+`Scalar × Vec` / `Vec × Scalar` and `Vec ÷ Scalar` scaling. `Vec × Vec`,
+`Vec ÷ Vec`, `Vec ± Scalar` and `Scalar ÷ Vec` are E-SORT — there is no
+component-wise product spelled `*` (DECISIONS, "Vector arithmetic"):
 
 ```
 winch = shape {

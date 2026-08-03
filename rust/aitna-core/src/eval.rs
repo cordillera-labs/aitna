@@ -2559,7 +2559,7 @@ impl<'a> Env<'a> {
             "*" => |x, y| x * y,
             _ => return Err(format!("unsupported binary op '{op}'")),
         };
-        Ok(num_or_vec(&a, &b, f))
+        num_or_vec(op, &a, &b, f)
     }
 
     fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
@@ -4354,16 +4354,44 @@ fn parse_num(s: &str) -> Result<f64, String> {
     s.parse::<f64>().map_err(|e| format!("bad number {s:?}: {e}"))
 }
 
-/// `_num_or_vec`: broadcast `f` over scalar/vector operands.
-fn num_or_vec(a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Val {
+/// `_num_or_vec`: broadcast `f` over scalar/vector operands for `+`/`-`/`*`.
+/// Op-aware (DECISIONS.md 2026-08-02 "Vector arithmetic: the documented table
+/// is the language", mirrored in `sem::infer_bin`'s Vec arm): only `Vec ± Vec`
+/// (component-wise) and `Scalar × Vec` / `Vec × Scalar` (scaling) compute: the
+/// bit-identical zip/map code path a caller relied on before this change. Every
+/// other Vec-involving shape for these three ops — `Vec × Vec`, `Vec ± Scalar`,
+/// `Scalar ± Vec` — is refused; the checker already rejects them statically, so
+/// reaching here means an `Any`-typed operand slipped through.
+fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Result<Val, String> {
     match (a, b) {
         (Val::Vec(x), Val::Vec(y)) => {
-            Val::Vec(x.iter().zip(y).map(|(u, v)| f(*u, *v)).collect())
+            if op == "*" {
+                return Err("E-SORT: '*' has no component-wise product — scale with \
+                             `Vec × Scalar`, or build the tuple explicitly (§3.3)"
+                    .to_string());
+            }
+            Ok(Val::Vec(x.iter().zip(y).map(|(u, v)| f(*u, *v)).collect()))
         }
-        (Val::Vec(x), Val::Num(y)) => Val::Vec(x.iter().map(|u| f(*u, *y)).collect()),
-        (Val::Num(x), Val::Vec(y)) => Val::Vec(y.iter().map(|v| f(*x, *v)).collect()),
-        (Val::Num(x), Val::Num(y)) => Val::Num(f(*x, *y)),
-        _ => Val::Num(f64::NAN), // non-numeric arithmetic: unreachable in the static subset
+        (Val::Vec(x), Val::Num(y)) => {
+            if op == "*" {
+                return Ok(Val::Vec(x.iter().map(|u| f(*u, *y)).collect()));
+            }
+            Err(format!(
+                "E-SORT: '{op}' has no Vec {op} Scalar form — add a Vec, e.g. \
+                 `v {op} (d, d, d)` if a uniform shift is meant (§3.3)"
+            ))
+        }
+        (Val::Num(x), Val::Vec(y)) => {
+            if op == "*" {
+                return Ok(Val::Vec(y.iter().map(|v| f(*x, *v)).collect()));
+            }
+            Err(format!(
+                "E-SORT: '{op}' has no Vec {op} Scalar form — add a Vec, e.g. \
+                 `v {op} (d, d, d)` if a uniform shift is meant (§3.3)"
+            ))
+        }
+        (Val::Num(x), Val::Num(y)) => Ok(Val::Num(f(*x, *y))),
+        _ => Ok(Val::Num(f64::NAN)), // non-numeric arithmetic: unreachable in the static subset
     }
 }
 
@@ -4409,19 +4437,23 @@ pub(crate) const ERR_DIV_ZERO: &str = "ZeroDivisionError: float division by zero
 
 /// Division twin of [`num_or_vec`] that RAISES on a zero divisor exactly where the
 /// reference's Python `/` does: componentwise, the FIRST zero divisor in output
-/// order wins (a vec broadcasts the scalar divisor to every slot).
+/// order wins (a vec broadcasts the scalar divisor to every slot). Op-aware the
+/// same way `num_or_vec` is: only `Vec ÷ Scalar` computes (bit-identical to
+/// before this change) — `Vec ÷ Vec` and `Scalar ÷ Vec` are refused
+/// (DECISIONS.md 2026-08-02 "Vector arithmetic: the documented table is the
+/// language").
 fn num_or_vec_div(a: &Val, b: &Val) -> Result<Val, String> {
     let div = |x: f64, y: f64| if y == 0.0 { Err(ERR_DIV_ZERO.to_string()) } else { Ok(x / y) };
     match (a, b) {
-        (Val::Vec(x), Val::Vec(y)) => {
-            x.iter().zip(y).map(|(u, v)| div(*u, *v)).collect::<Result<Vec<_>, _>>().map(Val::Vec)
-        }
+        (Val::Vec(_), Val::Vec(_)) => Err("E-SORT: '/' has no component-wise Vec ÷ Vec \
+             division — scale with `Vec ÷ Scalar`, or build the tuple explicitly (§3.3)"
+            .to_string()),
         (Val::Vec(x), Val::Num(y)) => {
             x.iter().map(|u| div(*u, *y)).collect::<Result<Vec<_>, _>>().map(Val::Vec)
         }
-        (Val::Num(x), Val::Vec(y)) => {
-            y.iter().map(|v| div(*x, *v)).collect::<Result<Vec<_>, _>>().map(Val::Vec)
-        }
+        (Val::Num(_), Val::Vec(_)) => Err("E-SORT: '/' can't divide a scalar by a Vec — \
+             divide a Vec by a scalar (`v / k`), not a scalar by a Vec (§3.3)"
+            .to_string()),
         (Val::Num(x), Val::Num(y)) => div(*x, *y).map(Val::Num),
         _ => Ok(Val::Num(f64::NAN)), // non-numeric: unreachable in the static subset
     }

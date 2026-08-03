@@ -6266,6 +6266,70 @@ impl Sem {
                 }
                 return Type::new(SCALAR);
             }
+            // Vec arithmetic — exactly four legal forms (DECISIONS.md 2026-08-02
+            // "Vector arithmetic: the documented table is the language"): Vec ± Vec
+            // component-wise, Scalar × Vec / Vec × Scalar and Vec ÷ Scalar scaling.
+            // The evaluator's broadcaster ALSO used to compute Vec × Vec (a Hadamard
+            // product), Vec ÷ Vec, Vec ± Scalar and Scalar ÷ Vec — none of those is
+            // documented, and a full corpus census found zero uses of any shape, so
+            // those five are refused here (and the evaluator narrows to match).
+            let lv = lt.sort == VEC;
+            let rv = rt.sort == VEC;
+            if lv || rv {
+                fn permissive(t: &Type) -> bool {
+                    t.sort == ANY || t.sort == EMPTY
+                }
+                if matches!(op, "+" | "-") {
+                    if lv && rv {
+                        return Type::new(VEC);
+                    }
+                    let other = if lv { &rt } else { &lt };
+                    if permissive(other) {
+                        return Type::new(VEC);
+                    }
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "'{op}' has no Vec {op} Scalar form — add a Vec, e.g. `v {op} (d, d, d)` if a uniform shift is meant (§3.3)"
+                        ),
+                    );
+                    return Type::new(VEC);
+                }
+                // * or /
+                if lv && rv {
+                    if op == "*" {
+                        self.err(
+                            "E-SORT",
+                            "'*' has no component-wise product — scale with `Vec × Scalar`, or build the tuple explicitly (§3.3)".to_string(),
+                        );
+                    } else {
+                        self.err(
+                            "E-SORT",
+                            "'/' has no component-wise Vec ÷ Vec division — scale with `Vec ÷ Scalar`, or build the tuple explicitly (§3.3)".to_string(),
+                        );
+                    }
+                    return Type::new(VEC);
+                }
+                if op == "/" && rv {
+                    self.err(
+                        "E-SORT",
+                        "'/' can't divide a scalar by a Vec — divide a Vec by a scalar (`v / k`), not a scalar by a Vec (§3.3)".to_string(),
+                    );
+                    return Type::new(VEC);
+                }
+                let other = if lv { &rt } else { &lt };
+                if is_numeric(&other.sort) || permissive(other) {
+                    return Type::new(VEC);
+                }
+                self.err(
+                    "E-SORT",
+                    format!(
+                        "'{op}' mixes {} and {} — arithmetic needs numeric operands.",
+                        lt.sort, rt.sort
+                    ),
+                );
+                return Type::new(VEC);
+            }
             if is_numeric(&lt.sort) && is_numeric(&rt.sort) {
                 return Type::new(units::kind_join(op, &lt.sort, &rt.sort));
             }
@@ -11726,9 +11790,164 @@ mod tests {
         check(&prog).into_iter().map(|d| d.code).collect()
     }
 
+    /// `(code, msg)` pairs, for a byte-identical cross-front-end message check.
+    fn diags(src: &str) -> Vec<(&'static str, String)> {
+        let prog = parse(src).expect("fixture parses");
+        check(&prog).into_iter().map(|d| (d.code, d.msg)).collect()
+    }
+
     #[test]
     fn unresolved_name_flagged() {
         assert_eq!(codes("d = wibble"), vec!["E-NAME"]);
+    }
+
+    // Vec arithmetic (DECISIONS.md 2026-08-02 "Vector arithmetic: the
+    // documented table is the language"; `infer_bin`'s Vec arm, ~6270, Rust
+    // twin of checker.py `_inf_Bin`'s Vec arm). Exactly four forms type
+    // `Vec`: `Vec ± Vec`, `Scalar × Vec` / `Vec × Scalar`, `Vec ÷ Scalar`.
+    // Byte-identical E-SORT messages to `run_tests.py`'s NEG fixtures of the
+    // same name, confirmed against the Python reference out of band.
+
+    #[test]
+    fn vec_plus_vec_flows_into_move_clean() {
+        let cs = codes(concat!(
+            "rig = shape {\n",
+            "  part post = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let a = (0.1, 0.0, 0.0)\n",
+            "  let b = (0.0, 0.2, 0.0)\n",
+            "  part tip = sphere(0.03) |> move(a + b)\n",
+            "}\n"
+        ));
+        assert!(cs.is_empty(), "expected clean, got {cs:?}");
+    }
+
+    #[test]
+    fn vec_sum_types_as_vec_via_explicit_annotation() {
+        // The exact under-typing TODO.md named: before the Vec arm, `a + b`
+        // inferred Scalar and this `let s: Vec = …` annotation would have
+        // been a spurious type mismatch.
+        let cs = codes(concat!(
+            "rig = shape {\n",
+            "  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let a = (0.1, 0.0, 0.0)\n",
+            "  let b = (0.0, 0.2, 0.0)\n",
+            "  let s: Vec = a + b\n",
+            "  part tip = sphere(0.03) |> move(s)\n",
+            "}\n"
+        ));
+        assert!(cs.is_empty(), "expected clean, got {cs:?}");
+    }
+
+    #[test]
+    fn vec_scalar_scaling_both_orders_clean() {
+        let cs = codes(concat!(
+            "rig = shape {\n",
+            "  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let dir = (0.1, 0.0, 0.0)\n",
+            "  part cap_a = sphere(0.02) |> move(dir * 2.0)\n",
+            "  part cap_b = cyl(radius:0.02, height:0.05) |> move(2.0 * dir)\n",
+            "}\n"
+        ));
+        assert!(cs.is_empty(), "expected clean, got {cs:?}");
+    }
+
+    #[test]
+    fn vec_div_scalar_scales_clean() {
+        let cs = codes(concat!(
+            "rig = shape {\n",
+            "  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let span = (0.4, 0.0, 0.0)\n",
+            "  part tip = sphere(0.02) |> move(span / 4.0)\n",
+            "}\n"
+        ));
+        assert!(cs.is_empty(), "expected clean, got {cs:?}");
+    }
+
+    #[test]
+    fn vec_times_vec_has_no_component_wise_product() {
+        let ds = diags(concat!(
+            "bad = shape {\n",
+            "  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let a = (0.1, 0.0, 0.0)\n",
+            "  let b = (0.0, 0.2, 0.0)\n",
+            "  part tip = sphere(0.03) |> move(a * b)\n",
+            "}\n"
+        ));
+        assert!(
+            ds.iter().any(|(c, m)| *c == "E-SORT"
+                && m == "'*' has no component-wise product — scale with \
+                          `Vec × Scalar`, or build the tuple explicitly (§3.3)"),
+            "expected the Vec × Vec E-SORT, got {ds:?}"
+        );
+    }
+
+    #[test]
+    fn vec_div_vec_has_no_component_wise_division() {
+        let ds = diags(concat!(
+            "bad = shape {\n",
+            "  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let a = (0.4, 0.2, 0.1)\n",
+            "  let b = (2.0, 2.0, 2.0)\n",
+            "  part tip = sphere(0.03) |> move(a / b)\n",
+            "}\n"
+        ));
+        assert!(
+            ds.iter().any(|(c, m)| *c == "E-SORT"
+                && m == "'/' has no component-wise Vec ÷ Vec division — scale \
+                          with `Vec ÷ Scalar`, or build the tuple explicitly (§3.3)"),
+            "expected the Vec ÷ Vec E-SORT, got {ds:?}"
+        );
+    }
+
+    #[test]
+    fn vec_plus_scalar_has_no_uniform_shift_form() {
+        let ds = diags(concat!(
+            "bad = shape {\n",
+            "  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let a = (0.1, 0.0, 0.0)\n",
+            "  part tip = sphere(0.03) |> move(a + 0.05)\n",
+            "}\n"
+        ));
+        assert!(
+            ds.iter().any(|(c, m)| *c == "E-SORT"
+                && m == "'+' has no Vec + Scalar form — add a Vec, e.g. \
+                          `v + (d, d, d)` if a uniform shift is meant (§3.3)"),
+            "expected the Vec + Scalar E-SORT, got {ds:?}"
+        );
+    }
+
+    #[test]
+    fn scalar_plus_vec_has_no_uniform_shift_form() {
+        let ds = diags(concat!(
+            "bad = shape {\n",
+            "  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let a = (0.1, 0.0, 0.0)\n",
+            "  part tip = sphere(0.03) |> move(0.05 + a)\n",
+            "}\n"
+        ));
+        assert!(
+            ds.iter().any(|(c, m)| *c == "E-SORT"
+                && m == "'+' has no Vec + Scalar form — add a Vec, e.g. \
+                          `v + (d, d, d)` if a uniform shift is meant (§3.3)"),
+            "expected the Scalar + Vec E-SORT, got {ds:?}"
+        );
+    }
+
+    #[test]
+    fn scalar_div_vec_cant_divide_a_scalar_by_a_vec() {
+        let ds = diags(concat!(
+            "bad = shape {\n",
+            "  part base = box((-0.1,-0.1,-0.1), (0.1,0.1,0.1))\n",
+            "  let a = (0.1, 0.2, 0.4)\n",
+            "  part tip = sphere(0.03) |> move(1.0 / a)\n",
+            "}\n"
+        ));
+        assert!(
+            ds.iter().any(|(c, m)| *c == "E-SORT"
+                && m == "'/' can't divide a scalar by a Vec — divide a Vec by \
+                          a scalar (`v / k`), not a scalar by a Vec (§3.3)"),
+            "expected the Scalar ÷ Vec E-SORT, got {ds:?}"
+        );
     }
 
     const STAMP_BY_PLATE: &str = concat!(
