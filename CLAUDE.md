@@ -59,9 +59,19 @@ are verbatim (`gen_conformance.py` keeps them in sync). See the README's
 
 ```bash
 # Python reference (stdlib-only, nothing to install)
-python3 -m aitna.run_tests        # checker + evaluator + IR suites
-python3 -m aitna.test_rigmath     # rig math + golden pose vectors
-python3 -m aitna.test_ir_wire     # IR wire-format golden conformance
+python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
+                                  # test_eval, test_ir, test_ir_wire,
+                                  # import_guard, test_arrange, rigmath,
+                                  # library_compat in one exit code.
+                                  # Do not substitute a subset: a suite left
+                                  # out of a session's habit is how test_ir
+                                  # silently broke (RESEARCH, the _INLINE_MOUNT
+                                  # entry). Individual modules below are for
+                                  # TARGETED debugging, not for sign-off.
+python3 -m aitna.run_tests        # checker + diagnostics only
+python3 -m aitna.test_rigmath     # rig math + golden pose vectors only
+python3 -m aitna.test_ir_wire     # IR wire-format golden conformance only
+python3 -m aitna.test_ir          # canonical IR laws + IDE edit/rewrite only
 
 # Grammar conformance (run from repo root, root on the path)
 PYTHONPATH=. python3 grammar_freeze/oracle.py                      # corpus acceptance
@@ -70,8 +80,10 @@ PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict  # three-way R
 # Rust core
 cd rust && cargo test -p aitna-core && cargo clippy --workspace --all-targets -- -D warnings
 
-# Geometry backend (optional — needs Blender 5.x, headless)
-blender --background --python aitna/bpy/test_geo.py
+# Geometry backend (needs Blender 5.x, headless)
+python3 -m aitna.tests            # the full matrix: the Python gate PLUS the
+                                  # two Blender suites (test_geo, test_rig_parity)
+blender --background --python aitna/bpy/test_geo.py   # geometry suite alone
 python3 -m aitna.bpy.transpile FILE.aitna --res 640
 ```
 
