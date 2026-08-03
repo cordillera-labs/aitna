@@ -693,3 +693,30 @@ all.
 **Trigger:** a real asset seats on a smooth profile with aspect over ~100:1,
 or the differential gate ever reads a tier-2 inset disagreement between the
 front ends in the last few ulps.
+
+## Channel-vector sorts (`Color`, chart-space UV) — the home for component-wise ops
+
+Not designed, not planned in any sorts plan — recorded here so the pointer in
+the vector-arithmetic decision resolves to something. That decision (DECISIONS,
+"Vector arithmetic: the documented table is the language") refused `Vec × Vec`
+and its kin on SPATIAL `Vec` because the Hadamard product is basis-dependent:
+`R(a ⊙ b) ≠ Ra ⊙ Rb`, so the op breaks the coordinate-free reading every
+transform law protects. The refusal is about THAT sort, not about the ops.
+
+The ops are legitimate on CHANNEL vectors — components that no rotation group
+acts on: a color's R/G/B (tint modulation is Hadamard), a chart-space UV pair
+(per-axis tiling). Today both are bare tuples (`material(base_color:(…))`;
+`uv:chart` opt-in), so nothing distinguishes them from positions. When the
+marks/heightmap work (path-layout-and-frieze plan, Part F) or procedural
+texturing gives authors EXPRESSIONS over colors or UVs, mint the sorts first
+and give the component-wise ops to them — do not re-open the spatial-`Vec`
+refusal. A named op (`hadamard`/`scale_axes`) stays the escape hatch if
+spatial per-axis math ever earns sugar on its own.
+
+Related residual, other direction: the numeric-sorts plan Part 4 leaves
+`move`'s vector COMPONENTS sort-unchecked (an Angle in a position tuple passes
+silently) — a channel-sort design should settle both in one motion.
+
+**Trigger:** texture/color expressions become authorable (heightmap marks land,
+or a procedural texture sublanguage), or a second real request for
+component-wise vector math.
