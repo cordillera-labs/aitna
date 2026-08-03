@@ -62,18 +62,14 @@ DOMAIN_POLES = "poles"
 # the chart's v axis as an arc-length FRACTION window of the whole meridian.
 SEAT_PLANE = ("plane",)
 
-# Bisection steps for a SMOOTH candidate piece (opsem §5.4). A spec constant,
-# not a tolerance: 64 halvings with no early exit and no epsilon, so the root
-# lands within `(b − a)·2⁻⁶⁴` of the bracket. That bound is statable, it is a
-# pure function of the source, and it does not read a tessellation resolution —
-# which is what separates it from the numeric geodesic the seating plan refused.
+# Bisection steps inside ONE isolated bracket of a SMOOTH candidate piece
+# (opsem §5.4). A spec constant, not a tolerance: 64 halvings with no early exit
+# and no epsilon, so the root lands within `(hi − lo)·2⁻⁶⁴` of its bracket. The
+# derivative chain supplies the brackets, and their count is bounded by the
+# degree of the residual polynomial, so the whole read is a fixed-count, pure
+# function of the source — which is what separates it from the numeric geodesic
+# the seating plan refused.
 SEAT_BISECT_STEPS = 64
-
-# Equal sub-brackets a candidate's parameter window splits into before the
-# bisection (opsem §5.4). The ray sweeps a HYPERBOLOID about the axis, and a
-# hyperbola meets a convex meridian TWICE, so one sign test over the whole
-# window reads a pair of roots as none. The split separates the pair first.
-SEAT_BRACKET_SPLITS = 16
 
 
 def _closed_loop(pts, eps=1e-6):
@@ -559,7 +555,7 @@ def _revolve_hits(ctx, i, pc, a, b, x, y, PX, PZ):
         if a <= t <= b:
             _armb(out, r0 + dr * t, x, PX, dX)
         return out
-    # a SMOOTH piece — the fixed-count bisection, once per split sub-bracket
+    # a SMOOTH piece — exact root isolation, then the bisection per bracket
     for t in _roots(pc, a, b, x, PX, PZ, dX, dZ):
         p = _curve.piece_point(pc, t)
         if dZ != 0.0:
@@ -590,45 +586,225 @@ def _residual(pc, t, x, PX, PZ, dX, dZ):
     return p[0] * p[0] - (w * w + x * x)
 
 
-def _roots(pc, a, b, x, PX, PZ, dX, dZ):
-    """Every root of the residual over `[a, b]`, by BISECTION on each of
-    `SEAT_BRACKET_SPLITS` equal sub-brackets.
+# ---- power-basis polynomial helpers (low degree, float; opsem §5.4) ---------
+def _p_eval(c, t):
+    """HORNER, from the highest stored coefficient."""
+    r = 0.0
+    for a in reversed(c):
+        r = r * t + a
+    return r
 
-    The SPLIT is load-bearing, not an optimization. The gate makes the meridian
-    convex-monotone, but the ray sweeps a HYPERBOLOID about the axis, and a
-    hyperbola crosses a convex meridian TWICE. One sign test over the whole
-    bracket then reads two roots as none, and the corner drops with a real hit
-    under it — measured on the vase fixture, where it lost 1.5e-4 of inset.
-    Splitting first separates the pair.
 
-    Each sub-bracket takes `SEAT_BISECT_STEPS` halvings, with no early exit and
-    no epsilon, so the whole read stays a fixed-count, source-pure function."""
-    out = []
-    k = SEAT_BRACKET_SPLITS
-    prev = _residual(pc, a, x, PX, PZ, dX, dZ)
-    for j in range(k):
-        lo = a + (b - a) * j / k
-        hi = a + (b - a) * (j + 1) / k
-        flo = prev
-        fhi = _residual(pc, hi, x, PX, PZ, dX, dZ)
-        prev = fhi
-        if flo == 0.0:
-            out.append(lo)
-            continue
-        if fhi == 0.0:
-            out.append(hi)
-            continue
-        if (flo < 0.0) == (fhi < 0.0):
-            continue
-        for _ in range(SEAT_BISECT_STEPS):
-            mid = (lo + hi) * 0.5
-            fm = _residual(pc, mid, x, PX, PZ, dX, dZ)
-            if (fm < 0.0) == (flo < 0.0):
-                lo, flo = mid, fm
-            else:
-                hi = mid
-        out.append((lo + hi) * 0.5)
+def _p_mul(a, b):
+    """`out[i+j] += a_i·b_j`, `i` ascending outer and `j` ascending inner."""
+    out = [0.0] * (len(a) + len(b) - 1)
+    for i, ai in enumerate(a):
+        for j, bj in enumerate(b):
+            out[i + j] += ai * bj
     return out
+
+
+def _p_add(a, b):
+    n = max(len(a), len(b))
+    return [(a[i] if i < len(a) else 0.0) + (b[i] if i < len(b) else 0.0)
+            for i in range(n)]
+
+
+def _p_scale(a, s):
+    return [ai * s for ai in a]
+
+
+def _p_deriv(c):
+    """`c′_(i−1) = i·c_i`."""
+    return [i * c[i] for i in range(1, len(c))]
+
+
+def _p_trim(c):
+    """Drop trailing coefficients that are EXACTLY `0.0` — the degree the sign
+    tests read must be the degree the data carries."""
+    while len(c) > 1 and c[-1] == 0.0:
+        c = c[:-1]
+    return c
+
+
+def _bisect(f, lo, hi, flo):
+    """`SEAT_BISECT_STEPS` halvings of `f` over one isolated bracket, with no
+    early exit and no epsilon."""
+    for _ in range(SEAT_BISECT_STEPS):
+        mid = (lo + hi) * 0.5
+        fm = f(mid)
+        if (fm < 0.0) == (flo < 0.0):
+            lo, flo = mid, fm
+        else:
+            hi = mid
+    return (lo + hi) * 0.5
+
+
+def _bisect_value(f, c, lo, hi):
+    """The value bisection (opsem §5.4). `c` — the residual polynomial `P` —
+    already isolated this bracket, so `P` decides the TOPOLOGY; the returned
+    parameter bisects the arm's own residual `f`, which is what the tier-1
+    fixtures pin. `P` and `f` share their real roots, but near a close root pair
+    `P` carries the squared magnitudes and cancels worse. The fallback covers
+    the last-ulp fringe where `f`'s float signs at the bracket ends agree."""
+    flo, fhi = f(lo), f(hi)
+    if flo == 0.0:
+        return lo
+    if fhi == 0.0:
+        return hi
+    if (flo < 0.0) == (fhi < 0.0):
+        return _bisect(lambda t: _p_eval(c, t), lo, hi, _p_eval(c, lo))
+    return _bisect(f, lo, hi, flo)
+
+
+def _poly_roots(c, lo, hi, f=None):
+    """Every sign-change root of the polynomial `c` over `[lo, hi]`, ascending,
+    by ISOLATION on the derivative chain (opsem §5.4).
+
+    `P` is strictly monotone between consecutive roots of `P′`, so one sign test
+    per breakpoint interval is COMPLETE — no count `K`, no epsilon, and a cost
+    bounded by the degree alone. A fixed split cannot do this job: the ray
+    sweeps a HYPERBOLOID about the axis, and its two branches cross a steep
+    meridian at nearly the same station, so for every `K` there is a
+    gate-passing seat whose pair hides inside one sub-bracket.
+
+    `f` — the raw residual, for the value bisection. `None` bisects `c`."""
+    c = _p_trim(c)
+    n = len(c) - 1
+    if n == 0:
+        return []
+    if n == 1:
+        t = -c[0] / c[1]
+        return [t] if lo <= t <= hi else []
+    pts = [lo] + [t for t in _poly_roots(_p_deriv(c), lo, hi)
+                  if lo < t < hi] + [hi]
+    fv = [_p_eval(c, t) for t in pts]
+    out = []
+    for i in range(len(pts) - 1):
+        t0, t1 = pts[i], pts[i + 1]
+        f0, f1 = fv[i], fv[i + 1]
+        if f0 == 0.0:
+            if not out or out[-1] != t0:        # an end root is kept ONCE
+                out.append(t0)
+            continue
+        if f1 == 0.0:
+            continue                            # the next interval's `t0`
+        if (f0 < 0.0) != (f1 < 0.0):
+            if f is None:
+                out.append(_bisect(lambda t: _p_eval(c, t), t0, t1, f0))
+            else:
+                out.append(_bisect_value(f, c, t0, t1))
+    if fv[-1] == 0.0 and (not out or out[-1] != hi):
+        out.append(hi)
+    return out
+
+
+def _piece_rows(pc):
+    """The `(r, z)` power-basis coefficient rows of a smooth non-`Arc` piece.
+    A `Cubic` gives its rows directly; a `QuadBez` converts."""
+    if isinstance(pc, G.Cubic):
+        return ([pc.c0[0], pc.c1[0], pc.c2[0], pc.c3[0]],
+                [pc.c0[2], pc.c1[2], pc.c2[2], pc.c3[2]])
+    if isinstance(pc, G.QuadBez):
+        return ([pc.p0[0], 2.0 * (pc.p1[0] - pc.p0[0]),
+                 pc.p0[0] - 2.0 * pc.p1[0] + pc.p2[0]],
+                [pc.p0[2], 2.0 * (pc.p1[2] - pc.p0[2]),
+                 pc.p0[2] - 2.0 * pc.p1[2] + pc.p2[2]])
+    raise TypeError(f"not a polynomial piece: {type(pc).__name__}")
+
+
+def _residual_poly(pr, pz, x, PX, PZ, dX, dZ):
+    """The residual polynomial `P` (opsem §5.4). Arm A multiplies the residual
+    by the positive constant `d_Z·d_Z`, which keeps every sign; arm B takes the
+    residual as it stands."""
+    if dZ == 0.0:
+        return _p_add(pz, [-PZ])
+    W = _p_add(_p_scale(pz, dX), [dZ * PX - dX * PZ])
+    r = _p_add(_p_scale(_p_mul(pr, pr), dZ * dZ), _p_scale(_p_mul(W, W), -1.0))
+    return _p_add(r, [-(dZ * dZ) * (x * x)])
+
+
+def _arc_poly(pc, x, PX, PZ, dX, dZ):
+    """The `Arc` residual under `u = tan(θ/2)`, times the positive factor
+    `(1 + u²)²` — a degree-4 row in `u` (degree 2 in arm B)."""
+    A0, A1, A2 = pc.center[0], pc.radius * pc.u[0], pc.radius * pc.v[0]
+    C0, C1, C2 = pc.center[2], pc.radius * pc.u[2], pc.radius * pc.v[2]
+    if dZ == 0.0:
+        k = C0 - PZ
+        return [k + C1, 2.0 * C2, k - C1]
+    B0 = dZ * PX + dX * (C0 - PZ)
+    B1, B2 = dX * C1, dX * C2
+    q0 = dZ * dZ * (A0 * A0 - x * x) - B0 * B0
+    qc = 2.0 * (dZ * dZ * A0 * A1 - B0 * B1)
+    qs = 2.0 * (dZ * dZ * A0 * A2 - B0 * B2)
+    qcc = dZ * dZ * A1 * A1 - B1 * B1
+    qcs = 2.0 * (dZ * dZ * A1 * A2 - B1 * B2)
+    qss = dZ * dZ * A2 * A2 - B2 * B2
+    out = [0.0] * 5
+    for coef, basis in ((q0, (1, 0, 2, 0, 1)), (qc, (1, 0, 0, 0, -1)),
+                        (qs, (0, 2, 0, 2, 0)), (qcc, (1, 0, -2, 0, 1)),
+                        (qcs, (0, 2, 0, -2, 0)), (qss, (0, 0, 4, 0, 0))):
+        for i, bi in enumerate(basis):
+            out[i] += coef * bi
+    return out
+
+
+def _arc_roots(pc, a, b, x, PX, PZ, dX, dZ):
+    """`Arc` roots in `t` over `[a, b]`, isolated ONCE over the row's CAUCHY
+    root bound (opsem §5.4).
+
+    `u = tan(θ/2)` has a pole at every odd multiple of `π`, and the isolation
+    never brackets one. A window split at the poles fails in float: `math.tan`
+    at a pole returns ≈1.6e16, not `±∞`, so the branch end lands on the WRONG
+    side of the pole. Every real root of the trimmed row lies inside `[−M, M]`,
+    which no pole can inflate. The residual is `2π`-periodic in `θ` and
+    `θ = 2·atan(u)` covers one period, so each root maps onto EVERY whole turn
+    the window reaches. A root exactly AT a pole shows up only as a drop in the
+    row's degree — it is a graze the sign test cannot order, and it is not
+    chased."""
+    span = pc.a1 - pc.a0
+    th_a, th_b = pc.a0 + span * a, pc.a0 + span * b
+    lo_t, hi_t = min(th_a, th_b), max(th_a, th_b)
+    c = _p_trim(_arc_poly(pc, x, PX, PZ, dX, dZ))
+    n = len(c) - 1
+    if n == 0:
+        return []
+    M = 1.0 + max(abs(ci) for ci in c[:n]) / abs(c[n])
+
+    def _raw(u):
+        return _residual(pc, (2.0 * math.atan(u) - pc.a0) / span,
+                         x, PX, PZ, dX, dZ)
+
+    out = []
+    for u in _poly_roots(c, -M, M, _raw):
+        th0 = 2.0 * math.atan(u)
+        k = math.floor((lo_t - th0) / (2.0 * math.pi))
+        while True:
+            th = th0 + 2.0 * math.pi * k
+            if th > hi_t:
+                break
+            if th >= lo_t:
+                t = (th - pc.a0) / span
+                if a <= t <= b:
+                    out.append(t)
+            k += 1
+    return sorted(out)
+
+
+def _roots(pc, a, b, x, PX, PZ, dX, dZ):
+    """Every sign-change root of the residual over `[a, b]` (opsem §5.4).
+
+    A positive multiple of the residual is a POLYNOMIAL — degree ≤ 6 for a
+    `Cubic`, ≤ 4 for a `QuadBez`, ≤ 4 in `u` for an `Arc` — so the derivative
+    chain isolates every root before any value bisection runs."""
+    if isinstance(pc, G.Arc):
+        return _arc_roots(pc, a, b, x, PX, PZ, dX, dZ)
+    pr, pz = _piece_rows(pc)
+
+    def _raw(t):
+        return _residual(pc, t, x, PX, PZ, dX, dZ)
+
+    return _poly_roots(_residual_poly(pr, pz, x, PX, PZ, dX, dZ), a, b, _raw)
 
 
 def _uncharted(reason):

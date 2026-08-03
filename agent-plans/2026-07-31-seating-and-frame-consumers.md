@@ -6,9 +6,13 @@ RATIFIED and filed in `DECISIONS.md` (2026-08-01), as are §A0.1–§A0.5 and
 §A0.8–§A0.12. **Every §G step, 0 through 8, is now implemented in both front
 ends** — step 8 (the depth law's tier 2) was the LAST build-order item and
 landed 2026-08-02. What remains LIVE is §F.1 (no `B-SEAT-APPROX` lint: the law
-still declines SILENTLY) and the formal ratification of step 8's normative
-constants. The ratified Parts stay in this file because they carry the measured
-evidence the `DECISIONS.md` entries cite.
+still declines SILENTLY). Step 8's constants question is CLOSED (2026-08-02,
+same day): the pre-ratification probe broke `K = 16` — no fixed sub-bracket
+count survives a steep meridian — and exact derivative-chain root isolation
+replaced it (DECISIONS.md, "Tier-2 smooth-piece roots"; RESEARCH.md, "NO fixed
+sub-bracket count survives a steep meridian"). `N = 64` stays, now formally
+part of the ratified isolation scheme. The ratified Parts stay in this file
+because they carry the measured evidence the `DECISIONS.md` entries cite.
 **Scope:** State one law for how a rigid body meets a frame, and one boundary
 between the things that consume frames and the things that need a surface. Both
 laws are missing today, which is why three silent-geometry defects share a root.

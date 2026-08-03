@@ -1803,3 +1803,31 @@ replacing the named set.
 [agent-plans/2026-08-01-resolution-invariant-denotation.md](../agent-plans/2026-08-01-resolution-invariant-denotation.md)
 (D5 DONE-with-residue: the chart interior sampler stays fixed, narrowed in
 `TECH_DEBT.md` rather than closed; D6 DONE; riders 1, 4, 5 stay open).
+
+## Tier-2 smooth-piece roots: exact isolation replaces the fixed `K = 16` split (2026-08-02)
+
+**Decision.** The seat inset's tier 2 (opsem §5.4) finds the roots of a smooth
+candidate's residual by EXACT root isolation, not by a fixed count of equal
+sub-brackets. A positive multiple of the residual is a polynomial (degree ≤ 6);
+its derivative chain isolates every sign-change root, and the value bisection
+(`N = 64`, unchanged) runs on the raw residual inside each isolated bracket.
+The polynomial decides the topology; the raw residual decides the value.
+`SEAT_BRACKET_SPLITS` is deleted from both front ends.
+
+**Why.** `K = 16` was scheduled for ratification and failed the adversarial
+probe first (RESEARCH.md, "NO fixed sub-bracket count survives a steep
+meridian"). The root pair's separation shrinks without bound as a smooth
+meridian steepens, so every fixed `K` silently loses real hits on legal,
+gate-passing seats — measured at 2.8% of random gate-passing Cubic seats, worst
+case the whole inset (84% of the host radius). A constant whose safety depends
+on a separation the INPUT controls cannot be ratified at any value. The
+derivative chain is complete at every steepness, costs the same (parity at
+~5.9 ms/inset, prototype-measured), keeps every count a pure function of the
+source, and reproduced every pinned tier-2 float bit-for-bit — where `K = 16`
+was right, the replacement converges on the identical float, so the goldens
+keep their bytes.
+
+**What stays.** `N = 64` and its no-early-exit, no-epsilon doctrine; the gate;
+the window; the arms; the `Line` closed forms; the selection and tie rules.
+The `Arc` path adds a `u = tan(θ/2)` substitution with a branch split at odd
+multiples of `π` — spelled normatively in §5.4.

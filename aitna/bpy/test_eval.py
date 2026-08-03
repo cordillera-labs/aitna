@@ -5942,12 +5942,64 @@ def test_seat_inset_tier2():
     ok("tier 2: an Arc meridian on the axis meets the tier-1 SPHERE form",
        worst < 1e-15, f"worst |Δ| = {worst!r}")
 
-    # A CUBIC candidate. The value does not move when the constants are raised
-    # far past the spec's (measured at 200 steps / 256 splits), so N = 64 with 16
-    # splits is converged, not a tuning knob.
+    # A CUBIC candidate. The derivative chain isolates the roots, so the bracket
+    # count is a function of the DEGREE and not of a split constant; the value
+    # is the same one the fixed-count split converged to, bit for bit.
     ok("tier 2: a Cubic meridian bisects to its pinned inset",
        _C.seat_inset(BULGE, 0.5, 0.08, 0.12, 1.0, 0.0, 0.0, 1.0)
        == 0.01134943463054318)
+
+    # ---- the class a FIXED split loses ------------------------------------
+    # The ray sweeps a hyperboloid, and its two branches cross a STEEP meridian
+    # at nearly the same station. A fixed split reads that pair as none and
+    # drops the whole inset. Both seats below pass the gate, and both pins agree
+    # with a K = 262144 split of the old scheme.
+    STEEP = ("revolve", [G.Cubic((0.3737482819581889, 0, 0),
+                                 (-0.005028120611058229, 0, 1.8375723702279414),
+                                 (-0.00697194223830136, 0, -0.39115988181114986),
+                                 (0.0011594764415272518, 0, 0),
+                                 (0.3629076955503565, 0, 1.4464124884167915))],
+             1.0, 0.0, 1.0)
+    STEEPER = ("revolve", [G.Cubic((0.3737482819581889, 0, 0),
+                                   (-0.005028120611058229, 0,
+                                    16.0 * 1.8375723702279414),
+                                   (-0.00697194223830136, 0,
+                                    16.0 * -0.39115988181114986),
+                                   (0.0011594764415272518, 0, 0),
+                                   (0.3629076955503565, 0,
+                                    16.0 * 1.4464124884167915))],
+               1.0, 0.0, 1.0)
+    ok("tier 2: a STEEP Cubic keeps its inset — the old K = 16 split read this "
+       "seat as 0.0, losing 84% of the host radius",
+       _C.seat_inset(STEEP, 0.6182733119872712,
+                     0.23906886906812616, 0.29971110164355824,
+                     -0.8395263298895713, -0.5433190052097815,
+                     0.5433190052097815, -0.8395263298895713)
+       == 0.31094776309163175)
+    ok("tier 2: steepening the SAME meridian 16× still keeps its inset — this "
+       "seat defeated K = 1024 as well, so no fixed count is enough",
+       _C.seat_inset(STEEPER, 0.6182733119872712,
+                     0.23906886906812616, 0.29971110164355824,
+                     -0.8395263298895713, -0.5433190052097815,
+                     0.5433190052097815, -0.8395263298895713)
+       == 0.30583744713909705)
+
+    # An Arc isolates in `u = tan(θ/2)`, and THIS window straddles the pole at
+    # θ = π. The bound `[−M, M]` never brackets a pole; a draft that split the
+    # window at the poles read `math.tan(π/2)` as ≈1.6e16 instead of ±∞, put the
+    # branch end on the wrong side, and lost the whole inset here.
+    POLE = ("revolve", [G.Arc((0.17258258018427888, 0.0, 0.4356747269702833),
+                              0.5342465445483437,
+                              2.554157246720745, 4.295464791234936,
+                              (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))],
+            -1.0, 0.0, 1.0)
+    ok("tier 2: an Arc window that STRADDLES the tan-half pole keeps its inset "
+       "— the pole-splitting draft read this seat as 0.0",
+       _C.seat_inset(POLE, 0.9010707813721878,
+                     0.35129380630789375, 0.23819819649220256,
+                     -0.3327938363946636, 0.9429996089382656,
+                     -0.9429996089382656, -0.3327938363946636)
+       == 0.18754002695327304)
 
     # ---- the gate --------------------------------------------------------
     NONMONO = ("revolve", [G.Cubic((0.40, 0.0, 0.0), (0.30, 0.0, 0.9),

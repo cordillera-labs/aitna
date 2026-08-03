@@ -1698,7 +1698,60 @@ equal sub-brackets before any bisection, and every sub-bracket with a sign
 change yields a root. `K` is normative for the same reason `N = 64` is — two
 front ends must pick the same roots.
 
-## The exact axial-plane gate costs the `arc` profile, and that is not a bug
+**Superseded 2026-08-02 (same day): the fixed `K` fell to the same attack one
+level up — see the next entry. The spec now isolates roots exactly.**
+
+## NO fixed sub-bracket count survives a steep meridian — the root pair collapses without bound
+
+Found 2026-08-02, probing `K = 16` before its planned ratification. The entry
+above separates the hyperbola's root pair with a fixed split, and the fixture
+suite pinned it as converged ("the value does not move at 256 splits"). Both
+statements hold ONLY on the fixtures. The pair's separation in the piece
+parameter shrinks as the smooth meridian steepens: the ray's two hyperboloid
+branches cross a near-vertical meridian at nearly the same height. The
+separation goes to zero continuously, so for EVERY fixed `K` a legal,
+gate-passing seat exists whose pair sits inside one sub-bracket — and the sign
+test reads the pair as none.
+
+Measured on 20,000 random gate-passing Cubic seats (probe scripts, session
+scratchpad): 2.8% of seats with a non-zero true inset disagreed at `K = 16`;
+the worst lost the WHOLE inset, 0.311 on a host of radius 0.37, still wrong at
+`K = 64`. Scaling that meridian's `z` coefficients by 16 defeats `K = 1024`.
+The vulnerable region is ordinary geometry: a near-cylindrical smooth profile
+(a vase wall) with a wide or rolled seat. The fixtures never entered it — they
+all seat with `e = identity` and small windows, and the corpus holds zero
+tier-2 seats.
+
+Three lessons. First: "converged on the fixtures" is not "converged" — the
+adversarial sweep took minutes and found what the fixture suite structurally
+could not. Second: a constant whose correctness depends on a separation the
+input controls is not ratifiable; the constant must be replaced, not enlarged.
+Third: the replacement was already latent — the residual times `d_Z²` is a
+polynomial (degree ≤ 6), and derivative-chain isolation makes the sign test
+COMPLETE at a cost bounded by the degree. The hybrid in opsem §5.4 (polynomial
+for topology, raw residual for value) reproduced every pinned float bit-for-bit
+while fixing every miss, at parity cost (5.9 vs 5.7 ms/inset).
+
+## `tan(θ/2)` at a pole is a big float, not `±∞` — never bracket a tan-half branch at the pole
+
+Found 2026-08-02 by the implementation agent's randomized Arc cross-check,
+before the isolation scheme landed. The `Arc` residual isolates in
+`u = tan(θ/2)`. The first design split the `θ` window at each odd multiple of
+`π` and bracketed each branch between the images of its ends. That fails in
+float: `math.tan` at the pole returns `≈1.6e16`, not `±∞`, so the "open" end of
+the branch gets a huge FINITE bound on the WRONG side of the pole, and the
+roots unwrap onto the wrong turn. Measured: 55 of 99 pole-crossing arc windows
+wrong, worst losing the whole inset — WORSE there than the fixed `K = 16` it
+replaced (0 of 99). Windows away from a pole: 0 of 861 wrong, which is why the
+Cubic/QuadBez sweeps never saw it.
+
+The fix is to never bracket a pole at all: isolate the degree-4 row once over
+its Cauchy root bound `[−M, M]` and map each root onto every whole turn the
+window reaches (the residual is `2π`-periodic in `θ`). Normative in opsem §5.4.
+Measured on the same adversarial set: 0 of 441 wrong. The lesson generalizes:
+a change of variable with a pole must not let the pole's FLOAT image become an
+interval end — bound the variable by the polynomial's own root bound, which no
+pole can inflate.
 
 Same slice. Tier 2 needs the profile's pieces to BE the meridian, which holds
 only where the profile lies in one axial half-plane: `Φ(x, y, z) =

@@ -134,15 +134,12 @@ pub struct SurfaceSample {
     pub v: f64,
 }
 
-/// Bisection steps for a SMOOTH tier-2 candidate piece (opsem §5.4). A spec
-/// constant, not a tolerance: 64 halvings, no early exit, no epsilon.
+/// Bisection steps inside ONE isolated bracket of a SMOOTH tier-2 candidate
+/// piece (opsem §5.4). A spec constant, not a tolerance: 64 halvings with no
+/// early exit and no epsilon, so the root lands within `(hi − lo)·2⁻⁶⁴` of its
+/// bracket. The derivative chain supplies the brackets, and their count is
+/// bounded by the degree of the residual polynomial — not by a fixed split.
 pub const SEAT_BISECT_STEPS: usize = 64;
-
-/// Equal sub-brackets a tier-2 candidate window splits into before the
-/// bisection (opsem §5.4). The ray sweeps a HYPERBOLOID about the axis and a
-/// hyperbola meets a convex meridian TWICE, so one sign test over the whole
-/// window reads a pair of roots as none.
-pub const SEAT_BRACKET_SPLITS: usize = 16;
 
 /// The analytic host a chart lies on (seating plan §D.3 / §F.9). `sigma` is
 /// `+1.0` where the host curves AWAY from the mounted face and `-1.0` for a
@@ -750,45 +747,273 @@ fn residual(pc: &Piece, t: f64, x: f64, px: f64, pz: f64, d_x: f64, d_z: f64) ->
     p[0] * p[0] - (w * w + x * x)
 }
 
-/// `chart._roots` — every root of the residual over `[a, b]`, by bisection on
-/// each of `SEAT_BRACKET_SPLITS` equal sub-brackets. The split is load-bearing:
-/// the ray sweeps a hyperboloid, and a hyperbola crosses a convex meridian
-/// twice, so one sign test over the whole bracket reads two roots as none.
-#[allow(clippy::too_many_arguments)]
-fn roots(pc: &Piece, a: f64, b: f64, x: f64, px: f64, pz: f64, d_x: f64, d_z: f64) -> Vec<f64> {
-    let mut out = Vec::new();
-    let k = SEAT_BRACKET_SPLITS;
-    let mut prev = residual(pc, a, x, px, pz, d_x, d_z);
-    for j in 0..k {
-        let mut lo = a + (b - a) * j as f64 / k as f64;
-        let mut hi = a + (b - a) * (j + 1) as f64 / k as f64;
-        let mut flo = prev;
-        let fhi = residual(pc, hi, x, px, pz, d_x, d_z);
-        prev = fhi;
-        if flo == 0.0 {
-            out.push(lo);
-            continue;
+// ---- power-basis polynomial helpers (low degree, float; opsem §5.4) --------
+
+/// `chart._p_eval` — HORNER, from the highest stored coefficient.
+fn p_eval(c: &[f64], t: f64) -> f64 {
+    let mut r = 0.0f64;
+    for a in c.iter().rev() {
+        r = r * t + a;
+    }
+    r
+}
+
+/// `chart._p_mul` — `out[i+j] += a_i·b_j`, `i` ascending outer and `j`
+/// ascending inner.
+fn p_mul(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let mut out = vec![0.0f64; a.len() + b.len() - 1];
+    for (i, ai) in a.iter().enumerate() {
+        for (j, bj) in b.iter().enumerate() {
+            out[i + j] += ai * bj;
         }
-        if fhi == 0.0 {
-            out.push(hi);
-            continue;
-        }
-        if (flo < 0.0) == (fhi < 0.0) {
-            continue;
-        }
-        for _ in 0..SEAT_BISECT_STEPS {
-            let mid = (lo + hi) * 0.5;
-            let fm = residual(pc, mid, x, px, pz, d_x, d_z);
-            if (fm < 0.0) == (flo < 0.0) {
-                lo = mid;
-                flo = fm;
-            } else {
-                hi = mid;
-            }
-        }
-        out.push((lo + hi) * 0.5);
     }
     out
+}
+
+/// `chart._p_add`.
+fn p_add(a: &[f64], b: &[f64]) -> Vec<f64> {
+    let n = a.len().max(b.len());
+    (0..n)
+        .map(|i| a.get(i).copied().unwrap_or(0.0) + b.get(i).copied().unwrap_or(0.0))
+        .collect()
+}
+
+/// `chart._p_scale`.
+fn p_scale(a: &[f64], s: f64) -> Vec<f64> {
+    a.iter().map(|ai| ai * s).collect()
+}
+
+/// `chart._p_deriv` — `c′_(i−1) = i·c_i`.
+fn p_deriv(c: &[f64]) -> Vec<f64> {
+    (1..c.len()).map(|i| i as f64 * c[i]).collect()
+}
+
+/// `chart._p_trim` — drop trailing coefficients that are EXACTLY `0.0`.
+fn p_trim(c: &[f64]) -> Vec<f64> {
+    let mut n = c.len();
+    while n > 1 && c[n - 1] == 0.0 {
+        n -= 1;
+    }
+    c[..n].to_vec()
+}
+
+/// `chart._bisect` — `SEAT_BISECT_STEPS` halvings of `f` over one isolated
+/// bracket, with no early exit and no epsilon.
+fn bisect(f: impl Fn(f64) -> f64, mut lo: f64, mut hi: f64, mut flo: f64) -> f64 {
+    for _ in 0..SEAT_BISECT_STEPS {
+        let mid = (lo + hi) * 0.5;
+        let fm = f(mid);
+        if (fm < 0.0) == (flo < 0.0) {
+            lo = mid;
+            flo = fm;
+        } else {
+            hi = mid;
+        }
+    }
+    (lo + hi) * 0.5
+}
+
+/// `chart._bisect_value` — the value bisection (opsem §5.4). `c` — the
+/// residual polynomial `P` — already isolated this bracket, so `P` decides the
+/// TOPOLOGY; the returned parameter bisects the arm's own residual `f`, which
+/// is what the tier-1 fixtures pin.
+fn bisect_value(f: impl Fn(f64) -> f64, c: &[f64], lo: f64, hi: f64) -> f64 {
+    let flo = f(lo);
+    let fhi = f(hi);
+    if flo == 0.0 {
+        return lo;
+    }
+    if fhi == 0.0 {
+        return hi;
+    }
+    if (flo < 0.0) == (fhi < 0.0) {
+        let flo0 = p_eval(c, lo);
+        let cv = c.to_vec();
+        return bisect(move |t| p_eval(&cv, t), lo, hi, flo0);
+    }
+    bisect(f, lo, hi, flo)
+}
+
+/// `chart._poly_roots` — every sign-change root of the polynomial `c` over
+/// `[lo, hi]`, ascending, by ISOLATION on the derivative chain (opsem §5.4).
+///
+/// `P` is strictly monotone between consecutive roots of `P′`, so one sign
+/// test per breakpoint interval is COMPLETE — no count `K`, no epsilon, and a
+/// cost bounded by the degree alone.
+///
+/// `f` — the raw residual, for the value bisection; `None` bisects `c` itself.
+fn poly_roots(c: &[f64], lo: f64, hi: f64, f: Option<&dyn Fn(f64) -> f64>) -> Vec<f64> {
+    let c = p_trim(c);
+    let n = c.len() - 1;
+    if n == 0 {
+        return vec![];
+    }
+    if n == 1 {
+        let t = -c[0] / c[1];
+        return if lo <= t && t <= hi { vec![t] } else { vec![] };
+    }
+    let deriv = p_deriv(&c);
+    let mut pts = vec![lo];
+    pts.extend(poly_roots(&deriv, lo, hi, None).into_iter().filter(|t| lo < *t && *t < hi));
+    pts.push(hi);
+    let fv: Vec<f64> = pts.iter().map(|t| p_eval(&c, *t)).collect();
+    let mut out: Vec<f64> = Vec::new();
+    for i in 0..pts.len() - 1 {
+        let (t0, t1) = (pts[i], pts[i + 1]);
+        let (f0, f1) = (fv[i], fv[i + 1]);
+        if f0 == 0.0 {
+            if out.last() != Some(&t0) {
+                out.push(t0);
+            }
+            continue;
+        }
+        if f1 == 0.0 {
+            continue;
+        }
+        if (f0 < 0.0) != (f1 < 0.0) {
+            match f {
+                None => {
+                    let cv = c.clone();
+                    out.push(bisect(move |t| p_eval(&cv, t), t0, t1, f0));
+                }
+                Some(f) => out.push(bisect_value(f, &c, t0, t1)),
+            }
+        }
+    }
+    if *fv.last().unwrap() == 0.0 && out.last() != Some(&hi) {
+        out.push(hi);
+    }
+    out
+}
+
+/// `chart._piece_rows` — the `(r, z)` power-basis coefficient rows of a smooth
+/// non-`Arc` piece. A `Cubic` gives its rows directly; a `QuadBez` converts.
+fn piece_rows(pc: &Piece) -> (Vec<f64>, Vec<f64>) {
+    match *pc {
+        Piece::Cubic { c0, c1, c2, c3, .. } => {
+            (vec![c0[0], c1[0], c2[0], c3[0]], vec![c0[2], c1[2], c2[2], c3[2]])
+        }
+        Piece::QuadBez { p0, p1, p2 } => (
+            vec![p0[0], 2.0 * (p1[0] - p0[0]), p0[0] - 2.0 * p1[0] + p2[0]],
+            vec![p0[2], 2.0 * (p1[2] - p0[2]), p0[2] - 2.0 * p1[2] + p2[2]],
+        ),
+        _ => unreachable!("not a polynomial piece"),
+    }
+}
+
+/// `chart._residual_poly` — the residual polynomial `P` (opsem §5.4). Arm A
+/// multiplies the residual by the positive constant `d_Z·d_Z`, which keeps
+/// every sign; arm B takes the residual as it stands.
+fn residual_poly(pr: &[f64], pz: &[f64], x: f64, px: f64, pz_: f64, d_x: f64, d_z: f64) -> Vec<f64> {
+    if d_z == 0.0 {
+        return p_add(pz, &[-pz_]);
+    }
+    let w = p_add(&p_scale(pz, d_x), &[d_z * px - d_x * pz_]);
+    let r = p_add(&p_scale(&p_mul(pr, pr), d_z * d_z), &p_scale(&p_mul(&w, &w), -1.0));
+    p_add(&r, &[-(d_z * d_z) * (x * x)])
+}
+
+/// `chart._arc_poly` — the `Arc` residual under `u = tan(θ/2)`, times the
+/// positive factor `(1 + u²)²` — a degree-4 row in `u` (degree 2 in arm B).
+fn arc_poly(pc: &Piece, x: f64, px: f64, pz: f64, d_x: f64, d_z: f64) -> Vec<f64> {
+    let (center, radius, u, v) = match *pc {
+        Piece::Arc { center, radius, u, v, .. } => (center, radius, u, v),
+        _ => unreachable!("not an Arc"),
+    };
+    let (a0, a1, a2) = (center[0], radius * u[0], radius * v[0]);
+    let (c0, c1, c2) = (center[2], radius * u[2], radius * v[2]);
+    if d_z == 0.0 {
+        let k = c0 - pz;
+        return vec![k + c1, 2.0 * c2, k - c1];
+    }
+    let b0 = d_z * px + d_x * (c0 - pz);
+    let (b1, b2) = (d_x * c1, d_x * c2);
+    let q0 = d_z * d_z * (a0 * a0 - x * x) - b0 * b0;
+    let qc = 2.0 * (d_z * d_z * a0 * a1 - b0 * b1);
+    let qs = 2.0 * (d_z * d_z * a0 * a2 - b0 * b2);
+    let qcc = d_z * d_z * a1 * a1 - b1 * b1;
+    let qcs = 2.0 * (d_z * d_z * a1 * a2 - b1 * b2);
+    let qss = d_z * d_z * a2 * a2 - b2 * b2;
+    let mut out = [0.0f64; 5];
+    for (coef, basis) in [
+        (q0, [1.0, 0.0, 2.0, 0.0, 1.0]),
+        (qc, [1.0, 0.0, 0.0, 0.0, -1.0]),
+        (qs, [0.0, 2.0, 0.0, 2.0, 0.0]),
+        (qcc, [1.0, 0.0, -2.0, 0.0, 1.0]),
+        (qcs, [0.0, 2.0, 0.0, -2.0, 0.0]),
+        (qss, [0.0, 0.0, 4.0, 0.0, 0.0]),
+    ] {
+        for (i, bi) in basis.iter().enumerate() {
+            out[i] += coef * bi;
+        }
+    }
+    out.to_vec()
+}
+
+/// `chart._arc_roots` — `Arc` roots in `t` over `[a, b]`, isolated ONCE over
+/// the row's CAUCHY root bound (opsem §5.4).
+///
+/// `u = tan(θ/2)` has a pole at every odd multiple of `π`, and the isolation
+/// never brackets one: every real root of the trimmed row lies inside
+/// `[−M, M]`, which no pole can inflate. The residual is `2π`-periodic in `θ`
+/// and `θ = 2·atan(u)` covers one period, so each root maps onto EVERY whole
+/// turn the window reaches. Do not split the window at the poles instead —
+/// `f64::tan` at a pole is a large finite number, not `±∞`.
+#[allow(clippy::too_many_arguments)]
+fn arc_roots(pc: &Piece, a: f64, b: f64, x: f64, px: f64, pz: f64, d_x: f64, d_z: f64) -> Vec<f64> {
+    let (a0, a1) = match *pc {
+        Piece::Arc { a0, a1, .. } => (a0, a1),
+        _ => unreachable!("not an Arc"),
+    };
+    let span = a1 - a0;
+    let (th_a, th_b) = (a0 + span * a, a0 + span * b);
+    let (lo_t, hi_t) = (th_a.min(th_b), th_a.max(th_b));
+    let c = p_trim(&arc_poly(pc, x, px, pz, d_x, d_z));
+    let n = c.len() - 1;
+    if n == 0 {
+        return vec![];
+    }
+    let m = 1.0 + c[..n].iter().map(|ci| ci.abs()).fold(0.0f64, f64::max) / c[n].abs();
+    let raw = |u: f64| residual(pc, (2.0 * u.atan() - a0) / span, x, px, pz, d_x, d_z);
+    let raw_dyn: &dyn Fn(f64) -> f64 = &raw;
+    let mut out: Vec<f64> = Vec::new();
+    for u in poly_roots(&c, -m, m, Some(raw_dyn)) {
+        let th0 = 2.0 * u.atan();
+        let mut k = ((lo_t - th0) / (2.0 * std::f64::consts::PI)).floor();
+        loop {
+            let th = th0 + 2.0 * std::f64::consts::PI * k;
+            if th > hi_t {
+                break;
+            }
+            if th >= lo_t {
+                let t = (th - a0) / span;
+                if a <= t && t <= b {
+                    out.push(t);
+                }
+            }
+            k += 1.0;
+        }
+    }
+    out.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    out
+}
+
+/// `chart._roots` — every sign-change root of the residual over `[a, b]`
+/// (opsem §5.4).
+///
+/// A positive multiple of the residual is a POLYNOMIAL — degree ≤ 6 for a
+/// `Cubic`, ≤ 4 for a `QuadBez`, ≤ 4 in `u` for an `Arc` — so the derivative
+/// chain isolates every root before any value bisection runs.
+#[allow(clippy::too_many_arguments)]
+fn roots(pc: &Piece, a: f64, b: f64, x: f64, px: f64, pz: f64, d_x: f64, d_z: f64) -> Vec<f64> {
+    if matches!(pc, Piece::Arc { .. }) {
+        return arc_roots(pc, a, b, x, px, pz, d_x, d_z);
+    }
+    let (pr, pz_row) = piece_rows(pc);
+    let raw = |t: f64| residual(pc, t, x, px, pz, d_x, d_z);
+    let raw_dyn: &dyn Fn(f64) -> f64 = &raw;
+    let p = residual_poly(&pr, &pz_row, x, px, pz, d_x, d_z);
+    poly_roots(&p, a, b, Some(raw_dyn))
 }
 
 /// A `to:` target, already evaluated — the branches of `_attach_target_frame`
@@ -2505,6 +2730,107 @@ mod tests {
     #[test]
     fn tier2_has_no_per_point_closed_form() {
         assert_eq!(seat_g(&tier2_frustum(), 0.5, 0.1, 0.2), None);
+    }
+
+    // ─────────── the class a FIXED split — even K = 1024, even pole-splitting
+    // — loses (RESEARCH.md "NO fixed sub-bracket count survives a steep
+    // meridian" / "`tan(θ/2)` at a pole is a big float, not `±∞`"). The ray
+    // sweeps a HYPERBOLOID about the axis, and its two branches cross a STEEP
+    // meridian at nearly the same station; a fixed split reads the pair as
+    // none and drops the whole inset. Every pin here matches
+    // `aitna.bpy.test_eval.test_seat_inset_tier2` bit for bit.
+
+    /// A steep rolled Cubic. The old `K = 16` split read this seat as `0.0`.
+    #[test]
+    fn tier2_steep_cubic_keeps_its_inset() {
+        let host = SeatHost::Revolve {
+            pieces: vec![Piece::Cubic {
+                c0: [0.3737482819581889, 0.0, 0.0],
+                c1: [-0.005028120611058229, 0.0, 1.8375723702279414],
+                c2: [-0.00697194223830136, 0.0, -0.39115988181114986],
+                c3: [0.0011594764415272518, 0.0, 0.0],
+                end: [0.3629076955503565, 0.0, 1.4464124884167915],
+            }],
+            sigma: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        };
+        bits1(
+            seat_inset(
+                &host,
+                0.6182733119872712,
+                0.23906886906812616,
+                0.29971110164355824,
+                -0.8395263298895713,
+                -0.5433190052097815,
+                0.5433190052097815,
+                -0.8395263298895713,
+            ),
+            0.31094776309163175,
+        );
+    }
+
+    /// The SAME meridian with its `z` coefficients scaled ×16 — this seat
+    /// defeated `K = 1024` as well, so no fixed count is enough.
+    #[test]
+    fn tier2_steeper_cubic_keeps_its_inset() {
+        let host = SeatHost::Revolve {
+            pieces: vec![Piece::Cubic {
+                c0: [0.3737482819581889, 0.0, 0.0],
+                c1: [-0.005028120611058229, 0.0, 16.0 * 1.8375723702279414],
+                c2: [-0.00697194223830136, 0.0, 16.0 * -0.39115988181114986],
+                c3: [0.0011594764415272518, 0.0, 0.0],
+                end: [0.3629076955503565, 0.0, 16.0 * 1.4464124884167915],
+            }],
+            sigma: 1.0,
+            v0: 0.0,
+            v1: 1.0,
+        };
+        bits1(
+            seat_inset(
+                &host,
+                0.6182733119872712,
+                0.23906886906812616,
+                0.29971110164355824,
+                -0.8395263298895713,
+                -0.5433190052097815,
+                0.5433190052097815,
+                -0.8395263298895713,
+            ),
+            0.30583744713909705,
+        );
+    }
+
+    /// An Arc window that STRADDLES the `tan(θ/2)` pole at `θ = π`. The
+    /// pole-splitting draft read this seat as `0.0`.
+    #[test]
+    fn tier2_arc_window_straddling_the_pole_keeps_its_inset() {
+        let host = SeatHost::Revolve {
+            pieces: vec![Piece::Arc {
+                center: [0.17258258018427888, 0.0, 0.4356747269702833],
+                radius: 0.5342465445483437,
+                a0: 2.554157246720745,
+                a1: 4.295464791234936,
+                u: [0.0, 0.0, 1.0],
+                v: [1.0, 0.0, 0.0],
+            }],
+            sigma: -1.0,
+            v0: 0.0,
+            v1: 1.0,
+        };
+        bits1(
+            seat_inset(
+                &host,
+                0.9010707813721878,
+                0.35129380630789375,
+                0.23819819649220256,
+                -0.3327938363946636,
+                0.9429996089382656,
+                -0.9429996089382656,
+                -0.3327938363946636,
+            ),
+            0.18754002695327304,
+        );
     }
 
     /// A zero inset returns the mate matrix ITSELF — the same object bits — so

@@ -1758,52 +1758,131 @@ g ∈ { d_X·(u − P_X),  d_X·(−u − P_X) }
   hits has no first hit. A non-zero `dz` gives `t = (P_Z − z₀)/dz`, and arm B's
   radius step gives `g` when `t` is inside `[a, b]`.
 
-**A smooth candidate takes a fixed-count bisection.** An `Arc`, a `QuadBez` and
-a `Cubic` revolve to a surface whose ray intersection has no stable closed form,
-so the roots of `F` over `[a, b]` come from BISECTION. The bracket first SPLITS
-into `K = 16` equal sub-brackets in the piece parameter, and each sub-bracket
-with a sign change yields one root:
+**A smooth candidate takes exact root isolation.** An `Arc`, a `QuadBez` and a
+`Cubic` revolve to a surface whose ray intersection has no stable closed form,
+so the roots of `F` over `[a, b]` come from BISECTION. The brackets do NOT come
+from a fixed split of `[a, b]`. A positive multiple of `F` is a POLYNOMIAL, and
+the polynomial's derivative chain isolates every sign-change root before any
+value bisection runs.
+
+A fixed split count cannot do this job. The ray sweeps a HYPERBOLOID about the
+axis, and its two branches cross a steep meridian at nearly the same meridian
+station — the closer the smooth meridian is to vertical, the closer the pair.
+For every fixed count `K` there is a gate-passing seat whose pair lands inside
+one sub-bracket, and the sign test then reads the pair as none. Measured on
+random gate-passing Cubic seats: a `K = 16` split silently loses the WHOLE
+inset on 2.8% of them (worst case 0.311 — 84% of the host radius), and
+steepening the meridian defeats `K = 1024` too. The derivative chain is
+complete at every steepness, and its cost is bounded by the polynomial degree
+alone.
+
+**The residual polynomial `P`.** Arm A multiplies `F` by the positive constant
+`d_Z·d_Z`, which keeps every sign; arm B takes `F` as it stands:
 
 ```
-prev ← F(a)
-for j = 0 .. K−1:
-    lo ← a + (b − a)·j/K ;  hi ← a + (b − a)·(j+1)/K
-    f_lo ← prev ;  f_hi ← F(hi) ;  prev ← f_hi
-    f_lo == 0.0 → root lo, next j
-    f_hi == 0.0 → root hi, next j
-    (f_lo < 0.0) == (f_hi < 0.0) → no root here, next j
-    repeat N = 64 times, with no early exit and no epsilon:
-        mid ← (lo + hi) · 0.5
-        f_m ← F(mid)
-        if (f_m < 0.0) == (f_lo < 0.0) then lo, f_lo ← mid, f_m  else hi ← mid
-    root ← (lo + hi) · 0.5
+arm A:  W(t) = d_X·z(t) + (d_Z·P_X − d_X·P_Z)
+        P(t) = (d_Z·d_Z)·(r(t)·r(t)) − W(t)·W(t) − (d_Z·d_Z)·(x·x)
+arm B:  P(t) = z(t) − P_Z
 ```
 
-The SPLIT is part of the law, not an optimization. The gate makes the meridian
-convex-monotone, but the ray sweeps a HYPERBOLOID about the axis, and a
-hyperbola crosses a convex meridian TWICE. One sign test over the whole bracket
-then reads a pair of roots as none, and the corner drops with a real hit under
-it — measured on the `revolve_seat_probe` vase, where it lost 1.5e-4 of inset.
-Splitting first separates the pair.
+`r(t)` and `z(t)` are coefficient rows in the power basis. A `Cubic` gives its
+rows directly: `[c0, c1, c2, c3]` per axis. A `QuadBez` converts:
+`[p0, 2·(p1 − p0), p0 − 2·p1 + p2]` per axis. A polynomial product accumulates
+`out[i+j] += a_i·b_j` with `i` ascending outer and `j` ascending inner; a sum
+adds coefficients index-wise; evaluation is HORNER from the highest stored
+coefficient. `P` has degree ≤ 6 for a `Cubic` and ≤ 4 for a `QuadBez` in arm A,
+and degree ≤ 3 in arm B.
 
-`N = 64` is a spec constant, not a tolerance. Each sub-bracket halves 64 times,
-so a returned parameter sits within `(b − a)·2⁻⁶⁴/K` of its root — a statable
-bound, a pure function of the source, and independent of any tessellation
-resolution. That is the whole of what separates this from the numeric geodesic
-§A0.9 refused: an adaptive solver picks its step count from the data and returns
-a function of its own tolerance, and a fixed-count bisection with a fixed
-arithmetic order returns a function of the source. A front end that "improves"
-the solve diverges the wire.
+An `Arc` is not polynomial in `t`, so it substitutes `u = tan(θ/2)` and
+multiplies by the positive factor `(1 + u²)²`. Write `r(θ) = A₀ + A₁·c + A₂·s`
+and `z(θ) = C₀ + C₁·c + C₂·s` with `c = cos θ`, `s = sin θ`, `A₀ = centre_x`,
+`A₁ = radius·û_x`, `A₂ = radius·v̂_x`, and `C·` likewise on `z`. Arm A's
+residual times `d_Z·d_Z` is the quadratic form
 
-`F` is the arm's residual above, evaluated through `piece_point`. Every root is
-inside `[a, b]` by construction, so the sign test IS the validity test.
+```
+B₀ = d_Z·P_X + d_X·(C₀ − P_Z)      B₁ = d_X·C₁      B₂ = d_X·C₂
+q0  = d_Z·d_Z·(A₀·A₀ − x·x) − B₀·B₀
+qc  = 2·(d_Z·d_Z·A₀·A₁ − B₀·B₁)     qs  = 2·(d_Z·d_Z·A₀·A₂ − B₀·B₂)
+qcc = d_Z·d_Z·A₁·A₁ − B₁·B₁         qss = d_Z·d_Z·A₂·A₂ − B₂·B₂
+qcs = 2·(d_Z·d_Z·A₁·A₂ − B₁·B₂)
+```
+
+and `(1 + u²)²` carries each basis term to a degree-4 row in `u`, accumulated
+in the order `q0, qc, qs, qcc, qcs, qss`:
+
+```
+1 → [1,0,2,0,1]    c → [1,0,0,0,−1]     s → [0,2,0,2,0]
+c² → [1,0,−2,0,1]  c·s → [0,2,0,−2,0]   s² → [0,0,4,0,0]
+```
+
+Arm B's row is `[k + C₁, 2·C₂, k − C₁]` with `k = C₀ − P_Z`. The substitution
+has a pole at every odd multiple of `π`, but the isolation never brackets a
+pole: after the trim, every real root of the row lies inside the CAUCHY bound
+`M = 1 + max over i < n of |c_i| / |c_n|`, so the derivative chain isolates
+ONCE over `[−M, M]`. Do not split the window at the poles instead — the float
+`tan(θ/2)` at a pole is a large finite number, not `±∞`, and a bracket built
+from it sits on the wrong side of the pole. The residual is `2π`-periodic in
+`θ` and `θ = 2·atan(u)` covers one period, so each isolated root maps onto
+EVERY whole turn the bracket's `θ` window reaches: for each integer `k` with
+`θ_root + 2π·k` inside the window, `t = (θ_root + 2π·k − a₀)/(a₁ − a₀)`, and a
+`t` outside `[a, b]` is dropped. A root exactly AT a pole shows up only as a
+drop in the row's degree (the trim) and is a graze the sign test cannot order;
+it is not chased.
+
+**Isolation by the derivative chain.** `roots(P, lo, hi)`, recursive on the
+degree, after trimming trailing coefficients that are exactly `0.0`:
+
+- Degree 0: no roots. Degree 1: the single root `−c₀/c₁`, kept when it lies in
+  `[lo, hi]`.
+- Otherwise: the breakpoints are `lo`, then `roots(P′, lo, hi)` ascending and
+  strictly inside `(lo, hi)`, then `hi` — `P′` by the coefficient rule
+  `c′_(i−1) = i·c_i`. `P` is strictly monotone between consecutive roots of
+  `P′`, so on each breakpoint interval ONE sign test is COMPLETE: evaluate `P`
+  at both ends. An end that reads exactly `0.0` is a root (kept once). A sign
+  disagreement isolates exactly one root, and that bracket takes the value
+  bisection below.
+
+**The value bisection.** Inside an isolated bracket the returned parameter
+bisects the arm's own residual `F` — evaluated through `piece_point`, exactly
+as a `Line`'s validity test does — and NOT `P`:
+
+```
+f_lo ← F(lo) ;  f_hi ← F(hi)
+f_lo == 0.0 → root lo          f_hi == 0.0 → root hi
+(f_lo < 0.0) == (f_hi < 0.0) → bisect P instead, same loop on P
+repeat N = 64 times, with no early exit and no epsilon:
+    mid ← (lo + hi) · 0.5
+    f_m ← F(mid)
+    if (f_m < 0.0) == (f_lo < 0.0) then lo, f_lo ← mid, f_m  else hi ← mid
+root ← (lo + hi) · 0.5
+```
+
+`P` and `F` have the same roots in ℝ, but their float evaluations differ: near
+a close root pair `P` carries the squared magnitudes and cancels worse, while
+`F` is what tier 1's fixtures already pin. So `P` decides the TOPOLOGY — how
+many roots, and where the brackets are — and `F` decides the VALUE. The
+fallback to `P` covers the last-ulp fringe where `F`'s float signs at the
+bracket ends do not disagree. For an `Arc` the loop runs in `u` and evaluates
+`F` through `θ = 2·atan(u)`; the residual is `2π`-periodic, so the value is the
+same on every turn and the bisection runs once per isolated bracket.
+
+`N = 64` is a spec constant, not a tolerance. Each bracket halves 64 times, so
+a returned parameter sits within `(hi − lo)·2⁻⁶⁴` of its bracket's root; the
+bracket count per candidate is bounded by the degree of `P`. Every count here
+is a pure function of the source — the derivative chain's depth is fixed by
+the piece kind, never by the data. That is the whole of what separates this
+from the numeric geodesic §A0.9 refused: an adaptive solver picks its step
+count from the data and returns a function of its own tolerance; this scheme's
+counts are fixed by the source and its arithmetic order is written above. A
+front end that "improves" the solve diverges the wire.
 
 **Selection.** `g` for one corner is the valid candidate with the SMALLEST ray
 parameter. The scan runs candidates in piece order and, inside a piece, in the
 root order above, and it keeps the earlier value on a tie — so a hit on a shared
 piece boundary resolves to the lower piece index. Smallest-`g` is
 order-independent, so the iteration order is not normative; the candidate set,
-the arm selection, the bisection constants and the tie rule are. A corner with
+the arm selection, the isolation scheme with its `N = 64` and the tie rule are.
+A corner with
 no valid candidate is DROPPED (§5's W2). When every corner is dropped, or the
 gate declines, the inset is `0` and the body seats origin-at-frame.
 
