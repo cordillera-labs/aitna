@@ -1,0 +1,220 @@
+# Plan — the realizer port (client-side wasm geometry, no Blender)
+
+**Date:** 2026-08-03
+**Status:** SURVEYED, UNRATIFIED. Nothing here is a decision. The one prior
+ratified decision this plan builds on is `DECISIONS.md` "Geometry backend: a
+MESH kernel (`manifold`) + our sampler + `gltf-json`" (2026-07-22,
+provisional-until-spiked). This plan REFRESHES that decision's evidence,
+names the gaps it left open, and proposes the entry gate and build order.
+**How this file retires:** each Part below lands in `DECISIONS.md`
+(ratified) or `DEFERRED.md` (parked with a trigger); the file then moves to
+`agent-plans/completed/`.
+
+**Thesis.** The IDE must realize a model client-side, in a wasm bundle, with
+no Blender and no server geometry process (Alex, 2026-08-02 — the ruling that
+retired the lean build tier). The Python reference realizes through Blender
+(`aitna/bpy/realize.py`). The port's problem is NOT "pick a kernel" — that
+decision exists. The problem is four named gaps the kernel decision does not
+cover, plus a conformance instrument that must exist BEFORE any meshing code.
+
+**Provenance.** Two survey passes on 2026-08-03: (a) a repo inventory of every
+`Geo` node the dispatcher at `realize.py:1542` handles, what `test_geo.py`
+asserts, and what Rust already has; (b) a web survey of the 2026 Rust/wasm
+kernel landscape (crates.io API, GitHub API, upstream release notes — URLs in
+Part 6). Corpus counts are greps over the 290 real-asset files
+(`aitna/eval/programs` + `aitna/gallery`).
+
+---
+
+## Part 1 — what the reference realizer actually does (the surface to port)
+
+Four buckets, by what each operation leans on:
+
+1. **Pure math, portable now (much already ported).** `Xf`, `Prim`
+   (`realize.py:554`, closed-form vertex generation), `Faces`/`Fill`/
+   `Section`-bisect, `Revolve` sampling (Blender `SCREW` = rotate-and-stitch),
+   `Sweep`/`Loft`/`Skin`/`Bridge` stitching (`realize.py:247-519`), `Fracture`
+   cell construction, relief `MeshData` generation (ported: `relief.rs`), and
+   ALL of `chart.py` (zero `bpy` imports; largely ported as `seat.rs`).
+2. **Robust-topology algorithms to reimplement.** `Bevel`
+   (`realize.py:689,717` — Blender `BEVEL` modifier / `bmesh.ops.bevel`),
+   `Shell`/`Extrude` solidify (`realize.py:729,739`), `Hull` (convex hull).
+   These are mesh-local MODIFIER algorithms, not CSG. No surveyed kernel
+   ships bevel. Blender's implementations are GPL — a port must come from
+   first principles or a permissive source (same class of constraint as
+   `DEFERRED.md` "Geometry-kernel direction for mesh unwrap").
+3. **CSG-kernel-bound.** `Op` union/diff/intersect (`realize.py:677`,
+   Blender `BOOLEAN` solver `EXACT`), the 3-D leg of `_planar_boolean`
+   (`realize.py:610`), `Fracture`'s per-cell intersect. This is the ratified
+   `manifold` swap.
+4. **SDF/voxel-grid-bound — the undesigned gap.** `weld … fillet:r`
+   (`_sdf_close`, `realize.py:1352`), `smoothmin` (`_sdf_smin`,
+   `realize.py:1387`), `Offset` on a closed Solid (`_sdf_offset`,
+   `realize.py:752`), and the selective `_heal_sweep` voxel remesh
+   (`realize.py:519`). All are hand-rolled Geometry-Nodes SDF pipelines.
+   No ratified Rust design covers them. Manifold has `LevelSet` (SDF→mesh)
+   but NO 3-D mesh offset (upstream issue #192, open since 2022) and no
+   fillet.
+
+Corpus pressure (of 290 real assets): `bevel(` 93 · `∪` 55 · `extrude(` 54 ·
+`sweep(` 40 · `∖` 28 · `round(` 21 · `weld` 21 · `mirror(` 17 · `thicken(` 14 ·
+`∩` 13 · `emboss`/`engrave` 12/11 · `revolve(` 11 · `shell(` 6 ·
+`fracture(` 5 · `loft(` 4 · `smoothmin(`/`offset(`/`bridge(` 2 each ·
+`hull(`/`fill(`/`skin(`/`section(` 0 (synthetic tests only — post-MVP).
+
+**Reading:** bevel is the single largest coverage item, ahead of union. The
+kernel choice does not touch it. Bucket 2 is the largest unbudgeted work item
+in the whole port, and Part 5's spike must size it.
+
+## Part 2 — the conformance instrument (build FIRST, before meshing code)
+
+Two physical facts fix the instrument's shape:
+
+- Blender stores mesh coordinates in single precision (devtalk, "Arithmetic
+  types in Blender"). A differential against Blender-baked goldens cannot
+  exceed ~1e-7 relative agreement, whatever kernel we pick.
+- A different CSG kernel produces different triangulations by design
+  (`DECISIONS.md` already declares bug-for-bug Blender triangulation a
+  non-goal).
+
+So the byte-exact tier ends at the sampler, and the mesh differential is an
+ε-gate by necessity, not by choice. `test_geo.py` (85 tests, 294 assertion
+sites) already asserts in exactly this regime: watertightness, island counts,
+count orderings, volumes, rounded normals, raycast-vs-oracle within 2e-3
+(`test_relief_fuzz`, `test_geo.py:3966`). ROADMAP Phase 3b names the metric
+set: **volume, AABB, genus/component count, sampled nearest-surface distance
+vs the Blender-baked golden, under a documented tolerance.**
+
+**Proposed instrument** (in `ir_equiv`'s spirit — a ratcheted whole-corpus
+matrix): `mesh_equiv.py` bakes each corpus asset once through Blender (golden,
+committed or cached) and once through the Rust realizer, compares the metric
+set per part, and scores PASS/SKIP/FAIL against a committed baseline JSON.
+Movement is red in either direction. SKIP enumerates unported ops, so the
+port's progress is measured the same way the evaluator's was.
+
+**Byte-exact sub-tier that survives:** the sampler. The wire carries exact
+curve pieces; the canonical sampling recipe is spec text (`DECISIONS.md`,
+"the line between an EXTENT and a SAMPLER"). Rust's sampler output must be
+bit-equal to Python's — that differential is exact, and it is separate from
+the ε mesh gate.
+
+## Part 3 — determinism: the load-bearing risk is libm, not the kernel
+
+Evidence (2026-08-03):
+
+- Wasm 3.0 (2025-09-17) specifies a fully deterministic profile; f64
+  arithmetic is bit-reproducible across engines. The one deliberate
+  non-determinism is relaxed SIMD, which Rust emits only under an explicit
+  `+relaxed-simd` target feature.
+- Manifold v3.5.0 (2026-05-23) shipped cross-platform determinism with a CI
+  determinism check (upstream releases, PRs #1606/#1623/#1594).
+- The residual: transcendentals. `sqrt` is a wasm instruction (correctly
+  rounded, safe); `sin`/`cos`/`atan2`/`hypot` are library code and differ
+  between glibc, musl, and the `libm` crate. ROADMAP Phase 2 already names
+  trig byte-exactness as the chief risk. It is THE determinism risk of the
+  whole port.
+
+**Proposed decisions to ratify:** (a) route every transcendental in both
+front ends through ONE vendored implementation, gated by a probe, before any
+kernel work; (b) build wasm with fixed-width SIMD on, relaxed SIMD forbidden,
+single-threaded (no SharedArrayBuffer / COOP+COEP hosting constraint), with a
+CI guard on the target features.
+
+## Part 4 — the kernel evidence refresh (2026-08-03)
+
+The 2026-07-22 decision named `manifold` via FFI and left a spike blocked on
+cmake/emscripten. Two facts change that:
+
+- **`manifold-rust`** (crates.io 0.9.2, 2026-07-23, Apache-2.0): a pure-Rust
+  port of Manifold v3.5.0, listed in upstream's own README bindings table.
+  Claims all 520 upstream tests pass with bit-identical results, validated by
+  boolean-by-boolean trace comparison against the C++ reference; deps are
+  only `clipper2-rust` (BSL-1.0) + `num-traits` (+ optional rayon, off by
+  default, claimed determinism-preserving). Builds for
+  `wasm32-unknown-unknown` with no emscripten and no cmake; live wasm demo.
+  Risks: four months old, one author, 14 stars, 340 downloads — zero
+  third-party battle-testing. The bit-exactness claim is CHECKABLE (Part 5).
+- The FFI path (`manifold-csg` 0.3.3, Apache-2.0 OR MIT, same C++ kernel)
+  remains the documented fallback if `manifold-rust` stalls: FFI for native,
+  the upstream emscripten build for the browser — two builds, one meaning.
+
+Alternatives re-checked and still rejected: `boolmesh` and `fidget` are
+MPL-2.0 (file-level copyleft — same vendoring objection as Blender's GPL);
+`csgrs` published version is BSP CSG (the coplanar failure class we already
+hit) and its rewrite is unreleased; `truck-shapeops` is two years stale;
+`monstertruck` claims fillets but is newer and less adopted than
+`manifold-rust`; OCCT-in-wasm is ~4 MB brotli and has no Rust parity path.
+Full B-rep and full SDF both re-found the language's meaning — `DECISIONS.md`
+fixes Aitna's geometry meaning as mesh-boolean; that argument stands.
+
+Industry read: every 2026 project with client-side browser geometry chose a
+mesh kernel (OpenSCAD made Manifold its default backend in 2025; Blender
+itself uses Manifold) or paid the OCCT wasm bill; Zoo/KittyCAD, which chose a
+bespoke B-rep kernel, runs it server-side and streams video — the exact trade
+this project refuses.
+
+**Proposed narrowing to ratify:** keep the `manifold` decision; make
+`manifold-rust` the primary candidate and the FFI binding the fallback.
+
+## Part 5 — the entry spike (replaces the toolchain-blocked one)
+
+The old spike needed cmake + emscripten. The new one needs only cargo +
+`wasm-pack`/`wasm-opt`. Outputs, each a number or a diff, none optional:
+
+1. **Parity check on the port's claim.** Build C++ Manifold v3.5.0 once (CI
+   or any box with cmake), run both it and `manifold-rust` over a corpus
+   sample of boolean trees, compare triangle-for-triangle. Until this runs,
+   the crate's README is the only evidence.
+2. **Native↔wasm determinism.** The same boolean tree on x86-64 native and
+   in-browser wasm, bit-compared (relaxed SIMD off).
+3. **Bundle size.** `wasm-opt -Oz` + brotli size of a realizer bundle with
+   `manifold-rust` linked; state a budget. OCCT's ~4 MB is the ceiling to
+   beat easily; the open question is 300 KB vs 1.5 MB.
+4. **Bevel sizing.** Read one permissively-licensed bevel implementation and
+   `realize.py`'s corner-termination notes; produce a work estimate for a
+   from-first-principles port of solidify + bevel. If bevel's corner handling
+   is genuinely intricate, it is bigger than the kernel choice — the plan
+   must know before committing a build order.
+
+## Part 6 — proposed build order (after the spike, gated by Part 2's instrument)
+
+1. `mesh_equiv` instrument + Blender-baked goldens + baseline (all-SKIP).
+2. Vendored transcendental layer + byte-exact trig probe (Part 3a).
+3. Prims + Xf + the sampler lathe/sweep/loft stitching (bucket 1 — pure math,
+   moves the most corpus files per unit work with zero kernel risk).
+4. Booleans via the ratified kernel (`Op`, `_planar_boolean`'s 3-D leg,
+   fracture cells) — unblocks ∪/∖/∩ (96 asset-uses combined).
+5. Solidify + shell, then bevel (bucket 2, sized by spike output 4; bevel is
+   93 assets and the largest single item).
+6. SDF trio (`weld fillet:`, `smoothmin`, closed-solid `offset`) via a small
+   implicit+isosurface path (`fast-surface-nets` is MIT OR Apache-2.0 and
+   maintained; Manifold `LevelSet` is the alternative). Decide whether this
+   path's output sits inside or outside the ε-gate.
+7. Post-MVP: `hull`, `fill`, `skin`, `section` (zero real-asset usage).
+8. IDE cutover: replace `POST /api/glb` (`aitna/service.py:578`, Blender
+   subprocess at `:278`) with the wasm realizer + `gltf-json` export.
+
+## Part 7 — LIVE open questions
+
+- **Q-a.** Does `manifold-rust` reproduce C++ v3.5.0 bit-for-bit on OUR
+  corpus? (Spike output 1. If no: fall back to FFI, two builds one meaning —
+  and must the ε-gate then run against both?)
+- **Q-b.** What is the bevel/solidify port's true size, and from which
+  permissive source? (Spike output 4. GPL contamination check is part of the
+  answer.)
+- **Q-c.** SDF trio: own grid path vs `fast-surface-nets` vs Manifold
+  `LevelSet`; inside or outside the ε-gate? Low corpus count (2+21 files)
+  but structurally the hardest ops.
+- **Q-d.** The ε-gate's tolerances and golden format: committed Blender-baked
+  goldens (repo weight) vs a bake-on-demand cache keyed by asset hash?
+- **Q-e.** Which vendored transcendental implementation (the Rust `libm`
+  crate ported to Python? a table of the few functions we use?) — and does
+  Python adopt it too, or does the byte-exact tier pin Python's `math` as
+  normative and make Rust match per-platform?
+- **Q-f.** Bundle-size budget for the IDE (a number to hold the spike to).
+
+Key sources: github.com/elalish/manifold (+releases, issue #192),
+github.com/larsbrubaker/manifold-rust, github.com/zmerlynn/manifold-csg,
+webassembly.org/news/2025-09-17-wasm-3.0, github.com/mkeeter/fidget,
+github.com/virtualritz/monstertruck, openscad Manifold-default threads,
+Blender devtalk "Arithmetic types in Blender".
