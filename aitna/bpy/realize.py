@@ -3,6 +3,7 @@ bpy/bmesh/mathutils).  Each Geo realizes to a single mesh object with its world
 transform baked into the vertices, so boolean modifiers compose in shared space.
 """
 import math
+from .. import fmath
 import contextlib
 import bpy
 import bmesh
@@ -218,7 +219,7 @@ def _bm_annulus(inner, outer, seg=None):
     inner_v, outer_v = [], []
     for k in range(seg):
         a = 2 * math.pi * k / seg
-        c, s = math.cos(a), math.sin(a)
+        c, s = fmath.cos(a), fmath.sin(a)
         inner_v.append(bm.verts.new((inner * c, inner * s, 0)))
         outer_v.append(bm.verts.new((outer * c, outer * s, 0)))
     for k in range(seg):
@@ -237,7 +238,7 @@ def _bm_sector(r, a0, a1, seg=None):
     rim = []
     for k in range(n + 1):
         a = a0 + span * k / n
-        rim.append(bm.verts.new((r * math.cos(a), r * math.sin(a), 0)))
+        rim.append(bm.verts.new((r * fmath.cos(a), r * fmath.sin(a), 0)))
     for k in range(n):
         bm.faces.new([center, rim[k], rim[k + 1]])
     bm.normal_update()
@@ -307,7 +308,7 @@ def _section_frames(pts, closed=False):
     axis = tp.cross(tc)
     if axis.length > 1e-9:
         u_end = (Quaternion(axis.normalized(), tp.angle(tc)) @ u_end).normalized()
-    drift = math.atan2(u_end.cross(out[0][1]).dot(t0), u_end.dot(out[0][1]))
+    drift = fmath.atan2(u_end.cross(out[0][1]).dot(t0), u_end.dot(out[0][1]))
     if abs(drift) < 1e-9:
         return out
     seg = [(pts[(i + 1) % n] - pts[i]).length for i in range(n)]   # incl. wrap segment

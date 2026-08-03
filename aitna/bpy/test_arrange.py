@@ -8,6 +8,7 @@ configuration, and face-set order independence.
     python -m aitna.bpy.test_arrange
 """
 import math
+from .. import fmath
 
 from . import arrange as AR
 
@@ -16,8 +17,8 @@ PASS, FAIL = [], []
 
 
 def disc(cx, cy, r, dz, span, n=48):
-    return {"poly": [(cx + r * math.cos(math.tau * i / n),
-                      cy + r * math.sin(math.tau * i / n)) for i in range(n)],
+    return {"poly": [(cx + r * fmath.cos(math.tau * i / n),
+                      cy + r * fmath.sin(math.tau * i / n)) for i in range(n)],
             "dz": dz, "spans": [span]}
 
 

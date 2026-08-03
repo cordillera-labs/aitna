@@ -28,6 +28,7 @@ and every vertex is a pure function of the input geometry.
 """
 from __future__ import annotations
 import math
+from .. import fmath
 
 # canonical frame rotation: applied before the sweep so no input edge is
 # vertical and no two distinct vertices share an x-event. Retried (deterministic
@@ -37,7 +38,7 @@ _H_TOL_FRAC = 1e-7          # |H| below this fraction of the depth scale = flat
 
 
 def _rot(pts, a):
-    c, s = math.cos(a), math.sin(a)
+    c, s = fmath.cos(a), fmath.sin(a)
     return [(c * x - s * y, c * y + s * x) for (x, y) in pts]
 
 
@@ -336,7 +337,7 @@ def region_meshes(fps, scale, sink, subdiv=0):
     # VERTICAL base sink against the host's chordal facets (the caller's
     # `sink`).
     un = -rot
-    cu, su = math.cos(un), math.sin(un)
+    cu, su = fmath.cos(un), fmath.sin(un)
 
     # assembly stays in the ROTATED frame end-to-end (the conform pass and the
     # ε shift both need the exact frame the arrangement was computed in); the

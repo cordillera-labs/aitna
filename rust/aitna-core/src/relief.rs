@@ -72,7 +72,7 @@ pub fn curv_radius(ch: &Chart, u0: f64, v0: f64, d: (f64, f64)) -> Option<f64> {
     let b = ch.sample(u0 + d.0, v0 + d.1);
     let (na, nb) = (a.1, b.1);
     let dot = (na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]).clamp(-1.0, 1.0);
-    let ang = dot.acos();
+    let ang = libm::acos(dot);
     let dx = (a.0[0] - b.0[0], a.0[1] - b.0[1], a.0[2] - b.0[2]);
     let dist = (dx.0 * dx.0 + dx.1 * dx.1 + dx.2 * dx.2).sqrt();
     if ang < 1e-4 || dist < 1e-9 {
@@ -94,7 +94,7 @@ fn disc_grid(r: f64, k: i64) -> ProfileGrid {
         let rr = r * (j as f64) / (kk as f64);
         for i in 0..M {
             let th = TAU * (i as f64) / (M as f64);
-            pts.push((rr * th.cos(), rr * th.sin()));
+            pts.push((rr * libm::cos(th), rr * libm::sin(th)));
         }
     }
     let idx = |j: i64, i: i64| -> usize { (1 + (j - 1) * M + i.rem_euclid(M)) as usize };
@@ -171,7 +171,7 @@ pub fn relief_mesh(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str, base_h: 
     let sag = [ru, rv]
         .into_iter()
         .flatten()
-        .map(|rr| rr * (1.0 - (std::f64::consts::PI / HOST_SEG).cos()))
+        .map(|rr| rr * (1.0 - libm::cos(std::f64::consts::PI / HOST_SEG)))
         .fold(0.0_f64, f64::max);
     let sink = 2.0 * sag + (COINCIDENCE_EPS_FRAC * w.max(h)).max(0.05 * depth);
     let (z_top, z_bot) = if kind == "emboss" {
@@ -182,7 +182,7 @@ pub fn relief_mesh(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str, base_h: 
 
     let th = mark.theta;
     let (ct, stn) = if th != 0.0 {
-        (th.cos(), th.sin())
+        (libm::cos(th), libm::sin(th))
     } else {
         (1.0, 0.0)
     };
@@ -262,7 +262,7 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
     let (o, n, tu0, tv0) = ch.sample(mark.u, mark.v);
     let th = mark.theta;
     let (tu, tv) = if th != 0.0 {
-        let (c, s) = (th.cos(), th.sin());
+        let (c, s) = (libm::cos(th), libm::sin(th));
         (
             [
                 tu0[0] * c + tv0[0] * s,
@@ -284,8 +284,8 @@ pub fn relief_footprint(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str) -> 
     for (r, span) in [(ru, w), (rv, h)] {
         if let Some(rr) = r {
             let a = (0.5 * span / rr).min(1.0);
-            dev = dev.max(rr * (1.0 - a.cos()));
-            ndot = ndot.min(a.cos() - 1e-3);
+            dev = dev.max(rr * (1.0 - libm::cos(a)));
+            ndot = ndot.min(libm::cos(a) - 1e-3);
         }
     }
     Footprint {
@@ -764,7 +764,7 @@ pub struct Fp2d {
 
 /// `_rot` (`arrange.py:39`).
 fn rot(pts: &[P2], a: f64) -> Vec<P2> {
-    let (c, s) = (a.cos(), a.sin());
+    let (c, s) = (libm::cos(a), libm::sin(a));
     pts.iter().map(|&(x, y)| (c * x - s * y, c * y + s * x)).collect()
 }
 
@@ -1235,7 +1235,7 @@ pub fn region_meshes(
         + sink;
 
     let un = -rot_a;
-    let (cu, su) = (un.cos(), un.sin());
+    let (cu, su) = (libm::cos(un), libm::sin(un));
 
     let mut raised: Vec<ProtoFace> = Vec::new();
     let mut cut: Vec<ProtoFace> = Vec::new();
@@ -1434,8 +1434,8 @@ mod tests {
         // band over the whole shared stretch — a degenerate zero-width wall
         let th: f64 = 1e-4;
         let mut tilted = quad(0.4, 0.0, 0.2, 0.2);
-        tilted.tu = [th.cos(), th.sin(), 0.0];
-        tilted.tv = [-th.sin(), th.cos(), 0.0];
+        tilted.tu = [libm::cos(th), libm::sin(th), 0.0];
+        tilted.tv = [-libm::sin(th), libm::cos(th), 0.0];
         assert_eq!(rel(&quad(0.0, 0.0, 0.2, 0.2), &tilted), Relation::Coincident);
 
         // degenerate branch: a zero-size footprint has no positive-length stretch
@@ -1450,7 +1450,7 @@ mod tests {
         assert_eq!(rel(&quad(0.0, 0.0, 0.2, 0.2), &lifted), Relation::Disjoint);
 
         // planes NOT parallel (1° apart, inside the face gate): the slab decides
-        let (c, s) = (1.0f64.to_radians().cos(), 1.0f64.to_radians().sin());
+        let (c, s) = (libm::cos(1.0f64.to_radians()), libm::sin(1.0f64.to_radians()));
         let mut tip = quad(0.0, 0.0, 0.2, 0.2);
         tip.n = [0.0, -s, c];
         tip.tv = [0.0, c, s];

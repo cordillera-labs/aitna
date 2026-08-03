@@ -26,6 +26,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
                     FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED)
 import math as _math
+from . import fmath as _fmath
 from . import units as _units
 
 ANY = T("Any")
@@ -2708,7 +2709,7 @@ class Checker:
                 if not isinstance(a, (int, float)) or isinstance(a, bool):
                     return None
                 ax = self._AABB_ROT[head]
-                ca, sa = _math.cos(a), _math.sin(a)
+                ca, sa = _fmath.cos(a), _fmath.sin(a)
                 lo, hi = inner
                 corners = [(x, y, z) for x in (lo[0], hi[0])
                            for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]

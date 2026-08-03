@@ -70,7 +70,7 @@ fn mark_poly_2d(
         return (0..48)
             .map(|i| {
                 let a = TAU * (i as f64) / 48.0;
-                (cx + r * a.cos(), cy + r * a.sin())
+                (cx + r * libm::cos(a), cy + r * libm::sin(a))
             })
             .collect();
     }
@@ -1550,7 +1550,7 @@ impl<'a> Env<'a> {
             let e_u = e_guard(ch.e_u);
             if let Some(r) = relief::curv_radius(ch, cavg_u / e_u, 0.5, (0.25 * span2d / e_u, 0.0))
             {
-                sag = r * (1.0 - (std::f64::consts::PI / relief::HOST_SEG).cos());
+                sag = r * (1.0 - libm::cos(std::f64::consts::PI / relief::HOST_SEG));
                 let step = r * (std::f64::consts::TAU / 96.0);
                 let raw = (span2d / 8.0 / step).max(1e-9).log2().ceil() as i64;
                 subdiv = raw.clamp(0, 4);
@@ -2326,7 +2326,7 @@ impl<'a> Env<'a> {
                 "quarter" => ((vocab::hash01(&[ih, seed + 5.0]) * 4.0) as i64) as f64 * (PI / 2.0),
                 _ => 0.0,
             };
-            let (c_, s_) = (th.cos(), th.sin());
+            let (c_, s_) = (libm::cos(th), libm::sin(th));
             // au = tu·cos + tv·sin ; av = −tu·sin + tv·cos (in-plane rotate by θ).
             let au = [
                 tu[0] * c_ + tv[0] * s_,
@@ -3132,7 +3132,7 @@ impl<'a> Env<'a> {
                 let pts: Vec<Value> = (0..=seg)
                     .map(|i| {
                         let a = std::f64::consts::TAU * (i as f64) / (seg as f64);
-                        json!([r * a.cos(), r * a.sin(), 0.0])
+                        json!([r * libm::cos(a), r * libm::sin(a), 0.0])
                     })
                     .collect();
                 Ok(Val::Geo(Box::new(Geo::Path {
@@ -3160,7 +3160,7 @@ impl<'a> Env<'a> {
                 let pts: Vec<Value> = (0..=steps)
                     .map(|i| {
                         let ang = a0 + (a1 - a0) * (i as f64) / (steps as f64);
-                        json!([c[0] + r * ang.cos(), c[1] + r * ang.sin(), c[2]])
+                        json!([c[0] + r * libm::cos(ang), c[1] + r * libm::sin(ang), c[2]])
                     })
                     .collect();
                 Ok(Val::Geo(Box::new(Geo::Path {
@@ -3602,20 +3602,20 @@ impl<'a> Env<'a> {
                 } else if d < -1.0 + 1e-9 {
                     Mat4::rot('x', PI)
                 } else {
-                    Mat4::axis_angle([-ny, nx, 0.0], d.acos())
+                    Mat4::axis_angle([-ny, nx, 0.0], libm::acos(d))
                 };
                 let xf = Mat4::translate(point).matmul(&rot);
                 Ok(apply_mat(Val::Geo(Box::new(slab)), xf))
             }
             // Scalar math builtins (a coupled DOF like `sin(swing) * 0.4`).
-            "sin" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.sin())),
-            "cos" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.cos())),
-            "tan" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.tan())),
+            "sin" => Ok(Val::Num(libm::sin(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            "cos" => Ok(Val::Num(libm::cos(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            "tan" => Ok(Val::Num(libm::tan(self.parg(pos, named, 0, "x")?.as_f64()?))),
             "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.abs())),
             "sqrt" => Ok(Val::Num(sqrt_checked(self.parg(pos, named, 0, "x")?.as_f64()?)?)),
-            "asin" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.asin())),
-            "acos" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.acos())),
-            "atan" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.atan())),
+            "asin" => Ok(Val::Num(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            "acos" => Ok(Val::Num(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            "atan" => Ok(Val::Num(libm::atan(self.parg(pos, named, 0, "x")?.as_f64()?))),
             // `deg` is `math.radians` (`vocab.py:56`) — degrees IN, radians out.
             // CPython's `m_radians` folds the constant FIRST (`x * (Py_MATH_PI /
             // 180.0)`); `f64::to_radians` is defined the same way (`const
@@ -3626,7 +3626,7 @@ impl<'a> Env<'a> {
             "atan2" => {
                 let y = self.parg(pos, named, 0, "y")?.as_f64()?;
                 let x = self.parg(pos, named, 1, "x")?.as_f64()?;
-                Ok(Val::Num(y.atan2(x)))
+                Ok(Val::Num(libm::atan2(y, x)))
             }
             // `min`/`max` are PYTHON's builtins: ordered comparisons that keep the
             // FIRST argument on a tie, so `min(0.0, -0.0) == 0.0` and
@@ -4033,7 +4033,7 @@ fn align_z(d: [f64; 3]) -> Mat4 {
         return Mat4::rot('x', std::f64::consts::PI);
     }
     // axis = z × d
-    Mat4::axis_angle([-dn[1], dn[0], 0.0], dot.clamp(-1.0, 1.0).acos())
+    Mat4::axis_angle([-dn[1], dn[0], 0.0], libm::acos(dot.clamp(-1.0, 1.0)))
 }
 
 /// `_strut` (`evaluator.py:1598`): one truss member spanning `p`→`q`, a `box` or

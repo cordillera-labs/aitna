@@ -41,6 +41,7 @@ Quaternions are (w, x, y, z), matrices are geo.Mat4. Pure Python, no bpy.
 from __future__ import annotations
 
 import math
+from . import fmath
 from typing import Dict, List, Optional, Tuple
 
 from . import pathmath
@@ -59,8 +60,8 @@ def quat_axis_angle(axis: Vec, angle: float) -> Quat:
     n = math.sqrt(x * x + y * y + z * z)
     if n < 1e-12:
         return (1.0, 0.0, 0.0, 0.0)
-    s = math.sin(angle / 2.0) / n
-    return (math.cos(angle / 2.0), x * s, y * s, z * s)
+    s = fmath.sin(angle / 2.0) / n
+    return (fmath.cos(angle / 2.0), x * s, y * s, z * s)
 
 
 def quat_mul(a: Quat, b: Quat) -> Quat:
@@ -110,14 +111,14 @@ def track_z_y(vec: Vec) -> Quat:
     if abs(tx) + abs(ty) < 1e-4:
         nx, ny = 1.0, 0.0
     co = max(-1.0, min(1.0, tz / ln))
-    q = quat_axis_angle((nx, ny, 0.0), math.acos(co))
+    q = quat_axis_angle((nx, ny, 0.0), fmath.acos(co))
     # up correction (axis=Z, up=Y): roll about tvec by -atan2(-fpx, -fpy)/2,
     # fp = the rotated Z basis (Blender mat[2] column).
     m = quat_to_mat4(q).m
     fp0, fp1 = m[2], m[6]              # rotated-Z basis x,y (column 2)
-    angle = -0.5 * math.atan2(-fp0, -fp1)
-    si = math.sin(angle) / ln
-    q2 = (math.cos(angle), tx * si, ty * si, tz * si)
+    angle = -0.5 * fmath.atan2(-fp0, -fp1)
+    si = fmath.sin(angle) / ln
+    q2 = (fmath.cos(angle), tx * si, ty * si, tz * si)
     return quat_mul(q2, q)
 
 

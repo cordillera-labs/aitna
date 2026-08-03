@@ -3493,7 +3493,7 @@ fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<(Vec<[f64; 3]>, Option<(V
             let mut pts = Vec::with_capacity(steps + 1);
             for i in 0..=steps {
                 let ang = a0 + (a1 - a0) * (i as f64) / (steps as f64);
-                pts.push([c[0] + r * ang.cos(), c[1] + r * ang.sin(), c[2]]);
+                pts.push([c[0] + r * libm::cos(ang), c[1] + r * libm::sin(ang), c[2]]);
             }
             let exact = Some((
                 vec![Piece::Arc {
@@ -6536,8 +6536,8 @@ fn radial_stamps(frame: &Expr, env: &mut Env) -> Result<Vec<Mat4>, String> {
     for k in 0..count.max(0) {
         let th = tau * (k as f64) / (count as f64) + start;
         let pos = [
-            at[0] + radius * th.cos(),
-            at[1] + radius * th.sin(),
+            at[0] + radius * libm::cos(th),
+            at[1] + radius * libm::sin(th),
             at[2],
         ];
         // Frame.mat() = translate(pos) @ rot_z(th).
@@ -6935,8 +6935,8 @@ fn chart_layout_ring_radial(
     let mut out = Vec::with_capacity(count.max(0) as usize);
     for k in 0..count.max(0) {
         let phi = tau * (k as f64) / denom + start;
-        let u = au + (radius * phi.cos()) / eu;
-        let v = av + (radius * phi.sin()) / ev;
+        let u = au + (radius * libm::cos(phi)) / eu;
+        let v = av + (radius * libm::sin(phi)) / ev;
         out.push((u, v, if is_ring { phi } else { 0.0 }));
     }
     Ok(out)
@@ -7061,7 +7061,7 @@ fn chart_stamps(
         // radial/grid/linear carry θ=0 and SKIP this — leaving the basis untouched,
         // byte-for-byte, rather than multiplying through cos0/sin0).
         if th != 0.0 {
-            let (c, s) = (th.cos(), th.sin());
+            let (c, s) = (libm::cos(th), libm::sin(th));
             let ntu = [
                 tu[0] * c + tv[0] * s,
                 tu[1] * c + tv[1] * s,

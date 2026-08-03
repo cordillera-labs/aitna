@@ -2021,3 +2021,48 @@ flat faces `faces normal:` selection needs).
 downloads; upstream `test_cpp_perturb3` is a known open divergence. The
 bit-parity claim is now verified by our own measurement rather than the
 crate's README, which is the risk posture the plan required.
+
+### One transcendental algorithm for both front ends — `libm` vendored, Rust mints the golden
+
+Implemented 2026-08-03 (ruling Q-e of the realizer plan). Rust routes every
+parity-relevant `sin`/`cos`/`tan`/`asin`/`acos`/`atan`/`atan2` through the
+`libm` crate (0.2.16, MIT, `default-features = false` so no
+architecture-specific dispatch). The reference routes the same sites through
+`aitna/fmath.py`, a pure-Python port of the same algorithms — every constant
+`float.fromhex` on its IEEE bits, the full `rem_pio2_large` reduction
+included. A 65 554-case randomized differential against the crate matches
+bit-for-bit. `aitna/golden/fmath_golden.json` (1373 triples, hex bit
+patterns) pins the contract; the RUST side mints it because the crate is the
+normative algorithm source — never regold it from Python, a disagreement
+means the Python port drifted. The probe carries a searched WITNESS input
+for each of the 35 constants a 1-ULP perturbation can affect; the ~54
+low-order polynomial tails are unobservable by any probe and rest on the
+machine-checked transcription (RESEARCH).
+
+**Two deliberate exclusions.** `sqrt` — a hardware/wasm instruction,
+correctly rounded everywhere, measured 0-divergent. `hypot` — libm's is NOT
+correctly rounded while CPython's `vector_norm` is, so routing it through
+libm would make Rust worse; `vecnorm.rs` already ports CPython's algorithm
+(RESEARCH has the entry; TODO carries the residue of 12 raw `f64::hypot`
+call sites to move onto `vecnorm`). Float `pow` stays platform for now:
+`eval.rs::py_sq` pins CPython's `**` behavior, which cannot be rerouted
+without changing the reference's own values.
+
+**The one deliberate regold** that landed with the switch: 17 ir_wire
+goldens, `rigmath_golden.json` (signed-zero flips only), one IDE fixture —
+largest movement 4.44e-16, all ULP-scale, Python and Rust moving TOGETHER
+(`ir_equiv` held 388/0/0, `diag_surface` 0 divergent).
+
+### The premigration travel golden stays byte-frozen; libm's 4 moved points are pinned exactly
+
+Decided 2026-08-03, same change. `travel_path_premigration.json` records
+what the 2.2 wire SHIPPED — a historical fact baked with glibc trig — so
+the transcendental switch must not regenerate it. Instead
+`aitna/golden/travel_path_libm_deltas.json` pins the 4 Arc-sampled points
+(of 259) the switch moves, each by exactly one ULP: the frozen bits it
+replaces AND the libm bits that replace it, per (asset, joint, index).
+`check_path_migration` accepts a point only bit-equal to the frozen file or
+bit-equal to its pinned delta — tolerance-free in both arms, and a delta
+entry whose point still matches the frozen bits fails as stale. Neither
+file regenerates. Sabotage-verified: a 1-ULP corruption of one delta exits
+non-zero at the named point.

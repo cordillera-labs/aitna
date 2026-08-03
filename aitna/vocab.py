@@ -6,6 +6,7 @@ evaluate, so a "VALID" program silently lost geometry at render).
 
 Pure stdlib — no bpy, no AST — so the geometry-free checker can import it too."""
 import math
+from . import fmath
 
 TAU = 2.0 * math.pi
 PHI = (1 + 5 ** 0.5) / 2              # golden ratio (2-D proportion)
@@ -50,15 +51,20 @@ def joint_kind_words():
 
 # scalar math functions, by arity (the evaluator needs the callables; the checker
 # needs the names — `SCALAR_FNS` is the derived name set).
+# The trigonometric callables come from `fmath`, NOT `math`: `math` delegates to
+# the platform libm, so it cannot be the normative side of the Python/Rust
+# byte-exactness contract (DECISIONS, ruling Q-e). `sqrt` and `deg` stay on
+# `math` — `sqrt` is a correctly-rounded hardware instruction and `deg` is one
+# multiplication.
 MATH1 = {
-    "cos": math.cos, "sin": math.sin, "tan": math.tan,
-    "asin": math.asin, "acos": math.acos, "atan": math.atan,
+    "cos": fmath.cos, "sin": fmath.sin, "tan": fmath.tan,
+    "asin": fmath.asin, "acos": fmath.acos, "atan": fmath.atan,
     "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
 }
 # `mod(x, n)` = x wrapped into [0, n) (Python `%`, sign of the divisor) — the modulo
 # for tiling/texture coords. It is the prefix spelling of modulo; there is no infix `%`
 # (that glyph is the ratio literal `20%`). See the lexer's stray-`%` diagnostic.
-MATH2 = {"atan2": math.atan2, "min": min, "max": max, "mod": lambda a, b: a % b}
+MATH2 = {"atan2": fmath.atan2, "min": min, "max": max, "mod": lambda a, b: a % b}
 
 
 def _hash01(*args):

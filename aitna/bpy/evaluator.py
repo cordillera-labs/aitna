@@ -10,6 +10,7 @@ the let-graph is acyclic, so a cycle here is a bug, not user error).
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
 import math
+from .. import fmath
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -798,7 +799,7 @@ class Env:
         elif d < -1.0 + 1e-9:
             rot = G.Mat4.rot("x", math.pi)
         else:
-            rot = G.Mat4.axis_angle((-ny, nx, 0.0), math.acos(d))
+            rot = G.Mat4.axis_angle((-ny, nx, 0.0), fmath.acos(d))
         return G.Xf(G.Mat4.translate(point) @ rot, slab)
 
     def _call_square(self, n: A.Call):
@@ -975,7 +976,7 @@ class Env:
         # closed Path (a ring of points, first≈last); `disc` is the filled sibling.
         r = float(self._pargs(n, "circle")["radius"])
         seg = 48
-        return G.Path([(r * math.cos(TAU * i / seg), r * math.sin(TAU * i / seg), 0.0)
+        return G.Path([(r * fmath.cos(TAU * i / seg), r * fmath.sin(TAU * i / seg), 0.0)
                        for i in range(seg + 1)],
                       pieces=[G.Arc((0.0, 0.0, 0.0), r, 0.0, TAU)])
 
@@ -1683,15 +1684,15 @@ class Env:
         k, q = p.kind, p.params
         if k == "disc":
             r, seg = q["r"], 48
-            return [(r * math.cos(2 * math.pi * i / seg),
-                     r * math.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
+            return [(r * fmath.cos(2 * math.pi * i / seg),
+                     r * fmath.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
         if k == "quad":
             w, h = q["w"] / 2.0, q["h"] / 2.0
             return [(-w, -h, 0.0), (w, -h, 0.0), (w, h, 0.0), (-w, h, 0.0), (-w, -h, 0.0)]
         if k == "ngon":
             r, seg = q["r"], max(3, int(q["sides"]))
-            return [(r * math.cos(2 * math.pi * i / seg),
-                     r * math.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
+            return [(r * fmath.cos(2 * math.pi * i / seg),
+                     r * fmath.sin(2 * math.pi * i / seg), 0.0) for i in range(seg + 1)]
         if k == "sector":
             # the closed boundary of a `sector(r, a0, a1)`: the arc from a0 to a1,
             # then the two radial edges closing through the centre (a filled pie
@@ -1704,8 +1705,8 @@ class Env:
             # mesher's adaptive `_bm_sector` segment count.
             r, a0, a1 = q["r"], q["a0"], q["a1"]
             steps = _pathmath.ARC_STEPS
-            arc_pts = [(r * math.cos(a0 + (a1 - a0) * i / steps),
-                        r * math.sin(a0 + (a1 - a0) * i / steps), 0.0)
+            arc_pts = [(r * fmath.cos(a0 + (a1 - a0) * i / steps),
+                        r * fmath.sin(a0 + (a1 - a0) * i / steps), 0.0)
                        for i in range(steps + 1)]
             return arc_pts + [(0.0, 0.0, 0.0), arc_pts[0]]
         return None
@@ -1727,13 +1728,13 @@ class Env:
             # a regular polygon is EXACTLY its own edges — the vertices sit on the
             # circumcircle, so the rim is a line piece per side, not an arc.
             r, seg = q["r"], max(3, int(q["sides"]))
-            return _line_pieces([(r * math.cos(2 * math.pi * i / seg),
-                                  r * math.sin(2 * math.pi * i / seg), 0.0)
+            return _line_pieces([(r * fmath.cos(2 * math.pi * i / seg),
+                                  r * fmath.sin(2 * math.pi * i / seg), 0.0)
                                  for i in range(seg + 1)])
         if k == "sector":
             r, a0, a1 = q["r"], q["a0"], q["a1"]
             o = (0.0, 0.0, 0.0)
-            rim = lambda a: (r * math.cos(a), r * math.sin(a), 0.0)   # noqa: E731
+            rim = lambda a: (r * fmath.cos(a), r * fmath.sin(a), 0.0)   # noqa: E731
             return [G.Arc(o, r, a0, a1), G.Line(rim(a1), o), G.Line(o, rim(a0))]
         return None
 
@@ -1847,8 +1848,8 @@ class Env:
         # sample at n=48, `pathmath.arc_points`'s own bare default, while this
         # value used steps=24 — two different curves for one `arc`).
         steps = _pathmath.ARC_STEPS
-        pts = [(c[0] + r * math.cos(a0 + (a1 - a0) * i / steps),
-                c[1] + r * math.sin(a0 + (a1 - a0) * i / steps),
+        pts = [(c[0] + r * fmath.cos(a0 + (a1 - a0) * i / steps),
+                c[1] + r * fmath.sin(a0 + (a1 - a0) * i / steps),
                 c[2]) for i in range(steps + 1)]
         return G.Path(pts, pieces=[G.Arc(c, r, a0, a1)])
 
@@ -1913,7 +1914,7 @@ class Env:
         if dot < -0.99999:
             return G.Mat4.rot("x", math.pi)
         axis = (-dn[1], dn[0], 0.0)             # z × d
-        return G.Mat4.axis_angle(axis, math.acos(max(-1.0, min(1.0, dot))))
+        return G.Mat4.axis_angle(axis, fmath.acos(max(-1.0, min(1.0, dot))))
 
     def _strut(self, p, q, t, shape):
         d = (q[0] - p[0], q[1] - p[1], q[2] - p[2])
@@ -2696,8 +2697,8 @@ class Env:
         fr = []
         for k in range(count):
             th = TAU * k / count + start
-            pos = (at[0] + radius * math.cos(th),
-                   at[1] + radius * math.sin(th),
+            pos = (at[0] + radius * fmath.cos(th),
+                   at[1] + radius * fmath.sin(th),
                    at[2])
             rot = G.Mat4.rot("z", th) if face_out else G.Mat4()
             fr.append(G.Frame(pos, rot))
@@ -3180,7 +3181,7 @@ class Env:
             o, nrm, tu, tv = ch.sample(u, v)
             o = self._relieved(o, nrm)
             if th:
-                c, s = math.cos(th), math.sin(th)
+                c, s = fmath.cos(th), fmath.sin(th)
                 tu, tv = (
                     (tu[0] * c + tv[0] * s, tu[1] * c + tv[1] * s, tu[2] * c + tv[2] * s),
                     (-tu[0] * s + tv[0] * c, -tu[1] * s + tv[1] * c, -tu[2] * s + tv[2] * c))
@@ -3327,7 +3328,7 @@ class Env:
                 th = int(_vocab._hash01(i, seed + 5) * 4) * (math.pi / 2)
             else:
                 th = 0.0
-            c_, s_ = math.cos(th), math.sin(th)
+            c_, s_ = fmath.cos(th), fmath.sin(th)
             au = (tu[0] * c_ + tv[0] * s_, tu[1] * c_ + tv[1] * s_, tu[2] * c_ + tv[2] * s_)
             av = (-tu[0] * s_ + tv[0] * c_, -tu[1] * s_ + tv[1] * c_, -tu[2] * s_ + tv[2] * c_)
             rot = G.Mat4([au[0], av[0], nrm[0], 0.0,
@@ -3434,8 +3435,8 @@ class Env:
             out = []
             for k in range(count):
                 phi = TAU * k / max(1, count) + start
-                u = au + (radius * math.cos(phi)) / (ch.E_u or 1.0)
-                v = av + (radius * math.sin(phi)) / (ch.E_v or 1.0)
+                u = au + (radius * fmath.cos(phi)) / (ch.E_u or 1.0)
+                v = av + (radius * fmath.sin(phi)) / (ch.E_v or 1.0)
                 out.append((u, v, phi if h == "ring" else 0.0))
             return out
         # Cartesian: grid / linear
@@ -4137,7 +4138,7 @@ def _curv_radius(ch, u0, v0, d):
     b = ch.sample(u0 + d[0], v0 + d[1])
     na, nb = a[1], b[1]
     dot = max(-1.0, min(1.0, na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]))
-    ang = math.acos(dot)
+    ang = fmath.acos(dot)
     dx = (a[0][0] - b[0][0], a[0][1] - b[0][1], a[0][2] - b[0][2])
     dist = math.sqrt(dx[0] * dx[0] + dx[1] * dx[1] + dx[2] * dx[2])
     if ang < 1e-4 or dist < 1e-9:
@@ -4154,7 +4155,7 @@ def _disc_grid(r, k):
         rr = r * j / K
         for i in range(M):
             th = TAU * i / M
-            pts.append((rr * math.cos(th), rr * math.sin(th)))
+            pts.append((rr * fmath.cos(th), rr * fmath.sin(th)))
 
     def idx(j, i):
         return 1 + (j - 1) * M + (i % M)
@@ -4200,7 +4201,7 @@ def _relief_mesh(ch, mark, depth, kind, base_h=0.0) -> G.MeshData:
         w, h = float(mark.params["w"]), float(mark.params["h"])
     ru = _curv_radius(ch, u0, v0, (0.5 * w / E_u, 0.0))
     rv = _curv_radius(ch, u0, v0, (0.0, 0.5 * h / E_v))
-    sag = max((R * (1.0 - math.cos(math.pi / _HOST_SEG))
+    sag = max((R * (1.0 - fmath.cos(math.pi / _HOST_SEG))
                for R in (ru, rv) if R), default=0.0)
     # floor = the shared coincidence epsilon (× the mark's span — the same
     # single-source knob the attach/joint seat lift uses), plus a depth-relative
@@ -4222,7 +4223,7 @@ def _relief_mesh(ch, mark, depth, kind, base_h=0.0) -> G.MeshData:
     # (a disc is rotation-symmetric — the rotation is a no-op there). Same convention as
     # `_chart_frames` (tu' = tu·c+tv·s), so decal + relief agree (§3.9 step 3).
     th = getattr(mark, "theta", 0.0) or 0.0
-    ct, stn = (math.cos(th), math.sin(th)) if th else (1.0, 0.0)
+    ct, stn = (fmath.cos(th), fmath.sin(th)) if th else (1.0, 0.0)
 
     def lift(x, y, z):
         xr, yr = (x * ct - y * stn, x * stn + y * ct) if th else (x, y)
@@ -4259,7 +4260,7 @@ def _relief_footprint(ch, mark, depth, kind):
     o, n, tu, tv = ch.sample(mark.u, mark.v)
     th = getattr(mark, "theta", 0.0) or 0.0
     if th:                              # a ring/radial layout orients the footprint (§3.9 step 3)
-        c, s = math.cos(th), math.sin(th)
+        c, s = fmath.cos(th), fmath.sin(th)
         tu, tv = (
             (tu[0] * c + tv[0] * s, tu[1] * c + tv[1] * s, tu[2] * c + tv[2] * s),
             (-tu[0] * s + tv[0] * c, -tu[1] * s + tv[1] * c, -tu[2] * s + tv[2] * c))
@@ -4269,8 +4270,8 @@ def _relief_footprint(ch, mark, depth, kind):
     for R, span in ((ru, w), (rv, h)):
         if R:
             a = min(1.0, 0.5 * span / R)
-            dev = max(dev, R * (1.0 - math.cos(a)))
-            ndot = min(ndot, math.cos(a) - 1e-3)
+            dev = max(dev, R * (1.0 - fmath.cos(a)))
+            ndot = min(ndot, fmath.cos(a) - 1e-3)
     return {"o": o, "n": n, "tu": tu, "tv": tv, "kind": mark.kind,
             "hw": 0.5 * w, "hh": 0.5 * h,
             "dz": depth if kind == "emboss" else -depth,
@@ -4841,7 +4842,7 @@ def _apply_relief_group(env, members, raw_parts, part_ix):
         E_v = ch.E_v if abs(ch.E_v) > 1e-9 else 1e-9
         R = _curv_radius(ch, cavg_u / E_u, 0.5, (0.25 * span2d / E_u, 0.0))
         if R:
-            sag = R * (1.0 - math.cos(math.pi / _HOST_SEG))
+            sag = R * (1.0 - fmath.cos(math.pi / _HOST_SEG))
             step = R * (TAU / 96.0)
             subdiv = max(0, min(4, int(math.ceil(
                 math.log2(max(1e-9, span2d / 8.0 / step))))))
@@ -4878,8 +4879,8 @@ def _mark_poly_2d(m, cx, cy, frame=None):
     mk = m["mark"]
     if mk.kind == "disc":
         r = float(mk.params["r"])
-        return [(cx + r * math.cos(TAU * i / 48),
-                 cy + r * math.sin(TAU * i / 48)) for i in range(48)]
+        return [(cx + r * fmath.cos(TAU * i / 48),
+                 cy + r * fmath.sin(TAU * i / 48)) for i in range(48)]
     hw, hh = 0.5 * float(mk.params["w"]), 0.5 * float(mk.params["h"])
     if frame is None:
         return [(cx - hw, cy - hh), (cx + hw, cy - hh),

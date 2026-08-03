@@ -7,6 +7,19 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+# libm is REQUIRED: it is the ONE normative implementation of the transcendental
+# functions the geometry uses (DECISIONS, ruling Q-e). `f64::sin` and its
+# siblings call the PLATFORM libm, which differs between glibc, musl and the
+# wasm host — the determinism risk of the whole realizer port. The reference
+# front end runs a pure-Python port of these same algorithms (`aitna/fmath.py`);
+# `aitna/golden/fmath_golden.json` gates the two bit for bit.
+# `default-features = false` turns OFF the `arch` feature, so no call dispatches
+# to an architecture-specific instruction: one code path on every target.
+# MIT (contributions dual MIT OR Apache-2.0) — compatible with this workspace.
+# NOT for `hypot`: Aitna's normative Euclidean norm is CPython's correctly-
+# rounded `vector_norm`, ported in `src/vecnorm.rs`. libm's `hypot` is not
+# correctly rounded and would move the answer the wrong way.
+libm = { version = "0.2.16", default-features = false }
 peg = "0.8"
 # serde is REQUIRED, not a feature: the lean (no-serde) tier was retired
 # 2026-08-02 (DECISIONS, "The lean build tier is retired") — wire 3.0 made the

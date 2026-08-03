@@ -11209,15 +11209,15 @@ fn fold_num(v: FoldVal) -> f64 {
 fn math1_eval(h: &str, x: f64) -> Option<FoldVal> {
     let r = match h {
         "abs" => x.abs(),
-        "acos" => x.acos(),
-        "asin" => x.asin(),
-        "atan" => x.atan(),
-        "cos" => x.cos(),
+        "acos" => libm::acos(x),
+        "asin" => libm::asin(x),
+        "atan" => libm::atan(x),
+        "cos" => libm::cos(x),
         // `vocab.MATH1['deg']` is math.radians (degrees→radians), NOT the reverse.
         "deg" => x * std::f64::consts::PI / 180.0,
-        "sin" => x.sin(),
+        "sin" => libm::sin(x),
         "sqrt" => x.sqrt(),
-        "tan" => x.tan(),
+        "tan" => libm::tan(x),
         _ => return None,
     };
     if r.is_nan() {
@@ -11231,7 +11231,7 @@ fn math1_eval(h: &str, x: f64) -> Option<FoldVal> {
 /// (Python `ZeroDivisionError` → `None`).
 fn math2_eval(h: &str, a: f64, b: f64) -> Option<FoldVal> {
     let r = match h {
-        "atan2" => a.atan2(b),
+        "atan2" => libm::atan2(a, b),
         "max" => a.max(b),
         "min" => a.min(b),
         // `vocab.MATH2['mod']` is Python `%` (FLOORED — sign follows the divisor),
@@ -11416,7 +11416,7 @@ fn static_aabb(
                     Some(FoldVal::Num(a)) => a,
                     _ => return None,
                 };
-                let (ca, sa) = (a.cos(), a.sin());
+                let (ca, sa) = (libm::cos(a), libm::sin(a));
                 let corners = [
                     [lo[0], lo[1], lo[2]], [lo[0], lo[1], hi[2]],
                     [lo[0], hi[1], lo[2]], [lo[0], hi[1], hi[2]],
@@ -11545,7 +11545,7 @@ fn pm_turn(u: [f64; 3], v: [f64; 3]) -> f64 {
         return 0.0;
     }
     let d = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (nu * nv);
-    d.clamp(-1.0, 1.0).acos()
+    libm::acos(d.clamp(-1.0, 1.0))
 }
 
 /// `pathmath.catmull_rom` (pathmath.py 10) — uniform Catmull-Rom through `p` with

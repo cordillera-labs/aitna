@@ -524,7 +524,7 @@ fn cylindrical_on_solid(host: &Geo, facing: &str) -> Chart {
     let z0 = c[2] - h / 2.0;
     let sample_fn: SampleFn = Box::new(move |u, v| {
         let th = TAU * (u - 0.5);
-        let (cs, sn) = (th.cos(), th.sin());
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
         let o = [c[0] + r * cs, c[1] + r * sn, z0 + v * h];
         let n = [flip * cs, flip * sn, 0.0]; // inner wall faces the axis
         let t_u = [flip * -sn, flip * cs, 0.0]; // flip a tangent too → RH frame
@@ -567,7 +567,7 @@ fn conical_on_solid(host: &Geo, facing: &str) -> Chart {
     let dr = r1 - r0;
     let sample_fn: SampleFn = Box::new(move |u, v| {
         let th = TAU * (u - 0.5);
-        let (cs, sn) = (th.cos(), th.sin());
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
         let r = r0 + dr * v;
         let o = [c[0] + r * cs, c[1] + r * sn, z0 + v * h];
         let n = norm([h * cs, h * sn, -dr]);
@@ -610,8 +610,8 @@ fn spherical_on_solid(host: &Geo, facing: &str) -> Chart {
     let sample_fn: SampleFn = Box::new(move |u, v| {
         let phi = TAU * (u - 0.5);
         let psi = pi * v;
-        let (sp, cp) = (psi.sin(), psi.cos());
-        let (cs, sn) = (phi.cos(), phi.sin());
+        let (sp, cp) = (libm::sin(psi), libm::cos(psi));
+        let (cs, sn) = (libm::cos(phi), libm::sin(phi));
         let dir = [sp * cs, sp * sn, cp];
         let o = add(c, mul(dir, r));
         let t_u = [-sn, cs, 0.0];
@@ -770,7 +770,7 @@ fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
                 (0..=seg)
                     .map(|i| {
                         let a = 2.0 * PI * (i as f64) / (seg as f64);
-                        [r * a.cos(), r * a.sin(), 0.0]
+                        [r * libm::cos(a), r * libm::sin(a), 0.0]
                     })
                     .collect(),
             )
@@ -794,7 +794,7 @@ fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
                 (0..=seg)
                     .map(|i| {
                         let a = 2.0 * PI * (i as f64) / (seg as f64);
-                        [r * a.cos(), r * a.sin(), 0.0]
+                        [r * libm::cos(a), r * libm::sin(a), 0.0]
                     })
                     .collect(),
             )
@@ -815,7 +815,7 @@ fn prim_rim(kind: &str, params: &Value) -> Option<Vec<V3>> {
             let mut pts: Vec<V3> = (0..=steps)
                 .map(|i| {
                     let a = a0 + (a1 - a0) * (i as f64) / (steps as f64);
-                    [r * a.cos(), r * a.sin(), 0.0]
+                    [r * libm::cos(a), r * libm::sin(a), 0.0]
                 })
                 .collect();
             let start = pts[0];
@@ -863,7 +863,7 @@ fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
             let ring: Vec<V3> = (0..=seg)
                 .map(|i| {
                     let a = 2.0 * PI * (i as f64) / (seg as f64);
-                    [r * a.cos(), r * a.sin(), 0.0]
+                    [r * libm::cos(a), r * libm::sin(a), 0.0]
                 })
                 .collect();
             Some(line_pieces(&ring))
@@ -873,7 +873,7 @@ fn prim_rim_pieces(kind: &str, params: &Value) -> Option<Vec<Piece>> {
             let a0 = geom_param(params, "a0", 0.0);
             let a1 = geom_param(params, "a1", 2.0 * PI);
             let o = [0.0, 0.0, 0.0];
-            let rim = |a: f64| [r * a.cos(), r * a.sin(), 0.0];
+            let rim = |a: f64| [r * libm::cos(a), r * libm::sin(a), 0.0];
             Some(vec![
                 Piece::Arc {
                     center: o,
@@ -1090,7 +1090,7 @@ fn lerp_dir(a: V3, b: V3, f: f64) -> V3 {
 /// `_rotate` (`chart.py:835`): Rodrigues rotation of `vec` about unit `axis` by
 /// `ang`. `cos`/`sin` are already 0-ULP. The add/mul order mirrors the reference.
 fn rotate(vec: V3, axis: V3, ang: f64) -> V3 {
-    let (c, s) = (ang.cos(), ang.sin());
+    let (c, s) = (libm::cos(ang), libm::sin(ang));
     add(
         add(mul(vec, c), mul(cross(axis, vec), s)),
         mul(axis, dot(axis, vec) * (1.0 - c)),
@@ -1128,7 +1128,7 @@ fn section_frames(pts: &[V3]) -> Vec<(V3, V3, V3)> {
         let (tp, tc) = (tg[i - 1], tg[i]);
         let axis = cross(tp, tc);
         if length(axis) > 1e-9 {
-            let ang = length(axis).atan2(dot(tp, tc));
+            let ang = libm::atan2(length(axis), dot(tp, tc));
             let na = norm(axis);
             u = rotate(u, na, ang);
             v = rotate(v, na, ang);
@@ -1536,7 +1536,7 @@ fn revolve_shell(profile: Option<&Geo>, angle: f64, facing: &str) -> Chart {
     let (mer_c, seg_c) = (mer.clone(), seg);
     let sample_fn: SampleFn = Box::new(move |u, v| {
         let th = ang * u;
-        let (cs, sn) = (th.cos(), th.sin());
+        let (cs, sn) = (libm::cos(th), libm::sin(th));
         let (r, z, dr, dz) = mer_at(&mer_c, &seg_c, total, v);
         let o = [r * cs, r * sn, z];
         let t_u = [flip * -sn, flip * cs, 0.0]; // flip a tangent too → RH frame
@@ -1793,7 +1793,7 @@ fn revolve_end_cap(profile: Option<&Geo>, angle: f64, which: &str) -> Option<Cha
     let e_u = rmax - rmin;
     let e_v = zmax - zmin;
     let th = if which == "start" { 0.0 } else { ang }; // SCREW lathes θ: 0 → angle
-    let (cs, sn) = (th.cos(), th.sin());
+    let (cs, sn) = (libm::cos(th), libm::sin(th));
     let radial: V3 = [cs, sn, 0.0];
     let zc: V3 = [0.0, 0.0, 1.0];
     let o: V3 = [r_c * cs, r_c * sn, z_c];

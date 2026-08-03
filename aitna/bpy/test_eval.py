@@ -7,6 +7,7 @@ Geometry/realize rules (B-CARRY/B-ZFIGHT/B-HIDDEN) need Blender — see test_geo
 """
 import glob
 import math
+from .. import fmath
 import os
 
 from ..parser_postfreeze import parse
@@ -1362,7 +1363,7 @@ tower = shape {
     ok("file-scope fn: geometry expression resolves (part not skipped)",
        len(parts) == 2, str([p[0] for p in parts]))
     d = E.dof_values(sd, {"stroke": 1.0}, nodes, ".")
-    want = 0.15 + 0.5 * math.sin(1.0)
+    want = 0.15 + 0.5 * fmath.sin(1.0)
     ok("file-scope fn: joint driver resolves (rig not frozen)",
        abs(d.get("row", 0.0) - want) < 1e-9, str(d))
 
@@ -5267,11 +5268,11 @@ r = shape {
     j = E.eval_joints(sd2, {}, program=nodes2)[0]
     th = 0.3 * 2 * math.pi
     ok("exact: travel @ 0.3 on a circle pivots at EXACTLY r·(cos θ, sin θ)",
-       j["pivot"][0] == 0.4 * math.cos(th) and j["pivot"][1] == 0.4 * math.sin(th),
-       f"{j['pivot']} vs {(0.4 * math.cos(th), 0.4 * math.sin(th))}")
+       j["pivot"][0] == 0.4 * fmath.cos(th) and j["pivot"][1] == 0.4 * fmath.sin(th),
+       f"{j['pivot']} vs {(0.4 * fmath.cos(th), 0.4 * fmath.sin(th))}")
     ok("exact: travel @ 0.3 on a circle takes EXACTLY the tangent (−sin θ, cos θ)",
-       j["axis"][0] == -math.sin(th) and j["axis"][1] == math.cos(th),
-       f"{j['axis']} vs {(-math.sin(th), math.cos(th))}")
+       j["axis"][0] == -fmath.sin(th) and j["axis"][1] == fmath.cos(th),
+       f"{j['axis']} vs {(-fmath.sin(th), fmath.cos(th))}")
 
 
 def test_path_pieces():
@@ -5827,8 +5828,8 @@ def test_relief_fp_relation():
     # over the whole shared stretch — a degenerate zero-width wall all the same
     th = 1e-4
     tilted = quad_fp(0.4, 0.0, 0.2, 0.2)
-    tilted["tu"] = (math.cos(th), math.sin(th), 0.0)
-    tilted["tv"] = (-math.sin(th), math.cos(th), 0.0)
+    tilted["tu"] = (fmath.cos(th), fmath.sin(th), 0.0)
+    tilted["tv"] = (-fmath.sin(th), fmath.cos(th), 0.0)
     ok("relief: near-parallel edges inside the band run together",
        rel(quad_fp(0, 0, 0.2, 0.2), tilted) == "coincident")
 
@@ -5845,7 +5846,7 @@ def test_relief_fp_relation():
 
     # planes NOT parallel (1° apart, inside the face gate): the slab decides —
     # clear of it is disjoint, sharing it is an interaction, never a refusal
-    c, s = math.cos(math.radians(1.0)), math.sin(math.radians(1.0))
+    c, s = fmath.cos(math.radians(1.0)), fmath.sin(math.radians(1.0))
     tip = quad_fp(0.0, 0.0, 0.2, 0.2)
     tip["n"], tip["tu"], tip["tv"] = (0.0, -s, c), (1.0, 0.0, 0.0), (0.0, c, s)
     ok("relief: a tipped face sharing the slab is an interaction",
@@ -6220,7 +6221,7 @@ def test_seat_inset_tier2():
                      0.35129380630789375, 0.23819819649220256,
                      -0.3327938363946636, 0.9429996089382656,
                      -0.9429996089382656, -0.3327938363946636)
-       == 0.18754002695327304)
+       == 0.1875400269532731)
 
     # ---- the gate --------------------------------------------------------
     NONMONO = ("revolve", [G.Cubic((0.40, 0.0, 0.0), (0.30, 0.0, 0.9),

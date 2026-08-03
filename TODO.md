@@ -1305,3 +1305,20 @@ plan exists —
 Part 5 entry spike (`manifold-rust` parity check, native↔wasm determinism,
 bundle size, bevel sizing). Smaller parallel item: the arg-shape checker
 slice (this file, above) retires the last known checker asymmetry.
+
+## fmath residue: `hypot` call sites, and the JS front end
+
+Two residues from the 2026-08-03 transcendental switch (DECISIONS, "One
+transcendental algorithm"):
+
+- **12 raw `f64::hypot` sites** (`relief.rs` ×8, `sem.rs`, `seat.rs`,
+  `chart.rs`) call the platform libm where the reference calls CPython's
+  correctly-rounded `math.hypot`. `vecnorm.rs` already ports CPython's
+  algorithm — point the 12 sites at it. Latent ≤1-ULP divergence on ~0.6%
+  of inputs; green today only because no corpus input hits a differing
+  pair. Small mechanical slice.
+- **`ide/src/pose.mjs` still computes trig on V8's `Math`** — passes
+  `rigmath_golden` at its 1e-9 tolerance (worst 5.0e-10), so nothing is
+  red, but the JS port is not byte-exact with the other two front ends. A
+  JS port of `fmath` closes it if the IDE ever needs bit-parity; the wasm
+  core replacing `pose.mjs` entirely is the likelier exit.

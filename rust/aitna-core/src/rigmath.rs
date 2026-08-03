@@ -86,8 +86,8 @@ pub fn quat_axis_angle(axis: Vec3, angle: f64) -> Quat {
     if n < 1e-12 {
         return [1.0, 0.0, 0.0, 0.0];
     }
-    let s = (angle / 2.0).sin() / n;
-    [(angle / 2.0).cos(), x * s, y * s, z * s]
+    let s = libm::sin(angle / 2.0) / n;
+    [libm::cos(angle / 2.0), x * s, y * s, z * s]
 }
 
 /// Hamilton product `a · b`.
@@ -155,12 +155,12 @@ pub fn track_z_y(vec: Vec3) -> Quat {
         ny = 0.0;
     }
     let co = (tz / ln).clamp(-1.0, 1.0);
-    let q = quat_axis_angle([nx, ny, 0.0], co.acos());
+    let q = quat_axis_angle([nx, ny, 0.0], libm::acos(co));
     let m = quat_to_mat4(q).m;
     let (fp0, fp1) = (m[2], m[6]); // rotated-Z basis x,y (column 2)
-    let angle = -0.5 * (-fp0).atan2(-fp1);
-    let si = angle.sin() / ln;
-    let q2 = [angle.cos(), tx * si, ty * si, tz * si];
+    let angle = -0.5 * libm::atan2(-fp0, -fp1);
+    let si = libm::sin(angle) / ln;
+    let q2 = [libm::cos(angle), tx * si, ty * si, tz * si];
     quat_mul(q2, q)
 }
 

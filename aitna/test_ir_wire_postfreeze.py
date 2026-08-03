@@ -912,6 +912,7 @@ def update() -> int:
 # The pre-D4 travel polylines, captured from the goldens the wire carried at
 # wire 2.2 — the file the migration is measured against.
 PREMIGRATION = os.path.join(HERE, "golden", "travel_path_premigration.json")
+LIBM_DELTAS = os.path.join(HERE, "golden", "travel_path_libm_deltas.json")
 
 
 def check_path_migration() -> int:
@@ -923,16 +924,30 @@ def check_path_migration() -> int:
 
     This is what makes the phase safe to review — the geometry a realizer builds
     from the wire is provably the same geometry, byte for byte, and it stays the
-    guard when D5 makes the realizer's own resolution a knob."""
+    guard when D5 makes the realizer's own resolution a knob.
+
+    ONE pinned amendment. The premigration polylines were baked with the
+    platform libm's trig. The 2026-08-03 transcendental switch (DECISIONS,
+    ruling Q-e: both front ends compute trig with the vendored `fmath`/libm
+    algorithms) moves 4 Arc-sampled points by exactly one ULP. The frozen file
+    records what the 2.2 wire SHIPPED, so it stays byte-frozen;
+    `travel_path_libm_deltas.json` pins each moved point EXACTLY — the frozen
+    bits it replaces and the libm bits that replace it. The check is still
+    tolerance-free: a point matches the frozen bits, or it matches its pinned
+    delta bit-for-bit. Anything else fails. Neither file regenerates."""
     import struct
 
     from .bpy import curve as C
+
+    def hx(p):
+        return [float(c).hex() for c in p]
 
     def bits(pts):
         return [struct.pack("<3d", *(float(c) for c in p)) for p in pts]
 
     want = json.load(open(PREMIGRATION))
-    fails = checked = 0
+    deltas = json.load(open(LIBM_DELTAS))
+    fails = checked = amended = 0
     for rel, joints in sorted(want.items()):
         gp = os.path.join(ROOT, rel)
         if not os.path.exists(gp):
@@ -948,15 +963,37 @@ def check_path_migration() -> int:
                 fails += 1
                 continue
             got = C.sample_pieces(j.path_pieces)
-            if len(got) != len(old) or bits(got) != bits(old):
+            if len(got) != len(old):
                 print(f"  FAIL  path migration: {rel}:{jid} — canonical sampling "
                       f"gives {len(got)} points, the pre-D4 wire had {len(old)}")
                 fails += 1
                 continue
-            checked += 1
+            jd = deltas.get(rel, {}).get(jid, {})
+            bad = 0
+            for i, (g, o) in enumerate(zip(got, old)):
+                if bits([g]) == bits([o]):
+                    if str(i) in jd:
+                        print(f"  FAIL  path migration: {rel}:{jid}[{i}] matches "
+                              f"the frozen bits but a libm delta is pinned there "
+                              f"— stale delta table")
+                        bad += 1
+                    continue
+                d = jd.get(str(i))
+                if d is None or hx(o) != d["premigration"] or hx(g) != d["libm"]:
+                    print(f"  FAIL  path migration: {rel}:{jid}[{i}] — sampling "
+                          f"disagrees with the pre-D4 wire and no pinned libm "
+                          f"delta covers it (got {hx(g)})")
+                    bad += 1
+                else:
+                    amended += 1
+            if bad:
+                fails += bad
+            else:
+                checked += 1
     if not fails:
         print(f"  ok    path migration: {checked} travel joint(s) sample "
-              f"BIT-EQUAL to the pre-D4 wire polyline")
+              f"BIT-EQUAL to the pre-D4 wire polyline "
+              f"({amended} point(s) via the pinned libm delta table)")
     return fails
 
 

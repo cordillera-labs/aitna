@@ -11,6 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, fields as _dc_fields
 from typing import List, Optional, Tuple
 import math
+from .. import fmath
 
 Vec = Tuple[float, float, float]
 
@@ -108,7 +109,7 @@ class Mat4:
 
     @staticmethod
     def rot(axis: str, a: float) -> "Mat4":
-        c, s = math.cos(a), math.sin(a)
+        c, s = fmath.cos(a), fmath.sin(a)
         if axis == "x":
             return Mat4([1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1])
         if axis == "y":
@@ -120,7 +121,7 @@ class Mat4:
         x, y, z = axis
         n = math.sqrt(x * x + y * y + z * z) or 1.0
         x, y, z = x / n, y / n, z / n
-        c, s = math.cos(a), math.sin(a)
+        c, s = fmath.cos(a), fmath.sin(a)
         t = 1 - c
         return Mat4([
             t * x * x + c, t * x * y - s * z, t * x * z + s * y, 0,

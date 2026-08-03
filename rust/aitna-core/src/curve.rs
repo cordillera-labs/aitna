@@ -142,7 +142,7 @@ pub fn piece_point(pc: &Piece, t: f64) -> Vec3 {
         }
         Piece::Arc { center, radius, a0, a1, u, v } => {
             let th = a0 + (a1 - a0) * t;
-            let (co, si) = (th.cos(), th.sin());
+            let (co, si) = (libm::cos(th), libm::sin(th));
             [
                 center[0] + (radius * co) * u[0] + (radius * si) * v[0],
                 center[1] + (radius * co) * u[1] + (radius * si) * v[1],
@@ -188,7 +188,7 @@ pub fn piece_deriv(pc: &Piece, t: f64) -> Vec3 {
         Piece::Arc { radius, a0, a1, u, v, .. } => {
             let dth = a1 - a0;
             let th = a0 + dth * t;
-            let (co, si) = (th.cos(), th.sin());
+            let (co, si) = (libm::cos(th), libm::sin(th));
             let k = radius * dth;
             [
                 (k * -si) * u[0] + (k * co) * v[0],
@@ -292,7 +292,7 @@ pub fn sample_piece(pc: &Piece, n: usize) -> Vec<Vec3> {
                     v,
                 } => {
                     let th = a0 + (a1 - a0) * fi / nf;
-                    let (co, si) = (th.cos(), th.sin());
+                    let (co, si) = (libm::cos(th), libm::sin(th));
                     [
                         center[0] + (radius * co) * u[0] + (radius * si) * v[0],
                         center[1] + (radius * co) * u[1] + (radius * si) * v[1],
@@ -778,7 +778,7 @@ pub fn piece_linear_range(pc: &Piece, n: Vec3, offset: f64) -> (f64, f64) {
             let cu = radius * dot(n, *u);
             let cv = radius * dot(n, *v);
             if !(cu == 0.0 && cv == 0.0) {
-                let phi = cv.atan2(cu);
+                let phi = libm::atan2(cv, cu);
                 let span = a1 - a0;
                 if span != 0.0 {
                     for kk in -2..=2 {

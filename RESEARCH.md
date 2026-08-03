@@ -1915,3 +1915,61 @@ boundary (`compile.rs`, the part loop) and adds the `Group` arm to
 `chart::cap_on_solid`. Read the lesson generally: when this port replaces a
 VALUE with structure, every diagnostic that dispatches on that value's KIND
 has to be re-supplied, or an honest error degrades into a wrong one.
+
+## `hypot` is the ONE transcendental that must NOT go through `libm` — CPython's is correctly rounded and libm's is not
+
+Ruling Q-e routes every transcendental in both front ends through the `libm`
+crate's algorithms (`aitna/fmath.py`, `libm::sin` and its siblings), because
+CPython's `math` delegates to the platform libm and therefore cannot be
+normative. `hypot` and `dist` are the exception, and the exception is not a
+matter of taste.
+
+CPython computes `math.hypot` / `math.dist` with `vector_norm`
+(`Modules/mathmodule.c`): a double-length accumulator, a power-of-two scale from
+`frexp`, and a final Newton correction. The result is CORRECTLY ROUNDED. The
+`libm` crate's `hypot` is the msun algorithm, which is not. Routing `hypot`
+through `libm` would therefore make the answer WORSE and would move a value the
+repo already pins — `rust/aitna-core/src/vecnorm.rs` ports CPython's
+`vector_norm` for exactly this reason and gates it on 51 hardcoded CPython bit
+patterns.
+
+So the rule has two halves, and both are load-bearing:
+
+- Python keeps `math.hypot` / `math.dist`. `aitna/fmath.py` does not define
+  them, on purpose; its module docstring says why.
+- Rust must call `vecnorm::hypot2` / `dist2`, NEVER `f64::hypot`.
+
+The second half is not yet complete. `f64::hypot` still stands at
+`relief.rs:470/471/482/489/553/556/617/659`, `sem.rs:5016`, `seat.rs:680` and
+`chart.rs:579`, each mirroring a `math.hypot` call in the reference. Those sites
+are a latent Python/Rust divergence of up to one ULP on about 0.6% of inputs;
+`ir_equiv` is green today because no corpus input has landed on a differing
+pair. Close them by pointing each at `vecnorm`, not by adding a tolerance.
+
+## A one-ULP change to a libm polynomial's TAIL coefficient cannot be detected by any output probe — measure a gate's sensitivity, do not assume it
+
+`aitna/golden/fmath_golden.json` gates `aitna/fmath.py` against the `libm`
+crate bit for bit. The obvious sabotage test — move one constant by one ULP and
+watch the probe redden — passes for some constants and CANNOT pass for others,
+and the difference is arithmetic, not a gap in the case list.
+
+`k_sin`'s `S6` multiplies `x^13`. Its term already sits about 40 binary places
+below the leading term, so a last-bit change to `S6` perturbs `sin(x)` by
+roughly `2^-92` relative: far under the rounding of the returned double. The
+same holds for `S3..S6`, `C3..C6`, `AT[3..10]`, `T[4..12]`, the `pi/2` tail
+terms and the inexact-flag epsilons — 54 of the 87 constants and table entries
+in the port. No input exists that separates them.
+
+The remaining 35 ARE detectable, and the golden now carries a searched WITNESS
+input for each one (`why: "witness for <name>"`): perturb that constant by one
+ULP and that exact case fails. Two of them only appear at the argument-reduction
+rounding boundary — `_INV_PIO2` and `_TO_INT` need an argument near
+`(k + 1/2)·π/2`, which a uniform random sweep does not find. They were found by
+searching that boundary on purpose.
+
+The lesson generalizes past this file: a golden's case count says nothing about
+its teeth. Perturb what the golden is supposed to protect, one item at a time,
+and record what the probe does NOT see. For the 54 undetectable constants the
+correctness argument rests on transcription — every constant in `fmath.py` is
+spelled with `float.fromhex` and checked against the crate's own bit pattern —
+not on the probe.

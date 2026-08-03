@@ -32,6 +32,7 @@ and only the resulting point and tangent go through the matrix. A NON-similarity
 294 corpus files: zero non-similarity reads at any denotation consumer)."""
 from __future__ import annotations
 import math
+from .. import fmath
 
 from . import geo as G
 
@@ -146,7 +147,7 @@ def piece_point(pc, t):
         return tuple(pc.a[k] + (pc.b[k] - pc.a[k]) * t for k in range(3))
     if isinstance(pc, G.Arc):
         th = pc.a0 + (pc.a1 - pc.a0) * t
-        co, si = math.cos(th), math.sin(th)
+        co, si = fmath.cos(th), fmath.sin(th)
         return tuple(pc.center[k] + (pc.radius * co) * pc.u[k]
                      + (pc.radius * si) * pc.v[k] for k in range(3))
     if isinstance(pc, G.QuadBez):
@@ -175,7 +176,7 @@ def piece_deriv(pc, t):
     if isinstance(pc, G.Arc):
         dth = pc.a1 - pc.a0
         th = pc.a0 + dth * t
-        co, si = math.cos(th), math.sin(th)
+        co, si = fmath.cos(th), fmath.sin(th)
         k = pc.radius * dth
         return tuple((k * -si) * pc.u[i] + (k * co) * pc.v[i] for i in range(3))
     if isinstance(pc, G.QuadBez):
@@ -246,7 +247,7 @@ def sample_piece(pc, n):
         out = []
         for i in rng:
             th = pc.a0 + (pc.a1 - pc.a0) * i / n
-            co, si = math.cos(th), math.sin(th)
+            co, si = fmath.cos(th), fmath.sin(th)
             out.append(tuple(pc.center[k] + (pc.radius * co) * pc.u[k]
                              + (pc.radius * si) * pc.v[k] for k in range(3)))
         return out
@@ -654,7 +655,7 @@ def piece_linear_range(pc, n, offset=0.0):
         cu = pc.radius * _dot(n, pc.u)
         cv = pc.radius * _dot(n, pc.v)
         if not (cu == 0.0 and cv == 0.0):
-            phi = math.atan2(cv, cu)
+            phi = fmath.atan2(cv, cu)
             span = pc.a1 - pc.a0
             if span != 0.0:
                 for kk in range(-2, 3):

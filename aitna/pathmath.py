@@ -5,6 +5,7 @@ the SAME curve the realizer builds, or its lints drift from behavior).
 No bpy, no numpy — plain tuples."""
 from __future__ import annotations
 import math
+from . import fmath
 
 
 def catmull_rom(P, spp: int = 10):
@@ -99,8 +100,8 @@ ARC_STEPS = 24
 def arc_points(center, radius: float, a0: float, a1: float, n: int = ARC_STEPS):
     """Sample an `arc` (circle segment in the XY plane at center[2])."""
     cx, cy, cz = center
-    return [(cx + radius * math.cos(a0 + (a1 - a0) * i / n),
-             cy + radius * math.sin(a0 + (a1 - a0) * i / n), cz)
+    return [(cx + radius * fmath.cos(a0 + (a1 - a0) * i / n),
+             cy + radius * fmath.sin(a0 + (a1 - a0) * i / n), cz)
             for i in range(n + 1)]
 
 
@@ -117,7 +118,7 @@ def _turn(u, v):
     if nu < 1e-12 or nv < 1e-12:
         return 0.0
     d = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (nu * nv)
-    return math.acos(max(-1.0, min(1.0, d)))
+    return fmath.acos(max(-1.0, min(1.0, d)))
 
 
 def sustained_turn_fraction(samples, closed: bool, window: float,

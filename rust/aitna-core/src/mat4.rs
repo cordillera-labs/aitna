@@ -67,7 +67,7 @@ impl Mat4 {
 
     /// Rotation about a principal axis (`'x'`, `'y'`, or `'z'`).
     pub fn rot(axis: char, a: f64) -> Mat4 {
-        let (c, s) = (a.cos(), a.sin());
+        let (c, s) = (libm::cos(a), libm::sin(a));
         match axis {
             'x' => Mat4 {
                 m: [
@@ -104,7 +104,7 @@ impl Mat4 {
         x /= n;
         y /= n;
         z /= n;
-        let (c, s) = (a.cos(), a.sin());
+        let (c, s) = (libm::cos(a), libm::sin(a));
         let t = 1.0 - c;
         Mat4 {
             m: [

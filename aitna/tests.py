@@ -8,6 +8,7 @@ Three layers:
   1. checker/parser  — aitna.run_tests        (type checker, diagnostics, parse)
   2. eval/parser/sup — aitna.bpy.test_eval     (AST→Geo IR, parse edges, ignores)
   3. library compat  — aitna.library_compat    (real library files + curated importers)
+  3b. transcendental — aitna.test_fmath        (fmath == libm 0.2.16, bit for bit)
   4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
 Exit code is nonzero if any layer fails.
 """
@@ -40,6 +41,9 @@ def main(argv):
 
     from aitna.bpy import test_arrange
     results.append(("region arrangement (§3.9)", test_arrange.main()))
+
+    from aitna import test_fmath
+    results.append(("fmath (byte-exact transcendentals)", test_fmath.main([])))
 
     from aitna import test_rigmath
     results.append(("rigmath (pure pose core)", test_rigmath.main()))

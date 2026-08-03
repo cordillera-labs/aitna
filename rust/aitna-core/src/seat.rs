@@ -501,7 +501,7 @@ fn mono_sign(pc: &Piece, a: f64, b: f64) -> Option<i32> {
             let mut e = [0.0f64; 2];
             for (j, t) in [a, b].iter().enumerate() {
                 let th = a0 + span * t;
-                e[j] = -th.sin() * u[0] + th.cos() * v[0];
+                e[j] = -libm::sin(th) * u[0] + libm::cos(th) * v[0];
             }
             let s0 = sign_of(e[0] * k);
             let s1 = sign_of(e[1] * k);
@@ -974,11 +974,11 @@ fn arc_roots(pc: &Piece, a: f64, b: f64, x: f64, px: f64, pz: f64, d_x: f64, d_z
         return vec![];
     }
     let m = 1.0 + c[..n].iter().map(|ci| ci.abs()).fold(0.0f64, f64::max) / c[n].abs();
-    let raw = |u: f64| residual(pc, (2.0 * u.atan() - a0) / span, x, px, pz, d_x, d_z);
+    let raw = |u: f64| residual(pc, (2.0 * libm::atan(u) - a0) / span, x, px, pz, d_x, d_z);
     let raw_dyn: &dyn Fn(f64) -> f64 = &raw;
     let mut out: Vec<f64> = Vec::new();
     for u in poly_roots(&c, -m, m, Some(raw_dyn)) {
-        let th0 = 2.0 * u.atan();
+        let th0 = 2.0 * libm::atan(u);
         let mut k = ((lo_t - th0) / (2.0 * std::f64::consts::PI)).floor();
         loop {
             let th = th0 + 2.0 * std::f64::consts::PI * k;
@@ -2829,7 +2829,7 @@ mod tests {
                 -0.9429996089382656,
                 -0.3327938363946636,
             ),
-            0.18754002695327304,
+            0.1875400269532731,
         );
     }
 

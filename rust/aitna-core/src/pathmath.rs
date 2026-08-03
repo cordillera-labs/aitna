@@ -167,7 +167,7 @@ pub fn arc_points(center: Vec3, radius: f64, a0: f64, a1: f64, n: usize) -> Vec<
     (0..=n)
         .map(|i| {
             let ang = a0 + (a1 - a0) * (i as f64) / (n as f64);
-            [cx + radius * ang.cos(), cy + radius * ang.sin(), cz]
+            [cx + radius * libm::cos(ang), cy + radius * libm::sin(ang), cz]
         })
         .collect()
 }

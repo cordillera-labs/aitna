@@ -16,6 +16,7 @@ caught here (the evaluator raises the spec's E-CAP), not silently mis-placed.
 (a whole FrameSet laid in chart coords then pushed through χ_S).
 """
 import math
+from .. import fmath
 from . import geo as G
 from . import curve as _curve
 from .. import vocab
@@ -429,7 +430,7 @@ def _mono_sign(pc, a, b):
         e = []
         for t in (a, b):
             th = pc.a0 + span * t
-            e.append(-math.sin(th) * pc.u[0] + math.cos(th) * pc.v[0])
+            e.append(-fmath.sin(th) * pc.u[0] + fmath.cos(th) * pc.v[0])
         k = span * pc.radius
         s0 = 1 if e[0] * k > 0.0 else (-1 if e[0] * k < 0.0 else 0)
         s1 = 1 if e[1] * k > 0.0 else (-1 if e[1] * k < 0.0 else 0)
@@ -802,12 +803,12 @@ def _arc_roots(pc, a, b, x, PX, PZ, dX, dZ):
     M = 1.0 + max(abs(ci) for ci in c[:n]) / abs(c[n])
 
     def _raw(u):
-        return _residual(pc, (2.0 * math.atan(u) - pc.a0) / span,
+        return _residual(pc, (2.0 * fmath.atan(u) - pc.a0) / span,
                          x, PX, PZ, dX, dZ)
 
     out = []
     for u in _poly_roots(c, -M, M, _raw):
-        th0 = 2.0 * math.atan(u)
+        th0 = 2.0 * fmath.atan(u)
         k = math.floor((lo_t - th0) / (2.0 * math.pi))
         while True:
             th = th0 + 2.0 * math.pi * k
@@ -1117,7 +1118,7 @@ def _revolve_end_cap(ev, rev, which):
     r_c = (r0 + r1) / 2; z_c = (z0 + z1) / 2
     E_u, E_v = (r1 - r0), (z1 - z0)
     th = 0.0 if which == "start" else ang         # SCREW lathes θ: 0 → angle
-    cs, sn = math.cos(th), math.sin(th)
+    cs, sn = fmath.cos(th), fmath.sin(th)
     radial, zc = (cs, sn, 0.0), (0.0, 0.0, 1.0)
     o = (r_c * cs, r_c * sn, z_c)
     if which == "start":
@@ -1277,7 +1278,7 @@ def _cylindrical_on_solid(ev, host, facing="outward"):
 
     def smp(u, v):
         th = TAU * (u - 0.5)
-        cs, sn = math.cos(th), math.sin(th)
+        cs, sn = fmath.cos(th), fmath.sin(th)
         o = (c[0] + r * cs, c[1] + r * sn, z0 + v * h)
         n = (flip * cs, flip * sn, 0.0)                 # inner wall faces the axis
         t_u = (flip * -sn, flip * cs, 0.0)              # flip a tangent too → frame stays right-handed
@@ -1304,7 +1305,7 @@ def _conical_on_solid(ev, host, facing="outward"):
 
     def smp(u, v):
         th = TAU * (u - 0.5)
-        cs, sn = math.cos(th), math.sin(th)
+        cs, sn = fmath.cos(th), fmath.sin(th)
         r = r0 + dr * v
         o = (c[0] + r * cs, c[1] + r * sn, z0 + v * h)
         n = _norm((h * cs, h * sn, -dr))
@@ -1332,8 +1333,8 @@ def _spherical_on_solid(ev, host, facing="outward"):
     def smp(u, v):
         phi = TAU * (u - 0.5)
         psi = math.pi * v
-        sp, cp = math.sin(psi), math.cos(psi)
-        cs, sn = math.cos(phi), math.sin(phi)
+        sp, cp = fmath.sin(psi), fmath.cos(psi)
+        cs, sn = fmath.cos(phi), fmath.sin(phi)
         dir_ = (sp * cs, sp * sn, cp)
         o = _add(c, _mul(dir_, r))
         t_u = (-sn, cs, 0.0)
@@ -1677,7 +1678,7 @@ def _section_frames(pts):
         tp, tc = tg[i - 1], tg[i]
         axis = _cross(tp, tc)
         if _len(axis) > 1e-9:
-            ang = math.atan2(_len(axis), _dot(tp, tc))
+            ang = fmath.atan2(_len(axis), _dot(tp, tc))
             u = _rotate(u, _norm(axis), ang)
             v = _rotate(v, _norm(axis), ang)
         out.append((pts[i], u, v))
@@ -1686,7 +1687,7 @@ def _section_frames(pts):
 
 def _rotate(vec, axis, ang):
     """Rodrigues rotation of vec about unit axis by ang."""
-    c, s = math.cos(ang), math.sin(ang)
+    c, s = fmath.cos(ang), fmath.sin(ang)
     return _add(_add(_mul(vec, c), _mul(_cross(axis, vec), s)),
                 _mul(axis, _dot(axis, vec) * (1 - c)))
 
@@ -1733,7 +1734,7 @@ def _revolve_shell(ev, rev, facing="outward"):
         # revolution this is the same ring as any offset; for a SECTOR it puts the wall
         # chart on the actual material span, so u=0 is the start cap and u=1 the end cap.
         th = ang * u
-        cs, sn = math.cos(th), math.sin(th)
+        cs, sn = fmath.cos(th), fmath.sin(th)
         r, z, (dr, dz) = mer_at(v)
         o = (r * cs, r * sn, z)
         t_u = (flip * -sn, flip * cs, 0.0)         # flip a tangent too → frame stays right-handed
