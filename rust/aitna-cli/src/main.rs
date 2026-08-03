@@ -86,7 +86,8 @@ fn usage() -> ExitCode {
          aitna check [--json] [--styles[=rules]] <file>...   parse + semantic-check\n                                          (--json: envelope per file; --styles: opt in the S-* tier,\n                                          alone = all, or =house,bevel,… a comma-list of rules/profiles)\n  \
          aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
          aitna compile [--json] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
-         aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n"
+         aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
+         aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n"
     );
     ExitCode::from(2)
 }
@@ -104,6 +105,7 @@ fn main() -> ExitCode {
         "module-info" => cmd_module_info(rest),
         "ir" => cmd_ir(rest),
         "compile" => cmd_compile(rest),
+        "realize" => cmd_realize(rest),
         "-h" | "--help" | "help" => {
             usage();
             ExitCode::SUCCESS
@@ -286,6 +288,201 @@ fn compile_file_emit(path: &Path, rel: &str, as_json: bool) {
             }
         }
     }
+}
+
+/// `aitna realize --json <file|dir>` — realize each source file's ENTRY-POINT
+/// shape and print its parts as world-space triangle meshes.
+///
+/// The emission is the contract `grammar_freeze/mesh_equiv.py` documents and
+/// grades against the Blender-baked metric goldens. A FILE prints one JSON
+/// object; a DIRECTORY is walked recursively for `*.aitna` and printed as
+/// NDJSON, one object per file, with the path RELATIVE to the walked directory.
+///
+///   `{"aitna_realize":1, "path", "shape", "parts":[{"name","positions","triangles"}]}`
+///   `{"aitna_realize":1, "path", "error": "…"}`            — the whole asset
+///   a part the realizer cannot handle: `{"name", "error": "unsupported: Geo::…"}`
+///
+/// The exit code is 0 even when every asset errored: an unported construct is a
+/// SKIP for the differential, not a CLI failure — the `compile --json` rule.
+/// Only an I/O / dir-walk fault flips it.
+fn cmd_realize(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", realize_file_envelope(&file, &rel.to_string_lossy()));
+            }
+        } else {
+            println!("{}", realize_file_envelope(p, path));
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// The `aitna realize --json` envelope for one source file. Never panics out:
+/// an unported code path inside the compiler or the realizer becomes an
+/// `error` field, so one asset cannot kill a whole-corpus batch.
+fn realize_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+
+    let fail = |msg: String| serde_json::json!({"aitna_realize": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    // The ENTRY POINT is the shape named like the file, else the LAST shape
+    // defined — `render.py::main_shape`, which the golden bake used.
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to realize (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    serde_json::json!({
+        "aitna_realize": 1,
+        "path": rel,
+        "shape": name,
+        "parts": realize_parts(&ir),
+    })
+}
+
+fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
+    panic
+        .downcast_ref::<&str>()
+        .map(|s| s.to_string())
+        .or_else(|| panic.downcast_ref::<String>().cloned())
+        .unwrap_or_else(|| "panic".to_string())
+}
+
+/// Realize every part of one compiled asset, in the REST POSE.
+///
+/// Two things put a part in world space. The part's own transform is already
+/// baked into its Geo tree (`Xf` wrappers), which `realize` applies. The rig's
+/// REST POSE is not: `render.build` parents each owned part under its joint's
+/// empty, and the golden bake reads `matrix_world` after that pose lands. So
+/// `rigmath::part_worlds` — the pure port of that same parenting law — supplies
+/// the second matrix, and an UNOWNED part poses at the identity.
+///
+/// The emitted part name is the EXPORT name (`::` → `__`), which is what the
+/// reference's `_project_assembly_graph` hands the object namer, and therefore
+/// the key the goldens carry.
+fn realize_parts(ir: &aitna_core::ir::AssetIR) -> Vec<serde_json::Value> {
+    use aitna_core::realize::rest_part_worlds;
+    use aitna_core::rigmath::{Joint, JointKind};
+    use std::collections::HashMap;
+
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    let worlds = rest_part_worlds(&joints, &owner);
+
+    let mut out = Vec::with_capacity(ir.parts.len());
+    for p in &ir.parts {
+        let name = p.id.replace("::", "__");
+        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::realize::realize_value(&p.geo)
+        }));
+        let mesh = match realized {
+            Ok(Ok(Some(m))) => m,
+            // no mesh of its own (a bare Path/Edges value) — the reference drops
+            // the part too, so the golden has no such name.
+            Ok(Ok(None)) => continue,
+            Ok(Err(msg)) => {
+                out.push(serde_json::json!({"name": name, "error": msg}));
+                continue;
+            }
+            Err(panic) => {
+                out.push(serde_json::json!({
+                    "name": name,
+                    "error": format!("panic: {}", panic_message(&panic)),
+                }));
+                continue;
+            }
+        };
+        let mut mesh = mesh;
+        if let Some(w) = worlds.get(&p.id) {
+            mesh.transform(w);
+        }
+        let positions: Vec<f64> = mesh.pos.iter().flat_map(|v| v.iter().copied()).collect();
+        let triangles: Vec<u32> = mesh.tris.iter().flat_map(|t| t.iter().copied()).collect();
+        out.push(serde_json::json!({
+            "name": name,
+            "positions": positions,
+            "triangles": triangles,
+        }));
+    }
+    out
+}
+
+fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
+    [
+        v.first().copied().unwrap_or(0.0),
+        v.get(1).copied().unwrap_or(0.0),
+        v.get(2).copied().unwrap_or(0.0),
+    ]
 }
 
 fn emit_parse_error(rel: &str, msg: &str, as_json: bool) {

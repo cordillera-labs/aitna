@@ -38,6 +38,8 @@ pub mod modules;
 pub mod parser;
 pub mod pathmath;
 pub mod pyjson;
+/// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
+pub mod realize;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
 // the same gated tier as them — ungated it silently broke the lean (no-feature) build.

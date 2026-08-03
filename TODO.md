@@ -1301,10 +1301,16 @@ porting sources.
 **After the tail: the realizer thread.** DONE (the survey step): the dated
 plan exists —
 [agent-plans/2026-08-03-realizer-port.md](agent-plans/2026-08-03-realizer-port.md)
-(surveyed, unratified). Next actions live there: ratify Parts 2–4, run the
-Part 5 entry spike (`manifold-rust` parity check, native↔wasm determinism,
-bundle size, bevel sizing). Smaller parallel item: the arg-shape checker
-slice (this file, above) retires the last known checker asymmetry.
+(surveyed, unratified). Steps 1–3 of its build order are DONE: the
+`mesh_equiv` instrument + goldens, the vendored transcendental layer, and
+the pure-math realizer (`rust/aitna-core/src/realize.rs` +
+`aitna realize --json`, which took `mesh_equiv` from 0 to **926 of 1527
+parts PASS with 0 FAIL**). Next action: step 4, booleans on the ratified
+`manifold-rust` kernel — 157 parts SKIP on `Geo::Op` alone. Step 5's
+coplanar-region merge now also unblocks 12 bucket-1 parts
+(`Sweep{Edges}` + `Bridge`, RESEARCH has the reason). Smaller parallel
+item: the arg-shape checker slice (this file, above) retires the last
+known checker asymmetry.
 
 ## fmath residue: `hypot` call sites, and the JS front end
 

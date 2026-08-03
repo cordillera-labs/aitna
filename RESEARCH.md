@@ -2006,3 +2006,101 @@ Three things to take from it:
   to. `mesh_equiv`'s `REFERENCE_UNSTABLE` pins the two parts with this reason and
   excuses ONLY their integer metrics; when the port lands, re-measure and delete
   the pin if it is no longer needed.
+
+## `create_cone` and `create_uvsphere` step CLOCKWISE around a ring; `create_circle` steps COUNTER-clockwise
+
+Measured on Blender 5.2.0 LTS while porting `realize.py::_bm_prim` to
+`rust/aitna-core/src/realize.rs` (2026-08-03). All three operators start their
+ring at **+Y** (angle π/2), and then they disagree:
+
+* `bmesh.ops.create_cone` — vertex k at `π/2 − 2πk/n`. Segment 6 gives
+  `(0, 1)`, `(0.866, 0.5)`, `(0.866, −0.5)`, … — clockwise seen from +Z.
+* `bmesh.ops.create_uvsphere` — the same clockwise law around each latitude
+  ring.
+* `bmesh.ops.create_circle` — vertex k at `π/2 + 2πk/n`. Segment 5 gives
+  `(0, 1)`, `(−0.951, 0.309)`, … — counter-clockwise.
+
+`cyl`, `cone`, `prism` and `sphere` therefore carry the OPPOSITE ring phase from
+`disc` and `ngon`, although the reference builds them a few lines apart. The
+phase is observable: it fixes where each facet seam lands, so it moves the AABB
+and the sampled surface distances the ε mesh differential gates. A port that
+picks one direction for all of them fails `mesh_equiv` on every `disc`, or on
+every `cyl`, depending on which way it guessed.
+
+Do not derive this from the source; it is operator behavior. Re-measure by
+dumping `bm.verts` for a small segment count if Blender's version changes.
+
+## The reference's `revolve` leaves the lathed body wound INWARD — the goldens record a NEGATIVE volume
+
+The `Revolve` arm of `realize.py` drives the Blender `SCREW` modifier and never
+calls `recalc_face_normals` afterwards, unlike almost every other arm. So a
+lathed body's winding is whatever the meridian direction and the rotation sense
+produce. For the corpus idiom — a meridian traced from the axis outward and up,
+revolved by `+tau` — that is an INWARD winding, and the divergence-theorem
+volume is NEGATIVE.
+
+`aitna/golden/mesh_equiv/` records those negative volumes, because a golden
+records what the reference denotes. Measured on
+`aitna/eval/programs/turned_vase.aitna::vase_body`: the Rust port matches the
+reference vertex for vertex and quad for quad (8688 vertices, 17280 triangles,
+positions equal to printed precision) — the ONLY difference was the sign, and it
+came from the port helpfully orienting the result outward.
+
+So `realize::bm_revolve` deliberately does NOT orient outward. Four corpus parts
+depend on it (`turned_vase`, `chalice`, `turbine_intake`, `inner_rib_pipe`). If
+a future change makes the realizer normalize winding globally, these four move
+from PASS to FAIL and the fix is NOT to re-bake the goldens — it is to keep the
+lathe's own winding.
+
+A second trap sits beside it: `_open_profile_obj` drops a repeated closing point
+AND links the wrap edge, so a meridian whose first point equals its last lathes a
+CLOSED solid, not a shell. Dropping the point without adding the wrap quad leaves
+the body open, which the `closed` metric catches immediately.
+
+## A `travel` joint's REST pose differs between the Blender realizer and `rigmath` — exact sample vs canonical polyline
+
+Two code paths pose a `travel` joint at rest, and they do not agree:
+
+* `render.build_rig` seats the joint's empty at the IR's `pivot` with
+  `track_z_y(axis)`. `evaluator.eval_joints` filled that pivot/axis by sampling
+  the rail's EXACT curve at the rest fraction.
+* `rigmath.joint_local` samples the CANONICAL POLYLINE of spec §3.7.1
+  (`curve.sample_pieces` then `pathmath.sample_polyline`) — the chord
+  approximation, which is what the runtime animation contract owes.
+
+Measured on `aitna/eval/programs/circle_rail_probe.aitna`, a `circle(0.4)` rail
+at t = 0.3: the exact sample is `(−0.1236, 0.3804, 0)`, the polyline sample is
+`(−0.1233, 0.3796, 0)`. The gap is 8e-4 — three orders above `mesh_equiv`'s
+probe tolerance, so it is the difference between PASS and FAIL on every part a
+travel joint carries.
+
+This is not a bug in either function: a chord polyline of a 48-segment circle IS
+inscribed, and the runtime contract deliberately pins one sampling law every port
+can reproduce. But a REST BAKE graded against the Blender goldens must use the
+exact pivot/axis, so `realize::rest_part_worlds` exists beside
+`rigmath::part_worlds` and differs from it in exactly this one law. Do not
+collapse the two without re-baking, and do not "fix" `rigmath` — its golden
+vectors are the published animation contract.
+
+## Sweep-along-`edges` and `bridge` cannot be closed by a triangle-soup port — they read the reference's exact mesh TOPOLOGY
+
+Both were in scope for the pure-math realizer bucket and both are blocked, for
+the same structural reason rather than by effort:
+
+* `Sweep` whose rail is an `Edges` value goes through `_raw_segments`, which
+  realizes the host solid and reads `bm.edges` — the edge list of Blender's own
+  faces. A cylinder's cap is ONE n-gon there and 46 triangles here, so the two
+  edge sets are different sets, and the swept tubes cannot agree. The assembly
+  that follows (`_assemble_polylines`) then picks `cands[0]` out of a Python
+  `set` and iterates `for ek in edges` over another one, so even the reference's
+  own traversal order is CPython-iteration-order dependent.
+* `Bridge` picks the nearest "usable flat face" PAIR, deletes those two faces and
+  bridges the boundary loops. On a triangulated mesh the nearest usable face is a
+  triangle, so the hole it opens — and therefore the whole bridged solid — is a
+  different body.
+
+`DECISIONS.md` already declares bug-for-bug Blender triangulation a non-goal, and
+these two constructs read exactly that. Closing them needs coplanar-region merge
+(recover the n-gon faces from the triangle soup) — the same prerequisite the
+realizer plan's Part 5a sizes for bevel, and it belongs there, not in the
+pure-math bucket. 12 corpus parts wait on it: 10 `Sweep{Edges}`, 2 `Bridge`.

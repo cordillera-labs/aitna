@@ -223,6 +223,9 @@ differently by design (`DECISIONS.md`, "Geometry backend: a MESH kernel"). So
 * **Movement is red, in either direction** — the `ir_equiv` rule. The port's
   progress is the SKIP count falling, recorded with `--update-baseline` in the
   same commit as the change that earned it.
+* **`rust/aitna-cli/tests/mesh_equiv_gate.rs` runs the gate under `cargo test`**,
+  against the binary cargo just built, so no run can grade a stale binary. It
+  skips when python3, `grammar_freeze` or the goldens are unavailable.
 
 The tolerances (`TOL_*` in the module, pinned in the baseline JSON) are part of
 the contract, not a knob: **a tolerance edit redefines every verdict**, so the

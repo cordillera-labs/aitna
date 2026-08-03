@@ -112,9 +112,12 @@ than assumed: the bake found Blender's EXACT boolean is NONDETERMINISTIC on
 `fuel_depot`'s tangent cylinder∪cap union — the float metrics hold, the
 integer ones flip — direct evidence for the ratified kernel swap, pinned in
 `REFERENCE_UNSTABLE` (RESEARCH has the entry); and a full independent
-re-bake reproduces every other golden exactly. Remaining Part-2 work: a
-`rust/aitna-cli/tests/mesh_equiv_gate.rs` twin of `ir_equiv_gate.rs`, which
-belongs in the commit that lands `aitna realize`.
+re-bake reproduces every other golden exactly.
+
+**Part 2 is COMPLETE (2026-08-03).** `rust/aitna-cli/tests/mesh_equiv_gate.rs`
+— the twin of `ir_equiv_gate.rs` — landed with `aitna realize`. It runs
+`mesh_equiv --gate` under `cargo test`, needs no Blender, and skips (does
+not fail) when python3 or `grammar_freeze` is unavailable.
 
 **Byte-exact sub-tier that survives:** the sampler. The wire carries exact
 curve pieces; the canonical sampling recipe is spec text (`DECISIONS.md`,
@@ -271,10 +274,27 @@ selective 2–4 d · `round(` ≈0. Bucket-2 total ≈ 3–4 weeks equivalent.
 2. Vendored transcendental layer + byte-exact trig probe (Part 3a).
 3. Prims + Xf + the sampler lathe/sweep/loft stitching (bucket 1 — pure math,
    moves the most corpus files per unit work with zero kernel risk).
+   **DONE 2026-08-03** — `rust/aitna-core/src/realize.rs` +
+   `aitna realize --json`. `mesh_equiv` moved **0 PASS / 1527 SKIP / 0 FAIL →
+   926 PASS / 601 SKIP / 0 FAIL** (61% of every graded part), baseline
+   re-pinned. Covered: all 11 prim kinds, `Xf` (with the reflection
+   winding law), `Group` concatenation, `MeshData`, `Revolve`, `Sweep`
+   along a `Path` rail, `Loft`, and the rig REST pose. Three landmines
+   are in RESEARCH: the opposite ring phase of `create_cone` vs
+   `create_circle`, the inward winding the `SCREW` lathe leaves, and the
+   travel joint's exact-vs-polyline rest sample.
+   **Two bucket-1 constructs did NOT close, for a structural reason:**
+   `Sweep` along an `Edges` rail (10 parts) and `Bridge` (2 parts) both
+   read the reference's exact mesh TOPOLOGY — Blender's `bm.edges` list
+   and its n-gon faces — which the ratified decision declares a non-goal.
+   They need coplanar-region merge first, so they move to step 5 beside
+   bevel. `Skin`/`Fill`/`Hull`/`Section` have no `Geo` variant in
+   `geo.rs` at all (zero corpus usage) and stay post-MVP.
 4. Booleans via the ratified kernel (`Op`, `_planar_boolean`'s 3-D leg,
    fracture cells) — unblocks ∪/∖/∩ (96 asset-uses combined).
 5. Solidify + shell, then bevel (bucket 2, sized by spike output 4; bevel is
-   93 assets and the largest single item).
+   93 assets and the largest single item). Coplanar-region merge is the first
+   item here, and step 3 now also waits on it for `Sweep{Edges}` + `Bridge`.
 6. SDF trio (`weld fillet:`, `smoothmin`, closed-solid `offset`) via a small
    implicit+isosurface path (`fast-surface-nets` is MIT OR Apache-2.0 and
    maintained; Manifold `LevelSet` is the alternative). Decide whether this
