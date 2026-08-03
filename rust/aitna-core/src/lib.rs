@@ -27,6 +27,7 @@ pub mod ast;
 pub mod chart;
 pub mod checker;
 pub mod compile;
+pub mod csg;
 pub mod curve;
 pub mod eval;
 pub mod geo;

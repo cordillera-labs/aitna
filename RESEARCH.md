@@ -2104,3 +2104,97 @@ these two constructs read exactly that. Closing them needs coplanar-region merge
 (recover the n-gon faces from the triangle soup) — the same prerequisite the
 realizer plan's Part 5a sizes for bevel, and it belongs there, not in the
 pure-math bucket. 12 corpus parts wait on it: 10 `Sweep{Edges}`, 2 `Bridge`.
+
+## Blender's EXACT boolean does not dissolve a COINCIDENT-FACE contact — and whether it does is a floating-point accident
+
+Found while landing the kernel port's boolean leg (Part 6 step 4, 2026-08-03).
+This is the sibling of the `fuel_depot` entry above, and it is worse: the
+reference is DETERMINISTIC per input here — three independent Blender 5.2 bakes
+of `sensor_mast_array`, `gondola_line` and `hangar_lamp` reproduce every
+committed golden exactly — but the answer it commits to is an artifact.
+
+Take `a ∪ b` where `a` and `b` share NO volume and meet on a face of positive
+area. Manifold dissolves the contact and returns ONE closed solid, which is the
+set-theoretic union. Blender's EXACT solver keeps BOTH operand faces and returns
+TWO components with the contact face still inside the body. Five corpus parts
+show it, each as `components ref=2 cand=1` and `euler ref=4 cand=2`.
+
+The interior wall is measurable, not inferred. `sensor_mast_array::
+lower_pod__pan_base` unions a `cyl(0.07, 0.05)` whose top cap sits at local
+z = 0.09 with a `cube((0.12, 0.18, 0.05))` whose bottom sits at the same z. Its
+golden `probe_dist[60]` is 0.00558710412, and probe 60 lies at world
+z = 1.44558716 — 0.00558716 above the contact plane at world z = 1.44. The
+golden's probe reads the retained wall, to six figures.
+
+**The decisive evidence that no port-side rule recovers this.** The same source
+shape `head` is instantiated twice in `sensor_mast_array`. `upper_pod__head`
+bakes to 2 components; `lower_pod__head` bakes to 1. One shape, one boolean
+expression, two poses, two different topologies. Whether the solver dissolves the
+contact depends on where the operands land in single precision, so no rule stated
+in terms of the SOURCE can predict it.
+
+Three consequences:
+
+* A port cannot match this class by construction. The port therefore ships the
+  kernel's answer, and `mesh_equiv` reports the five parts (`gondola_line::
+  gondola`, `hangar_lamp::arms__{0,1}__arm_assembly`, `sensor_mast_array::
+  lower_pod__pan_base`, `sensor_mast_array::upper_pod__head`).
+* The divergence is NOT confined to the integer metrics. Two of the five also
+  move `probe_dist`, by 0.012 and 0.022, because a probe lands beside the
+  retained wall. The `REFERENCE_UNSTABLE` pin as written excuses topology only,
+  so it does not cover them as it stands.
+* Do not try to reproduce Blender by concatenating the operands when they share
+  no volume. That was measured: it fixes `upper_pod__head` and breaks
+  `archive_drawers::drawer_{top,middle,bottom}` and `lower_pod__head`, which
+  touch in exactly the same way and which Blender DID dissolve.
+
+## `_convex_cell` caps its sections once, after every cut — so every `dist:voronoi` / `dist:poisson` fracture bakes OPEN
+
+`aitna/bpy/realize.py::_convex_cell` bisects the cell box once per Voronoi
+bisector with `clear_outer=True`, and then caps the boundary loops ONCE, after
+the last cut. From the second plane on, the open sections left by different
+planes share cut edges, so `_boundary_loops` returns ONE loop that runs through
+several planes and is not planar. The single n-gon it caps that loop with is not
+the section of any plane, and the cell is not the convex polytope the function
+intends.
+
+The goldens record the consequence. Every `dist:voronoi` and `dist:poisson` part
+bakes with `closed = False`, and the volume is far below the truth:
+`fracture_probe::tie_down` has kerf 0, so its fragments must tile its
+0.6 × 0.4 × 0.3 block exactly — 0.072 — and the golden holds 0.0322. A
+first-principles port that clips the polytope's face loops and caps EACH section
+as it cuts it gives 0.0720000128, the f32 grid's value for 0.072. The `dist:grid`
+parts, which need no clipping, agree with the reference and PASS.
+
+The Rust realizer therefore refuses `Geo::Fracture{dist:voronoi|poisson}` by
+name rather than ship a divergence. The refusal lifts when `_convex_cell` caps
+each section as it cuts it and the goldens are re-baked. The seed generator is
+ported and pinned against the reference's `_seeds3d`
+(`realize.rs::fracture_seeds_match_the_reference`), because the corpus cannot
+pin it while the refusal stands.
+
+## `Mesh::recalc_normals` on an unwelded face soup flips triangles one at a time
+
+`realize.rs::recalc_normals` walks shared EDGES by vertex INDEX. A mesh whose
+faces were appended with their own copies of each corner shares no index with its
+neighbour, so every triangle is its own connected component — and the pass then
+gives each single triangle the outward sign of its own tetrahedron about the
+origin, flipping about half of them. The mesh comes out with a consistent-looking
+winding per face and no consistent winding at all.
+
+It bit the convex-cell builder: the cells reached the kernel gate as "a directed
+edge is used twice" on all seven fracture parts. The rule: build a mesh with
+SHARED vertex indices, or weld it, BEFORE calling `recalc_normals` — and where
+the winding is already correct by construction, do not call it at all.
+
+## The CSG kernel needs an index-shared mesh, and the port must weld it itself
+
+`manifold-rust`'s `from_mesh_gl` reads adjacency from the triangle INDICES alone
+(the `merge_from_vert` / `merge_to_vert` vectors are the only other channel). A
+triangle soup whose vertices coincide in POSITION but not in index is
+`NotManifold` to it, however watertight it looks. `csg.rs::weld` therefore
+interns every vertex at the QUANTIZED f32 position before the import — which is
+the right grid, because the crate downcasts to f32 on import regardless. The same
+weld is what fuses two f64 values that differ only in their last bits, which is
+how a cut point computed along an edge from two different faces reaches the
+kernel as one vertex.

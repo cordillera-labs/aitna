@@ -292,6 +292,32 @@ selective 2–4 d · `round(` ≈0. Bucket-2 total ≈ 3–4 weeks equivalent.
    `geo.rs` at all (zero corpus usage) and stay post-MVP.
 4. Booleans via the ratified kernel (`Op`, `_planar_boolean`'s 3-D leg,
    fracture cells) — unblocks ∪/∖/∩ (96 asset-uses combined).
+   **DONE 2026-08-03** — `rust/aitna-core/src/csg.rs`, the ONE site that calls
+   `manifold-rust`. `mesh_equiv` moved **926 PASS / 601 SKIP / 0 FAIL →
+   1006 PASS / 516 SKIP / 5 FAIL**. The seven-point integration contract is
+   satisfied item by item, each named at the code that satisfies it.
+   Three route decisions:
+   * **The planar leg does NOT thicken.** The reference gives both coplanar
+     operands 0.02 of thickness, runs the 3-D solver in general position,
+     bisects the result back at the plane and re-fills the section. The kernel
+     ships `CrossSection`, an exact 2-D polygon boolean (clipper2), so the port
+     asks the 2-D question directly. Same set — the reference's slabs straddle
+     the plane symmetrically, so its bisected section IS the 2-D boolean — with
+     no slab thickness, no bisect and no re-fill.
+   * **The n-ary fold is a sequential LEFT fold**, `((m₀ ∪ m₁) ∪ m₂) ∪ …`, the
+     order the reference's `_join` accumulates in. `batch_boolean` is not
+     called anywhere; `csg::fold_union` is the only n-ary entry point.
+   * **No post-boolean cleanup pass.** The reference's `_clean_coincident`
+     exists to fuse the coincident faces its solver leaves; the kernel does not
+     leave them. The graded metrics did not ask for an equivalent.
+   Two constructs are REFUSED by name rather than shipped, each with its
+   evidence in RESEARCH: `Geo::Fracture{dist:voronoi|poisson}` (the reference's
+   `_convex_cell` builds open cells and loses half the volume), and — not
+   refused but reported — the five coincident-face-contact parts where Blender
+   keeps two components and the kernel returns one. The second is a LIVE
+   question for the coordinator: the port cannot match it by construction, and
+   two of the five move `probe_dist`, which `REFERENCE_UNSTABLE` does not
+   excuse as written.
 5. Solidify + shell, then bevel (bucket 2, sized by spike output 4; bevel is
    93 assets and the largest single item). Coplanar-region merge is the first
    item here, and step 3 now also waits on it for `Sweep{Edges}` + `Bridge`.

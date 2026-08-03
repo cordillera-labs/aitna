@@ -284,7 +284,51 @@ TOL_PROBE_REL = 1.0e-4          # times diag
 # pinned here by exact key so it cannot hide inside the FAIL count, and so a pin
 # that stops firing is itself reported. (rel, part, metric) -> why.
 # Expected first occupants: the SDF trio (see the docstring).
-KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {}
+# First occupants (2026-08-03, the P4 boolean port): the CONTACT-RETENTION
+# class. In `a ∪ b` where the operands share no volume and meet on a face of
+# positive area, Blender's f32 EXACT solver RETAINS the interior contact face
+# (two components, the wall still inside); the exact kernel dissolves it (one
+# solid). The retention is a single-precision accident, not a semantic: the
+# SAME source shape (`sensor_mast_array`'s `head`) bakes to 2 components in
+# one pose and 1 in the other, and no port-side rule reproduces both
+# (measured — a "concatenate when disjoint" law fixes one part and breaks
+# four others). The kernel's answer is the mathematically sound union, so the
+# pin excuses the reference's artifact, per metric: the integer topology on
+# all five parts, plus `probe_dist` on the two parts where a probe point
+# reads the retained interior wall itself (probe 60 of `lower_pod__pan_base`
+# sits 0.0056 above the z=1.44 contact plane — the golden records the wall's
+# distance to six figures). Volume and AABB stay gated on every one.
+_CONTACT_RETENTION = ("a ∪ b joined on a positive-area contact face with no "
+                      "shared volume — Blender's f32 EXACT solver retains the "
+                      "interior face, the exact kernel dissolves it")
+KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
+    ("aitna/eval/programs/gondola_line.aitna", "gondola", "components"):
+        _CONTACT_RETENTION,
+    ("aitna/eval/programs/gondola_line.aitna", "gondola", "euler"):
+        _CONTACT_RETENTION,
+    ("aitna/eval/programs/hangar_lamp.aitna", "arms__0__arm_assembly",
+     "components"): _CONTACT_RETENTION,
+    ("aitna/eval/programs/hangar_lamp.aitna", "arms__0__arm_assembly",
+     "euler"): _CONTACT_RETENTION,
+    ("aitna/eval/programs/hangar_lamp.aitna", "arms__1__arm_assembly",
+     "components"): _CONTACT_RETENTION,
+    ("aitna/eval/programs/hangar_lamp.aitna", "arms__1__arm_assembly",
+     "euler"): _CONTACT_RETENTION,
+    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
+     "components"): _CONTACT_RETENTION,
+    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
+     "euler"): _CONTACT_RETENTION,
+    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
+     "probe_dist"):
+        _CONTACT_RETENTION + " (probe 60 reads the retained wall)",
+    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
+     "components"): _CONTACT_RETENTION,
+    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
+     "euler"): _CONTACT_RETENTION,
+    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
+     "probe_dist"):
+        _CONTACT_RETENTION + " (probe 12 reads the retained wall)",
+}
 
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.

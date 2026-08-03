@@ -1,0 +1,887 @@
+//! The CSG kernel boundary — every call into `manifold-rust` passes through here.
+//!
+//! This is Part 6 step 4 of the realizer port (plan
+//! `agent-plans/2026-08-03-realizer-port.md`): `Geo::Op`, the planar leg of the
+//! reference's `_planar_boolean`, and `Geo::Fracture`'s per-cell intersect. The
+//! kernel is ratified in `DECISIONS.md`, "The realizer kernel is
+//! `manifold-rust`, adopted on measurement". That record carries a SEVEN-POINT
+//! integration contract; this module is where each point is satisfied, and each
+//! one is named at the code that satisfies it:
+//!
+//! 1. **Quantize to f32 at the boundary** — [`quantize`], the ONE site.
+//! 2. **Force evaluation per operation** — [`boolean`] calls
+//!    `Manifold::boolean`, which the crate evaluates EAGERLY (it returns a
+//!    resolved `ManifoldImpl`, not a CSG tree node). `forced_evaluation_is_eager`
+//!    below verifies that rather than assuming it.
+//! 3. **Never `is_empty()`** — [`from_kernel`] reads the triangle list, and
+//!    [`boolean`] tests emptiness through `volume()`.
+//! 4. **Never `volume()` for inversion** — it returns `.abs()`. The port reads
+//!    orientation from its OWN divergence sum ([`Mesh::signed_volume`]).
+//! 5. **Gate the inputs** — [`check_operand`] refuses a non-closed, an
+//!    inconsistently wound, a zero-volume and a self-intersecting operand
+//!    BEFORE the kernel sees it.
+//! 6. **Never `batch_boolean`** — the crate's is a naive left fold. This module
+//!    exposes no n-ary entry point at all; [`fold_union`] states the fold order
+//!    the callers use.
+//! 7. **The C++-reference submodule** is a build concern of the crate's own
+//!    test suite, not of this port.
+//!
+//! [`Mesh::signed_volume`]: crate::realize::Mesh::signed_volume
+
+use crate::mat4::Vec3;
+use crate::realize::Mesh;
+use manifold_rust::manifold::Manifold;
+use manifold_rust::types::{Error, MeshGL, OpType};
+use std::collections::HashMap;
+
+// --------------------------------------------------------------------------- //
+//  1. quantization — the ONE f32 site                                          //
+// --------------------------------------------------------------------------- //
+
+/// Round one coordinate to f32 and widen it back to f64.
+///
+/// `manifold-rust` downcasts every imported coordinate to f32 regardless
+/// (`manifold_meshgl.rs::from_mesh_gl64`), so the quantization happens whether
+/// the port asks for it or not. The port asks for it, in this one function, so
+/// that the value the kernel works on is the value the port can also compute,
+/// print and compare. It is the same single-precision regime Blender stores its
+/// mesh coordinates in, which is why the ε differential's tolerances are
+/// unchanged by the kernel swap.
+pub fn quantize1(x: f64) -> f64 {
+    x as f32 as f64
+}
+
+/// [`quantize1`] on each coordinate of a point.
+pub fn quantize(p: Vec3) -> Vec3 {
+    [quantize1(p[0]), quantize1(p[1]), quantize1(p[2])]
+}
+
+// --------------------------------------------------------------------------- //
+//  5. the input gates                                                          //
+// --------------------------------------------------------------------------- //
+
+/// Weld a triangle soup into an index-shared mesh at the QUANTIZED positions,
+/// and drop the triangles that collapse.
+///
+/// Two vertices that quantize to the same f32 triple ARE the same vertex to the
+/// kernel, so the port merges them itself. Without this the kernel sees a
+/// boundary edge where the mesh has none and reports `NotManifold`.
+fn weld(m: &Mesh) -> Mesh {
+    let mut map: HashMap<[u32; 3], u32> = HashMap::new();
+    let mut out = Mesh::new();
+    let mut remap: Vec<u32> = Vec::with_capacity(m.pos.len());
+    for p in &m.pos {
+        let q = quantize(*p);
+        let key = [
+            (q[0] as f32).to_bits(),
+            (q[1] as f32).to_bits(),
+            (q[2] as f32).to_bits(),
+        ];
+        let idx = *map.entry(key).or_insert_with(|| out.vert(q));
+        remap.push(idx);
+    }
+    for t in &m.tris {
+        let (a, b, c) = (
+            remap[t[0] as usize],
+            remap[t[1] as usize],
+            remap[t[2] as usize],
+        );
+        if a != b && b != c && c != a {
+            out.tris.push([a, b, c]);
+        }
+    }
+    out
+}
+
+/// Why an operand cannot go to the kernel — the message the CLI reports and
+/// `mesh_equiv` groups the SKIP under.
+fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
+    // Every DIRECTED edge appears exactly once, and its reverse appears exactly
+    // once: that is "closed" and "consistently wound" in one pass, with no
+    // tolerance anywhere. A boundary edge (no reverse) or a doubled directed
+    // edge (two faces wound the same way across it) both fail.
+    let mut dir: HashMap<(u32, u32), i32> = HashMap::new();
+    for t in &m.tris {
+        for (a, b) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
+            *dir.entry((a, b)).or_insert(0) += 1;
+        }
+    }
+    for (&(a, b), &n) in &dir {
+        if n != 1 {
+            return Err("a directed edge is used twice".into());
+        }
+        if dir.get(&(b, a)).copied().unwrap_or(0) != 1 {
+            return Err("an edge has no opposite face".into());
+        }
+    }
+    Ok(())
+}
+
+/// Does any pair of NON-ADJACENT triangles cross?
+///
+/// A self-intersecting closed operand is one of the kernel's three
+/// silent-wrong-answer classes: it is accepted with `NoError` and a wrong
+/// divergence volume. The test is exact and it is a PROPER-crossing test —
+/// two triangles that only touch (a tangent union, the `fuel_depot` case) do
+/// NOT cross, so the gate does not reject them.
+///
+/// Broadphase is a uniform grid over triangle AABBs, so the cost is linear in
+/// the triangle count for the meshes this corpus builds.
+fn self_intersects(m: &Mesh) -> bool {
+    let n = m.tris.len();
+    if n < 4 {
+        return false;
+    }
+    let tri = |i: usize| {
+        let t = m.tris[i];
+        [
+            m.pos[t[0] as usize],
+            m.pos[t[1] as usize],
+            m.pos[t[2] as usize],
+        ]
+    };
+    // grid cell = the mean triangle AABB diagonal, so each triangle lands in a
+    // handful of cells.
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    let mut span = 0.0f64;
+    let boxes: Vec<([f64; 3], [f64; 3])> = (0..n)
+        .map(|i| {
+            let p = tri(i);
+            let mut l = p[0];
+            let mut h = p[0];
+            for q in &p[1..] {
+                for k in 0..3 {
+                    l[k] = l[k].min(q[k]);
+                    h[k] = h[k].max(q[k]);
+                }
+            }
+            for k in 0..3 {
+                lo[k] = lo[k].min(l[k]);
+                hi[k] = hi[k].max(h[k]);
+                span += h[k] - l[k];
+            }
+            (l, h)
+        })
+        .collect();
+    let cell = (span / (3.0 * n as f64)).max(1e-9);
+    let key = |p: [f64; 3]| {
+        [
+            ((p[0] - lo[0]) / cell).floor() as i64,
+            ((p[1] - lo[1]) / cell).floor() as i64,
+            ((p[2] - lo[2]) / cell).floor() as i64,
+        ]
+    };
+    // a triangle spanning more than this many cells is binned by its whole AABB
+    // corner span anyway; the guard keeps a sliver triangle from exploding the
+    // grid.
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    let mut tested: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
+    for (i, &(l, h)) in boxes.iter().enumerate() {
+        let (kl, kh) = (key(l), key(h));
+        let cells = (kh[0] - kl[0] + 1) * (kh[1] - kl[1] + 1) * (kh[2] - kl[2] + 1);
+        if cells > 4096 {
+            // too coarse a grid for this triangle — compare it against all.
+            for j in 0..n {
+                if j != i && !share_vertex(m.tris[i], m.tris[j]) {
+                    let pair = if i < j { (i, j) } else { (j, i) };
+                    if tested.insert(pair) && tris_cross(tri(pair.0), tri(pair.1)) {
+                        return true;
+                    }
+                }
+            }
+            continue;
+        }
+        for x in kl[0]..=kh[0] {
+            for y in kl[1]..=kh[1] {
+                for z in kl[2]..=kh[2] {
+                    grid.entry([x, y, z]).or_default().push(i);
+                }
+            }
+        }
+    }
+    for bucket in grid.values() {
+        for (ai, &i) in bucket.iter().enumerate() {
+            for &j in &bucket[ai + 1..] {
+                if share_vertex(m.tris[i], m.tris[j]) {
+                    continue;
+                }
+                let (bi, bj) = (boxes[i], boxes[j]);
+                if (0..3).any(|k| bi.1[k] < bj.0[k] || bj.1[k] < bi.0[k]) {
+                    continue;
+                }
+                let pair = if i < j { (i, j) } else { (j, i) };
+                if tested.insert(pair) && tris_cross(tri(pair.0), tri(pair.1)) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn share_vertex(a: [u32; 3], b: [u32; 3]) -> bool {
+    a.iter().any(|x| b.contains(x))
+}
+
+/// Do two triangles cross PROPERLY — does an edge of one pass strictly through
+/// the interior of the other?
+///
+/// A shared face, a shared edge and a tangent touch all give a zero signed
+/// volume somewhere and are not crossings. Only a STRICT sign change of the
+/// two endpoints against the other triangle's plane, with a strictly interior
+/// hit, counts.
+fn tris_cross(p: [Vec3; 3], q: [Vec3; 3]) -> bool {
+    edge_through(p, q) || edge_through(q, p)
+}
+
+fn edge_through(e: [Vec3; 3], t: [Vec3; 3]) -> bool {
+    let n = cross3(sub3(t[1], t[0]), sub3(t[2], t[0]));
+    let area2 = dot3(n, n);
+    if area2 == 0.0 {
+        return false;
+    }
+    for (a, b) in [(e[0], e[1]), (e[1], e[2]), (e[2], e[0])] {
+        let da = dot3(n, sub3(a, t[0]));
+        let db = dot3(n, sub3(b, t[0]));
+        if !((da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0)) {
+            continue; // no strict crossing of the plane
+        }
+        let s = da / (da - db);
+        let x = [
+            a[0] + s * (b[0] - a[0]),
+            a[1] + s * (b[1] - a[1]),
+            a[2] + s * (b[2] - a[2]),
+        ];
+        let inside = [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])]
+            .iter()
+            .all(|&(u, v)| dot3(n, cross3(sub3(v, u), sub3(x, u))) > 0.0);
+        if inside {
+            return true;
+        }
+    }
+    false
+}
+
+fn sub3(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn dot3(a: Vec3, b: Vec3) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn cross3(a: Vec3, b: Vec3) -> Vec3 {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// The full input gate, on the WELDED mesh: closed, consistently wound,
+/// non-degenerate in volume, and free of self-crossings.
+fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
+    if m.tris.is_empty() {
+        return Err(format!("boolean operand {which} has no triangles"));
+    }
+    closed_and_oriented(m).map_err(|why| {
+        format!("boolean operand {which} is not a closed oriented surface ({why})")
+    })?;
+    if m.signed_volume() == 0.0 {
+        return Err(format!("boolean operand {which} is zero-thickness"));
+    }
+    if self_intersects(m) {
+        return Err(format!("boolean operand {which} self-intersects"));
+    }
+    Ok(())
+}
+
+// --------------------------------------------------------------------------- //
+//  the kernel boundary                                                         //
+// --------------------------------------------------------------------------- //
+
+/// A gated, welded, quantized mesh as a `Manifold`.
+///
+/// The import goes through `MeshGL` (f32) rather than `MeshGL64`, so that the
+/// downcast the crate performs anyway is the port's own [`quantize`] and there
+/// is no second, invisible rounding.
+fn to_kernel(m: &Mesh, which: &str) -> Result<Manifold, String> {
+    let w = weld(m);
+    check_operand(&w, which)?;
+    let mesh = MeshGL {
+        num_prop: 3,
+        vert_properties: w
+            .pos
+            .iter()
+            .flat_map(|p| [p[0] as f32, p[1] as f32, p[2] as f32])
+            .collect(),
+        tri_verts: w.tris.iter().flat_map(|t| [t[0], t[1], t[2]]).collect(),
+        ..Default::default()
+    };
+    let man = Manifold::from_mesh_gl(&mesh);
+    match man.status() {
+        Error::NoError => Ok(man),
+        e => Err(format!(
+            "boolean operand {which} rejected by the kernel: {}",
+            e.to_str()
+        )),
+    }
+}
+
+/// A `Manifold` back to the port's mesh. Reads the TRIANGLE LIST, never
+/// `is_empty()` — a coplanar intersection returns a non-empty zero-volume
+/// shell, so `is_empty()` is not an emptiness test.
+fn from_kernel(man: &Manifold) -> Mesh {
+    let g = man.get_mesh_gl(-1);
+    let np = g.num_prop as usize;
+    let mut out = Mesh::new();
+    for i in 0..g.num_vert() {
+        let o = i * np;
+        out.vert([
+            g.vert_properties[o] as f64,
+            g.vert_properties[o + 1] as f64,
+            g.vert_properties[o + 2] as f64,
+        ]);
+    }
+    for t in g.tri_verts.chunks_exact(3) {
+        out.tris.push([t[0], t[1], t[2]]);
+    }
+    out
+}
+
+/// The three operations the wire spells.
+fn op_type(op: &str) -> Result<OpType, String> {
+    Ok(match op {
+        "union" => OpType::Add,
+        "diff" => OpType::Subtract,
+        "intersect" => OpType::Intersect,
+        other => return Err(format!("unknown boolean op '{other}'")),
+    })
+}
+
+/// ONE 3-D boolean, gated both sides, forced, and read back.
+///
+/// `Ok(None)` is an EMPTY result — the whole solid was cut away. Emptiness is
+/// read from `volume()`, never from `is_empty()`; a zero-volume shell that the
+/// kernel still reports as non-empty carries no solid and no gated metric.
+pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
+    let ty = op_type(op)?;
+    let ka = to_kernel(a, "a")?;
+    let kb = to_kernel(b, "b")?;
+
+    // Eager: `Manifold::boolean` resolves to a triangle mesh here, on this line.
+    let res = ka.boolean(&kb, ty);
+    match res.status() {
+        Error::NoError => {}
+        e => return Err(format!("kernel boolean failed: {}", e.to_str())),
+    }
+    if res.volume() == 0.0 {
+        return Ok(None);
+    }
+    let mut out = from_kernel(&res);
+    if out.tris.is_empty() {
+        return Ok(None);
+    }
+    // the reference ends every `_boolean` with `_clean_coincident`, whose last
+    // step is `recalc_face_normals`. The kernel already emits an outward,
+    // consistently wound surface, so this is a no-op that states the contract.
+    out.recalc_normals();
+    Ok(Some(out))
+}
+
+/// The n-ary fold order, stated once so no caller invents another.
+///
+/// `batch_boolean` is forbidden by the integration contract — the crate's is a
+/// naive LEFT FOLD dressed as a batch, and the spike measured it 3.5× slower
+/// than the sequential form on disjoint operands. This IS the sequential left
+/// fold, written out, so the cost is visible and the association order is
+/// fixed: `((m₀ ∪ m₁) ∪ m₂) ∪ …`, the same order the reference's `_join`
+/// accumulates in.
+pub fn fold_union(parts: &[Mesh]) -> Result<Option<Mesh>, String> {
+    let mut acc: Option<Mesh> = None;
+    for p in parts {
+        acc = match acc {
+            None => Some(p.clone()),
+            Some(a) => boolean(&a, p, "union")?,
+        };
+    }
+    Ok(acc)
+}
+
+// --------------------------------------------------------------------------- //
+//  the planar leg                                                              //
+// --------------------------------------------------------------------------- //
+
+/// `(point, unit normal)` of a FLAT mesh — `None` when the mesh is not planar
+/// (`realize.py::_mesh_plane`). The vertices are already world coordinates, so
+/// this is the world plane the surface lies in.
+pub fn mesh_plane(m: &Mesh) -> Option<(Vec3, Vec3)> {
+    if m.tris.is_empty() {
+        return None;
+    }
+    let mut n = [0.0f64; 3];
+    for t in &m.tris {
+        let (a, b, c) = (
+            m.pos[t[0] as usize],
+            m.pos[t[1] as usize],
+            m.pos[t[2] as usize],
+        );
+        let fnrm = cross3(sub3(b, a), sub3(c, a));
+        let len = dot3(fnrm, fnrm).sqrt();
+        if len > 0.0 {
+            for k in 0..3 {
+                n[k] += fnrm[k] / len; // Blender's `polygon.normal` is UNIT
+            }
+        }
+    }
+    let len = dot3(n, n).sqrt();
+    if len < 1e-9 {
+        return None;
+    }
+    let n = [n[0] / len, n[1] / len, n[2] / len];
+    let p0 = m.pos[0];
+    if m.pos.iter().any(|v| dot3(sub3(*v, p0), n).abs() > 1e-4) {
+        return None; // not flat → a real 3-D solid
+    }
+    Some((p0, n))
+}
+
+/// Are every vertex of `m` within the reference's 1e-4 of the plane?
+fn on_plane(m: &Mesh, p0: Vec3, n: Vec3) -> bool {
+    m.pos.iter().all(|v| dot3(sub3(*v, p0), n).abs() <= 1e-4)
+}
+
+/// The 2-D set operation for two COPLANAR flat surfaces — the route the type
+/// system steers `disc ∖ disc : Surface{Planar}` to.
+///
+/// **The route taken, and why it is not the reference's.** `realize.py::
+/// _planar_boolean` gives both operands a hair of thickness, runs the 3-D
+/// EXACT solver in general position, bisects the result back at the plane and
+/// re-fills the section. That dance exists to work around a 3-D solver that
+/// cannot answer a coplanar question. This port does not need it: the kernel
+/// ships `CrossSection`, an EXACT 2-D polygon boolean (clipper2), so the port
+/// asks the 2-D question directly. The thickening, the bisect and the re-fill
+/// all disappear, and with them the 0.02 slab thickness — a magic number whose
+/// only job was to keep two faces off each other. The answer is the same SET:
+/// the reference's slabs straddle the plane symmetrically, so its bisected
+/// section IS the 2-D boolean of the two 2-D regions.
+///
+/// Returns `None` when the operands are not coplanar, which is the reference's
+/// signal to fall through to the 3-D boolean.
+pub fn planar_boolean(a: &Mesh, b: &Mesh, op: &str) -> Option<Result<Option<Mesh>, String>> {
+    let (p0, n) = mesh_plane(a)?;
+    if !on_plane(b, p0, n) {
+        return None; // not coplanar → the 3-D boolean is the correct route
+    }
+    Some(planar_boolean_in(a, b, op, p0, n))
+}
+
+/// An orthonormal `(u, v)` basis of the plane with normal `n`. The choice is
+/// deterministic and it does not matter which one it is: the 2-D boolean is
+/// basis-independent, and the result maps straight back to the same 3-D points.
+fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
+    let seed = if n[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let u = cross3(seed, n);
+    let len = dot3(u, u).sqrt();
+    let u = [u[0] / len, u[1] / len, u[2] / len];
+    (u, cross3(n, u))
+}
+
+fn planar_boolean_in(
+    a: &Mesh,
+    b: &Mesh,
+    op: &str,
+    p0: Vec3,
+    n: Vec3,
+) -> Result<Option<Mesh>, String> {
+    use manifold_rust::cross_section::CrossSection;
+    use manifold_rust::linalg::Vec2;
+
+    let (u, v) = plane_basis(n);
+    let to2d = |p: Vec3| {
+        let d = sub3(p, p0);
+        Vec2::new(quantize1(dot3(d, u)), quantize1(dot3(d, v)))
+    };
+    let contours = |m: &Mesh| -> Vec<Vec<Vec2>> {
+        crate::realize::boundary_loops_of(m)
+            .into_iter()
+            .map(|l| l.iter().map(|&i| to2d(m.pos[i])).collect())
+            .collect()
+    };
+    let (ca, cb) = (contours(a), contours(b));
+    if ca.is_empty() {
+        return Ok(None);
+    }
+    let sa = CrossSection::new(ca);
+    let sb = CrossSection::new(cb);
+    let res = match op {
+        "union" => sa.union(&sb),
+        "diff" => sa.difference(&sb),
+        "intersect" => sa.intersection(&sb),
+        other => return Err(format!("unknown boolean op '{other}'")),
+    };
+    let polys = res.to_polygons();
+    if polys.is_empty() {
+        return Ok(None);
+    }
+    // Ear-clip the region, holes and all, with the kernel's own triangulator —
+    // the same code the kernel uses to cap an extrusion.
+    let tris = manifold_rust::polygon::triangulate(&polys, 0.0, false);
+    let mut flat: Vec<Vec3> = Vec::new();
+    for c in &polys {
+        for q in c {
+            flat.push([
+                p0[0] + u[0] * q.x + v[0] * q.y,
+                p0[1] + u[1] * q.x + v[1] * q.y,
+                p0[2] + u[2] * q.x + v[2] * q.y,
+            ]);
+        }
+    }
+    let mut out = Mesh::new();
+    for p in &flat {
+        out.vert(*p);
+    }
+    for t in &tris {
+        let (i, j, k) = (t.x as usize, t.y as usize, t.z as usize);
+        if i < flat.len() && j < flat.len() && k < flat.len() {
+            out.tris.push([i as u32, j as u32, k as u32]);
+        }
+    }
+    if out.tris.is_empty() {
+        return Ok(None);
+    }
+    // the reference's re-fill runs `normal_update`; the section's normal is the
+    // plane's, so force the winding to agree with `n`.
+    let t0 = out.tris[0];
+    let f = cross3(
+        sub3(out.pos[t0[1] as usize], out.pos[t0[0] as usize]),
+        sub3(out.pos[t0[2] as usize], out.pos[t0[0] as usize]),
+    );
+    if dot3(f, n) < 0.0 {
+        out.flip();
+    }
+    Ok(Some(out))
+}
+
+// --------------------------------------------------------------------------- //
+//  convex cells — the `Fracture` dicer's pure-math half                        //
+// --------------------------------------------------------------------------- //
+
+/// A closed convex polytope: the box `[lo, hi]` clipped by each `(co, no)`
+/// half-space, keeping the −normal side of every plane
+/// (`realize.py::_convex_cell`).
+///
+/// The reference drives `bmesh.ops.bisect_plane` once per plane and caps the
+/// open sections at the end. This port clips the polytope's FACE LOOPS with
+/// Sutherland–Hodgman and caps the one new section per plane directly: a convex
+/// body's section against a plane is a single convex loop, so the cap is the cut
+/// points sorted by angle about their own centroid. No CSG kernel is involved —
+/// cell construction is pure math on both sides.
+pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> {
+    let mut faces: Vec<Vec<Vec3>> = vec![
+        vec![
+            [lo[0], lo[1], lo[2]],
+            [lo[0], hi[1], lo[2]],
+            [hi[0], hi[1], lo[2]],
+            [hi[0], lo[1], lo[2]],
+        ],
+        vec![
+            [lo[0], lo[1], hi[2]],
+            [hi[0], lo[1], hi[2]],
+            [hi[0], hi[1], hi[2]],
+            [lo[0], hi[1], hi[2]],
+        ],
+        vec![
+            [lo[0], lo[1], lo[2]],
+            [hi[0], lo[1], lo[2]],
+            [hi[0], lo[1], hi[2]],
+            [lo[0], lo[1], hi[2]],
+        ],
+        vec![
+            [hi[0], lo[1], lo[2]],
+            [hi[0], hi[1], lo[2]],
+            [hi[0], hi[1], hi[2]],
+            [hi[0], lo[1], hi[2]],
+        ],
+        vec![
+            [hi[0], hi[1], lo[2]],
+            [lo[0], hi[1], lo[2]],
+            [lo[0], hi[1], hi[2]],
+            [hi[0], hi[1], hi[2]],
+        ],
+        vec![
+            [lo[0], hi[1], lo[2]],
+            [lo[0], lo[1], lo[2]],
+            [lo[0], lo[1], hi[2]],
+            [lo[0], hi[1], hi[2]],
+        ],
+    ];
+    for &(co, no) in planes {
+        let d = |p: Vec3| dot3(sub3(p, co), no); // > 0 is the DISCARDED side
+        let mut kept: Vec<Vec<Vec3>> = Vec::with_capacity(faces.len() + 1);
+        let mut cut: Vec<Vec3> = Vec::new();
+        for f in &faces {
+            let mut poly: Vec<Vec3> = Vec::with_capacity(f.len() + 2);
+            for i in 0..f.len() {
+                let (p, q) = (f[i], f[(i + 1) % f.len()]);
+                let (dp, dq) = (d(p), d(q));
+                if dp <= 0.0 {
+                    poly.push(p);
+                }
+                if (dp < 0.0 && dq > 0.0) || (dp > 0.0 && dq < 0.0) {
+                    let s = dp / (dp - dq);
+                    let x = [
+                        p[0] + s * (q[0] - p[0]),
+                        p[1] + s * (q[1] - p[1]),
+                        p[2] + s * (q[2] - p[2]),
+                    ];
+                    poly.push(x);
+                    cut.push(x);
+                } else if dp == 0.0 {
+                    cut.push(p);
+                }
+            }
+            if poly.len() >= 3 {
+                kept.push(poly);
+            }
+        }
+        if kept.is_empty() {
+            return None; // the plane cut the whole cell away
+        }
+        if let Some(cap) = cap_loop(&cut, no) {
+            kept.push(cap);
+        }
+        faces = kept;
+    }
+    // The faces must SHARE their vertices, or the cell is a triangle soup with a
+    // boundary edge everywhere and the kernel gate refuses it. Interning is by
+    // exact position: a box corner is the same f64 triple in every face that
+    // holds it, and a cut point that two faces compute along the same edge in
+    // opposite directions differs only in the last bits, which [`weld`] fuses at
+    // the f32 boundary.
+    //
+    // Do NOT recalculate normals here. The clip preserves each face's outward
+    // winding and the cap is wound about `+no`, which is the outward side of the
+    // kept half; `Mesh::recalc_normals` on a soup treats every triangle as its
+    // own component and flips half of them.
+    let mut m = Mesh::new();
+    let mut seen: HashMap<[u64; 3], u32> = HashMap::new();
+    for f in &faces {
+        let l: Vec<u32> = f
+            .iter()
+            .map(|&p| {
+                *seen
+                    .entry([p[0].to_bits(), p[1].to_bits(), p[2].to_bits()])
+                    .or_insert_with(|| m.vert(p))
+            })
+            .collect();
+        m.face(&l);
+    }
+    if m.tris.is_empty() {
+        return None;
+    }
+    Some(m)
+}
+
+/// The cap face of one convex section: the distinct cut points, sorted by angle
+/// about their centroid in the cut plane, wound so the face normal is `+no`
+/// (the outward side of the clipped body).
+fn cap_loop(cut: &[Vec3], no: Vec3) -> Option<Vec<Vec3>> {
+    let mut pts: Vec<Vec3> = Vec::new();
+    for &p in cut {
+        if !pts
+            .iter()
+            .any(|q| crate::vecnorm::dist3(*q, p) < 1e-9)
+        {
+            pts.push(p);
+        }
+    }
+    if pts.len() < 3 {
+        return None;
+    }
+    let n = pts.len() as f64;
+    let c = [
+        pts.iter().map(|p| p[0]).sum::<f64>() / n,
+        pts.iter().map(|p| p[1]).sum::<f64>() / n,
+        pts.iter().map(|p| p[2]).sum::<f64>() / n,
+    ];
+    let (u, v) = plane_basis(no);
+    pts.sort_by(|a, b| {
+        let aa = libm::atan2(dot3(sub3(*a, c), v), dot3(sub3(*a, c), u));
+        let bb = libm::atan2(dot3(sub3(*b, c), v), dot3(sub3(*b, c), u));
+        aa.partial_cmp(&bb).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    Some(pts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::realize::bm_box;
+
+    #[test]
+    fn quantization_is_the_f32_grid() {
+        // 0.1 is not an f32; the quantized value is the f32 nearest it.
+        assert_eq!(quantize1(0.1), 0.1f32 as f64);
+        assert_ne!(quantize1(0.1), 0.1);
+        // an f32-representable value is a fixed point.
+        assert_eq!(quantize1(0.5), 0.5);
+    }
+
+    #[test]
+    fn forced_evaluation_is_eager() {
+        // Integration-contract item 2: the port needs the boolean RESOLVED at
+        // the call, not deferred into a re-associating CSG tree. `boolean`
+        // returns a mesh whose triangle count is already the RESULT's, which a
+        // lazy node could not report.
+        let a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let b = bm_box([0.5, 0.5, -1.0], [2.0, 2.0, 2.0]);
+        let m = boolean(&a, &b, "diff").unwrap().unwrap();
+        assert!(m.tris.len() > 12, "an L-solid needs more than a box's 12");
+        assert!((m.signed_volume() - 0.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn union_and_intersect_hold_their_volumes() {
+        let a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let b = bm_box([0.5, 0.0, 0.0], [1.5, 1.0, 1.0]);
+        let u = boolean(&a, &b, "union").unwrap().unwrap();
+        assert!((u.signed_volume() - 1.5).abs() < 1e-6, "{}", u.signed_volume());
+        let i = boolean(&a, &b, "intersect").unwrap().unwrap();
+        assert!((i.signed_volume() - 0.5).abs() < 1e-6, "{}", i.signed_volume());
+    }
+
+    #[test]
+    fn a_fully_cut_solid_reports_empty_through_volume() {
+        let a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let b = bm_box([-1.0, -1.0, -1.0], [2.0, 2.0, 2.0]);
+        assert!(boolean(&a, &b, "diff").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_zero_thickness_operand_is_refused_before_the_kernel() {
+        let flat = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 0.0]);
+        let solid = bm_box([0.0, 0.0, -1.0], [1.0, 1.0, 1.0]);
+        let e = boolean(&flat, &solid, "diff").unwrap_err();
+        assert!(e.contains("operand a"), "{e}");
+    }
+
+    #[test]
+    fn an_open_surface_is_refused_before_the_kernel() {
+        let mut open = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        open.tris.pop();
+        let solid = bm_box([0.0, 0.0, 0.0], [2.0, 2.0, 2.0]);
+        let e = boolean(&open, &solid, "diff").unwrap_err();
+        assert!(e.contains("not a closed oriented surface"), "{e}");
+    }
+
+    #[test]
+    fn a_tangent_pair_is_not_a_self_intersection() {
+        // the `fuel_depot` class: two solids that TOUCH on a face. The gate
+        // rejects a CROSSING, never a touch, so this operand goes through.
+        let mut m = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let b = bm_box([1.0, 0.0, 0.0], [2.0, 1.0, 1.0]);
+        m.extend(&b);
+        let w = weld(&m);
+        assert!(!self_intersects(&w));
+    }
+
+    #[test]
+    fn a_crossing_pair_is_a_self_intersection() {
+        let mut m = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let b = bm_box([0.5, 0.5, 0.5], [2.0, 2.0, 2.0]);
+        m.extend(&b);
+        let w = weld(&m);
+        assert!(self_intersects(&w));
+        let solid = bm_box([-5.0, -5.0, -5.0], [5.0, 5.0, 5.0]);
+        assert!(boolean(&m, &solid, "intersect")
+            .unwrap_err()
+            .contains("self-intersects"));
+    }
+
+    #[test]
+    fn the_planar_leg_is_a_two_dimensional_set_operation() {
+        use crate::realize::bm_quad;
+        let a = bm_quad(2.0, 2.0);
+        let mut b = bm_quad(2.0, 2.0);
+        for p in b.pos.iter_mut() {
+            p[0] += 1.0;
+        }
+        let m = planar_boolean(&a, &b, "intersect").unwrap().unwrap().unwrap();
+        // 1 × 2 overlap, still flat.
+        let area: f64 = m
+            .tris
+            .iter()
+            .map(|t| {
+                let (x, y, z) = (
+                    m.pos[t[0] as usize],
+                    m.pos[t[1] as usize],
+                    m.pos[t[2] as usize],
+                );
+                0.5 * dot3(cross3(sub3(y, x), sub3(z, x)), [0.0, 0.0, 1.0]).abs()
+            })
+            .sum();
+        assert!((area - 2.0).abs() < 1e-5, "overlap area {area}");
+        assert_eq!(m.signed_volume(), 0.0);
+    }
+
+    #[test]
+    fn a_non_coplanar_pair_falls_through_to_the_three_d_route() {
+        use crate::realize::bm_quad;
+        let a = bm_quad(2.0, 2.0);
+        let mut b = bm_quad(2.0, 2.0);
+        for p in b.pos.iter_mut() {
+            p[2] += 1.0;
+        }
+        assert!(planar_boolean(&a, &b, "union").is_none());
+    }
+
+    #[test]
+    fn a_convex_cell_is_the_clipped_box() {
+        // one plane through the middle, normal +X: the −X half survives.
+        let c = convex_cell(
+            [0.0, 0.0, 0.0],
+            [2.0, 1.0, 1.0],
+            &[([1.0, 0.0, 0.0], [1.0, 0.0, 0.0])],
+        )
+        .unwrap();
+        assert!((c.signed_volume() - 1.0).abs() < 1e-12, "{}", c.signed_volume());
+        // and it must be a legal boolean operand: closed, wound outward.
+        check_operand(&weld(&c), "cell").unwrap();
+    }
+
+    #[test]
+    fn a_voronoi_style_cell_is_a_legal_boolean_operand() {
+        // three oblique bisectors, the shape the fracture dicer actually builds.
+        let planes = [
+            ([0.3, 0.1, 0.0], [0.6, 0.8, 0.0]),
+            ([-0.2, 0.25, 0.1], [-0.5, 0.5, 0.6]),
+            ([0.0, -0.3, -0.2], [0.1, -0.9, -0.4]),
+        ];
+        let c = convex_cell([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0], &planes).unwrap();
+        check_operand(&weld(&c), "cell").unwrap();
+        assert!(c.signed_volume() > 0.0);
+    }
+
+    #[test]
+    fn a_cell_cut_entirely_away_is_none() {
+        assert!(convex_cell(
+            [0.0, 0.0, 0.0],
+            [1.0, 1.0, 1.0],
+            &[([-1.0, 0.0, 0.0], [1.0, 0.0, 0.0])]
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn the_union_fold_is_sequential_and_left_associated() {
+        let boxes: Vec<Mesh> = (0..3)
+            .map(|i| bm_box([i as f64 * 0.5, 0.0, 0.0], [i as f64 * 0.5 + 1.0, 1.0, 1.0]))
+            .collect();
+        let m = fold_union(&boxes).unwrap().unwrap();
+        assert!((m.signed_volume() - 2.0).abs() < 1e-6, "{}", m.signed_volume());
+    }
+}

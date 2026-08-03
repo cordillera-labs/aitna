@@ -818,6 +818,10 @@ fn profile_section(prof: Option<&Geo>) -> Result<Section, String> {
 
 /// Ordered vertex-index loops of a mesh's boundary — the edges used by exactly
 /// one triangle (`realize.py::_boundary_loops`).
+pub(crate) fn boundary_loops_of(m: &Mesh) -> Vec<Vec<usize>> {
+    boundary_loops(m)
+}
+
 fn boundary_loops(m: &Mesh) -> Vec<Vec<usize>> {
     use std::collections::HashMap;
     let mut count: HashMap<(usize, usize), i32> = HashMap::new();
@@ -1116,6 +1120,230 @@ fn bm_loft(a: Option<&Geo>, b: Option<&Geo>) -> Result<Mesh, String> {
 }
 
 // --------------------------------------------------------------------------- //
+//  fracture — dice a solid into fragments, then intersect each cell            //
+// --------------------------------------------------------------------------- //
+
+/// The world-space AABB of a realized mesh (`realize.py::_mesh_bbox`).
+fn mesh_bbox(m: &Mesh) -> Option<(Vec3, Vec3)> {
+    if m.pos.is_empty() {
+        return None;
+    }
+    let mut lo = m.pos[0];
+    let mut hi = m.pos[0];
+    for p in &m.pos {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    Some((lo, hi))
+}
+
+/// `n` deterministic 3-D seed points inside `[lo, hi]` (`realize.py::_seeds3d`).
+/// `voronoi` relaxes them by three Lloyd steps on an 8³ probe grid, so the
+/// shards come out evenly sized; `poisson` throws darts for blue noise; any
+/// other spelling keeps the plain hashed points.
+fn seeds3d(n: usize, seed: f64, dist: &str, lo: Vec3, hi: Vec3) -> Vec<Vec3> {
+    let dims = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
+    let pt = |i: usize, salt: f64| -> Vec3 {
+        [
+            lo[0] + crate::vocab::hash01(&[seed, i as f64, 0.0, salt]) * dims[0],
+            lo[1] + crate::vocab::hash01(&[seed, i as f64, 1.0, salt]) * dims[1],
+            lo[2] + crate::vocab::hash01(&[seed, i as f64, 2.0, salt]) * dims[2],
+        ]
+    };
+    let mut pts: Vec<Vec3> = (0..n).map(|i| pt(i, 0.0)).collect();
+    if dist == "poisson" {
+        let r = 0.55 * (dims[0] * dims[1] * dims[2] / (n.max(1) as f64)).cbrt();
+        let r2 = r * r;
+        let mut acc: Vec<Vec3> = Vec::new();
+        let mut tries = 0usize;
+        while acc.len() < n && tries < n * 40 {
+            let c = pt(tries, 7.0);
+            if acc.iter().all(|a| {
+                let d = sub(c, *a);
+                dot(d, d) > r2
+            }) {
+                acc.push(c);
+            }
+            tries += 1;
+        }
+        if !acc.is_empty() {
+            pts = acc;
+        }
+    } else if dist == "voronoi" {
+        let mut gp: Vec<Vec3> = Vec::with_capacity(512);
+        for i in 0..8 {
+            for j in 0..8 {
+                for k in 0..8 {
+                    gp.push([
+                        lo[0] + (i as f64 + 0.5) / 8.0 * dims[0],
+                        lo[1] + (j as f64 + 0.5) / 8.0 * dims[1],
+                        lo[2] + (k as f64 + 0.5) / 8.0 * dims[2],
+                    ]);
+                }
+            }
+        }
+        for _ in 0..3 {
+            let mut acc = vec![([0.0f64; 3], 0usize); pts.len()];
+            for q in &gp {
+                let mut bi = 0usize;
+                let mut bd = f64::INFINITY;
+                for (si, s) in pts.iter().enumerate() {
+                    let d = sub(*q, *s);
+                    let d = dot(d, d);
+                    if d < bd {
+                        bd = d;
+                        bi = si;
+                    }
+                }
+                for (k, qk) in q.iter().enumerate() {
+                    acc[bi].0[k] += qk;
+                }
+                acc[bi].1 += 1;
+            }
+            pts = acc
+                .iter()
+                .zip(pts.iter())
+                .map(|((s, c), p)| {
+                    if *c > 0 {
+                        [s[0] / *c as f64, s[1] / *c as f64, s[2] / *c as f64]
+                    } else {
+                        *p
+                    }
+                })
+                .collect();
+        }
+    }
+    pts
+}
+
+/// Split a solid into fragment solids, joined into one mesh
+/// (`realize.py::_fracture`). `dist:grid` dices the AABB into `nx×ny×nz`
+/// blocks; `voronoi` / `poisson` carve `count` organic shards, each the
+/// intersection of the solid with one convex Voronoi cell. `gap` is the kerf:
+/// an interior cut recedes by `gap/2` per side so the crack reads, and the
+/// outer surface — trimmed by the solid itself — stays untouched.
+fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
+    let Geo::Fracture {
+        dist,
+        count,
+        nx,
+        ny,
+        nz,
+        gap,
+        seed,
+        ..
+    } = g
+    else {
+        return Err("fracture: not a Fracture node".into());
+    };
+    if dist != "grid" {
+        // The reference's `_convex_cell` bisects the cell box once per Voronoi
+        // bisector and caps the open sections ONLY at the end, so from the
+        // second plane on it caps a loop that runs through several cut planes
+        // and is not planar. The cells it builds are therefore not the convex
+        // polytopes the code intends, and the goldens record the consequence:
+        // every `dist:voronoi` / `dist:poisson` part bakes OPEN (`closed` is
+        // False) and LOSES volume — `fracture_probe::tie_down` has kerf 0 and
+        // must tile its 0.072 block exactly, but the golden holds 0.0322.
+        // This port's cells do tile it (measured 0.0720000128, the f32 grid's
+        // value). The two answers are not the same answer, so the port refuses
+        // this one rather than ship a divergence. It lifts when the reference's
+        // `_convex_cell` caps each section as it cuts it and the goldens are
+        // re-baked.
+        return Err(format!(
+            "unsupported: Geo::Fracture{{dist:{dist}}} — the reference's convex \
+             cell builder caps its sections only once, after every cut, so its \
+             cells are not the intended polytopes"
+        ));
+    }
+    let Some((lo, hi)) = mesh_bbox(src) else {
+        return Ok(None);
+    };
+    let half = gap * 0.5;
+    let mut cells: Vec<Mesh> = Vec::new();
+    if dist == "grid" {
+        let (nx, ny, nz) = ((*nx).max(1) as usize, (*ny).max(1) as usize, (*nz).max(1) as usize);
+        let d = [
+            (hi[0] - lo[0]) / nx as f64,
+            (hi[1] - lo[1]) / ny as f64,
+            (hi[2] - lo[2]) / nz as f64,
+        ];
+        for i in 0..nx {
+            for j in 0..ny {
+                for k in 0..nz {
+                    let ijk = [i, j, k];
+                    let n = [nx, ny, nz];
+                    let mut c0 = [0.0f64; 3];
+                    let mut c1 = [0.0f64; 3];
+                    for a in 0..3 {
+                        c0[a] = lo[a]
+                            + ijk[a] as f64 * d[a]
+                            + if ijk[a] > 0 { half } else { -1e-3 };
+                        c1[a] = lo[a] + (ijk[a] + 1) as f64 * d[a]
+                            - if ijk[a] < n[a] - 1 { half } else { -1e-3 };
+                    }
+                    if (0..3).any(|a| c1[a] <= c0[a]) {
+                        continue;
+                    }
+                    cells.push(bm_box(c0, c1));
+                }
+            }
+        }
+    } else {
+        // organic shards: the Voronoi partition of `count` seeds, each cell the
+        // expanded AABB clipped by every perpendicular bisector, shifted toward
+        // the seed by gap/2 to open the crack.
+        let mrg: Vec<f64> = (0..3).map(|a| 0.05 * (hi[a] - lo[a]) + 1e-3).collect();
+        let elo = [lo[0] - mrg[0], lo[1] - mrg[1], lo[2] - mrg[2]];
+        let ehi = [hi[0] + mrg[0], hi[1] + mrg[1], hi[2] + mrg[2]];
+        let seeds = seeds3d((*count).max(1) as usize, *seed, dist, lo, hi);
+        for (si, s) in seeds.iter().enumerate() {
+            let mut planes: Vec<(Vec3, Vec3)> = Vec::new();
+            for (sj, o) in seeds.iter().enumerate() {
+                if sj == si {
+                    continue;
+                }
+                let d = sub(*o, *s);
+                let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                if l < 1e-9 {
+                    continue;
+                }
+                let no = [d[0] / l, d[1] / l, d[2] / l];
+                let mid = [
+                    (s[0] + o[0]) / 2.0,
+                    (s[1] + o[1]) / 2.0,
+                    (s[2] + o[2]) / 2.0,
+                ];
+                planes.push((
+                    [
+                        mid[0] - no[0] * half,
+                        mid[1] - no[1] * half,
+                        mid[2] - no[2] * half,
+                    ],
+                    no,
+                ));
+            }
+            if let Some(c) = crate::csg::convex_cell(elo, ehi, &planes) {
+                cells.push(c);
+            }
+        }
+    }
+    let mut out = Mesh::new();
+    let mut any = false;
+    for cell in &cells {
+        if let Some(frag) = crate::csg::boolean(src, cell, "intersect")? {
+            if !frag.tris.is_empty() {
+                out.extend(&frag);
+                any = true;
+            }
+        }
+    }
+    Ok(if any { Some(out) } else { None })
+}
+
+// --------------------------------------------------------------------------- //
 //  the dispatcher                                                              //
 // --------------------------------------------------------------------------- //
 
@@ -1243,6 +1471,50 @@ fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
+        // The CSG kernel's three arms. The reference's `Op` arm dispatches on
+        // TYPE: two coplanar planar surfaces take the 2-D route, anything else
+        // is a 3-D solid boolean. `crate::csg` holds both, and the whole
+        // integration contract with them.
+        Geo::Op { op, a, b } => {
+            let ma = match a.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            let mb = match b.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            // the reference returns whichever operand exists on its own.
+            let (ma, mb) = match (ma, mb) {
+                (Some(x), Some(y)) => (x, y),
+                (x, y) => return Ok(x.or(y)),
+            };
+            if let Some(r) = crate::csg::planar_boolean(&ma, &mb, op) {
+                return r;
+            }
+            // build-time coplanarity: if BOTH operands are flat surfaces in
+            // DIFFERENT planes, a 3-D boolean produces a non-planar result the
+            // type calls Planar. The reference raises; so does this.
+            if crate::csg::mesh_plane(&ma).is_some() && crate::csg::mesh_plane(&mb).is_some() {
+                return Err(format!(
+                    "'{op}' of non-coplanar planar surfaces — a planar 2-D boolean \
+                     needs both surfaces in ONE plane"
+                ));
+            }
+            crate::csg::boolean(&ma, &mb, op)
+        }
+
+        Geo::Fracture { child, .. } => {
+            let src = match child.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            match src {
+                Some(m) => fracture(&m, g),
+                None => Ok(None),
+            }
+        }
+
         // a bare path / edge value is PATH geometry — not renderable on its own.
         Geo::Path { .. } | Geo::Edges { .. } => Ok(None),
 
@@ -1359,6 +1631,7 @@ pub fn rest_part_worlds(
 #[cfg(test)]
 mod tests {
     use super::*;
+
 
     fn closed_and_positive(m: &Mesh, want: f64, tol: f64) {
         let v = m.signed_volume();
@@ -1484,6 +1757,29 @@ mod tests {
         // no cap.
         assert_eq!(m.tris.len(), 6, "band should be 3 quads, no caps");
         assert_eq!(m.pos.len(), 6);
+    }
+
+    /// The fracture seeds are pinned against the REFERENCE's own `_seeds3d`,
+    /// computed on `fracture_probe`'s block AABB. The corpus cannot pin them
+    /// today, because `Geo::Fracture{dist:voronoi}` is refused (see `fracture`),
+    /// so this test is the only gate on the Lloyd relaxation and the dart throw.
+    #[test]
+    fn fracture_seeds_match_the_reference() {
+        let (lo, hi) = ([-0.3, -0.2, -0.15], [0.3, 0.2, 0.15]);
+        let v = seeds3d(9, 6.0, "voronoi", lo, hi);
+        assert_eq!(v.len(), 9);
+        let want0 = [0.211824324324, 0.104054054054, -0.013682432432];
+        let want8 = [-0.047916666667, 0.144444444444, 0.034375];
+        for k in 0..3 {
+            assert!((v[0][k] - want0[k]).abs() < 5e-12, "voronoi seed 0: {:?}", v[0]);
+            assert!((v[8][k] - want8[k]).abs() < 5e-12, "voronoi seed 8: {:?}", v[8]);
+        }
+        let p = seeds3d(6, 0.0, "poisson", lo, hi);
+        assert_eq!(p.len(), 6);
+        let want = [0.294795539137, 0.042454309016, -0.057221747702];
+        for k in 0..3 {
+            assert!((p[0][k] - want[k]).abs() < 5e-12, "poisson seed 0: {:?}", p[0]);
+        }
     }
 
     #[test]
