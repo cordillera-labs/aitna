@@ -239,6 +239,14 @@ ZF_SUPPRESSED = """t = shape {
 # --- seam (B-SEAM, intensive): a small block hand-moved to hover a tiny gap above a
 # plate's top face, no attach — the "should have attached" footgun. Plate top at
 # z=0.05; block half-height 0.1, centre 0.16 → bottom 0.06 → a 0.01 gap.
+# B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): a `by:`-seated pad on a swept
+# ribbon — an UNTIERED host (chart.py mints no `seat=` at all), so the depth
+# law declines and names the generic reason.
+SEAT_APPROX_UNTIERED = """t = shape {
+  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))
+  let ribbon: Surface = sweep(segment((-0.1,0,0),(0.1,0,0))) along (arc((0,0,0), radius:0.6, a0:0, a1:3.0))
+  attach pad to:ribbon at:(0.3, 0.5) by:(planar(normal:(0,0,-1)) on pad)
+}"""
 SEAM_GAP = """t = shape {
   part plate = cube (1.0, 1.0, 0.1)
   part block = cube (0.3, 0.3, 0.2) |> move (0, 0, 0.16)
@@ -5214,6 +5222,47 @@ def main():
     }""", lambda vs: (
         all(p[2] > 0.1 for p in vs if _m.hypot(p[0], p[1]) > 0.4),
         "some bolt vertices sit below the cap"))
+
+    check("seat-approx fires on an untiered (swept-ribbon) host", SEAT_APPROX_UNTIERED,
+          "standard", present=["B-SEAT-APPROX"])
+    try:
+        Rnd.clear_scene()
+        nodes = parse(SEAT_APPROX_UNTIERED)
+        Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+        sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
+        objs, _ = Rnd.build(nodes, {})
+        advs = Rnd.geo_review(sd, SEAT_APPROX_UNTIERED, objs, "standard")
+        seat_advs = [a for a in advs if a["code"] == "B-SEAT-APPROX"]
+        if len(seat_advs) == 1 and seat_advs[0]["parts"] == ["pad"] \
+                and "no analytic inset" in seat_advs[0]["msg"]:
+            PASS.append("seat-approx: names the DECLINED part and its reason")
+        else:
+            FAIL.append(f"seat-approx: names the DECLINED part and its reason "
+                        f"— got {seat_advs}")
+    except Exception as exc:
+        FAIL.append(f"seat-approx: names the DECLINED part and its reason "
+                    f"— raised {type(exc).__name__}: {exc}")
+
+    # a correctly-seated asset (a real cylinder-wall inset) emits NO advisory —
+    # `gauge_pod` (the corpus dial-housing mount) is the DECISIONS.md worked example.
+    try:
+        gp_path = os.path.join(HERE, "..", "eval", "programs", "gauge_pod.aitna")
+        gp_src = open(gp_path).read()
+        Rnd.clear_scene()
+        gp_nodes = parse(gp_src)
+        Rnd.PROGRAM, Rnd.BASE_DIR, Rnd.MAIN_SHAPE = gp_nodes, os.path.dirname(gp_path), "gauge_pod"
+        gp_sd = Rnd.main_shape(gp_nodes)
+        gp_objs, _ = Rnd.build(gp_nodes, {})
+        gp_advs = Rnd.geo_review(gp_sd, gp_src, gp_objs, "standard")
+        gp_codes = {a["code"] for a in gp_advs}
+        if "B-SEAT-APPROX" not in gp_codes:
+            PASS.append("seat-approx: silent on gauge_pod's real cylinder-wall inset")
+        else:
+            FAIL.append("seat-approx: silent on gauge_pod's real cylinder-wall inset "
+                        f"— got {[a for a in gp_advs if a['code'] == 'B-SEAT-APPROX']}")
+    except Exception as exc:
+        FAIL.append("seat-approx: silent on gauge_pod's real cylinder-wall inset "
+                    f"— raised {type(exc).__name__}: {exc}")
 
     for f in FAIL:
         print("  FAIL", f)

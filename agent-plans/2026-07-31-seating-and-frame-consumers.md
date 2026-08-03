@@ -5,8 +5,12 @@
 RATIFIED and filed in `DECISIONS.md` (2026-08-01), as are §A0.1–§A0.5 and
 §A0.8–§A0.12. **Every §G step, 0 through 8, is now implemented in both front
 ends** — step 8 (the depth law's tier 2) was the LAST build-order item and
-landed 2026-08-02. What remains LIVE is §F.1 (no `B-SEAT-APPROX` lint: the law
-still declines SILENTLY). Step 8's constants question is CLOSED (2026-08-02,
+landed 2026-08-02. §F.1 is CLOSED (ratified 2026-08-02): the law declines WITH
+a `B-SEAT-APPROX` advisory naming the cause — see DECISIONS, "§F.1 closed",
+and the TODO entry on shrinking its fire set with new analytic inset branches.
+Nothing in this plan remains LIVE except the step-8 rider on the swept-tube
+descriptor, now tracked in that TODO entry. Step 8's constants question is
+CLOSED (2026-08-02,
 same day): the pre-ratification probe broke `K = 16` — no fixed sub-bracket
 count survives a steep meridian — and exact derivative-chain root isolation
 replaced it (DECISIONS.md, "Tier-2 smooth-piece roots"; RESEARCH.md, "NO fixed

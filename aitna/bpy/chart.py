@@ -103,7 +103,7 @@ class Chart:
     def __init__(self, sample, E_u, E_v, *, charted=True, reason="",
                  metric=True, metric_reason="", simply=True, contains=None,
                  domain_u=DOMAIN_BOUNDED, domain_v=DOMAIN_BOUNDED,
-                 flat=False, seat=None):
+                 flat=False, seat=None, seat_reason=""):
         self._sample = sample
         self.E_u = E_u
         self.E_v = E_v
@@ -115,6 +115,12 @@ class Chart:
         # `seat` — the tier-1 analytic host descriptor, or None. See the module
         # header constants.
         self.seat = seat
+        # `seat_reason` — WHY `seat` is None, when the decline is nameable at
+        # mint time (a `revolve` that fails the axial-plane gate). Empty when
+        # the host kind never attempts a seat descriptor at all — the B-SEAT-
+        # APPROX lint (evaluator.py `_seat_inset`) falls back to a generic
+        # reason there (DECISIONS.md, "§F.1 closed").
+        self.seat_reason = seat_reason
         self.charted = charted
         self.reason = reason            # why ¬charted (for the E-CAP hint)
         self.metric = metric
@@ -175,7 +181,8 @@ class Chart:
                      metric_reason=self.metric_reason, simply=self.simply,
                      contains=self._contains,
                      domain_u=self.domain_u, domain_v=self.domain_v,
-                     flat=self.flat, seat=seat_scaled(self.seat, s))
+                     flat=self.flat, seat=seat_scaled(self.seat, s),
+                     seat_reason=self.seat_reason)
 
 
 def seat_scaled(seat, s):
@@ -257,7 +264,7 @@ def seat_g(seat, v, x, y):
     return None
 
 
-def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv):
+def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv, report=None):
     """§D.1's `inset = max(0, max over p ∈ ∂F of g(p))`, evaluated at the four
     corners of the seating rectangle `F` (opsem §5, seat inset — `g` is convex
     on a tier-1 host, so a rectangle's max sits on a corner).
@@ -270,10 +277,16 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv):
 
     A TIER-2 `revolve` host (opsem §5.4) solves the contact, the window and the
     convex-monotone gate ONCE, then reads the same four corners through the same
-    loop — so tier 1 keeps its bytes and the corner rule is single-sourced."""
+    loop — so tier 1 keeps its bytes and the corner rule is single-sourced.
+
+    `report` — an optional list. When a DECLINE drops the inset to 0 (tier 2's
+    window/gate, or W2), this appends one sentence naming why (B-SEAT-APPROX,
+    DECISIONS.md "§F.1 closed"). A legitimate zero inset (a `plane` host, or a
+    rectangle that sits flush) never appends — `report` names only a DECLINE,
+    never a computed value. Passing `report` never changes the returned float."""
     ctx = None
     if seat[0] == "revolve":
-        ctx = _revolve_ctx(seat, v, w_u + w_v)
+        ctx = _revolve_ctx(seat, v, w_u + w_v, report=report)
         if ctx is None:
             return 0.0
     best = None
@@ -288,7 +301,12 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv):
                 continue
             if best is None or g > best:
                 best = g
-    if best is None or not (best > 0.0):
+    if best is None:
+        if report is not None:
+            report.append("every corner of the seating face overhangs the "
+                          "host (W2)")
+        return 0.0
+    if not (best > 0.0):
         return 0.0
     return best
 
@@ -303,16 +321,21 @@ def seat_inset(seat, v, w_u, w_v, e_uu, e_vu, e_uv, e_vv):
 # piece KIND survives it. Off that plane a Line maps to a hyperbola and no kind
 # holds one.
 
-def _revolve_ctx(seat, v, W):
+def _revolve_ctx(seat, v, W, report=None):
     """The per-seat tier-2 context: the contact, the ray, and the gated
     candidate list — or None when the seat declines to §E.
 
     `W = w_u + w_v` bounds the corner's meridian offset for EVERY roll of the
-    seat, so the window it cuts cannot lose a corner's hit."""
+    seat, so the window it cuts cannot lose a corner's hit.
+
+    `report` — see `seat_inset`: an optional list a decline appends its reason
+    to (B-SEAT-APPROX)."""
     pieces, sigma, v0, v1 = seat[1], seat[2], seat[3], seat[4]
     lens = [_curve.piece_length(p) for p in pieces]
     L = sum(lens)
     if not (L > 0.0):
+        if report is not None:
+            report.append("the seat window is empty")
         return None
     f = v0 + v * (v1 - v0)
     f = 0.0 if f < 0.0 else (1.0 if f > 1.0 else f)
@@ -340,7 +363,14 @@ def _revolve_ctx(seat, v, W):
             if b > a:
                 cands.append((i, pieces[i], a, b))
         base += li
-    if not cands or not _revolve_gate(cands):
+    if not cands:
+        if report is not None:
+            report.append("the seat window is empty")
+        return None
+    if not _revolve_gate(cands):
+        if report is not None:
+            report.append("the seat window fails the convex-monotone gate — "
+                          "a kink or inflection sits under the seating face")
         return None
     return (sigma, i_c, t_c, P[0], P[2], t_r, t_z, dX, dZ, cands)
 
@@ -1399,8 +1429,15 @@ def _seat_piece_coeffs(pc):
     raise TypeError(f"unknown piece kind {type(pc).__name__}")
 
 
+_REVOLVE_SEAT_DECLINE = ("the profile is off the +x axial half-plane, or "
+                          "crosses the axis")
+
+
 def _revolve_seat(ev, prof, sigma):
-    """The tier-2 host descriptor of a `revolve` profile (opsem §5.4), or None.
+    """The tier-2 host descriptor of a `revolve` profile (opsem §5.4): a pair
+    `(seat, reason)` — `seat` is None and `reason` names the decline
+    (B-SEAT-APPROX, DECISIONS.md "§F.1 closed") when this profile does not
+    mint one.
 
     THE AXIAL-PLANE GATE. `Φ(x, y, z) = (hypot(x, y), z)` maps any profile to a
     meridian, but it is not kind-preserving: a Line off the axial plane maps to
@@ -1414,17 +1451,17 @@ def _revolve_seat(ev, prof, sigma):
     that rotation is exact, so tier 2 declines it — silently, to §E."""
     rd = _curve.exact_read(ev._geo_path_pieces(prof))
     if rd is None:
-        return None
+        return None, _REVOLVE_SEAT_DECLINE
     pieces = _curve.transform_pieces(rd[0], rd[1])
     if not pieces:
-        return None
+        return None, _REVOLVE_SEAT_DECLINE
     for pc in pieces:
         for c in _seat_piece_coeffs(pc):
             if c[1] != 0.0:
-                return None
+                return None, _REVOLVE_SEAT_DECLINE
         if _curve.piece_linear_range(pc, (1.0, 0.0, 0.0))[0] < 0.0:
-            return None
-    return ("revolve", pieces, sigma, 0.0, 1.0)
+            return None, _REVOLVE_SEAT_DECLINE
+    return ("revolve", pieces, sigma, 0.0, 1.0), ""
 
 
 def _profile_width(prof):
@@ -1709,11 +1746,12 @@ def _revolve_shell(ev, rev, facing="outward"):
     # the axis) → a torus, doubly periodic.
     du = DOMAIN_PERIODIC if abs(ang - TAU) < 1e-6 else DOMAIN_BOUNDED
     dv = DOMAIN_PERIODIC if _closed_loop(mer) else DOMAIN_BOUNDED
+    seat, seat_reason = _revolve_seat(ev, rev.profile, flip)
     return Chart(smp, ang * (rmin + rmax) / 2, E_v,
                  metric=straight, domain_u=du, domain_v=dv,
                  metric_reason="a curved/slanted meridian develops non-rectangularly "
                                "— use `spread`",
-                 seat=_revolve_seat(ev, rev.profile, flip))
+                 seat=seat, seat_reason=seat_reason)
 
 
 def _meridian_pts(ev, prof):
@@ -1873,7 +1911,7 @@ def _subrange(parent, sub):
                  simply=True,
                  domain_u=_restrict(parent.domain_u, u0, u1),
                  domain_v=_restrict(parent.domain_v, v0, v1),
-                 flat=parent.flat, seat=seat)
+                 flat=parent.flat, seat=seat, seat_reason=parent.seat_reason)
 
 
 def _side(parent, side):
@@ -1887,6 +1925,7 @@ def _side(parent, side):
     # consumer falls back to origin-at-frame (§E).
     back_seat = parent.seat if (parent.seat is not None
                                 and parent.seat[0] == "plane") else None
+    back_seat_reason = parent.seat_reason if back_seat is None else ""
     # .back: flip one tangent so n̂ stays outward (the layout mirrors in u)
 
     def smp(u, v):
@@ -1895,4 +1934,4 @@ def _side(parent, side):
     return Chart(smp, parent.E_u, parent.E_v, metric=parent.metric,
                  metric_reason=parent.metric_reason, simply=parent.simply,
                  domain_u=parent.domain_u, domain_v=parent.domain_v,
-                 flat=parent.flat, seat=back_seat)
+                 flat=parent.flat, seat=back_seat, seat_reason=back_seat_reason)

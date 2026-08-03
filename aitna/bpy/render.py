@@ -2059,6 +2059,19 @@ def _logical_relations(sd):
     return related, artic, {p: find(p) for p in parent}
 
 
+def seat_approx_advisories():
+    """B-SEAT-APPROX — an `attach`/seating `joint` named a flat seating face, but
+    the depth law (opsem §5, seat inset) declined to compute its inset
+    (DECISIONS.md "§F.1 closed"). The part still seats — flush at its frame,
+    origin-at-frame (§E) — this only says the DEPTH is not analytic yet.
+    Reads `E.EVAL_SEAT_DECLINES`, the side channel `eval_assembly` fills the
+    same way it fills `E.EVAL_FINISHES` (evaluator.py)."""
+    return [{"code": "B-SEAT-APPROX", "parts": [d["part"]],
+             "msg": (f"'{d['part']}' seat depth not computed — {d['reason']}; "
+                     f"the part seats flush at its frame (origin-at-frame)")}
+            for d in E.EVAL_SEAT_DECLINES]
+
+
 def relation_advisories(sd, objs, intensive=False, analysis=None):
     """Where the LOGICAL graph (attach + joint) and the GEOMETRIC graph (parts that
     touch) disagree — the "are your parts staffed sensibly?" signal.
@@ -2298,6 +2311,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     keep(R.carry_advisories(objs, joints))
     keep(R.seat_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # all tiers
+    keep(seat_approx_advisories())                     # all tiers — B-SEAT-APPROX
     keep(relation_advisories(sd, objs, intensive=(tier >= 2),  # B-FLOAT (+B-LOOSE)
                              analysis=analysis))
     if tier >= 2:

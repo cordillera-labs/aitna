@@ -1210,18 +1210,32 @@ class Env:
         return self._seat_inset(face, ch, coords[idx][0], coords[idx][1],
                                 (m[1], m[5], m[9]), (m[0], m[4], m[8]))
 
-    def _seat_inset(self, face, ch, u, v, up, right, scale=1.0):
+    def _seat_inset(self, face, ch, u, v, up, right, scale=1.0, report=None):
         """§D.1's `inset` for one seat: 0 unless the port names a FLAT face AND
         the host is a tier-1 analytic primitive (`chart.Chart.seat`). Every
-        other host falls back to origin-at-frame (§E), silently and by design
-        (§D.4 — an inset the IR cannot reproduce is worse than none)."""
-        if face is None or not face[3] or ch is None or ch.seat is None:
+        other host falls back to origin-at-frame (§E) — no longer silently:
+        `report`, when a list, receives the one sentence naming WHY (B-SEAT-
+        APPROX, DECISIONS.md "§F.1 closed").
+
+        No record when `face` or `ch` is None — a bare frame attach (no
+        seating-face port, or no host chart at all) never asked the depth law
+        for depth, so there is nothing to decline."""
+        if face is None or ch is None:
+            return 0.0
+        if not face[3]:
+            if report is not None:
+                report.append("the port face is not flat")
+            return 0.0
+        if ch.seat is None:
+            if report is not None:
+                report.append(ch.seat_reason or
+                              "the host kind has no analytic inset yet")
             return 0.0
         _o, _n, tu, tv = ch.sample(u, v)
         return _chart.seat_inset(
             ch.seat, v, face[1] * scale, face[2] * scale,
             self._dot3(right, tu), self._dot3(up, tu),
-            self._dot3(right, tv), self._dot3(up, tv))
+            self._dot3(right, tv), self._dot3(up, tv), report=report)
 
     @staticmethod
     def _seat_push(mat, normal, d):
@@ -1306,7 +1320,8 @@ class Env:
             f"`anchor {port} = …` in its shape, or use an inline selector "
             f"(`by:(planar on <part> … @ center)`)")
 
-    def _attach_mat(self, st: A.AttachStmt, subject=None, source_override=None):
+    def _attach_mat(self, st: A.AttachStmt, subject=None, source_override=None,
+                    seat_report=None):
         if source_override is not None:
             raw = source_override
         elif st.by is not None and isinstance(st.by, A.Name):
@@ -1329,7 +1344,7 @@ class Env:
         ctx = {}
         tgt = self._attach_target_frame(st, ctx=ctx)
         d = self._seat_inset(face, ctx.get("chart"), ctx.get("u"), ctx.get("v"),
-                             tgt[3], tgt[4])
+                             tgt[3], tgt[4], report=seat_report)
         return self._seat_push(self._frame_mat(tgt) @ self._frame_inv(src),
                                tgt[2], d)
 
@@ -3998,6 +4013,10 @@ EVAL_SKIPS: List[Tuple[str, str, str]] = []
 # (a side channel so the 3-tuple return + its 9 call sites stay untouched). build()
 # reads it immediately after its eval_assembly call (see render.build).
 EVAL_FINISHES: List["G.Finish"] = []
+# B-SEAT-APPROX rows (`{"part", "reason"}`) harvested the SAME way, at the SAME
+# site, as EVAL_FINISHES — never stamped from a nested re-evaluation (RESEARCH:
+# EVAL_FINISHES nested-clobber applies here identically).
+EVAL_SEAT_DECLINES: List[dict] = []
 
 
 def _resolve_part_relations(sd: A.ShapeDef):
@@ -4044,6 +4063,14 @@ class _AssemblyGraph:
     assembly_finishes: List["G.Finish"] = field(default_factory=list)
     assembly_instances: List[_AssemblyInstance] = field(default_factory=list)
     assembly_edges: List[_AssemblyEdge] = field(default_factory=list)
+    # B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): one {"part", "reason"} row per
+    # `attach`/seating-joint whose seat depth the law DECLINED to compute — the
+    # part still seats (origin-at-frame, §E), but the lint names why the inset
+    # is 0 rather than a computed depth. Filled at the SAME sites that build
+    # `local_attach_mats` (top-level `attach` and seating `joint` statements);
+    # never touched by a nested re-evaluation (RESEARCH.md, the EVAL_FINISHES
+    # nested-clobber landmine — this list rides the SAME graph object).
+    seat_declines: List[dict] = field(default_factory=list)
 
 
 def _export_graph_name(name: Optional[str]) -> Optional[str]:
@@ -5081,7 +5108,11 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
                 print(f"  ! attach '{name}' (distribute) skipped: {type(e).__name__}: {e}")
             continue
         try:
-            local_attach_mats[name] = env._attach_mat(st, subject=subj)
+            seat_report: list = []
+            local_attach_mats[name] = env._attach_mat(st, subject=subj,
+                                                       seat_report=seat_report)
+            for reason in seat_report:
+                graph.seat_declines.append({"part": name, "reason": reason})
         except Exception as e:
             if strict:
                 raise
@@ -5130,7 +5161,11 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
                     f"joint '{st.name}': '{name}' already carries a seat — a "
                     f"part is seated exactly once (one attach OR one seating "
                     f"joint)")
-            local_attach_mats[name] = env._attach_mat(st, subject=subj)
+            seat_report: list = []
+            local_attach_mats[name] = env._attach_mat(st, subject=subj,
+                                                       seat_report=seat_report)
+            for reason in seat_report:
+                graph.seat_declines.append({"part": name, "reason": reason})
             if st.by is None:
                 # the bare rung takes the SAME host edge in the parenting graph
                 # as an attach would, so its seat rides the host's final
@@ -5700,6 +5735,7 @@ def eval_assembly(sd: A.ShapeDef, params: Dict[str, float],
     resolve via _direct_rig over its declared parts."""
     graph = _full_assembly_graph(sd, params, program, base_dir, strict=strict)
     EVAL_FINISHES[:] = graph.assembly_finishes
+    EVAL_SEAT_DECLINES[:] = graph.seat_declines
     return graph.assembly_parts, graph.assembly_joints, graph.assembly_part_owner
 
 

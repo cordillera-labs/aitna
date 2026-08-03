@@ -6042,14 +6042,16 @@ def test_seat_inset_tier2():
         return _C._revolve_seat(_Stub((pieces, G.Mat4())), None, 1.0)
 
     ok("tier 2 gate: a meridian in the +x half of the xz plane MINTS",
-       mint(LINE) == FRUSTUM)
+       mint(LINE) == (FRUSTUM, ""))
     ok("tier 2 gate: a profile off the xz plane declines — Φ would bend a Line "
        "into a hyperbola",
-       mint([G.Line((0.5, 0.001, 0.0), (0.34, 0.001, 0.9))]) is None)
+       mint([G.Line((0.5, 0.001, 0.0), (0.34, 0.001, 0.9))])[0] is None)
     ok("tier 2 gate: a profile that crosses the axis declines — Φ folds it",
-       mint([G.Line((-0.1, 0.0, 0.0), (0.4, 0.0, 0.9))]) is None)
+       mint([G.Line((-0.1, 0.0, 0.0), (0.4, 0.0, 0.9))])[0] is None)
     ok("tier 2 gate: the test is EXACT — a coefficient y of -0.0 still passes",
-       mint([G.Line((0.5, -0.0, 0.0), (0.34, -0.0, 0.9))]) is not None)
+       mint([G.Line((0.5, -0.0, 0.0), (0.34, -0.0, 0.9))])[0] is not None)
+    ok("tier 2 gate: a declined mint names the B-SEAT-APPROX reason",
+       mint([G.Line((0.5, 0.001, 0.0), (0.34, 0.001, 0.9))])[1] == _C._REVOLVE_SEAT_DECLINE)
 
     # ---- end to end: the corpus fixture -----------------------------------
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -6059,8 +6061,8 @@ def test_seat_inset_tier2():
     seen = []
     real = _C.seat_inset
 
-    def record(*args):
-        d = real(*args)
+    def record(*args, **kwargs):
+        d = real(*args, **kwargs)
         seen.append((args[0][0], args[1], d))
         return d
 
@@ -6082,6 +6084,72 @@ def test_seat_inset_tier2():
     # frustum row against the tier-1 cone.
     ok("tier 2 fixture: the three insets are the pinned ones",
        got == [0.0, 0.0030421754584573045, 0.007405236322069438], repr(got))
+
+
+def test_seat_approx_lint():
+    """B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): the depth law still falls
+    back to origin-at-frame (§E) on a decline, but now NAMES why — a
+    `{"part", "reason"}` row on `graph.seat_declines` (evaluator.py), the SAME
+    graph object that carries `assembly_finishes` (RESEARCH.md, the
+    EVAL_FINISHES nested-clobber landmine)."""
+    def declines(src):
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        graph = E._full_assembly_graph(sd, {}, program=nodes, strict=True)
+        return graph.seat_declines
+
+    # (a) a `by:`-seated part on a swept/untiered host (an open-profile ribbon —
+    # no `seat=` at mint, chart.py never even attempts a tier-2 descriptor).
+    got = declines(
+        "seat_a = shape {\n"
+        "  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))\n"
+        "  let ribbon: Surface = sweep(segment((-0.1,0,0),(0.1,0,0))) "
+        "along (arc((0,0,0), radius:0.6, a0:0, a1:3.0))\n"
+        "  attach pad to:ribbon at:(0.3, 0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
+        "}")
+    ok("B-SEAT-APPROX: an untiered host names the generic decline",
+       len(got) == 1 and got[0]["part"] == "pad"
+       and got[0]["reason"] == "the host kind has no analytic inset yet", repr(got))
+
+    # (b) a seat whose window fails the convex-monotone gate (opsem §5.4) — the
+    # KINK meridian pinned in test_seat_inset_tier2, at the SAME window (w_u=0.4,
+    # w_v=0.6 from the pad's own half-extents) that seat known to decline.
+    got = declines(
+        "seat_b = shape {\n"
+        "  let kink: Path = polyline([(0.5,0,0.0),(0.4,0,0.5),(0.36,0,1.0),"
+        "(0.2,0,1.5)])\n"
+        "  let vase: Surface = kink |> revolve(tau)\n"
+        "  part wall = vase |> thicken(0.02)\n"
+        "  part pad = box((-0.4,-0.6,-0.005),(0.4,0.6,0.005))\n"
+        "  attach pad to:vase at:(0.0, 0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
+        "}")
+    ok("B-SEAT-APPROX: a gate-failing revolve window names the gate reason",
+       len(got) == 1 and got[0]["part"] == "pad"
+       and "convex-monotone gate" in got[0]["reason"], repr(got))
+
+    # (c) a bare frame attach (no `by:` — no seating face named at all) records
+    # NOTHING: the depth law was never asked for depth.
+    got = declines(
+        "seat_c = shape {\n"
+        "  part drum = cyl(radius:0.2, height:0.5)\n"
+        "  surface wall = cylindrical(axis:(0,0,1)) on drum\n"
+        "  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))\n"
+        "  attach pad to:wall at:(0.3,0.5)\n"
+        "}")
+    ok("B-SEAT-APPROX: a bare frame attach (no seating face) records nothing",
+       got == [], repr(got))
+
+    # (d) a cylinder-host seat that computes a REAL inset records NOTHING — a
+    # computed depth is not a decline.
+    got = declines(
+        "seat_d = shape {\n"
+        "  part drum = cyl(radius:0.2, height:0.5)\n"
+        "  surface wall = cylindrical(axis:(0,0,1)) on drum\n"
+        "  part pad = box((-0.02,-0.02,-0.005),(0.02,0.02,0.005))\n"
+        "  attach pad to:wall at:(0.25,0.5) by:(planar(normal:(0,0,-1)) on pad)\n"
+        "}")
+    ok("B-SEAT-APPROX: a cylinder-host computed inset records nothing",
+       got == [], repr(got))
 
 
 def test_surface_port_across_instance():
@@ -6204,6 +6272,7 @@ def main():
     test_stamp_by_port()
     test_seat_inset()
     test_seat_inset_tier2()
+    test_seat_approx_lint()
     test_surface_port_across_instance()
     test_region_port_transport_across_instance()
     test_relief_fp_relation()

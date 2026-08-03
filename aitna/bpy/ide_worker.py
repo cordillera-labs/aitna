@@ -109,7 +109,8 @@ def run_job(job):
     EX.export(out, sd.name, anim=False)
     # Full build-time diagnostics for the editor (IDE backlog §20, private — not
     # tracked in this repo): the standard-tier
-    # geo_review B-* set — B-EMPTY / B-FINISH-EMPTY / B-CARRY / B-ZFIGHT / B-FLOAT — PLUS
+    # geo_review B-* set — B-EMPTY / B-FINISH-EMPTY / B-CARRY / B-ZFIGHT / B-FLOAT /
+    # B-SEAT-APPROX — PLUS
     # this build's EVAL_SKIPS (parts silently dropped at eval, e.g. `attach` onto an
     # un-chartable face → a whole part vanishes while the static check stays green). One
     # contact pass feeds geo_review's relation advisory AND the piece-count stat.
