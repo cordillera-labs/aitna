@@ -220,10 +220,10 @@ def test_completeness():
 _REORDER_A = """
 gizmo = shape {
   param spin: angle in 0..tau = 0
-  part base = cube (0.2, 0.2, 0.05) |> move (0, 0, 0.025)
-  part rotor = cyl radius:0.04 height:0.08 |> move (0, 0, 0.05)
-  part beacon = sphere 0.03 |> move (0.08, 0, 0.05)
-  anchor mast = axis (segment (0, 0, 0.05) (0, 0, 0.13))
+  part base = cube((0.2, 0.2, 0.05)) |> move((0, 0, 0.025))
+  part rotor = cyl(radius: 0.04, height: 0.08) |> move((0, 0, 0.05))
+  part beacon = sphere(0.03) |> move((0.08, 0, 0.05))
+  anchor mast = axis(segment((0, 0, 0.05), (0, 0, 0.13)))
   joint whirl = hinge rotor to:mast -> a = spin
   joint blink = hinge beacon to:mast -> b = spin * 2
 }
@@ -232,10 +232,10 @@ gizmo = shape {
 _REORDER_B = """
 gizmo = shape {
   param spin: angle in 0..tau = 0
-  part beacon = sphere 0.03 |> move (0.08, 0, 0.05)
-  part rotor = cyl radius:0.04 height:0.08 |> move (0, 0, 0.05)
-  part base = cube (0.2, 0.2, 0.05) |> move (0, 0, 0.025)
-  anchor mast = axis (segment (0, 0, 0.05) (0, 0, 0.13))
+  part beacon = sphere(0.03) |> move((0.08, 0, 0.05))
+  part rotor = cyl(radius: 0.04, height: 0.08) |> move((0, 0, 0.05))
+  part base = cube((0.2, 0.2, 0.05)) |> move((0, 0, 0.025))
+  anchor mast = axis(segment((0, 0, 0.05), (0, 0, 0.13)))
   joint blink = hinge beacon to:mast -> b = spin * 2
   joint whirl = hinge rotor to:mast -> a = spin
 }
@@ -243,58 +243,58 @@ gizmo = shape {
 
 _INLINE_MOUNT = """
 rig = shape {
-  part body = cube 1
-  part wheel = cyl 0.2 0.1
-  anchor mast = axis (segment (0, 0, 0) (0, 0, 1))
-  joint pan = hinge body to:(pivot (0, 0, 0.2) about:(0, 1, 0)) -> a: angle in 0..1 = 0
-  let seat: Frame = frame origin:(1, 2, 3) normal:(0, 0, 1) up:(0, 1, 0)
-  joint tilt = hinge body on pan to:seat -> b: angle in 0..1 = 0
+  part body = cube(1)
+  part wheel = cyl(0.2, 0.1)
+  anchor mast = axis(segment((0, 0, 0), (0, 0, 1)))
+  joint pan = hinge body to:pivot((0, 0, 0.2), about: (0, 1, 0)) -> a: angle in 0..1 rest: 0
+  let seat: Frame = frame(origin: (1, 2, 3), normal: (0, 0, 1), up: (0, 1, 0))
+  joint tilt = hinge body on pan to:seat -> b: angle in 0..1 rest: 0
   let seat_alias: Frame = seat
-  joint alias_tilt = hinge body on pan to:seat_alias -> g: angle in 0..1 = 0
-  let rail: Path = polyline [(0,0,0), (0,0,1)]
-  joint slide = hinge body to:(rail @ 0.25) -> c: angle in 0..1 = 0
+  joint alias_tilt = hinge body on pan to:seat_alias -> g: angle in 0..1 rest: 0
+  let rail: Path = polyline([(0, 0, 0), (0, 0, 1)])
+  joint slide = hinge body to:(rail @ 0.25) -> c: angle in 0..1 rest: 0
   let rail_ref: Path = rail
   let rail_pose: Frame = rail_ref @ 0.75
   let rail_pose_alias: Frame = rail_pose
-  joint alias_slide = hinge body to:rail_pose_alias -> h: angle in 0..1 = 0
-  let face: Surface = planar on body normal:(0,0,1)
-  joint perch = hinge body to:(face @ (0.4, 0.6)) -> d: angle in 0..1 = 0
+  joint alias_slide = hinge body to:rail_pose_alias -> h: angle in 0..1 rest: 0
+  let face: Surface = planar(normal: (0, 0, 1)) on body
+  joint perch = hinge body to:(face @ (0.4, 0.6)) -> d: angle in 0..1 rest: 0
   let face_ref: Surface = face
   let face_pose: Frame = face_ref @ (0.2, 0.8)
   let face_pose_alias: Frame = face_pose
-  joint alias_perch = hinge body to:face_pose_alias -> i: angle in 0..1 = 0
-  joint spin = hinge body to:(wheel @ axis) -> e: angle in 0..1 = 0
+  joint alias_perch = hinge body to:face_pose_alias -> i: angle in 0..1 rest: 0
+  joint spin = hinge body to:(wheel @ axis) -> e: angle in 0..1 rest: 0
   let wheel_ref: Solid = wheel
   let wheel_axis: Frame = wheel_ref @ axis
-  joint alias_spin = hinge body to:wheel_axis -> f: angle in 0..1 = 0
+  joint alias_spin = hinge body to:wheel_axis -> f: angle in 0..1 rest: 0
   let mast_alias: Path = mast
-  joint mast_spin = hinge body to:mast_alias -> j: angle in 0..1 = 0
-  joint axis_direct = hinge body to:(axis (segment (0, 0, 0.3) (0, 0, 0.5))) -> k: angle in 0..1 = 0
-  let raw_axis = axis (segment (0, 0, 0.6) (0, 0, 0.8))
-  joint axis_alias = hinge body to:raw_axis -> l: angle in 0..1 = 0
-  joint axis_computed_null = hinge body to:(rail @ (0.1 + 0.1)) -> m: angle in 0..1 = 0
+  joint mast_spin = hinge body to:mast_alias -> j: angle in 0..1 rest: 0
+  joint axis_direct = hinge body to:axis(segment((0, 0, 0.3), (0, 0, 0.5))) -> k: angle in 0..1 rest: 0
+  let raw_axis = axis(segment((0, 0, 0.6), (0, 0, 0.8)))
+  joint axis_alias = hinge body to:raw_axis -> l: angle in 0..1 rest: 0
+  joint axis_computed_null = hinge body to:(rail @ (0.1 + 0.1)) -> m: angle in 0..1 rest: 0
 }
 """
 
 _INLINE_PART_PLACEMENT = """
 rig = shape {
-  part body = cube 1
-  anchor mast = point (0, 0, 1)
+  part body = cube(1)
+  anchor mast = point((0, 0, 1))
   let mast_alias: Point = mast
-  let seat: Frame = frame origin:(1, 2, 3) normal:(0, 0, 1) up:(0, 1, 0)
+  let seat: Frame = frame(origin: (1, 2, 3), normal: (0, 0, 1), up: (0, 1, 0))
   let seat_alias: Frame = seat
   let off = (4, 5, 6)
-  let rail: Path = polyline [(0,0,0), (0,0,1)]
+  let rail: Path = polyline([(0, 0, 0), (0, 0, 1)])
   let rail_pose: Frame = rail @ 0.25
   let rail_pose_alias: Frame = rail_pose
-  let face: Surface = planar on body normal:(0,0,1)
+  let face: Surface = planar(normal: (0, 0, 1)) on body
   let face_pose: Frame = face @ (0.2, 0.8)
   let face_pose_alias: Frame = face_pose
-  part cap_anchor = sphere 0.2 |> move mast_alias
-  part cap_frame = sphere 0.2 |> move seat_alias
-  part cap_vec = sphere 0.2 |> move off
-  part cap_path = sphere 0.2 |> move rail_pose_alias
-  part cap_surface = sphere 0.2 |> move face_pose_alias
+  part cap_anchor = sphere(0.2) |> move(mast_alias)
+  part cap_frame = sphere(0.2) |> move(seat_alias)
+  part cap_vec = sphere(0.2) |> move(off)
+  part cap_path = sphere(0.2) |> move(rail_pose_alias)
+  part cap_surface = sphere(0.2) |> move(face_pose_alias)
 }
 """
 
@@ -304,7 +304,7 @@ rig = shape {
   let tilt_alias = tilt
   let yaw = -0.4
   let yaw_alias = yaw
-  part cap = cube 1 |> rotx tilt_alias |> roty yaw_alias |> rotz 0.2
+  part cap = cube(1) |> rotx(tilt_alias) |> roty(yaw_alias) |> rotz(0.2)
 }
 """
 
@@ -314,9 +314,9 @@ rig = shape {
   let s_alias = s
   let dims = (1, 2, 3)
   let dims_alias = dims
-  part cap_scalar = cube 1 |> scale s_alias
-  part cap_vec = cube 1 |> scale dims_alias
-  part cap_inline = cube 1 |> scale (1, 1, 1)
+  part cap_scalar = cube(1) |> scale(s_alias)
+  part cap_vec = cube(1) |> scale(dims_alias)
+  part cap_inline = cube(1) |> scale((1, 1, 1))
 }
 """
 
@@ -325,7 +325,7 @@ rig = shape {
   let tilt = 0.3
   let s = 1.2
   let off = (1, 2, 3)
-  let core: Solid = cube 1 |> rotx tilt |> scale s |> move off
+  let core: Solid = cube(1) |> rotx(tilt) |> scale(s) |> move(off)
   let core_alias: Solid = core
   part cap = core_alias
 }
@@ -341,7 +341,7 @@ rig = shape {
   let sy = 2
   let sz = 3
   let dims = (sx, sy, sz)
-  part cap = cube 1 |> move off |> scale dims
+  part cap = cube(1) |> move(off) |> scale(dims)
 }
 """
 
@@ -359,8 +359,8 @@ rig = shape {
   let off = (ox, oy, oz)
   let normal = (nx, ny, nz)
   let upv = (ux, uy, uz)
-  let seat: Frame = frame origin:off normal:normal up:upv
-  part cap = cube 1 |> move seat
+  let seat: Frame = frame(origin: off, normal: normal, up: upv)
+  part cap = cube(1) |> move(seat)
 }
 """
 
@@ -370,7 +370,7 @@ rig = shape {
   let py = 2
   let pz = 3
   let p = (px, py, pz)
-  anchor pointy = point p
+  anchor pointy = point(p)
   let ox = 4
   let oy = 5
   let oz = 6
@@ -383,7 +383,7 @@ rig = shape {
   let off = (ox, oy, oz)
   let normal = (nx, ny, nz)
   let upv = (ux, uy, uz)
-  anchor framey = frame origin:off normal:normal up:upv
+  anchor framey = frame(origin: off, normal: normal, up: upv)
   let ax0 = 0
   let ay0 = 0
   let az0 = 0
@@ -392,13 +392,13 @@ rig = shape {
   let az1 = 1
   let a0 = (ax0, ay0, az0)
   let a1 = (ax1, ay1, az1)
-  anchor mast = axis (segment a0 a1)
+  anchor mast = axis(segment(a0, a1))
 }
 """
 
 _INLINE_MOUNT_COMPONENTS = """
 rig = shape {
-  part body = cube 1
+  part body = cube(1)
   let ox = 1
   let oy = 2
   let oz = 3
@@ -411,8 +411,8 @@ rig = shape {
   let off = (ox, oy, oz)
   let normal = (nx, ny, nz)
   let upv = (ux, uy, uz)
-  let seat: Frame = frame origin:off normal:normal up:upv
-  joint tilt = hinge body to:seat -> a: angle in 0..1 = 0
+  let seat: Frame = frame(origin: off, normal: normal, up: upv)
+  joint tilt = hinge body to:seat -> a: angle in 0..1 rest: 0
   let px = 4
   let py = 5
   let pz = 6
@@ -421,8 +421,8 @@ rig = shape {
   let az = 0
   let pivot_pos = (px, py, pz)
   let pivot_axis = (ax, ay, az)
-  let pin: Frame = pivot pivot_pos about:pivot_axis
-  joint pan = hinge body to:pin -> b: angle in 0..1 = 0
+  let pin: Frame = pivot(pivot_pos, about: pivot_axis)
+  joint pan = hinge body to:pin -> b: angle in 0..1 rest: 0
 }
 """
 
@@ -434,9 +434,9 @@ inner = shape {
   let inner_py = 5
   let inner_pz = 6
   let inner_point = (inner_px, inner_py, inner_pz)
-  anchor tip_point = point inner_point
-  part tip = cube 1 |> move inner_off |> scale inner_s
-  joint pan = hinge tip to:(pivot (0, 0, 0) about:(0, 1, 0)) -> a: angle in 0..1 = 0
+  anchor tip_point = point(inner_point)
+  part tip = cube(1) |> move(inner_off) |> scale(inner_s)
+  joint pan = hinge tip to:pivot((0, 0, 0), about: (0, 1, 0)) -> a: angle in 0..1 rest: 0
 }
 
 rig = shape {
@@ -451,8 +451,8 @@ inner = shape {
   let inner_py = 5
   let inner_pz = 6
   let inner_point = (inner_px, inner_py, inner_pz)
-  anchor tip_point = point inner_point
-  part tip = cube 1 |> scale inner_s
+  anchor tip_point = point(inner_point)
+  part tip = cube(1) |> scale(inner_s)
 }
 """
 
@@ -625,6 +625,54 @@ def test_mount_source_refs():
     # source-level mount name — `mount_kind` stays null by design, not by gap.
     _check("computed sample coordinate stays mount_kind null",
            axis_computed_null.mount_kind is None, axis_computed_null.mount_kind)
+
+
+# `_INLINE_MOUNT` above is pre-freeze-dialect source (`cube 1`, bare-juxtaposition
+# calls) fed through the POST-freeze parser — already a parse error on `main`,
+# independent of this change (RESEARCH.md: "`_INLINE_MOUNT` predates the postfreeze
+# grammar migration and no longer parses"). `test_mount_source_refs` never actually
+# runs today: `test_stable_ids`, three tests earlier in `main()`'s list, throws
+# first. This fixture is deliberately POST-freeze-valid so the port case is
+# actually exercised.
+_INLINE_PORT_MOUNT = """
+gauge_unit = shape {
+  part face = cube(1)
+  anchor back = axis(segment((0, 0, 0), (0, 0, 1)))
+}
+
+rig = shape {
+  part body = cube(1)
+  part gauge = gauge_unit
+  joint port_direct = hinge body to:gauge.back -> n: angle in 0..1 rest:0
+  let gauge_back_alias = gauge.back
+  joint port_alias = hinge body to:gauge_back_alias -> o: angle in 0..1 rest:0
+}
+"""
+
+
+def test_face_named_port_mount():
+    nodes = parse(_INLINE_PORT_MOUNT)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna")
+    a2 = ir.asset_from_json(json.loads(json.dumps(ir.asset_to_json(a))))
+    port_direct = next(j for j in a.joints if j.id == "port_direct")
+    port_alias = next(j for j in a.joints if j.id == "port_alias")
+    _check("direct face-named port mount kind", port_direct.mount_kind == "port",
+           port_direct.mount_kind)
+    _check("direct face-named port mount name", port_direct.mount == "gauge.back",
+           repr(port_direct.mount))
+    _check("direct face-named port mount source ref", port_direct.mount_source_ref is not None
+           and port_direct.mount_source_ref.kind == "joint"
+           and port_direct.mount_source_ref.name == "port_direct")
+    _check("aliased face-named port mount kind", port_alias.mount_kind == "port",
+           port_alias.mount_kind)
+    _check("aliased face-named port mount name", port_alias.mount == "gauge.back",
+           repr(port_alias.mount))
+    _check("aliased face-named port mount source ref", port_alias.mount_source_ref is not None
+           and port_alias.mount_source_ref.kind == "joint"
+           and port_alias.mount_source_ref.name == "port_alias")
+    _check("port mount source ref decodes as SourceRef", isinstance(
+        next(j for j in a2.joints if j.id == "port_direct").mount_source_ref, ir.SourceRef))
 
 
 def test_part_placement_refs():
@@ -846,15 +894,15 @@ def test_mount_component_refs():
 
 _INLINE_STAMPED_ATTACH_PROVENANCE = """
 leg = shape {
-  part hip  = cube 0.2
-  part shin = box (-0.03, -0.03, -0.4) (0.03, 0.03, 0)
-  surface base = planar on hip normal:(0, 0, -1)
+  part hip = cube(0.2)
+  part shin = box((-0.03, -0.03, -0.4), (0.03, 0.03, 0))
+  surface base = planar(normal: (0, 0, -1)) on hip
   attach shin to:(base @ (0.5, 0.5))
 }
 
 robot = shape {
-  part body = cube 1
-  part legs = mirror axis:x of { leg }
+  part body = cube(1)
+  part legs = mirror(axis: x) of { leg }
 }
 """
 
@@ -883,14 +931,15 @@ def test_stamped_attach_member_provenance():
 
 _INLINE_DISTRIBUTED_ROOT_SEAT = """
 leg = shape {
-  anchor hip = frame origin:(0,0,0.2) normal:(0,0,1) up:(0,1,0)
-  part shin = cyl radius:0.03 height:0.35 |> move (0.3, 0, -0.175)
-  joint bend = hinge shin to:(axis (segment (0.25,0,0) (0.35,0,0))) -> a: angle in -1..1 = 0
+  anchor hip = frame(origin: (0, 0, 0.2), normal: (0, 0, 1), up: (0, 1, 0))
+  part shin = cyl(radius: 0.03, height: 0.35) |> move((0.3, 0, -0.175))
+  joint bend = hinge shin to:axis(segment((0.25, 0, 0), (0.35, 0, 0))) -> a: angle in -1..1 rest: 0
 }
+
 critter = shape {
-  part body = cube (0.8, 0.4, 0.2)
-  part legs = mirror axis:x of { leg }
-  attach legs by:leg.hip to:(planar on body normal:(0,0,-1) @ (0.5, 0.5))
+  part body = cube((0.8, 0.4, 0.2))
+  part legs = mirror(axis: x) of { leg }
+  attach legs to:((planar(normal: (0, 0, -1)) on body) @ (0.5, 0.5)) by:leg.hip
 }
 """
 
@@ -1088,10 +1137,11 @@ def test_rewrite_mount_pivot_axis_components():
 def test_rewrite_span_exactness():
     # the regex era re-found literals by pattern + last-match inside the whole
     # statement text; these are the cases that mis-targeted. Spans must be exact.
-    src = """rig = shape {
+    src = """
+rig = shape {
   let off = 0.5
-  part deck = cube (9, 8, 7) |> rotz 0.25 |> move (1, 2, 3) |> move (4, 5, 6)  -- keep 0.9 clear
-  part strut = cube (0.1, 0.2, 0.3) |> move (0, off, 1)
+  part deck = cube((9, 8, 7)) |> rotz(0.25) |> move((1, 2, 3)) |> move((4, 5, 6))  # keep 0.9 clear
+  part strut = cube((0.1, 0.2, 0.3)) |> move((0, off, 1))
 }
 """
     nodes = parse(src)
@@ -1103,8 +1153,8 @@ def test_rewrite_span_exactness():
     # 1. two `|> move`: only the LAST vector moves; cube dims + first move intact
     out, vals = service.rewrite_move_literal(src, _ref_dict(deck.source_ref), "x", 10.0)
     _check("span rewrite edits last move only",
-           "move (14, 5, 6)" in out and "move (1, 2, 3)" in out
-           and "cube (9, 8, 7)" in out, out)
+           "move((14, 5, 6))" in out and "move((1, 2, 3))" in out
+           and "cube((9, 8, 7))" in out, out)
     _check("span rewrite move values", vals == [14.0, 5.0, 6.0], repr(vals))
 
     # 2. the trailing comment's number is untouchable (it is outside every span)
@@ -1112,20 +1162,21 @@ def test_rewrite_span_exactness():
 
     # 3. rotz literal is edited exactly, not "some number in the statement"
     out2, val2 = service.rewrite_rotate_literal(src, _ref_dict(deck.source_ref), "z", 0.25)
-    _check("span rewrite rotz exact", "rotz 0.5" in out2
-           and "cube (9, 8, 7)" in out2, out2)
+    _check("span rewrite rotz exact", "rotz(0.5)" in out2
+           and "cube((9, 8, 7))" in out2, out2)
     _check("span rewrite rotz value", abs(val2 - 0.5) < 1e-9, repr(val2))
 
     # 4. a named component resolves to ITS let literal (authored parameterization)
     out3, vals3 = service.rewrite_move_literal(src, _ref_dict(strut.source_ref), "y", 0.25)
     _check("span rewrite resolves let component",
-           "let off = 0.75" in out3 and "move (0, off, 1)" in out3, out3)
+           "let off = 0.75" in out3 and "move((0, off, 1))" in out3, out3)
     _check("span rewrite let component value", vals3 == [0.0, 0.75, 1.0], repr(vals3))
 
     # 5. a non-literal component refuses instead of guessing
-    src_expr = """rig = shape {
+    src_expr = """
+rig = shape {
   param k: angle in 0..1 = 0.5
-  part deck = cube (1, 1, 1) |> move (0, k * 2, 1)
+  part deck = cube((1, 1, 1)) |> move((0, k * 2, 1))
 }
 """
     nodes2 = parse(src_expr)
@@ -1168,18 +1219,15 @@ def test_edit_insert_statement():
     # edit.py insertion seam: append a statement to a shape body, splicing around
     # untouched source, and pass the checker gate. This is `add_finish`'s write path.
     from aitna import edit as ED
-    src = ("w = shape {\n"
-           "  let neon: Material = matte (1, 0, 0)\n"
-           "  part body = cube 1\n"
-           "}\n")
-    out, info = ED.insert_statement(src, "finish (planar on body normal:(0,0,1)) with:neon")
+    src = ('w = shape {\n  let neon: Material = matte((1, 0, 0))\n  part body = cube(1)\n}')
+    out, info = ED.insert_statement(src, "finish (planar(normal:(0,0,1)) on body) with:neon")
     _check("insert reports the new line", info["line"] == 4, info)
     _check("inserted statement present",
-           "finish (planar on body normal:(0,0,1)) with:neon" in out, out)
+           "finish (planar(normal:(0,0,1)) on body) with:neon" in out, out)
     # untouched region byte-identical (surgical splice, never a reprint)
     _check("untouched prefix survives verbatim",
-           out.startswith("w = shape {\n  let neon: Material = matte (1, 0, 0)\n"
-                          "  part body = cube 1\n"), out)
+           out.startswith("w = shape {\n  let neon: Material = matte((1, 0, 0))\n"
+                          "  part body = cube(1)\n"), out)
     _check("body indent detected", "\n  finish (" in out, out)
     parse(out)  # re-parses
 
@@ -1192,12 +1240,11 @@ def test_edit_insert_statement():
 
     # `shape=None` appends to the LAST shape (append-target default); also exercises the
     # inline `{ … }` break-out path (the `}` shares its statement's line).
-    two = ("a = shape { part p = cube 1 }\n"
-           "b = shape { let m: Material = matte (1, 0, 0)\n  part q = cube 1 }\n")
-    out2, _ = ED.insert_statement(two, "finish (planar on q normal:(0,0,1)) with:m")
+    two = ('a = shape {\n  part p = cube(1)\n}\n\nb = shape {\n  let m: Material = matte((1, 0, 0))\n  part q = cube(1)\n}')
+    out2, _ = ED.insert_statement(two, "finish (planar(normal:(0,0,1)) on q) with:m")
     _check("last-shape default appends once to shape b",
            out2.count("finish") == 1 and out2.rstrip().endswith("}"), out2)
-    _check("inline shape body broken out cleanly", "\n  finish (planar on q" in out2, out2)
+    _check("inline shape body broken out cleanly", "\n  finish (planar(normal:(0,0,1)) on q" in out2, out2)
     parse(out2)
 
 
@@ -1208,13 +1255,12 @@ def test_edit_section_grouping():
     # kind and respect whatever run-order the file uses (a finish run may sit before
     # OR after the animation). Empty section → end-of-body fallback (unchanged).
     from aitna import edit as ED
-    mats = ("  let steel: Material = matte (0.5, 0.5, 0.5)\n"
-            "  let amber: Material = matte (0.9, 0.6, 0.1)\n")
-    anc = "  anchor ax = axis (segment (0,0,0) (0,0,1))\n"
+    mats = ('let steel: Material = matte((0.5, 0.5, 0.5))\n\nlet amber: Material = matte((0.9, 0.6, 0.1))\n')
+    anc = "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
     starts = lambda l, kw: l.strip().startswith(kw)
 
     # geo → finish → anim: a new finish lands in the finish run, BEFORE the joint
-    a = ("g = shape {\n" + mats + "  part hull = cube 1\n  part cap = cube 0.5\n"
+    a = ("g = shape {\n" + mats + "  part hull = cube(1)\n  part cap = cube(0.5)\n"
          + "  finish hull with:steel\n" + anc
          + "  joint spin = hinge cap to:ax -> d = 0\n}\n")
     out, info = ED.insert_statement(a, "finish cap with:amber")
@@ -1236,7 +1282,7 @@ def test_edit_section_grouping():
     parse(out2)
 
     # anim-first ordering (geo → anim → finish): finish still groups with finishes
-    b = ("h = shape {\n" + mats + "  part hull = cube 1\n" + anc
+    b = ("h = shape {\n" + mats + "  part hull = cube(1)\n" + anc
          + "  joint spin = hinge hull to:ax -> d = 0\n  finish hull with:steel\n}\n")
     out3, info3 = ED.insert_statement(b, "finish hull with:amber")
     l3 = out3.splitlines()
@@ -1247,7 +1293,7 @@ def test_edit_section_grouping():
     parse(out3)
 
     # empty finish section → end-of-body fallback (unchanged behaviour)
-    c = "k = shape {\n" + mats + "  part hull = cube 1\n}\n"
+    c = "k = shape {\n" + mats + "  part hull = cube(1)\n}\n"
     out4, info4 = ED.insert_statement(c, "finish hull with:steel")
     _check("empty section falls back to end-of-body",
            out4.splitlines()[info4["line"] - 1].strip() == "finish hull with:steel"
@@ -1261,13 +1307,7 @@ def test_edit_replace_and_repaint():
     # duplicate (N-FINISH-OVERRIDE silently kills the earlier one), and INSERTS a grouped
     # finish for a new target.
     from aitna import edit as ED
-    src = ("w = shape {\n"
-           "  let steel: Material = matte (0.5, 0.5, 0.5)\n"
-           "  let amber: Material = matte (0.9, 0.6, 0.1)\n"
-           "  part hull = cube 1\n"
-           "  part cap = cube 0.5\n"
-           "  finish hull with:steel\n"
-           "}\n")
+    src = ('w = shape {\n  let steel: Material = matte((0.5, 0.5, 0.5))\n  let amber: Material = matte((0.9, 0.6, 0.1))\n  part hull = cube(1)\n  part cap = cube(0.5)\n  finish hull with:steel\n}')
     fl = 6                                            # the finish line
     fcol = src.splitlines()[fl - 1].index("finish") + 1
     out, info = ED.replace_statement(src, fl, fcol, "finish cap with:amber")
@@ -1305,15 +1345,11 @@ def test_edit_name_surface():
     # GEOMETRY only (no appearance), grouped with the geometry run; a finish then TARGETS the
     # name, bare and unparenthesized. First-class named face.
     from aitna import edit as ED
-    src = ("w = shape {\n"
-           "  let steel: Material = matte (0.5, 0.5, 0.5)\n"
-           "  part hull = cube 1\n"
-           "  finish hull with:steel\n"
-           "}\n")
-    out, _ = ED.name_surface(src, "topface", "planar on hull normal:(0,0,1)")
+    src = ('w = shape {\n  let steel: Material = matte((0.5, 0.5, 0.5))\n  part hull = cube(1)\n  finish hull with:steel\n}')
+    out, _ = ED.name_surface(src, "topface", "planar(normal:(0,0,1)) on hull")
     lines = out.splitlines()
     _check("surface binding authored",
-           any(l.strip() == "surface topface = planar on hull normal:(0,0,1)"
+           any(l.strip() == "surface topface = planar(normal:(0,0,1)) on hull"
                for l in lines), out)
     si = next(i for i, l in enumerate(lines) if l.strip().startswith("surface"))
     fi = next(i for i, l in enumerate(lines) if l.strip().startswith("finish"))
@@ -1322,12 +1358,12 @@ def test_edit_name_surface():
     parse(out)
 
     try:
-        ED.name_surface(out, "topface", "planar on hull normal:(0,0,1)")
+        ED.name_surface(out, "topface", "planar(normal:(0,0,1)) on hull")
         _check("name_surface refuses a collision", False, "accepted a duplicate name")
     except ValueError:
         _check("name_surface refuses a collision", True)
     try:
-        ED.name_surface(src, "2bad", "planar on hull normal:(0,0,1)")
+        ED.name_surface(src, "2bad", "planar(normal:(0,0,1)) on hull")
         _check("name_surface refuses a bad identifier", False, "accepted 2bad")
     except ValueError:
         _check("name_surface refuses a bad identifier", True)
@@ -1344,26 +1380,23 @@ def test_edit_extract_to_let():
     # name — so `faces from <name>` becomes authorable (isolable-if-named). Verbatim span
     # splice + checker gate.
     from aitna import edit as ED
-    src = ("w = shape {\n"
-           "  part body = (cube 1) ∖ (cyl 0.2 3 |> move (0, 0, 0.5))\n"
-           "}\n")
+    src = ('w = shape {\n  part body = cube(1) ∖ (cyl(0.2, 3) |> move((0, 0, 0.5)))\n}')
     nodes = parse(src)
     sd = nodes[0]
     cutter = sd.body[0].expr.right          # the Pipe `cyl 0.2 3 |> move (…)`
     span = (cutter.line, cutter.col, cutter.end_line, cutter.end_col)
     out, info = ED.extract_to_let(src, span, "cutter", ann="Solid")
     _check("hoisted let inserted before owner",
-           "  let cutter: Solid = cyl 0.2 3 |> move (0, 0, 0.5)\n" in out, out)
+           'let cutter: Solid = cyl(0.2, 3) |> move((0, 0, 0.5))' in out, out)
     _check("inline use rewritten to the name", "∖ (cutter)" in out, out)
     _check("extracted text is verbatim (no re-serialization)",
-           "cyl 0.2 3 |> move (0, 0, 0.5)" in out, out)
+           "cyl(0.2, 3) |> move((0, 0, 0.5))" in out, out)
     _check("let reported line", info["name"] == "cutter" and info["let_line"] == 2, info)
     parse(out)
 
     # collision refusal: the name is already bound
     try:
-        ED.extract_to_let("w = shape {\n  let cutter: Solid = cube 1\n"
-                          "  part body = (cube 1) ∖ (cyl 0.2 3)\n}\n",
+        ED.extract_to_let('w = shape {\n  let cutter: Solid = cube(1)\n  part body = cube(1) ∖ cyl(0.2, 3)\n}',
                           (3, 25, 3, 34), "cutter")
         _check("extract refuses name collision", False, "accepted a duplicate name")
     except ValueError as ex:
@@ -1379,13 +1412,10 @@ def test_edit_extract_to_let():
 
 def test_edit_delete_statement():
     from aitna import edit as ED
-    src = ("w = shape {\n"
-           "  part a = cube 1\n"
-           "  part b = cube 2\n"
-           "}\n")
+    src = ('w = shape {\n  part a = cube(1)\n  part b = cube(2)\n}')
     out, info = ED.delete_statement(src, 3, 3)
-    _check("statement removed", "part b" not in out and "part a = cube 1" in out, out)
-    _check("removed text reported", "part b = cube 2" in info["removed"], info)
+    _check("statement removed", "part b" not in out and "part a = cube(1)" in out, out)
+    _check("removed text reported", "part b = cube(2)" in info["removed"], info)
     parse(out)
 
 
@@ -1393,20 +1423,17 @@ def test_service_edit_dispatch():
     # The /api/edit seam's pure dispatch (service.apply_edit_op) → edit.py, without a
     # server or Blender. Arg-mapping + refusal-as-exception (the handler maps to a 400).
     from aitna.service import apply_edit_op
-    src = ("w = shape {\n"
-           "  let neon: Material = matte (1, 0, 0)\n"
-           "  part body = (cube 1) ∖ (cyl 0.2 3 |> move (0, 0, 0.5))\n"
-           "}\n")
+    src = ('w = shape {\n  let neon: Material = matte((1, 0, 0))\n  part body = cube(1) ∖ (cyl(0.2, 3) |> move((0, 0, 0.5)))\n}')
     out, _ = apply_edit_op("add_finish", src, None,
-                           {"selector": "planar on body normal:(0,0,1)", "material": "neon"})
+                           {"selector": "planar(normal:(0,0,1)) on body", "material": "neon"})
     _check("edit dispatch: add_finish inserts the finish",
-           "finish (planar on body normal:(0,0,1)) with:neon" in out, out)
+           "finish (planar(normal:(0,0,1)) on body) with:neon" in out, out)
 
     cutter = parse(src)[0].body[1].expr.right           # the inline `cyl … |> move …`
     span = [cutter.line, cutter.col, cutter.end_line, cutter.end_col]
     out, info = apply_edit_op("name_operand", src, None, {"span": span, "name": "cutter"})
     _check("edit dispatch: name_operand hoists the operand",
-           "let cutter: Solid = cyl 0.2 3 |> move (0, 0, 0.5)" in out
+           'let cutter: Solid = cyl(0.2, 3) |> move((0, 0, 0.5))' in out
            and info["name"] == "cutter", out)
 
     out, _ = apply_edit_op("delete", src, None, {"line": 2, "col": 3})
@@ -1434,6 +1461,7 @@ def main():
     for t in (test_geo_codec, test_asset_roundtrip, test_projection_purity,
               test_completeness, test_stable_ids, test_source_refs,
               test_mount_source_refs,
+              test_face_named_port_mount,
               test_part_placement_refs,
               test_part_rotation_refs,
               test_part_scale_refs,

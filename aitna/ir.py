@@ -1188,6 +1188,18 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                                     mount_kind = dkind
                                     mount = bname
                                     mount_ref = _resolve_name_ref(mount)
+                        elif isinstance(resolved, A.FieldAcc) and resolved.name not in _BASIS_SELECTORS:
+                            # a `let`-aliased face-named PORT (`let ax = gauge.back;
+                            # to:ax`) — same census gap as the direct arm below, one
+                            # `let` hop out. `mount_source_ref` falls back to the
+                            # joint's own `to:` ref (mirrors the Call/`@` arms above,
+                            # which use `resolved_ref`/`joint_src` rather than chase
+                            # the port's declaration into the sub-shape's own file).
+                            pbname = _resolve_base_name(resolved.base)
+                            if pbname is not None and pbname in part_src:
+                                mount_kind = "port"
+                                mount = f"{pbname}.{resolved.name}"
+                                mount_ref = joint_src.get(st.name)
             elif isinstance(to_node, A.Call) and to_node.head in ("pivot", "frame", "axis"):
                 mount_kind = to_node.head
                 mount_ref = joint_src.get(st.name)
@@ -1217,6 +1229,23 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                         mount_kind = dkind
                         mount = bname
                         mount_ref = _resolve_name_ref(mount)
+            elif isinstance(to_node, A.FieldAcc) and to_node.name not in _BASIS_SELECTORS:
+                # `to:gauge.back` / `to:turret.pan_axis` — a face-named PORT read off
+                # a part/instance (the census's REAL `mount_kind: null` residue,
+                # RESEARCH.md). The evaluator resolves this mount across instances
+                # since `442f081`; this closes the wire-metadata gap only — the
+                # joint's `pivot`/`axis` numbers were already correct.
+                # `mount_source_ref` is the joint's own `to:` ref: chasing the
+                # port's declaration into the sub-shape's own file (a different
+                # program, possibly a different file) is out of scope for a
+                # metadata-only fix and would put a second, harder-to-verify
+                # resolution path on the byte-identity gate between the two
+                # front ends.
+                pbname = _resolve_base_name(to_node.base)
+                if pbname is not None and pbname in part_src:
+                    mount_kind = "port"
+                    mount = f"{pbname}.{to_node.name}"
+                    mount_ref = joint_src.get(st.name)
         joints.append(JointNode(
             id=j["name"], kind=j["kind"], part=j.get("part"),
             parent=j.get("parent"), mount=mount, mount_kind=mount_kind, mount_value=mount_value,

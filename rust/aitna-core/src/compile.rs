@@ -4043,6 +4043,23 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                                 }
                             }
                         }
+                    } else if let ExprKind::Field(base, member) = &resolved_expr.kind {
+                        if !BASIS_SELECTORS.contains(&member.as_str()) {
+                            // a `let`-aliased face-named PORT (`let ax = gauge.back;
+                            // to:ax`) — the census's REAL `mount_kind: null` residue
+                            // (RESEARCH.md), one `let` hop out. `mount_source_ref`
+                            // falls back to the joint's own `to:` ref, matching the
+                            // Call/`@` arms above — chasing the port's declaration
+                            // into the sub-shape's own file is out of scope for a
+                            // metadata-only fix.
+                            if let Some(pbname) = cls.resolve_base_name(base, &mut Vec::new()) {
+                                if cls.part_src.contains_key(pbname) {
+                                    mount_kind = Some("port".into());
+                                    mount = Some(format!("{pbname}.{member}"));
+                                    mount_ref = joint_ref.clone();
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -4090,6 +4107,22 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                     mount_ref = cls
                         .resolve_name_ref(bname, &mut Vec::new())
                         .unwrap_or(Value::Null);
+                }
+            }
+            // `to:gauge.back` / `to:turret.pan_axis` — a face-named PORT read off a
+            // part/instance (the census's REAL `mount_kind: null` residue,
+            // RESEARCH.md). The evaluator resolves this mount across instances since
+            // `442f081`; this closes the wire-metadata gap only — the joint's
+            // `pivot`/`axis` numbers were already correct. `mount_source_ref` is the
+            // joint's own `to:` ref: chasing the port's declaration into the
+            // sub-shape's own file is out of scope for a metadata-only fix.
+            ExprKind::Field(base, member) if !BASIS_SELECTORS.contains(&member.as_str()) => {
+                if let Some(pbname) = cls.resolve_base_name(base, &mut Vec::new()) {
+                    if cls.part_src.contains_key(pbname) {
+                        mount_kind = Some("port".into());
+                        mount = Some(format!("{pbname}.{member}"));
+                        mount_ref = joint_ref.clone();
+                    }
                 }
             }
             _ => {}
@@ -7764,6 +7797,69 @@ mod tests {
             serde_json::Value::Null,
             "a computed sample coordinate has no source-level mount name — stays null by design"
         );
+    }
+
+    /// A face-named PORT `to:` target — `to:gauge.back`, direct and through one
+    /// `let` hop — mirrors `test_ir.py::test_face_named_port_mount`. Closes the
+    /// census's REAL `mount_kind: null` residue (RESEARCH.md): a `FieldAcc` on a
+    /// name that is not a basis selector (`.normal`/`.axis`/`.up`/`.right`) but a
+    /// part/instance's own declared port. The evaluator already resolves this mount
+    /// across instances (`442f081`); this closes the wire-metadata gap only.
+    /// `mount_source_ref` is the joint's own `to:` ref in both cases — chasing the
+    /// port's declaration into the sub-shape's own file is out of scope for a
+    /// metadata-only fix (see the `ir.py` comment at the same site).
+    #[cfg(feature = "serde")]
+    #[test]
+    fn field_acc_port_joint_mount_classifies() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+
+        let src = "gauge_unit = shape {\n  \
+             part face = cube(1)\n  \
+             anchor back = axis(segment((0, 0, 0), (0, 0, 1)))\n\
+             }\n\
+             rig = shape {\n  \
+             part body = cube(1)\n  \
+             part gauge = gauge_unit\n  \
+             joint port_direct = hinge body to:gauge.back -> n: angle in 0..1 rest: 0\n  \
+             let gauge_back_alias = gauge.back\n  \
+             joint port_alias = hinge body to:gauge_back_alias -> o: angle in 0..1 rest: 0\n\
+             }\n";
+        let prog = crate::parse(src).unwrap();
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "rig" => Some(body),
+                _ => None,
+            })
+            .unwrap();
+        let ir = compile_static(
+            "rig",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .unwrap();
+        let by_id = |id: &str| ir.joints.iter().find(|j| j.id == id).unwrap();
+        for id in ["port_direct", "port_alias"] {
+            let j = by_id(id);
+            assert_eq!(
+                j.extra["mount_kind"],
+                serde_json::json!("port"),
+                "{id}: a face-named port classifies mount_kind: port"
+            );
+            assert_eq!(
+                j.mount,
+                Some("gauge.back".to_string()),
+                "{id}: mount is the dotted \"<part>.<field>\" spelling"
+            );
+            assert!(
+                j.extra["mount_source_ref"] != serde_json::Value::Null,
+                "{id}: mount_source_ref is populated (the joint's own `to:` ref)"
+            );
+        }
     }
 
     /// 🔴 `_pose_anchor_value` / `_apply_mat`'s TUPLE ARMS (`evaluator.py:1687–1713`,

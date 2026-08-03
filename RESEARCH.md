@@ -1466,23 +1466,72 @@ not a corpus fix; `aitna/test_ir.py::test_mount_source_refs` and
 `compile.rs::axis_call_joint_mount_classifies` cover it directly since the corpus
 does not exercise it.
 
-The census's REAL `mount_kind: null` residue, left untouched by this slice
-(out of scope — see the task that closed the `axis` case): a `FieldAcc` on a
-name that is not a basis selector (`.top`, `.track`, `.tilt_ax`, `.pan_axis`,
-`.bore`, `.tip`, …) — a face-named PORT read off an instance or a part, the
-same mechanism `442f081` taught the EVALUATOR to resolve but the mount
-classifier still does not peel; a raw `Name` that resolves to a whole `Path`
-(a `travel` joint riding the full rail, not a `@ t` sample — a different
-mount shape, not a hop the anchor/pivot/frame/`@` pattern list was ever meant
-to cover); and one genuinely computed call (`Call(head=arc)` in
-`belt_curve.aitna`, a curve builder, not a mount target at all). None of these
-is a `let`-hop to an axis/pivot/frame/`@` shape — they are outside this
-classifier's design, not inside it with a missed case.
+The census's REAL `mount_kind: null` residue at the time the `axis` case
+closed: a `FieldAcc` on a name that is not a basis selector (`.top`, `.track`,
+`.tilt_ax`, `.pan_axis`, `.bore`, `.tip`, …) — a face-named PORT read off an
+instance or a part, the same mechanism `442f081` taught the EVALUATOR to
+resolve but the mount classifier still did not peel; a raw `Name` that
+resolves to a whole `Path` (a `travel` joint riding the full rail, not a `@ t`
+sample — a different mount shape, not a hop the anchor/pivot/frame/`@`
+pattern list was ever meant to cover); and one genuinely computed call
+(`Call(head=arc)` in `belt_curve.aitna`, a curve builder, not a mount target
+at all).
+
+Closed 2026-08-02 for the FieldAcc-port case: `to:gauge.back` / `to:turret.pan_axis`
+— direct or through one `let` hop — now classifies `mount_kind: "port"`, with
+`mount` the dotted `"<part>.<field>"` spelling (`ir.py:1191`/`:1163`,
+`compile.rs:4067`/`:4019`, both after the basis-selector peel). Measured over
+the corpus (`aitna/eval/`, `aitna/assets/lib/`, `aitna/gallery/`, 302 files):
+13 joints matched, all direct (no corpus `let`-hop to a port; the `let`-hop
+arm is defensive symmetry, covered by a dedicated test on each front end, same
+posture as the `axis`-call closure above). `mount_source_ref` is deliberately
+the JOINT's own `to:` ref in both arms, not the port's declaration inside the
+sub-shape's own file — chasing a cross-file/cross-shape declaration ref would
+put a second, harder-to-verify resolution path on the `ir_equiv` byte-identity
+gate for a metadata-only fix; `mirror_scan_rig` and 4 other files this
+affected carry no `ir_wire_postfreeze` golden, so the only golden this moved
+is `parts_drawer.ir.json` (`mount`/`mount_kind`/`mount_source_ref` only, zero
+geometry/pose movement — `rigmath_golden.json` untouched). The remaining
+`Path`-mount and computed-call residue above is still the boundary as
+DESIGNED, not as debt — see the next paragraph.
 
 The boundary as DESIGNED, not as debt: a computed target — an arithmetic
 sample coordinate (`rail @ (0.1 + 0.1)`), an expression that is not a name, a
 call, or an `@`-sample — has no source-level mount name. `mount_kind: null`
 is the correct answer for it, not a gap to close.
+
+## `aitna/test_ir.py`'s `_INLINE_MOUNT` (and siblings) is PRE-freeze source fed to
+## the POST-freeze parser — a silent, standing parse error, not a passing test
+
+Found 2026-08-02, adding a port-mount case to `test_mount_source_refs`. That
+function's fixture, `_INLINE_MOUNT`, uses bare-juxtaposition calls
+(`cube 1`, `cyl 0.2 0.1`, `axis (segment (0, 0, 0) (0, 0, 1))`) — the
+PRE-freeze dialect — but `test_ir.py` imports `parse` from
+`aitna.parser_postfreeze` (TECH_DEBT.md's S1/S3 migration moved it off the
+pre-freeze `aitna.parser` at some point after the fixture was authored). Fed
+through the post-freeze parser, `parse(_INLINE_MOUNT)` raises `ParseError:
+unexpected '1': arguments go in parentheses` on the FIRST bare call — on `HEAD`,
+with no other changes in the tree.
+
+This has been silent because `main()`'s test list runs `test_stable_ids` THREE
+entries before `test_mount_source_refs`, and `test_stable_ids` has its OWN,
+unrelated pre-freeze fixture that throws the same way — so `python3 -m
+aitna.test_ir` has been dying before it ever reaches `test_mount_source_refs`,
+and every assertion in that function (11 mount-kind cases: pivot/frame/path-
+sample/surface-sample/derived-axis/anchor/axis, direct and `let`-aliased) has
+been DEAD CODE, not a passing gate. `_INLINE_PART_PLACEMENT` and the other
+`_INLINE_PART_*` fixtures a few hundred lines below use the same pre-freeze
+juxtaposition style and are suspect for the same reason — not individually
+confirmed here, out of scope for a mount-classifier change.
+
+Not fixed here: migrating `_INLINE_MOUNT` (and `test_stable_ids`'s fixture,
+and any sibling `_INLINE_PART_*` fixture) to post-freeze syntax is a
+same-shape mechanical fix but touches a test function this task has no reason
+to be inside. The new port-mount case instead landed in a dedicated,
+POST-freeze-valid fixture (`_INLINE_PORT_MOUNT` / `test_face_named_port_mount`,
+registered in `main()`), so it is actually exercised. Whoever migrates
+`_INLINE_MOUNT` should fold `test_face_named_port_mount`'s cases back in and
+delete the standalone fixture.
 
 ## A STRICT bracket test in a safeguarded Newton DESTROYS the converged iterate
 
