@@ -432,7 +432,8 @@ rig = shape {
   let pivot_pos = (px, py, pz)
   let pivot_axis = (ax, ay, az)
   let pin: Frame = pivot(pivot_pos, about: pivot_axis)
-  joint pan = hinge body to:pin -> b: angle in 0..1 rest: 0
+  part body_pan = cube(0.2)
+  joint pan = hinge body_pan to:pin -> b: angle in 0..1 rest: 0
 }
 """
 
