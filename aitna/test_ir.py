@@ -12,6 +12,8 @@
 
     python -m aitna.test_ir
 """
+import contextlib
+import io
 import json
 import math
 import os
@@ -1500,7 +1502,26 @@ def main():
               test_service_edit_dispatch,
               test_version_gate):
         print(f"-- {t.__name__}")
-        t()
+        # DEGRADATION IS FAILURE here. The evaluator's assembly build is
+        # deliberately lenient — a refused joint/attach degrades with a
+        # console note (`  ! … skipped: …`) so a preview still renders. This
+        # module asserts EXACT IR structure, so a degraded fixture means the
+        # assertions downstream run against less IR than the fixture wrote —
+        # coverage vanishing without a red suite. That happened twice: the
+        # pre-freeze fixtures parsed to nothing (RESEARCH, the _INLINE_MOUNT
+        # entry), then the one-seating-law refused multi-seat fixtures and
+        # five mount cases skipped silently. Any `!` line during a test is
+        # therefore a FAILURE naming the fixture drift.
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            t()
+        out = buf.getvalue()
+        print(out, end="")
+        for line in out.splitlines():
+            if line.lstrip().startswith("! "):
+                _FAILS.append(f"{t.__name__}: evaluator degraded the fixture")
+                print(f"  FAIL  {t.__name__}: fixture degraded, assertions "
+                      f"skipped — {line.strip()}")
     n = len(_FAILS)
     print(f"asset IR tests: {'ALL PASSED' if not n else str(n) + ' FAILED'}")
     return 1 if n else 0
