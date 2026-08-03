@@ -1978,3 +1978,46 @@ by the spike's measurement (Part 5, output 1 — C++ v3.5.0 built once,
 triangle-for-triangle comparison), not by argument. The FFI binding
 (`manifold-csg`) is the documented fallback; if the fallback is taken, the
 ε-gate runs against both builds.
+
+### The realizer kernel is `manifold-rust`, adopted on measurement — with a quantize-and-force integration contract
+
+Settled 2026-08-03 by the entry spike (record:
+[agent-plans/2026-08-03-realizer-port.md](agent-plans/2026-08-03-realizer-port.md)
+Part 5a; rerunnable via the spike crate's `repro.sh`). This closes Q-a of
+the plan and completes the 2026-07-22 "Geometry backend" decision's one open
+gate. The measurement: 25 scenarios against upstream C++ v3.5.2, built
+locally — bit-identical output on 21/25 and geometrically identical on
+25/25, native↔wasm hash-identical on all 25, all coplanar classes correct,
+no panics on any malformed input.
+
+**The integration contract (each item is a MUST for the aitna-core port):**
+
+- Quantize every input coordinate to f32 before the kernel, deliberately —
+  the crate downcasts on import regardless. This is the same precision
+  regime as Blender, so the ε-gate reasoning is unchanged.
+- Force evaluation per boolean operation. The C++ kernel is lazy and
+  re-associates; the Rust port is eager. Parity holds in the forced regime.
+- Do not use `is_empty()` as an emptiness test (coplanar `∩` yields a
+  non-empty zero-volume shell); test `volume()`.
+- Do not use `volume()` to detect inversion — it returns `.abs()`.
+- Reject self-intersecting and zero-thickness inputs BEFORE the kernel;
+  it accepts both with `NoError` and a wrong or empty answer.
+- Do not use `batch_boolean` for n-ary unions — it is a left fold and
+  measured 3.5× slower than sequential subtraction on disjoint operands.
+- Vendor or CI-fetch the `elalish/manifold` submodule so the crate's 15
+  C++-reference tests run; the crates.io tarball excludes their fixtures.
+
+**Size and speed close Q-f in practice:** ~78 KB brotli (booleans+hull,
+opt-level=z) to ~147 KB (kitchen sink, opt-level=3, before wasm-opt) —
+~7× under the 1 MB soft budget; wasm runs at ≈ native speed.
+
+**Bevel confirms Q-b's ruling** — spike sized bucket 2 at ≈3–4 weeks
+equivalent (MEDIUM, not huge) via the cutter-CSG route, in which corner
+miters and termination fall out of the exact boolean. The SDF route is
+rejected FOR BEVEL specifically (voxel count at corpus radii; destroys the
+flat faces `faces normal:` selection needs).
+
+**Residual risk, carried knowingly:** one-author crate (0.9.2), 340
+downloads; upstream `test_cpp_perturb3` is a known open divergence. The
+bit-parity claim is now verified by our own measurement rather than the
+crate's README, which is the risk posture the plan required.

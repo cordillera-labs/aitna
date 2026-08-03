@@ -178,6 +178,71 @@ The old spike needed cmake + emscripten. The new one needs only cargo +
    is genuinely intricate, it is bigger than the kernel choice — the plan
    must know before committing a build order.
 
+## Part 5a — SPIKE RECORD (run 2026-08-03; scratchpad crate `manifold-spike`,
+`repro.sh` reruns every measurement)
+
+**Q-a verdict: YES, under two conditions, both ours to satisfy.** 25
+scenarios (booleans, six coplanar classes, hulls, a 13-deep tree) against
+upstream C++ v3.5.2 built locally: bit-identical on 21/25 and geometrically
+identical on 25/25, GIVEN (a) f32-quantized input coordinates and (b) forced
+per-operation evaluation. Causes are structural, not bugs: `from_mesh_gl64`
+DOWNCASTS f64→f32 on import (`manifold_meshgl.rs:443`), and C++ evaluates
+its CSG tree LAZILY with re-association while the Rust port is eager. The
+two residual diffs are `volume()`'s `.abs()` and a quickhull emission order
+— neither changes geometry. Crate suite: 521/521 with the C++-reference
+submodule supplied (the crates.io tarball EXCLUDES those fixtures — 15
+tests cannot run from the published artifact; vendor or CI-fetch the
+submodule). One known open divergence upstream: `test_cpp_perturb3`.
+
+**Integration hazards (each needs a gate in aitna-core):**
+- Mesh I/O is f32 both directions whatever the type says; quantize
+  deliberately and document it. Same precision regime as Blender — Part 2's
+  ε reasoning survives unchanged.
+- Weld tolerance is f32-derived: a 1e-9 gap welds shut, a 1e-6 gap does
+  not (measured on a [-1,1]³ box).
+- Errors are values, never panics (no panic on any malformed input tried).
+  BUT three silent-wrong-answer classes: self-intersecting closed input is
+  accepted with a wrong divergence volume; zero-thickness input returns
+  NoError with 0 tris; coplanar `∩` returns a NON-EMPTY zero-volume shell —
+  `is_empty()` is not an emptiness test, check `volume()`.
+- `volume()` returns `.abs()` — it hides an inverted solid.
+- `batch_boolean` is a naive left fold, NOT a batch: 144 disjoint cutters
+  cost 2.5 s via batch vs 0.7 s sequential. Bevel needs its own
+  cutter-merge strategy.
+- API richer than assumed: `level_set`, `minkowski_sum/difference`,
+  `slice`, `split_by_plane`, `refine_to_tolerance`, `ray_cast`, `min_gap`.
+  Still no offset, no bevel.
+
+**Determinism (output 2): native x86-64 and wasm-under-Node hashed
+IDENTICAL** over all 25 scenarios — stable across repeats, processes,
+opt levels, ±simd128, ±rayon. The wasm module imports NOTHING (no
+host-float escape). Target features: default set, no simd128, no
+relaxed-simd. **libm skew is real and measured**: sin/cos/tan differ from
+glibc on 3–4% of a 4096-point sweep, atan2 on 19%, hypot 15% — all ≤1 ULP;
+`sqrt` 0/4096 (wasm instruction). The trig-scenario hash match was luck
+(π/16 multiples miss the skew set), not a property. Confirms Q-e's
+vendor-libm-first ordering exactly.
+
+**Size (output 3): ~78 KB brotli** for booleans+hull at opt-level=z;
+**~147 KB brotli kitchen-sink** at opt-level=3 (raw 562 KB, before any
+`wasm-opt -Oz`). Q-f's 1 MB soft budget cleared by ~7×. wasm speed ≈
+native parity (0.163 s vs 0.15 s for the full scenario set).
+
+**Bevel sizing (output 4): MEDIUM — Q-b stands, no reopen.** What Aitna
+owes is thinner than Part 1 feared: `_bevel` sets only width/segments/
+angle-limit (40°); `corner:`/`taper:` are checker-accepted but evaluator-
+DROPPED today; 228 corpus call sites are 100% uniform-width, only 7
+selective, none pass `segments:`; test_geo asserts face-count ordering
+only. No permissively-licensed 3-D mesh edge bevel exists to borrow.
+**Recommended route: cutter-CSG** — one wedge/rolling-ball cutter per
+selected edge, subtract (union for concave); corner miters, termination
+and cleanup fall out of the exact boolean. Flat faces survive exactly —
+the SDF route is NOT viable for bevel (0.003 radii on order-1 parts ≈
+1000³ voxels, and it destroys the flat faces `faces normal:` selection
+needs across 54 files). Estimates: coplanar-region merge 2–3 d ·
+extrude 1–2 d · thicken 2 d · shell <1 d · global bevel 1–1.5 wk ·
+selective 2–4 d · `round(` ≈0. Bucket-2 total ≈ 3–4 weeks equivalent.
+
 ## Part 6 — proposed build order (after the spike, gated by Part 2's instrument)
 
 1. `mesh_equiv` instrument + Blender-baked goldens + baseline (all-SKIP).
@@ -199,10 +264,11 @@ The old spike needed cmake + emscripten. The new one needs only cargo +
 ## Part 7 — open questions (Q-b..Q-f RATIFIED 2026-08-03 — see DECISIONS.md,
 "Realizer port: five Part-7 rulings ratified"; Q-a stays LIVE)
 
-- **Q-a — LIVE.** Does `manifold-rust` reproduce C++ v3.5.0 bit-for-bit on
-  OUR corpus? Settled by the spike's measurement (output 1), not by
-  argument. Fallback: the FFI binding, two builds one meaning, ε-gate
-  against both.
+- **Q-a — SETTLED BY MEASUREMENT 2026-08-03 (Part 5a): YES, conditional.**
+  Bit-parity with C++ v3.5.2 holds given f32-quantized input and forced
+  per-op evaluation; geometric parity 25/25. `manifold-rust` is the
+  kernel; the FFI fallback stays documented but unneeded. Adoption
+  conditions and the silent-wrong-answer gates are in Part 5a.
 - **Q-b — RATIFIED.** Bevel/solidify from first principles, never from
   Blender source (GPL). Condition: reopens if the spike's sizing pass
   (output 4) comes back huge.
