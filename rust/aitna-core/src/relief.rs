@@ -21,6 +21,7 @@ use std::f64::consts::TAU;
 
 use crate::chart::{surface_chart, Chart};
 use crate::geo::Geo;
+use crate::vecnorm::hypot2;
 use serde_json::{json, Value};
 
 /// `geo.COINCIDENCE_EPS_FRAC` — the single-source coincidence epsilon (× a mark's
@@ -467,8 +468,8 @@ fn rect_edges(hw: f64, hh: f64) -> [([f64; 2], [f64; 2]); 4] {
 fn seg_point_range(p: [f64; 2], q: [f64; 2], c: [f64; 2]) -> (f64, f64) {
     let (dx, dy) = (q[0] - p[0], q[1] - p[1]);
     let (px, py) = (p[0] - c[0], p[1] - c[1]);
-    let lp = px.hypot(py);
-    let lq = (q[0] - c[0]).hypot(q[1] - c[1]);
+    let lp = hypot2(px, py);
+    let lq = hypot2(q[0] - c[0], q[1] - c[1]);
     let l2 = dx * dx + dy * dy;
     if l2 == 0.0 {
         return (lp, lp);
@@ -479,14 +480,14 @@ fn seg_point_range(p: [f64; 2], q: [f64; 2], c: [f64; 2]) -> (f64, f64) {
     } else if t >= 1.0 {
         lq
     } else {
-        (px + t * dx).hypot(py + t * dy)
+        hypot2(px + t * dx, py + t * dy)
     };
     (mn, lp.max(lq))
 }
 
 /// `_outline_radius_range`: (min, max) of |x − c| over the outline.
 fn outline_radius_range(out: &Outline, c: [f64; 2]) -> (f64, f64) {
-    let lo = (out.c[0] - c[0]).hypot(out.c[1] - c[1]);
+    let lo = hypot2(out.c[0] - c[0], out.c[1] - c[1]);
     if out.disc {
         return ((lo - out.r).abs(), lo + out.r);
     }
@@ -550,10 +551,10 @@ fn outline_meets_rect(out: &Outline, hw: f64, hh: f64) -> bool {
     }
     let nx = out.c[0].clamp(-hw, hw);
     let ny = out.c[1].clamp(-hh, hh);
-    let mn = (out.c[0] - nx).hypot(out.c[1] - ny);
+    let mn = hypot2(out.c[0] - nx, out.c[1] - ny);
     let mut mx = f64::NEG_INFINITY;
     for (cx, cy) in [(-hw, -hh), (hw, -hh), (hw, hh), (-hw, hh)] {
-        mx = mx.max((out.c[0] - cx).hypot(out.c[1] - cy));
+        mx = mx.max(hypot2(out.c[0] - cx, out.c[1] - cy));
     }
     mn <= out.r && out.r <= mx
 }
@@ -614,7 +615,7 @@ fn fp_run_together(b: &Footprint, out_a: &Outline, m: f64) -> bool {
         if ra <= 0.0 || rb <= 0.0 {
             return false;
         }
-        let lc = out_a.c[0].hypot(out_a.c[1]);
+        let lc = hypot2(out_a.c[0], out_a.c[1]);
         return lc + ra <= rb + m && (lc - ra).abs() >= rb - m;
     }
     if b.kind == "disc" {
@@ -656,7 +657,7 @@ fn fp_slab_clear(a: &Footprint, b: &Footprint) -> bool {
     let zu = a.tu[0] * b.n[0] + a.tu[1] * b.n[1] + a.tu[2] * b.n[2];
     let zv = a.tv[0] * b.n[0] + a.tv[1] * b.n[1] + a.tv[2] * b.n[2];
     let amp = if a.kind == "disc" {
-        a.hw * zu.hypot(zv)
+        a.hw * hypot2(zu, zv)
     } else {
         a.hw * zu.abs() + a.hh * zv.abs()
     };

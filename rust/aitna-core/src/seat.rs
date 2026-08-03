@@ -74,6 +74,7 @@ use crate::curve;
 use crate::geo::Piece;
 use crate::mat4::Mat4;
 use crate::pathmath::neumaier_sum;
+use crate::vecnorm::hypot2;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A 3-vector.
@@ -677,7 +678,7 @@ fn revolve_hits(
             let tt = if dz != 0.0 {
                 (pz + g * d_z - z0) / dz
             } else if dr != 0.0 {
-                ((px + g * d_x).hypot(x) - r0) / dr
+                (hypot2(px + g * d_x, x) - r0) / dr
             } else {
                 return;
             };

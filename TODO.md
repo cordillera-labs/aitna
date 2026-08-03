@@ -1311,12 +1311,11 @@ slice (this file, above) retires the last known checker asymmetry.
 Two residues from the 2026-08-03 transcendental switch (DECISIONS, "One
 transcendental algorithm"):
 
-- **12 raw `f64::hypot` sites** (`relief.rs` ×8, `sem.rs`, `seat.rs`,
-  `chart.rs`) call the platform libm where the reference calls CPython's
-  correctly-rounded `math.hypot`. `vecnorm.rs` already ports CPython's
-  algorithm — point the 12 sites at it. Latent ≤1-ULP divergence on ~0.6%
-  of inputs; green today only because no corpus input hits a differing
-  pair. Small mechanical slice.
+- **DONE 2026-08-03.** The raw `f64::hypot` sites (11 on recount:
+  `relief.rs` ×8, `sem.rs`, `seat.rs`, `chart.rs`) now route through
+  `vecnorm::hypot2` (CPython's correctly-rounded `vector_norm`). Zero
+  goldens moved — the latent ≤1-ULP divergence closed before any corpus
+  input hit it.
 - **`ide/src/pose.mjs` still computes trig on V8's `Math`** — passes
   `rigmath_golden` at its 1e-9 tolerance (worst 5.0e-10), so nothing is
   red, but the JS port is not byte-exact with the other two front ends. A

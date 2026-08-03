@@ -576,7 +576,7 @@ fn conical_on_solid(host: &Geo, facing: &str) -> Chart {
         (o, n, t_u, t_v)
     });
     // E_v = hypot(h, dr): ported faithfully, but metric=false keeps it off the frame.
-    let mut ch = Chart::new(sample_fn, TAU * (r0 + r1) / 2.0, h.hypot(dr));
+    let mut ch = Chart::new(sample_fn, TAU * (r0 + r1) / 2.0, hypot2(h, dr));
     ch.seat = Some(crate::seat::SeatHost::Cone { r0, dr, h, sigma: 1.0 });
     ch.metric = false;
     ch.metric_reason =

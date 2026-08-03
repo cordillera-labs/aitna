@@ -126,6 +126,7 @@ use crate::modules;
 use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
+use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
                    MATERIAL, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
@@ -5013,7 +5014,7 @@ impl Sem {
         if head == "polygon" && self.polygon_dropped_z(&prim_pos) {
             return; // E-POLYGON-FLAT owns this one (a HARD error, not a warning)
         }
-        let d = off.0.hypot(off.1);
+        let d = hypot2(off.0, off.1);
         if certain && d > 1e-9 {
             // full turn? (no explicit angle, a literal `tau`, or ~6.28).
             let full = match pos.get(1) {
