@@ -86,6 +86,9 @@ pub struct Module {
     pub path: PathBuf,
     /// Top-level AST of the file.
     pub nodes: Vec<Stmt>,
+    /// The file's source text — the compile passes need it for span → line/col
+    /// provenance of the members they harvest across the import boundary.
+    pub src: String,
     /// `alias → child module` for this file's own imports (already resolved).
     pub imports: BTreeMap<String, Rc<Module>>,
 }
@@ -272,6 +275,7 @@ pub fn load(
     let module = Rc::new(Module {
         path: path.to_path_buf(),
         nodes,
+        src,
         imports,
     });
     cache.insert(path.to_path_buf(), module.clone());

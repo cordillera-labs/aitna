@@ -1107,6 +1107,48 @@ const SUBSHAPE_EVAL_PASSES: usize = 3;
 /// Compile a static shape body to its `AssetIR`. Errors if a construct outside
 /// the static subset is encountered (a joint/instance/finish/param statement, or
 /// an expression the evaluator does not yet handle).
+/// One file's resolved `import`s, in the form the compile passes read them:
+/// `alias → module`, with the module carrying its own AST, source text and path.
+///
+/// The reference resolves an `alias.member` through the SHARED
+/// `instancing.resolve_shape_call` / `_lookup_import_fn` pair, so the checker and
+/// the evaluator agree on what an alias names. This port keeps the same one map
+/// and feeds both consumers from it: [`instance_of`] (an imported SHAPE is
+/// harvested against the MODULE's program, source text and path) and
+/// [`Env::set_module_scope`] (an imported `fn` runs in the MODULE's file scope,
+/// never the importer's).
+///
+/// Empty when the file has no `import`, when the caller gave no `base_dir`, or
+/// when an import fails to resolve — a failed import is the checker's `E-IMPORT`,
+/// and the compile then reports the member as unbound exactly as it does today.
+#[derive(Clone, Default)]
+pub struct Imports(BTreeMap<String, std::rc::Rc<crate::modules::Module>>);
+
+impl Imports {
+    /// Resolve every `import` of `program` against `base_dir`.
+    pub fn load(program: &[Stmt], base_dir: Option<&std::path::Path>) -> Imports {
+        let Some(dir) = base_dir else { return Imports::default() };
+        let cfg = crate::modules::Resolver::default();
+        let mut cache = HashMap::new();
+        let mut stack = Vec::new();
+        let mut out = BTreeMap::new();
+        for st in program {
+            let StmtKind::Import { path: spec, alias } = &st.kind else { continue };
+            let Ok(abs) = crate::modules::resolve_path(spec, dir, None) else { continue };
+            if let Ok(m) = crate::modules::load(&abs, &mut cache, &mut stack, &cfg) {
+                out.insert(crate::modules::alias_of(alias.as_deref(), spec), m);
+            }
+        }
+        Imports(out)
+    }
+
+    fn get(&self, alias: &str) -> Option<&crate::modules::Module> {
+        self.0.get(alias).map(|m| m.as_ref())
+    }
+}
+
+/// The static compile with NO import resolution — an `alias.member` stays
+/// unbound. Kept for callers that have no file path to resolve against.
 pub fn compile_static<'a>(
     shape: &str,
     body: &'a [Stmt],
@@ -1115,9 +1157,30 @@ pub fn compile_static<'a>(
     param_values: &BTreeMap<String, f64>,
     program: &'a [Stmt],
 ) -> Result<AssetIR, String> {
+    compile_static_in(shape, body, src, source, param_values, program, None)
+}
+
+/// The static compile with this file's resolved `import`s in hand.
+#[allow(clippy::too_many_arguments)]
+pub fn compile_static_in<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &BTreeMap<String, f64>,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+) -> Result<AssetIR, String> {
+    let imports = Imports::load(program, base_dir);
+    let home = ShapeHome { program, src, source, base_dir };
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
     let mut env = Env::from_body_with_params(body, binding.clone());
     env.add_file_lets(program);
+    // `alias.member` — the imported module's own file scope, so an imported `fn`
+    // runs against ITS siblings (`_lookup_import_fn`).
+    for (alias, m) in &imports.0 {
+        env.add_module(alias, &m.nodes);
+    }
     let params = shape_params(body)?;
     let cls = Classifier::new(body, src, source);
     let mut parts = Vec::new();
@@ -1137,6 +1200,8 @@ pub fn compile_static<'a>(
     // Every harvested instance's port record — the value-level `rig.anchors` a
     // bare `by:<port>` and a `to:<inst>.<port>` read (see [`PortRec`]).
     let mut inst_ports: InstPorts = InstPorts::new();
+    // Every STAMPING boundary's per-copy seat inputs — see [`StampDist`].
+    let mut dists: HashMap<String, StampDist> = HashMap::new();
 
     // ---- relation analysis (`_resolve_part_relations`, `evaluator.py:4056`) ----
     // Hoisted to the TOP — it used to sit down with the joint layer. Safe: it is a
@@ -1174,23 +1239,21 @@ pub fn compile_static<'a>(
                 // A combinator (`mirror(…) of {closure}`) or a direct instance
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
-                let harvest = if let Some(comb) = combinator_of(value, program) {
+                let harvest = if let Some(comb) = combinator_of(value, home, &imports) {
                     // `chain` is a SEQUENTIAL fold (placement i depends on copy
                     // i−1's measured extent), so its stamps can't be pre-computed
                     // like the parallel stampers — it owns a dedicated harvest.
                     if call_head_name(comb.head) == Some("chain") {
                         Some(harvest_chain(
-                            name, value, &comb, program, src, source, &mut env, body, &cls,
+                            name, value, &comb, home, &imports, &mut env, body, &cls,
                         )?)
                     } else {
                         Some(harvest_combinator(
-                            name, value, &comb, program, src, source, &mut env, body, &cls,
+                            name, value, &comb, home, &imports, &mut env, body, &cls,
                         )?)
                     }
-                } else if let Some(inst) = instance_of(value, program) {
-                    Some(harvest_instance(
-                        name, value, &inst, program, src, source, &mut env, body, &cls,
-                    )?)
+                } else if let Some(inst) = instance_of(value, home, &imports) {
+                    Some(harvest_instance(name, value, &inst, &mut env, body, &cls)?)
                 } else {
                     None
                 };
@@ -1203,8 +1266,27 @@ pub fn compile_static<'a>(
                     skips.extend(h.skips);
                     instances.push(h.instance);
                     if let Some(pr) = h.ports {
+                        env.set_inst_ports(name, pr.clone());
                         inst_ports.insert(name.clone(), pr);
                     }
+                    if let Some(d) = h.dist {
+                        dists.insert(name.clone(), d);
+                    }
+                    // The reference binds EVERY part's value, an instance included
+                    // (`env.cache[st.name] = val`, `evaluator.py:4090`), so a later
+                    // expression that names the part reads a `G.Group`. This port
+                    // carries a harvested instance structurally, not as a value —
+                    // bind the empty `Group` that stands for it, so a selector on the
+                    // name reaches the reference's INSTANCE diagnostic
+                    // (`chart.py:993`) rather than failing to evaluate the name.
+                    env.seat(
+                        name,
+                        Val::Geo(Box::new(Geo::Group {
+                            items: Vec::new(),
+                            rig: None,
+                            stamps: Vec::new(),
+                        })),
+                    );
                     continue;
                 }
                 let evaled = env.eval(value).and_then(Val::geo);
@@ -1307,6 +1389,13 @@ pub fn compile_static<'a>(
         .map(|a| (a.id.as_str(), a.kind.as_str()))
         .collect();
     for p in parts.iter_mut() {
+        // DIRECT parts only. A harvested instance member carries the sub-asset's OWN
+        // `placement_anchor_kind` (`ir.py:1000`, `local.placement_anchor_kind`), read
+        // against the SUB-shape's anchor table; this shape's table does not hold that
+        // anchor under that name, so a lookup here would null a correct value.
+        if p.instance.is_some() {
+            continue;
+        }
         if p.extra.get("placement_kind").and_then(Value::as_str) != Some("anchor") {
             continue;
         }
@@ -1376,18 +1465,25 @@ pub fn compile_static<'a>(
     let mount_subjects = relations::attach_subject_names(body);
     let mut inline_done: HashSet<String> = HashSet::new();
     for (idx, st) in body.iter().enumerate() {
-        let StmtKind::Joint { name: jname, of, by: Some(_), .. } = &st.kind else {
-            continue;
+        // The reference walks ONE loop over both relation kinds
+        // (`evaluator.py:4118`): an `attach beacon(dome_r:0.2) to:… by:foot`
+        // subject is an anonymous instance exactly like a `by:` joint's is.
+        let of: &Expr = match &st.kind {
+            StmtKind::Joint { name: jname, of, by: Some(_), .. } => {
+                if rel.dead_joint_names.contains(jname) {
+                    continue;
+                }
+                of
+            }
+            StmtKind::Attach { subject, .. } => subject,
+            _ => continue,
         };
-        if rel.dead_joint_names.contains(jname) {
-            continue;
-        }
         let Some(pname) = mount_subjects.get(&idx).cloned() else { continue };
         if declared_parts.contains(pname.as_str()) || inline_done.contains(&pname) {
             continue;
         }
-        let Some(inst) = instance_of(of, program) else { continue };
-        let h = harvest_instance(&pname, of, &inst, program, src, source, &mut env, body, &cls)?;
+        let Some(inst) = instance_of(of, home, &imports) else { continue };
+        let h = harvest_instance(&pname, of, &inst, &mut env, body, &cls)?;
         parts.extend(h.parts);
         h_joints.extend(h.joints);
         // Inline mount subjects harvest their parts/joints/finishes but NOT their
@@ -1400,6 +1496,7 @@ pub fn compile_static<'a>(
         instances.push(h.instance);
         blocks.push(h.block);
         if let Some(pr) = h.ports {
+            env.set_inst_ports(&pname, pr.clone());
             inst_ports.insert(pname.clone(), pr);
         }
         inline_done.insert(pname);
@@ -1413,8 +1510,27 @@ pub fn compile_static<'a>(
     // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
     // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
     let seat_mats = attach_seat_pass(
-        shape, body, src, &mut env, &mut rel, &mut parts, &mut skips, &mut inst_ports,
+        shape, body, src, &mut env, &mut rel, &mut parts, &mut h_joints, &mut skips,
+        &mut inst_ports, &dists,
     )?;
+
+    // A seated INSTANCE carries its whole rig to the host: the reference bakes the
+    // seat with `_apply_mat` on the rigged Group, which runs `_pose_rig` over the
+    // sub-rig's joints as well as its parts (`evaluator.py:2102`). This port harvests
+    // those joints before the seat is known, so the joint arm of that same transport
+    // runs here, over each seated boundary's own joint ids.
+    if !seat_mats.is_empty() {
+        for block in &blocks {
+            let Some(mat) = seat_mats.get(&block.st_name) else { continue };
+            if mat.m == Mat4::IDENT.m {
+                continue;
+            }
+            let ids: HashSet<&str> = block.joints.iter().map(|(id, _, _)| id.as_str()).collect();
+            for j in h_joints.iter_mut().filter(|j| ids.contains(j.id.as_str())) {
+                pose_joint_node(mat, j);
+            }
+        }
+    }
 
     // ---- joint layer (C3) ----
     let mut rows = eval_direct_joints(
@@ -1877,10 +1993,16 @@ fn surface_mate_target(
 /// `attach_source_frame` call below is what keeps a bad `by:` reported BEFORE a bad
 /// `to:` — it is pure, so computing the source frame twice costs nothing but the
 /// ordering it buys is wire-visible in `skips`.
+#[allow(clippy::too_many_arguments)]
 fn statement_attach_mat<'a>(
     st: &'a Stmt,
     subject: Option<&Geo>,
     ports: Option<&PortRec>,
+    // `_attach_mat`'s `source_override` (`evaluator.py:1352`): the seat source is
+    // supplied by the caller rather than read off the `by:` slot. Only
+    // `_distribute_attach` uses it — copy `i` seats by its OWN carried port,
+    // recovered to its pre-stamp pose.
+    source_override: Option<&seat::SourceHandle>,
     env: &mut Env,
     dm: &HashMap<&'a str, &'a Expr>,
     inst_ports: &InstPorts,
@@ -1896,13 +2018,16 @@ fn statement_attach_mat<'a>(
         StmtKind::Joint { to, by, .. } => (to.as_ref(), by.as_ref(), None, None, false),
         _ => return Err("not an attach or joint-as-mount statement".into()),
     };
-    let raw: Option<seat::SourceHandle> = match by {
+    let raw: Option<seat::SourceHandle> = match (source_override, by) {
+        (Some(o), _) => Some(o.clone()),
+        (None, by) => match by {
         None => None,
         // bare `by:foo` — the subject's own port, no host-scope fallback (D9.1)
         Some(Expr { kind: ExprKind::Name(port), .. }) => {
             Some(subject_port_raw(subject, ports, port)?)
         }
         Some(e) => Some(source_handle(env.eval(e)?)?),
+        },
     };
     seat::attach_source_frame(raw.as_ref())?; // order-preserving `by:`-sort check
     let tgt = mate_target(to, at, env, dm, inst_ports)?;
@@ -1915,6 +2040,141 @@ fn statement_attach_mat<'a>(
     // an embossed / engraved face lands on the relieved surface rather than floating
     // by the mark's depth. `control_pedestal` is the shape that proves it.
     seat::attach_mat(raw.as_ref(), &tgt, roll, flip, |o, n| env.relieved(o, n))
+}
+
+/// The copy index a stamped member id belongs to — `_distribute_attach`'s `cidx`
+/// (`evaluator.py:1408`). The reference reads the rig-local name (`0__post`); this
+/// port prefixes the boundary (`pods::0__post`), so the `::` head comes off first.
+fn stamp_copy_index(id: &str) -> usize {
+    let tail = id.split_once("::").map(|(_, t)| t).unwrap_or(id);
+    tail.split_once("__")
+        .and_then(|(h, _)| h.parse::<usize>().ok())
+        .unwrap_or(0)
+}
+
+/// The runtime tag of a port value — `_distribute_attach`'s `_tag`
+/// (`evaluator.py:1449`). A REGION port is a `Surface`, not a tagged tuple, so the
+/// reference reads no tag off it; `None` here says the same.
+fn port_tag(g: &AnchorGeom) -> Option<&'static str> {
+    match g {
+        AnchorGeom::Frame { .. } => Some("frame"),
+        AnchorGeom::Axis { .. } => Some("axis"),
+        AnchorGeom::Point(_) => Some("point"),
+        AnchorGeom::Region(_) => None,
+    }
+}
+
+/// `_distribute_attach` (`evaluator.py:1379`) — the per-copy seat of a STAMPED
+/// family.
+///
+/// Instead of seating the whole group with one matrix, seat each copy through its
+/// own stamp map: `Ti = Mi·S·Mi⁻¹`. So `attach legs to:F` on `mirror of {leg}` seats
+/// copy 0 at `F` and copy 1 at `F` reflected across the mirror plane — left and
+/// right from one statement. Conjugation preserves the determinant, so every `Ti`
+/// is a proper isometry even when `Mi` reflects.
+///
+/// With a bare `by:<port>` the base seat `S` is not shared: copy `i` seats by its
+/// OWN carried port, recovered to its pre-stamp pose through `Mi⁻¹` (D12), so an
+/// args-bound or variant port is exact.
+///
+/// Returns one `Ti` per copy, in copy order.
+fn distribute_attach<'a>(
+    st: &'a Stmt,
+    dist: &StampDist,
+    env: &mut Env,
+    dm: &HashMap<&'a str, &'a Expr>,
+    inst_ports: &InstPorts,
+) -> Result<Vec<Mat4>, String> {
+    let by = match &st.kind {
+        StmtKind::Attach { by, .. } => by.as_ref(),
+        StmtKind::Joint { by, .. } => by.as_ref(),
+        _ => return Err("not an attach or joint-as-mount statement".into()),
+    };
+    let bare_port: Option<&str> = match by {
+        Some(Expr { kind: ExprKind::Name(p), .. }) => Some(p.as_str()),
+        _ => None,
+    };
+    let n = dist.stamps.len();
+    let base = match bare_port {
+        None => Some(statement_attach_mat(st, None, None, None, env, dm, inst_ports)?),
+        Some(_) => None,
+    };
+
+    if let Some(port) = bare_port {
+        // FRAME-PLACED families (§7.1 embed ≠ pose): a closure that consumes its
+        // `Frame` binder places each copy ITSELF, so the stamp maps are identity —
+        // per-copy conjugation cannot separate the copies, and the seat would stack
+        // every copy on the single target.
+        if n > 0 && dist.stamps.iter().all(|m| m.m == Mat4::IDENT.m) {
+            return Err(format!(
+                "attach `by:{port}`: this family is frame-placed (its \
+                 closure places each copy itself, so the stamp maps are \
+                 identity) — a per-copy port seat cannot separate the copies \
+                 and would stack them all on the target. Seat the family \
+                 rigidly with a plain `attach` (no `by:`), or fold the seat \
+                 offset into the closure placement itself."
+            ));
+        }
+        // Variant-port law (D9.3b): the referenced port must exist on EVERY copy
+        // with the SAME runtime tag. Diagnostics list ports PER VARIANT — a union
+        // would suggest spellings that fail on some copies.
+        let carried: Vec<Option<&AnchorGeom>> =
+            (0..n).map(|i| dist.ports[i].get(port)).collect();
+        if carried.iter().any(Option::is_none) {
+            let per: Vec<String> = (0..n)
+                .map(|i| {
+                    let names: Vec<&str> =
+                        dist.ports[i].keys().map(String::as_str).collect();
+                    let listed = if names.is_empty() {
+                        "(none)".to_string()
+                    } else {
+                        names.join(", ")
+                    };
+                    format!("copy {i}: {listed}")
+                })
+                .collect();
+            return Err(format!(
+                "attach `by:{port}`: every stamped copy must carry the port — {}",
+                per.join("; ")
+            ));
+        }
+        let tags: Vec<Option<&str>> = carried.iter().map(|c| port_tag(c.unwrap())).collect();
+        if tags.iter().collect::<HashSet<_>>().len() > 1 {
+            let per: Vec<String> = tags
+                .iter()
+                .enumerate()
+                .map(|(i, t)| format!("copy {i}: {}", t.unwrap_or("None")))
+                .collect();
+            return Err(format!(
+                "attach `by:{port}`: the port must have the SAME kind \
+                 on every variant (a frame MATES, an axis/point only \
+                 aligns) — {}",
+                per.join("; ")
+            ));
+        }
+    }
+
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        // TRUE inverse: a stamp rebased through a pipeline pose can be
+        // non-orthogonal under non-uniform scale.
+        let minv = dist.stamps[i].inverse();
+        let s_i = match bare_port {
+            Some(port) => {
+                // pre-stamp recovery (D12): the carried port is already posed by
+                // `Mi`; the seat needs the copy's OWN port in its local frame.
+                let local = pose_anchor_geom(&minv, &dist.ports[i][port]);
+                let handle = match &local {
+                    g @ AnchorGeom::Region(_) => region_source_handle(g)?,
+                    g => anchor_source_handle(g),
+                };
+                statement_attach_mat(st, None, None, Some(&handle), env, dm, inst_ports)?
+            }
+            None => base.unwrap(),
+        };
+        out.push(dist.stamps[i].matmul(&s_i).matmul(&minv));
+    }
+    Ok(out)
 }
 
 /// `world_attach_mat(name)` (`evaluator.py:4236–4256`) — the memoized DAG fold.
@@ -2022,8 +2282,12 @@ fn attach_seat_pass(
     env: &mut Env,
     rel: &mut relations::RelationAnalysis,
     parts: &mut [PartNode],
+    // The harvested instance joints. A DISTRIBUTED seat bakes into them per copy,
+    // exactly as the reference's `_pose_rig` does inside `_distribute_attach`.
+    h_joints: &mut [JointNode],
     skips: &mut Vec<String>,
     inst_ports: &mut InstPorts,
+    dists: &HashMap<String, StampDist>,
 ) -> Result<HashMap<String, Mat4>, String> {
     let mut memo: HashMap<String, Mat4> = HashMap::new();
     // The pass runs for an `attach` OR for a live joint carrying a `by:` slot — the
@@ -2097,19 +2361,17 @@ fn attach_seat_pass(
         if !rel.surviving_attach.contains(&idx) {
             continue;
         }
-        let Some(ix) = slot(name) else {
-            if declared.contains(name.as_str()) {
-                // the part exists but harvested into instance nodes — a stamped or
-                // instanced subject. C4b: bail rather than forge a skip the
-                // reference never emits.
-                return Err(format!(
-                    "attach on '{name}': a stamped / instanced subject distributes its \
-                     seat (`_distribute_attach`) — not ported (C4b)"
-                ));
-            }
-            if !matches!(&st.kind, StmtKind::Attach { subject: Expr { kind: ExprKind::Name(_), .. }, .. }) {
-                // an anonymous instance-call subject minted a fresh part name that
-                // this port never materialized. C4b.
+        // The subject is EITHER a direct part (a value in `parts`) or a harvested
+        // INSTANCE boundary (whose members live under `::` ids and whose rig this
+        // port carries structurally — see [`PortRec`]). The joint-as-mount rung
+        // below already read both; the attach rung reads both here too.
+        let direct_ix = slot(name);
+        if direct_ix.is_none() && !boundary(name) {
+            if !declared.contains(name.as_str())
+                && !matches!(&st.kind, StmtKind::Attach { subject: Expr { kind: ExprKind::Name(_), .. }, .. })
+            {
+                // an anonymous instance-call subject whose harvest never ran — the
+                // subject is not a resolvable sub-shape call. C4b.
                 return Err(format!(
                     "attach on '{name}': an anonymous instance subject mints its own \
                      part — not ported (C4b)"
@@ -2119,10 +2381,14 @@ fn attach_seat_pass(
                 "{shape}:attach@{line}: EvalError: attach must name an already-declared part"
             ));
             continue;
+        }
+        let direct: Option<Geo> = match direct_ix {
+            Some(ix) => {
+                Some(serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?)
+            }
+            None => None,
         };
-        let subject: Geo =
-            serde_json::from_value(parts[ix].geo.clone()).map_err(|e| e.to_string())?;
-        if let Geo::Group { stamps, .. } = &subject {
+        if let Some(Geo::Group { stamps, .. }) = &direct {
             if !stamps.is_empty() {
                 return Err(format!(
                     "attach on '{name}': a STAMPED subject distributes its seat per copy \
@@ -2130,7 +2396,59 @@ fn attach_seat_pass(
                 ));
             }
         }
-        match statement_attach_mat(st, Some(&subject), None, env, &dm, &*inst_ports) {
+        let ports: Option<PortRec> = inst_ports.get(name).cloned();
+        if direct.is_none() && ports.is_none() {
+            // an instance boundary with no single-copy port record: a STAMPING
+            // combinator, whose seat DISTRIBUTES per copy (`_distribute_attach`).
+            let Some(dist) = dists.get(name) else {
+                return Err(format!(
+                    "attach on '{name}': a stamped / instanced subject distributes its \
+                     seat (`_distribute_attach`) — not ported (C4b)"
+                ));
+            };
+            match distribute_attach(st, dist, env, &dm, &*inst_ports) {
+                Ok(tis) => {
+                    // The per-copy seats bake HERE, into the copy's own parts and
+                    // joints — they cannot ride one whole-group matrix.
+                    for ix in inst_ix
+                        .iter()
+                        .find(|(k, _)| k == name)
+                        .map(|(_, v)| v.clone())
+                        .unwrap_or_default()
+                    {
+                        let Some(ti) = tis.get(stamp_copy_index(&parts[ix].id)) else {
+                            continue;
+                        };
+                        if ti.m == Mat4::IDENT.m {
+                            continue;
+                        }
+                        let child: Geo = serde_json::from_value(parts[ix].geo.clone())
+                            .map_err(|e| e.to_string())?;
+                        parts[ix].geo = serde_json::to_value(xf_geo(ti, child))
+                            .map_err(|e| e.to_string())?;
+                    }
+                    let prefix = format!("{name}::");
+                    for j in h_joints.iter_mut().filter(|j| j.id.starts_with(&prefix)) {
+                        let Some(ti) = tis.get(stamp_copy_index(&j.id)) else { continue };
+                        if ti.m == Mat4::IDENT.m {
+                            continue;
+                        }
+                        pose_joint_node(ti, j);
+                    }
+                    // D11.5: the per-copy seats above are baked in the HOST's local
+                    // frame — register an IDENTITY local seat so the stamped part
+                    // still rides its host's final world seat through the same
+                    // parenting pass as every named part.
+                    local.insert(name.clone(), Mat4::IDENT);
+                }
+                Err(e) => match seat_skip(&e) {
+                    Some(note) => skips.push(format!("{shape}:attach {name}: {note}")),
+                    None => return Err(e),
+                },
+            }
+            continue;
+        }
+        match statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &dm, &*inst_ports) {
             Ok(m) => {
                 local.insert(name.clone(), m);
             }
@@ -2231,7 +2549,7 @@ fn attach_seat_pass(
             skips.push(format!("{shape}:joint {jname}: EvalError: {err}"));
             continue;
         }
-        match statement_attach_mat(st, direct.as_ref(), ports.as_ref(), env, &dm, &*inst_ports) {
+        match statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &dm, &*inst_ports) {
             Ok(m) => {
                 local.insert(name.clone(), m);
                 if by.is_none() {
@@ -2310,6 +2628,8 @@ fn attach_seat_pass(
             for g in rec.values_mut() {
                 *g = pose_anchor_geom(&mat, g);
             }
+            // …and the `<inst>.<port>` field read sees the SAME posed record.
+            env.set_inst_ports(&name, rec.clone());
         }
     }
     // the bake is complete: everything after this point reads WORLD truth
@@ -2392,7 +2712,7 @@ fn json_v3(v: &Value) -> Option<[f64; 3]> {
 
 /// The evaluated geometry of an anchor constructor.
 #[derive(Clone, Debug)]
-enum AnchorGeom {
+pub(crate) enum AnchorGeom {
     Point([f64; 3]),
     Axis { origin: [f64; 3], dir: [f64; 3] },
     Frame { origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3] },
@@ -2420,10 +2740,52 @@ enum AnchorGeom {
 ///
 /// `BTreeMap` because [`seat::subject_port`]'s missing-port diagnostic lists the
 /// available ports SORTED, and because the reference's own listing sorts.
-type PortRec = BTreeMap<String, AnchorGeom>;
+pub(crate) type PortRec = BTreeMap<String, AnchorGeom>;
 
 /// `instance name → its port record`.
 type InstPorts = HashMap<String, PortRec>;
+
+/// `_pose_rig`'s JOINT arm (`evaluator.py:2070–2101`) applied to one harvested
+/// joint node: the pivot is a point, the axis rides ITS law (a hinge axis is a
+/// PSEUDOVECTOR, a slide direction a true vector), a travel curve bakes through
+/// the same matrix, and a SLIDE's rest + domain stretch by the scale along its own
+/// axis.
+///
+/// The reference poses a whole rig on the attach bake, so an instance seated onto a
+/// host carries its joints to the host with it. This port harvests those joints
+/// BEFORE the seat pass, so the same transport runs here, once the seat is known.
+fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
+    let law = if j.kind == "hinge" {
+        DirLaw::Pseudovector
+    } else {
+        DirLaw::Vector
+    };
+    let a0 = [j.axis[0], j.axis[1], j.axis[2]];
+    let pivot = m.xform_point([j.pivot[0], j.pivot[1], j.pivot[2]]);
+    let axis = m.xform_dir(a0, law);
+    if j.kind == "slide" {
+        let (ol, nl) = (norm(&j.axis), norm(&axis));
+        if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
+            let k = nl / ol;
+            j.rest *= k;
+            if let Some(d) = &j.domain {
+                j.domain = Some(vec![d[0] * k, d[1] * k]);
+            }
+        }
+    }
+    j.pivot = pivot.to_vec();
+    j.axis = axis.to_vec();
+    if let Some(pcs) = &j.path_pieces {
+        let baked = curve::transform_pieces(pcs, m).unwrap_or_else(|| {
+            let w: Vec<[f64; 3]> = curve::sample_pieces(pcs)
+                .into_iter()
+                .map(|p| m.xform_point(p))
+                .collect();
+            crate::geo::line_pieces(&w)
+        });
+        j.path_pieces = Some(baked);
+    }
+}
 
 /// Transport an anchor mount handle under a pose — `_pose_anchor_value`
 /// (`evaluator.py:1768`) composed with the `_apply_mat` tuple arms
@@ -4169,7 +4531,11 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         mount,
         pivot: j.pivot.to_vec(),
         axis: j.axis.to_vec(),
-        rest: j.dof_value,
+        // 🔴 `float(j.get("dof_value", 0.0) or 0.0)` (`ir.py:1122`). The `or` is
+        // load-bearing on the wire: Python reads `-0.0` as FALSY, so a NEGATIVE
+        // ZERO dof value reaches the wire as `+0.0`. `part gun = turret.cannon(yaw:
+        // -scan …)` at `scan = 0` is exactly that case.
+        rest: if j.dof_value == 0.0 { 0.0 } else { j.dof_value },
         dof: j.dof_name.clone(),
         dof_kind: j.dof_kind.clone(),
         domain: j.domain.map(|(lo, hi)| vec![lo, hi]),
@@ -4967,6 +5333,24 @@ fn ns_finish(f: &Geo, ns: &dyn Fn(&str) -> String) -> Geo {
 
 // ==================== instancing value-flow (C5, unseated) ====================
 
+/// The FILE a sub-shape body belongs to: its whole program, its source text, the
+/// path its provenance is written against, and the directory ITS OWN imports
+/// resolve relative to.
+///
+/// The reference returns exactly this quadruple from `_resolved_subshape_call`
+/// (`(shape_def, program_nodes, base_dir, source_path)`), and for the same reason:
+/// a LOCAL sibling is instanced against the instancing file, an IMPORTED
+/// `alias.shape` against the MODULE's — its members' `source_ref.path` is the
+/// module's path, and its own `import`s resolve beside the module, not beside the
+/// importer.
+#[derive(Clone, Copy)]
+struct ShapeHome<'a> {
+    program: &'a [Stmt],
+    src: &'a str,
+    source: Option<&'a str>,
+    base_dir: Option<&'a std::path::Path>,
+}
+
 /// A part value that instances a sibling shape: `sub(args) |> t1 |> t2 …`.
 struct InstanceRef<'a> {
     sub_name: &'a str,
@@ -4975,6 +5359,8 @@ struct InstanceRef<'a> {
     pos: &'a [Expr],
     /// pipe transforms in EVAL order (innermost first).
     transforms: Vec<&'a Expr>,
+    /// The file the sub-shape is authored in — see [`ShapeHome`].
+    home: ShapeHome<'a>,
 }
 
 /// The shape body of a top-level sibling `ShapeDef` named `name`.
@@ -4985,10 +5371,36 @@ fn sibling_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
     })
 }
 
+/// `alias.shape` → the sub-shape body plus the MODULE's [`ShapeHome`]
+/// (`resolve_shape_call`'s import arm). `None` when the head is not an
+/// `alias.member` naming a shape of a resolved import.
+fn imported_shape<'a>(
+    head: &'a Expr,
+    imports: &'a Imports,
+) -> Option<(&'a str, &'a [Stmt], ShapeHome<'a>)> {
+    let ExprKind::Field(base, member) = &head.kind else { return None };
+    let ExprKind::Name(alias) = &base.kind else { return None };
+    let m = imports.get(alias)?;
+    let body = sibling_shape(&m.nodes, member)?;
+    Some((
+        member.as_str(),
+        body,
+        ShapeHome {
+            program: &m.nodes,
+            src: &m.src,
+            // The reference writes an imported member's provenance against the
+            // module's OWN path — absolute, since the module was resolved by path
+            // rather than named relative to a source root.
+            source: m.path.to_str(),
+            base_dir: m.path.parent(),
+        },
+    ))
+}
+
 /// Detect an instance: a pipe chain whose base is a `Call` to a sibling shape
 /// (`_resolved_instance_expr` for the direct case). Returns the sub-shape + args
 /// + the pipe transforms to pose it by. `None` for a plain-geometry part.
-fn instance_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<InstanceRef<'a>> {
+fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports) -> Option<InstanceRef<'a>> {
     let mut transforms = Vec::new();
     let mut cur = value;
     while let ExprKind::Pipe(l, r) = &cur.kind {
@@ -4998,30 +5410,55 @@ fn instance_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<InstanceRef<'
     transforms.reverse(); // eval order: innermost (nearest the base) first
     if let ExprKind::Call { head, pos, named } = &cur.kind {
         if let ExprKind::Name(n) = &head.kind {
-            if let Some(sub_body) = sibling_shape(program, n) {
+            if let Some(sub_body) = sibling_shape(home.program, n) {
                 return Some(InstanceRef {
                     sub_name: n,
                     sub_body,
                     named,
                     pos,
                     transforms,
+                    home,
                 });
             }
+        }
+        // `alias.shape(args)` — an IMPORTED sub-shape, harvested against the
+        // module's own file.
+        if let Some((n, sub_body, sub_home)) = imported_shape(head, imports) {
+            return Some(InstanceRef {
+                sub_name: n,
+                sub_body,
+                named,
+                pos,
+                transforms,
+                home: sub_home,
+            });
         }
     }
     // A BARE sibling-shape name is a zero-arg instance (`of { key }`, `part x =
     // widget`) — the reference value-instances a plain shape reference to its
     // Group{rig}. No args → empty named/pos (params fall to their defaults).
     if let ExprKind::Name(n) = &cur.kind {
-        if let Some(sub_body) = sibling_shape(program, n) {
+        if let Some(sub_body) = sibling_shape(home.program, n) {
             return Some(InstanceRef {
                 sub_name: n,
                 sub_body,
                 named: &[],
                 pos: &[],
                 transforms,
+                home,
             });
         }
+    }
+    // …and a bare `alias.shape` is the imported zero-arg form.
+    if let Some((n, sub_body, sub_home)) = imported_shape(cur, imports) {
+        return Some(InstanceRef {
+            sub_name: n,
+            sub_body,
+            named: &[],
+            pos: &[],
+            transforms,
+            home: sub_home,
+        });
     }
     None
 }
@@ -5094,6 +5531,9 @@ struct Harvest {
     /// seat pass tell "this subject has no port by that name" (a real reference
     /// diagnostic) from "this port record is not modeled here" (a hard bail).
     ports: Option<PortRec>,
+    /// A stamping combinator's per-copy seat inputs — see [`StampDist`]. `None`
+    /// for a direct instance and for a nested / chained combinator.
+    dist: Option<StampDist>,
 }
 
 /// The per-copy harvest output (a combinator accumulates several; a direct
@@ -5114,9 +5554,26 @@ struct HarvestCopy {
     skips: Vec<String>,
     /// This copy's [`PortRec`] — the sub-shape's anchors POSED by the instancing
     /// pipe transforms. Only a single-copy harvest (`harvest_instance`) publishes
-    /// it: a stamping combinator namespaces one record per copy (`0__hip`), which
-    /// is C4b.
+    /// it as the BOUNDARY's record: a stamping combinator namespaces one record
+    /// per copy (`0__hip`), and those feed [`StampDist`] instead.
     ports: PortRec,
+    /// THIS copy's own stamp map `Mi` (the level's layout frame, without the
+    /// enclosing levels) — `_distribute_attach` conjugates the base seat through
+    /// it. `None` for a direct, un-stamped instance.
+    stamp: Option<Mat4>,
+}
+
+/// The per-copy inputs `_distribute_attach` (`evaluator.py:1379`) reads off a
+/// stamped family: `group.stamps` and the copy-namespaced port record
+/// (`i__<port>`), which this port keeps un-namespaced, one record per copy.
+///
+/// Published only for a SINGLE-level combinator. A nested one namespaces its ports
+/// one stamp level deeper (`0__1__foot`), which is the reference's own
+/// "nested stamped family" refusal, so it publishes nothing and the seat pass bails.
+#[derive(Clone, Debug, Default)]
+struct StampDist {
+    stamps: Vec<Mat4>,
+    ports: Vec<PortRec>,
 }
 
 /// One harvested instance boundary's data, captured at harvest time and turned
@@ -5274,9 +5731,8 @@ fn harvest_copy(
     transforms: &[&Expr],
     extra_mats: &[Mat4],
     index: Option<(&str, f64)>,
-    program: &[Stmt],
-    src: &str,
-    source: Option<&str>,
+    // The file the SUB-SHAPE is authored in — the module's for an imported shape.
+    home: ShapeHome<'_>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     // The INSTANCING part's own `part_extra` — what the reference falls back to for a
@@ -5289,6 +5745,7 @@ fn harvest_copy(
     // bytes are untouched.
     stamp_seat: Option<&StampSeat>,
 ) -> Result<HarvestCopy, String> {
+    let (program, src, source) = (home.program, home.src, home.source);
     // The sub-shape is instanced as a VALUE, and a value goes through
     // `_project_assembly_graph` (`evaluator.py:4485`) — which runs
     // `_export_graph_name` over every name, flattening `::` to `__`. Only the shape
@@ -5361,7 +5818,7 @@ fn harvest_copy(
     }
 
     // 3. compile the sub-shape to its OWN asset (un-posed, full provenance).
-    let sub = compile_static(sub_name, sub_body, src, source, &bind, program)?;
+    let sub = compile_static_in(sub_name, sub_body, src, source, &bind, program, home.base_dir)?;
 
     // 3b. the stamping `by:` seat. `extra_mats[0]` is THIS level's layout frame;
     // the seat replaces it with `layout · frame_inv(mate(port))`, pushed into the
@@ -5428,10 +5885,20 @@ fn harvest_copy(
         // `part_stmt.get(n) or part_stmt.get(root)` lands on the INSTANCING statement
         // — so it reports that statement's placement (`|> move (…)`) and source_ref,
         // not the sub-part's own.
-        let extra = match (sp.id.contains("::"), outer_extra) {
+        let mut extra = match (sp.id.contains("::"), outer_extra) {
             (true, Some(oe)) => oe.clone(),
             _ => sp.extra.clone(),
         };
+        // `_inst_part_meta` (`ir.py:995–999`): a placement target that names one of
+        // the SUB-SHAPE's own anchors or parts is an INNER id, so it is namespaced
+        // with the rest of the block. A target that names neither (a param, a `let`)
+        // stays as written.
+        if let Some(t) = extra.get("placement_target").and_then(Value::as_str) {
+            if anchor_ids.contains(t) || part_ids.contains(t) {
+                let nsd = json!(ns(t));
+                extra.insert("placement_target".into(), nsd);
+            }
+        }
         parts.push(PartNode {
             id: local.clone(),
             geo: pose_geo(&mats, sp.geo.clone()),
@@ -5620,6 +6087,8 @@ fn harvest_copy(
             .cloned()
             .collect(),
         ports,
+        // filled in by the combinator level that laid this copy's stamp.
+        stamp: None,
     })
 }
 
@@ -5643,9 +6112,6 @@ fn harvest_instance(
     st_name: &str,
     value: &Expr,
     inst: &InstanceRef,
-    program: &[Stmt],
-    src: &str,
-    source: Option<&str>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     cls: &Classifier,
@@ -5662,9 +6128,7 @@ fn harvest_instance(
         &inst.transforms,
         &[],
         None,
-        program,
-        src,
-        source,
+        inst.home,
         parent_env,
         parent_body,
         Some(&outer_extra),
@@ -5697,6 +6161,7 @@ fn harvest_instance(
         instance: instance_node(st_name, cls),
         skips: c.skips,
         ports: Some(c.ports),
+        dist: None,
     })
 }
 
@@ -5708,7 +6173,18 @@ fn harvest_instance(
 struct CombinatorRef<'a> {
     head: &'a Expr,
     index_name: Option<&'a str>,
-    body: &'a Expr,
+    /// The stamped element(s). A closure body (`of { … }`) contributes ONE, used
+    /// for every copy; an `of [a, b, …]` list contributes several and copy `i`
+    /// takes `elems[i % len]` — `_stamp_cycle` (`evaluator.py:2826`), the same
+    /// cycling law as a material cycle.
+    elems: Vec<&'a Expr>,
+}
+
+impl<'a> CombinatorRef<'a> {
+    /// `body_at(idx, _f)` (`evaluator.py:2828`).
+    fn body_at(&self, idx: usize) -> &'a Expr {
+        self.elems[idx % self.elems.len()]
+    }
 }
 
 /// A charted on-mount head `<grid|linear|ring|radial …> on S` → `(layout name,
@@ -5730,7 +6206,7 @@ pub(crate) fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
     Some((name, arg.as_ref(), inner.as_ref()))
 }
 
-fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorRef<'a>> {
+fn combinator_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports) -> Option<CombinatorRef<'a>> {
     let ExprKind::Clause { word, head, arg } = &value.kind else {
         return None;
     };
@@ -5776,25 +6252,29 @@ fn combinator_of<'a>(value: &'a Expr, program: &'a [Stmt]) -> Option<CombinatorR
             _ => return None,
         }
     }
-    let ExprKind::Closure { params, body } = &arg.kind else {
-        return None;
+    // `of { … }` binds one body (optionally with an index binder); `of [a, b, …]`
+    // cycles a LIST of bare expressions, with no binder (`_of_elems`,
+    // `evaluator.py:3558`).
+    let (index_name, elems): (Option<&str>, Vec<&Expr>) = match &arg.kind {
+        ExprKind::Closure { params, body } => {
+            (params.first().map(|(n, _)| n.as_str()), vec![&body.result])
+        }
+        ExprKind::List(items) if !items.is_empty() => (None, items.iter().collect()),
+        _ => return None,
     };
-    // The closure body must itself instance a sibling shape — or be ANOTHER
+    // Every stamped element must itself instance a sibling shape — or be ANOTHER
     // combinator over one. The reference has no special case for the nested form:
-    // `_stamp` just evaluates the closure body per copy, and a body that is itself
-    // a stamping combinator returns its own `Group{rig}`, which the outer level
+    // `_stamp` just evaluates the body per copy, and a body that is itself a
+    // stamping combinator returns its own `Group{rig}`, which the outer level
     // namespaces (`<outer>__<inner>__<member>`) and poses like any other copy
     // (`_stamp_frames`, evaluator.py:2438).
-    if instance_of(&body.result, program).is_none()
-        && combinator_of(&body.result, program).is_none()
+    if elems
+        .iter()
+        .any(|e| instance_of(e, home, imports).is_none() && combinator_of(e, home, imports).is_none())
     {
         return None;
     }
-    Some(CombinatorRef {
-        head,
-        index_name: params.first().map(|(n, _)| n.as_str()),
-        body: &body.result,
-    })
+    Some(CombinatorRef { head, index_name, elems })
 }
 
 /// The frame-generating call inside a `place (<frames>)`.
@@ -6776,9 +7256,8 @@ fn harvest_comb_level(
     prefix: &str,
     comb: &CombinatorRef,
     enclosing: &[Mat4],
-    program: &[Stmt],
-    src: &str,
-    source: Option<&str>,
+    home: ShapeHome<'_>,
+    imports: &Imports,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     out: &mut Vec<HarvestCopy>,
@@ -6796,7 +7275,7 @@ fn harvest_comb_level(
         let level_prefix = format!("{prefix}{idx}__");
         let mut mats = vec![*stamp];
         mats.extend_from_slice(enclosing);
-        if let Some(inner) = combinator_of(comb.body, program) {
+        if let Some(inner) = combinator_of(comb.body_at(idx), home, imports) {
             // `chain` is a sequential fold with its own harvest (cross-copy leaf
             // wiring + measured extents); nesting one is not ported.
             if call_head_name(inner.head) == Some("chain") {
@@ -6816,9 +7295,8 @@ fn harvest_comb_level(
                 &level_prefix,
                 &inner,
                 &mats,
-                program,
-                src,
-                source,
+                home,
+                imports,
                 parent_env,
                 parent_body,
                 out,
@@ -6830,7 +7308,7 @@ fn harvest_comb_level(
             r?;
             continue;
         }
-        let inst = instance_of(comb.body, program)
+        let inst = instance_of(comb.body_at(idx), home, imports)
             .ok_or_else(|| "combinator body is not a sub-shape instance".to_string())?;
         let seat = by_port.map(|port| StampSeat {
             port,
@@ -6838,7 +7316,7 @@ fn harvest_comb_level(
             contact: seat_ctx.as_ref().and_then(|c| c.contacts.get(idx).copied()),
             host: seat_ctx.as_ref().and_then(|c| c.seat.clone()),
         });
-        out.push(harvest_copy(
+        let mut copy = harvest_copy(
             st_name,
             &level_prefix,
             inst.sub_name,
@@ -6848,14 +7326,14 @@ fn harvest_comb_level(
             &inst.transforms,
             &mats,
             comb.index_name.map(|n| (n, idx as f64)),
-            program,
-            src,
-            source,
+            inst.home,
             parent_env,
             parent_body,
             None,
             seat.as_ref(),
-        )?);
+        )?;
+        copy.stamp = Some(*stamp);
+        out.push(copy);
     }
     Ok(())
 }
@@ -6873,9 +7351,8 @@ fn harvest_combinator(
     st_name: &str,
     value: &Expr,
     comb: &CombinatorRef,
-    program: &[Stmt],
-    src: &str,
-    source: Option<&str>,
+    home: ShapeHome<'_>,
+    imports: &Imports,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     cls: &Classifier,
@@ -6887,9 +7364,8 @@ fn harvest_combinator(
         &format!("{st_name}::"),
         comb,
         &[],
-        program,
-        src,
-        source,
+        home,
+        imports,
         parent_env,
         parent_body,
         &mut copies,
@@ -6899,12 +7375,24 @@ fn harvest_combinator(
     let mut joints = Vec::new();
     let mut finishes = Vec::new();
     let mut owners: Vec<(String, String)> = Vec::new();
+    // `_distribute_attach`'s per-copy inputs (`group.stamps` + the copy-namespaced
+    // port records). Published only when EVERY copy came from this one level — a
+    // nested combinator leaves a copy without its own stamp, and its ports sit one
+    // namespace deeper than a bare `by:<port>` can name.
+    let mut dist = Some(StampDist::default());
     for c in copies {
         parts.extend(c.parts);
         joints.extend(c.joints);
         finishes.extend(c.finishes);
         owners.extend(c.owners);
         skips.extend(c.skips);
+        match (&mut dist, c.stamp) {
+            (Some(d), Some(m)) => {
+                d.stamps.push(m);
+                d.ports.push(c.ports);
+            }
+            _ => dist = None,
+        }
         // anchors are DROPPED for a combinator (not a resolvable sub-shape call).
     }
     // combinator provenance: members inherit the instancing part decl.
@@ -6929,6 +7417,7 @@ fn harvest_combinator(
         // a stamping combinator's rig namespaces one port record per copy
         // (`0__hip`) — reading a bare `by:<port>` off it is C4b.
         ports: None,
+        dist,
     })
 }
 
@@ -6977,9 +7466,6 @@ fn leaf_joint(joints: &[JointNode]) -> Option<String> {
 fn measure_copy_aabb(
     inst: &InstanceRef,
     index: Option<(&str, f64)>,
-    program: &[Stmt],
-    src: &str,
-    source: Option<&str>,
     parent_env: &mut Env,
 ) -> Result<Option<Aabb>, String> {
     if let Some((iname, ival)) = index {
@@ -7020,7 +7506,17 @@ fn measure_copy_aabb(
     if index.is_some() {
         parent_env.pop_local();
     }
-    let sub = compile_static(inst.sub_name, inst.sub_body, src, source, &bind, program)?;
+    // The sub-shape compiles against ITS OWN file (`inst.home`), which is the
+    // module's for an imported shape.
+    let sub = compile_static_in(
+        inst.sub_name,
+        inst.sub_body,
+        inst.home.src,
+        inst.home.source,
+        &bind,
+        inst.home.program,
+        inst.home.base_dir,
+    )?;
     let mut bb: Option<Aabb> = None;
     for sp in &sub.parts {
         let posed = pose_geo(&mats, sp.geo.clone());
@@ -7044,14 +7540,14 @@ fn harvest_chain(
     st_name: &str,
     value: &Expr,
     comb: &CombinatorRef,
-    program: &[Stmt],
-    src: &str,
-    source: Option<&str>,
+    home: ShapeHome<'_>,
+    imports: &Imports,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     cls: &Classifier,
 ) -> Result<Harvest, String> {
-    let inst = instance_of(comb.body, program)
+    // `chain` takes ONE body (the sequential fold has no cycling form).
+    let inst = instance_of(comb.body_at(0), home, imports)
         .ok_or_else(|| "chain body is not a sub-shape instance".to_string())?;
     let count = call_arg(comb.head, 0, "count", 0.0, parent_env)?.round_ties_even() as i64;
     let gap = call_arg(comb.head, usize::MAX, "gap", 0.0, parent_env)?;
@@ -7065,14 +7561,7 @@ fn harvest_chain(
     for idx in 0..count.max(0) {
         let idxf = idx as f64;
         // 1. measure this copy's extent, then seat its base at acc_z.
-        let bb = measure_copy_aabb(
-            &inst,
-            comb.index_name.map(|n| (n, idxf)),
-            program,
-            src,
-            source,
-            parent_env,
-        )?;
+        let bb = measure_copy_aabb(&inst, comb.index_name.map(|n| (n, idxf)), parent_env)?;
         let (zmin, zmax) = bb.map(|(lo, hi)| (lo[2], hi[2])).unwrap_or((0.0, 0.0));
         let stamp = Mat4::translate([0.0, 0.0, acc_z - zmin]);
         // 2. harvest the copy posed by that stamp.
@@ -7087,9 +7576,7 @@ fn harvest_chain(
             &inst.transforms,
             std::slice::from_ref(&stamp),
             comb.index_name.map(|n| (n, idxf)),
-            program,
-            src,
-            source,
+            inst.home,
             parent_env,
             parent_body,
             None,
@@ -7137,6 +7624,7 @@ fn harvest_chain(
         // a stamping combinator's rig namespaces one port record per copy
         // (`0__hip`) — reading a bare `by:<port>` off it is C4b.
         ports: None,
+        dist: None,
     })
 }
 

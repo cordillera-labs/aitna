@@ -239,6 +239,9 @@ fn compile_file_emit(path: &Path, rel: &str, as_json: bool) {
             return;
         }
     };
+    // `import "lib/x" as h` resolves relative to THIS file's directory, exactly as
+    // the checker resolves it (`sem::check_in`'s `base_dir`).
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
     for st in &prog {
         let (name, body) = match &st.kind {
             StmtKind::Shape { name, body } => (name.as_str(), body.as_slice()),
@@ -248,13 +251,14 @@ fn compile_file_emit(path: &Path, rel: &str, as_json: bool) {
         // (an `unreachable!`/`todo!` on a not-yet-ported path). Either is a SKIP —
         // catch the panic so one shape can't kill the whole-corpus batch.
         let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            aitna_core::compile::compile_static(
+            aitna_core::compile::compile_static_in(
                 name,
                 body,
                 &src,
                 Some(rel),
                 &std::collections::BTreeMap::new(),
                 &prog,
+                Some(base_dir),
             )
         }));
         match compiled {

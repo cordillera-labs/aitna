@@ -1866,6 +1866,15 @@ fn cap_chart(base: &Geo, which: &str) -> Option<Chart> {
 /// the host transform. A cap-less host is `_uncharted` → the evaluator's E-CAP.
 fn cap_on_solid(host: &Geo, which: &str) -> Chart {
     let (base, mat) = peel_xf(host);
+    // An INSTANCE value is a `Group` (`chart.py:993`). A selector charts raw solids,
+    // so it cannot reach a sub-shape's members: the steer names the port instead.
+    if let Geo::Group { .. } = base {
+        return uncharted(
+            "`cap` cannot reach inside a sub-shape INSTANCE — an instance is \
+             mounted/measured by its PORTS: declare `anchor top = …` in the \
+             shape and use `to:<part>.top` (selectors chart raw solids only)",
+        );
+    }
     match cap_chart(base, which) {
         Some(ch) => {
             if mat_is_identity(&mat) {

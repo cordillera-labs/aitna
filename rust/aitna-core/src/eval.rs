@@ -379,6 +379,28 @@ pub struct Env<'a> {
     /// them. Empty except inside `resolve_def`, so a shape with no derived
     /// binding pays nothing.
     dep_stack: Vec<HashSet<String>>,
+    /// `instance name → its port record` — the value-level `rig.anchors` a
+    /// `<inst>.<port>` field read resolves in (`_ev_FieldAcc`,
+    /// `evaluator.py:266`). The reference carries the record ON the instance
+    /// value, so a plain `env.eval` reaches it; this port carries a harvested
+    /// instance structurally, so `compile_static` publishes the record here as
+    /// each boundary is harvested and re-publishes it after the attach bake
+    /// poses it.
+    inst_ports: HashMap<String, crate::compile::PortRec>,
+    /// `import alias → the imported module's FILE scope`. An imported `fn` runs in
+    /// ITS OWN module's scope, never the importer's (`_lookup_import_fn` +
+    /// `Env(module_nodes)`, `evaluator.py`), so the whole file-scope triple —
+    /// declarations, bindings, memo — is swapped for the duration of the call.
+    mod_scopes: HashMap<String, ModScope<'a>>,
+}
+
+/// One imported module's file scope: its top-level `fn` declarations, its
+/// top-level `let`/`def` bindings, and that scope's own memo table.
+#[derive(Default)]
+struct ModScope<'a> {
+    fns: HashMap<String, Rc<FnDecl>>,
+    defs: HashMap<String, &'a Expr>,
+    cache: HashMap<String, Val>,
 }
 
 impl<'a> Env<'a> {
@@ -439,7 +461,37 @@ impl<'a> Env<'a> {
             derived,
             deps: HashMap::new(),
             dep_stack: Vec::new(),
+            inst_ports: HashMap::new(),
+            mod_scopes: HashMap::new(),
         }
+    }
+
+    /// Register one imported module's top-level bindings under its alias, so
+    /// `alias.fn(…)` resolves (see [`Env::mod_scopes`]).
+    pub fn add_module(&mut self, alias: &str, nodes: &'a [Stmt]) {
+        let mut sc = ModScope::default();
+        for st in nodes {
+            match &st.kind {
+                StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
+                    sc.defs.insert(name.clone(), value);
+                }
+                StmtKind::Fn { name, params, body, .. } => {
+                    sc.fns.insert(
+                        name.clone(),
+                        Rc::new(FnDecl { params: params.clone(), body: body.clone(), file: true }),
+                    );
+                }
+                _ => {}
+            }
+        }
+        self.mod_scopes.insert(alias.to_string(), sc);
+    }
+
+    /// Publish one harvested instance boundary's port record (see
+    /// [`Env::inst_ports`]). Replaces any earlier record for the same boundary,
+    /// which is what the attach bake does when it poses the ports.
+    pub(crate) fn set_inst_ports(&mut self, inst: &str, rec: crate::compile::PortRec) {
+        self.inst_ports.insert(inst.to_string(), rec);
     }
 
     /// `_relieved` (`evaluator.py:437`) bound to this environment's §3.9 height
@@ -702,6 +754,45 @@ impl<'a> Env<'a> {
         out
     }
 
+    /// `call_fn` on an IMPORTED fn: the file-scope triple — `fn` declarations,
+    /// `let`/`def` bindings, memo — is swapped for the MODULE's for the duration of
+    /// the call, then swapped back with the module's memo retained. The reference
+    /// gets this for free by holding one `Env` per module file
+    /// (`_lookup_import_fn`); this port holds one `Env` and lends it the scope.
+    fn call_module_fn(
+        &mut self,
+        alias: &str,
+        name: &str,
+        decl: &FnDecl,
+        subject: Option<Val>,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+    ) -> Result<Val, String> {
+        let Some(sc) = self.mod_scopes.get_mut(alias) else {
+            return Err(format!("unbound import alias '{alias}'"));
+        };
+        let mod_fns = std::mem::take(&mut sc.fns);
+        let mod_defs = std::mem::take(&mut sc.defs);
+        let mod_cache = std::mem::take(&mut sc.cache);
+        let saved = (
+            std::mem::replace(&mut self.fn_file, mod_fns),
+            std::mem::replace(&mut self.defs_file, mod_defs),
+            std::mem::replace(&mut self.cache_file, mod_cache),
+        );
+        let out = self.call_user_fn(name, decl, subject, pos, named);
+        let back = (
+            std::mem::replace(&mut self.fn_file, saved.0),
+            std::mem::replace(&mut self.defs_file, saved.1),
+            std::mem::replace(&mut self.cache_file, saved.2),
+        );
+        if let Some(sc) = self.mod_scopes.get_mut(alias) {
+            sc.fns = back.0;
+            sc.defs = back.1;
+            sc.cache = back.2;
+        }
+        out
+    }
+
     /// `_ev_Block` (`evaluator.py:355`) — a `{ … result … }` body used as a value.
     /// ONE scope is pushed; `let` and nested `fn` locals bind SEQUENTIALLY (a later
     /// local sees the earlier ones); then `result` is evaluated and the scope pops.
@@ -826,6 +917,19 @@ impl<'a> Env<'a> {
                 self.apply_transform(subj, r)
             }
             ExprKind::Call { head, pos, named } => {
+                // `alias.member(…)` — an IMPORTED `fn`, called like a local
+                // (`_lookup_import_fn`). Its body runs in the MODULE's file scope,
+                // so a sibling `let` in the library resolves to the LIBRARY's
+                // binding even when the importer shadows the name.
+                if let ExprKind::Field(base, member) = &head.kind {
+                    if let ExprKind::Name(alias) = &base.kind {
+                        if let Some(decl) =
+                            self.mod_scopes.get(alias).and_then(|m| m.fns.get(member)).cloned()
+                        {
+                            return self.call_module_fn(alias, member, &decl, None, pos, named);
+                        }
+                    }
+                }
                 let name = head_name(head)?;
                 // `_stamp_or_frames` (`evaluator.py:2982`) with NEITHER an `of {…}`
                 // block nor an `of [list]` yields the bare `FrameSet` — that is how
@@ -854,6 +958,31 @@ impl<'a> Env<'a> {
             // A closure WITH binders (`{ i -> … }`) is a combinator body: its host
             // consumes the AST directly and it is never evaluated as a value.
             ExprKind::Closure { params, body } if params.is_empty() => self.eval_block(body),
+            // `<instance>.<port>` (`_ev_FieldAcc`, `evaluator.py:266`) — a rigged
+            // instance's own mount handle read as a VALUE, which is what
+            // `inst.face @ (u, v)` needs. A FRAME port is a seat; a REGION port is
+            // the posed Surface the `@` charts. An AXIS or POINT port has no `Val`
+            // of its own here, so it keeps the fallthrough error: the seat pass
+            // reads those two through `instance_port_geom`, on the `to:` arm.
+            ExprKind::Field(base, member) => {
+                if let ExprKind::Name(id) = &base.kind {
+                    match self.inst_ports.get(id).and_then(|r| r.get(member)) {
+                        Some(crate::compile::AnchorGeom::Frame { origin, normal, up, right }) => {
+                            return Ok(Val::Frame {
+                                origin: *origin,
+                                normal: *normal,
+                                up: *up,
+                                right: *right,
+                            })
+                        }
+                        Some(crate::compile::AnchorGeom::Region(g)) => {
+                            return Ok(Val::Geo(g.clone()))
+                        }
+                        _ => {}
+                    }
+                }
+                Err(format!("cannot evaluate {:?}", e.kind))
+            }
             other => Err(format!("cannot evaluate {other:?}")),
         }
     }

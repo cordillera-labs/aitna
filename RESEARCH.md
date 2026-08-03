@@ -1882,3 +1882,36 @@ alone here deliberately, and recorded so the next reader does not re-measure it.
 required dependency and every gate is stripped, including the test-file
 `#![cfg]`s that would otherwise have silently skipped whole suites
 (DECISIONS, "The lean build tier is retired").
+
+## `-0.0 or 0.0` is `0.0` — a Python truthiness quirk that normalizes negative zero on the wire
+
+`ir.py:1122` reads a joint's actuated DOF as `float(j.get("dof_value", 0.0) or
+0.0)`. The `or` looks like a `None` guard. It is also a SIGN filter: Python
+reads `-0.0` as falsy, so a negative-zero DOF value reaches the wire as `+0.0`.
+
+`spaceship_patrol` proves it. `part gun = turret.cannon(yaw: -scan, …)` at the
+default `scan = 0` binds `yaw = -0.0`, and the reference emits
+`joints[2].rest = 0.0`. A port that assigns the value straight through emits
+`-0.0`, and `ir_equiv` reports a structural FAIL on one float.
+
+The rule for any port: a falsy-value `or` in the reference is a semantic
+predicate, never a null coalesce. Read what Python calls falsy — `0`, `0.0`,
+`-0.0`, `""`, `[]`, `{}` — before you transcribe it as `unwrap_or`.
+`rust/aitna-core/src/compile.rs::emit_joint` carries the explicit zero test.
+
+## A selector on an INSTANCE part needs the instance bound as a value, not just harvested
+
+`cap on <instance part>` must reach the reference's own E-CAP steer ("`cap`
+cannot reach inside a sub-shape INSTANCE — … use `to:<part>.top`",
+`chart.py:993`). The reference gets there for free: `_eval_assembly_graph`
+binds EVERY part's value into `env.cache`, an instance included, so the
+selector charts a `G.Group` and the chart refuses it by kind.
+
+The Rust port carries a harvested instance STRUCTURALLY — its members live
+under `::` ids and no value is bound — so `cap on pedestal` failed one layer
+earlier, on "unsupported head 'pedestal_base'", and `relay_mast_kit` reported
+a skip the reference never emits. The fix binds an empty `Geo::Group` for the
+boundary (`compile.rs`, the part loop) and adds the `Group` arm to
+`chart::cap_on_solid`. Read the lesson generally: when this port replaces a
+VALUE with structure, every diagnostic that dispatches on that value's KIND
+has to be re-supplied, or an honest error degrades into a wrong one.

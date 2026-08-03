@@ -1271,6 +1271,13 @@ coverage change either way.
 
 ## port: close the `ir_equiv` SKIP tail — the Rust evaluator's last measured gap
 
+**DONE 2026-08-03.** PASS 388 / SKIP 0 / FAIL 0 — full structural parity over
+the corpus; baseline re-pinned in the same commit. The close also fixed two
+latent reference-parity bugs the new coverage exposed (namespacing of a
+harvested member's `placement_target`; the `-0.0`-to-`+0.0` rest law from
+`ir.py:1122`'s `or 0.0`) — see RESEARCH for both. Entry kept for the measured
+breakdown below.
+
 Measured 2026-08-02 (`PYTHONPATH=. python3 -m grammar_freeze.ir_equiv --verbose`):
 PASS 374 / SKIP 14 / FAIL 0. The 14 skips are 12 constructs in ONE dominant
 cluster plus two stragglers:
