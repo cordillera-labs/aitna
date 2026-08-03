@@ -1268,3 +1268,35 @@ file: `test_ir.py`'s rewrite/edit/outline cluster (~15 functions) is IDE
 editing machinery living in an "IR" module — consider a `test_edit.py` split,
 registered in `aitna/tests.py`, or leave with a header comment. Cosmetic; no
 coverage change either way.
+
+## port: close the `ir_equiv` SKIP tail — the Rust evaluator's last measured gap
+
+Measured 2026-08-02 (`PYTHONPATH=. python3 -m grammar_freeze.ir_equiv --verbose`):
+PASS 374 / SKIP 14 / FAIL 0. The 14 skips are 12 constructs in ONE dominant
+cluster plus two stragglers:
+
+1. **Instanced/stamped attach subjects** (7 files — the bulk): "a stamped /
+   instanced subject distributes its seat" (`gauge_pod`, `mirror_scan_rig`,
+   `relay_mast_kit`, `sensor_boom`) and "an anonymous instance subject mints
+   its own part" (`cabinet_lamp_unit`, `frigate`, `mining_crawler`). This is
+   the §F.0-era instance-seat machinery (`442f081` + seating steps) the Python
+   evaluator has and `rust/aitna-core/src/eval.rs` never received.
+2. **`Field(…)` call heads** (3 files: `mounted_bracket`, `sensor_tower`,
+   `spaceship_patrol`) — instance member calls as call heads.
+3. **`unbound name 'nav_beacon'`** (1 file: `orbital_dock`) — a cross-shape
+   reference form.
+
+Definition of done: SKIP 14 → 0 with FAIL still 0 (the ratchet gate scores it
+automatically); `gauge_pod` and the other showcase assets compile byte-identical
+IR from Rust. The Python reference and the seating-plan spec text are the
+porting sources.
+
+**After the tail: the realizer thread.** Open a dated `agent-plans/` file, do
+not dive in — survey the mesh/CSG kernel options against `test_geo`'s semantic
+set (booleans, shell, bevel, weld-fillet, relief), decide mesh-vs-SDF for the
+client-side wasm goal (no Blender in the browser — DEFERRED, "Geometry-kernel
+direction"), and define the conformance instrument FIRST (a Python↔Rust mesh
+differential in `ir_equiv`'s spirit). D1–D5's canonical samplers and the
+bit-parity seat laws are already in place for it. Smaller parallel item: the
+arg-shape checker slice (this file, above) retires the last known checker
+asymmetry.
