@@ -24,11 +24,14 @@
 #![forbid(unsafe_code)]
 
 pub mod ast;
+pub mod bevel;
+pub mod bridge;
 pub mod chart;
 pub mod checker;
 pub mod compile;
 pub mod csg;
 pub mod curve;
+pub mod edges;
 pub mod eval;
 pub mod geo;
 pub mod geom;
@@ -41,6 +44,7 @@ pub mod pathmath;
 pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
 pub mod realize;
+pub mod region;
 pub mod relations;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
 // the same gated tier as them — ungated it silently broke the lean (no-feature) build.

@@ -1253,3 +1253,71 @@ serde-gated `geo`/`curve` since wire 3.0. **Exit:** gate `Joint::path_pieces`
 and its readers, or move `Piece` out of the serde tier. Until then the Cargo.toml
 claim that the default build proves the front end stands alone is false, and
 `cargo test` cannot catch it (the self dev-dependency unifies the feature in).
+
+## The round's vertex patch reproduces Blender's SURFACE, not its parameterisation (2026-08-03)
+
+`bevel.rs` builds a `round`'s corner as a patch on the sphere of radius `w`
+about the vertex incentre. That surface is MEASURED, exactly: every one of the
+19 vertices of Blender 5.2's corner patch on a size-2 cube at width 0.2 and
+segments 4 is exactly 0.2 from `(0.8, 0.8, 0.8)`.
+
+What the port does NOT reproduce is Blender's ADJ parameterisation of that
+patch — three `3x3` blocks meeting at the sphere point in the mean direction,
+12 quads in all. Two inscribed polygonisations of one spherical cap do not
+enclose the same volume, so the choice of density is a measured trade: a
+`segments`-deep concentric fan lands 1.6e-4 relative OVER the reference's
+7.787069096552, and a `segments/2`-deep one 5.0e-5 UNDER it. The port ships
+`segments/2`, which is Blender's own block depth.
+
+**Cost:** about 18 corpus parts sit just outside the ε gate's volume and
+sampled-distance tolerances — 1e-5 to 5e-4 relative in volume, up to 3e-3
+absolute in a probe distance. `agent-plans/2026-08-03-realizer-port.md`
+Part 6 step 5 lists them by name.
+
+**Exit:** recover the ADJ block parameterisation from measurement. The
+boundary and the centre are already known exactly; what is missing is the rule
+for each block's interior points. A Coons patch on the direction sphere and a
+normalised mean of the four neighbours both land ~1e-3 off the measured
+`(0.878455, 0.878455, 0.966402)`, so the rule is neither. Until it is
+recovered, the residual is a reviewed number, not a hidden one.
+
+## A chamfer on a BOOLEAN result drifts from the reference (2026-08-03)
+
+The same module's `segments = 1` path is EXACT on every measured primitive
+case: a size-2 cube (24 verts, 26 faces, volume 7.562666716258), an 8-gon and
+a 48-gon lathe, an L-notch's concave edge, and a selective bevel of four
+edges. On a solid that came out of the CSG kernel it drifts by 1e-4 to 1e-3
+relative in volume — about 15 corpus parts, listed by name in the plan.
+
+A bisection on 2026-08-03 named the mechanism and removed two parts from the
+class:
+
+* **`scan_pylon_cluster::dish` is NOT a bevel defect.** Its PRE-bevel union
+  already reads 3 components and volume 0.0329343 where the reference reads 2
+  and 0.0238971; the bevel moves the volume by 4e-6. `dish_bowl` is
+  `shell(0.018)` of a cone — a two-component hollow skin — and the union with
+  the spine and the trunnion leaves the inner skin standing. That belongs to
+  the `shell`/boolean stack, not here.
+* **`instrument_console::cabinet` has no "end cap" to shrink.** Its two loft
+  profiles are COPLANAR (`quad … |> move((0, ∓d/2, 0))`, both at `z = 0`), so
+  the part is a zero-volume, self-overlapping FLAT PLATE: the golden records
+  `volume 0.0`, `closed true`, and an AABB with `z` from 0 to 0. The reference
+  bevels only the two `y`-end knife edges of that plate (20 verts, 36 tris,
+  `x` unchanged at ±0.5, `y` inset by the full width); the port insets all four
+  sides and keeps the outline as well (16 verts). This is a degenerate-input
+  match, not a rule.
+* **The rest is a TERMINATION difference at the boolean's seam.** The clearest
+  witness is `lib/turret::body` (an 8-gon prism unioned with a box, chamfer
+  0.008): 80 reference vertices against 85, and the two meshes agree on EVERY
+  vertex but two. The reference holds `(±0.048284, −0.16, 0.15)` — the original
+  corner where the cheek's top face ends against the dome's side — and the port
+  holds `(±0.048284, −0.16, 0.158)`, the same corner inset by the full width
+  INTO the dome's side face. The other five extra vertices are the kernel's
+  interior triangulation points inside a face plane; they move no surface and
+  the ε metrics do not read them.
+
+**Exit:** recover the reference's rule for terminating a bevel at a vertex
+where one adjacent face ENDS against another, as the stop-point rule was
+recovered for the selective cube. The port stops a bevel only when the
+adjacent edge is unbeveled; the reference also stops it where the face itself
+runs out.

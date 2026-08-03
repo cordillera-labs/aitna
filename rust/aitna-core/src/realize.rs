@@ -1419,7 +1419,7 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
     realize_in(g, &Mat4::IDENT)
 }
 
-fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     match g {
         Geo::Prim { kind, params } => {
             let mut m = bm_prim(kind, params)?;
@@ -1475,6 +1475,23 @@ fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         }
 
         Geo::Sweep { profile, rail } => {
+            // An `Edges` rail is a GROUP of rails (M2): the sweep maps over each
+            // assembled polyline, so a twelve-edge wireframe stays twelve tubes.
+            // `edges_paths` already bakes `mat` into world coordinates, so the
+            // swept mesh needs no second transform — the same rule the reference
+            // states at `realize.py:1676`.
+            if let Some(rg @ Geo::Edges { .. }) = rail.as_deref() {
+                let paths = crate::edges::edges_paths(rg, mat)?;
+                let mut acc = Mesh::new();
+                for pts in paths {
+                    if pts.len() < 2 {
+                        continue;
+                    }
+                    let piece = bm_sweep(profile.as_deref(), &pts)?;
+                    acc.extend(&piece);
+                }
+                return Ok(if acc.tris.is_empty() { None } else { Some(acc) });
+            }
             let rail_pts = match rail.as_deref() {
                 Some(r) => {
                     let (base, rmat) = unwrap_xf(r);
@@ -1488,6 +1505,29 @@ fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             let mut m = bm_sweep(profile.as_deref(), &rail_pts)?;
             m.transform(mat);
             Ok(Some(m))
+        }
+
+        Geo::Bevel {
+            width,
+            child,
+            sel,
+            segments,
+        } => {
+            let c = match child.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            let Some(m) = c else { return Ok(None) };
+            let picked = match sel.as_deref() {
+                Some(s) => Some(crate::edges::selector_segments(s, mat)?),
+                None => None,
+            };
+            Ok(Some(crate::bevel::bevel(
+                &m,
+                *width,
+                *segments,
+                picked.as_deref(),
+            )?))
         }
 
         Geo::Revolve { profile, angle, .. } => {
@@ -1587,6 +1627,21 @@ fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             match src {
                 Some(m) => fracture(&m, g),
                 None => Ok(None),
+            }
+        }
+
+        Geo::Bridge { a, b } => {
+            let ma = match a.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            let mb = match b.as_deref() {
+                Some(g) => realize_in(g, mat)?,
+                None => None,
+            };
+            match (ma, mb) {
+                (Some(x), Some(y)) => Ok(Some(crate::bridge::bridge(&x, &y))),
+                (x, y) => Ok(x.or(y)),
             }
         }
 
@@ -1859,12 +1914,10 @@ mod tests {
 
     #[test]
     fn unported_nodes_name_themselves() {
-        let g = Geo::Bevel {
-            width: 0.1,
-            child: None,
-            sel: None,
-            segments: 1,
+        let g = Geo::Weld {
+            items: Vec::new(),
+            fillet: 0.0,
         };
-        assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::Bevel");
+        assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::Weld");
     }
 }

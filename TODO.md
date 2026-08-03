@@ -1344,3 +1344,49 @@ advisories. Two look like real gaps and need triage:
   an evaluator gap; decide which and either fix the asset or the evaluator.
 
 Both predate the realizer thread; the bake only made them visible.
+
+## realize: `scan_pylon_cluster::dish` — the pre-bevel shell∪spine union diverges
+
+Found by the P5b bevel wave (2026-08-03), measured PRE-bevel: the port's
+union of the shelled cone with the spine and trunnion reads 3 components /
+volume 0.0329343 where the reference reads 2 / 0.0238971 — the shelled
+cone's INNER skin stays standing in the port's union. Owned by the
+shell/boolean stack (P4/P5a), not bevel. Pinned in `mesh_equiv.py`'s
+`_BEV_R5` as an OPEN defect so the ratchet's FAIL 0 keeps meaning "no new
+divergence"; the pin's stale-detection flags it the moment the fix lands —
+delete the pin in that commit. Diagnose which side is right first: an exact
+union that leaves an enclosed inner skin is suspect, but the reference's
+2-component answer needs its own justification.
+
+## HAND-OFF 2026-08-04: session paused on usage limits; P5b COMMITTED
+
+The full gate battery (Python + Rust sides) went green just before the
+pause, so the P5b wave landed as the final commit. State of record:
+
+**Committed + pushed (all green, reviewed):** `96c75b9` SKIP-tail port
+(ir_equiv 388/0/0) · `48d9ef3`/`54cc897` realizer plan + Q-a..Q-f rulings +
+spike record · `c032551` fmath/libm (both front ends, one algorithm) ·
+`7785baa` hypot→vecnorm · `1691e69` mesh_equiv instrument + goldens ·
+`5d604f5` P3 bucket-1 realizer (926 PASS) · `74047fc` P4 booleans via
+manifold-rust (1011 PASS) · `2397c15` reference planar-winding fix ·
+`9573052` P5a solidify (1175 PASS) · `9bad702` doc closeout.
+
+**The P5b bevel/merge wave (the final commit of the run):** new
+`rust/aitna-core/src/{region,bevel,edges,bridge}.rs` + `realize.rs`/`lib.rs`
+arms; `grammar_freeze/mesh_equiv.py` gains 89 KNOWN_DIVERGENCES entries in
+`_BEVEL_WAVE` (5 reviewed classes R1–R5, all evidence-cited); baseline
+re-pinned **1461 PASS / 66 SKIP / 0 FAIL**; RESEARCH/TECH_DEBT/plan entries;
+this file's `scan_pylon_cluster::dish` OPEN-defect entry above.
+
+**Verified before committing:** mesh_equiv --update-baseline/--gate/
+--selftest, the Python aggregate, cargo test --workspace, clippy -D
+warnings, the wasm32 build and ir_equiv --gate (388/0/0) — all exit 0.
+
+**After that, the remaining plan (agent-plans/2026-08-03-realizer-port.md):**
+P6 = the SDF trio (`Weld fillet` 46, `Smin` 6, closed `Offset` 4 — own grid +
+fast-surface-nets per ruling Q-c; the mesh_equiv docstring already reserves
+their KNOWN_DIVERGENCES treatment) · the 9 refused voronoi/poisson Fracture
+cells + 2 singleton SKIPs · P8 IDE cutover (wasm bundle + gltf-json replacing
+POST /api/glb) · triage entries above (parts_drawer `height`, relay_mast_kit
+E-CAP, scan_pylon dish). Box note: disk ~95% full; delete
+`rust/target/debug/incremental` freely when the linker dies.

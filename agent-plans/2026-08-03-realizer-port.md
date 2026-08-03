@@ -342,6 +342,70 @@ selective 2–4 d · `round(` ≈0. Bucket-2 total ≈ 3–4 weeks equivalent.
    bug, fixed at the source (see the P5a addendum below Part 6).
    Coplanar-region merge is still open for bevel; the local per-vertex merge
    `even_scales` does is not a substitute for it.
+   **COPLANAR-REGION MERGE + BEVEL + `Sweep{Edges}` + `Bridge` LANDED
+   2026-08-03** — `region.rs`, `bevel.rs`, `edges.rs`, `bridge.rs`.
+   `mesh_equiv` moved **1175 PASS / 352 SKIP / 0 FAIL → 1425 PASS / 66 SKIP /
+   36 FAIL**. The four bevel/edges/bridge SKIP blocks (279 + 10 + 2) are gone;
+   the 66 that remain are the SDF bucket (`Weld` 46, `Smin` 6, closed-solid
+   `Offset` 4) plus the refused `Fracture` cells (9) and two singletons.
+   **The 36 FAILs are NOT signed off — see the residual list below.**
+   * **The cutter-CSG route is REFUTED by measurement**, so the port does not
+     take it. A size-2 cube at width 0.2 comes back with 8 corner TRIANGLES;
+     the union of one half-space wedge per edge leaves the three chamfer planes
+     meeting at a POINT, `0.87·w` away. Clipping the wedges at their end
+     vertices changes nothing, because those planes lie outside the solid. A
+     cutter route needs a per-VERTEX cutter whose geometry IS the corner
+     polygon — so the constructive route is strictly less work and carries no
+     kernel risk. RESEARCH holds the measurement.
+   * Every rule in `bevel.rs` is a black-box measurement of Blender 5.2, as
+     ruling Q-b requires: the corner formula `X = V + (w/S)(â + b̂)` with
+     `S = n·(â × b̂)`; the terminating bevel's STOP POINT (the selective cube
+     comes back as two octagons and no corner face); the GLOBAL clamp (a
+     2-cube unioned with a 0.2-thick slab takes the slab's 0.1 everywhere);
+     the round's circular arc and its spherical corner patch.
+   * `region.rs` decides membership against a FIXED seed plane, never
+     pairwise, so a curved surface cannot chain into one region at any
+     tolerance.
+   * `Sweep{Edges}` and `Bridge` close on the merge, as step 3 predicted.
+
+**Part 6 step 5 residual — 36 FAILs, coordinator ruling needed.** They fall in
+four classes, none of them a SKIP the port can honestly name:
+   1. **The round's vertex patch (about 18 parts, `nautilus_ornament`'s eight
+      chambers, `chalice::foot`, `scan_pylon_cluster`, `debris_field`,
+      `hexapod`, `orbital_ring`, `wall_hook`, `dish_sensor_bowl`,
+      `boundary_probe::nut_round`, `maintenance_gantry`).** MEASURED: Blender's
+      ADJ vertex mesh at `segments = 4` is 19 points and 12 quads, ALL exactly
+      `w` from the corner incentre — the port reproduces that SURFACE but not
+      its PARAMETERISATION (three `3x3` blocks meeting at the sphere's mean
+      direction; a Coons or a normalised-mean fit of the block centre both land
+      ~1e-3 off Blender's `(0.878455, 0.878455, 0.966402)`). Two inscribed
+      polygonisations of one spherical cap do not enclose the same volume, so
+      the residual is a DENSITY choice: `segments`-deep leaves 1.6e-4 relative
+      on the measured cube, `segments/2`-deep 5.0e-5. The port ships
+      `segments/2`. Residuals are 1e-5..5e-4 relative in volume and up to
+      3e-3 absolute in the sampled distances.
+   2. **A chamfer on a BOOLEAN result (14 parts).** The chamfer is EXACT on
+      every measured primitive case (cube, 8-gon and 48-gon lathes, the
+      L-notch, the selective cube) and drifts by 1e-4..5e-3 relative on a
+      union. A bisection on 2026-08-03 named the mechanism and moved two parts
+      out of the class — `scan_pylon_cluster::dish` is a `shell`/boolean
+      divergence that PRE-DATES the bevel (measured on the pre-bevel union),
+      and `instrument_console::cabinet` is a zero-volume flat plate whose two
+      loft profiles are coplanar, so it has no end cap to shrink. What remains
+      is a TERMINATION difference: on `lib/turret::body` the two meshes agree
+      on every vertex but two, where the reference stops the bevel at the
+      corner where one face ENDS against another and the port insets it into
+      the neighbouring face. TECH_DEBT holds the evidence and the exit.
+   3. **`Sweep{Edges}` polyline SPLIT (2 parts).** The port assembles the same
+      SET of segments; which maximal polyline each lands in follows CPython set
+      order in the reference (RESEARCH already records this), and the split
+      changes the component count and the end caps.
+   4. **`Bridge` on a COPLANAR cap pair (1 part, `tank_bridge`).** The cap
+      pick is a TIE there, and the flat band `bmesh.ops.bridge_loops` lays
+      between two coplanar rims is not reproduced in detail. Volume and AABB
+      agree exactly; one sampled distance does not.
+   The baseline is DELIBERATELY NOT re-pinned: pinning it would record
+   `FAIL 0 → 36`.
 6. SDF trio (`weld fillet:`, `smoothmin`, closed-solid `offset`) via a small
    implicit+isosurface path (`fast-surface-nets` is MIT OR Apache-2.0 and
    maintained; Manifold `LevelSet` is the alternative). Decide whether this

@@ -2105,6 +2105,16 @@ these two constructs read exactly that. Closing them needs coplanar-region merge
 realizer plan's Part 5a sizes for bevel, and it belongs there, not in the
 pure-math bucket. 12 corpus parts wait on it: 10 `Sweep{Edges}`, 2 `Bridge`.
 
+**Closed 2026-08-03 by `region.rs`, with one residual.** The merge recovers the
+reference's face set, and `edges.rs` walks it, so 10 of the 12 parts now grade.
+The residual is the SPLIT, not the segment set: `_assemble_polylines` picks
+`cands[0]` out of a Python `set`, so which maximal polyline a segment lands in
+is CPython-iteration-order dependent and a port cannot reproduce it. The port
+walks the same adjacency in SORTED order. `edges_probe::conduit` and
+`hologram_conduit_cube::conduit` come back with the same swept tubes in a
+different number of components, so their integer topology and their end caps
+differ.
+
 ## Blender's EXACT boolean does not dissolve a COINCIDENT-FACE contact — and whether it does is a floating-point accident
 
 Found while landing the kernel port's boolean leg (Part 6 step 4, 2026-08-03).
@@ -2301,3 +2311,110 @@ spanned 0.10 for a 0.05 blade. In every case the VOLUME is unchanged and only th
 AABB and the sampled distances move, because a flipped slab has the same measure.
 That is the signature to look for: a part whose z-extent is 2× its thickness, or
 sits on the wrong side of its own base plane, while its volume is right.
+
+## Blender's bevel corner is a MITRE, and the cutter-CSG route's premise is false
+
+The realizer plan's Part 5a recommends bevel by cutter-CSG, "in which corner
+miters and termination fall out of the exact boolean". A black-box measurement
+of Blender 5.2 refutes that premise, so the port does not take that route.
+
+MEASURED — a size-2 cube, `BEVEL` modifier, width 0.2, segments 1, angle limit
+40°: 24 vertices, 26 faces, volume 7.562666716258. The face set is 6 shrunk
+squares, 12 chamfer quads and **8 corner TRIANGLES**. The triangle at the corner
+`(1,1,1)` is `(0.8,0.8,1) (0.8,1,0.8) (1,0.8,0.8)` — three points, one per
+adjacent face, each inset by the width along both of that face's edges.
+
+Now take the cutter that route proposes: per beveled edge, the half-space wedge
+between the two face planes, cut off by the chamfer plane. At that corner the
+three chamfer planes are `x+y = 2−w`, `y+z = 2−w` and `x+z = 2−w`. Subtracting
+their union leaves a solid whose corner is the single POINT where all three
+meet, `((2−w)/2, (2−w)/2, (2−w)/2)`. Blender's mitre plane there is
+`x+y+z = 3−2w`, and it cuts that point off. The two answers differ by `0.87·w`
+along the body diagonal at EVERY corner — three orders over `mesh_equiv`'s
+`probe_dist` tolerance of `1e-4 · diag`.
+
+Clipping each wedge at its end vertex does not help: the clipping planes lie
+outside the solid, so the result is unchanged. The corner mitre is EXTRA
+material removal that no per-edge cutter performs. A cutter route therefore
+needs a per-VERTEX cutter as well, and that cutter's geometry IS the corner
+polygon — which is the whole of the constructive route. The boolean then adds
+kernel risk and buys nothing.
+
+So `bevel.rs` offsets the faces and fills, the way the measurement describes:
+each face's boundary vertex moves to the point at perpendicular distance `w`
+inside both of its beveled boundary lines, each beveled edge gets a strip, and
+each beveled vertex gets the polygon through the corner points around it. The
+formula is `X = V + (w/S)(â + b̂)` with `S = n·(â × b̂)`, the SIGNED sine of the
+corner's interior angle — signed, so a reflex corner needs no special case.
+
+## A terminating bevel is closed by the STOP POINT on the unbeveled edge
+
+The sibling measurement, and the one that keeps a selective bevel watertight.
+
+MEASURED — the same cube, `bmesh.ops.bevel` on the four edges parallel to Z,
+offset 0.2, `offset_type="OFFSET"`, `profile=0.5`, `clamp_overlap=True`: 16
+vertices, 10 faces — 8 quads and TWO OCTAGONS. The top face is the octagon
+`(±0.8, ±1)`, `(±1, ±0.8)`; there is NO corner face at all.
+
+The reading: at a vertex where a beveled edge terminates, the faces that carry
+no beveled edge do not keep the vertex. Each of the two adjacent regions stops
+somewhere along their shared unbeveled edge, and the hole runs to the FARTHER of
+the two stops; the nearer region extends to it. On the top face both of its own
+edges are unbeveled, so its corner becomes the CHORD between the two stop
+points, and the corner polygon collapses to two points and emits nothing.
+
+Get this wrong in the obvious way — keep the vertex and emit the corner polygon
+anyway — and the corner polygon lands INSIDE the coplanar face it belongs to.
+The mesh then carries a doubled sheet: it is not edge-manifold, and the doubled
+triangle adds its own `∫z dA` to the divergence volume. The symptom is a bevel
+whose volume is right on a cube and wrong on anything selective.
+
+## A `bridge` band's direction is fixed by ORIENTATION, not by distance
+
+`realize.py::_bridge` deletes the nearest usable flat face of each solid and
+bridges the two boundary loops. Each loop comes back wound with the DELETED
+cap's interior on its left, so the band must traverse one loop forward and the
+other BACKWARD for both solids to keep the winding their side walls carry.
+
+Choosing the direction by minimum vertex distance instead — the obvious
+heuristic — flips one solid. The mesh stays edge-manifold and passes every
+watertightness check, and its divergence volume comes out at 1.3e-17: the two
+drums cancel exactly. Measured on `tank_bridge`, whose golden volume is
+0.613995188 — EXACTLY its two 48-gon drums, because that asset's nearest usable
+cap pair is COPLANAR and the band between the two rims is flat and encloses
+nothing. Only the rotational OFFSET is free, and distance picks that.
+
+## A UV-sphere quad is planar, so coplanar-region merge recovers it
+
+A surprise while writing `region.rs`'s tests. A UV-sphere quad spans two
+latitudes and two longitudes; its two latitude chords are PARALLEL (both
+perpendicular to the bisecting meridian), so the four points are coplanar. The
+merge therefore returns a 32×16 sphere as 512 regions — one per Blender face —
+not as 960 triangles. The reference's face set comes back exactly.
+
+The load-bearing property is still that the merge cannot CHAIN across a curved
+surface: membership is decided against the seed triangle's plane, never against
+the last accepted neighbour's. Pairwise growth would swallow a whole sphere at
+any tolerance, because each neighbour is nearly coplanar with the last one.
+
+## A `loft` between two COPLANAR profiles is a zero-volume plate, not a wedge
+
+Found while bisecting the bevel port's residual (2026-08-03).
+`instrument_console`'s `cabinet` reads as a wedge-shaped console — a tall rear
+profile lofted to a short front one. It is not. `quad(w, h)` lies in the XY
+plane, and both profiles are moved along Y only, so the loft joins two
+rectangles that are COPLANAR at `z = 0`. The committed golden says so exactly:
+`volume 0.0`, `closed true`, AABB `z` from 0 to 0, 20 vertices, 36 triangles.
+
+The part is therefore a self-overlapping FLAT PLATE, and its "edges" are
+180° knife edges between two coincident faces. Blender's bevel on that input
+insets only the two `y`-end knife edges and leaves `x` at ±0.5 untouched. No
+rule explains the asymmetry; it is what the modifier does on a degenerate,
+doubly-covered surface. Do not read this part as evidence about how a bevel
+treats a loft's end caps — there are no end caps.
+
+The lesson for the corpus, not for the port: an author who writes
+`loft(quad(...) |> move((0, -d/2, 0)), quad(...) |> move((0, d/2, 0)))` and
+expects a wedge gets a flat sheet, and every downstream metric agrees with the
+sheet. `AUTHORING_ISSUES.md` is the right home if anyone wants the language to
+warn.
