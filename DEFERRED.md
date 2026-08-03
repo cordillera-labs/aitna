@@ -706,17 +706,29 @@ transform law protects. The refusal is about THAT sort, not about the ops.
 The ops are legitimate on CHANNEL vectors — components that no rotation group
 acts on: a color's R/G/B (tint modulation is Hadamard), a chart-space UV pair
 (per-axis tiling). Today both are bare tuples (`material(base_color:(…))`;
-`uv:chart` opt-in), so nothing distinguishes them from positions. When the
-marks/heightmap work (path-layout-and-frieze plan, Part F) or procedural
-texturing gives authors EXPRESSIONS over colors or UVs, mint the sorts first
-and give the component-wise ops to them — do not re-open the spatial-`Vec`
-refusal. A named op (`hadamard`/`scale_axes`) stays the escape hatch if
-spatial per-axis math ever earns sugar on its own.
+`uv:chart` opt-in), so nothing distinguishes them from positions.
+
+**Direction (Alex, 2026-08-02): procedural texture generation is planned, and
+it is NOT a sublanguage.** It is the same language plus the dedicated sorts,
+bound inside a specific closure block. The ops ride the SORTS (the shape the
+vector-arithmetic decision already sets), so the block needs no operator
+scoping of its own: the block is merely the BINDING SITE — the only place a
+`UV`-sorted sample point or `Color`-sorted value enters scope — and outside it
+the component-wise ops are unreachable by construction. Contextual minting has
+shipped precedent (the fn-param lowercase mint; the DOF slot gates). The
+denotation follows the curve law one level up: a texture block denotes an
+exact function of the chart domain (a closure over `uv`); the realizer
+samples it (the D1–D5 stance). Marks-as-heightmaps
+(path-layout-and-frieze plan, Part F) is the first consumer.
+
+Do not re-open the spatial-`Vec` refusal when this lands. A named op
+(`hadamard`/`scale_axes`) stays the escape hatch if spatial per-axis math
+ever earns sugar on its own.
 
 Related residual, other direction: the numeric-sorts plan Part 4 leaves
 `move`'s vector COMPONENTS sort-unchecked (an Angle in a position tuple passes
 silently) — a channel-sort design should settle both in one motion.
 
-**Trigger:** texture/color expressions become authorable (heightmap marks land,
-or a procedural texture sublanguage), or a second real request for
+**Trigger:** the texture-block design work starts (heightmap marks land, or
+the procedural-texture closure block is drafted), or a second real request for
 component-wise vector math.
