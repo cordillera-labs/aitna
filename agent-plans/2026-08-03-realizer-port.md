@@ -94,6 +94,28 @@ set per part, and scores PASS/SKIP/FAIL against a committed baseline JSON.
 Movement is red in either direction. SKIP enumerates unported ops, so the
 port's progress is measured the same way the evaluator's was.
 
+**Status: the instrument is BUILT (2026-08-03).** `grammar_freeze/mesh_equiv.py`
+bakes each of the 290 corpus assets through the Blender reference and commits
+a METRIC VECTOR per part to `aitna/golden/mesh_equiv/` — one file per asset:
+286 assets, 1527 parts, 0 ref-fail, 7 partial, 4 library modules with no
+shape. The Rust side is graded through a specified `aitna realize --json`
+contract that emits the RAW MESH; the metrics are computed Python-side from
+it, so there is exactly one metric implementation and a divergence can never
+be two implementations disagreeing. The CLI has no `realize` subcommand
+today, so the committed baseline is all-SKIP (1527) — the port's progress is
+that number falling, recorded by `--update-baseline` in the same commit as
+the change that earns it. The gate needs no Blender; only the bake does.
+Tolerances (volume 1e-4 relative, AABB 1e-5·diag, probe distance 1e-4·diag,
+integer topology exact) are pinned in the baseline JSON and the gate refuses
+an unre-pinned change to them. Two Part-2 claims are now measured rather
+than assumed: the bake found Blender's EXACT boolean is NONDETERMINISTIC on
+`fuel_depot`'s tangent cylinder∪cap union — the float metrics hold, the
+integer ones flip — direct evidence for the ratified kernel swap, pinned in
+`REFERENCE_UNSTABLE` (RESEARCH has the entry); and a full independent
+re-bake reproduces every other golden exactly. Remaining Part-2 work: a
+`rust/aitna-cli/tests/mesh_equiv_gate.rs` twin of `ir_equiv_gate.rs`, which
+belongs in the commit that lands `aitna realize`.
+
 **Byte-exact sub-tier that survives:** the sampler. The wire carries exact
 curve pieces; the canonical sampling recipe is spec text (`DECISIONS.md`,
 "the line between an EXTENT and a SAMPLER"). Rust's sampler output must be

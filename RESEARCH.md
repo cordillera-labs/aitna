@@ -1973,3 +1973,36 @@ and record what the probe does NOT see. For the 54 undetectable constants the
 correctness argument rests on transcription — every constant in `fmath.py` is
 spelled with `float.fromhex` and checked against the crate's own bit pattern —
 not on the probe.
+
+## Blender's EXACT boolean is NONDETERMINISTIC on a tangent union — the mesh differential's integer metrics see it, the float ones do not
+
+Found while baking the first `mesh_equiv` golden set (`grammar_freeze/mesh_equiv.py`,
+2026-08-03). Three bakes of `aitna/eval/programs/fuel_depot.aitna` in a row, same
+process, same source, same Blender 5.2.0 LTS, gave part `tank_left` **1390, then
+1392, then 1390 triangles**, and `closed` **False, True, False**. Worse, `tank_left`
+and `tank_right` disagreed WITHIN one bake, although the source builds both from one
+`let` and only translates them.
+
+The source is `tank_capsule = tank_body ∪ tank_cap_pos ∪ tank_cap_neg` — a cylinder
+unioned with two caps that are EXACTLY tangent at its ends. That is the
+near-degenerate boolean class this file already records for Blender's EXACT solver.
+
+Three things to take from it:
+
+* **The float metrics are stable; the integers are not.** Volume moved by 3e-5
+  RELATIVE across those bakes, which is inside `mesh_equiv`'s 1e-4 volume
+  tolerance, and AABB and the sampled probe distances did not move at all. Only
+  `closed` and `euler` flipped, because an integer has no tolerance to absorb a
+  changed vertex identification. Any differential that gates exact topology on a
+  Blender-baked golden must expect this, and must name the parts rather than
+  loosen a tolerance that is doing its job.
+* **Do not "fix" it with a wider weld epsilon.** The triangle COUNT changes, so
+  the solver really did produce a different mesh. No welding tolerance recovers a
+  triangle that is not there.
+* **It is evidence for the ratified kernel swap, not against the gate.**
+  `DECISIONS.md` "Geometry backend: a MESH kernel" chose `manifold` partly for
+  deterministic, manifold-guaranteed output on exactly these inputs. This is a
+  measured instance of the reference failing where the replacement promises not
+  to. `mesh_equiv`'s `REFERENCE_UNSTABLE` pins the two parts with this reason and
+  excuses ONLY their integer metrics; when the port lands, re-measure and delete
+  the pin if it is no longer needed.

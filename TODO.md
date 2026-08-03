@@ -1321,3 +1321,18 @@ transcendental algorithm"):
   red, but the JS port is not byte-exact with the other two front ends. A
   JS port of `fmath` closes it if the IDE ever needs bit-parity; the wasm
   core replacing `pose.mjs` entirely is the likelier exit.
+
+## triage: two evaluator gaps the mesh_equiv bake surfaced
+
+The 2026-08-03 golden bake realized 286 of 290 corpus assets; 7 were
+PARTIAL (parts dropped at eval, recorded in
+`aitna/golden/mesh_equiv/index.json`). Five are known `W-LAYOUT`/frozen-DOF
+advisories. Two look like real gaps and need triage:
+
+- `parts_drawer` — `EvalError: unsupported head 'height'`.
+- `relay_mast_kit` — `E-CAP: surface is not charted — cap cannot reach
+  inside a sub-shape INSTANCE`. Possibly a legitimate refusal the asset
+  should author around (the port steer says `to:<part>.<anchor>`), possibly
+  an evaluator gap; decide which and either fix the asset or the evaluator.
+
+Both predate the realizer thread; the bake only made them visible.

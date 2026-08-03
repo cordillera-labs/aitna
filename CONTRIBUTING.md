@@ -40,7 +40,21 @@ python3 -m aitna.run_tests        # checker + diagnostics only
 python3 -m aitna.test_rigmath     # pure rig math + the golden pose vectors only
 python3 -m aitna.test_ir_wire     # IR wire-format golden conformance only
 python3 -m aitna.test_ir          # canonical IR laws + IDE edit/rewrite only
+python3 -m aitna.test_fmath       # fmath == the libm crate, bit for bit
 ```
+
+Both front ends compute their transcendentals with ONE algorithm: the `libm`
+crate on the Rust side, its pure-Python port `aitna/fmath.py` on the reference
+side (`DECISIONS.md`, ruling Q-e). `aitna/golden/fmath_golden.json` pins the
+contract as bit patterns. The RUST side mints it, because the crate is the
+normative algorithm:
+
+```bash
+REGOLD=1 cargo test -p aitna-core --test fmath_golden   # mint (a libm bump)
+python3 -m aitna.test_fmath                             # Python must then match
+```
+
+Never regold it from Python. A disagreement means the Python port drifted.
 
 The grammar conformance harness pins the frozen grammar (see `spec/GRAMMAR_SPEC.md`).
 Run from the repo root, with the root on the path so the scripts can import `aitna`:
@@ -66,6 +80,18 @@ headless. It is optional — the parser, checker, IR, and rig math do not need i
 ```bash
 blender --background --python aitna/bpy/test_geo.py
 python3 -m aitna.bpy.transpile FILE.aitna --res 640
+```
+
+The ε **mesh** differential grades the Rust realizer against Blender-baked METRIC
+goldens. The gate itself needs NO Blender — only the bake does, which is why the
+goldens are metric vectors and never meshes:
+
+```bash
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py            # the matrix (report mode)
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --gate     # the ratchet, CI contract
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --selftest # the comparator's own teeth
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens  # needs Blender 5.x
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-check    # re-bake, diff, write nothing
 ```
 
 The editor lives in `ide/` (see [ide/README.md](ide/README.md)):
@@ -176,3 +202,40 @@ Two things the gate also refuses, both because they once hid a real divergence:
 a **stale Rust binary** (older than `rust/**`; rebuild, or set
 `AITNA_ALLOW_STALE_BIN=1` deliberately), and a **new `*source_ref` key name** that
 would be excused as provenance without anyone having looked at it.
+
+## The `mesh_equiv` baseline and its tolerances (the ε tier)
+
+`ir_equiv` gates the port byte-exact up to the IR wire. Below the wire,
+byte-exactness is physically unavailable: Blender stores mesh coordinates in
+single precision, and a different CSG kernel triangulates the same solid
+differently by design (`DECISIONS.md`, "Geometry backend: a MESH kernel"). So
+`grammar_freeze/mesh_equiv.py` measures the SOLID, not its triangulation.
+
+* **The unit is a PART.** PASS / SKIP / FAIL count parts; ref-fail, partial and
+  no-golden count assets.
+* **The goldens are METRIC VECTORS, never meshes** — `aitna/golden/mesh_equiv/`,
+  one JSON file per asset plus `index.json`. Baking needs Blender; running the
+  gate does not.
+* **The Rust side emits the raw mesh; Python computes the metrics.** One metric
+  implementation, so a divergence can never be two metric implementations
+  disagreeing. The `aitna realize --json` contract is specified in the module
+  docstring.
+* **Movement is red, in either direction** — the `ir_equiv` rule. The port's
+  progress is the SKIP count falling, recorded with `--update-baseline` in the
+  same commit as the change that earned it.
+
+The tolerances (`TOL_*` in the module, pinned in the baseline JSON) are part of
+the contract, not a knob: **a tolerance edit redefines every verdict**, so the
+gate refuses one that is not re-pinned deliberately. The reasoning behind each
+number lives in the module docstring's tolerance table. Two rules go with them:
+
+* Do **not** loosen a tolerance to absorb one asset. A real, reviewed, per-part
+  divergence goes in `KNOWN_DIVERGENCES` with its reason, exactly as `ir_equiv`
+  pins its own — and a pin that stops firing is itself reported.
+* A part the REFERENCE itself does not reproduce goes in `REFERENCE_UNSTABLE`,
+  which excuses its INTEGER topology metrics only and keeps volume, AABB and the
+  probe distances gated. Blender's EXACT boolean is nondeterministic on a tangent
+  union — see `RESEARCH.md` for the measurement.
+* `--bake-check` re-bakes and diffs against the committed goldens without writing.
+  Run it when you touch `aitna/bpy/realize.py`: it says whether the reference
+  still denotes what the goldens claim.
