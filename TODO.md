@@ -1257,3 +1257,14 @@ zero corpus uses (293-file census at default params). Ratified as four legal
 forms + five refusals (DECISIONS, "Vector arithmetic: the documented table is
 the language"); checker arm + narrowed evaluator in both front ends, 10 new
 fixtures (5 POS / 5 NEG) plus the Rust mirror set.
+
+## test cleanup: fold `test_face_named_port_mount` into `test_mount_source_refs`
+
+The port-mount case landed in its own fixture (`_INLINE_PORT_MOUNT`) because
+`test_mount_source_refs` was dead code at the time (RESEARCH, "test_ir.py's
+`_INLINE_MOUNT` … is PRE-freeze source"). The host suite is alive again, so
+fold the port cases into it and delete the standalone fixture. While in the
+file: `test_ir.py`'s rewrite/edit/outline cluster (~15 functions) is IDE
+editing machinery living in an "IR" module — consider a `test_edit.py` split,
+registered in `aitna/tests.py`, or leave with a header comment. Cosmetic; no
+coverage change either way.

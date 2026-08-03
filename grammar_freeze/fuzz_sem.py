@@ -8,9 +8,10 @@ reference (`aitna.checker.check_text`) against the Rust port
 (`aitna check --json`, post-freeze front end). It reuses `fuzz_equiv`'s
 generator wholesale.
 
-NOTE (parser migration, 2026-07-23): `check_text` now parses via `parse_any`
-(post-freeze-first — see aitna/parse_any.py), so it reads the FULL post-freeze
-grammar the generator targets. The `common-subset sanitizer` below is therefore
+NOTE (parser migration, 2026-07-23; fallback removed 2026-08-02): `check_text`
+parses via `parser_postfreeze` alone (the `parse_any` shim is deleted —
+DECISIONS, "The pre-freeze fallback is removed"), so it reads the FULL
+post-freeze grammar the generator targets. The `common-subset sanitizer` below is therefore
 now CONSERVATIVE, not required — measured generator-gap is 0 (every generated
 program parses under both front ends). Widening/removing the sanitizer to fuzz
 the full post-freeze grammar against Rust is a stage-4 opportunity (TECH_DEBT

@@ -25,9 +25,9 @@ own branch and its own message — do not try to merge them into one string"):
     …". Keyed on the CALLABILITY of what precedes, not on any head.
 
 PROBE: each fixture is parsed directly through `aitna.parser_postfreeze.parse`
-(NOT `aitna.checker.check_text` — `check_text` routes through `parse_any`,
-which FALLS BACK to the PRE-FREEZE parser on a post-freeze reject and so shows
-either the wrong parser's message or no error at all; see RESEARCH.md) and
+(`check_text` would also work since the pre-freeze fallback's removal —
+DECISIONS, "The pre-freeze fallback is removed" — but the direct call keeps
+this a PARSER-message test, with no checker layer in the reading) and
 through `<rust bin> check --json` on the same source. For every fixture in
 either list, both sides must:
   1. reject (parsed == False), with code E-PARSE;
