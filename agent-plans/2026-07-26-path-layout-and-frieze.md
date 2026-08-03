@@ -523,6 +523,17 @@ and the algebra above is what says they compose.
 6. **F-f: which other footprint prims** does the continuous case unlock cheaply?
    The `disc`/`quad`-only restriction exists because the arrangement needs exact
    outlines; a tessellated path may not care.
+7. **F-g: the texture EXPRESSION language.** Whatever spelling F-a picks, the
+   height source's authorable form is constrained by a ratified direction
+   (`DEFERRED.md`, "Channel-vector sorts (`Color`, chart-space UV)", Alex
+   2026-08-02): procedural texture generation is the SAME language plus
+   dedicated channel sorts bound inside a closure block — not a sublanguage.
+   The block is the binding site for `uv`/`Color` values; component-wise ops
+   ride those sorts (per DECISIONS, "Vector arithmetic"), so no operator
+   scoping and no second grammar. A texture block denotes an exact function
+   of the chart domain; the realizer samples it (the D1–D5 stance — which is
+   also what F-c's resolution knob must not disturb). This Part is that
+   direction's first consumer, so its design work should mint the sorts.
 
 ---
 

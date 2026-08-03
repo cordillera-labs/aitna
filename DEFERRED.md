@@ -719,7 +719,8 @@ shipped precedent (the fn-param lowercase mint; the DOF slot gates). The
 denotation follows the curve law one level up: a texture block denotes an
 exact function of the chart domain (a closure over `uv`); the realizer
 samples it (the D1–D5 stance). Marks-as-heightmaps
-(path-layout-and-frieze plan, Part F) is the first consumer.
+(path-layout-and-frieze plan, Part F) is the first consumer — its open
+question F-g points back here.
 
 Do not re-open the spatial-`Vec` refusal when this lands. A named op
 (`hadamard`/`scale_axes`) stays the escape hatch if spatial per-axis math
