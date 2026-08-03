@@ -672,3 +672,24 @@ That reasoning belongs in this repo whatever a private backlog holds, because th
 constraint is a licensing fact about a public artifact.
 
 **Trigger:** work starts on a client-side geometry kernel.
+
+## Tier-2 value precision at extreme profile aspect (Bernstein-basis evaluation)
+
+The tier-2 root ISOLATION is complete at every meridian steepness (opsem §5.4,
+DECISIONS "Tier-2 smooth-piece roots"). The value has a measured conditioning
+tail: at a profile aspect near 1000:1 (the prototype's steepness ladder at a
+z-scale of 256 — a meridian ~370 long over a radius of 0.37) the returned inset
+drifts ~3.8e-5 absolute (~1e-7 of the geometry scale) from a high-split oracle.
+The cause is float cancellation in the degree-5 derivative's critical points,
+which feed the bracket ends. No corpus asset is within two orders of magnitude
+of that aspect, and the drift is a VALUE error only — no root is lost.
+
+The known exit: evaluate the row and its derivative chain in the BERNSTEIN
+basis over the bracket (the basis `_poly_sign` already uses), which conditions
+the near-multiple-root region better than the power basis. That is a normative
+arithmetic-order change in both front ends, so it lands spec-first or not at
+all.
+
+**Trigger:** a real asset seats on a smooth profile with aspect over ~100:1,
+or the differential gate ever reads a tier-2 inset disagreement between the
+front ends in the last few ulps.
