@@ -1237,3 +1237,15 @@ positive): recording is wired at the two top-level seat sites only, so a seat
 decline inside an instanced sub-shape's own internal `attach` does not surface
 a lint. Thread the record through the instance harvest (`_namespace_rig`, the
 same namespacing the finishes take) if an author report ever hits it.
+
+## checker: `Vec + Vec` infers Scalar — `_inf_Bin` has no vector arithmetic arm
+
+Found 2026-08-02 while verifying a doc one-liner (the r45 fix round). The
+evaluator adds vectors component-wise, correctly. The checker's `_inf_Bin`
+falls through to Scalar for `Vec + Vec`, so a vector sum TYPES as a number.
+Nothing in the corpus trips over it because a vector sum flows into sites
+(`move`, tuple slots) that accept either sort, and an explicit `let s: Vec =
+v + w` also checks clean today. The cost is downstream: a sort-gated arg fed
+a mistyped vector sum gets a wrong or missing E-SORT. Fix: give `_inf_Bin` a
+Vec arm (`Vec ± Vec → Vec`, `Vec */ Scalar → Vec`), mirror in the Rust
+checker, and add a NEG fixture per arm.
