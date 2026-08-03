@@ -1231,3 +1231,9 @@ in rough order of value:
 Each branch is a normative spec change (opsem §5.4) landing in both front
 ends; the lint itself is Blender-tier and needs no port work when a branch
 lands — its fire set narrows for free.
+
+One KNOWN GAP in the other direction (a false negative, never a false
+positive): recording is wired at the two top-level seat sites only, so a seat
+decline inside an instanced sub-shape's own internal `attach` does not surface
+a lint. Thread the record through the instance harvest (`_namespace_rig`, the
+same namespacing the finishes take) if an author report ever hits it.
