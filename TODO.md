@@ -1306,12 +1306,11 @@ SOLIDIFY half with them: the `mesh_equiv` instrument + goldens, the vendored
 transcendental layer, the pure-math realizer (`rust/aitna-core/src/
 realize.rs` + `aitna realize --json`), the `manifold-rust` booleans
 (`csg.rs`), and `Extrude`/`Shell`/surface `Offset` (`solidify.rs`).
-`mesh_equiv` stands at **1172 of 1527 parts PASS, 352 SKIP, 3 FAIL** (from
+`mesh_equiv` stands at **1175 of 1527 parts PASS, 352 SKIP, 0 FAIL** (from
 0 PASS / 1527 SKIP). Next action: the rest of step 5 — coplanar-region
 merge, then bevel, which is 279 SKIPping parts, the largest single item
 left. The merge also unblocks 12 bucket-1 parts (`Sweep{Edges}` + `Bridge`,
-RESEARCH has the reason). The 3 FAILs are reference-side and await a
-coordinator ruling (plan Part 6 step 5 names each). Smaller parallel item:
+RESEARCH has the reason). Smaller parallel item:
 the arg-shape checker slice (this file, above) retires the last known
 checker asymmetry.
 

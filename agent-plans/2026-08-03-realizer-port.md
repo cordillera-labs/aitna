@@ -324,7 +324,9 @@ selective 2–4 d · `round(` ≈0. Bucket-2 total ≈ 3–4 weeks equivalent.
    **The SOLIDIFY family is DONE 2026-08-03** — `rust/aitna-core/src/
    solidify.rs`: `Extrude` (with `thicken`, which the evaluator lowers to the
    same node), `Shell`, and the OPEN-surface leg of `Offset`. `mesh_equiv`
-   moved **1011 PASS / 516 SKIP / 0 FAIL → 1172 PASS / 352 SKIP / 3 FAIL**.
+   moved **1011 PASS / 516 SKIP / 0 FAIL → 1172 PASS / 352 SKIP / 3 FAIL**,
+   and to **1175 PASS / 352 SKIP / 0 FAIL** once the three were ruled on the
+   same day (the reference fix and the one new pin below).
    Every rule is BLACK-BOX MEASURED off Blender 5.2, as ruling Q-b requires;
    the module docstring lists each measurement beside the case that fixes it.
    Three findings are in RESEARCH: `offset = 1.0` grows a shell OUTWARD (the
