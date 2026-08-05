@@ -79,6 +79,11 @@ PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict  # three-way R
 
 # Rust core
 cd rust && cargo test -p aitna-core && cargo clippy --workspace --all-targets -- -D warnings
+cd rust && cargo test -p aitna-cli --release --test mesh_equiv_gate
+                                  # the ε mesh-gate twin — RELEASE on purpose:
+                                  # it grades the binary built for its own
+                                  # profile, and the SDF-heavy corpus sweep is
+                                  # ~4 min release vs ~22 min debug.
 
 # Geometry backend (needs Blender 5.x, headless)
 python3 -m aitna.tests            # the full matrix: the Python gate PLUS the

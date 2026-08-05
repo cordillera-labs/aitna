@@ -24,6 +24,13 @@
 //! (`--bake-goldens`) needs one. Skips (does not fail) when python3 or the
 //! `grammar_freeze` package is unavailable, so a pure-Rust environment still
 //! builds green — the same skip `ir_equiv_gate` takes.
+//!
+//! RUN THIS SUITE IN RELEASE: `cargo test -p aitna-cli --release --test
+//! mesh_equiv_gate`. The test grades the binary cargo built for ITS OWN
+//! profile (`CARGO_BIN_EXE_aitna` below — it deliberately ignores an
+//! inherited `AITNA_RUST_BIN`, or the no-stale-binary guarantee dies), and
+//! the SDF-heavy corpus sweep is ~4 minutes in release against ~22 in
+//! debug. The debug run is correct, just slow.
 
 use std::path::PathBuf;
 use std::process::Command;
