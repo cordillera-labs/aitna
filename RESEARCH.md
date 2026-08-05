@@ -2461,3 +2461,35 @@ EXACT boolean is nondeterministic run-to-run in the `closed` flag as well
 as topology (both directions, with and without the fix). The golden's
 `closed` value for `tank_left`/`tank_right` can flap on any rebake —
 `REFERENCE_UNSTABLE` already excuses the topology metrics there.
+
+## `weld` is a `_join` CONCATENATION, not a union — the goldens pin the double-count
+
+The docstring on the reference weld arm says "∪-fold", but `_join` is
+`bpy.ops.object.join`: it concatenates meshes. Overlapping operands keep
+both shells, and the volume metric counts the overlap twice. Measured to
+the fourth decimal: `weld_probe::loose`'s golden is exactly the kernel
+union PLUS the cube∩cylinder overlap (π·0.15²·0.4). The `fillet: r > 0`
+path then voxel-remeshes, and the flood-fill sign reads the shells as
+their union — so a FILLETED weld is the union plus fillet material, while
+an r = 0 weld stays the raw concatenation.
+
+The port matches this denotation (ruling, 2026-08-05): r = 0 concatenates
+with no kernel call; r > 0 feeds the concatenation to `sdf::close`, whose
+winding-number sign reads the same union. One consequence needs care: a
+manifold kernel REFUSES a self-overlapping concatenation as a boolean
+operand. When a weld value flows into a boolean, the port substitutes the
+kernel fold-union of the weld's LEAVES (`realize_boolean_operand`). The
+reference instead pushes the raw concatenation through Blender's solver,
+which sometimes preserves the doubled interior (`weld_probe::cut`) and
+sometimes kills the part outright (`conveyor_curved` cleats, TODO). Those
+residues are pinned per part in `mesh_equiv.py`'s `_SDF_S2`/`_SDF_S5`.
+
+## `GeometryNodeSDFGridBoolean` UNION ignores `inputs[0]` — a silent one-operand union
+
+The node's socket 0 is the DIFFERENCE base; UNION and INTERSECT read only
+the multi-input socket 1. A link into socket 0 under UNION is silently
+dropped: `_sdf_smin` linked `ga → inputs[0]`, `gb → inputs[1]`, and the
+"union" grid was operand b alone — the smin goldens sat 33% BELOW the
+single-operand containment bound and nobody noticed until the Rust port
+disagreed. Link every UNION operand into `inputs[1]`. The fix and the
+second (interior-fill) defect are in `_sdf_smin`, commit 3992801.

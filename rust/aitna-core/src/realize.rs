@@ -1378,6 +1378,30 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
 //  the dispatcher                                                              //
 // --------------------------------------------------------------------------- //
 
+/// Flatten nested `weld` folds into operand leaves + fillet radii
+/// (`_weld_leaves`, realize.py:1482). `smin` is NOT flattened — it is binary
+/// and realized recursively, so per-pair `k` is honoured.
+fn weld_leaves<'g>(g: &'g Geo, acc: &mut Vec<&'g Geo>, fillets: &mut Vec<f64>) {
+    if let Geo::Weld { items, fillet } = g {
+        fillets.push(*fillet);
+        for it in items {
+            weld_leaves(it, acc, fillets);
+        }
+    } else {
+        acc.push(g);
+    }
+}
+
+/// Two `(point, unit normal)` planes lie in the SAME plane
+/// (`_planes_coplanar`, realize.py:1474): parallel normals in either
+/// orientation, coincident offset, both at the reference's 1e-3.
+fn planes_coplanar(p: (Vec3, Vec3), q: (Vec3, Vec3)) -> bool {
+    let ((p0, n0), (q0, n)) = (p, q);
+    let d0 = dot(n0, p0);
+    let d = dot(n, q0);
+    dot(n0, n).abs() >= 1.0 - 1e-3 && (d - d0).abs().min((d + d0).abs()) <= 1e-3
+}
+
 /// The Geo node's wire tag, for the `unsupported: Geo::<Kind>` message.
 fn tag(g: &Geo) -> &'static str {
     match g {
@@ -1417,6 +1441,60 @@ fn tag(g: &Geo) -> &'static str {
 /// unported node, which the CLI reports as `unsupported: Geo::<Kind>`.
 pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
     realize_in(g, &Mat4::IDENT)
+}
+
+/// Realize one OPERAND of a kernel boolean (coordinator ruling A,
+/// 2026-08-05). A weld VALUE is the `_join` concatenation, but the kernel's
+/// input gate refuses a self-overlapping concatenation, and the honest
+/// operand is the regularized union: when a weld result flows into a
+/// boolean, this substitutes the kernel fold-union of the weld's LEAVES —
+/// each leaf is individually clean — never a repair of the concatenation.
+/// Everything else realizes as its value:
+///
+/// * a FILLETED weld (`r > 0`) is already ONE closed SDF solid;
+/// * an all-planar coplanar weld is already the planar 2-D union;
+/// * an `Xf` chain is peeled with the same composition as the `Xf` arm, so
+///   `weld(…) |> move(…)` is seen through.
+fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    match g {
+        Geo::Xf { mat: xm, child } => {
+            let inner = match xm.as_ref() {
+                Geo::Mat4 { m } => {
+                    let mut a = Mat4::IDENT.m;
+                    a[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]);
+                    Mat4 { m: a }
+                }
+                _ => Mat4::IDENT,
+            };
+            match child {
+                Some(c) => realize_boolean_operand(c, &mat.matmul(&inner)),
+                None => Ok(None),
+            }
+        }
+        Geo::Weld { .. } => {
+            let mut leaves: Vec<&Geo> = Vec::new();
+            let mut fillets: Vec<f64> = Vec::new();
+            weld_leaves(g, &mut leaves, &mut fillets);
+            let r = fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
+            if r > 0.0 {
+                return realize_in(g, mat);
+            }
+            let mut objs: Vec<Mesh> = Vec::new();
+            for leaf in leaves {
+                if let Some(m) = realize_in(leaf, mat)? {
+                    objs.push(m);
+                }
+            }
+            if objs.is_empty() {
+                return Ok(None);
+            }
+            if objs.iter().all(|m| crate::csg::mesh_plane(m).is_some()) {
+                return realize_in(g, mat);
+            }
+            crate::csg::fold_union(&objs)
+        }
+        _ => realize_in(g, mat),
+    }
 }
 
 pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
@@ -1548,11 +1626,11 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         // integration contract with them.
         Geo::Op { op, a, b } => {
             let ma = match a.as_deref() {
-                Some(g) => realize_in(g, mat)?,
+                Some(g) => realize_boolean_operand(g, mat)?,
                 None => None,
             };
             let mb = match b.as_deref() {
-                Some(g) => realize_in(g, mat)?,
+                Some(g) => realize_boolean_operand(g, mat)?,
                 None => None,
             };
             // the reference returns whichever operand exists on its own.
@@ -1613,9 +1691,105 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             if crate::solidify::is_open(&m) {
                 Ok(Some(crate::solidify::surface_offset(&m, *distance)))
             } else {
-                Err("unsupported: Geo::Offset{Solid} — the closed-solid Minkowski \
-                     offset is the SDF bucket (plan Part 6 step 6)"
-                    .to_string())
+                // the closed-solid Minkowski offset (`_sdf_offset`) — the SDF
+                // path in `crate::sdf`. An empty result is a shrink that
+                // consumed the whole solid.
+                let out = crate::sdf::offset(&m, *distance);
+                Ok(if out.tris.is_empty() { None } else { Some(out) })
+            }
+        }
+
+        Geo::Weld { .. } => {
+            // Flatten nested `weld` folds into operand leaves + fillet radii
+            // (`_weld_leaves`, realize.py:1482): ONE closing pass serves the
+            // whole fold, at the largest positive fillet.
+            let mut leaves: Vec<&Geo> = Vec::new();
+            let mut fillets: Vec<f64> = Vec::new();
+            weld_leaves(g, &mut leaves, &mut fillets);
+            let mut objs: Vec<Mesh> = Vec::new();
+            for leaf in leaves {
+                if let Some(m) = realize_in(leaf, mat)? {
+                    objs.push(m);
+                }
+            }
+            if objs.is_empty() {
+                return Ok(None);
+            }
+            // build-time coplanarity (`_weld_coplanar_ok`): refuse when the
+            // operands are ALL flat surfaces in DIFFERENT planes — the result
+            // would be silently non-Planar though the type says Planar.
+            let planes: Vec<Option<(Vec3, Vec3)>> =
+                objs.iter().map(crate::csg::mesh_plane).collect();
+            if planes.len() >= 2 && planes.iter().all(|p| p.is_some()) {
+                let p0 = planes[0].unwrap();
+                if !planes[1..].iter().all(|p| planes_coplanar(p0, p.unwrap())) {
+                    return Err("weld of non-coplanar planar surfaces — a planar \
+                                ∪-fold needs every surface in one plane; orient \
+                                them coplanar first"
+                        .to_string());
+                }
+                // all coplanar flat surfaces: the 2-D union fold, the same
+                // route `Op` takes. A flat sheet has no volume for the
+                // rolling ball, so no closing pass runs.
+                let mut acc = objs[0].clone();
+                for p in &objs[1..] {
+                    match crate::csg::planar_boolean(&acc, p, "union") {
+                        Some(r) => match r? {
+                            Some(m) => acc = m,
+                            None => return Ok(None),
+                        },
+                        None => match crate::csg::boolean(&acc, p, "union")? {
+                            Some(m) => acc = m,
+                            None => return Ok(None),
+                        },
+                    }
+                }
+                return Ok(Some(acc));
+            }
+            // `_join` PARITY (coordinator ruling, 2026-08-05): the reference
+            // CONCATENATES the realized leaves — `_join` is `bpy.ops.object.
+            // join`, not a boolean — so overlapping operands keep both shells
+            // and the graded metrics (volume, probes) read the concatenation.
+            // A kernel union here can never match those goldens: weld_probe::
+            // loose measured the gap as EXACTLY the overlap volume. No kernel
+            // call at all: r == 0 returns the concatenation; r > 0 feeds it
+            // to `sdf::close`, whose winding-number sign reads the shells as
+            // their union — the same set Blender's voxel remesh reads.
+            let mut base = objs.remove(0);
+            for m in &objs {
+                base.extend(m);
+            }
+            let r = fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
+            if r > 0.0 {
+                let out = crate::sdf::close(&base, r);
+                Ok(if out.tris.is_empty() { None } else { Some(out) })
+            } else {
+                Ok(Some(base))
+            }
+        }
+
+        Geo::Smin { a, b, k } => {
+            // binary smooth-min, recursive so nested smin keeps per-pair k
+            let ma = match a.as_deref() {
+                Some(x) => realize_in(x, mat)?,
+                None => None,
+            };
+            let mb = match b.as_deref() {
+                Some(x) => realize_in(x, mat)?,
+                None => None,
+            };
+            match (ma, mb) {
+                (Some(x), Some(y)) => {
+                    if *k <= 0.0 {
+                        // the reference `_join`s without an SDF pass
+                        let mut j = x;
+                        j.extend(&y);
+                        return Ok(Some(j));
+                    }
+                    let out = crate::sdf::smin(&x, &y, *k);
+                    Ok(if out.tris.is_empty() { None } else { Some(out) })
+                }
+                (x, y) => Ok(x.or(y)),
             }
         }
 
@@ -1914,10 +2088,13 @@ mod tests {
 
     #[test]
     fn unported_nodes_name_themselves() {
-        let g = Geo::Weld {
-            items: Vec::new(),
-            fillet: 0.0,
+        let g = Geo::SubSurf {
+            base: None,
+            u0: 0.0,
+            u1: 1.0,
+            v0: 0.0,
+            v1: 1.0,
         };
-        assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::Weld");
+        assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::SubSurf");
     }
 }

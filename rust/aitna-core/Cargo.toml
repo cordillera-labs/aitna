@@ -7,6 +7,13 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+# fast-surface-nets is the grid → mesh stage of the SDF trio (`src/sdf.rs`:
+# `weld … fillet:r`, `smoothmin`, closed-solid `offset`) — ruling Q-c
+# (DECISIONS/plan Part 7) names it: the trio runs on the port's own SDF grid
+# and this crate extracts the isosurface. Pure Rust (deps: glam, ndshape),
+# so it builds for wasm32-unknown-unknown.
+# MIT OR Apache-2.0 — compatible with this workspace.
+fast-surface-nets = "0.2.1"
 # libm is REQUIRED: it is the ONE normative implementation of the transcendental
 # functions the geometry uses (DECISIONS, ruling Q-e). `f64::sin` and its
 # siblings call the PLATFORM libm, which differs between glibc, musl and the

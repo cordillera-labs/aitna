@@ -1348,7 +1348,31 @@ ones are triaged:
   solid; the kit attaches `to:pedestal.top`. Golden rebaked (partial 7→6);
   mesh_equiv totals held 1461/66/0.
 
-## realize: `scan_pylon_cluster::dish` — the pre-bevel shell∪spine union diverges
+## realize: `conveyor_curved` cleats — the reference realizes them to NOTHING
+
+Found by the P6 SDF wave (2026-08-05). The reference's `∖` with a
+self-intersecting concatenated cutter (the welded notch arms) kills each
+cleat: the golden pins volume 0, components 0. The port produces a closed
+euler-2 prism at the exact profile volume 7.1087e-05 per cleat. Pinned in
+`mesh_equiv.py`'s `_SDF_S5` as an OPEN defect; the stale-pin detection
+flags the pins the moment a reference fix lands — delete them in that
+commit. The fix direction: the reference should regularize (or refuse
+loudly) a self-intersecting cutter, not emit an empty mesh silently.
+
+## realize: `scan_pylon_cluster::dish` — DONE (2026-08-05): both sides fixed
+
+The diagnosis showed BOTH kernels destroyed the shelled cone's cavity —
+the reference by island-blind `recalc_face_normals`, the port by its own
+`recalc_normals` after the kernel call. Fixed reference-side in d068968
+(`_recalc_preserve_cavities`) and port-side in `csg.rs`
+(`recalc_preserve_cavities` + two cavity unit tests). The rebaked golden
+reads 3 components / volume 0.014863 with the cavity negative; the same
+fix repaired `beacon_tower::lamp_cage` (0.373 → 0.148, the enclosed
+cavity now counts negative) and `block_and_tackle::upper_block`. The
+`_BEV_R5` pins went stale and are deleted. Original entry follows for
+the record.
+
+## realize (record): `scan_pylon_cluster::dish` — the pre-bevel shell∪spine union diverges
 
 Found by the P5b bevel wave (2026-08-03), measured PRE-bevel: the port's
 union of the shelled cone with the spine and trunnion reads 3 components /

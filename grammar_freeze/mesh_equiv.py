@@ -337,8 +337,7 @@ KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
 # Second wave (2026-08-03, the P5b bevel/merge port) — four reviewed classes,
 # each with its measured evidence in the P5b report, RESEARCH and TECH_DEBT.
 # R1/R2 are PORT-side method limits with recorded exits; R3/R4 are
-# reference-side artifacts; R5 marks an OPEN defect kept visible in TODO —
-# it is pinned so FAIL 0 keeps meaning "no NEW divergence", not to close it.
+# reference-side artifacts.
 _BEV_R1 = ("round-bevel vertex patch: Blender's ADJ patch is an unpublished "
            "parameterisation; the port reproduces the SURFACE at the measured "
            "segments/2 density trade — TECH_DEBT has the exit")
@@ -350,9 +349,11 @@ _BEV_R3 = ("Sweep{Edges} polyline split follows CPython set iteration order "
            "in the reference — not reproducible from the geometry (RESEARCH)")
 _BEV_R4 = ("Bridge on a coplanar cap pair: the probe reads the flat band the "
            "reference deleted; volume and AABB exact (RESEARCH)")
-_BEV_R5 = ("OPEN DEFECT (not a waiver of record): the PRE-bevel shell/union "
-           "already differs (3 components vs 2, volume 0.0329 vs 0.0239) — "
-           "owned by the shell/boolean stack; TODO 'scan_pylon_cluster dish'")
+# R5 (the scan_pylon_cluster dish OPEN defect) is CLOSED 2026-08-05: the
+# cavity-winding fix landed on both sides (realize.py d068968 + csg.rs), the
+# goldens rebaked, and the volume/components/euler pins went stale. The
+# residual aabb/probe_dist divergence on the dish is the R1 round-bevel
+# patch, the same as this asset's head_assembly.
 _BEVEL_WAVE = {
     ('aitna/eval/programs/boundary_probe.aitna', 'nut_round', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/boundary_probe.aitna', 'nut_round', 'volume'): _BEV_R1,
@@ -427,11 +428,8 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'aabb'): _BEV_R1,
     ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/orbital_ring.aitna', 'pods', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R5,
-    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'components'): _BEV_R5,
-    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'euler'): _BEV_R5,
-    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R5,
-    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'volume'): _BEV_R5,
+    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'aabb'): _BEV_R1,
+    ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'volume'): _BEV_R1,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'dish__pedestal', 'components'): _BEV_R2,
@@ -445,6 +443,78 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'volume'): _BEV_R1,
 }
 KNOWN_DIVERGENCES.update(_BEVEL_WAVE)
+
+# --------------------------------------------------------------------------
+# The SDF wave (2026-08-05, plan Part 6): the trio (`weld … fillet:`,
+# `smoothmin`, closed-solid `offset`) plus the weld `_join`-parity fallout.
+# Five reviewed classes, every number below MEASURED on the graded run.
+# S1 is the docstring's reserved treatment: two isosurface extractions of
+# one implicit field (reference = OpenVDB voxel remesh, port = own grid +
+# fast-surface-nets, ruling Q-c) agree in topology, not to 1e-4 in volume —
+# the measured spread is 6e-4..1e-2 relative, with sub-voxel aabb/probe
+# residuals. S5 is an OPEN reference defect kept visible in TODO, pinned so
+# FAIL 0 keeps meaning "no NEW divergence", not to close it.
+_SDF_S1 = ("SDF discretization (ruling Q-c): two isosurface extractions of "
+           "one implicit field — reference OpenVDB remesh vs the port's grid "
+           "+ fast-surface-nets. Volume 6e-4..1e-2 rel, aabb/probe sub-voxel")
+_SDF_S2 = ("weld concatenation through the reference's overlap-preserving "
+           "solver: the reference boolean keeps the doubled interior of a "
+           "self-overlapping `_join` operand, the port's operand is the "
+           "regularized union of the weld leaves (ruling A). weld_probe::cut "
+           "measured Δ = the cube∩cyl overlap EXACTLY; gear_body −2.2%")
+_SDF_S3 = ("golden wrong by construction: exact arithmetic on the stacked "
+           "slabs gives 8.20224 = the port's answer bit-for-bit; Blender's "
+           "EXACT union collapsed the exactly-coincident slab stack to "
+           "2.56224 — the coincident-face-contact class, 4th instance")
+_SDF_S4 = ("tangent contact: the exact kernel keeps the vane/drum shells "
+           "disjoint (6 components) where Blender's f32 EXACT solver fuses "
+           "them (2); volume and probes agree")
+_SDF_S5 = ("OPEN DEFECT (not a waiver of record): the reference realizes "
+           "the cleats to NOTHING (golden volume 0, components 0) — a `∖` "
+           "with a self-intersecting concatenated cutter kills the part in "
+           "Blender; the port's cleat is a closed euler-2 prism at the "
+           "exact profile volume 7.1087e-05 — TODO 'conveyor_curved cleats'")
+_SDF_WAVE = {}
+for _p in ("cleat_0", "cleat_1", "cleat_2", "cleat_3",
+           "cleat_4", "cleat_5", "cleat_6", "cleat_7"):
+    for _m in ("volume", "aabb", "components", "closed", "euler", "probe_dist"):
+        _SDF_WAVE[('aitna/eval/programs/conveyor_curved.aitna', _p, _m)] = _SDF_S5
+for _p, _ms in (
+    ("blended", ("volume", "aabb", "probe_dist")),
+    ("chained", ("volume", "aabb", "closed", "probe_dist")),
+    ("default_k", ("volume", "aabb", "probe_dist")),
+    ("piped", ("volume", "aabb", "probe_dist")),
+    ("zero_k", ("volume", "aabb", "probe_dist")),
+):
+    for _m in _ms:
+        _SDF_WAVE[('aitna/eval/programs/smoothmin_probe.aitna', _p, _m)] = _SDF_S1
+for _rel, _p, _ms, _r in (
+    ('aitna/eval/programs/coral_heatsink.aitna', 'coral',
+     ("volume", "aabb", "closed", "probe_dist"), _SDF_S1),
+    ('aitna/eval/programs/offset_probe.aitna', 'grown',
+     ("volume", "probe_dist"), _SDF_S1),
+    ('aitna/eval/programs/offset_probe.aitna', 'grown_piped',
+     ("volume", "probe_dist"), _SDF_S1),
+    ('aitna/eval/programs/offset_probe.aitna', 'nested',
+     ("volume", "probe_dist"), _SDF_S1),
+    ('aitna/eval/programs/offset_probe.aitna', 'shrunk',
+     ("volume", "aabb", "probe_dist"), _SDF_S1),
+    ('aitna/eval/programs/weld_probe.aitna', 'filleted',
+     ("volume", "probe_dist"), _SDF_S1),
+    ('aitna/eval/programs/weld_probe.aitna', 'piped',
+     ("volume", "aabb", "probe_dist"), _SDF_S1),
+    ('aitna/eval/programs/weld_probe.aitna', 'cut',
+     ("volume", "components", "euler", "probe_dist"), _SDF_S2),
+    ('aitna/eval/programs/gear_spinner_beacon.aitna', 'gear_body',
+     ("volume", "components", "euler"), _SDF_S2),
+    ('aitna/eval/programs/tower_crane.aitna', 'base_static',
+     ("volume", "aabb", "closed", "euler", "probe_dist"), _SDF_S3),
+    ('aitna/eval/programs/scanner_pylon.aitna', 'head',
+     ("components", "closed", "euler"), _SDF_S4),
+):
+    for _m in _ms:
+        _SDF_WAVE[(_rel, _p, _m)] = _r
+KNOWN_DIVERGENCES.update(_SDF_WAVE)
 
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.

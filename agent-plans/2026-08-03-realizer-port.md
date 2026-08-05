@@ -410,6 +410,22 @@ four classes, none of them a SKIP the port can honestly name:
    implicit+isosurface path (`fast-surface-nets` is MIT OR Apache-2.0 and
    maintained; Manifold `LevelSet` is the alternative). Decide whether this
    path's output sits inside or outside the ε-gate.
+   **DONE 2026-08-05.** `rust/aitna-core/src/sdf.rs`: grid + per-column
+   ray-cast winding sign + close/smin/offset, isosurface via
+   `fast-surface-nets 0.2.1`; the reference's voxel/band formulas verbatim.
+   INSIDE the ε-gate, per the docstring's reserved treatment: the
+   discretization residue (6e-4..1e-2 rel volume) is pinned per part in
+   `_SDF_WAVE` class S1. The wave also settled: weld is a `_join`
+   CONCATENATION, not a union (RESEARCH; goldens pin the double-count; the
+   port matches, and a weld operand of a kernel boolean becomes the
+   fold-union of its leaves — `realize_boolean_operand`); two reference
+   defects fixed at the source (`_sdf_smin` one-operand union + band
+   truncation, 3992801; cavity-island winding through recalc, d068968,
+   mirrored port-side in `csg.rs`); two reference artifacts pinned (S2/S3/
+   S4) and one OPEN reference defect pinned S5 (`conveyor_curved` cleats,
+   TODO). Corpus: 1503 graded PASS-with-pins / 17 SKIP (9 Fracture + 8
+   Group-concatenation operands the kernel refuses — the ruling-A
+   extension to `place`/Group operands is the named follow-up).
 7. Post-MVP: `hull`, `fill`, `skin`, `section` (zero real-asset usage).
 8. IDE cutover: replace `POST /api/glb` (`aitna/service.py:578`, Blender
    subprocess at `:278`) with the wasm realizer + `gltf-json` export.

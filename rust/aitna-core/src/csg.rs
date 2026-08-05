@@ -348,6 +348,120 @@ fn from_kernel(man: &Manifold) -> Mesh {
     out
 }
 
+// --------------------------------------------------------------------------- //
+//  cavity-island winding — the port of `_recalc_preserve_cavities`             //
+//  (realize.py, commit d068968; coordinator ruling B, 2026-08-05)              //
+// --------------------------------------------------------------------------- //
+
+/// The quantized-position key of one vertex: the f32 bit patterns after
+/// [`quantize`]. `-0.0` normalizes to `+0.0` so the two zero encodings name
+/// one position. Two vertices with equal keys ARE one position to the
+/// kernel, whatever their indices.
+fn pos_key(p: Vec3) -> [u32; 3] {
+    let q = quantize(p);
+    let bit = |x: f64| {
+        let v = x as f32;
+        (if v == 0.0 { 0.0f32 } else { v }).to_bits()
+    };
+    [bit(q[0]), bit(q[1]), bit(q[2])]
+}
+
+/// The triangle islands of `m`: triangles joined through a shared QUANTIZED
+/// vertex position — the reference's `_face_islands` joins faces through a
+/// shared vertex, and quantized position is what "same vertex" means at the
+/// kernel boundary. Returns triangle-index lists, ordered by each island's
+/// smallest triangle index (deterministic).
+fn tri_islands(m: &Mesh) -> Vec<Vec<usize>> {
+    let n = m.tris.len();
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn find(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    let mut owner: HashMap<[u32; 3], usize> = HashMap::new();
+    for (i, t) in m.tris.iter().enumerate() {
+        for &v in t {
+            let key = pos_key(m.pos[v as usize]);
+            match owner.get(&key) {
+                Some(&o) => {
+                    let (ra, rb) = (find(&mut parent, i), find(&mut parent, o));
+                    if ra != rb {
+                        parent[ra.max(rb)] = ra.min(rb);
+                    }
+                }
+                None => {
+                    owner.insert(key, i);
+                }
+            }
+        }
+    }
+    let mut by_root: HashMap<usize, Vec<usize>> = HashMap::new();
+    for i in 0..n {
+        let r = find(&mut parent, i);
+        by_root.entry(r).or_default().push(i);
+    }
+    let mut islands: Vec<Vec<usize>> = by_root.into_values().collect();
+    islands.sort_by_key(|isl| isl[0]);
+    islands
+}
+
+/// The signed divergence-theorem volume of one triangle island. Positive =
+/// outward winding; negative = inward (a CAVITY skin); zero carries no sign
+/// (the reference's `_island_winding_sign` 0 case).
+fn island_volume(m: &Mesh, isl: &[usize]) -> f64 {
+    let mut vol = 0.0;
+    for &i in isl {
+        let t = m.tris[i];
+        let (a, b, c) = (
+            m.pos[t[0] as usize],
+            m.pos[t[1] as usize],
+            m.pos[t[2] as usize],
+        );
+        vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0])
+            + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    vol / 6.0
+}
+
+/// Restore cavity winding after the kernel repair (ruling B) — the port of
+/// `_recalc_preserve_cavities` (realize.py, commit d068968).
+///
+/// An inward-wound island denotes a CAVITY. The kernel read-back is
+/// sign-correct — MEASURED on 2026-08-05: a shelled cube ∪ a disjoint box
+/// reads back `8, −1, +0.064`, and cube ∖ inner-cube reads back `8, −1` —
+/// but [`Mesh::recalc_normals`] turns EVERY island outward, which converts
+/// the cavity into phantom solid material. So, exactly as the reference
+/// does: record each island's sign, run the repair (it fixes the islands
+/// with NO well-defined sign), then re-flip any signed island the repair
+/// flipped. The repair only swaps triangle windings, so the island
+/// partition and indices are identical before and after.
+///
+/// The operand-matching alternative (force each untouched passthrough
+/// island to its OPERAND's sign) is wrong by measurement: a subtract-
+/// created cavity is operand `b`'s island passed through with the OPPOSITE
+/// sign, and forcing the operand sign read cube ∖ inner-cube as volume 9,
+/// not 7. The kernel's own answer is the correct source for every signed
+/// island.
+fn recalc_preserve_cavities(out: &mut Mesh) {
+    let islands = tri_islands(out);
+    let pre: Vec<f64> = islands.iter().map(|isl| island_volume(out, isl)).collect();
+    out.recalc_normals();
+    for (isl, pre_vol) in islands.iter().zip(pre) {
+        if pre_vol == 0.0 {
+            continue; // no incoming sign — the repair's answer stands
+        }
+        let vol = island_volume(out, isl);
+        if vol != 0.0 && (vol > 0.0) != (pre_vol > 0.0) {
+            for &i in isl {
+                out.tris[i].swap(1, 2);
+            }
+        }
+    }
+}
+
 /// The three operations the wire spells.
 fn op_type(op: &str) -> Result<OpType, String> {
     Ok(match op {
@@ -381,10 +495,11 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     if out.tris.is_empty() {
         return Ok(None);
     }
-    // the reference ends every `_boolean` with `_clean_coincident`, whose last
-    // step is `recalc_face_normals`. The kernel already emits an outward,
-    // consistently wound surface, so this is a no-op that states the contract.
-    out.recalc_normals();
+    // the reference ends every `_boolean` with `_clean_coincident`, whose
+    // last step is now `_recalc_preserve_cavities` (commit d068968). Same
+    // here: the repair runs, and every signed island the repair flipped is
+    // flipped back, so a cavity stays a cavity.
+    recalc_preserve_cavities(&mut out);
     Ok(Some(out))
 }
 
@@ -883,5 +998,53 @@ mod tests {
             .collect();
         let m = fold_union(&boxes).unwrap().unwrap();
         assert!((m.signed_volume() - 2.0).abs() < 1e-6, "{}", m.signed_volume());
+    }
+}
+
+#[cfg(test)]
+mod cavity_tests {
+    use super::*;
+    use crate::realize::bm_box;
+
+    /// A cube-in-cube shell: the outer island outward, the inner island
+    /// wound INWARD — the two-island mesh `shell()` denotes.
+    fn shell_cube() -> Mesh {
+        let mut m = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let mut inner = bm_box([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
+        inner.flip();
+        m.extend(&inner);
+        m
+    }
+
+    #[test]
+    fn union_keeps_an_operand_cavity_negative() {
+        // ruling B's test: shell ∪ disjoint cube → the cavity island stays
+        // NEGATIVE and the total is wall + cube, not wall + cavity + cube.
+        let a = shell_cube();
+        assert!((a.signed_volume() - 7.0).abs() < 1e-9);
+        let b = bm_box([2.0, -0.2, -0.2], [2.4, 0.2, 0.2]); // volume 0.064
+        let out = boolean(&a, &b, "union").unwrap().unwrap();
+        let islands = tri_islands(&out);
+        assert_eq!(islands.len(), 3, "outer + cavity + cube");
+        let mut vols: Vec<f64> = islands.iter().map(|i| island_volume(&out, i)).collect();
+        vols.sort_by(f64::total_cmp);
+        assert!(vols[0] < 0.0, "the cavity island must stay negative: {vols:?}");
+        assert!((vols[0] + 1.0).abs() < 1e-5, "cavity is the unit cube: {vols:?}");
+        assert!((out.signed_volume() - 7.064).abs() < 1e-4, "{}", out.signed_volume());
+    }
+
+    #[test]
+    fn subtract_created_cavity_stays_negative() {
+        // a fully enclosed subtraction: the kernel's own (correct) inward
+        // island must survive the repair pass.
+        let big = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let small = bm_box([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]);
+        let out = boolean(&big, &small, "diff").unwrap().unwrap();
+        let islands = tri_islands(&out);
+        assert_eq!(islands.len(), 2, "outer + cavity");
+        let mut vols: Vec<f64> = islands.iter().map(|i| island_volume(&out, i)).collect();
+        vols.sort_by(f64::total_cmp);
+        assert!(vols[0] < 0.0, "the subtract cavity must be negative: {vols:?}");
+        assert!((out.signed_volume() - 7.0).abs() < 1e-9, "{}", out.signed_volume());
     }
 }

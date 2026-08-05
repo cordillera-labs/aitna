@@ -4,10 +4,10 @@
     "fail": 0,
     "no_golden": 0,
     "no_shape": 4,
-    "partial": 7,
-    "pass": 1461,
+    "partial": 6,
+    "pass": 1510,
     "ref_fail": 0,
-    "skip": 66
+    "skip": 17
   },
   "recipe": {
     "halton_bases": [

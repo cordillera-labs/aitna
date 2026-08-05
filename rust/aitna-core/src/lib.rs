@@ -50,6 +50,7 @@ pub mod relations;
 // the same gated tier as them — ungated it silently broke the lean (no-feature) build.
 pub mod relief;
 pub mod rigmath;
+pub mod sdf;
 pub mod seat;
 pub mod sem;
 pub mod solidify;
