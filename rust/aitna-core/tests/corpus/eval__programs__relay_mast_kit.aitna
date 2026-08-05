@@ -9,6 +9,10 @@ pedestal_base = shape {
   let footing_radius: distance = 0.36
   let mount_radius: distance = 0.16
   part body = cone(r_base: footing_radius, height: mast_height, r_top: mount_radius) |> move((0, 0, mast_height / 2))
+  # the pedestal's own mount port, measured off its own BUILT top cap —
+  # this is what the kit reads to seat the head (cap cannot reach inside
+  # a sub-shape INSTANCE from outside; the port must expose its own anchor)
+  anchor top = (cap(at: end) on body) @ center
 }
 
 antenna_head = shape {
@@ -39,8 +43,8 @@ relay_mast_kit = shape {
   param mast_height: distance in 0.3..0.85 = 0.42
   part pedestal = pedestal_base(mast_height: mast_height)
   part head = antenna_head
-  # measured off the pedestal's actual built top cap, not a hand-tuned z —
-  # resizing mast_height re-samples this every build, so the head rides along
-  anchor mount_face = (cap(at: end) on pedestal) @ center
-  attach head to:mount_face by:foot
+  # the mate: the head's own foot seats on the pedestal's own measured top —
+  # both ports re-sample their unit's built geometry every build, so
+  # resizing mast_height carries the head up automatically
+  attach head to:pedestal.top by:foot
 }

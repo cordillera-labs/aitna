@@ -2418,3 +2418,18 @@ The lesson for the corpus, not for the port: an author who writes
 expects a wedge gets a flat sheet, and every downstream metric agrees with the
 sheet. `AUTHORING_ISSUES.md` is the right home if anyone wants the language to
 warn.
+
+## mesh_equiv's bake runs WITHOUT the checker — a checker-invalid asset shows as PARTIAL, not as an error
+
+`grammar_freeze/mesh_equiv.py::bake_worker` parses and evaluates with
+`parser_postfreeze.parse` + `Rnd.build` directly. It does not run the checker.
+An asset the checker refuses statically can still reach eval and hit eval's
+weaker fallback. `parts_drawer.aitna` is the standing example: line 17 has
+`height(-wall)` — an unspaced subtraction that parses as a juxtaposed call.
+The checker catches this as the HARD `E-CALL` diagnostic. The bake instead
+records `EvalError: unsupported head 'height'` and marks the asset PARTIAL.
+
+This is not a defect to fix in the asset: `parts_drawer.aitna` is the
+deliberate pre-fix twin of `parts_drawer_v2.aitna` (the r40 fix-loop record in
+`aitna/eval/FINDINGS.md` owns the pair). Expect its PARTIAL in every bake.
+Read a NEW PARTIAL as a signal; read this one as the fixture it is.

@@ -1330,20 +1330,23 @@ transcendental algorithm"):
   JS port of `fmath` closes it if the IDE ever needs bit-parity; the wasm
   core replacing `pose.mjs` entirely is the likelier exit.
 
-## triage: two evaluator gaps the mesh_equiv bake surfaced
+## triage: two evaluator gaps the mesh_equiv bake surfaced — DONE (2026-08-05)
 
 The 2026-08-03 golden bake realized 286 of 290 corpus assets; 7 were
-PARTIAL (parts dropped at eval, recorded in
-`aitna/golden/mesh_equiv/index.json`). Five are known `W-LAYOUT`/frozen-DOF
-advisories. Two look like real gaps and need triage:
+PARTIAL. Five are known `W-LAYOUT`/frozen-DOF advisories. The two suspect
+ones are triaged:
 
-- `parts_drawer` — `EvalError: unsupported head 'height'`.
-- `relay_mast_kit` — `E-CAP: surface is not charted — cap cannot reach
-  inside a sub-shape INSTANCE`. Possibly a legitimate refusal the asset
-  should author around (the port steer says `to:<part>.<anchor>`), possibly
-  an evaluator gap; decide which and either fix the asset or the evaluator.
-
-Both predate the realizer thread; the bake only made them visible.
+- `parts_drawer` — NOT a gap. Line 17's `height(-wall)` is the deliberate
+  pre-fix fixture of the `E-CALL` juxtaposed-call diagnostic
+  (`parts_drawer_v2.aitna` is the corrected twin; the r40 record in
+  `aitna/eval/FINDINGS.md` owns the pair). The bake bypasses the checker,
+  so the fixture surfaces as an eval PARTIAL — expected, every bake.
+  RESEARCH.md records this.
+- `relay_mast_kit` — legitimate refusal (`cap` cannot chart a sub-shape
+  INSTANCE; RESEARCH.md already named this asset). Fixed in the asset with
+  the corpus idiom: `pedestal_base` exposes `anchor top` off its own raw
+  solid; the kit attaches `to:pedestal.top`. Golden rebaked (partial 7→6);
+  mesh_equiv totals held 1461/66/0.
 
 ## realize: `scan_pylon_cluster::dish` — the pre-bevel shell∪spine union diverges
 

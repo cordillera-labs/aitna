@@ -330,9 +330,6 @@
     "aitna/eval/programs/parts_drawer.aitna": [
       "chest_body.carcass: EvalError: unsupported head 'height'"
     ],
-    "aitna/eval/programs/relay_mast_kit.aitna": [
-      "relay_mast_kit.attach head: EvalError: E-CAP: surface is not charted — `cap` cannot reach inside a sub-shape INSTANCE — an instance is mounted/measured by its PORTS: declare `anchor top = …` in the shape and use `to:<part>.top` (selectors chart raw solids only)"
-    ],
     "aitna/eval/programs/tower_crane.aitna": [
       "tower_crane.joint cable_x: dof frozen: unbound name 'trolley_pos'",
       "tower_crane.joint hook_x: dof frozen: unbound name 'trolley_pos'",
