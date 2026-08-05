@@ -2504,3 +2504,20 @@ every flag combination including `--all-features`.
 from binaryen ≥ 116 and otherwise skips with a printed note. The
 unoptimized module is correct and inside the Q-f budget (775,920 B
 brotli of 1 MB); a current binaryen buys back roughly 15%.
+
+## A regularized fold-union can pass in isolation and fail translated — f32 quantization at magnitude
+
+The kernel contract quantizes vertex positions to f32 at the boundary.
+Absolute f32 precision falls as coordinates grow, so two near-touching
+vertices that stay distinct near the origin can round to COINCIDENT
+values at a larger offset — and a mesh that welds clean at z ≈ 0 grows a
+doubled directed edge at z ≈ 12. Measured on `tower_crane::yellow_super`
+(2026-08-05): each 4-strut `braces_one` weld regularizes clean standalone;
+two adjacent copies stacked at the asset's real z-offsets fail the
+kernel's closed-surface gate. The raw f64 mesh is provably closed at
+every level — the defect appears in quantization, not in the geometry.
+
+Related root-causing gotcha: `fold_union` reuses the "operand a"/
+"operand b" labels at every fold step, so the same refusal text can
+originate anywhere in the tree. Bisect with isolated fixtures; do not
+trust the label.

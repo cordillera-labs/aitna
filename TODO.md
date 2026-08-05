@@ -1429,3 +1429,20 @@ and falls back to `POST /api/glb` (the guard in `wasmRealize`,
 the guard. Also parked from the same review: per-finish materials in the
 wasm GLB (every part ships one neutral PBR material today), and the
 `pieces`/islands stat pill hides on wasm builds.
+
+## realize: the 8 non-Fracture SKIPs are three leaf-defect classes, not concatenations
+
+Root-caused 2026-08-05 (each verified with an independent Python
+re-implementation of the kernel's crossing-triangle gate):
+
+- `buoy_cleats::cleats__*__hardware` (6): the swept `cleat_horn` tube
+  GENUINELY self-crosses — 87 triangle-crossing pairs on the raw sweep
+  (tight catmull bend, tube radius 0.007). The sweep itself needs either
+  a self-intersection-free framing or a loud refusal at build time.
+- `mounted_bracket::column`: `hw.bolt`'s `bevel(0.004)` self-intersects
+  at the head/shank seam — a constructive-bevel artifact; the corner
+  clamp does not see the neighbouring rim.
+- `tower_crane::yellow_super`: f32 quantization at magnitude (RESEARCH,
+  "A regularized fold-union can pass in isolation and fail translated").
+  Candidate exits: quantize in a part-local frame (kernel contract point
+  1 owns this), or a pre-weld at a magnitude-aware epsilon.

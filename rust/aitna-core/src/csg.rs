@@ -277,6 +277,18 @@ fn cross3(a: Vec3, b: Vec3) -> Vec3 {
     ]
 }
 
+/// True when `m` clears the kernel's own input gate — quantized, welded,
+/// closed, consistently wound, non-degenerate, and self-crossing-free — the
+/// same test [`to_kernel`] applies before importing an operand.
+///
+/// `realize_boolean_operand`'s `Geo::Group` arm uses this to decide whether a
+/// raw-geo Group's own concatenation is already fit for the kernel, or must
+/// fall back to a fold-union of its constituents (coordinator ruling A,
+/// 2026-08-05).
+pub(crate) fn operand_passes_gate(m: &Mesh) -> bool {
+    check_operand(&weld(m), "").is_ok()
+}
+
 /// The full input gate, on the WELDED mesh: closed, consistently wound,
 /// non-degenerate in volume, and free of self-crossings.
 fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {

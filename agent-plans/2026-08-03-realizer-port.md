@@ -423,9 +423,14 @@ four classes, none of them a SKIP the port can honestly name:
    truncation, 3992801; cavity-island winding through recalc, d068968,
    mirrored port-side in `csg.rs`); two reference artifacts pinned (S2/S3/
    S4) and one OPEN reference defect pinned S5 (`conveyor_curved` cleats,
-   TODO). Corpus: 1503 graded PASS-with-pins / 17 SKIP (9 Fracture + 8
-   Group-concatenation operands the kernel refuses — the ruling-A
-   extension to `place`/Group operands is the named follow-up).
+   TODO). Corpus: 1510 PASS / 17 SKIP / 0 FAIL (the 182b1ce commit
+   message says 1503 — an arithmetic slip; the pinned baseline is 1510).
+   The 8 non-Fracture SKIPs were then root-caused (the Group-operand
+   follow-up refuted the concatenation hypothesis by measurement): 7 are
+   genuine LEAF defects (buoy_cleats' swept tube self-crosses — 87
+   measured triangle-crossing pairs; mounted_bracket's bolt bevel
+   self-intersects at the head/shank seam), 1 is f32 quantization at
+   magnitude (yellow_super — RESEARCH). TODO holds all three.
 7. Post-MVP: `hull`, `fill`, `skin`, `section` (zero real-asset usage).
 8. IDE cutover: replace `POST /api/glb` (`aitna/service.py:578`, Blender
    subprocess at `:278`) with the wasm realizer + `gltf-json` export.

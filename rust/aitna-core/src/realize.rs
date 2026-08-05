@@ -1444,15 +1444,24 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 }
 
 /// Realize one OPERAND of a kernel boolean (coordinator ruling A,
-/// 2026-08-05). A weld VALUE is the `_join` concatenation, but the kernel's
-/// input gate refuses a self-overlapping concatenation, and the honest
-/// operand is the regularized union: when a weld result flows into a
-/// boolean, this substitutes the kernel fold-union of the weld's LEAVES —
-/// each leaf is individually clean — never a repair of the concatenation.
-/// Everything else realizes as its value:
+/// 2026-08-05, extended to `Group`). A weld or a raw-geo Group VALUE is a
+/// `_join` CONCATENATION, but the kernel's input gate refuses a
+/// self-overlapping or non-manifold concatenation, and the honest operand is
+/// the regularized union: when either flows into a boolean, this substitutes
+/// the kernel fold-union of the CONSTITUENTS — each one individually clean —
+/// never a repair of the concatenation's raw triangles. The fold is
+/// BOTTOM-UP: a constituent that is itself a weld or Group recurses through
+/// this same function, so it folds its OWN leaves into one solid before its
+/// siblings see it — a flat fold over every leaf at every depth in one pass
+/// accumulates quantize-weld error across many pairwise kernel unions
+/// (`tower_crane`'s `mast_braces`: 8 nested 4-strut welds fail flattened into
+/// one 32-leaf fold, and pass folded bottom-up). Everything else realizes as
+/// its value:
 ///
 /// * a FILLETED weld (`r > 0`) is already ONE closed SDF solid;
 /// * an all-planar coplanar weld is already the planar 2-D union;
+/// * a Group whose own concatenation already clears the kernel's input gate
+///   (disjoint or cleanly-touching constituents) is used as-is;
 /// * an `Xf` chain is peeled with the same composition as the `Xf` arm, so
 ///   `weld(…) |> move(…)` is seen through.
 fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
@@ -1471,17 +1480,33 @@ fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> 
                 None => Ok(None),
             }
         }
-        Geo::Weld { .. } => {
-            let mut leaves: Vec<&Geo> = Vec::new();
-            let mut fillets: Vec<f64> = Vec::new();
-            weld_leaves(g, &mut leaves, &mut fillets);
-            let r = fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
+        Geo::Weld { items, .. } => {
+            // The r>0 (fillet) decision needs the fillet across the WHOLE fold,
+            // nested welds included — `weld_leaves` is right for that, and it is
+            // the same query the concatenation leg (`realize_in`'s `Geo::Weld`
+            // arm) runs.
+            let mut all_leaves: Vec<&Geo> = Vec::new();
+            let mut all_fillets: Vec<f64> = Vec::new();
+            weld_leaves(g, &mut all_leaves, &mut all_fillets);
+            let r = all_fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
             if r > 0.0 {
                 return realize_in(g, mat);
             }
+            // Regularize ONE LEVEL at a time: each IMMEDIATE item goes back
+            // through `realize_boolean_operand`, so a NESTED weld (`weld(radial(…)
+            // of {…})` embedded as one item of an outer `weld(linear(…) of {…})`
+            // — `mast_braces` in `tower_crane`, 8 items each a 4-strut weld) first
+            // folds ITS OWN leaves into one clean solid, and only THEN joins its
+            // siblings. A single flat `weld_leaves` fold over every leaf at every
+            // depth (32 struts in one 31-step left fold, here) accumulates
+            // quantize-weld error across many pairwise kernel unions and produces
+            // a mesh the input gate refuses (coordinator ruling A, 2026-08-05,
+            // extended: bottom-up composition beats a flat fold for a nested
+            // concatenation). Each sub-weld's OWN 4-leaf fold is independently
+            // clean — `tower_crane`'s `braces_one` proves it standalone.
             let mut objs: Vec<Mesh> = Vec::new();
-            for leaf in leaves {
-                if let Some(m) = realize_in(leaf, mat)? {
+            for it in items {
+                if let Some(m) = realize_boolean_operand(it, mat)? {
                     objs.push(m);
                 }
             }
@@ -1492,6 +1517,38 @@ fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> 
                 return realize_in(g, mat);
             }
             crate::csg::fold_union(&objs)
+        }
+        Geo::Group { items, .. } => {
+            // A raw-geo Group (a combinator's `of { <raw geo> }` body — `mirror_geo`
+            // /`scatter`, no rig) realizes to the mesh-EXTEND concatenation
+            // (`realize_in`'s `Geo::Group` arm), exactly like an unfilleted weld's
+            // `_join`. Most Groups the kernel already accepts as-is — disjoint
+            // copies, or copies that only TOUCH. Try that value first; only when
+            // the kernel's own input gate refuses it do we fall back to the
+            // fold-union of the CONSTITUENTS (coordinator ruling A, 2026-08-05,
+            // extended from Weld to any concatenation) — each constituent
+            // recurses through `realize_boolean_operand`, so a weld nested inside
+            // a group still unions its own leaves first. If the union route ALSO
+            // fails, the direct concatenation's own named refusal stands — no
+            // repair heuristic on raw triangles ever runs.
+            let direct = realize_in(g, mat)?;
+            let Some(dm) = &direct else { return Ok(None) };
+            if crate::csg::operand_passes_gate(dm) {
+                return Ok(direct);
+            }
+            let mut objs: Vec<Mesh> = Vec::new();
+            for it in items {
+                if let Some(m) = realize_boolean_operand(it, mat)? {
+                    objs.push(m);
+                }
+            }
+            if objs.is_empty() || objs.iter().all(|m| crate::csg::mesh_plane(m).is_some()) {
+                return Ok(direct);
+            }
+            match crate::csg::fold_union(&objs) {
+                Ok(r) => Ok(r),
+                Err(_) => Ok(direct),
+            }
         }
         _ => realize_in(g, mat),
     }
@@ -2010,6 +2067,48 @@ mod tests {
         let mut m = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
         m.transform(&Mat4::scale([-1.0, 1.0, 1.0]));
         assert!(m.signed_volume() > 0.0, "mirrored box must stay outward");
+    }
+
+    fn box_geo(min: [f64; 3], max: [f64; 3]) -> Geo {
+        Geo::Prim {
+            kind: "box".into(),
+            params: serde_json::json!({ "min": min, "max": max }),
+        }
+    }
+
+    /// A raw-geo `Group` of two OVERLAPPING cubes, unioned with a third
+    /// disjoint cube. The Group's own mesh-extend concatenation crosses
+    /// itself at the cubes' shared boundary (the kernel's input gate refuses
+    /// it), so `realize_boolean_operand`'s `Geo::Group` arm must fall back to
+    /// the fold-union of the two cubes — no refusal, and no double-count of
+    /// their overlap (coordinator ruling A, 2026-08-05, extended to Group).
+    #[test]
+    fn group_operand_of_a_boolean_folds_overlapping_constituents() {
+        // The exact pair `csg::tests::a_crossing_pair_is_a_self_intersection`
+        // uses to prove the gate DOES refuse this overlap (a corner overlap,
+        // not a face-aligned touch): box [0,1]³ and box [0.5,2]³, sharing the
+        // [0.5,1]³ corner.
+        let group = Geo::Group {
+            items: vec![
+                box_geo([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
+                box_geo([0.5, 0.5, 0.5], [2.0, 2.0, 2.0]),
+            ],
+            rig: None,
+            stamps: Vec::new(),
+        };
+        let third = box_geo([10.0, 10.0, 10.0], [11.0, 11.0, 11.0]);
+        let g = Geo::Op {
+            op: "union".into(),
+            a: Some(Box::new(group)),
+            b: Some(Box::new(third)),
+        };
+        let m = realize(&g).unwrap().unwrap();
+        // union(box0, box1) = 1 + 3.375 − 0.125 (the [0.5,1]³ overlap) =
+        // 4.25, plus the disjoint box's own 1 = 5.25. A double-count (no
+        // fold-union fallback) would read 5.375; a refusal would panic the
+        // `unwrap()` above.
+        let got = m.signed_volume();
+        assert!((got - 5.25).abs() < 1e-6, "union volume {got}, want 5.25");
     }
 
     fn disc_at(r: f64, z: f64) -> Geo {
