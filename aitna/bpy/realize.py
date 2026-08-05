@@ -1516,7 +1516,12 @@ def _sdf_smin(a, b, k):
 
     ga, gb = grid(gin.outputs["Geometry"]), grid(oi.outputs["Geometry"])
     dom = nd.new("GeometryNodeSDFGridBoolean"); dom.operation = "UNION"
-    lk.new(ga, dom.inputs[0]); lk.new(gb, dom.inputs[1])
+    # BOTH operands go into the MULTI-INPUT socket (inputs[1]). inputs[0] is
+    # the difference base; UNION ignores it. The old `ga → inputs[0]` link made
+    # `dom` the grid of `b` ALONE, so the re-bake topology truncated the blend
+    # to b's narrow band (measured: default_k 0.0212 vs the 0.0317 trunk lower
+    # bound; `piped` split into 2 components at the band edge).
+    lk.new(ga, dom.inputs[1]); lk.new(gb, dom.inputs[1])
     pos = nd.new("GeometryNodeInputPosition")
 
     def samp(g):
@@ -1535,10 +1540,17 @@ def _sdf_smin(a, b, k):
     lk.new(dom.outputs[0], fg.inputs[0]); lk.new(smin, fg.inputs[1])
     sbg = nd.new("GeometryNodeSetGridBackground")
     lk.new(fg.outputs[0], sbg.inputs[0]); sbg.inputs[1].default_value = band * voxel
+    # The re-baked grid holds smin only on the union's ACTIVE band; a deep
+    # interior beyond the band falls to the positive background and would read
+    # "outside" (a hollow shell — measured on an r=1 sphere pair). SDF-union
+    # (min) the band grid with `dom` itself: the seam takes smin (smin ≤ min),
+    # the deep interior takes dom's negative inside value.
+    fill = nd.new("GeometryNodeSDFGridBoolean"); fill.operation = "UNION"
+    lk.new(dom.outputs[0], fill.inputs[1]); lk.new(sbg.outputs[0], fill.inputs[1])
     g2m = nd.new("GeometryNodeGridToMesh")
     g2m.inputs["Threshold"].default_value = 0.0
     g2m.inputs["Adaptivity"].default_value = 0.01
-    lk.new(sbg.outputs[0], g2m.inputs["Grid"]); lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
+    lk.new(fill.outputs[0], g2m.inputs["Grid"]); lk.new(g2m.outputs["Mesh"], gout.inputs["Geometry"])
     mod = a.modifiers.new("smin", "NODES"); mod.node_group = ng
     try:
         _apply_mod(a, mod)
