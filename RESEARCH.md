@@ -2433,3 +2433,31 @@ This is not a defect to fix in the asset: `parts_drawer.aitna` is the
 deliberate pre-fix twin of `parts_drawer_v2.aitna` (the r40 fix-loop record in
 `aitna/eval/FINDINGS.md` owns the pair). Expect its PARTIAL in every bake.
 Read a NEW PARTIAL as a signal; read this one as the fixture it is.
+
+## `recalc_face_normals` turns cavity islands inside out — the boolean path must preserve island signs
+
+`bmesh.ops.recalc_face_normals` re-orients every disjoint face island
+outward. An island that denotes a cavity is inward-wound on purpose —
+`shell()` on a closed solid builds one — and plain recalc silently turns
+that void into phantom solid material. Worse, the corruption is
+fold-order-unstable: on `scan_pylon_cluster::dish` a 2-operand union kept
+the flipped island (3 components, volume +0.0090 too big) and the
+3-operand union dissolved it (2 components). Measured 2026-08-05.
+
+The fix: `_recalc_preserve_cavities` in `aitna/bpy/realize.py` records
+each island's winding sign, recalcs, then re-flips any signed island the
+recalc flipped. Islands with NO well-defined sign (open, non-manifold,
+inconsistent) take recalc's repair. The same invariant governs the Rust
+port around the manifold-rust kernel call — the kernel flips disjoint
+inward-wound islands the same way.
+
+Related: `_sdf_smin`'s GridToMesh re-bake emitted the WHOLE blend
+inward-wound (the committed smin goldens carried negative volumes with
+`closed: true`). `_orient_outward` global-flips the result — a global
+flip, not recalc, so an inner void keeps its relative orientation.
+
+Also observed while sweeping: `fuel_depot`'s sphere-tangent-to-cylinder
+EXACT boolean is nondeterministic run-to-run in the `closed` flag as well
+as topology (both directions, with and without the fix). The golden's
+`closed` value for `tank_left`/`tank_right` can flap on any rebake —
+`REFERENCE_UNSTABLE` already excuses the topology metrics there.

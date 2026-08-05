@@ -669,6 +669,82 @@ def _planar_boolean(a, b, op):
     return _obj_from_bm(nb, "planar_csg")
 
 
+def _face_islands(bm):
+    """The connected face islands of `bm` (faces joined through a shared vertex).
+    Returns a list of face lists — one list per island."""
+    seen = set()
+    islands = []
+    for f in bm.faces:
+        if f in seen:
+            continue
+        stack, isl = [f], []
+        seen.add(f)
+        while stack:
+            cur = stack.pop()
+            isl.append(cur)
+            for v in cur.verts:
+                for nf in v.link_faces:
+                    if nf not in seen:
+                        seen.add(nf)
+                        stack.append(nf)
+        islands.append(isl)
+    return islands
+
+
+def _island_signed_volume(faces):
+    """The signed volume of one face island: the divergence theorem over a
+    triangle fan of each face. Positive = outward winding; negative = inward
+    winding (a CAVITY skin)."""
+    vol = 0.0
+    for f in faces:
+        vs = f.verts
+        v0 = vs[0].co
+        for i in range(1, len(vs) - 1):
+            vol += v0.cross(vs[i].co).dot(vs[i + 1].co)
+    return vol / 6.0
+
+
+def _island_winding_sign(faces):
+    """The well-defined winding sign of one island: +1 outward, -1 inward
+    (a cavity), 0 when the island carries NO meaningful sign — open, non-
+    manifold, orientation-inconsistent, or zero signed volume. The 0 cases
+    are the broken input `recalc_face_normals` exists to repair."""
+    fs = set(faces)
+    for f in faces:
+        for e in f.edges:
+            ll = e.link_loops
+            if len(ll) != 2:
+                return 0                 # a boundary or over-manifold edge
+            if ll[0].face not in fs or ll[1].face not in fs:
+                return 0                 # two islands share this edge's verts
+            if ll[0].vert == ll[1].vert:
+                return 0                 # both faces walk the edge the same way
+    vol = _island_signed_volume(faces)
+    if vol == 0.0:
+        return 0
+    return 1 if vol > 0.0 else -1
+
+
+def _recalc_preserve_cavities(bm):
+    """`recalc_face_normals` that PRESERVES each island's winding sign. An
+    island that comes in inward-wound denotes a CAVITY; plain recalc turns
+    every disjoint island outward and destroys that denotation. So: record
+    each island's sign, recalc (this repairs the islands with NO well-defined
+    sign), then re-flip any signed island whose sign changed. Recalc only
+    flips face loops — the island partition is identical before and after, so
+    the before/after correspondence is the face list itself."""
+    islands = _face_islands(bm)
+    signs = [_island_winding_sign(fs) for fs in islands]
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    for fs, s in zip(islands, signs):
+        if s == 0:
+            continue                     # no incoming sign — recalc's answer stands
+        vol = _island_signed_volume(fs)
+        if vol != 0.0 and (vol > 0.0) != (s > 0):
+            bmesh.ops.reverse_faces(bm, faces=fs)
+    bm.normal_update()
+
+
 def _clean_coincident(o):
     """Merge the coplanar-coincident faces the EXACT boolean solver leaves when two
     operand faces land on the SAME plane (a near-coplanar nested `∖`/`∩`): they stay as
@@ -681,7 +757,7 @@ def _clean_coincident(o):
     bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
     bmesh.ops.dissolve_limit(bm, angle_limit=0.001, verts=bm.verts[:], edges=bm.edges[:])
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    _recalc_preserve_cavities(bm)
     bm.to_mesh(o.data)
     bm.free()
 
@@ -1396,6 +1472,24 @@ def _sdf_close(obj, radius):
     return obj
 
 
+def _orient_outward(obj):
+    """Make a mesh that denotes a SOLID outward-wound. The smin node tree's
+    FieldToGrid re-bake hands GridToMesh a plain float grid, and the mesh comes
+    out inward-wound (negative total signed volume). Flip ALL faces when the
+    total is negative — a GLOBAL flip, not recalc, so an inner cavity skin
+    keeps its orientation relative to the outer skin."""
+    if obj is None or not obj.data.polygons:
+        return obj
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    if bm.calc_volume(signed=True) < 0.0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+        bm.normal_update()
+        bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
 def _sdf_smin(a, b, k):
     """`smoothmin(a, b, k:)` — a TRUE SDF smooth-minimum: the two solids blend
     organically (the join bulges), distinct from weld's closing fillet. Two SDF
@@ -1451,7 +1545,7 @@ def _sdf_smin(a, b, k):
     finally:
         bpy.data.node_groups.remove(ng)
     bpy.data.objects.remove(b, do_unlink=True)
-    return a
+    return _orient_outward(a)
 
 
 def _planar_normal(o):
