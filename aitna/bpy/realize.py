@@ -1118,21 +1118,27 @@ def _mesh_bbox(obj):
 
 def _convex_cell(lo, hi, planes):
     """A closed convex polytope: the bbox [lo,hi] box clipped by each (co, no)
-    half-space (keeping the −normal side of every plane). Each clip leaves one
-    open planar cross-section; cap them all at the end so the result is a closed
-    solid the boolean can intersect against."""
+    half-space (keeping the −normal side of every plane). Each clip leaves ONE
+    open planar cross-section — cap it right after that cut, while its boundary
+    loop still lies in the single plane just cut, and before the next plane cuts.
+    Capping only once at the end is wrong: from the second plane on, the open
+    sections left by different planes would share cut edges, so the traced
+    boundary loop would cross several non-coplanar planes and the resulting
+    n-gon would not be the section of any plane (RESEARCH.md, `_convex_cell`)."""
     bm = _bm_box(lo, hi)
     for co, no in planes:
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:],
                                dist=1e-6, plane_co=Vector(co), plane_no=Vector(no),
                                clear_outer=True)
-    bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table()
-    for loop in _boundary_loops(bm):
-        if len(loop) >= 3:
-            try:
-                bm.faces.new([bm.verts[i] for i in loop])
-            except ValueError:
-                pass                                 # face already exists / degenerate
+        bm.verts.ensure_lookup_table(); bm.edges.ensure_lookup_table()
+        for loop in _boundary_loops(bm):
+            if len(loop) >= 3:
+                try:
+                    bm.faces.new([bm.verts[i] for i in loop])
+                except ValueError:
+                    pass                             # face already exists / degenerate
+        if not bm.verts:
+            bm.free(); return None
     if not bm.faces:
         bm.free(); return None
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)

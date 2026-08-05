@@ -431,6 +431,11 @@ four classes, none of them a SKIP the port can honestly name:
    measured triangle-crossing pairs; mounted_bracket's bolt bevel
    self-intersects at the head/shank seam), 1 is f32 quantization at
    magnitude (yellow_super — RESEARCH). TODO holds all three.
+   **Fracture closed 2026-08-05:** `_convex_cell` fixed reference-side
+   (cap per cut), goldens rebaked, the Rust refusal deleted — 5 of 9
+   PASS, the construction-vertex residue pinned (`_FRACTURE_WAVE`).
+   Final: 1515 PASS / 8 SKIP / 0 FAIL; every remaining SKIP is one of
+   the three leaf-defect classes above.
 7. Post-MVP: `hull`, `fill`, `skin`, `section` (zero real-asset usage).
 8. IDE cutover: replace `POST /api/glb` (`aitna/service.py:578`, Blender
    subprocess at `:278`) with the wasm realizer + `gltf-json` export.

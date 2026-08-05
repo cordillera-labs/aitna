@@ -1269,26 +1269,11 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
     else {
         return Err("fracture: not a Fracture node".into());
     };
-    if dist != "grid" {
-        // The reference's `_convex_cell` bisects the cell box once per Voronoi
-        // bisector and caps the open sections ONLY at the end, so from the
-        // second plane on it caps a loop that runs through several cut planes
-        // and is not planar. The cells it builds are therefore not the convex
-        // polytopes the code intends, and the goldens record the consequence:
-        // every `dist:voronoi` / `dist:poisson` part bakes OPEN (`closed` is
-        // False) and LOSES volume — `fracture_probe::tie_down` has kerf 0 and
-        // must tile its 0.072 block exactly, but the golden holds 0.0322.
-        // This port's cells do tile it (measured 0.0720000128, the f32 grid's
-        // value). The two answers are not the same answer, so the port refuses
-        // this one rather than ship a divergence. It lifts when the reference's
-        // `_convex_cell` caps each section as it cuts it and the goldens are
-        // re-baked.
-        return Err(format!(
-            "unsupported: Geo::Fracture{{dist:{dist}}} — the reference's convex \
-             cell builder caps its sections only once, after every cut, so its \
-             cells are not the intended polytopes"
-        ));
-    }
+    // The voronoi/poisson refusal that stood here lifted on 2026-08-05: the
+    // reference's `_convex_cell` now caps each section as it cuts it (the
+    // single-cap-at-the-end defect is fixed at the source) and the fracture
+    // goldens are rebaked from the corrected cells. `fracture_probe::tie_down`
+    // tiles its kerf-0 block exactly on both sides.
     let Some((lo, hi)) = mesh_bbox(src) else {
         return Ok(None);
     };

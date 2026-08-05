@@ -2176,12 +2176,15 @@ first-principles port that clips the polytope's face loops and caps EACH section
 as it cuts it gives 0.0720000128, the f32 grid's value for 0.072. The `dist:grid`
 parts, which need no clipping, agree with the reference and PASS.
 
-The Rust realizer therefore refuses `Geo::Fracture{dist:voronoi|poisson}` by
-name rather than ship a divergence. The refusal lifts when `_convex_cell` caps
-each section as it cuts it and the goldens are re-baked. The seed generator is
-ported and pinned against the reference's `_seeds3d`
-(`realize.rs::fracture_seeds_match_the_reference`), because the corpus cannot
-pin it while the refusal stands.
+**RESOLVED 2026-08-05.** `_convex_cell` now caps each section inside the
+cut loop, and the four fracture goldens are rebaked from the corrected
+cells (`tie_down` bakes 0.0720000097 — the exact tiling). The Rust
+refusal is deleted; 5 of the 9 parts PASS outright and the residue (two
+euler counts, two probe reads, the `cracks` edge-trace) is pinned in
+`mesh_equiv.py`'s `_FRACTURE_WAVE` with the measured cause: bisect_plane
+leaves construction vertices the exact clipper does not — two correct
+constructions of the same cell. The seed generator stays pinned by
+`realize.rs::fracture_seeds_match_the_reference`.
 
 ## `Mesh::recalc_normals` on an unwelded face soup flips triangles one at a time
 
