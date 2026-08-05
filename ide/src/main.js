@@ -2062,24 +2062,80 @@ function rebuildMountOverlays() {
   }
 }
 
+// -------------------- client-side realizer (lazy wasm) ---------------------
+// The rust/aitna-wasm bundle realizes meshes in the browser — no Blender round
+// trip. Loaded AFTER first paint (the editor must be interactive before the
+// multi-MB realizer is even requested); until it lands — or whenever it can't
+// take a build — /api/glb serves exactly as before. `?server-glb` pins the
+// server path outright.
+let wasmRealizer = null;   // the bindgen module once init() resolved
+const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
+async function loadWasmRealizer() {
+  if (wasmDisabled) return;
+  try {
+    const mod = await import("./wasm/aitna_wasm.js");
+    await mod.default();   // fetches aitna_wasm_bg.wasm relative to the module
+    wasmRealizer = mod;
+  } catch (e) {
+    console.warn("wasm realizer unavailable — builds stay on /api/glb:", e);
+  }
+}
+
+// One wasm build attempt: GLB bytes + a server-shaped review, or null when the
+// server must build instead — module not loaded, the buffer imports (wasm has
+// no filesystem to resolve against), a top-level error (parse/compile reject),
+// or a throw. Per-part SKIPs are NOT a fallback: they become B-SKIP advisories
+// so a refused part is visible exactly like a server-side drop.
+function wasmRealize(source) {
+  if (!wasmRealizer || wasmDisabled) return null;
+  if (/^\s*import\b/m.test(source)) return null;
+  try {
+    const out = wasmRealizer.realize_glb(
+      source, scenePath || curPath, JSON.stringify(paramVals));
+    const rev = JSON.parse(out.review());
+    const glb = out.glb();
+    out.free();
+    if (rev.error || !glb.length) return null;
+    const advisories = rev.parts.filter((p) => p.error).map((p) => ({
+      code: "B-SKIP", msg: p.error, parts: [p.name],
+    }));
+    return { buf: glb.buffer, review: { parts: rev.parts.length, advisories } };
+  } catch (e) {
+    console.warn("wasm realize failed — falling back to /api/glb:", e);
+    return null;
+  }
+}
+
 async function rebuildMeshes(source, overlays) {
   building = true;
   const want = scenePath || curPath;
   pill("pill-build", "building…", "busy");
   try {
-    const r = await api("glb", {
-      path: scenePath || curPath,
-      source,
-      params: paramVals,
-      overlays,
-    }, true);
-    if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
-    if ((r.headers.get("Content-Type") || "").includes("json")) {
-      pill("pill-build", "up to date", "ok");     // unchanged short-circuit
-      applyReview(r.headers.get("X-Aitna-Review"));
-      return;
+    let buf;
+    let review;
+    let cacheTag;
+    const local = wasmRealize(source);
+    if (local) {
+      ({ buf, review } = local);
+      cacheTag = "wasm";
+    } else {
+      const r = await api("glb", {
+        path: scenePath || curPath,
+        source,
+        params: paramVals,
+        overlays,
+      }, true);
+      if (want !== (scenePath || curPath)) return;    // user switched root file mid-build — stale
+      if ((r.headers.get("Content-Type") || "").includes("json")) {
+        pill("pill-build", "up to date", "ok");   // unchanged short-circuit
+        applyReview(r.headers.get("X-Aitna-Review"));
+        return;
+      }
+      buf = await r.arrayBuffer();
+      review = r.headers.get("X-Aitna-Review");
+      cacheTag = r.headers.get("X-Cache");
     }
-    const buf = await r.arrayBuffer();
+    if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
     const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
     // re-root every mesh flat under modelRoot: geometry is dof-0 world-baked,
     // node transforms are the Blender rest rig — we own matrices instead.
@@ -2133,9 +2189,9 @@ async function rebuildMeshes(source, overlays) {
     scene.remove(old);
     disposeGroup(old);
     scene.add(modelRoot);
-    pill("pill-build", `${r.headers.get("X-Cache")} ✓`, "ok");
+    pill("pill-build", `${cacheTag} ✓`, "ok");
     pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
-    applyReview(r.headers.get("X-Aitna-Review"));
+    applyReview(review);
     if (!fitted) { fitCamera(); fitted = true; }
   } catch (e) {
     pill("pill-build", `${e.message}`.slice(0, 60), "err");
@@ -3320,6 +3376,8 @@ document.addEventListener("mousemove", scrubMove);
 document.addEventListener("mouseup", endScrub);
 requestAnimationFrame(tick);
 loadFileList().catch((e) => pill("pill-check", `service down: ${e.message}`, "err"));
+// the realizer bundle loads only once the editor is already interactive
+(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(loadWasmRealizer);
 $("save-btn").onclick = saveFile;
 // click the check pill to cycle the gutter diagnostic level (errors only →
 // warnings + → all notes); the selection persists across sessions.

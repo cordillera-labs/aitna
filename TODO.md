@@ -1417,3 +1417,15 @@ cells + 2 singleton SKIPs · P8 IDE cutover (wasm bundle + gltf-json replacing
 POST /api/glb) · triage entries above (parts_drawer `height`, relay_mast_kit
 E-CAP, scan_pylon dish). Box note: disk ~95% full; delete
 `rust/target/debug/incremental` freely when the linker dies.
+
+## wasm realizer: imports do not resolve client-side
+
+`compile::Imports::load` in the Rust core reads the filesystem, and wasm
+has none. The IDE's wasm path refuses any buffer that begins an `import`
+and falls back to `POST /api/glb` (the guard in `wasmRealize`,
+`ide/src/main.js`). The exit: an overlay-resolver variant of
+`compile_static_in` — the `modules::Resolver::confined` machinery that
+`check_module` already uses — taking the IDE's overlay map; then drop
+the guard. Also parked from the same review: per-finish materials in the
+wasm GLB (every part ships one neutral PBR material today), and the
+`pieces`/islands stat pill hides on wasm builds.

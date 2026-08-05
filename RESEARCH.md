@@ -2493,3 +2493,14 @@ dropped: `_sdf_smin` linked `ga → inputs[0]`, `gb → inputs[1]`, and the
 single-operand containment bound and nobody noticed until the Rust port
 disagreed. Link every UNION operand into `inputs[1]`. The fix and the
 second (interior-fill) defect are in `_sdf_smin`, commit 3992801.
+
+## binaryen v108's wasm-opt corrupts a wasm-bindgen 0.2.126 module
+
+`wasm-opt` from binaryen v108 (Ubuntu's 2022 package) drops the growable
+externref table the bindgen glue expects. The optimized module then dies
+at init with `WebAssembly.Table.grow(): failed to grow table`, under
+every flag combination including `--all-features`.
+`rust/aitna-wasm/build-wasm.sh` version-gates: it runs wasm-opt only
+from binaryen ≥ 116 and otherwise skips with a printed note. The
+unoptimized module is correct and inside the Q-f budget (775,920 B
+brotli of 1 MB); a current binaryen buys back roughly 15%.

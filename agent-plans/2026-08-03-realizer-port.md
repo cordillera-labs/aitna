@@ -429,6 +429,16 @@ four classes, none of them a SKIP the port can honestly name:
 7. Post-MVP: `hull`, `fill`, `skin`, `section` (zero real-asset usage).
 8. IDE cutover: replace `POST /api/glb` (`aitna/service.py:578`, Blender
    subprocess at `:278`) with the wasm realizer + `gltf-json` export.
+   **DONE 2026-08-05.** `rust/aitna-wasm::realize_glb` (hand-emitted GLB —
+   `gltf-json` rejected on measurement: fixed-shape document, serde_json
+   already a dependency), per-part review envelope with named refusals;
+   the IDE lazy-loads the module after first paint and `rebuildMeshes`
+   prefers it, with `/api/glb` as the automatic fallback (imports, load
+   failure, top-level error, `?server-glb`). Bundle 775,920 B brotli =
+   74% of the Q-f budget, wasm-opt skipped (binaryen v108 corrupts the
+   module — RESEARCH). Parity: 24 parts across 3 assets vs the CLI,
+   positions inside the f32 cast. Parked: overlay import resolution,
+   per-finish materials (TODO "wasm realizer: imports").
 
 **P5a addendum (2026-08-03, post-fix):** the two `hazard_collar` FAILs the
 solidify wave surfaced were a REFERENCE bug, fixed per the ratified

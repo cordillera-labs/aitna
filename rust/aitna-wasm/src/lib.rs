@@ -9,6 +9,10 @@
 //! Build: `cargo build -p aitna-wasm --target wasm32-unknown-unknown --release`
 //! then run `wasm-bindgen` on the artifact (or use `wasm-pack`).
 
+mod realize;
+
+pub use realize::{realize_glb, RealizeOut};
+
 use std::collections::HashMap;
 use std::path::Path;
 

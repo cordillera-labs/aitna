@@ -1,0 +1,242 @@
+//! Host-target tests for the wasm `realize_glb` entry: the GLB container, the
+//! review envelope, and the per-part SKIP propagation.
+//!
+//! The part/vertex/triangle counts asserted here are pinned from
+//! `rust/target/release/aitna realize --json` over the same corpus files (the
+//! CLI and this entry share the compile → rest-pose → `realize_value` path, so
+//! a drift between them is a wrapper bug, not a realizer change).
+
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+fn corpus(name: &str) -> String {
+    let p = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../aitna-core/tests/corpus")
+        .join(name);
+    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
+}
+
+/// A parsed GLB: the glTF JSON chunk plus the binary chunk.
+struct Glb {
+    doc: Value,
+    bin: Vec<u8>,
+}
+
+/// Split a GLB container and validate its framing (header magic/version,
+/// chunk types, total length).
+fn parse_glb(bytes: &[u8]) -> Glb {
+    assert!(bytes.len() >= 28, "too short for a GLB: {} bytes", bytes.len());
+    assert_eq!(&bytes[0..4], b"glTF", "magic");
+    assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2, "version");
+    let total = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
+    assert_eq!(total, bytes.len(), "declared length");
+    let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[16..20], b"JSON", "first chunk type");
+    let json = &bytes[20..20 + json_len];
+    let doc: Value = serde_json::from_slice(json).expect("JSON chunk parses");
+    let bin_hdr = 20 + json_len;
+    let bin_len = u32::from_le_bytes(bytes[bin_hdr..bin_hdr + 4].try_into().unwrap()) as usize;
+    assert_eq!(&bytes[bin_hdr + 4..bin_hdr + 8], b"BIN\0", "second chunk type");
+    let bin = bytes[bin_hdr + 8..bin_hdr + 8 + bin_len].to_vec();
+    assert_eq!(bin_hdr + 8 + bin_len, bytes.len(), "BIN chunk ends the file");
+    Glb { doc, bin }
+}
+
+/// Per-part (name, vertex count, triangle count) rows read back OUT of a GLB
+/// through its nodes → mesh → accessors chain, in node order.
+fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
+    let doc = &g.doc;
+    assert_eq!(
+        doc["buffers"][0]["byteLength"].as_u64().unwrap() as usize,
+        g.bin.len(),
+        "buffer 0 covers the BIN chunk"
+    );
+    let nodes = doc["nodes"].as_array().unwrap();
+    let mut out = Vec::new();
+    for n in nodes {
+        let mesh = &doc["meshes"][n["mesh"].as_u64().unwrap() as usize];
+        let prim = &mesh["primitives"][0];
+        let pos = &doc["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize];
+        let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
+        assert_eq!(pos["componentType"], 5126);
+        assert_eq!(pos["type"], "VEC3");
+        assert_eq!(idx["componentType"], 5125);
+        assert_eq!(idx["type"], "SCALAR");
+        // the views the accessors point at must fit the BIN chunk exactly.
+        for (acc, elem) in [(pos, 12usize), (idx, 4usize)] {
+            let view = &doc["bufferViews"][acc["bufferView"].as_u64().unwrap() as usize];
+            let off = view["byteOffset"].as_u64().unwrap() as usize;
+            let len = view["byteLength"].as_u64().unwrap() as usize;
+            assert!(off + len <= g.bin.len(), "view in range");
+            assert_eq!(len, acc["count"].as_u64().unwrap() as usize * elem);
+        }
+        let idx_count = idx["count"].as_u64().unwrap() as usize;
+        assert!(idx_count.is_multiple_of(3), "triangle indices come in triples");
+        out.push((
+            n["name"].as_str().unwrap().to_string(),
+            pos["count"].as_u64().unwrap() as usize,
+            idx_count / 3,
+        ));
+    }
+    out
+}
+
+/// The first POSITION accessor's raw f32 triples, back in Z-up
+/// ((x, y, z)_gltf → (x, −z, y)) so they compare against `realize --json`.
+fn first_positions_zup(g: &Glb) -> Vec<[f32; 3]> {
+    let doc = &g.doc;
+    let prim = &doc["meshes"][0]["primitives"][0];
+    let pos = &doc["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize];
+    let view = &doc["bufferViews"][pos["bufferView"].as_u64().unwrap() as usize];
+    let off = view["byteOffset"].as_u64().unwrap() as usize;
+    let count = pos["count"].as_u64().unwrap() as usize;
+    (0..count)
+        .map(|i| {
+            let at = off + i * 12;
+            let c = |k: usize| {
+                f32::from_le_bytes(g.bin[at + 4 * k..at + 4 * k + 4].try_into().unwrap())
+            };
+            [c(0), -c(2), c(1)]
+        })
+        .collect()
+}
+
+fn realize(name: &str) -> (Glb, Value) {
+    let src = corpus(name);
+    let out = aitna_wasm::realize_glb(&src, name, "");
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    (parse_glb(&out.glb()), review)
+}
+
+/// weld_probe: 9 parts, all realized — counts pinned from `realize --json`.
+#[test]
+fn weld_probe_parts_match_cli() {
+    let (glb, review) = realize("eval__programs__weld_probe.aitna");
+    assert_eq!(review["shape"], "weld_probe");
+    let want: &[(&str, usize, usize)] = &[
+        ("loose", 104, 200),
+        ("grouped", 586, 1160),
+        ("ring_fold", 384, 752),
+        ("filleted", 5128, 10252),
+        ("fillet_zero", 104, 200),
+        ("fused", 490, 972),
+        ("piped", 34374, 68740),
+        ("mixed", 682, 1348),
+        ("cut", 200, 396),
+    ];
+    let got = glb_parts(&glb);
+    let got_ref: Vec<(&str, usize, usize)> =
+        got.iter().map(|(n, v, t)| (n.as_str(), *v, *t)).collect();
+    assert_eq!(got_ref, want);
+    // every review row realized: `tris` present, no `error`.
+    for p in review["parts"].as_array().unwrap() {
+        assert!(p.get("error").is_none(), "unexpected error: {p}");
+        assert!(p["tris"].as_u64().unwrap() > 0);
+    }
+}
+
+/// smoothmin_probe: 5 SDF-blended parts — counts pinned from `realize --json`.
+#[test]
+fn smoothmin_probe_parts_match_cli() {
+    let (glb, _) = realize("eval__programs__smoothmin_probe.aitna");
+    let want: &[(&str, usize, usize)] = &[
+        ("blended", 5000, 9996),
+        ("default_k", 12208, 24412),
+        ("zero_k", 12200, 24396),
+        ("piped", 24812, 49620),
+        ("chained", 47245, 94488),
+    ];
+    let got = glb_parts(&glb);
+    let got_ref: Vec<(&str, usize, usize)> =
+        got.iter().map(|(n, v, t)| (n.as_str(), *v, *t)).collect();
+    assert_eq!(got_ref, want);
+}
+
+/// cap_probe, a plain prim/cap asset: 10 parts of 8 verts / 12 tris each, and
+/// the first part's positions are finite, non-empty and inside a sane bound
+/// once mapped back to Z-up.
+#[test]
+fn cap_probe_parts_and_positions() {
+    let (glb, review) = realize("eval__programs__cap_probe.aitna");
+    let got = glb_parts(&glb);
+    assert_eq!(got.len(), 10);
+    assert_eq!(got[0].0, "cyl_band__0__stud");
+    for (name, verts, tris) in &got {
+        assert_eq!((*verts, *tris), (8, 12), "{name}");
+    }
+    let pos = first_positions_zup(&glb);
+    assert!(!pos.is_empty());
+    for p in &pos {
+        for c in p {
+            assert!(c.is_finite() && c.abs() < 10.0, "coordinate {c}");
+        }
+    }
+    assert_eq!(review["parts"].as_array().unwrap().len(), 10);
+    // node extras carry both part keys the IDE's mesh walk reads. (The IR id
+    // of an instance stamp is `cyl_band::0__stud` — stamping already joins the
+    // inner path with `__` — so the flat name is `id.replace("::", "__")`.)
+    let n0 = &glb.doc["nodes"][0];
+    assert_eq!(n0["extras"]["aitna_part_flat"], "cyl_band__0__stud");
+    assert_eq!(n0["extras"]["aitna_part_id"], "cyl_band::0__stud");
+}
+
+/// fracture_probe: the refused `dist:voronoi|poisson` parts must reach the
+/// review as named error rows, while the realized parts still make the GLB.
+#[test]
+fn fracture_probe_carries_skip_reasons() {
+    let (glb, review) = realize("eval__programs__fracture_probe.aitna");
+    let rows = review["parts"].as_array().unwrap();
+    let errors: Vec<&str> = rows
+        .iter()
+        .filter(|p| p.get("error").is_some())
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        errors,
+        ["shards", "shards_poisson", "tie_down", "tie_up", "fractional"]
+    );
+    for p in rows.iter().filter(|p| p.get("error").is_some()) {
+        assert!(
+            p["error"].as_str().unwrap().starts_with("unsupported: Geo::Fracture"),
+            "named reason survives: {p}"
+        );
+    }
+    // the three realizable parts still ship.
+    let names: Vec<String> = glb_parts(&glb).into_iter().map(|(n, _, _)| n).collect();
+    assert_eq!(names, ["bare", "diced", "floored"]);
+}
+
+/// A whole-asset failure (parse reject / no shape) is a review with a top-level
+/// `error` and an EMPTY glb — never an exception.
+#[test]
+fn whole_asset_failures_are_envelopes() {
+    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "");
+    assert!(out.glb().is_empty());
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    assert!(review["error"].as_str().unwrap().starts_with("parse:"));
+
+    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "");
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    assert!(review["error"].as_str().unwrap().contains("no top-level shape"));
+}
+
+/// `params_json` binds geometry params like `/api/glb`'s `params`, and the
+/// entry point follows the file stem (not just the last shape).
+#[test]
+fn params_bind_and_entry_follows_stem() {
+    let src = "sized = shape {\n  param w: distance in 0.05..1 = 0.2\n  part body = cube((w, 0.1, 0.1))\n}\nother = shape {\n  part body = cube(0.05)\n}\n";
+    // stem picks `sized` even though `other` is last.
+    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}");
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    assert_eq!(review["shape"], "sized");
+    let glb = parse_glb(&out.glb());
+    let pos = first_positions_zup(&glb);
+    let max_x = pos.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
+    assert!((max_x - 0.25).abs() < 1e-6, "param w=0.5 → half-extent 0.25, got {max_x}");
+    // bad params JSON is an envelope too — the entry never throws.
+    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json");
+    assert!(bad.glb().is_empty());
+    let review: Value = serde_json::from_str(&bad.review()).unwrap();
+    assert!(review["error"].as_str().unwrap().starts_with("params:"));
+}
