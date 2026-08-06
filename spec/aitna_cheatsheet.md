@@ -1630,7 +1630,11 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, o
 ```
 
 - **`period:` (seconds/cycle)** or **`rate:` (cycles/sec)** sets the timebase —
-  give ONE, not both. Omit for the renderer default. With SEVERAL animated
+  give ONE, not both. Omit and a `loop`/`pingpong` channel gets 1 s/cycle
+  (`rigmath.DEFAULT_PERIOD`) at export — a number your program never chose;
+  `W-ANIM-PERIOD` says so and how to silence it (declare `period:`). A `once`
+  channel never gets this notice — it plays its domain once regardless. With
+  SEVERAL animated
   channels the loop spans the lcm of their periods, so channels at different
   periods run at their real relative rates and PRECESS against each other (a slow
   azimuth + a faster nod that lands at a different spot each turn) while still
@@ -1700,8 +1704,10 @@ Defaults that read well: `sine.inOut` for organic/breathing, `back.out`/light
 ease under `pingpong` (the forward stroke is mirrored) — `then` is for a
 two-phase forward progression, not an out-and-back. Mistakes the checker catches:
 `ease:` given a number (E-SORT), `period:`+`rate:` together (E-ANIM), a bezier
-whose x control is outside [0,1] (W-EASE), and animating a param that never
-reaches a part/joint (W-ANIM-DEAD — a silent no-op).
+whose x control is outside [0,1] (W-EASE), animating a param that never
+reaches a part/joint (W-ANIM-DEAD — a silent no-op), and a `loop`/`pingpong`
+channel with no `period:`/`rate:` (W-ANIM-PERIOD — export assumes
+`rigmath.DEFAULT_PERIOD`).
 
 ### Conventions — agent-generated code follows all of these
 

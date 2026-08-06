@@ -28,6 +28,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
 import math as _math
 from . import fmath as _fmath
 from . import units as _units
+from . import rigmath as _rigmath
 
 ANY = T("Any")
 
@@ -2508,6 +2509,7 @@ class Checker:
         self._check_over_domain(st)
         self._redundant_over(st)
         if st.name in joint_chan:
+            self._check_period_declared(sd, st)
             return   # a joint DOF is a kinematic channel — animatable by default
         if st.name in dead_joint_chan:
             self.err("W-ANIM-DEAD",
@@ -2529,6 +2531,7 @@ class Checker:
                      f"(rotz/move/scale on a part) or a joint's coupled DOF "
                      f"(`-> d = {st.name}`).", st)
             return
+        self._check_period_declared(sd, st)
         # a param channel must feed ONLY rigid transforms, never geometry: it is
         # driven at runtime over already-built meshes (§ animation). Trace the
         # param (through `let`s) and reject any geometry-argument use.
@@ -2569,6 +2572,57 @@ class Checker:
                          f"the motion as a `joint` (hinge/slide) about an `anchor`; "
                          f"the channel then drives the rig natively (and this "
                          f"notice goes away).", st)
+
+    def _channel_kind(self, sd: A.ShapeDef, name: str):
+        """The declared sort of an animate channel `name`: a param's `kind`
+        (`angle`, `distance`, …), or a joint's `dof_kind` by joint name or DOF
+        name. None if `name` names neither."""
+        for s in sd.body:
+            if isinstance(s, A.ParamStmt) and s.name == name:
+                return s.kind
+        rel = relation_resolution.analyze_shape_relations(sd)
+        for s in sd.body:
+            if isinstance(s, A.JointStmt) and s.name in rel.surviving_joint_names \
+                    and name in (s.name, s.dof_name):
+                return s.dof_kind
+        return None
+
+    def _effective_anim_mode(self, sd: A.ShapeDef, st: A.AnimateStmt) -> str:
+        """The mode a periodless channel actually RUNS at, mirroring the
+        renderer's default (`render.sweep_values` / `rigmath.sweep_value`,
+        the Rust twin in `rigmath.rs`): an explicit `mode:` wins; else an
+        `angle`-kind channel loops a full turn; else a channel with a bounded
+        domain ping-pongs; else it plays once."""
+        if st.mode:
+            return st.mode
+        if self._channel_kind(sd, st.name) == "angle":
+            return "loop"
+        dom = self._range_bounds(st.domain) if st.domain is not None \
+            else self._channel_domain(st.name)
+        if dom is not None and dom[0] is not None and dom[1] is not None:
+            return "pingpong"
+        return "once"
+
+    def _check_period_declared(self, sd: A.ShapeDef, st: A.AnimateStmt):
+        """W-ANIM-PERIOD — a LOOPING or PINGPONG channel with no `period:`/
+        `rate:` gets `rigmath.DEFAULT_PERIOD` seconds per cycle at export (§9.5,
+        the animation-export ruling R3) — a duration the source program never
+        stated. A `once` channel plays its domain exactly once regardless of
+        period (`anim.rs::channel_cycles` returns 1 with no period, for any
+        mode — §9.5), so a missing period changes nothing there and this stays
+        silent for it."""
+        if st.period is not None or st.rate is not None:
+            return
+        mode = self._effective_anim_mode(sd, st)
+        if mode not in ("loop", "pingpong"):
+            return
+        self.err("W-ANIM-PERIOD",
+                 f"animate '{st.name}' {mode}s with no declared period — export "
+                 f"assumes {_rigmath.DEFAULT_PERIOD:g} s/cycle "
+                 f"(rigmath.DEFAULT_PERIOD), a duration this program never "
+                 f"states. Declare `period: <seconds>` (or `rate: "
+                 f"<cycles/sec>`) to silence this and control the real speed.",
+                 st)
 
     def check_anim_composition(self, sd: A.ShapeDef):
         """W-ANIM-MULTI — two or more animated params that each drive a rigid

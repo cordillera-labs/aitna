@@ -126,6 +126,7 @@ use crate::modules;
 use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
+use crate::rigmath::DEFAULT_PERIOD;
 use crate::vecnorm::hypot2;
 use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
                    EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
@@ -3065,6 +3066,7 @@ impl Sem {
         self.redundant_over(st_name, st_domain, body);
         // 3. a native joint DOF is a kinematic channel — animatable by default.
         if joint_chan.contains(st_name) {
+            self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
             return;
         }
         // 4. a channel on a DEAD (overridden) joint has no effect.
@@ -3102,6 +3104,7 @@ impl Sem {
             );
             return;
         }
+        self.check_period_declared(st_name, st_mode, st_domain, st_period, st_rate, body);
         // 7. E-ANIM — a runtime channel must feed ONLY rigid transforms, never geometry.
         let tainted = taint_set(body, st_name);
         if let Some(bad) = first_geom_use(body, &tainted) {
@@ -3287,6 +3290,90 @@ impl Sem {
             }
         }
         None
+    }
+
+    /// `_channel_kind` (checker.py 2482) — the declared sort of an animate
+    /// channel `name`: a param's `kind`, or a SURVIVING joint's `dof` kind, by
+    /// joint name or DOF name. `None` if `name` names neither.
+    fn channel_kind(&self, name: &str, body: &[Stmt]) -> Option<String> {
+        for s in body {
+            if let StmtKind::Param { name: pn, kind, .. } = &s.kind {
+                if pn == name {
+                    return kind.clone();
+                }
+            }
+        }
+        let rel = relations::analyze_shape_relations(body);
+        for s in body {
+            if let StmtKind::Joint { name: jn, dof: Some(Dof::Param { name: dn, kind, .. }), .. } =
+                &s.kind
+            {
+                if rel.surviving_joint_names.contains(jn) && (jn == name || dn == name) {
+                    return kind.clone();
+                }
+            }
+        }
+        None
+    }
+
+    /// `_effective_anim_mode` (checker.py 2517) — the mode a periodless channel
+    /// actually RUNS at, mirroring `rigmath::sweep_value`'s default: an explicit
+    /// `mode:` wins; else an `angle`-kind channel loops a full turn; else a
+    /// bounded-domain channel ping-pongs; else it plays once.
+    fn effective_anim_mode(
+        &self,
+        st_name: &str,
+        st_mode: Option<&str>,
+        st_domain: Option<&Expr>,
+        body: &[Stmt],
+    ) -> String {
+        if let Some(m) = st_mode {
+            return m.to_string();
+        }
+        if self.channel_kind(st_name, body).as_deref() == Some("angle") {
+            return "loop".to_string();
+        }
+        let dom = match st_domain {
+            Some(e) => self.range_bounds(e, 0),
+            None => self.channel_domain(st_name, body),
+        };
+        match dom {
+            Some((Some(_), Some(_))) => "pingpong".to_string(),
+            _ => "once".to_string(),
+        }
+    }
+
+    /// `_check_period_declared` (checker.py 2540) — W-ANIM-PERIOD. A `loop`/
+    /// `pingpong` channel with no `period:`/`rate:` gets [`DEFAULT_PERIOD`]
+    /// seconds per cycle at export — a duration the source program never
+    /// stated. A `once` channel plays its domain exactly once regardless of
+    /// period (`channel_cycles` returns 1 with no period, for any mode), so a
+    /// missing period changes nothing there and this stays silent for it.
+    fn check_period_declared(
+        &mut self,
+        st_name: &str,
+        st_mode: Option<&str>,
+        st_domain: Option<&Expr>,
+        st_period: Option<&Expr>,
+        st_rate: Option<&Expr>,
+        body: &[Stmt],
+    ) {
+        if st_period.is_some() || st_rate.is_some() {
+            return;
+        }
+        let mode = self.effective_anim_mode(st_name, st_mode, st_domain, body);
+        if mode != "loop" && mode != "pingpong" {
+            return;
+        }
+        self.err(
+            "W-ANIM-PERIOD",
+            format!(
+                "animate '{st_name}' {mode}s with no declared period — export assumes \
+                 {DEFAULT_PERIOD} s/cycle (rigmath.DEFAULT_PERIOD), a duration this program \
+                 never states. Declare `period: <seconds>` (or `rate: <cycles/sec>`) to \
+                 silence this and control the real speed."
+            ),
+        );
     }
 
     /// `check_anim_timebase` (checker.py 2668) — W-ANIM-LCM. Every animate
@@ -13941,21 +14028,26 @@ mod tests {
     fn bare_spin_accounts_for_its_dof() {
         // well-formed bare spin: the defaulted DOF accounts for the freed DOF (no
         // E-DOF) and the implicit `animate` is a kinematic channel (no W-ANIM-DEAD).
+        // The implicit `animate … loop` states no period either, so it now also
+        // carries the periodless-loop advisory (W-ANIM-PERIOD) — a bare spin
+        // spins at DEFAULT_PERIOD until an author states a real speed.
         let src = "s = shape {\n  \
                    part drum = cyl(0.5, 0.5)\n  \
                    anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
                    joint twirl = spin drum to:ax\n}\n";
-        assert!(codes(src).is_empty(), "got {:?}", codes(src));
+        assert_eq!(codes(src), vec!["W-ANIM-PERIOD"]);
     }
 
     #[test]
     fn bare_spin_degenerate_anchor_single_e_dof() {
         // a degenerate anchor (`to:empty`) is exactly ONE E-DOF (the anchor kind),
         // never two — before the desugar the missing DOF default added a second.
+        // The implicit `animate` still states no period, so W-ANIM-PERIOD rides
+        // alongside it (same reasoning as `bare_spin_accounts_for_its_dof`).
         let src = "s = shape {\n  \
                    part drum = cyl(0.5, 0.5)\n  \
                    joint twirl = spin drum to:empty\n}\n";
-        assert_eq!(codes(src), vec!["E-DOF"]);
+        assert_eq!(codes(src), vec!["E-DOF", "W-ANIM-PERIOD"]);
     }
 
     #[test]

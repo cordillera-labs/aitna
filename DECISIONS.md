@@ -2152,6 +2152,28 @@ number comes from the source program, and they disagreed with each other.
 languages, and every export path calls it. The Python reference is fixed in
 the same change — a reference bug, in the spirit of the earlier ones.
 
+**No render-time knob overrides `DEFAULT_PERIOD`; the checker steers an
+author to the real knob instead.** A CLI flag or an env var that rescales a
+periodless clip would let two renders of the same program disagree on speed
+for a reason the source does not state — the opposite of a stated duration.
+The real knob already exists: declare `period:` (or `rate:`) on the channel.
+`checker.py::_check_period_declared` / `sem.rs::check_period_declared` add
+`W-ANIM-PERIOD`, an advisory that fires on a `loop`/`pingpong` channel with
+neither and names the assumed duration and the fix. A `once` channel never
+fires it — it plays its domain exactly once regardless of period (§9.5).
+
+An empirical render pass (candidate periods 0.8/1.6/3.2 s over six corpus
+asset classes — a gear hub, a gripper claw, a radar turntable, a clock hand,
+a quadruped stride, a decorative carousel) confirms there is no universal
+"natural" value: a mechanical snap (gripper, gear hub) reads best under 1.6 s
+and a slow environmental sweep (radar, carousel) reads best over 1.6 s, so
+no single constant serves both without reading wrong for one class. That is
+the argument FOR the advisory over a bigger default: the real fix is a
+period the author states for THEIR channel, not a better universal guess.
+`DEFAULT_PERIOD` stays `1.0` — a plain, unremarkable placeholder squarely
+between the classes it will never fit — and no change to the constant is
+proposed here.
+
 **A joint node carries its RAW joint id; a part node keeps `__`.** glTF
 addresses nodes by index, so playback is unaffected either way. Naming is
 not: the rig manifest publishes joints BY NAME, and a runtime that binds a

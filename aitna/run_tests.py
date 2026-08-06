@@ -2554,6 +2554,26 @@ crawler_bot = shape {
   animate scan loop period: 3.4
 }
 """)
+# a `loop`/`pingpong` channel with no `period:`/`rate:` gets `DEFAULT_PERIOD`
+# seconds/cycle at export (a duration the source program never stated) — the
+# advisory that steers an author to state the real speed.
+LINT["explicit loop, no period, assumes DEFAULT_PERIOD (W-ANIM-PERIOD)"] = ("W-ANIM-PERIOD", """
+spinner = shape {
+  param spin: angle in 0..tau = 0
+  part rotor = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
+  animate spin loop
+}
+""")
+# no explicit mode: a bounded, non-angle channel DEFAULTS to pingpong (the same
+# rule the renderer applies, `render.sweep_values`) — the advisory must reach
+# that default-resolved mode too, not only an explicit `loop`/`pingpong`.
+LINT["default-resolved pingpong, no period (W-ANIM-PERIOD)"] = ("W-ANIM-PERIOD", """
+lever = shape {
+  param lift: distance in 0..0.2 = 0
+  part arm = cube(0.1) |> move((0, 0, lift))
+  animate lift
+}
+""")
 LINT["bare ring part renders nothing (W-FRAMESET-PART)"] = ("W-FRAMESET-PART", """
 panel = shape {
   part windows = ring(count: 6, radius: 1)
@@ -3446,6 +3466,35 @@ rover_like = shape {
   joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
   animate drive loop period: 1.2
   animate scan loop period: 4.8
+}
+""")
+# a `once` channel plays its domain exactly once regardless of period
+# (`channel_cycles` returns 1 with no period, for any mode) — a missing period
+# changes nothing for it, so W-ANIM-PERIOD must stay silent.
+NO_LINT["a once channel needs no period (W-ANIM-PERIOD)"] = ("W-ANIM-PERIOD", """
+drawer = shape {
+  param open: ratio in 0..1 = 0
+  part front = cube(0.3) |> move((open * 0.2, 0, 0))
+  animate open once
+}
+""")
+# a declared period silences the advisory — the whole point is to steer an
+# author to state one.
+NO_LINT["a declared period silences the advisory (W-ANIM-PERIOD)"] = ("W-ANIM-PERIOD", """
+spinner = shape {
+  param spin: angle in 0..tau = 0
+  part rotor = ngon(6, 0.5) |> extrude(0.1) |> rotz(spin)
+  animate spin loop period: 2
+}
+""")
+# a joint DOF channel with no period is the same advisory (the DEFAULT_PERIOD
+# substitution is agnostic to param-vs-joint) — confirms it's not param-only.
+LINT["joint hinge channel with no period (W-ANIM-PERIOD)"] = ("W-ANIM-PERIOD", """
+hatch = shape {
+  part door = cube((0.02, 0.4, 0.6)) |> move((0, 0.2, 0))
+  anchor hinge_axis = axis(segment((0, 0, 0), (0, 0, 0.6)))
+  joint swing = hinge door to:hinge_axis -> a: angle in 0..1.2 rest: 0
+  animate a loop
 }
 """)
 NO_LINT["off-axis flat revolve is a real band, not the flat-washer warning"] = ("W-REVOLVE-FLAT", """

@@ -2173,10 +2173,15 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
+- `mode:` (`loop`/`pingpong`/`once`) defaults when omitted: an `angle`-kind
+  channel loops a full turn; else a channel with a bounded domain ping-pongs;
+  else it plays once. (`render.sweep_values` and `rigmath.sweep_value`,
+  mirrored in the Rust `rigmath::sweep_value`.)
 - `period:` (seconds per cycle, a bare number) or `rate:` (cycles per second)
-  sets the timebase; absent ⇒ the renderer default. They are mutually exclusive
-  (`period:` = 1/`rate:`) — both is `E-ANIM`; a non-positive literal is
-  `E-CONSTR`. (Aitna has no unit suffixes; seconds is a plain Scalar.)
+  sets the timebase; absent ⇒ `rigmath.DEFAULT_PERIOD` seconds per cycle
+  (`W-ANIM-PERIOD`, §9.5, for a `loop`/`pingpong` channel). They are mutually
+  exclusive (`period:` = 1/`rate:`) — both is `E-ANIM`; a non-positive literal
+  is `E-CONSTR`. (Aitna has no unit suffixes; seconds is a plain Scalar.)
 - The channel's value at wall-clock time `τ` is `lerp(domain, ease(phase(τ)))`,
   where `phase` is the mode's timeline map (`loop`: `frac(τ/period)`; `pingpong`:
   triangle; `once`: clamp). `ease` shapes ONLY the normalized progress — it never
@@ -2214,6 +2219,12 @@ W-ANIM-DEAD  an animated param reaches NO output (not referenced by any part /
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
+W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
+             with no `period:`/`rate:` gets `rigmath.DEFAULT_PERIOD` seconds
+             per cycle at export — a duration the program never states.
+             Declare `period:` (or `rate:`) to state the real speed and
+             silence this. A `once` channel plays its domain exactly once
+             regardless of period, so it never fires this.
 ```
 A param that is an `animate` target is a displacement CHANNEL, so the
 degenerate-zero `W-RANGE` (a length resting at 0) is suppressed for it — 0 is the
