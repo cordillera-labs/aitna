@@ -2263,3 +2263,39 @@ shows the trace where the author put it. A runtime that reads the extras scrolls
 it. What is NOT carried is the motion, and no representation available to glTF
 core carries it; `KHR_animation_pointer` is the same exit the material-animation
 entry in `TECH_DEBT.md` names.
+
+## GLB export lowers per TARGET CONSUMER PROFILE (RATIFIED 2026-08-06)
+
+The aitna program is the canonical semantics. A GLB is a LOWERING of that
+semantics for one consumer. Where the glTF ecosystem is fragmented — a
+ratified extension one engine reads and another ignores — one universal GLB
+cannot exist, and pretending otherwise silently degrades the asset in the
+weaker consumer.
+
+The decision: the CLI and the IDE export take a TARGET profile (for example
+`three`, `babylon`, `unity`, `unreal`, `godot`, `blender`, `generic`). The
+exporter selects the lowering per feature from what the target verifiably
+supports, and it reports what the output requires of its consumer. This
+matches the point of aitna: a high-level declaration with multiple backend
+realizers, agnostic to the consumer until the moment of export.
+
+The first instance is `flow:`. The 2026-08-06 support survey (16 sources,
+scratchpad A5) measured the fragmentation: `KHR_animation_pointer` is
+ratified, and Babylon/UnityGLTF read it, but three.js core does not, Unreal
+does not, Godot 4.4 has a live UV-offset import bug, and Blender import is
+experimental. The lowerings for `flow:` are therefore:
+
+- NATIVE: `extras.aitna_flow` carries the full semantic record (direction,
+  rate, width, strength, axis). The IDE and the reroute engine read it.
+- POINTER: `KHR_animation_pointer` + `KHR_texture_transform` channels,
+  emitted for targets that read them.
+- BAKED: the static emissive snapshot (today's output), the floor for a
+  generic viewer. A morph-target riding-geometry tier is the one
+  core-spec-only path to real motion everywhere; it is future work, not a
+  commitment.
+
+The semantic record ALWAYS ships. The pointer and baked forms are
+implementation artifacts derived from it, never the only copy of the
+meaning. We do not build every profile today; where standards are
+fragmented, the profile system is the long-term shape. Design thread:
+agent-plans/2026-08-06-target-consumer-profiles.md.
