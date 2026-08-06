@@ -28,6 +28,15 @@ import { aitnaLanguage } from "./lang.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 
 // ------------------------------------------------------------ state --------
+// The client-side realizer runs in a Web Worker (see `wasmRealize` /
+// `realize-worker.js`, below) — a build that hangs past this budget is
+// treated as dead: the worker is torn down and respawned, and that ONE build
+// falls back to `/api/glb`. 30s comfortably covers the corpus's slowest
+// sweep/boolean assets with headroom, without leaving a genuinely wedged
+// worker (a wasm panic that unwound past `catch_unwind`, an infinite loop in
+// a pathological program) parked forever.
+const WASM_WORKER_TIMEOUT_MS = 30000;
+
 const $ = (id) => document.getElementById(id);
 const api = async (ep, body, raw = false) => {
   const r = await fetch(`/api/${ep}`, body === undefined ? {} : {
@@ -2062,48 +2071,94 @@ function rebuildMountOverlays() {
   }
 }
 
-// -------------------- client-side realizer (lazy wasm) ---------------------
+// -------------------- client-side realizer (lazy wasm worker) --------------
 // The rust/aitna-wasm bundle realizes meshes in the browser — no Blender round
-// trip. Loaded AFTER first paint (the editor must be interactive before the
-// multi-MB realizer is even requested); until it lands — or whenever it can't
-// take a build — /api/glb serves exactly as before. `?server-glb` pins the
-// server path outright.
-let wasmRealizer = null;   // the bindgen module once init() resolved
+// trip — off the main thread in a Web Worker (`realize-worker.js`), so a
+// seconds-long build never freezes the editor. The worker is spawned lazily
+// (`loadWasmRealizer`, called after first paint from an idle callback — the
+// editor must be interactive before the multi-MB realizer bundle is even
+// requested inside it); until it is ready — or whenever it can't take a build
+// — /api/glb serves exactly as before. `?server-glb` pins the server path
+// outright.
+let wasmWorker = null;         // the Worker instance, once spawned
+let wasmGen = 0;                // bumps on every (re)spawn — a reply tagged
+                                 // with a stale generation is dropped, not
+                                 // resolved against the wrong pending map
+const wasmPending = new Map();  // request id -> { gen, resolve, timer }
+let wasmReqId = 0;
 const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
+
+function spawnWasmWorker() {
+  wasmGen += 1;
+  const gen = wasmGen;
+  const w = new Worker(new URL("./realize-worker.js", import.meta.url), { type: "module" });
+  w.onmessage = (ev) => {
+    const msg = ev.data || {};
+    const pending = wasmPending.get(msg.id);
+    if (!pending || pending.gen !== gen) return;   // stale — superseded worker
+    wasmPending.delete(msg.id);
+    clearTimeout(pending.timer);
+    pending.resolve(msg);
+  };
+  w.onerror = (e) => {
+    console.warn("wasm realize worker crashed — respawning, builds stay on /api/glb meanwhile:", e.message || e);
+    respawnWasmWorker();
+  };
+  wasmWorker = w;
+}
+
+// Kill the current worker (if any), fail every request still waiting on it —
+// each resolves its own promise to `null`, which its caller reads as "server
+// must build" — then spawn a fresh one. `wasmGen` guards against a reply from
+// the OLD worker racing in after the respawn and resolving the wrong pending
+// entry (or none, since the map was already cleared).
+function respawnWasmWorker() {
+  if (wasmWorker) { try { wasmWorker.terminate(); } catch { /* already dead */ } }
+  for (const pending of wasmPending.values()) {
+    clearTimeout(pending.timer);
+    pending.resolve({ ok: false });
+  }
+  wasmPending.clear();
+  if (!wasmDisabled) spawnWasmWorker();
+}
+
 async function loadWasmRealizer() {
   if (wasmDisabled) return;
-  try {
-    const mod = await import("./wasm/aitna_wasm.js");
-    await mod.default();   // fetches aitna_wasm_bg.wasm relative to the module
-    wasmRealizer = mod;
-  } catch (e) {
-    console.warn("wasm realizer unavailable — builds stay on /api/glb:", e);
-  }
+  spawnWasmWorker();
 }
 
 // One wasm build attempt: GLB bytes + a server-shaped review, or null when the
-// server must build instead — module not loaded, the buffer imports (wasm has
-// no filesystem to resolve against), a top-level error (parse/compile reject),
-// or a throw. Per-part SKIPs are NOT a fallback: they become B-SKIP advisories
-// so a refused part is visible exactly like a server-side drop.
-function wasmRealize(source) {
-  if (!wasmRealizer || wasmDisabled) return null;
-  if (/^\s*import\b/m.test(source)) return null;
-  try {
-    const out = wasmRealizer.realize_glb(
-      source, scenePath || curPath, JSON.stringify(paramVals));
-    const rev = JSON.parse(out.review());
-    const glb = out.glb();
-    out.free();
-    if (rev.error || !glb.length) return null;
-    const advisories = rev.parts.filter((p) => p.error).map((p) => ({
-      code: "B-SKIP", msg: p.error, parts: [p.name],
-    }));
-    return { buf: glb.buffer, review: { parts: rev.parts.length, advisories } };
-  } catch (e) {
-    console.warn("wasm realize failed — falling back to /api/glb:", e);
-    return null;
-  }
+// server must build instead — no worker yet, an unresolved import (the
+// overlay map served no source for it — wasm has no filesystem to fall back
+// to), a top-level error (parse/compile reject), a timeout, or a throw.
+// Per-part SKIPs are NOT a fallback: they become B-SKIP advisories so a
+// refused part is visible exactly like a server-side drop.
+function wasmRealize(source, path, overlays) {
+  if (!wasmWorker || wasmDisabled) return Promise.resolve(null);
+  const id = ++wasmReqId;
+  const gen = wasmGen;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      console.warn(`wasm realize timed out after ${WASM_WORKER_TIMEOUT_MS}ms — respawning, falling back to /api/glb`);
+      respawnWasmWorker();   // resolves this (and every other pending) request to null
+    }, WASM_WORKER_TIMEOUT_MS);
+    wasmPending.set(id, {
+      gen,
+      timer,
+      resolve: (msg) => {
+        if (!msg.ok) { resolve(null); return; }
+        resolve({ buf: msg.buf, review: msg.review });
+      },
+    });
+    try {
+      wasmWorker.postMessage({ id, source, path, params: paramVals, overlays });
+    } catch (e) {
+      clearTimeout(timer);
+      wasmPending.delete(id);
+      console.warn("wasm realize post failed — falling back to /api/glb:", e);
+      resolve(null);
+    }
+  });
 }
 
 async function rebuildMeshes(source, overlays) {
@@ -2114,7 +2169,8 @@ async function rebuildMeshes(source, overlays) {
     let buf;
     let review;
     let cacheTag;
-    const local = wasmRealize(source);
+    const local = await wasmRealize(source, want, overlays);
+    if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
     if (local) {
       ({ buf, review } = local);
       cacheTag = "wasm";
@@ -3009,6 +3065,15 @@ window.__ideTest = {
   setRightPanel: (open) => setSideOpen(open),
   getRightPanel: () => ({ open: sideState.open, tab: sideState.tab }),
   setRightTab: (name) => setSideTab(name),
+  // The realize-worker contract, exercised directly (headless-browser smoke,
+  // no display): a probe returns lightweight, structured-clone-safe info —
+  // never the raw transferred ArrayBuffer — so it survives the CDP boundary.
+  async wasmRealizeProbe(source, path, overlays) {
+    const r = await wasmRealize(source, path, overlays || {});
+    return r ? { ok: true, byteLength: r.buf.byteLength, review: r.review } : { ok: false };
+  },
+  getWasmWorkerState: () => ({ hasWorker: !!wasmWorker, gen: wasmGen, disabled: wasmDisabled }),
+  respawnWasmWorkerTest: () => respawnWasmWorker(),
 };
 // ------------------------------------------------ number hover + scrub ----
 // Learnable-Programming affordances: hovering a numeric literal shows what it

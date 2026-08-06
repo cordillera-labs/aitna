@@ -74,20 +74,62 @@ impl RealizeOut {
 ///
 /// Imports do NOT resolve here: wasm has no filesystem, so an `alias.member`
 /// compiles as unbound and the owning part reports that error — single-buffer
-/// assets (the whole smoke corpus) are unaffected. An in-memory overlay
-/// resolver for the compile path is a core-side extension, tracked in the
-/// realizer-port plan.
+/// assets (the whole smoke corpus) are unaffected. Use
+/// [`realize_glb_with_overlays`] for a workspace with imports.
 #[wasm_bindgen]
 pub fn realize_glb(src: &str, path: &str, params_json: &str) -> RealizeOut {
-    let params: BTreeMap<String, f64> = if params_json.trim().is_empty() {
-        BTreeMap::new()
+    let params = match parse_params(params_json) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    let resolver = aitna_core::modules::Resolver::default();
+    realize_envelope(src, path, &params, None, &resolver)
+}
+
+/// Like [`realize_glb`], but resolving `import`s from an in-memory workspace
+/// instead of leaving them unbound — the wasm half has no filesystem to read a
+/// sibling file from. `overlays_json` is `{ "<workspace-rel path>": "<source>",
+/// … }`, the same shape [`crate::check_module`] takes; the buffer's own path
+/// need not be listed (`src`/`path` already carry it). Resolution is confined
+/// to a virtual `/ws` root and served purely from the overlay map — a missing
+/// import still reports as the owning part's `error`, never a panic.
+#[wasm_bindgen]
+pub fn realize_glb_with_overlays(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    overlays_json: &str,
+) -> RealizeOut {
+    let params = match parse_params(params_json) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
+        HashMap::new()
     } else {
-        match serde_json::from_str(params_json) {
-            Ok(p) => p,
-            Err(e) => return fail(format!("params: {e}")),
+        match serde_json::from_str(overlays_json) {
+            Ok(o) => o,
+            Err(e) => return fail(format!("overlays: {e}")),
         }
     };
-    realize_envelope(src, path, &params)
+    // A virtual workspace root; every overlay path is taken relative to it —
+    // the same convention `check_module` uses, so the IDE's ONE overlay map
+    // serves both the check path and this one unchanged.
+    let root = Path::new("/ws");
+    let mut resolver = aitna_core::modules::Resolver::confined(root);
+    for (rel, contents) in &overlays {
+        resolver.add_overlay(root, rel, contents);
+    }
+    let base_dir = root.join(path);
+    let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
+    realize_envelope(src, path, &params, Some(base_dir.as_path()), &resolver)
+}
+
+fn parse_params(params_json: &str) -> Result<BTreeMap<String, f64>, RealizeOut> {
+    if params_json.trim().is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    serde_json::from_str(params_json).map_err(|e| fail(format!("params: {e}")))
 }
 
 /// The whole-asset failure envelope: no GLB, the reason in the review.
@@ -101,8 +143,17 @@ fn fail(msg: String) -> RealizeOut {
 /// Compile + realize every part; assemble the GLB and the review. The per-part
 /// laws are `cmd_realize`'s: a part with no mesh of its own (a bare Path /
 /// Edges value) is dropped like the reference drops it; a part the realizer
-/// refuses keeps its name and carries the refusal.
-fn realize_envelope(src: &str, path: &str, params: &BTreeMap<String, f64>) -> RealizeOut {
+/// refuses keeps its name and carries the refusal. `base_dir` + `resolver`
+/// drive import resolution ([`realize_glb`] passes `None` + the disk-only
+/// default so imports stay unbound; [`realize_glb_with_overlays`] passes the
+/// virtual workspace root + its overlay-serving resolver).
+fn realize_envelope(
+    src: &str,
+    path: &str,
+    params: &BTreeMap<String, f64>,
+    base_dir: Option<&Path>,
+    resolver: &aitna_core::modules::Resolver,
+) -> RealizeOut {
     let prog = match aitna_core::parse(src) {
         Ok(p) => p,
         Err(e) => return fail(format!("parse: {}", e.message())),
@@ -129,7 +180,9 @@ fn realize_envelope(src: &str, path: &str, params: &BTreeMap<String, f64>) -> Re
     // strategy is abort, so a panic traps at the JS call site instead — the
     // IDE's try/catch around the call is the containment there.
     let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::compile::compile_static_in(name, body, src, Some(path), params, &prog, None)
+        aitna_core::compile::compile_static_in_with_resolver(
+            name, body, src, Some(path), params, &prog, base_dir, resolver,
+        )
     }));
     let ir = match compiled {
         Ok(Ok(ir)) => ir,

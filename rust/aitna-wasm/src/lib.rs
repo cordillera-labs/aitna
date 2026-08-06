@@ -11,7 +11,7 @@
 
 mod realize;
 
-pub use realize::{realize_glb, RealizeOut};
+pub use realize::{realize_glb, realize_glb_with_overlays, RealizeOut};
 
 use std::collections::HashMap;
 use std::path::Path;

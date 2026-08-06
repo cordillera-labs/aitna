@@ -1121,29 +1121,48 @@ const SUBSHAPE_EVAL_PASSES: usize = 3;
 /// Empty when the file has no `import`, when the caller gave no `base_dir`, or
 /// when an import fails to resolve — a failed import is the checker's `E-IMPORT`,
 /// and the compile then reports the member as unbound exactly as it does today.
-#[derive(Clone, Default)]
-pub struct Imports(BTreeMap<String, std::rc::Rc<crate::modules::Module>>);
+///
+/// Carries the [`crate::modules::Resolver`] it was loaded under, so a recursive
+/// sub-shape compile (a local sibling OR an imported `alias.shape`) reuses the
+/// SAME resolution policy — import-root confinement and/or in-memory overlays —
+/// for its own nested imports, instead of silently falling back to disk. See
+/// [`ShapeHome::resolver`].
+#[derive(Clone)]
+pub struct Imports<'a> {
+    modules: BTreeMap<String, std::rc::Rc<crate::modules::Module>>,
+    resolver: &'a crate::modules::Resolver,
+}
 
-impl Imports {
-    /// Resolve every `import` of `program` against `base_dir`.
-    pub fn load(program: &[Stmt], base_dir: Option<&std::path::Path>) -> Imports {
-        let Some(dir) = base_dir else { return Imports::default() };
-        let cfg = crate::modules::Resolver::default();
+impl<'a> Imports<'a> {
+    /// No imports, no resolver in play — the disk-only, unconfined default.
+    pub fn empty(resolver: &'a crate::modules::Resolver) -> Imports<'a> {
+        Imports { modules: BTreeMap::new(), resolver }
+    }
+
+    /// Resolve every `import` of `program` against `base_dir`, under `resolver`
+    /// (import-root confinement / in-memory overlays — [`crate::modules::Resolver::default`]
+    /// is disk-only, unconfined, matching the historic behaviour).
+    pub fn load(
+        program: &[Stmt],
+        base_dir: Option<&std::path::Path>,
+        resolver: &'a crate::modules::Resolver,
+    ) -> Imports<'a> {
+        let Some(dir) = base_dir else { return Imports::empty(resolver) };
         let mut cache = HashMap::new();
         let mut stack = Vec::new();
         let mut out = BTreeMap::new();
         for st in program {
             let StmtKind::Import { path: spec, alias } = &st.kind else { continue };
-            let Ok(abs) = crate::modules::resolve_path(spec, dir, None) else { continue };
-            if let Ok(m) = crate::modules::load(&abs, &mut cache, &mut stack, &cfg) {
+            let Ok(abs) = crate::modules::resolve_path(spec, dir, resolver.import_root.as_deref()) else { continue };
+            if let Ok(m) = crate::modules::load(&abs, &mut cache, &mut stack, resolver) {
                 out.insert(crate::modules::alias_of(alias.as_deref(), spec), m);
             }
         }
-        Imports(out)
+        Imports { modules: out, resolver }
     }
 
     fn get(&self, alias: &str) -> Option<&crate::modules::Module> {
-        self.0.get(alias).map(|m| m.as_ref())
+        self.modules.get(alias).map(|m| m.as_ref())
     }
 }
 
@@ -1160,7 +1179,9 @@ pub fn compile_static<'a>(
     compile_static_in(shape, body, src, source, param_values, program, None)
 }
 
-/// The static compile with this file's resolved `import`s in hand.
+/// The static compile with this file's resolved `import`s in hand, resolved
+/// disk-only / unconfined (`Resolver::default`) — the historic, pre-overlay
+/// entry point every existing caller (CLI, tests) keeps using unchanged.
 #[allow(clippy::too_many_arguments)]
 pub fn compile_static_in<'a>(
     shape: &str,
@@ -1171,14 +1192,35 @@ pub fn compile_static_in<'a>(
     program: &'a [Stmt],
     base_dir: Option<&std::path::Path>,
 ) -> Result<AssetIR, String> {
-    let imports = Imports::load(program, base_dir);
-    let home = ShapeHome { program, src, source, base_dir };
+    let resolver = crate::modules::Resolver::default();
+    compile_static_in_with_resolver(shape, body, src, source, param_values, program, base_dir, &resolver)
+}
+
+/// The static compile with this file's resolved `import`s in hand, resolved
+/// under an explicit [`crate::modules::Resolver`] — the entry a caller with an
+/// in-memory workspace (the IDE's wasm realizer) uses to serve overlay buffers
+/// instead of the filesystem, mirroring [`crate::sem::check_in_with`]. Every
+/// recursive sub-shape compile (a local sibling AND an imported `alias.shape`)
+/// reuses the SAME resolver — see [`ShapeHome::resolver`] / [`Imports`].
+#[allow(clippy::too_many_arguments)]
+pub fn compile_static_in_with_resolver<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &BTreeMap<String, f64>,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+) -> Result<AssetIR, String> {
+    let imports = Imports::load(program, base_dir, resolver);
+    let home = ShapeHome { program, src, source, base_dir, resolver };
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
     let mut env = Env::from_body_with_params(body, binding.clone());
     env.add_file_lets(program);
     // `alias.member` — the imported module's own file scope, so an imported `fn`
     // runs against ITS siblings (`_lookup_import_fn`).
-    for (alias, m) in &imports.0 {
+    for (alias, m) in &imports.modules {
         env.add_module(alias, &m.nodes);
     }
     let params = shape_params(body)?;
@@ -5349,6 +5391,12 @@ struct ShapeHome<'a> {
     src: &'a str,
     source: Option<&'a str>,
     base_dir: Option<&'a std::path::Path>,
+    /// The import-resolution policy in force for this file — the SAME
+    /// [`crate::modules::Resolver`] the top-level compile call was given, threaded
+    /// through so a recursive sub-shape compile (local sibling or imported
+    /// `alias.shape`) resolves ITS OWN imports the same way (overlays / import
+    /// root), rather than reverting to the disk-only default.
+    resolver: &'a crate::modules::Resolver,
 }
 
 /// A part value that instances a sibling shape: `sub(args) |> t1 |> t2 …`.
@@ -5376,7 +5424,7 @@ fn sibling_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
 /// `alias.member` naming a shape of a resolved import.
 fn imported_shape<'a>(
     head: &'a Expr,
-    imports: &'a Imports,
+    imports: &'a Imports<'a>,
 ) -> Option<(&'a str, &'a [Stmt], ShapeHome<'a>)> {
     let ExprKind::Field(base, member) = &head.kind else { return None };
     let ExprKind::Name(alias) = &base.kind else { return None };
@@ -5393,6 +5441,9 @@ fn imported_shape<'a>(
             // rather than named relative to a source root.
             source: m.path.to_str(),
             base_dir: m.path.parent(),
+            // The module was reached through THIS resolver — its own nested
+            // imports resolve the same way.
+            resolver: imports.resolver,
         },
     ))
 }
@@ -5400,7 +5451,7 @@ fn imported_shape<'a>(
 /// Detect an instance: a pipe chain whose base is a `Call` to a sibling shape
 /// (`_resolved_instance_expr` for the direct case). Returns the sub-shape + args
 /// + the pipe transforms to pose it by. `None` for a plain-geometry part.
-fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports) -> Option<InstanceRef<'a>> {
+fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a>) -> Option<InstanceRef<'a>> {
     let mut transforms = Vec::new();
     let mut cur = value;
     while let ExprKind::Pipe(l, r) = &cur.kind {
@@ -5818,7 +5869,9 @@ fn harvest_copy(
     }
 
     // 3. compile the sub-shape to its OWN asset (un-posed, full provenance).
-    let sub = compile_static_in(sub_name, sub_body, src, source, &bind, program, home.base_dir)?;
+    let sub = compile_static_in_with_resolver(
+        sub_name, sub_body, src, source, &bind, program, home.base_dir, home.resolver,
+    )?;
 
     // 3b. the stamping `by:` seat. `extra_mats[0]` is THIS level's layout frame;
     // the seat replaces it with `layout · frame_inv(mate(port))`, pushed into the
@@ -6206,7 +6259,7 @@ pub(crate) fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
     Some((name, arg.as_ref(), inner.as_ref()))
 }
 
-fn combinator_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports) -> Option<CombinatorRef<'a>> {
+fn combinator_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a>) -> Option<CombinatorRef<'a>> {
     let ExprKind::Clause { word, head, arg } = &value.kind else {
         return None;
     };
@@ -7257,7 +7310,7 @@ fn harvest_comb_level(
     comb: &CombinatorRef,
     enclosing: &[Mat4],
     home: ShapeHome<'_>,
-    imports: &Imports,
+    imports: &Imports<'_>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     out: &mut Vec<HarvestCopy>,
@@ -7352,7 +7405,7 @@ fn harvest_combinator(
     value: &Expr,
     comb: &CombinatorRef,
     home: ShapeHome<'_>,
-    imports: &Imports,
+    imports: &Imports<'_>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     cls: &Classifier,
@@ -7508,7 +7561,7 @@ fn measure_copy_aabb(
     }
     // The sub-shape compiles against ITS OWN file (`inst.home`), which is the
     // module's for an imported shape.
-    let sub = compile_static_in(
+    let sub = compile_static_in_with_resolver(
         inst.sub_name,
         inst.sub_body,
         inst.home.src,
@@ -7516,6 +7569,7 @@ fn measure_copy_aabb(
         &bind,
         inst.home.program,
         inst.home.base_dir,
+        inst.home.resolver,
     )?;
     let mut bb: Option<Aabb> = None;
     for sp in &sub.parts {
@@ -7541,7 +7595,7 @@ fn harvest_chain(
     value: &Expr,
     comb: &CombinatorRef,
     home: ShapeHome<'_>,
-    imports: &Imports,
+    imports: &Imports<'_>,
     parent_env: &mut Env,
     parent_body: &[Stmt],
     cls: &Classifier,
@@ -7651,6 +7705,38 @@ fn stmt_kind(s: &Stmt) -> &'static str {
 mod tests {
     use super::{byte_to_linecol, ref_eval_skip};
     use crate::mat4::Mat4;
+
+    /// `compile_static_in_with_resolver` resolves an `import` from an in-memory
+    /// overlay — no file on disk — confined to a virtual workspace root, exactly
+    /// the shape the IDE's wasm realizer needs (Slice W: `realize_glb_with_overlays`).
+    /// Regression for the resolver threading itself: an imported shape instanced
+    /// from the entry file must compile to a real part, not an unbound-member
+    /// compile error, and a SECOND overlay-only compile of a plain sibling shape
+    /// (no imports at all) must keep working exactly as the disk-only default.
+    #[test]
+    fn overlay_resolver_compiles_an_imported_instance_with_no_disk_file() {
+        let base = std::path::Path::new("/ws");
+        let mut resolver = crate::modules::Resolver::confined(base);
+        resolver.add_overlay(base, "lib/parts", "tank = shape {\n  part body = cyl(0.3, 1.0)\n}\n");
+        let src = "import \"lib/parts\" as p\nmain = shape {\n  part hull = p.tank\n}\n";
+        let prog = crate::parser::parse(src).expect("parses");
+        let body = match &prog[1].kind {
+            super::StmtKind::Shape { body, .. } => body.as_slice(),
+            _ => panic!("expected the second stmt to be the `main` shape"),
+        };
+        let ir = super::compile_static_in_with_resolver(
+            "main",
+            body,
+            src,
+            Some("main.aitna"),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base.join("main.aitna").parent().unwrap()),
+            &resolver,
+        )
+        .expect("an overlay-resolved import compiles");
+        assert_eq!(ir.parts.len(), 1, "the imported `tank` instance yields one part");
+    }
 
     /// The degenerate-float errors (÷0, √neg, mod 0) must DEGRADE a part into a
     /// skip — the reference raises and skips per-part, so a bare fatal abort (mod)

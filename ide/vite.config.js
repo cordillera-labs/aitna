@@ -10,4 +10,8 @@ export default defineConfig({
     proxy: { "/api": "http://127.0.0.1:5177" },
   },
   build: { outDir: "dist", target: "es2022" },
+  // The realizer worker (`src/realize-worker.js`) dynamic-`import`s the wasm
+  // bindgen module — code-splitting inside the worker bundle — which rollup
+  // only supports for the ES output format, not classic/iife workers.
+  worker: { format: "es" },
 });
