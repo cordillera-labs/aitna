@@ -2821,3 +2821,56 @@ value and the static node transform differ by that 8e-4. It shows as a small
 jump when playback starts on a travel joint at rest. Closing it means picking
 one law for both, which moves either the rest bake (and the ε mesh gate) or the
 pose golden. Neither is free, so the seam is carried and stated.
+
+## Blender's glTF exporter drops a procedural texture, and MOST of a decal stack
+
+Measured 2026-08-06 on Blender 5.2 LTS, by exporting the reference GLB for
+three textured corpus assets and reading the JSON back (`P-tex-report.md` §1).
+Nobody had looked, and the result changes what "parity" can mean for textures:
+
+* `eval/programs/tex_patterns_probe.aitna` — seven patterns, seven materials.
+  The exported GLB has NO `images`, NO `textures`, NO `samplers`, and each
+  material carries `metallicFactor` + `roughnessFactor` and **no
+  `baseColorFactor` at all**. A viewer reads a missing `baseColorFactor` as its
+  glTF default, `[1, 1, 1, 1]` — flat WHITE. Not the pattern's base tone, not a
+  mean: white.
+* `gallery/decal_placard.aitna` — five flush decals plus the host steel. The
+  build reports six material slots; the GLB carries **two**. Every decal
+  composites onto the SAME polygons, so only the last one keeps the polygon's
+  `material_index` and the exporter writes only the slots polygons name.
+* `eval/programs/tex_flow_probe.aitna` — the travelling emissive trace exports
+  as a plain `emissiveFactor` + `KHR_materials_emissive_strength`, with nothing
+  recording that a band travels.
+
+The consequence for a port: the Blender GLB is NOT the reference for texture
+appearance, because it carries less of the author's intent than a baked raster
+does. Grading a Rust GLB against it would pin the port to a defect. The
+instrument that grades the rasterizer (`grammar_freeze/texture_equiv.py`)
+therefore bakes its reference from the `TextureDef` on the IR wire, in pure
+Python, and says so in its own header.
+
+This does NOT make Blender's export wrong for the material VECTOR —
+`material_equiv` still grades slot names, order, area and the PBR scalars
+against it, and those the exporter reports faithfully. One backend can be the
+reference for one question and not for another.
+
+## A per-VERTEX UV cannot hold a box unwrap, and the smoke test pins the layout
+
+`uv:box` is Aitna's default projection and reads Blender's GENERATED
+coordinates through a BOX-mode image node — a per-FACE choice of which plane to
+project on. A cube's corner vertex belongs to three faces that project on three
+different planes, so no single UV per vertex is right for all three. The same
+holds for `_bake_chart_uv`, which the reference writes per face LOOP, not per
+vertex.
+
+So `build_glb` UN-INDEXES a part that carries a texture: `3 · tris` positions,
+one UV each, indices `0, 1, 2, …`. A part with no texture keeps the shared
+indexed array untouched, which is every corpus part that names no `texture(…)`.
+
+The constraint that forces the split is `ide/test/wasm-smoke.mjs`: it reads
+`primitives[0].attributes.POSITION` and compares its COUNT and ORDER against
+`aitna realize --json`. That check holds for an indexed part and cannot hold
+for an un-indexed one. None of its five assets carries a texture today, so the
+check is untouched — but adding a textured asset to that list means first
+changing the comparison to dereference through `indices`, which grades the
+triangle CORNERS and is a strictly stronger assertion.

@@ -94,6 +94,18 @@ PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens  # needs Blende
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-check    # re-bake, diff, write nothing
 ```
 
+The **texture** differential grades the Rust pattern rasterizer against a
+reference raster it bakes itself, in pure Python, with an SSIM-class metric. It
+needs no Blender AT ALL — and that is a finding, not a convenience: Blender's
+glTF exporter drops a procedural pattern entirely, so its GLB is not the
+reference for texture appearance (`RESEARCH.md`, "Blender's glTF exporter drops
+a procedural texture"). The reference is the `TextureDef` on the IR wire:
+
+```bash
+PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --gate      # the ratchet
+PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --selftest  # the metric's own teeth
+```
+
 The editor lives in `ide/` (see [ide/README.md](ide/README.md)):
 
 ```bash

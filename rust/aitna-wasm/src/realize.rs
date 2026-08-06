@@ -351,7 +351,7 @@ fn realize_envelope(
         review["animation_error"] = serde_json::json!(e);
     }
     RealizeOut {
-        glb: build_glb(&parts, &joints, clip.as_ref()),
+        glb: build_glb(&parts, &joints, clip.as_ref(), base_dir),
         review: review.to_string(),
     }
 }
@@ -376,15 +376,89 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 // GLB emission
 // ---------------------------------------------------------------------------
 
+/// The images, textures and samplers one GLB carries, and the buffer they live
+/// in.
+///
+/// glTF holds an image either as a URI or as a `bufferView` + `mimeType`. A GLB
+/// is one self-contained file, so this writer always takes the second: a baked
+/// PNG is appended to the same binary chunk the vertex data uses.
+///
+/// Two rasters of the same pattern are the same bytes, so the bank DEDUPES on
+/// the PNG itself. A corpus asset that paints one texture over six parts then
+/// carries one image.
+#[derive(Default)]
+struct TexBank {
+    images: Vec<serde_json::Value>,
+    textures: Vec<serde_json::Value>,
+    /// PNG bytes → the index in `textures`, per wrap mode.
+    by_png: HashMap<(Vec<u8>, bool), usize>,
+}
+
+/// glTF's sampler wrap modes. REPEAT is the default a texture with no sampler
+/// takes, and it is what a tiled pattern needs. CLAMP_TO_EDGE is what a RAMP
+/// needs: `gradient` runs base → accent once and then holds, and the flow trace
+/// is a single band along U, not a repeating one.
+const WRAP_REPEAT: u32 = 10497;
+const WRAP_CLAMP: u32 = 33071;
+
+impl TexBank {
+    /// Append one image and return its `textures[]` index.
+    fn add(
+        &mut self,
+        png: Vec<u8>,
+        mime: &str,
+        clamp: bool,
+        bin: &mut Vec<u8>,
+        views: &mut Vec<serde_json::Value>,
+    ) -> usize {
+        let key = (png.clone(), clamp);
+        if let Some(&i) = self.by_png.get(&key) {
+            return i;
+        }
+        // An image bufferView carries no `target`, and glTF asks for 4-byte
+        // alignment on every view offset.
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let off = bin.len();
+        bin.extend_from_slice(&png);
+        let view = views.len();
+        views.push(serde_json::json!({
+            "buffer": 0, "byteOffset": off, "byteLength": png.len(),
+        }));
+        let img = self.images.len();
+        self.images.push(serde_json::json!({
+            "bufferView": view, "mimeType": mime,
+        }));
+        let tex = self.textures.len();
+        self.textures.push(serde_json::json!({
+            "sampler": if clamp { 1 } else { 0 }, "source": img,
+        }));
+        self.by_png.insert(key, tex);
+        tex
+    }
+}
+
 /// One glTF material from one resolved slot's PBR record.
 ///
-/// glTF core carries metallic-roughness FACTORS and an emissive factor; a
-/// channel the reference drives from a texture has no core equivalent while the
-/// pattern is still procedural, so the factor takes the pattern's own base tone
-/// and the full texture record rides in `extras.aitna_texture`. That keeps the
-/// authored intent readable by a consumer, and it does not pretend a flat colour
-/// IS the pattern. Baking a pattern to an image is the next slice.
-fn gltf_material(slot: &aitna_core::finish::Slot) -> serde_json::Value {
+/// A channel the reference drives from a texture becomes a BAKED raster here
+/// (`aitna_core::texbake`), embedded in the GLB buffer and sampled through
+/// TEXCOORD_0. The measured reason is in `P-tex-report.md`: Blender's own glTF
+/// exporter drops the pattern graph and writes a material with no
+/// `baseColorFactor` at all, so a baked raster carries MORE of the author's
+/// intent than the reference GLB does, not less.
+///
+/// The full analytic texture record still rides in `extras.aitna_texture`. A
+/// consumer that wants to re-create the pattern procedurally — at its own
+/// resolution, or on its own shader — reads that instead of the raster.
+fn gltf_material(
+    slot: &aitna_core::finish::Slot,
+    bank: &mut TexBank,
+    bin: &mut Vec<u8>,
+    views: &mut Vec<serde_json::Value>,
+    base_dir: Option<&Path>,
+) -> serde_json::Value {
+    use aitna_core::texbake;
     let pbr = &slot.pbr;
     let mut extras = serde_json::Map::new();
 
@@ -395,9 +469,69 @@ fn gltf_material(slot: &aitna_core::finish::Slot) -> serde_json::Value {
         extras.insert(key.to_string(), t.clone());
         Some(t.clone())
     };
+    let has_tex = |key: &str| slot.tex.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+    // The raster for one channel: the author's own image when it loads and glTF
+    // can read it, else the baked pattern.
+    let raster = |key: &str,
+                  color: bool,
+                  bank: &mut TexBank,
+                  bin: &mut Vec<u8>,
+                  views: &mut Vec<serde_json::Value>|
+     -> Option<usize> {
+        let def = has_tex(key)?;
+        let spec_img = def.get("image").and_then(serde_json::Value::as_str);
+        if let Some(s) = spec_img.filter(|s| !s.is_empty()) {
+            if aitna_core::finish::image_loads(s, base_dir) {
+                let (bytes, mime) = texbake::embedded_image(s, base_dir)?;
+                return Some(bank.add(bytes, mime, false, bin, views));
+            }
+        }
+        let spec = texbake::spec_from_def(def, false)?;
+        let clamp = spec.kind == texbake::Kind::Gradient;
+        let img = texbake::bake(&spec, texbake::PX, color);
+        Some(bank.add(img.png(), "image/png", clamp, bin, views))
+    };
+
+    // A flush DECAL composites: the decal's colour inside the footprint, the
+    // HOST's outside it. The slot's own PBR record IS the host's, so the host
+    // colour comes straight off it.
+    let base_tex = match &slot.decal {
+        Some(d) => {
+            let host = pbr
+                .get("base_color")
+                .and_then(serde_json::Value::as_array)
+                .map(|a| {
+                    let f = |k: usize| a.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.8);
+                    [f(0), f(1), f(2)]
+                })
+                .unwrap_or([0.8, 0.8, 0.8]);
+            let pat = d
+                .tex
+                .as_ref()
+                .and_then(|t| texbake::spec_from_def(t, false));
+            let img = texbake::bake_decal(
+                d.kind == "disc",
+                d.hw,
+                d.hh,
+                aitna_core::finish::DECAL_MARGIN,
+                d.color,
+                pat.as_ref(),
+                host,
+                texbake::PX,
+            );
+            // A decal must NOT tile: the footprint is one place on the host.
+            Some(bank.add(img.png(), "image/png", true, bin, views))
+        }
+        None => raster("base_color", true, bank, bin, views),
+    };
     let base_color = match texture_of("base_color") {
-        // the two-tone base is the pattern's dominant colour; a bare image has
-        // none, so the writer keeps a neutral.
+        // The raster IS the colour, so the factor must not tint it. A textured
+        // channel with no raster (an image glTF cannot read) keeps the
+        // pattern's own base tone rather than pretending a flat colour IS the
+        // pattern.
+        Some(_) if base_tex.is_some() => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
+        // an untextured decal: the raster still carries the colour.
+        None if slot.decal.is_some() => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
         Some(t) => t
             .get("colors")
             .and_then(|c| c.get(0))
@@ -415,11 +549,33 @@ fn gltf_material(slot: &aitna_core::finish::Slot) -> serde_json::Value {
     let scalar = |key: &str, dflt: f64| -> f64 {
         pbr.get(key).and_then(serde_json::Value::as_f64).unwrap_or(dflt)
     };
+    // Roughness and metallic share ONE glTF texture (G and B of the same
+    // image), so they bake together or not at all.
+    let mr_specs = |key: &str| {
+        has_tex(key)
+            .filter(|d| {
+                d.get("image")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|s| s.is_empty())
+                    .unwrap_or(true)
+            })
+            .and_then(|d| texbake::spec_from_def(d, false))
+    };
+    let (rs, ms) = (mr_specs("roughness"), mr_specs("metallic"));
+    let mr_tex = if rs.is_some() || ms.is_some() {
+        let img = texbake::bake_mr(rs.as_ref(), ms.as_ref(), texbake::PX);
+        Some(bank.add(img.png(), "image/png", false, bin, views))
+    } else {
+        None
+    };
     let metallic = match texture_of("metallic") {
+        // The texture's B channel carries the pattern; the factor multiplies it.
+        Some(_) if ms.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("metallic", 0.0),
     };
     let roughness = match texture_of("roughness") {
+        Some(_) if rs.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("roughness", 0.5),
     };
@@ -434,32 +590,69 @@ fn gltf_material(slot: &aitna_core::finish::Slot) -> serde_json::Value {
             "roughnessFactor": roughness,
         },
     });
+    if let Some(t) = base_tex {
+        mat["pbrMetallicRoughness"]["baseColorTexture"] = serde_json::json!({ "index": t });
+    }
+    if let Some(t) = mr_tex {
+        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] =
+            serde_json::json!({ "index": t });
+    }
     if alpha < 1.0 || transmission > 0.0 {
         mat["alphaMode"] = serde_json::json!("BLEND");
     }
+    // A TEXTURED emission never reaches `pbr.emission_color` — the reference
+    // leaves the emission sockets at their factory default for anything but a
+    // colour, so `material_pbr` records nothing. The raster still carries the
+    // author's intent, so it rides here with a white factor.
+    if slot.flow.is_none() {
+        if let Some(t) = raster("emission", true, bank, bin, views) {
+            mat["emissiveTexture"] = serde_json::json!({ "index": t });
+            mat["emissiveFactor"] = serde_json::json!([1.0, 1.0, 1.0]);
+            if let Some((_, d)) = slot.tex.iter().find(|(k, _)| k == "emission") {
+                extras.insert("emission".into(), d.clone());
+            }
+        }
+    }
     if let Some(em) = pbr.get("emission_color").and_then(serde_json::Value::as_array) {
         // glTF's emissiveFactor is [0,1]; the reference's STRENGTH is a separate
-        // multiplier, carried by KHR_materials_emissive_strength. `"flow"` — a
-        // travelling trace driven by a node graph — has no glTF form at all, so
-        // it rides in extras and the factor keeps the authored colour.
+        // multiplier, carried by KHR_materials_emissive_strength.
         mat["emissiveFactor"] = serde_json::json!(em
             .iter()
             .map(|c| c.as_f64().unwrap_or(0.0).clamp(0.0, 1.0))
             .collect::<Vec<f64>>());
+        let mut strength = None;
         match pbr.get("emission_strength") {
+            // `"flow"` — a travelling trace. glTF core has no material
+            // animation, so the writer bakes the trace's SNAPSHOT as an
+            // emissive texture and records in `extras.aitna_flow` that the band
+            // travels, how wide it is, and where it started. A viewer shows the
+            // trace where the author put it; a runtime that reads the extras
+            // scrolls TEXCOORD_0 along U to make it move.
             Some(serde_json::Value::String(s)) => {
                 extras.insert("emission_strength".into(), serde_json::json!(s));
-            }
-            Some(v) => {
-                if let Some(x) = v.as_f64() {
-                    if (x - 1.0).abs() > 1e-9 {
-                        mat["extensions"] = serde_json::json!({
-                            "KHR_materials_emissive_strength": { "emissiveStrength": x },
-                        });
-                    }
+                if let Some((f, w, peak)) = slot.flow {
+                    let img = texbake::bake_flow(f, w, texbake::PX);
+                    let t = bank.add(img.png(), "image/png", true, bin, views);
+                    mat["emissiveTexture"] = serde_json::json!({ "index": t });
+                    strength = Some(peak);
+                    extras.insert(
+                        "aitna_flow".into(),
+                        serde_json::json!({
+                            "flow": f, "flow_width": w, "peak_strength": peak,
+                            "axis": "TEXCOORD_0.u",
+                            "note": "the band TRAVELS along u at runtime; the \
+                                     texture is the snapshot at flow",
+                        }),
+                    );
                 }
             }
+            Some(v) => strength = v.as_f64(),
             None => {}
+        }
+        if let Some(x) = strength.filter(|x| (x - 1.0).abs() > 1e-9) {
+            mat["extensions"] = serde_json::json!({
+                "KHR_materials_emissive_strength": { "emissiveStrength": x },
+            });
         }
     }
     if !extras.is_empty() {
@@ -523,8 +716,24 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
 /// expects un-posed vertices. The old writer's rest-baked vertices satisfied
 /// that only because a hinge or slide at DOF 0 poses at the identity; a joint
 /// with a non-zero `rest:` was posed twice. This writer makes it exact.
-fn build_glb(parts: &[PartOut], joints: &[Joint], clip: Option<&GltfClip>) -> Vec<u8> {
+///
+/// # A textured part is un-indexed, and why it has to be
+///
+/// The BOX unwrap is per TRIANGLE (`texbake::box_uv`), and a `uv:chart` bake is
+/// per triangle CORNER. A cube's corner vertex sits on three faces that project
+/// on three different planes, so one UV per VERTEX cannot hold the answer. A
+/// part that carries a texture therefore writes its positions per corner —
+/// `3 · tris` of them — and its indices run `0, 1, 2, …`. A part with no texture
+/// keeps the shared indexed layout unchanged, which is every part in the corpus
+/// that does not name a `texture(…)`.
+fn build_glb(
+    parts: &[PartOut],
+    joints: &[Joint],
+    clip: Option<&GltfClip>,
+    base_dir: Option<&Path>,
+) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
+    let mut bank = TexBank::default();
     let mut buffer_views = Vec::new();
     let mut accessors = Vec::new();
     let mut meshes = Vec::new();
@@ -568,19 +777,101 @@ fn build_glb(parts: &[PartOut], joints: &[Joint], clip: Option<&GltfClip>) -> Ve
 
     for p in parts {
         let Some(mesh) = &p.mesh else { continue };
-        // positions, Z-up → glTF Y-up.
+        // One primitive per material slot, in `material_index` order. A part the
+        // finish pass declined keeps ONE primitive on the neutral default.
+        let pm = p.mats.as_ref().filter(|pm| !pm.slots.is_empty());
+        let textured = pm.is_some_and(|pm| {
+            pm.slots
+                .iter()
+                .any(|s| !s.tex.is_empty() || s.flow.is_some() || s.decal.is_some())
+        });
+        // The TRIANGLES each slot owns, in slot order. An EMPTY slot registers
+        // nothing: a stacked decal repaints the faces the one under it claimed,
+        // so its slot survives in the finish record and owns no triangle, and a
+        // material no primitive names is dead weight in the document.
+        let owned: Vec<bool> = match pm {
+            Some(pm) => {
+                let mut has = vec![false; pm.slots.len()];
+                for i in 0..mesh.tris.len() {
+                    let si = pm.tri_slot.get(i).copied().unwrap_or(0) as usize;
+                    if si < has.len() {
+                        has[si] = true;
+                    }
+                }
+                has
+            }
+            None => vec![true],
+        };
+        // Registering a material also bakes and embeds its rasters, so it must
+        // happen before the geometry views claim their buffer offsets.
+        let mat_of: Vec<usize> = match pm {
+            Some(pm) => pm
+                .slots
+                .iter()
+                .enumerate()
+                .map(|(si, slot)| {
+                    if !owned[si] {
+                        return 0;
+                    }
+                    *mat_index.entry(slot.name.clone()).or_insert_with(|| {
+                        let mat = gltf_material(
+                            slot,
+                            &mut bank,
+                            &mut bin,
+                            &mut buffer_views,
+                            base_dir,
+                        );
+                        emissive_strength_used |= mat.get("extensions").is_some();
+                        materials.push(mat);
+                        materials.len() - 1
+                    })
+                })
+                .collect(),
+            None => vec![0],
+        };
+        // The TRIANGLES each slot owns, in slot order.
+        let by_slot: Vec<Vec<usize>> = match pm {
+            Some(pm) => (0..pm.slots.len())
+                .map(|si| {
+                    (0..mesh.tris.len())
+                        .filter(|i| pm.tri_slot.get(*i).copied().unwrap_or(0) as usize == si)
+                        .collect()
+                })
+                .collect(),
+            None => vec![(0..mesh.tris.len()).collect()],
+        };
+
+        // positions, Z-up → glTF Y-up. A textured part writes one position per
+        // triangle CORNER, in slot order, so its per-corner UV has somewhere to
+        // live; every other part keeps the shared indexed vertex array.
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
         let pos_off = bin.len();
-        for v in &mesh.pos {
-            let y = yup(*v);
-            let f = [y[0] as f32, y[1] as f32, y[2] as f32];
-            for (i, c) in f.iter().enumerate() {
+        let mut push_pos = |bin: &mut Vec<u8>, v: [f64; 3]| {
+            let y = yup(v);
+            for (i, c) in [y[0] as f32, y[1] as f32, y[2] as f32].iter().enumerate() {
                 min[i] = min[i].min(*c);
                 max[i] = max[i].max(*c);
                 bin.extend_from_slice(&c.to_le_bytes());
             }
-        }
+        };
+        let corner_order: Vec<usize> = by_slot.iter().flatten().copied().collect();
+        let pos_count = if textured {
+            for t in corner_order.iter().map(|&i| mesh.tris[i]) {
+                for v in t {
+                    push_pos(&mut bin, mesh.pos[v as usize]);
+                }
+            }
+            corner_order.len() * 3
+        } else {
+            for v in &mesh.pos {
+                push_pos(&mut bin, *v);
+            }
+            mesh.pos.len()
+        };
         let pos_len = bin.len() - pos_off;
         // both element sizes are 4-byte, so the views stay aligned by
         // construction.
@@ -592,40 +883,62 @@ fn build_glb(parts: &[PartOut], joints: &[Joint], clip: Option<&GltfClip>) -> Ve
         let pos_acc = accessors.len();
         accessors.push(serde_json::json!({
             "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
-            "count": mesh.pos.len(), "min": min, "max": max,
+            "count": pos_count, "min": min, "max": max,
         }));
-
-        // One primitive per material slot, in `material_index` order. A part the
-        // finish pass declined keeps ONE primitive on the neutral default.
-        let groups: Vec<(usize, Vec<u32>)> = match &p.mats {
-            Some(pm) if !pm.slots.is_empty() => pm
-                .slots
-                .iter()
-                .enumerate()
-                .map(|(si, slot)| {
-                    let m = *mat_index.entry(slot.name.clone()).or_insert_with(|| {
-                        let mat = gltf_material(slot);
-                        emissive_strength_used |= mat.get("extensions").is_some();
-                        materials.push(mat);
-                        materials.len() - 1
-                    });
-                    let tris: Vec<u32> = mesh
-                        .tris
-                        .iter()
-                        .enumerate()
-                        .filter(|(i, _)| pm.tri_slot.get(*i).copied().unwrap_or(0) as usize == si)
-                        .flat_map(|(_, t)| t.iter().copied())
-                        .collect();
-                    (m, tris)
-                })
-                .collect(),
-            _ => vec![(
-                0,
-                mesh.tris.iter().flat_map(|t| t.iter().copied()).collect(),
-            )],
+        // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
+        // bake succeeded, the box unwrap everywhere else.
+        let uv_acc = if textured {
+            let boxuv = aitna_core::texbake::box_uv(&mesh.pos, &mesh.tris);
+            let chart = pm.map(|pm| &pm.uv).filter(|u| !u.is_empty());
+            let uv_off = bin.len();
+            for (si, tris) in by_slot.iter().enumerate() {
+                // A decal slot reads its own FOOTPRINT coordinates; a charted
+                // slot reads the chart bake; everything else takes the box
+                // unwrap.
+                let dec = pm.and_then(|pm| pm.slot_uv.get(&si));
+                let charted = dec.is_none()
+                    && chart.is_some()
+                    && pm.is_some_and(|pm| pm.slots[si].uv_mode == "chart");
+                for &t in tris {
+                    for k in 0..3 {
+                        let uv = match (dec, charted, chart) {
+                            (Some(d), _, _) => d[3 * t + k],
+                            (None, true, Some(c)) => c[3 * t + k],
+                            _ => boxuv[3 * t + k],
+                        };
+                        // glTF's V axis points DOWN the image, and both bakes
+                        // measure V up from the region's origin.
+                        bin.extend_from_slice(&(uv[0] as f32).to_le_bytes());
+                        bin.extend_from_slice(&((1.0 - uv[1]) as f32).to_le_bytes());
+                    }
+                }
+            }
+            let uv_view = buffer_views.len();
+            buffer_views.push(serde_json::json!({
+                "buffer": 0, "byteOffset": uv_off, "byteLength": bin.len() - uv_off,
+                "target": 34962,
+            }));
+            let a = accessors.len();
+            accessors.push(serde_json::json!({
+                "bufferView": uv_view, "componentType": 5126, "type": "VEC2",
+                "count": pos_count,
+            }));
+            Some(a)
+        } else {
+            None
         };
-        let mut primitives = Vec::with_capacity(groups.len());
-        for (m, idx) in groups {
+
+        let mut primitives = Vec::with_capacity(by_slot.len());
+        let mut corner_base = 0u32;
+        for (si, tris) in by_slot.iter().enumerate() {
+            let m = mat_of.get(si).copied().unwrap_or(0);
+            let idx: Vec<u32> = if textured {
+                let r = (corner_base..corner_base + 3 * tris.len() as u32).collect();
+                corner_base += 3 * tris.len() as u32;
+                r
+            } else {
+                tris.iter().flat_map(|&i| mesh.tris[i]).collect()
+            };
             if idx.is_empty() {
                 continue; // an empty primitive is invalid glTF
             }
@@ -643,8 +956,12 @@ fn build_glb(parts: &[PartOut], joints: &[Joint], clip: Option<&GltfClip>) -> Ve
                 "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
                 "count": idx.len(),
             }));
+            let mut attrs = serde_json::json!({ "POSITION": pos_acc });
+            if let Some(a) = uv_acc {
+                attrs["TEXCOORD_0"] = serde_json::json!(a);
+            }
             primitives.push(serde_json::json!({
-                "attributes": { "POSITION": pos_acc },
+                "attributes": attrs,
                 "indices": idx_acc,
                 "material": m,
             }));
@@ -695,6 +1012,19 @@ fn build_glb(parts: &[PartOut], joints: &[Joint], clip: Option<&GltfClip>) -> Ve
         "scenes": [{ "nodes": roots }],
         "scene": 0,
     });
+    if !bank.images.is_empty() {
+        // Sampler 0 REPEATS, so a `uv:chart` coordinate that runs past 1 tiles
+        // the pattern, exactly as the reference's mapping node does. Sampler 1
+        // CLAMPS, for the ramps that must not restart: `gradient` and the flow
+        // trace. Both are emitted whenever any image exists; an unused sampler
+        // is legal glTF and costs one JSON object.
+        doc["samplers"] = serde_json::json!([
+            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT },
+            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP },
+        ]);
+        doc["images"] = serde_json::json!(bank.images);
+        doc["textures"] = serde_json::json!(bank.textures);
+    }
     if emissive_strength_used {
         // Declared USED, not required: a viewer that ignores it still shows the
         // emissive colour, only unscaled.

@@ -2191,3 +2191,53 @@ correct only if the vertex data is un-posed. The old rest-baked vertices
 satisfied that by accident, because a hinge or slide at DOF 0 poses at the
 identity; a joint with a non-zero `rest:` was posed twice. This makes it
 exact.
+
+## Procedural textures, decals and flow BAKE to rasters in the GLB; the gate grades intent, not Blender (RATIFIED 2026-08-06)
+
+**Ruling R1 said these are real language features and the OUTPUT model must give
+the same basic visual result, with an image-similarity gate rather than a
+byte-identical one. This records what that turned into, and the one measurement
+that decided the reference.**
+
+`glTF` has no shader graph. The six procedural patterns, the flush decal's Mix
+Shader, and the `flow:` trace are all node graphs in the Blender reference, so
+none of them can ride into a GLB as a graph. Two representations were available:
+drop them and record the intent in `extras`, or RASTERIZE.
+
+The choice is not a taste call, because Blender's own exporter already answers
+the "drop it" version and the answer is measurably bad. `RESEARCH.md` carries
+the measurement: the reference GLB for `tex_patterns_probe` has no images and no
+`baseColorFactor` at all, which a viewer shows as flat white; the reference GLB
+for `decal_placard` keeps 2 of 6 material slots. A baked raster carries strictly
+more of the author's intent than that. So the port rasterizes.
+
+**Three consequences follow, and each is load-bearing.**
+
+*The reference for the gate is the INTENT, not Blender.* If Blender's GLB
+carries less than the port does, grading against it would pin the port to a
+defect. `grammar_freeze/texture_equiv.py` bakes its reference in pure Python
+from the `TextureDef` the IR wire carries, and the pattern contract is written
+once — in `rust/aitna-core/src/texbake.rs`'s module documentation — and
+implemented twice. `material_equiv` still grades the material VECTOR against
+Blender, because the exporter reports names, order, area and the PBR scalars
+faithfully. One backend is the reference for one question and not for another.
+
+*The metric is SSIM with an MAE guard, at 0.995.* Both implementations run the
+same algorithm, so a re-bake scores exactly 1.000000 and the whole corpus scores
+exactly 1.000000 — the threshold's headroom is for a platform whose `libm`
+differs by an ULP, not for a difference we tolerate. The measurement that sets
+it is in `P-tex-report.md`: every real defect the sabotage selftest injects
+scores 0.87 or below, and most score near zero. SSIM alone is nearly blind to a
+uniform tone shift — a +6 code-value lift scores 0.99936 — so a mean-absolute-
+error guard of 2 code values runs beside it. That pairing is why the selftest
+keeps the lift case: it fails the gate on MAE and would PASS on SSIM.
+
+*`flow:` becomes a SNAPSHOT plus its extras.* glTF core carries no material
+animation, so there is nothing to animate a trace with. The writer bakes the
+trace's spatial profile — `ambient + (1 − ambient)·band` along U, the
+reference's own graph — as an `emissiveTexture`, and records `flow`,
+`flow_width`, the peak strength and the axis in `extras.aitna_flow`. A viewer
+shows the trace where the author put it. A runtime that reads the extras scrolls
+it. What is NOT carried is the motion, and no representation available to glTF
+core carries it; `KHR_animation_pointer` is the same exit the material-animation
+entry in `TECH_DEBT.md` names.

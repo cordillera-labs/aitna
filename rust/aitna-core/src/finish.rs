@@ -48,6 +48,22 @@ pub struct Slot {
     pub name: String,
     /// The PBR record, in `grammar_freeze/material_equiv.py`'s golden schema.
     pub pbr: Value,
+    /// Which coordinate source this slot's textures read: `"box"` or `"chart"`.
+    /// It is the second leg of the material cache key, so it is a property of
+    /// the slot and not of the part.
+    pub uv_mode: &'static str,
+    /// Channel name → the RAW `TextureDef` wire record, for
+    /// [`crate::texbake`]. `pbr` carries the ANALYTIC summary
+    /// `material_equiv` grades; the rasterizer needs the fields themselves.
+    pub tex: Vec<(String, Value)>,
+    /// `(flow, flow_width, emission_strength)` when the material drives a
+    /// travelling emissive trace. glTF core has no material animation, so the
+    /// writer bakes the snapshot — see [`crate::texbake::bake_flow`].
+    pub flow: Option<(f64, f64, f64)>,
+    /// Set when this slot is a flush-decal COMPOSITE. `pbr` then holds the HOST
+    /// material's fields, and this holds what the decal paints inside its
+    /// footprint.
+    pub decal: Option<Decal>,
 }
 
 /// One part's resolved materials, or the reason this port declines to answer.
@@ -60,6 +76,10 @@ pub struct PartMaterials {
     /// Per triangle CORNER `(u, v)` from a `uv:chart` bake — empty when the part
     /// has no charted region. Length is `3 · tris.len()` when present.
     pub uv: Vec<[f64; 2]>,
+    /// Per-SLOT UV override, keyed by slot index — the footprint coordinates a
+    /// flush decal's composite raster is sampled through. Length is
+    /// `3 · tris.len()`, off-chart everywhere the decal does not reach.
+    pub slot_uv: HashMap<usize, Vec<[f64; 2]>>,
     /// Set when this port refuses to claim a material vector for the part.
     pub error: Option<String>,
 }
@@ -230,7 +250,7 @@ fn basename(p: &str) -> Value {
 
 /// Can `_load_image` build an image from this spec? An inline `data:` URI always
 /// can; a path must exist, relative to the asset's base directory.
-fn image_loads(spec: &str, base_dir: Option<&Path>) -> bool {
+pub fn image_loads(spec: &str, base_dir: Option<&Path>) -> bool {
     if spec.starts_with("data:") {
         return spec.contains(',');
     }
@@ -316,10 +336,48 @@ impl Table {
             .unwrap_or("aitna_finish");
         let name = self.names.claim(base);
         let pbr = material_pbr(mdef, self.base_dir.as_deref());
-        self.mats.push(Slot { name, pbr });
+        // The RAW texture records, for the rasterizer. `normal:` is left out on
+        // purpose: the reference wires it through a procedural Bump node, never
+        // a tangent-space normal map, and glTF has no bump node. TECH_DEBT.
+        let tex: Vec<(String, Value)> = ["base_color", "metallic", "roughness", "emission"]
+            .iter()
+            .filter_map(|k| {
+                let v = mdef.get(*k)?;
+                is_texture(v).then(|| ((*k).to_string(), v.clone()))
+            })
+            .collect();
+        let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
+            (
+                f,
+                f64_at(mdef, "flow_width", 0.1),
+                f64_at(mdef, "emission_strength", 1.0),
+            )
+        });
+        self.mats.push(Slot { name, pbr, uv_mode, tex, flow, decal: None });
         let i = self.mats.len() - 1;
         self.cache.insert(key, i);
         i
+    }
+
+    /// One flush-decal COMPOSITE slot over one host slot.
+    ///
+    /// The reference COPIES the host datablock and renames the copy, so the
+    /// composite carries the host's whole PBR record and the decal's NAME. It
+    /// never caches across decal instances — `_DECAL_MAT_CACHE`'s key holds the
+    /// footprint's own UV layer name, which is fresh per decal — so this mints
+    /// a new slot every time, and the `.NNN` counter runs.
+    fn decal_of(&mut self, host: usize, mdef: &Value, dec: &Decal) -> usize {
+        let base = mdef
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("aitna_decal");
+        let name = self.names.claim(base);
+        let mut slot = self.mats[host].clone();
+        slot.name = name;
+        slot.decal = Some(dec.clone());
+        self.mats.push(slot);
+        self.mats.len() - 1
     }
 }
 
@@ -329,6 +387,7 @@ struct PartState {
     slots: Vec<usize>,
     tri: Vec<u32>,
     uv: Vec<[f64; 2]>,
+    slot_uv: HashMap<usize, Vec<[f64; 2]>>,
     error: Option<String>,
 }
 
@@ -451,17 +510,218 @@ fn relief_span_ids(geo: &Value) -> HashSet<u32> {
     out
 }
 
+// ---------------------------------------------------------------------------
+// the flush decal
+// ---------------------------------------------------------------------------
+
+/// How much bigger than the footprint the baked composite raster is. The margin
+/// carries the HOST material out to the image border, and the sampler clamps to
+/// that border, so every face outside the footprint reads the host and the
+/// decal is genuinely zero-geometry.
+pub const DECAL_MARGIN: f64 = 1.25;
+
+/// One mark's DEVELOPED frame on a cylinder wall: the mark origin, the wall
+/// radius under it, the two wall tangents, and the mark's height on the axis.
+type CylMark = ([f64; 3], f64, [f64; 3], [f64; 3], f64);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Mark {
+    o: [f64; 3],
+    n: [f64; 3],
+    tu: [f64; 3],
+    tv: [f64; 3],
+}
+
+/// A flush decal: the footprint the mask carves, and the material that paints
+/// inside it.
+///
+/// `render.py::build_decal_material` COPIES the host material and splices a Mix
+/// Shader in front of its output, so the composite keeps every host channel and
+/// overrides only where the mask is 1. This port keeps the same split: the
+/// slot's PBR record stays the HOST's — which is what `material_equiv`'s golden
+/// reads back off the copied node tree — and the decal's own appearance rides
+/// here, for the raster the GLB writer bakes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Decal {
+    /// `"disc"` or `"quad"` — the footprint `_fp_side` carves.
+    pub kind: String,
+    pub hw: f64,
+    pub hh: f64,
+    /// The decal material's own base colour.
+    pub color: [f64; 3],
+    /// The decal material's own base-colour texture, when it has one.
+    pub tex: Option<Value>,
+    marks: Vec<Mark>,
+    axis: Option<[f64; 3]>,
+}
+
+fn v3(v: Option<&Value>) -> [f64; 3] {
+    v.and_then(vec3).unwrap_or([0.0, 0.0, 0.0])
+}
+fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn sub3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
+}
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+fn norm3(a: [f64; 3]) -> f64 {
+    dot3(a, a).sqrt()
+}
+
+impl Decal {
+    fn read(d: &Value, mdef: &Value) -> Option<Decal> {
+        let marks: Vec<Mark> = d
+            .get("marks")?
+            .as_array()?
+            .iter()
+            .map(|m| Mark {
+                o: v3(m.get("o")),
+                n: v3(m.get("n")),
+                tu: v3(m.get("tu")),
+                tv: v3(m.get("tv")),
+            })
+            .collect();
+        let rep = d.get("marks")?.as_array()?.first()?;
+        let bc = mdef.get("base_color");
+        Some(Decal {
+            kind: rep.get("kind").and_then(Value::as_str).unwrap_or("quad").to_string(),
+            hw: rep.get("hw").and_then(Value::as_f64).unwrap_or(0.1),
+            hh: rep.get("hh").and_then(Value::as_f64).unwrap_or(0.1),
+            color: bc.and_then(vec3).unwrap_or([0.8, 0.8, 0.8]),
+            tex: bc.filter(|v| is_texture(v)).cloned(),
+            marks,
+            axis: d.get("axis").and_then(vec3).filter(|a| norm3(*a) > 1e-9),
+        })
+    }
+
+    /// The footprint UV, per triangle CORNER of the whole mesh, normalized so
+    /// the baked raster spans `[0, 1]²`.
+    ///
+    /// This is `render.py::_bake_mark_uv`: every corner stores its offset to the
+    /// NEAREST mark's centre, in that mark's tangent frame, in MODEL units. One
+    /// UV set and one raster then serve every mark of a distributed decal, and
+    /// the nearest-centre midline is the seam where two would overlap. A face
+    /// whose normal points away from its mark is banished off-chart, so the
+    /// clamped sampler shows it the host material.
+    fn footprint_uv(&self, m: &Mesh, idxs: &[usize]) -> Vec<[f64; 2]> {
+        const OFF: [f64; 2] = [1.0e4, 1.0e4];
+        let mut uv = vec![OFF; m.tris.len() * 3];
+        let (du, dv) = (2.0 * self.hw * DECAL_MARGIN, 2.0 * self.hh * DECAL_MARGIN);
+        let put = |uv: &mut Vec<[f64; 2]>, at: usize, c: [f64; 2]| {
+            uv[at] = if c == OFF {
+                OFF
+            } else {
+                [c[0] / du + 0.5, c[1] / dv + 0.5]
+            };
+        };
+        match self.axis {
+            // ---- cylinder wall: developed coordinates around the axis.
+            Some(a) => {
+                let a = [a[0] / norm3(a), a[1] / norm3(a), a[2] / norm3(a)];
+                let mut c = [0.0; 3];
+                let mut n = 0.0;
+                for &t in idxs {
+                    for v in m.tris[t] {
+                        let p = m.pos[v as usize];
+                        for k in 0..3 {
+                            c[k] += p[k];
+                        }
+                        n += 1.0;
+                    }
+                }
+                if n == 0.0 {
+                    return uv;
+                }
+                let c = [c[0] / n, c[1] / n, c[2] / n];
+                // per mark: origin, radius, the two wall tangents, the height
+                let cyl: Vec<CylMark> = self
+                    .marks
+                    .iter()
+                    .map(|mk| {
+                        let d = sub3(mk.o, c);
+                        let ad = dot3(d, a);
+                        let r0 = [d[0] - a[0] * ad, d[1] - a[1] * ad, d[2] - a[2] * ad];
+                        let r = norm3(r0).max(1e-6);
+                        let e1 = [r0[0] / r, r0[1] / r, r0[2] / r];
+                        (mk.o, r, e1, cross3(a, e1), ad)
+                    })
+                    .collect();
+                for &t in idxs {
+                    for (k, v) in m.tris[t].iter().enumerate() {
+                        let p = m.pos[*v as usize];
+                        let (_, r, e1, e2, h0) = cyl
+                            .iter()
+                            .min_by(|x, y| {
+                                let dx = norm3(sub3(p, x.0));
+                                let dy = norm3(sub3(p, y.0));
+                                dx.partial_cmp(&dy).unwrap_or(std::cmp::Ordering::Equal)
+                            })
+                            .copied()
+                            .unwrap();
+                        let w = sub3(p, c);
+                        let aw = dot3(w, a);
+                        let wr = [w[0] - a[0] * aw, w[1] - a[1] * aw, w[2] - a[2] * aw];
+                        let ang = libm::atan2(dot3(wr, e2), dot3(wr, e1));
+                        let c2 = if ang.abs() > std::f64::consts::FRAC_PI_2 {
+                            OFF
+                        } else {
+                            [ang * r, aw - h0]
+                        };
+                        put(&mut uv, t * 3 + k, c2);
+                    }
+                }
+            }
+            // ---- flat face: project on the mark's tangent frame.
+            None => {
+                let Some(m0) = self.marks.first() else { return uv };
+                for &t in idxs {
+                    let tri = m.tris[t];
+                    let (pa, pb, pc) = (
+                        m.pos[tri[0] as usize],
+                        m.pos[tri[1] as usize],
+                        m.pos[tri[2] as usize],
+                    );
+                    let fn_ = cross3(sub3(pb, pa), sub3(pc, pa));
+                    let near = norm3(fn_) > 1e-12 && dot3(fn_, m0.n) > 0.0;
+                    for (k, v) in tri.iter().enumerate() {
+                        if !near {
+                            put(&mut uv, t * 3 + k, OFF);
+                            continue;
+                        }
+                        let p = m.pos[*v as usize];
+                        let o = self
+                            .marks
+                            .iter()
+                            .min_by(|x, y| {
+                                let dx = norm3(sub3(p, x.o));
+                                let dy = norm3(sub3(p, y.o));
+                                dx.partial_cmp(&dy).unwrap_or(std::cmp::Ordering::Equal)
+                            })
+                            .map(|mk| mk.o)
+                            .unwrap();
+                        let d = sub3(p, o);
+                        put(&mut uv, t * 3 + k, [dot3(d, m0.tu), dot3(d, m0.tv)]);
+                    }
+                }
+            }
+        }
+        uv
+    }
+}
+
 /// Resolve one region/side selector to triangle indices, or report the construct
 /// this port declines to resolve.
 fn resolve(mesh: &Mesh, part_geo: &Value, kind: &str, sel: &Value) -> Result<Vec<usize>, String> {
     if kind == "side" {
         let which = sel.as_str().unwrap_or("front");
         return Ok(select::side(mesh, which == "front"));
-    }
-    if sel.get("decal").map(|d| !d.is_null()).unwrap_or(false) {
-        return Err("a flush decal composites a second BSDF over the host's — \
-                    not ported (needs a baked composite map)"
-            .into());
     }
     match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
         "normal" => Ok(select::by_normal(
@@ -871,6 +1131,10 @@ pub fn apply_finishes(
         table.mats.push(Slot {
             name,
             pbr: clay_pbr(),
+            uv_mode: "box",
+            tex: Vec::new(),
+            flow: None,
+            decal: None,
         });
         i
     };
@@ -881,6 +1145,7 @@ pub fn apply_finishes(
             slots: vec![clay],
             tri: vec![0; p.mesh.tris.len()],
             uv: Vec::new(),
+            slot_uv: HashMap::new(),
             error: if skip.contains(p.name) {
                 Some(
                     "a plain-array `with:[…]` cycle paints per copy BEFORE the join — \
@@ -1057,6 +1322,45 @@ pub fn apply_finishes(
             if idxs.is_empty() {
                 continue;
             }
+            // A flush DECAL paints the host faces with a COMPOSITE material: the
+            // decal's own BSDF mixed over whatever each face already carries,
+            // masked by the mark's footprint. The reference groups the faces by
+            // their CURRENT slot (`by_base`) so a face straddling two finishes
+            // composites onto each one, and mints one datablock per group named
+            // after the decal material.
+            if let Some(d) = sel.get("decal").filter(|d| !d.is_null()) {
+                let Some(dec) = Decal::read(d, mdef) else { continue };
+                // The reference REFUSES a DISTRIBUTED decal on a cylinder wall
+                // (`B-DECAL-DIST-CYL`) and paints nothing, so the port must
+                // paint nothing too. A single mark on a wall is supported; many
+                // marks need the per-pixel object-space union, which the flat
+                // host has and the wall does not.
+                if dec.marks.len() > 1 && dec.axis.is_some() {
+                    continue;
+                }
+                // distinct current slots, in first-appearance order — the
+                // reference's dict insertion order over ascending face index.
+                let mut bases: Vec<u32> = Vec::new();
+                for &t in &idxs {
+                    let b = state[i].tri[t];
+                    if !bases.contains(&b) {
+                        bases.push(b);
+                    }
+                }
+                let uv = dec.footprint_uv(parts[i].mesh, &idxs);
+                for b in bases {
+                    let host = state[i].slots[b as usize];
+                    let dm = table.decal_of(host, mdef, &dec);
+                    let si = state[i].slot_for(dm);
+                    for &t in &idxs {
+                        if state[i].tri[t] == b {
+                            state[i].tri[t] = si;
+                        }
+                    }
+                    state[i].slot_uv.insert(si as usize, uv.clone());
+                }
+                continue;
+            }
             let mut use_mat = mat;
             if want_chart {
                 if let Some(uvs) = bake_chart_uv(parts[i].mesh, &idxs, &sel, kind) {
@@ -1085,6 +1389,7 @@ pub fn apply_finishes(
             slots: s.slots.iter().map(|&m| table.mats[m].clone()).collect(),
             tri_slot: s.tri,
             uv: s.uv,
+            slot_uv: s.slot_uv,
             error: s.error,
         })
         .collect()

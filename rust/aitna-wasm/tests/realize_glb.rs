@@ -241,3 +241,113 @@ fn params_bind_and_entry_follows_stem() {
     let review: Value = serde_json::from_str(&bad.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("params:"));
 }
+
+/// A textured asset carries its patterns as EMBEDDED images, sampled through a
+/// UV set the writer generates. This grades the whole chain the GLB depends on:
+/// the image bufferViews sit inside the BIN chunk, every texture points at a
+/// real image and sampler, and the material references a real texture.
+#[test]
+fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
+    let (glb, review) = realize("eval__programs__tex_patterns_probe.aitna");
+    assert_eq!(review["shape"], "tex_patterns_probe");
+    let doc = &glb.doc;
+    let images = doc["images"].as_array().expect("images");
+    let textures = doc["textures"].as_array().expect("textures");
+    let samplers = doc["samplers"].as_array().expect("samplers");
+    // seven parts, seven distinct patterns, so seven distinct rasters.
+    assert_eq!(images.len(), 7, "one image per distinct pattern");
+    assert_eq!(textures.len(), 7);
+    assert_eq!(samplers.len(), 2, "REPEAT and CLAMP_TO_EDGE");
+
+    for img in images {
+        let view = &doc["bufferViews"][img["bufferView"].as_u64().unwrap() as usize];
+        let off = view["byteOffset"].as_u64().unwrap() as usize;
+        let len = view["byteLength"].as_u64().unwrap() as usize;
+        assert!(off + len <= glb.bin.len(), "the image sits inside the BIN chunk");
+        assert_eq!(&glb.bin[off..off + 4], &[0x89, b'P', b'N', b'G'], "a real PNG");
+        assert_eq!(img["mimeType"], "image/png");
+        assert!(off.is_multiple_of(4), "every bufferView offset stays 4-byte aligned");
+    }
+    for t in textures {
+        assert!((t["source"].as_u64().unwrap() as usize) < images.len());
+        assert!((t["sampler"].as_u64().unwrap() as usize) < samplers.len());
+    }
+
+    // every material that names a texture must resolve, and its factor must not
+    // tint the raster.
+    let mats = doc["materials"].as_array().unwrap();
+    let mut textured = 0;
+    for m in mats {
+        let Some(bt) = m["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64() else {
+            continue;
+        };
+        textured += 1;
+        assert!((bt as usize) < textures.len());
+        assert_eq!(
+            m["pbrMetallicRoughness"]["baseColorFactor"],
+            serde_json::json!([1.0, 1.0, 1.0, 1.0]),
+            "the raster IS the colour"
+        );
+        assert!(
+            m["extras"]["aitna_texture"]["base_color"].is_object(),
+            "the analytic record still rides along"
+        );
+    }
+    assert_eq!(textured, 7);
+
+    // a textured part is UN-INDEXED: one position per triangle corner, and a
+    // TEXCOORD_0 of the same length.
+    for n in doc["nodes"].as_array().unwrap() {
+        let Some(mi) = n["mesh"].as_u64() else { continue };
+        let prim = &doc["meshes"][mi as usize]["primitives"][0];
+        let pos = &doc["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize];
+        let uv_i = prim["attributes"]["TEXCOORD_0"]
+            .as_u64()
+            .expect("a textured part carries a UV set");
+        let uv = &doc["accessors"][uv_i as usize];
+        assert_eq!(uv["type"], "VEC2");
+        assert_eq!(uv["count"], pos["count"], "one UV per position");
+        let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
+        assert_eq!(idx["count"], pos["count"], "un-indexed: one corner per index");
+    }
+}
+
+/// A `flow:` material has no glTF form — glTF core carries no material
+/// animation. The writer takes the SNAPSHOT: the trace's profile as an emissive
+/// texture, plus the extras a runtime needs to scroll it.
+#[test]
+fn a_flow_material_bakes_the_trace_snapshot() {
+    let (glb, _) = realize("eval__programs__tex_flow_probe.aitna");
+    let doc = &glb.doc;
+    let m = doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["emissiveTexture"].is_object())
+        .expect("the flow material carries an emissive raster");
+    assert_eq!(m["extras"]["aitna_texture"]["emission_strength"], "flow");
+    let fl = &m["extras"]["aitna_texture"]["aitna_flow"];
+    assert_eq!(fl["flow"], 0.7);
+    assert_eq!(fl["flow_width"], 0.12);
+    assert_eq!(fl["axis"], "TEXCOORD_0.u");
+    // the peak strength rides the emissive-strength extension, not the factor.
+    assert_eq!(
+        m["extensions"]["KHR_materials_emissive_strength"]["emissiveStrength"],
+        4.0
+    );
+    // the trace CLAMPS: a repeating sampler would restart the band mid-part.
+    let t = m["emissiveTexture"]["index"].as_u64().unwrap() as usize;
+    let s = doc["textures"][t]["sampler"].as_u64().unwrap() as usize;
+    assert_eq!(doc["samplers"][s]["wrapS"], 33071);
+}
+
+/// An asset with NO texture keeps the indexed layout the writer has always
+/// emitted: no images, no UV set, positions shared between primitives.
+#[test]
+fn an_untextured_asset_keeps_the_indexed_layout() {
+    let (glb, _) = realize("eval__programs__weld_probe.aitna");
+    assert!(glb.doc["images"].is_null(), "no image array at all");
+    assert!(glb.doc["samplers"].is_null());
+    let prim = &glb.doc["meshes"][0]["primitives"][0];
+    assert!(prim["attributes"]["TEXCOORD_0"].is_null(), "no UV set");
+}

@@ -49,6 +49,8 @@ pub mod mat4;
 pub mod modules;
 pub mod parser;
 pub mod pathmath;
+/// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
+pub mod png;
 pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
 pub mod realize;
@@ -65,6 +67,9 @@ pub mod seat;
 pub mod select;
 pub mod sem;
 pub mod solidify;
+/// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
+/// can carry.
+pub mod texbake;
 pub mod token;
 pub mod types;
 pub mod units;

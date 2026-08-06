@@ -89,6 +89,7 @@ fn usage() -> ExitCode {
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
          aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n\
          aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
+         aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n"
     );
     ExitCode::from(2)
@@ -109,6 +110,7 @@ fn main() -> ExitCode {
         "compile" => cmd_compile(rest),
         "realize" => cmd_realize(rest),
         "materials" => cmd_materials(rest),
+        "textures" => cmd_textures(rest),
         "anim" => cmd_anim(rest),
         "-h" | "--help" | "help" => {
             usage();
@@ -437,6 +439,187 @@ fn cmd_materials(args: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// `aitna textures --json <file|dir>` — one NDJSON envelope per asset carrying
+/// every `TextureDef` the asset's finishes name, RASTERIZED.
+///
+/// The instrument this feeds is `grammar_freeze/texture_equiv.py`. It grades
+/// the raster and nothing else, so this command does no realize and no finish
+/// resolution: a pattern raster is a pure function of the `TextureDef`, and
+/// which part wears it is `material_equiv`'s question.
+///
+/// The order is the wire's — finishes in `ir.finishes` order, channels in a
+/// fixed order — and each record ECHOES the `TextureDef` it baked. The IR wire
+/// is already gated byte-exact between the two implementations, so a mismatched
+/// echo is a structural failure and not a raster failure.
+fn cmd_textures(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", textures_file_envelope(&file, &rel.to_string_lossy()));
+            }
+        } else {
+            println!("{}", textures_file_envelope(p, path));
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// RFC 4648 base64, standard alphabet with padding. The PNG is binary and the
+/// envelope is JSON, so the bytes need a text form; `serde_json` has no binary
+/// type and a byte ARRAY would triple the file.
+fn b64(data: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        out.push(A[(n >> 18) as usize & 63] as char);
+        out.push(A[(n >> 12) as usize & 63] as char);
+        out.push(if c.len() > 1 { A[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 2 { A[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+fn textures_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+    use aitna_core::texbake;
+
+    let fail = |msg: String| serde_json::json!({"aitna_textures": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to realize (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+
+    // The channel order is fixed, and `normal:` is absent on purpose: the
+    // reference wires a normal texture through a procedural Bump node, never a
+    // tangent-space normal map, so there is no raster to grade.
+    const CHANNELS: [&str; 4] = ["base_color", "metallic", "roughness", "emission"];
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    for (fi, f) in ir.finishes.iter().enumerate() {
+        let mut mats: Vec<&serde_json::Value> = Vec::new();
+        if let Some(m) = f.get("material") {
+            mats.push(m);
+        }
+        if let Some(c) = f.get("cycle").and_then(serde_json::Value::as_array) {
+            mats.extend(c.iter());
+        }
+        for (mi, m) in mats.iter().enumerate() {
+            for ch in CHANNELS {
+                let Some(d) = m.get(ch) else { continue };
+                if d.get("$").and_then(serde_json::Value::as_str) != Some("TextureDef") {
+                    continue;
+                }
+                let color = ch == "base_color" || ch == "emission";
+                let img_spec = d
+                    .get("image")
+                    .and_then(serde_json::Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let loads = img_spec.is_some_and(|s| {
+                    aitna_core::finish::image_loads(s, Some(base_dir))
+                });
+                let mut rec = serde_json::json!({
+                    "finish": fi, "material": mi, "channel": ch, "def": d, "color": color,
+                });
+                match texbake::spec_from_def(d, loads) {
+                    // An author's own image: the raster is the file's, not this
+                    // rasterizer's, so there is nothing here to grade.
+                    None => {
+                        rec["kind"] = serde_json::json!("image");
+                    }
+                    Some(spec) => {
+                        let img = texbake::bake(&spec, texbake::PX, color);
+                        rec["kind"] = serde_json::json!(spec.kind.name());
+                        rec["w"] = serde_json::json!(img.w);
+                        rec["h"] = serde_json::json!(img.h);
+                        rec["rgb"] = serde_json::json!(b64(&img.rgb));
+                        rec["png"] = serde_json::json!(b64(&img.png()));
+                    }
+                }
+                out.push(rec);
+            }
+            // A travelling emissive trace has no `TextureDef` — the reference
+            // drives Emission Strength from a node graph. The GLB carries the
+            // trace's SNAPSHOT as a raster, so the gate grades it here too.
+            if let Some(fl) = m.get("flow").and_then(serde_json::Value::as_f64) {
+                let w = m
+                    .get("flow_width")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.1);
+                let img = texbake::bake_flow(fl, w, texbake::PX);
+                out.push(serde_json::json!({
+                    "finish": fi, "material": mi, "channel": "flow", "color": true,
+                    "def": {"flow": fl, "flow_width": w},
+                    "kind": "flow", "w": img.w, "h": img.h,
+                    "rgb": b64(&img.rgb), "png": b64(&img.png()),
+                }));
+            }
+        }
+    }
+
+    serde_json::json!({
+        "aitna_textures": 1,
+        "path": rel,
+        "shape": name,
+        "textures": out,
+    })
 }
 
 fn materials_file_envelope(path: &Path, rel: &str) -> serde_json::Value {

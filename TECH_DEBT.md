@@ -1501,3 +1501,57 @@ Exit: `KHR_animation_pointer`, which animates arbitrary glTF properties
 including material factors, when enough viewers read it to make the file
 useful. Until then the honest answer is the advisory plus the rig manifest,
 which publishes the channel so a runtime can drive the named material itself.
+
+## The baked pattern is a RASTER, and four things fall out of that
+
+`aitna_core::texbake` rasterizes a `TextureDef` to a PNG the GLB embeds.
+Rasterization is the only representation glTF has for a procedural pattern, and
+`P-tex-report.md` measures that it carries MORE of the author's intent than the
+Blender reference GLB does. It still carries four losses, each with its own
+exit:
+
+* **Resolution.** The bake is 256 px a side with 2×2 supersampling. A `scale:`
+  above roughly 60 puts fewer than 4 pixels on a cell, so the pattern softens.
+  `grammar_freeze/texture_equiv.py` grades the Rust raster against a Python
+  raster at the SAME resolution, so it cannot see this — both soften alike.
+  Exit: a resolution that follows `scale`, once an asset needs it.
+* **Voronoi dimension.** `dots` and `voronoi` run a 2-D cell field here and a
+  3-D one in Blender (Blender samples the `z = 0` slice). Both are cell fields
+  of the same grain; the cells do not correspond one to one.
+* **`normal:` textures.** The reference wires a normal texture through a
+  procedural Bump node, never a tangent-space normal map, so there is no raster
+  to bake and no `normalTexture` to emit. Exit: a real normal-map bake, which
+  needs a height field the language does not yet name.
+* **`pitch:` on a box projection.** `pitch:` is a METRIC repeat, and the box
+  unwrap normalizes by the part's bounding box. The bake writes `1 / pitch`
+  repeats into the unit cell, so the grain is right per bounding box and not
+  per metre. A `uv:chart` region is exact, because the chart bake already
+  measures in metric length.
+
+## A STACKED flush decal keeps only the top layer's raster
+
+`render.py::build_decal_material` copies the material a face ALREADY carries and
+splices a Mix Shader in front of it. When a second decal lands on the same face,
+the material it copies is the first decal's composite, so the reference stacks
+them in one node tree. `finish::Table::decal_of` copies the host SLOT the same
+way, so the slot's PBR record and its name are right — but `Slot::decal` holds
+ONE footprint, and the raster the writer bakes is the top one's alone.
+`gallery/decal_placard.aitna`'s ring (a hazard disc with a smaller steel disc
+painted back over its centre) is the corpus case: the GLB shows the inner disc
+over the steel host, not over the hazard disc.
+
+Exit: make `Slot::decal` a stack and composite it bottom-up at bake time. Each
+layer has its own tangent frame, so the bake must map the top frame's texel back
+to a model point and then into each lower frame — the mapping is exact for both
+the flat and the cylinder-wall case, so this is work and not a research problem.
+
+## A DISTRIBUTED decal on a cylinder wall paints nothing
+
+The reference refuses it (`B-DECAL-DIST-CYL`) and the port reproduces the
+refusal, because reproducing the refusal is what keeps `material_equiv` honest
+about `dist_mark_probe::swatch`. The flat host has a per-pixel object-space
+union for the same case; the wall does not.
+
+Exit: the reference's own exit — either the per-pixel union generalized to
+developed wall coordinates, or `emboss` on the distributed mark, which already
+works on a curved wall.
