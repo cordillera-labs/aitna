@@ -460,13 +460,16 @@ def _open_profile_obj(prof_geo, mat=None):
     return _obj_from_bm(bm, "revolve_profile")
 
 
-def _bm_sweep(prof_geo, rail_pts):
+def _bm_sweep(prof_geo, rail_pts, check=False):
     """Sweep a profile along a polyline rail. The profile may be a flat REGION
     (disc/quad/ngon/polygon/annulus/sector/planar-CSG → a solid tube) OR a Path:
     a CLOSED path (circle/rect) → a tube, an OPEN path (polyline/catmull, e.g. an
     angled line or curve) → a one-sided ruled ribbon. The section chain is lofted
     along the rail; closed loops wrap and cap, open chains neither (see
-    _profile_section)."""
+    _profile_section).
+
+    `check` REFUSES a tube whose wall folds through itself (`_check_walls`). It is
+    false for an `Edges` rail — an edge trace is decoration, not an operand."""
     pts = [Vector(p) for p in rail_pts]
     if len(pts) < 2:
         return _bm_box((-0.025, -0.025, 0), (0.025, 0.025, 0.01))
@@ -508,6 +511,10 @@ def _bm_sweep(prof_geo, rail_pts):
                 vp, vq = p / nsec, q / nsec
                 for lp, (uu, vv) in zip(f.loops, ((ui, vp), (ui, vq), (uj, vq), (uj, vp))):
                     lp[uv].uv = (uu, vv)
+    # The refusal is decided HERE, on the wall faces alone and before the caps join
+    # them — see `_check_walls` for why the caps must stay out of it.
+    if check and faces:
+        _check_walls(bm, pts)
     if not rail_closed:
         for f in faces:                      # caps: closed sections only, OPEN rail only
             bm.faces.new([rings[0][vid] for vid in reversed(f)])
@@ -517,39 +524,99 @@ def _bm_sweep(prof_geo, rail_pts):
     return bm
 
 
-def _heal_sweep(obj):
-    """Heal a swept TUBE that folds through itself on a bend tighter than its profile.
-    When the rail's turn radius drops below the profile radius the inner wall sweeps
-    past the centreline, so the single lofted skin self-intersects — the geometrically
-    correct manifold there is the *swept volume*. We detect a genuine crossing (BVH
-    self-overlap between faces that share no vertex) and, only then, rebuild the volume
-    with a voxel remesh. A clean sweep is left untouched (keeps its low-poly topology);
-    an OPEN ribbon (boundary edges) is skipped — it has no volume to remesh."""
-    me = obj.data
-    if not me.polygons:
-        return obj
-    bm = bmesh.new()
-    bm.from_mesh(me)
-    if any(len(e.link_faces) != 2 for e in bm.edges):   # open surface (ribbon) → leave
-        bm.free()
-        return obj
+def _tri_crosses(p, q):
+    """Do two triangles cross PROPERLY — does an edge of one pass strictly through the
+    interior of the other? A shared face, a shared edge and a tangent touch all give a
+    zero signed volume somewhere and are NOT crossings; only a strict sign change of an
+    edge's endpoints against the other plane, with a strictly interior hit, counts.
+    The predicate is exact: it has no tolerance, and it is the same predicate the Rust
+    kernel applies to a boolean operand (`rust/aitna-core/src/csg.rs::tris_cross`)."""
+    def edge_through(e, t):
+        n = (t[1] - t[0]).cross(t[2] - t[0])
+        if n.dot(n) == 0.0:
+            return False
+        for a, b in ((e[0], e[1]), (e[1], e[2]), (e[2], e[0])):
+            da, db = n.dot(a - t[0]), n.dot(b - t[0])
+            if not ((da > 0 and db < 0) or (da < 0 and db > 0)):
+                continue                       # no strict crossing of the plane
+            x = a + (b - a) * (da / (da - db))
+            if all(n.dot((v - u).cross(x - u)) > 0
+                   for u, v in ((t[0], t[1]), (t[1], t[2]), (t[2], t[0]))):
+                return True
+        return False
+    return edge_through(p, q) or edge_through(q, p)
+
+
+def _walls_self_cross(bm):
+    """Does this swept WALL fold through itself? The BVH self-overlap is the BROADPHASE
+    only — a pair it reports is then decided by the exact `_tri_crosses` predicate, so a
+    tube that merely touches itself is not a crossing. Each quad is fanned exactly as the
+    Rust port triangulates it (`realize.rs::triangulate`), so both sides decide the same
+    triangles."""
     bm.faces.ensure_lookup_table()
+    if len(bm.faces) < 4:
+        return False
     from mathutils.bvhtree import BVHTree
     tree = BVHTree.FromBMesh(bm, epsilon=1e-6)
+    fan = [[[f.verts[0].co.copy(), f.verts[k].co.copy(), f.verts[k + 1].co.copy()]
+            for k in range(1, len(f.verts) - 1)] for f in bm.faces]
     fv = [set(f.verts) for f in bm.faces]
-    crossing = any(i < j and not (fv[i] & fv[j]) for (i, j) in tree.overlap(tree))
-    bm.free()
-    if not crossing:
-        return obj
-    # voxel remesh resolves the overlap into a clean outer hull. Voxel ≈ 1/14 of the
-    # smallest cross dimension keeps the tube round without an enormous grid.
-    dims = obj.dimensions
-    vox = max(min(d for d in dims if d > 1e-6) / 14.0, obj.dimensions.length / 400.0)
-    m = obj.modifiers.new("heal", "REMESH")
-    m.mode = "VOXEL"
-    m.voxel_size = vox
-    _apply_mod(obj, m)
-    return obj
+    for i, j in tree.overlap(tree):
+        if i >= j or (fv[i] & fv[j]):
+            continue
+        if any(_tri_crosses(a, b) for a in fan[i] for b in fan[j]):
+            return True
+    return False
+
+
+def _min_turn_radius(pts):
+    """The tightest DISCRETE turn radius of a rail polyline — the smallest circumradius
+    of three consecutive points, `abc / 4A`. Advisory only: the refusal below decides on
+    the exact crossing predicate, and this number goes in the message so the author can
+    see by how much the bend beats the profile."""
+    best = float("inf")
+    for i in range(1, len(pts) - 1):
+        a, b, c = (Vector(p) for p in pts[i - 1:i + 2])
+        ab, bc, ca = (b - a).length, (c - b).length, (a - c).length
+        area2 = (b - a).cross(c - a).length
+        if area2 > 1e-12:
+            best = min(best, ab * bc * ca / (2 * area2))
+    return best
+
+
+def _check_walls(bm, rail_pts=()):
+    """REFUSE a swept tube whose WALL folds through itself, and say why.
+
+    When the rail's turn radius drops below the profile's, the inner wall sweeps past the
+    centreline and the lofted skin self-intersects. Such a skin is not a Solid: it bounds
+    no well-defined volume, every downstream boolean reads a wrong divergence integral,
+    and the Rust kernel refuses it as an operand outright. Aitna therefore refuses it
+    HERE, at the sweep that caused it, rather than three constructs later at the union
+    that consumed it.
+
+    `bm` carries the WALL faces ONLY, and the caller applies the test only to a sweep that
+    HAS end caps — a closed section, so a Solid. Both restrictions are load-bearing. An
+    open ribbon bounds no volume, so it cannot fold through itself in this sense. And a
+    cap lies in the plane of its own boundary ring only up to rounding, so an exact
+    predicate reads that rounding as a strict sign change and reports a crossing that is
+    not there — measured on `guard_rail::beam`, where the wall is clean and only the
+    end cap "crossed" it. Blender's f32 mesh storage rounds the same coordinates flat,
+    which is why the two backends disagreed until the caps came out of the test.
+
+    This replaces a voxel REMESH that used to "heal" the skin into an outer hull. That
+    heal was not a denotation: its voxel size was read off the object's own bounding box,
+    so the SHAPE — volume, and at a tight enough bend the genus — depended on a realizer
+    grid, and on this corpus it returned a mesh that was not even watertight. A form the
+    author cannot predict from the program is worse than a refusal the author can fix."""
+    if not _walls_self_cross(bm):
+        return
+    turn = _min_turn_radius(list(rail_pts))
+    hint = (f" The sampled rail's tightest turn radius is {turn:.6f}; the profile must "
+            f"fit inside it." if turn < float("inf") else "")
+    raise ValueError(
+        "a `sweep` whose profile is wider than the rail's turn radius folds through "
+        "itself — the swept skin self-intersects, so it is not a Solid and no boolean "
+        f"can consume it.{hint} Widen the bend or narrow the profile.")
 
 
 def _bm_prim(p: G.Prim):
@@ -1786,19 +1853,20 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         if type(g.rail).__name__ == "Edges":
             # edges as a rail: sweep the profile along EACH assembled path (M2 group-map).
             # `_edges_paths` already bakes `mat` into world coords, so no second _bake.
-            # NO _heal_sweep: an edge trace is a THIN decorative tube; at a sharp corner
-            # (a closed rim's 90° turn) the tube overlaps by a hair, but the voxel remesh
-            # that would "fix" it explodes the face count AND discards the arc-length UVs a
-            # travelling trace rides. The hairline overlap is invisible; keep clean topo+UVs.
+            # NO refusal (check=False): an edge trace is a THIN decorative tube; at a
+            # sharp corner (a closed rim's 90° turn) it overlaps by a hair. The overlap is
+            # invisible, the trace is decoration rather than an operand, and it carries
+            # arc-length UVs a travelling trace rides. Keep the clean topology and UVs.
             objs = []
             for pts in _edges_paths(g.rail, mat):
                 if len(pts) < 2:
                     continue
                 objs.append(_obj_from_bm(_bm_sweep(g.profile, pts), "edge_tube"))
             return _join([o for o in objs if o is not None])
-        bm = _bm_sweep(g.profile, _mesh_pts(g.rail) if g.rail else [])
+        rail_pts = _mesh_pts(g.rail) if g.rail else []
+        bm = _bm_sweep(g.profile, rail_pts, check=True)
         _bake(bm, mat)
-        return _heal_sweep(_obj_from_bm(bm, "sweep"))
+        return _obj_from_bm(bm, "sweep")
 
     if t == "Edges":
         # a bare edge value is PATH geometry — not renderable on its own (like Path).

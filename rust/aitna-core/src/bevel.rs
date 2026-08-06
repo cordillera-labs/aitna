@@ -48,9 +48,15 @@
 //!    (`(0.923463, 0.184776, 0.8)` for `w = 0.2`, reproduced exactly) and the
 //!    measured concave L-notch.
 //! 4. **Face.** Each region re-emits its OWN triangles with the corner points
-//!    substituted. Re-triangulating would need a polygon-with-holes routine and
-//!    would move the interior vertices a region may carry; substitution moves
-//!    exactly the boundary and keeps every other incidence.
+//!    substituted, because substitution moves exactly the boundary and keeps
+//!    every other incidence. A region with a HOLE can break that: its outer
+//!    boundary moves in while its hole boundary moves out, so a triangle that
+//!    spanned the gap between them can end up over the enlarged hole. The port
+//!    therefore CHECKS each multi-loop region for an interior edge that crosses
+//!    its own offset boundary, and re-triangulates that region from the offset
+//!    loops where one does. The repair keeps the polygon, so it keeps the
+//!    volume: a planar face contributes `d/3` times its SIGNED area to the
+//!    divergence volume, and a signed area depends on the boundary alone.
 //! 5. **Chamfer.** One strip per beveled edge, between the two regions' corner
 //!    points at each end.
 //! 6. **Corner.** One polygon per beveled vertex, through the corner points of
@@ -388,8 +394,88 @@ pub fn bevel(
     // The region's own triangles, with the chain's FIRST point substituted for
     // the vertex. A two-point chain also needs the ear between the two points
     // and the next loop vertex, which restores exactly the area the chord cut.
+    //
+    // The substitution keeps the input's triangulation, and that triangulation
+    // is only still VALID when it tiles the offset face exactly. A region with
+    // a HOLE can break it: the outer boundary moves in, the hole boundary moves
+    // out, and a triangle that spanned the gap between them now covers part of
+    // the enlarged hole. `mounted_bracket::column` is the corpus case — the
+    // bolt's underside is a hexagon with the shank's rim as a hole, and the
+    // kernel's annulus triangulation carries an ear across three hexagon
+    // corners whose chord clears the rim by 0.005 before the bevel and by
+    // nothing after it. The doubled sheet then crosses the hole's own chamfer
+    // strip and the operand gate refuses the part.
+    //
+    // So the port CHECKS the substitution and repairs it where it fails. The
+    // check is a CROSSING test, not an area test: a signed area is a functional
+    // of the boundary alone (the interior edges cancel in pairs), so moving the
+    // vertices of a fixed triangulation NEVER changes the sum, and the overlap
+    // above balances an equal gap exactly. What does change is incidence — an
+    // interior edge that crosses a boundary edge. Where one does, the region is
+    // re-triangulated from its offset boundary loops, which emits the same
+    // planar polygon and therefore the same volume, the same surface and the
+    // same boundary edges.
+    //
+    // Only a region with a HOLE is checked. The failure needs two boundaries
+    // that move TOWARDS each other, which one loop does not have, and the check
+    // is quadratic in the region's size — running it over every flat face in
+    // the corpus would cost the whole realize sweep for no known case.
     for (rid, reg) in r.regions.iter().enumerate() {
         let rid = rid as u32;
+        let n = reg.normal;
+        let sub_pt = |v: u32| match chain.get(&(rid, v)) {
+            Some(c) => c[0],
+            None => r.pos[v as usize],
+        };
+        let mut crossed = false;
+        if reg.loops.len() > 1 {
+            let mut faces: Vec<[Vec3; 3]> = Vec::with_capacity(reg.tris.len());
+            for &ti in &reg.tris {
+                let t = r.tris[ti as usize];
+                faces.push([sub_pt(t[0]), sub_pt(t[1]), sub_pt(t[2])]);
+            }
+            let mut bounds: Vec<Vec<Vec3>> = Vec::with_capacity(reg.loops.len());
+            for lp in &reg.loops {
+                let l = lp.len();
+                let mut pts: Vec<Vec3> = Vec::with_capacity(l);
+                for k in 0..l {
+                    let ch = &chain[&(rid, lp[k])];
+                    pts.extend_from_slice(ch);
+                    if ch.len() == 2 {
+                        // the ear the chord cut, which the tail pass emits
+                        faces.push([ch[0], ch[1], sub_pt(lp[(k + 1) % l])]);
+                    }
+                }
+                bounds.push(pts);
+            }
+            // Repair only where there IS a face to rebuild. When the offset
+            // loops cross EACH OTHER the annulus has turned itself inside out
+            // and no polygon exists — `maintenance_gantry::upper__arm__boom`
+            // has a 0.03-wide wall between its outer boundary and its hole and
+            // a 0.02 offset, so the two boundaries pass through one another by
+            // 0.01. The reference's own output there is within the ε gate of
+            // the substituted mesh, and that part PASSES; rebuilding it from a
+            // boundary that does not bound would replace a passing face with a
+            // hole.
+            crossed = boundary_is_simple(&bounds, n) && substitution_crosses(&faces, &bounds, n);
+        }
+        if crossed {
+            let mut loops: Vec<Vec<u32>> = Vec::with_capacity(reg.loops.len());
+            for lp in &reg.loops {
+                let mut idx: Vec<u32> = Vec::with_capacity(lp.len());
+                for &v in lp {
+                    idx.push(at!(rid, v));
+                    if let Some(&t1) = tail.get(&(rid, v)) {
+                        idx.push(t1);
+                    }
+                }
+                loops.push(idx);
+            }
+            if let Some(ts) = triangulate_face(&out.pos, &loops, n) {
+                out.tris.extend(ts);
+                continue;
+            }
+        }
         for &ti in &reg.tris {
             let t = r.tris[ti as usize];
             let a = at!(rid, t[0]);
@@ -595,6 +681,312 @@ pub fn bevel(
     // purpose rather than a measured fix; `scan_pylon_cluster::dish` is a
     // shelled solid whose cavity survives the bevel unchanged.
     Ok(out)
+}
+
+/// True when the offset boundary loops still BOUND a face — no two of their
+/// edges cross.
+///
+/// The offset can drive one loop through another: a narrow wall between an
+/// outer boundary and a hole closes at half its width, and beyond that the
+/// annulus is inside out. There is no polygon to re-triangulate then, so the
+/// caller leaves the region alone.
+fn boundary_is_simple(bounds: &[Vec<Vec3>], n: Vec3) -> bool {
+    let (bu, bv) = plane_basis(n);
+    let to2 = |p: Vec3| [dot(p, bu), dot(p, bv)];
+    let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for lp in bounds {
+        for k in 0..lp.len() {
+            segs.push((to2(lp[k]), to2(lp[(k + 1) % lp.len()])));
+        }
+    }
+    for i in 0..segs.len() {
+        for j in i + 1..segs.len() {
+            if segs_cross(segs[i].0, segs[i].1, segs[j].0, segs[j].1) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// True when an edge of the substituted triangulation `faces` properly crosses
+/// an edge of the face's own offset boundary `bounds`.
+///
+/// A valid triangulation of a polygon has every interior edge inside it, so one
+/// proper crossing is enough to condemn the whole region. The test is strict:
+/// a shared end point and a touch are not crossings, so the boundary edges the
+/// triangles carry themselves never report.
+fn substitution_crosses(faces: &[[Vec3; 3]], bounds: &[Vec<Vec3>], n: Vec3) -> bool {
+    let (bu, bv) = plane_basis(n);
+    let to2 = |p: Vec3| [dot(p, bu), dot(p, bv)];
+    let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    for lp in bounds {
+        for k in 0..lp.len() {
+            segs.push((to2(lp[k]), to2(lp[(k + 1) % lp.len()])));
+        }
+    }
+    for t in faces {
+        let p = [to2(t[0]), to2(t[1]), to2(t[2])];
+        for k in 0..3 {
+            let (a, b) = (p[k], p[(k + 1) % 3]);
+            let (lo, hi) = (
+                [a[0].min(b[0]), a[1].min(b[1])],
+                [a[0].max(b[0]), a[1].max(b[1])],
+            );
+            for (c, d) in &segs {
+                if c[0].min(d[0]) > hi[0]
+                    || c[0].max(d[0]) < lo[0]
+                    || c[1].min(d[1]) > hi[1]
+                    || c[1].max(d[1]) < lo[1]
+                {
+                    continue;
+                }
+                if segs_cross(a, b, *c, *d) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// An orthonormal pair spanning the plane of `n`, with `u × v = n`.
+fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
+    let ax = if n[0].abs() <= n[1].abs() && n[0].abs() <= n[2].abs() {
+        [1.0, 0.0, 0.0]
+    } else if n[1].abs() <= n[2].abs() {
+        [0.0, 1.0, 0.0]
+    } else {
+        [0.0, 0.0, 1.0]
+    };
+    let u = unit(cross(n, ax));
+    (u, cross(n, u))
+}
+
+fn seg2(a: [f64; 2], b: [f64; 2], c: [f64; 2]) -> f64 {
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// Do the two segments cross PROPERLY — each strictly separating the other's
+/// two ends? A shared end point and a touch are not crossings.
+fn segs_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
+    let (s1, s2) = (seg2(a, b, c), seg2(a, b, d));
+    let (s3, s4) = (seg2(c, d, a), seg2(c, d, b));
+    ((s1 > 0.0) != (s2 > 0.0))
+        && (s1 != 0.0 && s2 != 0.0)
+        && ((s3 > 0.0) != (s4 > 0.0))
+        && (s3 != 0.0 && s4 != 0.0)
+}
+
+/// The even-odd winding test — true when `p` is inside the polygon `poly`.
+fn inside2(poly: &[[f64; 2]], p: [f64; 2]) -> bool {
+    let mut inside = false;
+    for k in 0..poly.len() {
+        let (a, b) = (poly[k], poly[(k + 1) % poly.len()]);
+        if (a[1] > p[1]) != (b[1] > p[1]) {
+            let x = a[0] + (p[1] - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
+            if x > p[0] {
+                inside = !inside;
+            }
+        }
+    }
+    inside
+}
+
+/// Re-triangulate one planar face from its BOUNDARY LOOPS, given as output
+/// vertex indices wound with the face's interior on the left seen from `n`.
+///
+/// The bevel needs this only where the input's own triangulation stops tiling
+/// the offset face (see the caller). Holes are bridged into their containing
+/// outer loop, then the merged simple polygon is ear-clipped. The result uses
+/// every boundary edge exactly once and adds no vertex, so the face keeps its
+/// area, its plane and its incidences with the chamfer strips around it.
+///
+/// `None` when the polygon does not come apart into ears — a bridge that no
+/// vertex pair can carry, or a ring the clip cannot finish. The caller then
+/// keeps the substituted triangulation, because a PARTIAL face is a hole in
+/// the solid and a stale triangulation is not.
+fn triangulate_face(pos: &[Vec3], loops: &[Vec<u32>], n: Vec3) -> Option<Vec<[u32; 3]>> {
+    let (bu, bv) = plane_basis(n);
+    let to2 = |i: u32| -> [f64; 2] {
+        let p = pos[i as usize];
+        [dot(p, bu), dot(p, bv)]
+    };
+    let mut outers: Vec<Vec<u32>> = Vec::new();
+    let mut holes: Vec<Vec<u32>> = Vec::new();
+    for lp in loops {
+        if lp.len() < 3 {
+            continue;
+        }
+        let pts: Vec<[f64; 2]> = lp.iter().map(|&i| to2(i)).collect();
+        let mut a = 0.0;
+        for k in 0..pts.len() {
+            let (p, q) = (pts[k], pts[(k + 1) % pts.len()]);
+            a += p[0] * q[1] - q[0] * p[1];
+        }
+        if a > 0.0 {
+            outers.push(lp.clone());
+        } else if a < 0.0 {
+            holes.push(lp.clone());
+        }
+    }
+    let mut out: Vec<[u32; 3]> = Vec::new();
+    // Assign each hole to the SMALLEST outer loop that contains it. A region is
+    // edge-connected, so one outer loop is the rule; a pinched region can carry
+    // more than one, and then the assignment decides which polygon the hole
+    // belongs to.
+    for (oi, outer) in outers.iter().enumerate() {
+        let opts: Vec<[f64; 2]> = outer.iter().map(|&i| to2(i)).collect();
+        let mine: Vec<Vec<u32>> = holes
+            .iter()
+            .filter(|h| {
+                let p = to2(h[0]);
+                if !inside2(&opts, p) {
+                    return false;
+                }
+                // the smallest container wins
+                !outers.iter().enumerate().any(|(oj, other)| {
+                    oj != oi && {
+                        let q: Vec<[f64; 2]> = other.iter().map(|&i| to2(i)).collect();
+                        inside2(&q, p) && inside2(&opts, to2(other[0]))
+                    }
+                })
+            })
+            .cloned()
+            .collect();
+        out.extend(triangulate_simple(outer, &mine, &to2)?);
+    }
+    Some(out)
+}
+
+/// Bridge `holes` into `outer` and ear-clip the result.
+fn triangulate_simple(
+    outer: &[u32],
+    holes: &[Vec<u32>],
+    to2: &dyn Fn(u32) -> [f64; 2],
+) -> Option<Vec<[u32; 3]>> {
+    let mut poly: Vec<u32> = outer.to_vec();
+    let mut left: Vec<Vec<u32>> = holes.to_vec();
+    while !left.is_empty() {
+        // the hole whose bridge is shortest goes in first
+        let mut best: Option<(f64, usize, usize, usize)> = None;
+        for (hi, h) in left.iter().enumerate() {
+            for (j, &hv) in h.iter().enumerate() {
+                let q = to2(hv);
+                for (i, &pv) in poly.iter().enumerate() {
+                    let p = to2(pv);
+                    let d = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+                    if best.map(|(bd, ..)| d < bd).unwrap_or(true)
+                        && bridge_ok(&poly, &left, hi, i, j, to2)
+                    {
+                        best = Some((d, hi, i, j));
+                    }
+                }
+            }
+        }
+        // No bridge is visible. Splicing a crossing one would emit a face
+        // that covers its own hole, so the repair refuses instead.
+        let (_, hi, i, j) = best?;
+        let h = left.remove(hi);
+        let mut spliced: Vec<u32> = poly[..=i].to_vec();
+        for k in 0..h.len() {
+            spliced.push(h[(j + k) % h.len()]);
+        }
+        spliced.push(h[j]);
+        spliced.extend_from_slice(&poly[i..]);
+        poly = spliced;
+    }
+    if poly.len() < 3 {
+        return None;
+    }
+    ear_clip(&poly, to2)
+}
+
+/// True when the segment from `poly[i]` to `holes[hi][j]` crosses no boundary
+/// edge and runs through the material.
+fn bridge_ok(
+    poly: &[u32],
+    holes: &[Vec<u32>],
+    hi: usize,
+    i: usize,
+    j: usize,
+    to2: &dyn Fn(u32) -> [f64; 2],
+) -> bool {
+    let a = to2(poly[i]);
+    let b = to2(holes[hi][j]);
+    if a == b {
+        return false;
+    }
+    for k in 0..poly.len() {
+        if segs_cross(a, b, to2(poly[k]), to2(poly[(k + 1) % poly.len()])) {
+            return false;
+        }
+    }
+    for h in holes {
+        for k in 0..h.len() {
+            if segs_cross(a, b, to2(h[k]), to2(h[(k + 1) % h.len()])) {
+                return false;
+            }
+        }
+    }
+    let mid = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let op: Vec<[f64; 2]> = poly.iter().map(|&v| to2(v)).collect();
+    if !inside2(&op, mid) {
+        return false;
+    }
+    for h in holes {
+        let hp: Vec<[f64; 2]> = h.iter().map(|&v| to2(v)).collect();
+        if inside2(&hp, mid) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Ear-clip a simple polygon, wound counter-clockwise in the 2D basis.
+fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>> {
+    let mut idx: Vec<usize> = (0..poly.len()).collect();
+    let pts: Vec<[f64; 2]> = poly.iter().map(|&v| to2(v)).collect();
+    let mut out: Vec<[u32; 3]> = Vec::new();
+    while idx.len() > 3 {
+        let n = idx.len();
+        let mut cut: Option<usize> = None;
+        for k in 0..n {
+            let (ia, ib, ic) = (idx[(k + n - 1) % n], idx[k], idx[(k + 1) % n]);
+            let (a, b, c) = (pts[ia], pts[ib], pts[ic]);
+            if seg2(a, b, c) <= 0.0 {
+                continue; // reflex or straight, never an ear
+            }
+            let clear = idx.iter().all(|&m| {
+                if m == ia || m == ib || m == ic {
+                    return true;
+                }
+                let p = pts[m];
+                if p == a || p == b || p == c {
+                    return true;
+                }
+                !(seg2(a, b, p) > 0.0 && seg2(b, c, p) > 0.0 && seg2(c, a, p) > 0.0)
+            });
+            if clear {
+                cut = Some(k);
+                break;
+            }
+        }
+        // No ear at all — the ring is not a simple polygon in this plane, and
+        // any fill from here would be a guess.
+        let k = cut?;
+        let (ia, ib, ic) = (idx[(k + n - 1) % n], idx[k], idx[(k + 1) % n]);
+        out.push([poly[ia], poly[ib], poly[ic]]);
+        idx.remove(k);
+    }
+    out.push([poly[idx[0]], poly[idx[1]], poly[idx[2]]]);
+    // Only a REPEATED index is dropped — a bridge puts one vertex into the
+    // merged polygon twice, and a triangle that uses both copies is not a
+    // triangle. A zero-area triangle over three distinct vertices STAYS: it
+    // carries no area and no volume, and the directed edges it holds are what
+    // keep the face closed.
+    out.retain(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]);
+    Some(out)
 }
 
 /// The corner point of every (region, boundary vertex), at width `w`.
@@ -1063,6 +1455,56 @@ mod tests {
         // one's limit. Measured on a 2-cube unioned with a 0.2-thick slab at
         // width 0.3 — every offset comes back 0.1.
         assert!(approx_has(&c, [0.086, 0.026, 0.004]));
+    }
+
+    #[test]
+    fn a_bevel_across_a_hole_does_not_cross_its_own_face() {
+        // `mounted_bracket::column` — the library bolt `hw.bolt(0.1, 0.05)`.
+        // The union's bottom face is an ANNULUS: the hex head's underside with
+        // the shank's rim as a hole. The bevel moves the outer boundary IN and
+        // the hole boundary OUT, so the kernel's own annulus triangulation —
+        // which carries an ear across three outer corners — no longer tiles the
+        // offset face, and the ear crosses the hole's chamfer strip. The
+        // operand gate then refuses the whole part.
+        let head = bm_cone(0.1, 0.1, 0.06, 6);
+        let mut shank = bm_cone(0.045, 0.045, 0.05, 48);
+        for p in &mut shank.pos {
+            p[2] -= 0.055;
+        }
+        let u = crate::csg::boolean(&head, &shank, "union")
+            .unwrap()
+            .expect("the bolt union");
+        assert!(crate::csg::operand_passes_gate(&u), "the union itself is sound");
+        let b = bevel(&u, 0.004, 1, None).unwrap();
+        assert!(
+            crate::csg::operand_passes_gate(&b),
+            "the beveled bolt must still pass the kernel's own input gate"
+        );
+        assert!(is_watertight(&b));
+        // The repair re-triangulates ONE planar region. A planar polygon's
+        // divergence volume is `d/3` times its signed area, and a signed area
+        // is a functional of the boundary alone, so the repaired part denotes
+        // the same solid to the last bit. This is the number the ε mesh gate
+        // reads, and it does not move.
+        assert_eq!(b.signed_volume(), 0.0018644339138769415);
+    }
+
+    #[test]
+    fn an_offset_that_inverts_an_annulus_keeps_its_own_triangulation() {
+        // `maintenance_gantry::upper__arm__boom` — three boxes unioned, then
+        // `round(0.03)`. The end box's face carries the boom's cross-section as
+        // a HOLE, and the wall between the two boundaries is 0.03 wide against
+        // a 0.02 offset, so the offset drives the hole THROUGH the outer
+        // boundary. No polygon bounds that face, so the repair above must not
+        // fire: the reference's own output is within the ε gate of the
+        // substituted mesh, and rebuilding from a boundary that does not bound
+        // leaves a hole in the solid.
+        let a = bm_box([0.0, -0.09, -0.07], [2.55, 0.09, 0.07]);
+        let b = bm_box([0.1, -0.13, -0.02], [1.55, 0.13, 0.12]);
+        let c = bm_box([2.35, -0.12, -0.1], [2.72, 0.12, 0.16]);
+        let u = crate::csg::fold_union(&[a, b, c]).unwrap().expect("the boom");
+        let r = bevel(&u, 0.03, 4, None).unwrap();
+        assert!(is_watertight(&r), "the boom stays closed through the round");
     }
 
     #[test]

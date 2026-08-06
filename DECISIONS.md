@@ -2066,3 +2066,57 @@ bit-equal to its pinned delta — tolerance-free in both arms, and a delta
 entry whose point still matches the frozen bits fails as stale. Neither
 file regenerates. Sabotage-verified: a 1-ULP corruption of one delta exits
 non-zero at the named point.
+
+## A `sweep` that folds through itself is REFUSED, not healed (2026-08-06)
+
+A swept tube whose profile is wider than the rail's turn radius folds
+through itself: the inner wall sweeps past the centreline, and the single
+lofted skin self-intersects. Until now the Blender reference HEALED that
+skin — `realize.py::_heal_sweep` detected the overlap and rebuilt the part
+with a VOXEL REMESH at `min(bbox dimension) / 14`. Both sides now REFUSE it
+instead, at the sweep, with the profile and the rail's tightest turn radius
+in the message.
+
+The heal was not a denotation. Its voxel size came from the object's own
+bounding box, so the SHAPE — not merely its tessellation — depended on a
+realizer grid. `buoy_cleats` measures the cost exactly: six cleats identical
+up to a rigid rotation about the float's axis baked to Euler characteristics
+8, 11, 11, 5, 10, 11, and NONE of the six was closed. One program, one
+`shape`, six different topologies, decided by where the voxel lattice fell.
+A form the author cannot predict from the program is worse than a refusal
+the author can act on.
+
+The predicate is exact and shared. `csg.rs::self_crosses` (published from
+the kernel's own operand gate) and `realize.py::_tri_crosses` are the same
+proper-crossing test: a strict sign change of an edge's endpoints against
+the other triangle's plane, with a strictly interior hit. A tangent touch is
+not a crossing, so a tube that merely grazes itself still builds. There is
+no tolerance in the decision. The turn radius in the message is ADVISORY —
+a discrete circumradius over the sampled rail, printed so the author can see
+the margin, never consulted by the refusal.
+
+**The test runs on the WALL faces, before the end caps join them.** That is
+not a convenience; the caps make the predicate wrong. A cap lies in the plane
+of its own boundary ring only up to rounding, so an exact predicate reads
+that rounding as a strict sign change and reports a crossing that is not
+there. `guard_rail::beam` measures it: wall-against-wall clean, wall-against-
+end-cap "crossing", and the Blender reference disagreed only because it
+stores the same coordinates in f32 and the rounding vanishes. The wall is
+where a fold is real, and it is where the two backends agree.
+
+Three exemptions:
+
+- a sweep with NO end caps — an OPEN ribbon — bounds no volume and cannot
+  fold through itself in this sense;
+- the end caps themselves, for the reason above;
+- an `Edges` rail — an edge TRACE — is decoration, not an operand. At a
+  closed rim's 90° corner the thin tube overlaps by a hair. That path
+  already skipped the heal, and it skips the refusal for the same reason.
+
+This ends a port divergence that had no honest exit: the reference's answer
+was a voxel approximation the Rust kernel could not reproduce to the ε
+gate's 1e-4 relative volume, and the raw skin the port emitted instead was
+refused by the kernel as a boolean operand (the 6 `buoy_cleats` SKIPs). The
+swept VOLUME remains the defensible alternative denotation, and it stays
+open: it needs an exact union of the per-segment slabs, which needs a robust
+convex hull neither backend has today (DEFERRED).

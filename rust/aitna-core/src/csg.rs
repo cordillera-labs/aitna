@@ -93,6 +93,59 @@ fn weld(m: &Mesh) -> Mesh {
     out
 }
 
+/// Quantize the positions and KEEP the mesh's own index sharing — the operand
+/// as the author's own topology states it. Triangles that collapse under the
+/// quantization drop out, exactly as in [`weld`].
+///
+/// This is the form [`gated`] tries FIRST. See that function for why the port
+/// cannot merge by position unconditionally.
+fn quantized(m: &Mesh) -> Mesh {
+    let mut out = Mesh::new();
+    for p in &m.pos {
+        out.vert(quantize(*p));
+    }
+    for t in &m.tris {
+        let (a, b, c) = (
+            out.pos[t[0] as usize],
+            out.pos[t[1] as usize],
+            out.pos[t[2] as usize],
+        );
+        if a != b && b != c && c != a {
+            out.tris.push(*t);
+        }
+    }
+    out
+}
+
+/// The operand the kernel gets: [`quantized`] when the mesh's OWN topology
+/// already clears the gate, otherwise [`weld`]ed.
+///
+/// A position merge is a REPAIR, not a normalization. It is right for a
+/// `_join` CONCATENATION, whose parts carry no shared indices at all — there
+/// the kernel would see a boundary edge where the surface has none. It is
+/// WRONG for a mesh that is already index-shared and closed, because two
+/// distinct vertices may legitimately sit at ONE position: a PINCH, where two
+/// sheets of the surface touch at a point but the surface does not join
+/// there. Merging the pinch fuses four faces onto one directed edge and turns
+/// a closed surface into a non-manifold one.
+///
+/// Measured on `tower_crane::yellow_super` (2026-08-06): the 4-strut
+/// `braces_one` fold-union returns a 28-vertex, 52-triangle mesh with ZERO
+/// boundary and ZERO doubled directed edges, in which vertices 19 and 20 hold
+/// the same f64 position — the apex where two rotated struts touch. The weld
+/// merged them and produced four doubled directed edges. The two positions
+/// are bit-identical in f64, so neither a part-local quantization frame nor a
+/// magnitude-aware ε can separate them; only keeping the mesh's own indices
+/// can. The earlier "f32 quantization at magnitude" reading of this defect
+/// was wrong — see `RESEARCH.md`.
+fn gated(m: &Mesh) -> Mesh {
+    let q = quantized(m);
+    if closed_and_oriented(&q).is_ok() {
+        return q;
+    }
+    weld(m)
+}
+
 /// Why an operand cannot go to the kernel — the message the CLI reports and
 /// `mesh_equiv` groups the SKIP under.
 fn closed_and_oriented(m: &Mesh) -> Result<(), String> {
@@ -277,6 +330,14 @@ fn cross3(a: Vec3, b: Vec3) -> Vec3 {
     ]
 }
 
+/// Does `m` cross itself? The exact proper-crossing predicate of
+/// [`self_intersects`], published for the realizer's sweep refusal — a swept
+/// skin that folds through itself is refused at the SWEEP, with the same
+/// predicate the kernel would later apply to it as an operand.
+pub(crate) fn self_crosses(m: &Mesh) -> bool {
+    self_intersects(m)
+}
+
 /// True when `m` clears the kernel's own input gate — quantized, welded,
 /// closed, consistently wound, non-degenerate, and self-crossing-free — the
 /// same test [`to_kernel`] applies before importing an operand.
@@ -286,7 +347,7 @@ fn cross3(a: Vec3, b: Vec3) -> Vec3 {
 /// fall back to a fold-union of its constituents (coordinator ruling A,
 /// 2026-08-05).
 pub(crate) fn operand_passes_gate(m: &Mesh) -> bool {
-    check_operand(&weld(m), "").is_ok()
+    check_operand(&gated(m), "").is_ok()
 }
 
 /// The full input gate, on the WELDED mesh: closed, consistently wound,
@@ -317,7 +378,7 @@ fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
 /// downcast the crate performs anyway is the port's own [`quantize`] and there
 /// is no second, invisible rounding.
 fn to_kernel(m: &Mesh, which: &str) -> Result<Manifold, String> {
-    let w = weld(m);
+    let w = gated(m);
     check_operand(&w, which)?;
     let mesh = MeshGL {
         num_prop: 3,
@@ -903,6 +964,34 @@ mod tests {
         let solid = bm_box([0.0, 0.0, 0.0], [2.0, 2.0, 2.0]);
         let e = boolean(&open, &solid, "diff").unwrap_err();
         assert!(e.contains("not a closed oriented surface"), "{e}");
+    }
+
+    #[test]
+    fn a_pinch_survives_the_gate_and_a_concatenation_still_welds() {
+        // The `tower_crane::yellow_super` class. Two boxes that touch along ONE
+        // edge: each box is closed in its OWN indices, so the concatenation is
+        // closed too, but four vertex PAIRS share a position. `weld` merges the
+        // pairs and doubles two directed edges; `gated` keeps the mesh's own
+        // indices, so the pinch stays a pinch and the operand goes through.
+        let mut pinch = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        pinch.extend(&bm_box([1.0, 1.0, 0.0], [2.0, 2.0, 1.0]));
+        assert!(closed_and_oriented(&weld(&pinch)).is_err(), "the weld pinches");
+        assert!(closed_and_oriented(&gated(&pinch)).is_ok(), "the gate does not");
+
+        // A mesh that is NOT index-shared where it must be still welds: drop the
+        // second box's own copy of the shared corner and the concatenation has a
+        // real boundary edge only the position merge can close.
+        let mut soup = Mesh::new();
+        let src = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        for t in &src.tris {
+            let base = soup.pos.len() as u32;
+            for &v in t {
+                soup.vert(src.pos[v as usize]); // every triangle its own 3 verts
+            }
+            soup.tris.push([base, base + 1, base + 2]);
+        }
+        assert!(closed_and_oriented(&soup).is_err(), "a soup has only boundary");
+        assert!(closed_and_oriented(&gated(&soup)).is_ok(), "the weld closes it");
     }
 
     #[test]

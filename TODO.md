@@ -1435,14 +1435,61 @@ wasm GLB (every part ships one neutral PBR material today), and the
 Root-caused 2026-08-05 (each verified with an independent Python
 re-implementation of the kernel's crossing-triangle gate):
 
-- `buoy_cleats::cleats__*__hardware` (6): the swept `cleat_horn` tube
-  GENUINELY self-crosses — 87 triangle-crossing pairs on the raw sweep
-  (tight catmull bend, tube radius 0.007). The sweep itself needs either
-  a self-intersection-free framing or a loud refusal at build time.
-- `mounted_bracket::column`: `hw.bolt`'s `bevel(0.004)` self-intersects
-  at the head/shank seam — a constructive-bevel artifact; the corner
-  clamp does not see the neighbouring rim.
-- `tower_crane::yellow_super`: f32 quantization at magnitude (RESEARCH,
-  "A regularized fold-union can pass in isolation and fail translated").
-  Candidate exits: quantize in a part-local frame (kernel contract point
-  1 owns this), or a pre-weld at a magnitude-aware epsilon.
+- `buoy_cleats::cleats__*__hardware` (6): FIXED 2026-08-06 by the loud
+  refusal. The swept `cleat_horn` tube genuinely self-crossed — 86
+  triangle-crossing pairs on the raw sweep, tube radius 0.007 against a
+  minimum radius of curvature of 0.0022, so the tube was 3.2x fatter than
+  the bend it followed. A framing cannot fix that: the fold is set by the
+  ratio of profile width to turn radius, and a frame only rolls the section
+  about the tangent. Both backends now refuse a self-crossing sweep on the
+  kernel's exact proper-crossing predicate (`DECISIONS.md`), the Blender
+  reference's voxel "heal" is gone (`RESEARCH.md`, "A voxel heal hides a
+  resolution-dependent DENOTATION"), and the asset is re-authored to a 0.005
+  tube on a wider arc. Reviewer action: re-bake the `buoy_cleats` metric
+  golden and re-pin the mesh ratchet — the OLD golden is a voxel artifact
+  (not closed, Euler 5/8/10/11 across six identical cleats).
+- `mounted_bracket::column`: FIXED 2026-08-06 in `bevel.rs`. The cause is
+  NOT the corner clamp — the reference does not clamp this bolt at all
+  (the golden AABB is `y = ±0.098`, the full `w = 0.004`), and a clamp
+  that avoids the overlap moves that AABB seven times the gate's own
+  tolerance. The cause is the face SUBSTITUTION over a HOLE: the bolt's
+  underside is a hexagon with the shank's rim as a hole, the outer
+  boundary moves in while the hole moves out, and the kernel's annulus
+  ear then covers part of the enlarged hole. `bevel.rs` now checks each
+  multi-loop region for an interior edge that crosses its own offset
+  boundary and re-triangulates that region where one does. The volume is
+  unchanged bit-for-bit — see RESEARCH, "A bevel's face substitution
+  breaks over a HOLE, and a signed area cannot see it". Reviewer action:
+  re-pin the mesh ratchet (`--update-baseline`), SKIP falls by one.
+- `tower_crane::yellow_super`: FIXED 2026-08-06. The 2026-08-05 reading
+  ("f32 quantization at magnitude") was wrong: the operand weld merged
+  two BIT-IDENTICAL f64 positions at a PINCH and made a doubled directed
+  edge out of a closed surface. `csg::gated` now sends the quantized
+  mesh with its OWN indices when that already clears the closed-surface
+  gate, and welds only as a fallback. See RESEARCH, "A position weld
+  destroys a PINCH".
+
+  The part now realizes, so the mesh gate moves SKIP 8 → 7. It moves
+  FAIL 0 → 1 in the same step, against a GOLDEN THAT IS WRONG BY
+  CONSTRUCTION — the same coincident-face-contact collapse already
+  pinned for `tower_crane::base_static`. `apex_frame` touches the mast
+  top on an exactly coincident face at z = 12, and Blender's EXACT
+  union dropped its whole enclosed volume. Measured 2026-08-06:
+
+  * the port's `yellow_solid` WITHOUT `apex_frame` is 1.96367229; the
+    golden's whole-part volume is 1.96367114 — 1.1e-6 apart, inside the
+    1e-4 gate;
+  * `apex_frame` alone is 0.263316, and the port's whole part is
+    2.226988 = 1.963672 + 0.263316;
+  * the golden's `aabb max.z` is 15.6065817, the tip of the apex
+    STRUTS. The apex cube's top at 15.72 is absent from the golden and
+    present in the port.
+
+  Two REVIEWER actions, both deliberate and both left undone here:
+  pin the five `yellow_super` metrics in `KNOWN_DIVERGENCES` with the
+  `base_static` wording (5th instance of the class), then re-bake or
+  re-pin and record the SKIP 8 → 7 win with `--update-baseline`. The
+  `closed` metric is one of the five: the part's own indexed surface
+  has ZERO boundary edges, but 7 vertex pairs share a position (a
+  pinch), so `mesh_equiv`'s position weld reads 34 doubled directed
+  edges and reports `closed: False`.

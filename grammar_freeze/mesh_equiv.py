@@ -544,6 +544,25 @@ _FRACTURE_WAVE = {
 }
 KNOWN_DIVERGENCES.update(_FRACTURE_WAVE)
 
+# --------------------------------------------------------------------------
+# The pinch-gate wave (2026-08-06): `csg::gated()` stopped welding a pinch
+# away, so `yellow_super` grades for the first time — and its golden is
+# wrong by construction. A re-bake does not help: Blender reproduces the
+# collapse every time.
+_PINCH_W1 = ("golden wrong by construction: Blender's EXACT union collapsed "
+             "the exactly-coincident apex_frame face contact at z = 12 — the "
+             "coincident-face-contact class, 5th instance (see base_static in "
+             "this same asset). Evidence: port volume MINUS apex_frame = "
+             "1.96367229 vs golden whole-part 1.96367114 (1.1e-6 apart, inside "
+             "the gate); apex_frame alone = 0.263316 and the port's whole part "
+             "= 1.963672 + 0.263316; golden aabb max.z = 15.6065817 is the "
+             "apex STRUT tip — the apex cube's top at 15.72 is absent from "
+             "the golden and present in the port")
+for _m in ("volume", "aabb", "closed", "euler", "probe_dist"):
+    KNOWN_DIVERGENCES[
+        ('aitna/eval/programs/tower_crane.aitna', 'yellow_super', _m)
+    ] = _PINCH_W1
+
 # The integer topology metrics. Exact by nature — and therefore the ones a
 # nondeterministic REFERENCE breaks first.
 TOPOLOGY = ("components", "closed", "euler", "genus")

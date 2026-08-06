@@ -274,6 +274,8 @@ loft a b : dimension by SORT: both Surface regions → Solid{Field} (capped); bo
 sweep p along r : r Path{Framed} (rail needs Framed); result profile-keyed —
                   p Surface | Path{Closed} → Solid{Field}        (tube)
                   p Path (open)            → Surface{OneSided,Edges}  (ruled ribbon)
+                  a TUBE whose skin folds through itself is REFUSED at realize
+                  (the self-crossing side-condition below this block)
 fill     : Path{Closed,Planar} → Surface{Planar,OneSided,Edges}
          | Surface{Closed}     → Solid{Field,Faces,Edges}
 
@@ -283,6 +285,25 @@ faces  : Solid{Faces}        → Group(Surface{OneSided,Edges})   (+Planar per f
 edges  : Solid{Edges}|Surface{Edges} → Group(Path{Framed})
 section: Solid → Surface{Planar,OneSided}
 ```
+
+**`sweep` self-crossing is a build-time side-condition.** A swept tube whose
+profile is wider than the rail's turn radius folds through itself: the inner wall
+sweeps past the centreline and the lofted skin self-intersects. Such a skin is not
+a `Solid` — it bounds no well-defined volume, and the CSG kernel refuses it as an
+operand. The realizer therefore REFUSES the sweep itself, at the construct that
+caused it, and names the profile and the rail's tightest turn radius. The decision
+uses the kernel's exact proper-crossing predicate (a strict sign change of an
+edge's endpoints against the other triangle's plane, with a strictly interior hit),
+so a tube that only touches itself still builds and no tolerance enters. The test
+runs on the tube's WALL faces, before the end caps join them: a cap is coplanar
+with its own boundary ring only up to rounding, and an exact predicate reads that
+rounding as a crossing. The refusal does not apply to an OPEN ribbon — it bounds no
+volume — nor to an `Edges` rail, where the sweep is a decorative edge TRACE rather
+than an operand. Like
+non-coplanar CSG above, coordinates decide this, so it is build-time by design and
+not a static refinement. Rationale and the measured cost of the earlier voxel
+"heal" it replaces: `DECISIONS.md`, "A `sweep` that folds through itself is
+REFUSED, not healed".
 
 Semantic selectors (§10) — name a feature by meaning, parameter-robust (the
 checker types/sorts them; whether the named feature exists is the backend's job,

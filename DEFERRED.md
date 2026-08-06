@@ -733,3 +733,31 @@ silently) — a channel-sort design should settle both in one motion.
 **Trigger:** the texture-block design work starts (heightmap marks land, or
 the procedural-texture closure block is drafted), or a second real request for
 component-wise vector math.
+
+## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
+
+Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that
+folds through itself is REFUSED, not healed").
+
+A tube whose profile is wider than its bend has a defensible denotation the
+refusal does not give it: the VOLUME the profile sweeps. It is continuous in
+the parameters — the shape keeps changing smoothly as the bend tightens past
+the profile — where the refusal is a cliff. It is also the shape the removed
+voxel remesh was approximating.
+
+The exact construction is a union of the per-segment slabs: fold the existing
+kernel over the closed solid between each pair of consecutive section rings.
+That does NOT work today. At the bend that provokes the fold, the rail turns
+about 52° per sampled step on `buoy_cleats`, so ring `i` and ring `i+1` cross
+each other and the SLAB is itself an illegal operand. The slab must therefore
+be the CONVEX HULL of the two rings, and neither backend has a robust hull
+the kernel can consume (`Geo::Hull` in the Blender reference is Blender's own,
+and it is not ported). Blender's boolean would have to fold the identical
+slabs for the reference to agree, so the two sides move together or not at all.
+
+Cost if it lands: every self-crossing sweep changes shape, so every metric
+golden that covers one re-bakes, and the refusal becomes dead code.
+
+**Trigger:** a robust convex hull enters `aitna-core` (the `Geo::Hull` port is
+the natural carrier), or an authored asset genuinely wants a tube fatter than
+its bend and the refusal blocks it.

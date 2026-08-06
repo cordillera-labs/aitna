@@ -2372,6 +2372,60 @@ The mesh then carries a doubled sheet: it is not edge-manifold, and the doubled
 triangle adds its own `∫z dA` to the divergence volume. The symptom is a bevel
 whose volume is right on a cube and wrong on anything selective.
 
+## A bevel's face substitution breaks over a HOLE, and a signed area cannot see it
+
+Root-caused 2026-08-06, on the last non-Fracture leaf defect of the mesh gate
+(`mounted_bracket::column`, TODO).
+
+`bevel.rs` re-emits each region's OWN triangles with the corner points
+substituted for the boundary vertices. That is sound while the region has ONE
+boundary loop. With a hole it is not: the outer boundary moves IN by the width
+and the hole boundary moves OUT by it, so a triangle that spanned the gap
+between the two can end up over the enlarged hole.
+
+MEASURED — `hw.bolt(0.1, 0.05)`, the hex head unioned with the shank. The
+union's underside is a hexagon of circumradius 0.1 with the shank's 48-gon rim
+at radius 0.045 as a hole. The kernel triangulates that annulus with an EAR
+across three consecutive hexagon corners, and the ear's chord passes 0.05 from
+the axis — it clears the rim by 0.005. At `bevel(0.004)` the hexagon corners
+move to radius 0.09538 and the chord to 0.04769, while the rim moves out to
+0.049. The ear now covers a 1.9e-5 segment of the hole, its chord crosses the
+hole's own chamfer strip, and the kernel's input gate refuses the operand:
+`boolean operand b self-intersects`.
+
+Do NOT reach for the clamp. The reference does not clamp here: the committed
+golden's `column` AABB is `y = ±0.098`, which is `0.1 − w·sin30°` at the FULL
+`w = 0.004`. A clamp that avoids the overlap needs `w ≤ 0.00317` and moves that
+AABB by 4.2e-4 — seven times the gate's own `1e-4 · diag` tolerance. The clamp
+would turn a SKIP into a FAIL.
+
+**A signed area cannot detect this.** The first attempt compared the substituted
+triangles' area against the area their offset boundary encloses. The two agree
+to the last bit, always: a signed area is a functional of the boundary alone,
+because every interior edge appears twice with opposite direction and cancels.
+Moving the vertices of a FIXED triangulation therefore never changes the sum,
+and the overlap above balances an equal gap exactly. The test that works is a
+CROSSING test — a triangle edge that properly crosses a boundary edge.
+
+The same identity is what makes the repair free. A planar face contributes
+`d/3` times its signed area to the divergence volume, so re-triangulating one
+region from its offset boundary loops keeps the volume bit-for-bit. Measured on
+the bolt probe: `0.0018327160791598808` before, `...805` after — one part in
+6e15, pure summation order, with the same 228 vertices and 452 triangles.
+
+**Repair only where a face still exists.** The offset can also drive one loop
+straight THROUGH another, and then there is no polygon to rebuild.
+`maintenance_gantry::upper__arm__boom` is the corpus case: three boxes unioned,
+`round(0.03)`, and the end box's face carries the boom's cross-section as a
+hole with a 0.03-wide wall between the two boundaries. At the 0.02 offset each
+boundary moves 0.02 towards the other, so the hole ends up 0.01 OUTSIDE the
+outer boundary and the annulus is inside out. That part PASSES the ε gate on
+the stale triangulation — the reference does the same thing — and a first cut
+of this repair rebuilt it from the inverted boundary, which cost it 6 triangles
+and left the solid open (`components 1 → 2`, `closed → false`). So the repair
+first asks whether the offset loops still bound: no two boundary edges may
+cross. A stale triangulation is a defect; a hole in the solid is worse.
+
 ## A `bridge` band's direction is fixed by ORIENTATION, not by distance
 
 `realize.py::_bridge` deletes the nearest usable flat face of each solid and
@@ -2508,19 +2562,120 @@ from binaryen ≥ 116 and otherwise skips with a printed note. The
 unoptimized module is correct and inside the Q-f budget (775,920 B
 brotli of 1 MB); a current binaryen buys back roughly 15%.
 
-## A regularized fold-union can pass in isolation and fail translated — f32 quantization at magnitude
+## A position weld destroys a PINCH — do not merge coincident vertices in an already-closed mesh
 
-The kernel contract quantizes vertex positions to f32 at the boundary.
-Absolute f32 precision falls as coordinates grow, so two near-touching
-vertices that stay distinct near the origin can round to COINCIDENT
-values at a larger offset — and a mesh that welds clean at z ≈ 0 grows a
-doubled directed edge at z ≈ 12. Measured on `tower_crane::yellow_super`
-(2026-08-05): each 4-strut `braces_one` weld regularizes clean standalone;
-two adjacent copies stacked at the asset's real z-offsets fail the
-kernel's closed-surface gate. The raw f64 mesh is provably closed at
-every level — the defect appears in quantization, not in the geometry.
+`tower_crane::yellow_super` refused its own fold-union operand with "a
+directed edge is used twice". The 2026-08-05 reading called this "f32
+quantization at magnitude". **That reading was wrong.** The 2026-08-06
+measurement replaces it.
+
+The kernel boundary used to merge every operand by QUANTIZED POSITION
+(`csg::weld`) before it applied the closed-surface gate. The merge is
+correct for a `_join` CONCATENATION, whose parts carry no shared vertex
+indices — without it the kernel sees a boundary edge where the surface
+has none. It is WRONG for a mesh that is already index-shared and
+closed, because two distinct vertices can legitimately hold ONE
+position: a PINCH, where two sheets of the surface touch at a point and
+the surface does NOT join there. The merge fuses four faces onto one
+directed edge, and a closed surface becomes non-manifold.
+
+Measured on the 4-strut `braces_one` fold-union: the mesh the kernel
+returns has 28 vertices and 52 triangles, ZERO boundary edges and ZERO
+doubled directed edges. Vertices 19 and 20 hold the SAME f64 position —
+the apex where two rotated struts touch. The weld merged them and made
+four doubled directed edges. The two positions are BIT-IDENTICAL in
+f64, so no quantization frame and no ε can separate them.
+
+The magnitude story does not survive its own experiment either. The
+same `braces_one` operand refuses at z = 0.001 and z = 1, and passes at
+z = 0, 0.5, 2.75, 12 and 100. Failure does not grow with magnitude; it
+tracks whether the kernel happens to emit a pinch for that translation.
+
+The exit (`csg::gated`): try the QUANTIZED mesh with its own indices
+first, and weld only when the mesh's own topology does not already
+clear `closed_and_oriented`. The Blender reference never hit this — it
+welds too (`_clean_coincident`'s `remove_doubles` at 1e-6) but it runs
+no input gate, so a pinched operand goes to the solver unremarked.
 
 Related root-causing gotcha: `fold_union` reuses the "operand a"/
 "operand b" labels at every fold step, so the same refusal text can
 originate anywhere in the tree. Bisect with isolated fixtures; do not
 trust the label.
+
+## A voxel "heal" hides a resolution-dependent DENOTATION — six identical parts, six topologies
+
+`realize.py::_heal_sweep` used to rebuild a self-intersecting swept tube
+with a voxel remesh sized at `min(bbox dimension) / 14`. It read as a
+tessellation repair. It was not: the voxel lattice decided the SHAPE.
+
+The measurement that settles it is `buoy_cleats` (2026-08-06). Its six
+cleats are one `shape` instanced six times, identical up to a rigid
+rotation about the float's axis. The committed metric goldens recorded
+Euler characteristics 8, 11, 11, 5, 10 and 11 for them, `closed = False`
+on all six, and 13 588 to 13 712 triangles each. The pose of a part
+changed its topology, because the pose moved the geometry against a fixed
+lattice. No consumer could rely on the genus, and no port could reproduce
+the volume to the ε gate's 1e-4.
+
+Two lessons that generalize past this one function.
+
+First, ANY realizer step whose parameter is read off the geometry's own
+bounding box is a denotation, not a sampler. A sampler refines toward one
+limit shape as its count rises; `_heal_sweep` had no limit — change the
+part's pose and the answer moved. The test to apply: does this step's
+output converge as its resolution rises, and is it invariant under a rigid
+motion? A voxel grid fails the second one.
+
+Second, the defect was invisible from the gate that was supposed to see
+it. The mesh differential PASSED all six parts for as long as the goldens
+were baked from the same heal — a golden baked from a wrong answer grades
+the wrong answer green. What exposed it was the PORT: the Rust realizer had
+no voxel remesh, emitted the raw self-crossing skin, and the kernel refused
+it as a boolean operand. The 6 SKIPs were the symptom of a REFERENCE defect,
+not of a missing port feature. When a port stalls on one construct, check
+whether the reference's answer is defensible before porting it.
+
+The exit is `DECISIONS.md`, "A `sweep` that folds through itself is
+REFUSED, not healed": both sides now refuse, on the kernel's exact
+proper-crossing predicate.
+
+## The mesh gate cannot tell "unported" from "correctly refused"
+
+`mesh_equiv.py` maps every Rust-side part error to SKIP — the verdict that
+means "the port has no code for this yet". A part the Rust realizer
+DELIBERATELY refuses therefore reads as an unported construct, and the
+ratchet counts a new, correct refusal as a wrong-way move. It bit the sweep
+refusal above: the six `buoy_cleats` parts were SKIP both before the fix
+(no heal ported) and would be SKIP after it (refused on purpose), with
+nothing in the count to distinguish them. Read the `--verbose` SKIP
+breakdown, never the count alone, when a change adds a refusal.
+
+## An EXACT predicate on APPROXIMATELY coplanar inputs is not exact — the sweep cap case
+
+The sweep refusal (`DECISIONS.md`) decides on a proper-crossing test with no
+tolerance in it. That does not make its ANSWER tolerance-free, because the
+inputs carry rounding the predicate cannot see past.
+
+A sweep's end cap lies in the plane of its own boundary ring. The ring is
+built as `origin + u·x + v·y` with `u`, `v` transported perpendicular to the
+tangent, so the ring is planar to about 1e-17, not exactly. The crossing test
+asks whether an edge's two endpoints sit on strictly opposite sides of the
+other triangle's plane. A wall edge that ENDS on the ring gives one signed
+distance of about ±1e-17 — and a strict sign change on a rounding artifact is
+still a strict sign change. `guard_rail::beam` (2026-08-06) reported exactly
+that: wall against wall clean, wall against end cap "crossing".
+
+The Blender reference did not report it, and the reason is worth keeping. The
+reference's mesh goes through Blender's f32 vertex storage, where the same
+coordinates round flat and the sign change disappears. So the two backends
+disagreed on a predicate both implement identically, purely because one of
+them quantizes first. An f32 round is not a fix — it is the same tolerance,
+chosen by a storage format instead of by the author of the test.
+
+The fix is to keep the degenerate pair out of the question: test the WALL
+faces only, before the caps join them. A fold that matters shows up
+wall-against-wall (`buoy_cleats`: 86 such pairs), so nothing real is lost.
+
+The general rule: before trusting an exact geometric predicate, ask which of
+its inputs are coplanar, collinear or coincident BY CONSTRUCTION. Exact
+arithmetic decides those cases on the last bit of a construction error.

@@ -3,7 +3,9 @@
 
 cleat = shape {
   let cleat_base: Solid = box((-0.07, -0.0225, 0.0), (0.07, 0.0225, 0.015))
-  let cleat_horn: Solid = sweep(disc(0.007)) along (catmull([(0.05, 0, 0.015), (0.062, 0, 0.028), (0.05, 0, 0.038), (0.03, 0, 0.033)]))
+  # The horn's tube must fit inside the bend it follows, or the sweep folds through
+  # itself and is refused: a 7 mm tube on this arc turned inside a 3.2 mm radius.
+  let cleat_horn: Solid = sweep(disc(0.005)) along (catmull([(0.05, 0, 0.015), (0.064, 0, 0.030), (0.05, 0, 0.047), (0.026, 0, 0.041)]))
   let cleat_horns: Solid = weld(mirror(axis:x) of { cleat_horn })
 
   part hardware = cleat_base ∪ cleat_horns

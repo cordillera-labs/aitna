@@ -868,13 +868,76 @@ fn boundary_loops(m: &Mesh) -> Vec<Vec<usize>> {
     out
 }
 
+/// The tightest DISCRETE turn radius of a rail polyline — the smallest
+/// circumradius `abc / 4A` of three consecutive points
+/// (`realize.py::_min_turn_radius`). Advisory only: [`check_sweep`] decides on
+/// the exact crossing predicate, and this number only goes in the message.
+fn min_turn_radius(pts: &[Vec3]) -> Option<f64> {
+    let mut best = f64::INFINITY;
+    for w in pts.windows(3) {
+        let (a, b, c) = (w[0], w[1], w[2]);
+        let (ab, bc, ca) = (norm(sub(b, a)), norm(sub(c, b)), norm(sub(a, c)));
+        let area2 = norm(cross(sub(b, a), sub(c, a)));
+        if area2 > 1e-12 {
+            best = best.min(ab * bc * ca / (2.0 * area2));
+        }
+    }
+    best.is_finite().then_some(best)
+}
+
+/// REFUSE a swept tube whose WALL folds through itself, and say why
+/// (`realize.py::_check_walls`).
+///
+/// When the rail's turn radius drops below the profile's, the inner wall sweeps
+/// past the centreline and the lofted skin self-intersects. Such a skin is not
+/// a Solid: it bounds no well-defined volume, and the kernel refuses it as a
+/// boolean operand. The refusal lands HERE, at the sweep that caused it, rather
+/// than at the union that later consumed it.
+///
+/// `m` carries the WALL faces ONLY, and the caller applies the test only to a
+/// sweep that has END CAPS — a closed section, so a Solid. Both restrictions are
+/// load-bearing:
+///
+/// * an OPEN ribbon bounds no volume, so it cannot fold through itself in the
+///   sense this refusal means;
+/// * a cap lies in the plane its own boundary ring lies in, up to rounding. An
+///   exact predicate on approximately-coplanar inputs reads that rounding as a
+///   strict sign change, so a cap tested against the wall it caps reports a
+///   crossing that is not there. Measured on `guard_rail::beam`: wall-vs-wall
+///   clean, wall-vs-end-cap "crossing", and the reference disagreed only
+///   because Blender stores the same coordinates in f32 and the rounding
+///   vanishes. The WALL is where a fold is real and where the two backends
+///   agree.
+fn check_walls(m: &Mesh, rail: &[Vec3]) -> Result<(), String> {
+    if !crate::csg::self_crosses(m) {
+        return Ok(());
+    }
+    let hint = match min_turn_radius(rail) {
+        Some(r) => format!(
+            " The sampled rail's tightest turn radius is {r:.6}; the profile must fit \
+             inside it."
+        ),
+        None => String::new(),
+    };
+    Err(format!(
+        "a `sweep` whose profile is wider than the rail's turn radius folds through \
+         itself — the swept skin self-intersects, so it is not a Solid and no boolean \
+         can consume it.{hint} Widen the bend or narrow the profile."
+    ))
+}
+
 /// Sweep a profile along a rail polyline (`realize.py::_bm_sweep`).
 ///
-/// The `_heal_sweep` voxel remesh the reference runs on a SELF-INTERSECTING
-/// swept tube is deliberately absent: it is a voxel-grid algorithm, which is
-/// bucket 4 of the port plan. A sweep that folds through itself therefore
-/// realizes as the raw lofted skin here, and the ε differential reports it.
-fn bm_sweep(prof: Option<&Geo>, rail: &[Vec3]) -> Result<Mesh, String> {
+/// A sweep whose WALL folds through itself is refused by [`check_walls`], on
+/// the same exact crossing predicate the kernel applies to a boolean operand.
+/// The reference used to voxel-remesh such a skin into an outer hull; that heal
+/// is gone from both sides (`DECISIONS.md`, "A `sweep` that folds through itself
+/// is REFUSED, not healed").
+///
+/// `check` is false for an `Edges` rail — an edge TRACE is decoration, not an
+/// operand, and a thin tube round a closed rim's 90° corner overlaps by a hair
+/// on purpose. The reference exempts the same path.
+fn bm_sweep(prof: Option<&Geo>, rail: &[Vec3], check: bool) -> Result<Mesh, String> {
     if rail.len() < 2 {
         return Ok(bm_box([-0.025, -0.025, 0.0], [0.025, 0.025, 0.01]));
     }
@@ -907,6 +970,11 @@ fn bm_sweep(prof: Option<&Geo>, rail: &[Vec3]) -> Result<Mesh, String> {
                 m.face(&[a[p], a[q], b[q], b[p]]);
             }
         }
+    }
+    // The refusal is decided HERE, on the wall faces alone and before the caps
+    // join them — see [`check_walls`] for why the caps must stay out of it.
+    if check && !caps.is_empty() {
+        check_walls(&m, &pts)?;
     }
     if !rail_closed {
         for cap in &caps {
@@ -1607,7 +1675,7 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     if pts.len() < 2 {
                         continue;
                     }
-                    let piece = bm_sweep(profile.as_deref(), &pts)?;
+                    let piece = bm_sweep(profile.as_deref(), &pts, false)?;
                     acc.extend(&piece);
                 }
                 return Ok(if acc.tris.is_empty() { None } else { Some(acc) });
@@ -1622,7 +1690,7 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 }
                 None => Vec::new(),
             };
-            let mut m = bm_sweep(profile.as_deref(), &rail_pts)?;
+            let mut m = bm_sweep(profile.as_deref(), &rail_pts, true)?;
             m.transform(mat);
             Ok(Some(m))
         }
@@ -2106,6 +2174,70 @@ mod tests {
                 params: serde_json::json!({ "r": r }),
             })),
         }
+    }
+
+    /// A rail arc of radius `rho`, sampled `n+1` times over a quarter turn in
+    /// the XY plane — the tightest thing a sweep can follow.
+    fn arc_rail(rho: f64, n: usize) -> Vec<Vec3> {
+        (0..=n)
+            .map(|i| {
+                let a = core::f64::consts::FRAC_PI_2 * (i as f64) / (n as f64);
+                [rho * libm::cos(a), rho * libm::sin(a), 0.0]
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_sweep_wider_than_its_bend_is_refused_not_healed() {
+        // A 7 mm tube cannot follow a 2 mm bend: the inner wall sweeps past the
+        // centreline, the lofted skin crosses itself, and the result is not a
+        // Solid. The realizer refuses it AT THE SWEEP.
+        let prof = disc_at(0.007, 0.0);
+        let err = bm_sweep(Some(&prof), &arc_rail(0.002, 16), true).unwrap_err();
+        assert!(err.contains("folds through itself"), "{err}");
+        assert!(err.contains("turn radius"), "{err}");
+
+        // The SAME profile on a bend it fits inside is untouched — the refusal
+        // is a predicate on the wall, not a blanket ban on curved sweeps.
+        assert!(bm_sweep(Some(&prof), &arc_rail(0.05, 16), true).is_ok());
+
+        // An `Edges` rail takes the same tight bend and is EXEMPT by construction.
+        assert!(bm_sweep(Some(&prof), &arc_rail(0.002, 16), false).is_ok());
+    }
+
+    #[test]
+    fn an_open_ribbon_sweep_is_never_refused() {
+        // An open profile sweeps a one-sided ribbon. It bounds no volume, so it
+        // cannot fold through itself in the sense the refusal means, however
+        // tight the bend.
+        let prof = Geo::Path {
+            pts: serde_json::json!([[-0.007, 0.0, 0.0], [0.007, 0.0, 0.0]]),
+            pieces: Vec::new(),
+        };
+        let rail = arc_rail(0.002, 16);
+        let m = bm_sweep(Some(&prof), &rail, true).unwrap();
+        assert!(!boundary_loops(&m).is_empty(), "the ribbon must be open");
+    }
+
+    #[test]
+    fn a_concave_capped_section_is_not_a_false_positive() {
+        // `guard_rail::beam`: a W-beam profile on a bent polyline. The WALL is
+        // clean; each end CAP is coplanar with its own boundary ring only up to
+        // rounding, so testing the caps too reported a crossing that is not
+        // there — and the reference disagreed, because Blender's f32 storage
+        // rounds the same coordinates flat. The refusal must not fire here.
+        let pts = serde_json::json!([
+            [-0.12, -0.04, 0.0], [-0.08, -0.04, 0.0], [-0.04, 0.0, 0.0], [0.0, -0.02, 0.0],
+            [0.04, 0.0, 0.0], [0.08, -0.04, 0.0], [0.12, -0.04, 0.0], [0.12, 0.04, 0.0],
+            [0.08, 0.04, 0.0], [0.04, 0.02, 0.0], [0.0, 0.04, 0.0], [-0.04, 0.02, 0.0],
+            [-0.08, 0.04, 0.0], [-0.12, 0.04, 0.0]]);
+        let prof = Geo::Prim {
+            kind: "polygon".into(),
+            params: serde_json::json!({ "pts": pts }),
+        };
+        let rail: Vec<Vec3> = vec![
+            [0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 1.2], [5.0, 0.0, 1.2]];
+        assert!(bm_sweep(Some(&prof), &rail, true).is_ok());
     }
 
     #[test]

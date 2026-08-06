@@ -234,6 +234,9 @@ sweep     sweep(disc(0.05)) along railPath     disc/quad/…(Surface)→Solid tu
             SHELL; open Path profile (segment/polyline)→ruled ribbon. Rail is always a Path. An OPEN profile
             → an open ruled SURFACE (ribbon): a `segment(a, b)` or an open `polyline`/`catmull` swept along a bent rail
             (e.g. `sweep(segment((-0.5,0,0), (0.5,0,0))) along (catmull([…]))`) → a curved fin/shroud you can then `offset`.
+            THE TUBE MUST FIT THE BEND: a closed profile wider than the rail's turn radius folds the tube through
+            itself, and the realizer REFUSES it (the message prints the rail's tightest turn radius). Widen the bend
+            or narrow the profile — a `catmull` through tight control points turns much harder than it looks.
 fill      fill(∂ shell)                        Closed→ the thing it bounds (∂⁻¹)
 offset    gear2d |> offset(-0.02)              Solid→Solid (Minkowski) / Surface→Surface (NOT field-gated):
             flat region grows its outline in-plane; a curved sheet (ribbon) shifts along its normals (parallel surface)
