@@ -60,10 +60,15 @@ pub struct Slot {
     /// travelling emissive trace. glTF core has no material animation, so the
     /// writer bakes the snapshot — see [`crate::texbake::bake_flow`].
     pub flow: Option<(f64, f64, f64)>,
-    /// Set when this slot is a flush-decal COMPOSITE. `pbr` then holds the HOST
-    /// material's fields, and this holds what the decal paints inside its
-    /// footprint.
-    pub decal: Option<Decal>,
+    /// Non-empty when this slot is a flush-decal COMPOSITE, one entry per
+    /// layer, in APPLICATION order (bottom first). `pbr` then holds the HOST
+    /// material's fields, and each entry holds what that layer's decal paints
+    /// inside its own footprint. A face can carry several decals stacked one
+    /// over another — the reference's node tree stacks them (`build_decal_
+    /// material` copies whatever the face ALREADY carries), so this port keeps
+    /// every layer instead of only the newest one (TECH_DEBT.md, "A STACKED
+    /// flush decal keeps only the top layer's raster").
+    pub decal: Vec<Decal>,
 }
 
 /// One part's resolved materials, or the reason this port declines to answer.
@@ -353,7 +358,7 @@ impl Table {
                 f64_at(mdef, "emission_strength", 1.0),
             )
         });
-        self.mats.push(Slot { name, pbr, uv_mode, tex, flow, decal: None });
+        self.mats.push(Slot { name, pbr, uv_mode, tex, flow, decal: Vec::new() });
         let i = self.mats.len() - 1;
         self.cache.insert(key, i);
         i
@@ -366,6 +371,12 @@ impl Table {
     /// never caches across decal instances — `_DECAL_MAT_CACHE`'s key holds the
     /// footprint's own UV layer name, which is fresh per decal — so this mints
     /// a new slot every time, and the `.NNN` counter runs.
+    ///
+    /// `host` may ITSELF already be a decal composite (a second decal landing
+    /// on faces a first decal already painted). Cloning `self.mats[host]`
+    /// carries that composite's own `decal` stack forward, so pushing `dec`
+    /// onto it accumulates every layer in application order — the fix for
+    /// "A STACKED flush decal keeps only the top layer's raster" (TECH_DEBT.md).
     fn decal_of(&mut self, host: usize, mdef: &Value, dec: &Decal) -> usize {
         let base = mdef
             .get("name")
@@ -375,7 +386,7 @@ impl Table {
         let name = self.names.claim(base);
         let mut slot = self.mats[host].clone();
         slot.name = name;
-        slot.decal = Some(dec.clone());
+        slot.decal.push(dec.clone());
         self.mats.push(slot);
         self.mats.len() - 1
     }
@@ -576,6 +587,20 @@ fn norm3(a: [f64; 3]) -> f64 {
 }
 
 impl Decal {
+    /// The `(origin, tangent-u, tangent-v)` of this decal's REPRESENTATIVE
+    /// mark, in MODEL units — the frame a stacked composite bake projects a
+    /// texel through (`texbake::bake_decal_stack`). A distributed decal's many
+    /// marks are translates of the same local frame (`footprint_uv` reads every
+    /// mark by nearest-centre in that shared frame), so the FIRST mark stands
+    /// for the whole decal here; the raster itself never depends on which mark
+    /// a given mesh corner nearest-matched.
+    pub fn frame(&self) -> ([f64; 3], [f64; 3], [f64; 3]) {
+        match self.marks.first() {
+            Some(m) => (m.o, m.tu, m.tv),
+            None => ([0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]),
+        }
+    }
+
     fn read(d: &Value, mdef: &Value) -> Option<Decal> {
         let marks: Vec<Mark> = d
             .get("marks")?
@@ -601,25 +626,31 @@ impl Decal {
         })
     }
 
-    /// The footprint UV, per triangle CORNER of the whole mesh, normalized so
-    /// the baked raster spans `[0, 1]²`.
+    /// The footprint UV, per triangle CORNER of the whole mesh — RAW, in MODEL
+    /// UNITS, not yet normalized to `[0, 1]`.
     ///
     /// This is `render.py::_bake_mark_uv`: every corner stores its offset to the
-    /// NEAREST mark's centre, in that mark's tangent frame, in MODEL units. One
-    /// UV set and one raster then serve every mark of a distributed decal, and
-    /// the nearest-centre midline is the seam where two would overlap. A face
-    /// whose normal points away from its mark is banished off-chart, so the
-    /// clamped sampler shows it the host material.
+    /// NEAREST mark's centre, in that mark's tangent frame. Normalization used
+    /// to happen HERE, sized to this one Decal's own footprint — but a STACKED
+    /// decal's surviving slot carries every layer's frame (`Slot::decal`), and
+    /// those frames sit at DIFFERENT centres on the same face (`gallery/
+    /// decal_placard`: `band`, `hot`, `ring`, `plate` each mark their own spot).
+    /// Normalizing to one layer's margin here would crop every OTHER layer's
+    /// corner out of `[0, 1]` before the composite bake ever sees it. So this
+    /// returns the raw offset, and the WRITER normalizes once, after every
+    /// layer's frame is known — see `texbake::decal_stack_frame` and its call
+    /// site in `aitna-wasm::realize::gltf_material`'s TEXCOORD_0 pass.
+    ///
+    /// `OFF` (`crate::texbake::DECAL_UV_OFF`) marks a corner banished off-chart:
+    /// a face whose normal points away from its mark, or (below) past a
+    /// cylinder wall's back seam. It is far outside any reasonable model
+    /// extent, so it survives raw-offset arithmetic and still clamps to the
+    /// sampler's edge after normalization.
     fn footprint_uv(&self, m: &Mesh, idxs: &[usize]) -> Vec<[f64; 2]> {
-        const OFF: [f64; 2] = [1.0e4, 1.0e4];
+        use crate::texbake::DECAL_UV_OFF as OFF;
         let mut uv = vec![OFF; m.tris.len() * 3];
-        let (du, dv) = (2.0 * self.hw * DECAL_MARGIN, 2.0 * self.hh * DECAL_MARGIN);
         let put = |uv: &mut Vec<[f64; 2]>, at: usize, c: [f64; 2]| {
-            uv[at] = if c == OFF {
-                OFF
-            } else {
-                [c[0] / du + 0.5, c[1] / dv + 0.5]
-            };
+            uv[at] = c;
         };
         match self.axis {
             // ---- cylinder wall: developed coordinates around the axis.
@@ -1134,7 +1165,7 @@ pub fn apply_finishes(
             uv_mode: "box",
             tex: Vec::new(),
             flow: None,
-            decal: None,
+            decal: Vec::new(),
         });
         i
     };

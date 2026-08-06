@@ -492,37 +492,53 @@ fn gltf_material(
         Some(bank.add(img.png(), "image/png", clamp, bin, views))
     };
 
-    // A flush DECAL composites: the decal's colour inside the footprint, the
-    // HOST's outside it. The slot's own PBR record IS the host's, so the host
-    // colour comes straight off it.
-    let base_tex = match &slot.decal {
-        Some(d) => {
-            let host = pbr
-                .get("base_color")
-                .and_then(serde_json::Value::as_array)
-                .map(|a| {
-                    let f = |k: usize| a.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.8);
-                    [f(0), f(1), f(2)]
-                })
-                .unwrap_or([0.8, 0.8, 0.8]);
-            let pat = d
-                .tex
-                .as_ref()
-                .and_then(|t| texbake::spec_from_def(t, false));
-            let img = texbake::bake_decal(
-                d.kind == "disc",
-                d.hw,
-                d.hh,
-                aitna_core::finish::DECAL_MARGIN,
-                d.color,
-                pat.as_ref(),
-                host,
-                texbake::PX,
-            );
-            // A decal must NOT tile: the footprint is one place on the host.
-            Some(bank.add(img.png(), "image/png", true, bin, views))
-        }
-        None => raster("base_color", true, bank, bin, views),
+    // A flush DECAL composites: each layer's colour inside its own footprint,
+    // over whatever the layer below it left, down to the HOST outside every
+    // footprint. The slot's own PBR record IS the host's, so the host colour
+    // comes straight off it. `slot.decal` holds every stacked layer in
+    // application order (bottom first) — see `finish::Slot::decal`.
+    let base_tex = if slot.decal.is_empty() {
+        raster("base_color", true, bank, bin, views)
+    } else {
+        let host = pbr
+            .get("base_color")
+            .and_then(serde_json::Value::as_array)
+            .map(|a| {
+                let f = |k: usize| a.get(k).and_then(serde_json::Value::as_f64).unwrap_or(0.8);
+                [f(0), f(1), f(2)]
+            })
+            .unwrap_or([0.8, 0.8, 0.8]);
+        let specs: Vec<Option<texbake::TexSpec>> = slot
+            .decal
+            .iter()
+            .map(|d| d.tex.as_ref().and_then(|t| texbake::spec_from_def(t, false)))
+            .collect();
+        let layers: Vec<texbake::DecalLayer> = slot
+            .decal
+            .iter()
+            .zip(specs.iter())
+            .map(|(d, spec)| {
+                let (o, tu, tv) = d.frame();
+                texbake::DecalLayer {
+                    is_disc: d.kind == "disc",
+                    hw: d.hw,
+                    hh: d.hh,
+                    o,
+                    tu,
+                    tv,
+                    color: d.color,
+                    pattern: spec.as_ref(),
+                }
+            })
+            .collect();
+        let img = texbake::bake_decal_stack(
+            &layers,
+            host,
+            aitna_core::finish::DECAL_MARGIN,
+            texbake::PX,
+        );
+        // A decal must NOT tile: the footprint is one place on the host.
+        Some(bank.add(img.png(), "image/png", true, bin, views))
     };
     let base_color = match texture_of("base_color") {
         // The raster IS the colour, so the factor must not tint it. A textured
@@ -531,7 +547,7 @@ fn gltf_material(
         // pattern.
         Some(_) if base_tex.is_some() => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
         // an untextured decal: the raster still carries the colour.
-        None if slot.decal.is_some() => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
+        None if !slot.decal.is_empty() => serde_json::json!([1.0, 1.0, 1.0, 1.0]),
         Some(t) => t
             .get("colors")
             .and_then(|c| c.get(0))
@@ -783,7 +799,7 @@ fn build_glb(
         let textured = pm.is_some_and(|pm| {
             pm.slots
                 .iter()
-                .any(|s| !s.tex.is_empty() || s.flow.is_some() || s.decal.is_some())
+                .any(|s| !s.tex.is_empty() || s.flow.is_some() || !s.decal.is_empty())
         });
         // The TRIANGLES each slot owns, in slot order. An EMPTY slot registers
         // nothing: a stacked decal repaints the faces the one under it claimed,
@@ -888,22 +904,54 @@ fn build_glb(
         // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
         // bake succeeded, the box unwrap everywhere else.
         let uv_acc = if textured {
-            let boxuv = aitna_core::texbake::box_uv(&mesh.pos, &mesh.tris);
+            use aitna_core::texbake;
+            let boxuv = texbake::box_uv(&mesh.pos, &mesh.tris);
             let chart = pm.map(|pm| &pm.uv).filter(|u| !u.is_empty());
             let uv_off = bin.len();
             for (si, tris) in by_slot.iter().enumerate() {
                 // A decal slot reads its own FOOTPRINT coordinates; a charted
                 // slot reads the chart bake; everything else takes the box
-                // unwrap.
+                // unwrap. `finish::Decal::footprint_uv` writes RAW (unnormalized)
+                // offsets — a STACKED decal's layers sit at different centres on
+                // the same face, so normalizing to `[0, 1]` has to wait until
+                // every layer's frame is known (`texbake::decal_stack_frame`,
+                // shared with the composite bake in `gltf_material` above, so a
+                // texel and the vertex sampling it always agree on where it is).
+                let decals = pm.map(|pm| &pm.slots[si].decal).filter(|d| !d.is_empty());
+                let layers: Vec<texbake::DecalLayer> = decals
+                    .map(|ds| {
+                        ds.iter()
+                            .map(|d| {
+                                let (o, tu, tv) = d.frame();
+                                texbake::DecalLayer {
+                                    is_disc: d.kind == "disc",
+                                    hw: d.hw,
+                                    hh: d.hh,
+                                    o,
+                                    tu,
+                                    tv,
+                                    color: d.color,
+                                    pattern: None,
+                                }
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                let frame = (!layers.is_empty())
+                    .then(|| texbake::decal_stack_frame(&layers, aitna_core::finish::DECAL_MARGIN));
                 let dec = pm.and_then(|pm| pm.slot_uv.get(&si));
                 let charted = dec.is_none()
                     && chart.is_some()
                     && pm.is_some_and(|pm| pm.slots[si].uv_mode == "chart");
                 for &t in tris {
                     for k in 0..3 {
-                        let uv = match (dec, charted, chart) {
-                            (Some(d), _, _) => d[3 * t + k],
-                            (None, true, Some(c)) => c[3 * t + k],
+                        let uv = match (dec, &frame, charted, chart) {
+                            (Some(d), Some(fr), _, _) => texbake::normalize_decal_uv(
+                                d[3 * t + k],
+                                layers.last().expect("frame implies a non-empty layer stack"),
+                                fr,
+                            ),
+                            (None, _, true, Some(c)) => c[3 * t + k],
                             _ => boxuv[3 * t + k],
                         };
                         // glTF's V axis points DOWN the image, and both bakes

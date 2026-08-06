@@ -384,32 +384,132 @@ pub fn bake(spec: &TexSpec, px: u32, color: bool) -> Image {
     Image { w: px, h: px, rgb }
 }
 
-/// The flush-decal COMPOSITE raster.
+/// The mask `_fp_side` carves for one decal layer's footprint, at a point
+/// `(u, v)` already expressed in THAT layer's own tangent-frame model units:
+/// 1 at the footprint's centre, 0 past its edge, `_decal_mask_socket`'s 1 %
+/// feather in between so a hard edge does not alias at bake resolution.
+fn decal_mask(is_disc: bool, hw: f64, hh: f64, u: f64, v: f64) -> f64 {
+    let feather = (0.01 * hw.min(hh)).max(1e-4);
+    if is_disc {
+        let d = (u * u + v * v).sqrt();
+        1.0 - smoothstep(hw - feather, hw + feather, d)
+    } else {
+        (1.0 - smoothstep(hw - feather, hw + feather, u.abs()))
+            * (1.0 - smoothstep(hh - feather, hh + feather, v.abs()))
+    }
+}
+
+/// One layer of a (possibly STACKED) flush decal, in its own mark's tangent
+/// frame — `o`, `tu`, `tv` place that frame in the part's MODEL space
+/// (`aitna_core::finish::Decal::frame`), which is what lets
+/// [`bake_decal_stack`] map one layer's texel into another's.
+#[derive(Clone, Copy)]
+pub struct DecalLayer<'a> {
+    pub is_disc: bool,
+    pub hw: f64,
+    pub hh: f64,
+    pub o: [f64; 3],
+    pub tu: [f64; 3],
+    pub tv: [f64; 3],
+    pub color: [f64; 3],
+    pub pattern: Option<&'a TexSpec>,
+}
+
+/// The sentinel `finish::Decal::footprint_uv` writes for a corner banished
+/// off-chart (a face whose normal points away from its mark). Far outside any
+/// reasonable model extent, so it survives the raw-offset → normalized-`[0,1]`
+/// remap `decal_stack_frame`/[`normalize_decal_uv`] apply and still clamps to
+/// the sampler's edge afterward.
+pub const DECAL_UV_OFF: [f64; 2] = [1.0e4, 1.0e4];
+
+/// The frame a STACKED decal's composite raster shares with the UV that
+/// samples it: an origin and tangent basis (the FIRST layer's — every layer on
+/// one face shares the same `tu`/`tv`, only `o` differs between marks), and the
+/// `(u, v)` bounds that fit EVERY layer's own footprint margin.
 ///
-/// `render.py::build_decal_material` mixes the decal's BSDF over the host's with
-/// the footprint mask as the factor. glTF has no shader graph, so the mix
-/// happens here, at bake time, in the footprint's own coordinates: the image
-/// spans `2 · DECAL_MARGIN` footprint half-widths, the mask carves the same
-/// disc or quad `_fp_side` carves, and everything outside it is the HOST
-/// colour. A CLAMP_TO_EDGE sampler then shows the host everywhere the decal
-/// does not reach, which is what "zero-geometry decal" means.
+/// A single decal normalizes to its OWN margin and that is enough. A stacked
+/// one cannot: `gallery/decal_placard` marks `band`, `hot`, `ring`, `plate` at
+/// DIFFERENT centres on the SAME face, so a frame sized to only one of them
+/// crops every other layer's corners out of `[0, 1]` before the bake ever sees
+/// them (TECH_DEBT.md, "A STACKED flush decal keeps only the top layer's
+/// raster"). This is the shared reference both `bake_decal_stack` (the image)
+/// and the UV writer (`aitna-wasm::realize::gltf_material`'s TEXCOORD_0 pass)
+/// read, so a texel and the vertex that samples it always agree on where it is.
+pub fn decal_stack_frame(layers: &[DecalLayer], margin: f64) -> DecalFrame {
+    let r = layers.first().expect("decal_stack_frame: empty layer stack");
+    let (o, tu, tv) = (r.o, r.tu, r.tv);
+    let (mut min_u, mut max_u) = (f64::INFINITY, f64::NEG_INFINITY);
+    let (mut min_v, mut max_v) = (f64::INFINITY, f64::NEG_INFINITY);
+    for l in layers {
+        let d = [l.o[0] - o[0], l.o[1] - o[1], l.o[2] - o[2]];
+        let cu = d[0] * tu[0] + d[1] * tu[1] + d[2] * tu[2];
+        let cv = d[0] * tv[0] + d[1] * tv[1] + d[2] * tv[2];
+        let (eu, ev) = (l.hw * margin, l.hh * margin);
+        min_u = min_u.min(cu - eu);
+        max_u = max_u.max(cu + eu);
+        min_v = min_v.min(cv - ev);
+        max_v = max_v.max(cv + ev);
+    }
+    DecalFrame { o, tu, tv, min_u, max_u, min_v, max_v }
+}
+
+/// See [`decal_stack_frame`].
+pub struct DecalFrame {
+    pub o: [f64; 3],
+    pub tu: [f64; 3],
+    pub tv: [f64; 3],
+    pub min_u: f64,
+    pub max_u: f64,
+    pub min_v: f64,
+    pub max_v: f64,
+}
+
+/// A vertex's RAW footprint offset (`finish::Decal::footprint_uv`, in the
+/// LAST layer that touched it own tangent-frame model units) → the `[0, 1]`
+/// TEXCOORD_0 that samples `decal_stack_frame`'s image. `last` is that same
+/// last layer, so this can shift `raw` into the SHARED frame `decal_stack_
+/// frame` used (every layer's `tu`/`tv` coincide, so the shift is additive —
+/// see `decal_stack_frame`'s own doc). `DECAL_UV_OFF` passes through
+/// unchanged: it is already far outside `[0, 1]` and must stay that way.
+pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) -> [f64; 2] {
+    if raw[0] >= 1.0e3 {
+        return DECAL_UV_OFF;
+    }
+    let d = [last.o[0] - frame.o[0], last.o[1] - frame.o[1], last.o[2] - frame.o[2]];
+    let shift_u = d[0] * frame.tu[0] + d[1] * frame.tu[1] + d[2] * frame.tu[2];
+    let shift_v = d[0] * frame.tv[0] + d[1] * frame.tv[1] + d[2] * frame.tv[2];
+    let u = raw[0] + shift_u;
+    let v = raw[1] + shift_v;
+    [
+        (u - frame.min_u) / (frame.max_u - frame.min_u).max(1e-9),
+        (v - frame.min_v) / (frame.max_v - frame.min_v).max(1e-9),
+    ]
+}
+
+/// The flush-decal COMPOSITE raster, N layers deep.
+///
+/// `render.py::build_decal_material` mixes each decal's BSDF over whatever the
+/// face ALREADY carries, so a SECOND decal landing on a first decal's faces
+/// composites onto that first composite, and the reference's node tree
+/// genuinely stacks (TECH_DEBT.md, "A STACKED flush decal keeps only the top
+/// layer's raster" — this function is the fix). glTF has no shader graph, so
+/// the stack bakes to ONE raster, framed by [`decal_stack_frame`] so every
+/// layer's own footprint fits inside it: a CLAMP_TO_EDGE sampler shows `host`
+/// everywhere no layer reaches.
+///
+/// For each texel, `p` is the MODEL point the shared frame's `(u, v)` names
+/// (`o + u·tu + v·tv`). Every layer bottom-to-top then re-projects that SAME
+/// model point into ITS OWN frame — `((p − o)·tu, (p − o)·tv)` — so a lower
+/// layer's mask and pattern are evaluated at the geometrically correct spot
+/// even when its footprint sits at a different centre or a different size
+/// than another layer's. Compositing walks bottom to top, exactly mirroring
+/// the reference's Mix-Shader chain: each layer's colour replaces whatever is
+/// under it, inside its own mask, and the layer below shows through outside it.
 ///
 /// `margin` is the caller's, so the mask lands on the same fraction of the
 /// image the UV bake normalized by.
-#[allow(clippy::too_many_arguments)]
-pub fn bake_decal(
-    is_disc: bool,
-    hw: f64,
-    hh: f64,
-    margin: f64,
-    decal: [f64; 3],
-    pattern: Option<&TexSpec>,
-    host: [f64; 3],
-    px: u32,
-) -> Image {
-    // `_decal_mask_socket`'s feather: 1 % of the smaller half-width, so a hard
-    // edge does not alias at bake resolution.
-    let feather = (0.01 * hw.min(hh)).max(1e-4);
+pub fn bake_decal_stack(layers: &[DecalLayer], host: [f64; 3], margin: f64, px: u32) -> Image {
+    let frame = decal_stack_frame(layers, margin);
     let n = (SS * SS) as f64;
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     for j in 0..px {
@@ -419,26 +519,38 @@ pub fn bake_decal(
                 for si in 0..SS {
                     let fx = (i as f64 + (si as f64 + 0.5) / SS as f64) / px as f64;
                     let fy = (j as f64 + (sj as f64 + 0.5) / SS as f64) / px as f64;
-                    // back to the footprint's MODEL units, the space the UV
-                    // bake measures in.
-                    let u = (fx - 0.5) * 2.0 * hw * margin;
-                    let v = (0.5 - fy) * 2.0 * hh * margin;
-                    let mask = if is_disc {
-                        let d = (u * u + v * v).sqrt();
-                        1.0 - smoothstep(hw - feather, hw + feather, d)
-                    } else {
-                        (1.0 - smoothstep(hw - feather, hw + feather, u.abs()))
-                            * (1.0 - smoothstep(hh - feather, hh + feather, v.abs()))
-                    };
-                    // The decal's own texture reads the SAME footprint
-                    // coordinates the reference's `uv_mode="decal"` reads, in
-                    // model units, so its scale means repeats per metre there.
-                    let c = match pattern {
-                        Some(p) => sample(p, u, v),
-                        None => decal,
-                    };
+                    // back to the SHARED frame's model units, the space the UV
+                    // bake normalizes into, then to the model point itself.
+                    let u = frame.min_u + fx * (frame.max_u - frame.min_u);
+                    let v = frame.max_v - fy * (frame.max_v - frame.min_v);
+                    let p = [
+                        frame.o[0] + u * frame.tu[0] + v * frame.tv[0],
+                        frame.o[1] + u * frame.tu[1] + v * frame.tv[1],
+                        frame.o[2] + u * frame.tu[2] + v * frame.tv[2],
+                    ];
+                    let mut c = host;
+                    for layer in layers {
+                        let d = [p[0] - layer.o[0], p[1] - layer.o[1], p[2] - layer.o[2]];
+                        let lu = d[0] * layer.tu[0] + d[1] * layer.tu[1] + d[2] * layer.tu[2];
+                        let lv = d[0] * layer.tv[0] + d[1] * layer.tv[1] + d[2] * layer.tv[2];
+                        let mask = decal_mask(layer.is_disc, layer.hw, layer.hh, lu, lv);
+                        if mask <= 0.0 {
+                            continue;
+                        }
+                        // The decal's own texture reads the SAME footprint
+                        // coordinates the reference's `uv_mode="decal"` reads,
+                        // in model units, so its scale means repeats per metre
+                        // there.
+                        let lc = match layer.pattern {
+                            Some(spec) => sample(spec, lu, lv),
+                            None => layer.color,
+                        };
+                        for k in 0..3 {
+                            c[k] += (lc[k] - c[k]) * mask;
+                        }
+                    }
                     for k in 0..3 {
-                        acc[k] += host[k] + (c[k] - host[k]) * mask;
+                        acc[k] += c[k];
                     }
                 }
             }
@@ -788,5 +900,124 @@ mod tests {
         let at = |u: f64| img.rgb[3 * ((u * 64.0) as usize)] as u32;
         assert!(at(0.25) > at(0.75), "the pulse sits at flow, not opposite it");
         assert!(at(0.75) > 0, "the ambient wire never goes fully dark");
+    }
+
+    fn px_at(img: &Image, fx: f64, fy: f64) -> [u8; 3] {
+        let i = ((fx * img.w as f64) as u32).min(img.w - 1);
+        let j = ((fy * img.h as f64) as u32).min(img.h - 1);
+        let at = ((j * img.w + i) * 3) as usize;
+        [img.rgb[at], img.rgb[at + 1], img.rgb[at + 2]]
+    }
+
+    /// `fx` such that `bake_decal_stack`'s pixel there reads model coordinate
+    /// `u` along the shared frame's own `tu` — the inverse of the mapping
+    /// `bake_decal_stack` itself applies, so a test can name a MODEL-SPACE
+    /// point (a radius, an offset) instead of a magic pixel fraction.
+    fn fx_of_u(frame: &DecalFrame, u: f64) -> f64 {
+        (u - frame.min_u) / (frame.max_u - frame.min_u)
+    }
+    fn fy_of_v(frame: &DecalFrame, v: f64) -> f64 {
+        (frame.max_v - v) / (frame.max_v - frame.min_v)
+    }
+
+    /// `gallery/decal_placard`'s ring: a big HAZARD disc, then a smaller STEEL
+    /// disc painted back over its centre, both marks at the SAME anchor (the
+    /// author places `ring_o` and `ring_i` at the same `@ (22%, 42%)`, so both
+    /// decals' tangent frames coincide — `o`/`tu`/`tv` are identical below,
+    /// same as `finish::Decal::frame` reads off two marks at one anchor).
+    /// TECH_DEBT.md, "A STACKED flush decal keeps only the top layer's
+    /// raster": before this fix, the STEEL layer's own raster used the flat
+    /// HOST colour (the board's own steel) wherever its own smaller mask did
+    /// not reach — so the composite showed steel-over-host, not
+    /// steel-over-hazard. `bake_decal_stack` must show the HAZARD layer
+    /// wherever the inner (steel) layer's mask has fallen to 0 but the outer
+    /// (hazard) layer's has not.
+    #[test]
+    fn a_stacked_decal_shows_the_layer_below_it_not_the_host() {
+        let o = [0.0, 0.0, 0.0];
+        let tu = [1.0, 0.0, 0.0];
+        let tv = [0.0, 1.0, 0.0];
+        let hazard = [0.95, 0.72, 0.06];
+        let steel = [0.3, 0.33, 0.38];
+        let host = steel; // decal_placard's board is ALSO steel — the case
+                          // that made the pre-fix bug invisible at the centre
+                          // and visible only in the annulus.
+        let outer = DecalLayer {
+            is_disc: true, hw: 0.2, hh: 0.2, o, tu, tv, color: hazard, pattern: None,
+        };
+        let inner = DecalLayer {
+            is_disc: true, hw: 0.11, hh: 0.11, o, tu, tv, color: steel, pattern: None,
+        };
+        let margin = 1.25;
+        let layers = [outer, inner];
+        let frame = decal_stack_frame(&layers, margin);
+        let stacked = bake_decal_stack(&layers, host, margin, 128);
+
+        // Centre: inside BOTH discs — the TOP (inner, steel) layer wins.
+        let (fx0, fy0) = (fx_of_u(&frame, 0.0), fy_of_v(&frame, 0.0));
+        assert_eq!(
+            px_at(&stacked, fx0, fy0),
+            [srgb(steel[0]), srgb(steel[1]), srgb(steel[2])],
+            "centre shows the top layer"
+        );
+        // The ANNULUS, a radius between the two discs (0.15, strictly between
+        // inner's 0.11 and outer's 0.2) — this is the region the bug painted
+        // wrong. It must show HAZARD, the layer below, not `host`.
+        let (fxa, fya) = (fx_of_u(&frame, 0.15), fy_of_v(&frame, 0.0));
+        assert_eq!(
+            px_at(&stacked, fxa, fya),
+            [srgb(hazard[0]), srgb(hazard[1]), srgb(hazard[2])],
+            "the annulus shows the layer below the top one, not the host"
+        );
+
+        // The single-layer bake (no stacking — what the pre-fix code always
+        // did) is the regression this proves: with ONLY the top layer, the
+        // annulus point falls back to `host`, which is what the bug report
+        // describes ("shows over the steel host, not the hazard disc").
+        let solo_frame = decal_stack_frame(&[inner], margin);
+        let unstacked = bake_decal_stack(&[inner], host, margin, 128);
+        let (fxu, fyu) = (fx_of_u(&solo_frame, 0.15), fy_of_v(&solo_frame, 0.0));
+        assert_eq!(
+            px_at(&unstacked, fxu, fyu),
+            [srgb(host[0]), srgb(host[1]), srgb(host[2])],
+            "unstacked, the same point falls back to the host, proving the layers differ"
+        );
+    }
+
+    /// `gallery/decal_placard` really stacks FIVE marks at FOUR distinct
+    /// anchors (`band`, `hot`, `ring`, `plate`) on ONE shared face — a decal
+    /// target resolves at FACE granularity (decals are zero-geometry, so
+    /// there is no finer mesh selection to make), so every layer ends up on
+    /// the SAME surviving composite slot. Framing the image to only the LAST
+    /// layer's own small margin — what a naive per-layer loop would do — would
+    /// crop every OTHER anchor's disc out of `[0, 1]` before the bake ever
+    /// sees it. `decal_stack_frame` must span the UNION of every layer's own
+    /// footprint, so a layer far from the last one still bakes at its own,
+    /// undistorted, correct location.
+    #[test]
+    fn a_multi_anchor_stack_frames_every_layer_not_just_the_last() {
+        let tu = [1.0, 0.0, 0.0];
+        let tv = [0.0, 1.0, 0.0];
+        let red = [0.86, 0.14, 0.1];
+        let dark = [0.14, 0.15, 0.18];
+        let host = [0.3, 0.33, 0.38];
+        // Two marks half a metre apart — far outside either one's own margin.
+        let near = DecalLayer {
+            is_disc: true, hw: 0.1, hh: 0.1, o: [0.0, 0.0, 0.0], tu, tv,
+            color: red, pattern: None,
+        };
+        let far = DecalLayer {
+            is_disc: true, hw: 0.05, hh: 0.05, o: [0.5, 0.0, 0.0], tu, tv,
+            color: dark, pattern: None,
+        };
+        let margin = 1.25;
+        let layers = [near, far];
+        let frame = decal_stack_frame(&layers, margin);
+        let img = bake_decal_stack(&layers, host, margin, 256);
+
+        let at_model = |u: f64, v: f64| px_at(&img, fx_of_u(&frame, u), fy_of_v(&frame, v));
+        assert_eq!(at_model(0.0, 0.0), [srgb(red[0]), srgb(red[1]), srgb(red[2])], "the FIRST layer's own disc still bakes at its own spot");
+        assert_eq!(at_model(0.5, 0.0), [srgb(dark[0]), srgb(dark[1]), srgb(dark[2])], "the LAST layer's own disc bakes at ITS spot too");
+        assert_eq!(at_model(0.25, 0.0), [srgb(host[0]), srgb(host[1]), srgb(host[2])], "the gap between them is the host, not either disc");
     }
 }

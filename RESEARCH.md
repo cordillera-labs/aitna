@@ -2874,3 +2874,47 @@ for an un-indexed one. None of its five assets carries a texture today, so the
 check is untouched — but adding a textured asset to that list means first
 changing the comparison to dereference through `indices`, which grades the
 triangle CORNERS and is a strictly stronger assertion.
+
+## A stacked decal's composite image must frame the UNION of every layer, not the last one
+
+Measured 2026-08-06 fixing the "keeps only the top layer's raster" gap (was
+`TECH_DEBT.md`, now closed). `finish::Slot::decal` becoming a `Vec<Decal>` and
+`texbake::bake_decal_stack` compositing bottom-up looked like the whole fix —
+but `gallery/decal_placard` alone shows it is not. A flush decal is
+zero-geometry, so `finish::resolve` has no finer mesh region to select than the
+named surface itself: `band`, `hot`, `ring_o`, `ring_i` and `plate` ALL resolve
+to the SAME triangles (the whole front face), and every one of the five stacks
+onto ONE surviving composite slot (confirmed empirically: exactly one
+decal-textured GLB material, not five — an empty slot registers none).
+
+The first version of this fix framed the composite image to the LAST layer's
+own margin alone (`layers.last()`), same as the single-decal code always did.
+That is wrong the moment two layers sit at DIFFERENT anchors: `band` centres at
+`z ≈ -0.45`, `plate` at `x ≈ 0.56`, roughly a metre apart, while `plate`'s own
+margin spans about ±0.21. Every pixel of an image framed that small maps to a
+model point within ~0.21 of `plate.o` — `band`'s own disc, a metre away, can
+never appear in it, however correct the bottom-up compositing math is. The
+symptom is not a wrong colour; it is a feature that silently never renders,
+because its real geometry sits outside the raster the mesh's UV was even
+computed against.
+
+The fix (`texbake::decal_stack_frame`) frames the image to the UNION of every
+layer's own footprint, and `finish::Decal::footprint_uv` had to change with
+it: it used to normalize a corner's offset to `[0, 1]` immediately, sized to
+THAT one decal's own margin — which is exactly the crop this bug needed
+undone. It now returns the RAW model-unit offset, and normalization happens
+once, at GLB-write time (`aitna-wasm::realize::gltf_material`'s TEXCOORD_0
+pass), after every layer's frame is known. The two call sites must agree on
+`margin` and on which axis (`tu`/`tv`) is "shared" — this port assumes every
+layer on one face shares the SAME tangent basis (true for marks stamped by one
+selector on one planar face; recorded, not proven, for a hypothetical decal
+stack spanning two differently-oriented faces).
+
+The general lesson: a fix proven correct by a UNIT test that hand-picks
+coincident or nearby frames can still be wrong end-to-end, because the
+FRAMING/UV-normalization choice is a separate degree of freedom from the
+compositing math, and the corpus is what exposes a framing bug a synthetic
+test will not — the synthetic test that caught this
+(`texbake::tests::a_multi_anchor_stack_frames_every_layer_not_just_the_last`)
+was written ONLY after reading `gallery/decal_placard.aitna`'s actual anchor
+positions off a debug print of the real `Slot::decal` stack.

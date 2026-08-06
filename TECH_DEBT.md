@@ -1528,23 +1528,6 @@ exit:
   per metre. A `uv:chart` region is exact, because the chart bake already
   measures in metric length.
 
-## A STACKED flush decal keeps only the top layer's raster
-
-`render.py::build_decal_material` copies the material a face ALREADY carries and
-splices a Mix Shader in front of it. When a second decal lands on the same face,
-the material it copies is the first decal's composite, so the reference stacks
-them in one node tree. `finish::Table::decal_of` copies the host SLOT the same
-way, so the slot's PBR record and its name are right — but `Slot::decal` holds
-ONE footprint, and the raster the writer bakes is the top one's alone.
-`gallery/decal_placard.aitna`'s ring (a hazard disc with a smaller steel disc
-painted back over its centre) is the corpus case: the GLB shows the inner disc
-over the steel host, not over the hazard disc.
-
-Exit: make `Slot::decal` a stack and composite it bottom-up at bake time. Each
-layer has its own tangent frame, so the bake must map the top frame's texel back
-to a model point and then into each lower frame — the mapping is exact for both
-the flat and the cylinder-wall case, so this is work and not a research problem.
-
 ## A DISTRIBUTED decal on a cylinder wall paints nothing
 
 The reference refuses it (`B-DECAL-DIST-CYL`) and the port reproduces the

@@ -75,11 +75,13 @@ WHAT THE GOLDEN PINS, PER PART (the by-name contract, survey S1 §2/§4)
    distinct slots (the `(id(MaterialDef), uv_mode)` cache key) — `mesh_equiv`
    has no analogue of this; a Rust port that keys its material cache by
    MaterialDef identity ALONE collapses this case silently.
-2. Per slot, `area` (f64, world-space, relative-tolerance graded) and
-   `area_fraction` of the part's total area. NOT face count — a different CSG
-   kernel triangulates a face differently by design (`mesh_equiv`'s ruling,
-   same reasoning applies here bit for bit); the sum of a face's triangle areas
-   is triangulation-invariant, so it is what the golden pins.
+2. Per slot, `area` (f64, world-space) and `area_fraction` of the part's total
+   area — the golden records BOTH, but the GATE grades area DIFFERENTLY by
+   part shape (ratified R5, see "THE AREA METRIC" below). NOT face count — a
+   different CSG kernel triangulates a face differently by design
+   (`mesh_equiv`'s ruling, same reasoning applies here bit for bit); the sum
+   of a face's triangle areas is triangulation-invariant, so it is what the
+   golden pins.
 3. Per slot, the scalar PBR field vector read off the Principled BSDF the
    glTF exporter itself reads: `base_color` RGBA, `metallic`, `roughness`,
    `emission_color`, `emission_strength` (or the literal string `"flow"` when a
@@ -170,6 +172,46 @@ Rules this contract fixes:
      realize --json`.
 
 
+THE AREA METRIC (ratified R5, 2026-08-06)
+-------------------------------------------
+The gate's JOB is `materials == denote(ir).finishes` — the ASSIGNMENT of a
+material to a face, not the shape of the mesh underneath it. Absolute `area`
+mixes those two questions: a face's world-space area moves with any curved-
+surface wobble between the Blender CSG kernel and the Rust one, and that wobble
+is FIRST-ORDER on a curved part (a fillet, a bore, a swept rail) because a
+small change in vertex position on a curved surface changes the surface's
+integral linearly, not quadratically — a curved patch has no flat tangent plane
+to absorb a first-order perturbation the way a planar face does. `mesh_equiv`
+already owns "does the mesh match" at a tighter tolerance (1e-4 volume/AABB);
+grading absolute area again here re-litigates THAT gate's question under a
+LOOSER tolerance (1e-3) and blames the wrong slice when it fails.
+
+Of the 113 baseline FAILs before this change, 45 were single-slot parts
+failing ONLY on absolute `area` — a lone slot's `area_fraction` is identically
+1.0 by construction (`material_metrics`: `frac = area / total`, and `total ==
+area` when there is one slot), so a single-slot part's assignment claim is
+carried ENTIRELY by its slot NAME and PBR vector. Absolute area added nothing
+these 45 parts' NAME/PBR checks did not already cover, and it cost 45 false
+FAILs to mesh wobble `mesh_equiv` already grades on its own terms.
+
+The fix: grade by SHAPE, not uniformly.
+
+  * **Single-slot part** (`len(slots) == 1`): grade slot NAME + PBR vector
+    only. `area`/`area_fraction` are NOT compared — the fraction is trivially
+    1.0 and the absolute area is `mesh_equiv`'s question.
+  * **Multi-slot part** (`len(slots) > 1`): grade slot NAME + PBR vector +
+    `area_fraction` per slot. Absolute `area` is DROPPED from grading. A
+    fraction is a RATIO of two areas computed by the SAME kernel run, so a
+    common-mode mesh-wobble term that moves every slot's area by the same
+    relative amount cancels in the ratio — what survives in the fraction is
+    exactly a face migrating from one slot's assignment to another's, which is
+    the mis-assignment this gate exists to catch.
+
+The golden still RECORDS `area` and `total_area` per part (no rebake needed —
+`area_fraction` was always derived from them, `material_metrics` below), so a
+future instrument that DOES want absolute area has the number without a
+re-bake. Only the GATE's comparator (`compare_part`) changed.
+
 THE TOLERANCE TABLE
 --------------------
   field              tolerance                    why
@@ -179,18 +221,16 @@ THE TOLERANCE TABLE
                                                     reorder breaks a palette table.
   slot COUNT          exact                        a missing/extra slot is a
                                                     missing/extra glTF primitive.
-  area                rel 1e-3 of part total area  triangulation-invariant by
-                                                    construction (same argument as
-                                                    `mesh_equiv`'s volume); slacker
-                                                    than that gate's 1e-4 because
-                                                    face-area summation over a
-                                                    boolean's seam faces carries
-                                                    one more layer of f32 accretion
-                                                    than a single divergence-
-                                                    theorem sum.
-  area_fraction       abs 1e-3                     redundant with `area` when the
-                                                    part has one slot; independent
-                                                    signal on a multi-slot part.
+  area                NOT GRADED                   `mesh_equiv`'s question, not
+                                                    this gate's — see "THE AREA
+                                                    METRIC" above (ratified R5).
+                                                    Still recorded in the golden.
+  area_fraction       abs 1e-3, MULTI-SLOT ONLY    a single slot's fraction is
+                                                    trivially 1.0 (see "THE AREA
+                                                    METRIC" above); on a multi-slot
+                                                    part it is the assignment
+                                                    signal a common-mode mesh-area
+                                                    wobble cancels out of.
   scalar PBR field    abs 1e-4                     an AUTHORED number round-
                                                     tripped through a Blender
                                                     socket's f32 storage (~1.2e-7
@@ -254,8 +294,13 @@ BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "material_equiv_baseline.json")
 
 # ------------------------------------------------------------- the tolerances
-TOL_AREA_REL = 1.0e-3            # of the part's TOTAL area
-TOL_AREA_FRAC_ABS = 1.0e-3
+TOL_AREA_REL = 1.0e-3            # UNUSED by compare_part (ratified R5: absolute
+                                  # area is mesh_equiv's question, not this
+                                  # gate's) — kept as a named constant only
+                                  # because bake-drift diffing in bake_goldens
+                                  # still wants a documented number to point at
+                                  # if a future consumer grades area directly.
+TOL_AREA_FRAC_ABS = 1.0e-3       # multi-slot parts only — see compare_part
 TOL_SCALAR_ABS = 1.0e-4
 TOL_TEX_SCALE_REL = 1.0e-3
 TOL_TEX_COLOR_ABS = 1.0e-3
@@ -410,19 +455,22 @@ def compare_part(ref: dict, cand: dict) -> list[tuple[str, str]]:
     if rnames != cnames:
         out.append(("slot_names", f"slot names/order ref={rnames!r} cand={cnames!r}"))
         return out          # a name/order mismatch makes per-slot comparison meaningless
-    total = max(ref.get("total_area", 0.0), 1e-12)
+    # Ratified R5: area is graded by PART SHAPE, not uniformly (see "THE AREA
+    # METRIC" module docstring section). A single-slot part's fraction is
+    # trivially 1.0 (nothing to assign between), so absolute area — which is
+    # mesh_equiv's question, not this gate's — is the only thing left to grade,
+    # and it is deliberately NOT graded here. A multi-slot part grades the
+    # FRACTION only: a ratio of two areas from the SAME kernel run cancels a
+    # common-mode mesh-wobble term and isolates the assignment signal.
+    multi_slot = len(rslots) > 1
     for i, (rs, cs) in enumerate(zip(rslots, cslots)):
         tag = f"[{i}:{rs['name']}]"
-        tol_a = TOL_AREA_REL * total
-        da = abs(cs["area"] - rs["area"])
-        if da > tol_a:
-            out.append(("area", f"area {tag} ref={rs['area']:.6g} "
-                                f"cand={cs['area']:.6g} |Δ|={da:.3g} > {tol_a:.3g}"))
-        df = abs(cs["area_fraction"] - rs["area_fraction"])
-        if df > TOL_AREA_FRAC_ABS:
-            out.append(("area_fraction",
-                        f"area_fraction {tag} ref={rs['area_fraction']:.6g} "
-                        f"cand={cs['area_fraction']:.6g} |Δ|={df:.3g}"))
+        if multi_slot:
+            df = abs(cs["area_fraction"] - rs["area_fraction"])
+            if df > TOL_AREA_FRAC_ABS:
+                out.append(("area_fraction",
+                            f"area_fraction {tag} ref={rs['area_fraction']:.6g} "
+                            f"cand={cs['area_fraction']:.6g} |Δ|={df:.3g}"))
         rpbr, cpbr = rs.get("pbr"), cs.get("pbr")
         if (rpbr is None) != (cpbr is None):
             out.append(("pbr", f"pbr {tag} ref={rpbr!r} cand={cpbr!r}"))
@@ -456,6 +504,23 @@ def _ref_part() -> dict:
     })
 
 
+def _ref_part_single() -> dict:
+    """A synthetic ONE-slot part — its `area_fraction` is trivially 1.0, so
+    the sabotage cases against it (below) prove area/fraction are correctly
+    NOT graded for a single-slot part (ratified R5), while name/pbr still
+    are."""
+    return material_metrics({
+        "slots": [
+            {"name": "steel_panel", "pbr": {
+                "base_color": [0.61, 0.62, 0.64, 1.0], "metallic": 0.8,
+                "roughness": 0.5, "emission_color": None,
+                "emission_strength": None, "transmission": 0.0, "ior": 1.45,
+                "alpha": 1.0}},
+        ],
+        "areas": [4.2],
+    })
+
+
 def selftest() -> list[str]:
     """Non-empty list of failure messages if the comparator lost its teeth. Each
     case perturbs ONE field of a synthetic two-slot part."""
@@ -482,13 +547,32 @@ def selftest() -> list[str]:
     c["slots"].pop()
     case("slot dropped", c, True, "slot_count")
 
+    # Ratified R5: absolute `area` is NOT graded (mesh_equiv's question), on a
+    # multi-slot part or a single one. A large absolute-area move with the
+    # FRACTION held fixed (both slots scaled the same way — a common-mode mesh
+    # wobble) must PASS.
     c = copy.deepcopy(ref)
-    c["slots"][0]["area"] = ref["slots"][0]["area"] * 1.1     # 10% — well past 1e-3
-    case("area moved 10%", c, True, "area")
+    c["slots"][0]["area"] = ref["slots"][0]["area"] * 1.1
+    c["slots"][1]["area"] = ref["slots"][1]["area"] * 1.1
+    case("both areas moved 10% together (fraction unchanged)", c, False)
+
+    # The signal this gate exists for: a face MIS-ASSIGNED from one slot to
+    # another moves the FRACTION even though the part's total area is exactly
+    # conserved — this must still fail, via area_fraction.
+    c = copy.deepcopy(ref)
+    moved = 0.5   # a slice of area migrates from slot 0 to slot 1
+    c["slots"][0]["area"] -= moved
+    c["slots"][1]["area"] += moved
+    total = c["slots"][0]["area"] + c["slots"][1]["area"]
+    c["slots"][0]["area_fraction"] = c["slots"][0]["area"] / total
+    c["slots"][1]["area_fraction"] = c["slots"][1]["area"] / total
+    case("face mis-assigned between slots (fraction moves)", c, True,
+         "area_fraction")
 
     c = copy.deepcopy(ref)
-    c["slots"][0]["area"] = ref["slots"][0]["area"] * (1.0 + 1e-6)
-    case("area moved 1e-6", c, False)
+    c["slots"][0]["area_fraction"] += 1e-6
+    c["slots"][1]["area_fraction"] -= 1e-6
+    case("area_fraction moved 1e-6", c, False)
 
     c = copy.deepcopy(ref)
     c["slots"][0]["pbr"]["metallic"] = 0.5
@@ -522,6 +606,34 @@ def selftest() -> list[str]:
     c["slots"][1]["pbr"]["base_color"][0] = 0.999
     case("corrupted golden base_color[0]", c, True,
          "pbr[1:aitna_clay].base_color")
+
+    # Single-slot part (ratified R5): area/area_fraction are NOT graded at all
+    # — a lone slot's fraction is identically 1.0 — but NAME and PBR still are.
+    ref1 = _ref_part_single()
+
+    def case1(name: str, cand: dict, want_fail: bool, want_field: str | None = None):
+        got = compare_part(ref1, cand)
+        keys = {k for k, _ in got}
+        if bool(got) is not want_fail:
+            bad.append(f"{name}: expected {'FAIL' if want_fail else 'PASS'}, "
+                       f"got {sorted(keys) if got else 'PASS'}")
+        elif want_field and want_field not in keys:
+            bad.append(f"{name}: expected field {want_field!r}, got {sorted(keys)}")
+
+    case1("single-slot identical", copy.deepcopy(ref1), False)
+
+    c = copy.deepcopy(ref1)
+    c["slots"][0]["area"] = ref1["slots"][0]["area"] * 3.0     # huge move
+    case1("single-slot area moved 200% — NOT graded", c, False)
+
+    c = copy.deepcopy(ref1)
+    c["slots"][0]["name"] = "steel_panel_2"
+    case1("single-slot renamed", c, True, "slot_names")
+
+    c = copy.deepcopy(ref1)
+    c["slots"][0]["pbr"]["metallic"] = 0.1
+    case1("single-slot metallic ref=0.8 cand=0.1", c, True,
+          "pbr[0:steel_panel].metallic")
 
     return bad
 

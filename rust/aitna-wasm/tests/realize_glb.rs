@@ -341,6 +341,67 @@ fn a_flow_material_bakes_the_trace_snapshot() {
     assert_eq!(doc["samplers"][s]["wrapS"], 33071);
 }
 
+/// `gallery/decal_placard` stacks FIVE marks (`band`, `hot`, `ring_o`,
+/// `ring_i`, `plate`) on ONE named "face" — a flush decal is zero-geometry,
+/// so `resolve` has no finer mesh region to select than the whole surface,
+/// and every decal ends up on the SAME surviving composite slot (confirmed
+/// here: exactly ONE decal-textured material, not five — an EMPTY slot
+/// registers no material, `P-tex-report.md` §7). TECH_DEBT.md's "A STACKED
+/// flush decal keeps only the top layer's raster" is the bug that surviving
+/// slot carried before this fix: `Slot::decal` held only the LAST layer, so
+/// the four marks under it were gone, and the raster was framed to only the
+/// last layer's own small margin, cropping every other anchor out of `[0,1]`
+/// even had they survived. This is the end-to-end plumbing check — the exact
+/// compositing and framing math is proven pixel-for-pixel in
+/// `texbake::tests::a_stacked_decal_shows_the_layer_below_it_not_the_host`
+/// and `texbake::tests::a_multi_anchor_stack_frames_every_layer_not_just_the_last`.
+#[test]
+fn a_stacked_decal_reaches_the_glb_with_its_own_raster() {
+    let (glb, review) = realize("gallery__decal_placard.aitna");
+    assert_eq!(review["shape"], "decal_placard");
+    let doc = &glb.doc;
+    let mats = doc["materials"].as_array().expect("materials");
+    let textured: Vec<&Value> = mats
+        .iter()
+        .filter(|m| m["pbrMetallicRoughness"]["baseColorTexture"]["index"].is_u64())
+        .collect();
+    assert_eq!(
+        textured.len(),
+        1,
+        "every one of the five stacked decals survives on the SAME slot: {mats:#?}"
+    );
+    let m = textured[0];
+    assert_eq!(
+        m["pbrMetallicRoughness"]["baseColorFactor"],
+        serde_json::json!([1.0, 1.0, 1.0, 1.0]),
+        "the raster IS the colour"
+    );
+    let t = m["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64().unwrap() as usize;
+    let img = &doc["images"][doc["textures"][t]["source"].as_u64().unwrap() as usize];
+    let view = &doc["bufferViews"][img["bufferView"].as_u64().unwrap() as usize];
+    let off = view["byteOffset"].as_u64().unwrap() as usize;
+    assert_eq!(&glb.bin[off..off + 4], &[0x89, b'P', b'N', b'G'], "a real PNG");
+    // Every mesh corner this material claims must carry a TEXCOORD_0 — a
+    // vertex with no UV set would sample nothing.
+    let mi = mats.iter().position(|x| std::ptr::eq(x, m)).unwrap() as u64;
+    let prim = doc["meshes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|mesh| {
+            mesh["primitives"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|p| p["material"].as_u64() == Some(mi))
+        })
+        .expect("a primitive claims the decal material");
+    assert!(
+        prim["attributes"]["TEXCOORD_0"].is_u64(),
+        "the decal primitive carries a UV set"
+    );
+}
+
 /// An asset with NO texture keeps the indexed layout the writer has always
 /// emitted: no images, no UV set, positions shared between primitives.
 #[test]
