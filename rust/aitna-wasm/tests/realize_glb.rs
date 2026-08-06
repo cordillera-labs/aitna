@@ -44,7 +44,9 @@ fn parse_glb(bytes: &[u8]) -> Glb {
 }
 
 /// Per-part (name, vertex count, triangle count) rows read back OUT of a GLB
-/// through its nodes → mesh → accessors chain, in node order.
+/// through its nodes → mesh → accessors chain, in node order. A node with NO
+/// mesh is a JOINT node — the rig tree the writer emits so an animation channel
+/// has something to drive — and is skipped here.
 fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
     let doc = &g.doc;
     assert_eq!(
@@ -55,7 +57,8 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
     let nodes = doc["nodes"].as_array().unwrap();
     let mut out = Vec::new();
     for n in nodes {
-        let mesh = &doc["meshes"][n["mesh"].as_u64().unwrap() as usize];
+        let Some(mi) = n["mesh"].as_u64() else { continue };
+        let mesh = &doc["meshes"][mi as usize];
         let prim = &mesh["primitives"][0];
         let pos = &doc["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize];
         let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
@@ -82,7 +85,7 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
     out
 }
 
-/// The first POSITION accessor's raw f32 triples, back in Z-up
+/// The first MESH's POSITION accessor's raw f32 triples, back in Z-up
 /// ((x, y, z)_gltf → (x, −z, y)) so they compare against `realize --json`.
 fn first_positions_zup(g: &Glb) -> Vec<[f32; 3]> {
     let doc = &g.doc;
@@ -176,7 +179,12 @@ fn cap_probe_parts_and_positions() {
     // node extras carry both part keys the IDE's mesh walk reads. (The IR id
     // of an instance stamp is `cyl_band::0__stud` — stamping already joins the
     // inner path with `__` — so the flat name is `id.replace("::", "__")`.)
-    let n0 = &glb.doc["nodes"][0];
+    let n0 = glb.doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["extras"]["aitna_part_flat"] == "cyl_band__0__stud")
+        .expect("the first part's node");
     assert_eq!(n0["extras"]["aitna_part_flat"], "cyl_band__0__stud");
     assert_eq!(n0["extras"]["aitna_part_id"], "cyl_band::0__stud");
 }

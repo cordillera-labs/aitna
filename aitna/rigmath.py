@@ -236,6 +236,25 @@ def loop_timebase(periods) -> Optional[float]:
     return float(Fraction(num, den or 1))
 
 
+#: Seconds per cycle for a channel that declares neither `period:` nor `rate:`.
+#: The ONE authority for a periodless clip's real-time length — `clip_duration`
+#: below is the only reader, and every export path calls it. The Rust twin is
+#: `aitna_core::rigmath::DEFAULT_PERIOD`.
+DEFAULT_PERIOD = 1.0
+
+
+def clip_duration(loop_secs: Optional[float]) -> float:
+    """A clip's real-time length: the shared loop period when some channel
+    declares one, else `DEFAULT_PERIOD` per cycle.
+
+    Before this existed, each export path answered differently and neither
+    answer came from the source program: the single-clip path inherited
+    whatever Blender's scene fps happened to be (`nframes / 24`), and the
+    multi-clip path used a literal `1.6`. A duration the program does not state
+    must at least be ONE stated number."""
+    return float(loop_secs) if loop_secs else DEFAULT_PERIOD
+
+
 def sweep_value(meta, phase: float, ease=None) -> float:
     """The driver's value at total phase `phase` (cycles, may exceed 1) — the
     continuous form of render.sweep_values (which samples this at frame ticks).

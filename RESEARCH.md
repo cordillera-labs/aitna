@@ -2763,3 +2763,61 @@ material an export carries. `finish::clay_pbr` in the Rust port reproduces the
 factory values deliberately, and the Blender-baked goldens record the same. Do
 not "fix" either side to the bronze without deciding what an un-finished part
 SHOULD export — that is a product question, not a bug.
+
+## The IR spells an instance boundary `::`; the value-level rig spells it `__`
+
+`aitna/ir.py` mints a nested joint's id as `legs::0__knee`. The evaluator's own
+assembly (`evaluator.py::eval_assembly`, which `build_manifest`, `render.py`'s
+channel resolution and the Blender empties all read) calls the SAME joint
+`legs__0__knee`. Both names are in committed goldens: `rigmath_golden.json`
+holds the `::` form (it is baked from `ir.compile_ir`), `aitna/golden/anim_equiv/`
+holds the `__` form (it is baked from `eval_assembly`).
+
+The map is total and one-directional: `id.replace("::", "__")`. `aitna-wasm`'s
+part nodes already applied it — its module doc calls the result "the EXPORT
+name". `AnimBake::into_export_names` is the animation side of the same map, and
+it is the ONE place the Rust animation path applies it.
+
+This cost a full gate run to find. `anim_equiv` reported 160 FAILs whose
+numbers were identical and whose NAMES differed, which reads as a pose bug
+until you compare the strings. If you port anything that joins the IR to the
+value-level rig by joint name, convert first.
+
+## `anim_equiv`'s golden feeds a coupled driver the ROUNDED value
+
+`grammar_freeze/anim_equiv.py` rounds a channel's sampled curve to 9 decimals
+(`_r`) and then feeds THAT number into `E.dof_values` to re-assemble a coupled
+joint. So the golden's joint curves are the pose at the PUBLISHED driver value,
+not at the full-precision one.
+
+A port that skips the rounding lands about `5e-10` off the driver, which the
+joint's own arithmetic multiplies: `conveyor_straight`'s `spin_angle =
+belt_speed * tau` turned `4.1e-10` into `2.6e-9` and failed the tier's `1e-9`
+pin. 25 checks failed this way, all on coupled or travel joints, all with
+matching leading digits — the shape of a quantization gap, not of a wrong law.
+
+`anim::round9` reproduces it deliberately, and the doc says why it is a
+property worth having rather than a gate artifact: a reader who replays the
+dump's own `channel_curve` then gets the pose the dump's own `joint_curves`
+reports. The glTF writer does NOT round — it publishes no driver value to stay
+consistent with.
+
+## A travel joint has TWO rest laws, and the glTF writer needs both
+
+`realize::rest_joint_local` seats a travel joint at the IR's `pivot`/`axis`,
+which the evaluator filled by sampling the rail's EXACT curve. `rigmath::
+joint_local` samples the CANONICAL POLYLINE (spec §3.7.1) instead, and on a
+`circle(0.4)` rail the two differ by 8e-4 (RESEARCH already carries that
+entry).
+
+The glTF writer must use BOTH, and which one goes where is forced. The static
+node transform takes the exact-curve law, because the mesh bytes were baked
+against it and the composed rest pose has to reproduce `rest_part_worlds`. The
+animation tracks take the polyline law, because that is the runtime contract
+`rigmath_golden.json` pins and every port reproduces.
+
+The seam is real: at the phase whose DOF equals the joint's rest, the animated
+value and the static node transform differ by that 8e-4. It shows as a small
+jump when playback starts on a travel joint at rest. Closing it means picking
+one law for both, which moves either the rest bake (and the ε mesh gate) or the
+pose golden. Neither is free, so the seam is carried and stated.

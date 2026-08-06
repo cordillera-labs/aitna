@@ -1493,3 +1493,15 @@ re-implementation of the kernel's crossing-triangle gate):
   has ZERO boundary edges, but 7 vertex pairs share a position (a
   pinch), so `mesh_equiv`'s position weld reads 34 doubled directed
   edges and reports `closed: False`.
+
+- **glTF named clips (`--clip`) in the wasm writer.** The pure-math half is
+  done and graded (`grammar_freeze/anim_equiv.py`, 570/570, including the
+  per-clip timebase and the rest-hold contract); the writer emits one clip.
+  See TECH_DEBT, "The glTF animation ships ONE clip".
+- **A glTF-LAYOUT tier for `anim_equiv`.** Today's tier grades the CURVES
+  (`aitna anim --json`) against the Python reference. It cannot see a bug in
+  keyframe COUNT, time SPACING or the loop-seam convention, because it never
+  parses a serialized document. `ide/test/wasm-smoke.mjs` checks those four
+  properties on two assets; a corpus-wide tier would read the emitted GLB's
+  `animations[].samplers[].input/output` accessors and diff them against this
+  tier's own reference curves. Survey S2 §6 items (5) and (6).

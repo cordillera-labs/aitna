@@ -2238,10 +2238,11 @@ def main():
         pattern, start, count = "f%03d.png", 0, len(vals)
         loop_secs = meta.get("period")
 
-    # timebase: the loop spans `count` frames over `loop_secs` seconds (lcm of the
-    # channel periods, native; the single param's period, geom) → fps = count/loop;
-    # else the legacy default.
-    fps = max(1, round(count / loop_secs)) if loop_secs else max(8, count // 2)
+    # timebase: the loop spans `count` frames over the CLIP DURATION (lcm of the
+    # channel periods, native; the single param's period, geom; else
+    # `rigmath.DEFAULT_PERIOD` per cycle) → fps = count / duration. One
+    # authority for the duration, shared with the GLB export path.
+    fps = max(1, round(count / _rigmath.clip_duration(loop_secs)))
     assemble_gif(tmpdir, pattern, start, o["out"], fps)
     print(f"RENDERED {o['out']}  ({count} frames"
           + (f", {loop_secs}s loop @ {fps}fps)" if loop_secs else ")"))

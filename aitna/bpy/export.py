@@ -46,6 +46,7 @@ if SKILL not in sys.path:
 
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as RD                   # noqa: E402
+from aitna import rigmath as _rigmath                # noqa: E402
 
 
 def _args():
@@ -140,7 +141,8 @@ def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir):
             continue
         _restore_rest(empties, rest)
         metas = [m for _, m in jk] + [m for _, m, _ in cp]
-        T = RD._loop_timebase([m.get("period") for m in metas]) or 1.6
+        T = _rigmath.clip_duration(
+            RD._loop_timebase([m.get("period") for m in metas]))
         nframes = max(2, round(T * fps))
         RD.drive_rig(sd, rig, jk, cp, nframes, nodes, base_dir, loop_secs=T)
         # rest-key every joint the clip does NOT animate (full-rig pose track)
@@ -269,12 +271,15 @@ def main():
             scene = bpy.context.scene
             scene.frame_start = 1
             scene.frame_end = nframes
-            # fps so the exported clip's wall-clock duration == the loop period
-            # (glTF stores seconds = frame / fps). Non-integer fps is fine in
-            # Blender via fps_base.
-            if loop_secs:
-                scene.render.fps = max(1, round(nframes / loop_secs))
-                scene.render.fps_base = scene.render.fps * loop_secs / nframes
+            # fps so the exported clip's wall-clock duration == the clip
+            # duration (glTF stores seconds = frame / fps). Non-integer fps is
+            # fine in Blender via fps_base. A clip whose channels declare no
+            # period takes `rigmath.DEFAULT_PERIOD` per cycle — it used to
+            # inherit Blender's own default fps, a number the source program
+            # never states.
+            dur = _rigmath.clip_duration(loop_secs)
+            scene.render.fps = max(1, round(nframes / dur))
+            scene.render.fps_base = scene.render.fps * dur / nframes
         else:
             print("note: --anim requested but no rig channel found")
 

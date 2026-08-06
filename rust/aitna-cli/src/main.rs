@@ -88,7 +88,8 @@ fn usage() -> ExitCode {
          aitna compile [--json] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
          aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n\
-         aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n"
+         aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
+         aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n"
     );
     ExitCode::from(2)
 }
@@ -108,6 +109,7 @@ fn main() -> ExitCode {
         "compile" => cmd_compile(rest),
         "realize" => cmd_realize(rest),
         "materials" => cmd_materials(rest),
+        "anim" => cmd_anim(rest),
         "-h" | "--help" | "help" => {
             usage();
             ExitCode::SUCCESS
@@ -775,6 +777,105 @@ fn cmd_module_info(args: &[String]) -> ExitCode {
 }
 
 /// Recursively collect `*.aitna` files under `dir` into `out`.
+/// `aitna anim --json <file|dir>` — the resolved `animate` channels of each
+/// file's entry-point shape, with their sampled curves: the record
+/// `grammar_freeze/anim_equiv.py` grades against the Python reference.
+///
+/// Framing is `realize --json`'s, key for key: one JSON object per file, NDJSON
+/// over a directory, an `error` field for an asset this port cannot answer for,
+/// and exit 0 even when every asset errored. An asset that declares no
+/// `animate` channel at all prints nothing — it is not part of the differential.
+fn cmd_anim(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                if let Some(v) = anim_file_envelope(&file, &rel.to_string_lossy()) {
+                    println!("{v}");
+                }
+            }
+        } else if let Some(v) = anim_file_envelope(p, path) {
+            println!("{v}");
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// The `aitna anim --json` envelope for one source file, or `None` when the
+/// file declares no `animate` channel (a static asset is not graded).
+fn anim_file_envelope(path: &Path, rel: &str) -> Option<serde_json::Value> {
+    use aitna_core::ast::StmtKind;
+
+    let fail = |msg: String| Some(serde_json::json!({"path": rel, "error": msg}));
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    // No top-level shape at all is a library module: silent, like an asset with
+    // no `animate` — neither is part of this differential.
+    let (name, body) = entry.copied()?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let resolver = aitna_core::modules::Resolver::default();
+    let baked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::anim::bake(name, body, &src, Some(rel), &prog, Some(base_dir), &resolver)
+    }));
+    let bake = match baked {
+        Ok(Ok(b)) => b.into_export_names(),
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    // An asset that resolves NO channel at all — neither declared nor
+    // instance-stamped — is static. The gate's corpus filter drops it, so a row
+    // for it would only be noise.
+    let ch = &bake.channels;
+    if ch.joint_keyed.is_empty()
+        && ch.coupled.is_empty()
+        && ch.material.is_empty()
+        && ch.geom.is_empty()
+    {
+        return None;
+    }
+    let mut v = serde_json::to_value(&bake).ok()?;
+    let obj = v.as_object_mut()?;
+    obj.insert("aitna_anim".into(), serde_json::json!(1));
+    obj.insert("path".into(), serde_json::json!(rel));
+    Some(v)
+}
+
 fn collect_aitna(dir: &Path, out: &mut Vec<std::path::PathBuf>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dir)? {
         let entry = entry?;

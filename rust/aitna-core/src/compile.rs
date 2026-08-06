@@ -1161,6 +1161,18 @@ impl<'a> Imports<'a> {
         Imports { modules: out, resolver }
     }
 
+    /// Every resolved `(alias, module)` pair, in alias order — the animation
+    /// baker registers each one on its own `Env` (`ease: fx.breathe`).
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &std::rc::Rc<crate::modules::Module>)> {
+        self.modules.iter()
+    }
+
+    /// One resolved module by alias — the animation baker follows an
+    /// `alias.shape` instancing reference into the module that declares it.
+    pub(crate) fn module(&self, alias: &str) -> Option<&std::rc::Rc<crate::modules::Module>> {
+        self.modules.get(alias)
+    }
+
     fn get(&self, alias: &str) -> Option<&crate::modules::Module> {
         self.modules.get(alias).map(|m| m.as_ref())
     }
@@ -3686,7 +3698,7 @@ fn find_param(body: &[Stmt], id: &str) -> Option<(Option<String>, Option<Domain>
 
 /// `_domain_range(env, dom)` on a `Domain`: a range domain evaluates to `(lo, hi)`;
 /// a choice set is not a range → None.
-fn domain_range(dom: &Option<Domain>, env: &mut Env) -> Option<(f64, f64)> {
+pub(crate) fn domain_range(dom: &Option<Domain>, env: &mut Env) -> Option<(f64, f64)> {
     match dom {
         Some(Domain::Range(e)) => match env.eval(e) {
             Ok(Val::Vec(t)) if t.len() == 2 => Some((t[0], t[1])),
@@ -3699,7 +3711,7 @@ fn domain_range(dom: &Option<Domain>, env: &mut Env) -> Option<(f64, f64)> {
 /// `_domain_range(env, node)` on a bare expr (an `animate … over lo..hi` range,
 /// or a name bound to one): evaluates to `(lo, hi)`, else None. Relies on the S2
 /// `Env::eval(Range)` → 2-vec.
-fn domain_range_expr(node: Option<&Expr>, env: &mut Env) -> Option<(f64, f64)> {
+pub(crate) fn domain_range_expr(node: Option<&Expr>, env: &mut Env) -> Option<(f64, f64)> {
     match node {
         Some(e) => match env.eval(e) {
             Ok(Val::Vec(t)) if t.len() == 2 => Some((t[0], t[1])),

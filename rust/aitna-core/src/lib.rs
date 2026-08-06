@@ -23,6 +23,9 @@
 //! [`sem::check`] report the diagnostics the grammar parses permissively.
 #![forbid(unsafe_code)]
 
+/// The animation baker — `animate` channels resolved, classified and sampled
+/// into the node-space curves a glTF animation replays.
+pub mod anim;
 pub mod ast;
 pub mod bevel;
 pub mod bridge;
@@ -31,6 +34,8 @@ pub mod checker;
 pub mod compile;
 pub mod csg;
 pub mod curve;
+/// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
+pub mod easing;
 pub mod edges;
 pub mod eval;
 /// The finish manifest, resolved onto realized meshes — material slots, their

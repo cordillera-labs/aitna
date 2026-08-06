@@ -555,6 +555,24 @@ impl<'a> Env<'a> {
         self.cache.remove(name);
     }
 
+    /// The DECLARING expression of a shape-body / file-scope `let`, `def`,
+    /// `part`, `anchor` or `surface` binding — the syntax tree, not its value.
+    ///
+    /// [`Env::eval`] answers with a [`Val`], and an `Ease` is not a `Val` (no
+    /// corpus construct passes a curve around as a value). The animation baker
+    /// therefore walks the ease EXPRESSION itself (`crate::anim::eval_ease`),
+    /// and needs to follow `ease: punch_ease` back to the `let punch_ease: Ease
+    /// = bezier(…)` that declares it. This is that hop.
+    pub fn def_expr(&self, name: &str) -> Option<&'a Expr> {
+        self.defs.get(name).copied()
+    }
+
+    /// The declaring expression of one imported module's top-level binding —
+    /// the `alias.member` half of [`Env::def_expr`] (`ease: fx.breathe`).
+    pub fn module_def_expr(&self, alias: &str, name: &str) -> Option<&'a Expr> {
+        self.mod_scopes.get(alias)?.defs.get(name).copied()
+    }
+
     /// Record `name` (and everything ITS evaluation touched) in every resolution
     /// currently in flight — `Env._note_dep` (`evaluator.py`). Transitive by
     /// construction: a name's own dep set is complete before any reader notes it.

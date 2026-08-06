@@ -1465,3 +1465,39 @@ A TEXCOORD_0 set with no texture bound is bytes with no information.
 **Exit:** the pattern-rasterizing slice (ratified R1's "next slice"): bake each
 procedural pattern and each box-projected image to an image texture, emit it in
 the GLB buffer, and turn `PartMaterials.uv` into TEXCOORD_0.
+
+## The glTF animation ships ONE clip; `--clip` named-clip mode is not in the wasm writer
+
+`aitna-wasm`'s GLB writer emits a single animation, named `loop`, over the
+shared lcm timebase — the SCENE mode of the Blender export path. The Blender
+path also has an NLA mode (`aitna export --clip walk=hip,knee --clip idle=…`)
+that bakes one animation per named clip, with a fps shared across clips and a
+REST-HOLD curve on every joint a clip does not drive, so a runtime cross-fade
+to `idle` genuinely returns the legs to rest.
+
+The pieces are in place: `anim::bake` already computes a clip split's member
+sets, per-clip timebase and rest-hold matrices — `grammar_freeze/anim_equiv.py`
+grades all three against the reference, over a synthesized two-clip split, at
+570/570. What is missing is the writer half: `bake_clip` takes no member
+filter, and there is no argument for a clip list to reach the wasm entry
+points through.
+
+Exit: when a consumer needs more than one clip. The shape of the work is
+(1) a member filter on `bake_clip`, (2) the rest-hold pass — every non-member
+joint gets a single-key track at its rest TRS, which is what makes the
+cross-fade correct rather than merely present, and (3) a `clips` argument on
+`realize_glb`, which is a wasm-bindgen signature change and therefore an IDE
+change too. The differential tier for it already exists.
+
+## A material animation channel reaches no glTF file
+
+An `animate` channel that drives a `finish … with:` material — an emission
+pulse, a colour sweep, a blinking beacon — is classified (`anim::Bucket::
+Material`), reported (`W-ANIM-MATERIAL` in the realize review) and then
+dropped. glTF core has no material animation, and the Blender path drops it
+for the same reason with the same note. 13 corpus assets carry one.
+
+Exit: `KHR_animation_pointer`, which animates arbitrary glTF properties
+including material factors, when enough viewers read it to make the file
+useful. Until then the honest answer is the advisory plus the rig manifest,
+which publishes the channel so a runtime can drive the named material itself.

@@ -4,9 +4,9 @@
     "fail": 0,
     "no_golden": 0,
     "no_shape": 4,
-    "pass": 0,
+    "pass": 570,
     "ref_fail": 0,
-    "skip": 570
+    "skip": 0
   },
   "tolerances": {
     "n_phases": 17,

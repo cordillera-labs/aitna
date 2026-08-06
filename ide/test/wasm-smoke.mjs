@@ -22,6 +22,10 @@ const ASSETS = [
   "eval__programs__weld_probe.aitna",
   "eval__programs__smoothmin_probe.aitna",
   "eval__programs__cap_probe.aitna",
+  // rigged, so the node tree carries a rest pose the flat cases never exercise:
+  // a hinge chain with instanced copies, and a coupled driver.
+  "assets__lib__hinge_walker.aitna",
+  "eval__programs__gripper.aitna",
 ];
 
 initSync({ module: readFileSync(join(HERE, "..", "src", "wasm", "aitna_wasm_bg.wasm")) });
@@ -32,8 +36,33 @@ const check = (name, cond, detail = "") => {
   else { fails++; console.log(`  FAIL  ${name}  ${detail}`); }
 };
 
-// minimal GLB reader: per-part { name, pos: [[x,y,z]…] Z-up, tris } via the
-// nodes → mesh → accessors chain, inverting the emitter's Y-up bake.
+// minimal GLB reader: per-part { name, pos: [[x,y,z]…] Z-up, tris }.
+//
+// The writer puts the rig's REST POSE on the NODE TREE, not in the vertex data
+// (`aitna-wasm/src/realize.rs::build_glb`), so this composes each mesh node's
+// world matrix down from the scene roots before comparing. That composition IS
+// the contract under test: `node transform × vertex` must equal the world-baked
+// positions `aitna realize --json` reports.
+function mul(a, b) {                                   // 4x4 row-major a·b
+  const o = new Array(16).fill(0);
+  for (let r = 0; r < 4; r++)
+    for (let c = 0; c < 4; c++)
+      for (let k = 0; k < 4; k++) o[4 * r + c] += a[4 * r + k] * b[4 * k + c];
+  return o;
+}
+const IDENT = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+function trs(n) {
+  const t = n.translation || [0, 0, 0];
+  const q = n.rotation || [0, 0, 0, 1];                 // glTF (x, y, z, w)
+  const [x, y, z, w] = q;
+  const r = [
+    1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y), t[0],
+    2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x), t[1],
+    2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y), t[2],
+    0, 0, 0, 1,
+  ];
+  return r;
+}
 function readGlb(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a GLB");
@@ -42,19 +71,34 @@ function readGlb(bytes) {
   const bh = 20 + jlen;
   const bin = bytes.subarray(bh + 8, bh + 8 + dv.getUint32(bh, true));
   const bdv = new DataView(bin.buffer, bin.byteOffset, bin.byteLength);
-  return doc.nodes.map((n) => {
+  const world = new Array(doc.nodes.length).fill(null);
+  const walk = (i, parent) => {
+    world[i] = mul(parent, trs(doc.nodes[i]));
+    for (const c of doc.nodes[i].children || []) walk(c, world[i]);
+  };
+  for (const r of doc.scenes[doc.scene].nodes) walk(r, IDENT);
+  const out = [];
+  doc.nodes.forEach((n, i) => {
+    if (n.mesh === undefined) return;                   // a joint node, no mesh
+    const m = world[i];
     const prim = doc.meshes[n.mesh].primitives[0];
     const pa = doc.accessors[prim.attributes.POSITION];
     const off = doc.bufferViews[pa.bufferView].byteOffset;
     const pos = [];
-    for (let i = 0; i < pa.count; i++) {
-      const x = bdv.getFloat32(off + 12 * i, true);
-      const y = bdv.getFloat32(off + 12 * i + 4, true);
-      const z = bdv.getFloat32(off + 12 * i + 8, true);
-      pos.push([x, -z, y]);                                // glTF Y-up → Z-up
+    for (let k = 0; k < pa.count; k++) {
+      const x = bdv.getFloat32(off + 12 * k, true);
+      const y = bdv.getFloat32(off + 12 * k + 4, true);
+      const z = bdv.getFloat32(off + 12 * k + 8, true);
+      const wx = m[0] * x + m[1] * y + m[2] * z + m[3];
+      const wy = m[4] * x + m[5] * y + m[6] * z + m[7];
+      const wz = m[8] * x + m[9] * y + m[10] * z + m[11];
+      pos.push([wx, -wz, wy]);                          // glTF Y-up → Z-up
     }
-    return { name: n.name, pos, tris: doc.accessors[prim.indices].count / 3 };
+    let tris = 0;
+    for (const pr of doc.meshes[n.mesh].primitives) tris += doc.accessors[pr.indices].count / 3;
+    out.push({ name: n.name, pos, tris });
   });
+  return { parts: out, doc };
 }
 
 for (const asset of ASSETS) {
@@ -65,7 +109,7 @@ for (const asset of ASSETS) {
 
   const out = realize_glb(readFileSync(file, "utf8"), asset, "");
   const review = JSON.parse(out.review());
-  const parts = readGlb(out.glb());
+  const { parts, doc } = readGlb(out.glb());
   out.free();
 
   check(`${asset}: review names its shape`, review.shape === cli.shape,
@@ -91,6 +135,31 @@ for (const asset of ASSETS) {
   }
   check(`${asset}: counts + positions within f32 cast (worst ${worst.toExponential(1)})`,
     countsOk);
+
+  // The animation, when the asset declares one: a single seamless loop whose
+  // last key sits AT the loop duration and repeats key 0, so a player wraps
+  // without a jump.
+  if (review.animation) {
+    const anim = doc.animations?.[0];
+    check(`${asset}: one animation with channels`,
+      !!anim && anim.channels.length > 0 && anim.samplers.length > 0);
+    const t = anim.samplers[0].input;
+    const ta = doc.accessors[t];
+    check(`${asset}: key count matches the review`, ta.count === review.animation.keys);
+    check(`${asset}: the time axis spans the loop`,
+      Math.abs(ta.max[0] - review.animation.duration) < 1e-5 && ta.min[0] === 0);
+    check(`${asset}: every channel targets a joint node`,
+      anim.channels.every((c) => {
+        const n = doc.nodes[c.target.node];
+        return n && n.extras && typeof n.extras.aitna_joint_id === "string";
+      }));
+    check(`${asset}: every sampler interpolates LINEAR`,
+      anim.samplers.every((s) => s.interpolation === "LINEAR"));
+    // R2: the writer never drops a constant channel, so the key count is the
+    // same on every sampler.
+    check(`${asset}: every property carries the full key set`,
+      anim.samplers.every((s) => doc.accessors[s.output].count === ta.count));
+  }
 }
 
 // the fallback contract: a top-level failure is an envelope, never a throw

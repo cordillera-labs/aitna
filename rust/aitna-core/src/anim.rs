@@ -1,0 +1,1358 @@
+//! The animation baker — `animate` channels resolved, classified, and sampled
+//! into the node-space curves a glTF animation replays.
+//!
+//! This is the Rust half of the export path `aitna/bpy/render.py` drives:
+//! `resolve_channels` (which bucket a channel name falls in), `_loop_timebase`
+//! (the shared loop period), `sweep_values` (a channel's value at each phase),
+//! and `drive_rig`'s coupled branch (re-assemble at the driver value, read every
+//! target joint's DOF). The pose math itself is NOT re-implemented here — it is
+//! [`crate::rigmath`], already pinned by `aitna/golden/rigmath_golden.json`.
+//!
+//! The output record ([`AnimBake`]) is the `aitna anim --json` contract
+//! `grammar_freeze/anim_equiv.py` grades, field for field.
+//!
+//! # The four channel buckets (survey S2 §1)
+//!
+//! | bucket | test | meaning |
+//! |---|---|---|
+//! | `joint_keyed` | the name IS a joint | keyframe that joint's node directly |
+//! | `coupled` | the name is a DRIVER of >= 1 joint | re-assemble per phase, read each target joint's DOF |
+//! | `material` | the name reaches a `finish … with:` material | an appearance channel — glTF core has no material animation, so it never reaches a node |
+//! | `geom` | none of the above | a transform-only param with no joint behind it — it would need the mesh rebuilt per frame |
+//!
+//! # Two contracts that look like bugs and are not
+//!
+//! * **The phase step is `i / n`, never `i / (n - 1)`.** The last sample sits
+//!   ONE step short of a full cycle, so a `loop` clip does not double-key the
+//!   identical start and end pose. A player that held both would stutter for one
+//!   frame at the seam.
+//! * **A periodless clip runs for [`DEFAULT_PERIOD`] seconds per cycle.** The
+//!   Python reference used to inherit whatever Blender's scene fps happened to
+//!   be, which is not a value the source program states. One constant, stated
+//!   here, is the single authority (RATIFIED, DECISIONS.md).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
+
+use crate::ast::{Domain, Expr, ExprKind, Stmt, StmtKind};
+use crate::easing::{self, Ease};
+use crate::eval::Env;
+use crate::ir::AssetIR;
+use crate::mat4::Mat4;
+use crate::rigmath::{self, ChannelMeta, Joint, JointKind};
+
+/// Phases sampled per channel in the `aitna anim --json` dump. PRIME on
+/// purpose: a `pingpong` fold is symmetric about the half cycle, and a
+/// composite sample count can align a bug with that symmetry and read as a
+/// pass. `grammar_freeze/anim_equiv.py` pins the same number.
+pub const N_PHASES: usize = 17;
+
+/// Re-exported so a reader of this module finds the periodless-clip constant
+/// where the clip is built. It is DECLARED next to [`rigmath::loop_timebase`],
+/// which is what returns `None` and sends a caller here, and it has a Python
+/// twin there (`aitna/rigmath.py::DEFAULT_PERIOD`) — one number, stated once
+/// per language.
+pub use crate::rigmath::DEFAULT_PERIOD;
+
+// --------------------------------------------------------------------------- //
+//  the resolved channel                                                        //
+// --------------------------------------------------------------------------- //
+
+/// Which of the four buckets a channel resolved into.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bucket {
+    JointKeyed,
+    Coupled,
+    Material,
+    Geom,
+}
+
+/// One resolved `animate` channel: everything the sweep needs, plus where it
+/// routes.
+pub struct Channel {
+    pub name: String,
+    pub bucket: Bucket,
+    /// The joints this channel actuates — itself for `joint_keyed`, the driven
+    /// set for `coupled`, empty otherwise.
+    pub targets: Vec<String>,
+    /// `kind` / `domain` / `mode`, the three fields [`rigmath::sweep_value`]
+    /// reads.
+    pub meta: ChannelMeta,
+    /// Seconds per cycle, or `None` when the channel declares neither `period:`
+    /// nor `rate:`.
+    pub period: Option<f64>,
+    /// The evaluated shaping curve, or `None` for no `ease:`.
+    pub ease: Option<Ease>,
+}
+
+/// The `aitna anim --json` record for one asset.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct AnimBake {
+    pub shape: String,
+    pub channels: Buckets,
+    pub loop_secs: Option<f64>,
+    pub n_phases: usize,
+    pub channel_cyc: BTreeMap<String, i64>,
+    pub channel_curve: BTreeMap<String, Vec<f64>>,
+    pub joint_curves: BTreeMap<String, Vec<Vec<f64>>>,
+    pub rest_pose: BTreeMap<String, Vec<f64>>,
+    pub clips: Vec<Clip>,
+}
+
+impl AnimBake {
+    /// Rewrite every joint id from the IR's INTERNAL form (`legs::0__knee`) to
+    /// the EXPORT form (`legs__0__knee`).
+    ///
+    /// The two names are the same joint. `aitna/ir.py` mints the internal id
+    /// with `::` at the instance boundary; the value-level rig
+    /// (`evaluator.py::eval_assembly`), the Blender realizer's empties, and the
+    /// rig manifest all spell that boundary `__`. `aitna anim --json` is graded
+    /// against the value-level rig, so the dump speaks the export form — the
+    /// same `::` → `__` map `aitna-wasm`'s part nodes already apply.
+    pub fn into_export_names(mut self) -> AnimBake {
+        fn ex(s: &str) -> String {
+            s.replace("::", "__")
+        }
+        fn rekey<V>(m: BTreeMap<String, V>) -> BTreeMap<String, V> {
+            m.into_iter().map(|(k, v)| (ex(&k), v)).collect()
+        }
+        self.joint_curves = rekey(self.joint_curves);
+        self.rest_pose = rekey(self.rest_pose);
+        self.channel_cyc = rekey(self.channel_cyc);
+        self.channel_curve = rekey(self.channel_curve);
+        // An instance-stamped channel is NAMED by its joint, so the bucket lists
+        // and the clip members carry joint ids too. A plain param name holds no
+        // `::`, so the same rewrite leaves it alone.
+        for v in [
+            &mut self.channels.joint_keyed,
+            &mut self.channels.coupled,
+            &mut self.channels.material,
+            &mut self.channels.geom,
+        ] {
+            *v = v.iter().map(|n| ex(n)).collect();
+            v.sort();
+        }
+        for c in &mut self.clips {
+            c.members = c.members.iter().map(|j| ex(j)).collect();
+            c.members.sort();
+            c.member_joints = c.member_joints.iter().map(|j| ex(j)).collect();
+            c.member_joints.sort();
+            c.rest_hold = rekey(std::mem::take(&mut c.rest_hold));
+        }
+        self
+    }
+}
+
+/// The four-way bucketing, by name.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+pub struct Buckets {
+    pub joint_keyed: Vec<String>,
+    pub coupled: Vec<String>,
+    pub material: Vec<String>,
+    pub geom: Vec<String>,
+}
+
+/// One synthetic named clip (a `--clip NAME=chan,chan` split).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct Clip {
+    pub name: String,
+    pub members: Vec<String>,
+    pub member_joints: Vec<String>,
+    pub loop_secs: Option<f64>,
+    /// Every joint this clip does NOT drive, held at its rest world matrix —
+    /// `bake_clips`'s `_restore_hold` contract, so a cross-fade to another clip
+    /// returns those joints to rest instead of freezing them mid-motion.
+    pub rest_hold: BTreeMap<String, Vec<f64>>,
+}
+
+/// One non-fatal animation finding.
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct Advisory {
+    pub code: String,
+    pub channel: String,
+    pub message: String,
+}
+
+// --------------------------------------------------------------------------- //
+//  ease expressions                                                            //
+// --------------------------------------------------------------------------- //
+
+/// Evaluate an `ease:` EXPRESSION to its curve, or `None` when the expression
+/// does not denote one.
+///
+/// An `Ease` is not an [`crate::eval::Val`] — no corpus construct passes a curve
+/// around as a value — so this walks the syntax rather than calling
+/// [`Env::eval`], and uses `Env` only for the NUMERIC arguments
+/// (`bezier(0.05, 0, 0.15, 1)`) and for the name hops
+/// ([`Env::def_expr`] / [`Env::module_def_expr`]).
+///
+/// The forms, mirroring `evaluator.py`'s `_ev_Name` / `_ev_FieldAcc` / `call`:
+/// a family name (`sine`, bare = its `.inOut` view), a family variant
+/// (`sine.inOut`), a constructor call (`bezier` / `steps` / `stops`), an algebra
+/// call (`reverse` / `remap` / `then`), a `let`-bound name (`punch_ease`), and
+/// an imported module member (`fx.breathe`).
+pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
+    if depth > 16 {
+        return None; // a self-referential `let` — refuse rather than recurse
+    }
+    match &node.kind {
+        ExprKind::Name(id) => {
+            if easing::FAMILIES.contains(&id.as_str()) {
+                return easing::family(id, "inOut");
+            }
+            let def = env.def_expr(id)?;
+            eval_ease(def, env, depth + 1)
+        }
+        ExprKind::Field(base, member) => {
+            // `sine.inOut` — a variant view off a family.
+            if let ExprKind::Name(fam) = &base.kind {
+                if easing::FAMILIES.contains(&fam.as_str())
+                    && easing::VARIANTS.contains(&member.as_str())
+                {
+                    return easing::family(fam, member);
+                }
+                // `fx.breathe` — an imported module's own `let breathe: Ease`.
+                if let Some(def) = env.module_def_expr(fam, member) {
+                    // The member's declaration lives in the module's file scope;
+                    // its own free names resolve there, which for every corpus
+                    // preset is a bare family or a constructor call.
+                    return eval_ease(&def.clone(), env, depth + 1);
+                }
+            }
+            None
+        }
+        ExprKind::Call { head, pos, .. } => {
+            let ExprKind::Name(h) = &head.kind else { return None };
+            let num = |env: &mut Env, e: &Expr| -> Option<f64> {
+                match env.eval(e).ok()? {
+                    crate::eval::Val::Num(n) => Some(n),
+                    _ => None,
+                }
+            };
+            match h.as_str() {
+                "bezier" => {
+                    if pos.len() < 4 {
+                        return None;
+                    }
+                    let a = num(env, &pos[0])?;
+                    let b = num(env, &pos[1])?;
+                    let c = num(env, &pos[2])?;
+                    let d = num(env, &pos[3])?;
+                    Some(easing::bezier(a, b, c, d))
+                }
+                "steps" => Some(easing::steps(num(env, pos.first()?)? as i64)),
+                "stops" => {
+                    // one list/tuple argument, or the values spread positionally.
+                    let items: Vec<Expr> = match pos.first().map(|e| &e.kind) {
+                        Some(ExprKind::List(xs)) | Some(ExprKind::Vec(xs)) if pos.len() == 1 => {
+                            xs.clone()
+                        }
+                        _ => pos.clone(),
+                    };
+                    let mut vs = Vec::with_capacity(items.len());
+                    for it in &items {
+                        vs.push(num(env, it)?);
+                    }
+                    Some(easing::stops(&vs))
+                }
+                "reverse" => Some(easing::reverse(eval_ease(pos.first()?, env, depth + 1)?)),
+                "remap" => {
+                    let e = eval_ease(pos.first()?, env, depth + 1)?;
+                    let lo = num(env, pos.get(1)?)?;
+                    let hi = num(env, pos.get(2)?)?;
+                    Some(easing::remap(e, lo, hi))
+                }
+                "then" => {
+                    let a = eval_ease(pos.first()?, env, depth + 1)?;
+                    let b = eval_ease(pos.get(1)?, env, depth + 1)?;
+                    Some(easing::then(a, b))
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  timebase + sweep                                                            //
+// --------------------------------------------------------------------------- //
+
+/// The number of FULL cycles a channel of period `p` completes over the shared
+/// loop `t` — `render.drive_rig`'s `cyc` closure. No period, or no shared loop,
+/// means exactly one cycle.
+///
+/// The rounding is HALF-TO-EVEN, matching Python's `round()`. A period that
+/// divides the loop an exact half-integer number of times is the only input
+/// where half-away-from-zero would answer differently, and it does occur
+/// (two channels at `period: 2` and `period: 3` give `t = 6`, `t/p = 3` and
+/// `2` — but `period: 4` against `t = 6` gives `1.5`).
+pub fn channel_cycles(period: Option<f64>, t: Option<f64>) -> i64 {
+    match (t, period) {
+        (Some(t), Some(p)) if p != 0.0 => round_half_even(t / p).max(1.0) as i64,
+        _ => 1,
+    }
+}
+
+fn round_half_even(x: f64) -> f64 {
+    let r = x.round();
+    if (x - x.trunc()).abs() == 0.5 && r % 2.0 != 0.0 {
+        r - x.signum()
+    } else {
+        r
+    }
+}
+
+/// Round to 9 decimal places, the precision the dump publishes a driver value
+/// at (`ROUND` in `grammar_freeze/anim_equiv.py`, itself
+/// `aitna/golden/rigmath_golden.json`'s).
+///
+/// The dump QUANTIZES a coupled channel's driver value before re-assembling at
+/// it, so the joint curves it reports are the ones the published driver numbers
+/// actually produce. Without that, a reader who replays the dump's own
+/// `channel_curve` gets a pose the dump's own `joint_curves` disagrees with, by
+/// the last few decimals — a discrepancy with no cause a reader could find.
+/// The glTF writer does NOT quantize; it has no serialized driver value to stay
+/// consistent with.
+///
+/// Formatting and re-parsing is the definition, not a trick: it rounds the
+/// exact decimal expansion half-to-even, which is what Python's `round(x, 9)`
+/// does.
+pub fn round9(x: f64) -> f64 {
+    let v: f64 = format!("{x:.9}").parse().unwrap_or(x);
+    if v == 0.0 {
+        0.0
+    } else {
+        v
+    }
+}
+
+/// One channel's sampled curve: `n` values at phases `(i / n) * cycles`.
+pub fn sample_channel(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
+    (0..n)
+        .map(|i| {
+            let phase = (i as f64 / n as f64) * cycles as f64;
+            rigmath::sweep_value(&ch.meta, phase, ch.ease.as_ref().map(|e| {
+                let f: &dyn Fn(f64) -> f64 = &**e;
+                f
+            }))
+        })
+        .collect()
+}
+
+/// The same sweep, CLOSED: `n + 1` values, the last at phase `cycles` exactly.
+///
+/// That last value is the LOOP POINT. A `loop` or `pingpong` channel has
+/// completed a whole number of cycles there, so it equals value 0 again, and a
+/// player wrapping `0 → duration` finds no jump. A `once` channel instead
+/// reaches its domain's `hi`, which is where it is meant to stop.
+///
+/// The open form ([`sample_channel`]) is what the differential dump publishes —
+/// it must not double-key the seam. The closed form is what a glTF sampler
+/// needs — it must key the seam exactly once, at the end.
+pub fn sample_channel_closed(ch: &Channel, cycles: i64, n: usize) -> Vec<f64> {
+    (0..=n)
+        .map(|i| {
+            let phase = (i as f64 / n as f64) * cycles as f64;
+            rigmath::sweep_value(
+                &ch.meta,
+                phase,
+                ch.ease.as_ref().map(|e| {
+                    let f: &dyn Fn(f64) -> f64 = &**e;
+                    f
+                }),
+            )
+        })
+        .collect()
+}
+
+/// The keyframe TIME, in seconds, of phase index `i` of `n` over a clip of
+/// `loop_secs` — the seconds axis a glTF sampler's `input` accessor carries.
+///
+/// `i / n` (not `i / (n - 1)`), so the last key sits one step short of the seam
+/// and the loop closes onto key 0 without a duplicated pose.
+pub fn keyframe_time(i: usize, n: usize, loop_secs: f64) -> f64 {
+    (i as f64 / n as f64) * loop_secs
+}
+
+/// Re-exported beside the clip it measures — see [`DEFAULT_PERIOD`].
+pub use crate::rigmath::clip_duration;
+
+/// Probe points across ONE cycle for the `W-ANIM-DEAD` test. Odd, and not a
+/// factor of any keyframe count this module uses, so the probe cannot land on
+/// the same phases twice.
+const DEAD_PROBE: usize = 33;
+
+/// Every channel whose value never moves ACROSS ITS OWN CYCLE — the
+/// `W-ANIM-DEAD` set.
+///
+/// The test is on the sampled values, not on the declaration: a channel can
+/// declare a domain, a mode and a period and still resolve to one constant (a
+/// zero-width domain, an `ease` that flattens it, a coupled DOF expression that
+/// ignores its driver). `checker.py:2450`'s static heuristic has a false-flag
+/// history, so this asks the numbers instead.
+///
+/// It samples ONE cycle, NOT the emitted keyframes, and that distinction is
+/// load-bearing. A keyframe set spans `cyc` cycles of the shared loop, so when
+/// `cyc` is a multiple of the key count every key lands on the same phase and
+/// a perfectly healthy channel reads as constant. `gear_spinner_beacon` does
+/// exactly that: `period: 3` against a 51-second loop gives `cyc = 17`, which
+/// is the differential dump's own sample count. Sampling the CYCLE has no such
+/// resonance — it is the question "does this channel move at all", asked
+/// directly.
+pub fn dead_channels(channels: &[&Channel]) -> Vec<Advisory> {
+    let mut out = Vec::new();
+    for c in channels {
+        let vs = sample_channel(c, 1, DEAD_PROBE);
+        let Some(&first) = vs.first() else { continue };
+        if vs.iter().all(|v| (v - first).abs() <= 1e-12) {
+            out.push(Advisory {
+                code: "W-ANIM-DEAD".into(),
+                channel: c.name.clone(),
+                message: format!(
+                    "animate '{}': every sampled value across one cycle is {first} — \
+                     this channel animates nothing",
+                    c.name
+                ),
+            });
+        }
+    }
+    out
+}
+
+// --------------------------------------------------------------------------- //
+//  the bake                                                                    //
+// --------------------------------------------------------------------------- //
+
+/// A channel's declaration as the `animate` line states it — `domain` keeps the
+/// PRESENT/ABSENT distinction the merge with the param's own meta needs (an
+/// absent range lets the param's declared domain survive; a present one wins).
+#[derive(Clone)]
+struct RawAnim {
+    name: String,
+    mode: String,
+    domain: Option<(f64, f64)>,
+    period: Option<f64>,
+    ease: Option<Ease>,
+}
+
+/// The declared `animate` lines, evaluated — `evaluator.py::shape_animations`.
+fn shape_animations(body: &[Stmt], env: &mut Env) -> Vec<RawAnim> {
+    let rel = crate::relations::analyze_shape_relations(body);
+    // A joint's declared DOF domain, keyed by BOTH the joint name and its DOF
+    // name, so `animate <joint>` can omit `over` and still get its range.
+    let mut jdom: HashMap<String, (f64, f64)> = HashMap::new();
+    for st in body {
+        if let StmtKind::Joint { name, dof, .. } = &st.kind {
+            if rel.dead_joint_names.contains(name) {
+                continue;
+            }
+            let (dof_name, dof_domain) = match dof {
+                Some(crate::ast::Dof::Param { name, domain, .. }) => {
+                    (Some(name.clone()), domain.clone())
+                }
+                Some(crate::ast::Dof::Coupled { name, .. }) => (Some(name.clone()), None),
+                None => (None, None),
+            };
+            if let Some(d) = crate::compile::domain_range(&dof_domain, env) {
+                jdom.insert(name.clone(), d);
+                if let Some(dn) = dof_name {
+                    jdom.insert(dn, d);
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for st in body {
+        let StmtKind::Animate { name, domain, mode, period, rate, ease } = &st.kind else {
+            continue;
+        };
+        let dom = crate::compile::domain_range_expr(domain.as_ref(), env)
+            .or_else(|| jdom.get(name).copied());
+        // period (s/cycle) wins; rate (cycles/s) is its reciprocal.
+        let num = |env: &mut Env, e: &Expr| match env.eval(e) {
+            Ok(crate::eval::Val::Num(n)) => Some(n),
+            _ => None,
+        };
+        let period_v = if let Some(p) = period {
+            num(env, p)
+        } else if let Some(r) = rate {
+            match num(env, r) {
+                Some(r) if r != 0.0 => Some(1.0 / r),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let ease_v = ease.as_ref().and_then(|e| eval_ease(e, env, 0));
+        out.push(RawAnim {
+            name: name.clone(),
+            mode: mode.clone().unwrap_or_default(),
+            domain: dom,
+            period: period_v,
+            ease: ease_v,
+        });
+    }
+    out
+}
+
+/// A declared param's animation-relevant meta: its `kind` word and its RANGE
+/// domain. A CHOICE-set domain is not a range, so it reads as `None`.
+type ParamMeta = (Option<String>, Option<(f64, f64)>);
+
+/// `name → (kind, range domain)` for the shape's own `param` declarations. A
+/// CHOICE-set domain is not a range, so it reads as `None` — the same answer
+/// `rigmath::sweep_value` gets from the reference, which tests the domain for
+/// being a 2-tuple.
+fn param_metas(body: &[Stmt], env: &mut Env) -> HashMap<String, ParamMeta> {
+    let mut out = HashMap::new();
+    for st in body {
+        if let StmtKind::Param { name, kind, domain, .. } = &st.kind {
+            let dom = match domain {
+                Some(Domain::Range(_)) => crate::compile::domain_range(domain, env),
+                _ => None,
+            };
+            out.insert(name.clone(), (kind.clone(), dom));
+        }
+    }
+    out
+}
+
+/// The set of param names that flow into any `finish … with:` MATERIAL — the
+/// appearance channels (`evaluator.py::material_drivers`).
+fn material_drivers(body: &[Stmt]) -> BTreeSet<String> {
+    let params: BTreeSet<String> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Param { name, .. } => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
+    let mut out = BTreeSet::new();
+    for st in body {
+        if let StmtKind::Finish { material: Some(m), .. } = &st.kind {
+            for n in crate::sem::ref_closure(body, m) {
+                if params.contains(&n) {
+                    out.insert(n);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Every shape this body INSTANCES, by the name the source spells it with — a
+/// bare `wheel_arm`, a call `leg(phase: drive)`, or an imported `radar.scanner`.
+///
+/// A shape name in value position is an instancing reference; nothing else in
+/// the language reads one. The walk covers every part/anchor/surface value
+/// expression, including the closure bodies a stamping combinator carries
+/// (`mirror(axis: y) of { wheel_arm |> move(…) }`).
+fn instanced_shape_refs(body: &[Stmt]) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for st in body {
+        if let StmtKind::Named { value, .. } = &st.kind {
+            collect_shape_refs(value, &mut out);
+        }
+    }
+    out
+}
+
+fn collect_shape_refs(e: &Expr, out: &mut BTreeSet<String>) {
+    match &e.kind {
+        ExprKind::Name(n) => {
+            out.insert(n.clone());
+        }
+        ExprKind::Field(base, member) => {
+            if let ExprKind::Name(alias) = &base.kind {
+                out.insert(format!("{alias}.{member}"));
+            }
+            collect_shape_refs(base, out);
+        }
+        ExprKind::Call { head, pos, named } => {
+            collect_shape_refs(head, out);
+            for p in pos {
+                collect_shape_refs(p, out);
+            }
+            for (_, v) in named {
+                collect_shape_refs(v, out);
+            }
+        }
+        ExprKind::Unary(_, a) => collect_shape_refs(a, out),
+        ExprKind::Bin(_, a, b)
+        | ExprKind::Range(a, b)
+        | ExprKind::At(a, b)
+        | ExprKind::Pipe(a, b)
+        | ExprKind::Subscript(a, b) => {
+            collect_shape_refs(a, out);
+            collect_shape_refs(b, out);
+        }
+        ExprKind::Clause { head, arg, .. } => {
+            collect_shape_refs(head, out);
+            collect_shape_refs(arg, out);
+        }
+        ExprKind::Vec(xs) | ExprKind::List(xs) => {
+            for x in xs {
+                collect_shape_refs(x, out);
+            }
+        }
+        ExprKind::Closure { body, .. } => {
+            for st in &body.locals {
+                if let StmtKind::Let { value, .. } | StmtKind::Named { value, .. } = &st.kind {
+                    collect_shape_refs(value, out);
+                }
+            }
+            collect_shape_refs(&body.result, out);
+        }
+        _ => {}
+    }
+}
+
+fn find_shape<'a>(program: &'a [Stmt], name: &str) -> Option<&'a [Stmt]> {
+    program.iter().find_map(|st| match &st.kind {
+        StmtKind::Shape { name: n, body } if n == name => Some(body.as_slice()),
+        _ => None,
+    })
+}
+
+/// The INSTANCE-STAMPED `animate` channels — `evaluator.py::assembly_animations`.
+///
+/// A sub-shape's own `animate` rides its instance: a clock hand keeps turning
+/// and an idling beacon keeps bobbing when the HOST shape is the build target.
+/// The channel is keyed by the COPY's namespaced joint id, so one sub-shape
+/// stamped four times yields four independent channels.
+///
+/// A DRIVEN joint is skipped. The parent's coupling owns that motion, and
+/// keying both would fight over the same DOF. The test here is the compiled
+/// assembly joint's own `drivers` list, which the harvest has already remapped
+/// from the sub-shape's params to the parent params its arguments reference.
+fn assembly_animations(
+    body: &[Stmt],
+    program: &[Stmt],
+    imports: &crate::compile::Imports<'_>,
+    ir: &AssetIR,
+) -> Vec<(String, RawAnim)> {
+    let mut out: Vec<(String, RawAnim)> = Vec::new();
+    for r in instanced_shape_refs(body) {
+        // The sub-shape's body, and the FILE scope its own names resolve in — an
+        // imported shape reads its own module's siblings, never the caller's.
+        let local;
+        let (sub_body, sub_program, sub_mod) = match r.split_once('.') {
+            None => match find_shape(program, &r) {
+                Some(b) => (b, program, None),
+                None => continue,
+            },
+            Some((alias, member)) => {
+                let Some(m) = imports.module(alias) else { continue };
+                local = m;
+                match find_shape(&local.nodes, member) {
+                    Some(b) => (b, local.nodes.as_slice(), Some(local)),
+                    None => continue,
+                }
+            }
+        };
+        let mut env = Env::from_body(sub_body);
+        env.add_file_lets(sub_program);
+        match sub_mod {
+            None => {
+                for (alias, m) in imports.iter() {
+                    env.add_module(alias, &m.nodes);
+                }
+            }
+            Some(m) => {
+                for (alias, child) in &m.imports {
+                    env.add_module(alias, &child.nodes);
+                }
+            }
+        }
+        let anims = shape_animations(sub_body, &mut env);
+        if anims.is_empty() {
+            continue;
+        }
+        // sub-shape joint name → the DOF name that also selects it.
+        let mut sub_joints: Vec<(String, Option<String>)> = Vec::new();
+        for st in sub_body {
+            if let StmtKind::Joint { name, dof, .. } = &st.kind {
+                let dn = match dof {
+                    Some(crate::ast::Dof::Param { name, .. })
+                    | Some(crate::ast::Dof::Coupled { name, .. }) => Some(name.clone()),
+                    None => None,
+                };
+                sub_joints.push((name.clone(), dn));
+            }
+        }
+        for a in &anims {
+            let Some((jname, _)) = sub_joints
+                .iter()
+                .find(|(n, d)| *n == a.name || d.as_deref() == Some(a.name.as_str()))
+            else {
+                continue;
+            };
+            for j in &ir.joints {
+                if !j.drivers.is_empty() {
+                    continue;
+                }
+                if !(j.id.ends_with(&format!("::{jname}")) || j.id.ends_with(&format!("__{jname}")))
+                {
+                    continue;
+                }
+                let mut stamped = a.clone();
+                stamped.name = j.id.clone();
+                if stamped.domain.is_none() {
+                    if let Some(d) = &j.domain {
+                        if d.len() == 2 {
+                            stamped.domain = Some((d[0], d[1]));
+                        }
+                    }
+                }
+                out.retain(|(id, _)| id != &j.id);
+                out.push((j.id.clone(), stamped));
+            }
+        }
+    }
+    out
+}
+
+/// The joint records the pose math reads, off a compiled IR.
+pub fn joints_of(ir: &AssetIR) -> Vec<Joint> {
+    ir.joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect()
+}
+
+fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
+    [
+        v.first().copied().unwrap_or(0.0),
+        v.get(1).copied().unwrap_or(0.0),
+        v.get(2).copied().unwrap_or(0.0),
+    ]
+}
+
+/// Resolve every `animate` channel of `body` into its bucket + sweep metadata.
+///
+/// `rig_names` is the assembly's joint id set and `drivers` its
+/// `param → [joint]` fan-out, both off the compiled IR. `stamps` carries the
+/// instance-stamped channels ([`assembly_animations`]); a stamp whose name a
+/// DECLARED channel already covers is dropped, matching the reference's
+/// "channels declared here win" rule.
+fn resolve_channels(
+    body: &[Stmt],
+    env: &mut Env,
+    rig_names: &BTreeSet<String>,
+    drivers: &BTreeMap<String, Vec<String>>,
+    stamps: Vec<(String, RawAnim)>,
+) -> Vec<Channel> {
+    let params = param_metas(body, env);
+    let mats = material_drivers(body);
+    let mut anims = shape_animations(body, env);
+    let declared: BTreeSet<String> = anims.iter().map(|a| a.name.clone()).collect();
+    anims.extend(
+        stamps
+            .into_iter()
+            .filter(|(n, _)| !declared.contains(n))
+            .map(|(_, a)| a),
+    );
+    let mut out = Vec::with_capacity(anims.len());
+    for a in anims {
+        let (kind, pdom) = params.get(&a.name).cloned().unwrap_or((None, None));
+        // `{**param_meta, **animate_line}`: the animate line's own range wins;
+        // an ABSENT range lets the param's declared domain survive.
+        let domain = a.domain.or(pdom);
+        let meta = ChannelMeta { kind, domain, mode: Some(a.mode.clone()) };
+        let (bucket, targets) = if rig_names.contains(&a.name) {
+            (Bucket::JointKeyed, vec![a.name.clone()])
+        } else if let Some(ds) = drivers.get(&a.name) {
+            let targets: Vec<String> =
+                ds.iter().filter(|d| rig_names.contains(*d)).cloned().collect();
+            if targets.is_empty() {
+                (Bucket::Geom, Vec::new())
+            } else {
+                (Bucket::Coupled, targets)
+            }
+        } else if mats.contains(&a.name) {
+            (Bucket::Material, Vec::new())
+        } else {
+            (Bucket::Geom, Vec::new())
+        };
+        out.push(Channel {
+            name: a.name,
+            bucket,
+            targets,
+            meta,
+            period: a.period,
+            ease: a.ease,
+        });
+    }
+    out
+}
+
+/// The shared loop period over a channel set — the rational lcm of the declared
+/// periods, `None` when none of them declares one.
+pub fn loop_secs(channels: &[&Channel]) -> Option<f64> {
+    let ps: Vec<f64> = channels.iter().filter_map(|c| c.period).collect();
+    rigmath::loop_timebase(&ps)
+}
+
+/// Bake one asset's full animation record — the `aitna anim --json` contract.
+///
+/// `params` is the compile-time param binding (empty = every param at its
+/// default), the same argument [`crate::compile::compile_static_in_with_resolver`]
+/// takes; a coupled channel re-enters that compile once per phase with its
+/// driver bound, which is how a nested or imported coupled DOF resolves in its
+/// OWN scope rather than the caller's.
+#[allow(clippy::too_many_arguments)]
+pub fn bake(
+    shape: &str,
+    body: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+) -> Result<AnimBake, String> {
+    let empty = BTreeMap::new();
+    let ir = crate::compile::compile_static_in_with_resolver(
+        shape, body, src, source, &empty, program, base_dir, resolver,
+    )?;
+    let joints = joints_of(&ir);
+    let rig_names: BTreeSet<String> = joints.iter().map(|j| j.id.clone()).collect();
+    let rest_map: HashMap<String, f64> = joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
+
+    let imports = crate::compile::Imports::load(program, base_dir, resolver);
+    let mut env = Env::from_body(body);
+    env.add_file_lets(program);
+    for (alias, m) in imports.iter() {
+        env.add_module(alias, &m.nodes);
+    }
+    let stamps = assembly_animations(body, program, &imports, &ir);
+    let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
+
+    let mut buckets = Buckets::default();
+    for c in &channels {
+        let dst = match c.bucket {
+            Bucket::JointKeyed => &mut buckets.joint_keyed,
+            Bucket::Coupled => &mut buckets.coupled,
+            Bucket::Material => &mut buckets.material,
+            Bucket::Geom => &mut buckets.geom,
+        };
+        dst.push(c.name.clone());
+    }
+    for v in [
+        &mut buckets.joint_keyed,
+        &mut buckets.coupled,
+        &mut buckets.material,
+        &mut buckets.geom,
+    ] {
+        v.sort();
+        v.dedup();
+    }
+
+    // The shared timebase covers the channels that reach a NODE — a material or
+    // geom channel exports nothing, so it does not stretch the loop.
+    let timed: Vec<&Channel> = channels
+        .iter()
+        .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled))
+        .collect();
+    let t = loop_secs(&timed);
+
+    let mut channel_cyc: BTreeMap<String, i64> = BTreeMap::new();
+    let mut channel_curve: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    // Per joint, the DOF value at each phase — rest everywhere the channels do
+    // not reach.
+    let mut dof_tracks: HashMap<String, Vec<f64>> = rig_names
+        .iter()
+        .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); N_PHASES]))
+        .collect();
+
+    for c in &channels {
+        if c.bucket == Bucket::Geom {
+            continue; // a geom channel reaches no node and is not sampled
+        }
+        let cyc = channel_cycles(c.period, t);
+        // Quantized: see [`round9`] — the coupled re-assembly below must read
+        // exactly the driver value this record publishes.
+        let curve: Vec<f64> = sample_channel(c, cyc, N_PHASES).into_iter().map(round9).collect();
+        channel_cyc.insert(c.name.clone(), cyc);
+        match c.bucket {
+            Bucket::JointKeyed => {
+                dof_tracks.insert(c.name.clone(), curve.clone());
+            }
+            Bucket::Coupled => {
+                // Re-assemble at each phase's driver value and read every target
+                // joint's actuated DOF (`render.drive_rig`'s coupled branch).
+                let mut tracks: HashMap<&str, Vec<f64>> =
+                    c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
+                for s in &curve {
+                    let mut binding = BTreeMap::new();
+                    binding.insert(c.name.clone(), *s);
+                    let phased = crate::compile::compile_static_in_with_resolver(
+                        shape, body, src, source, &binding, program, base_dir, resolver,
+                    )?;
+                    let dv: HashMap<&str, f64> =
+                        phased.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+                    for jn in &c.targets {
+                        let v = dv
+                            .get(jn.as_str())
+                            .copied()
+                            .unwrap_or_else(|| rest_map.get(jn).copied().unwrap_or(0.0));
+                        tracks.get_mut(jn.as_str()).expect("a target track").push(v);
+                    }
+                }
+                for (jn, tr) in tracks {
+                    dof_tracks.insert(jn.to_string(), tr);
+                }
+            }
+            _ => {}
+        }
+        channel_curve.insert(c.name.clone(), curve);
+    }
+
+    // The joints any channel actuates — the ones a glTF animation keyframes.
+    let mut actuated: BTreeSet<String> = BTreeSet::new();
+    for c in &channels {
+        if matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled) {
+            actuated.extend(c.targets.iter().cloned());
+        }
+    }
+
+    let mut joint_curves: BTreeMap<String, Vec<Vec<f64>>> =
+        actuated.iter().map(|jn| (jn.clone(), Vec::new())).collect();
+    // `i` indexes the PHASE, and EVERY joint's track is read at it. An
+    // iterator would walk one track, which is the wrong axis.
+    #[allow(clippy::needless_range_loop)]
+    for i in 0..N_PHASES {
+        let dofs: HashMap<String, f64> = rig_names
+            .iter()
+            .map(|jn| (jn.clone(), dof_tracks[jn][i]))
+            .collect();
+        let jw = rigmath::joint_worlds(&joints, &dofs);
+        for jn in &actuated {
+            if let Some(m) = jw.get(jn) {
+                joint_curves.get_mut(jn).expect("an actuated curve").push(m.m.to_vec());
+            }
+        }
+    }
+
+    let rest_jw = rigmath::joint_worlds(&joints, &rest_map);
+    let rest_pose: BTreeMap<String, Vec<f64>> =
+        rest_jw.iter().map(|(k, m)| (k.clone(), m.m.to_vec())).collect();
+
+    let clips = synth_clips(&channels, &rig_names, &rest_jw);
+
+    Ok(AnimBake {
+        shape: ir.shape,
+        channels: buckets,
+        loop_secs: t,
+        n_phases: N_PHASES,
+        channel_cyc,
+        channel_curve,
+        joint_curves,
+        rest_pose,
+        clips,
+    })
+}
+
+/// Two deterministic synthetic clips (channels sorted by name, first half in
+/// clip `a`, the rest in `b`). `--clip` is an export-time flag, not language
+/// surface, so there is nothing in the source to read a real split off — this
+/// is what makes the per-clip timebase and the rest-hold contract gradable.
+fn synth_clips(
+    channels: &[Channel],
+    rig_names: &BTreeSet<String>,
+    rest_jw: &HashMap<String, Mat4>,
+) -> Vec<Clip> {
+    let mut members: Vec<&Channel> = channels
+        .iter()
+        .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled))
+        .collect();
+    if members.len() < 2 {
+        return Vec::new();
+    }
+    members.sort_by(|a, b| a.name.cmp(&b.name));
+    let mid = members.len().div_ceil(2);
+    let mut out = Vec::new();
+    for (tag, group) in [("a", &members[..mid]), ("b", &members[mid..])] {
+        if group.is_empty() {
+            continue;
+        }
+        let mut names: Vec<String> = group.iter().map(|c| c.name.clone()).collect();
+        names.sort();
+        let member_joints: BTreeSet<String> =
+            group.iter().flat_map(|c| c.targets.iter().cloned()).collect();
+        let clip_t = loop_secs(group);
+        let rest_hold: BTreeMap<String, Vec<f64>> = rig_names
+            .iter()
+            .filter(|jn| !member_joints.contains(*jn))
+            .filter_map(|jn| rest_jw.get(jn).map(|m| (jn.clone(), m.m.to_vec())))
+            .collect();
+        out.push(Clip {
+            name: tag.to_string(),
+            members: names,
+            member_joints: member_joints.into_iter().collect(),
+            loop_secs: clip_t,
+            rest_hold,
+        });
+    }
+    out
+}
+
+
+// --------------------------------------------------------------------------- //
+//  the glTF clip                                                               //
+// --------------------------------------------------------------------------- //
+
+/// Keyframes per animated property, per cycle of the shared loop. 24 is the
+/// Python export path's own `--frames` default.
+///
+/// The clip emits `DEFAULT_KEYS + 1` keys: the extra one closes the seam at
+/// `t = duration`, where the phase has advanced a WHOLE number of cycles and the
+/// value equals key 0 again. A player then loops `0 → duration` with no jump.
+/// The `i / n` law still holds — the wrap key is the loop point, not an
+/// off-by-one.
+pub const DEFAULT_KEYS: usize = 24;
+
+/// One joint's animated node properties. A property this joint never moves is
+/// `None` — a hinge rotates about a fixed pivot, a slide translates without
+/// rotating, and only a travel joint moves both.
+pub struct JointTrack {
+    /// The RAW joint id — the name the rig manifest and the glTF node share.
+    pub joint: String,
+    /// Node-LOCAL translation per key.
+    pub translation: Option<Vec<[f64; 3]>>,
+    /// Node-LOCAL rotation per key, `(w, x, y, z)`.
+    pub rotation: Option<Vec<rigmath::Quat>>,
+}
+
+/// One seamless loop over the shared timebase, as node-local TRS tracks.
+pub struct GltfClip {
+    /// Seconds for one full loop — [`clip_duration`].
+    pub duration: f64,
+    /// Key times in SECONDS, `0 … duration` inclusive.
+    pub times: Vec<f64>,
+    pub tracks: Vec<JointTrack>,
+    /// `W-ANIM-DEAD` per channel that never moves (R2: the channel is still
+    /// emitted in full; this only reports it).
+    pub advisories: Vec<Advisory>,
+    /// Channels that reach no node at all — an appearance channel (glTF core
+    /// has no material animation) and a transform channel with no joint behind
+    /// it (it would need the mesh rebuilt per frame).
+    pub material: Vec<String>,
+    pub geom: Vec<String>,
+}
+
+impl GltfClip {
+    /// True when the asset moves at least one NODE — i.e. there is an animation
+    /// to write. False for an asset whose only channels are appearance or
+    /// geometry ones, which still carries advisories.
+    pub fn animates(&self) -> bool {
+        !self.tracks.is_empty()
+    }
+}
+
+/// The node-LOCAL translation + rotation of `j` at DOF `dof`, INCLUDING the
+/// constant parent-inverse the composition law puts between a joint and its
+/// parent (`world(j) = world(parent) · T(-pivot_parent) · local(j)`; a TRAVEL
+/// parent contributes the identity instead — its children ride the curve frame
+/// rigidly).
+fn node_local_trs(j: &Joint, dof: f64, parent: Option<&Joint>) -> ([f64; 3], rigmath::Quat) {
+    let (mut t, q) = rigmath::joint_local_trs(j, dof);
+    if let Some(p) = parent {
+        if p.kind != JointKind::Travel {
+            t = [t[0] - p.pivot[0], t[1] - p.pivot[1], t[2] - p.pivot[2]];
+        }
+    }
+    (t, q)
+}
+
+/// The node-LOCAL TRS of `j` in the REST pose the realizer BAKES.
+///
+/// A travel joint's rest frame is NOT `joint_local` at the rest DOF: the
+/// reference seats it at the IR's own `pivot`/`axis`, sampled off the rail's
+/// EXACT curve, while the animation law samples the CANONICAL polyline (spec
+/// §3.7.1) — a chord approximation that differs by ~8e-4 on a `circle(0.4)`
+/// rail. The mesh bytes are baked against the exact-curve rest, so the STATIC
+/// node transform must use it too; the animation tracks stay on the polyline
+/// law, which is the runtime contract `rigmath_golden.json` pins. See
+/// RESEARCH.md's entry on the two travel-rest laws.
+fn rest_node_trs(j: &Joint, parent: Option<&Joint>) -> ([f64; 3], rigmath::Quat) {
+    let (mut t, q) = match j.kind {
+        JointKind::Travel => (j.pivot, rigmath::track_z_y(j.axis)),
+        _ => rigmath::joint_local_trs(j, j.rest),
+    };
+    if let Some(p) = parent {
+        if p.kind != JointKind::Travel {
+            t = [t[0] - p.pivot[0], t[1] - p.pivot[1], t[2] - p.pivot[2]];
+        }
+    }
+    (t, q)
+}
+
+/// The static node-local TRS of every joint, by raw id — what a glTF writer
+/// puts on the joint nodes so the un-animated document shows the REST pose the
+/// mesh bytes were baked for.
+pub fn rest_node_transforms(joints: &[Joint]) -> BTreeMap<String, ([f64; 3], rigmath::Quat)> {
+    let by: HashMap<&str, &Joint> = joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    joints
+        .iter()
+        .map(|j| {
+            let parent = j.parent.as_deref().and_then(|p| by.get(p).copied());
+            (j.id.clone(), rest_node_trs(j, parent))
+        })
+        .collect()
+}
+
+/// Bake ONE seamless loop for `ir`'s animated joints, as node-local TRS tracks.
+///
+/// `Ok(None)` means the asset animates no NODE — it declares no channel, or
+/// every channel it declares is an appearance or geometry channel, neither of
+/// which glTF core can carry.
+///
+/// R2: every animated property gets the full key set, including a channel whose
+/// sampled values never move. Blender's exporter drops such a channel on an
+/// undocumented internal epsilon; this writer emits it and reports
+/// `W-ANIM-DEAD` instead, so what the file contains is stated by one rule
+/// rather than by a heuristic that drifts between versions.
+#[allow(clippy::too_many_arguments)]
+pub fn bake_clip(
+    shape: &str,
+    body: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+    ir: &AssetIR,
+    keys: usize,
+) -> Result<GltfClip, String> {
+    let joints = joints_of(ir);
+    let rig_names: BTreeSet<String> = joints.iter().map(|j| j.id.clone()).collect();
+    let rest_map: HashMap<String, f64> = joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
+
+    let imports = crate::compile::Imports::load(program, base_dir, resolver);
+    let mut env = Env::from_body(body);
+    env.add_file_lets(program);
+    for (alias, m) in imports.iter() {
+        env.add_module(alias, &m.nodes);
+    }
+    let stamps = assembly_animations(body, program, &imports, ir);
+    let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
+
+    // An APPEARANCE or GEOMETRY channel reaches no node, so it neither stretches
+    // the loop nor takes a track. It is still reported: a channel the author
+    // declared and the file cannot carry is exactly what a consumer must be told.
+    let mut material: Vec<String> = channels
+        .iter()
+        .filter(|c| c.bucket == Bucket::Material)
+        .map(|c| c.name.clone())
+        .collect();
+    let mut geom: Vec<String> = channels
+        .iter()
+        .filter(|c| c.bucket == Bucket::Geom)
+        .map(|c| c.name.clone())
+        .collect();
+    material.sort();
+    geom.sort();
+
+    let timed: Vec<&Channel> = channels
+        .iter()
+        .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled))
+        .collect();
+    let t = loop_secs(&timed);
+    let duration = clip_duration(t);
+    let n = keys.max(1);
+    let samples = n + 1; // the extra key closes the loop seam
+
+    let mut dof_tracks: HashMap<String, Vec<f64>> = rig_names
+        .iter()
+        .map(|jn| (jn.clone(), vec![rest_map.get(jn).copied().unwrap_or(0.0); samples]))
+        .collect();
+    let mut curves: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    let mut actuated: BTreeSet<String> = BTreeSet::new();
+
+    for c in &channels {
+        if c.bucket == Bucket::Geom {
+            continue;
+        }
+        let cyc = channel_cycles(c.period, t);
+        let curve = sample_channel_closed(c, cyc, n);
+        curves.insert(c.name.clone(), curve.clone());
+        match c.bucket {
+            Bucket::JointKeyed => {
+                dof_tracks.insert(c.name.clone(), curve);
+                actuated.insert(c.name.clone());
+            }
+            Bucket::Coupled => {
+                let mut tracks: HashMap<&str, Vec<f64>> =
+                    c.targets.iter().map(|jn| (jn.as_str(), Vec::new())).collect();
+                for s in &curve {
+                    let mut binding = BTreeMap::new();
+                    binding.insert(c.name.clone(), *s);
+                    let phased = crate::compile::compile_static_in_with_resolver(
+                        shape, body, src, source, &binding, program, base_dir, resolver,
+                    )?;
+                    let dv: HashMap<&str, f64> =
+                        phased.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+                    for jn in &c.targets {
+                        let v = dv
+                            .get(jn.as_str())
+                            .copied()
+                            .unwrap_or_else(|| rest_map.get(jn).copied().unwrap_or(0.0));
+                        tracks.get_mut(jn.as_str()).expect("a target track").push(v);
+                    }
+                }
+                for (jn, tr) in tracks {
+                    dof_tracks.insert(jn.to_string(), tr);
+                    actuated.insert(jn.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+    let by: HashMap<&str, &Joint> = joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    let mut tracks = Vec::new();
+    for jn in &actuated {
+        let Some(j) = by.get(jn.as_str()).copied() else { continue };
+        let parent = j.parent.as_deref().and_then(|p| by.get(p).copied());
+        let dofs = &dof_tracks[jn];
+        let mut ts = Vec::with_capacity(samples);
+        let mut qs = Vec::with_capacity(samples);
+        for &d in dofs {
+            let (tr, q) = node_local_trs(j, d, parent);
+            ts.push(tr);
+            qs.push(q);
+        }
+        let moves_t = ts.iter().any(|v| v != &ts[0]);
+        let moves_r = qs.iter().any(|v| v != &qs[0]);
+        // A joint whose sampled DOF never moves still gets its ONE natural
+        // property, so the clip covers every actuated joint (R2). Which
+        // property that is comes from the frame law, not from the samples.
+        let natural_t = matches!(j.kind, JointKind::Slide | JointKind::Travel);
+        tracks.push(JointTrack {
+            joint: j.id.clone(),
+            translation: (moves_t || (!moves_r && natural_t)).then_some(ts),
+            rotation: (moves_r || (!moves_t && !natural_t)).then_some(qs),
+        });
+    }
+
+    // No track means no animation to write; the times axis goes with it, and
+    // `GltfClip::animates` reads empty. The advisories still travel.
+    let times: Vec<f64> = if tracks.is_empty() {
+        Vec::new()
+    } else {
+        (0..samples).map(|i| (i as f64 / n as f64) * duration).collect()
+    };
+    Ok(GltfClip {
+        duration,
+        times,
+        tracks,
+        advisories: dead_channels(
+            &channels
+                .iter()
+                .filter(|c| c.bucket != Bucket::Geom)
+                .collect::<Vec<_>>(),
+        ),
+        material,
+        geom,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_last_phase_sits_one_step_short_of_the_seam() {
+        // The loop-seam contract: `i / n`, never `i / (n - 1)`.
+        let ch = Channel {
+            name: "x".into(),
+            bucket: Bucket::JointKeyed,
+            targets: vec!["x".into()],
+            meta: ChannelMeta {
+                kind: Some("angle".into()),
+                domain: Some((0.0, 1.0)),
+                mode: Some("once".into()),
+            },
+            period: None,
+            ease: None,
+        };
+        let c = sample_channel(&ch, 1, N_PHASES);
+        assert_eq!(c.len(), N_PHASES);
+        let want = (N_PHASES - 1) as f64 / N_PHASES as f64;
+        assert!((c[N_PHASES - 1] - want).abs() < 1e-12, "{}", c[N_PHASES - 1]);
+        assert!((c[N_PHASES - 1] - 1.0).abs() > 1e-6, "reached the hi endpoint");
+    }
+
+    #[test]
+    fn keyframe_times_span_the_loop_without_duplicating_the_seam() {
+        let n = 8;
+        let t = 2.0;
+        assert!((keyframe_time(0, n, t) - 0.0).abs() < 1e-12);
+        assert!((keyframe_time(n - 1, n, t) - 1.75).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_periodless_clip_takes_the_one_stated_constant() {
+        assert_eq!(clip_duration(None), DEFAULT_PERIOD);
+        assert_eq!(clip_duration(Some(2.4)), 2.4);
+    }
+
+    #[test]
+    fn cycles_round_half_to_even_like_the_reference() {
+        assert_eq!(channel_cycles(Some(4.0), Some(6.0)), 2); // 1.5 -> 2
+        assert_eq!(channel_cycles(Some(4.0), Some(10.0)), 2); // 2.5 -> 2
+        assert_eq!(channel_cycles(Some(3.0), Some(6.0)), 2);
+        assert_eq!(channel_cycles(None, Some(6.0)), 1);
+        assert_eq!(channel_cycles(Some(2.0), None), 1);
+    }
+
+    fn chan(name: &str, lo: f64, hi: f64) -> Channel {
+        Channel {
+            name: name.into(),
+            bucket: Bucket::JointKeyed,
+            targets: vec![name.into()],
+            meta: ChannelMeta {
+                kind: Some("angle".into()),
+                domain: Some((lo, hi)),
+                mode: Some("loop".into()),
+            },
+            period: Some(3.0),
+            ease: None,
+        }
+    }
+
+    #[test]
+    fn a_channel_that_never_moves_raises_w_anim_dead() {
+        // a zero-width domain widens to a full turn (`sweep_value`), so the
+        // constant case has to be built from an ease that flattens it.
+        let mut still = chan("still", 0.0, 1.0);
+        still.ease = Some(crate::easing::stops(&[0.5, 0.5]));
+        let moves = chan("moves", 0.0, 1.0);
+        let a = dead_channels(&[&still, &moves]);
+        assert_eq!(a.len(), 1, "{a:?}");
+        assert_eq!(a[0].channel, "still");
+        assert_eq!(a[0].code, "W-ANIM-DEAD");
+    }
+
+    /// The trap `gear_spinner_beacon` sprang: `cyc` equal to the emitted key
+    /// count puts every key on the same phase, so a HEALTHY channel reads as
+    /// constant. The test samples one CYCLE, so it does not.
+    #[test]
+    fn a_cycle_count_equal_to_the_key_count_is_not_dead() {
+        let c = chan("spin", 0.0, std::f64::consts::TAU);
+        let aliased = sample_channel(&c, N_PHASES as i64, N_PHASES);
+        assert!(
+            aliased.iter().all(|v| (v - aliased[0]).abs() < 1e-12),
+            "the aliasing this guards against no longer happens — re-check the guard"
+        );
+        assert!(dead_channels(&[&c]).is_empty());
+    }
+}

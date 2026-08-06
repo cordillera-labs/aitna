@@ -203,6 +203,44 @@ pub fn joint_local(j: &Joint, dof: f64) -> Mat4 {
     }
 }
 
+/// The joint's LOCAL frame at DOF value `dof`, SPLIT into a translation and a
+/// rotation — the same law as [`joint_local`], which is exactly
+/// `translate(t) · quat_to_mat4(q)` of this pair.
+///
+/// glTF animates a node through its TRS properties, never through a matrix, so
+/// a writer needs the factors and not the product. The split is exact: every
+/// frame law here is a rigid motion with unit scale.
+///
+/// It also states which property MOVES, per kind:
+/// hinge/spin rotate about a fixed pivot (translation constant), slide
+/// translates along an axis (rotation constant), travel does both.
+pub fn joint_local_trs(j: &Joint, dof: f64) -> (Vec3, Quat) {
+    let pivot = j.pivot;
+    let axis = norm_axis(j.axis);
+    match j.kind {
+        JointKind::Slide => (
+            [
+                pivot[0] + axis[0] * dof,
+                pivot[1] + axis[1] * dof,
+                pivot[2] + axis[2] * dof,
+            ],
+            [1.0, 0.0, 0.0, 0.0],
+        ),
+        JointKind::Travel => {
+            let path = j
+                .path_pieces
+                .as_deref()
+                .map(crate::curve::sample_pieces)
+                .unwrap_or_default();
+            match sample_polyline(&path, dof) {
+                None => ([0.0, 0.0, 0.0], [1.0, 0.0, 0.0, 0.0]),
+                Some((pt, tang)) => (pt, track_z_y(tang)),
+            }
+        }
+        _ => (pivot, quat_axis_angle(axis, dof)),
+    }
+}
+
 /// WORLD matrix per joint id. `dofs` overrides per joint id; a joint absent from
 /// `dofs` poses at its rest DOF.
 pub fn joint_worlds(joints: &[Joint], dofs: &HashMap<String, f64>) -> HashMap<String, Mat4> {
@@ -331,6 +369,21 @@ pub fn sweep_value(meta: &ChannelMeta, phase: f64, ease: Option<&dyn Fn(f64) -> 
     lo + (hi - lo) * u
 }
 
+/// Seconds per cycle for a channel that declares neither `period:` nor
+/// `rate:` — the ONE authority for a periodless clip's real-time length.
+/// [`clip_duration`] is its only reader, and every export path calls that.
+/// The Python twin is `aitna/rigmath.py::DEFAULT_PERIOD`.
+pub const DEFAULT_PERIOD: f64 = 1.0;
+
+/// A clip's real-time length: the shared loop period when some channel declares
+/// one, else [`DEFAULT_PERIOD`] per cycle.
+pub fn clip_duration(loop_secs: Option<f64>) -> f64 {
+    match loop_secs {
+        Some(t) if t != 0.0 => t,
+        _ => DEFAULT_PERIOD,
+    }
+}
+
 /// Smallest T where every period completes whole cycles (rational lcm), or
 /// `None` when no periods — a mirror of `rigmath.loop_timebase` via the small
 /// denominator search the JS port uses (`limit_denominator(1000)`).
@@ -369,4 +422,63 @@ pub fn loop_timebase(periods: &[f64]) -> Option<f64> {
         den = gcd(den, d);
     }
     Some(num as f64 / if den == 0 { 1.0 } else { den as f64 })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn jt(kind: JointKind, pivot: Vec3, axis: Vec3) -> Joint {
+        Joint {
+            id: "j".into(),
+            kind,
+            pivot,
+            axis,
+            path_pieces: None,
+            parent: None,
+            rest: 0.0,
+        }
+    }
+
+    /// The TRS split is EXACT: `translate(t) · rot(q)` reproduces `joint_local`.
+    #[test]
+    fn joint_local_trs_recomposes_joint_local() {
+        let cases = [
+            (jt(JointKind::Hinge, [0.2, -0.4, 1.1], [0.0, 0.3, 1.0]), 0.7),
+            (jt(JointKind::Spin, [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]), -2.3),
+            (jt(JointKind::Slide, [1.0, 2.0, 3.0], [0.0, 1.0, 1.0]), 0.45),
+        ];
+        for (j, dof) in cases {
+            let m = joint_local(&j, dof);
+            let (t, q) = joint_local_trs(&j, dof);
+            let re = Mat4::translate(t).matmul(&quat_to_mat4(q));
+            for i in 0..16 {
+                assert!(
+                    (m.m[i] - re.m[i]).abs() < 1e-15,
+                    "{:?} element {i}: {} vs {}",
+                    j.kind,
+                    m.m[i],
+                    re.m[i]
+                );
+            }
+        }
+    }
+
+    /// A hinge only ROTATES: its translation does not depend on the DOF. A
+    /// slide only TRANSLATES. That is what lets the writer emit ONE animation
+    /// channel per joint instead of two.
+    #[test]
+    fn each_kind_moves_exactly_one_property() {
+        let h = jt(JointKind::Hinge, [0.2, -0.4, 1.1], [0.0, 0.0, 1.0]);
+        let (t0, q0) = joint_local_trs(&h, 0.0);
+        let (t1, q1) = joint_local_trs(&h, 1.2);
+        assert_eq!(t0, t1);
+        assert!(q0 != q1);
+
+        let s = jt(JointKind::Slide, [1.0, 2.0, 3.0], [1.0, 0.0, 0.0]);
+        let (t0, q0) = joint_local_trs(&s, 0.0);
+        let (t1, q1) = joint_local_trs(&s, 0.5);
+        assert_eq!(q0, q1);
+        assert!(t0 != t1);
+    }
 }

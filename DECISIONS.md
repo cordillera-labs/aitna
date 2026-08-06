@@ -2120,3 +2120,74 @@ refused by the kernel as a boolean operand (the 6 `buoy_cleats` SKIPs). The
 swept VOLUME remains the defensible alternative denotation, and it stays
 open: it needs an exact union of the per-segment slabs, which needs a robust
 convex hull neither backend has today (DEFERRED).
+
+## Animation export: N keys always, one stated periodless duration, raw joint names (RATIFIED 2026-08-06)
+
+The Rust animation baker (`aitna-core/src/anim.rs`) and the wasm glTF writer
+(`aitna-wasm/src/realize.rs::build_glb`) settle three questions the survey
+left open. Each is a small divergence from what the Blender export path does
+today, taken on purpose.
+
+**A constant channel still gets its keys.** Blender's glTF exporter runs with
+`export_optimize_animation_size=True`, which DROPS a property whose sampled
+values never change. This writer always emits `DEFAULT_KEYS + 1` keys per
+animated property and reports `W-ANIM-DEAD` beside the file instead. Two
+reasons. Blender's "is this constant" epsilon is an undocumented internal
+that drifts between versions, so a port has nothing to reproduce. And the
+optimization does not survive its own consumer: the multi-clip path REQUIRES
+a rest-hold curve on every joint a clip does not drive, and those values are
+literally constant, so the reference already defeats it where it matters.
+
+The advisory reads the SAMPLED values, not the declaration. A channel can
+declare a domain, a mode and a period and still resolve to one number — a
+zero-width domain, an `ease` that flattens it, a coupled DOF expression that
+ignores its driver. `checker.py:2450`'s static heuristic has a false-flag
+history for exactly that reason; the numbers do not.
+
+**A periodless clip lasts `rigmath.DEFAULT_PERIOD` seconds per cycle.** The
+single-clip export path used to inherit whatever Blender's scene fps happened
+to be (`nframes / 24`), and the multi-clip path used a literal `1.6`. Neither
+number comes from the source program, and they disagreed with each other.
+`rigmath.clip_duration` is now the one reader of the one constant, in both
+languages, and every export path calls it. The Python reference is fixed in
+the same change — a reference bug, in the spirit of the earlier ones.
+
+**A joint node carries its RAW joint id; a part node keeps `__`.** glTF
+addresses nodes by index, so playback is unaffected either way. Naming is
+not: the rig manifest publishes joints BY NAME, and a runtime that binds a
+channel to a joint reads that name. Part nodes keep the `::` → `__` export
+name they already had, which is what the IDE's mesh-to-part walk matches.
+
+One consequence worth stating, because it looks like an inconsistency: the
+`aitna anim --json` DUMP speaks the `__` form for joints as well. That dump
+is graded against the value-level rig (`evaluator.py::eval_assembly`), which
+spells the instance boundary `__`, while the IR spells it `::`. The two names
+are the same joint; `AnimBake::into_export_names` is the one place the map
+is applied.
+
+## The rig's rest pose moves from the vertices onto the glTF node tree (RATIFIED 2026-08-06)
+
+`aitna-wasm`'s GLB writer used to bake each part's REST-POSE WORLD matrix
+into its vertex data and emit one flat, unparented node per part. That
+document cannot take an animation channel: a channel drives a NODE's TRS, and
+there was no node between the world origin and the vertices to drive.
+
+The writer now emits the JOINT TREE — one node per joint, named with its raw
+id, carrying `T(-pivot_parent) · joint_local_rest(j)` as an explicit
+translation and rotation (never a `matrix`, which glTF forbids animating) —
+and parents each part mesh under the joint that moves it with
+`T(-pivot_owner)`. That is the same structure `realize.build_rig` gives the
+Blender export.
+
+The vertices are unchanged geometry in the part's OWN frame, and composing
+the node chain reproduces `rest_part_worlds` — the matrix the old writer
+baked. `ide/test/wasm-smoke.mjs` checks exactly that: it walks the node tree,
+composes each mesh node's world matrix, and requires the result to equal
+`aitna realize --json`'s world-space positions to within the f64 → f32 cast.
+
+The IDE needed no change. It re-roots every mesh flat and applies its own
+`pose.mjs::partWorlds` matrices, ignoring the glTF node transforms — which is
+correct only if the vertex data is un-posed. The old rest-baked vertices
+satisfied that by accident, because a hinge or slide at DOF 0 poses at the
+identity; a joint with a non-zero `rest:` was posed twice. This makes it
+exact.
