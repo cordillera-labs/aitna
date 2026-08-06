@@ -1375,49 +1375,25 @@ node's own bottom-up stamp:
 reference gives the same one. The third is a repair the port would rather not
 need; it shrinks as the operand gate improves.
 
-## A material's IDENTITY is reconstructed from the wire, not carried by it (2026-08-06)
+## RESOLVED — a material's IDENTITY now rides the wire as `mid` (2026-08-06)
 
-The reference caches one backend material per `id(mdef)` — Python OBJECT
-identity — and names the datablock `mdef.name or "aitna_finish"`. Blender then
-keeps datablock names unique by appending `.001`, `.002`, … So the GLB slot NAME
-of every anonymous finish is a function of HOW MANY distinct MaterialDef OBJECTS
-the evaluator made before it, and of the order it made them in. That name is the
-by-name runtime contract `export.py` states, so the port has to reproduce it.
+The reference used to cache one backend material per `id(mdef)` — Python OBJECT
+identity — and `rust/aitna-core/src/finish.rs` reconstructed that partition from
+the wire's VALUES, keyed on `(instance-copy scope, canonical material JSON, uv
+mode)`. Two classes of program were provably invisible to that key: a
+binder-free `mirror(axis: y) of { bracket(…) }` shares ONE MaterialDef across
+its copies while `linear(count: n) of { i: index -> … }` does not (the harvested
+finishes are byte-identical either way), and `finish p with:<Texture>` wraps a
+FRESH MaterialDef per finish statement (four identical MaterialDefs on the
+wire). The cost was 58 of 1527 parts across 7 assets.
 
-The IR wire carries VALUES. `rust/aitna-core/src/finish.rs` therefore keys its
-material table on `(instance-copy scope, canonical material JSON, uv mode)`:
-
-* the canonical JSON stands in for the object — two finishes that name the same
-  `let`-bound `Material` share a slot, as they do in the reference;
-* the SCOPE is the finish subject's instance-copy prefix (`lights::0__`), because
-  a sub-shape instanced twelve times evaluates its own `material(…)` twelve
-  times and gets twelve datablocks.
-
-Two classes of program still disagree with the reference, and neither is
-recoverable from the wire:
-
-1. **An array whose item expression is evaluated ONCE.** `mirror(axis: y) of {
-   bracket(…) }` evaluates the sub-shape once and reflects the VALUE, so both
-   copies share one MaterialDef; `linear(count: n) of { i: index -> marker(…) }`
-   evaluates per index and does not. The two produce byte-identical harvested
-   finishes and byte-identical part Geo modulo the transform (measured on
-   `nested_finish_probe` and `banked_racetrack`), so the wire cannot tell them
-   apart. The port scopes per copy, which is right for the indexed form and
-   wrong for the evaluated-once form.
-2. **A `with:` argument that is not a Material.** `finish p with:paint` where
-   `paint` is a `Texture` wraps a FRESH MaterialDef per finish statement
-   (`tex_uv_probe` — one texture, four finishes, four datablocks). The wire shows
-   four identical MaterialDefs and the port folds them into one.
-
-Measured cost against the Blender goldens: 58 of 1527 parts, 7 assets
-(`hangar_lamp`, `indicator_console`, `mining_crawler`, `nested_finish_probe`,
-`orbital_dock`, `ornithopter_drone`, `tex_uv_probe`).
-
-**Exit:** give the wire an identity token per material — a small integer minted
-by the evaluator when it BUILDS a MaterialDef, stable across the two
-implementations. That is an IR-wire change with a golden. Until then the scope
-heuristic is the best answer the wire supports, and it is the reason the material
-gate cannot reach 1527.
+**Closed.** Wire 3.1 gives a `MaterialDef` a `mid` token: the evaluator mints one
+per MaterialDef it constructs, the IR renumbers them to `m0`, `m1`, … in
+first-appearance order over `finishes`, and both backends key their material
+cache on `(mid, uv mode)`. See `spec/aitna_asset_ir.md` § "Material identity"
+for the contract and RESEARCH.md for the one landmine the port hit on the way.
+The material gate's identity class went to ZERO: no `slot names/order` failure
+remains, PASS 1404 → 1460.
 
 ## `finish.rs` REFUSES four constructs rather than approximating them (2026-08-06)
 

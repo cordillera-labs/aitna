@@ -574,6 +574,14 @@ class MaterialDef:
     # material slot, so a runtime palette (MAT_DEFS) can inherit by name — a restyle
     # is a table edit, not a re-export. Doubles as the lib-default reuse handle.
     name: object = None                          # str | None
+    # the material IDENTITY TOKEN (`mid`). The evaluator mints it once, when it
+    # constructs this MaterialDef, and every copy of the value carries it. Two
+    # finishes share ONE backend material datablock — and therefore ONE GLB slot
+    # name — exactly when their MaterialDefs carry the SAME `mid`. The token is
+    # OPAQUE: a backend compares it for equality and never parses it. See
+    # `evaluator.mint_material_id` for the minting rule and `spec/aitna_asset_ir.md`
+    # § "Material identity" for the contract.
+    mid: object = None                           # str | None
 
 
 @dataclass

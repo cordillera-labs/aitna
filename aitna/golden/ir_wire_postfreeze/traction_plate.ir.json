@@ -1,6 +1,6 @@
 {
   "aitna_ir": 3,
-  "aitna_ir_minor": 0,
+  "aitna_ir_minor": 1,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -23,6 +23,7 @@
         "flow_width": 0.18,
         "ior": 1.45,
         "metallic": 1.0,
+        "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.35,

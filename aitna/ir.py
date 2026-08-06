@@ -56,7 +56,12 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # "must reject, not mis-render" case the v2 note below records, so the reader
 # must reject on the major.
 IR_MAJOR = 3
-IR_MINOR = 0   # 3.0: BREAKING — `JointNode.path` (sampled polyline) removed;
+IR_MINOR = 1   # 3.1: additive — a geo `MaterialDef` carries `mid`, the material
+#              IDENTITY token (`spec/aitna_asset_ir.md` § "Material identity").
+#              A backend partitions the finishes by it and derives the GLB slot
+#              names from that partition. Forward-compatible: an older reader
+#              ignores the field and falls back to its own identity rule.
+#              3.0: BREAKING — `JointNode.path` (sampled polyline) removed;
 #              `JointNode.path_pieces` (exact curve, world space) added. A
 #              reader samples it by the CANONICAL law of spec
 #              `aitna_operational_semantics.md` §3.7.1 to recover a polyline.
@@ -1300,9 +1305,39 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
         edges=[EdgeRec(kind=e.kind, child=e.child, parent=e.parent,
                        part=e.part, host_part=e.host_part)
                for e in graph.assembly_edges],
-        finishes=list(graph.assembly_finishes),
+        finishes=canonical_material_ids(graph.assembly_finishes),
         skips=skips,
     )
+
+
+def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
+    """`finishes` with every `MaterialDef.mid` rewritten to its CANONICAL form.
+
+    The evaluator mints a `mid` per MaterialDef it constructs, and that token
+    carries the whole contract in one relation: two finishes share ONE backend
+    material — and therefore ONE GLB slot name — exactly when their `mid`s are
+    equal. The MINTED spelling is an evaluator's private business; a port that
+    re-enters a sub-shape a different number of times cannot reproduce it. The
+    WIRE spelling is normative, so it is derived from the relation alone: `m0`,
+    `m1`, … in FIRST-APPEARANCE order over the manifest, each finish's `material`
+    before its `cycle` entries. Two producers that partition the finishes the same
+    way now emit the same bytes; two that partition them differently still differ.
+
+    See `spec/aitna_asset_ir.md` § "Material identity"."""
+    seen: Dict[Any, str] = {}
+
+    def canon(m):
+        if not isinstance(m, G.MaterialDef):
+            return m
+        key = m.mid if m.mid is not None else id(m)
+        tok = seen.get(key)
+        if tok is None:
+            tok = seen[key] = "m%d" % len(seen)
+        return dataclasses.replace(m, mid=tok)
+
+    return [dataclasses.replace(f, material=canon(f.material),
+                                cycle=[canon(c) for c in f.cycle])
+            for f in finishes]
 
 
 # ---------------------------------------------------------------------------

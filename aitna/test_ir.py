@@ -173,9 +173,14 @@ def test_projection_purity():
                == [(e.kind, e.child, e.parent, e.part, e.host_part)
                    for e in flat.assembly_edges])
 
+        # The IR applies ONE transform the graph does not: `canonical_material_ids`
+        # renumbers each `MaterialDef.mid` to `m0`, `m1`, … in first-appearance
+        # order, because the token's MINTED spelling is evaluator-private and its
+        # WIRE spelling is normative. Everything else must be the graph verbatim.
         _check(f"purity finishes {shape}",
                [ir.geo_to_json(E._ns_finish(f, ir.flat_name)) for f in a.finishes]
-               == [ir.geo_to_json(f) for f in flat.assembly_finishes])
+               == [ir.geo_to_json(f)
+                   for f in ir.canonical_material_ids(flat.assembly_finishes)])
 
 
 # --------------------------------------------------------------------------- #
@@ -1462,6 +1467,60 @@ def test_service_edit_dispatch():
             _check(f"edit dispatch refuses ({why})", True)
 
 
+def test_material_identity_tokens():
+    """`MaterialDef.mid` — the material identity token (wire 3.1).
+
+    The token answers ONE question, and every backend needs the answer before it
+    can name a GLB material slot: which finishes share one material? The four
+    cases below are the whole law, and each one is a case some other rule gets
+    wrong: a value-keyed rule merges (1) and (2), an evaluation-order-keyed rule
+    splits (3)."""
+    def mids(src):
+        nodes = parse(src)
+        sd = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
+        a = ir.compile_ir(sd, {}, program=nodes, base_dir=None)
+        return [(f.target[1], f.material.mid) for f in a.finishes]
+
+    # (1) ONE binding used twice is ONE material.
+    got = mids("probe = shape {\n"
+               "  let paint: Material = material(base_color: (1, 0, 0))\n"
+               "  part a = cube(1)\n"
+               "  part b = cube(1) |> move((2, 0, 0))\n"
+               "  finish a with:paint\n"
+               "  finish b with:paint\n}\n")
+    _check("mid: one binding, one token", got[0][1] == got[1][1], got)
+
+    # (2) TWO calls with IDENTICAL arguments are TWO materials — identity is
+    #     authored, so no function of the material's VALUE can decide it.
+    got = mids("probe = shape {\n"
+               "  part a = cube(1)\n"
+               "  part b = cube(1) |> move((2, 0, 0))\n"
+               "  finish a with:material(base_color: (1, 0, 0))\n"
+               "  finish b with:material(base_color: (1, 0, 0))\n}\n")
+    _check("mid: identical arguments, two tokens", got[0][1] != got[1][1], got)
+
+    # (3) A BINDER-FREE `mirror` evaluates its body ONCE, so both sides carry the
+    #     one material; (4) an INDEXED stamper evaluates per copy and does not.
+    sub = ("unit = shape {\n"
+           "  part body = cube(1)\n"
+           "  finish body with:material(base_color: (0, 1, 0))\n}\n")
+    got = mids(sub + "probe = shape {\n"
+               "  part pair = mirror(axis: y) of { unit() |> move((0, 1, 0)) }\n}\n")
+    _check("mid: a binder-free mirror shares one token",
+           len(got) == 2 and got[0][1] == got[1][1], got)
+    got = mids(sub + "probe = shape {\n"
+               "  part row = linear(count: 2, offset: (2, 0, 0)) "
+               "of { i: index -> unit() }\n}\n")
+    _check("mid: an indexed stamper mints one token per copy",
+           len(got) == 2 and got[0][1] != got[1][1], got)
+
+    # The WIRE spelling is canonical — `m0`, `m1`, … in first-appearance order
+    # over `finishes` — so two producers that partition the same way emit the
+    # same bytes (this is what keeps `ir_equiv` byte-exact across the port).
+    _check("mid: canonical spelling", all(m.startswith("m") and m[1:].isdigit()
+                                          for _, m in got), got)
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1500,6 +1559,7 @@ def main():
               test_edit_extract_to_let,
               test_edit_delete_statement,
               test_service_edit_dispatch,
+              test_material_identity_tokens,
               test_version_gate):
         print(f"-- {t.__name__}")
         # DEGRADATION IS FAILURE here. The evaluator's assembly build is

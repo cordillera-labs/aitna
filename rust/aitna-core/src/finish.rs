@@ -17,15 +17,13 @@
 //!   the unfinished default takes `aitna_clay`. Blender keeps datablock names
 //!   unique by appending `.001`, `.002`, … and the reference inherits that, so
 //!   [`Names`] reproduces the same counter over the same creation order.
-//! * **The material CACHE key is (material identity, uv mode).** One material
-//!   used `uv:box` and `uv:chart` is two slots, because the texture's coordinate
-//!   source differs. Keying on the material alone collapses the two silently.
-//!
-//! ONE divergence from the reference is structural and unavoidable: the
-//! reference caches on `id(mdef)` — Python object identity — and the IR wire
-//! carries values, not identities. This module keys on the material's CANONICAL
-//! JSON instead. Two `material(...)` calls with identical arguments are two
-//! datablocks in the reference and one here. `TECH_DEBT.md` carries the entry.
+//! * **The material CACHE key is (material identity, uv mode).** The identity is
+//!   the `mid` token the evaluator mints and the IR wire carries
+//!   (`spec/aitna_asset_ir.md` § "Material identity"); the reference derives its
+//!   own slot names from the SAME token, so the two agree by construction. One
+//!   material used `uv:box` and `uv:chart` is two slots, because the texture's
+//!   coordinate source differs. Keying on the material alone collapses the two
+//!   silently.
 //!
 //! What this module REFUSES rather than approximates: a flush decal, a `tubular`
 //! selector, and a pre-join array cycle. Each one makes the owning part report an
@@ -323,14 +321,28 @@ fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
 struct Table {
     names: Names,
     mats: Vec<Slot>,
-    /// (instance scope, canonical material JSON, uv mode) → index into `mats`.
-    cache: HashMap<(String, String, &'static str), usize>,
+    /// (material identity token, uv mode) → index into `mats`.
+    cache: HashMap<(String, &'static str), usize>,
     base_dir: Option<PathBuf>,
 }
 
+/// The material's IDENTITY — the `mid` token the evaluator minted and the IR wire
+/// carries (`spec/aitna_asset_ir.md` § "Material identity"). Two finishes share
+/// one slot exactly when their tokens are equal.
+///
+/// The fallback for a wire that carries no `mid` is the material's canonical
+/// JSON. That partition is COARSER — two `material(…)` calls with identical
+/// arguments collapse into one slot — but it keeps an older wire renderable.
+fn mat_identity(mdef: &Value) -> String {
+    match mdef.get("mid").and_then(Value::as_str) {
+        Some(s) if !s.is_empty() => s.to_string(),
+        _ => mdef.to_string(),
+    }
+}
+
 impl Table {
-    fn get(&mut self, scope: &str, mdef: &Value, uv_mode: &'static str) -> usize {
-        let key = (scope.to_string(), mdef.to_string(), uv_mode);
+    fn get(&mut self, mdef: &Value, uv_mode: &'static str) -> usize {
+        let key = (mat_identity(mdef), uv_mode);
         if let Some(&i) = self.cache.get(&key) {
             return i;
         }
@@ -454,33 +466,6 @@ fn export_name(id: &str) -> String {
     id.replace("::", "__")
 }
 
-/// The INSTANCE COPY a finish was evaluated in — the scope inside which two
-/// finishes can name the same material object.
-///
-/// The reference caches a backend material on `id(mdef)`, and one `material(…)`
-/// expression yields one object per EVALUATION. A sub-shape instanced twelve
-/// times evaluates its own `material(…)` twelve times, so twelve datablocks
-/// exist and the slot names carry twelve different `.NNN` suffixes. The IR wire
-/// carries values, so this port recovers the scope from the finish's SUBJECT
-/// instead: `compile::harvest_copy` namespaces every harvested finish with the
-/// copy's own prefix (`lights::0__`), and that prefix is exactly the scope.
-///
-/// The prefix is everything up to and including the last `::`, plus a leading
-/// array-copy index (`0__`) when one follows it. A top-level finish has no
-/// prefix and scopes to `""`.
-fn identity_scope(subject: &str) -> &str {
-    let head = match subject.rfind("::") {
-        Some(i) => i + 2,
-        None => return "",
-    };
-    let rest = &subject[head..];
-    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
-    if digits > 0 && rest[digits..].starts_with("__") {
-        &subject[..head + digits + 2]
-    } else {
-        &subject[..head]
-    }
-}
 
 fn as_vec3(v: Option<&Value>) -> [f64; 3] {
     v.and_then(vec3).unwrap_or([0.0, 0.0, 0.0])
@@ -1137,15 +1122,9 @@ pub fn apply_finishes(
     // claim their names before `aitna_clay` does.
     for p in parts {
         if let Some((_, f)) = pre_join.iter().find(|(n, _)| *n == p.name) {
-            let subject = f
-                .get("target")
-                .and_then(|t| t.get(1))
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let scope = identity_scope(subject).to_string();
             if let Some(c) = f.get("cycle").and_then(Value::as_array) {
                 for m in c {
-                    table.get(&scope, m, "box");
+                    table.get(m, "box");
                 }
             }
         }
@@ -1215,62 +1194,15 @@ pub fn apply_finishes(
         }
     };
 
-    // The identity scope of every finish, in MANIFEST order. A harvested finish
-    // (specificity < 0 — `propagated_finishes` subtracts 100) belongs to one
-    // instance copy, and `harvest_copy` emits each copy's finishes CONTIGUOUSLY,
-    // so a harvested finish with no subject of its own — a `region` target on
-    // "any part" — takes the scope of the copy block it sits in. The top shape's
-    // OWN finishes keep specificity ≥ 0 and always scope to `""`.
-    let scopes: Vec<String> = {
-        let own: Vec<bool> = finishes
-            .iter()
-            .map(|f| f.get("specificity").and_then(Value::as_i64).unwrap_or(0) >= 0)
-            .collect();
-        let named: Vec<Option<String>> = finishes
-            .iter()
-            .map(|f| {
-                f.get("target")
-                    .and_then(|t| t.get(1))
-                    .and_then(Value::as_str)
-                    .map(|s| identity_scope(s).to_string())
-            })
-            .collect();
-        (0..finishes.len())
-            .map(|i| {
-                if own[i] {
-                    return String::new();
-                }
-                if let Some(s) = &named[i] {
-                    return s.clone();
-                }
-                // A subject-less harvested finish (a `region` on any part, or the
-                // `emboss … with:` sugar) sits inside one copy's contiguous block:
-                // take the nearest sibling's scope, forward first — the sugar is
-                // emitted in SOURCE order, so it commonly leads its block.
-                (i + 1..finishes.len())
-                    .take_while(|&j| !own[j])
-                    .find_map(|j| named[j].clone())
-                    .or_else(|| {
-                        (0..i)
-                            .rev()
-                            .take_while(|&j| !own[j])
-                            .find_map(|j| named[j].clone())
-                    })
-                    .unwrap_or_default()
-            })
-            .collect()
-    };
-
     // Stable sort by specificity — a tie keeps the manifest's own order, which
     // is the reference's `sorted(..., key=specificity)`.
-    let mut ordered: Vec<(&Value, &str)> = finishes
+    let mut ordered: Vec<&Value> = finishes
         .iter()
-        .zip(scopes.iter().map(String::as_str))
-        .filter(|(f, _)| !pre_join.iter().any(|(_, g)| std::ptr::eq(*g, *f)))
+        .filter(|f| !pre_join.iter().any(|(_, g)| std::ptr::eq(*g, *f)))
         .collect();
-    ordered.sort_by_key(|(f, _)| f.get("specificity").and_then(Value::as_i64).unwrap_or(0));
+    ordered.sort_by_key(|f| f.get("specificity").and_then(Value::as_i64).unwrap_or(0));
 
-    for (f, scope) in ordered {
+    for f in ordered {
         let Some(mdef) = f.get("material").filter(|m| !m.is_null()) else {
             continue;
         };
@@ -1278,11 +1210,11 @@ pub fn apply_finishes(
             continue;
         };
         let kind = target.first().and_then(Value::as_str).unwrap_or("");
-        let mat = table.get(scope, mdef, "box");
+        let mat = table.get(mdef, "box");
         let cyc: Vec<usize> = f
             .get("cycle")
             .and_then(Value::as_array)
-            .map(|a| a.iter().map(|m| table.get(scope, m, "box")).collect())
+            .map(|a| a.iter().map(|m| table.get(m, "box")).collect())
             .unwrap_or_default();
 
         if kind == "all" {
@@ -1395,7 +1327,7 @@ pub fn apply_finishes(
             let mut use_mat = mat;
             if want_chart {
                 if let Some(uvs) = bake_chart_uv(parts[i].mesh, &idxs, &sel, kind) {
-                    let cm = *chart_mat.get_or_insert_with(|| table.get(scope, mdef, "chart"));
+                    let cm = *chart_mat.get_or_insert_with(|| table.get(mdef, "chart"));
                     use_mat = cm;
                     if state[i].uv.is_empty() {
                         state[i].uv = vec![[0.0, 0.0]; parts[i].mesh.tris.len() * 3];
@@ -1534,6 +1466,39 @@ mod tests {
     }
 
     #[test]
+    fn the_mid_token_decides_which_finishes_share_a_slot() {
+        // TWO `material(…)` calls with IDENTICAL arguments are two materials, so
+        // two slots — the case a value-keyed table cannot see. One `let`-bound
+        // material used twice is ONE material, so one slot.
+        let two = "probe = shape {\n  \
+                   part a = cube((1, 1, 1))\n  \
+                   part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
+                   finish a with:material(base_color: (1, 0, 0))\n  \
+                   finish b with:material(base_color: (1, 0, 0))\n}\n";
+        let got = resolve_source(two, "probe");
+        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
+        assert_eq!(
+            got[1].1,
+            vec!["aitna_finish.001".to_string()],
+            "identical arguments, two calls, two materials"
+        );
+
+        let one = "probe = shape {\n  \
+                   let paint: Material = material(base_color: (1, 0, 0))\n  \
+                   part a = cube((1, 1, 1))\n  \
+                   part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
+                   finish a with:paint\n  \
+                   finish b with:paint\n}\n";
+        let got = resolve_source(one, "probe");
+        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
+        assert_eq!(
+            got[1].1,
+            vec!["aitna_finish".to_string()],
+            "one binding, one material, one slot name"
+        );
+    }
+
+    #[test]
     fn a_region_finish_appends_a_slot_and_splits_the_area() {
         // `finish all` paints the whole part; the `planar` region then paints
         // ONE face over it, which is a second slot carrying that face's area.
@@ -1564,17 +1529,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_identity_scope_is_the_instance_copy_prefix() {
-        assert_eq!(identity_scope("track_surface"), "");
-        assert_eq!(identity_scope("gauge::housing_body"), "gauge::");
-        assert_eq!(identity_scope("lights::0__post"), "lights::0__");
-        assert_eq!(identity_scope("lights::12__post"), "lights::12__");
-        assert_eq!(
-            identity_scope("tower_a::beacon_top::stalk"),
-            "tower_a::beacon_top::"
-        );
-    }
 
     #[test]
     fn blender_name_counter() {

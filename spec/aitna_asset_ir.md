@@ -31,7 +31,7 @@ a build-time param binding and captures the **fully resolved** asset:
 | `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. A `travel` joint also carries `path_pieces` (wire 3.0) — see below. |
 | `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
 | `edges`        | `EdgeRec`: every typed relationship (see below)                     |
-| `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. |
+| `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
 | `skips`        | diagnostics: parts skipped during a non-strict compile              |
 
 Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
@@ -114,7 +114,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   (see the `JointNode` row above). MAJOR because the field is gone: a v2 reader
   given a v3 wire finds no `path` and poses every `travel` joint at the
   identity, which seats the part at the shape origin instead of on its rail.
-  That is a mis-render, so the reader must reject on the major.
+  That is a mis-render, so the reader must reject on the major. **3.1** a geo
+  `MaterialDef` carries `mid`, the material identity token — see
+  "Material identity" below.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); `Mat4` serializes as
@@ -188,6 +190,45 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   non-similarity transform, §3.7.1's refusal — it writes the sampled polyline as
   one `Line` per span. A reader sees a chain of `Line`s where it expected one
   `Arc`, which is the honest statement of what the realizer built.
+- **Material identity** (wire 3.1). A geo `MaterialDef` carries `mid`, a string
+  token. It answers ONE question, and a backend needs the answer before it can
+  export: **which finishes share one material?**
+
+  A backend gives one material — one GLB material slot, one name — to a SET of
+  finishes. Two finishes belong to the same set **if and only if their `mid`s
+  are equal**. That is the whole contract:
+
+  - `mid` is OPAQUE. A consumer compares it for equality and never parses it.
+    It carries no source position, no ordering and no meaning of its own.
+  - `mid` is COMPILE-LOCAL. It identifies a material inside ONE asset IR. Two
+    IRs' tokens have no relation, even for the same source file.
+  - A producer writes the CANONICAL spelling: `m0`, `m1`, `m2`, … assigned in
+    FIRST-APPEARANCE order over `finishes`, visiting each entry's `material`
+    before its `cycle` entries. Two producers that partition the finishes the
+    same way therefore emit the same bytes. (`ir.py::canonical_material_ids`,
+    `compile.rs::canonical_material_ids`.)
+  - `mid` is `null` on a `MaterialDef` no evaluator minted — a hand-built
+    fixture, or a decoded wire older than 3.1. A backend then falls back to its
+    own identity rule.
+
+  **How a backend derives the GLB slot NAME.** Take the finishes in the order
+  this array gives (the specificity sort of the `finishes` row above). For each
+  material the finishes name, in the order the materials are first used, claim a
+  name: the material's own `name` when it has one, else `aitna_finish`. When a
+  name is already claimed, append the lowest free `.NNN` (`.001`, `.002`, …).
+  The unfinished default is `aitna_clay`. A consuming engine re-binds a material
+  by that slot name, so the derivation is a published contract, not a
+  convenience — `aitna/bpy/render.py::build_finish_material` and
+  `rust/aitna-core/src/finish.rs::Table::get` both key their cache on
+  `(mid, uv mode)` and produce the same names from it.
+
+  **Why the token and not the material's VALUE.** Two `material(…)` calls with
+  identical arguments are two materials, and an author who edits one expects one
+  slot to change. The value cannot express that, and neither can any function of
+  the value. The token can, because the evaluator mints one per `MaterialDef` it
+  constructs. The `uv mode` leg of the cache key is separate and stays: one
+  material box-projected and chart-projected is two slots, because the texture
+  coordinate source differs.
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 

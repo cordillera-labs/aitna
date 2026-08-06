@@ -1225,6 +1225,9 @@ pub fn compile_static_in_with_resolver<'a>(
     base_dir: Option<&std::path::Path>,
     resolver: &'a crate::modules::Resolver,
 ) -> Result<AssetIR, String> {
+    // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
+    // outermost call also drops the mint table (see [`crate::eval::MidScope`]).
+    let _mid_scope = crate::eval::MidScope::enter(src);
     let imports = Imports::load(program, base_dir, resolver);
     let home = ShapeHome { program, src, source, base_dir, resolver };
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
@@ -1732,9 +1735,58 @@ pub fn compile_static_in_with_resolver<'a>(
         joints,
         instances,
         edges,
-        finishes,
+        finishes: canonical_material_ids(finishes),
         skips,
     })
+}
+
+/// `finishes` with every `MaterialDef.mid` rewritten to its CANONICAL form.
+///
+/// The evaluator mints a `mid` per `MaterialDef` it builds, and that token carries
+/// the whole contract in one relation: two finishes share ONE backend material —
+/// and therefore ONE GLB slot name — exactly when their `mid`s are equal. The
+/// MINTED spelling is an evaluator's private business; this port and the reference
+/// re-enter a sub-shape a different number of times, so neither can reproduce the
+/// other's. The WIRE spelling is normative, so it is derived from the relation
+/// alone: `m0`, `m1`, … in FIRST-APPEARANCE order over the manifest, each finish's
+/// `material` before its `cycle` entries.
+///
+/// See `spec/aitna_asset_ir.md` § "Material identity".
+fn canonical_material_ids(finishes: Vec<Value>) -> Vec<Value> {
+    // Only the OUTERMOST compile canonicalizes. A sub-shape compile's finishes ride
+    // into the parent's manifest, where the parent numbers them; numbering them
+    // here first would give every copy the same `m0`, `m1`, … and merge materials
+    // that must stay apart.
+    if crate::eval::mid_depth() > 1 {
+        return finishes;
+    }
+    let mut seen: HashMap<String, String> = HashMap::new();
+    let mut canon = |m: &mut Value| {
+        let Some(obj) = m.as_object_mut() else { return };
+        if !obj.contains_key("mid") {
+            return;
+        }
+        let minted = obj
+            .get("mid")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let n = seen.len();
+        let tok = seen.entry(minted).or_insert_with(|| format!("m{n}")).clone();
+        obj.insert("mid".to_string(), Value::String(tok));
+    };
+    let mut out = finishes;
+    for f in out.iter_mut() {
+        if let Some(m) = f.get_mut("material") {
+            canon(m);
+        }
+        if let Some(c) = f.get_mut("cycle").and_then(Value::as_array_mut) {
+            for m in c.iter_mut() {
+                canon(m);
+            }
+        }
+    }
+    out
 }
 
 // ══════════════════ the attach seat pass (C4a, slice S4) ══════════════════
@@ -5174,6 +5226,10 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
                 // every other channel its default.
                 Geo::TextureDef { .. } => {
                     let tex = serde_json::to_value(&g).map_err(|e| e.to_string())?;
+                    // The sugar wraps a FRESH MaterialDef per `with:` entry, so each
+                    // entry mints its OWN `mid` — four finishes over one texture are
+                    // four materials, exactly as the reference's four datablocks.
+                    let mid = crate::eval::mint_material_id(expr.span);
                     Some(Geo::MaterialDef {
                         base_color: tex,
                         metallic: json!(0.0),
@@ -5187,6 +5243,7 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
                         flow: Value::Null,
                         flow_width: 0.18,
                         name: Value::Null,
+                        mid,
                     })
                 }
                 _ => None,
@@ -5807,8 +5864,15 @@ fn harvest_copy(
     // frame ON its layout frame. `None` = the §E default, origin-at-frame, whose
     // bytes are untouched.
     stamp_seat: Option<&StampSeat>,
+    // The `mid` COPY SCOPE for everything this copy evaluates — see
+    // [`crate::eval::MidScope::enter_copy`]. The caller names it, because only the
+    // caller knows whether the reference evaluates the body ONCE for the whole
+    // block (a binder-free `mirror`: one scope for both sides) or PER COPY (every
+    // other stamper: one scope each).
+    mid_scope: &str,
 ) -> Result<HarvestCopy, String> {
     let (program, src, source) = (home.program, home.src, home.source);
+    let _mid_scope = crate::eval::MidScope::enter_copy(src, mid_scope);
     // The sub-shape is instanced as a VALUE, and a value goes through
     // `_project_assembly_graph` (`evaluator.py:4485`) — which runs
     // `_export_graph_name` over every name, flattening `::` to `__`. Only the shape
@@ -6198,6 +6262,7 @@ fn harvest_instance(
         parent_body,
         Some(&outer_extra),
         None,
+        &prefix,
     )?;
     // An ANONYMOUS mount subject (`spin searchlight_head to:… by:foot`, `slide
     // drawer(w:…) to:… by:runner`) has NO `part` statement, and `_instance_asset`
@@ -7396,6 +7461,16 @@ fn harvest_comb_level(
             parent_body,
             None,
             seat.as_ref(),
+            // A BINDER-FREE `mirror` evaluates its body ONCE and gives both sides
+            // the one material (`_call_mirror`, evaluator.py:3857); every other
+            // stamper — and a `mirror` WITH a binder — evaluates per copy
+            // (`_stamp_frames`). So the shared case scopes to the BLOCK and the
+            // per-copy case to the copy.
+            if call_head_name(comb.head) == Some("mirror") && comb.index_name.is_none() {
+                prefix
+            } else {
+                &level_prefix
+            },
         )?;
         copy.stamp = Some(*stamp);
         out.push(copy);
@@ -7647,6 +7722,9 @@ fn harvest_chain(
             parent_body,
             None,
             None,
+            // `chain` is a sequential fold: the reference evaluates the body per
+            // copy (`_stamp_frames`), so each copy takes its own scope.
+            &prefix,
         )?;
         // 3. cross-copy leaf-joint wire: THIS copy's leaf (computed BEFORE the
         //    re-parent, so it reflects the copy's own tree), then re-seat this

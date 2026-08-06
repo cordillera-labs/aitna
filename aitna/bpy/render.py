@@ -536,8 +536,13 @@ def _ensure_flow_nodes(nt, bsdf, base_strength, width):
 def build_finish_material(mdef, bdir=None, uv_mode="box"):
     """A backend material from a MaterialDef (cached by (MaterialDef identity, uv mode)
     — the same material textured over its chart vs box-projected is two bpy materials,
-    since the texture node's coords differ)."""
-    key = (id(mdef), uv_mode)
+    since the texture node's coords differ).
+
+    The identity is the `mid` token the evaluator minted (`evaluator.mint_material_id`)
+    and the IR wire carries, so every backend partitions the finishes the same way.
+    `id(mdef)` is the fallback for a MaterialDef built outside the evaluator (a test
+    fixture): it gives the same partition on that path, and it never reaches the wire."""
+    key = (getattr(mdef, "mid", None) or id(mdef), uv_mode)
     if key in _FINISH_MAT_CACHE:
         return _FINISH_MAT_CACHE[key]
     # name the bpy material (→ the GLB material slot) with the stable material name so a

@@ -34,6 +34,9 @@ use serde_json::Value;
 // decoder that re-derived direct finishes must reject a v2 wire.
 pub const IR_MAJOR: u32 = 3;
 /// Wire minor — an additive optional field bumps this.
+/// 3.1: a geo `MaterialDef` carries `mid`, the material IDENTITY token
+/// (`spec/aitna_asset_ir.md` § "Material identity"). A backend partitions the
+/// finishes by it and derives the GLB slot names from that partition.
 /// 3.0: BREAKING — `JointNode.path` removed, `JointNode.path_pieces` added; a
 /// reader recovers a polyline by the CANONICAL sampling law of spec
 /// `aitna_operational_semantics.md` §3.7.1 (`curve::sample_pieces`).
@@ -41,7 +44,7 @@ pub const IR_MAJOR: u32 = 3;
 /// `region_form/region_host/region_u0..region_v1`) — a Surface-valued anchor
 /// now emits a node. 2.1: geo `Bevel` nodes carry a `segments` cut-count field
 /// (default 1).
-pub const IR_MINOR: u32 = 0;
+pub const IR_MINOR: u32 = 1;
 
 /// Source-level provenance for one authored declaration.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

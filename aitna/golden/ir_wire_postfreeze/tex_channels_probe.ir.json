@@ -1,6 +1,6 @@
 {
   "aitna_ir": 3,
-  "aitna_ir_minor": 0,
+  "aitna_ir_minor": 1,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -65,6 +65,7 @@
           "range": null,
           "scale": 6.0
         },
+        "mid": "m0",
         "name": null,
         "normal": {
           "$": "TextureDef",

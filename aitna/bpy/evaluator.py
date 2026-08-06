@@ -855,7 +855,8 @@ class Env:
             normal=tex("normal"),
             flow=(num("flow", 0.0) if "flow" in n.named else None),
             flow_width=num("flow_width", 0.18),
-            name=(nm if isinstance(nm, str) else None))
+            name=(nm if isinstance(nm, str) else None),
+            mid=mint_material_id((n.line, n.col, n.end_line, n.end_col)))
 
     def _call_texture(self, n: A.Call):
         # the pattern name is an ENUM word read literally from the AST (like the
@@ -4048,6 +4049,46 @@ EVAL_FINISHES: List["G.Finish"] = []
 EVAL_SEAT_DECLINES: List[dict] = []
 
 
+# --------------------------------------------------------------------------- #
+#  Material identity — the `mid` token                                         #
+# --------------------------------------------------------------------------- #
+# A backend gives ONE material datablock, and therefore ONE GLB slot name, to a
+# set of finishes. The reference used to partition the finishes by `id(mdef)` —
+# Python OBJECT identity — which no other backend can observe. `mid` replaces
+# that: the evaluator mints one token per MaterialDef it CONSTRUCTS, the token
+# rides the IR wire, and every backend partitions on it.
+#
+# The token is a pure function of the SOURCE SPAN of the expression that minted
+# the material, plus an ORDINAL that counts the earlier mints from that same
+# span in this compile. The span is the structural part: it says WHICH
+# `material(…)` expression the value came from, so a token stays readable in a
+# wire diff. The ordinal separates repeated evaluations of one expression — a
+# `linear(count: n) of { i: index -> … }` body evaluates n times and mints n
+# materials, while a `mirror(axis: y) of { … }` body evaluates ONCE and its one
+# material rides every copy.
+#
+# A backend must treat the token as OPAQUE and compare it only for equality.
+# The ordinal is NOT a stable name: an extra internal re-evaluation shifts every
+# later ordinal for that span by a constant, which leaves the partition — the
+# only thing the token means — unchanged.
+_MID_MINT: Dict[Tuple[int, int, int, int], int] = {}
+_MID_DEPTH = [0]
+
+
+def reset_material_ids() -> None:
+    """Drop the mint table. The top-level compile entry calls this, so the same
+    program compiled twice mints the same tokens."""
+    _MID_MINT.clear()
+
+
+def mint_material_id(span) -> str:
+    """The next `mid` for a MaterialDef minted by the expression at `span`."""
+    key = tuple(int(x) for x in span) if span else (0, 0, 0, 0)
+    k = _MID_MINT.get(key, 0)
+    _MID_MINT[key] = k + 1
+    return "%d:%d:%d:%d#%d" % (key[0], key[1], key[2], key[3], k)
+
+
 def _resolve_part_relations(sd: A.ShapeDef):
     rel = relation_resolution.analyze_shape_relations(sd)
     return rel.surviving_attach_ids, rel.dead_joint_names, rel.ambiguous_attach_errors
@@ -5505,6 +5546,23 @@ def _assembly_graph_with_instances(sd: A.ShapeDef, params: Dict[str, float],
                                    program=None, base_dir=None, strict=False,
                                    seed_own_finishes=True) -> _AssemblyGraph:
     """Graph after relation resolution and instance harvesting, before projection."""
+    # The OUTERMOST call owns the `mid` mint table: it drops it, so the same
+    # program compiled twice mints the same tokens. The recursive calls (a
+    # sub-shape instance, the seat-matrix re-run) must NOT drop it — they mint
+    # into the same compile.
+    if _MID_DEPTH[0] == 0:
+        reset_material_ids()
+    _MID_DEPTH[0] += 1
+    try:
+        return _assembly_graph_with_instances_inner(
+            sd, params, program, base_dir, strict, seed_own_finishes)
+    finally:
+        _MID_DEPTH[0] -= 1
+
+
+def _assembly_graph_with_instances_inner(sd: A.ShapeDef, params: Dict[str, float],
+                                         program, base_dir, strict,
+                                         seed_own_finishes) -> _AssemblyGraph:
     env = Env(sd, params, base_dir=base_dir,
               outer=_file_scope(program, base_dir))
     graph = _eval_assembly_graph(sd, env, strict=strict)
@@ -6246,7 +6304,12 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
         """Eval one `with:` entry to a MaterialDef (Texture → base_color sugar)."""
         m = env.eval(node)
         if isinstance(m, G.TextureDef):
-            m = G.MaterialDef(base_color=m)
+            # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry
+            # mints its own `mid` — four finishes over one texture are four
+            # materials, exactly as the reference's four datablocks.
+            m = G.MaterialDef(base_color=m,
+                              mid=mint_material_id((node.line, node.col,
+                                                    node.end_line, node.end_col)))
         return m if isinstance(m, G.MaterialDef) else None
 
     reliefs = [s for s in sd.body if isinstance(s, A.ReliefStmt)]

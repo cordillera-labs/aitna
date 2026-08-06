@@ -307,6 +307,14 @@ pub enum Geo {
         flow: Value,
         flow_width: f64,
         name: Value,
+        /// The material IDENTITY TOKEN. The evaluator mints it once, when it
+        /// builds this node, and every clone carries it. Two finishes share ONE
+        /// backend material — and therefore ONE GLB slot name — exactly when
+        /// their `mid`s are equal. OPAQUE: a backend compares it and never parses
+        /// it. See `crate::eval::mint_material_id` and `spec/aitna_asset_ir.md`
+        /// § "Material identity".
+        #[serde(default)]
+        mid: Value,
     },
 
     /// An image- or procedure-backed map a material channel can carry

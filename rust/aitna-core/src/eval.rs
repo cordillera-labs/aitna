@@ -306,6 +306,150 @@ fn vec_json(v: [f64; 3]) -> Value {
     json!([v[0], v[1], v[2]])
 }
 
+// ---------------------------------------------------------------------------
+//  Material identity — the `mid` token
+// ---------------------------------------------------------------------------
+// A backend gives ONE material, and therefore ONE GLB slot name, to a set of
+// finishes. The reference used to partition the finishes by `id(mdef)` — Python
+// OBJECT identity — which no other backend can observe. `mid` replaces that:
+// the evaluator mints one token per `MaterialDef` it BUILDS, the token rides the
+// IR wire, and every backend partitions on it.
+//
+// The token is `"<line>:<col>:<end_line>:<end_col>#<k>"` — the source span of the
+// expression that minted the material, then an ORDINAL counting the earlier
+// mints from that same span in this compile. The span says WHICH `material(…)`
+// expression the value came from, so the token stays readable in a wire diff.
+// The ordinal separates repeated evaluations of one expression: a
+// `linear(count: n) of { i: index -> … }` body evaluates n times and mints n
+// materials, while a `mirror(axis: y) of { … }` body evaluates ONCE and its one
+// material rides every copy.
+//
+// A backend must treat the token as OPAQUE and compare it only for equality.
+// See `spec/aitna_asset_ir.md` § "Material identity".
+/// One mint-table key: the copy scope, then the span `(line, col, end_line,
+/// end_col)` of the `material(…)` expression.
+type MidKey = (String, i64, i64, i64, i64);
+
+thread_local! {
+    static MID_MINT: std::cell::RefCell<HashMap<MidKey, u32>> =
+        std::cell::RefCell::new(HashMap::new());
+    /// The source text a `material(…)` span is measured against — pushed by the
+    /// compile driver around the evaluation of one shape body, so an IMPORTED
+    /// shape's material takes line/col in ITS OWN file (the reference reads the
+    /// span off that file's AST).
+    static MID_SRC: std::cell::RefCell<Vec<std::rc::Rc<str>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// The COPY SCOPE stack — see [`MidScope::enter_copy`].
+    static MID_KEY: std::cell::RefCell<Vec<String>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// How many `mid` scopes are open. `1` inside the OUTERMOST compile, more inside
+/// a sub-shape's, so a pass that must run once per asset can gate on it.
+pub fn mid_depth() -> usize {
+    MID_DEPTH.with(|d| d.get())
+}
+
+/// Drop the mint table. The top-level compile entry calls this, so the same
+/// program compiled twice mints the same tokens.
+pub fn reset_material_ids() {
+    MID_MINT.with(|m| m.borrow_mut().clear());
+}
+
+thread_local! {
+    /// How many `mid` scopes are open — see [`MidScope`].
+    static MID_DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// One compile's `mid` scope. [`MidScope::enter`] names the source text the spans
+/// are measured against; the guard pops it on drop. The OUTERMOST scope owns the
+/// mint table and drops it on entry, so the same program compiled twice mints the
+/// same tokens; a nested scope (a sub-shape, an imported shape) mints into the
+/// same compile. The field records whether this scope also pushed a copy-scope
+/// key.
+pub struct MidScope {
+    keyed: bool,
+}
+
+impl MidScope {
+    /// Push `src` as the current `mid` source and take the scope.
+    pub fn enter(src: &str) -> MidScope {
+        Self::push(src, None)
+    }
+
+    /// Push `src` AND a COPY SCOPE `key`.
+    ///
+    /// The reference evaluates a shape body once per EVALUATION and shares the
+    /// resulting `MaterialDef` objects with every copy that evaluation feeds. An
+    /// index-free copy block — `mirror(axis: y) of { bracket(…) }` — evaluates its
+    /// body ONCE, so its copies all carry the one material. An INDEXED body —
+    /// `linear(count: n) of { i: index -> marker(…) }` — evaluates per copy and
+    /// mints a material each. This port re-enters the sub-shape per copy either
+    /// way, so the caller names the scope: one key for a shared block, one key
+    /// PER COPY for an indexed one. Nested blocks stack, so a sub-sub-shape's
+    /// material is keyed by its whole copy path.
+    pub fn enter_copy(src: &str, key: &str) -> MidScope {
+        Self::push(src, Some(key))
+    }
+
+    fn push(src: &str, key: Option<&str>) -> MidScope {
+        if MID_DEPTH.with(|d| d.get()) == 0 {
+            reset_material_ids();
+        }
+        MID_DEPTH.with(|d| d.set(d.get() + 1));
+        MID_SRC.with(|s| s.borrow_mut().push(std::rc::Rc::from(src)));
+        if let Some(k) = key {
+            let scope = MID_KEY.with(|s| {
+                let mut s = s.borrow_mut();
+                s.push(k.to_string());
+                s.concat()
+            });
+            // Re-entering a scope REWINDS its ordinals. A shared copy block gives
+            // every copy the same key, and this port re-evaluates the body per
+            // copy; the rewind makes copy 1 mint the tokens copy 0 minted, which
+            // is what the reference's ONE evaluation does. Ordinals under a
+            // different scope are untouched, so nothing collides.
+            MID_MINT.with(|m| m.borrow_mut().retain(|(sc, ..), _| !sc.starts_with(&scope)));
+        }
+        MidScope { keyed: key.is_some() }
+    }
+}
+
+impl Drop for MidScope {
+    fn drop(&mut self) {
+        MID_SRC.with(|s| {
+            s.borrow_mut().pop();
+        });
+        if self.keyed {
+            MID_KEY.with(|s| {
+                s.borrow_mut().pop();
+            });
+        }
+        MID_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
+/// The next `mid` for a `MaterialDef` minted by the expression at `span`.
+pub fn mint_material_id(span: crate::token::Span) -> Value {
+    let (l, c, el, ec) = MID_SRC.with(|s| match s.borrow().last() {
+        Some(src) => {
+            let (l, c) = crate::compile::byte_to_linecol(src, span.start);
+            let (el, ec) = crate::compile::byte_to_linecol(src, span.end);
+            (l, c, el, ec)
+        }
+        None => (0, 0, 0, 0),
+    });
+    let scope = MID_KEY.with(|s| s.borrow().concat());
+    let k = MID_MINT.with(|m| {
+        let mut m = m.borrow_mut();
+        let e = m.entry((scope.clone(), l, c, el, ec)).or_insert(0);
+        let k = *e;
+        *e += 1;
+        k
+    });
+    json!(format!("{scope}{l}:{c}:{el}:{ec}#{k}"))
+}
+
 /// A user `fn` declaration — the reference's `FnVal` (`evaluator.py:92`), which
 /// pairs the AST with the **defining** `Env` (a closure). The port keeps ONE flat
 /// `Env` per shape, so the closure environment is recorded as a flag instead: a
@@ -962,7 +1106,7 @@ impl<'a> Env<'a> {
                     self.skips.append(&mut skips);
                     return Ok(Val::FrameSet(mats));
                 }
-                self.eval_call(name, pos, named)
+                self.eval_call(name, pos, named, e.span)
             }
             // `subject @ coord` (opsem §3.8/§3.9): a `surf @ (u,v)` seats a Frame via
             // the surface's chart; `surf @ (a..b,c..d)` restricts to a SubSurf.
@@ -3005,6 +3149,8 @@ impl<'a> Env<'a> {
         head: &str,
         pos: &[Expr],
         named: &[(String, Expr)],
+        // The call's own source span — `material(…)` mints its `mid` from it.
+        span: crate::token::Span,
     ) -> Result<Val, String> {
         // A user `fn` (`call`, evaluator.py:533–555). Dispatch order is load-bearing:
         // a sibling/imported SHAPE of the same name WINS over a fn — that resolution
@@ -3762,6 +3908,7 @@ impl<'a> Env<'a> {
                     flow,
                     flow_width,
                     name,
+                    mid: mint_material_id(span),
                 })))
             }
             // A texture map (`_call_texture`): an image- or pattern-backed

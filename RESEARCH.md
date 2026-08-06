@@ -2918,3 +2918,41 @@ test will not — the synthetic test that caught this
 (`texbake::tests::a_multi_anchor_stack_frames_every_layer_not_just_the_last`)
 was written ONLY after reading `gallery/decal_placard.aitna`'s actual anchor
 positions off a debug print of the real `Slot::decal` stack.
+## An identity token cannot be a mint COUNTER — two evaluators never count alike
+
+Wire 3.1 gives a `MaterialDef` a `mid` — the token that says which finishes share
+one backend material and therefore one GLB slot name. The obvious mint is a
+counter: one number per MaterialDef the evaluator constructs, in construction
+order. Two things break that, and both cost a rebuild to find.
+
+**The counter does not survive a port.** The Python reference and the Rust port
+re-enter a sub-shape a DIFFERENT number of times. `eval_materials` runs an extra
+`_full_assembly_graph` to recover the seat matrices; `harvest_copy` compiles each
+copy's sub-shape afresh. Neither is a bug — each is the shortest route to the
+same answer — but the mint sequences diverge, so no counter agrees across the two.
+Measured on `nested_finish_probe`: the reference minted `#2` where the port minted
+`#1` for the same material.
+
+**The counter also mints too many tokens.** A binder-free `mirror(axis: y) of {
+bracket(…) }` evaluates its body ONCE and gives BOTH sides the one MaterialDef
+(`_call_mirror`, `evaluator.py`); every other stamper — and a `mirror` WITH a
+binder — evaluates per copy through `_stamp_frames` and mints one each. A port
+that re-enters the sub-shape per copy counts two where the reference counted one,
+which SPLITS a material the reference shares. The split is invisible in the wire's
+values: the two copies' harvested finishes and part Geo trees are byte-identical
+modulo `Xf`.
+
+The fix has two parts, and both are needed:
+
+* the port's mint table is keyed by a COPY SCOPE and rewinds when a scope is
+  re-entered (`eval::MidScope::enter_copy`), so the shared case re-mints the
+  token the first copy minted;
+* the IR renumbers every token to `m0`, `m1`, … in first-appearance order over
+  `finishes` (`ir.py::canonical_material_ids` / `compile.rs`), so the WIRE
+  spelling is a function of the PARTITION alone and never of either evaluator's
+  private counting.
+
+The lesson generalizes to any identity the wire must carry: derive the published
+spelling from the RELATION the token stands for, not from the order a producer
+happened to discover it. `ir_equiv` then stays byte-exact — it did, 388/388 —
+instead of needing a comparator excuse.

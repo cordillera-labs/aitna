@@ -223,6 +223,11 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             flow,
             flow_width,
             name,
+            // `mid` is the material IDENTITY token, not part of the material's
+            // VALUE. The provenance hash stands for what a node contributes to
+            // the mesh, and a MaterialDef contributes no face, so the token stays
+            // out: two materials with the same channels keep the same prov id.
+            mid: _,
         } => {
             for v in [base_color, metallic, roughness, emission, normal, flow, name] {
                 h.value(v);

@@ -2299,3 +2299,40 @@ implementation artifacts derived from it, never the only copy of the
 meaning. We do not build every profile today; where standards are
 fragmented, the profile system is the long-term shape. Design thread:
 agent-plans/2026-08-06-target-consumer-profiles.md.
+## Material identity is a token on the IR wire, not a value the backend re-derives (RATIFIED 2026-08-06)
+
+**Decision.** A geo `MaterialDef` carries `mid`, a compile-time identity token
+(wire 3.1). Two finishes share ONE backend material — and therefore ONE GLB
+material slot name — exactly when their `mid`s are equal. Both backends derive
+the slot name from that partition. The normative contract is
+`spec/aitna_asset_ir.md` § "Material identity".
+
+**Why.** The IR exists so a backend can render an asset from the IR alone. The
+reference partitioned the finishes by `id(mdef)` — Python object identity — which
+no other backend can observe, so the Rust port reconstructed the partition from
+the materials' VALUES. Two classes of program are provably invisible to any
+function of the value: a binder-free `mirror` shares one MaterialDef across its
+copies while an indexed stamper does not, and `finish p with:<Texture>` wraps a
+fresh MaterialDef per finish statement. Both produce byte-identical wire values.
+58 of 1527 parts got the wrong slot name, and the slot name is the by-name
+re-binding contract a consuming engine depends on.
+
+The alternative was to make the two materials EQUAL — to declare that identical
+channels mean one slot. We rejected it: two `material(…)` calls with identical
+arguments are two materials, and an author who edits one expects one slot to
+change. Identity is authored, so the wire must carry it.
+
+**Consequences.**
+
+* The token is OPAQUE and COMPILE-LOCAL. A consumer compares it for equality and
+  never parses it; tokens from two IRs have no relation.
+* The token's WIRE spelling is canonical — `m0`, `m1`, … in first-appearance
+  order over `finishes` — and is therefore a function of the partition alone.
+  A producer's internal minting is its own business. This is what keeps
+  `ir_equiv` byte-exact across the two implementations (388/388).
+* The `uv mode` leg of the material cache key stays. One material box-projected
+  and chart-projected is two slots, because the texture coordinate source
+  differs. That is a property of the SLOT, not of the material.
+* Measured: `material_equiv` PASS 1404 → 1460, FAIL 113 → 57, and ZERO remaining
+  `slot names/order` failures. Every residual FAIL is a surface-AREA difference,
+  which `RESEARCH.md` records as a mesh differential wearing a material label.

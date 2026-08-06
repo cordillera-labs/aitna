@@ -1,6 +1,6 @@
 {
   "aitna_ir": 3,
-  "aitna_ir_minor": 0,
+  "aitna_ir_minor": 1,
   "anchors": [
     {
       "axis": [
@@ -114,6 +114,7 @@
         "flow_width": 0.18,
         "ior": 1.45,
         "metallic": 0.9,
+        "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.3,
@@ -156,6 +157,7 @@
         "flow_width": 0.18,
         "ior": 1.45,
         "metallic": 0.2,
+        "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.6,
