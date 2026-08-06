@@ -1,0 +1,15 @@
+{
+  "_": "Committed ratchet for grammar_freeze/anim_equiv.py --gate. Regenerate with: PYTHONPATH=. python3 grammar_freeze/anim_equiv.py --update-baseline — then COMMIT the diff. The unit of PASS/SKIP/FAIL is a CHECK (classify / timebase / curve.<name> / joint.<name> / clip.<name>); ref-fail and no-golden count ASSETS.",
+  "counts": {
+    "fail": 0,
+    "no_golden": 0,
+    "no_shape": 4,
+    "pass": 0,
+    "ref_fail": 0,
+    "skip": 570
+  },
+  "tolerances": {
+    "n_phases": 17,
+    "tol": 1e-09
+  }
+}
