@@ -54,8 +54,7 @@ everywhere.
 
 - Part 1: a `Profile` table in the Rust core (one file, data not code);
   `--target` on `aitna` CLI export; a target dropdown in the IDE export.
-  Default: `three` (the reroute engine is the first-class consumer) —
-  open question Q2: or `generic`?
+  Default `generic` everywhere (Q2 RATIFIED).
 - Part 2: `flow:` pointer lowering behind the profile (the first consumer
   of the table). Emit the capability report.
 - Part 3: conformance — per-profile fixture GLBs and a check that a
@@ -69,12 +68,14 @@ everywhere.
 
 - Q1: the profile list and names. Engine-version granularity (godot44 vs
   godot)? Start coarse.
-- Q2: the default profile. `three` serves the house pipeline; `generic`
-  is the honest floor for strangers. Leaning `generic` for the CLI and
-  `three` for the IDE, but unratified.
+- Q2: RATIFIED 2026-08-06 — `generic` is the default for BOTH the CLI and
+  the IDE export, with a selector for every profile. The web IDE is a user
+  interface; that it renders with three.js itself implies nothing about the
+  downstream consumer of an exported GLB.
 - Q3: do profiles alter texture embedding/resolution, or is that a
   separate knob? Keep profiles about CAPABILITIES, not quality, until a
   case forces otherwise.
-- Q4: does the wasm bundle carry all lowerings (size cost) or is the
-  profile fixed at bundle build time? The IDE only needs `three` +
-  server fallback; the CLI needs them all.
+- Q4: RATIFIED 2026-08-06 — the wasm bundle carries ALL lowerings; the
+  profile is a runtime parameter of the export call, never fixed at bundle
+  build time. Size cost is accepted; report it per profile when Part 2
+  lands.
