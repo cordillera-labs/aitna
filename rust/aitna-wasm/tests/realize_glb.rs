@@ -107,7 +107,7 @@ fn first_positions_zup(g: &Glb) -> Vec<[f32; 3]> {
 
 fn realize(name: &str) -> (Glb, Value) {
     let src = corpus(name);
-    let out = aitna_wasm::realize_glb(&src, name, "");
+    let out = aitna_wasm::realize_glb(&src, name, "", None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -212,12 +212,12 @@ fn fracture_probe_carries_skip_reasons() {
 /// `error` and an EMPTY glb — never an exception.
 #[test]
 fn whole_asset_failures_are_envelopes() {
-    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "");
+    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None);
     assert!(out.glb().is_empty());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("parse:"));
 
-    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "");
+    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().contains("no top-level shape"));
 }
@@ -228,7 +228,7 @@ fn whole_asset_failures_are_envelopes() {
 fn params_bind_and_entry_follows_stem() {
     let src = "sized = shape {\n  param w: distance in 0.05..1 = 0.2\n  part body = cube((w, 0.1, 0.1))\n}\nother = shape {\n  part body = cube(0.05)\n}\n";
     // stem picks `sized` even though `other` is last.
-    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}");
+    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert_eq!(review["shape"], "sized");
     let glb = parse_glb(&out.glb());
@@ -236,7 +236,7 @@ fn params_bind_and_entry_follows_stem() {
     let max_x = pos.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
     assert!((max_x - 0.25).abs() < 1e-6, "param w=0.5 → half-extent 0.25, got {max_x}");
     // bad params JSON is an envelope too — the entry never throws.
-    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json");
+    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None);
     assert!(bad.glb().is_empty());
     let review: Value = serde_json::from_str(&bad.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("params:"));
@@ -411,4 +411,177 @@ fn an_untextured_asset_keeps_the_indexed_layout() {
     assert!(glb.doc["samplers"].is_null());
     let prim = &glb.doc["meshes"][0]["primitives"][0];
     assert!(prim["attributes"]["TEXCOORD_0"].is_null(), "no UV set");
+}
+
+// --------------------------------------------------------------------------- //
+//  named clips (`--clip NAME=chan,chan`)                                       //
+// --------------------------------------------------------------------------- //
+
+/// Realize with a clip list, in the JSON shape the `emit_glb` example builds.
+fn realize_clips(name: &str, clips: &[(&str, &[&str])]) -> (Glb, Value) {
+    let src = corpus(name);
+    let spec: Vec<Value> = clips
+        .iter()
+        .map(|(n, cs)| serde_json::json!({ "name": n, "channels": cs }))
+        .collect();
+    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()));
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    (parse_glb(&out.glb()), review)
+}
+
+/// One glTF animation channel, read back: the node it targets, the property it
+/// drives, and how many keys it carries.
+type AnimRow = (String, String, usize);
+
+/// `(animation name, its channels)`, sorted inside each animation so an
+/// assertion does not pin the sampler order.
+fn glb_animations(g: &Glb) -> Vec<(String, Vec<AnimRow>)> {
+    let doc = &g.doc;
+    let nodes = doc["nodes"].as_array().unwrap();
+    doc["animations"]
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|a| {
+            let mut rows: Vec<AnimRow> = a["channels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| {
+                    let n = c["target"]["node"].as_u64().unwrap() as usize;
+                    let s = &a["samplers"][c["sampler"].as_u64().unwrap() as usize];
+                    let acc = &doc["accessors"][s["output"].as_u64().unwrap() as usize];
+                    (
+                        nodes[n]["name"].as_str().unwrap().to_string(),
+                        c["target"]["path"].as_str().unwrap().to_string(),
+                        acc["count"].as_u64().unwrap() as usize,
+                    )
+                })
+                .collect();
+            rows.sort();
+            (a["name"].as_str().unwrap().to_string(), rows)
+        })
+        .collect()
+}
+
+/// With no clip list the writer emits the ONE whole-asset loop it always has:
+/// named `loop`, every key set full, no rest-hold track.
+#[test]
+fn no_clip_list_still_emits_the_one_named_loop() {
+    let (glb, review) = realize("eval__programs__radar_sentry.aitna");
+    let anims = glb_animations(&glb);
+    assert_eq!(anims.len(), 1);
+    assert_eq!(anims[0].0, "loop");
+    assert!(
+        anims[0].1.iter().all(|(_, _, keys)| *keys == 25),
+        "no one-key rest-hold track in the single-loop mode: {:?}",
+        anims[0].1
+    );
+    assert!(review["animation"]["clips"].is_null(), "no clip list, no clip report");
+}
+
+/// Each `--clip` becomes one glTF animation of that NAME. Its member channels
+/// carry the full key set; every other joint carries a ONE-key rest-hold on both
+/// properties, which is what a cross-fade to this clip returns those joints to.
+#[test]
+fn each_named_clip_is_one_animation_of_that_name() {
+    let (glb, review) = realize_clips(
+        "eval__programs__radar_sentry.aitna",
+        &[("scan", &["yaw"]), ("nod", &["tilt"]), ("both", &["yaw", "tilt"])],
+    );
+    let anims = glb_animations(&glb);
+    let names: Vec<&str> = anims.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["scan", "nod", "both"], "declaration order, exact names");
+
+    assert_eq!(
+        anims[0].1,
+        vec![
+            ("tilt".to_string(), "rotation".to_string(), 1),
+            ("tilt".to_string(), "translation".to_string(), 1),
+            ("yaw".to_string(), "rotation".to_string(), 25),
+        ],
+        "scan drives yaw and rest-holds tilt"
+    );
+    assert_eq!(
+        anims[2].1,
+        vec![
+            ("tilt".to_string(), "rotation".to_string(), 25),
+            ("yaw".to_string(), "rotation".to_string(), 25),
+        ],
+        "a clip that drives every joint holds nothing"
+    );
+    let clips = review["animation"]["clips"].as_array().unwrap();
+    assert_eq!(clips.len(), 3);
+    assert_eq!(clips[0]["name"], "scan");
+    assert_eq!(clips[0]["rest_hold"], serde_json::json!(["tilt"]));
+}
+
+/// A repeated `--clip NAME` merges into ONE animation carrying the union of the
+/// channels — Blender's exporter merges same-named NLA tracks into one
+/// animation, and a consumer selects a clip by that one name.
+#[test]
+fn a_repeated_clip_name_merges_into_one_animation() {
+    let (glb, _) = realize_clips(
+        "eval__programs__radar_sentry.aitna",
+        &[("spin", &["yaw"]), ("spin", &["tilt"])],
+    );
+    let anims = glb_animations(&glb);
+    assert_eq!(anims.len(), 1);
+    assert_eq!(anims[0].0, "spin");
+    assert_eq!(
+        anims[0].1,
+        vec![
+            ("tilt".to_string(), "rotation".to_string(), 25),
+            ("yaw".to_string(), "rotation".to_string(), 25),
+        ],
+    );
+}
+
+/// The three `--clip` notes reach the review in `export.py`'s wording: a channel
+/// the rig does not have, a clip left with no rig channel, and a rig channel no
+/// clip names.
+#[test]
+fn clip_notes_quote_the_blender_export_path() {
+    let (_, review) = realize_clips(
+        "eval__programs__radar_sentry.aitna",
+        &[("scan", &["yaw"]), ("nothing", &["nosuch"])],
+    );
+    let notes: Vec<&str> = review["advisories"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|a| a["code"] == "W-ANIM-CLIP")
+        .map(|a| a["message"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        notes,
+        [
+            "note: rig channel(s) ['tilt'] appear in no --clip — not exported",
+            "note: clip 'nothing': channel(s) ['nosuch'] not found among the rig \
+             channels — skipped in this clip",
+            "note: clip 'nothing' has no rig channels — skipped",
+        ]
+    );
+}
+
+/// A clip loops over the lcm of ONLY its members' periods, so a member subset
+/// can never loop longer than the whole rig does.
+#[test]
+fn a_clip_loops_over_its_own_members_timebase() {
+    let (_, review) = realize_clips(
+        "eval__programs__gantry_arm.aitna",
+        &[
+            ("travel", &["rail"]),
+            ("reach", &["shoulder", "elbow"]),
+            ("all", &["rail", "shoulder", "elbow"]),
+        ],
+    );
+    let clips = review["animation"]["clips"].as_array().unwrap();
+    let by = |n: &str| clips.iter().find(|c| c["name"] == n).expect("the clip").clone();
+    let all = by("all")["duration"].as_f64().unwrap();
+    for n in ["travel", "reach"] {
+        let d = by(n)["duration"].as_f64().unwrap();
+        assert!(d <= all, "{n}: a member subset cannot loop longer than the whole rig");
+    }
 }

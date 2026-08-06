@@ -1034,17 +1034,31 @@ pub struct JointTrack {
 
 /// One seamless loop over the shared timebase, as node-local TRS tracks.
 pub struct GltfClip {
+    /// The glTF animation name. [`bake_clip`] names the single whole-asset loop
+    /// `loop`; [`bake_named_clips`] names each clip after its `--clip NAME`.
+    pub name: String,
     /// Seconds for one full loop — [`clip_duration`].
     pub duration: f64,
     /// Key times in SECONDS, `0 … duration` inclusive.
     pub times: Vec<f64>,
     pub tracks: Vec<JointTrack>,
+    /// The REST-HOLD tracks of a named clip: every joint the clip does NOT
+    /// drive, at its rest node-local TRS, ONE key. This is what makes a runtime
+    /// cross-fade to another clip return those joints to rest instead of
+    /// freezing them mid-motion (`export.py::bake_clips`'s `_restore_hold`).
+    /// [`bake_clip`]'s whole-asset loop leaves it empty — a single clip has no
+    /// other clip to fade from.
+    pub rest_hold: Vec<JointTrack>,
     /// `W-ANIM-DEAD` per channel that never moves (R2: the channel is still
     /// emitted in full; this only reports it).
+    ///
+    /// ASSET-level, not clip-level: one bake reports the same advisories on
+    /// every clip it returns, so a consumer reads them once.
     pub advisories: Vec<Advisory>,
     /// Channels that reach no node at all — an appearance channel (glTF core
     /// has no material animation) and a transform channel with no joint behind
-    /// it (it would need the mesh rebuilt per frame).
+    /// it (it would need the mesh rebuilt per frame). ASSET-level, like
+    /// [`GltfClip::advisories`].
     pub material: Vec<String>,
     pub geom: Vec<String>,
 }
@@ -1133,6 +1147,152 @@ pub fn bake_clip(
     ir: &AssetIR,
     keys: usize,
 ) -> Result<GltfClip, String> {
+    let ctx = clip_ctx(body, program, base_dir, resolver, ir);
+    bake_from_ctx(
+        shape, body, src, source, program, base_dir, resolver, &ctx, "loop", None, keys,
+    )
+}
+
+/// Bake one NAMED clip per `specs` entry — the `--clip NAME=chan,chan` mode of
+/// `aitna/bpy/export.py`, which the reroute engine consumes as glTF animation
+/// names it selects by state (`idle` / `walk` / …).
+///
+/// A clip is a FULL-RIG pose track. Its member channels animate over the clip's
+/// OWN loop — the lcm of only THOSE channels' periods, [`loop_secs`] over the
+/// member set — and every joint the clip does not drive takes a one-key
+/// rest-hold track ([`GltfClip::rest_hold`]). Two clips of one asset therefore
+/// have different durations, and a cross-fade between them returns the joints
+/// the incoming clip does not drive to rest.
+///
+/// The name of a clip is the name a consumer selects it by. `specs` entries
+/// that repeat a name MERGE into one clip carrying the union of their channels,
+/// in first-appearance order — Blender's glTF exporter merges same-named NLA
+/// tracks into one animation, and this writer matches that.
+///
+/// Returns the clips plus the NOTE lines `export.py` prints, verbatim: a
+/// channel a clip names that the rig does not have, a clip with no rig channel
+/// at all (skipped), and the rig channels that appear in no clip (not
+/// exported). The caller decides where a note goes — stderr for the CLI, the
+/// review envelope for the wasm entry.
+#[allow(clippy::too_many_arguments)]
+pub fn bake_named_clips(
+    shape: &str,
+    body: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+    ir: &AssetIR,
+    keys: usize,
+    specs: &[(String, Vec<String>)],
+) -> Result<(Vec<GltfClip>, Vec<String>), String> {
+    let ctx = clip_ctx(body, program, base_dir, resolver, ir);
+    let rig_channels: BTreeSet<String> = ctx
+        .channels
+        .iter()
+        .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled))
+        .map(|c| c.name.clone())
+        .collect();
+
+    // Same-named specs merge, first appearance fixes the order.
+    let mut order: Vec<String> = Vec::new();
+    let mut merged: HashMap<String, Vec<String>> = HashMap::new();
+    for (name, chans) in specs {
+        let slot = merged.entry(name.clone()).or_insert_with(|| {
+            order.push(name.clone());
+            Vec::new()
+        });
+        for c in chans {
+            if !slot.contains(c) {
+                slot.push(c.clone());
+            }
+        }
+    }
+
+    let mut notes: Vec<String> = Vec::new();
+    // The orphan note comes first, as `export.py::main` prints it before it
+    // calls `bake_clips`.
+    let clipped: BTreeSet<&String> = merged.values().flatten().collect();
+    let orphan: Vec<String> = rig_channels
+        .iter()
+        .filter(|c| !clipped.contains(c))
+        .cloned()
+        .collect();
+    if !orphan.is_empty() {
+        notes.push(format!(
+            "note: rig channel(s) {} appear in no --clip — not exported",
+            py_list(&orphan)
+        ));
+    }
+
+    let mut clips = Vec::new();
+    for name in &order {
+        let want = &merged[name];
+        let members: BTreeSet<String> =
+            want.iter().filter(|c| rig_channels.contains(*c)).cloned().collect();
+        let missing: Vec<String> = want
+            .iter()
+            .filter(|c| !rig_channels.contains(*c))
+            .cloned()
+            .collect();
+        if !missing.is_empty() {
+            let mut m = missing;
+            m.sort();
+            notes.push(format!(
+                "note: clip '{name}': channel(s) {} not found among the rig channels — \
+                 skipped in this clip",
+                py_list(&m)
+            ));
+        }
+        if members.is_empty() {
+            notes.push(format!("note: clip '{name}' has no rig channels — skipped"));
+            continue;
+        }
+        clips.push(bake_from_ctx(
+            shape,
+            body,
+            src,
+            source,
+            program,
+            base_dir,
+            resolver,
+            &ctx,
+            name,
+            Some(&members),
+            keys,
+        )?);
+    }
+    Ok((clips, notes))
+}
+
+/// A Python list literal of strings — `['a', 'b']`. The note lines quote
+/// `export.py`'s `print(f"… {sorted(missing)} …")` byte for byte, so a consumer
+/// that greps one path's output finds the same text in the other's.
+fn py_list(items: &[String]) -> String {
+    let inner: Vec<String> = items.iter().map(|s| format!("'{s}'")).collect();
+    format!("[{}]", inner.join(", "))
+}
+
+/// What every clip of one asset shares: the joints, the rest DOFs, and the
+/// resolved channels. Resolving costs an import load and a full `Env` walk, so
+/// a multi-clip bake pays it ONCE and filters the channel list per clip.
+struct ClipCtx {
+    joints: Vec<Joint>,
+    rig_names: BTreeSet<String>,
+    rest_map: HashMap<String, f64>,
+    channels: Vec<Channel>,
+    material: Vec<String>,
+    geom: Vec<String>,
+}
+
+fn clip_ctx(
+    body: &[Stmt],
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+    ir: &AssetIR,
+) -> ClipCtx {
     let joints = joints_of(ir);
     let rig_names: BTreeSet<String> = joints.iter().map(|j| j.id.clone()).collect();
     let rest_map: HashMap<String, f64> = joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
@@ -1162,9 +1322,49 @@ pub fn bake_clip(
     material.sort();
     geom.sort();
 
+    ClipCtx {
+        joints,
+        rig_names,
+        rest_map,
+        channels,
+        material,
+        geom,
+    }
+}
+
+/// Bake ONE clip out of a resolved [`ClipCtx`].
+///
+/// `members` selects the channels that drive this clip: `None` is the
+/// whole-asset loop ([`bake_clip`]), `Some(set)` a named clip whose loop and
+/// tracks come from those channels alone and whose other joints rest-hold.
+#[allow(clippy::too_many_arguments)]
+fn bake_from_ctx(
+    shape: &str,
+    body: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+    ctx: &ClipCtx,
+    name: &str,
+    members: Option<&BTreeSet<String>>,
+    keys: usize,
+) -> Result<GltfClip, String> {
+    let ClipCtx {
+        joints,
+        rig_names,
+        rest_map,
+        channels,
+        material,
+        geom,
+    } = ctx;
+    let is_member = |c: &Channel| members.is_none_or(|m| m.contains(&c.name));
+
     let timed: Vec<&Channel> = channels
         .iter()
         .filter(|c| matches!(c.bucket, Bucket::JointKeyed | Bucket::Coupled))
+        .filter(|c| is_member(c))
         .collect();
     let t = loop_secs(&timed);
     let duration = clip_duration(t);
@@ -1178,8 +1378,8 @@ pub fn bake_clip(
     let mut curves: BTreeMap<String, Vec<f64>> = BTreeMap::new();
     let mut actuated: BTreeSet<String> = BTreeSet::new();
 
-    for c in &channels {
-        if c.bucket == Bucket::Geom {
+    for c in channels {
+        if c.bucket == Bucket::Geom || !is_member(c) {
             continue;
         }
         let cyc = channel_cycles(c.period, t);
@@ -1243,6 +1443,32 @@ pub fn bake_clip(
         });
     }
 
+    // The REST-HOLD half of the full-rig pose track. Every joint this clip does
+    // not actuate gets ONE key at its rest node-local TRS, on BOTH properties:
+    // a joint another clip translates must have a translation to fade back to,
+    // and the same for a rotation. Blender's exporter then drops these tracks
+    // on `export_optimize_animation_size` — this writer keeps them, which is
+    // R2's always-emit rule and the reason the cross-fade contract holds here
+    // and not there (see RESEARCH.md's named-clip entry).
+    let rest_hold: Vec<JointTrack> = if members.is_none() {
+        Vec::new()
+    } else {
+        rig_names
+            .iter()
+            .filter(|jn| !actuated.contains(*jn))
+            .filter_map(|jn| by.get(jn.as_str()).copied())
+            .map(|j| {
+                let parent = j.parent.as_deref().and_then(|p| by.get(p).copied());
+                let (tr, q) = rest_node_trs(j, parent);
+                JointTrack {
+                    joint: j.id.clone(),
+                    translation: Some(vec![tr]),
+                    rotation: Some(vec![q]),
+                }
+            })
+            .collect()
+    };
+
     // No track means no animation to write; the times axis goes with it, and
     // `GltfClip::animates` reads empty. The advisories still travel.
     let times: Vec<f64> = if tracks.is_empty() {
@@ -1251,17 +1477,19 @@ pub fn bake_clip(
         (0..samples).map(|i| (i as f64 / n as f64) * duration).collect()
     };
     Ok(GltfClip {
+        name: name.to_string(),
         duration,
         times,
         tracks,
+        rest_hold,
         advisories: dead_channels(
             &channels
                 .iter()
                 .filter(|c| c.bucket != Bucket::Geom)
                 .collect::<Vec<_>>(),
         ),
-        material,
-        geom,
+        material: material.clone(),
+        geom: geom.clone(),
     })
 }
 

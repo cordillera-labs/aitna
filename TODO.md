@@ -1490,10 +1490,12 @@ re-implementation of the kernel's crossing-triangle gate):
   pinch), so `mesh_equiv`'s position weld reads 34 doubled directed
   edges and reports `closed: False`.
 
-- **glTF named clips (`--clip`) in the wasm writer.** The pure-math half is
-  done and graded (`grammar_freeze/anim_equiv.py`, 570/570, including the
-  per-clip timebase and the rest-hold contract); the writer emits one clip.
-  See TECH_DEBT, "The glTF animation ships ONE clip".
+- **DONE (2026-08-06) — glTF named clips (`--clip`) in the wasm writer.**
+  `anim::bake_named_clips` + `realize_glb`'s optional `clips_json` +
+  `emit_glb --clip NAME=chan,chan`. Animation names and member joint sets
+  match the Blender export path, verified GLB against GLB. What remains is
+  the curve-level differential — see TECH_DEBT, "A named clip's KEY LAYOUT is
+  not graded against the Blender export".
 - **A glTF-LAYOUT tier for `anim_equiv`.** Today's tier grades the CURVES
   (`aitna anim --json`) against the Python reference. It cannot see a bug in
   keyframe COUNT, time SPACING or the loop-seam convention, because it never

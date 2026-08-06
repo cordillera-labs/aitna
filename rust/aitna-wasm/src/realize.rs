@@ -23,7 +23,10 @@
 //!
 //! The GLB carries the JOINT TREE and, when the asset animates a node, ONE
 //! seamless animation over the shared loop period — see [`build_glb`] for the
-//! node law and `aitna_core::anim` for the channel resolution behind it.
+//! node law and `aitna_core::anim` for the channel resolution behind it. With a
+//! clip list ([`realize_glb`]'s `clips_json`) it carries one NAMED animation per
+//! clip instead: the `--clip` mode of `aitna/bpy/export.py`, which a game engine
+//! selects by state.
 //!
 //! Determinism: no clock, no randomness, every transcendental inside the core
 //! goes through `libm` (ruling Q-e), and the one lossy step here — the f64 →
@@ -34,7 +37,7 @@ use std::path::Path;
 
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
-use aitna_core::anim::{bake_clip, GltfClip, DEFAULT_KEYS};
+use aitna_core::anim::{bake_clip, bake_named_clips, GltfClip, DEFAULT_KEYS};
 use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
@@ -88,18 +91,32 @@ impl RealizeOut {
 /// Never throws: EVERY failure — malformed params JSON included — comes back
 /// as a review envelope with a top-level `error` and an empty GLB.
 ///
+/// `clips_json` is OPTIONAL — pass `undefined`/`null` (or `""`) for the single
+/// whole-asset loop this entry has always emitted. With a clip list the GLB
+/// carries one NAMED animation per clip; see [`parse_clips`] for the shape and
+/// `aitna_core::anim::bake_named_clips` for the contract.
+///
 /// Imports do NOT resolve here: wasm has no filesystem, so an `alias.member`
 /// compiles as unbound and the owning part reports that error — single-buffer
 /// assets (the whole smoke corpus) are unaffected. Use
 /// [`realize_glb_with_overlays`] for a workspace with imports.
 #[wasm_bindgen]
-pub fn realize_glb(src: &str, path: &str, params_json: &str) -> RealizeOut {
+pub fn realize_glb(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    clips_json: Option<String>,
+) -> RealizeOut {
     let params = match parse_params(params_json) {
         Ok(p) => p,
         Err(e) => return e,
     };
+    let clips = match parse_clips(clips_json.as_deref()) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
     let resolver = aitna_core::modules::Resolver::default();
-    realize_envelope(src, path, &params, None, &resolver)
+    realize_envelope(src, path, &params, &clips, None, &resolver)
 }
 
 /// Like [`realize_glb`], but resolving `import`s from an in-memory workspace
@@ -115,9 +132,14 @@ pub fn realize_glb_with_overlays(
     path: &str,
     params_json: &str,
     overlays_json: &str,
+    clips_json: Option<String>,
 ) -> RealizeOut {
     let params = match parse_params(params_json) {
         Ok(p) => p,
+        Err(e) => return e,
+    };
+    let clips = match parse_clips(clips_json.as_deref()) {
+        Ok(c) => c,
         Err(e) => return e,
     };
     let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
@@ -138,7 +160,7 @@ pub fn realize_glb_with_overlays(
     }
     let base_dir = root.join(path);
     let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
-    realize_envelope(src, path, &params, Some(base_dir.as_path()), &resolver)
+    realize_envelope(src, path, &params, &clips, Some(base_dir.as_path()), &resolver)
 }
 
 fn parse_params(params_json: &str) -> Result<BTreeMap<String, f64>, RealizeOut> {
@@ -146,6 +168,37 @@ fn parse_params(params_json: &str) -> Result<BTreeMap<String, f64>, RealizeOut> 
         return Ok(BTreeMap::new());
     }
     serde_json::from_str(params_json).map_err(|e| fail(format!("params: {e}")))
+}
+
+/// The `--clip NAME=chan,chan` list, as JSON: `[{"name": "walk", "channels":
+/// ["hip", "knee"]}, …]`.
+///
+/// An ARRAY, not an object: the clip order is the declaration order, and a JSON
+/// object's key order does not survive a parse. `None` or an empty string means
+/// no clip — the writer then bakes the ONE whole-asset loop, which is what
+/// every caller before this parameter existed asked for.
+fn parse_clips(clips_json: Option<&str>) -> Result<Vec<(String, Vec<String>)>, RealizeOut> {
+    let Some(text) = clips_json else { return Ok(Vec::new()) };
+    if text.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    let v: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| fail(format!("clips: {e}")))?;
+    let Some(arr) = v.as_array() else {
+        return Err(fail("clips: expected an array of {name, channels}".into()));
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let Some(name) = item["name"].as_str() else {
+            return Err(fail("clips: an entry has no string `name`".into()));
+        };
+        let chans: Vec<String> = item["channels"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
+            .unwrap_or_default();
+        out.push((name.to_string(), chans));
+    }
+    Ok(out)
 }
 
 /// The whole-asset failure envelope: no GLB, the reason in the review.
@@ -167,6 +220,7 @@ fn realize_envelope(
     src: &str,
     path: &str,
     params: &BTreeMap<String, f64>,
+    clip_specs: &[(String, Vec<String>)],
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
 ) -> RealizeOut {
@@ -292,18 +346,42 @@ fn realize_envelope(
     // The animation, if this asset moves a node at all. A failure here must not
     // cost the caller its geometry: the GLB still ships, and the reason lands in
     // the review beside the parts.
+    //
+    // With no `--clip` spec the writer bakes the ONE whole-asset loop, named
+    // `loop`. With one or more, it bakes one named clip each — the NLA mode of
+    // the Blender export path, which is what a game engine selects by state.
     let mut anim_error: Option<String> = None;
-    let clip = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        bake_clip(name, body, src, Some(path), &prog, base_dir, resolver, &ir, DEFAULT_KEYS)
+    let mut clip_notes: Vec<String> = Vec::new();
+    let clips = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if clip_specs.is_empty() {
+            bake_clip(name, body, src, Some(path), &prog, base_dir, resolver, &ir, DEFAULT_KEYS)
+                .map(|c| (vec![c], Vec::new()))
+        } else {
+            bake_named_clips(
+                name,
+                body,
+                src,
+                Some(path),
+                &prog,
+                base_dir,
+                resolver,
+                &ir,
+                DEFAULT_KEYS,
+                clip_specs,
+            )
+        }
     })) {
-        Ok(Ok(c)) => Some(c),
+        Ok(Ok((cs, notes))) => {
+            clip_notes = notes;
+            cs
+        }
         Ok(Err(msg)) => {
             anim_error = Some(msg);
-            None
+            Vec::new()
         }
         Err(panic) => {
             anim_error = Some(format!("panic: {}", panic_message(&panic)));
-            None
+            Vec::new()
         }
     };
 
@@ -312,21 +390,43 @@ fn realize_envelope(
         "shape": ir.shape,
         "parts": review_parts,
     });
-    if let Some(c) = &clip {
-        if c.animates() {
+    // A `--clip` note — an unknown channel, an empty clip, a channel in no clip
+    // — reaches the consumer as an advisory. `export.py` prints the same text.
+    let mut notes: Vec<serde_json::Value> = clip_notes
+        .iter()
+        .map(|m| serde_json::json!({"code": "W-ANIM-CLIP", "channel": "", "message": m}))
+        .collect();
+    if let Some(c) = clips.first() {
+        let animated: Vec<&GltfClip> = clips.iter().filter(|c| c.animates()).collect();
+        if let Some(first) = animated.first() {
             review["animation"] = serde_json::json!({
-                "duration": c.duration,
-                "keys": c.times.len(),
-                "joints": c.tracks.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
+                "duration": first.duration,
+                "keys": first.times.len(),
+                "joints": first.tracks.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
             });
+            // The named-clip mode reports EVERY clip: a consumer selects an
+            // animation by name, so the names and what each one drives are the
+            // facts it needs. `animation` above stays the first clip's, so a
+            // reader of the single-loop envelope sees no change.
+            if !clip_specs.is_empty() {
+                review["animation"]["clips"] = serde_json::json!(animated
+                    .iter()
+                    .map(|c| serde_json::json!({
+                        "name": c.name,
+                        "duration": c.duration,
+                        "keys": c.times.len(),
+                        "joints": c.tracks.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
+                        "rest_hold": c.rest_hold.iter().map(|t| t.joint.clone()).collect::<Vec<_>>(),
+                    }))
+                    .collect::<Vec<_>>());
+            }
         }
         // Advisories a consumer should see: a declared channel that never moves,
-        // and the two channel kinds glTF core cannot carry at all.
-        let mut notes: Vec<serde_json::Value> = c
-            .advisories
-            .iter()
-            .map(|a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}))
-            .collect();
+        // and the two channel kinds glTF core cannot carry at all. They are
+        // ASSET-level, so the first clip carries them for the whole bake.
+        notes.extend(c.advisories.iter().map(|a| {
+            serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message})
+        }));
         if !c.material.is_empty() {
             notes.push(serde_json::json!({
                 "code": "W-ANIM-MATERIAL",
@@ -343,15 +443,15 @@ fn realize_envelope(
                             GLB cannot carry them, skipped",
             }));
         }
-        if !notes.is_empty() {
-            review["advisories"] = serde_json::json!(notes);
-        }
+    }
+    if !notes.is_empty() {
+        review["advisories"] = serde_json::json!(notes);
     }
     if let Some(e) = anim_error {
         review["animation_error"] = serde_json::json!(e);
     }
     RealizeOut {
-        glb: build_glb(&parts, &joints, clip.as_ref(), base_dir),
+        glb: build_glb(&parts, &joints, &clips, base_dir),
         review: review.to_string(),
     }
 }
@@ -745,7 +845,7 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
 fn build_glb(
     parts: &[PartOut],
     joints: &[Joint],
-    clip: Option<&GltfClip>,
+    clips: &[GltfClip],
     base_dir: Option<&Path>,
 ) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
@@ -1078,8 +1178,8 @@ fn build_glb(
         // emissive colour, only unscaled.
         doc["extensionsUsed"] = serde_json::json!(["KHR_materials_emissive_strength"]);
     }
-    if let Some(clip) = clip {
-        write_animation(&mut doc, &mut bin, &joint_node, clip);
+    if !clips.is_empty() {
+        write_animation(&mut doc, &mut bin, &joint_node, clips);
     }
 
     // GLB container: 12-byte header, JSON chunk padded with spaces, BIN chunk
@@ -1105,115 +1205,184 @@ fn build_glb(
     out
 }
 
-/// Append ONE animation — the asset's single seamless loop — to `doc`.
+/// The buffer views and accessors one animation pass appends, and where they
+/// will land once `doc`'s existing arrays are extended.
 ///
-/// One sampler per animated property; `input` is the shared time accessor in
-/// SECONDS, `output` the property's values. Interpolation is LINEAR: the writer
-/// samples the true curve (which an `ease:`, a `pingpong` fold or a coupled DOF
-/// expression makes non-polynomial) at uniform times, so the keys ARE the curve
-/// and fidelity is the key count. Fitting fewer cubic keys would approximate a
-/// curve this writer can evaluate exactly, for no gain a viewer can see.
-///
-/// A rotation track's keys are unit quaternions in glTF `(x, y, z, w)` order;
-/// glTF specifies spherical interpolation for a LINEAR rotation sampler, which
-/// is what the pose math means by "between these two orientations".
-fn write_animation(
-    doc: &mut serde_json::Value,
-    bin: &mut Vec<u8>,
-    joint_node: &HashMap<&str, usize>,
-    clip: &GltfClip,
-) {
-    fn push_floats(bin: &mut Vec<u8>, vals: &[f32]) -> serde_json::Value {
+/// A view index and an accessor index are both absolute in the finished
+/// document, so the pass has to know the arrays' current lengths before it
+/// writes the first sampler. This holds those two bases and hands out the next
+/// index of each.
+struct AnimBuf {
+    views: Vec<serde_json::Value>,
+    accessors: Vec<serde_json::Value>,
+    base_view: usize,
+    base_acc: usize,
+}
+
+impl AnimBuf {
+    fn new(doc: &serde_json::Value) -> AnimBuf {
+        AnimBuf {
+            views: Vec::new(),
+            accessors: Vec::new(),
+            base_view: doc["bufferViews"].as_array().map_or(0, |a| a.len()),
+            base_acc: doc["accessors"].as_array().map_or(0, |a| a.len()),
+        }
+    }
+
+    /// Append `vals` to the BIN chunk, mint a view over them, and return the
+    /// index the accessor that reads them must name.
+    fn push_view(&mut self, bin: &mut Vec<u8>, vals: &[f32]) -> usize {
         let off = bin.len();
         for v in vals {
             bin.extend_from_slice(&v.to_le_bytes());
         }
-        serde_json::json!({
+        self.views.push(serde_json::json!({
             "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off,
-        })
+        }));
+        self.base_view + self.views.len() - 1
     }
-    let mut new_views: Vec<serde_json::Value> = Vec::new();
-    let mut new_accessors: Vec<serde_json::Value> = Vec::new();
-    let mut base_view = doc["bufferViews"].as_array().map_or(0, |a| a.len());
-    let base_acc = doc["accessors"].as_array().map_or(0, |a| a.len());
 
-    // the shared time axis, in seconds
-    let times: Vec<f32> = clip.times.iter().map(|t| *t as f32).collect();
-    new_views.push(push_floats(bin, &times));
-    let time_acc = base_acc + new_accessors.len();
-    new_accessors.push(serde_json::json!({
-        "bufferView": base_view, "componentType": 5126, "type": "SCALAR",
-        "count": times.len(),
-        "min": [times.first().copied().unwrap_or(0.0)],
-        "max": [times.last().copied().unwrap_or(0.0)],
-    }));
-    base_view += 1;
-
-    let mut samplers: Vec<serde_json::Value> = Vec::new();
-    let mut channels: Vec<serde_json::Value> = Vec::new();
-    for tr in &clip.tracks {
-        let Some(&node) = joint_node.get(tr.joint.as_str()) else { continue };
-        if let Some(ts) = &tr.translation {
-            let flat: Vec<f32> = ts
-                .iter()
-                .flat_map(|v| {
-                    let y = yup(*v);
-                    [y[0] as f32, y[1] as f32, y[2] as f32]
-                })
-                .collect();
-            new_views.push(push_floats(bin, &flat));
-            let acc = base_acc + new_accessors.len();
-            new_accessors.push(serde_json::json!({
-                "bufferView": base_view, "componentType": 5126, "type": "VEC3",
-                "count": ts.len(),
-            }));
-            base_view += 1;
-            samplers.push(serde_json::json!({
-                "input": time_acc, "output": acc, "interpolation": "LINEAR",
-            }));
-            channels.push(serde_json::json!({
-                "sampler": samplers.len() - 1,
-                "target": { "node": node, "path": "translation" },
-            }));
-        }
-        if let Some(qs) = &tr.rotation {
-            let flat: Vec<f32> = qs
-                .iter()
-                .flat_map(|q| {
-                    let g = gltf_quat(yup_quat(*q));
-                    [g[0] as f32, g[1] as f32, g[2] as f32, g[3] as f32]
-                })
-                .collect();
-            new_views.push(push_floats(bin, &flat));
-            let acc = base_acc + new_accessors.len();
-            new_accessors.push(serde_json::json!({
-                "bufferView": base_view, "componentType": 5126, "type": "VEC4",
-                "count": qs.len(),
-            }));
-            base_view += 1;
-            samplers.push(serde_json::json!({
-                "input": time_acc, "output": acc, "interpolation": "LINEAR",
-            }));
-            channels.push(serde_json::json!({
-                "sampler": samplers.len() - 1,
-                "target": { "node": node, "path": "rotation" },
-            }));
-        }
+    /// A SCALAR time axis in seconds. glTF requires `min`/`max` on a sampler
+    /// input, so a player can bound the clip without reading the buffer.
+    fn push_times(&mut self, bin: &mut Vec<u8>, times: &[f64]) -> usize {
+        let t: Vec<f32> = times.iter().map(|v| *v as f32).collect();
+        let view = self.push_view(bin, &t);
+        self.accessors.push(serde_json::json!({
+            "bufferView": view, "componentType": 5126, "type": "SCALAR",
+            "count": t.len(),
+            "min": [t.first().copied().unwrap_or(0.0)],
+            "max": [t.last().copied().unwrap_or(0.0)],
+        }));
+        self.base_acc + self.accessors.len() - 1
     }
-    if channels.is_empty() {
+
+    /// A VEC3 or VEC4 value axis.
+    fn push_values(&mut self, bin: &mut Vec<u8>, vals: &[f32], ty: &str, count: usize) -> usize {
+        let view = self.push_view(bin, vals);
+        self.accessors.push(serde_json::json!({
+            "bufferView": view, "componentType": 5126, "type": ty,
+            "count": count,
+        }));
+        self.base_acc + self.accessors.len() - 1
+    }
+
+    fn flush(self, doc: &mut serde_json::Value) {
+        doc["bufferViews"]
+            .as_array_mut()
+            .expect("bufferViews")
+            .extend(self.views);
+        doc["accessors"]
+            .as_array_mut()
+            .expect("accessors")
+            .extend(self.accessors);
+    }
+}
+
+/// Append one glTF animation per clip to `doc`.
+///
+/// One sampler per animated property; `input` is the clip's own time accessor
+/// in SECONDS, `output` the property's values. Interpolation is LINEAR: the
+/// writer samples the true curve (which an `ease:`, a `pingpong` fold or a
+/// coupled DOF expression makes non-polynomial) at uniform times, so the keys
+/// ARE the curve and fidelity is the key count. Fitting fewer cubic keys would
+/// approximate a curve this writer can evaluate exactly, for no gain a viewer
+/// can see.
+///
+/// A rotation track's keys are unit quaternions in glTF `(x, y, z, w)` order;
+/// glTF specifies spherical interpolation for a LINEAR rotation sampler, which
+/// is what the pose math means by "between these two orientations".
+///
+/// A NAMED clip (`--clip`) also writes its REST-HOLD tracks — one key at `t=0`
+/// per joint the clip does not drive — off a second, one-key time accessor.
+/// Every clip owns its time axes: two clips of one asset loop over different
+/// periods, so they cannot share one.
+fn write_animation(
+    doc: &mut serde_json::Value,
+    bin: &mut Vec<u8>,
+    joint_node: &HashMap<&str, usize>,
+    clips: &[GltfClip],
+) {
+    let mut buf = AnimBuf::new(doc);
+    let mut animations: Vec<serde_json::Value> = Vec::new();
+
+    for clip in clips {
+        let mut samplers: Vec<serde_json::Value> = Vec::new();
+        let mut channels: Vec<serde_json::Value> = Vec::new();
+        let time_acc = if clip.times.is_empty() {
+            None
+        } else {
+            Some(buf.push_times(bin, &clip.times))
+        };
+        // The rest-hold axis is minted only when a rest-hold track uses it.
+        let mut hold_acc: Option<usize> = None;
+
+        let emit = |buf: &mut AnimBuf,
+                        bin: &mut Vec<u8>,
+                        samplers: &mut Vec<serde_json::Value>,
+                        channels: &mut Vec<serde_json::Value>,
+                        input: usize,
+                        tr: &aitna_core::anim::JointTrack| {
+            let Some(&node) = joint_node.get(tr.joint.as_str()) else { return };
+            if let Some(ts) = &tr.translation {
+                let flat: Vec<f32> = ts
+                    .iter()
+                    .flat_map(|v| {
+                        let y = yup(*v);
+                        [y[0] as f32, y[1] as f32, y[2] as f32]
+                    })
+                    .collect();
+                let acc = buf.push_values(bin, &flat, "VEC3", ts.len());
+                samplers.push(serde_json::json!({
+                    "input": input, "output": acc, "interpolation": "LINEAR",
+                }));
+                channels.push(serde_json::json!({
+                    "sampler": samplers.len() - 1,
+                    "target": { "node": node, "path": "translation" },
+                }));
+            }
+            if let Some(qs) = &tr.rotation {
+                let flat: Vec<f32> = qs
+                    .iter()
+                    .flat_map(|q| {
+                        let g = gltf_quat(yup_quat(*q));
+                        [g[0] as f32, g[1] as f32, g[2] as f32, g[3] as f32]
+                    })
+                    .collect();
+                let acc = buf.push_values(bin, &flat, "VEC4", qs.len());
+                samplers.push(serde_json::json!({
+                    "input": input, "output": acc, "interpolation": "LINEAR",
+                }));
+                channels.push(serde_json::json!({
+                    "sampler": samplers.len() - 1,
+                    "target": { "node": node, "path": "rotation" },
+                }));
+            }
+        };
+
+        if let Some(input) = time_acc {
+            for tr in &clip.tracks {
+                emit(&mut buf, bin, &mut samplers, &mut channels, input, tr);
+            }
+        }
+        if !clip.rest_hold.is_empty() && !clip.tracks.is_empty() {
+            let input = *hold_acc.get_or_insert_with(|| buf.push_times(bin, &[0.0]));
+            for tr in &clip.rest_hold {
+                emit(&mut buf, bin, &mut samplers, &mut channels, input, tr);
+            }
+        }
+        if channels.is_empty() {
+            continue;
+        }
+        animations.push(serde_json::json!({
+            "name": clip.name,
+            "samplers": samplers,
+            "channels": channels,
+        }));
+    }
+
+    if animations.is_empty() {
         return;
     }
-    doc["bufferViews"]
-        .as_array_mut()
-        .expect("bufferViews")
-        .extend(new_views);
-    doc["accessors"]
-        .as_array_mut()
-        .expect("accessors")
-        .extend(new_accessors);
-    doc["animations"] = serde_json::json!([{
-        "name": "loop",
-        "samplers": samplers,
-        "channels": channels,
-    }]);
+    buf.flush(doc);
+    doc["animations"] = serde_json::json!(animations);
 }

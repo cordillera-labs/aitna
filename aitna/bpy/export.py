@@ -125,6 +125,12 @@ def bake_clips(sd, rig, clips, joint_keyed, coupled, fps, nodes, base_dir):
     them mid-stride. One shared fps across clips keeps every clip's glTF
     duration equal to its real loop period.
 
+    KNOWN GAP: `export()` passes export_optimize_animation_size=True, and that
+    option DROPS a constant channel — which every rest-hold key is. The rest
+    keys therefore do not reach the exported GLB, and a cross-fade off this
+    file freezes the joints the incoming clip does not drive. The Rust writer
+    (`anim::bake_named_clips`) keeps them; see RESEARCH.md's entry.
+
     Returns [(name, loop_secs, nframes, labels)] for the summary."""
     empties = _rig_empties(rig)
     rest = _snapshot_rest(empties)

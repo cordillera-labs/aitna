@@ -2956,3 +2956,35 @@ The lesson generalizes to any identity the wire must carry: derive the published
 spelling from the RELATION the token stands for, not from the order a producer
 happened to discover it. `ir_equiv` then stays byte-exact — it did, 388/388 —
 instead of needing a comparator excuse.
+
+## Blender's exporter DROPS the rest-hold a `--clip` bake writes, and a repeated clip name loses a channel
+
+`aitna/bpy/export.py::bake_clips` rest-keys every joint a clip does not drive,
+so a cross-fade to `idle` returns the legs to rest. The exported GLB does not
+carry those keys. `export()` passes `export_optimize_animation_size=True`, and
+that option drops a constant channel — which is exactly what a rest-hold is.
+Measured on `radar_sentry` with `--clip scan=yaw --clip nod_only=tilt`: the
+`scan` animation carries ONE channel (`yaw_joint` rotation), not three. The
+docstring states a contract the file does not keep.
+
+`anim::bake_named_clips` keeps the rest-hold, on both properties, one key at
+`t = 0`. That is R2's always-emit rule, and it is the reason a three.js
+cross-fade off an Aitna-written GLB returns the joints to rest and the same
+cross-fade off a Blender-written GLB freezes them. Do not "fix" the Rust writer
+to match Blender here; the divergence is the point.
+
+Two more findings from the same GLB-against-GLB comparison, both worth knowing
+before anybody writes the curve-level differential:
+
+* **A repeated `--clip NAME` is not a union in Blender.** `--clip swing=a
+  --clip swing=b` builds two NLA tracks named `swing` on every joint empty. The
+  exporter merges same-named tracks into one animation by taking the FIRST
+  track per object, so joint `b` ends up carrying clip 1's rest-hold — and the
+  optimizer then drops it. On `welder_arm` the merged `swing` animation
+  animates the shoulder alone. `bake_named_clips` merges the CHANNEL LISTS
+  instead, which is what an author who repeats a name means.
+* **The joint node names differ between the two writers.**
+  `realize.py::build_rig` names the empty `<joint>_joint`; `build_glb` names
+  the node `<joint>` (R4: raw ids, the rig manifest's by-name contract). Both
+  files animate the same joints. A consumer that binds by node name — not by
+  animation name — reads two different name sets.

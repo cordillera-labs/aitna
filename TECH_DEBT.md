@@ -1442,28 +1442,37 @@ A TEXCOORD_0 set with no texture bound is bytes with no information.
 procedural pattern and each box-projected image to an image texture, emit it in
 the GLB buffer, and turn `PartMaterials.uv` into TEXCOORD_0.
 
-## The glTF animation ships ONE clip; `--clip` named-clip mode is not in the wasm writer
+## A named clip's KEY LAYOUT is not graded against the Blender export
 
-`aitna-wasm`'s GLB writer emits a single animation, named `loop`, over the
-shared lcm timebase — the SCENE mode of the Blender export path. The Blender
-path also has an NLA mode (`aitna export --clip walk=hip,knee --clip idle=…`)
-that bakes one animation per named clip, with a fps shared across clips and a
-REST-HOLD curve on every joint a clip does not drive, so a runtime cross-fade
-to `idle` genuinely returns the legs to rest.
+**CLOSED for the writer half (2026-08-06).** `anim::bake_named_clips` bakes one
+named glTF animation per `--clip NAME=chan,chan`, over that clip's own member
+timebase, with a one-key rest-hold on every joint the clip does not drive.
+`realize_glb` / `realize_glb_with_overlays` take an optional `clips_json`, and
+`cargo run -p aitna-wasm --example emit_glb -- FILE OUT.glb --clip NAME=a,b`
+drives it from a shell. The animation NAMES and the member joint sets match the
+Blender export path exactly, verified GLB against GLB on `radar_sentry`,
+`gantry_arm` and `welder_arm`.
 
-The pieces are in place: `anim::bake` already computes a clip split's member
-sets, per-clip timebase and rest-hold matrices — `grammar_freeze/anim_equiv.py`
-grades all three against the reference, over a synthesized two-clip split, at
-570/570. What is missing is the writer half: `bake_clip` takes no member
-filter, and there is no argument for a clip list to reach the wasm entry
-points through.
+What stays open is the CURVE-level differential for a clip. `anim_equiv.py`
+grades the pure-math tier (member sets, per-clip timebase, rest-hold matrices,
+570/570) and the wasm smoke checks the file's structure, but nothing compares
+the two files' KEY VALUES. Three known differences make that comparison
+non-trivial rather than merely unwritten:
 
-Exit: when a consumer needs more than one clip. The shape of the work is
-(1) a member filter on `bake_clip`, (2) the rest-hold pass — every non-member
-joint gets a single-key track at its rest TRS, which is what makes the
-cross-fade correct rather than merely present, and (3) a `clips` argument on
-`realize_glb`, which is a wasm-bindgen signature change and therefore an IDE
-change too. The differential tier for it already exists.
+- Blender keys `max(2, round(T · fps))` frames over `[1/fps, T]`; this writer
+  keys `DEFAULT_KEYS + 1` over `[0, T]`. The curves agree; the sample points
+  do not, so a comparator must resample.
+- Blender's `export_optimize_animation_size` DROPS every rest-hold track as
+  constant, so the Blender file does not carry the cross-fade contract its own
+  `bake_clips` docstring states. This writer keeps them (R2, always emit).
+- The joint NODE names differ: `build_rig` names the empty `<joint>_joint`,
+  this writer names the node `<joint>` (R4, raw ids). A comparator has to map
+  one to the other.
+
+Exit: a `grammar_freeze/anim_export_equiv.py` tier that opens both GLBs,
+resamples both key sets onto a shared phase grid, and compares the poses. It
+needs a Blender subprocess per asset, which is why it is not in the pure-math
+tier. Trigger: a reroute asset whose in-game motion disagrees with the IDE.
 
 ## A material animation channel reaches no glTF file
 
