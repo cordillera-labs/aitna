@@ -1,0 +1,122 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/control_pedestal.aitna",
+  "eval_skips": [],
+  "parts": {
+    "column": {
+      "slots": [
+        {
+          "area": 1.41231902,
+          "area_fraction": 0.808347267,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.550000012,
+              0.579999983,
+              0.620000005,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.254131598,
+          "area_fraction": 0.145453386,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.0799999982,
+              0.0799999982,
+              0.0900000036,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.600000024,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0807180512,
+          "area_fraction": 0.0461993468,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.949999988,
+              0.75,
+              0.0500000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.74716867
+    },
+    "housing": {
+      "slots": [
+        {
+          "area": 0.176698073,
+          "area_fraction": 0.774913165,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.100000001,
+              0.100000001,
+              0.119999997,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0513249895,
+          "area_fraction": 0.225086835,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.899999976,
+              0.850000024,
+              0.200000003,
+              1.0
+            ],
+            "emission_color": [
+              0.899999976,
+              0.850000024,
+              0.200000003
+            ],
+            "emission_strength": 3.0,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.228023063
+    }
+  },
+  "shape": "control_pedestal"
+}

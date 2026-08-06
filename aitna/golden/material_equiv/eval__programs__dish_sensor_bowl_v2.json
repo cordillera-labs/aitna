@@ -1,0 +1,64 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/dish_sensor_bowl_v2.aitna",
+  "eval_skips": [
+    ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+  ],
+  "parts": {
+    "bowl_wall": {
+      "slots": [
+        {
+          "area": 3.67620126,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.5,
+              0.519999981,
+              0.560000002,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 3.67620126
+    },
+    "sensor_bumps": {
+      "slots": [
+        {
+          "area": 0.171079808,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.180000007,
+              0.219999999,
+              0.280000001,
+              1.0
+            ],
+            "emission_color": [
+              0.200000003,
+              0.550000012,
+              1.0
+            ],
+            "emission_strength": 1.79999995,
+            "ior": 1.45000005,
+            "metallic": 0.400000006,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.171079808
+    }
+  },
+  "shape": "dish_sensor_bowl_v2"
+}

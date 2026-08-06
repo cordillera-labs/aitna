@@ -1,0 +1,98 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/region_finish_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "pipe": {
+      "slots": [
+        {
+          "area": 0.389360821,
+          "area_fraction": 0.537558087,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.334953128,
+          "area_fraction": 0.462441913,
+          "name": "Steel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.629999995,
+              0.680000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.72431395
+    },
+    "slab": {
+      "slots": [
+        {
+          "area": 1.04000004,
+          "area_fraction": 0.684210529,
+          "name": "Steel",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.600000024,
+              0.629999995,
+              0.680000007,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.480000011,
+          "area_fraction": 0.315789471,
+          "name": "Brass",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.600000024,
+              0.200000003,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 1.52000005
+    }
+  },
+  "shape": "region_finish_probe"
+}

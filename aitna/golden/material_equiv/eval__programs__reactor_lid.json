@@ -1,0 +1,137 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/reactor_lid.aitna",
+  "eval_skips": [],
+  "parts": {
+    "handwheel": {
+      "slots": [
+        {
+          "area": 0.259907247,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.720000029,
+              0.100000001,
+              0.0799999982,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.550000012,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.259907247
+    },
+    "stem": {
+      "slots": [
+        {
+          "area": 0.0635921269,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.319999993,
+              0.349999994,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.300000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0635921269
+    },
+    "vessel": {
+      "slots": [
+        {
+          "area": 2.18397866,
+          "area_fraction": 0.307571382,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 2.73276402,
+          "area_fraction": 0.384857243,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.519999981,
+              0.550000012,
+              0.589999974,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 1.0,
+            "roughness": 0.349999994,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 2.18397861,
+          "area_fraction": 0.307571375,
+          "name": "aitna_finish.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.75,
+                    0.75,
+                    0.75
+                  ],
+                  [
+                    0.18,
+                    0.18,
+                    0.18
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 6.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.550000012,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 7.10072128
+    }
+  },
+  "shape": "reactor_lid"
+}

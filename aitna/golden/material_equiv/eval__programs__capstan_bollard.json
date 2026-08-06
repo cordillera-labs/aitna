@@ -1,0 +1,103 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/capstan_bollard.aitna",
+  "eval_skips": [],
+  "parts": {
+    "collar": {
+      "slots": [
+        {
+          "area": 0.496512713,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.5,
+              0.50999999,
+              0.529999971,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.496512713
+    },
+    "drum": {
+      "slots": [
+        {
+          "area": 2.61351996,
+          "area_fraction": 0.707162501,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.140000001,
+              0.150000006,
+              0.170000002,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.200000003,
+            "roughness": 0.75,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 1.08226419,
+          "area_fraction": 0.292837499,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.720000029,
+              0.730000019,
+              0.75,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.899999976,
+            "roughness": 0.319999993,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 3.69578415
+    },
+    "post": {
+      "slots": [
+        {
+          "area": 0.454643135,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.5,
+              0.50999999,
+              0.529999971,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.400000006,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.454643135
+    }
+  },
+  "shape": "capstan_bollard"
+}

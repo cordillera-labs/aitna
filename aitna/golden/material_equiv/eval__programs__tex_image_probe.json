@@ -1,0 +1,86 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/tex_image_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "grate": {
+      "slots": [
+        {
+          "area": 0.239999992,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    1.0,
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    0.03,
+                    0.03,
+                    0.03
+                  ]
+                ],
+                "image": null,
+                "kind": "missing_texture",
+                "range": null,
+                "scale": 8.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.239999992
+    },
+    "panel": {
+      "slots": [
+        {
+          "area": 0.240000004,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    1.0,
+                    0.0,
+                    1.0
+                  ],
+                  [
+                    0.03,
+                    0.03,
+                    0.03
+                  ]
+                ],
+                "image": null,
+                "kind": "missing_texture",
+                "range": null,
+                "scale": 8.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.240000004
+    }
+  },
+  "shape": "tex_image_probe"
+}

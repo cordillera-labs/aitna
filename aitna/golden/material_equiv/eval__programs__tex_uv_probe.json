@@ -1,0 +1,184 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/tex_uv_probe.aitna",
+  "eval_skips": [],
+  "parts": {
+    "p_box": {
+      "slots": [
+        {
+          "area": 0.0600000036,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.75,
+                    0.75,
+                    0.75
+                  ],
+                  [
+                    0.18,
+                    0.18,
+                    0.18
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 4.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0600000036
+    },
+    "p_chart": {
+      "slots": [
+        {
+          "area": 0.048309947,
+          "area_fraction": 0.856408342,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.00809999742,
+          "area_fraction": 0.143591658,
+          "name": "aitna_finish.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.75,
+                    0.75,
+                    0.75
+                  ],
+                  [
+                    0.18,
+                    0.18,
+                    0.18
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 4.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0564099444
+    },
+    "p_generated": {
+      "slots": [
+        {
+          "area": 0.0600000007,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.75,
+                    0.75,
+                    0.75
+                  ],
+                  [
+                    0.18,
+                    0.18,
+                    0.18
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 4.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0600000007
+    },
+    "p_triplanar": {
+      "slots": [
+        {
+          "area": 0.0600000036,
+          "area_fraction": 1.0,
+          "name": "aitna_finish.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": {
+              "texture": {
+                "colors": [
+                  [
+                    0.75,
+                    0.75,
+                    0.75
+                  ],
+                  [
+                    0.18,
+                    0.18,
+                    0.18
+                  ]
+                ],
+                "image": null,
+                "kind": "checker",
+                "range": null,
+                "scale": 4.0
+              }
+            },
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.0600000036
+    }
+  },
+  "shape": "tex_uv_probe"
+}

@@ -1,0 +1,133 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/gallery/decal_placard.aitna",
+  "eval_skips": [],
+  "parts": {
+    "board": {
+      "slots": [
+        {
+          "area": 4.35161717,
+          "area_fraction": 0.631949824,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.379999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.419999987,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_decal",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.379999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.419999987,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_decal.001",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.379999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.419999987,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_decal.002",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.379999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.419999987,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.0,
+          "area_fraction": 0.0,
+          "name": "aitna_decal.003",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.379999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.419999987,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 2.53439973,
+          "area_fraction": 0.368050176,
+          "name": "aitna_decal.004",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.300000012,
+              0.330000013,
+              0.379999995,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.419999987,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 6.88601691
+    }
+  },
+  "shape": "decal_placard"
+}

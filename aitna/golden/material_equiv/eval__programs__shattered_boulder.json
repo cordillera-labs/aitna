@@ -1,0 +1,33 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/shattered_boulder.aitna",
+  "eval_skips": [],
+  "parts": {
+    "fragments": {
+      "slots": [
+        {
+          "area": 13.4286086,
+          "area_fraction": 1.0,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.349999994,
+              0.319999993,
+              0.280000001,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.0,
+            "roughness": 0.850000024,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 13.4286086
+    }
+  },
+  "shape": "shattered_boulder"
+}

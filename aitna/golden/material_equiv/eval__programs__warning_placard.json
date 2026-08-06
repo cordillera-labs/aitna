@@ -1,0 +1,53 @@
+{
+  "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
+  "asset": "aitna/eval/programs/warning_placard.aitna",
+  "eval_skips": [],
+  "parts": {
+    "plate": {
+      "slots": [
+        {
+          "area": 0.0714200006,
+          "area_fraction": 0.558600792,
+          "name": "aitna_finish",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.119999997,
+              0.129999995,
+              0.150000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        },
+        {
+          "area": 0.056435172,
+          "area_fraction": 0.441399208,
+          "name": "aitna_decal",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.119999997,
+              0.129999995,
+              0.150000006,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.45000005,
+            "metallic": 0.850000024,
+            "roughness": 0.449999988,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.127855173
+    }
+  },
+  "shape": "warning_placard"
+}
