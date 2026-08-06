@@ -1,0 +1,1329 @@
+//! `apply_finishes` — the finish manifest, resolved onto realized meshes.
+//!
+//! This is the port of `aitna/bpy/render.py::apply_finishes` plus the material
+//! builder it drives (`build_finish_material` / `_write_bsdf_channels` /
+//! `_tex_color_socket`). The reference paints Blender material SLOTS on an
+//! object; this module answers the same question without a Blender: per part, an
+//! ORDERED slot list (name + PBR record) and one slot index per triangle.
+//!
+//! Three contracts hold this port to the reference, and each one is a downstream
+//! dependency, not a cosmetic detail:
+//!
+//! * **Slot ORDER is `material_index` order.** The glTF writer turns one slot
+//!   into one primitive, so the order is the primitive order.
+//! * **Slot NAMES are the reference's datablock names.** `export.py` states the
+//!   contract: a consuming engine re-binds a material by GLB slot NAME. A named
+//!   Aitna material takes its own name; an anonymous one takes `aitna_finish`;
+//!   the unfinished default takes `aitna_clay`. Blender keeps datablock names
+//!   unique by appending `.001`, `.002`, … and the reference inherits that, so
+//!   [`Names`] reproduces the same counter over the same creation order.
+//! * **The material CACHE key is (material identity, uv mode).** One material
+//!   used `uv:box` and `uv:chart` is two slots, because the texture's coordinate
+//!   source differs. Keying on the material alone collapses the two silently.
+//!
+//! ONE divergence from the reference is structural and unavoidable: the
+//! reference caches on `id(mdef)` — Python object identity — and the IR wire
+//! carries values, not identities. This module keys on the material's CANONICAL
+//! JSON instead. Two `material(...)` calls with identical arguments are two
+//! datablocks in the reference and one here. `TECH_DEBT.md` carries the entry.
+//!
+//! What this module REFUSES rather than approximates: a flush decal, a `tubular`
+//! selector, and a pre-join array cycle. Each one makes the owning part report an
+//! error, so a consumer records "no answer" instead of a wrong one.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Value};
+
+use crate::geo::Geo;
+use crate::realize::Mesh;
+use crate::select;
+
+/// One material slot on one part: the datablock NAME and the PBR record a glTF
+/// exporter reads off the Principled BSDF.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Slot {
+    /// The GLB material slot name — the by-name runtime contract.
+    pub name: String,
+    /// The PBR record, in `grammar_freeze/material_equiv.py`'s golden schema.
+    pub pbr: Value,
+}
+
+/// One part's resolved materials, or the reason this port declines to answer.
+#[derive(Clone, Debug, Default)]
+pub struct PartMaterials {
+    /// Slots in `material_index` order.
+    pub slots: Vec<Slot>,
+    /// One slot index per triangle of the part's mesh.
+    pub tri_slot: Vec<u32>,
+    /// Per triangle CORNER `(u, v)` from a `uv:chart` bake — empty when the part
+    /// has no charted region. Length is `3 · tris.len()` when present.
+    pub uv: Vec<[f64; 2]>,
+    /// Set when this port refuses to claim a material vector for the part.
+    pub error: Option<String>,
+}
+
+/// One part handed to [`apply_finishes`]: its export name, its symbolic Geo (the
+/// wire value), and its realized mesh in the part's OWN frame.
+///
+/// The frame matters. The reference resolves every selector on
+/// `obj.data.polygons` — LOCAL coordinates — because `apply_finishes` runs
+/// before the rig poses anything. So this mesh must be the pre-rest-pose one.
+pub struct PartIn<'a> {
+    pub name: &'a str,
+    pub geo: &'a Value,
+    pub mesh: &'a Mesh,
+}
+
+// ---------------------------------------------------------------------------
+// Blender's datablock name counter
+// ---------------------------------------------------------------------------
+
+/// The unique-name counter `bpy.data.materials.new()` applies: a taken name gets
+/// the LOWEST free `.NNN` suffix. The reference never removes a material during a
+/// build, so the counter only ever grows and the sequence is a function of the
+/// creation ORDER alone.
+#[derive(Default)]
+struct Names {
+    used: HashSet<String>,
+}
+
+impl Names {
+    fn claim(&mut self, base: &str) -> String {
+        if self.used.insert(base.to_string()) {
+            return base.to_string();
+        }
+        for i in 1..=999u32 {
+            let n = format!("{base}.{i:03}");
+            if self.used.insert(n.clone()) {
+                return n;
+            }
+        }
+        // Blender gives up on the 1000th collision too; the name then repeats.
+        base.to_string()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The PBR record
+// ---------------------------------------------------------------------------
+
+/// Blender's FACTORY Principled BSDF defaults, which is what an un-finished part
+/// exports: `make_material` (`render.py:95`) writes only the flat Workbench
+/// fields, so the node graph the exporter reads is untouched. The warm bronze the
+/// viewport shows never reaches a GLB.
+fn clay_pbr() -> Value {
+    json!({
+        "base_color": [0.800000011920929, 0.800000011920929, 0.800000011920929, 1.0],
+        "metallic": 0.0,
+        "roughness": 0.5,
+        "emission_color": Value::Null,
+        "emission_strength": Value::Null,
+        "transmission": 0.0,
+        "ior": 1.5,
+        "alpha": 1.0,
+    })
+}
+
+fn f64_at(v: &Value, k: &str, dflt: f64) -> f64 {
+    v.get(k).and_then(Value::as_f64).unwrap_or(dflt)
+}
+
+fn vec3(v: &Value) -> Option<[f64; 3]> {
+    let a = v.as_array()?;
+    if a.len() < 3 {
+        return None;
+    }
+    Some([a[0].as_f64()?, a[1].as_f64()?, a[2].as_f64()?])
+}
+
+fn is_texture(v: &Value) -> bool {
+    v.get("$").and_then(Value::as_str) == Some("TextureDef")
+}
+
+/// A texture channel's record, exactly as `material_equiv._texture_info` reads it
+/// back off the graph `_tex_color_socket` builds.
+///
+/// The walk is analytic here rather than a graph traversal: the reference builds
+/// ONE node shape per pattern, so the record each shape yields is a function of
+/// the `TextureDef` fields alone.
+fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
+    let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
+    // `pitch:` is a METRIC repeat and overrides `scale:` — `1 / pitch` cells per
+    // metre; `scale:` is repeats-across-the-region.
+    let s = match pitch {
+        Some(p) => 1.0 / p.max(1e-6),
+        None => f64_at(t, "scale", 1.0).max(1e-4),
+    };
+    let colors: Vec<[f64; 3]> = t
+        .get("colors")
+        .and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(vec3).collect())
+        .unwrap_or_default();
+    let (base, accent) = if colors.len() >= 2 {
+        (colors[0], colors[1])
+    } else {
+        ([0.75, 0.75, 0.75], [0.18, 0.18, 0.18])
+    };
+    let two_tone = json!([base, accent]);
+
+    let mut out = if let Some(img) = t.get("image").and_then(Value::as_str).filter(|s| !s.is_empty())
+    {
+        if image_loads(img, base_dir) {
+            json!({"kind": "image", "image": basename(img), "scale": Value::Null,
+                   "colors": Value::Null})
+        } else {
+            // The loud magenta/black "import failed" checker — never a silent
+            // flat colour (RESEARCH.md).
+            json!({"kind": "missing_texture", "scale": 8.0,
+                   "colors": [[1.0, 0.0, 1.0], [0.03, 0.03, 0.03]]})
+        }
+    } else {
+        let pat = t
+            .get("pattern")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("checker");
+        match pat {
+            "checker" => json!({"kind": "checker", "scale": s, "colors": two_tone}),
+            "grid" => json!({"kind": "grid", "scale": s, "colors": two_tone}),
+            "dots" => json!({"kind": "dots", "scale": s, "colors": two_tone}),
+            "voronoi" => json!({"kind": "voronoi", "scale": s, "colors": two_tone}),
+            // the wave node's band frequency is π per unit — divided out so
+            // `scale:` means bands-across-the-region like every other pattern.
+            "wave" => json!({"kind": "wave", "scale": s / std::f64::consts::PI,
+                             "colors": two_tone}),
+            "noise" => json!({"kind": "noise", "scale": s,
+                              "colors": if colors.len() >= 2 { two_tone } else { Value::Null }}),
+            // gradient rides the mapping node, so it has no Scale of its own;
+            // an unrecognised pattern name lands here too, as it does in the
+            // reference's final `else`.
+            _ => json!({"kind": "gradient", "scale": Value::Null,
+                        "colors": if colors.len() >= 2 { two_tone } else { Value::Null }}),
+        }
+    };
+    // `range:` is one MULTIPLY_ADD at the texture output, applied ONCE for every
+    // consumer of the channel.
+    if let Some(r) = t.get("range").and_then(Value::as_array) {
+        if r.len() >= 2 {
+            let (lo, hi) = (
+                r[0].as_f64().unwrap_or(0.0) as f32,
+                r[1].as_f64().unwrap_or(1.0) as f32,
+            );
+            let d = hi - lo;
+            out["range"] = json!([lo as f64, (lo + d) as f64]);
+        }
+    }
+    out
+}
+
+fn basename(p: &str) -> Value {
+    if p.starts_with("data:") {
+        return Value::Null;
+    }
+    json!(Path::new(p)
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| p.to_string()))
+}
+
+/// Can `_load_image` build an image from this spec? An inline `data:` URI always
+/// can; a path must exist, relative to the asset's base directory.
+fn image_loads(spec: &str, base_dir: Option<&Path>) -> bool {
+    if spec.starts_with("data:") {
+        return spec.contains(',');
+    }
+    let p = PathBuf::from(spec);
+    let full = if p.is_absolute() {
+        p
+    } else {
+        match base_dir {
+            Some(d) => d.join(p),
+            None => p,
+        }
+    };
+    full.exists()
+}
+
+/// A channel that may hold a scalar/colour OR a texture.
+fn channel(v: &Value, base_dir: Option<&Path>, as_color: bool) -> Value {
+    if is_texture(v) {
+        return json!({ "texture": tex_info(v, base_dir) });
+    }
+    if as_color {
+        // `_set_input(bsdf, "Base Color", (r, g, b, 1.0))` — RGBA, alpha pinned.
+        match vec3(v) {
+            Some(c) => json!([c[0], c[1], c[2], 1.0]),
+            None => Value::Null,
+        }
+    } else {
+        json!(v.as_f64().unwrap_or(0.0))
+    }
+}
+
+/// One `MaterialDef` → the PBR record `material_equiv` bakes off the Principled
+/// BSDF the reference builds for it.
+fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
+    let em = m.get("emission").cloned().unwrap_or(Value::Null);
+    let flow = m.get("flow").cloned().unwrap_or(Value::Null);
+    let strength = f64_at(m, "emission_strength", 0.0);
+    // `_write_bsdf_channels` only touches the emission sockets for a COLOUR
+    // emission. A texture-valued or absent one leaves the factory defaults, and
+    // Blender's factory Emission Strength is 0 — so the exporter reads no
+    // emission at all. `flow:` drives Strength from a node instead, which is the
+    // one field glTF core cannot carry: it rides as the string "flow".
+    let (ecolor, estrength) = match vec3(&em) {
+        Some(c) if !flow.is_null() => (json!([c[0], c[1], c[2]]), json!("flow")),
+        Some(c) if strength.abs() > 1e-9 => (json!([c[0], c[1], c[2]]), json!(strength)),
+        _ => (Value::Null, Value::Null),
+    };
+    json!({
+        "base_color": channel(m.get("base_color").unwrap_or(&Value::Null), base_dir, true),
+        "metallic": channel(m.get("metallic").unwrap_or(&Value::Null), base_dir, false),
+        "roughness": channel(m.get("roughness").unwrap_or(&Value::Null), base_dir, false),
+        "emission_color": ecolor,
+        "emission_strength": estrength,
+        "transmission": f64_at(m, "transmission", 0.0),
+        "ior": f64_at(m, "ior", 1.45),
+        "alpha": f64_at(m, "alpha", 1.0),
+    })
+}
+
+// ---------------------------------------------------------------------------
+// The pass
+// ---------------------------------------------------------------------------
+
+/// The material table one asset builds, keyed the way the reference keys it.
+struct Table {
+    names: Names,
+    mats: Vec<Slot>,
+    /// (instance scope, canonical material JSON, uv mode) → index into `mats`.
+    cache: HashMap<(String, String, &'static str), usize>,
+    base_dir: Option<PathBuf>,
+}
+
+impl Table {
+    fn get(&mut self, scope: &str, mdef: &Value, uv_mode: &'static str) -> usize {
+        let key = (scope.to_string(), mdef.to_string(), uv_mode);
+        if let Some(&i) = self.cache.get(&key) {
+            return i;
+        }
+        let base = mdef
+            .get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("aitna_finish");
+        let name = self.names.claim(base);
+        let pbr = material_pbr(mdef, self.base_dir.as_deref());
+        self.mats.push(Slot { name, pbr });
+        let i = self.mats.len() - 1;
+        self.cache.insert(key, i);
+        i
+    }
+}
+
+/// One part's evolving slot list: material-table indices, plus the slot each
+/// triangle carries.
+struct PartState {
+    slots: Vec<usize>,
+    tri: Vec<u32>,
+    uv: Vec<[f64; 2]>,
+    error: Option<String>,
+}
+
+impl PartState {
+    /// `slot_for` — the index of `mat` in this part's slots, appending if new.
+    fn slot_for(&mut self, mat: usize) -> u32 {
+        if let Some(i) = self.slots.iter().position(|&m| m == mat) {
+            return i as u32;
+        }
+        self.slots.push(mat);
+        (self.slots.len() - 1) as u32
+    }
+    /// `paint` — one material over the whole part, slot list reset.
+    fn paint(&mut self, mat: usize) {
+        self.slots.clear();
+        self.slots.push(mat);
+        for t in self.tri.iter_mut() {
+            *t = 0;
+        }
+    }
+}
+
+/// The copy index of a namespaced instance object: `bank__3__cap` under array
+/// `bank` → 3 (`render.py::_copy_idx`).
+fn copy_idx(objname: &str, array: &str) -> Option<usize> {
+    let pre = format!("{array}__");
+    let head = objname.strip_prefix(&pre)?;
+    let head = head.split("__").next()?;
+    head.parse::<usize>().ok()
+}
+
+/// Does this part's Geo peel (through `Xf` wrappers) to a `Group`? That is the
+/// reference's `unwrap_group` test, and it decides whether an array cycle paints
+/// per copy BEFORE the join — a path this port does not reproduce.
+fn is_group_part(geo: &Value) -> bool {
+    let mut g = geo;
+    loop {
+        match g.get("$").and_then(Value::as_str) {
+            Some("Xf") => match g.get("child") {
+                Some(c) => g = c,
+                None => return false,
+            },
+            Some("Group") => return true,
+            _ => return false,
+        }
+    }
+}
+
+/// A finish names its subject by PART ID (`lights::0__cap`); a realized object
+/// carries the EXPORT name (`lights__0__cap`). The reference's object namer
+/// applies the same substitution, so the two meet here.
+fn export_name(id: &str) -> String {
+    id.replace("::", "__")
+}
+
+/// The INSTANCE COPY a finish was evaluated in — the scope inside which two
+/// finishes can name the same material object.
+///
+/// The reference caches a backend material on `id(mdef)`, and one `material(…)`
+/// expression yields one object per EVALUATION. A sub-shape instanced twelve
+/// times evaluates its own `material(…)` twelve times, so twelve datablocks
+/// exist and the slot names carry twelve different `.NNN` suffixes. The IR wire
+/// carries values, so this port recovers the scope from the finish's SUBJECT
+/// instead: `compile::harvest_copy` namespaces every harvested finish with the
+/// copy's own prefix (`lights::0__`), and that prefix is exactly the scope.
+///
+/// The prefix is everything up to and including the last `::`, plus a leading
+/// array-copy index (`0__`) when one follows it. A top-level finish has no
+/// prefix and scopes to `""`.
+fn identity_scope(subject: &str) -> &str {
+    let head = match subject.rfind("::") {
+        Some(i) => i + 2,
+        None => return "",
+    };
+    let rest = &subject[head..];
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if digits > 0 && rest[digits..].starts_with("__") {
+        &subject[..head + digits + 2]
+    } else {
+        &subject[..head]
+    }
+}
+
+fn as_vec3(v: Option<&Value>) -> [f64; 3] {
+    v.and_then(vec3).unwrap_or([0.0, 0.0, 0.0])
+}
+
+/// Every provenance id a RELIEF face on this part carries — the per-face ids the
+/// realizer stamps from a `MeshData.spans` entry.
+fn relief_span_ids(geo: &Value) -> HashSet<u32> {
+    let mut out = HashSet::new();
+    let mut stack = vec![geo];
+    while let Some(g) = stack.pop() {
+        match g {
+            Value::Object(m) => {
+                if m.get("$").and_then(Value::as_str) == Some("MeshData") {
+                    // per-MARK ids, where the relief carries its marks' spans …
+                    if let Some(spans) = m.get("spans").and_then(Value::as_array) {
+                        for s in spans {
+                            let id = select::prov_id_of_span(s);
+                            if id != crate::realize::PROV_UNSET {
+                                out.insert(id);
+                            }
+                        }
+                    }
+                    // … and the node's OWN id, which claims every relief face the
+                    // spans did not.
+                    if let Ok(g) = serde_json::from_value::<Geo>(Value::Object(m.clone())) {
+                        out.insert(select::prov_id(&g));
+                    }
+                }
+                for v in m.values() {
+                    stack.push(v);
+                }
+            }
+            Value::Array(a) => stack.extend(a.iter()),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Resolve one region/side selector to triangle indices, or report the construct
+/// this port declines to resolve.
+fn resolve(mesh: &Mesh, part_geo: &Value, kind: &str, sel: &Value) -> Result<Vec<usize>, String> {
+    if kind == "side" {
+        let which = sel.as_str().unwrap_or("front");
+        return Ok(select::side(mesh, which == "front"));
+    }
+    if sel.get("decal").map(|d| !d.is_null()).unwrap_or(false) {
+        return Err("a flush decal composites a second BSDF over the host's — \
+                    not ported (needs a baked composite map)"
+            .into());
+    }
+    match sel.get("kind").and_then(Value::as_str).unwrap_or("") {
+        "normal" => Ok(select::by_normal(
+            mesh,
+            as_vec3(sel.get("normal")),
+            select::NORMAL_TOL_DEG,
+        )),
+        "planarplane" => Ok(select::on_plane(
+            mesh,
+            as_vec3(sel.get("point")),
+            as_vec3(sel.get("normal")),
+            select::NORMAL_TOL_DEG,
+        )),
+        "capplanes" => {
+            let planes: Vec<([f64; 3], [f64; 3])> = sel
+                .get("planes")
+                .and_then(Value::as_array)
+                .map(|a| {
+                    a.iter()
+                        .map(|p| (as_vec3(p.get("point")), as_vec3(p.get("normal"))))
+                        .collect()
+                })
+                .unwrap_or_default();
+            Ok(select::on_planes(mesh, &planes, select::NORMAL_TOL_DEG))
+        }
+        "lateral" => Ok(lateral(
+            mesh,
+            as_vec3(sel.get("axis")),
+            sel.get("shape").and_then(Value::as_str).unwrap_or(""),
+            sel.get("facing").and_then(Value::as_str).unwrap_or("outward"),
+        )),
+        "provenance" => {
+            let g = sel.get("geo").cloned().unwrap_or(Value::Null);
+            if g.is_null() {
+                return Ok(Vec::new());
+            }
+            // `emboss <mark> … with:<m>` sugar compiles to a provenance target on
+            // an EMPTY `MeshData`. The reference matches it by the SOURCE SPAN it
+            // stamped on that node, and a span is not a dataclass field, so
+            // `geo_to_json` never writes it. What DOES ride the wire is the
+            // relief's own `MeshData.spans`, which the realizer stamps per face
+            // (`select::prov_id_of_span`) — so the answer is the part's RELIEF
+            // faces. A part carrying two reliefs cannot tell them apart here;
+            // that narrowing needs the span on the target, which the wire drops.
+            if g.get("$").and_then(Value::as_str) == Some("MeshData")
+                && g.get("verts")
+                    .and_then(Value::as_array)
+                    .is_some_and(|v| v.is_empty())
+            {
+                let ids = relief_span_ids(part_geo);
+                let hit: Vec<usize> = (0..mesh.tris.len())
+                    .filter(|&i| ids.contains(&mesh.prov_of(i)))
+                    .collect();
+                // A relief raises MARKS on a host: it never re-surfaces the whole
+                // host. An answer that claims nearly every triangle means the
+                // relief node stands for the conformed SOLID, not its marks, so
+                // the layer cannot separate them and this port refuses.
+                if hit.len() * 10 >= mesh.tris.len() * 9 {
+                    return Err("a relief-sugar finish resolved to the whole part — \
+                                the wire drops the mark SPAN that narrows it"
+                        .into());
+                }
+                return Ok(hit);
+            }
+            let geo: Geo = serde_json::from_value(g)
+                .map_err(|e| format!("a provenance target this port cannot read: {e}"))?;
+            let hit = select::faces_from(mesh, &geo);
+            if hit.is_empty() && select::has_unclaimed(mesh) {
+                // The reference falls back to a proximity probe here. This port
+                // has no way to realize the operand in the finished part's frame,
+                // so it refuses rather than paints nothing and calls it agreement.
+                return Err("provenance resolved to nothing on a mesh with unclaimed \
+                            faces — the reference falls back to a proximity probe"
+                    .into());
+            }
+            Ok(hit)
+        }
+        "tubular" => Err("a `tubular` selector needs the rail centreline clustering — \
+                          not ported"
+            .into()),
+        // "whole"/unknown → the whole part, as the reference's final `return`.
+        _ => Ok((0..mesh.tris.len()).collect()),
+    }
+}
+
+/// `render.py::_polys_lateral` — the CURVED native face of a primitive.
+///
+/// A cylinder or cone wall is every face NOT on a flat cap (`|n̂·â|` small); a
+/// sphere is its whole surface. `facing:inward` keeps the faces whose normal
+/// points TOWARD the axis, which is the bore wall of any hollow host.
+fn lateral(m: &Mesh, axis: [f64; 3], shape: &str, facing: &str) -> Vec<usize> {
+    let alen = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+    if alen < 1e-9 {
+        return Vec::new();
+    }
+    let a = [axis[0] / alen, axis[1] / alen, axis[2] / alen];
+    let inward = facing == "inward";
+    if shape == "spherical" {
+        return if inward {
+            Vec::new()
+        } else {
+            (0..m.tris.len()).collect()
+        };
+    }
+    let cap = libm::cos(30.0f64.to_radians());
+    // the bbox centre — a point on the axis of a centred primitive.
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for p in &m.pos {
+        for k in 0..3 {
+            lo[k] = lo[k].min(p[k]);
+            hi[k] = hi[k].max(p[k]);
+        }
+    }
+    let ctr = if m.pos.is_empty() {
+        [0.0; 3]
+    } else {
+        [
+            (lo[0] + hi[0]) * 0.5,
+            (lo[1] + hi[1]) * 0.5,
+            (lo[2] + hi[2]) * 0.5,
+        ]
+    };
+    let mut keep = Vec::new();
+    for i in 0..m.tris.len() {
+        let t = m.tris[i];
+        let (p0, p1, p2) = (
+            m.pos[t[0] as usize],
+            m.pos[t[1] as usize],
+            m.pos[t[2] as usize],
+        );
+        let e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+        let e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]];
+        let fx = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        let fl = (fx[0] * fx[0] + fx[1] * fx[1] + fx[2] * fx[2]).sqrt();
+        if fl < 1e-9 {
+            continue;
+        }
+        let n = [fx[0] / fl, fx[1] / fl, fx[2] / fl];
+        if (n[0] * a[0] + n[1] * a[1] + n[2] * a[2]).abs() >= cap {
+            continue;
+        }
+        let c = [
+            (p0[0] + p1[0] + p2[0]) / 3.0,
+            (p0[1] + p1[1] + p2[1]) / 3.0,
+            (p0[2] + p1[2] + p2[2]) / 3.0,
+        ];
+        let rc = [c[0] - ctr[0], c[1] - ctr[1], c[2] - ctr[2]];
+        let h = rc[0] * a[0] + rc[1] * a[1] + rc[2] * a[2];
+        let rad = [rc[0] - a[0] * h, rc[1] - a[1] * h, rc[2] - a[2] * h];
+        let rl = (rad[0] * rad[0] + rad[1] * rad[1] + rad[2] * rad[2]).sqrt();
+        if rl < 1e-9 {
+            if !inward {
+                keep.push(i);
+            }
+            continue;
+        }
+        let outward =
+            (n[0] * rad[0] + n[1] * rad[1] + n[2] * rad[2]) / rl > 0.0;
+        if outward != inward {
+            keep.push(i);
+        }
+    }
+    keep
+}
+
+/// The `aitna_chart` UV bake (`render.py::_bake_chart_uv`), per triangle CORNER.
+///
+/// Returns `None` exactly where the reference returns False and the caller falls
+/// back to box projection: a tube host, too few coordinates, or a degenerate fit.
+/// Both axes divide by ONE metric length, so a checker reads square.
+fn bake_chart_uv(m: &Mesh, idxs: &[usize], sel: &Value, kind: &str) -> Option<Vec<(usize, [[f64; 2]; 3])>> {
+    if idxs.is_empty() {
+        return None;
+    }
+    let subk = if kind == "side" {
+        ""
+    } else {
+        sel.get("kind").and_then(Value::as_str).unwrap_or("")
+    };
+    if subk == "tubular" {
+        return None; // a tube needs rail arc-length — the reference defers too
+    }
+    let corners = |i: usize| {
+        let t = m.tris[i];
+        [
+            m.pos[t[0] as usize],
+            m.pos[t[1] as usize],
+            m.pos[t[2] as usize],
+        ]
+    };
+    let allco: Vec<[f64; 3]> = idxs.iter().flat_map(|&i| corners(i)).collect();
+    if allco.len() < 3 {
+        return None;
+    }
+    let dotv = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let subv = |a: [f64; 3], b: [f64; 3]| [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    let lenv = |a: [f64; 3]| dotv(a, a).sqrt();
+    let unit = |a: [f64; 3]| {
+        let n = lenv(a);
+        [a[0] / n, a[1] / n, a[2] / n]
+    };
+    let crossv = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    // `_perp_axis`: a stable unit axis in the plane perpendicular to N.
+    let perp = |n: [f64; 3]| {
+        let r = if n[0].abs() < 0.9 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        let d = dotv(r, n);
+        let mut t = [r[0] - n[0] * d, r[1] - n[1] * d, r[2] - n[2] * d];
+        if lenv(t) < 1e-9 {
+            let r = [0.0, 0.0, 1.0];
+            let d = dotv(r, n);
+            t = [r[0] - n[0] * d, r[1] - n[1] * d, r[2] - n[2] * d];
+        }
+        unit(t)
+    };
+
+    let mut out: Vec<(usize, [[f64; 2]; 3])> = Vec::with_capacity(idxs.len());
+    if subk == "lateral" {
+        let a = as_vec3(sel.get("axis"));
+        if lenv(a) < 1e-9 {
+            return None;
+        }
+        let a = unit(a);
+        let mut c = [0.0; 3];
+        for p in &allco {
+            for k in 0..3 {
+                c[k] += p[k];
+            }
+        }
+        let n = allco.len() as f64;
+        let c = [c[0] / n, c[1] / n, c[2] / n];
+        let e1 = perp(a);
+        let e2 = crossv(a, e1);
+        let mut rsum = 0.0;
+        let mut hmin = f64::INFINITY;
+        for p in &allco {
+            let w = subv(*p, c);
+            let h = dotv(w, a);
+            let rad = [w[0] - a[0] * h, w[1] - a[1] * h, w[2] - a[2] * h];
+            rsum += lenv(rad);
+            hmin = hmin.min(h);
+        }
+        let rmean = rsum / n;
+        let circ = (2.0 * std::f64::consts::PI * rmean).max(1e-6);
+        for &i in idxs {
+            let cs = corners(i);
+            let mut uvs = [[0.0f64; 2]; 3];
+            for (k, p) in cs.iter().enumerate() {
+                let w = subv(*p, c);
+                let h = dotv(w, a);
+                let rad = [w[0] - a[0] * h, w[1] - a[1] * h, w[2] - a[2] * h];
+                let ang = libm::atan2(dotv(rad, e2), dotv(rad, e1));
+                uvs[k] = [
+                    ang / (2.0 * std::f64::consts::PI) + 0.5,
+                    (h - hmin) / circ,
+                ];
+            }
+            let umn = uvs.iter().map(|u| u[0]).fold(f64::INFINITY, f64::min);
+            let umx = uvs.iter().map(|u| u[0]).fold(f64::NEG_INFINITY, f64::max);
+            let wrap = (umx - umn) > 0.5; // the face straddles the atan2 seam
+            for u in uvs.iter_mut() {
+                if wrap && u[0] < 0.5 {
+                    u[0] += 1.0;
+                }
+            }
+            out.push((i, uvs));
+        }
+        return Some(out);
+    }
+
+    // ---- flat face (planar / cap / normal / side) ----
+    let (nrm, org) = if subk == "planarplane" && sel.get("normal").is_some() {
+        (as_vec3(sel.get("normal")), as_vec3(sel.get("point")))
+    } else if subk == "normal" && sel.get("normal").is_some() {
+        (as_vec3(sel.get("normal")), allco[0])
+    } else if subk == "capplanes" {
+        let p0 = sel.get("planes").and_then(|p| p.get(0)).cloned();
+        match p0 {
+            Some(p) => (as_vec3(p.get("normal")), as_vec3(p.get("point"))),
+            None => return None,
+        }
+    } else {
+        // area-weighted normal over the selection
+        let mut acc = [0.0; 3];
+        for &i in idxs {
+            let cs = corners(i);
+            let fx = crossv(subv(cs[1], cs[0]), subv(cs[2], cs[0]));
+            for k in 0..3 {
+                acc[k] += fx[k] / 2.0; // area-scaled normal already
+            }
+        }
+        (acc, allco[0])
+    };
+    if lenv(nrm) < 1e-9 {
+        return None;
+    }
+    let nrm = unit(nrm);
+    let tu = perp(nrm);
+    let tv = crossv(nrm, tu);
+    let us: Vec<f64> = allco.iter().map(|c| dotv(subv(*c, org), tu)).collect();
+    let vs: Vec<f64> = allco.iter().map(|c| dotv(subv(*c, org), tv)).collect();
+    let umn = us.iter().copied().fold(f64::INFINITY, f64::min);
+    let vmn = vs.iter().copied().fold(f64::INFINITY, f64::min);
+    let umx = us.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let vmx = vs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let span = (umx - umn).max(vmx - vmn).max(1e-6); // ONE metric → square pattern
+    for &i in idxs {
+        let cs = corners(i);
+        let mut uvs = [[0.0f64; 2]; 3];
+        for (k, p) in cs.iter().enumerate() {
+            let d = subv(*p, org);
+            uvs[k] = [(dotv(d, tu) - umn) / span, (dotv(d, tv) - vmn) / span];
+        }
+        out.push((i, uvs));
+    }
+    Some(out)
+}
+
+/// Resolve the finish manifest onto the realized parts.
+///
+/// The order is the reference's: the pre-join array cycles first (they mint their
+/// materials during realize, so they take the first names), then the `aitna_clay`
+/// default on every part, then the finishes in SPECIFICITY order — all(0) < part
+/// < subpart < side < region — so a more specific finish paints over a less
+/// specific one on its own faces.
+///
+/// `base_dir` resolves an `image:` path the way the reference resolves it, from
+/// the asset's own directory.
+pub fn apply_finishes(
+    parts: &[PartIn<'_>],
+    finishes: &[Value],
+    base_dir: Option<&Path>,
+) -> Vec<PartMaterials> {
+    let mut table = Table {
+        names: Names::default(),
+        mats: Vec::new(),
+        cache: HashMap::new(),
+        base_dir: base_dir.map(Path::to_path_buf),
+    };
+
+    // Which parts a plain-array cycle paints per copy BEFORE the join. The
+    // reference paints those in `realize_parts` and `apply_finishes` leaves them
+    // alone; this port does not reproduce the pre-join path, so those parts
+    // report an error rather than a wrong slot list.
+    let group_parts: HashSet<&str> = parts
+        .iter()
+        .filter(|p| is_group_part(p.geo))
+        .map(|p| p.name)
+        .collect();
+    let mut pre_join: Vec<(&str, &Value)> = Vec::new();
+    for f in finishes {
+        let cycle = f.get("cycle").and_then(Value::as_array);
+        let t = f.get("target").and_then(Value::as_array);
+        if let (Some(c), Some(t)) = (cycle, t) {
+            if !c.is_empty() && t.first().and_then(Value::as_str) == Some("part") {
+                if let Some(n) = t.get(1).and_then(Value::as_str) {
+                    if let Some(p) = parts.iter().find(|p| p.name == export_name(n)) {
+                        if group_parts.contains(p.name) {
+                            pre_join.push((p.name, f));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let skip: HashSet<&str> = pre_join.iter().map(|(n, _)| *n).collect();
+    // The pre-join materials are minted during realize, in PART order, so they
+    // claim their names before `aitna_clay` does.
+    for p in parts {
+        if let Some((_, f)) = pre_join.iter().find(|(n, _)| *n == p.name) {
+            let subject = f
+                .get("target")
+                .and_then(|t| t.get(1))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let scope = identity_scope(subject).to_string();
+            if let Some(c) = f.get("cycle").and_then(Value::as_array) {
+                for m in c {
+                    table.get(&scope, m, "box");
+                }
+            }
+        }
+    }
+
+    // `apply_finishes` CLEARS `_FINISH_MAT_CACHE` before it paints, so a material
+    // the pre-join path already built is built AGAIN as a second datablock. The
+    // names stay claimed; only the cache resets.
+    table.cache.clear();
+
+    let clay = {
+        let i = table.mats.len();
+        let name = table.names.claim("aitna_clay");
+        table.mats.push(Slot {
+            name,
+            pbr: clay_pbr(),
+        });
+        i
+    };
+
+    let mut state: Vec<PartState> = parts
+        .iter()
+        .map(|p| PartState {
+            slots: vec![clay],
+            tri: vec![0; p.mesh.tris.len()],
+            uv: Vec::new(),
+            error: if skip.contains(p.name) {
+                Some(
+                    "a plain-array `with:[…]` cycle paints per copy BEFORE the join — \
+                     not ported"
+                        .into(),
+                )
+            } else {
+                None
+            },
+        })
+        .collect();
+
+    let index: HashMap<&str, usize> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.name, i))
+        .collect();
+    // `owned`: the named object, or every namespaced copy under it, or — for a
+    // target with no owner — every part.
+    let owned = |name: Option<&str>| -> Vec<usize> {
+        match name {
+            None => (0..parts.len()).collect(),
+            Some(n) => {
+                let n = export_name(n);
+                if let Some(&i) = index.get(n.as_str()) {
+                    return vec![i];
+                }
+                let pre = format!("{n}__");
+                parts
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, p)| p.name.starts_with(&pre))
+                    .map(|(i, _)| i)
+                    .collect()
+            }
+        }
+    };
+
+    // The identity scope of every finish, in MANIFEST order. A harvested finish
+    // (specificity < 0 — `propagated_finishes` subtracts 100) belongs to one
+    // instance copy, and `harvest_copy` emits each copy's finishes CONTIGUOUSLY,
+    // so a harvested finish with no subject of its own — a `region` target on
+    // "any part" — takes the scope of the copy block it sits in. The top shape's
+    // OWN finishes keep specificity ≥ 0 and always scope to `""`.
+    let scopes: Vec<String> = {
+        let own: Vec<bool> = finishes
+            .iter()
+            .map(|f| f.get("specificity").and_then(Value::as_i64).unwrap_or(0) >= 0)
+            .collect();
+        let named: Vec<Option<String>> = finishes
+            .iter()
+            .map(|f| {
+                f.get("target")
+                    .and_then(|t| t.get(1))
+                    .and_then(Value::as_str)
+                    .map(|s| identity_scope(s).to_string())
+            })
+            .collect();
+        (0..finishes.len())
+            .map(|i| {
+                if own[i] {
+                    return String::new();
+                }
+                if let Some(s) = &named[i] {
+                    return s.clone();
+                }
+                // A subject-less harvested finish (a `region` on any part, or the
+                // `emboss … with:` sugar) sits inside one copy's contiguous block:
+                // take the nearest sibling's scope, forward first — the sugar is
+                // emitted in SOURCE order, so it commonly leads its block.
+                (i + 1..finishes.len())
+                    .take_while(|&j| !own[j])
+                    .find_map(|j| named[j].clone())
+                    .or_else(|| {
+                        (0..i)
+                            .rev()
+                            .take_while(|&j| !own[j])
+                            .find_map(|j| named[j].clone())
+                    })
+                    .unwrap_or_default()
+            })
+            .collect()
+    };
+
+    // Stable sort by specificity — a tie keeps the manifest's own order, which
+    // is the reference's `sorted(..., key=specificity)`.
+    let mut ordered: Vec<(&Value, &str)> = finishes
+        .iter()
+        .zip(scopes.iter().map(String::as_str))
+        .filter(|(f, _)| !pre_join.iter().any(|(_, g)| std::ptr::eq(*g, *f)))
+        .collect();
+    ordered.sort_by_key(|(f, _)| f.get("specificity").and_then(Value::as_i64).unwrap_or(0));
+
+    for (f, scope) in ordered {
+        let Some(mdef) = f.get("material").filter(|m| !m.is_null()) else {
+            continue;
+        };
+        let Some(target) = f.get("target").and_then(Value::as_array) else {
+            continue;
+        };
+        let kind = target.first().and_then(Value::as_str).unwrap_or("");
+        let mat = table.get(scope, mdef, "box");
+        let cyc: Vec<usize> = f
+            .get("cycle")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().map(|m| table.get(scope, m, "box")).collect())
+            .unwrap_or_default();
+
+        if kind == "all" {
+            for (i, p) in parts.iter().enumerate() {
+                if skip.contains(p.name) {
+                    continue;
+                }
+                let si = state[i].slot_for(mat);
+                for t in state[i].tri.iter_mut() {
+                    *t = si;
+                }
+            }
+            continue;
+        }
+        if kind == "subpart" {
+            let array = export_name(target.get(1).and_then(Value::as_str).unwrap_or(""));
+            let array = array.as_str();
+            let sub = target.get(2).and_then(Value::as_str).unwrap_or("");
+            let suffix = format!("__{sub}");
+            let mut matches: Vec<(usize, usize)> = parts
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.name.ends_with(&suffix))
+                .filter_map(|(i, p)| copy_idx(p.name, array).map(|c| (c, i)))
+                .collect();
+            matches.sort_unstable();
+            for (ci, i) in matches {
+                let m = if cyc.is_empty() {
+                    mat
+                } else {
+                    cyc[ci % cyc.len()]
+                };
+                state[i].paint(m);
+            }
+            continue;
+        }
+        if kind == "part" {
+            let name = target.get(1).and_then(Value::as_str);
+            for i in owned(name) {
+                if cyc.is_empty() {
+                    state[i].paint(mat);
+                } else {
+                    let ci = name
+                        .and_then(|n| copy_idx(parts[i].name, &export_name(n)))
+                        .unwrap_or(0);
+                    let m = cyc[ci % cyc.len()];
+                    state[i].paint(m);
+                }
+            }
+            continue;
+        }
+
+        // side / region — paint only the resolved faces.
+        let owner = target.get(1).and_then(Value::as_str);
+        let sel = target.get(2).cloned().unwrap_or(Value::Null);
+        let want_chart = f.get("uv").and_then(Value::as_str) == Some("chart");
+        let mut chart_mat: Option<usize> = None;
+        for i in owned(owner) {
+            let idxs = match resolve(parts[i].mesh, parts[i].geo, kind, &sel) {
+                Ok(v) => v,
+                Err(why) => {
+                    if state[i].error.is_none() {
+                        state[i].error = Some(why);
+                    }
+                    continue;
+                }
+            };
+            if idxs.is_empty() {
+                continue;
+            }
+            let mut use_mat = mat;
+            if want_chart {
+                if let Some(uvs) = bake_chart_uv(parts[i].mesh, &idxs, &sel, kind) {
+                    let cm = *chart_mat.get_or_insert_with(|| table.get(scope, mdef, "chart"));
+                    use_mat = cm;
+                    if state[i].uv.is_empty() {
+                        state[i].uv = vec![[0.0, 0.0]; parts[i].mesh.tris.len() * 3];
+                    }
+                    for (t, uv) in uvs {
+                        for (k, c) in uv.iter().enumerate() {
+                            state[i].uv[t * 3 + k] = *c;
+                        }
+                    }
+                }
+            }
+            let si = state[i].slot_for(use_mat);
+            for t in idxs {
+                state[i].tri[t] = si;
+            }
+        }
+    }
+
+    state
+        .into_iter()
+        .map(|s| PartMaterials {
+            slots: s.slots.iter().map(|&m| table.mats[m].clone()).collect(),
+            tri_slot: s.tri,
+            uv: s.uv,
+            error: s.error,
+        })
+        .collect()
+}
+
+/// World-space triangle-area sum per slot — the metric `material_equiv` grades.
+///
+/// The sum of a planar face's triangle areas is its own area for ANY
+/// triangulation, so a different CSG kernel's split cannot move this number.
+pub fn slot_areas(mesh: &Mesh, pm: &PartMaterials) -> Vec<f64> {
+    let mut areas = vec![0.0; pm.slots.len().max(1)];
+    for (i, t) in mesh.tris.iter().enumerate() {
+        let (a, b, c) = (
+            mesh.pos[t[0] as usize],
+            mesh.pos[t[1] as usize],
+            mesh.pos[t[2] as usize],
+        );
+        let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+        let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+        let x = [
+            e1[1] * e2[2] - e1[2] * e2[1],
+            e1[2] * e2[0] - e1[0] * e2[2],
+            e1[0] * e2[1] - e1[1] * e2[0],
+        ];
+        let area = 0.5 * (x[0] * x[0] + x[1] * x[1] + x[2] * x[2]).sqrt();
+        let si = *pm.tri_slot.get(i).unwrap_or(&0) as usize;
+        if si < areas.len() {
+            areas[si] += area;
+        } else {
+            areas[0] += area;
+        }
+    }
+    areas
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Source → compile → realize → resolve, so the test grades the whole path
+    /// the `aitna materials` contract runs, not just one helper.
+    fn resolve_source(src: &str, shape: &str) -> Vec<(String, Vec<String>, Vec<f64>)> {
+        let prog = crate::parse(src).expect("the probe parses");
+        let body = prog
+            .iter()
+            .find_map(|st| match &st.kind {
+                crate::ast::StmtKind::Shape { name, body } if name == shape => Some(body.clone()),
+                _ => None,
+            })
+            .expect("the probe names its shape");
+        let ir = crate::compile::compile_static_in(
+            shape,
+            &body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+            None,
+        )
+        .expect("the probe compiles");
+        let mut names = Vec::new();
+        let mut geos = Vec::new();
+        let mut meshes = Vec::new();
+        for p in &ir.parts {
+            if let Ok(Some(m)) = crate::realize::realize_value(&p.geo) {
+                names.push(p.id.replace("::", "__"));
+                geos.push(p.geo.clone());
+                meshes.push(m);
+            }
+        }
+        let ins: Vec<PartIn<'_>> = (0..names.len())
+            .map(|i| PartIn {
+                name: &names[i],
+                geo: &geos[i],
+                mesh: &meshes[i],
+            })
+            .collect();
+        let out = apply_finishes(&ins, &ir.finishes, None);
+        (0..names.len())
+            .map(|i| {
+                (
+                    names[i].clone(),
+                    out[i].slots.iter().map(|s| s.name.clone()).collect(),
+                    slot_areas(&meshes[i], &out[i]),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn an_unfinished_part_keeps_one_clay_slot() {
+        let src = "probe = shape {\n  part a = cube((1, 1, 1))\n}\n";
+        let got = resolve_source(src, "probe");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].1, vec!["aitna_clay".to_string()]);
+    }
+
+    #[test]
+    fn two_anonymous_finishes_take_the_blender_suffixes() {
+        // The by-name contract, on the case `material_equiv` measures most: two
+        // ANONYMOUS materials on one asset are `aitna_finish` and
+        // `aitna_finish.001`, in creation order.
+        let src = "probe = shape {\n  \
+                   part a = cube((1, 1, 1))\n  \
+                   part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
+                   finish a with:material(base_color: (1, 0, 0))\n  \
+                   finish b with:material(base_color: (0, 1, 0))\n}\n";
+        let got = resolve_source(src, "probe");
+        assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
+        assert_eq!(got[1].1, vec!["aitna_finish.001".to_string()]);
+    }
+
+    #[test]
+    fn a_region_finish_appends_a_slot_and_splits_the_area() {
+        // `finish all` paints the whole part; the `planar` region then paints
+        // ONE face over it, which is a second slot carrying that face's area.
+        let src = "probe = shape {\n  \
+                   part a = cube((1, 1, 1))\n  \
+                   surface top = planar(normal: (0, 0, 1)) on a\n  \
+                   finish all with:material(base_color: (1, 0, 0))\n  \
+                   finish top with:material(base_color: (0, 1, 0))\n}\n";
+        let got = resolve_source(src, "probe");
+        // `all` APPENDS its slot (`slot_for`) and leaves the clay slot in place,
+        // empty — the reference does the same, and the empty slot is real: it is
+        // a material a re-binding palette still sees.
+        assert_eq!(
+            got[0].1,
+            vec![
+                "aitna_clay".to_string(),
+                "aitna_finish".to_string(),
+                "aitna_finish.001".to_string()
+            ]
+        );
+        let total: f64 = got[0].2.iter().sum();
+        assert!((total - 6.0).abs() < 1e-9, "a unit cube has area 6");
+        assert_eq!(got[0].2[0], 0.0, "the clay slot keeps no face");
+        assert!(
+            (got[0].2[2] - 1.0).abs() < 1e-9,
+            "the top face is one unit square, got {}",
+            got[0].2[2]
+        );
+    }
+
+    #[test]
+    fn the_identity_scope_is_the_instance_copy_prefix() {
+        assert_eq!(identity_scope("track_surface"), "");
+        assert_eq!(identity_scope("gauge::housing_body"), "gauge::");
+        assert_eq!(identity_scope("lights::0__post"), "lights::0__");
+        assert_eq!(identity_scope("lights::12__post"), "lights::12__");
+        assert_eq!(
+            identity_scope("tower_a::beacon_top::stalk"),
+            "tower_a::beacon_top::"
+        );
+    }
+
+    #[test]
+    fn blender_name_counter() {
+        let mut n = Names::default();
+        assert_eq!(n.claim("aitna_finish"), "aitna_finish");
+        assert_eq!(n.claim("aitna_finish"), "aitna_finish.001");
+        assert_eq!(n.claim("aitna_finish"), "aitna_finish.002");
+        assert_eq!(n.claim("steel"), "steel");
+    }
+
+    #[test]
+    fn copy_index_of_a_namespaced_object() {
+        assert_eq!(copy_idx("bank__3__cap", "bank"), Some(3));
+        assert_eq!(copy_idx("bank__cap", "bank"), None);
+        assert_eq!(copy_idx("other__3__cap", "bank"), None);
+    }
+
+    #[test]
+    fn a_wave_scale_divides_out_the_node_band_frequency() {
+        let t = json!({"$": "TextureDef", "pattern": "wave", "scale": 8.0, "colors": []});
+        let info = tex_info(&t, None);
+        assert_eq!(info["kind"], "wave");
+        let s = info["scale"].as_f64().unwrap();
+        assert!((s - 8.0 / std::f64::consts::PI).abs() < 1e-12);
+        // no `colors:` → the grayscale defaults, which the two-tone Mix still
+        // carries for every pattern but noise/gradient.
+        assert_eq!(info["colors"][0][0], 0.75);
+    }
+
+    #[test]
+    fn noise_without_colors_reports_no_two_tone() {
+        let t = json!({"$": "TextureDef", "pattern": "noise", "scale": 3.0, "colors": [],
+                       "range": [0.3, 0.6]});
+        let info = tex_info(&t, None);
+        assert_eq!(info["kind"], "noise");
+        assert!(info["colors"].is_null());
+        assert!((info["range"][0].as_f64().unwrap() - 0.3).abs() < 1e-6);
+        assert!((info["range"][1].as_f64().unwrap() - 0.6).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_pitch_overrides_scale_as_a_metric_repeat() {
+        let t = json!({"$": "TextureDef", "pattern": "checker", "scale": 4.0,
+                       "pitch": 0.5, "colors": []});
+        assert_eq!(tex_info(&t, None)["scale"].as_f64().unwrap(), 2.0);
+    }
+
+    #[test]
+    fn an_unresolvable_image_reports_the_magenta_marker() {
+        let t = json!({"$": "TextureDef", "image": "no/such/file.png", "scale": 1.0,
+                       "colors": []});
+        assert_eq!(tex_info(&t, None)["kind"], "missing_texture");
+    }
+
+    #[test]
+    fn emission_rides_only_when_the_reference_writes_it() {
+        // no emission → the factory sockets, which read as no emission at all
+        let m = json!({"base_color": [0.2, 0.3, 0.4], "metallic": 0.0, "roughness": 0.5,
+                       "emission": null, "emission_strength": 0.0, "transmission": 0.0,
+                       "ior": 1.45, "alpha": 1.0});
+        let p = material_pbr(&m, None);
+        assert!(p["emission_color"].is_null());
+        assert_eq!(p["base_color"], json!([0.2, 0.3, 0.4, 1.0]));
+
+        // a colour emission with a strength
+        let m = json!({"base_color": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
+                       "emission": [1.0, 0.5, 0.0], "emission_strength": 4.0,
+                       "transmission": 0.0, "ior": 1.45, "alpha": 1.0});
+        let p = material_pbr(&m, None);
+        assert_eq!(p["emission_color"], json!([1.0, 0.5, 0.0]));
+        assert_eq!(p["emission_strength"], json!(4.0));
+
+        // `flow:` drives Strength from a node — the one field glTF cannot carry
+        let m = json!({"base_color": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
+                       "emission": [1.0, 0.5, 0.0], "emission_strength": 4.0, "flow": 0.25,
+                       "transmission": 0.0, "ior": 1.45, "alpha": 1.0});
+        assert_eq!(material_pbr(&m, None)["emission_strength"], json!("flow"));
+    }
+
+    #[test]
+    fn a_group_part_is_the_pre_join_cycle_host() {
+        assert!(is_group_part(&json!({"$": "Group", "items": []})));
+        assert!(is_group_part(
+            &json!({"$": "Xf", "child": {"$": "Group", "items": []}})
+        ));
+        assert!(!is_group_part(&json!({"$": "Prim", "kind": "box"})));
+    }
+}

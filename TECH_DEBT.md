@@ -1374,3 +1374,94 @@ node's own bottom-up stamp:
 **Exit:** none planned for the first two — they are the honest answer, and the
 reference gives the same one. The third is a repair the port would rather not
 need; it shrinks as the operand gate improves.
+
+## A material's IDENTITY is reconstructed from the wire, not carried by it (2026-08-06)
+
+The reference caches one backend material per `id(mdef)` — Python OBJECT
+identity — and names the datablock `mdef.name or "aitna_finish"`. Blender then
+keeps datablock names unique by appending `.001`, `.002`, … So the GLB slot NAME
+of every anonymous finish is a function of HOW MANY distinct MaterialDef OBJECTS
+the evaluator made before it, and of the order it made them in. That name is the
+by-name runtime contract `export.py` states, so the port has to reproduce it.
+
+The IR wire carries VALUES. `rust/aitna-core/src/finish.rs` therefore keys its
+material table on `(instance-copy scope, canonical material JSON, uv mode)`:
+
+* the canonical JSON stands in for the object — two finishes that name the same
+  `let`-bound `Material` share a slot, as they do in the reference;
+* the SCOPE is the finish subject's instance-copy prefix (`lights::0__`), because
+  a sub-shape instanced twelve times evaluates its own `material(…)` twelve
+  times and gets twelve datablocks.
+
+Two classes of program still disagree with the reference, and neither is
+recoverable from the wire:
+
+1. **An array whose item expression is evaluated ONCE.** `mirror(axis: y) of {
+   bracket(…) }` evaluates the sub-shape once and reflects the VALUE, so both
+   copies share one MaterialDef; `linear(count: n) of { i: index -> marker(…) }`
+   evaluates per index and does not. The two produce byte-identical harvested
+   finishes and byte-identical part Geo modulo the transform (measured on
+   `nested_finish_probe` and `banked_racetrack`), so the wire cannot tell them
+   apart. The port scopes per copy, which is right for the indexed form and
+   wrong for the evaluated-once form.
+2. **A `with:` argument that is not a Material.** `finish p with:paint` where
+   `paint` is a `Texture` wraps a FRESH MaterialDef per finish statement
+   (`tex_uv_probe` — one texture, four finishes, four datablocks). The wire shows
+   four identical MaterialDefs and the port folds them into one.
+
+Measured cost against the Blender goldens: 58 of 1527 parts, 7 assets
+(`hangar_lamp`, `indicator_console`, `mining_crawler`, `nested_finish_probe`,
+`orbital_dock`, `ornithopter_drone`, `tex_uv_probe`).
+
+**Exit:** give the wire an identity token per material — a small integer minted
+by the evaluator when it BUILDS a MaterialDef, stable across the two
+implementations. That is an IR-wire change with a golden. Until then the scope
+heuristic is the best answer the wire supports, and it is the reason the material
+gate cannot reach 1527.
+
+## `finish.rs` REFUSES four constructs rather than approximating them (2026-08-06)
+
+Each one makes the owning part report an error, so `aitna materials --json`
+records "no answer" and the differential SKIPs it instead of grading a wrong
+one. None is a silent gap.
+
+* **a flush decal** — `build_decal_material` composites a second Principled BSDF
+  over the host's through a Mix Shader on a COPY of the host's node tree. glTF
+  core has no shader graph, so the port would have to bake the composite to an
+  image. 8 corpus files.
+* **a `tubular` selector** — the wall of a swept tube needs the bore/outer split
+  by distance to the rail centreline. 2 corpus finishes.
+* **a pre-join array cycle** — `finish <plain array> with:[m0, m1, …]` paints
+  each COPY before the copies merge into one mesh (`realize.py::
+  _realize_group_cycled`), and the port has no pre-join stage. 8 corpus files.
+* **a relief-sugar finish that resolves to the WHOLE part** — see the provenance
+  entry above; the port refuses when the answer claims nearly every triangle,
+  because a relief raises MARKS on a host and never re-surfaces it.
+
+**Exit:** the decal and the tubular selector are ordinary port work. The pre-join
+cycle needs the realizer to keep an array's copies apart long enough to paint
+them, which is a realizer change, not a finish one.
+
+## The GLB writes SCALAR PBR only; a procedural pattern rides in `extras` (2026-08-06)
+
+`rust/aitna-wasm/src/realize.rs::gltf_material` emits `baseColorFactor`,
+`metallicFactor`, `roughnessFactor`, `emissiveFactor`,
+`KHR_materials_emissive_strength` and `alphaMode`. A channel the reference drives
+from a `TextureDef` has no glTF-core form while the pattern is still procedural,
+so the factor takes the pattern's own base tone and the FULL texture record
+(kind, scale, colors, range) rides in `extras.aitna_texture.<channel>`. A
+consumer can read the authored intent; nothing pretends a flat colour is the
+pattern.
+
+No UV set and no image reach the GLB. The reason is measured, not assumed: the
+only glTF-representable UV mode is `uv:chart` (box projection reads Blender's
+GENERATED coordinates, which glTF materials cannot sample), and NO corpus asset
+pairs `image:` with `uv:chart` — the four `image:` assets are all box-projected.
+A TEXCOORD_0 set with no texture bound is bytes with no information.
+
+`finish::bake_chart_uv` DOES compute the chart UVs, per triangle corner, and
+`PartMaterials.uv` carries them; only the writer drops them.
+
+**Exit:** the pattern-rasterizing slice (ratified R1's "next slice"): bake each
+procedural pattern and each box-projected image to an image texture, emit it in
+the GLB buffer, and turn `PartMaterials.uv` into TEXCOORD_0.

@@ -87,7 +87,8 @@ fn usage() -> ExitCode {
          aitna module-info --json <file|dir>...  dump a module's export surface + drivable\n                                          signatures (a dir → NDJSON, one line per *.aitna)\n  \
          aitna compile [--json] <file|dir>...  parse + compile each source file's top-level\n                                          shapes to the IR wire (a dir → NDJSON, one line per\n                                          shape; a per-shape compile error SKIPs, never aborts)\n  \
          aitna ir [--check] <wire.json>...  read an aitna_ir wire (--check: verify round-trip)\n  \
-         aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n"
+         aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n\
+         aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n"
     );
     ExitCode::from(2)
 }
@@ -106,6 +107,7 @@ fn main() -> ExitCode {
         "ir" => cmd_ir(rest),
         "compile" => cmd_compile(rest),
         "realize" => cmd_realize(rest),
+        "materials" => cmd_materials(rest),
         "-h" | "--help" | "help" => {
             usage();
             ExitCode::SUCCESS
@@ -391,6 +393,201 @@ fn realize_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
         "path": rel,
         "shape": name,
         "parts": realize_parts(&ir),
+    })
+}
+
+/// `aitna materials --json <file|dir>` — the finish manifest resolved onto each
+/// part's realized mesh, as the material VECTOR
+/// `grammar_freeze/material_equiv.py` grades.
+///
+/// Framing is `realize --json`'s, key for key: one JSON object per file, NDJSON
+/// over a directory, an `error` field at either the asset or the part level, and
+/// exit 0 even when every asset errored. A batch must not die on one asset.
+///
+/// `area` is world-space and RAW. The gate computes `area_fraction` from these
+/// numbers itself, so there is ONE arithmetic implementation of the metric.
+fn cmd_materials(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", materials_file_envelope(&file, &rel.to_string_lossy()));
+            }
+        } else {
+            println!("{}", materials_file_envelope(p, path));
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn materials_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+    use aitna_core::finish::{apply_finishes, slot_areas, PartIn};
+    use aitna_core::realize::{rest_part_worlds, Mesh};
+    use aitna_core::rigmath::{Joint, JointKind};
+    use std::collections::HashMap;
+
+    let fail = |msg: String| serde_json::json!({"aitna_materials": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to realize (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+
+    // Realize every part in its OWN frame first: the reference resolves every
+    // finish selector on the LOCAL mesh, because `apply_finishes` runs before
+    // the rig poses anything. The rest pose only lands afterwards, for the area.
+    let mut names: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut geos: Vec<serde_json::Value> = Vec::new();
+    let mut meshes: Vec<Mesh> = Vec::new();
+    let mut errors: Vec<serde_json::Value> = Vec::new();
+    for p in &ir.parts {
+        let pname = p.id.replace("::", "__");
+        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::realize::realize_value(&p.geo)
+        }));
+        match realized {
+            Ok(Ok(Some(m))) => {
+                names.push(pname);
+                ids.push(p.id.clone());
+                geos.push(p.geo.clone());
+                meshes.push(m);
+            }
+            // no mesh of its own (a bare Path/Edges value) — the reference drops
+            // the part too, so no golden carries the name.
+            Ok(Ok(None)) => {}
+            Ok(Err(msg)) => errors.push(serde_json::json!({"name": pname, "error": msg})),
+            Err(panic) => errors.push(serde_json::json!({
+                "name": pname, "error": format!("panic: {}", panic_message(&panic)),
+            })),
+        }
+    }
+
+    let parts_in: Vec<PartIn<'_>> = (0..names.len())
+        .map(|i| PartIn {
+            name: &names[i],
+            geo: &geos[i],
+            mesh: &meshes[i],
+        })
+        .collect();
+    let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        apply_finishes(&parts_in, &ir.finishes, Some(base_dir))
+    }));
+    let resolved = match resolved {
+        Ok(r) => r,
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    drop(parts_in);
+
+    // The rest pose is the second matrix: `render.build` parents each owned part
+    // under its joint's empty, and the golden reads `matrix_world` after it
+    // lands. Area is a world-space number, so it applies here.
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    let worlds = rest_part_worlds(&joints, &owner);
+
+    let mut out: Vec<serde_json::Value> = Vec::with_capacity(names.len());
+    for (i, pm) in resolved.iter().enumerate() {
+        if let Some(why) = &pm.error {
+            out.push(serde_json::json!({"name": names[i], "error": why}));
+            continue;
+        }
+        let mut mesh = meshes[i].clone();
+        if let Some(w) = worlds.get(&ids[i]) {
+            mesh.transform(w);
+        }
+        let areas = slot_areas(&mesh, pm);
+        let slots: Vec<serde_json::Value> = pm
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(k, s)| {
+                serde_json::json!({
+                    "name": s.name,
+                    "area": areas.get(k).copied().unwrap_or(0.0),
+                    "pbr": s.pbr,
+                })
+            })
+            .collect();
+        out.push(serde_json::json!({"name": names[i], "slots": slots}));
+    }
+    out.extend(errors);
+
+    serde_json::json!({
+        "aitna_materials": 1,
+        "path": rel,
+        "shape": name,
+        "parts": out,
     })
 }
 

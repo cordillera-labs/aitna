@@ -2720,3 +2720,46 @@ Two more traps in the same field, both avoided rather than survived:
 `run_original_id` is the other native provenance field, at OPERAND granularity.
 Do not write it: the kernel SORTS the output triangles by it
 (`manifold_meshgl.rs:268-273`), so writing it reorders the output mesh.
+
+## Surface AREA is a much sharper kernel differential than volume — 45 of the material gate's 113 FAILs are single-slot parts
+
+`material_equiv` grades a slot's world-space triangle-area sum at a relative
+tolerance of 1e-3 of the part total, and its docstring justifies the metric as
+"triangulation-invariant by construction (same argument as `mesh_equiv`'s
+volume)". The invariance argument is exact for a PLANAR face: the sum of a
+planar polygon's triangle areas is the polygon's area for any triangulation.
+
+It does NOT transfer to a curved surface. Two kernels that agree on volume to
+1e-4 can disagree on AREA by a percent, because area is a first-order functional
+of the surface itself while volume is a bulk integral that averages the same
+wobble away. A marching-cubes iso-surface (`weld … fillet:`, `smoothmin`, closed
+`offset`) and a Blender remesh of the same field are different surfaces at ε
+scale with almost the same enclosed volume.
+
+Measured, 2026-08-06, first Rust candidate: **45 of the 113 failing parts carry
+exactly ONE material slot.** Their finish assignment is trivially correct — every
+triangle is on slot 0 — and the only thing outside tolerance is the mesh's own
+area. The affected assets are the SDF/remesh and boolean-heavy ones
+(`smoothmin_probe`, `offset_probe`, `weld_probe`, `coral_heatsink`,
+`iris_hatch`, `sensor_mast_array`, `octopod_strider`, `nautilus_ornament`, …),
+plus the eight `conveyor_curved` cleats `mesh_equiv` already pins as a KNOWN
+divergence (the reference collapses them to zero volume).
+
+Read a single-slot `area` failure as a MESH report, not a material one. The
+material claim on such a part — one slot, this name, this PBR vector — is either
+right or wrong on its own terms, and the area column cannot tell you which.
+
+## The un-finished default exports Blender's FACTORY grey, not the warm bronze it previews
+
+`make_material` (`aitna/bpy/render.py:95`) writes only the flat WORKBENCH fields
+on `aitna_clay` — `diffuse_color = (0.72, 0.45, 0.22)`, `roughness = 0.55`,
+`metallic = 0.3`. It never writes the Principled BSDF node graph. A glTF
+exporter reads the node graph, so an un-finished part exports Blender's factory
+defaults: base colour 0.8 grey, roughness 0.5, metallic 0, IOR 1.5, no emission.
+
+The warm industrial bronze is a VIEWPORT convenience and has never reached a GLB.
+861 of the corpus's 1527 parts are un-finished, so this is the single most common
+material an export carries. `finish::clay_pbr` in the Rust port reproduces the
+factory values deliberately, and the Blender-baked goldens record the same. Do
+not "fix" either side to the bronze without deciding what an un-finished part
+SHOULD export — that is a product question, not a bug.

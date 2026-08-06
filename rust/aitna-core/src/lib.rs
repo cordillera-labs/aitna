@@ -33,6 +33,9 @@ pub mod csg;
 pub mod curve;
 pub mod edges;
 pub mod eval;
+/// The finish manifest, resolved onto realized meshes — material slots, their
+/// PBR records, and the slot each triangle carries.
+pub mod finish;
 pub mod geo;
 pub mod geom;
 pub mod ir;

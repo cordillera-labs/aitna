@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use aitna_core::ast::StmtKind;
+use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::realize::{rest_part_worlds, Mesh};
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
@@ -35,6 +36,10 @@ struct PartOut {
     name: String,
     part_id: String,
     mesh: Option<Mesh>,
+    /// The resolved material slots + the slot each triangle carries. `None` when
+    /// the finish pass declined to answer for this part, which makes the writer
+    /// fall back to the one neutral material.
+    mats: Option<PartMaterials>,
     error: Option<String>,
 }
 
@@ -214,6 +219,9 @@ fn realize_envelope(
     let worlds = rest_part_worlds(&joints, &owner);
 
     let mut parts: Vec<PartOut> = Vec::with_capacity(ir.parts.len());
+    // Realize in the part's OWN frame first. Every finish selector resolves on
+    // the LOCAL mesh — the reference paints before the rig poses anything — so
+    // the rest-pose transform lands only after `apply_finishes` has run.
     for p in &ir.parts {
         let name = p.id.replace("::", "__");
         let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -221,17 +229,13 @@ fn realize_envelope(
         }))
         .unwrap_or_else(|panic| Err(format!("panic: {}", panic_message(&panic))));
         match realized {
-            Ok(Some(mut mesh)) => {
-                if let Some(w) = worlds.get(&p.id) {
-                    mesh.transform(w);
-                }
-                parts.push(PartOut {
-                    name,
-                    part_id: p.id.clone(),
-                    mesh: Some(mesh),
-                    error: None,
-                });
-            }
+            Ok(Some(mesh)) => parts.push(PartOut {
+                name,
+                part_id: p.id.clone(),
+                mesh: Some(mesh),
+                mats: None,
+                error: None,
+            }),
             // no mesh of its own (a bare Path/Edges value) — dropped, like the
             // reference drops it; the review does not name it either.
             Ok(None) => {}
@@ -239,8 +243,40 @@ fn realize_envelope(
                 name,
                 part_id: p.id.clone(),
                 mesh: None,
+                mats: None,
                 error: Some(msg),
             }),
+        }
+    }
+
+    // Materials, then the rest pose.
+    let live: Vec<usize> = (0..parts.len()).filter(|&i| parts[i].mesh.is_some()).collect();
+    let geo_by_id: HashMap<&str, &serde_json::Value> =
+        ir.parts.iter().map(|p| (p.id.as_str(), &p.geo)).collect();
+    let null = serde_json::Value::Null;
+    let ins: Vec<PartIn<'_>> = live
+        .iter()
+        .map(|&i| PartIn {
+            name: &parts[i].name,
+            geo: geo_by_id.get(parts[i].part_id.as_str()).copied().unwrap_or(&null),
+            mesh: parts[i].mesh.as_ref().expect("a live part carries a mesh"),
+        })
+        .collect();
+    let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        apply_finishes(&ins, &ir.finishes, base_dir)
+    }))
+    .unwrap_or_default();
+    drop(ins);
+    for (k, &i) in live.iter().enumerate() {
+        if let Some(pm) = resolved.get(k) {
+            if pm.error.is_none() {
+                parts[i].mats = Some(pm.clone());
+            }
+        }
+    }
+    for p in parts.iter_mut() {
+        if let (Some(mesh), Some(w)) = (p.mesh.as_mut(), worlds.get(&p.part_id)) {
+            mesh.transform(w);
         }
     }
 
@@ -283,16 +319,125 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 // GLB emission
 // ---------------------------------------------------------------------------
 
-/// Emit a minimal, valid glTF 2.0 binary: one buffer, per-part
-/// position/index accessors, one node per part (named, with the aitna extras),
-/// one neutral material, one scene. Positions are f32 in the Y-up frame (see
-/// the module doc); indices are u32.
+/// One glTF material from one resolved slot's PBR record.
+///
+/// glTF core carries metallic-roughness FACTORS and an emissive factor; a
+/// channel the reference drives from a texture has no core equivalent while the
+/// pattern is still procedural, so the factor takes the pattern's own base tone
+/// and the full texture record rides in `extras.aitna_texture`. That keeps the
+/// authored intent readable by a consumer, and it does not pretend a flat colour
+/// IS the pattern. Baking a pattern to an image is the next slice.
+fn gltf_material(slot: &aitna_core::finish::Slot) -> serde_json::Value {
+    let pbr = &slot.pbr;
+    let mut extras = serde_json::Map::new();
+
+    // A textured channel: record it, and take a representative scalar/colour.
+    let mut texture_of = |key: &str| -> Option<serde_json::Value> {
+        let v = pbr.get(key)?;
+        let t = v.get("texture")?;
+        extras.insert(key.to_string(), t.clone());
+        Some(t.clone())
+    };
+    let base_color = match texture_of("base_color") {
+        // the two-tone base is the pattern's dominant colour; a bare image has
+        // none, so the writer keeps a neutral.
+        Some(t) => t
+            .get("colors")
+            .and_then(|c| c.get(0))
+            .and_then(|c| {
+                let a = c.as_array()?;
+                Some(serde_json::json!([a[0], a[1], a[2], 1.0]))
+            })
+            .unwrap_or_else(|| serde_json::json!([0.72, 0.72, 0.74, 1.0])),
+        None => pbr
+            .get("base_color")
+            .filter(|v| v.is_array())
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!([0.8, 0.8, 0.8, 1.0])),
+    };
+    let scalar = |key: &str, dflt: f64| -> f64 {
+        pbr.get(key).and_then(serde_json::Value::as_f64).unwrap_or(dflt)
+    };
+    let metallic = match texture_of("metallic") {
+        Some(_) => 0.5,
+        None => scalar("metallic", 0.0),
+    };
+    let roughness = match texture_of("roughness") {
+        Some(_) => 0.5,
+        None => scalar("roughness", 0.5),
+    };
+    let alpha = scalar("alpha", 1.0);
+    let transmission = scalar("transmission", 0.0);
+
+    let mut mat = serde_json::json!({
+        "name": slot.name,
+        "pbrMetallicRoughness": {
+            "baseColorFactor": base_color,
+            "metallicFactor": metallic,
+            "roughnessFactor": roughness,
+        },
+    });
+    if alpha < 1.0 || transmission > 0.0 {
+        mat["alphaMode"] = serde_json::json!("BLEND");
+    }
+    if let Some(em) = pbr.get("emission_color").and_then(serde_json::Value::as_array) {
+        // glTF's emissiveFactor is [0,1]; the reference's STRENGTH is a separate
+        // multiplier, carried by KHR_materials_emissive_strength. `"flow"` — a
+        // travelling trace driven by a node graph — has no glTF form at all, so
+        // it rides in extras and the factor keeps the authored colour.
+        mat["emissiveFactor"] = serde_json::json!(em
+            .iter()
+            .map(|c| c.as_f64().unwrap_or(0.0).clamp(0.0, 1.0))
+            .collect::<Vec<f64>>());
+        match pbr.get("emission_strength") {
+            Some(serde_json::Value::String(s)) => {
+                extras.insert("emission_strength".into(), serde_json::json!(s));
+            }
+            Some(v) => {
+                if let Some(x) = v.as_f64() {
+                    if (x - 1.0).abs() > 1e-9 {
+                        mat["extensions"] = serde_json::json!({
+                            "KHR_materials_emissive_strength": { "emissiveStrength": x },
+                        });
+                    }
+                }
+            }
+            None => {}
+        }
+    }
+    if !extras.is_empty() {
+        mat["extras"] = serde_json::json!({ "aitna_texture": extras });
+    }
+    mat
+}
+
+/// Emit a minimal, valid glTF 2.0 binary: one buffer, per-part position and
+/// per-SLOT index accessors, one node per part (named, with the aitna extras),
+/// one material per resolved slot, one scene. Positions are f32 in the Y-up
+/// frame (see the module doc); indices are u32.
+///
+/// The multi-slot split is the contract survey S1 §2 states: glTF has no
+/// material SLOT LIST on one primitive, so one slot becomes one primitive with
+/// its own `material` index. Slot NAMES ride into `materials[].name` unchanged,
+/// which is what a runtime palette re-binds by.
 fn build_glb(parts: &[PartOut]) -> Vec<u8> {
     let mut bin: Vec<u8> = Vec::new();
     let mut buffer_views = Vec::new();
     let mut accessors = Vec::new();
     let mut meshes = Vec::new();
     let mut nodes = Vec::new();
+    // Slot names are unique per asset by construction (`finish::Names`), so the
+    // name is the material's identity here too.
+    let mut materials: Vec<serde_json::Value> = vec![serde_json::json!({
+        "name": "aitna_default",
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [0.72, 0.72, 0.74, 1.0],
+            "metallicFactor": 0.0,
+            "roughnessFactor": 0.85,
+        },
+    })];
+    let mut mat_index: HashMap<String, usize> = HashMap::new();
+    let mut emissive_strength_used = false;
 
     for p in parts {
         let Some(mesh) = &p.mesh else { continue };
@@ -309,13 +454,6 @@ fn build_glb(parts: &[PartOut]) -> Vec<u8> {
             }
         }
         let pos_len = bin.len() - pos_off;
-        let idx_off = bin.len();
-        for t in &mesh.tris {
-            for i in t {
-                bin.extend_from_slice(&i.to_le_bytes());
-            }
-        }
-        let idx_len = bin.len() - idx_off;
         // both element sizes are 4-byte, so the views stay aligned by
         // construction.
         let pos_view = buffer_views.len();
@@ -323,29 +461,71 @@ fn build_glb(parts: &[PartOut]) -> Vec<u8> {
             "buffer": 0, "byteOffset": pos_off, "byteLength": pos_len,
             "target": 34962,
         }));
-        let idx_view = buffer_views.len();
-        buffer_views.push(serde_json::json!({
-            "buffer": 0, "byteOffset": idx_off, "byteLength": idx_len,
-            "target": 34963,
-        }));
         let pos_acc = accessors.len();
         accessors.push(serde_json::json!({
             "bufferView": pos_view, "componentType": 5126, "type": "VEC3",
             "count": mesh.pos.len(), "min": min, "max": max,
         }));
-        let idx_acc = accessors.len();
-        accessors.push(serde_json::json!({
-            "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
-            "count": mesh.tris.len() * 3,
-        }));
-        let mesh_idx = meshes.len();
-        meshes.push(serde_json::json!({
-            "primitives": [{
+
+        // One primitive per material slot, in `material_index` order. A part the
+        // finish pass declined keeps ONE primitive on the neutral default.
+        let groups: Vec<(usize, Vec<u32>)> = match &p.mats {
+            Some(pm) if !pm.slots.is_empty() => pm
+                .slots
+                .iter()
+                .enumerate()
+                .map(|(si, slot)| {
+                    let m = *mat_index.entry(slot.name.clone()).or_insert_with(|| {
+                        let mat = gltf_material(slot);
+                        emissive_strength_used |= mat.get("extensions").is_some();
+                        materials.push(mat);
+                        materials.len() - 1
+                    });
+                    let tris: Vec<u32> = mesh
+                        .tris
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| pm.tri_slot.get(*i).copied().unwrap_or(0) as usize == si)
+                        .flat_map(|(_, t)| t.iter().copied())
+                        .collect();
+                    (m, tris)
+                })
+                .collect(),
+            _ => vec![(
+                0,
+                mesh.tris.iter().flat_map(|t| t.iter().copied()).collect(),
+            )],
+        };
+        let mut primitives = Vec::with_capacity(groups.len());
+        for (m, idx) in groups {
+            if idx.is_empty() {
+                continue; // an empty primitive is invalid glTF
+            }
+            let idx_off = bin.len();
+            for i in &idx {
+                bin.extend_from_slice(&i.to_le_bytes());
+            }
+            let idx_view = buffer_views.len();
+            buffer_views.push(serde_json::json!({
+                "buffer": 0, "byteOffset": idx_off, "byteLength": bin.len() - idx_off,
+                "target": 34963,
+            }));
+            let idx_acc = accessors.len();
+            accessors.push(serde_json::json!({
+                "bufferView": idx_view, "componentType": 5125, "type": "SCALAR",
+                "count": idx.len(),
+            }));
+            primitives.push(serde_json::json!({
                 "attributes": { "POSITION": pos_acc },
                 "indices": idx_acc,
-                "material": 0,
-            }],
-        }));
+                "material": m,
+            }));
+        }
+        if primitives.is_empty() {
+            continue;
+        }
+        let mesh_idx = meshes.len();
+        meshes.push(serde_json::json!({ "primitives": primitives }));
         nodes.push(serde_json::json!({
             "name": p.name,
             "mesh": mesh_idx,
@@ -354,24 +534,22 @@ fn build_glb(parts: &[PartOut]) -> Vec<u8> {
     }
 
     let scene_nodes: Vec<usize> = (0..nodes.len()).collect();
-    let doc = serde_json::json!({
+    let mut doc = serde_json::json!({
         "asset": { "version": "2.0", "generator": "aitna-wasm" },
         "buffers": [{ "byteLength": bin.len() }],
         "bufferViews": buffer_views,
         "accessors": accessors,
-        "materials": [{
-            "name": "aitna_default",
-            "pbrMetallicRoughness": {
-                "baseColorFactor": [0.72, 0.72, 0.74, 1.0],
-                "metallicFactor": 0.0,
-                "roughnessFactor": 0.85,
-            },
-        }],
+        "materials": materials,
         "meshes": meshes,
         "nodes": nodes,
         "scenes": [{ "nodes": scene_nodes }],
         "scene": 0,
     });
+    if emissive_strength_used {
+        // Declared USED, not required: a viewer that ignores it still shows the
+        // emissive colour, only unscaled.
+        doc["extensionsUsed"] = serde_json::json!(["KHR_materials_emissive_strength"]);
+    }
 
     // GLB container: 12-byte header, JSON chunk padded with spaces, BIN chunk
     // padded with zeros, both to 4-byte multiples.

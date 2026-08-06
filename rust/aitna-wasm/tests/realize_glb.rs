@@ -181,8 +181,8 @@ fn cap_probe_parts_and_positions() {
     assert_eq!(n0["extras"]["aitna_part_id"], "cyl_band::0__stud");
 }
 
-/// fracture_probe: the refused `dist:voronoi|poisson` parts must reach the
-/// review as named error rows, while the realized parts still make the GLB.
+/// fracture_probe: since the voronoi/poisson port (3a6fb53) every part
+/// realizes — the review carries NO error rows and all 8 parts ship.
 #[test]
 fn fracture_probe_carries_skip_reasons() {
     let (glb, review) = realize("eval__programs__fracture_probe.aitna");
@@ -192,19 +192,12 @@ fn fracture_probe_carries_skip_reasons() {
         .filter(|p| p.get("error").is_some())
         .map(|p| p["name"].as_str().unwrap())
         .collect();
-    assert_eq!(
-        errors,
-        ["shards", "shards_poisson", "tie_down", "tie_up", "fractional"]
-    );
-    for p in rows.iter().filter(|p| p.get("error").is_some()) {
-        assert!(
-            p["error"].as_str().unwrap().starts_with("unsupported: Geo::Fracture"),
-            "named reason survives: {p}"
-        );
-    }
-    // the three realizable parts still ship.
+    assert_eq!(errors, [] as [&str; 0]);
     let names: Vec<String> = glb_parts(&glb).into_iter().map(|(n, _, _)| n).collect();
-    assert_eq!(names, ["bare", "diced", "floored"]);
+    assert_eq!(
+        names,
+        ["bare", "diced", "shards", "shards_poisson", "tie_down", "tie_up", "floored", "fractional"]
+    );
 }
 
 /// A whole-asset failure (parse reject / no shape) is a review with a top-level
