@@ -33,14 +33,29 @@ use crate::geo::{Geo, Piece};
 use crate::mat4::{Mat4, Vec3};
 use serde_json::Value;
 
-/// A triangle mesh in one space: flat positions plus triangle index triples.
+/// A triangle mesh in one space: flat positions plus triangle index triples,
+/// with an optional per-triangle PROVENANCE id.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Mesh {
     /// Vertex positions.
     pub pos: Vec<Vec3>,
     /// Triangles, wound counter-clockwise seen from outside.
     pub tris: Vec<[u32; 3]>,
+    /// The provenance id of each triangle — which `Geo` node introduced it.
+    /// See [`Mesh::stamp`] and [`crate::select`].
+    ///
+    /// INVARIANT: `prov` is EMPTY, or it holds exactly one entry per triangle.
+    /// An empty `prov` is the no-provenance FAST PATH: every triangle reads
+    /// [`PROV_UNSET`], and no op pays for the layer. A short `prov` is
+    /// transient: an op appends triangles and [`Mesh::prov_pad`] fills the tail
+    /// with [`PROV_UNSET`] at the next write. Because triangles are only ever
+    /// APPENDED, the pad keeps every earlier entry on its own triangle.
+    pub prov: Vec<u32>,
 }
+
+/// The provenance id of a triangle no node has claimed — the reference's
+/// sentinel `0` (`realize.py::_stamp_prov`).
+pub const PROV_UNSET: u32 = 0;
 
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
@@ -108,12 +123,91 @@ impl Mesh {
         }
     }
 
-    /// Concatenate `other` into this mesh, re-basing its triangle indices.
+    /// Concatenate `other` into this mesh, re-basing its triangle indices. The
+    /// provenance layer rides along: a `_join` CONCATENATION carries each
+    /// side's own ids, exactly as Blender's `object.join` carries the FACE
+    /// attribute (`realize.py`, the `_stamp_prov` docstring).
     pub fn extend(&mut self, other: &Mesh) {
         let base = self.pos.len() as u32;
+        if !self.prov.is_empty() || !other.prov.is_empty() {
+            self.prov_pad();
+            self.prov.reserve(other.tris.len());
+            for i in 0..other.tris.len() {
+                self.prov.push(other.prov_of(i));
+            }
+        }
         self.pos.extend_from_slice(&other.pos);
         self.tris
             .extend(other.tris.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
+    }
+
+    /// The provenance id of triangle `i` — [`PROV_UNSET`] when no node claimed
+    /// it, and when the mesh carries no layer at all.
+    pub fn prov_of(&self, i: usize) -> u32 {
+        self.prov.get(i).copied().unwrap_or(PROV_UNSET)
+    }
+
+    /// Extend a NON-EMPTY provenance layer to one entry per triangle, with
+    /// [`PROV_UNSET`] on the tail. A mesh with no layer keeps none — that is the
+    /// fast path.
+    fn prov_pad(&mut self) {
+        if !self.prov.is_empty() {
+            self.prov.resize(self.tris.len(), PROV_UNSET);
+        }
+    }
+
+    /// Replace the whole provenance layer. The layer is empty (no provenance)
+    /// or holds one id per triangle; anything else is a programming error, so
+    /// this asserts.
+    pub fn set_prov(&mut self, prov: Vec<u32>) {
+        assert!(
+            prov.is_empty() || prov.len() == self.tris.len(),
+            "the provenance layer holds one id per triangle"
+        );
+        self.prov = prov;
+    }
+
+    /// STAMP `pid` onto every triangle this mesh has not claimed yet — the port
+    /// of `realize.py::_stamp_prov`.
+    ///
+    /// The realizer calls this BOTTOM-UP, so a leaf primitive claims its own
+    /// triangles first and a combinator only back-fills the triangles its own
+    /// construction introduced. A `pid` of [`PROV_UNSET`] stamps nothing.
+    pub fn stamp(&mut self, pid: u32) {
+        if pid == PROV_UNSET || self.tris.is_empty() {
+            return;
+        }
+        if self.prov.is_empty() {
+            self.prov = vec![pid; self.tris.len()];
+            return;
+        }
+        self.prov_pad();
+        for p in self.prov.iter_mut() {
+            if *p == PROV_UNSET {
+                *p = pid;
+            }
+        }
+    }
+
+    /// Append one triangle with its provenance id. Use this where an op copies
+    /// a triangle from a source mesh and must carry that triangle's id.
+    pub fn push_tri(&mut self, t: [u32; 3], pid: u32) {
+        if !self.prov.is_empty() || pid != PROV_UNSET {
+            self.prov.resize(self.tris.len(), PROV_UNSET);
+            self.prov.push(pid);
+        }
+        self.tris.push(t);
+    }
+
+    /// [`Mesh::face`], with one provenance id on every triangle the
+    /// triangulation emits.
+    pub fn face_prov(&mut self, loop_: &[u32], pid: u32) {
+        let before = self.tris.len();
+        self.face(loop_);
+        if (!self.prov.is_empty() || pid != PROV_UNSET) && self.tris.len() > before {
+            self.prov.resize(before, PROV_UNSET);
+            self.prov.resize(self.tris.len(), pid);
+        }
     }
 
     /// Bake an affine transform into the positions. A REFLECTING transform
@@ -1456,7 +1550,10 @@ fn planes_coplanar(p: (Vec3, Vec3), q: (Vec3, Vec3)) -> bool {
 }
 
 /// The Geo node's wire tag, for the `unsupported: Geo::<Kind>` message.
-fn tag(g: &Geo) -> &'static str {
+/// The reference's type name for a geo node — the spelling `unsupported:
+/// Geo::<Kind>` reports, and the discriminant the provenance hash mixes
+/// (`crate::select`).
+pub(crate) fn geo_kind(g: &Geo) -> &'static str {
     match g {
         Geo::Mat4 { .. } => "Mat4",
         Geo::Prim { .. } => "Prim",
@@ -1518,6 +1615,14 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 /// * an `Xf` chain is peeled with the same composition as the `Xf` arm, so
 ///   `weld(…) |> move(…)` is seen through.
 fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let mut out = realize_boolean_operand_dispatch(g, mat)?;
+    if let Some(m) = out.as_mut() {
+        m.stamp(crate::select::prov_id(g));
+    }
+    Ok(out)
+}
+
+fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     match g {
         Geo::Xf { mat: xm, child } => {
             let inner = match xm.as_ref() {
@@ -1607,7 +1712,26 @@ fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> 
     }
 }
 
+/// Realize one node, then STAMP its provenance id onto every triangle the node
+/// left unclaimed — the port of `realize.py::realize`'s wrapper around
+/// `_realize_dispatch`.
+///
+/// The stamp is BOTTOM-UP, and that is the whole rule of the layer: a child
+/// realizes first and claims its own triangles, so the combinator above it only
+/// back-fills the triangles its OWN construction introduced (a bevel's chamfer
+/// strip, a solidify's rim, a boolean's new cut face). An op that CANNOT track a
+/// triangle back to a source triangle — the SDF trio's marching-cubes extract —
+/// leaves everything unclaimed, and the healing node claims the lot, exactly as
+/// the reference's remesh does.
 pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
+    let mut out = realize_dispatch(g, mat)?;
+    if let Some(m) = out.as_mut() {
+        m.stamp(crate::select::prov_id(g));
+    }
+    Ok(out)
+}
+
+fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     match g {
         Geo::Prim { kind, params } => {
             let mut m = bm_prim(kind, params)?;
@@ -1642,19 +1766,30 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(if any { Some(out) } else { None })
         }
 
-        Geo::MeshData { verts, faces, .. } => {
+        Geo::MeshData { verts, faces, spans } => {
             let vs = points(verts);
             let mut m = Mesh::new();
             for v in &vs {
                 m.vert(*v);
             }
             if let Some(fa) = faces.as_array() {
-                for face in fa {
+                // PER-FACE provenance: a region relief's face belongs to the
+                // MARK that raised it, not to the relief node as a whole, so
+                // the reference pre-stamps it from `spans` before the bottom-up
+                // pass reaches this node (`realize.py`, the `MeshData` arm).
+                // A pre-stamped face is no longer unclaimed, so the node's own
+                // stamp skips it and the boolean carries it through.
+                let sp = spans.as_array();
+                for (i, face) in fa.iter().enumerate() {
                     let l: Vec<u32> = face
                         .as_array()
                         .map(|a| a.iter().filter_map(|i| i.as_u64()).map(|i| i as u32).collect())
                         .unwrap_or_default();
-                    m.face(&l);
+                    let pid = sp
+                        .and_then(|s| s.get(i))
+                        .map(crate::select::prov_id_of_span)
+                        .unwrap_or(PROV_UNSET);
+                    m.face_prov(&l, pid);
                 }
             }
             m.recalc_normals();
@@ -1685,7 +1820,7 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                     let (base, rmat) = unwrap_xf(r);
                     match base.and_then(path_points) {
                         Some(p) => p.iter().map(|&q| rmat.xform_point(q)).collect(),
-                        None => return Err(format!("unsupported: Geo::Sweep{{{}}}", tag(r))),
+                        None => return Err(format!("unsupported: Geo::Sweep{{{}}}", geo_kind(r))),
                     }
                 }
                 None => Vec::new(),
@@ -1932,7 +2067,7 @@ pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
         // a bare path / edge value is PATH geometry — not renderable on its own.
         Geo::Path { .. } | Geo::Edges { .. } => Ok(None),
 
-        other => Err(format!("unsupported: Geo::{}", tag(other))),
+        other => Err(format!("unsupported: Geo::{}", geo_kind(other))),
     }
 }
 

@@ -52,6 +52,9 @@ pub mod relief;
 pub mod rigmath;
 pub mod sdf;
 pub mod seat;
+/// Face SELECTION on a realized mesh — the provenance id and the resolvers a
+/// `finish` target reads.
+pub mod select;
 pub mod sem;
 pub mod solidify;
 pub mod token;

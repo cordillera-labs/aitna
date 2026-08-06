@@ -1321,3 +1321,56 @@ where one adjacent face ENDS against another, as the stop-point rule was
 recovered for the selective cube. The port stops a bevel only when the
 adjacent edge is unbeveled; the reference also stops it where the face itself
 runs out.
+
+## The port's provenance id is STRUCTURAL, because the wire drops the source span (2026-08-06)
+
+The reference identifies the node behind a face by its SOURCE SPAN:
+`geo.py::prov_id` hashes `(line, col, end_line, end_col)`, and `realize.py`
+stamps that number onto the faces the node introduces. The span rides as a plain
+attribute, never a dataclass field, so `geo_to_json` does not write it — the IR
+wire the Rust port reads carries no span at all.
+
+`rust/aitna-core/src/select.rs::prov_id` therefore hashes the NODE'S OWN
+STRUCTURE and its children's. Both schemes answer the one question a resolver
+asks (did this face come from THAT operand?), and the port's resolver stamps and
+matches with the same function, so it is self-consistent. The divergence is
+visible in one place: two structurally IDENTICAL subtrees at two source
+positions carry two ids in the reference and ONE id here.
+
+One consumer needs more than the port can give today. A `finish` on a MARK
+reaches the IR as a `region` target whose payload is an EMPTY `MeshData` stub
+(`compile.rs`, `{"kind": "provenance", "geo": {"$": "MeshData", "verts": [],
+"faces": [], "spans": []}}`) — the reference matches it through the stub's own
+`_prov` span, which the wire does not carry. Every mark's stub is therefore the
+same structure, and the port cannot tell two marks apart from the target alone.
+The realizer already stamps the relief faces themselves per mark, with the
+REFERENCE's own span hash (`select::prov_id_of_span` reads `MeshData.spans`,
+which IS on the wire), so the information exists on the mesh; only the target
+side is blind.
+
+**Exit:** carry the target's span on the wire — either as a field of the region
+target payload, or by giving `MeshData` stubs their `spans`. That is an IR-wire
+change with a golden, so it belongs to the slice that consumes `ir.finishes`,
+not to the substrate.
+
+## Three realizer ops drop provenance, and the healing node claims their faces (2026-08-06)
+
+`Mesh.prov` (`rust/aitna-core/src/realize.rs`) is carried by the boolean, the
+join, the bevel, the solidify family, the weld gate, the fracture and the
+bridge. Three paths cannot carry it, and each leaves its triangles UNSET for the
+node's own bottom-up stamp:
+
+* the SDF trio (`sdf::extract` — `weld … fillet:`, `smoothmin`, closed `offset`):
+  a marching-cubes triangle has a field value behind it, not a source triangle.
+  The reference's remesh drops the layer in the same place and for the same
+  reason (`realize.py::_stamp_prov`, "remesh drops it").
+* the PLANAR leg of the boolean (`csg::planar_boolean`): the 2-D set operation
+  re-triangulates the whole region through the kernel's ear-clipper, so no output
+  triangle has one input triangle behind it.
+* an operand the kernel repaired: `csg::per_face_ids` refuses the pairing when
+  the import dropped or merged a triangle, and that operand goes to the kernel
+  untagged rather than mistagged.
+
+**Exit:** none planned for the first two — they are the honest answer, and the
+reference gives the same one. The third is a repair the port would rather not
+need; it shrinks as the operand gate improves.

@@ -2679,3 +2679,44 @@ wall-against-wall (`buoy_cleats`: 86 such pairs), so nothing real is lost.
 The general rule: before trusting an exact geometric predicate, ask which of
 its inputs are coplanar, collinear or coincident BY CONSTRUCTION. Exact
 arithmetic decides those cases on the last bit of a construction error.
+
+## `MeshGL.face_id` is not an inert tag — a per-TRIANGLE id changes what the kernel collapses
+
+`manifold-rust` carries a caller-supplied `MeshGL.face_id` through a boolean, so
+it looks like free per-triangle provenance. It is not free. `TriRef::same_face`
+compares `face_id` (`types.rs:940`), and `edge_op::collapse_edge` refuses to
+collapse an edge whose two triangles are not the same face (`edge_op.rs:200-205`)
+and restricts a collapse to colinear edges when two ids differ (`edge_op.rs:208`).
+An id that varies WITHIN one coplanar face therefore makes the kernel keep
+degenerate geometry it would otherwise remove.
+
+MEASURED (2026-08-06, `rust/aitna-core/src/csg.rs`): importing
+`assets/lib/u_joint.aitna::cardan__upper_fork`'s operands with one id per
+TRIANGLE moved the realized part from 1656 vertices / 3324 triangles to 1680 /
+3372. Every other one of the 315 corpus assets was unchanged, so a per-triangle
+id is a rare-but-real geometry change, not a systematic one — the kind a metric
+gate can pass while the output has silently moved.
+
+The rule that makes the field safe: **the id must be constant across each of the
+KERNEL's coplanar faces.** Two triangles of one face then agree on `face_id`, and
+two triangles of different faces already differ in `coplanar_id`, so `same_face`
+returns exactly what it returned with no ids at all. `csg::per_face_ids` obeys it
+by importing the operand ONCE untagged, reading each triangle's `coplanar_id`
+back through `get_mesh_gl`, and importing a second time with one id per face. The
+whole corpus is then bit-identical to the untagged realize, which is the test
+that matters — the ε metric gate is too coarse to see this class of change.
+
+Two more traps in the same field, both avoided rather than survived:
+
+* The kernel EXPORTS `face_id` as the caller's id when there is one and as its
+  own `coplanar_id` — a triangle index — when there is not
+  (`manifold_meshgl.rs:296`). The two are indistinguishable unless the port's ids
+  live in a band no triangle index reaches (`select::PROV_BAND`, 2³⁰ and above).
+* The kernel's property interpolation reads `face_id` AS a triangle index
+  (`boolean_result_assemble.rs:72,142`). It is unreachable here only because that
+  code returns at once for `num_prop == 0`, and this port imports positions only.
+  A port that ever adds vertex properties (UVs, normals) must revisit this.
+
+`run_original_id` is the other native provenance field, at OPERAND granularity.
+Do not write it: the kernel SORTS the output triangles by it
+(`manifold_meshgl.rs:268-273`), so writing it reorders the output mesh.

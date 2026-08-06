@@ -51,15 +51,16 @@ fn centroid(r: &Regions, g: &Region) -> Vec3 {
     }
 }
 
-/// Copy every triangle of `r` EXCEPT the region `skip`, into `out`.
-fn copy_without(out: &mut Mesh, r: &Regions, skip: usize) -> Vec<u32> {
+/// Copy every triangle of `r` EXCEPT the region `skip`, into `out`. `src` is the
+/// mesh `r` decomposes, and each copied triangle carries its provenance.
+fn copy_without(out: &mut Mesh, r: &Regions, src: &Mesh, skip: usize) -> Vec<u32> {
     let base = out.pos.len() as u32;
     out.pos.extend_from_slice(&r.pos);
     for (i, t) in r.tris.iter().enumerate() {
         if r.of_tri[i] as usize == skip {
             continue;
         }
-        out.tris.push([t[0] + base, t[1] + base, t[2] + base]);
+        out.push_tri([t[0] + base, t[1] + base, t[2] + base], r.prov_of(src, i));
     }
     r.regions[skip].loops.first().map_or(Vec::new(), |lp| {
         lp.iter().map(|&v| v + base).collect()
@@ -91,8 +92,8 @@ pub fn bridge(a: &Mesh, b: &Mesh) -> Mesh {
             }
         }
     }
-    let la = copy_without(&mut out, &ra, best.1);
-    let lb = copy_without(&mut out, &rb, best.2);
+    let la = copy_without(&mut out, &ra, a, best.1);
+    let lb = copy_without(&mut out, &rb, b, best.2);
     stitch(&mut out, &la, &lb);
     out.recalc_normals();
     out
@@ -165,6 +166,31 @@ fn stitch(out: &mut Mesh, la: &[u32], lb: &[u32]) {
 mod tests {
     use super::*;
     use crate::realize::bm_cone;
+
+    /// Each drum's kept triangles carry that drum's provenance; the band the
+    /// bridge lays between the two rims is its own work and stays unclaimed.
+    #[test]
+    fn the_two_drums_keep_their_provenance_through_the_bridge() {
+        let mut a = bm_cone(0.35, 0.35, 0.8, 16);
+        a.stamp(0x4000_0001);
+        let mut b = bm_cone(0.35, 0.35, 0.8, 16);
+        for p in b.pos.iter_mut() {
+            p[0] += 1.2;
+        }
+        b.stamp(0x4000_0002);
+        let m = bridge(&a, &b);
+        let count = |id: u32| (0..m.tris.len()).filter(|&i| m.prov_of(i) == id).count();
+        assert!(count(0x4000_0001) > 0 && count(0x4000_0002) > 0);
+        assert_eq!(
+            count(0x4000_0001),
+            count(0x4000_0002),
+            "the two drums are the same shape, so they keep the same count"
+        );
+        assert!(
+            count(crate::realize::PROV_UNSET) > 0,
+            "the band is the bridge's own"
+        );
+    }
 
     #[test]
     fn two_drums_bridge_into_one_solid() {

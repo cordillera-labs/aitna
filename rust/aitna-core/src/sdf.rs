@@ -378,6 +378,13 @@ impl Grid {
     /// layers never cross any `|iso| < cap`) and oriented outward by
     /// [`Mesh::orient_outward`]. Empty when the isosurface is empty — a
     /// shrink that consumed the whole solid.
+    ///
+    /// The extract DROPS the per-triangle provenance layer, and it must: a
+    /// marching-cubes triangle has no source triangle behind it, only a field
+    /// value. The realizer's bottom-up stamp then claims every triangle for the
+    /// node that healed the mesh — the same answer the reference's remesh gives
+    /// (`realize.py::_stamp_prov`, "remesh drops it — those faces re-stamp to
+    /// the healing node's id").
     fn extract(&self, iso: f64) -> Mesh {
         let samples: Vec<f32> = self.data.iter().map(|d| (d - iso) as f32).collect();
         let shape = RuntimeShape::<u32, 3>::new(self.dims);

@@ -80,14 +80,14 @@ fn weld(m: &Mesh) -> Mesh {
         let idx = *map.entry(key).or_insert_with(|| out.vert(q));
         remap.push(idx);
     }
-    for t in &m.tris {
+    for (i, t) in m.tris.iter().enumerate() {
         let (a, b, c) = (
             remap[t[0] as usize],
             remap[t[1] as usize],
             remap[t[2] as usize],
         );
         if a != b && b != c && c != a {
-            out.tris.push([a, b, c]);
+            out.push_tri([a, b, c], m.prov_of(i));
         }
     }
     out
@@ -104,14 +104,14 @@ fn quantized(m: &Mesh) -> Mesh {
     for p in &m.pos {
         out.vert(quantize(*p));
     }
-    for t in &m.tris {
+    for (i, t) in m.tris.iter().enumerate() {
         let (a, b, c) = (
             out.pos[t[0] as usize],
             out.pos[t[1] as usize],
             out.pos[t[2] as usize],
         );
         if a != b && b != c && c != a {
-            out.tris.push(*t);
+            out.push_tri(*t, m.prov_of(i));
         }
     }
     out
@@ -377,7 +377,30 @@ fn check_operand(m: &Mesh, which: &str) -> Result<(), String> {
 /// The import goes through `MeshGL` (f32) rather than `MeshGL64`, so that the
 /// downcast the crate performs anyway is the port's own [`quantize`] and there
 /// is no second, invisible rounding.
-fn to_kernel(m: &Mesh, which: &str) -> Result<Manifold, String> {
+/// The port hands the kernel its own PROVENANCE ids in `MeshGL.face_id`, and
+/// reads them back off the result. This is the kernel's NATIVE per-face
+/// provenance, and it is exact: `boolean_result_assemble::update_reference`
+/// copies the whole `TriRef` of the operand triangle a result triangle was cut
+/// from, `face_id` included, so an output triangle names the INPUT TRIANGLE that
+/// produced it — not a plane, not a proximity.
+///
+/// Two properties of the field make it usable, and both are checked here rather
+/// than assumed:
+///
+/// * The id must not be confused with the kernel's OWN answer. With no input
+///   id the kernel exports `coplanar_id`, a triangle index
+///   (`manifold_meshgl.rs:296`). [`crate::select::PROV_BAND`] puts every port id
+///   at 2³⁰ or above, which no triangle index reaches.
+/// * The id must not reach the kernel's PROPERTY interpolation, which treats
+///   `face_id` as a triangle index (`boolean_result_assemble.rs:72,142`). It
+///   cannot: that code returns at once for `num_prop == 0`, and this import
+///   carries positions only (`num_prop: 3`, no extra properties).
+///
+/// The port does NOT set `run_original_id`. That field would give the same
+/// answer at OPERAND granularity, and the kernel SORTS the output triangles by
+/// it (`manifold_meshgl.rs:268-273`), so writing it would reorder the output
+/// mesh for no gain.
+fn to_kernel(m: &Mesh, which: &str) -> Result<Operand, String> {
     let w = gated(m);
     check_operand(&w, which)?;
     let mesh = MeshGL {
@@ -392,18 +415,123 @@ fn to_kernel(m: &Mesh, which: &str) -> Result<Manifold, String> {
     };
     let man = Manifold::from_mesh_gl(&mesh);
     match man.status() {
-        Error::NoError => Ok(man),
-        e => Err(format!(
-            "boolean operand {which} rejected by the kernel: {}",
-            e.to_str()
-        )),
+        Error::NoError => {}
+        e => {
+            return Err(format!(
+                "boolean operand {which} rejected by the kernel: {}",
+                e.to_str()
+            ))
+        }
+    }
+    if w.prov.is_empty() {
+        return Ok(Operand { man, tagged: false });
+    }
+    // The SECOND import carries the ids. See [`per_face_ids`] for why the port
+    // pays for two imports rather than stamping its own per-triangle ids
+    // straight in.
+    let Some(face_id) = per_face_ids(&man, &w) else {
+        return Ok(Operand { man, tagged: false });
+    };
+    let tagged = MeshGL { face_id, ..mesh };
+    let man2 = Manifold::from_mesh_gl(&tagged);
+    match man2.status() {
+        Error::NoError => Ok(Operand {
+            man: man2,
+            tagged: true,
+        }),
+        _ => Ok(Operand { man, tagged: false }),
     }
 }
 
-/// A `Manifold` back to the port's mesh. Reads the TRIANGLE LIST, never
-/// `is_empty()` — a coplanar intersection returns a non-empty zero-volume
-/// shell, so `is_empty()` is not an emptiness test.
-fn from_kernel(man: &Manifold) -> Mesh {
+/// One imported operand: the kernel handle, and whether it carried provenance in.
+struct Operand {
+    man: Manifold,
+    tagged: bool,
+}
+
+/// The `face_id` to import each of `w`'s triangles with: the provenance id of
+/// the KERNEL's own coplanar face that triangle belongs to. `None` when the
+/// port cannot pair every triangle with a kernel triangle, and the operand then
+/// goes to the kernel untagged.
+///
+/// **Why the id must be constant across a face.** `face_id` is not an inert
+/// tag. `TriRef::same_face` compares it, and `edge_op::collapse_edge` refuses to
+/// collapse an edge between two triangles that are not the same face
+/// (`edge_op.rs:200-205`). Give two triangles of ONE face two different ids and
+/// the kernel keeps degenerate geometry it would otherwise remove: MEASURED on
+/// `assets/lib/u_joint.aitna::cardan__upper_fork`, a per-TRIANGLE id yields 1680
+/// vertices where the untagged import yields 1656. An id that is constant across
+/// each coplanar face leaves `same_face` exactly as it was, because two
+/// triangles of one face agree on it and two triangles of different faces
+/// already differ in `coplanar_id`.
+///
+/// The kernel's own faces are what the port must group by, not the port's
+/// ([`crate::region::merge`] answers a nearby question with its own tolerance,
+/// which is not the same answer). So the operand is imported ONCE untagged, its
+/// `coplanar_id` per triangle is read back through `get_mesh_gl`, and the second
+/// import carries one id per face. The pairing between a kernel triangle and a
+/// port triangle is by QUANTIZED POSITION — the coordinates both sides hold, bit
+/// for bit.
+///
+/// This is also the reference's own granularity: `aitna_prov` is a per-FACE
+/// Blender attribute, so a per-face id is parity, not a compromise.
+fn per_face_ids(man: &Manifold, w: &Mesh) -> Option<Vec<u32>> {
+    let g = man.get_mesh_gl(-1);
+    let np = g.num_prop as usize;
+    let num_tri = g.tri_verts.len() / 3;
+    if g.face_id.len() != num_tri || num_tri != w.tris.len() {
+        return None; // the kernel dropped or merged a triangle — no pairing
+    }
+    let mut by_key: HashMap<[[u32; 3]; 3], usize> = HashMap::new();
+    for (i, t) in w.tris.iter().enumerate() {
+        let k = tri_key([
+            pos_key(w.pos[t[0] as usize]),
+            pos_key(w.pos[t[1] as usize]),
+            pos_key(w.pos[t[2] as usize]),
+        ]);
+        if by_key.insert(k, i).is_some() {
+            return None; // two identical triangles — the pairing is ambiguous
+        }
+    }
+    let vert = |v: u32| -> [u32; 3] {
+        let o = v as usize * np;
+        [
+            f32_key(g.vert_properties[o]),
+            f32_key(g.vert_properties[o + 1]),
+            f32_key(g.vert_properties[o + 2]),
+        ]
+    };
+    // the port's triangle behind each kernel triangle, and each kernel face's id
+    let mut of_tri: Vec<usize> = Vec::with_capacity(num_tri);
+    let mut face_prov: HashMap<u32, u32> = HashMap::new();
+    for (j, t) in g.tri_verts.chunks_exact(3).enumerate() {
+        let k = tri_key([vert(t[0]), vert(t[1]), vert(t[2])]);
+        let i = *by_key.get(&k)?;
+        of_tri.push(i);
+        // FIRST triangle wins, by kernel triangle index: one coplanar face is
+        // normally one node's work, and where two nodes DO contribute coplanar
+        // triangles to one face the choice must still be deterministic.
+        face_prov.entry(g.face_id[j]).or_insert(w.prov_of(i));
+    }
+    let mut out = vec![crate::realize::PROV_UNSET; num_tri];
+    for (j, &i) in of_tri.iter().enumerate() {
+        out[i] = face_prov[&g.face_id[j]];
+    }
+    Some(out)
+}
+
+/// A triangle's position key, rotated so the smallest vertex key comes first.
+/// The rotation is winding-preserving, so two triangles pair only when they are
+/// the same triangle wound the same way.
+fn tri_key(k: [[u32; 3]; 3]) -> [[u32; 3]; 3] {
+    let s = (0..3).min_by_key(|&i| k[i]).unwrap_or(0);
+    [k[s], k[(s + 1) % 3], k[(s + 2) % 3]]
+}
+
+/// A `Manifold` back to the port's mesh, with the kernel's per-triangle face id.
+/// Reads the TRIANGLE LIST, never `is_empty()` — a coplanar intersection returns
+/// a non-empty zero-volume shell, so `is_empty()` is not an emptiness test.
+fn from_kernel(man: &Manifold) -> (Mesh, Vec<u32>) {
     let g = man.get_mesh_gl(-1);
     let np = g.num_prop as usize;
     let mut out = Mesh::new();
@@ -418,7 +546,7 @@ fn from_kernel(man: &Manifold) -> Mesh {
     for t in g.tri_verts.chunks_exact(3) {
         out.tris.push([t[0], t[1], t[2]]);
     }
-    out
+    (out, g.face_id)
 }
 
 // --------------------------------------------------------------------------- //
@@ -432,11 +560,16 @@ fn from_kernel(man: &Manifold) -> Mesh {
 /// kernel, whatever their indices.
 fn pos_key(p: Vec3) -> [u32; 3] {
     let q = quantize(p);
-    let bit = |x: f64| {
-        let v = x as f32;
-        (if v == 0.0 { 0.0f32 } else { v }).to_bits()
-    };
-    [bit(q[0]), bit(q[1]), bit(q[2])]
+    [
+        f32_key(q[0] as f32),
+        f32_key(q[1] as f32),
+        f32_key(q[2] as f32),
+    ]
+}
+
+/// One f32 coordinate as its bit pattern, with `-0.0` normalized to `+0.0`.
+fn f32_key(v: f32) -> u32 {
+    (if v == 0.0 { 0.0f32 } else { v }).to_bits()
 }
 
 /// The triangle islands of `m`: triangles joined through a shared QUANTIZED
@@ -556,7 +689,7 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     let kb = to_kernel(b, "b")?;
 
     // Eager: `Manifold::boolean` resolves to a triangle mesh here, on this line.
-    let res = ka.boolean(&kb, ty);
+    let res = ka.man.boolean(&kb.man, ty);
     match res.status() {
         Error::NoError => {}
         e => return Err(format!("kernel boolean failed: {}", e.to_str())),
@@ -564,9 +697,28 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     if res.volume() == 0.0 {
         return Ok(None);
     }
-    let mut out = from_kernel(&res);
+    let (mut out, face_ids) = from_kernel(&res);
     if out.tris.is_empty() {
         return Ok(None);
+    }
+    // The provenance carry: an output triangle's face id is the port's own id
+    // when the operand triangle behind it carried one, and the kernel's
+    // `coplanar_id` when it did not. A value outside the provenance band is the
+    // second case — a triangle the boolean itself minted — and it stays UNSET,
+    // so the realizer's bottom-up stamp claims it for the boolean node, exactly
+    // as `realize.py::_stamp_prov` does.
+    if (ka.tagged || kb.tagged) && face_ids.len() == out.tris.len() {
+        let carried: Vec<u32> = face_ids
+            .iter()
+            .map(|&f| {
+                if crate::select::is_prov_id(f) {
+                    f
+                } else {
+                    crate::realize::PROV_UNSET
+                }
+            })
+            .collect();
+        out.set_prov(carried);
     }
     // the reference ends every `_boolean` with `_clean_coincident`, whose
     // last step is now `_recalc_preserve_cavities` (commit d068968). Same
@@ -908,7 +1060,7 @@ fn cap_loop(cut: &[Vec3], no: Vec3) -> Option<Vec<Vec3>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::realize::bm_box;
+    use crate::realize::{bm_box, PROV_UNSET};
 
     #[test]
     fn quantization_is_the_f32_grid() {
@@ -917,6 +1069,81 @@ mod tests {
         assert_ne!(quantize1(0.1), 0.1);
         // an f32-representable value is a fixed point.
         assert_eq!(quantize1(0.5), 0.5);
+    }
+
+    /// Two test provenance ids, in the band the kernel round-trips
+    /// (`select::PROV_BAND`).
+    const ID_A: u32 = crate::select::PROV_BAND | 11;
+    const ID_B: u32 = crate::select::PROV_BAND | 22;
+
+    /// The provenance id of each triangle, grouped by the id, with each group's
+    /// triangle centres — the shape every provenance test below reads.
+    fn prov_groups(m: &Mesh) -> HashMap<u32, Vec<Vec3>> {
+        let mut out: HashMap<u32, Vec<Vec3>> = HashMap::new();
+        for i in 0..m.tris.len() {
+            let t = m.tris[i];
+            let mut c = [0.0; 3];
+            for &v in &t {
+                let p = m.pos[v as usize];
+                for k in 0..3 {
+                    c[k] += p[k] / 3.0;
+                }
+            }
+            out.entry(m.prov_of(i)).or_default().push(c);
+        }
+        out
+    }
+
+    #[test]
+    fn a_union_carries_both_operands_provenance() {
+        // Two boxes that overlap in x ∈ [0.5, 1]. Every face of the union comes
+        // from one operand or the other, and the kernel's own face ids say which.
+        let mut a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        a.stamp(ID_A);
+        let mut b = bm_box([0.5, 0.0, 0.0], [1.5, 1.0, 1.0]);
+        b.stamp(ID_B);
+        let u = boolean(&a, &b, "union").unwrap().unwrap();
+        assert_eq!(u.prov.len(), u.tris.len(), "one id per triangle");
+        let g = prov_groups(&u);
+        assert!(g.contains_key(&ID_A) && g.contains_key(&ID_B), "{:?}", g.keys());
+        // `a`'s own face at x = 0 belongs to `a`; `b`'s at x = 1.5 belongs to `b`.
+        for c in &g[&ID_A] {
+            assert!(c[0] < 1.0 + 1e-6, "an `a` face at x={}", c[0]);
+        }
+        for c in &g[&ID_B] {
+            assert!(c[0] > 0.5 - 1e-6, "a `b` face at x={}", c[0]);
+        }
+        assert!(!g.contains_key(&PROV_UNSET), "no unclaimed face: {:?}", g.keys());
+    }
+
+    #[test]
+    fn a_subtraction_gives_the_cut_wall_to_the_cutter() {
+        // `a` ∖ `b` opens a wall at x = 0.5. The wall lies in a face of the
+        // CUTTER, so it carries the cutter's id — the same answer the
+        // reference's stamped layer carries through Blender's boolean.
+        let mut a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        a.stamp(ID_A);
+        let mut b = bm_box([0.5, -1.0, -1.0], [2.0, 2.0, 2.0]);
+        b.stamp(ID_B);
+        let d = boolean(&a, &b, "diff").unwrap().unwrap();
+        assert!((d.signed_volume() - 0.5).abs() < 1e-6);
+        let g = prov_groups(&d);
+        assert!(g.contains_key(&ID_B), "the cut wall is the cutter's: {:?}", g.keys());
+        for c in &g[&ID_B] {
+            assert!((c[0] - 0.5).abs() < 1e-6, "a cutter face off the wall: {c:?}");
+        }
+        for c in &g[&ID_A] {
+            assert!(c[0] < 0.5 + 1e-6, "an `a` face past the wall: {c:?}");
+        }
+        assert!(!g.contains_key(&PROV_UNSET), "no unclaimed face: {:?}", g.keys());
+    }
+
+    #[test]
+    fn an_untagged_operand_pair_keeps_the_empty_fast_path() {
+        let a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let b = bm_box([0.5, 0.0, 0.0], [1.5, 1.0, 1.0]);
+        let u = boolean(&a, &b, "union").unwrap().unwrap();
+        assert!(u.prov.is_empty(), "no operand carried a layer, so neither does the result");
     }
 
     #[test]

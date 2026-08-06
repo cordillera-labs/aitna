@@ -145,6 +145,11 @@ pub struct Regions {
     pub pos: Vec<Vec3>,
     /// Welded triangles.
     pub tris: Vec<[u32; 3]>,
+    /// The SOURCE triangle index in the input [`Mesh`] of each welded triangle.
+    /// The weld drops a triangle that collapses, so this is not the identity;
+    /// it is the map a provenance-carrying consumer reads
+    /// (`bevel`, `bridge`, `crate::select`).
+    pub src: Vec<u32>,
     /// Region index per triangle.
     pub of_tri: Vec<u32>,
     /// The regions, in seed order (largest-area seed first).
@@ -158,7 +163,7 @@ pub struct Regions {
 /// its own output — so an exact key is enough and adds no tolerance of its own.
 /// `-0.0` folds onto `0.0`, because the two are the same point and differ in
 /// their bits.
-fn weld_exact(m: &Mesh) -> (Vec<Vec3>, Vec<[u32; 3]>) {
+fn weld_exact(m: &Mesh) -> (Vec<Vec3>, Vec<[u32; 3]>, Vec<u32>) {
     let mut map: HashMap<[u64; 3], u32> = HashMap::new();
     let mut pos: Vec<Vec3> = Vec::new();
     let mut remap: Vec<u32> = Vec::with_capacity(m.pos.len());
@@ -173,7 +178,8 @@ fn weld_exact(m: &Mesh) -> (Vec<Vec3>, Vec<[u32; 3]>) {
         remap.push(idx);
     }
     let mut tris = Vec::with_capacity(m.tris.len());
-    for t in &m.tris {
+    let mut src = Vec::with_capacity(m.tris.len());
+    for (i, t) in m.tris.iter().enumerate() {
         let (a, b, c) = (
             remap[t[0] as usize],
             remap[t[1] as usize],
@@ -181,9 +187,10 @@ fn weld_exact(m: &Mesh) -> (Vec<Vec3>, Vec<[u32; 3]>) {
         );
         if a != b && b != c && c != a {
             tris.push([a, b, c]);
+            src.push(i as u32);
         }
     }
-    (pos, tris)
+    (pos, tris, src)
 }
 
 fn tri_area_normal(pos: &[Vec3], t: [u32; 3]) -> Vec3 {
@@ -197,7 +204,7 @@ fn tri_area_normal(pos: &[Vec3], t: [u32; 3]) -> Vec3 {
 /// Decompose a mesh into maximal coplanar regions. See the module docs for the
 /// predicate.
 pub fn merge(m: &Mesh) -> Regions {
-    let (pos, tris) = weld_exact(m);
+    let (pos, tris, src) = weld_exact(m);
     let n = tris.len();
 
     // scale: the AABB diagonal, the same "part's own scale" the ε gate uses.
@@ -302,6 +309,7 @@ pub fn merge(m: &Mesh) -> Regions {
     let mut out = Regions {
         pos,
         tris,
+        src,
         of_tri,
         regions,
     };
@@ -310,6 +318,35 @@ pub fn merge(m: &Mesh) -> Regions {
 }
 
 impl Regions {
+    /// The provenance id of welded triangle `i`, read off the mesh this
+    /// decomposition came from.
+    pub fn prov_of(&self, m: &Mesh, i: usize) -> u32 {
+        m.prov_of(self.src[i] as usize)
+    }
+
+    /// The DOMINANT provenance id of one region — the id most of its triangles
+    /// carry, by triangle count, with the SMALLEST id winning a tie.
+    ///
+    /// A region is one maximal coplanar face, and a face is normally the work
+    /// of ONE node, so this reads a single id. It is a vote only where two
+    /// nodes contribute coplanar triangles to one face; the consumer is the
+    /// bevel repair path, which replaces a region's triangles with a fresh
+    /// triangulation and therefore has no per-triangle source to carry.
+    pub fn dominant_prov(&self, m: &Mesh, rid: usize) -> u32 {
+        if m.prov.is_empty() {
+            return crate::realize::PROV_UNSET;
+        }
+        let mut count: HashMap<u32, usize> = HashMap::new();
+        for &ti in &self.regions[rid].tris {
+            *count.entry(self.prov_of(m, ti as usize)).or_insert(0) += 1;
+        }
+        count
+            .into_iter()
+            .max_by_key(|&(id, n)| (n, std::cmp::Reverse(id)))
+            .map(|(id, _)| id)
+            .unwrap_or(crate::realize::PROV_UNSET)
+    }
+
     /// Chain each region's boundary directed edges into cycles.
     ///
     /// A directed edge `a → b` of a member triangle is INTERIOR to the region

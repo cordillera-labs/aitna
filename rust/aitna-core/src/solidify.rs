@@ -253,9 +253,14 @@ pub fn solidify(m: &Mesh, t: f64, even: bool) -> Mesh {
     for p in &m.pos {
         out.vert(*p);
     }
-    for t3 in &m.tris {
-        out.tris.push(*t3);
-        out.tris.push([t3[0] + n, t3[2] + n, t3[1] + n]);
+    // Each shell is a COPY of an input triangle, so it carries that triangle's
+    // provenance. The RIM is the solidify node's own construction: it stays
+    // UNSET, and the realizer's bottom-up stamp claims it for the node — the
+    // rule `realize.py::_stamp_prov` states for a combinator.
+    for (i, t3) in m.tris.iter().enumerate() {
+        let p = m.prov_of(i);
+        out.push_tri(*t3, p);
+        out.push_tri([t3[0] + n, t3[2] + n, t3[1] + n], p);
     }
     for (a, b) in boundary_edges(m) {
         out.face(&[b, a, a + n, b + n]);
@@ -395,6 +400,25 @@ mod tests {
         let m = solidify(&bm_disc(1.0, 32), 0.4, false);
         assert!(!is_open(&m));
         assert!(m.signed_volume() > 0.0);
+    }
+
+    /// Both shells are COPIES of the input triangles, so each carries the
+    /// source triangle's provenance; the RIM is the solidify's own work and
+    /// stays unclaimed for the node's bottom-up stamp.
+    #[test]
+    fn the_shells_carry_provenance_and_the_rim_does_not() {
+        let mut q = bm_quad(2.0, 2.0);
+        let id = 0x4000_0007;
+        q.stamp(id);
+        let n = q.tris.len();
+        let m = solidify(&q, 0.5, false);
+        let claimed = (0..m.tris.len()).filter(|&i| m.prov_of(i) == id).count();
+        assert_eq!(claimed, 2 * n, "one displaced and one original shell");
+        assert!(
+            m.tris.len() > 2 * n,
+            "the rim adds triangles, and they are unclaimed"
+        );
+        assert!((2 * n..m.tris.len()).all(|i| m.prov_of(i) == crate::realize::PROV_UNSET));
     }
 
     /// The flat leg of `offset` grows the OUTLINE and leaves the interior.

@@ -421,6 +421,7 @@ pub fn bevel(
     // is quadratic in the region's size — running it over every flat face in
     // the corpus would cost the whole realize sweep for no known case.
     for (rid, reg) in r.regions.iter().enumerate() {
+        let dom = r.dominant_prov(m, rid);
         let rid = rid as u32;
         let n = reg.normal;
         let sub_pt = |v: u32| match chain.get(&(rid, v)) {
@@ -472,7 +473,12 @@ pub fn bevel(
                 loops.push(idx);
             }
             if let Some(ts) = triangulate_face(&out.pos, &loops, n) {
-                out.tris.extend(ts);
+                // A REBUILT face has no per-triangle source to carry, so it
+                // takes the region's dominant provenance id — the id the face
+                // itself carries.
+                for t in ts {
+                    out.push_tri(t, dom);
+                }
                 continue;
             }
         }
@@ -482,7 +488,9 @@ pub fn bevel(
             let b = at!(rid, t[1]);
             let c = at!(rid, t[2]);
             if a != b && b != c && c != a {
-                out.tris.push([a, b, c]);
+                // the inset copy of an input triangle keeps that triangle's
+                // provenance: the bevel MOVES a face, it does not mint one.
+                out.push_tri([a, b, c], r.prov_of(m, ti as usize));
             }
         }
         for lp in &reg.loops {
@@ -494,7 +502,8 @@ pub fn bevel(
                     let t0 = at!(rid, v);
                     let t2 = at!(rid, nx);
                     if t0 != t1 && t1 != t2 && t0 != t2 {
-                        out.tris.push([t0, t1, t2]);
+                        // the ear the chord cut belongs to the same face.
+                        out.push_tri([t0, t1, t2], dom);
                     }
                 }
             }
@@ -1322,6 +1331,25 @@ mod tests {
 
     fn approx_has(m: &Mesh, p: Vec3) -> bool {
         m.pos.iter().any(|q| norm(sub(*q, p)) < 1.0e-6)
+    }
+
+    /// The bevel MOVES a face, it does not mint one: every inset face keeps its
+    /// source triangle's provenance, and only the chamfer strip is unclaimed.
+    #[test]
+    fn the_inset_faces_carry_provenance_and_the_chamfer_does_not() {
+        let mut cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let id = 0x4000_0009;
+        cube.stamp(id);
+        let m = bevel(&cube, 0.1, 1, None).unwrap();
+        let claimed = (0..m.tris.len()).filter(|&i| m.prov_of(i) == id).count();
+        assert_eq!(claimed, 12, "the six inset faces, two triangles each");
+        assert!(m.tris.len() > 12, "the chamfer adds triangles");
+        assert_eq!(
+            (0..m.tris.len())
+                .filter(|&i| m.prov_of(i) == crate::realize::PROV_UNSET)
+                .count(),
+            m.tris.len() - 12
+        );
     }
 
     /// Every edge used exactly twice, over the welded mesh.
