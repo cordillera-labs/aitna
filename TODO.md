@@ -1418,16 +1418,12 @@ POST /api/glb) · triage entries above (parts_drawer `height`, relay_mast_kit
 E-CAP, scan_pylon dish). Box note: disk ~95% full; delete
 `rust/target/debug/incremental` freely when the linker dies.
 
-## wasm realizer: imports do not resolve client-side
+## wasm realizer: imports do not resolve client-side — DONE 2026-08-06
 
-`compile::Imports::load` in the Rust core reads the filesystem, and wasm
-has none. The IDE's wasm path refuses any buffer that begins an `import`
-and falls back to `POST /api/glb` (the guard in `wasmRealize`,
-`ide/src/main.js`). The exit: an overlay-resolver variant of
-`compile_static_in` — the `modules::Resolver::confined` machinery that
-`check_module` already uses — taking the IDE's overlay map; then drop
-the guard. Also parked from the same review: per-finish materials in the
-wasm GLB (every part ships one neutral PBR material today), and the
+Closed by the GLB-parity run. `realize_glb_with_overlays` resolves
+imports from the IDE's overlay map (`Resolver::confined`), the guard is
+gone, and realize runs in a Web Worker (c643a6a). Per-finish materials
+ship (029d1cc, fdc995f). Still parked from the original review: the
 `pieces`/islands stat pill hides on wasm builds.
 
 ## realize: the 8 non-Fracture SKIPs are three leaf-defect classes, not concatenations
