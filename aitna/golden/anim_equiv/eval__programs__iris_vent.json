@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "blades__0__swing": [
+    "blades::0__swing": [
       [
         1.0,
         0.0,
@@ -343,7 +343,7 @@
         1.0
       ]
     ],
-    "blades__1__swing": [
+    "blades::1__swing": [
       [
         1.0,
         0.0,
@@ -651,7 +651,7 @@
         1.0
       ]
     ],
-    "blades__2__swing": [
+    "blades::2__swing": [
       [
         1.0,
         0.0,
@@ -959,7 +959,7 @@
         1.0
       ]
     ],
-    "blades__3__swing": [
+    "blades::3__swing": [
       [
         1.0,
         0.0,
@@ -1267,7 +1267,7 @@
         1.0
       ]
     ],
-    "blades__4__swing": [
+    "blades::4__swing": [
       [
         1.0,
         0.0,
@@ -1575,7 +1575,7 @@
         1.0
       ]
     ],
-    "blades__5__swing": [
+    "blades::5__swing": [
       [
         1.0,
         0.0,
@@ -1887,7 +1887,7 @@
   "loop_secs": 2.4,
   "n_phases": 17,
   "rest_pose": {
-    "blades__0__swing": [
+    "blades::0__swing": [
       1.0,
       0.0,
       0.0,
@@ -1905,7 +1905,7 @@
       0.0,
       1.0
     ],
-    "blades__1__swing": [
+    "blades::1__swing": [
       1.0,
       0.0,
       0.0,
@@ -1923,7 +1923,7 @@
       0.0,
       1.0
     ],
-    "blades__2__swing": [
+    "blades::2__swing": [
       1.0,
       0.0,
       0.0,
@@ -1941,7 +1941,7 @@
       0.0,
       1.0
     ],
-    "blades__3__swing": [
+    "blades::3__swing": [
       1.0,
       0.0,
       0.0,
@@ -1959,7 +1959,7 @@
       0.0,
       1.0
     ],
-    "blades__4__swing": [
+    "blades::4__swing": [
       1.0,
       0.0,
       0.0,
@@ -1977,7 +1977,7 @@
       0.0,
       1.0
     ],
-    "blades__5__swing": [
+    "blades::5__swing": [
       1.0,
       0.0,
       0.0,

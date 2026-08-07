@@ -122,12 +122,12 @@ def _check_fixture_eval(stem: str, path: str):
     joint_names = {j["name"] for j in joints}
     if stem == "radar":
         assert {"scanner__pedestal", "scanner__head", "scanner__dish"} <= names, names
-        assert {"scanner__azimuth", "scanner__elevate"} <= joint_names, joint_names
-        assert owner.get("scanner__dish") == "scanner__elevate", owner
+        assert {"scanner::azimuth", "scanner::elevate"} <= joint_names, joint_names
+        assert owner.get("scanner__dish") == "scanner::elevate", owner
     elif stem == "turret":
         assert {"gun__base", "gun__body", "gun__guns"} <= names, names
-        assert {"gun__traverse", "gun__elevate"} <= joint_names, joint_names
-        assert owner.get("gun__guns") == "gun__elevate", owner
+        assert {"gun::traverse", "gun::elevate"} <= joint_names, joint_names
+        assert owner.get("gun__guns") == "gun::elevate", owner
 
 
 def _blender_build(path: str):

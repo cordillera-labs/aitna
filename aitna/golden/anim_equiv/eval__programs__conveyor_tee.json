@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "left_cleats__0__run": [
+    "left_cleats::0__run": [
       [
         1.0,
         0.0,
@@ -343,7 +343,7 @@
         1.0
       ]
     ],
-    "left_cleats__1__run": [
+    "left_cleats::1__run": [
       [
         1.0,
         0.0,
@@ -651,7 +651,7 @@
         1.0
       ]
     ],
-    "left_cleats__2__run": [
+    "left_cleats::2__run": [
       [
         1.0,
         0.0,
@@ -959,7 +959,7 @@
         1.0
       ]
     ],
-    "left_cleats__3__run": [
+    "left_cleats::3__run": [
       [
         1.0,
         0.0,
@@ -1267,7 +1267,7 @@
         1.0
       ]
     ],
-    "left_cleats__4__run": [
+    "left_cleats::4__run": [
       [
         1.0,
         0.0,
@@ -1575,7 +1575,7 @@
         1.0
       ]
     ],
-    "left_cleats__5__run": [
+    "left_cleats::5__run": [
       [
         -1.0,
         0.0,
@@ -1883,7 +1883,7 @@
         1.0
       ]
     ],
-    "left_cleats__6__run": [
+    "left_cleats::6__run": [
       [
         -1.0,
         0.0,
@@ -2191,7 +2191,7 @@
         1.0
       ]
     ],
-    "left_cleats__7__run": [
+    "left_cleats::7__run": [
       [
         -1.0,
         0.0,
@@ -2499,7 +2499,7 @@
         1.0
       ]
     ],
-    "out_cleats__0__run": [
+    "out_cleats::0__run": [
       [
         0.0,
         0.0,
@@ -2807,7 +2807,7 @@
         1.0
       ]
     ],
-    "out_cleats__1__run": [
+    "out_cleats::1__run": [
       [
         -0.707106781,
         0.0,
@@ -3115,7 +3115,7 @@
         1.0
       ]
     ],
-    "out_cleats__2__run": [
+    "out_cleats::2__run": [
       [
         -1.0,
         0.0,
@@ -3423,7 +3423,7 @@
         1.0
       ]
     ],
-    "out_cleats__3__run": [
+    "out_cleats::3__run": [
       [
         -0.707106781,
         0.0,
@@ -3731,7 +3731,7 @@
         1.0
       ]
     ],
-    "out_cleats__4__run": [
+    "out_cleats::4__run": [
       [
         -1.0,
         0.0,
@@ -4039,7 +4039,7 @@
         1.0
       ]
     ],
-    "out_cleats__5__run": [
+    "out_cleats::5__run": [
       [
         -0.707106781,
         0.0,
@@ -4347,7 +4347,7 @@
         1.0
       ]
     ],
-    "out_cleats__6__run": [
+    "out_cleats::6__run": [
       [
         -1.0,
         0.0,
@@ -4655,7 +4655,7 @@
         1.0
       ]
     ],
-    "out_cleats__7__run": [
+    "out_cleats::7__run": [
       [
         -0.707106781,
         0.0,
@@ -4963,7 +4963,7 @@
         1.0
       ]
     ],
-    "right_cleats__0__run": [
+    "right_cleats::0__run": [
       [
         1.0,
         0.0,
@@ -5271,7 +5271,7 @@
         1.0
       ]
     ],
-    "right_cleats__1__run": [
+    "right_cleats::1__run": [
       [
         -1.0,
         0.0,
@@ -5579,7 +5579,7 @@
         1.0
       ]
     ],
-    "right_cleats__2__run": [
+    "right_cleats::2__run": [
       [
         -1.0,
         0.0,
@@ -5887,7 +5887,7 @@
         1.0
       ]
     ],
-    "right_cleats__3__run": [
+    "right_cleats::3__run": [
       [
         -1.0,
         0.0,
@@ -6195,7 +6195,7 @@
         1.0
       ]
     ],
-    "right_cleats__4__run": [
+    "right_cleats::4__run": [
       [
         1.0,
         0.0,
@@ -6503,7 +6503,7 @@
         1.0
       ]
     ],
-    "right_cleats__5__run": [
+    "right_cleats::5__run": [
       [
         1.0,
         0.0,
@@ -6811,7 +6811,7 @@
         1.0
       ]
     ],
-    "right_cleats__6__run": [
+    "right_cleats::6__run": [
       [
         1.0,
         0.0,
@@ -7119,7 +7119,7 @@
         1.0
       ]
     ],
-    "right_cleats__7__run": [
+    "right_cleats::7__run": [
       [
         1.0,
         0.0,
@@ -7431,7 +7431,7 @@
   "loop_secs": 2.4,
   "n_phases": 17,
   "rest_pose": {
-    "left_cleats__0__run": [
+    "left_cleats::0__run": [
       1.0,
       0.0,
       0.0,
@@ -7449,7 +7449,7 @@
       0.0,
       1.0
     ],
-    "left_cleats__1__run": [
+    "left_cleats::1__run": [
       1.0,
       0.0,
       0.0,
@@ -7467,7 +7467,7 @@
       0.0,
       1.0
     ],
-    "left_cleats__2__run": [
+    "left_cleats::2__run": [
       1.0,
       0.0,
       0.0,
@@ -7485,7 +7485,7 @@
       0.0,
       1.0
     ],
-    "left_cleats__3__run": [
+    "left_cleats::3__run": [
       1.0,
       0.0,
       0.0,
@@ -7503,7 +7503,7 @@
       0.0,
       1.0
     ],
-    "left_cleats__4__run": [
+    "left_cleats::4__run": [
       1.0,
       0.0,
       0.0,
@@ -7521,7 +7521,7 @@
       0.0,
       1.0
     ],
-    "left_cleats__5__run": [
+    "left_cleats::5__run": [
       -1.0,
       0.0,
       0.0,
@@ -7539,7 +7539,7 @@
       0.0,
       1.0
     ],
-    "left_cleats__6__run": [
+    "left_cleats::6__run": [
       -1.0,
       0.0,
       0.0,
@@ -7557,7 +7557,7 @@
       0.0,
       1.0
     ],
-    "left_cleats__7__run": [
+    "left_cleats::7__run": [
       -1.0,
       0.0,
       0.0,
@@ -7575,7 +7575,7 @@
       0.0,
       1.0
     ],
-    "out_cleats__0__run": [
+    "out_cleats::0__run": [
       0.0,
       0.0,
       1.0,
@@ -7593,7 +7593,7 @@
       0.0,
       1.0
     ],
-    "out_cleats__1__run": [
+    "out_cleats::1__run": [
       -0.707106781,
       0.0,
       0.707106781,
@@ -7611,7 +7611,7 @@
       0.0,
       1.0
     ],
-    "out_cleats__2__run": [
+    "out_cleats::2__run": [
       -1.0,
       0.0,
       0.0,
@@ -7629,7 +7629,7 @@
       0.0,
       1.0
     ],
-    "out_cleats__3__run": [
+    "out_cleats::3__run": [
       -0.707106781,
       0.0,
       -0.707106781,
@@ -7647,7 +7647,7 @@
       0.0,
       1.0
     ],
-    "out_cleats__4__run": [
+    "out_cleats::4__run": [
       -1.0,
       0.0,
       0.0,
@@ -7665,7 +7665,7 @@
       0.0,
       1.0
     ],
-    "out_cleats__5__run": [
+    "out_cleats::5__run": [
       -0.707106781,
       0.0,
       0.707106781,
@@ -7683,7 +7683,7 @@
       0.0,
       1.0
     ],
-    "out_cleats__6__run": [
+    "out_cleats::6__run": [
       -1.0,
       0.0,
       0.0,
@@ -7701,7 +7701,7 @@
       0.0,
       1.0
     ],
-    "out_cleats__7__run": [
+    "out_cleats::7__run": [
       -0.707106781,
       0.0,
       -0.707106781,
@@ -7719,7 +7719,7 @@
       0.0,
       1.0
     ],
-    "right_cleats__0__run": [
+    "right_cleats::0__run": [
       1.0,
       0.0,
       0.0,
@@ -7737,7 +7737,7 @@
       0.0,
       1.0
     ],
-    "right_cleats__1__run": [
+    "right_cleats::1__run": [
       -1.0,
       0.0,
       0.0,
@@ -7755,7 +7755,7 @@
       0.0,
       1.0
     ],
-    "right_cleats__2__run": [
+    "right_cleats::2__run": [
       -1.0,
       0.0,
       0.0,
@@ -7773,7 +7773,7 @@
       0.0,
       1.0
     ],
-    "right_cleats__3__run": [
+    "right_cleats::3__run": [
       -1.0,
       0.0,
       0.0,
@@ -7791,7 +7791,7 @@
       0.0,
       1.0
     ],
-    "right_cleats__4__run": [
+    "right_cleats::4__run": [
       1.0,
       0.0,
       0.0,
@@ -7809,7 +7809,7 @@
       0.0,
       1.0
     ],
-    "right_cleats__5__run": [
+    "right_cleats::5__run": [
       1.0,
       0.0,
       0.0,
@@ -7827,7 +7827,7 @@
       0.0,
       1.0
     ],
-    "right_cleats__6__run": [
+    "right_cleats::6__run": [
       1.0,
       0.0,
       0.0,
@@ -7845,7 +7845,7 @@
       0.0,
       1.0
     ],
-    "right_cleats__7__run": [
+    "right_cleats::7__run": [
       1.0,
       0.0,
       0.0,

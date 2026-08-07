@@ -164,14 +164,14 @@
       "part": "upper::arm"
     },
     {
-      "child": "upper::arm__service__flap_pivot",
+      "child": "upper::arm::service::flap_pivot",
       "host_part": "upper",
       "kind": "joint-parent",
       "parent": null,
       "part": "upper::arm__service__inspection_flap"
     },
     {
-      "child": "upper::arm__service__flap_pivot",
+      "child": "upper::arm::service::flap_pivot",
       "host_part": "upper",
       "kind": "instance-root-joint",
       "parent": "upper",
@@ -188,7 +188,7 @@
       "child": "upper::arm__service__inspection_flap",
       "host_part": "upper",
       "kind": "part-owner",
-      "parent": "upper::arm__service__flap_pivot",
+      "parent": "upper::arm::service::flap_pivot",
       "part": "upper::arm__service__inspection_flap"
     },
     {
@@ -451,14 +451,14 @@
         0.0
       ],
       "cyclic": false,
-      "dof": "upper::arm__service__inspect",
+      "dof": "upper::arm::service::inspect",
       "dof_kind": "angle",
       "domain": [
         -1.2,
         0.2
       ],
       "drivers": [],
-      "id": "upper::arm__service__flap_pivot",
+      "id": "upper::arm::service::flap_pivot",
       "kind": "hinge",
       "mount": null,
       "mount_axis_x_source_ref": null,
@@ -466,14 +466,22 @@
       "mount_axis_z_source_ref": null,
       "mount_basis_u": null,
       "mount_basis_v": null,
-      "mount_kind": null,
+      "mount_kind": "pivot",
       "mount_normal_x_source_ref": null,
       "mount_normal_y_source_ref": null,
       "mount_normal_z_source_ref": null,
       "mount_origin_x_source_ref": null,
       "mount_origin_y_source_ref": null,
       "mount_origin_z_source_ref": null,
-      "mount_source_ref": null,
+      "mount_source_ref": {
+        "col": 3,
+        "end_col": 137,
+        "end_line": 16,
+        "kind": "joint",
+        "line": 16,
+        "name": "flap_pivot",
+        "path": "aitna/eval/programs/maintenance_gantry.aitna"
+      },
       "mount_up_x_source_ref": null,
       "mount_up_y_source_ref": null,
       "mount_up_z_source_ref": null,
@@ -489,11 +497,11 @@
       "rest": -0.45,
       "source_ref": {
         "col": 3,
-        "end_col": 51,
-        "end_line": 34,
-        "kind": "part",
-        "line": 34,
-        "name": "upper",
+        "end_col": 137,
+        "end_line": 16,
+        "kind": "joint",
+        "line": 16,
+        "name": "flap_pivot",
         "path": "aitna/eval/programs/maintenance_gantry.aitna"
       }
     }
@@ -2997,7 +3005,7 @@
       },
       "id": "upper::arm__service__inspection_flap",
       "instance": "upper",
-      "owner": "upper::arm__service__flap_pivot",
+      "owner": "upper::arm::service::flap_pivot",
       "placement_anchor_kind": null,
       "placement_basis_u": null,
       "placement_basis_v": null,

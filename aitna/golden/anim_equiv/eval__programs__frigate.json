@@ -347,7 +347,7 @@
   "loop_secs": 3.0,
   "n_phases": 17,
   "rest_pose": {
-    "manipulator_arm__el": [
+    "manipulator_arm::el": [
       1.0,
       0.0,
       0.0,
@@ -365,7 +365,7 @@
       0.0,
       1.0
     ],
-    "manipulator_arm__sh": [
+    "manipulator_arm::sh": [
       1.0,
       0.0,
       0.0,
@@ -383,7 +383,7 @@
       0.0,
       1.0
     ],
-    "manipulator_arm__wr": [
+    "manipulator_arm::wr": [
       1.0,
       0.0,
       0.0,

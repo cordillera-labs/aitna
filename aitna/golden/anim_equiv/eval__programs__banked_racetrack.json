@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "lights__0__lens_extend": [
+    "lights::0__lens_extend": [
       [
         1.0,
         0.0,
@@ -343,7 +343,7 @@
         1.0
       ]
     ],
-    "lights__10__lens_extend": [
+    "lights::10__lens_extend": [
       [
         1.0,
         0.0,
@@ -651,7 +651,7 @@
         1.0
       ]
     ],
-    "lights__11__lens_extend": [
+    "lights::11__lens_extend": [
       [
         1.0,
         0.0,
@@ -959,7 +959,7 @@
         1.0
       ]
     ],
-    "lights__1__lens_extend": [
+    "lights::1__lens_extend": [
       [
         1.0,
         0.0,
@@ -1267,7 +1267,7 @@
         1.0
       ]
     ],
-    "lights__2__lens_extend": [
+    "lights::2__lens_extend": [
       [
         1.0,
         0.0,
@@ -1575,7 +1575,7 @@
         1.0
       ]
     ],
-    "lights__3__lens_extend": [
+    "lights::3__lens_extend": [
       [
         1.0,
         0.0,
@@ -1883,7 +1883,7 @@
         1.0
       ]
     ],
-    "lights__4__lens_extend": [
+    "lights::4__lens_extend": [
       [
         1.0,
         0.0,
@@ -2191,7 +2191,7 @@
         1.0
       ]
     ],
-    "lights__5__lens_extend": [
+    "lights::5__lens_extend": [
       [
         1.0,
         0.0,
@@ -2499,7 +2499,7 @@
         1.0
       ]
     ],
-    "lights__6__lens_extend": [
+    "lights::6__lens_extend": [
       [
         1.0,
         0.0,
@@ -2807,7 +2807,7 @@
         1.0
       ]
     ],
-    "lights__7__lens_extend": [
+    "lights::7__lens_extend": [
       [
         1.0,
         0.0,
@@ -3115,7 +3115,7 @@
         1.0
       ]
     ],
-    "lights__8__lens_extend": [
+    "lights::8__lens_extend": [
       [
         1.0,
         0.0,
@@ -3423,7 +3423,7 @@
         1.0
       ]
     ],
-    "lights__9__lens_extend": [
+    "lights::9__lens_extend": [
       [
         1.0,
         0.0,
@@ -3735,7 +3735,7 @@
   "loop_secs": 1.8,
   "n_phases": 17,
   "rest_pose": {
-    "lights__0__lens_extend": [
+    "lights::0__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3753,7 +3753,7 @@
       0.0,
       1.0
     ],
-    "lights__10__lens_extend": [
+    "lights::10__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3771,7 +3771,7 @@
       0.0,
       1.0
     ],
-    "lights__11__lens_extend": [
+    "lights::11__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3789,7 +3789,7 @@
       0.0,
       1.0
     ],
-    "lights__1__lens_extend": [
+    "lights::1__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3807,7 +3807,7 @@
       0.0,
       1.0
     ],
-    "lights__2__lens_extend": [
+    "lights::2__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3825,7 +3825,7 @@
       0.0,
       1.0
     ],
-    "lights__3__lens_extend": [
+    "lights::3__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3843,7 +3843,7 @@
       0.0,
       1.0
     ],
-    "lights__4__lens_extend": [
+    "lights::4__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3861,7 +3861,7 @@
       0.0,
       1.0
     ],
-    "lights__5__lens_extend": [
+    "lights::5__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3879,7 +3879,7 @@
       0.0,
       1.0
     ],
-    "lights__6__lens_extend": [
+    "lights::6__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3897,7 +3897,7 @@
       0.0,
       1.0
     ],
-    "lights__7__lens_extend": [
+    "lights::7__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3915,7 +3915,7 @@
       0.0,
       1.0
     ],
-    "lights__8__lens_extend": [
+    "lights::8__lens_extend": [
       1.0,
       0.0,
       0.0,
@@ -3933,7 +3933,7 @@
       0.0,
       1.0
     ],
-    "lights__9__lens_extend": [
+    "lights::9__lens_extend": [
       1.0,
       0.0,
       0.0,

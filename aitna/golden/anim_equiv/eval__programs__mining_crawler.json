@@ -101,10 +101,10 @@
       "loop_secs": 4.0,
       "member_joints": [
         "boring",
-        "rig_l__deploy",
-        "rig_l__pad_ride",
-        "rig_r__deploy",
-        "rig_r__pad_ride"
+        "rig_l::deploy",
+        "rig_l::pad_ride",
+        "rig_r::deploy",
+        "rig_r::pad_ride"
       ],
       "members": [
         "bore",
@@ -112,7 +112,7 @@
       ],
       "name": "a",
       "rest_hold": {
-        "bogies__0__spin_f": [
+        "bogies::0__spin_f": [
           1.0,
           0.0,
           0.0,
@@ -130,7 +130,7 @@
           0.0,
           1.0
         ],
-        "bogies__0__spin_m": [
+        "bogies::0__spin_m": [
           1.0,
           0.0,
           0.0,
@@ -148,7 +148,7 @@
           0.0,
           1.0
         ],
-        "bogies__0__spin_r": [
+        "bogies::0__spin_r": [
           1.0,
           0.0,
           0.0,
@@ -166,7 +166,7 @@
           0.0,
           1.0
         ],
-        "bogies__1__spin_f": [
+        "bogies::1__spin_f": [
           1.0,
           0.0,
           0.0,
@@ -184,7 +184,7 @@
           0.0,
           1.0
         ],
-        "bogies__1__spin_m": [
+        "bogies::1__spin_m": [
           1.0,
           0.0,
           0.0,
@@ -202,7 +202,7 @@
           0.0,
           1.0
         ],
-        "bogies__1__spin_r": [
+        "bogies::1__spin_r": [
           1.0,
           0.0,
           0.0,
@@ -220,7 +220,7 @@
           0.0,
           1.0
         ],
-        "digger_arm__crook": [
+        "digger_arm::crook": [
           1.0,
           0.0,
           0.0,
@@ -238,7 +238,7 @@
           0.0,
           1.0
         ],
-        "digger_arm__raise": [
+        "digger_arm::raise": [
           1.0,
           0.0,
           0.0,
@@ -256,7 +256,7 @@
           0.0,
           1.0
         ],
-        "digger_arm__scoop": [
+        "digger_arm::scoop": [
           1.0,
           0.0,
           0.0,
@@ -279,15 +279,15 @@
     {
       "loop_secs": 8.0,
       "member_joints": [
-        "bogies__0__spin_f",
-        "bogies__0__spin_m",
-        "bogies__0__spin_r",
-        "bogies__1__spin_f",
-        "bogies__1__spin_m",
-        "bogies__1__spin_r",
-        "digger_arm__crook",
-        "digger_arm__raise",
-        "digger_arm__scoop"
+        "bogies::0__spin_f",
+        "bogies::0__spin_m",
+        "bogies::0__spin_r",
+        "bogies::1__spin_f",
+        "bogies::1__spin_m",
+        "bogies::1__spin_r",
+        "digger_arm::crook",
+        "digger_arm::raise",
+        "digger_arm::scoop"
       ],
       "members": [
         "dig",
@@ -313,7 +313,7 @@
           0.0,
           1.0
         ],
-        "rig_l__deploy": [
+        "rig_l::deploy": [
           1.0,
           0.0,
           0.0,
@@ -331,7 +331,7 @@
           0.0,
           1.0
         ],
-        "rig_l__pad_ride": [
+        "rig_l::pad_ride": [
           1.0,
           0.0,
           0.0,
@@ -349,7 +349,7 @@
           0.0,
           1.0
         ],
-        "rig_r__deploy": [
+        "rig_r::deploy": [
           1.0,
           0.0,
           0.0,
@@ -367,7 +367,7 @@
           0.0,
           1.0
         ],
-        "rig_r__pad_ride": [
+        "rig_r::pad_ride": [
           1.0,
           0.0,
           0.0,
@@ -389,7 +389,7 @@
     }
   ],
   "joint_curves": {
-    "bogies__0__spin_f": [
+    "bogies::0__spin_f": [
       [
         1.0,
         0.0,
@@ -697,7 +697,7 @@
         1.0
       ]
     ],
-    "bogies__0__spin_m": [
+    "bogies::0__spin_m": [
       [
         1.0,
         0.0,
@@ -1005,7 +1005,7 @@
         1.0
       ]
     ],
-    "bogies__0__spin_r": [
+    "bogies::0__spin_r": [
       [
         1.0,
         0.0,
@@ -1313,7 +1313,7 @@
         1.0
       ]
     ],
-    "bogies__1__spin_f": [
+    "bogies::1__spin_f": [
       [
         1.0,
         0.0,
@@ -1621,7 +1621,7 @@
         1.0
       ]
     ],
-    "bogies__1__spin_m": [
+    "bogies::1__spin_m": [
       [
         1.0,
         0.0,
@@ -1929,7 +1929,7 @@
         1.0
       ]
     ],
-    "bogies__1__spin_r": [
+    "bogies::1__spin_r": [
       [
         1.0,
         0.0,
@@ -2545,7 +2545,7 @@
         1.0
       ]
     ],
-    "digger_arm__crook": [
+    "digger_arm::crook": [
       [
         1.0,
         0.0,
@@ -2853,7 +2853,7 @@
         1.0
       ]
     ],
-    "digger_arm__raise": [
+    "digger_arm::raise": [
       [
         1.0,
         0.0,
@@ -3161,7 +3161,7 @@
         1.0
       ]
     ],
-    "digger_arm__scoop": [
+    "digger_arm::scoop": [
       [
         1.0,
         0.0,
@@ -3469,7 +3469,7 @@
         1.0
       ]
     ],
-    "rig_l__deploy": [
+    "rig_l::deploy": [
       [
         1.0,
         0.0,
@@ -3777,7 +3777,7 @@
         1.0
       ]
     ],
-    "rig_l__pad_ride": [
+    "rig_l::pad_ride": [
       [
         1.0,
         0.0,
@@ -4085,7 +4085,7 @@
         1.0
       ]
     ],
-    "rig_r__deploy": [
+    "rig_r::deploy": [
       [
         1.0,
         0.0,
@@ -4393,7 +4393,7 @@
         1.0
       ]
     ],
-    "rig_r__pad_ride": [
+    "rig_r::pad_ride": [
       [
         1.0,
         0.0,
@@ -4705,7 +4705,7 @@
   "loop_secs": 8.0,
   "n_phases": 17,
   "rest_pose": {
-    "bogies__0__spin_f": [
+    "bogies::0__spin_f": [
       1.0,
       0.0,
       0.0,
@@ -4723,7 +4723,7 @@
       0.0,
       1.0
     ],
-    "bogies__0__spin_m": [
+    "bogies::0__spin_m": [
       1.0,
       0.0,
       0.0,
@@ -4741,7 +4741,7 @@
       0.0,
       1.0
     ],
-    "bogies__0__spin_r": [
+    "bogies::0__spin_r": [
       1.0,
       0.0,
       0.0,
@@ -4759,7 +4759,7 @@
       0.0,
       1.0
     ],
-    "bogies__1__spin_f": [
+    "bogies::1__spin_f": [
       1.0,
       0.0,
       0.0,
@@ -4777,7 +4777,7 @@
       0.0,
       1.0
     ],
-    "bogies__1__spin_m": [
+    "bogies::1__spin_m": [
       1.0,
       0.0,
       0.0,
@@ -4795,7 +4795,7 @@
       0.0,
       1.0
     ],
-    "bogies__1__spin_r": [
+    "bogies::1__spin_r": [
       1.0,
       0.0,
       0.0,
@@ -4831,7 +4831,7 @@
       0.0,
       1.0
     ],
-    "digger_arm__crook": [
+    "digger_arm::crook": [
       1.0,
       0.0,
       0.0,
@@ -4849,7 +4849,7 @@
       0.0,
       1.0
     ],
-    "digger_arm__raise": [
+    "digger_arm::raise": [
       1.0,
       0.0,
       0.0,
@@ -4867,7 +4867,7 @@
       0.0,
       1.0
     ],
-    "digger_arm__scoop": [
+    "digger_arm::scoop": [
       1.0,
       0.0,
       0.0,
@@ -4885,7 +4885,7 @@
       0.0,
       1.0
     ],
-    "rig_l__deploy": [
+    "rig_l::deploy": [
       1.0,
       0.0,
       0.0,
@@ -4903,7 +4903,7 @@
       0.0,
       1.0
     ],
-    "rig_l__pad_ride": [
+    "rig_l::pad_ride": [
       1.0,
       0.0,
       0.0,
@@ -4921,7 +4921,7 @@
       0.0,
       1.0
     ],
-    "rig_r__deploy": [
+    "rig_r::deploy": [
       1.0,
       0.0,
       0.0,
@@ -4939,7 +4939,7 @@
       0.0,
       1.0
     ],
-    "rig_r__pad_ride": [
+    "rig_r::pad_ride": [
       1.0,
       0.0,
       0.0,

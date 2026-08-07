@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "tower_a__beacon_top__blink_slide": [
+    "tower_a::beacon_top::blink_slide": [
       [
         1.0,
         0.0,
@@ -343,7 +343,7 @@
         1.0
       ]
     ],
-    "tower_b__beacon_top__blink_slide": [
+    "tower_b::beacon_top::blink_slide": [
       [
         1.0,
         0.0,
@@ -655,7 +655,7 @@
   "loop_secs": 1.4,
   "n_phases": 17,
   "rest_pose": {
-    "tower_a__beacon_top__blink_slide": [
+    "tower_a::beacon_top::blink_slide": [
       1.0,
       0.0,
       0.0,
@@ -673,7 +673,7 @@
       0.0,
       1.0
     ],
-    "tower_b__beacon_top__blink_slide": [
+    "tower_b::beacon_top::blink_slide": [
       1.0,
       0.0,
       0.0,

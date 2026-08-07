@@ -1037,7 +1037,7 @@ fn anim_file_envelope(path: &Path, rel: &str) -> Option<serde_json::Value> {
         aitna_core::anim::bake(name, body, &src, Some(rel), &prog, Some(base_dir), &resolver)
     }));
     let bake = match baked {
-        Ok(Ok(b)) => b.into_export_names(),
+        Ok(Ok(b)) => b,
         Ok(Err(msg)) => return fail(msg),
         Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
     };

@@ -152,24 +152,36 @@ def test_projection_purity():
         _check(f"purity part geo {shape}",
                [ir.geo_to_json(p.geo) for p in a.parts]
                == [ir.geo_to_json(g) for _, g in flat.assembly_parts])
+        # p.owner is "the deepest joint that moves this part" — joint-space,
+        # so it keeps `::` (A8/R7); only the part-side id flattens.
         _check(f"purity owner {shape}",
-               {ir.flat_name(p.id): ir.flat_name(p.owner)
+               {ir.flat_name(p.id): p.owner
                 for p in a.parts if p.owner}
                == dict(flat.assembly_part_owner))
 
         def jrow(j):    # the fields projection may rename
             return (j["name"], j["kind"], j.get("part"), j.get("parent"),
                     j.get("dof") or None)
+        # A8/R7: a joint's own identity (id/parent/dof) is joint-space and
+        # keeps the canonical `::` spelling — only `part` (a PART reference)
+        # goes through `flat_name`.
         _check(f"purity joints {shape}",
-               [(ir.flat_name(j.id), j.kind, ir.flat_name(j.part),
-                 ir.flat_name(j.parent), ir.flat_name(j.dof))
+               [(j.id, j.kind, ir.flat_name(j.part), j.parent, j.dof)
                 for j in a.joints]
                == [jrow(j) for j in flat.assembly_joints])
 
+        # An edge's `child`/`parent` name a PART or a JOINT depending on
+        # `kind` (evaluator.py::_project_assembly_graph); `part`/`host_part`
+        # are always a part.
+        _joint_child_kinds = {"joint-parent", "instance-joint-parent", "instance-root-joint"}
+        _joint_parent_kinds = {"joint-parent", "instance-joint-parent", "part-owner"}
+
+        def erow(e):
+            child = e.child if e.kind in _joint_child_kinds else ir.flat_name(e.child)
+            parent = e.parent if e.kind in _joint_parent_kinds else ir.flat_name(e.parent)
+            return (e.kind, child, parent, ir.flat_name(e.part), ir.flat_name(e.host_part))
         _check(f"purity edges {shape}",
-               [(e.kind, ir.flat_name(e.child), ir.flat_name(e.parent),
-                 ir.flat_name(e.part), ir.flat_name(e.host_part))
-                for e in a.edges]
+               [erow(e) for e in a.edges]
                == [(e.kind, e.child, e.parent, e.part, e.host_part)
                    for e in flat.assembly_edges])
 

@@ -630,7 +630,7 @@ strutter = shape {
     # antiphase: at stride=pi/2 side 0 bends sin(pi/2)*0.4 = +0.4, side 1
     # bends sin(3pi/2)*0.4 = -0.4 — read off the value-level DOFs
     dv = E.dof_values(sd2, {"stride": 1.5707963}, program=nodes2)
-    b0 = dv.get("legs__0__swing"); b1 = dv.get("legs__1__swing")
+    b0 = dv.get("legs::0__swing"); b1 = dv.get("legs::1__swing")
     ok("mirror-with: per-side phase (antiphase bends)",
        b0 is not None and b1 is not None and abs(b0 + b1) < 1e-6 and abs(b0 - 0.4) < 1e-6,
        f"{b0} vs {b1}")
@@ -753,8 +753,8 @@ winged = shape {
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "winged")
     joints, owner = E.eval_rig(sd, {}, program=nodes)
     ok("mirror-oblique-rig: one hinge per side", len(joints) == 2, str(len(joints)))
-    j0 = next(j for j in joints if j["name"].startswith("wings__0__"))
-    j1 = next(j for j in joints if j["name"].startswith("wings__1__"))
+    j0 = next(j for j in joints if j["name"].startswith("wings::0__"))
+    j1 = next(j for j in joints if j["name"].startswith("wings::1__"))
     # side 0 untouched: pivot (0.2, 0, 0.02), axis +X (segment tip − origin)
     ok("mirror-oblique-rig: side-0 pivot unchanged",
        all(abs(a - b) < 1e-9 for a, b in zip(j0["pivot"], (0.2, 0, 0.02))),
@@ -983,18 +983,18 @@ tentacle = shape {
     joints, _ = E.eval_rig(sd, {}, program=nodes)
     jby = {j["name"]: j for j in joints}
     ok("chain: copy 0 rides the world (root parent None)",
-       jby["arm__0__flex"]["parent"] is None, str(jby["arm__0__flex"]["parent"]))
+       jby["arm::0__flex"]["parent"] is None, str(jby["arm::0__flex"]["parent"]))
     ok("chain: each copy's flex rides the previous copy's (cross-copy `on`-link)",
-       all(jby[f"arm__{i}__flex"]["parent"] == f"arm__{i-1}__flex"
+       all(jby[f"arm::{i}__flex"]["parent"] == f"arm::{i-1}__flex"
            for i in range(1, 4)),
-       str([jby[f"arm__{i}__flex"]["parent"] for i in range(4)]))
+       str([jby[f"arm::{i}__flex"]["parent"] for i in range(4)]))
     # genuine accumulating fold: pivots step by the measured segment length (0.5).
-    zs = [round(jby[f"arm__{i}__flex"]["pivot"][2], 3) for i in range(4)]
+    zs = [round(jby[f"arm::{i}__flex"]["pivot"][2], 3) for i in range(4)]
     ok("chain: pivots accumulate by the measured segment extent (0,.5,1,1.5)",
        zs == [0.0, 0.5, 1.0, 1.5], str(zs))
     drv = E.assembly_drivers(sd, {}, program=nodes)
     ok("chain: one `phase` drives all 4 segment DOFs",
-       sorted(drv.get("phase", [])) == [f"arm__{i}__flex" for i in range(4)], str(drv))
+       sorted(drv.get("phase", [])) == [f"arm::{i}__flex" for i in range(4)], str(drv))
     # the per-copy wave: each segment's coupled DOF differs by its index lag.
     d = E.dof_values(sd, {"phase": 0.5}, program=nodes)
     ok("chain: the index lag individuates each copy's DOF",
@@ -1118,9 +1118,9 @@ def test_moving_parent_assembly():
         _, joints, part_owner = E.eval_assembly(sd, {}, nodes, ".")
         jby = {j["name"]: j for j in joints}
         ok(f"moving parent [{shape}]: arm chain wired ride→sh→el→wr",
-           jby["arm3__sh"].get("parent") == "ride"
-           and jby["arm3__el"].get("parent") == "arm3__sh"
-           and jby["arm3__wr"].get("parent") == "arm3__el"
+           jby["arm3::sh"].get("parent") == "ride"
+           and jby["arm3::el"].get("parent") == "arm3::sh"
+           and jby["arm3::wr"].get("parent") == "arm3::el"
            and part_owner.get("arm3__base") == "ride",
            str({n: jby[n].get("parent") for n in jby}))
         for v in rides:
@@ -1135,7 +1135,7 @@ def test_moving_parent_assembly():
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "gantry_rider")
     _, joints, part_owner = E.eval_assembly(sd, {}, nodes, ".")
     s, a = 0.7, math.pi / 2
-    pw = rigmath.part_worlds(joints, part_owner, {"ride": s, "arm3__sh": a})
+    pw = rigmath.part_worlds(joints, part_owner, {"ride": s, "arm3::sh": a})
     want = (G.Mat4.translate((s, 0, 0)) @ G.Mat4.translate((0, 0, 1.14))
             @ G.Mat4.rot("x", a) @ G.Mat4.translate((0, 0, -1.14)))
     ok("moving parent [gantry_rider]: bent shoulder orbits the translated pivot",
@@ -1333,10 +1333,10 @@ def test_imported_rig():
        "dish__head" in names and "gun__guns" in names, str(names))
     drv = E.assembly_drivers(sd, {}, program=nodes, base_dir=bdir)
     ok("import: host `scan` drives BOTH imported rigs across files",
-       sorted(drv.get("scan", [])) == ["dish__azimuth", "gun__traverse"], str(drv))
+       sorted(drv.get("scan", [])) == ["dish::azimuth", "gun::traverse"], str(drv))
     d1 = E.dof_values(sd, {"scan": 1.0}, program=nodes, base_dir=bdir)
     ok("import: radar azimuth tracks +scan, turret traverse tracks -scan",
-       abs(d1["dish__azimuth"] - 1.0) < 1e-9 and abs(d1["gun__traverse"] + 1.0) < 1e-9,
+       abs(d1["dish::azimuth"] - 1.0) < 1e-9 and abs(d1["gun::traverse"] + 1.0) < 1e-9,
        str(d1))
 
 
@@ -3532,10 +3532,10 @@ turret = shape {
     js4, owner4 = E.eval_rig(sd4, {}, program=nodes4)
     p4 = {j["name"]: j["parent"] for j in js4}
     ok("carry: attached rigged module root rides host joint",
-       p4.get("yaw") is None and p4.get("hatch__open") == "yaw",
+       p4.get("yaw") is None and p4.get("hatch::open") == "yaw",
        str(p4))
     ok("carry: attached rigged module still owns its own leaf part",
-       owner4.get("hatch__flap") == "hatch__open",
+       owner4.get("hatch__flap") == "hatch::open",
        str(owner4))
 
 
@@ -3585,10 +3585,10 @@ turret = shape {
     js2, owner2 = E.eval_rig(sd2, {}, program=nodes2)
     p2 = {j["name"]: j["parent"] for j in js2}
     ok("carry-next: nested attached rigged module root rides grandparent joint",
-       p2.get("yaw") is None and p2.get("hatch__open") == "yaw",
+       p2.get("yaw") is None and p2.get("hatch::open") == "yaw",
        str(p2))
     ok("carry-next: nested attached rigged module leaf ownership is preserved",
-       owner2.get("hatch__flap") == "hatch__open",
+       owner2.get("hatch__flap") == "hatch::open",
        str(owner2))
 
     # Edge 3: imported rigged module attached to an attached host under a jointed
@@ -3616,10 +3616,10 @@ turret = shape {
     js3, owner3 = E.eval_rig(sd3, {"scan": 0.0}, program=nodes3, base_dir=bdir)
     p3 = {j["name"]: j["parent"] for j in js3}
     ok("carry-next: imported attached rigged module root rides grandparent joint",
-       p3.get("yaw") is None and p3.get("dish__azimuth") == "yaw",
+       p3.get("yaw") is None and p3.get("dish::azimuth") == "yaw",
        str(p3))
     ok("carry-next: imported attached rigged module keeps local ownership",
-       owner3.get("dish__dish") == "dish__elevate",
+       owner3.get("dish__dish") == "dish::elevate",
        str(owner3))
     g3 = E._full_assembly_graph(sd3, {"scan": 0.0}, program=nodes3, base_dir=bdir)
     inst3 = {i.name: i for i in g3.assembly_instances}
@@ -3661,13 +3661,13 @@ turret = shape {
     js3b, owner3b = E.eval_rig(sd3b, {}, program=nodes3b)
     p3b = {j["name"]: j["parent"] for j in js3b}
     ok("carry-next: attached rigged module root still rides host joint",
-       p3b.get("yaw") is None and p3b.get("hatch__open") == "yaw",
+       p3b.get("yaw") is None and p3b.get("hatch::open") == "yaw",
        str(p3b))
     ok("carry-next: attached rigged module static root parts inherit host joint owner",
        owner3b.get("hatch__frame") == "yaw",
        str(owner3b))
     ok("carry-next: attached rigged module articulated leaf keeps deeper local owner",
-       owner3b.get("hatch__flap") == "hatch__open",
+       owner3b.get("hatch__flap") == "hatch::open",
        str(owner3b))
     parts3b, joints3b_all, owner3b_all = E.eval_assembly(sd3b, {}, program=nodes3b)
     names3b = {p for p, _ in parts3b}
@@ -3676,16 +3676,16 @@ turret = shape {
        {"base", "hatch__frame", "hatch__flap"} <= names3b,
        str(sorted(names3b)))
     ok("carry-next: eval_assembly returns harvested module ownership through the unified graph",
-       p3b_all.get("hatch__open") == "yaw"
+       p3b_all.get("hatch::open") == "yaw"
        and owner3b_all.get("hatch__frame") == "yaw"
-       and owner3b_all.get("hatch__flap") == "hatch__open",
+       and owner3b_all.get("hatch__flap") == "hatch::open",
        str((p3b_all, owner3b_all)))
     g3b = E._full_assembly_graph(sd3b, {}, program=nodes3b)
     edges3b = {(e.kind, e.child, e.parent) for e in g3b.assembly_edges}
     ok("carry-next: assembly graph records explicit attach and projected joint-parent edges",
        ("attach", "hatch", "base") in edges3b
        and ("joint-parent", "yaw", None) in edges3b
-       and ("joint-parent", "hatch__open", "yaw") in edges3b,
+       and ("joint-parent", "hatch::open", "yaw") in edges3b,
        str(sorted(edges3b)))
     inst3b = {i.name: i for i in g3b.assembly_instances}
     ok("carry-next: assembly graph keeps rigged part as a first-class subassembly instance",
@@ -3702,7 +3702,7 @@ turret = shape {
             [j["name"] for j in hatch_inst.rig.joints])))
     ok("carry-next: assembly graph records instance boundary edges before flattening",
        ("instance-parent", "hatch", "base") in edges3b
-       and ("instance-root-joint", "hatch__open", "hatch") in edges3b
+       and ("instance-root-joint", "hatch::open", "hatch") in edges3b
        and ("instance-part", "hatch__frame", "hatch") in edges3b
        and ("instance-part", "hatch__flap", "hatch") in edges3b,
        str(sorted(edges3b)))
@@ -3750,13 +3750,13 @@ turret = shape {
     js3c, owner3c = E.eval_rig(sd3c, {}, program=nodes3c)
     p3c = {j["name"]: j["parent"] for j in js3c}
     ok("carry-next: nested attached rigged module root rides grandparent joint",
-       p3c.get("yaw") is None and p3c.get("hatch__open") == "yaw",
+       p3c.get("yaw") is None and p3c.get("hatch::open") == "yaw",
        str(p3c))
     ok("carry-next: nested attached rigged module static frame inherits grandparent joint owner",
        owner3c.get("hatch__frame") == "yaw",
        str(owner3c))
     ok("carry-next: nested attached rigged module leaf keeps deeper local owner",
-       owner3c.get("hatch__flap") == "hatch__open",
+       owner3c.get("hatch__flap") == "hatch::open",
        str(owner3c))
 
     # Edge 3d: a LOCAL wrapper shape containing an IMPORTED rigged module should
@@ -3786,13 +3786,13 @@ turret = shape {
     js3d, owner3d = E.eval_rig(sd3d, {"scan": 0.0}, program=nodes3d, base_dir=bdir)
     p3d = {j["name"]: j["parent"] for j in js3d}
     ok("carry-next: local wrapper imported rig root rides host joint",
-       p3d.get("yaw") is None and p3d.get("pod__scanner__azimuth") == "yaw",
+       p3d.get("yaw") is None and p3d.get("pod::scanner::azimuth") == "yaw",
        str(p3d))
     ok("carry-next: local wrapper static shell inherits host joint owner",
        owner3d.get("pod__shell") == "yaw",
        str(owner3d))
     ok("carry-next: local wrapper imported articulated leaf keeps local owner",
-       owner3d.get("pod__scanner__dish") == "pod__scanner__elevate",
+       owner3d.get("pod__scanner__dish") == "pod::scanner::elevate",
        str(owner3d))
 
     # Edge 3e: if that local wrapper ALSO has its own local joint, the imported
@@ -3825,16 +3825,16 @@ turret = shape {
     js3e, owner3e = E.eval_rig(sd3e, {"scan": 0.0}, program=nodes3e, base_dir=bdir)
     p3e = {j["name"]: j["parent"] for j in js3e}
     ok("carry-next: local wrapper joint root rides outer host joint",
-       p3e.get("yaw") is None and p3e.get("pod__swivel") == "yaw",
+       p3e.get("yaw") is None and p3e.get("pod::swivel") == "yaw",
        str(p3e))
     ok("carry-next: imported rig stays nested under wrapper local joint",
-       p3e.get("pod__scanner__azimuth") == "pod__swivel",
+       p3e.get("pod::scanner::azimuth") == "pod::swivel",
        str(p3e))
     ok("carry-next: wrapper local shell stays owned by wrapper joint",
-       owner3e.get("pod__shell") == "pod__swivel",
+       owner3e.get("pod__shell") == "pod::swivel",
        str(owner3e))
     ok("carry-next: imported leaf still keeps deepest imported owner",
-       owner3e.get("pod__scanner__dish") == "pod__scanner__elevate",
+       owner3e.get("pod__scanner__dish") == "pod::scanner::elevate",
        str(owner3e))
 
     # Edge 4: attach ancestry cycles should fail explicitly, not recurse forever or
@@ -4020,13 +4020,13 @@ carrier = shape {
     js7, owner7 = E.eval_rig(sd7, {}, program=nodes7)
     p7 = {j["name"]: j["parent"] for j in js7}
     ok("carry-remain: same-file nested instance root rides the outer host joint",
-       p7.get("yaw") is None and p7.get("payload__module__open") == "yaw",
+       p7.get("yaw") is None and p7.get("payload::module::open") == "yaw",
        str(p7))
     ok("carry-remain: same-file nested instance static frame inherits the outer host joint owner",
        owner7.get("payload__frame") == "yaw",
        str(owner7))
     ok("carry-remain: same-file nested instance articulated leaf keeps deepest local owner",
-       owner7.get("payload__module__flap") == "payload__module__open",
+       owner7.get("payload__module__flap") == "payload::module::open",
        str(owner7))
 
     # 6) Carry should remain correct under repeated instancing/combinators of a
@@ -4056,14 +4056,14 @@ carrier = shape {
     p8 = {j["name"]: j["parent"] for j in js8}
     ok("carry-remain: every instanced helper root rides the host joint when the bank is attached",
        p8.get("yaw") is None
-       and p8.get("bank__0__open") == "yaw"
-       and p8.get("bank__1__open") == "yaw",
+       and p8.get("bank::0__open") == "yaw"
+       and p8.get("bank::1__open") == "yaw",
        str(p8))
     ok("carry-remain: each instanced helper copy preserves its own ownership under the host carry",
-       owner8.get("bank__0__shell") == "bank__0__open"
-       and owner8.get("bank__0__flap") == "bank__0__open"
-       and owner8.get("bank__1__shell") == "bank__1__open"
-       and owner8.get("bank__1__flap") == "bank__1__open",
+       owner8.get("bank__0__shell") == "bank::0__open"
+       and owner8.get("bank__0__flap") == "bank::0__open"
+       and owner8.get("bank__1__shell") == "bank::1__open"
+       and owner8.get("bank__1__flap") == "bank::1__open",
        str(owner8))
 
     # 7) Evaluator-side imported malformed attach structures should fail cleanly
@@ -4195,14 +4195,14 @@ tower = shape {
     p2 = {j["name"]: j.get("parent") for j in js2}
     ok("carry-batch: shape-ref and shape-call helper roots both ride the host joint",
        p2.get("yaw") is None
-       and p2.get("pod_ref__open") == "yaw"
-       and p2.get("pod_call__open") == "yaw",
+       and p2.get("pod_ref::open") == "yaw"
+       and p2.get("pod_call::open") == "yaw",
        str(p2))
     ok("carry-batch: shape-ref and shape-call helper ownership stays isolated per instance",
        owner2.get("pod_ref__shell") == "yaw"
-       and owner2.get("pod_ref__flap") == "pod_ref__open"
+       and owner2.get("pod_ref__flap") == "pod_ref::open"
        and owner2.get("pod_call__shell") == "yaw"
-       and owner2.get("pod_call__flap") == "pod_call__open",
+       and owner2.get("pod_call__flap") == "pod_call::open",
        str(owner2))
 
     # 3) Two attached imported rigged instances on the same host should not bleed
@@ -4235,14 +4235,14 @@ carrier = shape {
         p3 = {j["name"]: j.get("parent") for j in js3}
         ok("carry-batch: repeated imported instances each keep their own root joint under the host joint",
            p3.get("yaw") is None
-           and p3.get("left__open") == "yaw"
-           and p3.get("right__open") == "yaw",
+           and p3.get("left::open") == "yaw"
+           and p3.get("right::open") == "yaw",
            str(p3))
         ok("carry-batch: repeated imported instances keep isolated ownership",
            owner3.get("left__frame") == "yaw"
-           and owner3.get("left__flap") == "left__open"
+           and owner3.get("left__flap") == "left::open"
            and owner3.get("right__frame") == "yaw"
-           and owner3.get("right__flap") == "right__open",
+           and owner3.get("right__flap") == "right::open",
            str(owner3))
 
     # 4) Graph-level dead-edge filtering should hold for repeated attach and
@@ -4294,14 +4294,14 @@ carrier = shape {
         p5 = {j["name"]: j.get("parent") for j in js5}
         ok("carry-batch: imported combinator copies each ride the host joint",
            p5.get("yaw") is None
-           and p5.get("bank__0__open") == "yaw"
-           and p5.get("bank__1__open") == "yaw",
+           and p5.get("bank::0__open") == "yaw"
+           and p5.get("bank::1__open") == "yaw",
            str(p5))
         ok("carry-batch: imported combinator copies keep per-copy ownership",
            owner5.get("bank__0__shell") == "yaw"
-           and owner5.get("bank__0__flap") == "bank__0__open"
+           and owner5.get("bank__0__flap") == "bank::0__open"
            and owner5.get("bank__1__shell") == "yaw"
-           and owner5.get("bank__1__flap") == "bank__1__open",
+           and owner5.get("bank__1__flap") == "bank::1__open",
            str(owner5))
 
     # 6) Builtin frame constructors that simply rebuild a host-derived frame
@@ -4388,13 +4388,13 @@ carrier = shape {
     jmap = {j["name"]: j for j in joints}
     ok("wrapper-rig: local fn wrapper still harvests the rigged subshape",
        {"payload__flap"} <= {p for p, _ in parts}
-       and "payload__open" in jmap
-       and owner.get("payload__flap") == "payload__open",
+       and "payload::open" in jmap
+       and owner.get("payload__flap") == "payload::open",
        str(([p for p, _ in parts], jmap, owner)))
     ok("wrapper-rig: local fn wrapper preserves outer driver remapping",
-       jmap["payload__open"].get("drivers") == {"drive"}
-       and E.assembly_drivers(sd, {"drive": 0.3}, program=nodes).get("drive") == ["payload__open"],
-       str((jmap["payload__open"].get("drivers"),
+       jmap["payload::open"].get("drivers") == {"drive"}
+       and E.assembly_drivers(sd, {"drive": 0.3}, program=nodes).get("drive") == ["payload::open"],
+       str((jmap["payload::open"].get("drivers"),
             E.assembly_drivers(sd, {"drive": 0.3}, program=nodes))))
 
     # Imported fn wrappers should preserve the same rig + driver semantics.
@@ -4422,13 +4422,13 @@ carrier = shape {
         jmap2 = {j["name"]: j for j in joints2}
         ok("wrapper-rig: imported fn wrapper still harvests the rigged subshape",
            {"payload__flap"} <= {p for p, _ in parts2}
-           and "payload__open" in jmap2
-           and owner2.get("payload__flap") == "payload__open",
+           and "payload::open" in jmap2
+           and owner2.get("payload__flap") == "payload::open",
            str(([p for p, _ in parts2], jmap2, owner2)))
         ok("wrapper-rig: imported fn wrapper preserves outer driver remapping",
-           jmap2["payload__open"].get("drivers") == {"drive"}
-           and E.assembly_drivers(sd2, {"drive": 0.3}, program=nodes2, base_dir=td).get("drive") == ["payload__open"],
-           str((jmap2["payload__open"].get("drivers"),
+           jmap2["payload::open"].get("drivers") == {"drive"}
+           and E.assembly_drivers(sd2, {"drive": 0.3}, program=nodes2, base_dir=td).get("drive") == ["payload::open"],
+           str((jmap2["payload::open"].get("drivers"),
                 E.assembly_drivers(sd2, {"drive": 0.3}, program=nodes2, base_dir=td))))
 
 
@@ -4993,7 +4993,7 @@ carrier = shape {
     nodes = parse(src)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "carrier")
     ok("edge: parent animated param reaches an attached module's coupled DOF",
-       E.assembly_drivers(sd, {"drive": 0.0}, program=nodes).get("drive") == ["module__flex"],
+       E.assembly_drivers(sd, {"drive": 0.0}, program=nodes).get("drive") == ["module::flex"],
        str(E.assembly_drivers(sd, {"drive": 0.0}, program=nodes)))
 
 
@@ -5447,15 +5447,15 @@ def test_uniform_scale_slide_rescale():
         return {x["name"]: x for x in j}
     u, s = jm("unscaled"), jm("scaled")
     ok("scale: slide travel rescales ×2",
-       abs(s["p__s"]["dof_value"] - 2 * u["p__s"]["dof_value"]) < 1e-9,
-       f'{u["p__s"]["dof_value"]} -> {s["p__s"]["dof_value"]}')
+       abs(s["p::s"]["dof_value"] - 2 * u["p::s"]["dof_value"]) < 1e-9,
+       f'{u["p::s"]["dof_value"]} -> {s["p::s"]["dof_value"]}')
     ok("scale: slide domain rescales ×2",
-       _close(s["p__s"]["domain"], (0.0, 0.8)), str(s["p__s"]["domain"]))
+       _close(s["p::s"]["domain"], (0.0, 0.8)), str(s["p::s"]["domain"]))
     ok("scale: hinge angle is scale-invariant",
-       abs(s["p__h"]["dof_value"] - u["p__h"]["dof_value"]) < 1e-9,
-       f'{u["p__h"]["dof_value"]} -> {s["p__h"]["dof_value"]}')
+       abs(s["p::h"]["dof_value"] - u["p::h"]["dof_value"]) < 1e-9,
+       f'{u["p::h"]["dof_value"]} -> {s["p::h"]["dof_value"]}')
     ok("scale: pivots still move with the geometry (slide z 0.5→1.0)",
-       _close(s["p__s"]["pivot"], (0, 0, 1.0)), str(s["p__s"]["pivot"]))
+       _close(s["p::s"]["pivot"], (0, 0, 1.0)), str(s["p::s"]["pivot"]))
 
 
 def test_manifest():
@@ -5486,7 +5486,7 @@ crawler = shape {
     ok("manifest: JSON-serializable", json.dumps(m) is not None)
     jn = [j["name"] for j in m["joints"]]
     ok("manifest: per-copy expanded joint names",
-       "legs__0__h" in jn and "legs__3__h" in jn, str(jn))
+       "legs::0__h" in jn and "legs::3__h" in jn, str(jn))
     ok("manifest: driver fan-out maps a param to all its joints",
        len(m["drivers"].get("drive", [])) == 4, str(m["drivers"]))
     hub = next(j for j in m["joints"] if j["name"] == "hub")

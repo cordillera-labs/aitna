@@ -244,13 +244,13 @@ def channel_tracks(source: str, rel_path: str, shape=None, samples=24, overlays=
                 vals = [lo + (hi - lo) * i / (samples - 1) for i in range(samples)]
                 joints: dict = {}
                 for v in vals:
-                    # dof_values speaks the FLAT projection (evaluator assembly
-                    # names); the IR speaks canonical `::` ids — bridge explicitly.
+                    # dof_values and the IR both speak the canonical `::` joint
+                    # id (A8/R7 unification) — no bridge needed.
                     dv = E.dof_values(sd, {ch.name: v}, program=nodes,
                                       base_dir=base_dir)
                     for jn in asset.drivers[ch.name]:
                         joints.setdefault(jn, []).append(
-                            round(dv.get(ir.flat_name(jn), 0.0), 9))
+                            round(dv.get(jn, 0.0), 9))
                 out["channels"][ch.name] = {"domain": [lo, hi], "values": vals,
                                             "joints": joints}
             TRACK_CACHE[(rel_path, sd.name)] = {"key": key, "tracks": out}

@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "arms__0__tilt_hinge": [
+    "arms::0__tilt_hinge": [
       [
         0.980066578,
         0.0,
@@ -343,7 +343,7 @@
         1.0
       ]
     ],
-    "arms__1__tilt_hinge": [
+    "arms::1__tilt_hinge": [
       [
         0.980066578,
         0.0,
@@ -655,7 +655,7 @@
   "loop_secs": 3.2,
   "n_phases": 17,
   "rest_pose": {
-    "arms__0__tilt_hinge": [
+    "arms::0__tilt_hinge": [
       0.988771078,
       0.0,
       0.149438132,
@@ -673,7 +673,7 @@
       0.0,
       1.0
     ],
-    "arms__1__tilt_hinge": [
+    "arms::1__tilt_hinge": [
       0.988771078,
       0.0,
       -0.149438132,

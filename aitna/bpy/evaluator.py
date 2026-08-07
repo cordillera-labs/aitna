@@ -4144,7 +4144,23 @@ class _AssemblyGraph:
 
 
 def _export_graph_name(name: Optional[str]) -> Optional[str]:
+    """PART-side export spelling: flatten a graph-local instance-boundary name
+    (`legs::0__thigh`) to the mesh/object name Blender and the manifest use
+    (`legs__0__thigh`). Parts and their relations (owner, attach_parent,
+    edges, finishes) use this — it is unrelated to a JOINT's own identity,
+    which stays `::` (see `_export_joint_name` below; A8/R7)."""
     return name.replace("::", "__") if isinstance(name, str) else name
+
+
+def _export_joint_name(name: Optional[str]) -> Optional[str]:
+    """JOINT-side export spelling: the identity (`name`), its articulated
+    `parent` (another joint), and its `dof` channel are all joint-space
+    names, so they keep the graph-local `::` spelling — unflattened, and
+    identical to the canonical IR id (`aitna/ir.py`'s `ID_SEP`). Ratified
+    R7 (A8, DECISIONS.md): `::` is unambiguous, `__` collides with a part
+    literally named `0__knee`. A joint's `part` field is a PART reference,
+    not a joint identity, so it goes through `_export_graph_name` instead."""
+    return name
 
 
 def _attach_ancestors(attach_parent: Dict[str, Optional[str]], part: Optional[str]) -> set:
@@ -5511,15 +5527,18 @@ def _project_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
     graph.assembly_joints = [
         {
             **dict(j),
-            "name": _export_graph_name(j["name"]),
+            "name": _export_joint_name(j["name"]),
             "part": _export_graph_name(j.get("part")),
-            "parent": _export_graph_name(j.get("parent")),
-            **({"dof": _export_graph_name(j.get("dof"))} if j.get("dof") else {}),
+            "parent": _export_joint_name(j.get("parent")),
+            **({"dof": _export_joint_name(j.get("dof"))} if j.get("dof") else {}),
         }
         for j in graph.assembly_joints
     ]
+    # assembly_part_owner maps a PART to "the deepest joint that moves it"
+    # (evaluator.py::eval_rig docstring) — the key is a part, the value a
+    # joint, so each side goes through its own export spelling.
     graph.assembly_part_owner = {
-        _export_graph_name(p): _export_graph_name(o)
+        _export_graph_name(p): _export_joint_name(o)
         for p, o in graph.assembly_part_owner.items()
     }
     # attach_parent is keyed by the SAME names as assembly_parts, so it flattens with
@@ -5529,11 +5548,21 @@ def _project_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
         for p, h in graph.attach_parent.items()
     }
     graph.assembly_finishes = [_ns_finish(f, _export_graph_name) for f in graph.assembly_finishes]
+    # An edge's `child`/`parent` name a PART or a JOINT depending on `kind` —
+    # `part`/`host_part` are always a part. `joint-parent` and
+    # `instance-joint-parent` relate two joints (child+parent both joint-space).
+    # `instance-root-joint`'s child is a joint riding the instance directly, so
+    # its `parent` is the instance's PART name. `part-owner`'s parent is the
+    # owning joint. Every other kind relates parts only.
+    _JOINT_CHILD_KINDS = {"joint-parent", "instance-joint-parent", "instance-root-joint"}
+    _JOINT_PARENT_KINDS = {"joint-parent", "instance-joint-parent", "part-owner"}
     graph.assembly_edges = [
         _AssemblyEdge(
             kind=e.kind,
-            child=_export_graph_name(e.child),
-            parent=_export_graph_name(e.parent),
+            child=(_export_joint_name if e.kind in _JOINT_CHILD_KINDS
+                   else _export_graph_name)(e.child),
+            parent=(_export_joint_name if e.kind in _JOINT_PARENT_KINDS
+                    else _export_graph_name)(e.parent),
             part=_export_graph_name(e.part),
             host_part=_export_graph_name(e.host_part),
         )
@@ -6618,7 +6647,7 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
     """A serializable rig manifest for a consuming engine (§4.10) — pure JSON-ready
     data, the value-level rig's payoff.  Carries:
       - the per-copy EXPANDED joint tree (instanced/imported names included, e.g.
-        `legs__0__hip`), each joint's kind, DOF domain, cyclic bit, pivot, axis,
+        `legs::0__hip`), each joint's kind, DOF domain, cyclic bit, pivot, axis,
         parent, owned part, and rest magnitude;
       - the build/animation params (kind, domain, default) and `animate` channels
         (mode, domain, period, ease label);

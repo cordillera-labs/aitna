@@ -5046,13 +5046,13 @@ carrier = shape {
             js, owner = E.eval_rig(sd, {"scan": 0.0}, program=nodes, base_dir=d)
             p = {j["name"]: j["parent"] for j in js}
             want("cross-file wrapper imported rig root rides host joint",
-                 p.get("yaw") is None and p.get("payload__scanner__azimuth") == "yaw",
+                 p.get("yaw") is None and p.get("payload::scanner::azimuth") == "yaw",
                  str((p, owner)))
             want("cross-file wrapper static shell inherits host joint owner",
                  owner.get("payload__shell") == "yaw",
                  str(owner))
             want("cross-file wrapper imported leaf keeps deepest imported owner",
-                 owner.get("payload__scanner__dish") == "payload__scanner__elevate",
+                 owner.get("payload__scanner__dish") == "payload::scanner::elevate",
                  str(owner))
         except Exception as ex:                       # pragma: no cover
             want("cross-file wrapper carry evaluates", False, repr(ex))
@@ -5064,16 +5064,16 @@ carrier = shape {
             js, owner = E.eval_rig(sd, {"scan": 0.0}, program=nodes, base_dir=d)
             p = {j["name"]: j["parent"] for j in js}
             want("cross-file wrapper local joint rides outer host joint",
-                 p.get("yaw") is None and p.get("payload__swivel") == "yaw",
+                 p.get("yaw") is None and p.get("payload::swivel") == "yaw",
                  str((p, owner)))
             want("cross-file imported rig stays nested under wrapper local joint",
-                 p.get("payload__scanner__azimuth") == "payload__swivel",
+                 p.get("payload::scanner::azimuth") == "payload::swivel",
                  str((p, owner)))
             want("cross-file wrapper local shell stays owned by wrapper joint",
-                 owner.get("payload__shell") == "payload__swivel",
+                 owner.get("payload__shell") == "payload::swivel",
                  str(owner))
             want("cross-file imported leaf still keeps deepest imported owner",
-                 owner.get("payload__scanner__dish") == "payload__scanner__elevate",
+                 owner.get("payload__scanner__dish") == "payload::scanner::elevate",
                  str(owner))
         except Exception as ex:                       # pragma: no cover
             want("cross-file wrapper + joint carry evaluates", False, repr(ex))
@@ -5085,7 +5085,7 @@ carrier = shape {
             js, owner = E.eval_rig(sd, {"scan": 0.0}, program=nodes, base_dir=d)
             p = {j["name"]: j["parent"] for j in js}
             want("cross-file shape-ref imported rig root rides host joint",
-                 p.get("yaw") is None and p.get("payload__scanner__azimuth") == "yaw",
+                 p.get("yaw") is None and p.get("payload::scanner::azimuth") == "yaw",
                  str((p, owner)))
             want("cross-file shape-ref imported shell inherits host joint owner",
                  owner.get("payload__shell") == "yaw",
@@ -5100,20 +5100,20 @@ carrier = shape {
             js, owner = E.eval_rig(sd, {"scan": 0.0}, program=nodes, base_dir=d)
             p = {j["name"]: j["parent"] for j in js}
             want("cross-file multi-layer wrapper outer local joint rides host joint",
-                 p.get("yaw") is None and p.get("payload__module__swivel") == "yaw",
+                 p.get("yaw") is None and p.get("payload::module::swivel") == "yaw",
                  str((p, owner)))
             want("cross-file multi-layer imported rig stays nested under middle wrapper joint",
-                 p.get("payload__module__scanner__azimuth") == "payload__module__swivel",
+                 p.get("payload::module::scanner::azimuth") == "payload::module::swivel",
                  str((p, owner)))
             want("cross-file multi-layer middle wrapper frame inherits host joint owner",
                  owner.get("payload__frame") == "yaw",
                  str(owner))
             want("cross-file multi-layer middle wrapper shell stays owned by middle joint",
-                 owner.get("payload__module__shell") == "payload__module__swivel",
+                 owner.get("payload__module__shell") == "payload::module::swivel",
                  str(owner))
             want("cross-file multi-layer imported leaf keeps deepest imported owner",
                  owner.get("payload__module__scanner__dish")
-                 == "payload__module__scanner__elevate",
+                 == "payload::module::scanner::elevate",
                  str(owner))
         except Exception as ex:                       # pragma: no cover
             want("cross-file multi-layer wrapper carry evaluates", False, repr(ex))
@@ -5126,12 +5126,12 @@ carrier = shape {
             p = {j["name"]: j["parent"] for j in js}
             want("cross-file combinator imported copies each ride host joint",
                  p.get("yaw") is None
-                 and p.get("bank__0__swivel") == "yaw"
-                 and p.get("bank__1__swivel") == "yaw",
+                 and p.get("bank::0__swivel") == "yaw"
+                 and p.get("bank::1__swivel") == "yaw",
                  str((p, owner)))
             want("cross-file combinator imported copies keep per-copy imported nesting",
-                 p.get("bank__0__scanner__azimuth") == "bank__0__swivel"
-                 and p.get("bank__1__scanner__azimuth") == "bank__1__swivel",
+                 p.get("bank::0__scanner::azimuth") == "bank::0__swivel"
+                 and p.get("bank::1__scanner::azimuth") == "bank::1__swivel",
                  str((p, owner)))
         except Exception as ex:                       # pragma: no cover
             want("cross-file combinator imported carry evaluates", False, repr(ex))
@@ -5144,14 +5144,14 @@ carrier = shape {
             p = {j["name"]: j["parent"] for j in js}
             want("cross-file repeated imported instances keep isolated root joints",
                  p.get("yaw") is None
-                 and p.get("left__swivel") == "yaw"
-                 and p.get("right__swivel") == "yaw",
+                 and p.get("left::swivel") == "yaw"
+                 and p.get("right::swivel") == "yaw",
                  str((p, owner)))
             want("cross-file repeated imported instances keep isolated imported owners",
-                 owner.get("left__shell") == "left__swivel"
-                 and owner.get("left__scanner__dish") == "left__scanner__elevate"
-                 and owner.get("right__shell") == "right__swivel"
-                 and owner.get("right__scanner__dish") == "right__scanner__elevate",
+                 owner.get("left__shell") == "left::swivel"
+                 and owner.get("left__scanner__dish") == "left::scanner::elevate"
+                 and owner.get("right__shell") == "right::swivel"
+                 and owner.get("right__scanner__dish") == "right::scanner::elevate",
                  str(owner))
         except Exception as ex:                       # pragma: no cover
             want("cross-file repeated imported instances carry evaluates", False, repr(ex))

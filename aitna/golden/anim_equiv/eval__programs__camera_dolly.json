@@ -2,7 +2,7 @@
   "_": "Pure-Python animation golden — NO Blender involved. Regenerate with: PYTHONPATH=. python3 grammar_freeze/anim_equiv.py --bake-goldens. A moved number is a reviewed claim about the Python reference's channel classification, loop timebase, sweep curves, or pose math.",
   "asset": "aitna/eval/programs/camera_dolly.aitna",
   "channel_curve": {
-    "wheel_assemblies__0__wheel_roll": [
+    "wheel_assemblies::0__wheel_roll": [
       0.0,
       0.369599136,
       0.739198271,
@@ -21,7 +21,7 @@
       5.543987036,
       5.913586171
     ],
-    "wheel_assemblies__1__wheel_roll": [
+    "wheel_assemblies::1__wheel_roll": [
       0.0,
       0.369599136,
       0.739198271,
@@ -42,15 +42,15 @@
     ]
   },
   "channel_cyc": {
-    "wheel_assemblies__0__wheel_roll": 1,
-    "wheel_assemblies__1__wheel_roll": 1
+    "wheel_assemblies::0__wheel_roll": 1,
+    "wheel_assemblies::1__wheel_roll": 1
   },
   "channels": {
     "coupled": [],
     "geom": [],
     "joint_keyed": [
-      "wheel_assemblies__0__wheel_roll",
-      "wheel_assemblies__1__wheel_roll"
+      "wheel_assemblies::0__wheel_roll",
+      "wheel_assemblies::1__wheel_roll"
     ],
     "material": []
   },
@@ -58,14 +58,14 @@
     {
       "loop_secs": null,
       "member_joints": [
-        "wheel_assemblies__0__wheel_roll"
+        "wheel_assemblies::0__wheel_roll"
       ],
       "members": [
-        "wheel_assemblies__0__wheel_roll"
+        "wheel_assemblies::0__wheel_roll"
       ],
       "name": "a",
       "rest_hold": {
-        "wheel_assemblies__1__wheel_roll": [
+        "wheel_assemblies::1__wheel_roll": [
           1.0,
           0.0,
           0.0,
@@ -88,14 +88,14 @@
     {
       "loop_secs": null,
       "member_joints": [
-        "wheel_assemblies__1__wheel_roll"
+        "wheel_assemblies::1__wheel_roll"
       ],
       "members": [
-        "wheel_assemblies__1__wheel_roll"
+        "wheel_assemblies::1__wheel_roll"
       ],
       "name": "b",
       "rest_hold": {
-        "wheel_assemblies__0__wheel_roll": [
+        "wheel_assemblies::0__wheel_roll": [
           1.0,
           0.0,
           0.0,
@@ -117,7 +117,7 @@
     }
   ],
   "joint_curves": {
-    "wheel_assemblies__0__wheel_roll": [
+    "wheel_assemblies::0__wheel_roll": [
       [
         1.0,
         0.0,
@@ -425,7 +425,7 @@
         1.0
       ]
     ],
-    "wheel_assemblies__1__wheel_roll": [
+    "wheel_assemblies::1__wheel_roll": [
       [
         1.0,
         0.0,
@@ -737,7 +737,7 @@
   "loop_secs": null,
   "n_phases": 17,
   "rest_pose": {
-    "wheel_assemblies__0__wheel_roll": [
+    "wheel_assemblies::0__wheel_roll": [
       1.0,
       0.0,
       0.0,
@@ -755,7 +755,7 @@
       0.0,
       1.0
     ],
-    "wheel_assemblies__1__wheel_roll": [
+    "wheel_assemblies::1__wheel_roll": [
       1.0,
       0.0,
       0.0,

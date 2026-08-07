@@ -5875,14 +5875,20 @@ fn harvest_copy(
     let _mid_scope = crate::eval::MidScope::enter_copy(src, mid_scope);
     // The sub-shape is instanced as a VALUE, and a value goes through
     // `_project_assembly_graph` (`evaluator.py:4485`) — which runs
-    // `_export_graph_name` over every name, flattening `::` to `__`. Only the shape
-    // being COMPILED keeps `::` for its own direct instance members
+    // `_export_graph_name` over every PART name, flattening `::` to `__`. Only the
+    // shape being COMPILED keeps `::` for its own direct instance members
     // (`compile_ir` reads the PRE-projection graph). So a sub-shape's own instance
     // members arrive here already flat, and this prefix adds the one live `::`:
     // `service::floor` inside `arm_module` becomes `arm::service__floor` one level
-    // up, and `upper::arm__service__floor` the level above that. Prefixing without
-    // flattening produced `arm::service::floor` — a `::` per nesting level.
+    // up, and `upper::arm__service__floor` the level above that.
     let ns = |s: &str| format!("{prefix}{}", s.replace("::", "__"));
+    // A8/R7 (DECISIONS.md): a JOINT id is joint-space and keeps `::` at every
+    // nesting level — `_export_joint_name` (`evaluator.py`) is the identity, so
+    // the reference's sub-shape joints arrive here UN-flattened. Prefixing
+    // without flattening gives `arm::service::flap_pivot` — a `::` per nesting
+    // level, matching `_project_assembly_graph`'s joint-side spelling exactly.
+    // A joint's `part` field is a PART reference, so it still goes through `ns`.
+    let ns_joint = |s: &str| format!("{prefix}{s}");
 
     // A combinator copy binds its closure index (`i`) while evaluating the args
     // and pose (so `leg(swing: stride + (1 - i) * 2.3)` differs per copy).
@@ -6006,7 +6012,7 @@ fn harvest_copy(
     // 4. parts: geo posed, everything else (placement + source_ref) inherited.
     for sp in &sub.parts {
         let local = ns(&sp.id);
-        let owner_j = sp.owner.as_ref().map(|o| ns(o));
+        let owner_j = sp.owner.as_ref().map(|o| ns_joint(o));
         // `_inst_part_meta` (`ir.py:826`) has the SAME miss as `_inst_joint_meta`: it
         // re-splits the harvested id on `::` and asks the sub asset for the tail, but
         // the projection already flattened the sub's own instance members to `__`. A
@@ -6041,10 +6047,10 @@ fn harvest_copy(
     // 5. joints: pivot/axis posed (per-kind law), names namespaced, drivers
     //    remapped to the parent params; mount provenance inherited from `sub`.
     for sj in &sub.joints {
-        let local_name = ns(&sj.id);
+        let local_name = ns_joint(&sj.id);
         let local_part = sj.part.as_ref().map(|p| ns(p));
         // unseated root (parent None) → parent stays None (host_owner is None).
-        let local_parent = sj.parent.as_ref().map(|p| ns(p));
+        let local_parent = sj.parent.as_ref().map(|p| ns_joint(p));
         let law = if sj.kind == "hinge" {
             DirLaw::Pseudovector
         } else {
@@ -6086,32 +6092,24 @@ fn harvest_copy(
                 drivers.extend(refs.iter().cloned());
             }
         }
-        let mut mount = sj.mount.as_ref().map(|m| {
+        let mount = sj.mount.as_ref().map(|m| {
             if anchor_ids.contains(m.as_str()) || part_ids.contains(m.as_str()) {
                 ns(m)
             } else {
                 m.clone()
             }
         });
-        // A DOUBLY nested joint loses its mount metadata, and that is the REFERENCE's
-        // behaviour, not an approximation. `_inst_joint_meta` (`ir.py:838`) re-splits
-        // the harvested id on `::` and looks the tail up in the sub-shape's asset —
-        // but the projection flattened the sub's own instance members to `__`, so
-        // `arm::service__flap_pivot` asks `arm_module` for `service__flap_pivot` while
-        // its asset keys that joint `service::flap_pivot`. The lookup MISSES, the
-        // reference falls through to the non-instance branch, and there is no joint
-        // STATEMENT by that name either — so every `mount*` field comes out null and
-        // `source_ref` falls back to `_local_ref`'s root lookup: the instancing PART's
-        // declaration. `combinator_joint_extra` is exactly that null-mount shape.
-        let mut jextra = sj.extra.clone(); // mount_* + source_ref/mount_source_ref inherited
-        if sj.id.contains("::") {
-            if let Some(oe) = outer_extra {
-                mount = None;
-                jextra = combinator_joint_extra(
-                    oe.get("source_ref").cloned().unwrap_or(Value::Null),
-                );
-            }
-        }
+        // A8/R7: a DOUBLY nested joint USED to lose its mount metadata, because
+        // `_inst_joint_meta` (`ir.py:958`) re-splits the harvested id on `::` and
+        // looks the tail up in the sub-shape's asset — and the projection used to
+        // flatten the sub's own instance members to `__`, so `arm::service__flap_pivot`
+        // asked `arm_module` for `service__flap_pivot` while its asset keyed that
+        // joint `service::flap_pivot`: a MISS. Now that a joint id keeps `::` at
+        // every nesting level (`ns_joint`, above), the split/lookup succeeds, and
+        // `mount`/`jextra` — already computed from `sj.mount`/`sj.extra`, the
+        // recursively-compiled sub-asset's OWN correct fields — need no override.
+        let jextra = sj.extra.clone(); // mount_* + source_ref/mount_source_ref inherited
+        let _ = outer_extra; // still read by the PART branch above (doubly nested part)
         joints.push(JointNode {
             id: local_name.clone(),
             kind: sj.kind.clone(),
@@ -6121,7 +6119,7 @@ fn harvest_copy(
             pivot: pivot.to_vec(),
             axis: axis.to_vec(),
             rest,
-            dof: sj.dof.as_ref().map(|d| ns(d)),
+            dof: sj.dof.as_ref().map(|d| ns_joint(d)),
             dof_kind: sj.dof_kind.clone(),
             domain,
             cyclic: sj.cyclic,
@@ -6193,7 +6191,7 @@ fn harvest_copy(
         .edges
         .iter()
         .filter(|e| e.kind == "part-owner")
-        .filter_map(|e| e.parent.as_ref().map(|p| (ns(&e.child), ns(p))))
+        .filter_map(|e| e.parent.as_ref().map(|p| (ns(&e.child), ns_joint(p))))
         .collect();
 
     // The instance VALUE's port record (`Group.rig.anchors`): the sub-shape's own

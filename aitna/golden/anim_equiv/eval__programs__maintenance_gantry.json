@@ -365,7 +365,7 @@
       0.0,
       1.0
     ],
-    "upper__arm__service__flap_pivot": [
+    "upper::arm::service::flap_pivot": [
       0.900447102,
       0.0,
       -0.434965534,
@@ -383,7 +383,7 @@
       0.0,
       1.0
     ],
-    "upper__boom_hinge": [
+    "upper::boom_hinge": [
       0.900447102,
       0.0,
       0.434965534,

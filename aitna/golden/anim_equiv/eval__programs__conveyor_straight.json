@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "cleats__0__cleat_travel": [
+    "cleats::0__cleat_travel": [
       [
         0.0,
         0.0,
@@ -343,7 +343,7 @@
         1.0
       ]
     ],
-    "cleats__1__cleat_travel": [
+    "cleats::1__cleat_travel": [
       [
         -0.707106781,
         0.0,
@@ -651,7 +651,7 @@
         1.0
       ]
     ],
-    "cleats__2__cleat_travel": [
+    "cleats::2__cleat_travel": [
       [
         -1.0,
         0.0,
@@ -959,7 +959,7 @@
         1.0
       ]
     ],
-    "cleats__3__cleat_travel": [
+    "cleats::3__cleat_travel": [
       [
         -1.0,
         0.0,
@@ -1267,7 +1267,7 @@
         1.0
       ]
     ],
-    "cleats__4__cleat_travel": [
+    "cleats::4__cleat_travel": [
       [
         -1.0,
         0.0,
@@ -1575,7 +1575,7 @@
         1.0
       ]
     ],
-    "cleats__5__cleat_travel": [
+    "cleats::5__cleat_travel": [
       [
         -0.707106781,
         0.0,
@@ -1883,7 +1883,7 @@
         1.0
       ]
     ],
-    "cleats__6__cleat_travel": [
+    "cleats::6__cleat_travel": [
       [
         -1.0,
         0.0,
@@ -2191,7 +2191,7 @@
         1.0
       ]
     ],
-    "cleats__7__cleat_travel": [
+    "cleats::7__cleat_travel": [
       [
         1.0,
         0.0,
@@ -3119,7 +3119,7 @@
   "loop_secs": 2.0,
   "n_phases": 17,
   "rest_pose": {
-    "cleats__0__cleat_travel": [
+    "cleats::0__cleat_travel": [
       0.0,
       0.0,
       1.0,
@@ -3137,7 +3137,7 @@
       0.0,
       1.0
     ],
-    "cleats__1__cleat_travel": [
+    "cleats::1__cleat_travel": [
       -0.707106781,
       0.0,
       0.707106781,
@@ -3155,7 +3155,7 @@
       0.0,
       1.0
     ],
-    "cleats__2__cleat_travel": [
+    "cleats::2__cleat_travel": [
       -1.0,
       0.0,
       0.0,
@@ -3173,7 +3173,7 @@
       0.0,
       1.0
     ],
-    "cleats__3__cleat_travel": [
+    "cleats::3__cleat_travel": [
       -1.0,
       0.0,
       0.0,
@@ -3191,7 +3191,7 @@
       0.0,
       1.0
     ],
-    "cleats__4__cleat_travel": [
+    "cleats::4__cleat_travel": [
       -1.0,
       0.0,
       0.0,
@@ -3209,7 +3209,7 @@
       0.0,
       1.0
     ],
-    "cleats__5__cleat_travel": [
+    "cleats::5__cleat_travel": [
       -0.707106781,
       0.0,
       0.707106781,
@@ -3227,7 +3227,7 @@
       0.0,
       1.0
     ],
-    "cleats__6__cleat_travel": [
+    "cleats::6__cleat_travel": [
       -1.0,
       0.0,
       0.0,
@@ -3245,7 +3245,7 @@
       0.0,
       1.0
     ],
-    "cleats__7__cleat_travel": [
+    "cleats::7__cleat_travel": [
       1.0,
       0.0,
       0.0,

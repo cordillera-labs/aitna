@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "gauge__needle_swing": [
+    "gauge::needle_swing": [
       [
         0.980066578,
         0.0,
@@ -347,7 +347,7 @@
   "loop_secs": null,
   "n_phases": 17,
   "rest_pose": {
-    "gauge__needle_swing": [
+    "gauge::needle_swing": [
       0.955336489,
       0.0,
       -0.295520207,

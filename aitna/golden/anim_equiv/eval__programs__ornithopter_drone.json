@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "wing_pair__0__wing_hinge": [
+    "wing_pair::0__wing_hinge": [
       [
         0.988771078,
         0.0,
@@ -343,7 +343,7 @@
         1.0
       ]
     ],
-    "wing_pair__1__wing_hinge": [
+    "wing_pair::1__wing_hinge": [
       [
         0.988771078,
         0.0,
@@ -655,7 +655,7 @@
   "loop_secs": 0.4,
   "n_phases": 17,
   "rest_pose": {
-    "wing_pair__0__wing_hinge": [
+    "wing_pair::0__wing_hinge": [
       0.988771078,
       0.0,
       0.149438132,
@@ -673,7 +673,7 @@
       0.0,
       1.0
     ],
-    "wing_pair__1__wing_hinge": [
+    "wing_pair::1__wing_hinge": [
       0.988771078,
       0.0,
       -0.149438132,

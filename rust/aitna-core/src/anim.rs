@@ -99,50 +99,6 @@ pub struct AnimBake {
     pub clips: Vec<Clip>,
 }
 
-impl AnimBake {
-    /// Rewrite every joint id from the IR's INTERNAL form (`legs::0__knee`) to
-    /// the EXPORT form (`legs__0__knee`).
-    ///
-    /// The two names are the same joint. `aitna/ir.py` mints the internal id
-    /// with `::` at the instance boundary; the value-level rig
-    /// (`evaluator.py::eval_assembly`), the Blender realizer's empties, and the
-    /// rig manifest all spell that boundary `__`. `aitna anim --json` is graded
-    /// against the value-level rig, so the dump speaks the export form — the
-    /// same `::` → `__` map `aitna-wasm`'s part nodes already apply.
-    pub fn into_export_names(mut self) -> AnimBake {
-        fn ex(s: &str) -> String {
-            s.replace("::", "__")
-        }
-        fn rekey<V>(m: BTreeMap<String, V>) -> BTreeMap<String, V> {
-            m.into_iter().map(|(k, v)| (ex(&k), v)).collect()
-        }
-        self.joint_curves = rekey(self.joint_curves);
-        self.rest_pose = rekey(self.rest_pose);
-        self.channel_cyc = rekey(self.channel_cyc);
-        self.channel_curve = rekey(self.channel_curve);
-        // An instance-stamped channel is NAMED by its joint, so the bucket lists
-        // and the clip members carry joint ids too. A plain param name holds no
-        // `::`, so the same rewrite leaves it alone.
-        for v in [
-            &mut self.channels.joint_keyed,
-            &mut self.channels.coupled,
-            &mut self.channels.material,
-            &mut self.channels.geom,
-        ] {
-            *v = v.iter().map(|n| ex(n)).collect();
-            v.sort();
-        }
-        for c in &mut self.clips {
-            c.members = c.members.iter().map(|j| ex(j)).collect();
-            c.members.sort();
-            c.member_joints = c.member_joints.iter().map(|j| ex(j)).collect();
-            c.member_joints.sort();
-            c.rest_hold = rekey(std::mem::take(&mut c.rest_hold));
-        }
-        self
-    }
-}
-
 /// The four-way bucketing, by name.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Buckets {

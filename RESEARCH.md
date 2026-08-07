@@ -2764,24 +2764,52 @@ factory values deliberately, and the Blender-baked goldens record the same. Do
 not "fix" either side to the bronze without deciding what an un-finished part
 SHOULD export — that is a product question, not a bug.
 
-## The IR spells an instance boundary `::`; the value-level rig spells it `__`
+## The IR and the value-level rig both spell a joint id `::` (A8/R7, unified 2026-08-06)
 
-`aitna/ir.py` mints a nested joint's id as `legs::0__knee`. The evaluator's own
-assembly (`evaluator.py::eval_assembly`, which `build_manifest`, `render.py`'s
-channel resolution and the Blender empties all read) calls the SAME joint
-`legs__0__knee`. Both names are in committed goldens: `rigmath_golden.json`
-holds the `::` form (it is baked from `ir.compile_ir`), `aitna/golden/anim_equiv/`
-holds the `__` form (it is baked from `eval_assembly`).
+Until A8, `aitna/ir.py` minted a nested joint's id as `legs::0__knee` while the
+evaluator's own assembly (`evaluator.py::eval_assembly`, which `build_manifest`,
+`render.py`'s channel resolution and the Blender empties all read) called the
+SAME joint `legs__0__knee` — a total, one-directional map
+(`id.replace("::", "__")`) applied in exactly the places this entry used to
+list. That is gone: `evaluator.py::_export_joint_name` is now the identity for
+a joint's `name`/`parent`/`dof` (and the joint-side of `part_owner` and the C5
+edges), `rust/aitna-core/src/anim.rs::AnimBake::into_export_names` is deleted,
+and `rust/aitna-core/src/compile.rs`'s nested-harvest `ns_joint` mirrors the
+split. A PART id still flattens (`_export_graph_name` / `ns` / `flat_name`) —
+that half of R4 (glTF/manifest export names) is unchanged. If you port
+anything that joins the IR to the value-level rig by joint name, no conversion
+is needed any more; a PART name still needs one.
 
-The map is total and one-directional: `id.replace("::", "__")`. `aitna-wasm`'s
-part nodes already applied it — its module doc calls the result "the EXPORT
-name". `AnimBake::into_export_names` is the animation side of the same map, and
-it is the ONE place the Rust animation path applies it.
+**The `__` spelling was not just cosmetic — it silently ate mount metadata on
+a doubly-(or more)-nested joint.** `ir.py::_inst_joint_meta` recovers a
+harvested joint's ORIGIN by splitting its id on `::` and looking the tail up
+in the instanced sub-shape's OWN compiled asset (`asset.joint(local_id)`).
+Before A8, a joint two levels deep arrived here as `arm::service__flap_pivot`
+(only the outermost boundary survived as `::`; the evaluator had already
+flattened the inner one), so the lookup asked the `arm` sub-asset for
+`service__flap_pivot` while that asset keyed the joint `service::flap_pivot`
+— a MISS, silently falling back to a null `mount`/`mount_kind`/
+`mount_source_ref` and a `source_ref` pointing at the outer instancing PART
+statement instead of the joint's own declaration. `rust/aitna-core/src/
+compile.rs::harvest_copy` carried an explicit `if sj.id.contains("::") {
+mount = None; … }` branch DOCUMENTING this as "the reference's behaviour, not
+an approximation" — it was reproducing a bug, faithfully. A8's `::`-per-level
+joint id makes the split/lookup succeed, so the branch was deleted along with
+it; `aitna/golden/ir_wire_postfreeze/maintenance_gantry.ir.json` is the one
+committed fixture with real (not corpus-only) nesting depth 2, and its
+regenerated golden now carries the joint's own `mount_kind`/`source_ref`
+instead of null/the instancing part's. If you ever see a nested joint's mount
+provenance come out null or pointing at the wrong statement, check whether
+something re-introduced a `::`→`__` flatten between the id being minted and
+this lookup — it is exactly this bug's shape.
 
-This cost a full gate run to find. `anim_equiv` reported 160 FAILs whose
-numbers were identical and whose NAMES differed, which reads as a pose bug
-until you compare the strings. If you port anything that joins the IR to the
-value-level rig by joint name, convert first.
+This cost a full gate run to find, twice: once (pre-A8) as 160 `anim_equiv`
+FAILs whose numbers were identical and whose NAMES differed, reading as a pose
+bug until you compared the strings; once (during A8) as `ir_equiv`/`anim_equiv`
+regressing on exactly the 2–3 corpus assets with 2+ levels of same-file nested
+instancing (`cooling_towers`, `maintenance_gantry`) after the Python-side joint
+id stopped losing information — the Rust side needed the matching fix before
+the two sides agreed again.
 
 ## `anim_equiv`'s golden feeds a coupled driver the ROUNDED value
 

@@ -2181,11 +2181,20 @@ channel to a joint reads that name. Part nodes keep the `::` → `__` export
 name they already had, which is what the IDE's mesh-to-part walk matches.
 
 One consequence worth stating, because it looks like an inconsistency: the
-`aitna anim --json` DUMP speaks the `__` form for joints as well. That dump
-is graded against the value-level rig (`evaluator.py::eval_assembly`), which
-spells the instance boundary `__`, while the IR spells it `::`. The two names
-are the same joint; `AnimBake::into_export_names` is the one place the map
-is applied.
+`aitna anim --json` DUMP used to speak the `__` form for joints as well,
+because it was graded against the value-level rig
+(`evaluator.py::eval_assembly`), which spelled the instance boundary `__`,
+while the IR spelled it `::`. **A8/R7 (2026-08-06) unified this**: the
+value-level rig now keeps `::` for a joint's own identity (`name`/`parent`/
+`dof`, and the joint-side of `part_owner` and the C5 edges) — the SAME
+spelling the IR always used — and `AnimBake::into_export_names` (the one
+place the `::`→`__` map was applied) is deleted. A joint's `part` field is a
+PART reference and still flattens to `__`, matching the part-node export
+name unchanged above. `rust/aitna-core/src/compile.rs`'s nested-instance
+harvest (`ns_joint`) got the same split, which also repairs a masked bug: a
+DOUBLY-nested joint's mount metadata used to come out null, because the
+`::`-split lookup (`ir.py::_inst_joint_meta`) missed against the
+then-flattened sub-asset id — see RESEARCH.md.
 
 ## The rig's rest pose moves from the vertices onto the glTF node tree (RATIFIED 2026-08-06)
 
