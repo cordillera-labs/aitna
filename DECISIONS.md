@@ -2345,3 +2345,28 @@ change. Identity is authored, so the wire must carry it.
 * Measured: `material_equiv` PASS 1404 → 1460, FAIL 113 → 57, and ZERO remaining
   `slot names/order` failures. Every residual FAIL is a surface-AREA difference,
   which `RESEARCH.md` records as a mesh differential wearing a material label.
+
+## Zero-lint is an achievable goal — every W names its silence (RATIFIED 2026-08-06)
+
+Agent authors report that a zero-warning build is a challenging but
+achievable target, and they steer by it. The language was not designed
+with that intent; it is now a design rule:
+
+- **A `W-` lint must name the authoring edit or declaration that silences
+  it.** Declaring `period:` silences `W-ANIM-PERIOD`; removing the dead
+  drive silences `W-ANIM-DEAD`. A warning with no silence path traps the
+  author at nonzero.
+- **A finding with no reasonable silence path is not a warning.** If the
+  construction is legitimate as authored and the message only reports what
+  the build did (a measured distortion, a specified-but-surprising
+  consequence of an explicit choice), it is `I-` tier — the improve/info
+  tier that `I-REVOLVE-BAND` already established — or it rides the build
+  report, not the diagnostic stream.
+- **Where a legitimate construction would otherwise warn forever, add the
+  declaration** (the `W-SWEEP-MERGE` plan entry does this: an explicit
+  overlap declaration is the zero-lint path for an intentionally fused
+  helix), or reclassify to `I-`.
+
+The test on any proposed lint: can a correct, intended asset reach zero
+warnings without contorting? If not, the lint is mis-tiered or the
+language is missing a declaration.

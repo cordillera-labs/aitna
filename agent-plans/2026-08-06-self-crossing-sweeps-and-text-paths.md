@@ -652,38 +652,53 @@ revolves, unions, Minkowski envelopes — no ε anywhere. The detection
 predicates already exist (`csg::self_crosses`; the r-vs-ρ span check is
 closed form on the rail).
 
-### 10.5 Lints (advisory tier; codes unratified)
+### 10.5 Lints (codes unratified; tiered under the zero-lint rule)
 
 A build that CHANGES topology or form under the covered-region rule must say
-so. A build that cannot proceed must name its fix. Candidates:
+so. A build that cannot proceed must name its fix. Tiering follows the
+zero-lint decision (DECISIONS 2026-08-06): a `W-` must name the edit or
+declaration that silences it; a finding with no silence path is `I-` tier.
+Candidates:
 
 - **W-SWEEP-MERGE** — the global-overlap union fired: "the sweep passes over
-  itself near <t-range>; the pieces merged (genus changed)". A tight-helix
-  author whose pitch is off discovers it here, not in a viewer.
-- **W-SWEEP-PIVOT-FOLD** — `pivot` folded past the axis: "the profile
-  reaches <d> past the pivot at this corner; the corner merges — the
-  cross-section is the folded profile, and a groove that crosses the axis
-  fills". Fires only when the fold actually triggers (exact test: does any
-  profile interval reach the axis).
+  itself near <t-range>; the pieces merged (genus changed)". SILENCE: an
+  explicit overlap declaration on the sweep (spelling open — the author
+  states the fuse is intended) or fixing the pitch. A tight-helix author
+  whose pitch is off discovers it here, not in a viewer; an author who
+  WANTS the fused coil declares it and builds clean.
 - **W-SWEEP-CAPSULE** — the disc-profile Minkowski tier engaged on a smooth
   rail: "tube radius <r> exceeds the rail's turn radius <ρ> near <t>; the
-  bend is the swept envelope (locally spherical), not a loft". Same shape as
-  W-SWEEP-MERGE: the output is defined, but not the loft the author may
-  imagine.
+  bend is the swept envelope (locally spherical), not a loft". SILENCE: a
+  declared envelope opt-in (spelling open, same pattern as MERGE) or a
+  geometry fix (thinner tube, wider bend, fillet). Deliberate tight
+  pipework declares once and stays at zero.
+- **W-SWEEP-FILLET-TIGHT** — `fillet(r)` chosen with r smaller than the
+  profile demands, re-entering the smooth-rail rows. SILENCE: raise r (the
+  declared radius is the fix — this one is almost always a mistake). Says
+  which row it landed in rather than letting the fillet silently become a
+  capsule.
+- **I-SWEEP-PIVOT-FOLD** — `pivot` folded past the axis: "the profile
+  reaches <d> past the pivot at this corner; the corner merges — the
+  cross-section is the folded profile, and a groove that crosses the axis
+  fills". `I-` tier, not `W-`: the author explicitly chose `corner: pivot`,
+  and the fold is pivot doing what §10.3 specifies — there is no further
+  declaration to ask for. Fires only when the fold actually triggers
+  (exact test: does any profile interval reach the axis).
+- **I-STROKE-DISTORT** (the §5/§6 route, curved surfaces) — a chart-space
+  stroke on a NON-developable chart: "stroke width varies <x>% over this
+  footprint". `I-` tier: text on a sphere is legitimate as authored and has
+  no silence edit short of not doing it; the message is a measured report,
+  not a suspicion. The developable case (cylinder/cone) is exact and emits
+  nothing.
 - **E-SWEEP-MITER** (refusal, not lint) — miter too tight: message carries
   r, the corner's L·tan(θ/2) bound, and the two spelled fixes. Replaces
   today's blanket refusal message at authored corners.
-- **W-STROKE-DISTORT** (the §5/§6 route, curved surfaces) — a chart-space
-  stroke on a NON-developable chart whose distortion over the footprint
-  exceeds a bound: "stroke width varies <x>% over this footprint". The
-  developable case (cylinder/cone) is exact and stays silent.
-- **W-SWEEP-FILLET-TIGHT** — `fillet(r)` chosen with r smaller than the
-  profile demands, which just re-enters the smooth-rail rows: say which row
-  it landed in rather than letting the fillet silently become a capsule.
 
 House rules these follow: an advisory names the construction that DID run
-and the quantity that triggered it; a refusal names its fixes; no lint fires
-on the silent-correct path (a clean miter, a developable chart).
+and the quantity that triggered it; a refusal names its fixes; no finding
+fires on the silent-correct path (a clean miter, a developable chart); and
+every `W-` above has a stated silence, so a correct asset reaches zero
+warnings without contorting.
 
 ### 10.6 Retirement of §7
 
