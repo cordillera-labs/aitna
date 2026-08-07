@@ -82,19 +82,21 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import glob
 import json
 import math
 import os
 import subprocess
 import sys
+import time
 import zlib
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
     sys.path.insert(0, REPO)
 
-from grammar_freeze import rust_bin                      # noqa: E402
+from grammar_freeze import gate_timing, rust_bin          # noqa: E402
 
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "texture_equiv_baseline.json")
@@ -431,7 +433,13 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
 
 
 def rust_textures(binary: str, files: list[str]) -> dict[str, dict]:
-    """`aitna textures --json` over the corpus, keyed by repo-relative path."""
+    """`aitna textures --json` over the corpus, keyed by repo-relative path.
+
+    One subprocess PER FILE — unlike `mesh_equiv`/`material_equiv`/`anim_equiv`,
+    which each drive one whole-corpus subprocess. `AITNA_TEXTURE_EQUIV_RUST_JSON`
+    (below, in `run`) is the opt-in escape from that cost: a caller who already
+    has an `aitna textures --json <dir>` NDJSON dump (one process, all files —
+    `grammar_freeze/shared_dump.py` builds one) points this at it instead."""
     out: dict[str, dict] = {}
     for rel in files:
         try:
@@ -449,6 +457,23 @@ def rust_textures(binary: str, files: list[str]) -> dict[str, dict]:
             out[rel] = json.loads(line)
         except json.JSONDecodeError as e:
             out[rel] = {"error": f"malformed envelope: {e}"}
+    return out
+
+
+def parse_textures_ndjson(lines) -> dict[str, dict]:
+    """The `aitna textures --json <dir>` NDJSON contract -> {rel: envelope},
+    the same shape `rust_textures` returns from its per-file calls. Shared by
+    the `AITNA_TEXTURE_EQUIV_RUST_JSON` file path below."""
+    out: dict[str, dict] = {}
+    for ln in lines:
+        try:
+            env = json.loads(ln)
+        except json.JSONDecodeError:
+            continue
+        rel = env.get("path")
+        if rel is None:
+            continue
+        out[rel] = env
     return out
 
 
@@ -494,20 +519,37 @@ def grade_one(rec: dict) -> tuple[str, str, float, float]:
     return "PASS", "", s, m
 
 
-def run(only: str | None, verbose: bool) -> dict:
-    binary = rust_bin.resolve()
-    if binary is None:
-        print("texture_equiv: no `aitna` binary — build it first:\n"
-              "    cd rust && cargo build -p aitna-cli", file=sys.stderr)
-        sys.exit(2)
-    try:
-        rust_bin.assert_fresh(binary, "texture_equiv")
-    except rust_bin.StaleBinary as e:
-        print(f"texture_equiv: {e}", file=sys.stderr)
-        sys.exit(2)
-
+def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None) -> dict:
     files = [f for f in target_files() if only is None or only in f]
-    envs = rust_textures(binary, files)
+
+    # A pre-baked `aitna textures --json <dir>` dump (one process, whole
+    # corpus) — the opt-in path `grammar_freeze/shared_dump.py` drives so a
+    # four-gate sweep spawns the rasterizer once instead of once per asset.
+    # The default path below (no env var) is UNCHANGED: one subprocess per file.
+    from_file = os.environ.get("AITNA_TEXTURE_EQUIV_RUST_JSON")
+    if from_file:
+        with open(from_file) as fh:
+            envs = parse_textures_ndjson(ln for ln in fh if ln.strip())
+        print(f"candidate textures from {from_file} "
+              f"(AITNA_TEXTURE_EQUIV_RUST_JSON), not from the Rust CLI")
+    else:
+        binary = rust_bin.resolve()
+        if binary is None:
+            print("texture_equiv: no `aitna` binary — build it first:\n"
+                  "    cd rust && cargo build -p aitna-cli", file=sys.stderr)
+            sys.exit(2)
+        try:
+            rust_bin.assert_fresh(binary, "texture_equiv")
+        except rust_bin.StaleBinary as e:
+            print(f"texture_equiv: {e}", file=sys.stderr)
+            sys.exit(2)
+        envs = rust_textures(binary, files)
+
+    if timing is not None:
+        for rel, env in envs.items():
+            ms = env.get("ms") if isinstance(env, dict) else None
+            if isinstance(ms, (int, float)):
+                timing.rust_ms[rel] = float(ms)
 
     counts = {"PASS": 0, "FAIL": 0, "SKIP": 0}
     asset_errors = 0
@@ -515,33 +557,36 @@ def run(only: str | None, verbose: bool) -> dict:
     rows: list[tuple[str, str, str, str, float, float]] = []
     worst = (1.0, "", "")
     for rel in files:
-        env = envs.get(rel) or {"error": "no envelope"}
-        pyd, pyerr = python_texture_defs(rel)
-        if "error" in env:
-            # A front end that ALSO refuses the asset is not a texture failure:
-            # nothing to rasterize, and `ir_equiv` owns the disagreement.
-            if pyerr is None and pyd:
+        with contextlib.ExitStack() as stack:
+            if timing is not None:
+                stack.enter_context(timing.time_compare(rel))
+            env = envs.get(rel) or {"error": "no envelope"}
+            pyd, pyerr = python_texture_defs(rel)
+            if "error" in env:
+                # A front end that ALSO refuses the asset is not a texture
+                # failure: nothing to rasterize, `ir_equiv` owns the disagreement.
+                if pyerr is None and pyd:
+                    coverage_fail += 1
+                    rows.append((rel, "-", "COVERAGE",
+                                 f"the Rust side refused an asset with {len(pyd)} "
+                                 f"texture(s): {env['error']}", 0.0, 255.0))
+                else:
+                    asset_errors += 1
+                continue
+            recs = env.get("textures", [])
+            if pyerr is None and len(recs) != len(pyd):
                 coverage_fail += 1
                 rows.append((rel, "-", "COVERAGE",
-                             f"the Rust side refused an asset with {len(pyd)} "
-                             f"texture(s): {env['error']}", 0.0, 255.0))
-            else:
-                asset_errors += 1
-            continue
-        recs = env.get("textures", [])
-        if pyerr is None and len(recs) != len(pyd):
-            coverage_fail += 1
-            rows.append((rel, "-", "COVERAGE",
-                         f"the Python harvest found {len(pyd)} texture(s), the "
-                         f"Rust envelope carries {len(recs)}", 0.0, 255.0))
-        for rec in recs:
-            verdict, why, s, m = grade_one(rec)
-            counts[verdict] += 1
-            name = f"{rec.get('kind')}[{rec.get('channel')}]"
-            if verdict != "PASS" or verbose:
-                rows.append((rel, name, verdict, why, s, m))
-            if verdict == "PASS" and s < worst[0]:
-                worst = (s, rel, name)
+                             f"the Python harvest found {len(pyd)} texture(s), the "
+                             f"Rust envelope carries {len(recs)}", 0.0, 255.0))
+            for rec in recs:
+                verdict, why, s, m = grade_one(rec)
+                counts[verdict] += 1
+                name = f"{rec.get('kind')}[{rec.get('channel')}]"
+                if verdict != "PASS" or verbose:
+                    rows.append((rel, name, verdict, why, s, m))
+                if verdict == "PASS" and s < worst[0]:
+                    worst = (s, rel, name)
 
     return {"counts": counts, "asset_errors": asset_errors,
             "coverage_fail": coverage_fail, "rows": rows, "worst": worst,
@@ -668,6 +713,9 @@ def main() -> int:
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--only", help="restrict to assets whose path holds this substring")
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--timing-table", action="store_true",
+                    help="print the 10 most expensive assets (rust ms + compare ms)")
+    ap.add_argument("--timing-json", help="write per-asset timing JSON to this path")
     args = ap.parse_args()
 
     if args.selftest or not (args.gate or args.update_baseline):
@@ -685,7 +733,15 @@ def main() -> int:
         print("texture_equiv: the metric itself is broken — not grading anything.")
         return 2
 
-    res = run(args.only, args.verbose)
+    timing = gate_timing.Table() if (args.timing_table or args.timing_json) else None
+    wall_start = time.monotonic()
+    res = run(args.only, args.verbose, timing)
+    if timing is not None:
+        if args.timing_table:
+            timing.print_table("texture_equiv")
+        if args.timing_json:
+            timing.write_json(args.timing_json, "texture_equiv",
+                              time.monotonic() - wall_start)
     c = res["counts"]
     print(f"\ntexture_equiv over {res['assets']} assets")
     for rel, name, verdict, why, s, m in res["rows"]:

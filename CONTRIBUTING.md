@@ -94,6 +94,34 @@ PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens  # needs Blende
 PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-check    # re-bake, diff, write nothing
 ```
 
+A full four-gate sweep costs about 16 minutes, and `mesh_equiv` is two thirds of
+it. Three OPT-IN paths reduce that cost. Each one keeps the default behavior of
+every gate exactly as it is: a plain `--gate` run is always a full sweep, and
+`--update-baseline` always forces a full sweep, so no baseline is ever written
+from cached evidence.
+
+```bash
+# per-asset cost — the evidence base; JSON for a tool, a table for a reader
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --timing-table
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --timing-json FILE
+
+# re-grade ONLY the assets whose inputs changed (mesh_equiv today)
+PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --gate --incremental
+
+# realize the corpus ONCE and split the dump across all four gates
+PYTHONPATH=. python3 grammar_freeze/shared_dump.py --gate
+PYTHONPATH=. python3 grammar_freeze/shared_dump.py --prove   # equivalence proof
+
+# serialize a sweep against other agents' sweeps (a WRAPPER — no gate takes
+# the lock on its own default path)
+PYTHONPATH=. python3 -m grammar_freeze.gate_lock -- \
+    python3 grammar_freeze/mesh_equiv.py --gate
+```
+
+Read `grammar_freeze/incremental.py`'s module docstring before you trust
+`--incremental`. Its list of hash inputs is the contract: an input the list
+misses is how an incremental gate reports a PASS from before a real change.
+
 The **texture** differential grades the Rust pattern rasterizer against a
 reference raster it bakes itself, in pure Python, with an SSIM-class metric. It
 needs no Blender AT ALL — and that is a finding, not a convenience: Blender's

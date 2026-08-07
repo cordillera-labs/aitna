@@ -7,6 +7,45 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## The gate sweeps realize the flat corpus copies too, then never grade them
+
+Found while building the `--timing-table` per-asset evidence for the harness-perf
+slice (2026-08-07). `mesh_equiv.rust_meshes` (and `material_equiv`'s and
+`anim_equiv`'s equivalents) pass `REPO` — the WHOLE repository root — to `aitna
+realize --json`, `materials --json`, `anim --json`. The CLI walks every `*.aitna`
+file under that root, which includes `rust/aitna-core/tests/corpus/` — the flat,
+verbatim copies `gen_conformance.py` keeps in sync with `aitna/eval/programs/`
+(`CLAUDE.md`, "Layout"). Each gate's OWN `target_files()` only globs
+`aitna/eval/programs/` and `aitna/gallery/` (`TARGET_GLOBS`), so every corpus
+asset gets realized TWICE per gate — once under its real path, once under its
+flat-copy path — and the flat-copy pass is graded by NOBODY.
+
+Measured directly: the `--timing-json` per-asset table shows `coral_heatsink`
+(the corpus's most expensive realize, ~47s) and `smoothmin_probe` (~35s) each
+appear twice, once per path, in `mesh_equiv`'s `--timing-table` output —
+`aitna/eval/programs/coral_heatsink.aitna` and
+`rust/aitna-core/tests/corpus/eval__programs__coral_heatsink.aitna` cost
+essentially the same `rust_ms` each. For the corpus's two most expensive assets,
+half of every mesh/materials/anim sweep's realize time is pure waste.
+
+**Not fixed in this slice.** `rust_meshes`/`rust_materials`/`rust_anim` passing
+`REPO` (rather than the gate's own `target_files()` list) is EXISTING default
+behaviour, not something this slice introduced, and Rule Zero for this slice
+("every speed-up is opt-in, the default sweep is untouched") argues against
+changing a default-path argument to fix it here. `grammar_freeze/shared_dump.py`
+(this slice's opt-in shared-realize-dump path) inherits the same over-scoped
+`REPO` argument for consistency with what it replaces — it does not make the
+waste worse, since it collapses realize+materials into one pass regardless.
+
+**Exit:** point `rust_meshes` / `rust_materials` / `rust_anim` (and
+`shared_dump.py`'s `aitna dump` / `textures` / `anim` calls) at the gate's own
+`target_files()` list rather than `REPO`, as a small, separately-reviewed default
+change (it changes what gets realized on every ordinary sweep, so it wants its
+own commit, not a bystander line in a bigger change). Cuts a meaningful fraction
+of the two most expensive assets' cost, and likely more corpus-wide.
+
+---
+
 ## Q1 flat vector args are only half-implemented (`point` coerces; the rest don't)
 
 GRAMMAR_SPEC §3.7 / §8 Q1 (RESOLVED 2026-07-13) says two-or-more positional

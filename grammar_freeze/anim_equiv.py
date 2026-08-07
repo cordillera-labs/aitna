@@ -208,6 +208,7 @@ import json
 import math
 import os
 import sys
+import time
 
 _REPO_BOOTSTRAP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _REPO_BOOTSTRAP not in sys.path:
@@ -897,6 +898,7 @@ def _opt(argv: list, name: str) -> str | None:
 
 
 def main(argv: list) -> int:
+    wall_start = time.monotonic()
     verbose = "--verbose" in argv or "-v" in argv
     gate = "--gate" in argv
     update = "--update-baseline" in argv
@@ -933,7 +935,9 @@ def main(argv: list) -> int:
     no_shape = {r for r in index.get("no_shape", ()) if r in inscope}
     animated = [r for r in index.get("assets", []) if r in inscope]
 
-    from grammar_freeze import rust_bin as RB
+    from grammar_freeze import gate_timing, rust_bin as RB
+    timing_json = _opt(argv, "--timing-json")
+    timing_table = "--timing-table" in argv
     unavailable: str | None = None
     r_recs: dict = {}
     r_errs: dict = {}
@@ -955,6 +959,11 @@ def main(argv: list) -> int:
             print(f"anim_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
         r_recs, r_errs, unavailable = rust_anim(binary, REPO)
+    # `parse_anim_ndjson` keeps every envelope key but `aitna_anim`/`path`, so
+    # the `"ms"` field the CLI now stamps rides along inside each record —
+    # pull it out here rather than touch that function's contract.
+    ms_out = {rel: rec.pop("ms") for rel, rec in r_recs.items() if "ms" in rec}
+    timing = gate_timing.Table(ms_out)
 
     passes = 0
     skips: list = []
@@ -968,28 +977,35 @@ def main(argv: list) -> int:
             continue
         ref = {k: g[k] for k in g if k not in ("asset", "_")}
         cand = r_recs.get(rel)
-        checks = compare_asset(ref, cand or {}) if (cand is not None and unavailable is None) else None
-        for kind in ("classify", "timebase",
-                     *(f"curve.{n}" for n in sorted({*ref["channels"]["joint_keyed"],
-                                                     *ref["channels"]["coupled"],
-                                                     *ref["channels"]["material"]})),
-                     *(f"joint.{n}" for n in sorted(ref["joint_curves"])),
-                     *(f"clip.{c['name']}" for c in ref["clips"])):
-            n_checks += 1
-            key = f"{rel}::{kind}"
-            if unavailable is not None:
-                skips.append((key, unavailable))
-                continue
-            if cand is None:
-                skips.append((key, r_errs.get(rel, "no rust record for the asset")))
-                continue
-            msgs = checks.get(kind, []) if checks is not None else []
-            if msgs:
-                fails.append((key, "\n      also: ".join(m for _f, m in msgs) if verbose
-                             else msgs[0][1] + (f"  [+{len(msgs) - 1} more; --verbose]"
-                                                if len(msgs) > 1 else "")))
-            else:
-                passes += 1
+        with timing.time_compare(rel):
+            checks = (compare_asset(ref, cand or {})
+                     if (cand is not None and unavailable is None) else None)
+            for kind in ("classify", "timebase",
+                         *(f"curve.{n}" for n in sorted({*ref["channels"]["joint_keyed"],
+                                                         *ref["channels"]["coupled"],
+                                                         *ref["channels"]["material"]})),
+                         *(f"joint.{n}" for n in sorted(ref["joint_curves"])),
+                         *(f"clip.{c['name']}" for c in ref["clips"])):
+                n_checks += 1
+                key = f"{rel}::{kind}"
+                if unavailable is not None:
+                    skips.append((key, unavailable))
+                    continue
+                if cand is None:
+                    skips.append((key, r_errs.get(rel, "no rust record for the asset")))
+                    continue
+                msgs = checks.get(kind, []) if checks is not None else []
+                if msgs:
+                    fails.append((key, "\n      also: ".join(m for _f, m in msgs) if verbose
+                                 else msgs[0][1] + (f"  [+{len(msgs) - 1} more; --verbose]"
+                                                    if len(msgs) > 1 else "")))
+                else:
+                    passes += 1
+
+    if timing_table:
+        timing.print_table("anim_equiv")
+    if timing_json:
+        timing.write_json(timing_json, "anim_equiv", time.monotonic() - wall_start)
 
     print("=" * 72)
     print("ε ANIMATION DIFFERENTIAL (pure-math tier) — Python reference curves  "

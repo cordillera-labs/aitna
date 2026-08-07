@@ -25,6 +25,13 @@ committed artifact stays reviewable.
     PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --gate          # ratchet, CI contract
     PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --update-baseline
     PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --selftest      # comparator teeth
+    PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --timing-table  # + per-asset cost
+    PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --timing-json FILE  # machine-readable
+    PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --gate --incremental
+        #   re-grade only assets whose inputs changed since the last recorded
+        #   run (`grammar_freeze/incremental.py` — read its module docstring
+        #   for the exact input list a cache key covers). `--update-baseline`
+        #   ALWAYS forces a full sweep — this flag is silently dropped with it.
 
     # needs Blender 5.x; writes aitna/golden/mesh_equiv/
     PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens
@@ -1463,12 +1470,43 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
 
 
 # =============================================================== the Rust side ==
-def rust_meshes(binary: str, root: str) -> tuple[dict, dict, str | None]:
+def rust_meshes_files(binary: str, rels: list[str],
+                      ms_out: dict[str, float] | None = None) -> tuple[dict, dict, str | None]:
+    """Like `rust_meshes`, but realizes ONLY `rels` (repo-relative paths) in
+    ONE Rust invocation — `--incremental`'s escape from realizing the whole
+    corpus to re-grade one changed asset.
+
+    `cwd=REPO` so a relative `rel` resolves, and the envelope's own `"path"`
+    field comes back as that SAME relative string: the CLI echoes a FILE
+    argument verbatim (only a DIRECTORY argument gets `strip_prefix`-derived
+    relative paths — `rust/aitna-cli/src/main.rs::cmd_realize`), so this
+    matches every other `rel` key in this file without translation."""
+    if not rels:
+        return {}, {}, None
+    try:
+        out = subprocess.run([binary, "realize", "--json", *rels],
+                             cwd=REPO, capture_output=True, text=True,
+                             check=False, timeout=1800)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return {}, {}, f"`aitna realize` did not run: {ex}"
+    lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
+    if out.returncode != 0 and not lines:
+        why = (out.stderr.strip().splitlines() or ["no stderr"])[0][:160]
+        return {}, {}, f"the Rust CLI has no usable `realize` subcommand yet ({why})"
+    return parse_realize_ndjson(lines, ms_out)
+
+
+def rust_meshes(binary: str, root: str,
+                ms_out: dict[str, float] | None = None) -> tuple[dict, dict, str | None]:
     """({rel: {part: (verts, tris)}}, {rel: error}, unavailable_reason).
 
     `unavailable_reason` is non-None when the CLI has no `realize` subcommand at
     all — the state the port is in TODAY. Every part then SKIPs with that reason,
-    which is the intended all-SKIP baseline, not an error."""
+    which is the intended all-SKIP baseline, not an error.
+
+    `ms_out`, when given, is filled with {rel: ms} — the per-file wall time the
+    `aitna realize --json` envelope now carries (`--timing-json` / `--timing-table`
+    reads it; every other caller passes nothing and pays no new cost)."""
     try:
         out = subprocess.run([binary, "realize", "--json", root],
                              capture_output=True, text=True, check=False,
@@ -1479,13 +1517,14 @@ def rust_meshes(binary: str, root: str) -> tuple[dict, dict, str | None]:
     if out.returncode != 0 and not lines:
         why = (out.stderr.strip().splitlines() or ["no stderr"])[0][:160]
         return {}, {}, f"the Rust CLI has no usable `realize` subcommand yet ({why})"
-    return parse_realize_ndjson(lines)
+    return parse_realize_ndjson(lines, ms_out)
 
 
-def parse_realize_ndjson(lines) -> tuple[dict, dict, str | None]:
+def parse_realize_ndjson(lines,
+                         ms_out: dict[str, float] | None = None) -> tuple[dict, dict, str | None]:
     """The `aitna realize --json` NDJSON contract → ({rel: {part: (verts, tris)
     | error}}, {rel: error}, unavailable_reason). Shared by the CLI path and the
-    `AITNA_MESH_EQUIV_RUST_JSON` file path."""
+    `AITNA_MESH_EQUIV_RUST_JSON` file path. See `rust_meshes` for `ms_out`."""
     meshes: dict = {}
     errs: dict = {}
     for ln in lines:
@@ -1496,6 +1535,8 @@ def parse_realize_ndjson(lines) -> tuple[dict, dict, str | None]:
         rel = env.get("path")
         if rel is None:
             continue
+        if ms_out is not None and isinstance(env.get("ms"), (int, float)):
+            ms_out[rel] = float(env["ms"])
         if "error" in env:
             errs[rel] = str(env["error"])[:160]
             continue
@@ -1586,6 +1627,128 @@ def check_baseline(counts: dict, base: dict) -> tuple[list[str], list[str]]:
     return regressions, improvements
 
 
+# ============================================================== incremental ==
+def _grade_one_asset(rel: str, g: dict, rparts: dict | None, unavailable: str | None,
+                     r_errs: dict, verbose: bool) -> dict:
+    """Grade ONE asset's parts against its golden — the exact logic the
+    full-sweep loop in `main()` runs inline, factored out so `--incremental`
+    can call it for just the assets that changed and cache the result.
+
+    Returns {"n_parts", "passes", "skips": [[part, msg]], "fails": [[part,
+    msg]], "known_hits": [[part, metric]]}, keyed by PART — the caller
+    prefixes `rel::` when it folds this into the aggregate counters, same as
+    the full-sweep loop's own `key = f"{rel}::{part}"`."""
+    n_parts = 0
+    passes = 0
+    skips: list[list[str]] = []
+    fails: list[list[str]] = []
+    known_hits: list[list[str]] = []
+    for part, ref in sorted(g["parts"].items()):
+        n_parts += 1
+        if unavailable is not None:
+            skips.append([part, unavailable])
+            continue
+        if rparts is None:
+            skips.append([part, r_errs.get(rel, "no rust record for the asset")])
+            continue
+        cand = rparts.get(part)
+        if cand is None:
+            skips.append([part, "the Rust realizer produced no such part"])
+            continue
+        if isinstance(cand, str):
+            skips.append([part, cand])
+            continue
+        m = mesh_metrics(cand[0], cand[1], ref["probe_box"])
+        bad = []
+        for metric, msg in compare_part(ref, m):
+            if excused(rel, part, metric) is not None:
+                continue
+            why = KNOWN_DIVERGENCES.get((rel, part, metric))
+            if why is not None:
+                known_hits.append([part, metric])
+                continue
+            bad.append(msg)
+        if bad:
+            fails.append([part, "\n      also: ".join(bad) if verbose else
+                         bad[0] + (f"  [+{len(bad) - 1} more; --verbose]"
+                                   if len(bad) > 1 else "")])
+        else:
+            passes += 1
+    return {"n_parts": n_parts, "passes": passes, "skips": skips, "fails": fails,
+           "known_hits": known_hits}
+
+
+def run_incremental_grading(rels: list[str], ref_fail: dict, no_shape: set,
+                            binary: str, verbose: bool,
+                            timing: gate_timing.Table) -> tuple[int, list, list, list, int, set]:
+    """`--incremental`'s grading path: realize + grade ONLY the assets whose
+    inputs changed since the last recorded run (`grammar_freeze/incremental.py`
+    — read its module docstring for the exact input list a cache key covers);
+    everything else is read back from
+    `grammar_freeze/.incremental_cache/mesh_equiv.json`.
+
+    Returns the SAME 7-tuple shape the full-sweep path in `main()` builds
+    inline — (passes, skips, fails, no_golden, n_parts, known_hits,
+    unavailable) — so the matrix printing and the baseline ratchet below are
+    unaware which path produced them."""
+    from grammar_freeze import gate_timing, incremental as INC, rust_bin as RB
+    gk = INC.global_key(
+        [__file__, gate_timing.__file__, RB.__file__, INC.__file__,
+         INDEX_PATH, BASELINE_PATH], binary)
+    cache = INC.Cache("mesh_equiv")
+    gradable = [r for r in rels if r not in ref_fail and r not in no_shape]
+    changed, reused, keys, errors = INC.partition(
+        gradable, gk, lambda r: golden_path(r), cache)
+    INC.print_summary("mesh_equiv", len(gradable), len(changed), len(reused))
+    for r, e in sorted(errors.items()):
+        print(f"  --incremental: {r}: {e} — treated as changed", file=sys.stderr)
+
+    ms_out: dict[str, float] = {}
+    r_meshes, r_errs, unavailable = rust_meshes_files(binary, changed, ms_out)
+    timing.rust_ms.update(ms_out)
+
+    passes = 0
+    skips: list[tuple[str, str]] = []
+    fails: list[tuple[str, str]] = []
+    no_golden: list[str] = []
+    n_parts = 0
+    known_hits: set[tuple[str, str, str]] = set()
+    new_records: dict[str, dict] = {}
+    for rel in gradable:
+        g = load_golden(rel)
+        if g is None:
+            no_golden.append(rel)
+            continue
+        if rel in reused:
+            record = reused[rel]
+        else:
+            rparts = r_meshes.get(rel)
+            with timing.time_compare(rel):
+                record = _grade_one_asset(rel, g, rparts, unavailable, r_errs, verbose)
+            if rel in keys:
+                new_records[rel] = record
+        passes += record["passes"]
+        n_parts += record["n_parts"]
+        for part, msg in record["skips"]:
+            skips.append((f"{rel}::{part}", msg))
+        for part, msg in record["fails"]:
+            fails.append((f"{rel}::{part}", msg))
+        for part, metric in record["known_hits"]:
+            known_hits.add((rel, part, metric))
+
+    # Merge onto the PRIOR cache rather than replace it outright: `gradable`
+    # can be a subset (`--only` narrows `rels`, which narrows `gradable`), and
+    # overwriting the whole file with just that subset would drop every OTHER
+    # asset's cached verdict — forcing a needless full re-grade of the rest of
+    # the corpus on the next unscoped `--incremental` run.
+    merged = dict(cache.load(gk))
+    merged.update({rel: {"key": keys[rel], "record": reused[rel]} for rel in reused})
+    merged.update({rel: {"key": keys[rel], "record": new_records[rel]}
+                   for rel in new_records if rel in keys})
+    cache.save(gk, merged)
+    return passes, skips, fails, no_golden, n_parts, known_hits, unavailable
+
+
 # ====================================================================== main ==
 def _opt(argv: list[str], name: str) -> str | None:
     """`--name VALUE` from `argv`, or None."""
@@ -1593,6 +1756,7 @@ def _opt(argv: list[str], name: str) -> str | None:
 
 
 def main(argv: list[str]) -> int:
+    wall_start = time.monotonic()
     verbose = "--verbose" in argv or "-v" in argv
     gate = "--gate" in argv
     update = "--update-baseline" in argv
@@ -1647,72 +1811,104 @@ def main(argv: list[str]) -> int:
     # this at the file. It is also how the FAIL path is exercised before any
     # Rust realizer exists — `--bake-goldens --dump-meshes` writes a contract
     # dump of the REFERENCE meshes, and grading those must be all-PASS.
+    from grammar_freeze import gate_timing
+    timing_json = _opt(argv, "--timing-json")
+    timing_table = "--timing-table" in argv
+    ms_out: dict[str, float] = {}
+    # `--update-baseline` ALWAYS forces a full sweep (`incremental.py`'s module
+    # docstring) — a baseline must never be pinned from partial (cached)
+    # evidence, so an incremental run never even offers to write one.
+    incremental = "--incremental" in argv and not update
+
     from_file = os.environ.get("AITNA_MESH_EQUIV_RUST_JSON")
     binary = None if from_file else RB.resolve(RB.DEFAULT_BIN)
+    ran_incremental = False
     if from_file:
         with open(from_file) as fh:
             r_meshes, r_errs, unavailable = parse_realize_ndjson(
-                [ln for ln in fh if ln.strip()])
+                [ln for ln in fh if ln.strip()], ms_out)
         print(f"candidate meshes from {from_file} "
               f"(AITNA_MESH_EQUIV_RUST_JSON), not from the Rust CLI")
+        if incremental:
+            print("--incremental ignored: a candidate file (AITNA_MESH_EQUIV_"
+                  "RUST_JSON) is not a binary this run can re-invoke per asset",
+                  file=sys.stderr)
     elif binary is None:
         unavailable = ("no Rust binary (set AITNA_RUST_BIN or build "
                        "rust/target/debug/aitna)")
+        if incremental:
+            print("--incremental ignored: no Rust binary to grade", file=sys.stderr)
     else:
         try:
             RB.assert_fresh(binary, "mesh_equiv", REPO)
         except RB.StaleBinary as ex:
             print(f"mesh_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        r_meshes, r_errs, unavailable = rust_meshes(binary, REPO)
+        if incremental:
+            timing = gate_timing.Table()
+            (passes, skips, fails, no_golden, n_parts, known_hits,
+             unavailable) = run_incremental_grading(rels, ref_fail, no_shape,
+                                                     binary, verbose, timing)
+            ran_incremental = True
+        else:
+            r_meshes, r_errs, unavailable = rust_meshes(binary, REPO, ms_out)
+    if not ran_incremental:
+        timing = gate_timing.Table(ms_out)
 
     # ---- grade
-    passes = 0
-    skips: list[tuple[str, str]] = []
-    fails: list[tuple[str, str]] = []
-    no_golden: list[str] = []
-    n_parts = 0
-    known_hits: set[tuple[str, str, str]] = set()
-    for rel in rels:
-        if rel in ref_fail or rel in no_shape:
-            continue
-        g = load_golden(rel)
-        if g is None:
-            no_golden.append(rel)
-            continue
-        rparts = r_meshes.get(rel)
-        for part, ref in sorted(g["parts"].items()):
-            n_parts += 1
-            key = f"{rel}::{part}"
-            if unavailable is not None:
-                skips.append((key, unavailable))
+    if not ran_incremental:
+        passes = 0
+        skips: list[tuple[str, str]] = []
+        fails: list[tuple[str, str]] = []
+        no_golden: list[str] = []
+        n_parts = 0
+        known_hits: set[tuple[str, str, str]] = set()
+        for rel in rels:
+            if rel in ref_fail or rel in no_shape:
                 continue
-            if rparts is None:
-                skips.append((key, r_errs.get(rel, "no rust record for the asset")))
+            g = load_golden(rel)
+            if g is None:
+                no_golden.append(rel)
                 continue
-            cand = rparts.get(part)
-            if cand is None:
-                skips.append((key, "the Rust realizer produced no such part"))
-                continue
-            if isinstance(cand, str):
-                skips.append((key, cand))
-                continue
-            m = mesh_metrics(cand[0], cand[1], ref["probe_box"])
-            bad = []
-            for metric, msg in compare_part(ref, m):
-                if excused(rel, part, metric) is not None:
-                    continue           # the REFERENCE is unstable here, not the port
-                why = KNOWN_DIVERGENCES.get((rel, part, metric))
-                if why is not None:
-                    known_hits.add((rel, part, metric))
-                    continue
-                bad.append(msg)
-            if bad:
-                fails.append((key, "\n      also: ".join(bad) if verbose else
-                              bad[0] + (f"  [+{len(bad) - 1} more; --verbose]"
-                                        if len(bad) > 1 else "")))
-            else:
-                passes += 1
+            rparts = r_meshes.get(rel)
+            with timing.time_compare(rel):
+                for part, ref in sorted(g["parts"].items()):
+                    n_parts += 1
+                    key = f"{rel}::{part}"
+                    if unavailable is not None:
+                        skips.append((key, unavailable))
+                        continue
+                    if rparts is None:
+                        skips.append((key, r_errs.get(rel, "no rust record for the asset")))
+                        continue
+                    cand = rparts.get(part)
+                    if cand is None:
+                        skips.append((key, "the Rust realizer produced no such part"))
+                        continue
+                    if isinstance(cand, str):
+                        skips.append((key, cand))
+                        continue
+                    m = mesh_metrics(cand[0], cand[1], ref["probe_box"])
+                    bad = []
+                    for metric, msg in compare_part(ref, m):
+                        if excused(rel, part, metric) is not None:
+                            continue   # the REFERENCE is unstable here, not the port
+                        why = KNOWN_DIVERGENCES.get((rel, part, metric))
+                        if why is not None:
+                            known_hits.add((rel, part, metric))
+                            continue
+                        bad.append(msg)
+                    if bad:
+                        fails.append((key, "\n      also: ".join(bad) if verbose else
+                                      bad[0] + (f"  [+{len(bad) - 1} more; --verbose]"
+                                                if len(bad) > 1 else "")))
+                    else:
+                        passes += 1
+
+    if timing_table:
+        timing.print_table("mesh_equiv")
+    if timing_json:
+        timing.write_json(timing_json, "mesh_equiv", time.monotonic() - wall_start)
 
     # ------------------------------------------------------------- the matrix
     print("=" * 72)

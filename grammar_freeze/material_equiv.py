@@ -1078,12 +1078,15 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
 
 
 # =============================================================== the Rust side ==
-def rust_materials(binary: str, root: str) -> tuple[dict, dict, str | None]:
+def rust_materials(binary: str, root: str,
+                   ms_out: dict[str, float] | None = None) -> tuple[dict, dict, str | None]:
     """({rel: {part: dict|str}}, {rel: error}, unavailable_reason). No Rust CLI
     has a `materials` subcommand today (survey S1: `build_glb` never reads
     `ir.finishes`), so this ALWAYS returns an unavailable reason unless the
     binary happens to answer one — the same "try it, report why not" shape as
-    `mesh_equiv.rust_meshes`, kept parallel for when the subcommand lands."""
+    `mesh_equiv.rust_meshes`, kept parallel for when the subcommand lands.
+
+    `ms_out`, when given, is filled with {rel: ms} — see `mesh_equiv.rust_meshes`."""
     try:
         out = subprocess.run([binary, "materials", "--json", root],
                              capture_output=True, text=True, check=False,
@@ -1094,10 +1097,11 @@ def rust_materials(binary: str, root: str) -> tuple[dict, dict, str | None]:
     if out.returncode != 0 and not lines:
         why = (out.stderr.strip().splitlines() or ["no stderr"])[0][:160]
         return {}, {}, f"the Rust CLI has no usable `materials` subcommand yet ({why})"
-    return parse_materials_ndjson(lines)
+    return parse_materials_ndjson(lines, ms_out)
 
 
-def parse_materials_ndjson(lines) -> tuple[dict, dict, str | None]:
+def parse_materials_ndjson(lines,
+                           ms_out: dict[str, float] | None = None) -> tuple[dict, dict, str | None]:
     """The proposed `aitna materials --json` NDJSON contract (module docstring)
     → ({rel: {part: golden-shaped dict | error str}}, {rel: error},
     unavailable_reason)."""
@@ -1111,6 +1115,8 @@ def parse_materials_ndjson(lines) -> tuple[dict, dict, str | None]:
         rel = env.get("path")
         if rel is None:
             continue
+        if ms_out is not None and isinstance(env.get("ms"), (int, float)):
+            ms_out[rel] = float(env["ms"])
         if "error" in env:
             errs[rel] = str(env["error"])[:160]
             continue
@@ -1199,6 +1205,7 @@ def _opt(argv: list[str], name: str) -> str | None:
 
 
 def main(argv: list[str]) -> int:
+    wall_start = time.monotonic()
     verbose = "--verbose" in argv or "-v" in argv
     gate = "--gate" in argv
     update = "--update-baseline" in argv
@@ -1235,7 +1242,10 @@ def main(argv: list[str]) -> int:
     partial = {r: v for r, v in index.get("partial", {}).items() if r in inscope}
     no_shape = {r for r in index.get("no_shape", ()) if r in inscope}
 
-    from grammar_freeze import rust_bin as RB
+    from grammar_freeze import gate_timing, rust_bin as RB
+    timing_json = _opt(argv, "--timing-json")
+    timing_table = "--timing-table" in argv
+    ms_out: dict[str, float] = {}
     unavailable: str | None = None
     r_parts: dict = {}
     r_errs: dict = {}
@@ -1244,7 +1254,7 @@ def main(argv: list[str]) -> int:
     if from_file:
         with open(from_file) as fh:
             r_parts, r_errs, unavailable = parse_materials_ndjson(
-                [ln for ln in fh if ln.strip()])
+                [ln for ln in fh if ln.strip()], ms_out)
         print(f"candidate materials from {from_file} "
               f"(AITNA_MATERIAL_EQUIV_RUST_JSON), not from the Rust CLI")
     elif binary is None:
@@ -1256,7 +1266,8 @@ def main(argv: list[str]) -> int:
         except RB.StaleBinary as ex:
             print(f"material_equiv REFUSES to run — {ex}", file=sys.stderr)
             return 2
-        r_parts, r_errs, unavailable = rust_materials(binary, REPO)
+        r_parts, r_errs, unavailable = rust_materials(binary, REPO, ms_out)
+    timing = gate_timing.Table(ms_out)
 
     passes = 0
     skips: list[tuple[str, str]] = []
@@ -1272,37 +1283,43 @@ def main(argv: list[str]) -> int:
             no_golden.append(rel)
             continue
         rparts = r_parts.get(rel)
-        for part, ref in sorted(g["parts"].items()):
-            n_parts += 1
-            key = f"{rel}::{part}"
-            if unavailable is not None:
-                skips.append((key, unavailable))
-                continue
-            if rparts is None:
-                skips.append((key, r_errs.get(rel, "no rust record for the asset")))
-                continue
-            cand = rparts.get(part)
-            if cand is None:
-                skips.append((key, "the Rust exporter produced no such part"))
-                continue
-            if isinstance(cand, str):
-                skips.append((key, cand))
-                continue
-            bad = []
-            for field, msg in compare_part(ref, cand):
-                if excused(rel, part, field) is not None:
+        with timing.time_compare(rel):
+            for part, ref in sorted(g["parts"].items()):
+                n_parts += 1
+                key = f"{rel}::{part}"
+                if unavailable is not None:
+                    skips.append((key, unavailable))
                     continue
-                why = KNOWN_DIVERGENCES.get((rel, part, field))
-                if why is not None:
-                    known_hits.add((rel, part, field))
+                if rparts is None:
+                    skips.append((key, r_errs.get(rel, "no rust record for the asset")))
                     continue
-                bad.append(msg)
-            if bad:
-                fails.append((key, "\n      also: ".join(bad) if verbose else
-                              bad[0] + (f"  [+{len(bad) - 1} more; --verbose]"
-                                        if len(bad) > 1 else "")))
-            else:
-                passes += 1
+                cand = rparts.get(part)
+                if cand is None:
+                    skips.append((key, "the Rust exporter produced no such part"))
+                    continue
+                if isinstance(cand, str):
+                    skips.append((key, cand))
+                    continue
+                bad = []
+                for field, msg in compare_part(ref, cand):
+                    if excused(rel, part, field) is not None:
+                        continue
+                    why = KNOWN_DIVERGENCES.get((rel, part, field))
+                    if why is not None:
+                        known_hits.add((rel, part, field))
+                        continue
+                    bad.append(msg)
+                if bad:
+                    fails.append((key, "\n      also: ".join(bad) if verbose else
+                                  bad[0] + (f"  [+{len(bad) - 1} more; --verbose]"
+                                            if len(bad) > 1 else "")))
+                else:
+                    passes += 1
+
+    if timing_table:
+        timing.print_table("material_equiv")
+    if timing_json:
+        timing.write_json(timing_json, "material_equiv", time.monotonic() - wall_start)
 
     print("=" * 72)
     print("ε MATERIAL DIFFERENTIAL — Blender-baked material vectors  vs  "

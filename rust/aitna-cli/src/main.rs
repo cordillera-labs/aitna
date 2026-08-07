@@ -90,7 +90,8 @@ fn usage() -> ExitCode {
          aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n\
          aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
-         aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n"
+         aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
+         aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
     );
     ExitCode::from(2)
 }
@@ -112,6 +113,7 @@ fn main() -> ExitCode {
         "materials" => cmd_materials(rest),
         "textures" => cmd_textures(rest),
         "anim" => cmd_anim(rest),
+        "dump" => cmd_dump(rest),
         "-h" | "--help" | "help" => {
             usage();
             ExitCode::SUCCESS
@@ -345,7 +347,21 @@ fn cmd_realize(args: &[String]) -> ExitCode {
 /// The `aitna realize --json` envelope for one source file. Never panics out:
 /// an unported code path inside the compiler or the realizer becomes an
 /// `error` field, so one asset cannot kill a whole-corpus batch.
+///
+/// Carries a `"ms"` field — wall time for THIS file's parse + compile +
+/// realize, the per-asset evidence `grammar_freeze`'s `--timing-json` reads
+/// (`ir_equiv`'s STAGE4_BASELINE work established the pattern of embedding a
+/// cheap, always-on measurement in the envelope rather than a separate pass).
 fn realize_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    let t0 = std::time::Instant::now();
+    let mut v = realize_file_envelope_impl(path, rel);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+    }
+    v
+}
+
+fn realize_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
 
     let fail = |msg: String| serde_json::json!({"aitna_realize": 1, "path": rel, "error": msg});
@@ -502,6 +518,15 @@ fn b64(data: &[u8]) -> String {
 }
 
 fn textures_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    let t0 = std::time::Instant::now();
+    let mut v = textures_file_envelope_impl(path, rel);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+    }
+    v
+}
+
+fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
     use aitna_core::texbake;
 
@@ -623,6 +648,15 @@ fn textures_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
 }
 
 fn materials_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    let t0 = std::time::Instant::now();
+    let mut v = materials_file_envelope_impl(path, rel);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+    }
+    v
+}
+
+fn materials_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
     use aitna_core::finish::{apply_finishes, slot_areas, PartIn};
     use aitna_core::realize::{rest_part_worlds, Mesh};
@@ -773,6 +807,242 @@ fn materials_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
         "path": rel,
         "shape": name,
         "parts": out,
+    })
+}
+
+/// `aitna dump --json <file|dir>` — ONE realize pass per part, feeding both the
+/// mesh contract (`realize --json`'s `parts`) and the material contract
+/// (`materials --json`'s `parts`) from the SAME `realize_value` call.
+///
+/// `mesh_equiv.py` and `material_equiv.py` each drive their own
+/// `aitna realize` / `aitna materials` subprocess over the whole corpus today,
+/// so the SDF-heavy, boolean-heavy tessellation in `realize_value` runs TWICE
+/// per part across a four-gate sweep. This command is the shared-dump input
+/// `grammar_freeze/shared_dump.py` builds once and splits for both gates to
+/// consume (`AITNA_MESH_EQUIV_RUST_JSON` / `AITNA_MATERIAL_EQUIV_RUST_JSON`),
+/// so the sweep pays for that tessellation once. `textures` and `anim` do NOT
+/// call `realize_value` (see their own doc comments), so they gain nothing
+/// from this command and stay on their own subcommands.
+///
+/// Field names deliberately do NOT collide with either downstream contract:
+/// `mesh_parts` mirrors `realize`'s `parts` (name/positions/triangles),
+/// `material_parts` mirrors `materials`'s `parts` (name/slots). A translator
+/// renames each back to `parts` when it splits the dump.
+fn cmd_dump(args: &[String]) -> ExitCode {
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    let mut had_error = false;
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                had_error = true;
+                continue;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", dump_file_envelope(&file, &rel.to_string_lossy()));
+            }
+        } else {
+            println!("{}", dump_file_envelope(p, path));
+        }
+    }
+    if had_error {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+/// The `aitna dump --json` envelope for one source file. Structurally
+/// `realize_file_envelope` fused with `materials_file_envelope`: the same
+/// parse → compile → per-part `realize_value` → rest-pose transform sequence,
+/// walked ONCE, feeding both output arrays instead of running that sequence
+/// twice (once per subcommand) as an independent `realize` + `materials` pair
+/// does. Any divergence between this and the two commands it replaces is a
+/// bug in ONE of them — `grammar_freeze/shared_dump.py --prove` diffs a
+/// dump-driven sweep against two independent ones on the whole corpus to
+/// catch that.
+fn dump_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
+    let t0 = std::time::Instant::now();
+    let mut v = dump_file_envelope_impl(path, rel);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+    }
+    v
+}
+
+fn dump_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+    use aitna_core::finish::{apply_finishes, slot_areas, PartIn};
+    use aitna_core::realize::{rest_part_worlds, Mesh};
+    use aitna_core::rigmath::{Joint, JointKind};
+    use std::collections::HashMap;
+
+    let fail = |msg: String| serde_json::json!({"aitna_dump": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to realize (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+
+    // ONE realize_value per part, in its own local frame — same order and the
+    // same drop rule (`Ok(None)` = a bare Path/Edges value, no mesh of its
+    // own) as `realize_parts` and `materials_file_envelope`.
+    let mut names: Vec<String> = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    let mut geos: Vec<serde_json::Value> = Vec::new();
+    let mut meshes: Vec<Mesh> = Vec::new();
+    let mut errors: Vec<serde_json::Value> = Vec::new();
+    for p in &ir.parts {
+        let pname = p.id.replace("::", "__");
+        let realized = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::realize::realize_value(&p.geo)
+        }));
+        match realized {
+            Ok(Ok(Some(m))) => {
+                names.push(pname);
+                ids.push(p.id.clone());
+                geos.push(p.geo.clone());
+                meshes.push(m);
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(msg)) => errors.push(serde_json::json!({"name": pname, "error": msg})),
+            Err(panic) => errors.push(serde_json::json!({
+                "name": pname, "error": format!("panic: {}", panic_message(&panic)),
+            })),
+        }
+    }
+
+    // Finishes resolve on the LOCAL mesh (`apply_finishes` runs before the rig
+    // poses anything) — same rule `materials_file_envelope` states.
+    let parts_in: Vec<PartIn<'_>> = (0..names.len())
+        .map(|i| PartIn {
+            name: &names[i],
+            geo: &geos[i],
+            mesh: &meshes[i],
+        })
+        .collect();
+    let resolved = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        apply_finishes(&parts_in, &ir.finishes, Some(base_dir))
+    }));
+    let resolved = match resolved {
+        Ok(r) => r,
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    drop(parts_in);
+
+    // The rest-pose transform is the second matrix, applied once, shared by
+    // both the mesh contract's world-space positions and the material
+    // contract's world-space slot areas.
+    let joints: Vec<Joint> = ir
+        .joints
+        .iter()
+        .map(|j| Joint {
+            id: j.id.clone(),
+            kind: JointKind::from(j.kind.as_str()),
+            pivot: vec3_or_zero(&j.pivot),
+            axis: vec3_or_zero(&j.axis),
+            path_pieces: j.path_pieces.clone(),
+            parent: j.parent.clone(),
+            rest: j.rest,
+        })
+        .collect();
+    let owner: HashMap<String, String> = ir
+        .parts
+        .iter()
+        .filter_map(|p| p.owner.clone().map(|o| (p.id.clone(), o)))
+        .collect();
+    let worlds = rest_part_worlds(&joints, &owner);
+
+    let mut mesh_parts: Vec<serde_json::Value> = Vec::with_capacity(names.len());
+    let mut material_parts: Vec<serde_json::Value> = Vec::with_capacity(names.len());
+    for (i, pm) in resolved.iter().enumerate() {
+        if let Some(why) = &pm.error {
+            material_parts.push(serde_json::json!({"name": names[i], "error": why}));
+            // The mesh side still has a real mesh even when finish resolution
+            // errored — `realize --json` alone would still emit it — so the
+            // mesh contract is not starved by a materials-only failure.
+        }
+        let mut world_mesh = meshes[i].clone();
+        if let Some(w) = worlds.get(&ids[i]) {
+            world_mesh.transform(w);
+        }
+        let positions: Vec<f64> = world_mesh.pos.iter().flat_map(|v| v.iter().copied()).collect();
+        let triangles: Vec<u32> = world_mesh.tris.iter().flat_map(|t| t.iter().copied()).collect();
+        mesh_parts.push(serde_json::json!({
+            "name": names[i], "positions": positions, "triangles": triangles,
+        }));
+        if pm.error.is_some() {
+            continue;
+        }
+        let areas = slot_areas(&world_mesh, pm);
+        let slots: Vec<serde_json::Value> = pm
+            .slots
+            .iter()
+            .enumerate()
+            .map(|(k, s)| {
+                serde_json::json!({
+                    "name": s.name,
+                    "area": areas.get(k).copied().unwrap_or(0.0),
+                    "pbr": s.pbr,
+                })
+            })
+            .collect();
+        material_parts.push(serde_json::json!({"name": names[i], "slots": slots}));
+    }
+    material_parts.extend(errors.iter().cloned());
+    // `errors` (realize_value failures — no mesh at all) never made it into
+    // `mesh_parts` either, matching `realize_parts`'s own error entries.
+    mesh_parts.extend(errors);
+
+    serde_json::json!({
+        "aitna_dump": 1,
+        "path": rel,
+        "shape": name,
+        "mesh_parts": mesh_parts,
+        "material_parts": material_parts,
     })
 }
 
@@ -1004,6 +1274,15 @@ fn cmd_anim(args: &[String]) -> ExitCode {
 /// The `aitna anim --json` envelope for one source file, or `None` when the
 /// file declares no `animate` channel (a static asset is not graded).
 fn anim_file_envelope(path: &Path, rel: &str) -> Option<serde_json::Value> {
+    let t0 = std::time::Instant::now();
+    let mut v = anim_file_envelope_impl(path, rel)?;
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+    }
+    Some(v)
+}
+
+fn anim_file_envelope_impl(path: &Path, rel: &str) -> Option<serde_json::Value> {
     use aitna_core::ast::StmtKind;
 
     let fail = |msg: String| Some(serde_json::json!({"path": rel, "error": msg}));

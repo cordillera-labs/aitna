@@ -3195,3 +3195,37 @@ Verify a material channel in EEVEE, and budget for it: this machine has no GPU,
 so EEVEE costs about 60 s per frame at 256 px and scales with area. The stronger
 proof is the `anim_equiv` golden, which pins the channel's classification and
 its 17-phase curve without rendering anything.
+
+## `mesh_equiv`'s cost is the PYTHON comparator, not the Rust realizer — measure before you optimise a gate
+
+Built while adding `--timing-table` (`grammar_freeze/gate_timing.py`, the
+harness-perf slice, 2026-08-07). The obvious guess is that a slow gate is slow
+because realizing 300 corpus assets through Blender-boolean-heavy geometry is
+slow. For `mesh_equiv` that guess is WRONG for the majority of the gate's cost:
+measured on the whole corpus, the Rust side (`aitna realize`) sums to ~206s,
+the PYTHON metric comparator (`mesh_metrics` + `compare_part` — sampled
+nearest-surface distance against the candidate mesh) sums to ~481s, of a ~694s
+grading-loop total. `riveted_bulkhead` alone costs 193.6s — 28% of the WHOLE
+gate — and 192.3s of that is the comparator, against 1.3s of realize; four more
+assets (`cobble_tile`, `sensor_freckles`, `scatter_dist_probe`, `gauges`,
+`raw_stamp_probe`) show the same shape: near-zero realize, dominant comparator.
+
+`material_equiv` and `anim_equiv`, grading the SAME assets, show the OPPOSITE
+profile — `riveted_bulkhead` costs 1.3s total in `material_equiv` (its
+comparator checks a per-slot area + PBR vector, not a sampled distance field).
+The lesson generalises: a gate's cost is a property of ITS OWN comparator, not
+of the corpus, and NOT transferable between gates that happen to share a
+corpus. Measure per gate, per asset, before assuming realize is the bottleneck
+— a shared-realize-dump fix (`grammar_freeze/shared_dump.py`) helps a
+realize-dominated gate and does NOTHING for a comparator-dominated one.
+
+A second, unrelated finding from the same measurement: the corpus's two most
+expensive assets (`coral_heatsink`, `smoothmin_probe`) each showed up TWICE in
+the timing table — once under `aitna/eval/programs/`, once under
+`rust/aitna-core/tests/corpus/…`, the committed flat copies `CLAUDE.md`
+documents as verbatim mirrors (`gen_conformance.py` keeps them in sync). Every
+gate's `rust_meshes`/`rust_materials`/`rust_anim` realizes the WHOLE repo
+(`REPO`, not the gate's own `target_files()` glob), so the flat-copy pass gets
+realized and thrown away, every sweep, for every corpus asset — filed as a
+`TECH_DEBT.md` entry (a default-path fix, out of scope for the slice that found
+it).

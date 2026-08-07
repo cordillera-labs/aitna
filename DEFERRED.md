@@ -9,6 +9,36 @@ in `TODO.md`; surprising current behaviour lives in `RESEARCH.md`; ratified
 
 ---
 
+## `--incremental` gating wired for `mesh_equiv` only — PARKED, not decided against
+
+The harness-perf slice (2026-08-07) built hash-based incremental gating
+(`grammar_freeze/incremental.py`) and wired it into `mesh_equiv.py` — the most
+expensive gate — as a proven exemplar (`--incremental`, opt-in, `--update-
+baseline` always forces a full sweep). `material_equiv` and `anim_equiv` share
+`mesh_equiv`'s exact shape (a whole-corpus Rust subprocess, a per-asset golden
+file, a baseline ratchet), so the same pattern applies mechanically:
+`rust_materials_files` / `rust_anim_files` beside the existing whole-corpus
+functions, `_grade_one_asset` extracted the same way, `run_incremental_grading`
+wired the same way. `texture_equiv` needs one more piece — it has no per-asset
+baked golden (its reference is a Python-computed raster, not a Blender bake), so
+its cache key drops item 3 (golden-file hash) and nothing else changes.
+
+**Not done in this slice**, for time, not for any discovered obstacle: three
+more integrations of the SAME pattern is real surface area to prove correct
+under Rule Zero (a false PASS from a wrong cache key is the worst failure mode
+a gate can have), and a rushed proof is worse than an honest gap. `mesh_equiv`
+alone already gives the biggest single win — it is the corpus's most expensive
+gate (STEP 1 measurement).
+
+**Trigger:** whenever someone next touches `material_equiv.py` / `anim_equiv.py`
+/ `texture_equiv.py` for another reason, or when `mesh_equiv --incremental`'s
+real-world use shows the pattern is worth replicating. Port `grammar_freeze/
+incremental.py`'s `partition`/`Cache`/`global_key`/`asset_key` unchanged; only
+the per-gate `rust_*_files` + `_grade_one_asset` + `run_incremental_grading`
+trio needs a new instance, one per gate.
+
+---
+
 ## Coplanarity as a static type — DECIDED AGAINST (likely never)
 
 Lifting `Surface{Planar}`'s concrete plane (and by extension any coordinate-
