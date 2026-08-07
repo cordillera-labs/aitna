@@ -461,7 +461,10 @@ _SDF_S2 = ("weld concatenation through the reference's overlap-preserving "
            "solver: the reference boolean keeps the doubled interior of a "
            "self-overlapping `_join` operand, the port's operand is the "
            "regularized union of the weld leaves (ruling A). weld_probe::cut "
-           "measured Δ = the cube∩cyl overlap EXACTLY; gear_body −2.2%")
+           "measured Δ = the cube∩cyl overlap EXACTLY. (gear_spinner_beacon's "
+           "gear was the second instance; its re-author gave every added "
+           "feature a real overlap with its host, and the divergence went "
+           "away — a tangential weld leaf is what fed the doubled interior.)")
 _SDF_S3 = ("golden wrong by construction: exact arithmetic on the stacked "
            "slabs gives 8.20224 = the port's answer bit-for-bit; Blender's "
            "EXACT union collapsed the exactly-coincident slab stack to "
@@ -505,8 +508,6 @@ for _rel, _p, _ms, _r in (
      ("volume", "aabb", "probe_dist"), _SDF_S1),
     ('aitna/eval/programs/weld_probe.aitna', 'cut',
      ("volume", "components", "euler", "probe_dist"), _SDF_S2),
-    ('aitna/eval/programs/gear_spinner_beacon.aitna', 'gear_body',
-     ("volume", "components", "euler"), _SDF_S2),
     ('aitna/eval/programs/tower_crane.aitna', 'base_static',
      ("volume", "aabb", "closed", "euler", "probe_dist"), _SDF_S3),
     ('aitna/eval/programs/scanner_pylon.aitna', 'head',

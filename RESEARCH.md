@@ -3106,3 +3106,92 @@ today, joint-keyed and coupled alike, at any depth — the gap is specifically
 which nothing in the shipped corpus currently exercises (confirmed by running
 `assembly_material_animations` over all 275 `aitna/eval/programs/*.aitna` assets:
 zero matches, zero exceptions).
+
+## Build a gear as a flat PROFILE and raise it once — a `weld` of extruded leaves leaves the Blender reference NON-WATERTIGHT
+
+`gear_spinner_beacon`'s first draft extruded the gear blank, extruded 16 teeth,
+and unioned the two. That denotes the correct solid, and the port realizes it
+correctly. The Blender reference does not: the mesh differential read
+`closed ref=False cand=True` and `euler ref=2 cand=0` on `drive_gear`, where the
+port's `euler=0` is the right answer for a genus-1 bored disc. A 16-leaf `weld`
+of separate solids reaches Blender's boolean solver as a concatenation it does
+not regularize, so the seam between two teeth stays unwelded.
+
+The planar-CSG form the cheatsheet already gives for gears realizes watertight in
+BOTH backends — one flat region, one `extrude`:
+
+```
+let gear_blank:   Surface = annulus(bore_radius, gear_radius)
+let single_tooth: Surface = quad(tooth_width, tooth_depth) |> move((0, gear_radius + …, 0))
+let tooth_ring:   Group   = place(ring(count: tooth_count, radius: 0)) of { single_tooth }
+let gear_profile: Surface = gear_blank ∪ weld(tooth_ring)
+part drive_gear = gear_profile |> extrude(gear_thickness)
+```
+
+A second rule applies with it, and `fuel_depot`'s tangent caps teach the same
+one: **a flat face that meets a round rim on one tangent line is a degenerate
+union.** Each tooth now sinks into the rim by `tooth_bite` (0.012), and every
+other added feature — the index lug, the timing groove, the column into the deck
+— overlaps its host the same way. That overlap retired a real pin:
+`grammar_freeze/mesh_equiv.py` carried `gear_body` under `_SDF_S2`
+(volume/components/euler, "−2.2%") since the wave that named it. After the
+re-author the gate reported all three as STALE, and the change deletes them.
+A tangential weld leaf is what fed the doubled interior `_SDF_S2` describes.
+
+## The port typed EVERY stamped Group as `Group(Any)`, so `weld` of planar surfaces folded to a Solid
+
+The spec is explicit (`aitna_operational_semantics.md` §3.6):
+`weld g : Group(Surface{Planar}) → Surface{Planar,OneSided,Edges}`. The
+reference implements it — `checker.py::_block_elem` (6599) infers the `of` body
+and `_weld_operands` (6557) reads the resulting Group's `elem`. The Rust port
+implemented the `weld` half (`sem.rs`, the `"weld"` arm already branches on a
+SURFACE element) but never the other half: `place`, `ring`, `radial`, `grid`,
+`linear`, `map`, `chain`, `connect` and `mirror` all returned
+`group_of(Type::new(ANY), …)`. `weld_operand_types` filters `Any` out of its
+sort set, the set came out empty, and the empty case falls through to the Solid
+default.
+
+Nothing caught it, because every corpus `weld` until now folded a Group of
+SOLIDS — for which the wrong answer and the right answer are the same string.
+`gear_spinner_beacon` is the first asset to fold a Group of Surfaces, and it
+reported three E-SORTs the reference does not:
+
+```
+weldsurf_probe = shape {
+  let tooth:  Surface = quad(0.05, 0.055) |> move((0, 0.3, 0))
+  let folded: Surface = weld(place(ring(count: 8, radius: 0)) of { tooth })
+  part blank = (disc(0.3) ∪ folded) |> extrude(0.07)
+}
+```
+→ reference VALID; port `E-SORT` ×3 ("annotated Surface but RHS is Solid",
+"'∪' mixes a Surface and a Solid", "extrude needs a Surface or a Path, got Solid").
+
+The fix is `sem.rs::block_elem`, a port of `_block_elem`: a `of { … }` Closure
+contributes its body type, a `of [a, b]` cycle contributes the entries' type,
+any other `of` argument is inferred directly. The `of` clause is inferred a
+SECOND time there, after `infer_call_args` already walked it; that is safe
+because `emit` deduplicates on `(code, span.start, msg)` for exactly this case.
+Two neighbouring gaps stay open, and both are in `TECH_DEBT.md`. The port does
+not carry the `Rigged` facet the reference adds through `_stamp_is_rigged`. And
+`infer_closure` binds `Any` to every closure PARAMETER, where the reference binds
+the parameter's own annotation — so a body whose result type depends on its
+parameter's sort still infers differently. That second gap is older than this fix
+and byte-identical before and after it; `block_elem` propagates the body's type,
+it does not decide it.
+
+## The Workbench preview does not shade a MATERIAL channel — only EEVEE does
+
+`render.py`'s default preview is Workbench flat base colour (`SHADED` is off
+unless `AITNA_SHADED=1`). Workbench reads `diffuse_color`, so a channel that
+drives `emission_strength` — the whole point of a beacon's `beam` — produces a
+GIF whose frames are byte-identical. Measured both ways on the same asset and the
+same channel, `gear_spinner_beacon --anim beam --frames 12 --res 256`:
+Workbench gives 12 frames and 1 unique frame; `AITNA_SHADED=1` (EEVEE) gives 12
+frames and 7 unique. This is a property of the preview engine, not a defect in
+the asset. If a material GIF is static, examine the engine before you conclude
+the channel is dead.
+
+Verify a material channel in EEVEE, and budget for it: this machine has no GPU,
+so EEVEE costs about 60 s per frame at 256 px and scales with area. The stronger
+proof is the `anim_equiv` golden, which pins the channel's classification and
+its 17-phase curve without rendering anything.

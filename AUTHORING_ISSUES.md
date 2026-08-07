@@ -506,6 +506,65 @@ for them. The most expensive checks are locked to the slowest path.
 
 ---
 
+## AF-12 — `B-CARRY` reads a BEARING as an unbound seat, and no rig spelling answers it
+
+**Kind:** false positive · geometric advisory · costs a real re-design
+
+**STATUS — OPEN, not yet triaged (2026-08-07).** Found while authoring
+`aitna/eval/programs/gear_spinner_beacon.aitna` (the animated-symmetry re-author).
+
+A bearing is a FIXED part that passes coaxially through a ROTATING one: a mast
+through a gear bore, a lamp inside a rotating shroud. `carry_advisories`
+(`aitna/bpy/realize.py:2162`) reads that arrangement as "seated on the rotor and
+not carried by it", because all four halves of its bbox predicate are true —
+`in_foot` (the stator is coaxial, so its centroid falls inside the rotor's
+footprint), `above`, `rises` and `touching`. The remedy the message gives
+(`attach lamp to:(… on optic …)`) is WRONG for a bearing: the stator must NOT
+ride the rotor. That is the point of the part.
+
+**Repro** (`--geo-check animation`, standard Blender 5.x):
+
+```
+carry_probe = shape {
+  part mast = disc(0.1) |> extrude(1)
+  part lamp = disc(0.17) |> extrude(0.26) |> move((0, 0, 1))
+  let carrier: Solid = annulus(0.19, 0.3) |> extrude(0.05) |> move((0, 0, 1))
+  let vane: Solid = (sector(0.3, 0, tau * 0.34) ∖ disc(0.195)) |> extrude(0.1) |> move((0, 0, 1))
+  part optic = carrier ∪ vane
+  anchor optic_axis = axis(segment((0, 0, 0.9), (0, 0, 1.6)))
+  joint optic_spin = spin optic to:optic_axis
+  animate optic_spin loop period: 1.6
+}
+```
+→ `B-CARRY: part 'lamp' is seated on 'optic' … but isn't carried by it`.
+The lamp is the lamp. It is meant to stand still inside the shutter.
+
+**What the asset did instead.** The beacon's first draft raised three of these.
+Two STRUCTURAL changes removed all three, with no suppression directive:
+
+1. Put the drive gear OFF-AXIS (`gear_offset = 0.5`). The column's centroid then
+   falls outside the gear's footprint, so `in_foot` is false.
+2. Give the rotating optic a z-centre ABOVE the fixed lamp's, so `above` is false.
+
+Both are better models than the coaxial draft, so the advisory did useful work by
+accident. Neither is available when the design really is a bearing.
+
+**Proposed fix:** the advisory needs a way to say "this pair is a bearing, and
+that is the design". Three candidates, in order of preference:
+
+1. A rig spelling for the relation — the checker knows `optic` spins about
+   `optic_axis` and knows `lamp`'s footprint is centred on that same axis. A
+   stator on the rotor's own axis is a recognisable shape, and the advisory could
+   simply not fire on it.
+2. A `B-CARRY` exemption keyed on the pair, not the file (this is AF-3's
+   suppression-scope gap in a second instance).
+3. Failing both, a second sentence in the message naming the bearing case, so an
+   author reads it as a question rather than a defect.
+
+**Suggested home:** `TODO.md` for (1); AF-3 already owns (2).
+
+---
+
 ## What worked — worth protecting through the port
 
 Recording these so they don't get optimised away, and so the list above reads as a

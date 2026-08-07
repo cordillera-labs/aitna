@@ -30,7 +30,6 @@ eval__programs__edges_probe.aitna I-LET:1
 eval__programs__facing_probe.aitna I-RATIO:3
 eval__programs__fuel_depot.aitna I-MIRROR:1
 eval__programs__gauges.aitna I-ARRAY:4,I-LET:7
-eval__programs__gear_spinner_beacon.aitna I-ANIM-LCM:1,I-MOUNT:4
 eval__programs__geo_ops_probe.aitna I-LET:2
 eval__programs__geo_prim2d_probe.aitna I-DOUBLE-SIDED:10,I-LET:1
 eval__programs__glowing_bore_bushing.aitna I-HOLLOW:1

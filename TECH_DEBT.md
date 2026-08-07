@@ -1409,7 +1409,9 @@ one. None is a silent gap.
   by distance to the rail centreline. 2 corpus finishes.
 * **a pre-join array cycle** — `finish <plain array> with:[m0, m1, …]` paints
   each COPY before the copies merge into one mesh (`realize.py::
-  _realize_group_cycled`), and the port has no pre-join stage. 8 corpus files.
+  _realize_group_cycled`), and the port has no pre-join stage. 9 corpus files —
+  `gear_spinner_beacon`'s `gallery_lamps` joined them on 2026-08-07, which is why
+  the material baseline moved SKIP 10 → 11.
 * **a relief-sugar finish that resolves to the WHOLE part** — see the provenance
   entry above; the port refuses when the answer claims nearly every triangle,
   because a relief raises MARKS on a host and never re-surfaces it.
@@ -1575,3 +1577,75 @@ grades. A wrong periodless duration ships silently.
 **Exit:** the Blender-baked GLB-layout tier of `anim_equiv` (specified in
 the P-anim-inst report and again at the named-clip landing) grades emitted
 keyframe TIMES — land it when clip work resumes, and this entry closes.
+
+## The port's stamped Group carries an element TYPE but still no `Rigged` facet (2026-08-07)
+
+`sem.rs::block_elem` now ports `checker.py::_block_elem`, so `place`, `ring`,
+`radial`, `grid`, `linear`, `map`, `chain`, `connect` and `mirror` return a Group
+whose ELEMENT type is the `of` body's type instead of `Any` (RESEARCH.md, "The
+port typed EVERY stamped Group as `Group(Any)`"). The reference does one more
+thing at each of those sites: `_stamp_is_rigged(e)` adds the `Rigged` facet when
+the stamped body carries a joint, and the arms return
+`group_of(elem, UNIFORM, RIGGED)`. The port returns `group_of(elem, UNIFORM)`
+unconditionally.
+
+Nothing in the corpus reads `Rigged` off a Group today, so `sem_parity` is green
+either way (47/47, 302 corpus assets). The facet exists for the joints-in-groups
+rules (§10) — a rule that refuses, or steers, on "this Group's copies each carry
+a rig" cannot be ported until the facet is.
+
+**Exit:** port `_stamp_is_rigged` when the first `Rigged`-reading rule lands, or
+when a corpus asset makes the difference observable. Whichever comes first also
+gives the change its test.
+
+## The port binds `Any` to every closure parameter, so an ANNOTATED closure param loses its sort (2026-08-07)
+
+`checker.py::_inf_Closure` (4678) binds closure parameter *i* to
+`self.ann_type(pann)` — the row the parameter's own annotation names.
+`sem.rs::infer_closure` binds `Type::new(ANY)` and drops the annotation. When
+the closure BODY's result type depends on the parameter's sort, the two
+checkers infer different element types, and the divergence reaches the surface
+through any consumer of that type.
+
+Reachable today. `double_sided(x)` returns a Surface row only when `x` is a
+Surface, and returns `x` unchanged otherwise:
+
+```
+mapfaces_p2 = shape {
+  let shell: Solid = cube((1, 1, 1))
+  let sides: Group = map(faces(shell)) of { f: Surface -> double_sided(f) }
+  let folded: Surface = weld(sides)
+  part skin = folded |> thicken(0.02)
+}
+```
+
+The reference is CLEAN. The port emits `E-SORT` twice — "'folded' annotated
+Surface but RHS is Solid" and "thicken needs a Surface, got Solid" — because
+`f` reads `Any`, so `double_sided(f)` reads `Any`, so the fold reads Solid.
+Measured both ways against the release binary, and byte-identical BEFORE and
+AFTER `sem.rs::block_elem` landed: `block_elem` propagates whatever element type
+the body produced, and the body already produced the wrong one. This gap is
+older than that fix and independent of it.
+
+Two more pieces must land WITH the annotation binding, or fixing it makes things
+worse:
+
+* **`ann_type`.** It mints an OPTIMISTIC full capability row for an annotated
+  sort, so a capability-REQUIRING check does not false-positive on an erased
+  row. That row includes `Closed`.
+* **`_map_faces_edges_elem` (checker.py 4696) + `_closure_elem_override`.**
+  `Closed` gates the other way — its PRESENCE is the refusal — so the optimistic
+  row makes `… on f` inside `map (faces s) of { f: Surface -> … }` raise a false
+  `E-CAP` ("a closed shell has no single chart"). The override replaces parameter
+  0 with the true single-face type, which is never `Closed`.
+
+The port needs NEITHER piece today, and porting the override alone would be
+inert: the port cannot raise that false `E-CAP`, because `Any` carries no
+`Closed`. Probe `mapfaces_p3` (`ring … on f` inside a faces-map) confirms it —
+reference and port both stay silent on `E-CAP`.
+
+**Exit:** port `ann_type` for closure parameters, `_closure_elem_override` and
+`_map_faces_edges_elem` as ONE change, with `mapfaces_p2` promoted from a probe
+to a corpus asset at the same time. It cannot enter the corpus before then:
+`corpus_matches_sem_expect` grades the port against the REFERENCE verdict, so
+the file would fail the suite on the day it landed.
