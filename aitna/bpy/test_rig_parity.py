@@ -33,11 +33,25 @@ from aitna.bpy import realize as R            # noqa: E402
 from aitna.bpy import render as RD            # noqa: E402
 
 ASSETS = os.path.join(os.path.dirname(HERE), "assets", "lib")
+CORPUS = os.path.join(os.path.dirname(HERE), "eval", "programs")
 FIXTURES = [
     ("hinge_walker.aitna", "hinge_walker"),   # nested hinge chains + mirror instance
     ("belt_curve.aitna", "belt_curve"),        # travel joints on a curved path
     ("rail_carrier.aitna", "rail_slider"),     # arm unit riding a slide parent
     ("rail_carrier.aitna", "rail_traveler"),   # arm unit riding a TRAVEL parent
+    # NESTED-INSTANCE channels (a sub-shape's OWN `animate`/joint riding an
+    # instanced copy, `::`-namespaced through the assembly) — added after the
+    # render-path investigation that traced a "the GIF never animates" report
+    # to camera framing, not the rig: this locks the JOINT math parity in for
+    # the two shapes of nesting the corpus actually has, so a future regression
+    # in the value↔Blender rig lowering (not the camera) fails HERE, loudly,
+    # instead of looking like an unrelated framing issue again.
+    (os.path.join(CORPUS, "station_clock.aitna"), "station_clock"),
+    #   1 level: `clock_face` instanced as `clock_head`, `animate hand_spin`
+    #   declared INSIDE the sub-shape (RESEARCH.md, "nested joint animate").
+    (os.path.join(CORPUS, "maintenance_gantry.aitna"), "maintenance_gantry"),
+    #   3 levels: maintenance_gantry → upper_assembly → arm_module →
+    #   service_cage, each with its own joint (`slew`, `lift`, `flap_pivot`).
 ]
 
 FAILS = []
@@ -111,7 +125,7 @@ def clear():
 
 def test_pose_parity(fname, shape):
     clear()
-    path = os.path.join(ASSETS, fname)
+    path = fname if os.path.isabs(fname) else os.path.join(ASSETS, fname)
     nodes = parse(open(path).read())
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == shape)
     bdir = os.path.dirname(path)
@@ -198,12 +212,79 @@ def test_sweep_parity():
     check("loop_timebase mirrors render._loop_timebase", ok)
 
 
+# --------------------------------------------------------------------------- #
+#  3. resolve_channels — nested-instance channel discovery                    #
+# --------------------------------------------------------------------------- #
+# A render.py investigation (a "the GIF never animates the hand" report) found
+# the JOINT-channel path was always sound (§2 above already pins that); the
+# real gaps were in `--anim NAME` name resolution and in discovering a
+# material-only channel declared entirely inside a nested sub-shape. Both used
+# to fail SILENTLY — a bad/ambiguous name fell into a fabricated no-op "geom"
+# channel, and a nested-only material animate never entered the candidate list
+# at all. Both now either resolve or print an explicit note; this pins the
+# CONTRACT (not the note text, which is prose) so neither regresses quietly.
+NESTED_MAT_ONLY = """
+glow_pod = shape {
+  param blink: ratio in 0..1 = 0
+  let lamp: Material = material(base_color: (blink, 0.1, 0.1), metallic: 0, roughness: 0.6)
+  part dome = sphere(0.2)
+  finish dome with:lamp
+  animate blink loop period: 1.2
+}
+
+nested_mat_probe = shape {
+  part stalk = cyl(0.05, 0.4)
+  part head = glow_pod |> move((0, 0, 0.4))
+}
+"""
+
+
+def test_channel_resolution():
+    # (a) `--anim hand_spin` — the bare leaf of the nested channel
+    # `clock_head::hand_spin` (station_clock: `clock_face` instanced as
+    # `clock_head`, `animate hand_spin` declared INSIDE clock_face) — must
+    # resolve to that one channel, not fall into the empty-meta "geom" no-op
+    # `pick_anim_param` used to hand back for an unrecognized name.
+    clear()
+    path = os.path.join(CORPUS, "station_clock.aitna")
+    nodes = parse(open(path).read())
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "station_clock")
+    bdir = os.path.dirname(path)
+    objs, rig = RD.build(nodes, {})
+    RD.PROGRAM, RD.BASE_DIR = nodes, bdir
+    joint_keyed, coupled, material, geom = RD.resolve_channels(
+        sd, rig, "hand_spin", nodes, bdir)
+    check("--anim bare leaf resolves the nested joint channel",
+          [n for n, _ in joint_keyed] == ["clock_head::hand_spin"]
+          and not coupled and not material and not geom,
+          f"got joint_keyed={joint_keyed} coupled={coupled} material={material} geom={geom}")
+
+    # (b) a material-only `animate` declared entirely inside a nested sub-shape
+    # (no joint DOF, so `assembly_animations`'s joint-stamp walk can't see it):
+    # must not silently land as a no-op `geom` channel — `resolve_channels`
+    # must return every bucket EMPTY (main() then reports "no animatable
+    # channel found" instead of a false "animating param …").
+    clear()
+    nodes2 = parse(NESTED_MAT_ONLY)
+    sd2 = next(n for n in nodes2 if isinstance(n, A.ShapeDef) and n.name == "nested_mat_probe")
+    objs2, rig2 = RD.build(nodes2, {})
+    RD.PROGRAM, RD.BASE_DIR = nodes2, None
+    jk2, cp2, mt2, gm2 = RD.resolve_channels(sd2, rig2, None, nodes2, None)
+    check("nested material-only animate never falls into a silent geom no-op",
+          not jk2 and not cp2 and not mt2 and not gm2,
+          f"got joint_keyed={jk2} coupled={cp2} material={mt2} geom={gm2}")
+    found = E.assembly_material_animations(sd2, nodes2, None)
+    check("assembly_material_animations names the dropped channel",
+          [a["name"] for a in found] == ["head::blink"], f"got {found}")
+
+
 def main():
     print("-- rig parity (rigmath vs Blender)")
     test_track_quat_fuzz()
     test_sweep_parity()
     for fname, shape in FIXTURES:
         test_pose_parity(fname, shape)
+    test_channel_resolution()
     n = len(FAILS)
     print(f"rig parity tests: {'ALL PASSED' if not n else str(n) + ' FAILED'}")
     return n

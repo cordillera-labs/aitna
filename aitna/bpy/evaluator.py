@@ -6481,6 +6481,60 @@ def material_drivers(sd: A.ShapeDef, program=None, base_dir=None) -> set:
     return out
 
 
+def assembly_material_animations(sd: A.ShapeDef, program=None,
+                                 base_dir=None) -> List[dict]:
+    """A sub-shape's OWN `animate` on a param that drives ONLY a material (no
+    joint DOF) — the material-channel counterpart of `assembly_animations`.
+    That walk finds a per-copy channel by reading the STAMP a JOINT carries; a
+    material-only channel never touches a joint (`beacon`'s `blink` in
+    cooling_towers is the exception that proves the rule: it drives a `slide`
+    DOF too, so the joint stamp already finds it). Without this walk such a
+    channel is invisible to `resolve_channels` — RESEARCH.md, the "nested
+    material-only animate" entry.
+
+    Structural (like `material_drivers`, which this calls per instance): walks
+    `part NAME = sub(...)` at every nesting depth via the SAME shape-reference
+    resolution the evaluator's `call()` uses (`Env._resolved_subshape_call`),
+    so it agrees with the checker on what counts as a shape reference — no
+    value-level `eval_assembly` pass, since a material expr has no DOF-style
+    value feedback to resolve (`assembly_drivers` needs values for exactly the
+    opposite reason: a coupled joint DOF is a runtime expression).
+
+    Returns [{name: "<instance>::…::param", mode, domain?, period?, ease?}],
+    namespaced like a joint channel through every nesting level. NOTE: as of
+    this writing `resolve_channels` cannot yet DRIVE a channel found only here
+    (TECH_DEBT.md, "nested material-channel animation") — it exists so the
+    render path can name the gap instead of rendering a silent no-op."""
+    return _assembly_material_animations(sd, program, base_dir, "", set())
+
+
+def _assembly_material_animations(sd: A.ShapeDef, program, base_dir,
+                                  prefix: str, seen: set) -> List[dict]:
+    if id(sd) in seen:                # a self-referential corpus asset must not spin
+        return []
+    seen = seen | {id(sd)}
+    env = Env(sd, {}, base_dir=base_dir, outer=_file_scope(program, base_dir))
+    out = []
+    for st in sd.body:
+        if not isinstance(st, A.PartStmt):
+            continue
+        resolved = env._resolved_subshape_call(st.expr)
+        if resolved is None:
+            continue
+        tgt, _named, _pos = resolved
+        sub, sprog, sbdir = tgt[0], tgt[1], tgt[2]
+        if sub is None:
+            continue
+        ns = f"{prefix}{st.name}::"
+        md = material_drivers(sub, sprog, sbdir)
+        for a in shape_animations(sub, sprog, sbdir):
+            if a["name"] in md:
+                out.append({"name": ns + a["name"],
+                           **{k: v for k, v in a.items() if k != "name"}})
+        out.extend(_assembly_material_animations(sub, sprog, sbdir, ns, seen))
+    return out
+
+
 def dof_values(sd: A.ShapeDef, params: Dict[str, float],
                program=None, base_dir=None) -> Dict[str, float]:
     """{joint_name: actuated DOF magnitude at `params`} across the whole assembly.

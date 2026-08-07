@@ -1534,3 +1534,30 @@ union for the same case; the wall does not.
 Exit: the reference's own exit — either the per-pixel union generalized to
 developed wall coordinates, or `emboss` on the distributed mark, which already
 works on a curved wall.
+
+## Nested material-channel animation is DISCOVERED but not DRIVEN
+
+`evaluator.assembly_material_animations` (added investigating a "GIF never
+animates" report — RESEARCH.md, "'The GIF never animates' had THREE different
+causes") finds a sub-shape's own `animate` on a param that feeds ONLY a material
+(no joint DOF), at any nesting depth — e.g. `part head = glow_pod |> move(…)`
+where `glow_pod` declares `animate blink loop` and `finish dome with:material(…,
+blink*k)` and nothing else in `glow_pod` references `blink`. `resolve_channels`
+now NAMES this channel (`head::blink`) in an explicit note instead of silently
+producing a static GIF, but it still does not animate: `render.py`'s native
+material path (`drive_materials`) re-evaluates `E.eval_materials(sd, pv, …)` at
+the TOP shape's OWN params — `pv = {"head::blink": v}` binds nothing, since
+`head::blink` is not a param `sd` has. Driving it needs the material equivalent
+of `dof_values` (which already solves this for a coupled JOINT DOF, evaluating
+the DRIVEN sub-shape directly rather than routing a namespaced key through the
+top shape's own param dict) — a `material_values(sd, name, val, …)` that
+re-evaluates the OWNING sub-shape's `eval_materials` at `{leaf_param: val}` and
+re-namespaces the result's targets by the instance prefix, merged into the
+per-frame manifest the same way `dof_values`' targets merge into `drive_rig`.
+
+Exit: build `material_values`, wire it into `drive_materials`'s per-frame loop
+for a channel `assembly_material_animations` finds, and drop the "not supported
+yet" note. Confirmed absent from the shipped corpus today (a sweep of all
+`aitna/eval/programs/*.aitna` finds none), so this is not blocking a real asset
+— filed so the note in `resolve_channels` has a tracked exit rather than being
+the permanent answer.

@@ -339,6 +339,22 @@ posed render, and an optional elevation override). Produced every figure used to
 iterate this asset. Promote or discard — it exists so triage can judge the shape of
 the flag rather than the idea of it.
 
+**A second instance, and this one is a plain sign bug (2026-08-06):**
+`aitna/eval/programs/station_clock.aitna` reads (its own comment) "stood upright
+with rotx (pi/2) so the face reads sideways … dial face -> +Y". The code disagrees
+with its own comment: `rotx(pi / 2)` sends the dial's authored +Z to WORLD −Y, not
++Y (confirmed by reading `clock_head__dial`'s world bbox: y ∈ [−0.0215, −0.0195],
+the −Y side). The stock `--anim` GIF (any frame) shows only the drum's back — no
+dial, no hand — and reads as "the hand never animates". It is not: keyframing a
+scratch copy with `rotx(-pi / 2)` (dial correctly facing +Y) shows the SAME channel
+sweeping a full circle, confirmed by a three-frame pixel diff. The render path
+(`resolve_channels`/`drive_rig`) is not the bug here; `rotx(pi / 2)` should read
+`rotx(-pi / 2)`. Not changed in this pass — the asset lives in the golden-pinned
+corpus (`aitna/golden/{mesh,anim,material}_equiv/…station_clock.json`,
+`rust/aitna-core/tests/corpus/eval__programs__station_clock.aitna`), and a
+geometry-changing edit needs its own deliberate regold pass, not a drive-by fix
+inside an unrelated render-path investigation.
+
 **Suggested home:** `TODO.md`.
 
 ---

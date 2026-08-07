@@ -1822,11 +1822,50 @@ def resolve_channels(sd, rig, requested, nodes=None, base_dir=None):
     chans += [(a["name"], {**a, "declared": True})
               for a in E.assembly_animations(sd, {}, nodes, base_dir)
               if a["name"] not in seen]
+    # a nested sub-shape's OWN `animate` on a MATERIAL-only param (no joint DOF)
+    # carries no joint to stamp, so assembly_animations never sees it — it is
+    # otherwise a SILENT drop (TECH_DEBT.md, "nested material-channel
+    # animation"). Name it here instead of letting it vanish into the `geom`
+    # fallback with an unbound namespaced param (a no-op that still prints
+    # "animating param …", RESEARCH.md "nested material-only animate").
+    nested_mat = [a for a in E.assembly_material_animations(sd, nodes, base_dir)
+                  if a["name"] not in seen]
+    if nested_mat:
+        names = ", ".join(a["name"] for a in nested_mat)
+        print(f"note: declared animation channel(s) [{names}] live inside a "
+              f"nested sub-shape and drive only a material — nested "
+              f"material-channel animation is not supported yet "
+              f"(TECH_DEBT.md); they will not animate.")
     if requested:
-        chans = [c for c in chans if c[0] == requested]
-        if not chans:
-            nm, meta = pick_anim_param(sd, requested)
-            chans = [(nm, meta)] if nm else []
+        exact = [c for c in chans if c[0] == requested]
+        if exact:
+            chans = exact
+        else:
+            leaf = [c for c in chans if c[0].rsplit("::", 1)[-1] == requested]
+            nested_leaf = [a for a in nested_mat
+                           if requested in (a["name"], a["name"].rsplit("::", 1)[-1])]
+            if len(leaf) == 1:
+                print(f"note: --anim '{requested}' matched the nested channel "
+                      f"'{leaf[0][0]}' (bare leaf name, unambiguous)")
+                chans = leaf
+            elif len(leaf) > 1:
+                cand = ", ".join(c[0] for c in leaf)
+                print(f"note: --anim '{requested}' is ambiguous — matches "
+                      f"[{cand}]; use the full '::' path to pick one.")
+                chans = []
+            elif nested_leaf:
+                print(f"note: --anim '{requested}' names the material-only "
+                      f"channel '{nested_leaf[0]['name']}', declared inside a "
+                      f"nested sub-shape — not supported yet (TECH_DEBT.md); "
+                      f"rendering the rest pose.")
+                chans = []
+            else:
+                nm, meta = pick_anim_param(sd, requested)
+                if nm and not meta:
+                    print(f"note: --anim '{requested}' does not name a "
+                          f"declared animation channel or a param of "
+                          f"'{sd.name}' — the render below will not move.")
+                chans = [(nm, meta)] if nm else []
     elif not chans:
         nm, meta = pick_anim_param(sd, None)
         chans = [(nm, meta)] if nm else []

@@ -3058,3 +3058,51 @@ reader might supply. Two cases bit this writer:
 The lint that catches the class is `assert_profile_conformant` in
 `rust/aitna-wasm/tests/realize_glb.rs`: an extension used and not declared, or
 declared and not used, fails the test.
+
+## "The GIF never animates" had THREE different causes behind one symptom, and only one was in the render path
+
+A report of `station_clock`'s hand looking frozen under `--anim` led straight to
+`resolve_channels`/`drive_rig` as the suspect (a nested joint channel dropped by a
+`rig` membership mismatch). That hypothesis was WRONG for this asset: `joint_keyed`
+correctly resolves `clock_head::hand_spin`, and `drive_rig` correctly keyframes it
+— `rig["clock_head::hand_spin"]["empty"].matrix_world` differs frame to frame,
+proven by driving it in isolation and diffing renders. The actual freeze was
+`station_clock.aitna` authoring the dial to face away from the render camera (a
+plain sign bug, `rotx(pi/2)` vs the intended `rotx(-pi/2)` — AUTHORING_ISSUES.md
+AF-7's second instance): the hand rotates every frame, entirely out of the shot.
+
+Chasing the symptom anyway (rather than stopping once the hypothesis was
+disproved) surfaced two REAL, narrower gaps in the same neighbourhood:
+
+* **`--anim NAME` only ever matched the fully-`::`-qualified channel name.** A
+  nested channel's bare leaf (`--anim hand_spin` for the joint
+  `clock_head::hand_spin`) missed `chans` entirely and fell through to
+  `pick_anim_param`, which returned `(requested, {})` — an EMPTY meta — for an
+  unrecognized name. That meta silently became a `geom` channel (`sweep_values`
+  degrades gracefully on an empty meta instead of raising), so the render printed
+  "animating param 'hand_spin' over N frames" and produced a fully static GIF: a
+  confident, wrong success message. `resolve_channels` (`aitna/bpy/render.py`) now
+  tries a bare-leaf match first (accepted only if it names exactly one channel;
+  an ambiguous or absent match prints a note and refuses, rather than guessing).
+
+* **A material-only `animate` declared entirely INSIDE a nested sub-shape is
+  invisible to channel discovery.** `assembly_animations` (`aitna/bpy/
+  evaluator.py`) finds a per-copy channel by reading the STAMP a JOINT carries
+  (`j["animate"]`); a channel that drives only a `finish … with:material(…)` never
+  touches a joint, so it never gets a stamp and never enters `chans`. The render
+  falls all the way to "no animatable channel found" — correct in outcome, but for
+  the wrong reason (nobody ever looked for it) rather than because it genuinely
+  isn't there. `evaluator.assembly_material_animations` now walks the SAME
+  `part NAME = sub(…)` instance tree, at any nesting depth, checking each
+  sub-shape's own `material_drivers` instead of its joints, so `resolve_channels`
+  can NAME the channel in its silent-drop note instead of staying quiet. Driving
+  it natively (a namespaced param has no top-level binding `eval_materials` can
+  consume) is not implemented — TECH_DEBT.md, "nested material-channel animation".
+
+The corpus's existing nested/coupled cases (`cooling_towers`' `beacon.blink`,
+`maintenance_gantry`'s 3-level `boom`/`arm`/`service_cage`) all resolve correctly
+today, joint-keyed and coupled alike, at any depth — the gap is specifically
+"nested, declared, and material-only, with no joint anywhere in the chain",
+which nothing in the shipped corpus currently exercises (confirmed by running
+`assembly_material_animations` over all 275 `aitna/eval/programs/*.aitna` assets:
+zero matches, zero exceptions).
