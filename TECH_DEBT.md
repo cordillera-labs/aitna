@@ -1561,3 +1561,17 @@ yet" note. Confirmed absent from the shipped corpus today (a sweep of all
 `aitna/eval/programs/*.aitna` finds none), so this is not blocking a real asset
 — filed so the note in `resolve_channels` has a tracked exit rather than being
 the permanent answer.
+
+## No gate reads DEFAULT_PERIOD — clip durations are ungraded
+
+Found 2026-08-06 while ratifying `DEFAULT_PERIOD = 1.6`: the rebake produced
+an EMPTY golden diff. `anim_equiv` bakes phase-normalized curves
+(`sweep_value` at `(i/n)*cyc`) and never calls `rigmath.clip_duration`; the
+rigmath golden pins pose math, not durations. The constant reaches real
+seconds only in the two export bakers (`aitna/bpy/export.py`,
+`anim.rs::build_glb`), whose emitted glTF durations no committed golden
+grades. A wrong periodless duration ships silently.
+
+**Exit:** the Blender-baked GLB-layout tier of `anim_equiv` (specified in
+the P-anim-inst report and again at the named-clip landing) grades emitted
+keyframe TIMES — land it when clip work resumes, and this entry closes.

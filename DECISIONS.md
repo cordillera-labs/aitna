@@ -2170,9 +2170,11 @@ and a slow environmental sweep (radar, carousel) reads best over 1.6 s, so
 no single constant serves both without reading wrong for one class. That is
 the argument FOR the advisory over a bigger default: the real fix is a
 period the author states for THEIR channel, not a better universal guess.
-`DEFAULT_PERIOD` stays `1.0` — a plain, unremarkable placeholder squarely
-between the classes it will never fit — and no change to the constant is
-proposed here.
+`DEFAULT_PERIOD` is now `1.6` (RATIFIED 2026-08-06, the A6 empirical pass
+above). The six-asset render pass at 0.8/1.6/3.2 s found no single value that
+reads right across classes; 1.6 s is the best compromise across the set. A
+per-asset `period:` declaration remains the real answer, steered by
+`W-ANIM-PERIOD` (§9.5).
 
 **A joint node carries its RAW joint id; a part node keeps `__`.** glTF
 addresses nodes by index, so playback is unaffected either way. Naming is

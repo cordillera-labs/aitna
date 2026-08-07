@@ -240,7 +240,7 @@ def loop_timebase(periods) -> Optional[float]:
 #: The ONE authority for a periodless clip's real-time length — `clip_duration`
 #: below is the only reader, and every export path calls it. The Rust twin is
 #: `aitna_core::rigmath::DEFAULT_PERIOD`.
-DEFAULT_PERIOD = 1.0
+DEFAULT_PERIOD = 1.6
 
 
 def clip_duration(loop_secs: Optional[float]) -> float:

@@ -373,7 +373,7 @@ pub fn sweep_value(meta: &ChannelMeta, phase: f64, ease: Option<&dyn Fn(f64) -> 
 /// `rate:` — the ONE authority for a periodless clip's real-time length.
 /// [`clip_duration`] is its only reader, and every export path calls that.
 /// The Python twin is `aitna/rigmath.py::DEFAULT_PERIOD`.
-pub const DEFAULT_PERIOD: f64 = 1.0;
+pub const DEFAULT_PERIOD: f64 = 1.6;
 
 /// A clip's real-time length: the shared loop period when some channel declares
 /// one, else [`DEFAULT_PERIOD`] per cycle.
