@@ -8290,7 +8290,13 @@ impl Sem {
                         }
                     }
                 }
-                group_of(Type::new(ANY), &[UNIFORM])
+                let mut elem = self.block_elem(clauses);
+                if h == "connect" && elem.sort == ANY {
+                    // `connect` bridges two ports with a generated solid, so an
+                    // un-inferrable body still yields a Solid (checker.py 6357).
+                    elem = t(SOLID, &[FIELD, FACES, EDGES]);
+                }
+                group_of(elem, &[UNIFORM])
             }
             "ring" => {
                 self.infer_call_args(pos, named, clauses, &["by"]); // `by:` is a per-copy port name (§C)
@@ -8299,14 +8305,16 @@ impl Sem {
                 self.check_distributed_mark_diagnostics(clauses);
                 self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if Self::clause(clauses, "of").is_some() {
-                    group_of(Type::new(ANY), &[UNIFORM])
+                    let elem = self.block_elem(clauses);
+                    group_of(elem, &[UNIFORM])
                 } else {
                     Type::new(FRAMESET)
                 }
             }
             "mirror" => {
                 self.infer_call_args(pos, named, clauses, &[]);
-                group_of(Type::new(ANY), &[])
+                let elem = self.block_elem(clauses);
+                group_of(elem, &[])
             }
             "panel" | "inset" => {
                 let host = Self::clause(clauses, "on").cloned();
@@ -8530,6 +8538,32 @@ impl Sem {
 
     /// The operand types of a `weld` (`_weld_operands` 5250, simplified): the
     /// positional operands, unwrapping a single list literal or group element.
+    /// `_block_elem` (checker.py 6599) — the ELEMENT type a stamper contributes
+    /// to its Group. A `of { … }` block is a Closure, and its type is the body
+    /// result; a `of [a, b]` cycle stamps ONE entry per copy, so the element is
+    /// the entries' type (each entry is inferred so its arguments still
+    /// validate); any other `of` argument is inferred directly.
+    ///
+    /// The stampers returned `Group(Any)` until this fix. `Any` is filtered out
+    /// of `weld`'s operand sorts, so `weld(place(ring(…)) of { <Surface> })`
+    /// fell through to the Solid default and the port reported three E-SORTs on
+    /// a program the reference accepts. The `of` clause is inferred a second
+    /// time here; `emit`'s `(code, span.start, msg)` dedup absorbs the repeat.
+    fn block_elem(&mut self, clauses: &[(String, Expr)]) -> Type {
+        match Self::clause(clauses, "of") {
+            Some(Expr { kind: ExprKind::List(items), .. }) => {
+                let items = items.clone();
+                let ts: Vec<Type> = items.iter().map(|x| self.infer(x)).collect();
+                ts.into_iter().next().unwrap_or_else(|| Type::new(ANY))
+            }
+            Some(e) => {
+                let e = e.clone();
+                self.infer(&e)
+            }
+            None => Type::new(ANY),
+        }
+    }
+
     fn weld_operand_types(&mut self, pos: &[Expr]) -> Vec<Type> {
         if let (1, Some(Expr { kind: ExprKind::List(items), .. })) = (pos.len(), pos.first()) {
             return items.iter().map(|x| self.infer(x)).collect();

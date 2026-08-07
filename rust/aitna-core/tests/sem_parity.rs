@@ -1441,3 +1441,47 @@ fn two_slide_joints_each_report_dof_units() {
         "each slide joint's units nudge is a distinct site"
     );
 }
+
+/// A stamped Group carries its ELEMENT type, so `weld` of a ring of planar
+/// Surfaces folds to a Surface — the spec's second `weld` signature
+/// (`aitna_operational_semantics.md` §3.6, `Group(Surface{Planar}) →
+/// Surface{Planar,OneSided,Edges}`). Every stamper returned `Group(Any)` until
+/// `sem::block_elem` landed, and `Any` falls through `weld`'s sort filter to the
+/// Solid default: the port reported three E-SORTs the reference does not.
+/// `gear_spinner_beacon`'s gear profile is the corpus instance.
+#[test]
+fn weld_of_a_stamped_surface_ring_folds_to_a_surface() {
+    let src = "\
+weldsurf = shape {
+  let tooth: Surface = quad(0.05, 0.055) |> move((0, 0.3, 0))
+  let folded: Surface = weld(place(ring(count: 8, radius: 0)) of { tooth })
+  part blank = (disc(0.3) ∪ folded) |> extrude(0.07)
+}";
+    assert_eq!(sem_codes("weldsurf", src), Vec::<String>::new());
+    // the same fold over SOLIDS still lands on Solid.
+    let solids = "\
+weldsolid = shape {
+  let stud: Solid = cube((0.05, 0.05, 0.05)) |> move((0, 0.3, 0))
+  let folded: Solid = weld(place(ring(count: 8, radius: 0)) of { stud })
+  part blank = cyl(0.3, 0.05) ∪ folded
+}";
+    assert_eq!(sem_codes("weldsolid", solids), Vec::<String>::new());
+}
+
+/// The other half of `block_elem`: a stamper whose `of` body is itself a GROUP
+/// gives the outer Group a Group ELEMENT, and `weld` refuses to fold that.
+/// While every stamper returned `Group(Any)` the port stayed SILENT here and
+/// the reference did not — `weld` filtered `Any` out and fell through to its
+/// Solid default. The reference's code is
+/// "weld ∪-folds solids or coplanar planar surfaces, not Group".
+#[test]
+fn weld_refuses_a_stamped_group_of_groups() {
+    let src = "\
+nested = shape {
+  let host: Solid = cube((1, 1, 1))
+  let stud: Solid = cyl(0.02, 0.03)
+  let studs: Group = map(faces(host)) of { f: Surface -> ring(count: 4, radius: 0.2) on f of { stud } }
+  part clad = host ∪ weld(studs)
+}";
+    assert_eq!(sem_codes("nested", src), vec!["E-SORT".to_string()]);
+}
