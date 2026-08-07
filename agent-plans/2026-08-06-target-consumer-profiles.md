@@ -52,14 +52,30 @@ everywhere.
 
 ## Work breakdown (no Part is ratified)
 
-- Part 1: a `Profile` table in the Rust core (one file, data not code);
-  `--target` on `aitna` CLI export; a target dropdown in the IDE export.
-  Default `generic` everywhere (Q2 RATIFIED).
-- Part 2: `flow:` pointer lowering behind the profile (the first consumer
-  of the table). Emit the capability report.
-- Part 3: conformance — per-profile fixture GLBs and a check that a
-  profile's output uses only what the profile allows (a lint over the
-  emitted JSON, cheap and exact).
+- Part 1 — **BUILT 2026-08-06.** `rust/aitna-core/src/profile.rs` holds the
+  table (data, one row per profile, every flag citing the A5 matrix);
+  `--target PROFILE` on `emit_glb`; `profile` as an optional trailing
+  parameter of `realize_glb` / `realize_glb_with_overlays` (Q4 — the bundle
+  carries every lowering); a `#target-select` dropdown in the IDE, wired
+  through the realize worker. Default `generic` everywhere (Q2). An unknown
+  word is refused with the valid list, never a silent fall back.
+- Part 2 — **BUILT 2026-08-06.** `anim::bake_material_clip` samples the
+  APPEARANCE channels (one re-compile per key, joined to the emitted
+  materials by the `mid` identity token). The writer lowers them to
+  `KHR_animation_pointer` channels: the travelling `flow:` band as an
+  animated `KHR_texture_transform` offset (`pointer_uv` targets), an
+  emissive pulse as an animated emissive factor / strength
+  (`pointer_emissive` targets). The baked snapshot and `extras.aitna_flow`
+  still always ship. The review carries the capability report
+  (`target.profile` / `extensions` / `pointer_channels` /
+  `materials_animated`) and `emit_glb` prints it on stderr.
+- Part 3 — **PARTLY BUILT 2026-08-06.** The conformance LINT exists as a
+  test helper (`assert_profile_conformant` in
+  `rust/aitna-wasm/tests/realize_glb.rs`): it walks the emitted JSON for
+  every `extensions` key at any depth and refuses one the profile's row
+  does not allow, one used and not declared, and one declared and not used.
+  Nine per-profile tests drive it, including a BYTE-identity pin on the
+  `generic` output. What is NOT built: committed per-profile fixture GLBs.
 - Part 4 (parked): the morph-target riding-geometry tier for universal
   flow motion. Trigger: a real consumer that needs moving flow outside
   the pointer-capable set.
@@ -78,4 +94,8 @@ everywhere.
 - Q4: RATIFIED 2026-08-06 — the wasm bundle carries ALL lowerings; the
   profile is a runtime parameter of the export call, never fixed at bundle
   build time. Size cost is accepted; report it per profile when Part 2
-  lands.
+  lands. **MEASURED 2026-08-06:** the brotli bundle grew 869,303 B →
+  879,138 B, +9,835 B (+1.1 %), 83.8 % of the 1 MiB budget. The cost is the
+  table plus the pointer writer, and it is the same bytes for every
+  profile — the profile is a runtime argument, so there is no per-profile
+  bundle to measure.

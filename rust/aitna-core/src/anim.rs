@@ -1449,6 +1449,159 @@ fn bake_from_ctx(
     })
 }
 
+// --------------------------------------------------------------------------- //
+//  the MATERIAL clip — appearance channels, sampled                            //
+// --------------------------------------------------------------------------- //
+
+/// One material's fields at ONE key of the material clip.
+///
+/// The fields are the RAW `MaterialDef` values, not the
+/// [`crate::finish::material_pbr`] view: the writer decides which of them a
+/// target can carry, and a view that already dropped a field cannot be asked
+/// again.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaterialSample {
+    /// `emission:` as linear RGB, `None` when the material declares none.
+    pub emission: Option<[f64; 3]>,
+    /// `emission_strength:`.
+    pub strength: Option<f64>,
+    /// `flow:` — where the travelling band sits at this key, in `[0, 1]`.
+    pub flow: Option<f64>,
+}
+
+/// Every material of one asset, sampled over the appearance channels' own loop.
+///
+/// glTF core animates node TRS and morph weights only, so [`bake_clip`] reports
+/// a `material` channel and carries nothing. This is the OTHER half: the same
+/// channel math ([`sample_channel_closed`]) driving a per-key re-compile, so a
+/// writer with a pointer-capable target ([`crate::profile`]) can lower the
+/// motion into `KHR_animation_pointer` channels. A target that reads no pointer
+/// asks for none of this and pays nothing.
+///
+/// The join key is the material IDENTITY token
+/// ([`crate::finish::mat_identity`]): the token is minted per source SITE, so
+/// the same `material(…)` call keeps its token across every re-compile, and a
+/// slot the finish pass already built matches its own curve by equality.
+pub struct MaterialClip {
+    /// The appearance channels this clip samples, sorted.
+    pub channels: Vec<String>,
+    /// Seconds for one full loop — the lcm of the APPEARANCE channels' periods,
+    /// [`DEFAULT_PERIOD`] when none of them declares one. A material channel
+    /// does not stretch the node clip's timebase and the node clip does not
+    /// stretch this one; the two loops are independent by construction.
+    pub duration: f64,
+    /// Key times in SECONDS, `0 … duration` INCLUSIVE — the closed form, so a
+    /// player wrapping the loop finds the same appearance at both ends.
+    pub times: Vec<f64>,
+    /// material identity token → its sample at each key, `times.len()` long.
+    pub mats: BTreeMap<String, Vec<MaterialSample>>,
+}
+
+impl MaterialClip {
+    /// The keys of `mid`, or an empty slice when this clip never sampled it.
+    pub fn samples(&self, mid: &str) -> &[MaterialSample] {
+        self.mats.get(mid).map(Vec::as_slice).unwrap_or(&[])
+    }
+}
+
+/// Read every `MaterialDef` one compiled IR carries, by identity token.
+///
+/// Both the finish's own material and each entry of its `cycle:` list are
+/// materials the asset paints with, exactly as [`crate::finish::apply_finishes`]
+/// treats them.
+fn materials_by_mid(ir: &AssetIR) -> BTreeMap<String, MaterialSample> {
+    let mut out = BTreeMap::new();
+    let mut take = |m: &serde_json::Value| {
+        if m.is_null() {
+            return;
+        }
+        let f = |k: &str| m.get(k).and_then(serde_json::Value::as_f64);
+        let emission = m.get("emission").and_then(|e| e.as_array()).and_then(|a| {
+            let c = |i: usize| a.get(i)?.as_f64();
+            Some([c(0)?, c(1)?, c(2)?])
+        });
+        out.insert(
+            crate::finish::mat_identity(m),
+            MaterialSample { emission, strength: f("emission_strength"), flow: f("flow") },
+        );
+    };
+    for fin in &ir.finishes {
+        if let Some(m) = fin.get("material") {
+            take(m);
+        }
+        for m in fin.get("cycle").and_then(|c| c.as_array()).into_iter().flatten() {
+            take(m);
+        }
+    }
+    out
+}
+
+/// Bake the APPEARANCE clip: every material of `ir`, at every key of the
+/// appearance channels' own loop.
+///
+/// `Ok(None)` means the asset declares no material channel, which is the case
+/// for all but a handful of corpus assets — the caller then does no extra work
+/// at all.
+///
+/// One re-compile per key covers EVERY material channel at once: the channels
+/// share the loop, so the asset has one appearance state per key, not one per
+/// channel. That is `keys + 1` compiles for an asset that animates a material,
+/// the same price the coupled-DOF branch of [`bake_from_ctx`] already pays.
+#[allow(clippy::too_many_arguments)]
+pub fn bake_material_clip(
+    shape: &str,
+    body: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+    ir: &AssetIR,
+    keys: usize,
+) -> Result<Option<MaterialClip>, String> {
+    let ctx = clip_ctx(body, program, base_dir, resolver, ir);
+    let chans: Vec<&Channel> =
+        ctx.channels.iter().filter(|c| c.bucket == Bucket::Material).collect();
+    if chans.is_empty() {
+        return Ok(None);
+    }
+    let t = loop_secs(&chans);
+    let duration = clip_duration(t);
+    let n = keys.max(1);
+    let samples = n + 1;
+    let curves: Vec<(String, Vec<f64>)> = chans
+        .iter()
+        .map(|c| (c.name.clone(), sample_channel_closed(c, channel_cycles(c.period, t), n)))
+        .collect();
+
+    let mut mats: BTreeMap<String, Vec<MaterialSample>> = BTreeMap::new();
+    for i in 0..samples {
+        let mut binding = BTreeMap::new();
+        for (name, curve) in &curves {
+            binding.insert(name.clone(), curve[i]);
+        }
+        let phased = crate::compile::compile_static_in_with_resolver(
+            shape, body, src, source, &binding, program, base_dir, resolver,
+        )?;
+        for (mid, s) in materials_by_mid(&phased) {
+            mats.entry(mid).or_insert_with(|| Vec::with_capacity(samples)).push(s);
+        }
+    }
+    // A material only SOME keys produced cannot be animated coherently — a
+    // conditional finish is a structure change, not a curve — so it is dropped
+    // rather than emitted with a short sampler.
+    mats.retain(|_, v| v.len() == samples);
+
+    let mut channels: Vec<String> = curves.into_iter().map(|(n, _)| n).collect();
+    channels.sort();
+    Ok(Some(MaterialClip {
+        channels,
+        duration,
+        times: (0..samples).map(|i| (i as f64 / n as f64) * duration).collect(),
+        mats,
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2087,6 +2087,13 @@ let wasmGen = 0;                // bumps on every (re)spawn — a reply tagged
 const wasmPending = new Map();  // request id -> { gen, resolve, timer }
 let wasmReqId = 0;
 const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
+// The TARGET CONSUMER PROFILE this session exports for (`#target-select`).
+// `generic` — core glTF 2.0 — is the default for the IDE as it is for the CLI
+// (plan Q2, RATIFIED): the IDE rendering with three.js says nothing about what
+// consumes the file it writes. The server path (`/api/glb`) has no profile
+// parameter, so a server-built GLB is always `generic`.
+const TARGET_KEY = "aitna-ide-target";
+let exportTarget = "generic";
 
 function spawnWasmWorker() {
   wasmGen += 1;
@@ -2151,7 +2158,7 @@ function wasmRealize(source, path, overlays) {
       },
     });
     try {
-      wasmWorker.postMessage({ id, source, path, params: paramVals, overlays });
+      wasmWorker.postMessage({ id, source, path, params: paramVals, overlays, target: exportTarget });
     } catch (e) {
       clearTimeout(timer);
       wasmPending.delete(id);
@@ -3444,6 +3451,23 @@ loadFileList().catch((e) => pill("pill-check", `service down: ${e.message}`, "er
 // the realizer bundle loads only once the editor is already interactive
 (window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(loadWasmRealizer);
 $("save-btn").onclick = saveFile;
+// The TARGET CONSUMER PROFILE selector. The profile is a runtime parameter of
+// the wasm export call (plan Q4, RATIFIED — the bundle carries every lowering),
+// so switching it only needs a rebuild, never a different build of anything.
+(() => {
+  const ts = $("target-select");
+  if (!ts) return;
+  const saved = localStorage.getItem(TARGET_KEY);
+  if (saved && [...ts.options].some((o) => o.value === saved)) ts.value = saved;
+  exportTarget = ts.value;
+  ts.onchange = () => {
+    exportTarget = ts.value;
+    localStorage.setItem(TARGET_KEY, exportTarget);
+    // The GEOMETRY is unchanged, so the geo-hash short circuit would skip the
+    // rebuild — ask for it directly.
+    rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
+  };
+})();
 // click the check pill to cycle the gutter diagnostic level (errors only →
 // warnings + → all notes); the selection persists across sessions.
 (() => {

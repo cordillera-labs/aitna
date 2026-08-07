@@ -107,7 +107,7 @@ fn first_positions_zup(g: &Glb) -> Vec<[f32; 3]> {
 
 fn realize(name: &str) -> (Glb, Value) {
     let src = corpus(name);
-    let out = aitna_wasm::realize_glb(&src, name, "", None);
+    let out = aitna_wasm::realize_glb(&src, name, "", None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -212,12 +212,12 @@ fn fracture_probe_carries_skip_reasons() {
 /// `error` and an EMPTY glb — never an exception.
 #[test]
 fn whole_asset_failures_are_envelopes() {
-    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None);
+    let out = aitna_wasm::realize_glb("shape oops {", "oops.aitna", "", None, None);
     assert!(out.glb().is_empty());
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("parse:"));
 
-    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None);
+    let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert!(review["error"].as_str().unwrap().contains("no top-level shape"));
 }
@@ -228,7 +228,7 @@ fn whole_asset_failures_are_envelopes() {
 fn params_bind_and_entry_follows_stem() {
     let src = "sized = shape {\n  param w: distance in 0.05..1 = 0.2\n  part body = cube((w, 0.1, 0.1))\n}\nother = shape {\n  part body = cube(0.05)\n}\n";
     // stem picks `sized` even though `other` is last.
-    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None);
+    let out = aitna_wasm::realize_glb(src, "dir/sized.aitna", "{\"w\": 0.5}", None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     assert_eq!(review["shape"], "sized");
     let glb = parse_glb(&out.glb());
@@ -236,7 +236,7 @@ fn params_bind_and_entry_follows_stem() {
     let max_x = pos.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
     assert!((max_x - 0.25).abs() < 1e-6, "param w=0.5 → half-extent 0.25, got {max_x}");
     // bad params JSON is an envelope too — the entry never throws.
-    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None);
+    let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None, None);
     assert!(bad.glb().is_empty());
     let review: Value = serde_json::from_str(&bad.review()).unwrap();
     assert!(review["error"].as_str().unwrap().starts_with("params:"));
@@ -424,7 +424,7 @@ fn realize_clips(name: &str, clips: &[(&str, &[&str])]) -> (Glb, Value) {
         .iter()
         .map(|(n, cs)| serde_json::json!({ "name": n, "channels": cs }))
         .collect();
-    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()));
+    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()), None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -583,5 +583,435 @@ fn a_clip_loops_over_its_own_members_timebase() {
     for n in ["travel", "reach"] {
         let d = by(n)["duration"].as_f64().unwrap();
         assert!(d <= all, "{n}: a member subset cannot loop longer than the whole rig");
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  TARGET CONSUMER PROFILES (`--target`) and the pointer lowering              //
+// --------------------------------------------------------------------------- //
+
+/// Realize one corpus asset for one target profile.
+fn realize_for(name: &str, target: &str) -> (Glb, Value) {
+    let src = corpus(name);
+    let out = aitna_wasm::realize_glb(&src, name, "", None, Some(target.to_string()));
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    (parse_glb(&out.glb()), review)
+}
+
+/// Realize a test-local source for one target profile.
+fn realize_src(src: &str, name: &str, target: Option<&str>) -> (Glb, Value) {
+    let out = aitna_wasm::realize_glb(src, name, "", None, target.map(str::to_string));
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    (parse_glb(&out.glb()), review)
+}
+
+/// Every glTF extension NAME the document mentions anywhere — every
+/// `extensions` object at any depth.
+///
+/// This is the conformance LINT of the plan's Part 3, as a test helper: a walk
+/// over the emitted JSON, exact, no tolerance. A file may not carry an
+/// extension its target does not read, and it may not use one it never
+/// declared.
+fn extensions_in(doc: &Value) -> std::collections::BTreeSet<String> {
+    fn walk(v: &Value, out: &mut std::collections::BTreeSet<String>) {
+        match v {
+            Value::Object(m) => {
+                for (k, sub) in m {
+                    if k == "extensions" {
+                        for name in sub.as_object().into_iter().flatten().map(|(n, _)| n) {
+                            out.insert(name.clone());
+                        }
+                    }
+                    walk(sub, out);
+                }
+            }
+            Value::Array(a) => {
+                for x in a {
+                    walk(x, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = std::collections::BTreeSet::new();
+    walk(doc, &mut out);
+    out
+}
+
+/// The lint: an extension the document USES, its profile must allow, and the
+/// document must also DECLARE — and one it declares it must use.
+fn assert_profile_conformant(doc: &Value, target: &str) {
+    let p = aitna_core::profile::by_name(target).expect("a valid profile");
+    let used = extensions_in(doc);
+    let declared: std::collections::BTreeSet<String> = doc["extensionsUsed"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| e.as_str().map(str::to_string))
+        .collect();
+    for e in &used {
+        let allowed = match e.as_str() {
+            "KHR_animation_pointer" => p.animation_pointer,
+            "KHR_texture_transform" => p.texture_transform,
+            "KHR_materials_emissive_strength" => p.emissive_strength,
+            _ => false,
+        };
+        assert!(allowed, "{target}: uses {e}, which the profile does not allow");
+        assert!(declared.contains(e), "{target}: uses {e} without declaring it");
+    }
+    for d in &declared {
+        assert!(used.contains(d), "{target}: declares {d} and never uses it");
+    }
+}
+
+/// FNV-1a 64 over the GLB bytes, with the length.
+fn digest(bytes: &[u8]) -> (usize, u64) {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100_0000_01b3);
+    }
+    (bytes.len(), h)
+}
+
+/// The REGRESSION GUARD for the profile work: `generic` is the DEFAULT, and its
+/// bytes are the bytes this writer produced before target profiles existed. The
+/// pins below were measured against a release build of the previous commit,
+/// asset for asset — structure is not enough, so this compares bytes.
+///
+/// Two calls must produce them: no profile argument at all (every call site
+/// written before the parameter existed, the IDE smoke test included) and an
+/// explicit `generic`.
+#[test]
+fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
+    // (asset, byte length, FNV-1a 64 of the whole GLB)
+    let want: &[(&str, usize, u64)] = &[
+        ("eval__programs__weld_probe.aitna", 1_518_688, 0xc387_addd_d8f5_063b),
+        ("eval__programs__hologram_conduit_cube.aitna", 113_112, 0x403c_79ae_c13b_a437),
+        ("eval__programs__tex_flow_probe.aitna", 5_168, 0xc956_91a4_ceaf_bda0),
+    ];
+    for (asset, len, hash) in want {
+        let src = corpus(asset);
+        let none = aitna_wasm::realize_glb(&src, asset, "", None, None).glb();
+        let generic =
+            aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+        assert_eq!(digest(&none), digest(&generic), "{asset}: no target == generic");
+        assert_eq!(digest(&none), (*len, *hash), "{asset}: the generic bytes moved");
+    }
+}
+
+/// `generic` carries NO pointer extension, whatever the asset animates. The
+/// flow band still ships as the baked snapshot plus `extras.aitna_flow` — the
+/// semantic record is never replaced by a lowering of it.
+#[test]
+fn generic_declares_no_pointer_extension() {
+    let (glb, review) = realize_for("eval__programs__hologram_conduit_cube.aitna", "generic");
+    assert_profile_conformant(&glb.doc, "generic");
+    let used = extensions_in(&glb.doc);
+    assert!(!used.contains("KHR_animation_pointer"), "{used:?}");
+    assert!(!used.contains("KHR_texture_transform"), "{used:?}");
+    assert!(glb.doc["animations"].is_null(), "no animation: the rig itself does not move");
+    assert_eq!(review["target"]["profile"], "generic");
+    assert_eq!(review["target"]["pointer_channels"], 0);
+    let mats = glb.doc["materials"].as_array().unwrap();
+    let mi = mats
+        .iter()
+        .position(|m| !m["extras"]["aitna_texture"]["aitna_flow"].is_null())
+        .expect("the flow record ships");
+    assert!(mats[mi]["emissiveTexture"]["index"].is_u64(), "the baked snapshot ships");
+    // CLAMP_TO_EDGE (sampler 1) — a static snapshot must not restart mid-part.
+    let t = mats[mi]["emissiveTexture"]["index"].as_u64().unwrap() as usize;
+    assert_eq!(glb.doc["textures"][t]["sampler"], 1);
+    // The advisory that the motion is not carried stands for this target.
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(
+        notes.iter().any(|a| a["code"] == "W-ANIM-MATERIAL"),
+        "generic must still report the motion it cannot carry: {notes:?}"
+    );
+}
+
+/// The `MaterialClip` `aitna_core::anim` bakes for one source — the curve the
+/// GLB sampler must reproduce. The assertions read THESE values; they never
+/// re-derive the channel math.
+fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
+    use aitna_core::ast::StmtKind;
+    let prog = aitna_core::parse(src).expect("the fixture parses");
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = std::path::Path::new(path).file_stem().unwrap().to_string_lossy().to_string();
+    let (name, body) = shapes
+        .iter()
+        .find(|(n, _)| *n == stem)
+        .or_else(|| shapes.last())
+        .copied()
+        .expect("a shape to realize");
+    let resolver = aitna_core::modules::Resolver::default();
+    let params = std::collections::BTreeMap::new();
+    let ir = aitna_core::compile::compile_static_in_with_resolver(
+        name, body, src, Some(path), &params, &prog, None, &resolver,
+    )
+    .expect("the fixture compiles");
+    aitna_core::anim::bake_material_clip(
+        name,
+        body,
+        src,
+        Some(path),
+        &prog,
+        None,
+        &resolver,
+        &ir,
+        aitna_core::anim::DEFAULT_KEYS,
+    )
+    .expect("the material bake succeeds")
+    .expect("the fixture animates a material")
+}
+
+/// One animation's channels as `(pointer, key values)`, read back through the
+/// sampler → accessor → bufferView chain.
+fn pointer_channels(g: &Glb, anim: &str) -> Vec<(String, Vec<f32>)> {
+    let doc = &g.doc;
+    let a = doc["animations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|a| a["name"] == anim)
+        .unwrap_or_else(|| panic!("no animation named {anim}"));
+    a["channels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| {
+            assert_eq!(c["target"]["path"], "pointer");
+            assert!(c["target"]["node"].is_null(), "a pointer channel names no node");
+            let ptr = c["target"]["extensions"]["KHR_animation_pointer"]["pointer"]
+                .as_str()
+                .expect("the pointer string")
+                .to_string();
+            let s = &a["samplers"][c["sampler"].as_u64().unwrap() as usize];
+            assert_eq!(s["interpolation"], "LINEAR");
+            (ptr, read_f32(g, s["output"].as_u64().unwrap() as usize))
+        })
+        .collect()
+}
+
+/// Every f32 of one accessor, in order.
+fn read_f32(g: &Glb, acc: usize) -> Vec<f32> {
+    let a = &g.doc["accessors"][acc];
+    let n = match a["type"].as_str().unwrap() {
+        "SCALAR" => 1,
+        "VEC2" => 2,
+        "VEC3" => 3,
+        "VEC4" => 4,
+        t => panic!("unexpected accessor type {t}"),
+    };
+    let view = &g.doc["bufferViews"][a["bufferView"].as_u64().unwrap() as usize];
+    let off = view["byteOffset"].as_u64().unwrap() as usize;
+    let count = a["count"].as_u64().unwrap() as usize * n;
+    (0..count)
+        .map(|i| f32::from_le_bytes(g.bin[off + 4 * i..off + 4 * i + 4].try_into().unwrap()))
+        .collect()
+}
+
+/// Babylon reads `KHR_animation_pointer` natively, UV transforms included, so
+/// the travelling `flow:` band lowers to an ANIMATED texture-transform offset.
+///
+/// The offsets are `f₀ − f(t)`, unwrapped (`realize.rs::unwrapped_offsets`):
+/// the band's sampled position comes from `aitna_core::anim`, and the sign puts
+/// the band's peak at `f(t)`.
+#[test]
+fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
+    let asset = "eval__programs__hologram_conduit_cube.aitna";
+    let (glb, review) = realize_for(asset, "babylon");
+    assert_profile_conformant(&glb.doc, "babylon");
+    let used = extensions_in(&glb.doc);
+    assert!(used.contains("KHR_animation_pointer"), "{used:?}");
+    assert!(used.contains("KHR_texture_transform"), "{used:?}");
+
+    let chans = pointer_channels(&glb, "material");
+    assert_eq!(chans.len(), 1, "one channel: the band moves, nothing else does");
+    let (ptr, vals) = &chans[0];
+    let mi = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|m| !m["extras"]["aitna_texture"]["aitna_flow"].is_null())
+        .expect("the flow material");
+    assert_eq!(
+        ptr,
+        &format!("/materials/{mi}/emissiveTexture/extensions/KHR_texture_transform/offset")
+    );
+    // The property the pointer addresses EXISTS at its rest value — a JSON
+    // pointer resolves against the file, not against a default a reader might
+    // invent.
+    assert_eq!(
+        glb.doc["materials"][mi]["emissiveTexture"]["extensions"]["KHR_texture_transform"]
+            ["offset"],
+        serde_json::json!([0.0, 0.0])
+    );
+    // REPEAT (sampler 0): the band leaves one edge and re-enters the other.
+    let t = glb.doc["materials"][mi]["emissiveTexture"]["index"].as_u64().unwrap() as usize;
+    assert_eq!(glb.doc["textures"][t]["sampler"], 0);
+
+    // The sampler data IS the channel math's, not a re-derivation of it.
+    let mc = material_clip(&corpus(asset), asset);
+    let mid = mc.mats.keys().next().expect("one material").clone();
+    let flow: Vec<f64> =
+        mc.samples(&mid).iter().map(|s| s.flow.expect("a flow value")).collect();
+    assert_eq!(vals.len(), 2 * flow.len(), "one VEC2 per key");
+    let mut acc = 0.0f64;
+    for i in 0..flow.len() {
+        if i > 0 {
+            let mut d = flow[i] - flow[i - 1];
+            if d > 0.5 {
+                d -= 1.0;
+            } else if d < -0.5 {
+                d += 1.0;
+            }
+            acc += d;
+        }
+        assert!(
+            (vals[2 * i] as f64 + acc).abs() < 1e-6,
+            "key {i}: {} vs {}",
+            vals[2 * i],
+            -acc
+        );
+        assert_eq!(vals[2 * i + 1], 0.0, "the band travels along u only");
+    }
+    assert!(acc.abs() > 0.99, "one full cycle of travel over the loop: {acc}");
+
+    // The time axis is the APPEARANCE clip's own loop.
+    let a = glb.doc["animations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|a| a["name"] == "material")
+        .unwrap();
+    let input = a["samplers"][0]["input"].as_u64().unwrap() as usize;
+    let times = read_f32(&glb, input);
+    assert_eq!(times.len(), mc.times.len());
+    for (got, want) in times.iter().zip(&mc.times) {
+        assert!((*got as f64 - want).abs() < 1e-6);
+    }
+    assert_eq!(review["target"]["pointer_channels"], 1);
+    assert_eq!(review["target"]["materials_animated"], serde_json::json!(["aitna_finish"]));
+    // The report states the appearance clip's OWN loop — a consumer plays it
+    // alongside the node clip, whose duration is a different number.
+    assert_eq!(review["target"]["material_clip"]["channels"], serde_json::json!(["phase"]));
+    assert_eq!(review["target"]["material_clip"]["duration"], mc.duration);
+    assert_eq!(review["target"]["material_clip"]["keys"], mc.times.len());
+    // The "not exported" advisory must NOT fire: this target carries the motion.
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().all(|a| a["code"] != "W-ANIM-MATERIAL"), "{notes:?}");
+}
+
+/// Godot 4.4 imports pointer channels but fails to resolve a UV-offset one
+/// (issue #104728), so the flow band takes NO channel there. The profile says
+/// `pointer_uv: false`; the writer obeys it and falls back to what `generic`
+/// ships.
+#[test]
+fn godot_refuses_the_uv_pointer_track_it_cannot_import() {
+    let asset = "eval__programs__hologram_conduit_cube.aitna";
+    let (glb, review) = realize_for(asset, "godot");
+    assert_profile_conformant(&glb.doc, "godot");
+    assert!(!extensions_in(&glb.doc).contains("KHR_animation_pointer"));
+    assert_eq!(review["target"]["pointer_channels"], 0);
+    // …down to the BYTES: a pass that mints no channel must leave no orphan
+    // time axis in the BIN chunk either.
+    let src = corpus(asset);
+    let g = aitna_wasm::realize_glb(&src, asset, "", None, Some("godot".into())).glb();
+    let gen = aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+    assert_eq!(
+        digest(&g),
+        digest(&gen),
+        "godot falls back to the generic BYTES for a flow-only asset"
+    );
+}
+
+/// The emissive PULSE — a param feeding `emission_strength`, animated. This is
+/// the cheatsheet's own `beacon` example (`spec/aitna_cheatsheet.md`, the
+/// param → channel model), so the spelling is the one an author reads there.
+const BEACON: &str = "\
+beacon = shape {
+  param blink: ratio in 0..1 = 0
+  part dome = sphere(0.4)
+  let lamp: Material = material(emission:(1,0.14,0.05), emission_strength:(0.5 + 8*blink))
+  finish dome with:lamp
+  animate blink loop period:1.2
+}
+";
+
+#[test]
+fn babylon_lowers_an_emissive_pulse_to_a_strength_channel() {
+    let (glb, review) = realize_src(BEACON, "beacon.aitna", Some("babylon"));
+    assert_profile_conformant(&glb.doc, "babylon");
+    let chans = pointer_channels(&glb, "material");
+    assert_eq!(chans.len(), 1, "the colour holds; only the strength pulses");
+    let (ptr, vals) = &chans[0];
+    assert!(
+        ptr.ends_with("/extensions/KHR_materials_emissive_strength/emissiveStrength"),
+        "{ptr}"
+    );
+    let mc = material_clip(BEACON, "beacon.aitna");
+    let mid = mc.mats.keys().next().expect("one material").clone();
+    let want: Vec<f64> =
+        mc.samples(&mid).iter().map(|s| s.strength.expect("a strength")).collect();
+    assert_eq!(vals.len(), want.len());
+    for (got, w) in vals.iter().zip(&want) {
+        assert!((*got as f64 - w).abs() < 1e-4, "{got} vs {w}");
+    }
+    assert!(
+        want.iter().cloned().fold(f64::INFINITY, f64::min) < 1.0,
+        "the pulse reaches its floor: {want:?}"
+    );
+    assert_eq!(review["target"]["pointer_channels"], 1);
+}
+
+/// The same asset on `generic`: one static material, no animation, and the
+/// advisory that says so.
+#[test]
+fn generic_leaves_an_emissive_pulse_static_and_says_so() {
+    let (glb, review) = realize_src(BEACON, "beacon.aitna", None);
+    assert!(glb.doc["animations"].is_null());
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().any(|a| a["code"] == "W-ANIM-MATERIAL"), "{notes:?}");
+}
+
+/// An unknown `--target` is refused LOUDLY, with the valid list — never a
+/// silent fall back to `generic`, which would ship a weaker file than the
+/// caller asked for and say nothing.
+#[test]
+fn an_unknown_profile_is_refused_with_the_list() {
+    let out = aitna_wasm::realize_glb(BEACON, "beacon.aitna", "", None, Some("threejs".into()));
+    assert!(out.glb().is_empty());
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    let msg = review["error"].as_str().expect("a top-level error");
+    assert!(msg.contains("threejs"), "{msg}");
+    for p in aitna_core::profile::names() {
+        assert!(msg.contains(p), "the refusal lists {p}: {msg}");
+    }
+}
+
+/// Every profile realizes the same asset, and none of them uses an extension
+/// its own capability row does not allow.
+#[test]
+fn every_profile_stays_inside_its_own_capability_row() {
+    for p in aitna_core::profile::names() {
+        let (glb, review) = realize_for("eval__programs__hologram_conduit_cube.aitna", p);
+        assert_profile_conformant(&glb.doc, p);
+        assert_eq!(review["target"]["profile"], p);
+        // The semantic record ALWAYS ships, on every profile.
+        assert!(
+            glb.doc["materials"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|m| !m["extras"]["aitna_texture"]["aitna_flow"].is_null()),
+            "{p}: the flow record must ship on every target"
+        );
     }
 }

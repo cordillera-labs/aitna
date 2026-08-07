@@ -3016,3 +3016,45 @@ before anybody writes the curve-level differential:
   the node `<joint>` (R4: raw ids, the rig manifest's by-name contract). Both
   files animate the same joints. A consumer that binds by node name — not by
   animation name — reads two different name sets.
+
+## A `flow:` curve must be UNWRAPPED before it becomes a UV offset
+
+`anim::sample_channel_closed` returns `n + 1` values whose LAST value equals the
+first for a `loop` channel: the pose at the seam is the pose at the start, which
+is what a rotation track needs. A `flow:` position is a point on a circle, so
+its closed curve reads `0, 1/24, …, 23/24, 0`.
+
+Fed straight into a `KHR_texture_transform` offset, that last step runs the band
+BACKWARD across the whole texture in one key interval — a visible snap once per
+loop, on the only key a reviewer is least likely to look at.
+
+`aitna-wasm::realize::unwrapped_offsets` folds each step into `(−½, ½]` and
+accumulates, so the emitted offsets run `0 … −1` monotonically. Under the REPEAT
+sampler the flow raster takes, `o` and `o ± 1` sample identically, so the
+unwrapped representative is the same picture and a continuous curve. The fold
+aliases only if the band advances more than half the texture between two keys,
+which needs more than 12 cycles per loop at `DEFAULT_KEYS = 24` — the Nyquist
+limit every other sampled curve already has.
+
+The same asset shows the second half of the rule: the flow raster ships on the
+CLAMP_TO_EDGE sampler for every profile EXCEPT one that animates the offset. A
+static snapshot must not restart mid-part; a travelling band must wrap. One
+raster, two sampler choices, decided by the target profile.
+
+## A `KHR_animation_pointer` channel addresses a property the FILE must contain
+
+A JSON pointer resolves against the document, not against a spec default a
+reader might supply. Two cases bit this writer:
+
+* A material whose static emissive strength is 1.0 carries no
+  `KHR_materials_emissive_strength` block, so
+  `/materials/{i}/extensions/KHR_materials_emissive_strength/emissiveStrength`
+  points at nothing. The writer now WRITES the block at its rest value before a
+  channel drives it.
+* A texture reference with no `KHR_texture_transform` block has no `offset` to
+  animate. The writer emits the IDENTITY transform (`offset: [0, 0]`) on a flow
+  raster for a `pointer_uv` target, for the same reason.
+
+The lint that catches the class is `assert_profile_conformant` in
+`rust/aitna-wasm/tests/realize_glb.rs`: an extension used and not declared, or
+declared and not used, fails the test.

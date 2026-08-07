@@ -12,6 +12,18 @@
     <select id="file-select"></select>
     <button id="save-btn" title="Ctrl+S">save</button>
     <button id="code-toggle" class="on" title="hide / show the code panel">code</button>
+    <!-- The TARGET CONSUMER PROFILE the GLB is lowered for. `generic` is the
+         default (plan Q2, RATIFIED): the web IDE renders with three.js, which
+         implies nothing about the downstream consumer of the file it builds. -->
+    <select id="target-select" title="target consumer profile for the exported GLB">
+      <option value="generic" selected>generic</option>
+      <option value="three">three.js</option>
+      <option value="babylon">Babylon.js</option>
+      <option value="unity">Unity</option>
+      <option value="unreal">Unreal</option>
+      <option value="godot">Godot</option>
+      <option value="blender">Blender</option>
+    </select>
     <span id="pill-check" class="pill">—</span>
     <span id="pill-build" class="pill">—</span>
     <span id="pill-mesh" class="pill">—</span>

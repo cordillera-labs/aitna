@@ -1474,7 +1474,7 @@ resamples both key sets onto a shared phase grid, and compares the poses. It
 needs a Blender subprocess per asset, which is why it is not in the pure-math
 tier. Trigger: a reroute asset whose in-game motion disagrees with the IDE.
 
-## A material animation channel reaches no glTF file
+## A material animation channel reaches no glTF file on a target that reads no pointer
 
 An `animate` channel that drives a `finish … with:` material — an emission
 pulse, a colour sweep, a blinking beacon — is classified (`anim::Bucket::
@@ -1482,10 +1482,21 @@ Material`), reported (`W-ANIM-MATERIAL` in the realize review) and then
 dropped. glTF core has no material animation, and the Blender path drops it
 for the same reason with the same note. 13 corpus assets carry one.
 
-Exit: `KHR_animation_pointer`, which animates arbitrary glTF properties
-including material factors, when enough viewers read it to make the file
-useful. Until then the honest answer is the advisory plus the rig manifest,
-which publishes the channel so a runtime can drive the named material itself.
+**Partly closed 2026-08-06.** The exit named here — `KHR_animation_pointer` —
+is now taken for the targets that verifiably read it. `aitna-wasm`'s writer
+lowers an appearance channel to a pointer channel when the TARGET CONSUMER
+PROFILE says the consumer resolves one (`aitna_core::profile`; DECISIONS, "GLB
+export lowers per TARGET CONSUMER PROFILE"). `babylon` and `unity` take both
+the emissive channels and the flow band's UV channel; `godot` takes the
+emissive ones only (its importer fails on a UV-offset track, issue #104728).
+
+What remains debt: `generic` — the DEFAULT — plus `three`, `unreal` and
+`blender` still drop the channel, because those consumers read no pointer out
+of the box. For them the honest answer is unchanged: the `W-ANIM-MATERIAL`
+advisory plus the rig manifest, which publishes the channel so a runtime drives
+the named material itself. The full exit is the morph-target riding-geometry
+tier (core glTF, plays everywhere), parked as Part 4 of
+`agent-plans/2026-08-06-target-consumer-profiles.md`.
 
 ## The baked pattern is a RASTER, and four things fall out of that
 

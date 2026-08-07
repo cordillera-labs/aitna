@@ -51,6 +51,9 @@ pub mod parser;
 pub mod pathmath;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
 pub mod png;
+/// The TARGET CONSUMER PROFILE table — what each glTF consumer verifiably
+/// reads, which is what a GLB writer lowers against.
+pub mod profile;
 pub mod pyjson;
 /// The pure-math realizer — Geo → triangle mesh (no CSG kernel).
 pub mod realize;

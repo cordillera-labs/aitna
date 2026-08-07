@@ -44,6 +44,13 @@ use crate::select;
 pub struct Slot {
     /// The GLB material slot name — the by-name runtime contract.
     pub name: String,
+    /// The MATERIAL IDENTITY token this slot was built from
+    /// ([`material_identity`]), empty for a slot no `MaterialDef` minted (the
+    /// `aitna_clay` default). It is the join key an ANIMATED export needs: a
+    /// per-key re-compile produces the same materials at the same source sites,
+    /// so a writer matches this slot to that key's `MaterialDef` by token
+    /// equality rather than by re-deriving it from the values.
+    pub mid: String,
     /// The PBR record, in `grammar_freeze/material_equiv.py`'s golden schema.
     pub pbr: Value,
     /// Which coordinate source this slot's textures read: `"box"` or `"chart"`.
@@ -333,7 +340,7 @@ struct Table {
 /// The fallback for a wire that carries no `mid` is the material's canonical
 /// JSON. That partition is COARSER — two `material(…)` calls with identical
 /// arguments collapse into one slot — but it keeps an older wire renderable.
-fn mat_identity(mdef: &Value) -> String {
+pub fn mat_identity(mdef: &Value) -> String {
     match mdef.get("mid").and_then(Value::as_str) {
         Some(s) if !s.is_empty() => s.to_string(),
         _ => mdef.to_string(),
@@ -370,7 +377,15 @@ impl Table {
                 f64_at(mdef, "emission_strength", 1.0),
             )
         });
-        self.mats.push(Slot { name, pbr, uv_mode, tex, flow, decal: Vec::new() });
+        self.mats.push(Slot {
+            name,
+            mid: key.0.clone(),
+            pbr,
+            uv_mode,
+            tex,
+            flow,
+            decal: Vec::new(),
+        });
         let i = self.mats.len() - 1;
         self.cache.insert(key, i);
         i
@@ -1140,6 +1155,7 @@ pub fn apply_finishes(
         let name = table.names.claim("aitna_clay");
         table.mats.push(Slot {
             name,
+            mid: String::new(),
             pbr: clay_pbr(),
             uv_mode: "box",
             tex: Vec::new(),

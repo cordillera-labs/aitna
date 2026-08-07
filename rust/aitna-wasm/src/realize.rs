@@ -37,7 +37,10 @@ use std::path::Path;
 
 use aitna_core::ast::StmtKind;
 use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
-use aitna_core::anim::{bake_clip, bake_named_clips, GltfClip, DEFAULT_KEYS};
+use aitna_core::anim::{
+    bake_clip, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
+};
+use aitna_core::profile::{self, Profile};
 use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
 use wasm_bindgen::prelude::*;
@@ -106,6 +109,7 @@ pub fn realize_glb(
     path: &str,
     params_json: &str,
     clips_json: Option<String>,
+    profile: Option<String>,
 ) -> RealizeOut {
     let params = match parse_params(params_json) {
         Ok(p) => p,
@@ -115,8 +119,12 @@ pub fn realize_glb(
         Ok(c) => c,
         Err(e) => return e,
     };
+    let prof = match parse_profile(profile.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
     let resolver = aitna_core::modules::Resolver::default();
-    realize_envelope(src, path, &params, &clips, None, &resolver)
+    realize_envelope(src, path, &params, &clips, None, &resolver, prof)
 }
 
 /// Like [`realize_glb`], but resolving `import`s from an in-memory workspace
@@ -133,6 +141,7 @@ pub fn realize_glb_with_overlays(
     params_json: &str,
     overlays_json: &str,
     clips_json: Option<String>,
+    profile: Option<String>,
 ) -> RealizeOut {
     let params = match parse_params(params_json) {
         Ok(p) => p,
@@ -140,6 +149,10 @@ pub fn realize_glb_with_overlays(
     };
     let clips = match parse_clips(clips_json.as_deref()) {
         Ok(c) => c,
+        Err(e) => return e,
+    };
+    let prof = match parse_profile(profile.as_deref()) {
+        Ok(p) => p,
         Err(e) => return e,
     };
     let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
@@ -160,7 +173,25 @@ pub fn realize_glb_with_overlays(
     }
     let base_dir = root.join(path);
     let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
-    realize_envelope(src, path, &params, &clips, Some(base_dir.as_path()), &resolver)
+    realize_envelope(src, path, &params, &clips, Some(base_dir.as_path()), &resolver, prof)
+}
+
+/// The `--target` word → its capability row. `None` or an empty string is
+/// `generic` (plan Q2, RATIFIED): an export whose consumer nobody named must
+/// assume the least, and every call site written before this parameter existed
+/// keeps the output it had. An UNKNOWN word is refused LOUDLY, with the valid
+/// list — a silent fall back to `generic` would ship a weaker file than the
+/// caller asked for and say nothing about it.
+fn parse_profile(name: Option<&str>) -> Result<&'static Profile, RealizeOut> {
+    let Some(want) = name.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(&profile::GENERIC);
+    };
+    profile::by_name(want).ok_or_else(|| {
+        fail(format!(
+            "target: unknown profile `{want}` — valid: {}",
+            profile::names().join(", ")
+        ))
+    })
 }
 
 fn parse_params(params_json: &str) -> Result<BTreeMap<String, f64>, RealizeOut> {
@@ -223,6 +254,7 @@ fn realize_envelope(
     clip_specs: &[(String, Vec<String>)],
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
+    prof: &'static Profile,
 ) -> RealizeOut {
     let prog = match aitna_core::parse(src) {
         Ok(p) => p,
@@ -385,11 +417,53 @@ fn realize_envelope(
         }
     };
 
+    // The APPEARANCE clip — sampled only for a target that reads a pointer
+    // channel. `generic` asks for none of this and pays nothing, which is what
+    // keeps its output byte-identical to the output before profiles existed.
+    let mat_clip: Option<MaterialClip> = if prof.takes_pointer() {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            bake_material_clip(
+                name, body, src, Some(path), &prog, base_dir, resolver, &ir, DEFAULT_KEYS,
+            )
+        }))
+        .ok()
+        .and_then(Result::ok)
+        .flatten()
+    } else {
+        None
+    };
+
+    let (glb, report) = build_glb(&parts, &joints, &clips, base_dir, prof, mat_clip.as_ref());
+
     let mut review = serde_json::json!({
         "aitna_realize": 1,
         "shape": ir.shape,
         "parts": review_parts,
     });
+    // The CAPABILITY REPORT: what this output requires of its consumer (the
+    // DECISIONS contract). `extensions` is what the file declares in
+    // `extensionsUsed`; `pointer_channels` counts the animation channels only a
+    // pointer-reading consumer replays; `materials_animated` names the slots
+    // they drive. A consumer that reads none of it still sees the baked
+    // snapshot and the semantic record, which ALWAYS ship.
+    review["target"] = serde_json::json!({
+        "profile": prof.name,
+        "note": prof.note,
+        "extensions": report.extensions,
+        "pointer_channels": report.pointer_channels,
+        "materials_animated": report.materials_animated,
+    });
+    // What the appearance clip covers, when this target sampled one: the
+    // channels it replays and the loop it replays them over. A consumer plays
+    // the `material` animation ALONGSIDE the node clip — the two loops are
+    // independent, so their durations differ and both are stated.
+    if let Some(mc) = mat_clip.as_ref().filter(|_| report.pointer_channels > 0) {
+        review["target"]["material_clip"] = serde_json::json!({
+            "channels": mc.channels,
+            "duration": mc.duration,
+            "keys": mc.times.len(),
+        });
+    }
     // A `--clip` note — an unknown channel, an empty clip, a channel in no clip
     // — reaches the consumer as an advisory. `export.py` prints the same text.
     let mut notes: Vec<serde_json::Value> = clip_notes
@@ -427,7 +501,11 @@ fn realize_envelope(
         notes.extend(c.advisories.iter().map(|a| {
             serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message})
         }));
-        if !c.material.is_empty() {
+        // A material channel the POINTER lowering carried is exported, so the
+        // "not exported" note would be false for that target. The note stays
+        // exactly as it was wherever the writer emitted no pointer channel —
+        // which is every profile that reads none, `generic` included.
+        if !c.material.is_empty() && report.pointer_channels == 0 {
             notes.push(serde_json::json!({
                 "code": "W-ANIM-MATERIAL",
                 "channel": c.material.join(", "),
@@ -450,10 +528,7 @@ fn realize_envelope(
     if let Some(e) = anim_error {
         review["animation_error"] = serde_json::json!(e);
     }
-    RealizeOut {
-        glb: build_glb(&parts, &joints, &clips, base_dir),
-        review: review.to_string(),
-    }
+    RealizeOut { glb, review: review.to_string() }
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
@@ -557,6 +632,7 @@ fn gltf_material(
     bin: &mut Vec<u8>,
     views: &mut Vec<serde_json::Value>,
     base_dir: Option<&Path>,
+    prof: &Profile,
 ) -> serde_json::Value {
     use aitna_core::texbake;
     let pbr = &slot.pbr;
@@ -748,8 +824,27 @@ fn gltf_material(
                 extras.insert("emission_strength".into(), serde_json::json!(s));
                 if let Some((f, w, peak)) = slot.flow {
                     let img = texbake::bake_flow(f, w, texbake::PX);
-                    let t = bank.add(img.png(), "image/png", true, bin, views);
+                    // The band profile WRAPS at U = 1 (`texbake::bake_flow`), so
+                    // the raster tiles seamlessly. A target that replays the
+                    // travelling band as an animated UV offset therefore takes
+                    // the REPEAT sampler: the band leaves one edge and re-enters
+                    // the other, which is what "travels" means. Every other
+                    // target keeps CLAMP_TO_EDGE, where a static snapshot must
+                    // not restart mid-part.
+                    let clamp = !prof.pointer_uv;
+                    let t = bank.add(img.png(), "image/png", clamp, bin, views);
                     mat["emissiveTexture"] = serde_json::json!({ "index": t });
+                    // The IDENTITY texture transform, so a pointer channel onto
+                    // `.../KHR_texture_transform/offset` addresses a property
+                    // that EXISTS. A JSON pointer resolves against the document
+                    // the file carries, not against a default the reader might
+                    // invent, so the animated field has to be written out even
+                    // at its rest value.
+                    if prof.pointer_uv {
+                        mat["emissiveTexture"]["extensions"] = serde_json::json!({
+                            "KHR_texture_transform": { "offset": [0.0, 0.0] },
+                        });
+                    }
                     strength = Some(peak);
                     extras.insert(
                         "aitna_flow".into(),
@@ -833,6 +928,16 @@ fn gltf_quat(q: [f64; 4]) -> [f64; 4] {
 /// that only because a hinge or slide at DOF 0 poses at the identity; a joint
 /// with a non-zero `rest:` was posed twice. This writer makes it exact.
 ///
+/// # The TARGET PROFILE, and what it changes
+///
+/// `prof` ([`aitna_core::profile`]) states what the consumer verifiably reads.
+/// `generic` — the default — takes the floor, and its bytes are exactly the
+/// bytes this writer produced before profiles existed. A pointer-capable target
+/// gets the SAME document plus animation channels for the material motion glTF
+/// core cannot carry, and the report says what it now requires of its reader.
+/// The baked snapshot and the `extras.aitna_*` record always ship, on every
+/// profile: the semantic record is never replaced by a lowering of it.
+///
 /// # A textured part is un-indexed, and why it has to be
 ///
 /// The BOX unwrap is per TRIANGLE (`texbake::box_uv`), and a `uv:chart` bake is
@@ -847,7 +952,9 @@ fn build_glb(
     joints: &[Joint],
     clips: &[GltfClip],
     base_dir: Option<&Path>,
-) -> Vec<u8> {
+    prof: &Profile,
+    mat_clip: Option<&MaterialClip>,
+) -> (Vec<u8>, ExportReport) {
     let mut bin: Vec<u8> = Vec::new();
     let mut bank = TexBank::default();
     let mut buffer_views = Vec::new();
@@ -866,6 +973,12 @@ fn build_glb(
     })];
     let mut mat_index: HashMap<String, usize> = HashMap::new();
     let mut emissive_strength_used = false;
+    // What the pointer pass needs about each emitted material: which slot it
+    // came from (by identity token) and whether it carries a flow raster whose
+    // UV offset a channel can drive. Index 0 is the neutral default, which no
+    // MaterialDef minted.
+    let mut mat_mid: Vec<MatRec> =
+        vec![MatRec { mid: String::new(), name: "aitna_default".into(), flow_tex: false }];
 
     // ---- the joint tree: one node per joint, RAW id as the name (the rig
     // manifest's by-name contract), rest TRS on the node.
@@ -936,8 +1049,15 @@ fn build_glb(
                             &mut bin,
                             &mut buffer_views,
                             base_dir,
+                            prof,
                         );
                         emissive_strength_used |= mat.get("extensions").is_some();
+                        mat_mid.push(MatRec {
+                            mid: slot.mid.clone(),
+                            name: slot.name.clone(),
+                            flow_tex: slot.flow.is_some()
+                                && mat.get("emissiveTexture").is_some(),
+                        });
                         materials.push(mat);
                         materials.len() - 1
                     })
@@ -1173,13 +1293,30 @@ fn build_glb(
         doc["images"] = serde_json::json!(bank.images);
         doc["textures"] = serde_json::json!(bank.textures);
     }
-    if emissive_strength_used {
-        // Declared USED, not required: a viewer that ignores it still shows the
-        // emissive colour, only unscaled.
-        doc["extensionsUsed"] = serde_json::json!(["KHR_materials_emissive_strength"]);
-    }
     if !clips.is_empty() {
         write_animation(&mut doc, &mut bin, &joint_node, clips);
+    }
+    // The POINTER lowering, for a target that reads it. It runs after the
+    // materials exist, because a channel addresses a material by INDEX.
+    let mut report = match mat_clip {
+        Some(mc) if prof.takes_pointer() => {
+            write_material_animation(&mut doc, &mut bin, prof, mc, &mat_mid)
+        }
+        _ => ExportReport::default(),
+    };
+    report.profile = prof.name;
+    if emissive_strength_used || report.emissive_strength {
+        // Declared USED, not required: a viewer that ignores it still shows the
+        // emissive colour, only unscaled.
+        report.extensions.push("KHR_materials_emissive_strength".into());
+    }
+    // `extensionsUsed` lists what the document actually contains, in a fixed
+    // order, and nothing else — an extension declared and never used sends a
+    // consumer looking for a feature the file does not have.
+    report.extensions.sort();
+    report.extensions.dedup();
+    if !report.extensions.is_empty() {
+        doc["extensionsUsed"] = serde_json::json!(report.extensions);
     }
 
     // GLB container: 12-byte header, JSON chunk padded with spaces, BIN chunk
@@ -1202,7 +1339,7 @@ fn build_glb(
     out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     out.extend_from_slice(b"BIN\0");
     out.extend_from_slice(&bin);
-    out
+    (out, report)
 }
 
 /// The buffer views and accessors one animation pass appends, and where they
@@ -1385,4 +1522,254 @@ fn write_animation(
     }
     buf.flush(doc);
     doc["animations"] = serde_json::json!(animations);
+}
+
+// ---------------------------------------------------------------------------
+// The pointer lowering — material motion, for a target that reads it
+// ---------------------------------------------------------------------------
+
+/// One emitted glTF material, as the pointer pass needs it: which `MaterialDef`
+/// built it (the identity token, the join key against
+/// [`MaterialClip::mats`]), the slot name a consumer re-binds by, and whether
+/// it carries a flow raster whose UV offset a channel can drive.
+struct MatRec {
+    mid: String,
+    name: String,
+    flow_tex: bool,
+}
+
+/// What the export requires of its consumer — the capability report the
+/// DECISIONS entry asks the exporter to print.
+///
+/// It states FACTS about the emitted file, never intentions: `extensions` is
+/// what `extensionsUsed` declares, `pointer_channels` how many animation
+/// channels only a pointer-reading consumer replays, `materials_animated` which
+/// slots they drive. A consumer that reads none of it still gets the baked
+/// snapshot and the `extras.aitna_*` record.
+#[derive(Default)]
+struct ExportReport {
+    profile: &'static str,
+    extensions: Vec<String>,
+    pointer_channels: usize,
+    materials_animated: Vec<String>,
+    /// The writer had to declare `KHR_materials_emissive_strength` for a
+    /// pointer channel to address it, on a material whose static strength did
+    /// not need it.
+    emissive_strength: bool,
+}
+
+/// Lower the APPEARANCE clip into `KHR_animation_pointer` channels.
+///
+/// glTF core animates node TRS and morph weights only, so a material channel
+/// has no core representation. `KHR_animation_pointer` (ratified) adds one: an
+/// animation channel whose `target.path` is `"pointer"` addresses any mutable
+/// property through a JSON pointer into the glTF object model. This writes one
+/// animation, named `material`, over the appearance channels' OWN loop.
+///
+/// Three properties, each gated on a profile flag:
+///
+/// | property | pointer | flag |
+/// |---|---|---|
+/// | emissive colour | `/materials/{i}/emissiveFactor` | `pointer_emissive` |
+/// | emissive strength | `/materials/{i}/extensions/KHR_materials_emissive_strength/emissiveStrength` | `pointer_emissive` + `emissive_strength` |
+/// | the travelling `flow:` band | `/materials/{i}/emissiveTexture/extensions/KHR_texture_transform/offset` | `pointer_uv` |
+///
+/// # Why the band moves by a UV OFFSET, and the sign
+///
+/// `texbake::bake_flow` writes the band's profile along U with its peak at the
+/// authored position `f₀`. A texture transform samples the raster at
+/// `u' = u + o`, so the peak appears where `u + o = f₀`, i.e. at `u = f₀ − o`.
+/// The band therefore sits at the sampled position `f(t)` exactly when
+/// `o = f₀ − f(t)` — which is what this writes, per key, off the same
+/// [`MaterialClip`] curve the channel math produced. No re-derivation: the
+/// values ARE `aitna_core::anim`'s.
+///
+/// A SEPARATE animation, not a channel appended to the node clip: the two loops
+/// are independent (a material channel never stretched the node timebase), so
+/// merging them would misstate one of the two durations.
+/// The UV offsets that carry a `flow:` curve, UNWRAPPED.
+///
+/// `flow` is a position on a circle: a `loop` channel returns to its start
+/// value at the seam, so the raw curve reads `0, 1/24, …, 23/24, 0`. A LINEAR
+/// sampler between the last two keys would run the band BACKWARD across the
+/// whole texture in one key interval. Under the REPEAT sampler a flow-driven
+/// band takes, `o` and `o ± 1` sample identically, so the writer is free to
+/// choose the representative that makes the curve continuous, and it does:
+/// accumulate the per-key STEP, folded into `(−½, ½]`, and negate it (the sign
+/// argument is in [`write_material_animation`]).
+///
+/// The fold assumes the band advances less than half the texture between two
+/// keys. `DEFAULT_KEYS` = 24 keys over one cycle advance it by 1/24, so a
+/// channel would need more than 12 cycles per loop to alias — the same
+/// Nyquist limit the key count already imposes on every other sampled curve.
+fn unwrapped_offsets(flow: &[f64]) -> Vec<f64> {
+    let mut out = Vec::with_capacity(flow.len());
+    let mut acc = 0.0;
+    out.push(0.0);
+    for w in flow.windows(2) {
+        let mut d = w[1] - w[0];
+        if d > 0.5 {
+            d -= 1.0;
+        } else if d < -0.5 {
+            d += 1.0;
+        }
+        acc += d;
+        out.push(-acc);
+    }
+    out
+}
+
+fn write_material_animation(
+    doc: &mut serde_json::Value,
+    bin: &mut Vec<u8>,
+    prof: &Profile,
+    mc: &MaterialClip,
+    mats: &[MatRec],
+) -> ExportReport {
+    let mut report = ExportReport::default();
+    if mc.times.len() < 2 {
+        return report;
+    }
+    let mut buf = AnimBuf::new(doc);
+    let mut samplers: Vec<serde_json::Value> = Vec::new();
+    let mut channels: Vec<serde_json::Value> = Vec::new();
+    // Where this pass started writing. A pass that mints no channel REWINDS to
+    // here, so a target that reads pointers but takes none of THIS asset's
+    // channels — `godot` on a flow-only asset — writes the same bytes as
+    // `generic` rather than carrying an orphan time axis.
+    let mark = bin.len();
+    let time_acc = buf.push_times(bin, &mc.times);
+    let mut uses_transform = false;
+    let mut needs_strength: Vec<usize> = Vec::new();
+
+    for (i, rec) in mats.iter().enumerate() {
+        if rec.mid.is_empty() {
+            continue;
+        }
+        let keys = mc.samples(&rec.mid);
+        if keys.len() != mc.times.len() {
+            continue;
+        }
+        let mut driven = false;
+        let mut push = |buf: &mut AnimBuf,
+                        bin: &mut Vec<u8>,
+                        vals: &[f32],
+                        ty: &str,
+                        count: usize,
+                        pointer: String| {
+            let acc = buf.push_values(bin, vals, ty, count);
+            samplers.push(serde_json::json!({
+                "input": time_acc, "output": acc, "interpolation": "LINEAR",
+            }));
+            channels.push(serde_json::json!({
+                "sampler": samplers.len() - 1,
+                "target": {
+                    "path": "pointer",
+                    "extensions": { "KHR_animation_pointer": { "pointer": pointer } },
+                },
+            }));
+        };
+
+        if prof.pointer_emissive {
+            // The emissive COLOUR, clamped to glTF's [0, 1] factor exactly as
+            // the static `emissiveFactor` is.
+            let em: Vec<[f64; 3]> = keys.iter().filter_map(|k| k.emission).collect();
+            if em.len() == keys.len() && em.iter().any(|c| c != &em[0]) {
+                let flat: Vec<f32> = em
+                    .iter()
+                    .flat_map(|c| c.map(|x| x.clamp(0.0, 1.0) as f32))
+                    .collect();
+                push(
+                    &mut buf,
+                    bin,
+                    &flat,
+                    "VEC3",
+                    em.len(),
+                    format!("/materials/{i}/emissiveFactor"),
+                );
+                driven = true;
+            }
+            // The emissive STRENGTH — the pulse. It rides the extension field,
+            // so a target that does not read that extension gets no channel for
+            // it even when it reads pointers.
+            let st: Vec<f64> = keys.iter().filter_map(|k| k.strength).collect();
+            if prof.emissive_strength
+                && st.len() == keys.len()
+                && st.iter().any(|x| (x - st[0]).abs() > 1e-12)
+            {
+                let flat: Vec<f32> = st.iter().map(|x| *x as f32).collect();
+                push(
+                    &mut buf,
+                    bin,
+                    &flat,
+                    "SCALAR",
+                    st.len(),
+                    format!(
+                        "/materials/{i}/extensions/KHR_materials_emissive_strength/\
+                         emissiveStrength"
+                    ),
+                );
+                needs_strength.push(i);
+                driven = true;
+            }
+        }
+        if prof.pointer_uv && rec.flow_tex {
+            let fl: Vec<f64> = keys.iter().filter_map(|k| k.flow).collect();
+            if fl.len() == keys.len() && fl.iter().any(|x| (x - fl[0]).abs() > 1e-12) {
+                let flat: Vec<f32> =
+                    unwrapped_offsets(&fl).iter().flat_map(|o| [*o as f32, 0.0f32]).collect();
+                push(
+                    &mut buf,
+                    bin,
+                    &flat,
+                    "VEC2",
+                    fl.len(),
+                    format!(
+                        "/materials/{i}/emissiveTexture/extensions/KHR_texture_transform/\
+                         offset"
+                    ),
+                );
+                uses_transform = true;
+                driven = true;
+            }
+        }
+        if driven {
+            report.materials_animated.push(rec.name.clone());
+        }
+    }
+
+    if channels.is_empty() {
+        bin.truncate(mark); // `buf` is dropped unflushed, so no view names them
+        return report;
+    }
+    // A pointer channel addresses a property the document must CONTAIN. A
+    // material whose static strength is 1.0 carries no emissive-strength
+    // extension, so the writer adds it at that rest value before a channel
+    // drives it.
+    for i in needs_strength {
+        if doc["materials"][i]["extensions"]["KHR_materials_emissive_strength"].is_null() {
+            doc["materials"][i]["extensions"] = serde_json::json!({
+                "KHR_materials_emissive_strength": { "emissiveStrength": 1.0 },
+            });
+            report.emissive_strength = true;
+        }
+    }
+    buf.flush(doc);
+    let anim = serde_json::json!({
+        "name": "material",
+        "samplers": samplers,
+        "channels": channels,
+    });
+    match doc["animations"].as_array_mut() {
+        Some(a) => a.push(anim),
+        None => doc["animations"] = serde_json::json!([anim]),
+    }
+    report.pointer_channels = channels.len();
+    report.extensions.push("KHR_animation_pointer".into());
+    if uses_transform {
+        report.extensions.push("KHR_texture_transform".into());
+    }
+    report.materials_animated.sort();
+    report.materials_animated.dedup();
+    report
 }
