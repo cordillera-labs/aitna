@@ -1503,3 +1503,39 @@ re-implementation of the kernel's crossing-triangle gate):
   properties on two assets; a corpus-wide tier would read the emitted GLB's
   `animations[].samplers[].input/output` accessors and diff them against this
   tier's own reference curves. Survey S2 §6 items (5) and (6).
+
+## lint design: an animated channel nobody can see (W-ANIM-INVISIBLE / I-ANIM-ALIAS)
+
+Raised 2026-08-06 (the gear_spinner_beacon finding): an author who animates
+a rotationally symmetric body about its own symmetry axis probably made a
+mistake. Two DISTINCT findings hide here:
+
+- CONTINUOUS invariance (a cyl/disc/revolve/sphere spinning about its own
+  axis): the motion is invisible at any frame rate. Candidate W-ANIM-
+  INVISIBLE. Silence: animate something visible, remove the channel, or
+  break the symmetry (geometry or texture).
+- N-FOLD invariance (a ring/radial of n IDENTICAL copies): the motion is
+  visible live but ALIASES at sampled export when the frame step divides
+  the symmetry step (the A6 GIF hit exactly this: 24 frames/turn on a
+  12-fold ring). Candidate I-ANIM-ALIAS — legitimate as authored, worth a
+  measured report naming the visible period (period/n) and the aliasing
+  frame counts.
+
+Detection must NOT sample meshes (tessellation adds accidental asymmetry;
+sampled vertices DO move on an invariant shape). The right substrate is the
+VALUE LAYER: structural symmetry analysis on the animated joint's subtree —
+prims declare their continuous symmetry axis (cyl/disc/revolve/sphere/
+capsule), `ring`/`radial`(count:n) of one body declares n-fold, unions of
+invariant parts about the same axis stay invariant, any transform that
+moves the axis or any asymmetric member kills the property. Conservative:
+claim invariance only when PROVEN structurally; silence otherwise. The
+finish/texture field modulates the verdict: an image texture, chart-mapped
+pattern, per-copy `with:[...]` cycle, or any face-selected finish on the
+subtree breaks symmetry and suppresses the lint (a geometrically symmetric
+body with an asymmetric texture is a fine thing to animate). Scope: the
+lint fires only when the ENTIRE riding subtree (the joint's part and every
+joint/part mounted on it) is invariant — an invisible axle legitimately
+drives visible children.
+
+Status: design sketch; detection semantics unratified. The beacon
+re-author removes the corpus's only instance; implement when ratified.
