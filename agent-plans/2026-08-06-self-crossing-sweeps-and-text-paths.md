@@ -1,7 +1,9 @@
 # Plan: Self-crossing sweeps, and what text paths need instead
 
 **Date:** 2026-08-06
-**Status:** SURVEYED, UNRATIFIED. Nothing here is a decision. The survey answers
+**Status:** SURVEYED; §10 (the covered-region architecture) is the DIRECTION
+shaped with Alex 2026-08-06 evening and supersedes §7. Spellings and lint
+codes are unratified. Nothing else here is a decision. The survey answers
 one question — does the sweep refusal (`DECISIONS.md`, "A `sweep` that folds
 through itself is REFUSED, not healed", 2026-08-06) block the text feature the
 repo already designed — and it measures the answer instead of assuming it.
@@ -572,3 +574,120 @@ Steps 0 through 3 are worth doing whatever happens to steps 4 through 7.
    ~150-line stdlib `glyf` reader for TrueType simple glyphs; composite glyphs,
    CFF, hinting, kerning and shaping are the real scope, and none of it is
    surveyed here.
+
+## 10. Revised architecture — the covered-region denotation (2026-08-06 evening)
+
+**Status of this section: direction shaped with Alex in conversation,
+2026-08-06 evening. It SUPERSEDES §7's flat options matrix. The spellings
+(`corner:`, the lint codes) are NOT ratified — cheatsheet work comes first.**
+
+### 10.1 The principle
+
+One sentence derives every case below:
+
+> A sweep denotes the REGION the moving profile covers. Coverage unions.
+
+The classical loft is the fast path that agrees with this denotation whenever
+the motion is injective (the wall never passes over itself). Where the motion
+is not injective, the covered region is still well defined — the loft is not.
+Three consequences, each exact and resolution-invariant:
+
+- **Global overlap** (helix turns, knots): split the rail where distant
+  segments collide; union the clean pieces. Plain kernel booleans.
+- **Disc profile on an over-tight smooth rail** (pipework): the covered
+  region is the Minkowski sum of the rail with a ball. The value layer owns
+  the exact envelope; the realizer's capsule chain over the sampled rail
+  converges to it from inside (the resolution-invariant plan's shape:
+  exact denotation, sampled realization).
+- **`pivot` past the axis** (§10.3): union-of-annuli — the same principle
+  restricted to a rotation.
+
+### 10.2 Corners are an authoring surface, not fold recovery
+
+The crown-molding case (a profile swept around a window frame) needs corner
+CHOICE even when nothing self-intersects. The sweep takes a corner mode:
+
+| mode | construction | defined when |
+|---|---|---|
+| `miter` (default) | section extended to the bisector plane — today's behavior, named | profile fits the corner: r <= L·tan(θ/2) per §2's corner law, on AUTHORED polyline lengths |
+| `pivot` | the profile REVOLVES about the corner's rotation axis through the turn angle; a partial solid of revolution joins the segment prisms | always (§10.3 for the past-axis case) |
+| `fillet(r)` | the RAIL corner becomes an arc of radius r; then a plain sweep | reduces to the smooth-rail rules |
+
+The capsule/ball case is `pivot` specialized to a disc profile — one join
+concept, not two mechanisms. `pivot` is also where profile orientation
+through a corner gets defined; the frieze plan's path-framing section needs
+the same answer and must not diverge from it.
+
+### 10.3 `pivot` past the axis: union-of-annuli, exactly
+
+On a tight INSIDE corner the profile can reach past the rotation axis. The
+classical solid of revolution is undefined there. The covered region is not:
+a profile point at signed distance d from the axis traces a circle of radius
+|d|, so each height-slice of the revolved solid is the union of the annuli
+[min|d|, max|d|] over that slice's intervals; an interval that crosses the
+axis degenerates to a full disc. Equivalently: fold the profile through the
+axis by |·|, then revolve the folded profile classically. Closed form, no
+tolerance.
+
+Two consequences the author must hear about (the lint, §10.5): the corner
+cross-section is the FOLDED profile, not the authored one (the corner
+bulges), and a groove or undercut that passes over the axis fills (material
+folds onto it from the other side). Both are the correct physical statement:
+material jammed past the pivot merges.
+
+### 10.4 The tier table of record
+
+| case | detection | handling |
+|---|---|---|
+| clean sweep | no crossing pairs | loft; `corner:` chooses the join |
+| miter too tight | r > L·tan(θ/2) at an authored corner | E-refusal naming the two fixes: `corner: pivot` or `fillet(r)` |
+| global overlap | crossing pairs between DISTANT rail segments only | split → union (+ lint, §10.5) |
+| smooth-rail fold, disc profile | r > ρ on a span; section is a disc | ball-Minkowski (capsule realization) |
+| smooth-rail fold, planar/charted path | r > ρ; a 2-D domain exists | the §5 offset route (stroke machinery) |
+| smooth-rail fold, non-circular profile, free space | r > ρ; none of the above | E-refusal — the irreducible core; real molding kinks here too |
+
+The refusal shrinks from "any self-crossing sweep" to the last row, which
+has a genuine material argument. Every recovery is exact: mitre planes,
+revolves, unions, Minkowski envelopes — no ε anywhere. The detection
+predicates already exist (`csg::self_crosses`; the r-vs-ρ span check is
+closed form on the rail).
+
+### 10.5 Lints (advisory tier; codes unratified)
+
+A build that CHANGES topology or form under the covered-region rule must say
+so. A build that cannot proceed must name its fix. Candidates:
+
+- **W-SWEEP-MERGE** — the global-overlap union fired: "the sweep passes over
+  itself near <t-range>; the pieces merged (genus changed)". A tight-helix
+  author whose pitch is off discovers it here, not in a viewer.
+- **W-SWEEP-PIVOT-FOLD** — `pivot` folded past the axis: "the profile
+  reaches <d> past the pivot at this corner; the corner merges — the
+  cross-section is the folded profile, and a groove that crosses the axis
+  fills". Fires only when the fold actually triggers (exact test: does any
+  profile interval reach the axis).
+- **W-SWEEP-CAPSULE** — the disc-profile Minkowski tier engaged on a smooth
+  rail: "tube radius <r> exceeds the rail's turn radius <ρ> near <t>; the
+  bend is the swept envelope (locally spherical), not a loft". Same shape as
+  W-SWEEP-MERGE: the output is defined, but not the loft the author may
+  imagine.
+- **E-SWEEP-MITER** (refusal, not lint) — miter too tight: message carries
+  r, the corner's L·tan(θ/2) bound, and the two spelled fixes. Replaces
+  today's blanket refusal message at authored corners.
+- **W-STROKE-DISTORT** (the §5/§6 route, curved surfaces) — a chart-space
+  stroke on a NON-developable chart whose distortion over the footprint
+  exceeds a bound: "stroke width varies <x>% over this footprint". The
+  developable case (cylinder/cone) is exact and stays silent.
+- **W-SWEEP-FILLET-TIGHT** — `fillet(r)` chosen with r smaller than the
+  profile demands, which just re-enters the smooth-rail rows: say which row
+  it landed in rather than letting the fillet silently become a capsule.
+
+House rules these follow: an advisory names the construction that DID run
+and the quantity that triggered it; a refusal names its fixes; no lint fires
+on the silent-correct path (a clean miter, a developable chart).
+
+### 10.6 Retirement of §7
+
+Option (a) survives as the machinery of one row (planar/charted folds).
+Option (b) dies: the union tiers cover every case the hull was parked for,
+without its resolution-variance. Option (c) stays ruled out (§2's corner
+law). Option (d) remains the shipping increment for text regardless.
