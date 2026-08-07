@@ -16,7 +16,7 @@ wing = shape {
   let membrane_outline: Surface = polygon([(0, -0.05, 0), (membrane_span * 0.35, -membrane_chord * 0.5, 0), (membrane_span, -membrane_chord * 0.18, 0), (membrane_span, membrane_chord * 0.1, 0), (membrane_span * 0.4, membrane_chord * 0.45, 0), (0, 0.07, 0)])
   part membrane = membrane_outline |> thicken(0.004)
   anchor wing_root = axis(segment((0, -0.02, 0), (0, 0.02, 0)))
-  joint wing_hinge = hinge membrane to:wing_root -> sweep = flap
+  joint wing_hinge = hinge membrane to:wing_root -> sweep_angle = flap
   finish membrane with:membrane_finish
 }
 
@@ -25,13 +25,13 @@ ornithopter_drone = shape {
   let fuselage_half_span: distance = 0.085
   let wing_mount_forward_offset: distance = 0.02
   let wing_mount_lift_offset: distance = 0.03
-  part hull = cyl(0.075, 0.32) |> rotx(pi / 2) |> bevel(0.025)
+  part hull_body = cyl(0.075, 0.32) |> rotx(pi / 2) |> bevel(0.025)
   part nose = sphere(0.055) |> move((0, 0.185, 0.01))
   part sensor = sphere(0.014) |> move((0, 0.23, 0.02))
   let tail_fin_outline: Surface = polygon([(-0.045, 0, 0), (0.045, 0, 0), (0, 0.09, 0)])
   part tail_fin = tail_fin_outline |> thicken(0.006) |> rotx(pi / 2) |> move((0, -0.16, 0.02))
   part wing_pair = mirror(axis: x) of { wing(flap: beat) |> move((fuselage_half_span, wing_mount_forward_offset, wing_mount_lift_offset)) }
-  finish hull with:hull_finish
+  finish hull_body with:hull_finish
   finish nose with:hull_finish
   finish sensor with:sensor_finish
   finish tail_fin with:hull_finish

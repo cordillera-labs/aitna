@@ -133,7 +133,7 @@
       "parent_part": null,
       "source_ref": {
         "col": 3,
-        "end_col": 59,
+        "end_col": 64,
         "end_line": 29,
         "kind": "part",
         "line": 29,
@@ -1617,7 +1617,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 59,
+        "end_col": 64,
         "end_line": 29,
         "kind": "part",
         "line": 29,
@@ -1723,7 +1723,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 59,
+        "end_col": 64,
         "end_line": 29,
         "kind": "part",
         "line": 29,
@@ -1829,7 +1829,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 59,
+        "end_col": 64,
         "end_line": 29,
         "kind": "part",
         "line": 29,
@@ -1902,7 +1902,7 @@
       "placement_origin_z_source_ref": null,
       "placement_source_ref": {
         "col": 3,
-        "end_col": 65,
+        "end_col": 70,
         "end_line": 30,
         "kind": "part",
         "line": 30,
@@ -1930,7 +1930,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 65,
+        "end_col": 70,
         "end_line": 30,
         "kind": "part",
         "line": 30,

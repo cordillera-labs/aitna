@@ -43,5 +43,5 @@ gauge_pod = shape {
 
   finish boiler with:boiler_material
 
-  animate gauge_reading over 0.2..1.2 pingpong
+  animate gauge_reading over 0.2..1.2 pingpong period: 2.0
 }

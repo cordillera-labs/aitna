@@ -11,7 +11,7 @@
       "ease": "sine.inOut",
       "mode": "pingpong",
       "name": "pivot",
-      "period": null
+      "period": 1.0
     }
   ],
   "drivers": {},
@@ -41,7 +41,7 @@
         1.0
       ],
       "cyclic": false,
-      "dof": "sweep",
+      "dof": "sweep_angle",
       "dof_kind": "angle",
       "domain": [
         -1.5707963267948966,
@@ -87,7 +87,7 @@
       "rest": -0.7853981633974483,
       "source_ref": {
         "col": 3,
-        "end_col": 109,
+        "end_col": 115,
         "end_line": 22,
         "kind": "joint",
         "line": 22,

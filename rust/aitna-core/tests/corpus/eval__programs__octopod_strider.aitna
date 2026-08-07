@@ -22,12 +22,12 @@ leg = shape {
 
 octopod_strider = shape {
   param phase: angle in 0..tau = 0
-  animate phase loop
-  let hull: Solid = prism(8, 0.42, 0.2) |> bevel(0.03)
+  animate phase loop period: 1.4  # one stride cycle — a walking gait, not a spin-up idle
+  let hull_body: Solid = prism(8, 0.42, 0.2) |> bevel(0.03)
   let collar: Solid = cyl(0.3, 0.1) |> move((0, 0, 0.14))
   let turret: Solid = cone(0.26, 0.16, 0.18) |> move((0, 0, 0.24))
   let eye: Solid = cyl(0.05, 0.06) |> rotx(pi / 2) |> move((0, 0.24, 0.3))
-  part body = hull ∪ collar ∪ turret ∪ eye
+  part body = hull_body ∪ collar ∪ turret ∪ eye
   # two interleaved tetrapod rings, half a cycle out of phase.
   part legs_a = place(ring(count: 4, radius: 0.38)) of { leg(phase: phase) }
   part legs_b = place(ring(count: 4, radius: 0.38) |> rotz(tau / 8)) of { leg(phase: phase + pi) }

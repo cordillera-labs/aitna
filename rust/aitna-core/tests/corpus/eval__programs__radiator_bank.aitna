@@ -1,9 +1,9 @@
-# A wall-mounted radiator: a flat rectangular panel whose face is ribbed
+# A wall-mounted radiator: a flat rectangular fin_panel whose face is ribbed
 # with an evenly-spaced row of thin cooling fins across the LOWER QUARTER
 # of the face only, running the full width; the rest of the face stays
 # smooth and blank. Static fixture (no articulation implied by the brief).
 #
-# Local frame: panel spans width along X, height along Y, thickness along Z.
+# Local frame: fin_panel spans width along X, height along Y, thickness along Z.
 # Back face (normal -Z) is the wall-mount side (flush at z=0); front face
 # (normal +Z) carries the fin band and faces into the room.
 radiator_bank = shape {
@@ -18,18 +18,18 @@ radiator_bank = shape {
   let band_height: distance = panel_height * band_fraction
   let fin_height: distance = band_height * 0.8
   # evenly spaced across the FULL width, inset by half a fin so no fin
-  # overhangs the panel edge
+  # overhangs the fin_panel edge
   let fin_pitch: distance = (panel_width - fin_width) / (fin_count - 1)
-  part panel = box((-panel_width / 2, -panel_height / 2, 0), (panel_width / 2, panel_height / 2, panel_thickness)) |> bevel(0.006)
+  part fin_panel = box((-panel_width / 2, -panel_height / 2, 0), (panel_width / 2, panel_height / 2, panel_thickness)) |> bevel(0.006)
   # one fin: thin along local X (the spacing axis, -> face u/width), tall
   # along local Y (-> face v/height, filling the band), base at local Z=0
   # so it sits flush on the face and protrudes outward along the normal
   let fin: Solid = box((-fin_width / 2, -fin_height / 2, 0), (fin_width / 2, fin_height / 2, fin_depth)) |> bevel(0.003)
-  surface front = planar(normal: (0, 0, 1)) on panel
+  surface front = planar(normal: (0, 0, 1)) on fin_panel
   surface fin_band = front @ (0..1, 0..band_fraction)
   # a single row (rows:1) sits vertically centred in the low band by
   # default (at: defaults to (0.5,0.5)); cols:fin_count runs it along the
   # FULL width (band's u is inherited un-narrowed from front's u 0..1)
   part fins = grid(rows: 1, cols: fin_count, gap: (fin_pitch, 0)) on fin_band of { fin }
-  anchor mount = (planar(normal: (0, 0, -1)) on panel) @ center
+  anchor mount = (planar(normal: (0, 0, -1)) on fin_panel) @ center
 }

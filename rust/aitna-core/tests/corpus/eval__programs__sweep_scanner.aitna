@@ -1,12 +1,11 @@
 # sweep_scanner: a continuously-running sensor scanner.
-# The head rotates endlessly around the mast (rotz spin_angle);
-# the dish tilts up/down through a limited arc (rotx tilt_angle),
-# pausing briefly at each extreme.  Different periods ensure the
-# pause lands at a different heading on every turn.
+# The head rotates endlessly around the mast (a spin joint);
+# the dish tilts up/down through a limited arc (a hinge joint on the arm,
+# nested on the spin joint so it co-rotates), pausing briefly at each
+# extreme. Different periods ensure the pause lands at a different heading
+# on every turn — a DELIBERATE non-integer-ratio precession, not a typo
+# (I-ANIM-LCM is left firing on purpose here; see the note below).
 sweep_scanner = shape {
-  # Animation channels
-  param spin_angle: angle in 0..tau = 0  # full continuous rotation
-  param tilt_angle: angle in -0.4..0.4 = 0  # limited tilt arc
   # Geometry constants
   let mast_radius: distance = 0.06
   let mast_height: distance = 1.1
@@ -14,29 +13,38 @@ sweep_scanner = shape {
   let head_half: distance = 0.12
   let dish_arm_reach: distance = 0.28
   let dish_radius: distance = 0.22
+  let head_z: distance = mast_top_z + 0.04  # shared pivot height for head/arm/dish
   # Base: flat octagonal plinth
   part scanner_base = prism(8, 0.38, 0.15) |> bevel(0.02)
   # Mast: central cylinder rising from the base
   part mast_column = cyl(mast_radius, mast_height) |> move((0, 0, 0.15))
   # Rotary collar: small ring at the top of the mast that the head mounts on
   part rotary_collar = cyl(0.1, 0.06) |> move((0, 0, mast_top_z))
-  # Head body: compact box that spins around the mast axis
-  part head_body = cube((head_half * 2, head_half * 2, head_half * 1.4)) |> move((0, 0, mast_top_z + 0.04)) |> rotz(spin_angle)
-  # Dish arm: a short strut offset from the head center, co-rotating
-  part dish_arm = box((0, -0.025, -0.025), (dish_arm_reach, 0.025, 0.025)) |> move((0, 0, mast_top_z + 0.04)) |> rotz(spin_angle)  # rotate with head
-  # align to head pivot height
-  # Sensor dish: parabolic stand-in as a shallow cone frustum, tilts on its arm
-  part sensor_dish = cone(r_base: dish_radius, height: 0.08, r_top: 0.04) |> rotx(tilt_angle) |> move((dish_arm_reach, 0, mast_top_z + 0.04)) |> rotz(spin_angle)  # then co-rotate with head and arm
-  # tilt in local frame (before arm offset)
+  # Head body + dish arm: rigid together, both co-rotate with the spin joint.
+  let head_body: Solid = cube((head_half * 2, head_half * 2, head_half * 1.4)) |> move((0, 0, head_z))
+  let dish_arm: Solid = box((0, -0.025, -0.025), (dish_arm_reach, 0.025, 0.025)) |> move((0, 0, head_z))
+  part rigid_head = head_body ∪ dish_arm
+  # Sensor dish: parabolic stand-in as a shallow cone frustum, at the arm's
+  # reach; tilts on its own hinge (nested on the spin joint) and rotates with it.
+  part sensor_dish = cone(r_base: dish_radius, height: 0.08, r_top: 0.04) |> move((dish_arm_reach, 0, head_z))
+  # -------------------------------------------------------------------------
+  # Joints
+  # -------------------------------------------------------------------------
+  anchor spin_axis = axis(segment((0, 0, mast_top_z), (0, 0, mast_top_z + 0.3)))
+  anchor tilt_axis = axis(segment((dish_arm_reach - 0.03, 0, head_z), (dish_arm_reach + 0.03, 0, head_z)))
+  joint head_spin = hinge rigid_head to:spin_axis -> spin_angle: angle in 0..tau
+  joint dish_tilt = hinge sensor_dish on head_spin to:tilt_axis -> tilt_angle: angle in -0.4..0.4 rest: 0
   # -------------------------------------------------------------------------
   # Animation
   # -------------------------------------------------------------------------
-  # Continuous full-circle spin; period chosen to be irrational relative to tilt
-  animate spin_angle loop period: 4
+  # Continuous full-circle spin; period chosen to be irrational relative to tilt.
+  animate head_spin loop period: 4
   # Tilt pingpong through the limited arc, pausing at each extreme.
   # stops([0, 0, 1, 1]) = dwell at start, ramp through, dwell at end —
   # under pingpong the mirrored return gives pause at top AND bottom.
   # Period 2.7 s gives ratio 4.0/2.7 ≈ 1.481 (non-integer) so the pause
   # precesses: each rotation cycle the dish pauses at a different heading.
-  animate tilt_angle pingpong period: 2.7 ease: stops([0, 0, 1, 1])
+  # This is a deliberate slow, non-repeating idle (I-ANIM-LCM, info-tier) —
+  # not retuned to a clean divisor, unlike centrifuge.aitna's genuine typo.
+  animate dish_tilt pingpong period: 2.7 ease: stops([0, 0, 1, 1])
 }

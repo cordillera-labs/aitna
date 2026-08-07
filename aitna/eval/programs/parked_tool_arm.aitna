@@ -35,7 +35,7 @@ parked_tool_arm = shape {
   part arm_base_block = cyl(radius: 0.065, height: 0.16) |> roty(pi / 2) |> bevel(0.006)
   # Upper arm: extends upward from the pivot block
   part arm_upper = box((-0.03, -0.03, 0), (0.03, 0.03, 0.42)) |> bevel(0.007) |> move((0, 0, 0.08))
-  # Forearm: extends from the elbow; ends in a tool head
+  # Forearm: extends from the elbow_joint; ends in a tool head
   part arm_fore = box((-0.022, -0.022, 0), (0.022, 0.022, 0.32)) |> bevel(0.005) |> move((0, 0, 0.5 + 0.08))
   # Tool head: a small nozzle/gripper tip at the end of the forearm
   let tool_nozzle: Solid = cyl(radius: 0.028, height: 0.06) |> bevel(0.005)
@@ -51,11 +51,11 @@ parked_tool_arm = shape {
   # shoulder: lifts the whole arm up from the parked (near-horizontal) pose
   # Default angle = 0 = arm resting horizontally in the saddle (parked pose)
   joint shoulder = hinge arm_upper to:shoulder_axis -> lift: angle in 0..1.8 rest: 0
-  # elbow: bends the forearm relative to the upper arm; chain on shoulder so it rides it
+  # elbow_joint: bends the forearm relative to the upper arm; chain on shoulder so it rides it
   # Default angle = 0 = forearm extended straight (parked, folded along upper arm)
-  joint elbow = hinge arm_fore on shoulder to:elbow_axis -> bend: angle in 0..2.2 rest: 0
-  # tool_head rides the elbow chain
-  joint wrist = hinge arm_tool_head on elbow to:elbow_axis -> flex: angle in -0.4..0.4 rest: 0
+  joint elbow_joint = hinge arm_fore on shoulder to:elbow_axis -> bend: angle in 0..2.2 rest: 0
+  # tool_head rides the elbow_joint chain
+  joint wrist = hinge arm_tool_head on elbow_joint to:elbow_axis -> flex: angle in -0.4..0.4 rest: 0
   # ── Place the arm into the cradle saddle (INDEPENDENT — not a child) ───────
   # The cradle saddle's geometric centre is at (0, 0, 0.18 + 0.06 + 0.12).
   # `align` orients arm_base_block's +Z to the saddle seat frame's normal AND

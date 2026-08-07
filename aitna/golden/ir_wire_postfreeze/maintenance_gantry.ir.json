@@ -11,7 +11,7 @@
       "ease": null,
       "mode": "loop",
       "name": "slew",
-      "period": null
+      "period": 3.2
     }
   ],
   "drivers": {},

@@ -512,7 +512,7 @@ tower = shape {
         if not {"lower__body", "lower__dish", "upper__body", "upper__dish"} <= names:
             FAIL.append(f"subshape value build: missing harvested helper parts ({sorted(names)})")
             return
-        if "lower__bend" not in rig or "upper__bend" not in rig:
+        if "lower::bend" not in rig or "upper::bend" not in rig:
             FAIL.append(f"subshape value build: helper joints not harvested ({sorted(rig)[:8]})")
             return
         PASS.append("subshape value build: bare ref and call forms build through Blender path")
@@ -726,7 +726,7 @@ def test_imported_rig_renders():
         if not ({"dish__head", "gun__guns"} <= names):
             FAIL.append(f"imported: radar/turret meshes missing — {sorted(names)}")
             return
-        if "dish__azimuth" not in rig or "gun__traverse" not in rig:
+        if "dish::azimuth" not in rig or "gun::traverse" not in rig:
             FAIL.append("imported: mounted sub-shape joints not in the built rig")
             return
         # drive the host `scan` through the REAL pipeline (channel discovery must
@@ -735,7 +735,7 @@ def test_imported_rig_renders():
         jk, coupled, _ = Rnd.pose_rig(sd, rig, nodes, Rnd.BASE_DIR,
                                       requested="scan", nframes=8)
         driven = {jn for _, _, ts in coupled for jn in ts}
-        if not ({"dish__azimuth", "gun__traverse"} <= driven):
+        if not ({"dish::azimuth", "gun::traverse"} <= driven):
             FAIL.append(f"imported: `scan` didn't resolve both subsystems — {driven}")
             return
         _, moved, bf = _best_frame("dish__dish", 8)
@@ -924,8 +924,8 @@ def test_instanced_idle_channel():
         objs, rig = Rnd.build(nodes, {})
         jk, cp, _mt, gm = Rnd.resolve_channels(sd, rig, None, nodes, ".")
         names = [n for n, _ in jk]
-        if names != ["head__whirl"]:
-            FAIL.append(f"instanced idle: expected joint channel ['head__whirl'], "
+        if names != ["head::whirl"]:
+            FAIL.append(f"instanced idle: expected joint channel ['head::whirl'], "
                         f"got keyed={names} geom={[g[0] for g in gm]}")
             return
         Rnd.drive_rig(sd, rig, jk, cp, 8, nodes, ".")
@@ -981,8 +981,8 @@ def test_chain_tentacle_curls():
             FAIL.append(f"chain: expected 5 segment meshes, got {links}")
             return
         # cross-copy `on`-link: copy i's flex empty nests under copy i−1's.
-        nested = all(rig[f"arm__{i}__flex"]["empty"].parent
-                     is rig[f"arm__{i-1}__flex"]["empty"] for i in range(1, 5))
+        nested = all(rig[f"arm::{i}__flex"]["empty"].parent
+                     is rig[f"arm::{i-1}__flex"]["empty"] for i in range(1, 5))
         if not nested:
             FAIL.append("chain: segment empties not nested copy-on-copy (no `on`-link)")
             return
@@ -1341,14 +1341,22 @@ def test_sweep_no_self_intersection():
     try:
         # tight bend: rail radius (0.05) SMALLER than the disc profile radius (0.1),
         # so the inner wall sweeps past the centre — the case naive section placement
-        # folds through itself (69 crossings before the fix).
+        # used to fold through itself (69 crossings before the old heal). Since
+        # DECISIONS.md "A `sweep` that folds through itself is REFUSED, not healed"
+        # (2026-08-06) the kernel now REFUSES this part outright instead of
+        # producing self-intersecting geometry — the modern pass criterion is
+        # "no part with self-intersecting geometry got built", not a post-heal
+        # zero-crossing count.
         import math as _m
         cx = ["(%.3f,%.3f,0)" % (0.05 * _m.cos(a), 0.05 * _m.sin(a))
               for a in [_m.radians(d) for d in range(-90, 1, 15)]]
         rail = "polyline([" + ",".join(cx) + "])"
         Rnd.clear_scene()
-        bend = Rnd.build(_parse(f"t = shape {{ part h = sweep(disc(0.1)) along ({rail}) }}"), {})[0][0]
-        xings = self_intersections(bend)
+        objs = Rnd.build(_parse(f"t = shape {{ part h = sweep(disc(0.1)) along ({rail}) }}"), {})[0]
+        if not objs:
+            PASS.append("sweep: tight bend is REFUSED, not silently self-intersecting")
+            return
+        xings = self_intersections(objs[0])
         if xings == 0:
             PASS.append("sweep: tight bend does not self-intersect")
         else:

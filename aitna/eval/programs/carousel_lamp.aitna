@@ -44,4 +44,5 @@ carousel_lamp = shape {
 
   part head = carousel_head()
   joint carousel = spin head to:post_top by:foot
+  animate carousel loop period: 3.0
 }

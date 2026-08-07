@@ -75,7 +75,7 @@
       ],
       "total_area": 1.55475223
     },
-    "lights__0__cap": {
+    "lights__0__end_cap": {
       "slots": [
         {
           "area": 0.0376237746,
@@ -154,7 +154,7 @@
       ],
       "total_area": 0.0501629831
     },
-    "lights__10__cap": {
+    "lights__10__end_cap": {
       "slots": [
         {
           "area": 0.0376228791,
@@ -233,7 +233,7 @@
       ],
       "total_area": 0.0501624159
     },
-    "lights__11__cap": {
+    "lights__11__end_cap": {
       "slots": [
         {
           "area": 0.037623774,
@@ -312,7 +312,7 @@
       ],
       "total_area": 0.0501629834
     },
-    "lights__1__cap": {
+    "lights__1__end_cap": {
       "slots": [
         {
           "area": 0.0376237746,
@@ -391,7 +391,7 @@
       ],
       "total_area": 0.0501629831
     },
-    "lights__2__cap": {
+    "lights__2__end_cap": {
       "slots": [
         {
           "area": 0.0376228788,
@@ -470,7 +470,7 @@
       ],
       "total_area": 0.0501624159
     },
-    "lights__3__cap": {
+    "lights__3__end_cap": {
       "slots": [
         {
           "area": 0.0376154297,
@@ -549,7 +549,7 @@
       ],
       "total_area": 0.0501570742
     },
-    "lights__4__cap": {
+    "lights__4__end_cap": {
       "slots": [
         {
           "area": 0.0376154372,
@@ -628,7 +628,7 @@
       ],
       "total_area": 0.0501570241
     },
-    "lights__5__cap": {
+    "lights__5__end_cap": {
       "slots": [
         {
           "area": 0.0376228018,
@@ -707,7 +707,7 @@
       ],
       "total_area": 0.0501624054
     },
-    "lights__6__cap": {
+    "lights__6__end_cap": {
       "slots": [
         {
           "area": 0.0376006013,
@@ -786,7 +786,7 @@
       ],
       "total_area": 0.050146462
     },
-    "lights__7__cap": {
+    "lights__7__end_cap": {
       "slots": [
         {
           "area": 0.0376228021,
@@ -865,7 +865,7 @@
       ],
       "total_area": 0.0501624051
     },
-    "lights__8__cap": {
+    "lights__8__end_cap": {
       "slots": [
         {
           "area": 0.0376154368,
@@ -944,7 +944,7 @@
       ],
       "total_area": 0.0501570242
     },
-    "lights__9__cap": {
+    "lights__9__end_cap": {
       "slots": [
         {
           "area": 0.0376154297,

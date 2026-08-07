@@ -3,7 +3,7 @@
   "asset": "aitna/eval/programs/riveted_bulkhead.aitna",
   "eval_skips": [],
   "parts": {
-    "panel": {
+    "bulkhead_panel": {
       "slots": [
         {
           "area": 6.14399987,

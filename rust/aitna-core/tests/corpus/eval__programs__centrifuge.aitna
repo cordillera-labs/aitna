@@ -27,8 +27,10 @@ centrifuge = shape {
   # lid swings open upward/backward about the rear edge hinge
   joint lid_hinge = hinge lid to:hinge_axis -> open_angle: angle in 0..deg(110) rest: 0
   # ── animation ──────────────────────────────────────────────────────────────
-  # drum spins continuously; period 1.6 s gives a brisk lab-centrifuge cadence
-  animate drum_spin loop period: 1.6 ease: linear
+  # drum spins continuously; period 1.5 s gives a brisk lab-centrifuge cadence.
+  # 1.5 s is a clean divisor of the lid's 3 s (lcm 3 s, not 24 s) — a seamless
+  # short loop instead of a near-miss period pair (I-ANIM-LCM).
+  animate drum_spin loop period: 1.5 ease: linear
   # lid swings open and returns, slower for a deliberate mechanical feel
   animate lid_hinge pingpong period: 3 ease: sine.inOut
 }

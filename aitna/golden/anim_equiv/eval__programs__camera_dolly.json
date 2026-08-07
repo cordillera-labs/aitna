@@ -56,7 +56,7 @@
   },
   "clips": [
     {
-      "loop_secs": null,
+      "loop_secs": 2.0,
       "member_joints": [
         "wheel_assemblies::0__wheel_roll"
       ],
@@ -86,7 +86,7 @@
       }
     },
     {
-      "loop_secs": null,
+      "loop_secs": 2.0,
       "member_joints": [
         "wheel_assemblies::1__wheel_roll"
       ],
@@ -734,7 +734,7 @@
       ]
     ]
   },
-  "loop_secs": null,
+  "loop_secs": 2.0,
   "n_phases": 17,
   "rest_pose": {
     "wheel_assemblies::0__wheel_roll": [

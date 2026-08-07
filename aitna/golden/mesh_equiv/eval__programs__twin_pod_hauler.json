@@ -3,7 +3,7 @@
   "asset": "aitna/eval/programs/twin_pod_hauler.aitna",
   "eval_skips": [],
   "parts": {
-    "big_pod__shell": {
+    "big_pod__shell_body": {
       "aabb": [
         -0.375,
         -0.254999995,
@@ -185,7 +185,7 @@
       "ref_verts": 24,
       "volume": 1.18882138
     },
-    "small_pod__shell": {
+    "small_pod__shell_body": {
       "aabb": [
         -0.137500003,
         0.5,

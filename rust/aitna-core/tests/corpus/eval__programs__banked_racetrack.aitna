@@ -23,7 +23,7 @@ let mat_housing: Material = material(base_color: (0.28, 0.3, 0.34), metallic: 0.
 let mat_glow: Material = material(base_color: (0.3, 0.85, 1), emission: (0.3, 0.85, 1), emission_strength: 9)
 
 # ─────────────────────────── Sub-shape: one marker light ─────────────────────
-# A stubby post (axis +Z) with a cap slot. A bright emissive lens slides up into
+# A stubby post (axis +Z) with a end_cap slot. A bright emissive lens slides up into
 # view when driven; the slide distance is coupled to the `pulse` param
 # (0 = retracted, 1 = extended). This makes the travelling wave GEOMETRIC
 # (a material channel can't animate at runtime). The post stands up +Z, so when
@@ -31,18 +31,18 @@ let mat_glow: Material = material(base_color: (0.3, 0.85, 1), emission: (0.3, 0.
 marker_light = shape {
   # coupled DOF driver: the instancing site passes a phase-shifted value
   param pulse: ratio in 0..1 = 0
-  # post and cap housing (cyl axis is +Z, so the post stands up)
+  # post and end_cap housing (cyl axis is +Z, so the post stands up)
   part post = cyl(radius: 0.045, height: 0.14) |> bevel(0.006) |> move((0, 0, 0.07))
-  part cap = cyl(radius: 0.06, height: 0.04) |> move((0, 0, 0.16))
-  # emissive lens: a small thickened disc that lives inside the cap slot
+  part end_cap = cyl(radius: 0.06, height: 0.04) |> move((0, 0, 0.16))
+  # emissive lens: a small thickened disc that lives inside the end_cap slot
   part lens = disc(0.036) |> thicken(0.016) |> move((0, 0, 0.15))
-  # the rail along which the lens slides: from inside the housing up to flush-with-cap
+  # the rail along which the lens slides: from inside the housing up to flush-with-end_cap
   let slot_travel: length = 0.045
   anchor slot_axis = segment((0, 0, 0.15), (0, 0, 0.15 + slot_travel))
   # couple the slide DOF to the pulse param so the instancing site can drive it
   joint lens_extend = slide lens to:slot_axis -> travel = pulse
   finish post with:mat_housing
-  finish cap with:mat_housing
+  finish end_cap with:mat_housing
   finish lens with:mat_glow
 }
 

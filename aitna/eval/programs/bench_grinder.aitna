@@ -34,5 +34,5 @@ bench_grinder = shape {
   finish housing with:cast_iron
   finish spindle with:steel
   finish wheel with:abrasive
-  animate hub loop
+  animate hub loop period: 1.8
 }

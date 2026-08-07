@@ -21,5 +21,5 @@ scan_pylon_cluster = shape {
   part dish = dish_bowl ∪ dish_spine ∪ dish_trunnion |> round(0.012)
   joint scan = hinge collar to:(spindle @ axis).normal -> scan: angle in 0..tau
   joint tilt = hinge dish on scan to:pivot((0, 0, 2.3), about: (1, 0, 0)) -> pitch: angle in -0.45..0.65 rest: 0.12
-  animate scan loop
+  animate scan loop period: 2.8
 }

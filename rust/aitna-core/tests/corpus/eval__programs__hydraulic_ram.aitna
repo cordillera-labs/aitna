@@ -45,5 +45,5 @@ hydraulic_ram = shape {
   # coincident, both authored pointing the same (outward) way -- the ratio
   # DOF is a fraction of body.bore's length, so it self-scales with body_len.
   joint extend = slide rod_assy to:body.bore by:spine -> stroke: ratio in 0..1 rest: 0.4
-  animate extend pingpong
+  animate extend pingpong period: 2.4
 }

@@ -21,8 +21,8 @@ reactor_lid = shape {
   surface stem_top = planar(normal: (0, 0, 1)) on stem
   # hand-wheel: a solid torus lying flat, hole centred on the stem
   part handwheel = sweep(disc(wheel_tube_radius)) along circle(wheel_major_radius)
-  attach handwheel to:(stem_top @ center)
-  # the wheel turns about the stem's vertical axis, same seat frame as the attach above
+  # the wheel turns about the stem's vertical axis; the joint below seats it —
+  # an `attach` here would be dead code, replaced by the joint (W-REL-OVERRIDE)
   joint valve_turn = hinge handwheel to:(stem_top @ center).normal -> valve_turn: angle in 0..tau
   animate valve_turn loop period: 4 ease: sine.inOut
   finish (cylindrical(axis: (0, 0, 1)) on vessel) with:hull_steel

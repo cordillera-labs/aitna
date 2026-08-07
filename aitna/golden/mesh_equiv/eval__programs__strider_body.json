@@ -3,7 +3,7 @@
   "asset": "aitna/eval/programs/strider_body.aitna",
   "eval_skips": [],
   "parts": {
-    "hull": {
+    "hull_body": {
       "aabb": [
         -0.600000024,
         -0.400000006,

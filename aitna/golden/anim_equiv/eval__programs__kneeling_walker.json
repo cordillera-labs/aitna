@@ -652,7 +652,7 @@
       ]
     ]
   },
-  "loop_secs": null,
+  "loop_secs": 1.4,
   "n_phases": 17,
   "rest_pose": {
     "legs::0__knee": [

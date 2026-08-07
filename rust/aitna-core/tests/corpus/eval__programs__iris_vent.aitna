@@ -12,17 +12,17 @@ blade = shape {
   let blade_width: distance = 0.28
   let blade_thickness: distance = 0.015
   # Authored in ITS OWN canonical pose: hinge on the local +X axis at the
-  # bore radius, panel standing straight up (+Z) at rest. `iris_vent` only
+  # bore radius, vent_panel standing straight up (+Z) at rest. `iris_vent` only
   # ever applies a uniform lift + a per-copy `rotz` to this pose (never a
   # per-copy hand-rotated tilt), so every copy keeps the same local swing
   # plane, just spun to its own compass position.
-  part panel = box((hinge_radius - blade_thickness / 2, -blade_width / 2, 0), (hinge_radius + blade_thickness / 2, blade_width / 2, blade_length))
+  part vent_panel = box((hinge_radius - blade_thickness / 2, -blade_width / 2, 0), (hinge_radius + blade_thickness / 2, blade_width / 2, blade_length))
   anchor hinge_axis = axis(segment((hinge_radius, -blade_width / 2, 0), (hinge_radius, blade_width / 2, 0)))
   # Coupled DOF: this blade has no independent knob of its own — its
   # hinge angle is always exactly whatever `swing_angle` it was
   # instantiated with, so the six copies stay perfectly in lockstep when
   # `iris_vent` drives them all off the same param.
-  joint swing = hinge panel to:hinge_axis -> angle = swing_angle
+  joint swing = hinge vent_panel to:hinge_axis -> angle = swing_angle
 }
 
 iris_vent = shape {

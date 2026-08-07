@@ -28,4 +28,5 @@ radar_turret = shape {
 
   part dish_unit = dish_assembly(dish_r: dish_r, tilt: tilt)
   joint turn = spin dish_unit to:(cab_top @ center) by:foot
+  animate turn loop period: 2.8
 }

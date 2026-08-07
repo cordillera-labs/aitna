@@ -344,7 +344,7 @@
       ]
     ]
   },
-  "loop_secs": null,
+  "loop_secs": 3.0,
   "n_phases": 17,
   "rest_pose": {
     "carousel": [

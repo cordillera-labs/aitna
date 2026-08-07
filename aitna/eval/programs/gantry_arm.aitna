@@ -42,12 +42,14 @@ gantry_arm = shape {
   # animated DOF.
   joint rail = slide carriage to:rail_axis -> shift: length in 0..1.4 rest: 0
   joint shoulder = hinge upper on rail to:shoulder_axis -> swing: angle in -0.8..0.8 rest: 0
-  joint elbow = hinge fore on shoulder to:elbow_axis -> bend: angle in 0..2 rest: 0.4
+  joint elbow_joint = hinge fore on shoulder to:elbow_axis -> bend: angle in 0..2 rest: 0.4
   # Drive all three as runtime channels. pingpong = back-and-forth within the
-  # limited range (the rail shuttles, the joints swing).
-  animate rail over 0..1.2 pingpong
-  animate shoulder over -0.7..0.7 pingpong
-  animate elbow over 0.3..1.6 pingpong
+  # limited range (the rail shuttles, the joints swing). One shared period: a
+  # pick-and-place cycle reads as ONE coordinated motion, not three independent
+  # idles (mechanical snap band, DECISIONS.md A6).
+  animate rail over 0..1.2 pingpong period: 1.2
+  animate shoulder over -0.7..0.7 pingpong period: 1.2
+  animate elbow_joint over 0.3..1.6 pingpong period: 1.2
   # Tool point at full reach (where a gripper/welder would mount).
   anchor tool_point = point((0, 0, elbow_z + 0.5 + 0.08))
 }

@@ -273,8 +273,8 @@
         0.0
       ],
       "cyclic": false,
-      "dof": "s",
-      "dof_kind": "grip_travel",
+      "dof": "grip_travel",
+      "dof_kind": "distance",
       "domain": [
         0.0,
         0.08
@@ -319,7 +319,7 @@
       "rest": 0.0,
       "source_ref": {
         "col": 3,
-        "end_col": 94,
+        "end_col": 101,
         "end_line": 27,
         "kind": "joint",
         "line": 27,

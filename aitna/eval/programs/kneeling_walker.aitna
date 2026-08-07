@@ -32,5 +32,5 @@ kneeling_walker = shape {
   let hip_offset_x: distance = torso_width / 2 - hip_inset
   # one positive offset, written once; mirror places the twin on -X
   part legs = mirror(axis: x) of { leg(knee_bend: knee_bend) |> move((hip_offset_x, 0, -torso_height / 2)) }
-  animate knee_bend pingpong
+  animate knee_bend pingpong period: 1.4
 }

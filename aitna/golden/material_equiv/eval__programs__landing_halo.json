@@ -3,7 +3,7 @@
   "asset": "aitna/eval/programs/landing_halo.aitna",
   "eval_skips": [],
   "parts": {
-    "ring": {
+    "halo_ring": {
       "slots": [
         {
           "area": 1.21389365,

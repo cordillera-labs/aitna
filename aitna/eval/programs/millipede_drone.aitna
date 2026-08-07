@@ -17,7 +17,7 @@ millipede_drone = shape {
   # A bare param is a build DOF; `animate` promotes it to a runtime channel the
   # exporter sweeps over time. This single value drives the whole creature.
   param gait: angle in 0..tau = 0
-  animate gait loop  # one continuous turn per gait cycle
+  animate gait loop period: 1.6  # one continuous turn per gait cycle
   # ---- the leg as a FUNCTION of (gait phase) for ONE side ----
   # side = +1 (right) or -1 (left). The leg is modelled around its own origin so a
   # pose frame can place it; the gait drives only RIGID transforms (rotx/rotz),

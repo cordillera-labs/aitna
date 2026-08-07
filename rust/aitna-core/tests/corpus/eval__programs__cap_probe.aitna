@@ -9,11 +9,11 @@
 #   loft    -> `_loft_end_cap`    (the a/b profile, faced away from the other)
 #   revolve -> `_revolve_end_cap` (a SECTOR's θ=0 / θ=angle radial cap planes)
 # `_profile_extent` measures each profile by its flat chart (recursive
-# `surface_chart`) else its `_geo_aabb` spans. Trig only via the sector cap
+# `surface_chart`) else its `_geo_aabb` spans. Trig only via the sector_pose cap
 # (θ=angle cos/sin, 0-ULP); the rest is arithmetic + a `sqrt` axis basis.
 #
 # Hand-checks: `cap(at:end) on post` (cyl h=0.6) -> centre (0,0,+0.3) facing +Z;
-# `cap(at:start) on sector` (r_c=0.4, z_c=0) -> centre (0.4,0,0) facing −Y.
+# `cap(at:start) on sector_pose` (r_c=0.4, z_c=0) -> centre (0.4,0,0) facing −Y.
 tile = shape {
   part stud = cube((0.04, 0.04, 0.04)) |> move((0, 0, 0.02))
 }
@@ -47,9 +47,9 @@ cap_probe = shape {
 
   # revolve-SECTOR end caps (revolve_end_cap): θ=0 (start) and θ=angle (end)
   let meridian: Path = polyline([(0.5, 0, -0.4), (0.35, 0, 0.0), (0.3, 0, 0.4)])
-  let sector: Surface = revolve(meridian, tau / 2)
-  surface sector_start = cap(at:start) on sector
-  surface sector_end = cap(at:end) on sector
+  let sector_pose: Surface = revolve(meridian, tau / 2)
+  surface sector_start = cap(at:start) on sector_pose
+  surface sector_end = cap(at:end) on sector_pose
   part rev_start = cube((0.05, 0.05, 0.05)) |> move(sector_start @ (0.5, 0.5))
   part rev_end = cube((0.05, 0.05, 0.05)) |> move(sector_end @ (0.5, 0.5))
 }

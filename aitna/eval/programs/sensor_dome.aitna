@@ -12,9 +12,12 @@ sensor_dome = shape {
   let panel_depth: distance = 0.02
   let wall_thick: distance = 0.03
   # Dome shell: revolve a quarter-disc profile (in the XZ plane, X≥0, Z≥0) a full turn.
-  # Profile: a filled quarter-disc from the origin to dome_radius.
-  # We build it as sector(dome_radius, 0, pi/2) — a filled quarter — then revolve about Z.
-  let dome_profile: Surface = sector(dome_radius, 0, pi / 2)
+  # Profile: a filled quarter-disc from the origin to dome_radius. `sector` builds
+  # it flat in XY (native orientation) — `rotx(pi / 2)` stands it up into XZ (the
+  # X-extent stays the base radius, the Y-extent becomes the Z-extent up to the
+  # apex), which is the generatrix `revolve` about Z actually needs
+  # (a profile coplanar with the rotation plane is degenerate — W-REVOLVE-FLAT).
+  let dome_profile: Surface = sector(dome_radius, 0, pi / 2) |> rotx(pi / 2)
   # The revolved dome sits with its flat base at Z=0 and its apex at Z=dome_radius.
   part dome_body = dome_profile |> revolve(tau)
   # Flat base plate (cylinder disk) closing the underside.

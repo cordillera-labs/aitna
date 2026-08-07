@@ -13,4 +13,5 @@ turnstile = shape {
   part rotor = weld(rotor_arms)
 
   joint spin_rotor = spin rotor to:post_top
+  animate spin_rotor loop period: 2.0
 }

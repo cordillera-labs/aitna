@@ -21,5 +21,5 @@ reactor_lid_v2 = shape {
   finish (cylindrical(axis: (0, 0, 1)) on vessel) with:hull_steel
   finish stem with:hull_steel
   finish wheel with:wheel_finish
-  animate hub loop
+  animate hub loop period: 2.4
 }

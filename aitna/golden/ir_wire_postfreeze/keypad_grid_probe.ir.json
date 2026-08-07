@@ -393,7 +393,7 @@
         "sel": null,
         "width": 0.008
       },
-      "id": "panel",
+      "id": "keypad_panel",
       "instance": null,
       "owner": null,
       "placement_anchor_kind": null,
@@ -425,11 +425,11 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 79,
+        "end_col": 86,
         "end_line": 14,
         "kind": "part",
         "line": 14,
-        "name": "panel",
+        "name": "keypad_panel",
         "path": "aitna/eval/programs/keypad_grid_probe.aitna"
       }
     },

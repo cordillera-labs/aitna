@@ -437,7 +437,7 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/spaceship_patrol.aitna', 'dish__pedestal', 'volume'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'volume'): _BEV_R2,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull', 'aabb'): _BEV_R2,
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', 'aabb'): _BEV_R2,
     ('aitna/eval/programs/tank_bridge.aitna', 'crossover', 'probe_dist'): _BEV_R4,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/wall_hook.aitna', 'body', 'volume'): _BEV_R1,
@@ -543,6 +543,30 @@ _FRACTURE_WAVE = {
     ('aitna/gallery/riven_monolith.aitna', 'cracks', 'probe_dist'): _FRC_F2,
 }
 KNOWN_DIVERGENCES.update(_FRACTURE_WAVE)
+
+# --------------------------------------------------------------------------
+# sensor_dome (2026-08-06, the corpus zero-lint pass): the W-REVOLVE-FLAT
+# fix stood the sector profile up into XZ (`rotx(pi / 2)`) so `revolve(tau)`
+# sweeps a true hemisphere. One edge of that profile — apex (0,0,r) to
+# origin (0,0,0) — lies exactly ON the Z rotation axis, so its sweep is a
+# degenerate zero-area cap. Blender's SCREW modifier (`use_merge_vertices`)
+# merges each step's RING neighbours but does not collapse the N copies of
+# an axis-point into one vertex, leaving a small unwelded gap at the pole
+# (`closed: false`, one probe reading the gap: golden 0.0027, port 0.178).
+# The port's revolve welds the pole correctly (0 boundary edges, confirmed
+# by hand: every edge of the 1440-triangle mesh is shared by exactly 2
+# faces) — the reference is the one with the defect here, not the port.
+_REVOLVE_POLE_WELD = ("SCREW-modifier pole gap: a revolve profile edge on "
+                      "the rotation axis degenerates to a zero-area cap; "
+                      "Blender's SCREW leaves the N axis-point copies "
+                      "unwelded there, the port's revolve merges them — "
+                      "the port is the correct closed solid")
+KNOWN_DIVERGENCES.update({
+    ('aitna/eval/programs/sensor_dome.aitna', 'dome_body', 'closed'):
+        _REVOLVE_POLE_WELD,
+    ('aitna/eval/programs/sensor_dome.aitna', 'dome_body', 'probe_dist'):
+        _REVOLVE_POLE_WELD + " (probe 36 reads the pole gap)",
+})
 
 # --------------------------------------------------------------------------
 # The pinch-gate wave (2026-08-06): `csg::gated()` stopped welding a pinch

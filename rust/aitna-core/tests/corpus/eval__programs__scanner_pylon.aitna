@@ -10,7 +10,7 @@ scanner_pylon = shape {
   # Animation channel: the head's rotation about +Z. A bare angle param
   # feeds ONLY a rigid rotz, so `animate` may drive it (E-ANIM ok).
   param spin: angle = 0
-  animate spin loop  # forever, steady rate, full turn
+  animate spin loop period: 2.4  # forever, steady rate, full turn
   # --- Static substructure (base + column), all welded into one solid ---
   let footplate: Solid = prism(6, base_radius, 0.08) |> bevel(0.02)
   let collar: Solid = cyl(column_radius * 1.6, 0.06) |> move((0, 0, 0.08))

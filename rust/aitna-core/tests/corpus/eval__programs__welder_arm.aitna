@@ -72,8 +72,8 @@ welder_arm = shape {
   joint elbow_joint = hinge fore on shoulder_joint to:elbow_axis -> angle = elbow_bend
   # Drive both joints as runtime animation channels. pingpong = a
   # back-and-forth swing inside the limited range (not a continuous spin).
-  animate shoulder_swing pingpong
-  animate elbow_bend pingpong
+  animate shoulder_swing pingpong period: 1.6
+  animate elbow_bend pingpong period: 1.2
   # Handle for the live tool point (where sparks would emit), at full reach.
   anchor tip_point = point((0, 0, elbow_z + fore_len + 0.12))
 }

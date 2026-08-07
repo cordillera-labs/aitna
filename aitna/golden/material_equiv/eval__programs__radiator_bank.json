@@ -3,6 +3,31 @@
   "asset": "aitna/eval/programs/radiator_bank.aitna",
   "eval_skips": [],
   "parts": {
+    "fin_panel": {
+      "slots": [
+        {
+          "area": 4.5171526,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 4.5171526
+    },
     "fins": {
       "slots": [
         {
@@ -27,31 +52,6 @@
         }
       ],
       "total_area": 0.366311436
-    },
-    "panel": {
-      "slots": [
-        {
-          "area": 4.5171526,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 4.5171526
     }
   },
   "shape": "radiator_bank"

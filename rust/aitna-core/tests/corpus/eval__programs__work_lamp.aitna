@@ -38,9 +38,9 @@ work_lamp = shape {
   joint shoulder_pan = hinge lower_arm to:shoulder_frame.normal -> pan_angle = shoulder_pan_angle
   joint shoulder_tilt = hinge lower_arm on shoulder_pan to:pivot((0, 0, 0.12), about: (1, 0, 0)) -> tilt_angle = shoulder_tilt_angle
   # Elbow: upper_arm rides shoulder_tilt so it follows the lower arm
-  joint elbow = hinge upper_arm on shoulder_tilt to:elbow_axis -> bend_angle = elbow_bend_angle
-  # Head tilt: head rides elbow so it follows the whole chain
-  joint head_tilt = hinge head on elbow to:head_axis -> tilt = head_tilt_angle
+  joint elbow_joint = hinge upper_arm on shoulder_tilt to:elbow_axis -> bend_angle = elbow_bend_angle
+  # Head tilt: head rides elbow_joint so it follows the whole chain
+  joint head_tilt = hinge head on elbow_joint to:head_axis -> tilt = head_tilt_angle
   # Animate pose to show the full sweep
   animate pose over 0..1 pingpong period: 4 ease: sine.inOut
 }

@@ -12,7 +12,7 @@ tile = shape {
 
 sphere_grid_probe = shape {
   part orb = sphere(radius: 0.6)
-  surface skin = spherical on orb
-  part grid_studs = grid(rows: 3, cols: 4) on skin of { tile }
-  part ring_studs = ring(count: 6, radius: 0.4) on skin of { tile }
+  surface outer_skin = spherical on orb
+  part grid_studs = grid(rows: 3, cols: 4) on outer_skin of { tile }
+  part ring_studs = ring(count: 6, radius: 0.4) on outer_skin of { tile }
 }

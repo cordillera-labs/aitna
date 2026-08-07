@@ -33,5 +33,5 @@ maintenance_gantry = shape {
   part column = cyl(0.24, 1.42) |> move((0, 0, 0.89))
   part upper = upper_assembly |> move((0, 0, 1.6))
   joint slew = hinge upper to:pivot((0, 0, 1.6), about: (0, 0, 1)).normal -> slew: angle in 0..tau
-  animate slew loop
+  animate slew loop period: 3.2
 }

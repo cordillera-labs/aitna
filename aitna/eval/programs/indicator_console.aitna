@@ -1,4 +1,4 @@
-# Cockpit-style status console: a tilted rectangular panel with a single row
+# Cockpit-style status console: a tilted rectangular face_panel with a single row
 # of 8 round indicator lights. A travelling chaser wave sweeps along the row —
 # driven by one `wave` param animating all light emission_strength values in
 # a full-length per-index phase-offset material list.
@@ -9,8 +9,8 @@ indicator_console = shape {
   let panel_width: distance = 1.6
   let panel_height: distance = 0.5
   let panel_depth: distance = 0.08
-  # Main panel body, tilted 20° back (cockpit rake)
-  part panel = box((0, 0, 0), (panel_width, panel_depth, panel_height)) |> bevel(0.012) |> rotx(deg(-20))
+  # Main face_panel body, tilted 20° back (cockpit rake)
+  part face_panel = box((0, 0, 0), (panel_width, panel_depth, panel_height)) |> bevel(0.012) |> rotx(deg(-20))
   # Raised lip / bezel around the light row (recessed tray for the LEDs)
   let bezel_width: distance = 1.3
   let bezel_height: distance = 0.1
@@ -43,7 +43,7 @@ indicator_console = shape {
   # Panel body finish: dark charcoal industrial surface
   let panel_mat: Material = material(base_color: (0.08, 0.09, 0.1), metallic: 0.5, roughness: 0.55)
   let bezel_mat: Material = material(base_color: (0.18, 0.2, 0.22), metallic: 0.7, roughness: 0.35)
-  finish panel with:panel_mat
+  finish face_panel with:panel_mat
   finish bezel with:bezel_mat
   # Full-length per-index list drives the travelling wave across all 8 lights
   finish light_bank with:[mat_0, mat_1, mat_2, mat_3, mat_4, mat_5, mat_6, mat_7]

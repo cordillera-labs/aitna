@@ -24,6 +24,6 @@ watch_post = shape {
   part head = watch_head()
   joint swivel = hinge head to:post_top by:foot -> az: angle in 0..tau rest: 0
   joint nod = hinge head on swivel to:head.tilt_ax -> el: angle in -0.4..0.5 rest: 0.1
-  animate swivel loop
-  animate nod pingpong
+  animate swivel loop period: 2.8
+  animate nod pingpong period: 1.4
 }

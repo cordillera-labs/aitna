@@ -23,5 +23,5 @@ gripper = shape {
   joint slide_l = slide claw_l to:rail_l -> s = grip
   joint slide_r = slide claw_r to:rail_r -> s = grip
   # one channel drives the whole jaw; pingpong = open/close cycle.
-  animate grip over 0..0.1 pingpong
+  animate grip over 0..0.1 pingpong period: 1.0
 }

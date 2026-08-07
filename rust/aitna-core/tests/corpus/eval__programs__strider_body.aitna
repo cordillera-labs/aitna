@@ -21,12 +21,12 @@ strider_body = shape {
   param shin_radius: distance in 0.02..0.08 = 0.035
   param shin_length: distance in 0.25..1 = 0.5
   param hip_swing: angle in -0.5..0.5 = 0  # the ONE control driving every hip
-  part hull = cube((body_length, body_width, body_thickness)) |> bevel(0.01)
+  part hull_body = cube((body_length, body_width, body_thickness)) |> bevel(0.01)
   # corner offsets derived from the body's own size params, so the legs
   # follow the corners as body_length/body_width change at build time
   let corner_x: distance = body_length / 2 - foot_inset
   let corner_y: distance = body_width / 2 - foot_inset
   let corner_z: distance = -body_thickness / 2
   part legs = mirror(axis: y) of { mirror(axis: x) of { leg(swing_angle: hip_swing, shin_radius: shin_radius, shin_length: shin_length) |> move((corner_x, corner_y, corner_z)) } }
-  animate hip_swing over -0.5..0.5 pingpong
+  animate hip_swing over -0.5..0.5 pingpong period: 1.2  # walking gait pace, mechanical band
 }

@@ -2,7 +2,7 @@
   "_": "Pure-Python animation golden — NO Blender involved. Regenerate with: PYTHONPATH=. python3 grammar_freeze/anim_equiv.py --bake-goldens. A moved number is a reviewed claim about the Python reference's channel classification, loop timebase, sweep curves, or pose math.",
   "asset": "aitna/eval/programs/gantry_arm.aitna",
   "channel_curve": {
-    "elbow": [
+    "elbow_joint": [
       0.3,
       0.452941176,
       0.605882353,
@@ -61,7 +61,7 @@
     ]
   },
   "channel_cyc": {
-    "elbow": 1,
+    "elbow_joint": 1,
     "rail": 1,
     "shoulder": 1
   },
@@ -69,7 +69,7 @@
     "coupled": [],
     "geom": [],
     "joint_keyed": [
-      "elbow",
+      "elbow_joint",
       "rail",
       "shoulder"
     ],
@@ -77,13 +77,13 @@
   },
   "clips": [
     {
-      "loop_secs": null,
+      "loop_secs": 1.2,
       "member_joints": [
-        "elbow",
+        "elbow_joint",
         "rail"
       ],
       "members": [
-        "elbow",
+        "elbow_joint",
         "rail"
       ],
       "name": "a",
@@ -109,7 +109,7 @@
       }
     },
     {
-      "loop_secs": null,
+      "loop_secs": 1.2,
       "member_joints": [
         "shoulder"
       ],
@@ -118,7 +118,7 @@
       ],
       "name": "b",
       "rest_hold": {
-        "elbow": [
+        "elbow_joint": [
           0.921060994,
           0.0,
           0.389418342,
@@ -158,7 +158,7 @@
     }
   ],
   "joint_curves": {
-    "elbow": [
+    "elbow_joint": [
       [
         0.921060994,
         0.0,
@@ -1083,10 +1083,10 @@
       ]
     ]
   },
-  "loop_secs": null,
+  "loop_secs": 1.2,
   "n_phases": 17,
   "rest_pose": {
-    "elbow": [
+    "elbow_joint": [
       0.921060994,
       0.0,
       0.389418342,

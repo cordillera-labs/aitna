@@ -35,7 +35,7 @@
   },
   "clips": [],
   "joint_curves": {
-    "elbow": [
+    "elbow_joint": [
       [
         0.921060994,
         -0.162055211,
@@ -1271,7 +1271,7 @@
   "loop_secs": 4.0,
   "n_phases": 17,
   "rest_pose": {
-    "elbow": [
+    "elbow_joint": [
       1.0,
       0.0,
       0.0,

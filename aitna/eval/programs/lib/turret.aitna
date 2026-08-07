@@ -1,5 +1,5 @@
 # A gun turret — a reusable, ANIMATED background asset.  The body TRAVERSES
-# (yaw about Z) on its ring and the barrels ELEVATE (pitch) on the body.  Both
+# (yaw about Z) on its ring_pose and the barrels ELEVATE (pitch) on the body.  Both
 # are COUPLED DOFs for mounting:
 #
 #     import "lib/turret" as turret
@@ -10,9 +10,9 @@
 cannon = shape {
   param yaw: angle in 0..tau = 0
   param pitch: angle in -0.2..0.9 = 0.25
-  # fixed ring seated on the host hull (z 0..0.05), no motion.
-  let ring: Solid = cyl(0.22, 0.05) |> move((0, 0, 0.025))
-  part base = ring |> bevel(0.01)
+  # fixed ring_pose seated on the host hull (z 0..0.05), no motion.
+  let ring_pose: Solid = cyl(0.22, 0.05) |> move((0, 0, 0.025))
+  part base = ring_pose |> bevel(0.01)
   # the traversing body (a faceted dome z 0.05..0.17 + a front cheek), yaws Z.
   let dome: Solid = prism(8, 0.18, 0.12) |> move((0, 0, 0.11))
   let cheek: Solid = box((-0.1, -0.16, 0.05), (0.1, 0.02, 0.15))
@@ -21,7 +21,7 @@ cannon = shape {
   let bl: Solid = cyl(0.02, 0.5) |> rotx(-pi / 2) |> move((-0.05, 0.2, 0.11))
   let br: Solid = cyl(0.02, 0.5) |> rotx(-pi / 2) |> move((0.05, 0.2, 0.11))
   part guns = bl ∪ br |> bevel(0.004)
-  # yaw axis = vertical through the ring centre; pitch axis = horizontal across
+  # yaw axis = vertical through the ring_pose centre; pitch axis = horizontal across
   # the body.  elevate rides traverse (`on`) so the barrels swing WITH the body.
   anchor yaw_ax = axis(segment((0, 0, 0), (0, 0, 0.18)))
   anchor pitch_ax = axis(segment((-0.12, 0, 0.11), (0.12, 0, 0.11)))

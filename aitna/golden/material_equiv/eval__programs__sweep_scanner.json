@@ -3,56 +3,6 @@
   "asset": "aitna/eval/programs/sweep_scanner.aitna",
   "eval_skips": [],
   "parts": {
-    "dish_arm": {
-      "slots": [
-        {
-          "area": 0.0609999683,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.0609999683
-    },
-    "head_body": {
-      "slots": [
-        {
-          "area": 0.276479972,
-          "area_fraction": 1.0,
-          "name": "aitna_clay",
-          "pbr": {
-            "alpha": 1.0,
-            "base_color": [
-              0.800000012,
-              0.800000012,
-              0.800000012,
-              1.0
-            ],
-            "emission_color": null,
-            "emission_strength": null,
-            "ior": 1.5,
-            "metallic": 0.0,
-            "roughness": 0.5,
-            "transmission": 0.0
-          }
-        }
-      ],
-      "total_area": 0.276479972
-    },
     "mast_column": {
       "slots": [
         {
@@ -77,6 +27,31 @@
         }
       ],
       "total_area": 0.436949156
+    },
+    "rigid_head": {
+      "slots": [
+        {
+          "area": 0.308479959,
+          "area_fraction": 1.0,
+          "name": "aitna_clay",
+          "pbr": {
+            "alpha": 1.0,
+            "base_color": [
+              0.800000012,
+              0.800000012,
+              0.800000012,
+              1.0
+            ],
+            "emission_color": null,
+            "emission_strength": null,
+            "ior": 1.5,
+            "metallic": 0.0,
+            "roughness": 0.5,
+            "transmission": 0.0
+          }
+        }
+      ],
+      "total_area": 0.308479959
     },
     "rotary_collar": {
       "slots": [

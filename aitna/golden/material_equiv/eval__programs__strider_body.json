@@ -3,7 +3,7 @@
   "asset": "aitna/eval/programs/strider_body.aitna",
   "eval_skips": [],
   "parts": {
-    "hull": {
+    "hull_body": {
       "slots": [
         {
           "area": 2.27049279,

@@ -3,7 +3,7 @@
   "asset": "aitna/eval/programs/iris_vent.aitna",
   "eval_skips": [],
   "parts": {
-    "blades__0__panel": {
+    "blades__0__vent_panel": {
       "aabb": [
         0.292499989,
         -0.140000001,
@@ -94,7 +94,7 @@
       "ref_verts": 8,
       "volume": 0.00142800147
     },
-    "blades__1__panel": {
+    "blades__1__vent_panel": {
       "aabb": [
         0.0250064433,
         0.183312416,
@@ -185,7 +185,7 @@
       "ref_verts": 8,
       "volume": 0.00142800269
     },
-    "blades__2__panel": {
+    "blades__2__vent_panel": {
       "aabb": [
         -0.274993539,
         0.183312416,
@@ -276,7 +276,7 @@
       "ref_verts": 8,
       "volume": 0.00142800269
     },
-    "blades__3__panel": {
+    "blades__3__vent_panel": {
       "aabb": [
         -0.307500005,
         -0.140000001,
@@ -367,7 +367,7 @@
       "ref_verts": 8,
       "volume": 0.00142800147
     },
-    "blades__4__panel": {
+    "blades__4__vent_panel": {
       "aabb": [
         -0.274993539,
         -0.336302817,
@@ -458,7 +458,7 @@
       "ref_verts": 8,
       "volume": 0.00142800269
     },
-    "blades__5__panel": {
+    "blades__5__vent_panel": {
       "aabb": [
         0.0250064433,
         -0.336302817,

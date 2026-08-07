@@ -36,7 +36,7 @@
       "specificity": 0,
       "target": [
         "part",
-        "panel"
+        "image_panel"
       ],
       "uv": ""
     },
@@ -98,7 +98,7 @@
           ]
         }
       },
-      "id": "panel",
+      "id": "image_panel",
       "instance": null,
       "owner": null,
       "placement_anchor_kind": null,
@@ -130,11 +130,11 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 50,
+        "end_col": 56,
         "end_line": 9,
         "kind": "part",
         "line": 9,
-        "name": "panel",
+        "name": "image_panel",
         "path": "aitna/eval/programs/tex_image_probe.aitna"
       }
     },

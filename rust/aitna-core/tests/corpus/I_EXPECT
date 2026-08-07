@@ -12,7 +12,7 @@ eval__programs__booster_tile.aitna I-HOLLOW:1,I-LET:1
 eval__programs__cap_probe.aitna I-ARRAY:1,I-LET:1
 eval__programs__cargo_crane.aitna I-LET:1
 eval__programs__catmull_elbow_probe.aitna I-COUPLE:1,I-DOUBLE-SIDED:4,I-LET:1
-eval__programs__centrifuge.aitna I-ANIM-LCM:1,I-MOUNT:1
+eval__programs__centrifuge.aitna I-MOUNT:1
 eval__programs__chalice.aitna I-DOUBLE-SIDED:1
 eval__programs__console.aitna I-RATIO:1
 eval__programs__console_deck.aitna I-RATIO:1

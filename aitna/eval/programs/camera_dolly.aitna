@@ -11,7 +11,7 @@ wheel_arm = shape {
   part wheel_hub = cyl(wheel_radius, wheel_width) |> rotx(pi / 2) |> move((0, arm_length, 0))
   anchor wheel_axle = axis(segment((0, arm_length - wheel_width / 2, 0), (0, arm_length + wheel_width / 2, 0)))
   joint wheel_roll = hinge wheel_hub to:wheel_axle -> wheel_roll: angle in 0..tau
-  animate wheel_roll loop
+  animate wheel_roll loop period: 2.0
 }
 
 camera_dolly = shape {

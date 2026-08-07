@@ -15,7 +15,7 @@ spaceship_patrol = shape {
   let spine: Solid = prism(6, 0.28, 1.6) |> rotx(-pi / 2) |> move((0, -0.8, 0))
   let nose: Solid = cone(0.28, 0.5, 0) |> rotx(-pi / 2) |> move((0, 0.8, 0))
   let tail: Solid = cone(0.28, 0.3, 0.12) |> rotx(pi / 2) |> move((0, -0.8, 0))
-  part hull = spine ∪ nose ∪ tail |> bevel(0.02)
+  part hull_body = spine ∪ nose ∪ tail |> bevel(0.02)
   # two engine pods slung either side.
   let pod_l: Solid = cyl(0.09, 0.8) |> rotx(-pi / 2) |> move((-0.34, -0.45, -0.06))
   let pod_r: Solid = cyl(0.09, 0.8) |> rotx(-pi / 2) |> move((0.34, -0.45, -0.06))
@@ -23,7 +23,7 @@ spaceship_patrol = shape {
   # MOUNTED radar on the spine: azimuth driven by `scan`, a fixed up-tilt.
   part dish = radar.scanner(az: scan, el: 0.4) |> move((0, 0, 0.24))
   # MOUNTED turret as a CHIN gun: traverses OPPOSITE the radar (counter-sweep).
-  # `roty pi` hangs it under the hull (ring flush to the belly, dome + barrels
+  # `roty pi` hangs it under the hull_body (ring flush to the belly, dome + barrels
   # below) while keeping the barrels pointing forward (+Y) — `rotx pi` would
   # reverse them.
   part gun = turret.cannon(yaw: -scan, pitch: 0.25) |> roty(pi) |> move((0, 0.45, -0.24))

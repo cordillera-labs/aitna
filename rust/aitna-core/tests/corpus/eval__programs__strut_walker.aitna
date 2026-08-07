@@ -42,5 +42,5 @@ strut_walker = shape {
   # the rig faithfully (a mirrored hinge bends the same way), so every leg
   # ends up swinging fore-aft in the same sense, not folding oppositely.
   part legs = mirror(axis: y) of { mirror(axis: x) of { leg(phase: stride) |> move((hip_offset_x, hip_offset_y, strut_length)) } }
-  animate stride pingpong
+  animate stride pingpong period: 1.2
 }
