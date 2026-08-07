@@ -858,7 +858,7 @@ fn boundary_positives() {
                     | "W-PATH-PART"
                     | "W-DOF-UNITS"
                     | "W-REVOLVE-FLAT"
-                    | "W-ANIM-LCM"
+                    | "I-ANIM-LCM"
                     | "W-ANIM-MULTI"
                     | "W-ANIM-DEAD"
                     | "W-DETACH"

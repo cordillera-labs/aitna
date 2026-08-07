@@ -2540,20 +2540,6 @@ squat_tank = shape {
   part body = cube((body_w, body_w, body_h))
 }
 """)
-LINT["incommensurate periods blow up the shared loop (W-ANIM-LCM)"] = ("W-ANIM-LCM", """
-crawler_bot = shape {
-  param drive: angle in 0..tau = 0
-  param scan: angle in 0..tau = 0
-  part rotor = ngon(6, 0.5) |> extrude(0.1)
-  part head = cube((0.1, 0.1, 0.1)) |> move((0, 0, 0.3))
-  anchor rotor_axis = axis(segment((0, 0, 0), (0, 0, 0.1)))
-  anchor head_axis = axis(segment((0, 0, 0.25), (0, 0, 0.35)))
-  joint whirl = hinge rotor to:rotor_axis -> a = drive
-  joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
-  animate drive loop period: 1.1
-  animate scan loop period: 3.4
-}
-""")
 # a `loop`/`pingpong` channel with no `period:`/`rate:` gets `DEFAULT_PERIOD`
 # seconds/cycle at export (a duration the source program never stated) — the
 # advisory that steers an author to state the real speed.
@@ -2751,6 +2737,20 @@ thing = shape {
   param lift: distance in 0..0.2 = 0
   part p = cyl(0.3, 0.2) |> move((0, 0, lift))
   animate lift over 0..0.2 pingpong ease: sine.inOut
+}
+""")
+IMPROVE["incommensurate periods blow up the shared loop (I-ANIM-LCM)"] = ("I-ANIM-LCM", """
+crawler_bot = shape {
+  param drive: angle in 0..tau = 0
+  param scan: angle in 0..tau = 0
+  part rotor = ngon(6, 0.5) |> extrude(0.1)
+  part head = cube((0.1, 0.1, 0.1)) |> move((0, 0, 0.3))
+  anchor rotor_axis = axis(segment((0, 0, 0), (0, 0, 0.1)))
+  anchor head_axis = axis(segment((0, 0, 0.25), (0, 0, 0.35)))
+  joint whirl = hinge rotor to:rotor_axis -> a = drive
+  joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
+  animate drive loop period: 1.1
+  animate scan loop period: 3.4
 }
 """)
 IMPROVE["repeated parts suggest a combinator"] = ("I-ARRAY", """
@@ -3039,6 +3039,21 @@ knob = shape {
 
 # a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
+# divisor-chain periods share a short loop (lcm = the longest) — no I-ANIM-LCM.
+NO_IMPROVE["commensurate periods are not flagged I-ANIM-LCM"] = ("I-ANIM-LCM", """
+rover_like = shape {
+  param drive: angle in 0..tau = 0
+  param scan: angle in 0..tau = 0
+  part rotor = ngon(6, 0.5) |> extrude(0.1)
+  part head = cube((0.1, 0.1, 0.1)) |> move((0, 0, 0.3))
+  anchor rotor_axis = axis(segment((0, 0, 0), (0, 0, 0.1)))
+  anchor head_axis = axis(segment((0, 0, 0.25), (0, 0, 0.35)))
+  joint whirl = hinge rotor to:rotor_axis -> a = drive
+  joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
+  animate drive loop period: 1.2
+  animate scan loop period: 4.8
+}
+""")
 # I-RATIO must NOT fire on a bare (non-charted) combinator — no chart, no
 # ratio spelling to suggest.
 NO_IMPROVE["I-RATIO bare grid at: is not charted, no ratio spelling to suggest"] = ("I-RATIO", """
@@ -3452,20 +3467,6 @@ tall_tank = shape {
   where body_h > body_w
   where body_h < 2 * body_w + 0.2
   part body = cube((body_w, body_w, body_h))
-}
-""")
-NO_LINT["commensurate periods are not flagged W-ANIM-LCM"] = ("W-ANIM-LCM", """
-rover_like = shape {
-  param drive: angle in 0..tau = 0
-  param scan: angle in 0..tau = 0
-  part rotor = ngon(6, 0.5) |> extrude(0.1)
-  part head = cube((0.1, 0.1, 0.1)) |> move((0, 0, 0.3))
-  anchor rotor_axis = axis(segment((0, 0, 0), (0, 0, 0.1)))
-  anchor head_axis = axis(segment((0, 0, 0.25), (0, 0, 0.35)))
-  joint whirl = hinge rotor to:rotor_axis -> a = drive
-  joint pan = hinge head to:head_axis -> yaw = sin(scan) * 0.5
-  animate drive loop period: 1.2
-  animate scan loop period: 4.8
 }
 """)
 # a `once` channel plays its domain exactly once regardless of period
@@ -5353,6 +5354,41 @@ t = shape {
     else:
         nfail += 1
         fails.append(("ANIM length=0 must not warn degenerate", _anim0.report()))
+    # a joint DOF's length channel resting at 0, animated by the JOINT's OWN
+    # name (the idiomatic spelling — `check_animate`'s `joint_chan` treats
+    # `animate rail` as driving DOF `shift`), must ALSO not raise the
+    # degenerate-zero W-RANGE: `_is_animated` must recognize the joint-name
+    # spelling, not only a literal `animate shift`. Confirmed live corpus
+    # false-positive on gantry_arm.aitna:43 before the fix.
+    _anim0_joint = check_text("""
+t = shape {
+  part arm = cube((0.1, 0.1, 1))
+  anchor rail_axis = axis(segment((0, 0, 0), (0, 0, 1)))
+  joint rail = slide arm to:rail_axis -> shift: length in 0..1.4 rest: 0
+  animate rail over 0..1.2 pingpong
+}
+""", "anim-zero-rest-joint-name")
+    if not any("degenerate" in d.msg for d in _anim0_joint.lints):
+        npass += 1
+    else:
+        nfail += 1
+        fails.append(("ANIM joint-name length=0 must not warn degenerate",
+                      _anim0_joint.report()))
+    # false-flag guard: an UN-animated joint DOF resting at 0 must still warn
+    # (the carve-out must not swallow the genuine degenerate case).
+    _noanim0_joint = check_text("""
+t = shape {
+  part arm = cube((0.1, 0.1, 1))
+  anchor rail_axis = axis(segment((0, 0, 0), (0, 0, 1)))
+  joint rail = slide arm to:rail_axis -> shift: length in 0..1.4 rest: 0
+}
+""", "noanim-zero-rest-joint-name")
+    if any("degenerate" in d.msg for d in _noanim0_joint.lints):
+        npass += 1
+    else:
+        nfail += 1
+        fails.append(("un-animated joint length=0 must still warn degenerate",
+                      _noanim0_joint.report()))
     # steering-lint MESSAGES — the actionable hint text IS the feature, so guard it
     # (the code-level NEG/LINT cases above only check the code fires).
     _hint_cases = [

@@ -2,7 +2,7 @@ anchor_port_closed_shell.aitna E-CAP
 anim_dead_param_unref.aitna W-ANIM-DEAD
 anim_detach_move_replicated.aitna W-DETACH
 anim_feeds_geometry.aitna E-ANIM
-anim_lcm_incommensurate_periods.aitna W-ANIM-LCM
+anim_lcm_incommensurate_periods.aitna I-ANIM-LCM
 anim_multi_two_transforms.aitna W-ANIM-MULTI
 anim_name_undeclared.aitna E-NAME
 anim_over_nonrange_vec.aitna E-SORT

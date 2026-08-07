@@ -4,10 +4,9 @@ eval__programs__bench_grinder.aitna W-ANIM-PERIOD
 eval__programs__camera_dolly.aitna W-ANIM-PERIOD
 eval__programs__cap_probe.aitna W-SHADOW-HEAD
 eval__programs__carousel_lamp.aitna W-ANIM-PERIOD
-eval__programs__centrifuge.aitna W-ANIM-LCM
-eval__programs__gantry_arm.aitna W-ANIM-PERIOD,W-ANIM-PERIOD,W-ANIM-PERIOD,W-RANGE,W-RANGE,W-SHADOW-HEAD
+eval__programs__gantry_arm.aitna W-ANIM-PERIOD,W-ANIM-PERIOD,W-ANIM-PERIOD,W-SHADOW-HEAD
 eval__programs__gauge_pod.aitna W-ANIM-PERIOD
-eval__programs__gear_spinner_beacon.aitna W-ANIM-LCM,W-ANIM-PERIOD,W-ANIM-PERIOD
+eval__programs__gear_spinner_beacon.aitna W-ANIM-PERIOD,W-ANIM-PERIOD
 eval__programs__gripper.aitna W-ANIM-PERIOD
 eval__programs__hull_detail_panel.aitna W-SHADOW-HEAD
 eval__programs__hydraulic_ram.aitna W-ANIM-PERIOD
@@ -45,7 +44,7 @@ eval__programs__sphere_grid_probe.aitna W-SHADOW-HEAD
 eval__programs__station_clock.aitna W-ANIM-PERIOD
 eval__programs__strider_body.aitna W-ANIM-PERIOD,W-SHADOW-HEAD
 eval__programs__strut_walker.aitna W-ANIM-PERIOD
-eval__programs__sweep_scanner.aitna W-ANIM-LCM,W-ANIM-MULTI
+eval__programs__sweep_scanner.aitna W-ANIM-MULTI
 eval__programs__tex_image_probe.aitna W-SHADOW-HEAD
 eval__programs__tuned_silo.aitna W-SHADOW-HEAD
 eval__programs__turbine_intake.aitna W-ANIM-PERIOD

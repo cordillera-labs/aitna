@@ -12,7 +12,7 @@ eval__programs__booster_tile.aitna I-HOLLOW:1,I-LET:1
 eval__programs__cap_probe.aitna I-ARRAY:1,I-LET:1
 eval__programs__cargo_crane.aitna I-LET:1
 eval__programs__catmull_elbow_probe.aitna I-COUPLE:1,I-DOUBLE-SIDED:4,I-LET:1
-eval__programs__centrifuge.aitna I-MOUNT:1
+eval__programs__centrifuge.aitna I-ANIM-LCM:1,I-MOUNT:1
 eval__programs__chalice.aitna I-DOUBLE-SIDED:1
 eval__programs__console.aitna I-RATIO:1
 eval__programs__console_deck.aitna I-RATIO:1
@@ -30,7 +30,7 @@ eval__programs__edges_probe.aitna I-LET:1
 eval__programs__facing_probe.aitna I-RATIO:3
 eval__programs__fuel_depot.aitna I-MIRROR:1
 eval__programs__gauges.aitna I-ARRAY:4,I-LET:7
-eval__programs__gear_spinner_beacon.aitna I-MOUNT:4
+eval__programs__gear_spinner_beacon.aitna I-ANIM-LCM:1,I-MOUNT:4
 eval__programs__geo_ops_probe.aitna I-LET:2
 eval__programs__geo_prim2d_probe.aitna I-DOUBLE-SIDED:10,I-LET:1
 eval__programs__glowing_bore_bushing.aitna I-HOLLOW:1
@@ -79,7 +79,7 @@ eval__programs__spaceship_patrol.aitna I-LET:2
 eval__programs__spiral_conduit.aitna I-UNUSED-PARAM:2
 eval__programs__sponsor_gantry.aitna I-LET:1
 eval__programs__strider_body.aitna I-ANIM-OVER:1
-eval__programs__sweep_scanner.aitna I-LET:1
+eval__programs__sweep_scanner.aitna I-ANIM-LCM:1,I-LET:1
 eval__programs__sweep_tube_probe.aitna I-LET:2
 eval__programs__telescoping_mast.aitna I-MOUNT:10
 eval__programs__tower_crane.aitna I-LET:9,I-MOUNT:61

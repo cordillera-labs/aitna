@@ -1643,9 +1643,10 @@ animate lift over 0..0.2 pingpong rate: 0.5 ease: back.out   # 0.5 cycles/sec, o
   seam every 112.2 s, so a fixed-frame GIF or a baked GLB export clip gives each
   cycle a handful of frames (wheels alias, gaits strobe). For a SHORT seamless
   loop (any game-engine export) make every period a clean divisor of the longest
-  (a divisor chain: L, L/2, L/4 → loop = L; e.g. 1.2/2.4/4.8). W-ANIM-LCM fires
-  when the loop exceeds 4× the longest period; suppress it only when the
-  precession is deliberate.
+  (a divisor chain: L, L/2, L/4 → loop = L; e.g. 1.2/2.4/4.8). `I-ANIM-LCM`
+  nudges when the loop exceeds 4× the longest period — a suggestion, not a
+  warning: a deliberate slow precession is a legitimate idle with no
+  declaration to name it, so this is INFO-tier (`--no-improve` to silence).
 - **`ease:` an Ease curve** shapes the normalized progress (default `linear`).
   Timebase and shape are orthogonal: `period` sets *how fast*, `ease` *how it
   accelerates*. An `Ease` is a value, so bind/import it like any other.

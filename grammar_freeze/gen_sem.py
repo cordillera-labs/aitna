@@ -496,11 +496,14 @@ BOUNDARY = [
      "s = shape {\n  part b = rect(1, 2)\n}\n", "W-PATH-PART"),
     ("path_part_polyline_generic",
      "s = shape {\n  part b = polyline([(0,0,0),(1,0,0)])\n}\n", "W-PATH-PART"),
-    # W-ANIM-LCM (declared animate periods whose common seamless loop blows up:
+    # I-ANIM-LCM (declared animate periods whose common seamless loop blows up:
     # T = lcm(periods) exceeds 4× the longest channel). Two animated JOINT-DOF
     # channels with incommensurate literal periods {1.6, 3} → lcm 24 s > 4×3 =
     # 12 s. Joint-DOF channels are exempt from W-ANIM-MULTI / W-ANIM-DEAD, so no
     # unrelated E-/W- code co-fires (the I-MOUNT advisory is info-only, allowed).
+    # INFO-tier, not WARN: a deliberate slow precession is a legitimate idle with
+    # no declaration to name it (retiered per DECISIONS.md "Zero-lint is an
+    # achievable goal" — its only prior escape was a blanket `# aitna-ignore`).
     ("anim_lcm_incommensurate_periods",
      "s = shape {\n  part drum = cyl(0.5, 0.5)\n"
      "  part lid = cyl(0.5, 0.1) |> move((0, 0, 0.3))\n"
@@ -508,11 +511,11 @@ BOUNDARY = [
      "  joint spin = hinge drum to:ax -> a: angle in 0..tau\n"
      "  joint tilt = hinge lid to:ax -> b: angle in 0..tau\n"
      "  animate spin loop period: 1.6\n"
-     "  animate tilt loop period: 3\n}\n", "W-ANIM-LCM"),
+     "  animate tilt loop period: 3\n}\n", "I-ANIM-LCM"),
     # W-ANIM-MULTI (two+ animated params that each hand-drive a rigid TRANSFORM,
     # not a joint — the renderer composes only ONE transform channel per pass).
     # Both params drive a rotation on one part; the two periods are COMMENSURATE
-    # (both 1 → loop 1) so no W-ANIM-LCM co-fires — only W-ANIM-MULTI among the
+    # (both 1 → loop 1) so no I-ANIM-LCM co-fires — only W-ANIM-MULTI among the
     # implemented codes. (Joint-DOF channels are exempt, which is why the LCM
     # fixture above stays clean of this one.)
     ("anim_multi_two_transforms",

@@ -941,7 +941,7 @@ impl Sem {
         // ones silently don't animate. Runs BEFORE `check_anim_timebase` to mirror
         // the reference's call order (887 then 888).
         self.check_anim_composition(body);
-        // W-ANIM-LCM (`check_anim_timebase`, checker.py 2668): declared animate
+        // I-ANIM-LCM (`check_anim_timebase`, checker.py 2992): declared animate
         // periods whose common seamless loop (lcm of the rational periods) blows
         // up to many times the slowest channel.
         self.check_anim_timebase(body);
@@ -1614,7 +1614,7 @@ impl Sem {
                             "W-REL-OVERRIDE",
                             format!(
                                 "this attach on '{}' is dead code — the joint '{jn}' below \
-                                 replaces it.",
+                                 replaces it; remove this attach.",
                                 ov.part
                             ),
                         );
@@ -1626,7 +1626,7 @@ impl Sem {
                         "W-REL-OVERRIDE",
                         format!(
                             "this relation is dead code — a later attach on '{}' replaces \
-                             joint(s) {names}.",
+                             joint(s) {names}; remove this relation.",
                             ov.part
                         ),
                     );
@@ -3376,14 +3376,18 @@ impl Sem {
         );
     }
 
-    /// `check_anim_timebase` (checker.py 2668) — W-ANIM-LCM. Every animate
+    /// `check_anim_timebase` (checker.py 2992) — I-ANIM-LCM. Every animate
     /// channel plays inside one shared seamless loop of T = lcm(periods) seconds
     /// (over rationals). Nearly-equal-but-incommensurate periods make T tens of
     /// times the slowest channel, so a GIF / baked GLB clip must span all of T
     /// and each cycle gets very few frames. Fires only when T exceeds 4× the
     /// longest period. Only LITERAL `Num` period:/rate: values count (period wins
     /// over rate; a `> 0` rate is inverted) — never const-folded, matching the
-    /// reference's `isinstance(_, A.Num)` gate.
+    /// reference's `isinstance(_, A.Num)` gate. INFO-tier (`I-`), not `W-`: a
+    /// deliberate slow precession (a non-repeating idle) has no declaration to
+    /// distinguish it from a typo'd period, so a `W-` here would have no
+    /// zero-lint path short of a blanket ignore (DECISIONS.md, "Zero-lint is an
+    /// achievable goal").
     fn check_anim_timebase(&mut self, body: &[Stmt]) {
         // (name, period_seconds) over the qualifying animate stmts, in order.
         let mut chans: Vec<(String, f64)> = Vec::new();
@@ -3447,14 +3451,14 @@ impl Sem {
             .collect::<Vec<_>>()
             .join(", ");
         self.err(
-            "W-ANIM-LCM",
+            "I-ANIM-LCM",
             format!(
                 "periods ({plist}) only complete whole cycles together every {} s \
                  (their lcm) — {:.0}× the longest channel. A seamless loop (GIF / \
                  exported GLB clip) must span all of it, so each cycle gets very few \
-                 frames. For a short loop make every period a clean divisor of the \
-                 longest, e.g. {stext} (loop = {} s). If the slow precession is \
-                 deliberate (a non-repeating idle), suppress with # aitna-ignore.",
+                 frames. Was this a deliberate slow idle (a non-repeating \
+                 precession)? If not, make every period a clean divisor of the \
+                 longest, e.g. {stext} (loop = {} s). (--no-improve to silence.)",
                 pyg(loop_secs),
                 loop_secs / longest,
                 pyg(longest),
@@ -4762,13 +4766,36 @@ impl Sem {
         }
     }
 
-    /// `_is_animated` (checker.py 2168): does the current shape body drive `name`
-    /// with an `animate` statement? (An animated `length` DOF is a displacement
-    /// channel — 0 is its rest, not a degenerate size — so its zero-lint is skipped.)
+    /// `_is_animated` (checker.py 2426): does the current shape body drive `name`
+    /// with an `animate` statement, directly OR via the joint whose DOF `name`
+    /// belongs to? (An animated `length` DOF is a displacement channel — 0 is
+    /// its rest, not a degenerate size — so its zero-lint is skipped.) Animating
+    /// a joint by its OWN name is equivalent to animating its `dof_name` — the
+    /// same equivalence `check_animate`'s `joint_chan` set applies — so a DOF
+    /// synthesized from a joint (`check_param_range` called with `name =
+    /// dof_name`) must recognize both spellings, matching the idiomatic
+    /// `animate <joint_name> …` corpus usage.
     fn param_is_animated(&self, name: &str) -> bool {
-        self.shape_body.as_ref().is_some_and(|body| {
+        let Some(body) = self.shape_body.as_ref() else {
+            return false;
+        };
+        let animated = |n: &str| {
             body.iter()
-                .any(|st| matches!(&st.kind, StmtKind::Animate { name: n, .. } if n == name))
+                .any(|st| matches!(&st.kind, StmtKind::Animate { name: an, .. } if an == n))
+        };
+        if animated(name) {
+            return true;
+        }
+        body.iter().any(|st| match &st.kind {
+            StmtKind::Joint { name: jn, dof, .. } => {
+                let dof_name = match dof {
+                    Some(Dof::Coupled { name, .. }) => Some(name.as_str()),
+                    Some(Dof::Param { name, .. }) => Some(name.as_str()),
+                    None => None,
+                };
+                dof_name == Some(name) && animated(jn)
+            }
+            _ => false,
         })
     }
 
@@ -4855,7 +4882,10 @@ impl Sem {
                 "W-RANGE",
                 format!(
                     "param '{name}': angle {label} {v} exceeds ±tau — beyond one full turn is \
-                     redundant (rotation is periodic); did you mean radians? (§6)"
+                     redundant (rotation is periodic); did you mean radians? If this is a \
+                     deliberate multi-turn accumulator (a spiral param), don't declare it \
+                     `kind: angle` — carry it as a plain `distance`/unitless value and scale \
+                     by `tau` at the use site (§6)"
                 ),
             ),
             "ratio" if !(-1e-9..=1.0 + 1e-9).contains(&v) => self.err(
@@ -4868,8 +4898,9 @@ impl Sem {
             "scale" if v <= 0.0 => self.err(
                 "W-RANGE",
                 format!(
-                    "param '{name}': scale {label} {v} ≤ 0 — 0 collapses, negative reflects; \
-                     intended? (§6)"
+                    "param '{name}': scale {label} {v} ≤ 0 — 0 collapses, negative reflects. \
+                     If a sign-flip mirror (an animated scale channel sweeping through 0) is \
+                     intended, this is fine; if this is a stray default, fix it (§6)"
                 ),
             ),
             "count" | "length" if v.abs() < 1e-9 => {
@@ -12716,6 +12747,34 @@ mod tests {
     }
 
     #[test]
+    fn animated_joint_dof_length_zero_by_joint_name_is_not_wrange() {
+        // a joint DOF's length channel resting at 0, animated by the JOINT's OWN
+        // name (the idiomatic spelling — `check_animate`'s `joint_chan` treats
+        // `animate rail` as driving DOF `shift`), must not raise the degenerate-
+        // zero W-RANGE: `param_is_animated` must recognize the joint-name
+        // spelling, not only a literal `animate shift`. Confirmed live corpus
+        // false-positive on gantry_arm.aitna:43 before the fix.
+        let src = "s = shape {\n  part arm = cube((0.1, 0.1, 1))\n  \
+                   anchor rail_axis = axis(segment((0,0,0), (0,0,1)))\n  \
+                   joint rail = slide arm to:rail_axis -> shift: length in 0..1.4 rest: 0\n  \
+                   animate rail over 0..1.2 pingpong\n}";
+        assert!(wrange(src).is_empty(), "got {:?}", wrange(src));
+    }
+
+    #[test]
+    fn un_animated_joint_dof_length_zero_still_wrange() {
+        // false-flag guard: an UN-animated joint DOF resting at 0 must still
+        // warn — the joint-name carve-out must not swallow the genuine
+        // degenerate case. Fires TWICE (lower bound 0 AND default 0 are each
+        // judged separately), matching the reference (`check_text` over the
+        // same fixture).
+        let src = "s = shape {\n  part arm = cube((0.1, 0.1, 1))\n  \
+                   anchor rail_axis = axis(segment((0,0,0), (0,0,1)))\n  \
+                   joint rail = slide arm to:rail_axis -> shift: length in 0..1.4 rest: 0\n}";
+        assert_eq!(wrange(src), vec!["W-RANGE", "W-RANGE"]);
+    }
+
+    #[test]
     fn joint_dof_domain_gets_the_band_lint() {
         // a slide DOF with a ratio domain dipping below 0 warns just like a param.
         let src = "s = shape {\n  part pad = cyl(1, 2)\n  \
@@ -13978,10 +14037,10 @@ mod tests {
         assert_eq!(codes, vec!["E-NAME"]);
     }
 
-    // ---- W-ANIM-LCM (incommensurate animate periods) ----
+    // ---- I-ANIM-LCM (incommensurate animate periods) ----
 
-    fn wanimlcm(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "W-ANIM-LCM").collect()
+    fn ianimlcm(src: &str) -> Vec<&'static str> {
+        codes(src).into_iter().filter(|c| *c == "I-ANIM-LCM").collect()
     }
 
     /// `limit_denominator(1000)` matches CPython on the values the reference and
@@ -14083,7 +14142,7 @@ mod tests {
                    joint tilt = hinge lid to:ax -> b: angle in 0..tau\n  \
                    animate spin loop period: 1.6\n  \
                    animate tilt loop period: 3\n}\n";
-        assert_eq!(wanimlcm(src), vec!["W-ANIM-LCM"]);
+        assert_eq!(ianimlcm(src), vec!["I-ANIM-LCM"]);
     }
 
     #[test]
@@ -14097,7 +14156,7 @@ mod tests {
                    joint tilt = hinge lid to:ax -> b: angle in 0..tau\n  \
                    animate spin loop period: 2\n  \
                    animate tilt loop period: 4\n}\n";
-        assert!(wanimlcm(src).is_empty());
+        assert!(ianimlcm(src).is_empty());
     }
 
     #[test]
@@ -14108,7 +14167,7 @@ mod tests {
                    anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))\n  \
                    joint spin = hinge drum to:ax -> a: angle in 0..tau\n  \
                    animate spin loop period: 1.6\n}\n";
-        assert!(wanimlcm(src).is_empty());
+        assert!(ianimlcm(src).is_empty());
     }
 
     #[test]
@@ -14123,7 +14182,7 @@ mod tests {
                    joint tilt = hinge lid to:ax -> b: angle in 0..tau\n  \
                    animate spin loop rate: 0.625\n  \
                    animate tilt loop rate: 0.3333333\n}\n";
-        assert_eq!(wanimlcm(src), vec!["W-ANIM-LCM"]);
+        assert_eq!(ianimlcm(src), vec!["I-ANIM-LCM"]);
     }
 
     #[test]
@@ -14144,7 +14203,7 @@ mod tests {
     #[test]
     fn two_transform_channels_fire() {
         // the boundary fixture: two params each drive a rotation on one part;
-        // periods commensurate so no W-ANIM-LCM co-fires.
+        // periods commensurate so no I-ANIM-LCM co-fires.
         let src = "s = shape {\n  param a: angle in 0..tau = 0\n  \
                    param b: angle in 0..tau = 0\n  \
                    part body = cube(1) |> rotz(a) |> rotx(b)\n  \

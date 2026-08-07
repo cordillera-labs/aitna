@@ -2424,7 +2424,17 @@ class Checker:
         return None
 
     def _is_animated(self, name: str) -> bool:
-        return any(isinstance(s, A.AnimateStmt) and s.name == name
+        """True if an `animate` statement drives `name` directly, or drives a
+        joint whose DOF is `name` — animating a joint by its OWN name is
+        equivalent to animating its `dof_name` (the same equivalence
+        `check_animate`'s `joint_chan` set already applies), so a length DOF
+        synthesized from a joint (`check_param_domain` called with
+        `st.name = st.dof_name`, §joints) must recognize both spellings."""
+        animated = {s.name for s in self._sd.body if isinstance(s, A.AnimateStmt)}
+        if name in animated:
+            return True
+        return any(isinstance(s, A.JointStmt) and s.dof_name == name
+                   and s.name in animated
                    for s in self._sd.body)
 
     def _anim_reaches_output(self, name: str) -> bool:
@@ -2980,7 +2990,7 @@ class Checker:
                          f"build, so this is the only diagnostic you get.)", st)
 
     def check_anim_timebase(self, sd: A.ShapeDef):
-        """W-ANIM-LCM — declared periods whose COMMON loop blows up.  Every
+        """I-ANIM-LCM — declared periods whose COMMON loop blows up.  Every
         channel plays inside one shared seamless loop of T = lcm(periods)
         seconds (rationals), so nearly-equal-but-incommensurate periods
         (1.1 / 3.4 / 5.1 → T = 112.2 s) make T tens of times the slowest
@@ -2989,11 +2999,15 @@ class Checker:
         gait strobes).  Found live: the first game-chassis export shipped a
         112 s clip before its periods were made commensurate.
 
-        Deliberate slow precession (a non-repeating idle) is a real technique
-        — so this fires only when T exceeds 4× the longest period, and it is
-        suppressible (`# aitna-ignore`).  The suggestion keeps the longest
-        period and snaps the rest to it over powers of two (a divisor chain:
-        L, L/2, L/4 … always gives T = L)."""
+        Deliberate slow precession (a non-repeating idle) is a real,
+        legitimate technique with no declaration to distinguish it from a
+        typo'd period — so this is an INFO-tier nudge (`I-`), not a `W-`: a
+        correct, intended slow-precession asset would otherwise have no
+        zero-lint path short of a blanket `# aitna-ignore` (DECISIONS.md,
+        "Zero-lint is an achievable goal"). It fires only when T exceeds 4×
+        the longest period. The suggestion keeps the longest period and snaps
+        the rest to it over powers of two (a divisor chain: L, L/2, L/4 …
+        always gives T = L)."""
         from fractions import Fraction
         chans = []   # (name, period_seconds, stmt)
         for s in sd.body:
@@ -3026,15 +3040,14 @@ class Checker:
                 suggested.append((nm, longest / (2 ** halvings)))
         stext = ", ".join(f"{nm}: {q:g}" for nm, q in suggested)
         plist = ", ".join(f"{p:g}" for _, p, _ in chans)
-        self.err("W-ANIM-LCM",
+        self.err("I-ANIM-LCM",
                  f"periods ({plist}) only complete whole cycles together every "
                  f"{loop_secs:g} s (their lcm) — {loop_secs / longest:.0f}× the "
                  f"longest channel. A seamless loop (GIF / exported GLB clip) "
-                 f"must span all of it, so each cycle gets very few frames. For "
-                 f"a short loop make every period a clean divisor of the "
-                 f"longest, e.g. {stext} (loop = {longest:g} s). If the slow "
-                 f"precession is deliberate (a non-repeating idle), suppress "
-                 f"with # aitna-ignore.",
+                 f"must span all of it, so each cycle gets very few frames. Was "
+                 f"this a deliberate slow idle (a non-repeating precession)? If "
+                 f"not, make every period a clean divisor of the longest, e.g. "
+                 f"{stext} (loop = {longest:g} s). (--no-improve to silence.)",
                  chans[-1][2])
 
     def _taint_set(self, sd: A.ShapeDef, seed: str) -> set:
@@ -3316,12 +3329,12 @@ class Checker:
                 else:
                     self.err("W-REL-OVERRIDE",
                              f"this attach on '{ov.part}' is dead code — the joint "
-                             f"'{ov.node.name}' below replaces it.", where)
+                             f"'{ov.node.name}' below replaces it; remove this attach.", where)
             else:
                 names = ", ".join(ov.replaced_joints)
                 self.err("W-REL-OVERRIDE",
                          f"this relation is dead code — a later attach on '{ov.part}' "
-                         f"replaces joint(s) {names}.", where)
+                         f"replaces joint(s) {names}; remove this relation.", where)
         for part, st in rel.csg_host_attaches:
             # D11.2: `on <CSG>` takes NO dependency edge (a Bin is by-value, the
             # relation graph doesn't traverse it), so this seat would silently
@@ -3432,15 +3445,20 @@ class Checker:
         if kind == "angle" and abs(v) > TAU + 1e-9:
             self.err("W-RANGE",
                      f"param '{st.name}': angle {label} {v} exceeds ±tau — beyond one full "
-                     f"turn is redundant (rotation is periodic); did you mean radians? (§6)", st)
+                     f"turn is redundant (rotation is periodic); did you mean radians? If "
+                     f"this is a deliberate multi-turn accumulator (a spiral param), don't "
+                     f"declare it `kind: angle` — carry it as a plain `distance`/unitless "
+                     f"value and scale by `tau` at the use site (§6)", st)
         elif kind == "ratio" and not (-1e-9 <= v <= 1.0 + 1e-9):
             self.err("W-RANGE",
                      f"param '{st.name}': ratio {label} {v} is outside [0, 1] — the natural "
                      f"normalized range (§6)", st)
         elif kind == "scale" and v <= 0:
             self.err("W-RANGE",
-                     f"param '{st.name}': scale {label} {v} ≤ 0 — 0 collapses, negative reflects; "
-                     f"intended? (§6)", st)
+                     f"param '{st.name}': scale {label} {v} ≤ 0 — 0 collapses, negative "
+                     f"reflects. If a sign-flip mirror (an animated scale channel sweeping "
+                     f"through 0) is intended, this is fine; if this is a stray default, "
+                     f"fix it (§6)", st)
         elif kind in ("count", "length") and abs(v) < 1e-9:
             # an ANIMATED length is a displacement channel — 0 is its rest
             # position, not a degenerate size; don't flag it.
