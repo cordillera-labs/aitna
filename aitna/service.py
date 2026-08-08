@@ -875,6 +875,16 @@ def main(argv=None):
     ap.add_argument("--ui", default=None)
     o = ap.parse_args(argv)
     CFG["root"] = os.path.abspath(o.root)
+    # Make the workspace before the first request, not on the first FAILURE.
+    # `designs/` is gitignored and starts empty, so a fresh checkout has no
+    # such directory; `/api/glb` writes its scratch source there, so the whole
+    # renderer used to fail on a bare FileNotFoundError that reads as a broken
+    # build. A missing workspace is a first-run condition, not an error.
+    try:
+        os.makedirs(CFG["root"], exist_ok=True)
+    except OSError as ex:
+        print(f"cannot make the workspace {CFG['root']}: {ex}", file=sys.stderr)
+        return 2
     CFG["blender"] = o.blender
     CFG["ui"] = os.path.abspath(o.ui) if o.ui else None
     srv = ThreadingHTTPServer((o.host, o.port), Handler)
