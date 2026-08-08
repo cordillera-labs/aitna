@@ -142,7 +142,23 @@ npm test      # pose-conformance: the JS port vs the Python reference
 npm run smoke # end-to-end browser smoke (needs chromium)
 ```
 
-## Two rules worth knowing before you send a patch
+## Three rules worth knowing before you send a patch
+
+**A verification surface reports every skip explicitly.** A missing binary, a
+missing golden, a missing Blender install, an unreadable file — none of these
+may exit 0, or read as a clean pass, or print a plain "0 divergences" with no
+banner naming what did not run. Model: `grammar_freeze/same_source_equiv.py`
+uses exit code 2 for "the check did not run to completion", distinct from 0
+(ran, clean) and 1 (ran, found a real divergence), plus a loud stderr banner at
+the top AND the bottom of the report — the top scrolls off in a long corpus
+run. The `mesh_equiv`/`material_equiv`/`anim_equiv`/`texture_equiv` gates use
+the same distinction for their PER-ASSET verdicts: a counted SKIP against a
+known baseline (material 11, texture 5), never a plain PASS/FAIL number that
+hides the assets they did not grade. Their `--gate` ratchet catches a whole
+missing precondition (no Rust binary) as a SKIP-count regression; their
+default report mode now does too, with the same exit-2 banner. A check that
+did not run must never read as a check that passed — a silent skip is a false
+green, and a false green is how a real divergence ships.
 
 **The golden files are contracts, not fixtures.** `aitna/golden/rigmath_golden.json`
 is what any port of the rig math (the JS one in `ide/src/pose.mjs`, the planned

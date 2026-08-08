@@ -59,8 +59,18 @@ The resolved Rust binary must be NEWER than the Rust sources (`rust_bin.py`); a
 stale one is refused with exit 2, because a stale binary once produced identical
 bucket totals while the PROV-ONLY contents carried 16 real divergences.
 
-Skips (exit 0) when python3 / the reference / the Rust binary is unavailable, so a
-pure-Python or Rust-only env stays green (twin of `import_equiv`'s skip).
+Refuses (exit 2) when the Rust binary or the Python reference is unavailable —
+NOT the same as exit 0. A precondition skip means zero shapes were compiled on
+either side, so it must never read as "0 novel FAILs, all clean" alongside a
+report mode that would otherwise exit 0. Exit 2 is a THIRD signal, distinct
+from 0 (CLEAN, both sides compiled and compared) and 1 (a real FAIL/regression
+found by a run that actually compared both sides) — see
+`_print_precondition_banner` and `same_source_equiv._print_rust_missing_banner`,
+the same shape fixed there first. `rust/aitna-cli/tests/ir_equiv_gate.rs` — the
+CI wiring — always passes `AITNA_RUST_BIN` itself and treats a missing python3
+or an unimportable `grammar_freeze` package as its OWN skip (checked before
+this exit code is even read), so this refusal never fires on that path; it
+fires only for a bare manual run before the Rust binary is built.
 """
 from __future__ import annotations
 
@@ -477,6 +487,23 @@ def check_baseline(counts: dict, base: dict) -> tuple[list[str], list[str]]:
     return regressions, improvements
 
 
+def _print_precondition_banner(title: str, detail: str) -> None:
+    """A missing precondition (no Rust binary, no importable Python reference)
+    is NOT a passing result — the same shape `same_source_equiv` fixed for its
+    own missing-binary case. Print a banner a reader cannot miss, on stderr, and
+    pair it with exit 2 (`main`'s two `return 2` calls that follow this): a
+    third signal distinct from 0 (CLEAN — both sides compiled and compared) and
+    1 (a real FAIL/regression, found by a run that actually compared both
+    sides). Do not let this collapse to 0 — a report run that returned 0 here
+    is exactly "0 shapes compared reads as a pass"."""
+    print(f'\n{"#" * 78}', file=sys.stderr)
+    print(f'# IR_EQUIV DID NOT RUN — {title}.', file=sys.stderr)
+    print(f'#   {detail}', file=sys.stderr)
+    print('# No shape was compiled on EITHER side. This is NOT a passing result,', file=sys.stderr)
+    print('# no matter how "no FAIL reported" might read.', file=sys.stderr)
+    print(f'{"#" * 78}\n', file=sys.stderr)
+
+
 # ---------------------------------------------------------------------- main
 def main() -> int:
     verbose = "--verbose" in sys.argv or "-v" in sys.argv
@@ -499,9 +526,10 @@ def main() -> int:
 
     binary = rust_bin()
     if binary is None:
-        print("skipping ir_equiv — Rust binary unavailable "
-              "(set AITNA_RUST_BIN or build rust/target/debug/aitna)")
-        return 0
+        _print_precondition_banner(
+            "RUST BINARY UNAVAILABLE",
+            "set AITNA_RUST_BIN or build rust/target/debug/aitna")
+        return 2
     try:
         RB.assert_fresh(binary, "ir_equiv", REPO)
     except RB.StaleBinary as ex:
@@ -510,8 +538,10 @@ def main() -> int:
     try:
         import aitna.ir  # noqa: F401 — probe the reference is importable
     except Exception as ex:  # noqa: BLE001
-        print(f"skipping ir_equiv — Python reference unavailable ({ex})")
-        return 0
+        _print_precondition_banner(
+            "PYTHON REFERENCE UNAVAILABLE",
+            f"import aitna.ir failed: {type(ex).__name__}: {ex}")
+        return 2
 
     targets = target_files()
     # copy the WHOLE corpus so imports resolve

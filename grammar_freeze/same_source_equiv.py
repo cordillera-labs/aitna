@@ -38,7 +38,19 @@ Run:
 
 The RUST binary (`$AITNA_RUST_BIN`, default `rust/target/debug/aitna`) must be
 NEWER than the Rust sources; a stale one is refused with exit 2
-(`grammar_freeze/rust_bin.py`, `AITNA_ALLOW_STALE_BIN=1` to override).
+(`grammar_freeze/rust_bin.py`, `AITNA_ALLOW_STALE_BIN=1` to override). A MISSING
+binary also exits 2, in every mode — never 0 — with a banner on stderr; without
+it, this tool compares RD against PEG only, which is not the three-way check its
+name promises. See RESEARCH.md, "`same_source_equiv` reports a skipped RUST
+side, it does not hide it".
+
+Exit codes (every mode):
+  0  CLEAN      — all three parsers ran; no novel divergence, no parse error.
+  1  DIVERGENCE — all three parsers ran; `--strict` found an uncatalogued
+                  divergence class or parser disagreement (report mode still
+                  returns 0 here — it is a report, not a gate; read the text).
+  2  INCOMPLETE — the RUST binary is missing or stale. The comparison did not
+                  run to completion. Never conflate this with 0.
 """
 from __future__ import annotations
 import glob
@@ -680,12 +692,24 @@ def main():
     # one of three parsers here, its divergences would land in the ALLOW-classified
     # buckets and read as "known". Refuse it (see grammar_freeze/rust_bin.py).
     binp = os.path.abspath(RUST_BIN)
-    if os.path.exists(binp):
+    rust_available = os.path.exists(binp)
+    if rust_available:
         try:
             RB.assert_fresh(binp, 'same_source_equiv')
         except RB.StaleBinary as ex:
             print(f'same_source_equiv REFUSES to run — {ex}', file=sys.stderr)
             return 2
+    else:
+        # PRECONDITION SKIP, not a divergence result. Without the binary, only
+        # RD-vs-PEG runs — TWO of the three parsers this tool exists to compare.
+        # A missing precondition must never exit 0 (report mode) or read as a
+        # pass alongside "0 novel classes" (see RESEARCH.md, "same_source_equiv
+        # silently skips its RUST-side check"). Print a banner a reader cannot
+        # miss, at both ends of the output, and use exit 2 — the same code
+        # `rust_bin.assert_fresh` uses for a stale binary — so "the check did
+        # not run" and "the check ran and found a divergence" (exit 1) are two
+        # distinct signals a caller can act on differently.
+        _print_rust_missing_banner(binp)
 
     sources = [(f'probe:{k}', v) for k, v in PROBES.items()]
     if not probes_only:
@@ -697,6 +721,8 @@ def main():
     findings, perrs = run(sources)
 
     print('=== same-source three-way parser divergence report ===')
+    if not rust_available:
+        print('  *** RUST SIDE DID NOT RUN — this is RD-vs-PEG only, not a three-way check ***')
     print(f'  sources: {len(sources)}   divergence classes: {len(findings)}   parse-errors: {len(perrs)}')
     print(f'  parsers: RD=parser_postfreeze  PEG=grammar_peg  RUST=aitna parse --json\n')
 
@@ -731,12 +757,37 @@ def main():
             print(f'  [{len(lbls):3}] {who}: {msg}   e.g. {lbls[0]}')
 
     ok = not novel and not perrs and not (strict and any(c not in ALLOW for c in findings))
-    print(f'\n=== {"CLEAN (all divergences catalogued)" if ok else "DIVERGENCE"}: '
+    status = "CLEAN (all divergences catalogued)" if ok else "DIVERGENCE"
+    if not rust_available:
+        status = "INCOMPLETE — RUST SIDE DID NOT RUN"
+    print(f'\n=== {status}: '
           f'{sum(len(v) for v in findings.values())} total, {len(novel)} novel class(es), '
           f'{len(perrs)} parse-error(s) ===')
+
+    if not rust_available:
+        # A missing precondition is not a passing result, in ANY mode — a report
+        # run that returned 0 here is exactly the "0 novel classes reads as a
+        # pass" trap this exit code exists to close. Exit 2 always: distinct from
+        # 0 (CLEAN, all three parsers compared) and 1 (a real divergence, found by
+        # a run that actually compared all three). Repeat the banner at the tail
+        # too — the top copy scrolls off in a full corpus run (300+ sources).
+        print('*** RUST SIDE DID NOT RUN — see the banner above. Exit code 2. ***', file=sys.stderr)
+        return 2
     if strict:
         return 0 if (not novel and not perrs) else 1
     return 0
+
+
+def _print_rust_missing_banner(binp):
+    print(f'\n{"#" * 78}', file=sys.stderr)
+    print('# RUST SIDE DID NOT RUN — the aitna binary is missing.', file=sys.stderr)
+    print(f'#   looked for: {binp}', file=sys.stderr)
+    print('# This run compared RD against PEG only — TWO of the THREE parsers this', file=sys.stderr)
+    print('# tool exists to compare. It is NOT a three-way divergence check, and it', file=sys.stderr)
+    print('# is NOT a passing result, no matter how "0 novel classes" reads.', file=sys.stderr)
+    print('#   build the binary:  cd rust && cargo build -p aitna-cli', file=sys.stderr)
+    print('#   then re-run:       PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict', file=sys.stderr)
+    print(f'{"#" * 78}\n', file=sys.stderr)
 
 
 def _short(v, n=90):

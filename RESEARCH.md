@@ -3229,3 +3229,82 @@ gate's `rust_meshes`/`rust_materials`/`rust_anim` realizes the WHOLE repo
 realized and thrown away, every sweep, for every corpus asset — filed as a
 `TECH_DEBT.md` entry (a default-path fix, out of scope for the slice that found
 it).
+
+## `same_source_equiv` reports a skipped RUST side, it does not hide it — FIXED
+
+Filed from the harness-perf slice (2026-08-07, `fb40589`'s commit message) and
+fixed in the skip-audit slice (2026-08-08). `same_source_equiv.py` shells out to
+a prebuilt `rust/target/debug/aitna` binary for the RUST leg of its three-way
+RD/PEG/RUST comparison. Before the fix, a missing binary made every source's
+RUST parse fail with `('ERR', 'rust binary missing …')`; the tool then compared
+RD against PEG only (TWO of the three parsers), still printed a summary line
+ending "0 novel class(es)", and — in report mode (no `--strict`) — always
+returned exit 0. A reader who checks the exit code, or who skims the "0 novel
+classes" phrase without reading the parse-errors block above it, reads a
+two-way comparison as a clean three-way pass.
+
+`--strict` mode already failed (exit 1) in this case, because a missing binary
+populates `perrs`, and `ok = not novel and not perrs and …`. That was closer to
+correct, but it was not deliberate: the tool never distinguished "a real
+divergence, found by a run that actually compared all three" (exit 1) from
+"the RUST side never ran" (previously also exit 1, or exit 0 in report mode)
+in the exit code, so a caller could not tell the two apart WITHOUT reading the
+text — and an incidental correctness (an unplanned side effect of `perrs`
+being non-empty) is not the same as a designed guarantee. It also gave no
+loud banner naming the missing binary or the fix.
+
+The fix: a missing (or stale — this already existed via `rust_bin.assert_fresh`)
+RUST binary now makes `same_source_equiv` return exit 2 in EVERY mode
+(`--strict` or report), never 0 and never conflated with the exit-1
+"genuine divergence" case. It prints a banner on stderr — at both the start
+and the end of the run, because the start banner scrolls off in a full
+312-source corpus sweep — naming the missing path and the rebuild command, and
+the stdout report's own summary line reads "INCOMPLETE — RUST SIDE DID NOT
+RUN" instead of "CLEAN" or "DIVERGENCE". See the module docstring's "Exit
+codes" table for the three-way split (0 CLEAN / 1 DIVERGENCE / 2 INCOMPLETE).
+
+Generalize the shape: any comparator that shells out to an optional external
+tool (a binary, Blender, a golden bake) must treat "the tool was not there" as
+a THIRD outcome, distinct in both its exit code and its printed banner from
+both "ran clean" and "ran and found a real problem" — never let the absent
+leg's silence collapse into either of the other two. `CONTRIBUTING.md`'s
+"Three rules worth knowing before you send a patch" states this as a rule; the
+four `_equiv` gates' counted SKIP verdicts (material baseline 11, texture
+baseline 5) are the pre-existing model this fix now matches.
+
+The same audit found the same shape live in five more places, fixed the same
+way (exit 2, a stderr banner, RULE ZERO held — no PASS/FAIL/SKIP count moved):
+`ir_equiv.py` returned exit 0 on a missing Rust binary or an unimportable
+Python reference with zero shapes compiled; `shared_dump.py` never checked the
+Rust CLI's own exit code, so a crash mid-sweep fed a truncated NDJSON dump
+into all four gates, which then reported a false-looking regression instead of
+"the sweep did not finish"; and `mesh_equiv.py`, `material_equiv.py`, and
+`anim_equiv.py` each had a report-mode return (`return 1 if fails else 0`)
+that never consulted the `unavailable` flag their OWN `--gate` path already
+checks — a missing Rust binary SKIPped every asset, left `fails` empty, and
+exited 0. `material_equiv`'s fix caught a REAL failure, not just a synthetic
+repro: a full-corpus run on this machine hit a genuine 1800 s subprocess
+timeout on `aitna materials`, which pre-fix exited 0 reading "FAIL: ZERO".
+
+A sixth instance was at the ORCHESTRATION layer, not a comparator:
+`aitna/tests.py` trusted Blender's process exit code for its two embedded
+`--python` suites (`test_geo.py`, `test_rig_parity.py`). Blender exits 0 even
+when the embedded script crashes on an uncaught exception (verified
+empirically) — so a suite whose own pass/fail marker line never appeared in
+Blender's stdout was still graded PASS off `returncode == 0` alone. The fix
+checks for the marker line itself, not just the exit code: a missing marker
+now reports "DID NOT RUN TO COMPLETION" with the last 20 lines of Blender's
+output, and folds into a nonzero aggregate exit. `--no-geo` also now states
+in the final summary line, not just a mid-stream note, that the Blender
+suites were skipped and excluded from the verdict.
+
+Audited and found ALREADY CORRECT, for contrast: `oracle.py` (every file
+lands in `accepted` or `rejected`, denominator never shrinks);
+`incremental.py` (an unreadable input hashes to a value nothing matches,
+forcing a re-grade rather than serving a stale cache entry as clean);
+`gate_lock.py` (a lock timeout or a corrupt `.meta` sidecar never substitutes
+for the wrapped command's real exit code); `texture_equiv.py` (every
+exception lands in a counted `error`/`FAIL`, and report mode already reddens
+on any count movement, `--gate` or not); and `aitna/bpy/test_geo.py` /
+`test_rig_parity.py` themselves (sound internal aggregation — the exposure
+was one layer up, at the orchestrator that trusted Blender's exit code).

@@ -76,10 +76,29 @@ _ENV_VAR = {
 }
 
 
+class RustCliFailed(RuntimeError):
+    """`aitna dump|textures|anim` exited nonzero. Per `cmd_dump`/`cmd_textures`/
+    `cmd_anim` in `rust/aitna-cli/src/main.rs`, a PER-ASSET compile/realize
+    failure is encoded as an `"error"` field INSIDE that asset's JSON line —
+    it never moves the process exit code. A nonzero exit there means the
+    directory walk itself failed or the process panicked: the NDJSON this run
+    produced is partial or empty, not a real full-corpus sweep. Feeding that
+    partial/empty file to the four gates silently is exactly the "check that
+    did not run reads as a check that passed" trap — the four gates would
+    grade a truncated corpus and their PASS/FAIL counts would look complete."""
+
+
 def _run_cli(binary: str, args: list[str], timeout: float = 1800.0) -> list[str]:
-    """`binary args...` over the whole corpus -> its stdout lines (NDJSON)."""
+    """`binary args...` over the whole corpus -> its stdout lines (NDJSON).
+    Raises `RustCliFailed` on a nonzero exit — see that class for why a
+    nonzero exit here is never a normal per-asset result."""
     out = subprocess.run([binary, *args], cwd=REPO, capture_output=True,
                          text=True, timeout=timeout, check=False)
+    if out.returncode != 0:
+        raise RustCliFailed(
+            f"`{os.path.basename(binary)} {' '.join(args)}` exited "
+            f"{out.returncode} over the corpus sweep — INCOMPLETE, not clean. "
+            f"stderr (tail):\n{out.stderr.strip()[-4000:]}")
     return [ln for ln in out.stdout.splitlines() if ln.strip()]
 
 
@@ -234,6 +253,22 @@ def run_independent_sweep(gate: bool) -> dict[str, str]:
     return outputs
 
 
+def _print_cli_crash_banner(ex: Exception) -> None:
+    """A banner a reader cannot miss, on stderr, matching the shape
+    `same_source_equiv._print_rust_missing_banner` uses for its own missing-
+    precondition case: the check did not run to completion, so it must never
+    read as a clean or even a normally-failing gate report."""
+    print(f'\n{"#" * 78}', file=sys.stderr)
+    print('# SHARED_DUMP DID NOT RUN TO COMPLETION — the Rust CLI exited', file=sys.stderr)
+    print('# nonzero mid-sweep. The NDJSON it produced is partial or empty.', file=sys.stderr)
+    for line in str(ex).splitlines():
+        print(f'#   {line}', file=sys.stderr)
+    print('# Any PASS/FAIL/SKIP counts the four gates below printed graded a', file=sys.stderr)
+    print('# TRUNCATED corpus, not the real one. This is exit code 2, distinct', file=sys.stderr)
+    print('# from 0 (clean sweep) and 1 (a real gate failure on a full sweep).', file=sys.stderr)
+    print(f'{"#" * 78}\n', file=sys.stderr)
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     ap.add_argument("--gate", action="store_true")
@@ -247,7 +282,11 @@ def main(argv: list[str]) -> int:
 
     if args.prove:
         print("shared_dump --prove: building the shared-dump sweep …")
-        _rc, shared = run_shared_sweep(True, args.verbose, args.dump_dir)
+        try:
+            _rc, shared = run_shared_sweep(True, args.verbose, args.dump_dir)
+        except RustCliFailed as ex:
+            _print_cli_crash_banner(ex)
+            return 2
         print("\nshared_dump --prove: building 4 INDEPENDENT sweeps …")
         independent = run_independent_sweep(True)
         mismatches = []
@@ -271,7 +310,11 @@ def main(argv: list[str]) -> int:
               f"independent run is BY DESIGN, not a divergence).")
         return 0
 
-    code, _ = run_shared_sweep(args.gate, args.verbose, args.dump_dir)
+    try:
+        code, _ = run_shared_sweep(args.gate, args.verbose, args.dump_dir)
+    except RustCliFailed as ex:
+        _print_cli_crash_banner(ex)
+        return 2
     return code
 
 

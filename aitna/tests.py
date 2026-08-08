@@ -52,6 +52,8 @@ def main(argv):
     lib_args = ["--with-blender"] if "--lib-geo" in argv else []
     results.append(("library compatibility", library_compat.main(lib_args)))
 
+    skipped = []
+    not_run = []
     if "--no-geo" not in argv:
         for label, marker, script in (
                 ("geometry (Blender)", "geometry (B-*) tests:", "test_geo.py"),
@@ -60,21 +62,52 @@ def main(argv):
                                 os.path.join(HERE, "bpy", script)], cwd=SKILL,
                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                text=True)
-            line = next((l for l in r.stdout.splitlines() if marker in l),
-                        f"{marker} <no output>")
-            print(line)
-            for l in r.stdout.splitlines():
-                if l.strip().startswith("FAIL"):
-                    print(l)
-            results.append((label, r.returncode))
+            marker_line = next((l for l in r.stdout.splitlines() if marker in l), None)
+            if marker_line is None:
+                # Blender exits 0 even when the embedded script crashes with an
+                # uncaught exception (verified empirically — a bare `raise` in a
+                # --python script still yields a 0 return code). A missing marker
+                # line means the suite never reported a verdict, so its Blender
+                # return code cannot be trusted as "passed". Report this loudly
+                # and distinctly from both a clean pass and a genuine test
+                # failure — a silent skip must never read as a green run.
+                not_run.append(label)
+                print("!" * 60)
+                print(f"DID NOT RUN TO COMPLETION: {label} — no '{marker}' line "
+                      f"in Blender output (Blender exit code {r.returncode}, "
+                      "which is NOT a reliable pass/fail signal by itself). "
+                      "Last lines of Blender output:")
+                for l in r.stdout.splitlines()[-20:]:
+                    print("    " + l)
+                print("!" * 60)
+                results.append((label, 2))  # 2 = did not run to completion
+            else:
+                print(marker_line)
+                for l in r.stdout.splitlines():
+                    if l.strip().startswith("FAIL"):
+                        print(l)
+                results.append((label, r.returncode))
     else:
+        skipped = ["geometry (Blender)", "rig parity (Blender)"]
         print("Blender suites (geometry, rig parity): SKIPPED (--no-geo)")
 
     print("=" * 60)
     bad = [n for n, rc in results if rc != 0]
     for n, rc in results:
-        print(f"  {'PASS' if rc == 0 else 'FAIL'}  {n}")
-    print("ALL SUITES PASSED" if not bad else f"FAILURES: {', '.join(bad)}")
+        status = "PASS" if rc == 0 else ("DID NOT RUN" if rc == 2 else "FAIL")
+        print(f"  {status}  {n}")
+    for n in skipped:
+        print(f"  SKIP  {n}")
+    if skipped:
+        print("!" * 60)
+        print(f"NOTE: {', '.join(skipped)} SKIPPED (--no-geo) — "
+              "not included in this verdict.")
+        print("!" * 60)
+    if not bad:
+        tail = f" (Blender suites SKIPPED: {', '.join(skipped)})" if skipped else ""
+        print("ALL SUITES PASSED" + tail)
+    else:
+        print(f"FAILURES: {', '.join(bad)}")
     return 1 if bad else 0
 
 

@@ -1100,7 +1100,28 @@ def main(argv: list) -> int:
 
     if gate:
         return 1 if baseline_bad else 0
+    if unavailable is not None:
+        # `--gate` already reddens this case (SKIP moves off the pinned
+        # baseline, a REGRESSION). Report mode does not consult the baseline
+        # at all, so with every check SKIPped, `fails` is empty and the report
+        # would return 0 — "FAIL: ZERO" reading as a clean pass when in fact
+        # the comparison never ran (see same_source_equiv's RUST-missing case,
+        # RESEARCH.md). Make it loud and give it its own exit code: distinct
+        # from 0 (clean, actually compared) and 1 (a real FAIL, actually
+        # compared), same convention as same_source_equiv.
+        _print_anim_unavailable_banner(unavailable)
+        return 2
     return 1 if fails else 0
+
+
+def _print_anim_unavailable_banner(reason: str) -> None:
+    print(f'\n{"#" * 78}', file=sys.stderr)
+    print('# THE ANIMATION COMPARISON DID NOT RUN — every check SKIPped.', file=sys.stderr)
+    print(f'#   reason: {reason}', file=sys.stderr)
+    print('# This is NOT a passing result, no matter how "FAIL: ZERO" reads above.',
+          file=sys.stderr)
+    print('# Build/point at a Rust binary and re-run. Exit code 2.', file=sys.stderr)
+    print(f'{"#" * 78}\n', file=sys.stderr)
 
 
 def _argv_after_ddash() -> list:
