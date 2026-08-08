@@ -2523,3 +2523,36 @@ its carcass, `gondola_line`'s gondola hangs below its cable, `hanging_chain`'s
 chain swings clear of its eye. A bbox containment test cannot see those.
 `TECH_DEBT.md` ("B-CARRY still reads seven hosts as riders") holds the residual
 and the shape of the next step.
+
+## The IDE computes in Rust and paints in JavaScript
+
+**Ratified 2026-08-08 (Alex).** The static-IDE survey
+(`agent-plans/2026-08-08-static-serverless-ide.md`, Q1) asked whether the
+span-driven endpoints — `outline`, `probe`, the 18 `rewrite_*` routes, `edit`
+and `synthesize` — should be ported into `aitna-core` or written again in
+JavaScript, since a static page has no Python service to call.
+
+The answer is Rust, and the rule is general. This is an IDE. It will keep
+growing, and its hot paths need high-performance execution. JavaScript is the
+right tool for the user interface and for anything that must touch the DOM.
+Heavy computation does not belong there, whatever the endpoint.
+
+Two supporting reasons, both from the survey:
+
+- **A JS implementation has nothing to grade against.** This repo's test
+  discipline is Python↔Rust differential — `same_source_equiv`, the four
+  equivalence gates, the `sem_parity` and conformance suites all compare the
+  port against the reference. A third implementation in JavaScript would sit
+  outside every one of those gates. That matters most for `rewrite_*`, which
+  splices a span into the buffer the user is editing: a wrong splice corrupts
+  the user's source, and no gate would catch it.
+- **The port must carry spans anyway.** `ast.rs` (13-15) deliberately excludes
+  spans from AST serialization, so the wasm `parse` export returns a span-free
+  AST. Every one of these endpoints is span-driven, so a JS route would need
+  spans crossing the wasm boundary in a second serialization that nothing
+  grades. Carrying spans in the AST serves the port itself.
+
+**What this costs.** Direct modelling — the gizmos, the number scrubbing, the
+face-paint panel — stays on the server path until those modules are ported.
+The static build reaches its LAN milestone at Part 5 without them, so this
+ruling delays the online showcase's INTERACTIVE half, not the showcase.

@@ -698,12 +698,16 @@ before Parts 9–13 exist.
 
 These are the decisions this plan cannot make for itself.
 
-- **Q1 — Rust or JavaScript for the span-driven endpoints?** §1 recommends
-  Rust (route (a)): the repo's whole test discipline is Python↔Rust
-  differential, and a JS implementation of a span splice into a user's buffer
-  has nothing to be graded against. The cost is that four modules must be
-  ported before direct modelling comes back. **This is the largest ruling in
-  the plan and everything from Part 9 down depends on it.**
+- **Q1 — Rust or JavaScript for the span-driven endpoints? RATIFIED: RUST
+  (Alex, 2026-08-08).** §1's reasoning holds — the repo's test discipline is
+  Python↔Rust differential, and a JS span splice into a user's buffer has
+  nothing to be graded against. Alex's ruling adds the general rule: this is
+  an IDE, and it will keep growing, so the hot paths need high-performance
+  execution. JavaScript is for the UI and for what must touch the DOM. Heavy
+  computation belongs in Rust, whatever the endpoint. See `DECISIONS.md`,
+  "The IDE computes in Rust and paints in JavaScript". Parts 9 to 13 are
+  unblocked; they port `outline`, `probe`, the 18 `rewrite_*` routes, `edit`
+  and `synthesize` into `aitna-core`, and `ast.rs` must carry spans for them.
 - **Q2 — Does the online showcase ship before direct modelling returns?** If
   yes, the gizmos and the face-paint panel must hide themselves and the plan
   ships at Part 8. If no, the online launch waits for Part 11 at least.
