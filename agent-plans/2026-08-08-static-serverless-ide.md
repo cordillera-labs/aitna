@@ -1,0 +1,735 @@
+# The static, serverless web IDE
+
+**Status: SURVEYED, UNRATIFIED (2026-08-08).** This file records the survey and
+a proposed build order. Nothing here is ratified. The DIRECTION is ratified —
+`DECISIONS.md`, "Deployment target: a self-contained web IDE (client compiles +
+realizes + renders)" says the browser does all compile, realize and render and
+the server is "accounts/collab only". This plan says what stands between the
+current build and that end state, with the evidence.
+
+Retirement: each Part retires into `DECISIONS.md` (ratified) or `DEFERRED.md`
+(parked). Move the file to `agent-plans/completed/` when the build steps ship.
+
+## The goal, as directed
+
+- The IDE serves STATICALLY, with no server, so it can be shown online.
+- A user's designs live in browser storage, or the user's own file system.
+- Export offers `.aitna` source AND `.glb`, with the target consumer profile
+  picked by the user at export time.
+- Pre-made examples ship with the page.
+- The server stores NOTHING a user authors. Server-side storage waits for
+  accounts, which do not exist.
+- Two deployment modes: host on the LAN now, serve statically online later.
+
+## Where the build is today
+
+The browser already carries the realizer. `ide/src/realize-worker.js` runs the
+wasm-bindgen bundle in a Web Worker and calls `realize_glb_with_overlays`;
+`ide/src/main.js:2181` uses the result and falls back to `/api/glb` only when
+the worker answers `ok: false`. The wasm module also exports `check`,
+`check_module`, `parse`, `ir_normalize`, `joint_worlds`, `part_worlds` and
+`version`.
+
+`ide/src/main.js` nonetheless calls the Python service on eleven endpoints:
+`/api/files`, `/api/file`, `/api/check`, `/api/ir`, `/api/glb`, `/api/tracks`,
+`/api/probe`, `/api/outline`, `/api/edit`, `/api/synthesize`, `/api/docs`. The
+first call happens at start-up (`loadFileList`, `main.js:728`) and the second on
+the first keystroke (`recompile` → `/api/check`, `main.js:872`). A static page
+fails immediately.
+
+### Correction to the endpoint count
+
+The brief names nine endpoints. `ide/src/main.js` calls **eleven** distinct
+routes, plus **seventeen** of the eighteen `POST /api/rewrite_*` routes. The
+two the brief omits are `/api/files` (the workspace listing, the very first
+call the page makes) and `/api/outline` (the structure tree, which the IDE also
+uses as its SHAPE LIST at `main.js:3217`). The rewrite family is the largest
+single dependency in the file and the plan must treat it as a first-class item,
+not a detail — it is what direct modelling (the gizmo drags) writes with.
+
+## 1 · Endpoint disposition
+
+Legend for the disposition column:
+
+- **A — in wasm, unwired.** The capability ships in the bundle today; only the
+  IDE call site is wrong.
+- **B — in the Rust core, needs a wasm export.** `aitna-core` computes it and a
+  gate proves parity; a wasm-bindgen wrapper is the whole job.
+- **C — browser-side equivalent.** No compiler involved; a bundled asset or a
+  browser API replaces it.
+- **D — absent from the port.** Nobody has written it in Rust. State the loss.
+
+| # | Endpoint | What it does | What it needs | Disposition | Covering export / what is missing |
+|---|---|---|---|---|---|
+| 1 | `POST /api/check` | Parse + full semantic check → `{valid, parsed, shapes, rigs, diagnostics}` | Checker + the overlay workspace | **A** | `check` / `check_module` (`rust/aitna-wasm/src/lib.rs:157,178`). `check_envelope` (`lib.rs:86`) is documented as byte-identical to this handler. MISSING: the wasm envelope omits `shapes` and `rigs` (`lib.rs:100`); `sem::RigIface.handles` (`rust/aitna-core/src/sem.rs:404`) is private and not serde. The IDE reads shape names from `/api/outline`, so only `rigs` is a real gap. |
+| 2 | `POST /api/ir` | Compile to the `aitna_ir` wire + `geo_hash` + `drops` | `ir.compile_ir` (`aitna/ir.py:356`), `asset_to_json` (`:1346`) | **B** | Rust PRODUCES the wire: `compile::compile_static_in_with_resolver` (`rust/aitna-core/src/compile.rs:1218`) → `ir::AssetIR::to_wire` (`ir.rs:257`), corpus-gated byte-exact by `grammar_freeze/ir_equiv_baseline.json` (pass 388, fail 0). `realize_glb` already calls it internally (`rust/aitna-wasm/src/realize.rs:285`) and throws the `AssetIR` away. MISSING: an `ir_wire(...)` export. `ir_normalize` only re-emits an existing wire — it cannot produce one. `geo_hash` and `_structured_drops` (`aitna/service.py:121,154`) are string work, portable to JS, but the hash must reproduce Python's `json.dumps(sort_keys=True)` canonicalization exactly or the mesh cache key drifts. |
+| 3 | `POST /api/glb` | Warm-Blender mesh build, `geo_hash`-cached | Blender child (`aitna/bpy/ide_worker.py`) | **A** | `realize_glb_with_overlays` (`realize.rs:138`), already the preferred path (`main.js:2143`). Deleting the fallback also deletes the scratch-file write (`service.py:408`) — see §5. |
+| 4 | `POST /api/tracks` | Per-channel DOF tables so the client can pose COUPLED joints without evaluating Aitna | Pure Python: `channel_tracks` (`service.py:209`) over `aitna/bpy/evaluator.py` — NO Blender | **B** | `anim::bake` (`rust/aitna-core/src/anim.rs:769`) does the same re-entrant sampling and is gated by `grammar_freeze/anim_equiv_baseline.json` (pass 579, fail 0). MISSING: a wasm export, plus a RESHAPE — `AnimBake` samples over animation phases and keys differently from the `{rig_key, samples, channels{domain, values, joints}}` envelope `main.js:915` consumes. |
+| 5 | `POST /api/probe` | The numeric literal at (line, col) and its role — the hover dimension lines and the scrub gesture | Parse only: `rewrite.probe_literal` (`aitna/rewrite.py:610`) | **D** | ABSENT. No probe/hover function in `aitna-core`. The substrate exists — `ast::Expr{kind, span}` (`ast.rs:16`), and `ExprKind::Num(String)` keeps the verbatim literal text (`ast.rs:58`) — but spans are DELIBERATELY not serialized (`ast.rs:13-15`), so the existing wasm `parse` export returns a span-free AST and a JS implementation on top of it is impossible. |
+| 6 | `POST /api/outline` | The authored-structure tree, one node per source construct | Parse only: `aitna/outline.py:88` | **D** | ABSENT. Same span blocker. This is the highest-leverage missing piece after the IR emitter, because the IDE also uses the outline as its shape list (`main.js:3217`, `:3292`). |
+| 7 | `POST /api/edit` | Checker-gated structured source mutation — FIVE ops, not the three the docstring lists: `add_finish`, `replace`, `name_operand`, `name_surface`, `delete` (`service.py:336`) | `aitna/edit.py`, gated by `checker.check_text` (`edit.py:160`) | **D** | ABSENT. Nothing in `aitna-core` mutates source text at all. The GATE half is already in wasm (`check`); the indentation and section machinery (`edit.py:53-98`) is pure string work. This is a from-scratch port of one module. |
+| 8 | `POST /api/synthesize` | Face-paint reverse lookup: a world hit → ranked meaning-based `finish` selectors | **Blender**: `run_synth` (`service.py:362`) → `aitna/bpy/synth.py`, which imports `bpy`/`mathutils` at module scope (`synth.py:22`) | **D** | ABSENT as a whole, but the primitives are strong: `select.rs` is the forward resolver and the documented port of `render.py`'s `_select_polys` (`select.rs:1-10,467-590`), with `finish.rs` and `realize.rs` beside it. A Rust `synthesize` is buildable from these and is the ONLY endpoint whose port REMOVES a Blender dependency rather than removing a server hop. CAVEAT: `select.rs`'s provenance id is STRUCTURAL, not positional (`select.rs:12-27`) — two identical subtrees at two source positions share one id in Rust and have two in Python, which directly affects the `span`/`suggest` the naming path returns. |
+| 9 | `POST /api/rewrite_*` (18 routes, 17 used) | Span-exact literal rewrites: the gizmo drag writes back to the authored number | `aitna/rewrite.py` — 18 functions, a bijection with the 18 routes | **D** | ABSENT. No span splice, no literal-slot resolver, no source mutation anywhere in `aitna-core`. The INPUT contract is already intact: the wire's `*_source_ref` objects come from `compile.rs:81 source_ref_value` and are byte-exact with `ir.py`'s `_src`, which is exactly what `rewrite.py:130 _locate` consumes. Only the rewriter is missing: one shared span-splice engine plus 18 thin heads. |
+| 10 | `GET /api/docs` | Serves two whitelisted spec markdown files (`service.py:94`) | Filesystem read | **C** | Bundle `spec/aitna_cheatsheet.md` and `spec/aitna_operational_semantics.md` as static assets and `fetch` them. 273 kB raw, 95 kB brotli for the pair. |
+| 11 | `GET`/`PUT /api/file`, `GET /api/files` | The workspace: list, read, write | `os.walk`, `open`, the `_safe_rel` jail | **C** | Browser storage — §2. The overlay convention the wasm already uses (`overlays_json = {rel_path: source}` against a virtual `/ws` root: `lib.rs:189`, `realize.rs:157`) is the right substrate, and `getOverlays()` (`main.js:138`) already builds exactly that map. |
+
+### What the static build loses, and whether that is acceptable
+
+Dispositions A, B and C cover the whole COMPILE-EDIT-RENDER loop: type a
+character, get diagnostics, get the IR, get controls and pose data, get a mesh.
+That loop is the product. Everything in D is an AFFORDANCE on top of it.
+
+| Lost capability | Effect on a showcase visitor | Verdict |
+|---|---|---|
+| `/api/outline` — the structure tree AND the shape list | The tree pane is empty; the IDE cannot offer "which shape to build". The realizer's own entry-point rule (file stem, else the last shape) still picks one, so the model still renders. | Acceptable for a first release ONLY if the tree pane hides itself rather than showing an error. Port early — it is parse-only and small. |
+| `/api/probe` — hover dimension lines and number scrubbing | The Learnable-Programming affordance is gone. This is a signature feature of the IDE and the thing a visitor is most likely to discover by accident. | The most painful loss. Not a blocker for a first LAN milestone; it is a blocker for the online showcase being persuasive. |
+| `/api/rewrite_*` — direct modelling | The gizmos cannot commit. Select still works, so the amber bbox and the source-span highlight survive; the drag does not. | Must be disabled visibly, not silently broken. A gizmo that moves and then snaps back is worse than no gizmo. |
+| `/api/edit` — finish authoring and the naming path | No face painting, no "extract to let". | Acceptable to defer; it is a deep authoring feature, not a showcase one. |
+| `/api/synthesize` — the selector candidates | The face-paint panel cannot open. It already needs Blender, so it is ALREADY unavailable on any deployment without a local Blender. | Acceptable. This is the least regression of the four, because it removes a capability the online audience was never going to have. |
+
+The honest summary: a static build ships the compiler, the renderer and the
+pose loop at full fidelity, and loses the direct-manipulation half of the
+editor until the span-driven endpoints are ported.
+
+### The cross-cutting blocker
+
+Every D-row is span-driven, and `rust/aitna-core/src/ast.rs:13-15` and `:154-156`
+deliberately exclude the span from AST serialization, to keep `parse --json`
+byte-identical with the pre-span AST. So there are exactly two routes, and the
+plan must pick one:
+
+- **(a) Implement in Rust, export finished results.** `outline`, `probe`,
+  `rewrite`, `edit` each become a wasm export returning the same JSON envelope
+  the Python handler returns. The IDE call sites change from `fetch` to a wasm
+  call and nothing else. This preserves the `ast_parity` golden contract.
+- **(b) Add an opt-in spanned AST emitter and implement in JS.** Cheaper per
+  endpoint, but it puts four modules of authoring logic in JavaScript with no
+  conformance gate against the Python reference, and the repo's whole test
+  discipline is differential Python↔Rust. It would also need the new emitter
+  gated so `ast_parity` does not break.
+
+**Recommendation: (a).** The repo's gates are Python↔Rust differential gates
+(`ir_equiv`, `anim_equiv`, `same_source_equiv`). A JavaScript implementation has
+nothing to be graded against, and these are exactly the modules — span splices
+into a user's source — where an ungraded divergence corrupts a buffer.
+
+### One finding that needs fixing before anything else
+
+**The checked-in wasm bundle predates the profile parameter.** The build in
+`ide/src/wasm/` dates from 2026-08-06 00:38, before Part 1 of the profile plan
+landed. Its `aitna_wasm.d.ts:106` declares
+`realize_glb_with_overlays(src, path, params_json, overlays_json)` — FOUR
+arguments. The current Rust export takes six
+(`rust/aitna-wasm/src/realize.rs:138`: `+ clips_json, profile`), and
+`realize-worker.js` already passes six. JavaScript discards the extra two
+silently, so **the `#target-select` dropdown is inert against the committed
+bundle** — every browser-built GLB is `generic` regardless of the selection.
+
+Rebuilding fixes it. I rebuilt from source to confirm: `raw 3,956,994 B,
+brotli 879,017 B`, which matches the profile plan's own measured 879,138 B, and
+the rebuilt glue takes six arguments. `ide/src/wasm/` is gitignored, so this is
+not a stale commit — it is a stale local artifact, and it means **the build
+order for any deploy is `build-wasm.sh` FIRST, then `npm run build`.**
+
+## 2 · The storage model
+
+### What the IDE must persist
+
+Three kinds of state, and they have different needs:
+
+| State | Size | Today | Durability needed |
+|---|---|---|---|
+| Design SOURCE (the workspace) | 0.7–17 kB per file; the whole 275-file eval corpus is 640 kB | `designs/` on disk, `GET`/`PUT /api/file` | HIGH — this is the user's work |
+| UI state (last file, panel layout, gutter level, export target) | < 1 kB | `localStorage` already (`main.js:739, 829, 2784, 3460`) | LOW |
+| GLB output | 100 kB – several MB | never persisted; rebuilt per geometry hash | NONE — it is DERIVED |
+
+The GLB never needs a store. It is a pure function of the source, the params
+and the profile, and the wasm realizer rebuilds it in the browser. Any storage
+design that budgets for GLB bytes is solving a problem the IDE does not have.
+That removes the one argument that would force IndexedDB.
+
+### The three candidates
+
+**`localStorage`** — synchronous, string only, ~5 MB per origin, and already the
+store for every UI key the IDE keeps. A workspace of source text is two orders
+of magnitude inside the quota: 5 MB holds the ENTIRE committed corpus twice
+over. The synchronous read matters at start-up, because `bufferSources`
+(`main.js:67`) is a synchronous `Map` today — a synchronous store swaps in with
+no new async plumbing. The failure mode is a `QuotaExceededError` on write,
+which the IDE must catch and surface; a silent autosave failure would lose
+work.
+
+**IndexedDB** — asynchronous, quota in the hundreds of MB to GB, stores blobs.
+It buys headroom the source workspace does not need and costs an async storage
+seam plus schema/version handling. It becomes the right answer the day the IDE
+caches build output, ships user-supplied textures, or keeps an undo history of
+whole buffers.
+
+**File System Access API** — real files, real directories, and it reproduces
+today's `--root designs/` behaviour exactly: `showDirectoryPicker()` gives the
+IDE a folder, and Save writes the actual file. It is Chromium-only. Firefox has
+not shipped it and Safari exposes only the picker-less origin-private part, so
+it cannot be the baseline store for a page meant to be shown to anyone with a
+link.
+
+### RECOMMENDATION
+
+**Put the workspace behind one small storage seam and back it with
+`localStorage` today.** Reasoning, in order of weight:
+
+1. The data is small text and the derived binary is not stored, so the 5 MB
+   quota is not a constraint the corpus can reach.
+2. `localStorage` is synchronous, which matches the IDE's existing synchronous
+   `bufferSources` map — the port becomes "replace the `fetch` in
+   `readFileSource`/`saveFile`", not "make the editor async".
+3. The IDE ALREADY depends on `localStorage` for four keys, so this adds no new
+   platform dependency and no new failure surface.
+4. The seam is what makes the choice reversible. `workspace.js` with
+   `list()`, `read(path)`, `write(path, src)`, `remove(path)`, `lastFile()` is
+   the whole interface; moving to IndexedDB later changes one file and makes
+   those five functions async, which the call sites already tolerate because
+   `readFileSource` is already `await`ed (`main.js:155`).
+
+The File System Access API is then an OPT-IN upgrade, not the baseline: an
+"open folder" button on Chromium that binds the workspace to a real directory,
+so the IDE behaves as it does today against `designs/`. On Firefox and Safari
+the fallback is import and export by file: `<input type="file" multiple>` to
+load, and an anchor download to save. Both browsers do that reliably, and both
+are what the Export section (§3) already needs.
+
+### Autosave, reopen, naming, and site-data loss
+
+- **Autosave.** Write the active buffer to the store on the same debounce that
+  drives `recompile`, plus on `visibilitychange` and `beforeunload`. A design
+  is small, so a whole-buffer write costs nothing measurable. `Ctrl-S` stops
+  meaning "persist" (autosave already did) and starts meaning "export a file".
+  That is a behaviour change worth naming to the user with the save button's
+  label.
+- **Reopen last file.** Already implemented and already correct:
+  `LAST_FILE_KEY` in `localStorage` (`main.js:739`). The only change is that
+  `loadFileList` reads the store instead of `GET /api/files`, and the
+  first-run fallback becomes "open the first showcase example" instead of
+  `robot_rover.aitna`.
+- **Naming and collisions.** Keep the flat name space the service has today —
+  one level of `NAME.aitna`, because `import` resolves siblings in one
+  directory and the corpus's only multi-file assets use a `lib/` subdirectory
+  that the showcase set avoids. On a name collision, suffix (`gem-2.aitna`)
+  rather than overwrite; overwriting a design is the one unrecoverable action
+  in a store with no server backup.
+- **Examples are copy-on-write.** A showcase example opens READ-ONLY from the
+  bundled asset. The first edit forks it into the workspace under its own name.
+  The pristine example is then always available, and a visitor cannot destroy
+  the showcase for their next visit.
+- **Clearing site data deletes everything.** There is no server copy, by
+  direction. Three mitigations, all cheap: (a) say so in the UI once, near the
+  workspace list, not in a modal; (b) make export prominent (§3), because a
+  `.aitna` file on the user's disk is the only durable copy; (c) offer "export
+  all" as a set of downloads, or one `.zip` — a STORE-method zip is about 60
+  lines of plain JS with a CRC-32, so it needs no dependency.
+- **Two tabs are a hazard.** `localStorage` has no transactions, so two tabs
+  editing the same design race and last-write-wins. Listen for the `storage`
+  event and, when another tab writes the design this tab has open, warn rather
+  than silently reload. This is a known limit, not a defect to design around.
+
+## 3 · Export
+
+The IDE has NO export path today. `#target-select` (`ide/index.html:18`) exists
+and `TARGET_KEY` persists the choice (`main.js:3460`), but the only consumer is
+the preview rebuild — there is no download button for source and none for the
+GLB. Both are new UI on top of machinery that already exists.
+
+### The `.aitna` path
+
+The buffer is a string the IDE already holds. `new Blob([source], {type:
+"text/plain"})` plus an anchor with `download="NAME.aitna"` works on every
+target browser. Where `showSaveFilePicker` exists (Chromium), use it, because it
+gives the user the directory and the name and it can overwrite the file the
+design came from. That is the whole feature.
+
+### The `.glb` path, with the profile
+
+The profile is already a runtime parameter of the wasm call and it already
+reaches it:
+
+- `main.js:2185` posts `{ id, source, path, params, overlays, target: exportTarget }`.
+- `realize-worker.js` passes `target || "generic"` as the sixth argument of
+  `realize_glb_with_overlays`.
+- `realize.rs:138` takes `profile: Option<String>`; `parse_profile`
+  (`realize.rs:186`) maps the word to a `Profile` row and REFUSES an unknown
+  word loudly with the valid list, per the ratified Q2/Q4 rulings.
+
+So the wiring is correct in source. It is inert only against the stale bundle
+(§1). Export is therefore: call `wasmRealize` with the chosen profile, take the
+returned bytes, and download them — the same call the preview already makes,
+with the result routed to a file instead of the viewport.
+
+**The discrepancy disappears.** Today the server path `/api/glb` has no profile
+parameter, so a server-built GLB is always `generic` — `main.js:2093` says so in
+a comment. A static build has no server path, so there is exactly one realizer
+and one profile parameter. The class of bug where a user picks `unity` and gets
+`generic` because the wasm worker happened to fall back cannot occur.
+
+**But the fallback also disappears, and that is a real risk.** The wasm worker
+answers `ok: false` on an unresolved import, a top-level compile error, a
+30-second timeout, or a panic (`realize-worker.js`), and every one of those is
+served today by `/api/glb`. With no server, each becomes a hard failure the UI
+must state plainly. The unresolved-import case in particular is no longer a
+fallback path: in a static build the overlay map IS the file system, so a
+missing sibling is a genuine error and must read as one.
+
+## 4 · The examples showcase
+
+### The pool
+
+Three committed post-freeze pools, all ideal idiomatic aitna: `aitna/eval/programs`
+(275 files, 640 kB — but 79 are `*_probe.aitna` feature probes and are
+disqualified, they are visually incoherent by design), `aitna/gallery` (9 files,
+12 kB, with a `README.md` that already curates them one paragraph each), and
+`aitna/assets/lib` (9 files, 24 kB, reusable mechanisms). A fourth pool,
+`aitna/eval/showcase` (3 files, 5 kB), exists with its own curating README.
+
+Two facts that shape the choice:
+
+- **Only five assets in the whole corpus use `import`**, and all five pull from
+  `aitna/eval/programs/lib/`. `spaceship_patrol` needs three siblings
+  transitively. Keeping the showcase single-file keeps the bundle a flat list
+  and avoids exercising the overlay resolver on a visitor's first click.
+- **No committed thumbnails exist.** `aitna/assets/lib/renders/` and
+  `aitna/eval/programs/renders/` are gitignored. A card grid with preview
+  images needs a render step in the build, or it ships without images.
+
+### The recommended set — eight assets, 21,129 bytes total
+
+Ordered so a visitor's confidence is built before the hardest file is offered.
+
+| # | Asset | Bytes | Why it earns its place |
+|---|---|---|---|
+| 1 | `gallery/faceted_gem.aitna` | 774 | 11 lines, one solid, two chained bevels on `∂ (planar … on body)`, and it looks like a gem. The whole pitch — a small program denotes a real form — readable in ten seconds. No build cost. |
+| 2 | `gallery/gyro_gimbal.aitna` | 845 | First motion, still 14 lines. Three sweeps of a disc along exact `circle` rails, with a `flow` charge racing each ring. Cheapest possible sweep demonstration. |
+| 3 | `eval/programs/hexapod.aitna` | 2,543 | First rig, and the strongest argument for parametric over modelled: one `drive` clock, a coupled hip/knee chain, a per-copy phase offset, and 40 lines that walk. No booleans, no sweeps. |
+| 4 | `gallery/spectrum_ring.aitna` | 1,163 | Breaks the machine register: animated per-copy SCALE sends a wave around 18 bars. Also the cleanest example of a sub-shape called with a computed argument. 18 boxes — trivial to build. |
+| 5 | `eval/programs/gear_spinner_beacon.aitna` | 9,011 | The headline. Two joints, three channels covering three DIFFERENT kinds of motion (rigid spin, silhouette-changing spin, material-only pulse), periods chosen to seam at 4.8 s, the planar-CSG gear idiom with its reasoning inline, and two live knobs (`tooth_count`, `beam`). Fifth, not first: 124 lines rewards a visitor who already trusts the tool. |
+| 6 | `gallery/hazard_bollard.aitna` | 1,074 | The only materials slot, at 17 lines: `surface … on body`, seam-correct `uv:chart` wrap, channel-valued roughness. VERIFY the viewport shades textures before shipping it — under a flat renderer it collapses to base colour and says nothing. |
+| 7 | `eval/programs/chalice.aitna` | 3,721 | The only revolve, and deliberately not sci-fi: a closed XZ polyline revolved into a thin-walled bowl, commented profile point by profile point. Proves the language is not genre-locked. |
+| 8 | `eval/programs/iris_hatch.aitna` | 2,922 | The closer, and the most satisfying thing in the set to scrub: one `aperture` param from 0 to 1 opens six blades, `animate … pingpong` loops it. |
+
+Deliberate exclusions worth recording: `gallery/riven_monolith.aitna` (890 B) is
+the best cross-feature composition in the repo — voronoi fracture, then a sweep
+along every edge of the result — and is the first asset to ADD as a ninth once
+the in-browser build time is measured; it and `neon_lattice_spire` are the two
+most expensive small files. `carousel_lamp` (1,776 B) or `assets/lib/piston_ram.aitna`
+(2,236 B) should replace `chalice` if anchor-based mounting (`by: foot`,
+`attach … to:(planar … @ center)`) is a feature Alex wants front and centre;
+the set above does not cover it. `spaceship_patrol` is the only asset showing
+animation surviving an `import` — keep it for an "advanced" tab once the bundle
+can carry a `lib/` directory.
+
+### How they are bundled
+
+**Build-time inlining, not fetched assets.** Vite's `import.meta.glob(…, { query:
+"?raw", eager: true })` over an `ide/src/examples/` directory turns the whole
+set into string constants in the main chunk. Reasoning:
+
+- 21 kB of source is 6 kB gzipped — under 2 % of the 1.5 MB the page already
+  ships. Fetching them saves nothing measurable and costs eight round trips or
+  a manifest plus lazy loading.
+- An inlined example cannot 404, cannot race the first paint, and works from a
+  `file://` URL, which matters for the LAN mode and for anyone who downloads
+  the build.
+- The example set becomes a compile-time constant, so a missing file is a build
+  failure rather than a runtime one.
+
+The sources should be COPIED into `ide/src/examples/` by a small sync script,
+the way `gen_conformance.py` keeps `rust/aitna-core/tests/corpus/` verbatim —
+not symlinked and not imported across the repo root, because the IDE build must
+stay self-contained. The script also emits a caption per example; the
+`aitna/gallery/README.md` blurbs are directly reusable as caption text for the
+four gallery entries.
+
+Page-weight cost: **+21,129 B raw, about +6 kB compressed.** Negligible.
+
+## 5 · The two deployment modes
+
+### Measured page weight
+
+I rebuilt the wasm from current Rust source and ran `npm run build`, then
+measured every emitted file. This is the REAL total, not the 3.5 MB figure the
+`.gitignore` comment carries — that comment describes the older binary.
+
+| File | raw | gzip | brotli |
+|---|---|---|---|
+| `assets/aitna_wasm_bg-*.wasm` | 3,956,994 | 1,234,170 | 879,017 |
+| `assets/index-*.js` (CodeMirror + three.js + the app) | 1,076,126 | 302,819 | 254,410 |
+| `assets/index-*.css` | 13,041 | 3,075 | 2,689 |
+| `assets/aitna_wasm-*.js` (bindgen glue) | 6,606 | 2,225 | 1,969 |
+| `index.html` | 3,527 | 1,242 | 945 |
+| `assets/realize-worker-*.js` | 767 | 495 | 402 |
+| **TOTAL today** | **5,057,061** | **1,544,026** | **1,139,432** |
+
+What a static build ADDS: the two spec documents `/api/docs` serves
+(`aitna_cheatsheet.md` 135,632 B and `aitna_operational_semantics.md` 137,741 B
+raw, 47,408 + 48,094 B brotli) and the example set (21,129 B raw, about 6 kB
+compressed). Neither is on the critical path — the docs load when the panel
+opens.
+
+**Static total: about 5.35 MB raw, 1.24 MB brotli.** The wasm is 78 % of the
+raw bytes and 71 % of the compressed bytes, and it stays 879,017 B brotli —
+83.8 % of the profile plan's soft 1 MiB budget. Note that `wasm-opt` was SKIPPED
+in this build: the local binaryen is v108 and `build-wasm.sh` refuses anything
+below 116, because older versions drop the growable externref table and the
+module then dies at init. A machine with binaryen ≥ 116 will produce a smaller
+binary than the number above.
+
+**The wasm is not on the first-paint path.** `loadWasmRealizer` runs from
+`requestIdleCallback` after first paint (`main.js:3451`), and the worker fetches
+the binary lazily on its FIRST message, not at construction
+(`realize-worker.js`). So the editor is interactive after ~260 kB brotli of JS
+and CSS; the 879 kB arrives before the first build. That ordering survives the
+static port unchanged and should be protected by a test, because it is the
+difference between a page that feels instant and one that does not.
+
+### Cross-origin isolation: NOT required
+
+Established from the build, not assumed:
+
+- `rust/aitna-core/Cargo.toml` sets `manifold-rust = { …, default-features =
+  false }` and the comment states the reason in these words: "The `parallel`
+  feature (rayon) stays OFF: single-threaded is the ratified build shape,
+  because a shared-memory wasm bundle needs COOP+COEP hosting."
+- `build-wasm.sh` runs plain `cargo build --target wasm32-unknown-unknown
+  --release` with no `atomics`/`bulk-memory` threading flags and no
+  `RUSTFLAGS`, and `wasm-bindgen --target web`, not `--target web` plus a
+  thread shim.
+- The bindgen glue EXPORTS `memory` (`InitOutput.memory`, and the JS reads
+  `n.memory.buffer`); it does not import a shared memory. A non-shared exported
+  memory cannot be a `SharedArrayBuffer`.
+- Neither the app chunk nor the glue mentions `SharedArrayBuffer`, and the only
+  JS imports the module declares are `Error` and the bindgen throw shim.
+
+**Consequence: no COOP/COEP headers are needed, so every static host works** —
+GitHub Pages, Netlify, Cloudflare Pages, S3 plus CloudFront, a plain nginx.
+This is the constraint that would have narrowed the host list, and it does not
+apply. It should be RE-CHECKED if the `parallel` feature is ever turned on;
+that single flag would change the hosting requirement.
+
+### Mode 1 — host on the LAN, to test it now
+
+Once the page is static, "host on the LAN" is: serve `ide/dist` over HTTP on
+`0.0.0.0` and open it from another machine. Three ways, in order of preference:
+
+1. `python3 -m http.server --directory ide/dist --bind 0.0.0.0 8080`. Python
+   3.12's `mimetypes` already maps `.wasm` to `application/wasm` (verified), so
+   `WebAssembly.instantiateStreaming` takes the fast path and does not fall
+   back with a console warning.
+2. `npm run preview -- --host`, which is vite's own static server.
+3. The current service with `--ui ide/dist`, which already binds `0.0.0.0` by
+   default (`service.py:872`) and already sends `application/wasm`
+   (`service.py:852`). This keeps working and is the migration bridge: the same
+   `dist/` serves statically and behind the service, so a not-yet-ported
+   endpoint can still be reached while the port proceeds.
+
+Point 3 is why the LAN milestone can come very early. The page does not need
+every endpoint gone to be worth testing; it needs the endpoints it still calls
+to be reachable.
+
+One caveat that decides between them: a static page opened over plain HTTP from
+another machine is NOT a secure context. `localStorage` works, but
+`showSaveFilePicker`/`showDirectoryPicker` require a secure context, so the File
+System Access upgrade will not appear on a LAN test over `http://192.168.x.x`.
+Use `localhost` when testing that path, or serve the LAN over HTTPS.
+
+### Mode 2 — serve statically online
+
+- **No headers required** beyond correct MIME types (see above). Every asset is
+  content-hashed by vite, so cache `assets/*` with
+  `Cache-Control: public, max-age=31536000, immutable` and `index.html` with
+  `no-cache`. That gives a returning visitor a zero-byte page load except for
+  the HTML.
+- **Compression must be on.** Brotli takes the wasm from 3.96 MB to 879 kB.
+  Every host in the list above serves brotli by default; a hand-rolled nginx
+  needs `brotli_static` with a pre-compressed `.br` beside the file, because
+  on-the-fly brotli at quality 11 for a 4 MB binary per request is not viable.
+- **Sub-directory deploys need `base`.** Vite's default `base: "/"` produces
+  absolute asset URLs, and the bindgen glue hard-codes
+  `new URL("/assets/aitna_wasm_bg-*.wasm", import.meta.url)`. A deploy under
+  `example.com/aitna/` needs `base` set at build time.
+- **The build is two steps, in order.** `sh rust/aitna-wasm/build-wasm.sh`
+  (needs the `wasm32-unknown-unknown` target and a `wasm-bindgen` CLI matching
+  the `Cargo.lock` version) THEN `cd ide && npm ci && npm run build`. The wasm
+  output is gitignored, so a CI job that only runs `npm run build` fails or,
+  worse, builds against whatever stale artifact is cached. That is exactly the
+  failure this survey found locally (§1).
+
+### The scratch-file class of problem
+
+`/api/glb` writes `.ide_scratch_{jid}.aitna` into the workspace directory
+(`service.py:408`, deleted in a `finally` at `:427`), and `run_synth` does the
+same (`:370`). On a fresh checkout `designs/` does not exist, so the first build
+failed with a bare `FileNotFoundError`; the fix is the
+`os.makedirs(CFG["root"], exist_ok=True)` at `service.py:884`, which is already
+in the tree and is not this plan's to touch.
+
+**The static path removes the entire class.** The wasm realizer has no file
+system: source reaches it as a string and imports resolve from the overlay map
+against a virtual `/ws` root (`realize.rs:157`). There is no scratch file, no
+workspace directory, no per-request temporary path, and therefore no state on
+disk that a first run can fail to find. Every remaining instance of the pattern
+lives behind `/api/glb` and `/api/synthesize`, so it disappears with the server
+dependency rather than needing a separate fix.
+
+## 6 · Share by URL
+
+A static page cannot store a shared design, so the LINK must carry it. This is
+how Compiler Explorer, the TypeScript playground, Excalidraw and the Mermaid
+live editor all share, and before user accounts exist it is the only mechanism
+available.
+
+### 6.1 Fragment, not query
+
+The payload goes after `#`. A fragment is never sent to the server, so a static
+host, any CDN in front of it, and every access log along the way never see a
+user's source. A `?` parameter would break Alex's constraint that nothing
+user-authored reaches the server — not deliberately, but in an access log on a
+host we do not control. The fragment also escapes every server-side URL length
+limit, because no server-side component ever parses it.
+
+Two things to confirm before shipping: the IDE has no router today (it is one
+page, `ide/index.html`, and nothing in `main.js` reads `location.hash`), so
+there is no router to fight; and any host-level redirect must preserve the
+fragment. Browsers preserve the fragment across a 301/302 that does not itself
+carry one, but a redirect that ADDS a fragment replaces it, and some hosts'
+"add trailing slash" rules are implemented that way. Test the deployed redirect,
+do not assume it.
+
+### 6.2 Payload and compression — measured
+
+`CompressionStream('deflate-raw')` then base64url. Measured with the exact
+equivalent (`zlib.deflateRawSync` at level 9, then base64url with the padding
+stripped), over the showcase set plus the largest asset in the corpus:
+
+| Asset | raw B | deflate B | base64url CHARS |
+|---|---|---|---|
+| `gallery/faceted_gem.aitna` (smallest showcase) | 774 | 434 | **579** |
+| `gallery/gyro_gimbal.aitna` | 845 | 439 | 586 |
+| `gallery/hazard_bollard.aitna` | 1,074 | 555 | 740 |
+| `gallery/spectrum_ring.aitna` | 1,163 | 643 | 858 |
+| `eval/programs/hexapod.aitna` (typical) | 2,543 | 986 | **1,315** |
+| `eval/programs/chalice.aitna` | 3,721 | 1,220 | 1,627 |
+| `eval/programs/iris_hatch.aitna` | 2,922 | 1,390 | 1,854 |
+| `eval/programs/console.aitna` | 7,377 | 2,301 | 3,068 |
+| `eval/programs/gear_spinner_beacon.aitna` (largest showcase) | 9,011 | 3,081 | **4,108** |
+| `eval/programs/harbor_crane.aitna` (LARGEST in the whole corpus) | 16,782 | 4,404 | **5,872** |
+
+Aitna source compresses to about 30 % of its bytes, and base64url adds a third
+back, so the encoded link is roughly 0.35 characters per source byte. **Every
+asset in the committed corpus fits in under 6,000 characters**, including the
+largest one anybody has authored. This is not a marginal fit — it is an order
+of magnitude of headroom against the real limits in §6.3.
+
+`CompressionStream` needs Safari 16.4 (March 2023) or later. On an older
+browser the fallback is to emit the payload UNCOMPRESSED — base64url of the raw
+UTF-8 — which for the largest corpus asset is 22,376 characters. That still
+loads, but it is past the cap recommended below, so the honest fallback is:
+compress where available, and where it is not, refuse to CREATE a link above the
+cap and offer file export instead. READING a link never needs the fallback to
+be good, because `DecompressionStream` ships in the same browsers that ship
+`CompressionStream`, and an older browser simply cannot open a compressed link
+— it must say so. **Do not add a dependency.** A JS deflate implementation is
+~10 kB to serve a browser cohort that is now small, against a page that already
+has a file-export path.
+
+### 6.3 The real length limits, and the cap
+
+The "2000 characters" figure in circulation is an old IIS/`URL_MAXLEN` limit and
+has nothing to do with a fragment. What actually binds:
+
+- **Browsers.** All current engines accept URLs far past 10,000 characters;
+  the address bar, not the parser, is the first thing to give up. No corpus
+  asset comes close.
+- **Chat clients and unfurlers.** This is the binding constraint, and it is
+  softer and less predictable. Slack, Discord and similar preserve the whole
+  URL in the message body but truncate the DISPLAYED text; plain-text media
+  (email clients that auto-linkify, SMS, some IRC bridges) can break a very
+  long URL at a wrap point, which produces a link that looks fine and loads a
+  truncated payload. base64url helps here: its alphabet is `A-Za-z0-9-_`, all
+  URL-safe with no character an auto-linkifier stops at.
+- **The failure mode is the real argument for a cap.** A link that is refused
+  is a minor annoyance. A link that is silently truncated by a chat client and
+  then fails to decode — or worse, decodes to a partial program — is a bug the
+  user blames on us and cannot diagnose.
+
+**RECOMMENDED CAP: 8,000 characters of encoded payload.** It clears the largest
+corpus asset (5,872) by 36 %, and it sits inside what every browser and every
+mainstream chat client handles without truncation.
+
+Above the cap the IDE must say so plainly — "this design is too large to share
+as a link; export the `.aitna` file instead" — with the export button right
+there. It must NEVER produce a link that loses the tail. The check is on the
+ENCODED length, after compression, so the user's experience matches what
+actually goes in the message.
+
+### 6.4 What "view settings" covers
+
+Split by one test: does this setting help the RECIPIENT see what the sender
+meant, or is it an artifact of the sender's session?
+
+| Setting | In the link? | Why |
+|---|---|---|
+| Camera pose (position, target) | **YES** | Pinning the camera on a detail is the whole point of sharing a model. Six floats, quantized. |
+| Target consumer profile | **YES** | It changes what an export produces, so a link that says "this is the Unity lowering" must carry it. Small — one word. |
+| Geometry param values (`paramVals`) | **YES** | A param binding changes the FORM. A link showing `tooth_count: 20` and arriving at 16 shows a different model from the one the sender described. |
+| Animation: paused or playing, and the phase | **YES, as one flag plus one number** | "Look at it here" is a legitimate share. Default to playing; carry a paused phase only when the sender paused. |
+| Selected part | **NO** | It drives a properties panel and an amber bbox — sender-session state, and it makes the recipient's first action "dismiss this selection". |
+| Joint DOF overrides (`dofOverrides`) | **QUALIFIED** | A deliberately posed rig is worth sharing; a half-scrubbed DOF is noise. Carry them only when the sender has an explicit pose (any override set), and label the button "share this view" so the sender knows the pose travels. |
+| Panel layout, gutter diagnostic level, side-tab state | **NO** | Personal to the reader and already persisted per-browser in `localStorage`. A link must not rearrange someone's editor. |
+
+### 6.5 Versioning the payload
+
+Prefix the fragment with a version token, before the base64url payload:
+`#a1.<payload>`. Reasoning: a bare leading byte inside the compressed blob
+cannot be read without first decompressing, and a payload whose format changed
+may not decompress at all. The prefix must be readable BEFORE any decoding.
+
+On an unknown version the reader REFUSES with a clear message — "this link was
+made by a newer version of the Aitna IDE; reload the page to update" — and
+opens the default first-visit state. It must never attempt a parse it does not
+understand, because a mangled parse produces a program the sender never wrote,
+attributed to the sender.
+
+The v1 payload should be a compressed JSON object, not a positional blob:
+`{v, src, view: {...}}`. JSON compresses well at this size (the measurements
+above are of raw source; the view object adds tens of bytes after deflate), and
+an unknown FIELD can then be ignored forward-compatibly while an unknown
+VERSION is refused. That gives one cheap additive path and one loud breaking
+path.
+
+### 6.6 Untrusted source from a stranger
+
+A shared link is source from someone the visitor may not know, realized in the
+visitor's browser. There is no `eval` and the realizer is a pure function of
+text, so this is not code execution. The risk is resource exhaustion: a
+pathological program that hangs or allocates without bound.
+
+What already bounds it: `WASM_WORKER_TIMEOUT_MS = 30000` (`main.js:38`), and
+the comment states the intent — "a build that hangs past this budget is treated
+as dead: the worker is torn down and respawned". `respawnWasmWorker` terminates
+the worker and resolves every pending request. That budget was sized for the
+SLOWEST HONEST asset ("30s comfortably covers the corpus's slowest sweep/boolean
+assets with headroom"), which is the right number for a user's own work and the
+wrong number for a stranger's.
+
+Three gaps to close for the hostile case:
+
+1. **A tighter budget for a shared link than for a local buffer.** A few
+   seconds on first load, raised to the normal 30 s once the visitor edits the
+   buffer themselves. A visitor who waits 30 s on a blank page leaves.
+2. **Memory, which the timeout does not bound.** `Worker.terminate()` frees the
+   worker's wasm memory, so the timeout does eventually reclaim an allocation
+   runaway — but a wasm `memory.grow` failure inside the 30 s window aborts the
+   module, and today that surfaces as a `catch` in the worker answering
+   `ok: false` with a console warning. With no server fallback that must become
+   a visible message, not a silent no-build.
+3. **The fallback that no longer exists.** Every one of these paths currently
+   ends in "retry over `/api/glb`". Each needs a real UI state in the static
+   build.
+
+None of this needs sandboxing beyond what a Web Worker already gives. It needs
+the failure states to be named.
+
+### 6.7 Interaction with the workspace and the showcase
+
+An opened share link must never overwrite the visitor's own work. Load
+semantics, in order:
+
+1. A link opens a **transient buffer** named after the design if the payload
+   carries a name, else `shared.aitna`. It is NOT in the workspace and NOT
+   autosaved.
+2. The header states what it is — "shared design (not saved)" — beside a
+   **"save a copy"** action.
+3. The first EDIT does not silently save either. It marks the buffer dirty and
+   leaves the save action prominent. Saving forks it into the workspace under
+   the flat naming rule from §2, suffixing on collision.
+4. `LAST_FILE_KEY` is NOT updated by opening a link. A visitor who arrives via
+   a link, then returns to the bare URL later, must land back on their own last
+   design, not the stranger's.
+
+This is the same copy-on-write rule the showcase examples use (§2), which is
+the point: a bundled example and a shared link are both READ-ONLY sources that
+become the visitor's work only when the visitor asks.
+
+## 7 · Work breakdown
+
+Ordered so the LAN-testable milestone arrives as early as it can. Parts 1–5 are
+the milestone: after Part 5 the page compiles, realizes, poses and renders with
+NO server call on the interactive path, and can be served from
+`python3 -m http.server`. Everything after that restores affordances.
+
+| Part | What it changes | How it is tested | Risk | Mechanical or needs a ruling |
+|---|---|---|---|---|
+| **1. Rebuild discipline for the wasm bundle** | Document and enforce "`build-wasm.sh` then `npm run build`". Add a version assertion: the IDE reads `version()` and the argument count of the realize export at start-up and warns loudly on a mismatch. | `node ide/test/wasm-smoke.mjs` after a rebuild; a new assertion that `realize_glb_with_overlays.length === 6`. | LOW | Mechanical. But it fixes a LIVE bug: the target selector is inert against the current local bundle. |
+| **2. The workspace storage seam** | New `ide/src/workspace.js` (`list`/`read`/`write`/`remove`/`lastFile`), backed by `localStorage`. `loadFileList`, `openFile`, `readFileSource`, `saveFile` (`main.js:727-775`) stop calling `/api/files` and `/api/file`. Autosave on the recompile debounce. | A node unit test of the seam against a `localStorage` stub; the playwright smoke (`ide/test/interactive-smoke.mjs`) extended to edit, reload and assert the buffer survives. | LOW | Mechanical, once §2's recommendation is ratified. |
+| **3. Examples bundled + first-visit state** | `ide/src/examples/` populated by a sync script from the corpus; `import.meta.glob` inlining; the file list shows examples read-only; first visit opens example 1 instead of `robot_rover.aitna`. | Sync script re-run is a no-op (byte-compare, the `gen_conformance.py` pattern); smoke asserts every bundled example compiles clean under wasm `check`. | LOW | Needs a ruling on the SET (§4 recommends eight). |
+| **4. Client-side check** | `recompile` (`main.js:872`) calls the wasm `check_module` instead of `POST /api/check`. | The envelope is documented as byte-identical (`lib.rs:86`); add a differential test over the corpus comparing the wasm envelope with `aitna/checker.py`'s. | LOW — the export exists and is gated. | Mechanical. Decide what to do about the missing `rigs` field. |
+| **5. Client-side IR + tracks** | Two new wasm exports: `ir_wire(src, path, params, overlays)` wrapping `compile_static_in_with_resolver` + `to_wire`, and `channel_tracks(...)` reshaping `anim::bake` into the IDE's envelope. `geo_hash` and `_structured_drops` ported to JS. `main.js:883` and `:915` switch over. | `ir_equiv` already gates the wire (388/388) and `anim_equiv` the bake (579/579); add a wasm-level test that the new exports reproduce the service's JSON byte for byte on the showcase set. **`geo_hash` needs its own test** — it must reproduce Python's `json.dumps(sort_keys=True)` canonicalization or the mesh cache silently misses. | MEDIUM — the tracks RESHAPE is new code, not a wrapper. | Mechanical in the core, but the tracks envelope shape needs a decision: reshape in Rust, or export `AnimBake` and reshape in JS. |
+| **— LAN MILESTONE —** | After Part 5 nothing on the interactive path calls the server. Serve `ide/dist` statically and test on the LAN. | The playwright smoke runs against `python3 -m http.server` with no service at all. | | |
+| **6. Export: `.aitna` and `.glb`** | An export control: source download, and GLB download through the same `wasmRealize` call with `exportTarget`. `showSaveFilePicker` where available. | Smoke test asserts a downloaded GLB parses and that `review.target.profile` matches the selection for two different profiles. | LOW | Mechanical. |
+| **7. Share by URL** | Fragment encoder/decoder, the 8,000-character cap with a plain refusal, the view-settings object, the `a1.` version prefix, transient-buffer load semantics. | Round-trip unit test over the showcase set (encode, decode, byte-compare); a test that an over-cap design refuses; a test that an unknown version prefix refuses cleanly. | LOW-MEDIUM — the risk is in the semantics, not the code. | Needs rulings: the cap, and which view settings travel (§6.4). |
+| **8. Docs panel from bundled assets** | `loadDoc` (`main.js:2793`) fetches the two spec markdown files as static assets. | Smoke asserts the panel renders. | LOW | Mechanical. |
+| **9. Outline in Rust** | An `outline` module in `aitna-core` + a wasm export, returning the same JSON. Restores the structure tree AND the shape list. | A differential test against `aitna/outline.py` over the corpus. | MEDIUM — parse-only, but a new module. | Mechanical after the (a)/(b) ruling in §1. |
+| **10. Probe in Rust** | A `probe_literal` equivalent + export. Restores hover dimension lines and number scrubbing. | Differential test against `aitna/rewrite.py:610` over the corpus, at every numeric literal position. | MEDIUM | Same ruling. |
+| **11. The rewrite engine in Rust** | One span-splice engine plus 18 heads, matching `aitna/rewrite.py` function for function. Restores direct modelling. | A differential test per function over the corpus — this is the one place where an ungraded divergence corrupts a user's source, so the gate must be exhaustive. | **HIGH** — 18 functions, exact numeric formatting (`fmt_num`), and it writes to the user's buffer. | Needs the §1 ruling. The largest single item in the plan. |
+| **12. `edit.py` in Rust** | Five ops, each checker-gated. Restores finish authoring and the naming path. | Differential test per op; the refusal path is as important as the success path. | MEDIUM-HIGH | Same ruling. |
+| **13. `synthesize` in Rust** | Face-paint reverse lookup from `select.rs` + `finish.rs` + `realize.rs`. The only part that REMOVES a Blender dependency. | Differential test against the Blender synthesizer on the corpus's finish-bearing assets. | **HIGH** — and it has a known semantic gap: `select.rs`'s provenance id is structural, not positional (`select.rs:12-27`), which changes what `span`/`suggest` can mean. | Needs a design decision of its own, not just a ruling. Consider a separate plan file. |
+
+Parts 9–13 can be dropped, deferred, or reordered without affecting Parts 1–8.
+Parts 1–5 must land in order; Parts 6, 7 and 8 are independent of each other.
+
+### Interim state, which matters
+
+Between Part 5 and Part 11 the page is static for the compile loop and still
+needs the service for direct modelling. That is not a broken state — it is the
+existing deployment (`--ui ide/dist`) with fewer round trips. The rule that
+keeps it honest: **every server call must be feature-detected, not assumed.**
+When no service answers, the affordance disables itself visibly and the compile
+loop carries on. That single discipline is what lets the online showcase ship
+before Parts 9–13 exist.
+
+## LIVE OPEN QUESTIONS
+
+These are the decisions this plan cannot make for itself.
+
+- **Q1 — Rust or JavaScript for the span-driven endpoints?** §1 recommends
+  Rust (route (a)): the repo's whole test discipline is Python↔Rust
+  differential, and a JS implementation of a span splice into a user's buffer
+  has nothing to be graded against. The cost is that four modules must be
+  ported before direct modelling comes back. **This is the largest ruling in
+  the plan and everything from Part 9 down depends on it.**
+- **Q2 — Does the online showcase ship before direct modelling returns?** If
+  yes, the gizmos and the face-paint panel must hide themselves and the plan
+  ships at Part 8. If no, the online launch waits for Part 11 at least.
+- **Q3 — `localStorage`, as §2 recommends?** And is the File System Access API
+  an opt-in "open folder" upgrade, or is it not worth building while it is
+  Chromium-only?
+- **Q4 — The showcase set.** §4 recommends eight specific assets. Two open
+  sub-questions: does the set need to cover anchor-based mounting (swap
+  `carousel_lamp` for `chalice`), and does `riven_monolith` join once the
+  in-browser build time is measured?
+- **Q5 — Do bundled examples get thumbnails?** No renders are committed
+  (`renders/` is gitignored everywhere), so a card grid needs a render step in
+  the build. A text list needs nothing.
+- **Q6 — The share-link cap and its view settings.** §6.3 recommends 8,000
+  characters; §6.4 recommends carrying camera, params, profile and animation
+  state but not selection or panel layout, and carrying joint DOF only when the
+  sender posed the rig deliberately.
+- **Q7 — The tracks envelope.** Reshape `AnimBake` into the IDE's
+  `{rig_key, samples, channels}` shape inside Rust, or export the bake as it is
+  and reshape in JS? Rust keeps the shape gradable against `service.py`.
+- **Q8 — `check`'s missing `rigs` field.** Add it to the wasm envelope, which
+  needs `sem::RigIface.handles` (`sem.rs:404`) made public and serde-derived,
+  or confirm the IDE never reads it and drop it from the Python envelope too.
+- **Q9 — What is the hostile-input build budget?** §6.6 argues a shared link
+  should get a few seconds, not the 30 s a local buffer gets. What number?
+- **Q10 — Does the Python service stay?** It remains the Blender path, the
+  synthesize path and the development server. This plan assumes it stays and
+  stops being REQUIRED. If it is to be retired outright, Part 13 becomes
+  mandatory rather than optional.
