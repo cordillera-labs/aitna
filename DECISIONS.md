@@ -2372,3 +2372,66 @@ with that intent; it is now a design rule:
 The test on any proposed lint: can a correct, intended asset reach zero
 warnings without contorting? If not, the lint is mis-tiered or the
 language is missing a declaration.
+
+## B-CARRY and the bearing: silence on a body of revolution, and on a declared host (RATIFIED 2026-08-07)
+
+`B-CARRY` says "this part is seated on a rotor and the rig does not carry it".
+A BEARING breaks that reading: a fixed part passes through, or stands on, a
+rotating one, and the stator must NOT ride the rotor. The remedy the message
+prints (`attach lamp to:(… on optic …)`) is then wrong. `AUTHORING_ISSUES.md`
+AF-12 records the case; `tower_crane.aitna` raised it four times on its on-axis
+beacon. The advisory now stays silent on two arrangements.
+
+**A — a bearing is a BODY OF REVOLUTION about the rotor's axis, and it carries
+nothing.** The rotor turns about the line (pivot, axis) that `eval_rig` already
+puts on every joint record. A solid S is a body of revolution about that line
+when `R_θ S = S` for every angle θ. When the candidate satisfies that law, the
+rotor's motion moves no point of the candidate that a viewer can see, so the
+sentence "it stays put when the joint moves" states nothing.
+`realize.py::_axisymmetric` tests the law on the realized mesh: it rotates a
+sample of the part's own vertices by two generic angles and measures how far each
+rotated point lands from the part's surface (`_bvh_world` + `find_nearest`),
+divided by the part's radius R (the largest distance from the axis). A part with
+another joint further along the same axis is a LINK, not a bearing
+(`_carries_a_chain`) — it holds that joint's sub-chain still, and the sub-chain
+turns about its own axis, which the rotor's motion does move.
+
+**C — an explicit mount already answers the question.** `B-CARRY` asks who
+carries this part. When the author named a host — `attach`, a `by:` port, a
+`let`-hosted or stamped host (`render.py::_explicit_hosts`) — the question has an
+answer and the advisory does not ask again.
+
+**The tolerance, measured.** For a regular n-gon prism the worst miss under a
+generic rotation is the chord sag `R(1 − cos(π/n))`, so the threshold names the
+facet count at which a mesh reads as round. `AXISYM_TOL_FRAC = 0.03` ⇔ n ≥ 13.
+Measured on the corpus and the fixtures: the AF-12 lamp 0.00214, the crane's
+beacon housing 0.00214, its beacon lens 0.00473 — against the `CARRY_SEATED`
+square flag at 0.28925. The margin is 6.3× below the threshold and 9.6× above it.
+The coarsest mesh the resolution profiles produce (`preview`, 24 facets) sits at
+0.0086, still 3.5× clear; a hexagonal post sits at 0.134, 4.5× clear the other
+way.
+
+**Why not the z-span fraction we first proposed.** The first form of A was "the
+candidate straddles the axis AND its z-overlap with the rotor exceeds a large
+fraction of the rotor's z-extent". The corpus refutes it. The z-overlap ratio of
+every `B-CARRY` hit, measured before the change: the AF-12 lamp 1.00, but the
+crane's beacon 0.0032 / −0.0033 / 0.0224 (its lens does not even touch — see the
+`eps` entry in `RESEARCH.md`). Hits the fix must KEEP sit at 1.00 as well —
+`radar_sentry` arm (a genuine broken rotor chain), `drawer_cabinet` carcass,
+`boom_crane` boom section, `tilted_mount` base — and the `CARRY_SEATED` fixture
+sits at 0.00. The two false positives sit at opposite ends of that axis and the
+hits to keep sit on top of both, so no fraction separates them. A ratio tuned to
+clear the crane silences four working hits.
+
+**Why not silence-only, and why both parts.** A `-- aitna-ignore B-CARRY`
+comment on the pair is AF-3's suppression-scope gap in a second instance, and it
+buries a legitimate arrangement under a directive an author must repeat. A
+bearing is a recognisable geometric shape and a declared host is a recognisable
+authoring act; the advisory can read both. The two halves are independent — the
+new `CARRY_BEARING` fixture does not straddle the mount test and `CARRY_MOUNTED`
+does not straddle the axis test — so each is pinned on its own.
+
+**What this costs.** Both halves suppress, and suppression hides the true
+positive that looks the same: a coaxial part that SHOULD ride the rotor and does
+not. `DEFERRED.md` ("A coaxial stator that should ride the rotor") holds the open
+question and the shape a note for it would take.

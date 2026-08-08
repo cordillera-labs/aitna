@@ -20,6 +20,7 @@ if SKILL not in sys.path:
 
 from aitna.parser_postfreeze import parse  # noqa: E402
 from aitna.bpy import render as Rnd                  # noqa: E402
+from aitna.bpy import realize as Rz                   # noqa: E402
 
 PASS, FAIL = [], []
 
@@ -32,6 +33,31 @@ def codes_for(src, mode, anim_target=None):
     objs, _ = Rnd.build(nodes, {})
     advs = Rnd.geo_review(sd, src, objs, mode, anim_target=anim_target)
     return {a["code"] for a in advs}
+
+
+def check_carry_pre_af12(name, src, mode="standard"):
+    """Assert the PRE-AF-12 predicate raised B-CARRY on `src`.
+
+    The two AF-12 fixtures (CARRY_BEARING, CARRY_MOUNTED) claim the fix silences
+    a false positive. A fixture the old code already passed proves nothing, so
+    this pins the other half of the claim: it neutralizes both AF-12 exemptions
+    (the bearing test in realize, the explicit-mount map in render) and requires
+    B-CARRY to fire. Both patches are restored in the `finally`."""
+    ax, hosts = Rz._axisymmetric, Rnd._explicit_hosts
+    Rz._axisymmetric = lambda *a, **k: False
+    Rnd._explicit_hosts = lambda sd: {}
+    try:
+        codes = codes_for(src, mode)
+    except Exception as exc:
+        FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
+        return
+    finally:
+        Rz._axisymmetric, Rnd._explicit_hosts = ax, hosts
+    if "B-CARRY" not in codes:
+        FAIL.append(f"{name}: the old predicate was already silent — the fixture "
+                    f"tests nothing (got={sorted(codes)})")
+    else:
+        PASS.append(name)
 
 
 def _world_verts(objs):
@@ -142,6 +168,39 @@ CARRY_GIMBAL = """
 t = shape {
   part base = cyl(0.3, 0.1)
   part dish = cube((0.4, 0.4, 0.05)) |> move((0, 0, 0.6))
+  anchor ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
+  joint spin = hinge base to:ax -> angle: angle in 0..tau rest: 0
+  animate spin loop
+}
+"""
+# --- carry: a BEARING is silent (AF-12). The mast stands still INSIDE the rotor's
+# bore, on the rotor's own spin axis. All four bbox halves hold — the mast is
+# coaxial, so its centroid is in the rotor's footprint, it rises above the rotor
+# and it touches — so the pre-AF-12 predicate FIRED here. The mast is a body of
+# revolution about that axis, so the rotor's motion moves no point of it a viewer
+# can see, and the advisory now says nothing.
+CARRY_BEARING = """
+t = shape {
+  part mast = cyl(0.06, 1.2) |> move((0, 0, 0.6))
+  let hub: Solid = annulus(0.08, 0.3) |> extrude(0.16) |> move((0, 0, 0.5))
+  let vane: Solid = box((0.28, -0.03, 0.5), (0.6, 0.03, 0.66))
+  part rotor = hub ∪ vane
+  anchor ax = axis(segment((0, 0, 0.4), (0, 0, 0.8)))
+  joint spin = spin rotor to:ax
+  animate spin loop period: 1.6
+}
+"""
+# --- carry: an EXPLICIT MOUNT is silent (AF-12). The flag overhangs the spinning
+# base's footprint but the author attached it to the static plinth, so the "who
+# carries this part?" question already has an answer. The flag does NOT straddle
+# the spin axis, so only the mount silences it — this fixture isolates the mount
+# half of the fix from the bearing half.
+CARRY_MOUNTED = """
+t = shape {
+  part base = cyl(0.3, 0.1)
+  part plinth = box((0.25, -0.2, -0.06), (1, 0.2, 0.04))
+  part flag = box((-0.05, -0.05, 0), (0.05, 0.05, 0.3))
+  attach flag to:(planar(normal: (0, 0, 1)) on plinth @ (0.05, 0.5))
   anchor ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
   joint spin = hinge base to:ax -> angle: angle in 0..tau rest: 0
   animate spin loop
@@ -5066,6 +5125,14 @@ def main():
           present=["B-CARRY"])
     check("carry ignores a gimbal with a gap", CARRY_GIMBAL, "standard",
           absent=["B-CARRY"])
+    check("carry ignores a bearing on the rotor's axis", CARRY_BEARING,
+          "intensive", absent=["B-CARRY"])
+    check_carry_pre_af12("carry fired on the bearing before AF-12", CARRY_BEARING,
+                         "intensive")
+    check("carry ignores a part the author mounted elsewhere", CARRY_MOUNTED,
+          "standard", absent=["B-CARRY"])
+    check_carry_pre_af12("carry fired on the mounted part before AF-12",
+                         CARRY_MOUNTED, "standard")
     check("hidden fires for an enclosed part (intensive)", HIDDEN, "intensive",
           present=["B-HIDDEN"])
     check("hidden not flagged in standard tier", HIDDEN, "standard",

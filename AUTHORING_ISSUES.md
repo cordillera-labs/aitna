@@ -510,8 +510,34 @@ for them. The most expensive checks are locked to the slowest path.
 
 **Kind:** false positive · geometric advisory · costs a real re-design
 
-**STATUS — OPEN, not yet triaged (2026-08-07).** Found while authoring
+**STATUS — FIXED (2026-08-07).** Found while authoring
 `aitna/eval/programs/gear_spinner_beacon.aitna` (the animated-symmetry re-author).
+
+**What shipped.** `B-CARRY` now stays silent on two arrangements, and the design
+record is `DECISIONS.md` "B-CARRY and the bearing":
+
+- **The bearing.** `realize.py::_axisymmetric` asks whether the candidate is a
+  body of revolution about the rotor's own axis. It rotates a sample of the
+  part's vertices by two generic angles and measures the distance from each
+  rotated point to the part's surface, divided by the part's radius.
+  `AXISYM_TOL_FRAC = 0.03` is the threshold; measured, a round part scores
+  0.00214–0.00473 and the square flag fixture scores 0.28925.
+  `_carries_a_chain` withholds the silence from a part that holds ANOTHER joint
+  further along the same axis — that part is a link, not a bearing.
+- **The explicit mount.** `render.py::_explicit_hosts` gives `carry_advisories`
+  the host the author named (`attach`, a `by:` port, a `let`-hosted or stamped
+  host). `B-CARRY` asks who carries a part; when the author already said, it does
+  not ask again.
+
+The repro below now falls silent. `tower_crane.aitna` loses all four hits.
+`test_geo.py` pins both halves with `CARRY_BEARING` and `CARRY_MOUNTED`, and
+`check_carry_pre_af12` asserts that the pre-fix predicate fired on each, so
+neither fixture can pass by accident. The three older fixtures keep their
+verdicts.
+
+Candidate (2) — a suppression scope keyed on the pair — remains AF-3's. The case
+this fix cannot see (a coaxial part that SHOULD ride the rotor) is filed in
+`DEFERRED.md` under "A coaxial stator that SHOULD ride the rotor".
 
 A bearing is a FIXED part that passes coaxially through a ROTATING one: a mast
 through a gear bore, a lamp inside a rotating shroud. `carry_advisories`
@@ -549,8 +575,9 @@ Two STRUCTURAL changes removed all three, with no suppression directive:
 Both are better models than the coaxial draft, so the advisory did useful work by
 accident. Neither is available when the design really is a bearing.
 
-**Proposed fix:** the advisory needs a way to say "this pair is a bearing, and
-that is the design". Three candidates, in order of preference:
+**Proposed fix (as filed; candidate 1 shipped):** the advisory needs a way to say
+"this pair is a bearing, and that is the design". Three candidates, in order of
+preference:
 
 1. A rig spelling for the relation — the checker knows `optic` spins about
    `optic_axis` and knows `lamp`'s footprint is centred on that same axis. A

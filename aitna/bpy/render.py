@@ -2103,6 +2103,33 @@ def _logical_relations(sd):
     return related, artic, {p: find(p) for p in parent}
 
 
+def _explicit_hosts(sd):
+    """part → the host the AUTHOR named for it: the assembly graph's
+    `attach_parent`, widened by the same two "rides on" edges `_logical_relations`
+    adds (a `let`-hosted attach target and a surface-mounted stamping bank, AF-2).
+    B-CARRY reads this to stay silent on a part whose carrier the author already
+    declared (AF-12). A part that is only a HOST is absent — hosting somebody else
+    does not say who carries you."""
+    hosts = {}
+    try:
+        for child, host in E._full_assembly_graph(
+                sd, {}, PROGRAM, BASE_DIR).attach_parent.items():
+            if host:
+                hosts[child] = host
+    except Exception:
+        pass
+    try:
+        rel = relation_resolution.analyze_shape_relations(sd)
+        for part, _node, host in rel.opaque_attach_warnings:
+            hosts.setdefault(part, host)
+        for part, hs in relation_resolution.stamped_host_parts(sd).items():
+            for host in sorted(hs):
+                hosts.setdefault(part, host)
+    except Exception:
+        pass
+    return hosts
+
+
 def seat_approx_advisories():
     """B-SEAT-APPROX — an `attach`/seating `joint` named a flat seating face, but
     the depth law (opsem §5, seat inset) declined to compute its inset
@@ -2353,7 +2380,8 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                   if j["name"] in chan or j.get("dof") in chan]
     keep(R.empty_advisories(objs))                    # all tiers — a part built nothing
     keep(list(FINISH_MISS))                           # all tiers — a finish that painted nothing
-    keep(R.carry_advisories(objs, joints))
+    keep(R.carry_advisories(objs, joints, mounted=_explicit_hosts(sd),
+                            all_joints=all_joints))
     keep(R.seat_advisories(objs, joints))
     keep(R.zfight_advisories(objs))                   # all tiers
     keep(seat_approx_advisories())                     # all tiers — B-SEAT-APPROX

@@ -791,3 +791,34 @@ golden that covers one re-bakes, and the refusal becomes dead code.
 **Trigger:** a robust convex hull enters `aitna-core` (the `Geo::Hull` port is
 the natural carrier), or an authored asset genuinely wants a tube fatter than
 its bend and the refusal blocks it.
+
+
+## A coaxial stator that SHOULD ride the rotor — the residual `B-CARRY` case
+
+`DECISIONS.md` "B-CARRY and the bearing" silences `B-CARRY` on a body of
+revolution that stands on a rotor's own axis, and on a part whose host the author
+named. Both silences hide one true case: a coaxial part that OUGHT to ride the
+rotor and does not, because the author forgot the `on <joint>` chain. It has the
+same geometry as a bearing. No geometric test separates the two, because the
+difference is intent.
+
+`radar_sentry.aitna` is the live example. Its yaw mast is a plain cylinder on the
+yaw axis, and its dish never chains onto the yaw joint, so the whole head stands
+still while the turntable sweeps. The mast still fires today only because
+`_carries_a_chain` sees the tilt joint further along the same axis. Take the tilt
+joint away and the same defect goes quiet.
+
+The shape a fix would take, if Alex rules the language should ask at all: a note
+on the ARRANGEMENT, not on the part, and worded as a question rather than an
+accusation — "'mast' stands on the axis of 'turntable' and does not turn with it.
+That is a bearing if you meant it; chain it with `on yaw` if you did not." It
+belongs at the `I-` tier by the zero-lint rule (DECISIONS, "Zero-lint is an
+achievable goal"): a bearing is a correct, intended asset, and a note it cannot
+silence traps the author at nonzero. The open question is whether the language
+should instead let an author DECLARE the bearing, which would make the silence
+an authoring act and let the note stay a warning.
+
+**Trigger:** an authored asset ships a broken rotor chain that the bearing
+silence hid, or the animation-carry keyword lands
+(`agent-plans/2026-06-30-animation-carry-unification.md`) and gives the
+declaration a natural spelling.

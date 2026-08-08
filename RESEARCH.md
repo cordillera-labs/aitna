@@ -3308,3 +3308,68 @@ exception lands in a counted `error`/`FAIL`, and report mode already reddens
 on any count movement, `--gate` or not); and `aitna/bpy/test_geo.py` /
 `test_rig_parity.py` themselves (sound internal aggregation — the exposure
 was one layer up, at the orchestrator that trusted Blender's exit code).
+
+## `B-CARRY`'s contact tolerance scales with HALF the rotor's z-extent — an 11 m jib calls a 5 cm gap "touching"
+
+`realize.py::carry_advisories` computes `eps = max(0.02, (tmx.z - tmn.z) * 0.5)`
+from the ROTOR's z-extent, then uses that one number for both the "rises above
+the top" test and the "touches the top" test. The intent is a scale-relative
+contact tolerance. The consequence at asset scale is not: `tower_crane`'s
+`yellow_super` is 14.65 m tall, so `eps` is 7.3 m, and the advisory reads a part
+7 m clear of the apex as resting on it. Two of the four false positives AF-12
+reports on that asset are parts with a real GAP — `beacon_lens` sits 4.8 cm ABOVE
+`yellow_super` with air between them, and fires anyway.
+
+The AF-12 fix does not touch `eps`: the bearing test silences all four hits for a
+different and stronger reason, and re-scaling the tolerance would move the
+verdict on assets that have nothing to do with bearings. The landmine stays,
+so read it before you trust a `B-CARRY` contact claim on a large rotor: the
+predicate's "touching" is not a contact test at that scale. A candidate fix
+measures `eps` against the SMALLER of the two parts, or against the contact
+patch, not against the rotor.
+
+## An axisymmetry test on a MESH must measure distance to the SURFACE, not to a vertex
+
+`realize.py::_axisymmetric` asks whether a part is a body of revolution about a
+joint axis. The obvious test — rotate the vertex set and check it maps onto
+itself — fails on every real mesh. A lathed solid is only n-fold symmetric at its
+facet count, so a rotation by a generic angle maps no vertex onto any vertex, and
+a boolean or a bevel destroys even that symmetry. The working test rotates a
+sample of the part's own vertices and measures the distance from each rotated
+point to the part's SURFACE (`_bvh_world` + `find_nearest`). A surface of
+revolution keeps them on the surface up to the chord sag `R(1 − cos(π/n))`; a
+square post throws its corners 29% of its radius clear. The measured separation
+is 0.00214 (a 48-facet cylinder) against 0.28925 (a square post) — see
+`DECISIONS.md` "B-CARRY and the bearing" for the threshold and the margins.
+
+## A scale-relative contact ratio does not separate `B-CARRY`'s populations
+
+A measurement pass (2026-08-08) enumerated all 661 (joint, candidate) pairs
+across the 293 corpus files and classified each of the 28 firings from its
+source. Three results, all of which contradict the obvious repairs:
+
+1. A dimensionless ratio `gap / min(candidate diagonal, rotor diagonal)` does
+   NOT separate the true positives from the false ones. The true-positive band
+   [−0.337, +0.122] lies INSIDE the false-positive band [−0.760, +0.164], and
+   the two interleave at seven points. The only usable window is
+   0.1222 ≤ k < 0.1367, a factor of 1.12, which removes 2 of 23 false
+   positives. The length is not wrong by a factor. The populations do not
+   separate on that axis.
+2. Mesh interpenetration (`BVHTree.overlap`) removes 10 of 23 false positives
+   but loses a true positive, because a joint's authored `rest:` can OPEN the
+   gap the defect creates (`loader_arm`'s `gripper_palm` at `rest: 0.4`).
+   Measure contact at the joint's ZERO DOF, not at its rest pose. The overlap
+   test is also undefined at exact flushness — three zero-gap probes gave 4, 4
+   and 0 triangle pairs, because a coplanar pair is decided by triangulation,
+   and flush is what `attach` produces.
+3. The dominant defect is ORIENTATION, not tolerance. 15 of the 23 false
+   positives are the advisory reading the HOST as the rider: a `carcass` on its
+   own drawer, an `upper_block` on the sheave in its throat, a `beam_stub` on
+   the chain hanging from it. The printed remedy would break those assets. The
+   test "the rotor's XY footprint lies inside the candidate's" silences 7 of
+   them and costs no true positive.
+
+The advisory therefore reports 5 true positives against 23 false ones at the
+animation tier. The bearing exemption above and the contact tolerance are
+NEARLY DISJOINT fixes — they share 3 pairs of 30 — so each must be graded on
+its own evidence, not credited with the other's hits.

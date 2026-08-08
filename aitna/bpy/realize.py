@@ -2159,14 +2159,145 @@ def seat_advisories(objs, joints, part_owner=None):
     return out
 
 
-def carry_advisories(objs, joints):
+def _line_hits_box(p0, d, mn, mx):
+    """Does the INFINITE line p0 + t·d cross the axis-aligned box [mn, mx]?
+    Slab method: intersect the per-axis parameter intervals; an axis the line is
+    parallel to contributes a containment test instead. Used to ask whether a
+    part straddles a joint's rotation axis."""
+    t0, t1 = -1e30, 1e30
+    for i in range(3):
+        if abs(d[i]) < 1e-9:
+            if p0[i] < mn[i] or p0[i] > mx[i]:
+                return False
+            continue
+        a, b = (mn[i] - p0[i]) / d[i], (mx[i] - p0[i]) / d[i]
+        lo, hi = (a, b) if a <= b else (b, a)
+        t0, t1 = max(t0, lo), min(t1, hi)
+        if t0 > t1:
+            return False
+    return True
+
+
+# A part reads as a BODY OF REVOLUTION when a generic rotation about the axis
+# moves every surface point by less than this fraction of the part's radius.
+# For a regular n-gon prism the worst such move is the chord sag R(1 − cos(π/n)),
+# so the threshold names the facet count at which a mesh reads as round:
+# 0.03 ⇔ n ≥ 13. Measured margins (realize's own tessellation): a cylinder is
+# 0.21% at the standard profile (48 facets) and 0.86% at `preview` (24); a square
+# post is 29%, a hexagon 13%. See DECISIONS.md "B-CARRY and the bearing".
+AXISYM_TOL_FRAC = 0.03
+_AXISYM_ANGLES = (0.7, 1.9)          # radians; generic — not a facet multiple
+_AXISYM_SAMPLES = 600
+
+
+def _axisymmetric(o, pivot, axis, tol_frac=AXISYM_TOL_FRAC):
+    """Is part `o` a BODY OF REVOLUTION about the line (pivot, axis)?
+
+    A solid S is a body of revolution about the axis when R_θ S = S for every
+    angle θ, with R_θ the rotation about that line. The realized mesh only
+    approximates S, so this tests the same law within a tolerance: it rotates a
+    sample of the part's own vertices by two GENERIC angles and measures how far
+    each rotated point lands from the part's surface (`_bvh_world` + find_nearest).
+    A true surface of revolution leaves them on the surface, up to the facet sag;
+    a square post throws its corners a quarter of its radius clear.
+
+    The measure is scale-free — the max miss distance divided by the part's
+    radius R (the largest distance from the axis) — so it grades a beacon lens
+    and an 11 m jib on one number. A part ON the axis with no radius (R ≈ 0) is
+    trivially invariant, so it returns True."""
+    a = Vector(axis)
+    a = a.normalized() if a.length > 1e-9 else Vector((0, 0, 1))
+    p0 = Vector(pivot)
+    data = getattr(o, "data", None)
+    if data is None or not getattr(data, "vertices", None):
+        return False
+    mw = o.matrix_world
+    rel = [(mw @ v.co) - p0 for v in data.vertices]
+    radial = [(d - a * d.dot(a)) for d in rel]
+    R = max((r.length for r in radial), default=0.0)
+    if R < 1e-9:
+        return True
+    idx = list(range(len(rel)))
+    if len(idx) > _AXISYM_SAMPLES:                   # stride, not a prefix
+        step = len(idx) / _AXISYM_SAMPLES
+        idx = [int(k * step) for k in range(_AXISYM_SAMPLES)]
+    bvh = _bvh_world(o)
+    lim = tol_frac * R
+    for th in _AXISYM_ANGLES:
+        rot = Matrix.Rotation(th, 4, a)
+        for i in idx:
+            if radial[i].length < 0.05 * R:          # a near-axis point never moves
+                continue
+            q = p0 + (rot @ rel[i])
+            hit = bvh.find_nearest(q)
+            if hit is None or hit[3] is None or hit[3] > lim:
+                return False
+    return True
+
+
+def _carries_a_chain(o, j, all_joints):
+    """Does part `o` stand between joint `j`'s rotor and ANOTHER joint on the same
+    axis? A bearing is the LAST part on the axis — a mast top, a lamp, a beacon.
+    A part with a second joint further along the axis is a LINK instead: it holds
+    that joint's whole sub-chain clear of the rotor, and the sub-chain turns about
+    its own axis, which the rotor's motion does move. So the bearing exemption
+    does not apply and B-CARRY still fires.
+
+    The test is in the rotor's axis frame: â is the joint axis, h is the distance
+    along it from the pivot, and r is the distance from the axis line. Another
+    joint qualifies when its pivot lies inside the candidate's own radius
+    (r ≤ R) and no nearer the rotor than the candidate's near end (h ≥ h₀).
+    `radar_sentry` is the case that needs it — its yaw mast is a plain cylinder on
+    the yaw axis, but it holds the dish's tilt joint off the turntable."""
+    a = Vector(j["axis"])
+    a = a.normalized() if a.length > 1e-9 else Vector((0, 0, 1))
+    p0 = Vector(j["pivot"])
+    mn, mx = _world_bbox(o)
+    corners = [Vector((x, y, z)) - p0
+               for x in (mn.x, mx.x) for y in (mn.y, mx.y) for z in (mn.z, mx.z)]
+    hs = [c.dot(a) for c in corners]
+    R = max((c - a * c.dot(a)).length for c in corners)
+    h0 = min(hs)
+    for jo in all_joints:
+        if jo.get("name") == j.get("name"):
+            continue
+        d = Vector(jo["pivot"]) - p0
+        h = d.dot(a)
+        if (d - a * h).length <= R + 1e-6 and h >= h0 - 1e-6:
+            return True
+    return False
+
+
+def carry_advisories(objs, joints, mounted=None, all_joints=None):
     """B-CARRY — geometric 'seated but not carried' check (needs real meshes, so
     it lives here, NOT in the symbolic type checker).  Flags a part whose
     footprint sits on a moving target's TOP face yet isn't carried by the joint.
     Tight predicate (centroid inside footprint AND min-Z within ε of the
     target's top) to bound false positives — a gimbal floating with a gap, or a
-    side bracket, won't trip it."""
+    side bracket, won't trip it.
+
+    Two arrangements answer the question the advisory asks, so it stays silent on
+    both (AUTHORING_ISSUES AF-12, DECISIONS.md "B-CARRY and the bearing"):
+
+      * a BEARING — a part that stands still on the rotor's own axis and CARRIES
+        NOTHING. The rotor turns about the line (pivot, axis); when the candidate
+        is a body of revolution about that same line (`_axisymmetric`), the
+        rotor's motion moves no point of it that a viewer can see, so "it stays
+        put when the joint moves" states nothing. A mast through a gear bore, a
+        lamp inside a rotating shroud and an on-axis beacon are all this shape.
+        A part with ANOTHER joint further along the same axis is not a bearing —
+        see `_carries_a_chain`. `all_joints` supplies the unfiltered joint list
+        for that test, because the tier filter can hide the second joint.
+      * an EXPLICIT MOUNT — `mounted` maps a part to the host the author named
+        for it (`attach`, a `by:` port, a `let`-hosted or stamped host). The
+        author already said who carries the part, so the advisory does not ask
+        again.
+
+    `mounted` is optional so the function still runs on a bare object list; the
+    render module passes the assembly graph's hosts."""
     by = {o.name: o for o in objs}
+    mounted = mounted or {}
+    all_joints = joints if all_joints is None else all_joints
     out = []
     for j in joints:
         tgt = by.get(j["part"])
@@ -2178,6 +2309,8 @@ def carry_advisories(objs, joints):
         for o in objs:
             if o is tgt or o.parent is not None:   # skip the target / carried parts
                 continue
+            if mounted.get(o.name):               # the author named its host
+                continue
             mn, mx = _world_bbox(o)
             cx, cy = (mn.x + mx.x) / 2, (mn.y + mx.y) / 2
             in_foot = (tmn.x - 1e-4 <= cx <= tmx.x + 1e-4 and
@@ -2188,16 +2321,22 @@ def carry_advisories(objs, joints):
             above = (mn.z + mx.z) / 2 > tcz
             rises = mx.z > tmx.z - eps
             touching = mn.z <= tmx.z + eps
-            if in_foot and above and rises and touching:
-                out.append({
-                    "code": "B-CARRY", "parts": [o.name], "joint": j["name"],
-                    "target": j["part"],
-                    "msg": (f"part '{o.name}' is seated on '{j['part']}' (moves "
-                            f"under joint '{j['name']}') but isn't carried by it "
-                            f"— it stays put when the joint moves. `attach "
-                            f"{o.name} to:(… on {j['part']} …)` so the rig "
-                            f"carries it; a part with a joint of its own chains "
-                            f"instead with `on {j['name']}`.")})
+            if not (in_foot and above and rises and touching):
+                continue
+            if (j.get("kind") == "hinge"
+                    and not _carries_a_chain(o, j, all_joints)
+                    and _line_hits_box(Vector(j["pivot"]), Vector(j["axis"]), mn, mx)
+                    and _axisymmetric(o, j["pivot"], j["axis"])):
+                continue                          # a bearing — see the docstring
+            out.append({
+                "code": "B-CARRY", "parts": [o.name], "joint": j["name"],
+                "target": j["part"],
+                "msg": (f"part '{o.name}' is seated on '{j['part']}' (moves "
+                        f"under joint '{j['name']}') but isn't carried by it "
+                        f"— it stays put when the joint moves. `attach "
+                        f"{o.name} to:(… on {j['part']} …)` so the rig "
+                        f"carries it; a part with a joint of its own chains "
+                        f"instead with `on {j['name']}`.")})
     return out
 
 
