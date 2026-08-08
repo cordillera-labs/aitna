@@ -3309,24 +3309,31 @@ on any count movement, `--gate` or not); and `aitna/bpy/test_geo.py` /
 `test_rig_parity.py` themselves (sound internal aggregation — the exposure
 was one layer up, at the orchestrator that trusted Blender's exit code).
 
-## `B-CARRY`'s contact tolerance scales with HALF the rotor's z-extent — an 11 m jib calls a 5 cm gap "touching"
+## `B-CARRY`'s contact tolerance scaled with HALF the rotor's z-extent — an 11 m jib called a 5 cm gap "touching" (FIXED)
 
-`realize.py::carry_advisories` computes `eps = max(0.02, (tmx.z - tmn.z) * 0.5)`
-from the ROTOR's z-extent, then uses that one number for both the "rises above
-the top" test and the "touches the top" test. The intent is a scale-relative
-contact tolerance. The consequence at asset scale is not: `tower_crane`'s
-`yellow_super` is 14.65 m tall, so `eps` is 7.3 m, and the advisory reads a part
+**FIXED 2026-08-08.** `realize.py::_carry_contact` replaces `eps` with the exact
+test `cmn.z ≤ tmx.z`, and `carry_advisories` reads a rotor on a chain of hinges
+at ZERO DOF (`_zero_dof_bbox`). `realize.py::_wraps_footprint` silences a pair
+whose candidate surrounds the rotor in the plane. Together the three take the
+advisory from 21 firings to 12 at the animation tier and from 6 to 4 at the
+standard tier, keep all 5 true positives, and add no firing. See `DECISIONS.md`
+"B-CARRY reads contact exactly, at zero DOF". The description below is the
+defect as it stood, and it explains the numbers in the two entries after it.
+
+`realize.py::carry_advisories` computed `eps = max(0.02, (tmx.z - tmn.z) * 0.5)`
+from the ROTOR's z-extent, then used that one number for both the "rises above
+the top" test and the "touches the top" test. The intent was a scale-relative
+contact tolerance. The consequence at asset scale was not: `tower_crane`'s
+`yellow_super` is 14.65 m tall, so `eps` was 7.3 m, and the advisory read a part
 7 m clear of the apex as resting on it. Two of the four false positives AF-12
 reports on that asset are parts with a real GAP — `beacon_lens` sits 4.8 cm ABOVE
-`yellow_super` with air between them, and fires anyway.
+`yellow_super` with air between them, and fired anyway.
 
-The AF-12 fix does not touch `eps`: the bearing test silences all four hits for a
-different and stronger reason, and re-scaling the tolerance would move the
-verdict on assets that have nothing to do with bearings. The landmine stays,
-so read it before you trust a `B-CARRY` contact claim on a large rotor: the
-predicate's "touching" is not a contact test at that scale. A candidate fix
-measures `eps` against the SMALLER of the two parts, or against the contact
-patch, not against the rotor.
+The AF-12 fix did not touch `eps`: the bearing test silences all four hits for a
+different and stronger reason. The lesson to keep is the shape of the mistake. A
+CONTACT tolerance must not scale with one participant's overall size, and a bare
+`0.02` names a length in a language with no unit. The repair carries no constant
+at all, which is the only form that reads a 0..1 model and an 11 m jib alike.
 
 ## An axisymmetry test on a MESH must measure distance to the SURFACE, not to a vertex
 
@@ -3373,3 +3380,26 @@ The advisory therefore reports 5 true positives against 23 false ones at the
 animation tier. The bearing exemption above and the contact tolerance are
 NEARLY DISJOINT fixes — they share 3 pairs of 30 — so each must be graded on
 its own evidence, not credited with the other's hits.
+
+Results 2 and 3 shipped on 2026-08-08, with one correction result 2 did not
+predict: see the next entry. Result 1 stands as a refusal — no `k` ships.
+
+## A `slide` rest DOF is a PLACEMENT, so "measure at zero DOF" applies to hinges only
+
+`B-CARRY` reads its rotor at zero DOF, because a hinge's rest rotation can open
+the very gap the advisory measures (`loader_arm`'s `gripper_palm` is authored
+flush on the forearm's top, and `rest: 0.4` swings the forearm out from under
+it). The obvious generalization — read EVERY rotor at zero DOF — is wrong, and
+the corpus says so on the first try. `stamp_press` models its ram with the local
+zero on the ram's own top face and lets `joint ram_slide … rest: 1` carry it up
+the rail; its source says so in a comment. At zero DOF that ram sits at the
+world origin, 1.34 m below where the asset shows it, and two new false positives
+appear (`columns` and `lower_tie` "seated on" the ram). A `travel` empty is the
+same shape of problem: it seats its follower ABSOLUTELY on the curve frame, so
+removing it gives a pose the author never wrote.
+
+`realize.py::_hinge_chain` therefore applies the zero-DOF reading only when
+every joint from the rotor's joint up to the root is a hinge. Measured over the
+661 corpus pairs: hinge-only removes 9 of 16 false positives at the animation
+tier and adds no firing; zero DOF on every kind removes the same 9 and adds the
+two `stamp_press` false positives.

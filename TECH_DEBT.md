@@ -1688,3 +1688,29 @@ reference and port both stay silent on `E-CAP`.
 to a corpus asset at the same time. It cannot enter the corpus before then:
 `corpus_matches_sem_expect` grades the port against the REFERENCE verdict, so
 the file would fail the suite on the day it landed.
+
+## `B-CARRY` still reads seven hosts as riders
+
+The orientation guard (`realize.py::_wraps_footprint`, `DECISIONS.md` "B-CARRY
+reads contact exactly, at zero DOF") asks whether the candidate's XY BOUNDING
+BOX properly contains the rotor's. Seven false positives survive it, and all
+seven fail on one axis while the host relation is real:
+
+| pair | the axis the box test loses |
+|---|---|
+| `drawer_cabinet` slide_bottom / slide_middle ← `carcass` | the drawer front stands proud of the carcass in y |
+| `archive_drawers` slide_bottom ← `carcass` | the same drawer front |
+| `block_and_tackle` upper_wheel_spin ← `upper_block` | the sheave's rim reaches past the shell's cheeks in x |
+| `coolant_loop` valve_spin ← `pipe_run` | the handwheel is wider than the pipe in y |
+| `gondola_line` ride ← `cable` | the gondola hangs below and wider than the cable in y |
+| `hanging_chain` chain_sway ← `hanger_eye` | interlinked rings — neither box contains the other |
+
+A bounding box cannot express "the rotor turns INSIDE the candidate" when either
+part protrudes. The advisory therefore still prints a remedy that would invert
+these six assets.
+
+**Exit:** replace the box containment with a solid test — the rotor's swept
+volume about its own axis lies inside the candidate's convex hull, or the
+candidate's mesh encloses the rotor's centroid (`realize.py::_inside` already
+casts that ray). Both read the meshes the review pass has already built. Grade
+any replacement on the same 661-pair table: it must keep all 5 true positives.

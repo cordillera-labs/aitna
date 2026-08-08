@@ -2268,16 +2268,117 @@ def _carries_a_chain(o, j, all_joints):
     return False
 
 
+def _hinge_chain(j, all_joints):
+    """Is every joint from `j` up to the root a HINGE?
+
+    A hinge's rest DOF TURNS its part about a pivot; the part stays where the
+    author drew it. A `slide` or a `travel` rest DOF PLACES its part instead —
+    `stamp_press` models its ram at a local zero on its own top face and lets
+    `rest: 1` carry it up the rail, and a `travel` empty seats its follower
+    absolutely on the curve frame. `carry_advisories` therefore reads a rotor
+    at zero DOF only on a chain of hinges; on any other chain the rest pose IS
+    the authored placement."""
+    by = {jo.get("name"): jo for jo in all_joints}
+    seen, cur = set(), j
+    while cur is not None and cur.get("name") not in seen:
+        seen.add(cur.get("name"))
+        if cur.get("kind") != "hinge":
+            return False
+        cur = by.get(cur.get("parent"))
+    return True
+
+
+def _zero_dof_bbox(o):
+    """The part's world bounding box at ZERO DOF — the pose the author wrote.
+
+    `realize` bakes each part's transform into its vertices, so the part's own
+    basis is identity and the rig reaches it only through its joint empty.
+    `build_rig` gives a hinge empty the rest DOF as an OFFSET from the authored
+    pose (T(pivot)·R(dof)·T(−pivot)), so dropping the parent chain —
+    `o.matrix_basis` in place of `o.matrix_world` — puts the part back at DOF 0.
+    `carry_advisories` reads the rotor there, because a rest rotation can OPEN
+    the gap the advisory then measures: `loader_arm` seats its `gripper_palm`
+    flush on the forearm's top and `rest: 0.4` swings the forearm out from
+    under it. See `_hinge_chain` for the kinds this applies to."""
+    cs = [o.matrix_basis @ Vector(c) for c in o.bound_box]
+    mn = Vector((min(c.x for c in cs), min(c.y for c in cs), min(c.z for c in cs)))
+    mx = Vector((max(c.x for c in cs), max(c.y for c in cs), max(c.z for c in cs)))
+    return mn, mx
+
+
+def _carry_contact(cand, rotor):
+    """Does the candidate TOUCH the rotor, or sink into it? `cand` and `rotor`
+    are (mn, mx) world boxes. The test is exact and carries no constant: the
+    candidate's underside does not clear the rotor's top.
+
+    One half does the whole job, and the OTHER candidate half is redundant. A
+    mesh interpenetration (`BVHTree.overlap` ≥ 2 triangle pairs, the count
+    `attached_pairs` uses) implies a bounding-box intersection, which implies
+    `cmn.z ≤ tmx.z` — so an OR with the triangle count adds no firing. The box
+    half is also the only half DEFINED on an exactly flush seat: `overlap`
+    decides a coplanar triangle pair by the triangulation, and three zero-gap
+    probes gave 4, 4 and 0 pairs. Flush is what `attach` and the seating law
+    produce, so the rule must not read that count.
+
+    The deleted `eps = max(0.02, (tmx.z − tmn.z) · 0.5)` scaled a CONTACT
+    tolerance by the ROTOR's height — 7.3 m on `tower_crane`'s 14.65 m
+    superstructure, which is half of it — and 0.02
+    names a length in a unitless language. See RESEARCH.md and DECISIONS.md
+    "B-CARRY reads contact exactly, at zero DOF"."""
+    (cmn, _cmx), (_tmn, tmx) = cand, rotor
+    return cmn.z <= tmx.z
+
+
+def _wraps_footprint(cand, rotor):
+    """Does the candidate SURROUND the rotor, so that the candidate is the HOST
+    and the rotor is the rider? `cand` and `rotor` are (mn, mx) world boxes.
+
+    Two conditions, both exact:
+
+      * PROPER containment of the rotor's footprint in the candidate's —
+        [tmn.x, tmx.x] × [tmn.y, tmx.y] ⊆ [cmn.x, cmx.x] × [cmn.y, cmx.y], and
+        the two footprints differ. Containment is proper on purpose: a part
+        seated on a rotor of exactly its own footprint (a box on a box) is a
+        true positive this rule exists for, and non-strict containment would
+        silence it.
+      * the candidate's underside lies STRICTLY BELOW the rotor's top, so the
+        rotor is nested inside the candidate rather than under it. A wide part
+        that rests ON the rotor's top face — a table top on a small turntable —
+        is the pair B-CARRY exists for, whatever its overhang. At exact
+        flushness (`cmn.z == tmx.z`) the advisory fires, which is the safe side
+        and the pose `attach` produces.
+
+    `drawer_cabinet`'s carcass around its drawer, `block_and_tackle`'s shell
+    around its sheave and `bare_seat_probe`'s cabinet around its vane are all
+    this shape. The remedy B-CARRY prints for them (`attach <candidate> to:(…
+    on <rotor> …)`) would invert the assembly."""
+    (cmn, cmx), (tmn, tmx) = cand, rotor
+    return (all(cmn[i] <= tmn[i] and cmx[i] >= tmx[i] for i in (0, 1))
+            and any(cmn[i] < tmn[i] or cmx[i] > tmx[i] for i in (0, 1))
+            and cmn.z < tmx.z)
+
+
 def carry_advisories(objs, joints, mounted=None, all_joints=None):
     """B-CARRY — geometric 'seated but not carried' check (needs real meshes, so
     it lives here, NOT in the symbolic type checker).  Flags a part whose
     footprint sits on a moving target's TOP face yet isn't carried by the joint.
-    Tight predicate (centroid inside footprint AND min-Z within ε of the
-    target's top) to bound false positives — a gimbal floating with a gap, or a
-    side bracket, won't trip it.
+    Tight predicate (centroid inside footprint AND the candidate's underside no
+    higher than the target's top) to bound false positives — a gimbal floating
+    with a gap, or a side bracket, won't trip it.
 
-    Two arrangements answer the question the advisory asks, so it stays silent on
-    both (AUTHORING_ISSUES AF-12, DECISIONS.md "B-CARRY and the bearing"):
+    The rule reads a rotor on a chain of hinges at ZERO DOF (`_zero_dof_bbox`,
+    `_hinge_chain`) and tests contact exactly (`_carry_contact`). A rest
+    rotation is an offset from the authored pose, so it can OPEN the gap the
+    advisory measures and hide a broken chain.
+
+    Three arrangements answer the question the advisory asks, so it stays silent
+    on all three (AUTHORING_ISSUES AF-12, DECISIONS.md "B-CARRY and the bearing"
+    and "B-CARRY reads contact exactly, at zero DOF"):
+
+      * the candidate SURROUNDS the rotor (`_wraps_footprint`): it contains the
+        rotor's footprint and its underside is below the rotor's top. The
+        candidate is the host and the rotor is the rider, so the advisory has
+        the pair the wrong way round and its remedy would invert the assembly.
 
       * a BEARING — a part that stands still on the rotor's own axis and CARRIES
         NOTHING. The rotor turns about the line (pivot, axis); when the candidate
@@ -2303,26 +2404,25 @@ def carry_advisories(objs, joints, mounted=None, all_joints=None):
         tgt = by.get(j["part"])
         if tgt is None:
             continue
-        tmn, tmx = _world_bbox(tgt)
-        eps = max(0.02, (tmx.z - tmn.z) * 0.5)
+        tmn, tmx = (_zero_dof_bbox(tgt) if _hinge_chain(j, all_joints)
+                    else _world_bbox(tgt))
         tcz = (tmn.z + tmx.z) / 2
         for o in objs:
             if o is tgt or o.parent is not None:   # skip the target / carried parts
                 continue
             if mounted.get(o.name):               # the author named its host
                 continue
-            mn, mx = _world_bbox(o)
+            mn, mx = _world_bbox(o)               # a candidate is unparented: no pose
             cx, cy = (mn.x + mx.x) / 2, (mn.y + mx.y) / 2
             in_foot = (tmn.x - 1e-4 <= cx <= tmx.x + 1e-4 and
                        tmn.y - 1e-4 <= cy <= tmx.y + 1e-4)
-            # stacked ON the target: centred above it, rising above its top, and
-            # vertically touching/overlapping (not floating with a gap → not a
-            # gimbal; centred → not a side bracket).
+            # stacked ON the target: centred above it, and touching it (not
+            # floating with a gap → not a gimbal; centred → not a side bracket).
             above = (mn.z + mx.z) / 2 > tcz
-            rises = mx.z > tmx.z - eps
-            touching = mn.z <= tmx.z + eps
-            if not (in_foot and above and rises and touching):
+            if not (in_foot and above and _carry_contact((mn, mx), (tmn, tmx))):
                 continue
+            if _wraps_footprint((mn, mx), (tmn, tmx)):
+                continue                          # the candidate is the host
             if (j.get("kind") == "hinge"
                     and not _carries_a_chain(o, j, all_joints)
                     and _line_hits_box(Vector(j["pivot"]), Vector(j["axis"]), mn, mx)

@@ -2435,3 +2435,91 @@ does not straddle the axis test — so each is pinned on its own.
 positive that looks the same: a coaxial part that SHOULD ride the rotor and does
 not. `DEFERRED.md` ("A coaxial stator that should ride the rotor") holds the open
 question and the shape a note for it would take.
+
+## B-CARRY reads contact exactly, at zero DOF, and does not name the host as the rider (RATIFIED 2026-08-08)
+
+`B-CARRY` asks "is this part seated on a rotor the rig does not carry?". Before
+this change it answered with `eps = max(0.02, (tmx.z − tmn.z) · 0.5)` — a contact
+tolerance scaled by the ROTOR's own height — and it read the scene at each
+joint's authored `rest:`. A measurement over all 661 (joint, candidate) pairs in
+the 293-file corpus graded every firing from its source (`RESEARCH.md`, the two
+`B-CARRY` entries). With the AF-12 exemptions in place the advisory reported 5
+true positives against 16 false ones at the animation tier. Three calls follow.
+
+**A — contact is an EXACT comparison of two faces.** `realize.py::_carry_contact`
+is `cmn.z ≤ tmx.z`: the candidate's underside does not clear the rotor's top.
+There is no tolerance to scale, so the rule reads a 0..1 model and an 11 m jib
+identically. That is what `eps` reached for and what `max(0.02, …)` destroyed.
+
+*Why one half and not two.* The obvious companion — "or the two meshes
+interpenetrate", `len(BVHTree.overlap) ≥ 2`, the count `attached_pairs` uses —
+adds nothing, and the reason is a proof rather than a corpus count: a mesh
+intersection implies a bounding-box intersection, which implies `cmn.z ≤ tmx.z`.
+The OR can only repeat a firing the box half already makes. The box half is also
+the only half DEFINED at exact flushness: `overlap` decides a coplanar triangle
+pair by the triangulation, and three zero-gap probes returned 4, 4 and 0 pairs.
+`attach` and the seating law produce exactly coincident faces, so the common case
+is the undefined one. A face-level flush test on `_world_faces` remains the
+principled way to ask a sharper contact question; a triangle count is not.
+
+**B — the rotor is read at ZERO DOF, on a chain of hinges.** A hinge's rest
+rotation is an OFFSET from the pose the author wrote, so it can open the very gap
+the advisory measures. `loader_arm` authors `gripper_palm` flush on the forearm's
+top and never chains it onto `elbow_joint`; `rest: 0.4` swings the forearm out
+from under the palm and hides the defect. `realize.py::_zero_dof_bbox` reads the
+part through `matrix_basis` instead of `matrix_world`, which is DOF 0 because
+`realize` bakes each part's transform into its vertices and the rig reaches the
+part only through its joint empty. The exact contact test loses both `loader_arm`
+hits at the rest pose and keeps both at zero DOF.
+
+*Why hinges only.* A `slide` rest DOF is a PLACEMENT, not an offset:
+`stamp_press` models its ram with the local zero on the ram's own top face and
+lets `rest: 1` carry it up the rail. A `travel` empty seats its follower
+absolutely on the curve frame. Reading either at zero DOF gives a pose the author
+never wrote, and the corpus charges two new false positives for it.
+`realize.py::_hinge_chain` therefore requires every joint from the rotor's joint
+up to the root to be a hinge.
+
+**C — the candidate must not be the HOST.** 15 of the 23 firings measured before
+AF-12 were the advisory reading the host as the rider: a `carcass` "seated on"
+the drawer that slides inside it, an `upper_block` on the sheave in its throat, a
+`cabinet` on the vane it encloses. The remedy the message prints for them —
+`attach carcass to:(… on drawer_bottom …)` — would invert the assembly.
+`realize.py::_wraps_footprint` silences the pair on two exact conditions: the
+candidate's XY footprint PROPERLY contains the rotor's, and the candidate's
+underside lies strictly below the rotor's top.
+
+Both conditions carry their weight. Containment is proper because a part seated
+on a rotor of exactly its own footprint — a box on a box — is the true positive
+the rule exists for. The underside condition separates "the rotor is nested in
+the candidate" from "a wide part rests on a small rotor": a table top on a
+turntable contains that turntable's footprint too, and B-CARRY must still fire on
+it. At exact flushness the advisory fires, which is the safe side and the pose
+`attach` produces. `CARRY_WIDE_TOP` and its ablation twin pin that boundary.
+
+*Why not "the candidate spans the rotor in z".* That variant was measured on the
+same table. It silences 5 false positives and costs a true positive —
+`radar_sentry`'s mast is taller than the turntable it stands in. "Who surrounds
+whom in the plane" separates a host from a rider; "who is taller" does not.
+
+**Measured, over 661 pairs.** Ground truth is each firing's ruling from its
+source. All three calls together, against the shipped rule with AF-12:
+
+| tier | fires | TP kept | FP kept | FP removed | TP lost | new firings |
+|---|---|---|---|---|---|---|
+| animation | 21 → 12 | 5 of 5 | 16 → 7 | 9 | 0 | 0 |
+| standard | 6 → 4 | 1 of 1 | 5 → 3 | 2 | 0 | 0 |
+
+The nine assets that change are `archive_drawers` (two shelves with a 6 mm
+clearance), `bare_seat_probe` (its cabinet, twice), `boom_crane` (the outer
+telescope section), `hanging_chain` (the ceiling beam), `parked_tool_arm` (the
+cradle pads), `stamp_press` (the connecting rod) and `tilted_mount` (the plinth).
+No other `B-*` output moves anywhere in the corpus.
+
+**What this costs.** The seven false positives that remain are all the same
+shape as C and out of its reach: the candidate is the host, but it does NOT
+contain the rotor's footprint. `drawer_cabinet`'s drawer front stands proud of
+its carcass, `gondola_line`'s gondola hangs below its cable, `hanging_chain`'s
+chain swings clear of its eye. A bbox containment test cannot see those.
+`TECH_DEBT.md` ("B-CARRY still reads seven hosts as riders") holds the residual
+and the shape of the next step.

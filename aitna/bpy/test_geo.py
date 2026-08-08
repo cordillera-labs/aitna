@@ -35,29 +35,102 @@ def codes_for(src, mode, anim_target=None):
     return {a["code"] for a in advs}
 
 
-def check_carry_pre_af12(name, src, mode="standard"):
-    """Assert the PRE-AF-12 predicate raised B-CARRY on `src`.
+def check_carry_ablation(name, src, mode, patch, want_fire, tests_nothing):
+    """Assert what B-CARRY did BEFORE one named fix, with that fix ablated.
 
-    The two AF-12 fixtures (CARRY_BEARING, CARRY_MOUNTED) claim the fix silences
-    a false positive. A fixture the old code already passed proves nothing, so
-    this pins the other half of the claim: it neutralizes both AF-12 exemptions
-    (the bearing test in realize, the explicit-mount map in render) and requires
-    B-CARRY to fire. Both patches are restored in the `finally`."""
-    ax, hosts = Rz._axisymmetric, Rnd._explicit_hosts
-    Rz._axisymmetric = lambda *a, **k: False
-    Rnd._explicit_hosts = lambda sd: {}
+    A fixture that already held before a fix proves nothing about the fix. Each
+    B-CARRY fix therefore pins its claim twice: once as the shipped verdict, and
+    once here — `patch` restores the pre-fix behaviour, and `want_fire` states
+    the verdict the OLD code gave. `patch` maps (module, attribute) to the
+    pre-fix value; every attribute is restored in the `finally`.
+    `tests_nothing` is the message the failure prints, because a failure here
+    means the fixture does not exercise the fix."""
+    old = {k: getattr(k[0], k[1]) for k in patch}
+    for (mod, attr), value in patch.items():
+        setattr(mod, attr, value)
     try:
         codes = codes_for(src, mode)
     except Exception as exc:
         FAIL.append(f"{name}: raised {type(exc).__name__}: {exc}")
         return
     finally:
-        Rz._axisymmetric, Rnd._explicit_hosts = ax, hosts
-    if "B-CARRY" not in codes:
-        FAIL.append(f"{name}: the old predicate was already silent — the fixture "
-                    f"tests nothing (got={sorted(codes)})")
+        for (mod, attr), value in old.items():
+            setattr(mod, attr, value)
+    if ("B-CARRY" in codes) is not want_fire:
+        FAIL.append(f"{name}: {tests_nothing} (got={sorted(codes)})")
     else:
         PASS.append(name)
+
+
+def check_carry_pre_af12(name, src, mode="standard"):
+    """Assert the PRE-AF-12 predicate raised B-CARRY on `src`.
+
+    The two AF-12 fixtures (CARRY_BEARING, CARRY_MOUNTED) claim the fix silences
+    a false positive. This pins the other half of the claim: it neutralizes both
+    AF-12 exemptions (the bearing test in realize, the explicit-mount map in
+    render) and requires B-CARRY to fire."""
+    check_carry_ablation(
+        name, src, mode,
+        {(Rz, "_axisymmetric"): (lambda *a, **k: False),
+         (Rnd, "_explicit_hosts"): (lambda sd: {})},
+        True, "the old predicate was already silent — the fixture tests nothing")
+
+
+def check_carry_pre_eps(name, src, mode="standard"):
+    """Assert the predicate with `eps` RESTORED raised B-CARRY on `src`.
+
+    `eps = max(0.02, (tmx.z − tmn.z) · 0.5)` scaled the contact tolerance by
+    half the ROTOR's height, so a tall rotor called a real gap "touching". The
+    exact `_carry_contact` replaces it. This pins that the fixture really is a
+    pair `eps` swallowed."""
+    def eps_contact(cand, rotor):
+        (cmn, cmx), (tmn, tmx) = cand, rotor
+        eps = max(0.02, (tmx.z - tmn.z) * 0.5)
+        return cmx.z > tmx.z - eps and cmn.z <= tmx.z + eps
+
+    check_carry_ablation(
+        name, src, mode, {(Rz, "_carry_contact"): eps_contact}, True,
+        "the eps predicate was already silent — the fixture tests nothing")
+
+
+def check_carry_pre_zero_dof(name, src, mode="standard"):
+    """Assert the predicate that reads the REST pose stayed silent on `src`.
+
+    `carry_advisories` reads the rotor at zero DOF, because a rest DOF can open
+    the gap the advisory measures. This restores the rest-pose reading and
+    requires B-CARRY to be silent, which is the true positive the fix wins
+    back."""
+    check_carry_ablation(
+        name, src, mode, {(Rz, "_zero_dof_bbox"): Rz._world_bbox}, False,
+        "the rest-pose predicate already fired — the fixture tests nothing")
+
+
+def check_carry_pre_wrap_top(name, src, mode="standard"):
+    """Assert a guard WITHOUT its below-the-top condition silenced `src`.
+
+    `_wraps_footprint` silences a pair only when the rotor is NESTED in the
+    candidate. A wide part resting on a small rotor's top face contains that
+    rotor's footprint too, and it is the pair B-CARRY exists for. This drops
+    the below-the-top condition and requires the guard to swallow the pair."""
+    def contain_only(cand, rotor):
+        (cmn, cmx), (tmn, tmx) = cand, rotor
+        return (all(cmn[i] <= tmn[i] and cmx[i] >= tmx[i] for i in (0, 1))
+                and any(cmn[i] < tmn[i] or cmx[i] > tmx[i] for i in (0, 1)))
+
+    check_carry_ablation(
+        name, src, mode, {(Rz, "_wraps_footprint"): contain_only}, False,
+        "the containment-only guard already fired — the fixture tests nothing")
+
+
+def check_carry_pre_wrap(name, src, mode="standard"):
+    """Assert the predicate without the orientation guard raised B-CARRY.
+
+    `_wraps_footprint` silences a pair whose candidate surrounds the rotor in
+    the plane — the candidate is the host. This removes the guard and requires
+    B-CARRY to fire, which is the false positive the fix removes."""
+    check_carry_ablation(
+        name, src, mode, {(Rz, "_wraps_footprint"): (lambda cand, rotor: False)},
+        True, "the unguarded predicate was already silent — the fixture tests nothing")
 
 
 def _world_verts(objs):
@@ -203,6 +276,61 @@ t = shape {
   attach flag to:(planar(normal: (0, 0, 1)) on plinth @ (0.05, 0.5))
   anchor ax = axis(segment((0, 0, -0.1), (0, 0, 0.1)))
   joint spin = hinge base to:ax -> angle: angle in 0..tau rest: 0
+  animate spin loop
+}
+"""
+
+# --- carry: a real GAP over a TALL rotor is silent. The lamp floats 0.3 above
+# the mast's top. The deleted `eps = max(0.02, (tmx.z − tmn.z) · 0.5)` was 1.0
+# here — half the mast's height — so the old predicate called that gap
+# "touching" and fired. `_carry_contact` compares the two faces exactly.
+CARRY_TALL_GAP = """
+t = shape {
+  part mast = box((-0.2, -0.2, 0), (0.2, 0.2, 2))
+  part lamp = box((-0.1, -0.1, 2.3), (0.1, 0.1, 2.5))
+  anchor ax = axis(segment((0, 0, 0), (0, 0, 2)))
+  joint slew = hinge mast to:ax -> angle: angle in 0..tau rest: 0
+  animate slew loop
+}
+"""
+# --- carry: a rest DOF must not hide a broken chain. The palm is authored FLUSH
+# on the forearm's top, and never chains onto `elbow_joint`. The elbow's
+# `rest: 0.4` swings the forearm out from under the palm, so the rest pose shows
+# a gap and the authored pose shows contact. `_zero_dof_bbox` reads the authored
+# pose, so B-CARRY fires. This is `loader_arm`'s defect, in miniature.
+CARRY_REST_GAP = """
+t = shape {
+  part forearm = box((-0.05, -0.05, 0.95), (0.05, 0.05, 1.5))
+  part palm = box((-0.08, -0.04, 1.5), (0.08, 0.04, 1.58))
+  anchor elbow = axis(segment((-0.1, 0, 0.95), (0.1, 0, 0.95)))
+  joint elbow_joint = hinge forearm to:elbow -> bend: angle in 0..1 rest: 0.4
+  animate elbow_joint loop
+}
+"""
+# --- carry: the HOST is not the rider. The cabinet surrounds the vane in the
+# plane and the vane turns inside it, so the pair reads the wrong way round:
+# the remedy `attach cabinet to:(… on vane …)` would hang the cabinet off the
+# part it holds. `_wraps_footprint` silences it.
+CARRY_WRAP = """
+t = shape {
+  part cabinet = box((-0.3, -0.3, 0), (0.3, 0.3, 0.4))
+  part vane = box((-0.2, -0.2, 0.05), (0.2, 0.2, 0.15))
+  anchor ax = axis(segment((0, 0, 0.05), (0, 0, 0.15)))
+  joint lean = hinge vane to:ax -> angle: angle in 0..tau rest: 0
+  animate lean loop
+}
+"""
+
+# --- carry: a WIDE part on a SMALL rotor still fires. The table top contains
+# the turntable's footprint, but it rests ON the turntable's top face — the
+# rotor is not nested inside it. The orientation guard must not read an overhang
+# as a host.
+CARRY_WIDE_TOP = """
+t = shape {
+  part turntable = cyl(0.15, 0.1)
+  part table_top = box((-0.5, -0.5, 0.05), (0.5, 0.5, 0.09))
+  anchor ax = axis(segment((0, 0, -0.05), (0, 0, 0.05)))
+  joint spin = hinge turntable to:ax -> angle: angle in 0..tau rest: 0
   animate spin loop
 }
 """
@@ -5133,6 +5261,22 @@ def main():
           "standard", absent=["B-CARRY"])
     check_carry_pre_af12("carry fired on the mounted part before AF-12",
                          CARRY_MOUNTED, "standard")
+    check("carry ignores a real gap over a tall rotor", CARRY_TALL_GAP,
+          "standard", absent=["B-CARRY"])
+    check_carry_pre_eps("carry fired on the tall rotor's gap under eps",
+                        CARRY_TALL_GAP, "standard")
+    check("carry fires on a seat a rest DOF opens", CARRY_REST_GAP,
+          "standard", present=["B-CARRY"])
+    check_carry_pre_zero_dof("carry missed the rest-opened seat at the rest pose",
+                             CARRY_REST_GAP, "standard")
+    check("carry ignores a host that surrounds its rotor", CARRY_WRAP,
+          "standard", absent=["B-CARRY"])
+    check_carry_pre_wrap("carry fired on the surrounding host before the guard",
+                         CARRY_WRAP, "standard")
+    check("carry fires on a wide part resting on a small rotor", CARRY_WIDE_TOP,
+          "standard", present=["B-CARRY"])
+    check_carry_pre_wrap_top("a containment-only guard swallowed the wide part",
+                             CARRY_WIDE_TOP, "standard")
     check("hidden fires for an enclosed part (intensive)", HIDDEN, "intensive",
           present=["B-HIDDEN"])
     check("hidden not flagged in standard tier", HIDDEN, "standard",
