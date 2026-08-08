@@ -708,9 +708,14 @@ These are the decisions this plan cannot make for itself.
   "The IDE computes in Rust and paints in JavaScript". Parts 9 to 13 are
   unblocked; they port `outline`, `probe`, the 18 `rewrite_*` routes, `edit`
   and `synthesize` into `aitna-core`, and `ast.rs` must carry spans for them.
-- **Q2 — Does the online showcase ship before direct modelling returns?** If
-  yes, the gizmos and the face-paint panel must hide themselves and the plan
-  ships at Part 8. If no, the online launch waits for Part 11 at least.
+- **Q2 — Does the online showcase ship before direct modelling returns?
+  RATIFIED: NO (Alex, 2026-08-08). The online launch WAITS for the full
+  port.** Parts 9 to 13 land first, so the public page shows the whole tool,
+  not a reduced one. Two consequences. Part 8 does NOT need to hide the
+  gizmos, the tool rail or the face-paint panel — that work leaves the plan.
+  And the LAN milestone at Part 5 is for OUR testing, not a soft launch, so
+  it is graded on whether the interactive path leaves the server, not on
+  whether it looks finished.
 - **Q3 — `localStorage`, as §2 recommends?** And is the File System Access API
   an opt-in "open folder" upgrade, or is it not worth building while it is
   Chromium-only?
