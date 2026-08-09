@@ -1,0 +1,124 @@
+# gear_spinner_beacon: a gear-driven hazard beacon.
+#
+# An exposed drive gear turns on the deck beside the column. A 3:2 train inside
+# the column carries it to the lamp optic on top, so the gear takes 2.4 s per
+# turn and the optic 1.6 s. The two therefore precess: the optic's shutter faces
+# the opposite way on alternate gear turns, and the whole idle seams after 4.8 s
+# (the lcm of 2.4 / 1.6 / 1.2 — twice the longest period, so a GIF or an exported
+# clip still gets many frames per cycle).
+#
+# EVERY channel here moves something a SAMPLED frame can see. That is the rule
+# this asset teaches: an animated channel on a rotationally symmetric body shows
+# nothing, so give each turning body one feature that breaks its symmetry.
+#   gear_spin  — a painted index lug and a painted timing groove break the gear's
+#                16-fold symmetry.
+#   optic_spin — the shutter is ONE annular sector, so it hides a third of the
+#                lens and sweeps the lit side around.
+#   beam       — a material channel: the lens and every second gallery lamp
+#                pulse, with no moving part at all.
+let case_steel: Material = material(base_color: (0.15, 0.16, 0.19), metallic: 0.2, roughness: 0.55)
+
+let gear_steel: Material = material(base_color: (0.52, 0.55, 0.6), metallic: 0.85, roughness: 0.38)
+
+let mirror_steel: Material = material(base_color: (0.86, 0.88, 0.9), metallic: 1, roughness: 0.12)
+
+let hazard_paint: Material = material(base_color: (0.95, 0.62, 0.06), metallic: 0, roughness: 0.6)
+
+gear_spinner_beacon = shape {
+  # Build knobs
+  param tooth_count: count in <12, 16, 20> = 16
+  param column_height: distance in 0.9..1.7 = 1.35
+  # The one appearance knob: how hard the lamp is driven (0 = ember, 1 = alarm)
+  param beam: ratio in 0..1 = 0.3
+  # ── Proportions ───────────────────────────────────────────────────────────
+  let deck_thickness: distance = 0.1
+  let column_radius: distance = 0.11
+  let gear_radius: distance = 0.3
+  let gear_offset: distance = 0.5  # the drive gear stands beside the column
+  let gear_thickness: distance = 0.07
+  let gear_lift: distance = 0.012  # running clearance over the deck
+  let bore_radius: distance = 0.07
+  let tooth_width: distance = 0.05
+  let tooth_depth: distance = 0.055
+  let tooth_bite: distance = 0.012  # how far each added feature sinks into its host
+  let gallery_radius: distance = 0.34
+  let lens_radius: distance = 0.17
+  let lens_height: distance = 0.26
+  let shutter_inner: distance = lens_radius + 0.025  # running clearance on the lens
+  let shutter_outer: distance = shutter_inner + 0.135
+  let lamp_foot_z: distance = column_height - 0.01  # the lamp sinks into the column top
+  let optic_foot_z: distance = column_height - 0.02
+  let shutter_foot_z: distance = column_height - 0.005
+  # ── Fixed deck and column ─────────────────────────────────────────────────
+  # The gear's stub axle is cast INTO the deck, so the deck reads as the machine
+  # bed and the gear needs no separate floating post.
+  let deck_slab: Solid = cube((1.75, 0.95, deck_thickness)) |> move((0.2, 0, -deck_thickness * 0.5)) |> bevel(0.015)
+  let gear_axle: Solid = disc(bore_radius - 0.012) |> extrude(deck_thickness + gear_lift + gear_thickness - 0.008) |> move((gear_offset, 0, -deck_thickness))
+  part base_deck = deck_slab ∪ gear_axle
+  # The column sinks 0.03 into the deck: two parts that share a face plane
+  # z-fight, so every static contact in this asset overlaps instead.
+  let column_post: Solid = disc(column_radius) |> extrude(column_height + 0.03) |> move((0, 0, -0.03))
+  let gallery_deck: Solid = disc(gallery_radius) |> extrude(0.05) |> move((0, 0, column_height - 0.19))
+  part column = column_post ∪ gallery_deck
+  # Gallery lamps: a static ring on the gallery deck. They read as animated
+  # because their material cycle alternates a beam-driven lit entry with a dim
+  # one — `finish <array> with:[a, b]` cycles per copy.
+  let gallery_nub: Solid = disc(0.035) |> extrude(0.06)
+  part gallery_lamps = place(ring(count: 8, radius: 0.26, at: (0, 0, column_height - 0.15))) of { gallery_nub }
+  # ── Drive gear (channel 1) ────────────────────────────────────────────────
+  # The gear is cut as a flat PROFILE and raised ONCE — the planar-CSG idiom.
+  # Building it the other way (extrude the blank, then union 16 extruded teeth)
+  # denotes the same solid but leaves the Blender reference non-watertight,
+  # because a 16-leaf `weld` of separate solids is a concatenation its boolean
+  # solver does not regularize. One flat region, one `extrude`, no such seam.
+  let gear_blank: Surface = annulus(bore_radius, gear_radius)
+  # One tooth. It OVERLAPS the rim by `tooth_bite`, because a flat edge that
+  # meets a round rim on one tangent POINT is a degenerate union. `ring(radius: 0)`
+  # then stamps the tooth at the origin rotated k*tau/tooth_count, which carries
+  # each copy to its own place on the rim.
+  let single_tooth: Surface = quad(tooth_width, tooth_depth) |> move((0, gear_radius + tooth_depth * 0.5 - tooth_bite, 0))
+  let tooth_ring: Group = place(ring(count: tooth_count, radius: 0)) of { single_tooth }
+  # THE SYMMETRY BREAKERS, a quarter turn apart. Without them the gear is C16 and
+  # its spin is invisible in a sampled frame: a raised radial lug on +Y, and a
+  # shallow witness groove cut into the top face on +X. Both are named `let`
+  # operands, so `faces from` paints exactly them.
+  let index_lug: Solid = cube((0.05, 0.16, 0.035)) |> move((0, gear_radius * 0.6, gear_thickness + 0.0175 - tooth_bite))
+  let timing_groove: Solid = cube((0.24, 0.035, 0.03)) |> move((gear_radius * 0.6, 0, gear_thickness))
+  let gear_profile: Surface = gear_blank ∪ weld(tooth_ring)   # the toothed flat region
+  part drive_gear = (((gear_profile |> extrude(gear_thickness)) ∪ index_lug) ∖ timing_groove) |> move((gear_offset, 0, gear_lift))
+  # ── The lamp, and the optic that turns around it (channel 2) ──────────────
+  # The lamp itself is FIXED and rotationally symmetric, so it is not on a
+  # channel. The optic that shrouds it is the moving body, and it turns as one
+  # piece: base ring, shutter vane, rain cowl.
+  part lamp = disc(lens_radius) |> extrude(lens_height) |> move((0, 0, lamp_foot_z))
+  let carrier_ring: Solid = annulus(lens_radius + 0.02, shutter_outer) |> extrude(0.045) |> move((0, 0, optic_foot_z))
+  # A single annular SECTOR: it shrouds a third of the lamp, and it reaches
+  # further out than the cowl above it, so the turn reads in SILHOUETTE from
+  # every direction — not only where the lit side happens to face the camera.
+  let shutter_profile: Surface = sector(shutter_outer, 0, tau * 0.34) ∖ disc(shutter_inner)
+  let shutter_band: Solid = shutter_profile |> extrude(lens_height + 0.05) |> move((0, 0, shutter_foot_z))
+  let optic_cowl: Solid = cone(r_base: 0.24, height: 0.19) |> move((0, 0, column_height + lens_height + 0.125))
+  part lamp_optic = carrier_ring ∪ shutter_band ∪ optic_cowl
+  # ── Materials ─────────────────────────────────────────────────────────────
+  let lens_lit: Material = material(base_color: (1, 0.3, 0.12), emission: (1, 0.26, 0.08), emission_strength: 2 + 12 * beam, roughness: 0.1, metallic: 0)
+  let warn_lit: Material = material(base_color: (1, 0.72, 0.15), emission: (1, 0.6, 0.1), emission_strength: 1 + 8 * beam, roughness: 0.2)
+  let warn_dim: Material = material(base_color: (0.3, 0.22, 0.1), metallic: 0.2, roughness: 0.7)
+  finish base_deck with:case_steel
+  finish column with:case_steel
+  finish drive_gear with:gear_steel
+  finish (faces from index_lug) with:hazard_paint
+  finish (faces from timing_groove) with:hazard_paint
+  finish lamp_optic with:mirror_steel
+  finish (faces from optic_cowl) with:case_steel
+  finish lamp with:lens_lit
+  finish gallery_lamps with:[warn_lit, warn_dim]
+  # ── Rig — one spin axis per turning body ──────────────────────────────────
+  anchor gear_axis = axis(segment((gear_offset, 0, -0.05), (gear_offset, 0, gear_lift + gear_thickness + 0.05)))
+  anchor optic_axis = axis(segment((0, 0, optic_foot_z - 0.1), (0, 0, optic_foot_z + lens_height + 0.3)))
+  joint gear_spin = spin drive_gear to:gear_axis
+  joint optic_spin = spin lamp_optic to:optic_axis
+  # ── Animation — three channels, every period declared ─────────────────────
+  animate gear_spin loop period: 2.4
+  animate optic_spin loop period: 1.6
+  animate beam pingpong period: 1.2 ease: sine.inOut
+}

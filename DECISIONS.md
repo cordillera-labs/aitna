@@ -2556,3 +2556,135 @@ Two supporting reasons, both from the survey:
 face-paint panel — stays on the server path until those modules are ported.
 The static build reaches its LAN milestone at Part 5 without them, so this
 ruling delays the online showcase's INTERACTIVE half, not the showcase.
+
+
+## The IDE runs TWO Web Workers over one wasm module: a compile worker and a build worker
+
+Ratified 2026-08-08, with the static-IDE port (plan Parts 1 to 5).
+
+A wasm module is single-threaded, and the IDE's two kinds of work have opposite
+shapes. The compile loop — `check_module`, `ir_wire`, `channel_tracks` — runs on
+every keystroke and must answer in milliseconds. A mesh build runs
+`realize_glb_with_overlays` and takes seconds on a sweep- or boolean-heavy
+asset. One worker serving both means every keystroke during a build waits for
+that build, and the editor stops feeling live exactly when the user is watching
+it hardest.
+
+So `ide/src/core-worker.js` is ONE file instantiated TWICE. The binary is
+fetched once (the HTTP cache serves the second worker) and instantiated twice;
+the compile worker never runs the mesher, so its memory stays small. The build
+worker keeps the 30 s budget and the terminate-and-respawn rule it always had;
+the compile worker takes a tighter 15 s, because a check that has not answered
+in that time is wedged, not slow.
+
+WHY NOT one worker with a priority queue: a queue cannot preempt a running wasm
+call. The only way to answer a check during a build is a second instance.
+
+## The design workspace is `localStorage` behind a five-function seam
+
+Ratified 2026-08-08 (plan §2, Q3). The IDE stores designs in
+`localStorage`, reached only through `ide/src/workspace.js` — `list`, `read`,
+`write`, `remove`, `lastFile`, plus `freeName`, `usage` and `onExternalChange`.
+
+The data is small text: 0.7 to 17 kB per design, 640 kB for the whole 275-file
+eval corpus, against a ~5 MB origin quota. The derived binary is NOT stored —
+the GLB is a pure function of the source, the params and the profile, and the
+wasm realizer rebuilds it — which removes the one argument that would force
+IndexedDB. `localStorage` is also SYNCHRONOUS, which matches the IDE's existing
+synchronous `bufferSources` map.
+
+Every seam function is `async` even so. That is the whole point of the seam: the
+day the IDE caches build output, ships user textures, or keeps whole-buffer undo,
+IndexedDB becomes right and ONE file changes.
+
+Two consequences are accepted, not designed around. Clearing site data deletes
+every design, because there is no server copy by direction — the UI says so
+beside the file list and export is the durable copy. Two tabs on one design
+race, because `localStorage` has no transactions — the IDE warns on the
+`storage` event rather than silently reloading over the user's edits.
+
+Naming is flat (`NAME.aitna`, one level), matching the service's own name space,
+and a collision SUFFIXES (`gem-2.aitna`) rather than overwrites. Overwriting a
+design is the one unrecoverable action in a store with no backup.
+
+## A bundled example is READ-ONLY and forks on its first edit
+
+Ratified 2026-08-08 (plan §2). The showcase examples are inlined at build time
+and open read-only. The first edit copies the buffer into the workspace under a
+free name and switches to it. The pristine example is therefore always
+available, and a visitor cannot destroy the showcase for the next visitor.
+
+The set lives in ONE place — the `EXAMPLES` table in
+`ide/tools/sync-examples.mjs` — which copies the sources into `ide/src/examples/`
+and generates the caption manifest beside them, the way `gen_conformance.py`
+keeps the Rust corpus. `import.meta.glob` then inlines whatever is in the
+directory, so a missing file is a BUILD failure rather than a runtime 404. The
+eight-asset set itself is PROVISIONAL: plan Q4 is unruled.
+
+## The `/api/check` envelope keeps `shapes` and `rigs`, and the Rust rig manifest carries all four handle fields (plan Q8)
+
+Ratified 2026-08-08. The wasm `check`/`check_module` envelope omitted `shapes`
+and `rigs`, so it was not the envelope `/api/check` returns. The question was
+whether to add them or to drop them from the Python side.
+
+They are added, on the RUST side. Two reasons. The envelope is a published
+contract that a porter reads as one thing; an envelope that differs by
+deployment is a trap, and the cost of carrying two more fields is one pass over
+the top-level statements. And `rigs` is the geometry-free precursor to the §4.10
+backend manifest — dropping it from the reference would remove the only place
+that record is currently produced.
+
+`sem::RigHandle` therefore grew from the one `coupled` bit to the reference's
+four fields (`name`, `kind`, `coupled`, `cyclic`), `RigIface` grew `instances`,
+and `_handle_cyclic` is ported. `sem::check_full` publishes all three fields from
+a SINGLE check pass — running the checker twice would double the cost of every
+keystroke. `rust/aitna-core/tests/ide_envelope_equiv.rs` grades `shapes` and
+`rigs` against `checker.py` byte for byte.
+
+## The `/api/tracks` reshape happens in RUST, not JavaScript (plan Q7)
+
+Ratified 2026-08-08. `anim::bake` samples the animation PHASE; the IDE's
+`{rig_key, samples, channels{domain, values, joints}}` envelope samples the
+DRIVER's own domain, because the IDE scrubs a driver slider. The two are not the
+same axis, so this is a reshape, not a projection.
+
+It lives in `anim::channel_tracks`, beside the bake it shares its re-entrant
+compile with. WHY not JavaScript: a JS reshape has nothing to be graded against,
+and the repo's whole test discipline is Python↔Rust differential. In Rust it is
+graded — `ide_envelope_equiv.rs` reproduces `service.py::channel_tracks` exactly,
+including the `rig_key` cache digest.
+
+This is the same rule the span-driven endpoints follow (see "The IDE computes in
+Rust and paints in JavaScript"): JavaScript is for the user interface and for
+what must touch the DOM.
+
+## Every server call in the IDE is FEATURE-DETECTED, and an unavailable affordance disables itself visibly
+
+Ratified 2026-08-08 (plan §7, "interim state"). The IDE probes `GET /api/files`
+once at start-up and sets `serviceUp`. Nothing on the compile loop consults it —
+that runs in wasm either way. Everything else does.
+
+With no service the direct-modelling gizmos, face paint and the structure-tree
+toggle are DISABLED with a title that says why, the hover probe stops asking,
+and the docs panel states where the documents went. None of them throws, and
+none of them silently does nothing.
+
+The rule matters more than the current list: it is what lets the online showcase
+ship before the span-driven ports (Parts 9 to 13) exist. A gizmo that moves and
+then snaps back is worse than no gizmo.
+
+## The core carries its own SHA-256 rather than a crate
+
+Ratified 2026-08-08. `service.py::_geo_hash` and `service.py::channel_tracks`
+both key on `sha256(json.dumps(payload, sort_keys=True))`, and the browser must
+reproduce both digests exactly or the mesh cache misses forever. Two callers,
+one algorithm fixed by a public standard, about one page of code
+(`aitna-core/src/hash.rs`), gated by the FIPS 180-4 vectors.
+
+A crate would add bundle weight to a wasm module already at 84 % of its brotli
+budget and a license row, for behavior we would still have to write a gate for.
+
+The companion is `pyjson::dumps_compact` — CPython's DEFAULT `json.dumps`
+presentation (`", "`, `": "`, `ensure_ascii=True`), which is NOT the pretty one
+`dumps_pretty` produces for the IR wire. The separators differ in every
+position, so one function cannot serve both.

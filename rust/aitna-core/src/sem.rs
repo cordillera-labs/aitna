@@ -306,6 +306,53 @@ pub fn check_in_with_styles(
     s.diags
 }
 
+/// Everything `aitna/service.py`'s `/api/check` publishes about one buffer:
+/// the semantic diagnostics, the top-level shape names, and the rig manifest.
+///
+/// [`check`] and its siblings return the diagnostics alone, because that is all
+/// the CLI and the differential gates read. The IDE envelope carries three
+/// fields, so the wasm front end needs one call that produces all three from a
+/// SINGLE check pass — running the checker twice would double the cost of every
+/// keystroke.
+pub struct CheckOut {
+    pub diags: Vec<SemDiag>,
+    /// Top-level shape names in declaration order (`RunResult.shapes`).
+    pub shapes: Vec<String>,
+    /// `{shape → Rigged interface}` for every RIGGED top-level shape
+    /// (`RunResult.rigs`). Sorted by name: the reference's dict is in
+    /// declaration order, and no consumer reads the order.
+    pub rigs: BTreeMap<String, RigIface>,
+}
+
+/// Check a buffer and return the full `/api/check` surface ([`CheckOut`]).
+///
+/// `base_dir` is `Some` for the import-resolving path ([`check_in_with`]) and
+/// `None` for the bare static path ([`check`]). `styles` is the STYLE selector
+/// ([`expand_styles`]); `&[]` leaves the `S-*` tier suppressed.
+pub fn check_full(
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: modules::Resolver,
+    styles: &[&str],
+) -> CheckOut {
+    let ctx = Rc::new(RefCell::new(ModuleCtx {
+        resolver,
+        ..ModuleCtx::default()
+    }));
+    let mut s = match base_dir {
+        Some(d) => Sem::with_modules(Some(d.to_path_buf()), ctx),
+        None => Sem::new(),
+    };
+    s.want_manifest = true;
+    s.styles_on = expand_styles(styles);
+    s.run(program);
+    CheckOut {
+        diags: s.diags,
+        shapes: s.shapes,
+        rigs: s.rigs.into_iter().collect(),
+    }
+}
+
 /// The importer-facing SURFACE a module presents once checked as an import entry
 /// — the two things that actually cross the import boundary and that an importer
 /// types its qualified accesses / validates its imported instance driver-keys
@@ -384,26 +431,44 @@ type Export = HashMap<String, Type>;
 type ModSig = HashMap<String, HashSet<String>>;
 
 /// One intrinsic DOF handle of a rigged shape's `Rigged` interface
-/// (`checker._rig_interface`, checker.py 905): the port carries only the
-/// `coupled` bit — the single field `check_instances`' I-INERT branch reads off
-/// an imported handle (`h.get("coupled")`, checker.py 1122). The reference's
-/// `name`/`kind`/`cyclic` fields are not read by the ported diagnostic and there
-/// is no manifest-serialization parity gate, so they are omitted (see the module
-/// note on rig-manifest fidelity).
-#[derive(Clone, Debug)]
-struct RigHandle {
+/// (`checker._rig_interface`, checker.py 905). The four fields are the
+/// reference's four, in the reference's order, so the serialized manifest the
+/// IDE reads off [`CheckOut::rigs`] carries the same record `/api/check` sends.
+/// `check_instances`' I-INERT branch reads only `coupled` (`h.get("coupled")`,
+/// checker.py 1122); the other three exist for the manifest.
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct RigHandle {
+    /// The DOF name — the `-> dof` name, else the joint's own name.
+    pub name: String,
+    /// The joint kind word (`hinge`, `slide`, `travel`, …).
+    pub kind: String,
     /// The DOF is DRIVEN by an expression (`-> dof = expr`) rather than an
     /// independent free axis (`-> dof: kind …`) — `dof_expr is not None`.
-    coupled: bool,
+    pub coupled: bool,
+    /// A hinge whose angle DOF spans a full turn — a free axle, not a limited
+    /// sweep (`checker._handle_cyclic`).
+    pub cyclic: bool,
 }
 
 /// The `Rigged` interface a shape presents (`checker._rig_interface`): its
 /// presence in the manifest map means the shape is rigged (owns a surviving
-/// joint, or transitively instances/mounts a rigged sub-shape), and `handles`
-/// are its surviving intrinsic DOFs. Only what `check_instances` consumes.
-#[derive(Clone, Debug, Default)]
-struct RigIface {
-    handles: Vec<RigHandle>,
+/// joint, or transitively instances/mounts a rigged sub-shape), `handles` are
+/// its surviving intrinsic DOFs, and `instances` names the rigged sub-shapes it
+/// stamps (`alias.name` for an imported one).
+///
+/// `rigged` is a constant `true`: the reference returns `None` for an unrigged
+/// shape, so a record only ever exists for a rigged one. It is serialized
+/// because `/api/check` sends it and a consumer reads the flag.
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub struct RigIface {
+    #[serde(serialize_with = "ser_true")]
+    pub rigged: (),
+    pub handles: Vec<RigHandle>,
+    pub instances: Vec<String>,
+}
+
+fn ser_true<S: serde::Serializer>(_: &(), s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_bool(true)
 }
 
 /// A module's `{shape-name → rig interface}` manifest (`RunResult.rigs` /
@@ -518,6 +583,13 @@ struct Sem {
     /// carry it (`_resolve_import`). Built only when this checker is an imported
     /// sub-module (it is the export surface, never consumed locally).
     rigs: ModRigs,
+    /// Build the OWN rig manifest even when this checker is not an imported
+    /// sub-module. [`check_full`] sets it: the `/api/check` envelope carries
+    /// `rigs`, and a bare buffer is never an import, so the manifest would
+    /// otherwise be empty on the one path that publishes it.
+    want_manifest: bool,
+    /// The top-level shape names, in declaration order (`RunResult.shapes`).
+    shapes: Vec<String>,
     /// The enabled STYLE rules (`checker.py` `styles_on`, set from the `styles`
     /// option). Style diagnostics (`S-*`) are OPT-IN per rule: `err` suppresses
     /// an `S-<rule>` unless its lowercased `rule` (or `"all"`) is in this set.
@@ -559,6 +631,8 @@ impl Sem {
             module_defs: HashMap::new(),
             module_rigs: HashMap::new(),
             rigs: HashMap::new(),
+            want_manifest: false,
+            shapes: Vec::new(),
             styles_on: HashSet::new(),
             cur_span: Span::default(),
             diags: Vec::new(),
@@ -711,9 +785,10 @@ impl Sem {
         // sub-module, so an importer's `module_rigs` can carry it. Runs after
         // pass 1 so imported rigs (for transitive rigged-detection) and every
         // local shape body are available. Gated like `export_types`.
-        if self.mod_ctx.is_some() {
+        if self.mod_ctx.is_some() || self.want_manifest {
             for st in stmts {
                 if let StmtKind::Shape { name, body } = &st.kind {
+                    self.shapes.push(name.clone());
                     if let Some(iface) = self.rig_interface(name, body) {
                         self.rigs.insert(name.clone(), iface);
                     }
@@ -2726,17 +2801,74 @@ impl Sem {
         let handles = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Joint { name: jn, dof, .. }
+                StmtKind::Joint { name: jn, kind: jkind, dof, .. }
                     if rel.surviving_joint_names.contains(jn) =>
                 {
+                    let dof_name = match dof {
+                        Some(Dof::Coupled { name, .. }) | Some(Dof::Param { name, .. }) => {
+                            Some(name.clone())
+                        }
+                        None => None,
+                    };
                     Some(RigHandle {
+                        name: dof_name.unwrap_or_else(|| jn.clone()),
+                        kind: jkind.clone(),
                         coupled: matches!(dof, Some(Dof::Coupled { .. })),
+                        cyclic: self.handle_cyclic(body, jkind, dof),
                     })
                 }
                 _ => None,
             })
             .collect();
-        Some(RigIface { handles })
+        // The rigged sub-shapes this shape stamps, in statement order, qualified
+        // for an import (`checker._rig_interface`, checker.py 913-919).
+        let mut instances: Vec<String> = Vec::new();
+        for s in body {
+            if let StmtKind::Named { tag: NamedTag::Part, value, .. } = &s.kind {
+                for r in self.part_subshape_refs(value) {
+                    if self.ref_rigged(&r, &mut HashSet::new()) {
+                        instances.push(match &r.0 {
+                            Some(alias) => format!("{alias}.{}", r.1),
+                            None => r.1.clone(),
+                        });
+                    }
+                }
+            }
+        }
+        Some(RigIface { rigged: (), handles, instances })
+    }
+
+    /// `_handle_cyclic` (checker.py 920) — is this DOF a free axle rather than a
+    /// bounded sweep? A hinge whose ANGLE domain spans exactly one turn. The
+    /// domain is the joint's own for an independent DOF, or the driver param's
+    /// when the DOF is coupled to a BARE param name.
+    fn handle_cyclic(&self, body: &[Stmt], jkind: &str, dof: &Option<Dof>) -> bool {
+        if jkind != "hinge" {
+            return false;
+        }
+        let (kind, domain) = match dof {
+            Some(Dof::Param { kind, domain, .. }) => (kind.clone(), domain.clone()),
+            Some(Dof::Coupled { expr, .. }) => {
+                let ExprKind::Name(driver) = &expr.kind else { return false };
+                let found = body.iter().find_map(|m| match &m.kind {
+                    StmtKind::Param { name, kind, domain, .. } if name == driver => {
+                        Some((kind.clone(), domain.clone()))
+                    }
+                    _ => None,
+                });
+                match found {
+                    Some(p) => p,
+                    None => return false,
+                }
+            }
+            None => (None, None),
+        };
+        if kind.as_deref() != Some("angle") {
+            return false;
+        }
+        let Some(Domain::Range(e)) = domain else { return false };
+        let Some((Some(lo), Some(hi))) = self.range_bounds(&e, 0) else { return false };
+        ((hi - lo) - 2.0 * std::f64::consts::PI).abs() < 1e-6
     }
 
     /// `_shape_rigged` (checker.py 944) — is this shape `Rigged`? It owns a

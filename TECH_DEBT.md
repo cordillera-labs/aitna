@@ -1714,3 +1714,108 @@ volume about its own axis lies inside the candidate's convex hull, or the
 candidate's mesh encloses the rotor's centroid (`realize.py::_inside` already
 casts that ray). Both read the meshes the review pass has already built. Grade
 any replacement on the same 661-pair table: it must keep all 5 true positives.
+
+
+## `aitna-wasm` strips the virtual root off `source_ref.path` because the core cannot relativize
+
+The Python `ir.compile_ir` takes a `source_root` and relativizes every
+provenance path against it. `compile::compile_static_in_with_resolver` has no
+such parameter, so a node from an IMPORTED sibling carries the resolver's
+absolute path — in the browser, `/ws/lib/arm.aitna`, because the virtual
+workspace root is an absolute path.
+
+The IDE matches `source_ref.path` against the path of the buffer it has open, so
+a `/ws/` prefix breaks every cross-file selection, silently.
+`aitna-wasm::relativize_paths` walks the `/api/ir` envelope and strips the
+prefix. It works and it is tested (`ide/test/wasm-smoke.mjs`, the imported
+`source_ref.path` case), but it is a patch at the boundary: the core still
+cannot express "relativize against this root", and a second consumer of the
+envelope would have to repeat the walk.
+
+EXIT: give `compile_static_in_with_resolver` the `source_root` the Python
+reference has, emit relative paths at the source, and delete `relativize_paths`.
+That touches a gated path (`ir_equiv` compares the wire byte for byte), so it
+wants its own slice rather than a ride-along.
+
+## `asset.source` cannot agree between the client and the server
+
+`service.py` writes the ABSOLUTE path under its `--root`; the browser has no
+filesystem and writes the workspace-relative path. The field is not read by
+`ide/src/main.js`, and `rust/aitna-core/tests/ide_envelope_equiv.rs` drops it on
+both sides before comparing — every other field of the asset is compared byte
+for byte.
+
+EXIT: the `source_root` work above makes both sides relative, and the field then
+agrees. Until then, no consumer may treat `asset.source` as a path it can open.
+
+## The IDE's check envelope agrees on CODES, not on `line`/`col`/`msg`
+
+`ide_envelope_equiv.rs` grades the client's `/api/check` envelope against the
+service's by per-code counts, severity, `valid`, `shapes` and `rigs` — the same
+contract `sem_parity`/`check_parity` already hold the two checkers to.
+
+Three corpus assets show the two sides placing the SAME advisory differently:
+`gripper` (`I-MIRROR` at line 17 vs 24), `chalice` (`I-DOUBLE-SIDED` at col 3 vs
+48), `iris_hatch` (`I-ANIM-OVER`, col 3 vs 28, and the message renders the domain
+as `0.0..1.0` vs `0..1`). These are PRE-EXISTING port gaps, not regressions from
+the static-IDE work — they were simply invisible while the IDE only ever showed
+the Python side.
+
+They matter more now: the gutter marker in the browser is the Rust position.
+EXIT: fix the three spans and the one message rendering in `sem.rs`, then tighten
+the gate from code counts to full diagnostic equality.
+
+## The whole workspace goes into the overlay map on every compile
+
+`getOverlays()` now sends every saved design, not just the dirty ones, because
+wasm has no filesystem and the map IS the file system for import resolution.
+The cost is one JSON serialization of the whole workspace per compile — nothing
+at today's sizes (640 kB is the entire committed corpus) and linear in a
+workspace that grows.
+
+EXIT: send only the transitive import closure of the buffer being compiled. That
+needs the import graph, which needs the parse the compile is about to do anyway,
+so it is a caching problem rather than a new capability.
+
+## `wasm-opt` is skipped on a host with binaryen below 116
+
+`build-wasm.sh` refuses `wasm-opt` below version 116: v108 drops the growable
+externref table wasm-bindgen 0.2.126 emits, and the module then dies at init
+(`WebAssembly.Table.grow(): failed to grow table`). The unoptimized binary is
+CORRECT and stays inside the brotli budget — 890,592 B against the soft
+1,048,576 B — so skipping is safe, not a silent downgrade.
+
+The measured numbers in this repo therefore describe an UNOPTIMIZED module. A
+build host with binaryen 116 or newer produces a smaller one, and the deploy
+build should run on such a host.
+
+EXIT: none needed in the code; it is a host requirement. Record the binaryen
+version beside any published size figure.
+
+
+## `ir_equiv` does not grade `aitna/assets/lib/`, and one asset there diverges
+
+Found by the IDE envelope sweep over the whole flat corpus (2026-08-08).
+`ir_equiv.py`'s `TARGET_GLOBS` are `aitna/eval/programs/**/*.aitna` and
+`aitna/gallery/**/*.aitna`. `aitna/assets/lib/` — the nine committed reusable
+mechanisms — is in NEITHER, so nothing compares its IR wire across the two
+implementations.
+
+`assets/lib/rail_carrier.aitna` diverges there. On a `joint-parent` edge record
+the reference writes `parent: "ride"` and the port writes `parent: null`:
+
+    py:   {"child":"arm_unit::sh","kind":"joint-parent","parent":"ride","part":"arm_unit::upper"}
+    rust: {"child":"arm_unit::sh","kind":"joint-parent","parent":null,"part":"arm_unit::upper"}
+
+It matters now in a way it did not before: the IDE reads the IR the BROWSER
+produces, so a consumer that walks `edges[].parent` sees the port's answer, not
+the reference's.
+`rust/aitna-core/tests/ide_envelope_equiv.rs` carries the file in
+`full_sweep_skips` with this reason, so a NEW divergence still fails while this
+one stays recorded.
+
+EXIT: two steps, and the first is the cheap one. Add
+`aitna/assets/lib/**/*.aitna` to `ir_equiv`'s `TARGET_GLOBS` and re-baseline
+deliberately, so the pool is graded at all. Then fix the joint-parent edge in
+whichever side is wrong — the reference's `"ride"` names a joint, so the port
+losing it is the likelier defect.

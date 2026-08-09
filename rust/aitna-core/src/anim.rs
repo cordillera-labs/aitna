@@ -917,6 +917,134 @@ pub fn bake(
     })
 }
 
+/// One coupled channel's DOF table: the driver domain, the driver values it was
+/// sampled at, and every driven joint's DOF at each of those values.
+#[derive(Debug, serde::Serialize)]
+pub struct ChannelTrack {
+    pub domain: [f64; 2],
+    pub values: Vec<f64>,
+    pub joints: BTreeMap<String, Vec<f64>>,
+}
+
+/// The `/api/tracks` envelope: per-channel DOF tables so a client that cannot
+/// evaluate Aitna expressions still poses COUPLED joints by interpolation.
+#[derive(Debug, serde::Serialize)]
+pub struct ChannelTracks {
+    /// The cache key `service.py::channel_tracks` computes — the rig plus the
+    /// channel set. A consumer compares it for equality and nothing else.
+    pub rig_key: String,
+    pub samples: usize,
+    pub channels: BTreeMap<String, ChannelTrack>,
+}
+
+/// Sample every COUPLED channel's driven joints across the channel's domain —
+/// the port of `aitna/service.py::channel_tracks`.
+///
+/// The sampling axis is the DRIVER's own domain, not the animation phase
+/// [`bake`] walks: the IDE scrubs a driver slider and needs the pose at that
+/// value. `samples` values span `[lo, hi]` inclusive, and each one re-enters
+/// [`crate::compile::compile_static_in_with_resolver`] with the driver bound,
+/// which is how a nested or imported coupled DOF resolves in its OWN scope.
+/// That is the same re-entrant compile `bake`'s coupled branch runs.
+///
+/// A DIRECT joint channel needs no table (the client drives the DOF straight),
+/// so only channels the IR names as drivers appear.
+#[allow(clippy::too_many_arguments)]
+pub fn channel_tracks(
+    shape: &str,
+    body: &[Stmt],
+    src: &str,
+    source: Option<&str>,
+    rel_path: &str,
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+    samples: usize,
+) -> Result<ChannelTracks, String> {
+    let empty = BTreeMap::new();
+    let ir = crate::compile::compile_static_in_with_resolver(
+        shape, body, src, source, &empty, program, base_dir, resolver,
+    )?;
+    let rig_names: BTreeSet<String> = ir.joints.iter().map(|j| j.id.clone()).collect();
+    let rest_map: HashMap<String, f64> =
+        ir.joints.iter().map(|j| (j.id.clone(), j.rest)).collect();
+
+    let imports = crate::compile::Imports::load(program, base_dir, resolver);
+    let mut env = Env::from_body(body);
+    env.add_file_lets(program);
+    for (alias, m) in imports.iter() {
+        env.add_module(alias, &m.nodes);
+    }
+    let stamps = assembly_animations(body, program, &imports, &ir);
+    let channels = resolve_channels(body, &mut env, &rig_names, &ir.drivers, stamps);
+
+    let rig_key = tracks_rig_key(rel_path, &ir, samples);
+
+    let mut out: BTreeMap<String, ChannelTrack> = BTreeMap::new();
+    for c in &channels {
+        // Only a channel the IR names as a DRIVER gets a table — `service.py`'s
+        // `if ch.name not in asset.drivers: continue`.
+        let Some(targets) = ir.drivers.get(&c.name) else { continue };
+        let (lo, hi) = c.meta.domain.unwrap_or(if c.meta.kind.as_deref() == Some("angle") {
+            (0.0, 2.0 * std::f64::consts::PI)
+        } else {
+            (0.0, 1.0)
+        });
+        let n = samples.max(2);
+        let values: Vec<f64> = (0..n)
+            .map(|i| lo + (hi - lo) * (i as f64) / ((n - 1) as f64))
+            .collect();
+        let mut joints: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        for v in &values {
+            let mut binding = BTreeMap::new();
+            binding.insert(c.name.clone(), *v);
+            let phased = crate::compile::compile_static_in_with_resolver(
+                shape, body, src, source, &binding, program, base_dir, resolver,
+            )?;
+            let dv: HashMap<&str, f64> =
+                phased.joints.iter().map(|j| (j.id.as_str(), j.rest)).collect();
+            for jn in targets {
+                let x = dv
+                    .get(jn.as_str())
+                    .copied()
+                    .unwrap_or_else(|| rest_map.get(jn).copied().unwrap_or(0.0));
+                joints.entry(jn.clone()).or_default().push(round9(x));
+            }
+        }
+        out.insert(c.name.clone(), ChannelTrack { domain: [lo, hi], values, joints });
+    }
+    Ok(ChannelTracks { rig_key, samples, channels: out })
+}
+
+/// `service.py::channel_tracks`'s cache key, byte for byte: the sha256 of a
+/// `json.dumps(..., sort_keys=True)` over the path, the shape, the sample
+/// count, every joint's rig record, every channel record, and the sorted driver
+/// names — truncated to 24 hex characters.
+fn tracks_rig_key(rel_path: &str, ir: &AssetIR, samples: usize) -> String {
+    let joints: Vec<serde_json::Value> = ir
+        .joints
+        .iter()
+        .map(|j| {
+            serde_json::json!([
+                j.id,
+                j.kind,
+                j.dof,
+                j.rest,
+                j.domain,
+                j.drivers,
+            ])
+        })
+        .collect();
+    let chans: Vec<serde_json::Value> = ir
+        .channels
+        .iter()
+        .map(|c| serde_json::json!([c.name, c.mode, c.domain, c.period]))
+        .collect();
+    let drivers: Vec<&String> = ir.drivers.keys().collect();
+    let payload = serde_json::json!([rel_path, ir.shape, samples, joints, chans, drivers]);
+    crate::hash::sha256_hex(&crate::pyjson::dumps_compact(&payload))[..24].to_string()
+}
+
 /// Two deterministic synthetic clips (channels sorted by name, first half in
 /// clip `a`, the rest in `b`). `--clip` is an export-time flag, not language
 /// surface, so there is nothing in the source to read a real split off — this

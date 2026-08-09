@@ -237,3 +237,93 @@ pub fn dumps_pretty(value: &serde_json::Value) -> String {
         .expect("Value serializes to a Vec");
     String::from_utf8(buf).expect("serde_json emits UTF-8")
 }
+
+// --------------------------------------------------------------------------- //
+//  compact dumps — the HASH canonicalization                                   //
+// --------------------------------------------------------------------------- //
+
+/// `json.dumps(value, sort_keys=True)` — CPython's DEFAULT presentation, which
+/// is not the pretty one: `", "` between items, `": "` after a key, no indent,
+/// and `ensure_ascii=True`, so every non-ASCII character leaves as `\uXXXX`.
+///
+/// This exists for ONE reason: `aitna/service.py::_geo_hash` and
+/// `channel_tracks` key their caches on `sha256(json.dumps(payload,
+/// sort_keys=True))`. The IDE compares the hash the client computes against the
+/// hash the service computes, so one byte of presentation drift changes the key
+/// and the mesh cache misses forever. [`dumps_pretty`] cannot serve — it is the
+/// IR WIRE's presentation and it differs in every separator.
+///
+/// Key order holds by construction: `serde_json::Map` is a `BTreeMap` in this
+/// build, so a map serializes sorted, which is what `sort_keys=True` asks for.
+pub fn dumps_compact(value: &serde_json::Value) -> String {
+    let mut out = String::with_capacity(1024);
+    write_compact(value, &mut out);
+    out
+}
+
+fn write_compact(v: &serde_json::Value, out: &mut String) {
+    use serde_json::Value as V;
+    match v {
+        V::Null => out.push_str("null"),
+        V::Bool(true) => out.push_str("true"),
+        V::Bool(false) => out.push_str("false"),
+        // An integral JSON number keeps its integer spelling (CPython writes
+        // `repr(int)`); a real one takes `repr(float)`.
+        V::Number(n) if n.is_i64() || n.is_u64() => out.push_str(&n.to_string()),
+        V::Number(n) => match n.as_f64() {
+            Some(f) => out.push_str(&py_repr_f64(f)),
+            None => out.push_str(&n.to_string()),
+        },
+        V::String(s) => write_py_string(s, out),
+        V::Array(items) => {
+            out.push('[');
+            for (i, it) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_compact(it, out);
+            }
+            out.push(']');
+        }
+        V::Object(map) => {
+            out.push('{');
+            for (i, (k, val)) in map.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                write_py_string(k, out);
+                out.push_str(": ");
+                write_compact(val, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
+/// CPython's `json.encoder.py_encode_basestring_ascii`: `"` and `\` take a
+/// backslash, the five named control characters take their short escape, and
+/// every other character below `0x20` or above `0x7e` takes `\uXXXX` (an astral
+/// character takes a surrogate pair). A forward slash is NOT escaped.
+fn write_py_string(s: &str, out: &mut String) {
+    use std::fmt::Write;
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            c if ('\u{20}'..='\u{7e}').contains(&c) => out.push(c),
+            c => {
+                let mut buf = [0u16; 2];
+                for unit in c.encode_utf16(&mut buf) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
+            }
+        }
+    }
+    out.push('"');
+}

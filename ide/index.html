@@ -4,13 +4,21 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Aitna IDE</title>
+  <!-- An empty data icon: a static host has no favicon, and the browser's 404
+       for one is noise in the console of a page that must be clean. -->
+  <link rel="icon" href="data:," />
   <link rel="stylesheet" href="/src/style.css" />
 </head>
 <body>
   <header id="topbar">
     <span class="brand">AITNA</span>
     <select id="file-select"></select>
-    <button id="save-btn" title="Ctrl+S">save</button>
+    <button id="new-btn" title="start a new design">new</button>
+    <button id="save-btn" title="Ctrl+S">export</button>
+    <!-- Designs live in THIS BROWSER's storage; there is no server copy.
+         Clearing site data deletes them, so the notice sits beside the file
+         list, where a user reads it once, and export is the durable copy. -->
+    <span id="ws-note" class="note-inline">designs save in this browser</span>
     <button id="code-toggle" class="on" title="hide / show the code panel">code</button>
     <!-- The TARGET CONSUMER PROFILE the GLB is lowered for. `generic` is the
          default (plan Q2, RATIFIED): the web IDE renders with three.js, which

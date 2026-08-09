@@ -1,0 +1,122 @@
+// Web Worker: the whole Aitna core, off the main thread.
+//
+// The IDE runs TWO instances of this file (see `main.js`):
+//
+//   * the COMPILE worker — `check`, `ir`, `tracks`. Every keystroke lands here,
+//     so it must never wait behind anything.
+//   * the BUILD worker — `realize`. One build can run for seconds on a heavy
+//     sweep or boolean asset, and a wasm module is single-threaded, so a build
+//     sharing the compile worker would stall diagnostics for its whole run.
+//
+// One module worker per (re)spawn, `type: "module"` so it can `import` the
+// wasm-bindgen ES-module bundle (rust/aitna-wasm/build-wasm.sh → ide/src/wasm/).
+// Lazily inited on the FIRST message, not at construction — spawning a worker
+// is cheap; fetching the multi-MB `.wasm` is not, and stays deferred until work
+// actually arrives.
+//
+// Message in:  { id, op, … }
+//   op "realize"  { source, path, params, overlays, target }
+//   op "check"    { source, path, overlays, styles }
+//   op "ir"       { source, path, params, overlays }
+//   op "tracks"   { source, path, overlays, samples }
+//   op "version"  {}
+//
+//   `overlays` is `{ "<path>": "<source>", … }` — the workspace map (see
+//   `getOverlays()` in main.js). wasm has no filesystem, so this map IS the
+//   file system: an `import` of a path the map does not carry is a genuine
+//   `E-IMPORT`, not a reason to ask a server.
+//
+//   `target` is the TARGET CONSUMER PROFILE word (`aitna_core::profile`) —
+//   omitted or empty means `generic`, the core-glTF floor.
+//
+// Message out (always exactly one reply per request `id`):
+//   realize: { id, ok: true, buf: ArrayBuffer /* transferred */, review }
+//   others:  { id, ok: true, value: <the parsed envelope> }
+//   failure: { id, ok: false, error: "<reason>" }
+//
+// Never throws back across the boundary: every failure — module load, malformed
+// JSON, a wasm panic — is caught and answered as `ok: false` with its reason.
+let wasmMod = null;
+let initPromise = null;
+
+function ensureInit() {
+  if (wasmMod) return Promise.resolve(wasmMod);
+  if (!initPromise) {
+    initPromise = import("./wasm/aitna_wasm.js").then(async (mod) => {
+      await mod.default(); // fetches aitna_wasm_bg.wasm relative to this worker module
+      wasmMod = mod;
+      return mod;
+    });
+  }
+  return initPromise;
+}
+
+function realize(mod, { source, path, params, overlays, target }) {
+  const out = mod.realize_glb_with_overlays(
+    source,
+    path,
+    JSON.stringify(params || {}),
+    JSON.stringify(overlays || {}),
+    undefined,             // clips_json — the IDE builds the whole-asset loop
+    target || "generic",
+  );
+  const review = JSON.parse(out.review());
+  const glb = out.glb();
+  out.free();
+  if (review.error || !glb.length) {
+    return { ok: false, error: review.error || "the realizer produced no mesh" };
+  }
+  const advisories = review.parts.filter((p) => p.error).map((p) => ({
+    code: "B-SKIP", msg: p.error, parts: [p.name],
+  }));
+  return {
+    ok: true,
+    buf: glb.buffer,
+    review: { parts: review.parts.length, advisories },
+    transfer: [glb.buffer],
+  };
+}
+
+self.onmessage = async (ev) => {
+  const msg = ev.data || {};
+  const { id, op } = msg;
+  try {
+    const mod = await ensureInit();
+    if (op === "realize") {
+      const r = realize(mod, msg);
+      const { transfer, ...body } = r;
+      self.postMessage({ id, ...body }, transfer || []);
+      return;
+    }
+    let json;
+    if (op === "check") {
+      json = mod.check_module(msg.source, msg.path, JSON.stringify(msg.overlays || {}),
+        msg.styles || "");
+    } else if (op === "ir") {
+      json = mod.ir_wire(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}));
+    } else if (op === "tracks") {
+      json = mod.channel_tracks(msg.source, msg.path, JSON.stringify(msg.overlays || {}),
+        msg.samples || 0);
+    } else if (op === "version") {
+      self.postMessage({ id, ok: true, value: { version: mod.version(),
+        realize_arity: mod.realize_glb_with_overlays.length } });
+      return;
+    } else {
+      self.postMessage({ id, ok: false, error: `unknown op ${op}` });
+      return;
+    }
+    const value = JSON.parse(json);
+    // A compile refusal is an ENVELOPE, not an exception (the core never
+    // throws for one). Hand it back as a failure so one call site handles both.
+    if (value && typeof value.error === "string") {
+      self.postMessage({ id, ok: false, error: value.error });
+      return;
+    }
+    self.postMessage({ id, ok: true, value });
+  } catch (e) {
+    const error = (e && e.message) || String(e);
+    console.warn(`aitna core worker: ${op} failed:`, error);
+    self.postMessage({ id, ok: false, error });
+  }
+};

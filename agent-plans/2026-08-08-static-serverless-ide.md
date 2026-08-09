@@ -1,7 +1,8 @@
 # The static, serverless web IDE
 
-**Status: SURVEYED, UNRATIFIED (2026-08-08).** This file records the survey and
-a proposed build order. Nothing here is ratified. The DIRECTION is ratified —
+**Status: PARTS 1 TO 5 SHIPPED (2026-08-08) — the LAN milestone is reached.
+Parts 6 to 13 SURVEYED, UNRATIFIED.** This file records the survey and a
+proposed build order. The DIRECTION is ratified —
 `DECISIONS.md`, "Deployment target: a self-contained web IDE (client compiles +
 realizes + renders)" says the browser does all compile, realize and render and
 the server is "accounts/collab only". This plan says what stands between the
@@ -9,6 +10,32 @@ current build and that end state, with the evidence.
 
 Retirement: each Part retires into `DECISIONS.md` (ratified) or `DEFERRED.md`
 (parked). Move the file to `agent-plans/completed/` when the build steps ship.
+
+## What shipped (2026-08-08)
+
+Parts 1 to 5 landed together. After them **nothing on the IDE's interactive path
+calls the Python service**: the page serves statically, and a visitor can open an
+example, edit it, check it, rebuild its geometry, pose every joint DOF, and save
+to browser storage with no server process anywhere. `ide/test/static-smoke.mjs`
+drives exactly that sequence against `python3 -m http.server` and asserts it.
+
+| Part | Status | Where it landed |
+|---|---|---|
+| **1 · Rebuild discipline** | **SHIPPED** | `build-wasm.sh` unchanged; the GUARDS are new — `ide/test/wasm-smoke.mjs` asserts `version()` and `realize_glb_with_overlays.length === 6` first, and `main.js::loadCore` states `stale wasm bundle` in the build pill on a mismatch. `ide/README.md` carries the two-step build order. The live bug is fixed: the profile parameter now reaches the export. |
+| **2 · Storage seam** | **SHIPPED** | `ide/src/workspace.js` — five async functions over `localStorage`, plus `freeName`, `usage`, `onExternalChange`. Autosave on the compile debounce, `visibilitychange` and `beforeunload`; `Ctrl-S` became EXPORT; collisions suffix; the site-data warning sits beside the file list. `DECISIONS.md` holds the ruling. |
+| **3 · Bundled examples** | **SHIPPED (set PROVISIONAL)** | `ide/tools/sync-examples.mjs` holds the set in ONE table and copies into `ide/src/examples/`; `examples/index.js` inlines them with `import.meta.glob`. `npm run check-examples` fails on drift. No thumbnails — Q5 is unruled. |
+| **4 · Client-side check** | **SHIPPED** | `sem::check_full` + `sem::RigHandle`/`RigIface` grown to the reference's fields; the wasm envelope now carries `shapes` and `rigs`. Graded by `rust/aitna-core/tests/ide_envelope_equiv.rs`. |
+| **5 · Client-side IR and tracks** | **SHIPPED** | New exports `ir_wire` and `channel_tracks` over `aitna_core::ide::ir_envelope` and `aitna_core::anim::channel_tracks`; `geo_hash` and `_structured_drops` ported into `aitna-core::ide` (in RUST, not JS — Q1's general rule), with `hash.rs` and `pyjson::dumps_compact` behind them. |
+
+Two findings the build produced are filed rather than left here: a stale wasm
+bundle drops arguments silently, and the Rust compile has no `source_root` so an
+imported `source_ref.path` comes back absolute (`RESEARCH.md`; the second also
+has a `TECH_DEBT.md` exit).
+
+Measured page weight after the change: **5,151,831 B raw, 1,160,604 B brotli**,
+against the 5,057,061 / 1,139,432 measured below. The wasm grew 62,674 B raw /
+11,575 B brotli for the three new exports and the digest; the app chunk grew
+29,842 B raw / 9,029 B brotli for the inlined examples and the new modules.
 
 ## The goal, as directed
 
@@ -666,12 +693,12 @@ NO server call on the interactive path, and can be served from
 
 | Part | What it changes | How it is tested | Risk | Mechanical or needs a ruling |
 |---|---|---|---|---|
-| **1. Rebuild discipline for the wasm bundle** | Document and enforce "`build-wasm.sh` then `npm run build`". Add a version assertion: the IDE reads `version()` and the argument count of the realize export at start-up and warns loudly on a mismatch. | `node ide/test/wasm-smoke.mjs` after a rebuild; a new assertion that `realize_glb_with_overlays.length === 6`. | LOW | Mechanical. But it fixes a LIVE bug: the target selector is inert against the current local bundle. |
-| **2. The workspace storage seam** | New `ide/src/workspace.js` (`list`/`read`/`write`/`remove`/`lastFile`), backed by `localStorage`. `loadFileList`, `openFile`, `readFileSource`, `saveFile` (`main.js:727-775`) stop calling `/api/files` and `/api/file`. Autosave on the recompile debounce. | A node unit test of the seam against a `localStorage` stub; the playwright smoke (`ide/test/interactive-smoke.mjs`) extended to edit, reload and assert the buffer survives. | LOW | Mechanical, once §2's recommendation is ratified. |
-| **3. Examples bundled + first-visit state** | `ide/src/examples/` populated by a sync script from the corpus; `import.meta.glob` inlining; the file list shows examples read-only; first visit opens example 1 instead of `robot_rover.aitna`. | Sync script re-run is a no-op (byte-compare, the `gen_conformance.py` pattern); smoke asserts every bundled example compiles clean under wasm `check`. | LOW | Needs a ruling on the SET (§4 recommends eight). |
-| **4. Client-side check** | `recompile` (`main.js:872`) calls the wasm `check_module` instead of `POST /api/check`. | The envelope is documented as byte-identical (`lib.rs:86`); add a differential test over the corpus comparing the wasm envelope with `aitna/checker.py`'s. | LOW — the export exists and is gated. | Mechanical. Decide what to do about the missing `rigs` field. |
-| **5. Client-side IR + tracks** | Two new wasm exports: `ir_wire(src, path, params, overlays)` wrapping `compile_static_in_with_resolver` + `to_wire`, and `channel_tracks(...)` reshaping `anim::bake` into the IDE's envelope. `geo_hash` and `_structured_drops` ported to JS. `main.js:883` and `:915` switch over. | `ir_equiv` already gates the wire (388/388) and `anim_equiv` the bake (579/579); add a wasm-level test that the new exports reproduce the service's JSON byte for byte on the showcase set. **`geo_hash` needs its own test** — it must reproduce Python's `json.dumps(sort_keys=True)` canonicalization or the mesh cache silently misses. | MEDIUM — the tracks RESHAPE is new code, not a wrapper. | Mechanical in the core, but the tracks envelope shape needs a decision: reshape in Rust, or export `AnimBake` and reshape in JS. |
-| **— LAN MILESTONE —** | After Part 5 nothing on the interactive path calls the server. Serve `ide/dist` statically and test on the LAN. | The playwright smoke runs against `python3 -m http.server` with no service at all. | | |
+| **1. Rebuild discipline for the wasm bundle** — SHIPPED | Document and enforce "`build-wasm.sh` then `npm run build`". Add a version assertion: the IDE reads `version()` and the argument count of the realize export at start-up and warns loudly on a mismatch. | `node ide/test/wasm-smoke.mjs` after a rebuild; a new assertion that `realize_glb_with_overlays.length === 6`. | LOW | Mechanical. But it fixes a LIVE bug: the target selector is inert against the current local bundle. |
+| **2. The workspace storage seam** — SHIPPED | New `ide/src/workspace.js` (`list`/`read`/`write`/`remove`/`lastFile`), backed by `localStorage`. `loadFileList`, `openFile`, `readFileSource`, `saveFile` (`main.js:727-775`) stop calling `/api/files` and `/api/file`. Autosave on the recompile debounce. | A node unit test of the seam against a `localStorage` stub; the playwright smoke (`ide/test/interactive-smoke.mjs`) extended to edit, reload and assert the buffer survives. | LOW | Mechanical, once §2's recommendation is ratified. |
+| **3. Examples bundled + first-visit state** — SHIPPED | `ide/src/examples/` populated by a sync script from the corpus; `import.meta.glob` inlining; the file list shows examples read-only; first visit opens example 1 instead of `robot_rover.aitna`. | Sync script re-run is a no-op (byte-compare, the `gen_conformance.py` pattern); smoke asserts every bundled example compiles clean under wasm `check`. | LOW | Needs a ruling on the SET (§4 recommends eight). |
+| **4. Client-side check** — SHIPPED | `recompile` (`main.js:872`) calls the wasm `check_module` instead of `POST /api/check`. | The envelope is documented as byte-identical (`lib.rs:86`); add a differential test over the corpus comparing the wasm envelope with `aitna/checker.py`'s. | LOW — the export exists and is gated. | Mechanical. Decide what to do about the missing `rigs` field. |
+| **5. Client-side IR + tracks** — SHIPPED | Two new wasm exports: `ir_wire(src, path, params, overlays)` wrapping `compile_static_in_with_resolver` + `to_wire`, and `channel_tracks(...)` reshaping `anim::bake` into the IDE's envelope. `geo_hash` and `_structured_drops` ported to JS. `main.js:883` and `:915` switch over. | `ir_equiv` already gates the wire (388/388) and `anim_equiv` the bake (579/579); add a wasm-level test that the new exports reproduce the service's JSON byte for byte on the showcase set. **`geo_hash` needs its own test** — it must reproduce Python's `json.dumps(sort_keys=True)` canonicalization or the mesh cache silently misses. | MEDIUM — the tracks RESHAPE is new code, not a wrapper. | Mechanical in the core, but the tracks envelope shape needs a decision: reshape in Rust, or export `AnimBake` and reshape in JS. |
+| **— LAN MILESTONE — REACHED 2026-08-08** | After Part 5 nothing on the interactive path calls the server. Serve `ide/dist` statically and test on the LAN. | The playwright smoke runs against `python3 -m http.server` with no service at all. | | |
 | **6. Export: `.aitna` and `.glb`** | An export control: source download, and GLB download through the same `wasmRealize` call with `exportTarget`. `showSaveFilePicker` where available. | Smoke test asserts a downloaded GLB parses and that `review.target.profile` matches the selection for two different profiles. | LOW | Mechanical. |
 | **7. Share by URL** | Fragment encoder/decoder, the 8,000-character cap with a plain refusal, the view-settings object, the `a1.` version prefix, transient-buffer load semantics. | Round-trip unit test over the showcase set (encode, decode, byte-compare); a test that an over-cap design refuses; a test that an unknown version prefix refuses cleanly. | LOW-MEDIUM — the risk is in the semantics, not the code. | Needs rulings: the cap, and which view settings travel (§6.4). |
 | **8. Docs panel from bundled assets** | `loadDoc` (`main.js:2793`) fetches the two spec markdown files as static assets. | Smoke asserts the panel renders. | LOW | Mechanical. |
@@ -716,10 +743,13 @@ These are the decisions this plan cannot make for itself.
   And the LAN milestone at Part 5 is for OUR testing, not a soft launch, so
   it is graded on whether the interactive path leaves the server, not on
   whether it looks finished.
-- **Q3 — `localStorage`, as §2 recommends?** And is the File System Access API
-  an opt-in "open folder" upgrade, or is it not worth building while it is
-  Chromium-only?
-- **Q4 — The showcase set.** §4 recommends eight specific assets. Two open
+- **Q3 — `localStorage`, as §2 recommends? RATIFIED: YES (2026-08-08)**, behind
+  the five-function seam (`ide/src/workspace.js`). The File System Access
+  upgrade is STILL OPEN and is not built: it is Chromium-only and needs a
+  secure context, which a LAN test over plain HTTP does not have.
+- **Q4 — The showcase set. STILL OPEN.** The eight are shipped as PROVISIONAL
+  and live in one table (`ide/tools/sync-examples.mjs`), so a ruling is a
+  one-file edit. §4 recommends eight specific assets. Two open
   sub-questions: does the set need to cover anchor-based mounting (swap
   `carousel_lamp` for `chalice`), and does `riven_monolith` join once the
   in-browser build time is measured?
@@ -730,12 +760,17 @@ These are the decisions this plan cannot make for itself.
   characters; §6.4 recommends carrying camera, params, profile and animation
   state but not selection or panel layout, and carrying joint DOF only when the
   sender posed the rig deliberately.
-- **Q7 — The tracks envelope.** Reshape `AnimBake` into the IDE's
-  `{rig_key, samples, channels}` shape inside Rust, or export the bake as it is
-  and reshape in JS? Rust keeps the shape gradable against `service.py`.
-- **Q8 — `check`'s missing `rigs` field.** Add it to the wasm envelope, which
-  needs `sem::RigIface.handles` (`sem.rs:404`) made public and serde-derived,
-  or confirm the IDE never reads it and drop it from the Python envelope too.
+- **Q7 — The tracks envelope. RATIFIED: RUST (2026-08-08).**
+  `anim::channel_tracks` reshapes it, beside the bake it shares its re-entrant
+  compile with, and `ide_envelope_equiv.rs` grades it against
+  `service.py::channel_tracks` including the `rig_key` digest. See
+  `DECISIONS.md`.
+- **Q8 — `check`'s missing `rigs` field. RATIFIED: ADD IT (2026-08-08).**
+  `sem::RigHandle` grew to the reference's four fields, `RigIface` grew
+  `instances`, `_handle_cyclic` is ported, and `sem::check_full` publishes
+  `shapes` + `rigs` from one check pass. The IDE does not read either field
+  today; the envelope is a published contract and must not differ by
+  deployment. See `DECISIONS.md`.
 - **Q9 — What is the hostile-input build budget?** §6.6 argues a shared link
   should get a few seconds, not the 30 s a local buffer gets. What number?
 - **Q10 — Does the Python service stay?** It remains the Blender path, the

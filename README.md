@@ -41,7 +41,7 @@ Parts keep their names and provenance all the way down to the IR.
 | `aitna/` | the reference implementation (Python, **stdlib-only**) — lexer, parser, checker, IR, rig math, plus the Blender backend under `aitna/bpy/` |
 | `spec/` | the normative documents: grammar, operational semantics, IR contract, cheatsheet |
 | `grammar_freeze/` | the grammar conformance harness — corpus oracle, equivalence checks, comment fidelity |
-| `ide/` | the web editor: edit, check, realize, and pose in the browser |
+| `ide/` | the web editor: edit, check, realize, and pose in the browser — a STATIC page, no server needed |
 | `rust/` | reserved for the Rust/wasm port (see `rust/README.md`) |
 
 ## Getting started

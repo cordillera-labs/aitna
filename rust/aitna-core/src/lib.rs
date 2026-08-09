@@ -43,6 +43,10 @@ pub mod eval;
 pub mod finish;
 pub mod geo;
 pub mod geom;
+/// SHA-256, for the IDE cache keys the Python service also computes.
+pub mod hash;
+/// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
+pub mod ide;
 pub mod ir;
 pub mod lexer;
 pub mod mat4;

@@ -87,7 +87,7 @@ fn diag_json(code: &str, msg: &str, span: Span, li: &LineIndex) -> serde_json::V
 fn check_envelope(
     src: &str,
     prog: &[aitna_core::ast::Stmt],
-    sem: &[aitna_core::sem::SemDiag],
+    out: &aitna_core::sem::CheckOut,
 ) -> serde_json::Value {
     let li = LineIndex::new(src);
     let shape = aitna_core::checker::check(prog);
@@ -95,13 +95,19 @@ fn check_envelope(
     for d in &shape {
         diags.push(diag_json(d.code.label(), &d.msg, d.span, &li));
     }
-    for d in sem {
+    for d in &out.diags {
         diags.push(diag_json(d.code, &d.msg, d.span, &li));
     }
     let valid = diags
         .iter()
         .all(|d| d["severity"].as_str() != Some("error"));
-    serde_json::json!({ "valid": valid, "parsed": true, "diagnostics": diags })
+    serde_json::json!({
+        "valid": valid,
+        "parsed": true,
+        "shapes": out.shapes,
+        "rigs": out.rigs,
+        "diagnostics": diags,
+    })
 }
 
 /// The parse-reject envelope: `parsed=false`, one located error diagnostic
@@ -112,6 +118,8 @@ fn parse_reject_json(src: &str, e: &aitna_core::parser::ParseError) -> serde_jso
     serde_json::json!({
         "valid": false,
         "parsed": false,
+        "shapes": [],
+        "rigs": {},
         "diagnostics": [diag_json(e.code(), &e.message(), e.span(), &li)],
     })
 }
@@ -160,15 +168,11 @@ pub fn parse(src: &str) -> Result<String, JsError> {
 #[wasm_bindgen]
 pub fn check(src: &str, styles: &str) -> Result<String, JsError> {
     let rules = parse_styles(styles);
+    let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
     let env = match aitna_core::parse(src) {
         Ok(prog) => {
-            let sem = if rules.is_empty() {
-                aitna_core::sem::check(&prog)
-            } else {
-                let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
-                aitna_core::sem::check_styled(&prog, &slugs)
-            };
-            check_envelope(src, &prog, &sem)
+            let out = aitna_core::sem::check_full(&prog, None, Default::default(), &slugs);
+            check_envelope(src, &prog, &out)
         }
         Err(e) => parse_reject_json(src, &e),
     };
@@ -190,32 +194,84 @@ pub fn check_module(
     overlays_json: &str,
     styles: &str,
 ) -> Result<String, JsError> {
-    let overlays: HashMap<String, String> =
-        serde_json::from_str(overlays_json).map_err(|e| JsError::new(&e.to_string()))?;
     let rules = parse_styles(styles);
-    // A virtual workspace root; every overlay path is taken relative to it. The
-    // buffer's own directory is its base_dir so relative imports resolve like on
-    // disk.
-    let root = Path::new("/ws");
+    let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
+    let (resolver, base_dir) = workspace(path, overlays_json)?;
+    let env = match aitna_core::parse(src) {
+        Ok(prog) => {
+            let out =
+                aitna_core::sem::check_full(&prog, Some(base_dir.as_path()), resolver, &slugs);
+            check_envelope(src, &prog, &out)
+        }
+        Err(e) => parse_reject_json(src, &e),
+    };
+    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// The virtual workspace every import-resolving export shares: a resolver
+/// confined to `/ws` and served purely from the overlay map, plus the buffer's
+/// own directory as the base for a relative import. Nothing touches disk —
+/// wasm has none — so an unlisted sibling is `E-IMPORT`, exactly as on the
+/// server.
+///
+/// `overlays_json` is `{ "<workspace-rel path>": "<source>", … }`; an empty
+/// string means an empty workspace.
+fn workspace(
+    path: &str,
+    overlays_json: &str,
+) -> Result<(aitna_core::modules::Resolver, std::path::PathBuf), JsError> {
+    let overlays: HashMap<String, String> = if overlays_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        serde_json::from_str(overlays_json).map_err(|e| JsError::new(&e.to_string()))?
+    };
+    let root = Path::new(WS_ROOT);
     let mut resolver = aitna_core::modules::Resolver::confined(root);
     for (rel, contents) in &overlays {
         resolver.add_overlay(root, rel, contents);
     }
     let base_dir = root.join(path);
-    let base_dir = base_dir.parent().unwrap_or(root);
-    let env = match aitna_core::parse(src) {
-        Ok(prog) => {
-            let sem = if rules.is_empty() {
-                aitna_core::sem::check_in_with(&prog, base_dir, resolver)
-            } else {
-                let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
-                aitna_core::sem::check_in_with_styles(&prog, base_dir, resolver, &slugs)
-            };
-            check_envelope(src, &prog, &sem)
+    let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
+    Ok((resolver, base_dir))
+}
+
+/// The virtual workspace root. It is not a directory on any disk; it exists so
+/// import confinement has one agreed name in the browser.
+const WS_ROOT: &str = "/ws";
+
+/// Make every `source_ref.path` in an envelope WORKSPACE-RELATIVE.
+///
+/// The compiler stamps a provenance path on every node it can locate. For the
+/// buffer itself that path is whatever the caller passed, which is already
+/// relative. For a node that came from an IMPORTED sibling it is the path the
+/// resolver resolved — `/ws/lib/arm.aitna` — because the virtual root is an
+/// absolute path.
+///
+/// The Python service does not have this problem: `ir.compile_ir` takes a
+/// `source_root` and relativizes against it. The Rust core has no such
+/// parameter, so the boundary strips the prefix instead. It MUST: the IDE
+/// matches `source_ref.path` against the path of the buffer it has open, and a
+/// `/ws/`-prefixed path matches nothing — the editor then never follows a
+/// selection into the file that declares it.
+fn relativize_paths(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(map) => {
+            if let Some(serde_json::Value::String(p)) = map.get_mut("path") {
+                if let Some(rest) = p.strip_prefix(&format!("{WS_ROOT}/")) {
+                    *p = rest.to_string();
+                }
+            }
+            for (_, child) in map.iter_mut() {
+                relativize_paths(child);
+            }
         }
-        Err(e) => parse_reject_json(src, &e),
-    };
-    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+        serde_json::Value::Array(items) => {
+            for it in items {
+                relativize_paths(it);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// Deserialize the joint list + dof map, run the pose math, and serialize the
@@ -253,6 +309,100 @@ pub fn part_worlds(
     worlds(joints_json, dofs_json, move |j, d| {
         rigmath::part_worlds(j, &owner, d)
     })
+}
+
+/// Compile a buffer to the `/api/ir` envelope — `{ asset, geo_hash, shape,
+/// drops }`, the exact JSON `aitna/service.py`'s `/api/ir` handler returns, so
+/// `ide/src/main.js` reads a wasm result identically to a service response.
+///
+/// `path` names the buffer inside the virtual workspace and picks the ENTRY
+/// POINT (the shape named like the file stem, else the last shape).
+/// `params_json` is the geometry-slider binding `{ name: value, … }` (`""` =
+/// none). `overlays_json` is the workspace map; see [`workspace`].
+///
+/// Two envelopes only: on success the four fields above, on refusal
+/// `{ "error": "…" }`. A compile refusal is NOT an exception — the IDE shows it
+/// in the build pill like any other compile message.
+///
+/// One field cannot agree with the service and must not be read as if it did:
+/// `asset.source`. The service writes the ABSOLUTE path under its `--root`; the
+/// browser has no filesystem, so this writes the workspace-relative `path`.
+/// Every `source_ref.path` inside the asset stays workspace-relative on BOTH
+/// sides, which is what the IDE matches its buffer against.
+#[wasm_bindgen]
+pub fn ir_wire(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    overlays_json: &str,
+) -> Result<String, JsError> {
+    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
+        std::collections::BTreeMap::new()
+    } else {
+        serde_json::from_str(params_json).map_err(|e| JsError::new(&e.to_string()))?
+    };
+    let (resolver, base_dir) = workspace(path, overlays_json)?;
+    let mut env = match aitna_core::parse(src) {
+        Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
+        Ok(prog) => {
+            match aitna_core::ide::ir_envelope(
+                src,
+                path,
+                None,
+                &params,
+                &prog,
+                Some(base_dir.as_path()),
+                &resolver,
+            ) {
+                Ok(v) => v,
+                Err(msg) => serde_json::json!({ "error": msg }),
+            }
+        }
+    };
+    relativize_paths(&mut env);
+    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+}
+
+/// The `/api/tracks` envelope — `{ rig_key, samples, channels }`, per-channel
+/// DOF tables so the IDE poses COUPLED joints by interpolation instead of
+/// evaluating Aitna per frame.
+///
+/// `samples` is the table width; `0` takes the service's default of 24.
+/// A refusal comes back as `{ "error": "…" }`, never an exception: coupled
+/// channels then stay at rest, which is what the IDE already does when the
+/// table is missing.
+#[wasm_bindgen]
+pub fn channel_tracks(
+    src: &str,
+    path: &str,
+    overlays_json: &str,
+    samples: usize,
+) -> Result<String, JsError> {
+    let (resolver, base_dir) = workspace(path, overlays_json)?;
+    let n = if samples == 0 { 24 } else { samples };
+    let env = match aitna_core::parse(src) {
+        Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
+        Ok(prog) => {
+            match aitna_core::ide::pick_shape(&prog, path, None) {
+                Err(msg) => serde_json::json!({ "error": msg }),
+                Ok((name, body)) => match aitna_core::anim::channel_tracks(
+                    name,
+                    body,
+                    src,
+                    Some(path),
+                    path,
+                    &prog,
+                    Some(base_dir.as_path()),
+                    &resolver,
+                    n,
+                ) {
+                    Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
+                    Err(msg) => serde_json::json!({ "error": msg }),
+                },
+            }
+        }
+    };
+    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
 }
 
 /// Read an `aitna_ir` wire string and re-emit it in canonical form (validates

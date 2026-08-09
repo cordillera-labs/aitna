@@ -1,0 +1,54 @@
+# Ceremonial metal chalice:
+#   foot — solid round frustum (wide base, tapers toward stem)
+#   stem — solid slender cylinder
+#   cup  — thin-walled hollow bowl, open at top, turned surface of revolution
+#
+# Cup wall is a closed polyline profile in the XZ plane (x=radius, y=0, z=height)
+# revolved tau about +Z, per the cheatsheet revolve note.
+# Foot and stem are solid primitives stacked along +Z.
+chalice = shape {
+  # ── proportions ────────────────────────────────────────────────────────────
+  let foot_radius: distance = 0.3
+  let foot_height: distance = 0.055
+  let foot_top_r: distance = 0.095  # frustum narrows toward stem
+  let stem_radius: distance = 0.055
+  let stem_height: distance = 0.34
+  # cup sits atop the stem
+  let cup_outer_r: distance = 0.25  # outside radius at the rim
+  let cup_base_r: distance = 0.08  # wall base radius (clears stem)
+  let wall_t: distance = 0.022  # radial wall thickness
+  let cup_height: distance = 0.3
+  let floor_t: distance = 0.014  # solid floor at cup base
+  # Z levels: everything stacks; foot bottom at Z=0.
+  # cone/cyl are centred at origin, so shift each part up by half its height.
+  let foot_mid_z: distance = foot_height * 0.5
+  let stem_base_z: distance = foot_height
+  let stem_mid_z: distance = stem_base_z + stem_height * 0.5
+  let cup_base_z: distance = stem_base_z + stem_height
+  # ── parts ──────────────────────────────────────────────────────────────────
+  # Foot: solid frustum — broad at the base, narrowing to foot_top_r
+  part foot = cone(r_base: foot_radius, height: foot_height, r_top: foot_top_r) |> move((0, 0, foot_mid_z)) |> round(0.01)
+  # Stem: slender solid cylinder rising from foot top to cup base
+  part stem = cyl(radius: stem_radius, height: stem_height) |> move((0, 0, stem_mid_z))
+  # Cup: thin-walled hollow bowl, open at the top.
+  # The cross-section is a CLOSED polyline in the XZ plane (x=radius, y=0, z=local height).
+  # Local z=0 is the cup floor, local z=cup_height is the open rim.
+  # Profile traces: outer-wall base → outer rim → inner rim → inner-wall base →
+  #                 floor inner edge → floor outer edge → back to outer-wall base.
+  # revolve tau produces a solid torus-of-revolution: the wall + floor become one solid.
+  # All points use (x, 0, z) so z is preserved (unlike polygon which silently drops z).
+  let cup_profile: Path = polyline([(cup_base_r, 0, 0), (cup_outer_r, 0, cup_height), (cup_outer_r - wall_t, 0, cup_height), (cup_base_r + wall_t, 0, floor_t), (cup_base_r + wall_t, 0, 0), (cup_base_r, 0, 0)])
+  # outer floor/wall base junction
+  # outer rim top
+  # inner rim top (open top edge)
+  # inner wall base, above floor
+  # inner floor outer edge
+  # repeat start to close the loop
+  part cup = cup_profile |> revolve(tau) |> move((0, 0, cup_base_z))
+  # ── materials ──────────────────────────────────────────────────────────────
+  let ceremony_gold: Material = material(base_color: (0.78, 0.57, 0.18), metallic: 1, roughness: 0.14)
+  finish all with:ceremony_gold
+  # ── anchors ────────────────────────────────────────────────────────────────
+  anchor base_point = point((0, 0, 0))
+  anchor rim_point = point((0, 0, cup_base_z + cup_height))
+}

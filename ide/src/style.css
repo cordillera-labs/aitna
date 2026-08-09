@@ -377,3 +377,10 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 }
 #chat-input:focus { outline: none; border-color: var(--accent); }
 #side-chat .note { padding: 0 10px 8px; flex: 0 0 auto; }
+
+/* The workspace notice: designs live in this browser and nowhere else. */
+.note-inline {
+  font-size: 11px; opacity: 0.6; white-space: nowrap; cursor: help;
+}
+/* A control the Python service owns reads as unavailable, not as broken. */
+[data-needs-service]:disabled { opacity: 0.35; cursor: not-allowed; }

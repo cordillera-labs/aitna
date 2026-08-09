@@ -8,7 +8,10 @@
     "build": "vite build",
     "test": "node test/pose-conformance.mjs",
     "smoke": "node test/interactive-smoke.mjs",
-    "wasm-smoke": "node test/wasm-smoke.mjs"
+    "static-smoke": "node test/static-smoke.mjs",
+    "wasm-smoke": "node test/wasm-smoke.mjs",
+    "sync-examples": "node tools/sync-examples.mjs",
+    "check-examples": "node tools/sync-examples.mjs --check"
   },
   "dependencies": {
     "@codemirror/commands": "^6.6.0",

@@ -12,7 +12,10 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { initSync, realize_glb } from "../src/wasm/aitna_wasm.js";
+import {
+  channel_tracks, check_module, initSync, ir_wire, realize_glb,
+  realize_glb_with_overlays, version,
+} from "../src/wasm/aitna_wasm.js";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -99,6 +102,94 @@ function readGlb(bytes) {
     out.push({ name: n.name, pos, tris });
   });
   return { parts: out, doc };
+}
+
+// ---- THE STALE-BUNDLE GATE (plan Part 1) -----------------------------------
+// `ide/src/wasm/` is generated and gitignored, and the bindgen glue silently
+// DROPS any argument the older `.wasm` does not declare. That is how the export
+// target selector went inert: a bundle predating the profile parameter took
+// four arguments where the Rust takes six, and nothing anywhere said so. The
+// glue function's own `length` is the cheapest check that the bundle on disk is
+// the one this source tree describes, so it runs FIRST — every later check in
+// this file is meaningless against a stale binary.
+check("bundle version is 0.1.0", version() === "0.1.0", version());
+check("realize_glb_with_overlays takes 6 arguments (src, path, params, overlays, clips, profile)",
+  realize_glb_with_overlays.length === 6, `arity ${realize_glb_with_overlays.length}`);
+check("the compile-loop exports are present",
+  typeof check_module === "function" && typeof ir_wire === "function"
+  && typeof channel_tracks === "function");
+
+// ---- the compile loop the IDE runs client-side ------------------------------
+{
+  const name = "assets__lib__hinge_walker.aitna";
+  const src = readFileSync(join(CORPUS, name), "utf8");
+
+  const chk = JSON.parse(check_module(src, name, "{}", ""));
+  check("check_module: the envelope carries the service's five fields",
+    ["valid", "parsed", "shapes", "rigs", "diagnostics"].every((k) => k in chk),
+    Object.keys(chk).join(","));
+  check("check_module: a clean asset is valid", chk.valid === true);
+  check("check_module: shapes are listed in declaration order",
+    JSON.stringify(chk.shapes) === JSON.stringify(["leg", "hinge_walker"]),
+    JSON.stringify(chk.shapes));
+  check("check_module: the rig manifest names the rigged shapes",
+    !!chk.rigs.hinge_walker?.rigged && Array.isArray(chk.rigs.hinge_walker.handles)
+    && chk.rigs.hinge_walker.handles.every((h) => "name" in h && "kind" in h
+      && "coupled" in h && "cyclic" in h));
+
+  const ir = JSON.parse(ir_wire(src, name, "{}", "{}"));
+  check("ir_wire: the envelope is {asset, geo_hash, shape, drops}",
+    ["asset", "geo_hash", "shape", "drops"].every((k) => k in ir), Object.keys(ir).join(","));
+  check("ir_wire: geo_hash is the two 24-character sub-keys",
+    /^[0-9a-f]{48}$/.test(ir.geo_hash), ir.geo_hash);
+  check("ir_wire: the asset carries parts and joints",
+    ir.asset.parts.length > 0 && ir.asset.joints.length > 0);
+  // The geometry hash must NOT move when only a param binding changes value
+  // within the same geometry — but it MUST move when the geometry does. The
+  // second half (the material key) is the invariant one here.
+  const ir2 = JSON.parse(ir_wire(src, name, "{}", "{}"));
+  check("ir_wire: the geo_hash is deterministic", ir.geo_hash === ir2.geo_hash);
+
+  const tr = JSON.parse(channel_tracks(src, name, "{}", 24));
+  check("channel_tracks: the envelope is {rig_key, samples, channels}",
+    ["rig_key", "samples", "channels"].every((k) => k in tr), Object.keys(tr).join(","));
+  const ch = Object.values(tr.channels)[0];
+  check("channel_tracks: a coupled channel carries domain, values and joints",
+    !!ch && ch.values.length === 24 && Object.keys(ch.joints).length > 0
+    && ch.domain.length === 2);
+  check("channel_tracks: every joint track is as long as the value axis",
+    !!ch && Object.values(ch.joints).every((v) => v.length === 24));
+}
+
+// An IMPORTED node's provenance path must be WORKSPACE-RELATIVE. The compiler
+// stamps the resolver's absolute virtual path (`/ws/…`); the IDE matches
+// `source_ref.path` against the path of the buffer it has open, so a `/ws/`
+// prefix would silently stop every cross-file selection from following.
+{
+  const DESIGNS = join(HERE, "designs");
+  const main = readFileSync(join(DESIGNS, "interactive_smoke.aitna"), "utf8");
+  const sib = readFileSync(join(DESIGNS, "interactive_smoke_imported.aitna"), "utf8");
+  const overlays = JSON.stringify({
+    "interactive_smoke.aitna": main,
+    "interactive_smoke_imported.aitna": sib,
+  });
+  const ir = JSON.parse(ir_wire(main, "interactive_smoke.aitna", "{}", overlays));
+  const remote = ir.asset.parts.find((p) => p.id === "remote::remote_tip");
+  check("ir_wire: an import resolves from the overlay map", !!remote);
+  check("ir_wire: an imported node's source_ref.path is workspace-relative",
+    remote?.source_ref?.path === "interactive_smoke_imported.aitna",
+    remote?.source_ref?.path);
+}
+
+// A refusal is an ENVELOPE, never a throw — the IDE reads `error` and shows it.
+{
+  const bad = JSON.parse(ir_wire("shape oops {", "oops.aitna", "{}", "{}"));
+  check("ir_wire: a parse reject is an error envelope", typeof bad.error === "string");
+  const badT = JSON.parse(channel_tracks("shape oops {", "oops.aitna", "{}", 24));
+  check("channel_tracks: a parse reject is an error envelope", typeof badT.error === "string");
+  const badC = JSON.parse(check_module("shape oops {", "oops.aitna", "{}", ""));
+  check("check_module: a parse reject keeps the envelope shape",
+    badC.parsed === false && badC.valid === false && Array.isArray(badC.shapes));
 }
 
 for (const asset of ASSETS) {

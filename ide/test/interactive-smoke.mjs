@@ -1,4 +1,6 @@
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import process from "node:process";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium } from "playwright-core";
@@ -88,6 +90,15 @@ try {
   const page = await browser.newPage();
   await page.goto(`${HOST}/`, { waitUntil: "networkidle" });
   await page.waitForFunction(() => !!window.__ideTest?.openFile, null, { timeout: 15000 });
+  // The workspace is BROWSER STORAGE now, not the service's `--root`. Seed the
+  // two committed fixtures into it; the service still serves the page and the
+  // `/api/rewrite_*` routes this test grades.
+  for (const f of ["interactive_smoke.aitna", "interactive_smoke_imported.aitna"]) {
+    const source = readFileSync(join(ROOT, "ide", "test", "designs", f), "utf8");
+    await page.evaluate(([name, src]) => window.__ideTest.importDesign(name, src), [f, source]);
+  }
+  await page.waitForFunction(() => window.__ideTest.getState().serviceUp === true,
+    null, { timeout: 15000 });
   await page.evaluate(() => window.__ideTest.openFile("interactive_smoke.aitna"));
   await waitForAsset(page, "interactive_smoke.aitna", "interactive_smoke", 15000);
   await waitForMeshPart(page, "arm::tip", 15000);

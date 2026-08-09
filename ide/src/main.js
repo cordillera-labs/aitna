@@ -1,12 +1,23 @@
 /**
  * Aitna IDE v0 — editor + live viewport + interactive rig/param controls.
  *
- * Loop: edit → (debounced) /api/check → lint markers → /api/ir → controls +
- * pose data; geometry hash changed → /api/glb → swap meshes (warm Blender);
+ * Loop: edit → (debounced) wasm `check` → lint markers → wasm `ir_wire` →
+ * controls + pose data; geometry hash changed → wasm `realize` → swap meshes;
  * unchanged → nothing to rebuild (param/animation edits are free — E-ANIM).
  * Posing runs entirely client-side: the pose engine (pose.mjs, conformance-
  * tested against rigmath's golden vectors) drives per-part world matrices;
- * coupled drivers interpolate server-sampled DOF tables (/api/tracks).
+ * coupled drivers interpolate the DOF tables wasm `channel_tracks` bakes.
+ *
+ * NOTHING on that loop calls a server. The page serves statically: designs live
+ * in browser storage (`workspace.js`), the examples are inlined at build time
+ * (`examples/`), and the compiler and realizer run in two Web Workers over the
+ * `aitna-wasm` bundle (`core-worker.js`).
+ *
+ * The Python service is OPTIONAL and, when present, adds back the endpoints the
+ * port has not reached: direct modelling (`/api/rewrite_*`), the hover probe,
+ * the structure tree, `/api/edit`, face paint, and the docs panel. Every one of
+ * those calls is FEATURE-DETECTED (`serviceUp`) — when no service answers, the
+ * affordance disables itself visibly and the compile loop carries on.
  */
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
@@ -26,6 +37,8 @@ import { TransformControls } from "three/addons/controls/TransformControls.js";
 import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
+import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
+import * as ws from "./workspace.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -39,6 +52,7 @@ const WASM_WORKER_TIMEOUT_MS = 30000;
 
 const $ = (id) => document.getElementById(id);
 const api = async (ep, body, raw = false) => {
+  if (!serviceUp) throw new Error("no aitna service on this page");
   const r = await fetch(`/api/${ep}`, body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -46,6 +60,50 @@ const api = async (ep, body, raw = false) => {
   if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.statusText);
   return raw ? r : r.json();
 };
+
+// Is a Python service answering on this origin? Detected ONCE at start-up with
+// the cheapest read-only route, and never assumed. A statically served page has
+// none, and every affordance that still needs one must disable itself VISIBLY
+// rather than throw into the console on a click.
+//
+// The compile loop does NOT consult this: it runs in wasm either way.
+let serviceUp = false;
+const serviceOnly = new Set();     // elements to disable when no service answers
+
+async function detectService() {
+  try {
+    const r = await fetch("/api/files", { method: "GET" });
+    serviceUp = r.ok;
+  } catch {
+    serviceUp = false;
+  }
+  applyServiceState();
+  // The tree pane and the docs panel both change what they can show.
+  try { setPaneView("tree", paneViews.tree && serviceUp); } catch { /* pre-init */ }
+  try { applySideDom(); } catch { /* pre-init */ }
+  const mt = $("mode-tree");
+  if (mt) needsService(mt, "the structure tree");
+  return serviceUp;
+}
+
+// Mark one control as needing the service. It disables itself, keeps a title
+// that says why, and stays that way — no silent no-op on click.
+function needsService(el, what) {
+  if (!el) return el;
+  el.dataset.needsService = what;
+  serviceOnly.add(el);
+  applyServiceState();
+  return el;
+}
+
+function applyServiceState() {
+  document.body.dataset.service = serviceUp ? "up" : "down";
+  for (const el of serviceOnly) {
+    el.disabled = !serviceUp;
+    el.title = serviceUp ? (el.dataset.baseTitle || el.title || "")
+      : `${el.dataset.needsService} needs the aitna service — this page is static`;
+  }
+}
 
 let scenePath = null;
 let curPath = null;
@@ -135,13 +193,22 @@ function getSourceForPath(path) {
   return bufferSources.get(path) || "";
 }
 
+// The in-memory workspace the core resolves `import`s against. wasm has NO
+// filesystem, so this map IS the file system: every design the workspace holds
+// goes in, not just the dirty ones, or a sibling import stops resolving the
+// moment the page is served statically.
+//
+// Keys are workspace-relative paths (`corePath`), never the `example:` marker.
+let workspaceCache = {};          // path -> source, refreshed by loadFileList
+
 function getOverlays() {
   if (dirty && curPath) dirtyPaths.add(curPath);
-  const overlays = {};
+  const overlays = { ...workspaceCache };
   for (const path of dirtyPaths) {
     const source = path === curPath ? currentSource() : bufferSources.get(path);
-    if (typeof source === "string") overlays[path] = source;
+    if (typeof source === "string") overlays[corePath(path)] = source;
   }
+  if (curPath) overlays[corePath(curPath)] = currentSource();
   return overlays;
 }
 
@@ -154,7 +221,8 @@ function stashCurrentBuffer() {
 
 async function readFileSource(path) {
   if (bufferSources.has(path)) return bufferSources.get(path);
-  const { source } = await api(`file?path=${encodeURIComponent(path)}`);
+  const source = isExample(path) ? exampleSource(exName(path)) : await ws.read(path);
+  if (source === null || source === undefined) return null;
   bufferSources.set(path, source);
   return source;
 }
@@ -724,55 +792,181 @@ function sourceButton(target, extra = "", title = "jump to source") {
 }
 
 // ------------------------------------------------------------ files --------
+// The workspace is browser storage (`workspace.js`); the showcase examples are
+// inlined at build time (`examples/`). An example opens READ-ONLY: the first
+// edit FORKS it into the workspace under its own name, so the pristine example
+// survives and a visitor cannot destroy the showcase for the next one.
+//
+// An example path carries the `EX_PREFIX`, which is why it can never collide
+// with a workspace name (`workspace.js::safeName` rejects a `:`).
+const EX_PREFIX = "example:";
+const isExample = (path) => typeof path === "string" && path.startsWith(EX_PREFIX);
+const exName = (path) => path.slice(EX_PREFIX.length);
+
 async function loadFileList() {
-  const { files } = await api("files");
+  const designs = await ws.list();
   const sel = $("file-select");
   sel.innerHTML = "";
-  for (const f of files) {
-    const o = document.createElement("option");
-    o.value = o.textContent = f;
-    sel.appendChild(o);
+  if (designs.length) {
+    const g = document.createElement("optgroup");
+    g.label = "my designs";
+    for (const f of designs) {
+      const o = document.createElement("option");
+      o.value = o.textContent = f;
+      g.appendChild(o);
+    }
+    sel.appendChild(g);
   }
+  const ge = document.createElement("optgroup");
+  ge.label = "examples (read-only)";
+  for (const e of EXAMPLES) {
+    const o = document.createElement("option");
+    o.value = EX_PREFIX + e.name;
+    o.textContent = e.name;
+    o.title = e.caption;
+    ge.appendChild(o);
+  }
+  sel.appendChild(ge);
   sel.onchange = () => openFile(sel.value);
-  // Reopen the design last edited (workspace roots have their own file sets);
-  // fall back to the rover demo if it's present, else the first file.
-  const last = localStorage.getItem(LAST_FILE_KEY);
-  const start = (last && files.includes(last)) ? last
-    : files.includes("robot_rover.aitna") ? "robot_rover.aitna"
-    : files[0];
-  sel.value = start;
+  // Refresh the import-resolution map: every saved design, by its own name.
+  const cache = {};
+  for (const f of designs) {
+    const src = await ws.read(f);
+    if (typeof src === "string") cache[f] = src;
+  }
+  workspaceCache = cache;
+  await refreshWorkspaceNote();
+  return designs;
+}
+
+// First run opens the first showcase example; a returning visitor lands back on
+// the design they last edited.
+async function openStartFile() {
+  const designs = await loadFileList();
+  const last = await ws.lastFile();
+  const start = (last && designs.includes(last)) ? last
+    : isExample(last) ? last
+    : designs[0] || (FIRST_EXAMPLE ? EX_PREFIX + FIRST_EXAMPLE : null);
+  if (!start) return;
   await openFile(start);
 }
 
 async function openFile(path) {
   stashCurrentBuffer();
   scenePath = path;
-  localStorage.setItem(LAST_FILE_KEY, path);
+  await ws.lastFile(isExample(path) ? null : path);
   const sel = $("file-select");
   if (sel) sel.value = path;
   const source = await readFileSource(path);
-  await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true });
-}
-
-async function saveFile() {
-  if (!curPath) return;
-  const source = currentSource();
-  // The backend persists writes on PUT /api/file (GET loads, PUT saves); the
-  // shared api() helper POSTs, which /api/file does not accept — so save with
-  // an explicit PUT here or the write 404s and the edit is silently lost.
-  const r = await fetch("/api/file", {
-    method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ path: curPath, source }),
-  });
-  if (!r.ok) {
-    pill("pill-check", `save failed: ${(await r.json().catch(() => ({}))).error || r.statusText}`, "err");
+  if (source === null) {
+    pill("pill-check", `no such design: ${path}`, "err");
     return;
   }
-  bufferSources.set(curPath, source);
+  await loadEditorBuffer(path, source, { markDirty: dirtyPaths.has(path), recompileScene: true });
+  updateSaveButton();
+}
+
+// Autosave. A design is small, so a whole-buffer write costs nothing
+// measurable; it runs on the same debounce that drives `recompile`, plus on
+// `visibilitychange` and `beforeunload`. `Ctrl-S` therefore no longer means
+// "persist" — it means "export a file", and the button says so.
+//
+// An EXAMPLE is not autosaved in place: the first edit forks it.
+async function autosave() {
+  if (curPath && dirty && isExample(curPath)) { await forkExample(); return; }
+  // Every dirty buffer, not only the one on screen: a direct-modelling commit
+  // rewrites the file that DECLARES the part, which is often a sibling.
+  const paths = new Set(dirtyPaths);
+  if (curPath && dirty) paths.add(curPath);
+  let wrote = false;
+  for (const path of paths) {
+    if (isExample(path)) continue;                 // an example is read-only
+    const source = path === curPath ? currentSource() : bufferSources.get(path);
+    if (typeof source !== "string") continue;
+    try {
+      await ws.write(path, source);
+      bufferSources.set(path, source);
+      dirtyPaths.delete(path);
+      workspaceCache[path] = source;
+      if (path === curPath) dirty = false;
+      wrote = true;
+    } catch (e) {
+      // A silent autosave failure would lose the user's work. Say it, every time.
+      pill("pill-check", `not saved: ${e.message}`.slice(0, 60), "err");
+      return;
+    }
+  }
+  if (wrote) await refreshWorkspaceNote();
+}
+
+// Copy-on-write: the first edit of a read-only example becomes the visitor's
+// own design, under a free name.
+async function forkExample() {
+  const source = currentSource();
+  const name = await ws.freeName(exName(curPath));
+  try {
+    await ws.write(name, source);
+  } catch (e) {
+    pill("pill-check", `not saved: ${e.message}`.slice(0, 60), "err");
+    return;
+  }
+  const wasScene = scenePath === curPath;
+  bufferSources.set(name, source);
   dirtyPaths.delete(curPath);
+  dirtyPaths.delete(name);
+  curPath = name;
+  if (wasScene) scenePath = name;
   dirty = false;
-  pill("pill-check", "saved", "ok");
-  setTimeout(recompile, 50);
+  await ws.lastFile(name);
+  await loadFileList();
+  const sel = $("file-select");
+  if (sel) sel.value = name;
+  updateSaveButton();
+  pill("pill-check", `forked to ${name}`, "ok");
+}
+
+// Ctrl-S / the save button: export the buffer as a `.aitna` file. Autosave
+// already persisted it, so this is the DURABLE copy — the only one that
+// survives the user clearing site data.
+function exportSource() {
+  if (!curPath) return;
+  const name = isExample(curPath) ? exName(curPath) : curPath;
+  const url = URL.createObjectURL(new Blob([currentSource()], { type: "text/plain" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function updateSaveButton() {
+  const b = $("save-btn");
+  if (!b) return;
+  b.textContent = "export";
+  b.title = "download this design as a .aitna file (Ctrl+S) — edits autosave to browser storage";
+}
+
+async function refreshWorkspaceNote() {
+  const el = $("ws-note");
+  if (!el) return;
+  const n = (await ws.list()).length;
+  const kb = Math.round((await ws.usage()) / 102.4) / 10;
+  el.textContent = n ? `${n} design${n > 1 ? "s" : ""} · ${kb} kB in this browser`
+    : "designs save in this browser";
+  el.title = "Designs live in this browser's storage. Clearing site data deletes "
+    + "them — export a .aitna file to keep a durable copy.";
+}
+
+async function newDesign() {
+  const name = await ws.freeName("untitled.aitna");
+  // The entry point is the shape named like the file stem, so the template
+  // names its shape after the file it lands in.
+  const stem = name.replace(/\.aitna$/, "").replace(/-/g, "_");
+  const src = `# ${stem} — a new design\n${stem} = shape {\n`
+    + `  part body = cube(0.8, 0.5, 0.3)\n}\n`;
+  await ws.write(name, src);
+  await loadFileList();
+  await openFile(name);
 }
 
 // ------------------------------------------------------------ compile ------
@@ -867,25 +1061,33 @@ async function recompile() {
   const editorSource = currentSource();
   const sceneSource = getSourceForPath(scenePath || curPath);
   const overlays = getOverlays();
-  let check;
-  try {
-    check = await api("check", { path: curPath, source: editorSource, overlays });
-  } catch (e) {
-    pill("pill-check", "service?", "err");
+  // Persist first: the compile can be slow, and the buffer is the user's work.
+  autosave();
+  // The first design opens before the wasm bundle is even requested (that
+  // happens from an idle callback, after first paint). Say "loading" rather
+  // than "error" — `loadCore` recompiles once the worker answers.
+  if (!compileClient.worker) {
+    pill("pill-check", "loading compiler…", "busy");
     return;
   }
+  const cr = await coreCheck(editorSource, corePath(curPath), overlays);
+  if (!cr.ok) {
+    pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
+    return;
+  }
+  const check = cr.value;
   lastCheck = check;
   renderCheckDiags();      // filters to the configured gutter level; sets the pill
   const errs = check.diagnostics.filter((d) => d.severity === "error").length;
   if (!check.parsed || errs) return;      // keep the last good model
 
-  try {
-    const ir = await api("ir", {
-      path: scenePath || curPath,
-      source: sceneSource,
-      params: paramVals,
-      overlays,
-    });
+  {
+    const rr = await coreIr(sceneSource, corePath(scenePath || curPath), paramVals, overlays);
+    if (!rr.ok) {
+      pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
+      return;
+    }
+    const ir = rr.value;
     asset = ir.asset;
     // IR drops (a part the build dropped/errored — e.g. an attach onto an
     // un-chartable face → E-CAP) become editor error markers, so a silently
@@ -905,15 +1107,19 @@ async function recompile() {
       geoHash = ir.geo_hash;
       rebuildMeshes(sceneSource, overlays);
     }
-  } catch (e) {
-    pill("pill-build", `compile: ${e.message}`.slice(0, 60), "err");
   }
 }
 
+// The workspace-relative path the core sees. An example is compiled under its
+// bare name (the `example:` marker is UI state, and the entry-point rule reads
+// the file STEM — `example:hexapod.aitna` would pick the wrong shape).
+const corePath = (path) => (isExample(path) ? exName(path) : path || "buffer.aitna");
+
 async function refreshTracks(source, overlays) {
-  try {
-    tracks = await api("tracks", { path: scenePath || curPath, source, overlays });
-  } catch { /* coupled channels stay at rest until tracks arrive */ }
+  const r = await coreTracks(source, corePath(scenePath || curPath), overlays);
+  // A refusal is not an error the user must act on: coupled channels stay at
+  // rest until a table arrives, exactly as they did when the service was slow.
+  tracks = r.ok ? r.value : null;
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -1388,7 +1594,18 @@ function applyGizmo() {
   updateToolbar();
 }
 
+// Direct modelling COMMITS through the service's span-exact rewriters
+// (`/api/rewrite_*`), and face paint through `/api/synthesize` + `/api/edit`.
+// Neither is ported yet (plan Parts 11 to 13), so with no service the modes
+// that would drag and then snap back are refused outright. A gizmo that moves
+// and does not commit is worse than no gizmo.
+const SERVER_MODES = new Set(["translate", "rotate", "scale", "paint"]);
+
 function setGizmoMode(mode) {
+  if (!serviceUp && SERVER_MODES.has(mode)) {
+    pill("pill-source", "direct modelling needs the aitna service", "warn");
+    return;
+  }
   const next = ["select", "translate", "rotate", "scale", "paint"].includes(mode)
     ? mode : "select";
   if (gizmoMode === "paint" && next !== "paint") closePaintPanel();
@@ -1414,8 +1631,10 @@ function buildToolbar() {
     btn.textContent = icon;
     btn.title = tip;
     btn.onclick = () => setGizmoMode(mode);
+    btn.dataset.baseTitle = tip;
     bar.appendChild(btn);
     toolBtns.set(mode, btn);
+    if (SERVER_MODES.has(mode)) needsService(btn, mode === "paint" ? "face paint" : "direct modelling");
   }
   const sep = document.createElement("div");
   sep.className = "sep";
@@ -1432,8 +1651,9 @@ function updateToolbar() {
   const caps = targetGizmoCaps(selectedTarget);
   for (const [mode, btn] of toolBtns) {
     btn.classList.toggle("on", gizmoMode === mode);
-    btn.disabled = !!selectedTarget
-      && ((mode === "rotate" && !caps.rotate) || (mode === "scale" && !caps.scale));
+    btn.disabled = (!serviceUp && SERVER_MODES.has(mode))
+      || (!!selectedTarget
+        && ((mode === "rotate" && !caps.rotate) || (mode === "scale" && !caps.scale)));
   }
   handlesBtn?.classList.toggle("on", handlesVisible);
 }
@@ -2080,13 +2300,99 @@ function rebuildMountOverlays() {
 // requested inside it); until it is ready — or whenever it can't take a build
 // — /api/glb serves exactly as before. `?server-glb` pins the server path
 // outright.
-let wasmWorker = null;         // the Worker instance, once spawned
-let wasmGen = 0;                // bumps on every (re)spawn — a reply tagged
-                                 // with a stale generation is dropped, not
-                                 // resolved against the wrong pending map
-const wasmPending = new Map();  // request id -> { gen, resolve, timer }
-let wasmReqId = 0;
+// TWO workers over the SAME module (`core-worker.js`):
+//
+//   compileWorker — check / ir / tracks. Every keystroke lands here.
+//   buildWorker   — realize. One build runs for seconds on a heavy asset.
+//
+// They are separate because a wasm module is single-threaded: a build sharing
+// the compile worker would stall diagnostics for its whole run, and the compile
+// loop is what makes the editor feel live. The binary is fetched once (the HTTP
+// cache serves the second worker) and instantiated twice; the compile worker
+// never runs the mesher, so its memory stays small.
 const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
+let wasmReqId = 0;
+
+function makeWorkerClient(name, timeoutMs) {
+  const c = {
+    name,
+    worker: null,
+    gen: 0,                    // bumps on every (re)spawn — a reply tagged with
+                               // a stale generation is dropped, not resolved
+                               // against the wrong pending map
+    pending: new Map(),        // request id -> { gen, resolve, timer }
+    timeoutMs,
+  };
+  return c;
+}
+
+// 30 s comfortably covers the corpus's slowest sweep/boolean assets with
+// headroom. The compile loop gets a much tighter budget: a check that has not
+// answered in a few seconds is wedged, and the editor must say so.
+const compileClient = makeWorkerClient("compile", 15000);
+const buildClient = makeWorkerClient("build", WASM_WORKER_TIMEOUT_MS);
+
+function spawnClient(c) {
+  c.gen += 1;
+  const gen = c.gen;
+  const w = new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
+  w.onmessage = (ev) => {
+    const msg = ev.data || {};
+    const pending = c.pending.get(msg.id);
+    if (!pending || pending.gen !== gen) return;   // stale — superseded worker
+    c.pending.delete(msg.id);
+    clearTimeout(pending.timer);
+    pending.resolve(msg);
+  };
+  w.onerror = (e) => {
+    console.warn(`aitna ${c.name} worker crashed — respawning:`, e.message || e);
+    respawnClient(c);
+  };
+  c.worker = w;
+}
+
+// Kill the worker (if any), fail every request still waiting on it, then spawn
+// a fresh one. `gen` guards against a reply from the OLD worker racing in after
+// the respawn and resolving the wrong pending entry.
+function respawnClient(c) {
+  if (c.worker) { try { c.worker.terminate(); } catch { /* already dead */ } }
+  for (const pending of c.pending.values()) {
+    clearTimeout(pending.timer);
+    pending.resolve({ ok: false, error: `${c.name} worker restarted` });
+  }
+  c.pending.clear();
+  if (!wasmDisabled || c !== buildClient) spawnClient(c);
+}
+
+// One request. Resolves to the worker's reply — `{ok:true, …}` or
+// `{ok:false, error}` — and NEVER rejects, so every call site handles the
+// failure in one place.
+function callWorker(c, msg, transfer) {
+  if (!c.worker) return Promise.resolve({ ok: false, error: `${c.name} worker not ready` });
+  const id = ++wasmReqId;
+  const gen = c.gen;
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      console.warn(`aitna ${c.name} worker timed out after ${c.timeoutMs}ms — respawning`);
+      respawnClient(c);        // resolves this (and every other pending) request
+    }, c.timeoutMs);
+    c.pending.set(id, { gen, timer, resolve });
+    try {
+      c.worker.postMessage({ id, ...msg }, transfer || []);
+    } catch (e) {
+      clearTimeout(timer);
+      c.pending.delete(id);
+      resolve({ ok: false, error: String(e.message || e) });
+    }
+  });
+}
+
+const coreCheck = (source, path, overlays) =>
+  callWorker(compileClient, { op: "check", source, path, overlays });
+const coreIr = (source, path, params, overlays) =>
+  callWorker(compileClient, { op: "ir", source, path, params, overlays });
+const coreTracks = (source, path, overlays) =>
+  callWorker(compileClient, { op: "tracks", source, path, overlays, samples: 24 });
 // The TARGET CONSUMER PROFILE this session exports for (`#target-select`).
 // `generic` — core glTF 2.0 — is the default for the IDE as it is for the CLI
 // (plan Q2, RATIFIED): the IDE rendering with three.js says nothing about what
@@ -2095,77 +2401,56 @@ const wasmDisabled = new URLSearchParams(location.search).has("server-glb");
 const TARGET_KEY = "aitna-ide-target";
 let exportTarget = "generic";
 
-function spawnWasmWorker() {
-  wasmGen += 1;
-  const gen = wasmGen;
-  const w = new Worker(new URL("./realize-worker.js", import.meta.url), { type: "module" });
-  w.onmessage = (ev) => {
-    const msg = ev.data || {};
-    const pending = wasmPending.get(msg.id);
-    if (!pending || pending.gen !== gen) return;   // stale — superseded worker
-    wasmPending.delete(msg.id);
-    clearTimeout(pending.timer);
-    pending.resolve(msg);
-  };
-  w.onerror = (e) => {
-    console.warn("wasm realize worker crashed — respawning, builds stay on /api/glb meanwhile:", e.message || e);
-    respawnWasmWorker();
-  };
-  wasmWorker = w;
-}
+// Spawn both workers and assert the bundle is the one this build expects.
+//
+// PART 1 of the static-IDE plan, and it fixes a live bug: `ide/src/wasm/` is
+// GENERATED and gitignored, and the JS glue silently DROPS any argument the
+// older `.wasm` does not declare. A bundle built before the profile parameter
+// landed took four arguments where the current Rust takes six, so the export
+// target selector was inert and every browser build was `generic` — with no
+// error anywhere. A stale bundle must be impossible to miss, so the IDE reads
+// the module's own `version()` and the realize export's ARGUMENT COUNT at
+// start-up and states a mismatch in the build pill.
+const WASM_EXPECT = { version: "0.1.0", realizeArity: 6 };
 
-// Kill the current worker (if any), fail every request still waiting on it —
-// each resolves its own promise to `null`, which its caller reads as "server
-// must build" — then spawn a fresh one. `wasmGen` guards against a reply from
-// the OLD worker racing in after the respawn and resolving the wrong pending
-// entry (or none, since the map was already cleared).
-function respawnWasmWorker() {
-  if (wasmWorker) { try { wasmWorker.terminate(); } catch { /* already dead */ } }
-  for (const pending of wasmPending.values()) {
-    clearTimeout(pending.timer);
-    pending.resolve({ ok: false });
+async function loadCore() {
+  spawnClient(compileClient);
+  if (!wasmDisabled) spawnClient(buildClient);
+  const r = await callWorker(compileClient, { op: "version" });
+  if (!r.ok) {
+    pill("pill-build", "wasm bundle failed to load", "err");
+    console.error("aitna wasm: the bundle did not load —", r.error,
+      "\nBuild it first: rust/aitna-wasm/build-wasm.sh, THEN npm run build.");
+    return;
   }
-  wasmPending.clear();
-  if (!wasmDisabled) spawnWasmWorker();
+  const { version, realize_arity: arity } = r.value;
+  if (version !== WASM_EXPECT.version || arity !== WASM_EXPECT.realizeArity) {
+    const msg = `stale wasm bundle: version ${version} / realize arity ${arity}, `
+      + `expected ${WASM_EXPECT.version} / ${WASM_EXPECT.realizeArity}`;
+    pill("pill-build", "stale wasm bundle", "err");
+    console.error(`aitna wasm: ${msg}\nRebuild: rust/aitna-wasm/build-wasm.sh, `
+      + "THEN npm run build. src/wasm is generated and gitignored.");
+  }
+  // The first compile could not run before the worker existed; run it now.
+  if (curPath) recompile();
 }
 
-async function loadWasmRealizer() {
-  if (wasmDisabled) return;
-  spawnWasmWorker();
-}
-
-// One wasm build attempt: GLB bytes + a server-shaped review, or null when the
-// server must build instead — no worker yet, an unresolved import (the
-// overlay map served no source for it — wasm has no filesystem to fall back
-// to), a top-level error (parse/compile reject), a timeout, or a throw.
-// Per-part SKIPs are NOT a fallback: they become B-SKIP advisories so a
-// refused part is visible exactly like a server-side drop.
-function wasmRealize(source, path, overlays) {
-  if (!wasmWorker || wasmDisabled) return Promise.resolve(null);
-  const id = ++wasmReqId;
-  const gen = wasmGen;
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      console.warn(`wasm realize timed out after ${WASM_WORKER_TIMEOUT_MS}ms — respawning, falling back to /api/glb`);
-      respawnWasmWorker();   // resolves this (and every other pending) request to null
-    }, WASM_WORKER_TIMEOUT_MS);
-    wasmPending.set(id, {
-      gen,
-      timer,
-      resolve: (msg) => {
-        if (!msg.ok) { resolve(null); return; }
-        resolve({ buf: msg.buf, review: msg.review });
-      },
-    });
-    try {
-      wasmWorker.postMessage({ id, source, path, params: paramVals, overlays, target: exportTarget });
-    } catch (e) {
-      clearTimeout(timer);
-      wasmPending.delete(id);
-      console.warn("wasm realize post failed — falling back to /api/glb:", e);
-      resolve(null);
-    }
+// One wasm build attempt: GLB bytes + a review, or null when this build could
+// not be made — no worker yet, an unresolved import (the overlay map served no
+// source for it — wasm has no filesystem to fall back to), a top-level error
+// (parse/compile reject), a timeout, or a throw. Per-part SKIPs are NOT a
+// failure: they become B-SKIP advisories so a refused part is visible.
+//
+// `reason` carries the refusal text. With no service there is no fallback, so
+// the caller must SHOW it: a build that quietly does not happen is worse than
+// one that says why.
+async function wasmRealize(source, path, overlays) {
+  if (wasmDisabled) return null;
+  const r = await callWorker(buildClient, {
+    op: "realize", source, path, params: paramVals, overlays, target: exportTarget,
   });
+  if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
+  return { buf: r.buf, review: r.review };
 }
 
 async function rebuildMeshes(source, overlays) {
@@ -2176,11 +2461,16 @@ async function rebuildMeshes(source, overlays) {
     let buf;
     let review;
     let cacheTag;
-    const local = await wasmRealize(source, want, overlays);
+    const local = await wasmRealize(source, corePath(want), overlays);
     if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
-    if (local) {
+    if (local && !local.failed) {
       ({ buf, review } = local);
       cacheTag = "wasm";
+    } else if (!serviceUp) {
+      // No server to fall back to. State the refusal instead of leaving the
+      // last good mesh on screen with no explanation.
+      pill("pill-build", `build: ${local?.reason || "no realizer"}`.slice(0, 60), "err");
+      return;
     } else {
       const r = await api("glb", {
         path: scenePath || curPath,
@@ -2790,7 +3080,17 @@ try {
 
 const docCache = new Map();   // doc name -> Promise<{name, markdown}>
 
+// The two spec documents are served by `/api/docs`. A statically served page
+// has no service, so the panel says so plainly instead of spinning on a fetch
+// that will never answer. (Plan Part 8 bundles them as static assets; until
+// then this is the visible degradation, not a silent one.)
 function loadDoc(name, el) {
+  if (!serviceUp) {
+    el.innerHTML = '<div class="doc-error">The reference documents come from the '
+      + 'aitna service, which is not running for this page. '
+      + 'Read them in <code>spec/</code> in the repository.</div>';
+    return;
+  }
   if (!docCache.has(name)) {
     docCache.set(name, fetch(`/api/docs?name=${name}`).then((r) => {
       if (!r.ok) throw new Error(r.statusText);
@@ -2957,15 +3257,50 @@ window.__ideEditor = editor;          // test hook (headless smoke drives edits)
 window.__ideTest = {
   openFile,
   recompile,
+  autosave,
+  newDesign,
+  exportSource,
+  // Seed a design into the browser workspace. The headless smokes used to
+  // point the SERVICE at a fixture directory; the workspace is browser storage
+  // now, so a fixture reaches the IDE only through this door.
+  async importDesign(name, source) {
+    await ws.write(name, source);
+    await loadFileList();
+    return name;
+  },
+  listDesigns: () => ws.list(),
+  readDesign: (name) => ws.read(name),
+  // Replace the buffer the way a keystroke would: the update listener marks it
+  // dirty and schedules the debounced recompile.
+  setSource(text) {
+    editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+    return true;
+  },
+  // Drive one joint DOF, exactly as its slider does.
+  setDof(id, value) { dofOverrides[id] = value; return true; },
+  // How many parts the pose engine currently places away from the identity —
+  // the observable proof that driving a DOF moved geometry.
+  movedPartCount() {
+    const pw = partWorlds(asset.joints, owner, { ...dofOverrides });
+    let n = 0;
+    for (const m of pw.values()) {
+      if (Math.abs(m[3]) + Math.abs(m[7]) + Math.abs(m[11]) > 1e-9
+          || Math.abs(m[0] - 1) + Math.abs(m[5] - 1) + Math.abs(m[10] - 1) > 1e-9) n++;
+    }
+    return n;
+  },
   getState: () => ({
     path: scenePath,
     editorPath: curPath,
     asset,
     selectedTarget,
+    serviceUp,
+    dirty,
     source: currentSource(),
     pillSource: $("pill-source")?.textContent || "",
     pillCheck: $("pill-check")?.textContent || "",
     pillBuild: $("pill-build")?.textContent || "",
+    examples: EXAMPLES.map((e) => e.name),
   }),
   getMeshParts: () => modelRoot.children
     .filter((o) => o.isMesh)
@@ -3111,7 +3446,12 @@ let probeTimer = null;
 let probeToken = null;      // last token we asked about (offsets + doc gen)
 let docGen = 0;             // bumped on every doc change (see updateListener)
 
+// The hover dimension line asks `/api/probe` what a numeric literal MEANS.
+// The probe is span-driven and not ported yet (plan Part 10), so with no
+// service there is no annotation. Scrubbing the number still works — it is a
+// plain text edit through the normal compile loop.
 function requestProbe(tok) {
+  if (!serviceUp) { clearHoverAnnotation(); return; }
   clearTimeout(probeTimer);
   probeTimer = setTimeout(async () => {
     const gen = docGen;
@@ -3212,9 +3552,13 @@ function setPaneView(which, on) {
   if (paneViews.tree) renderOutline();
 }
 
+// The structure tree is `/api/outline`, parse-only but span-driven, and not
+// ported yet (plan Part 9). With no service the tree pane HIDES itself rather
+// than showing an empty box or an error.
 async function refreshOutline(source) {
+  if (!serviceUp) { outlineData = null; return; }
   try {
-    const r = await api("outline", { source, path: scenePath || curPath });
+    const r = await api("outline", { source, path: corePath(scenePath || curPath) });
     outlineData = r.outline;
   } catch { outlineData = null; }
   if (paneViews.tree) renderOutline();
@@ -3447,10 +3791,30 @@ editor.contentDOM.addEventListener("mousedown", (e) => {
 document.addEventListener("mousemove", scrubMove);
 document.addEventListener("mouseup", endScrub);
 requestAnimationFrame(tick);
-loadFileList().catch((e) => pill("pill-check", `service down: ${e.message}`, "err"));
-// the realizer bundle loads only once the editor is already interactive
-(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(loadWasmRealizer);
-$("save-btn").onclick = saveFile;
+// Start-up, in the order that keeps the first paint fast:
+//   1. the workspace + the first design — pure `localStorage`, microseconds;
+//   2. the service probe — one fetch, and every server-only affordance
+//      disables itself the moment it answers (or does not);
+//   3. the wasm bundle, from an idle callback, AFTER the editor is interactive.
+// The multi-MB binary is not on the first-paint path and must stay off it.
+openStartFile().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
+detectService();
+(window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); });
+$("save-btn").onclick = exportSource;
+updateSaveButton();
+const newBtn = $("new-btn");
+if (newBtn) newBtn.onclick = () => newDesign();
+// Persist on the two events a browser gives before it takes the page away.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") autosave();
+});
+window.addEventListener("beforeunload", () => { autosave(); });
+// Two tabs on one design race, and `localStorage` has no transactions. Warn;
+// never silently reload over the user's edits.
+ws.onExternalChange((path) => {
+  if (path !== curPath) return;
+  pill("pill-check", "another tab edited this design", "warn");
+});
 // The TARGET CONSUMER PROFILE selector. The profile is a runtime parameter of
 // the wasm export call (plan Q4, RATIFIED — the bundle carries every lowering),
 // so switching it only needs a rebuild, never a different build of anything.
