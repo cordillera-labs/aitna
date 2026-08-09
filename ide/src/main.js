@@ -9,15 +9,17 @@
  * coupled drivers interpolate the DOF tables wasm `channel_tracks` bakes.
  *
  * NOTHING on that loop calls a server. The page serves statically: designs live
- * in browser storage (`workspace.js`), the examples are inlined at build time
- * (`examples/`), and the compiler and realizer run in two Web Workers over the
- * `aitna-wasm` bundle (`core-worker.js`).
+ * in browser storage (`workspace.js`), the examples and the two reference docs
+ * are inlined at build time (`examples/`, `docs/`), export writes `.aitna` and
+ * `.glb` straight from the browser, a design travels between browsers as a
+ * link (`share.js`), and the compiler and realizer run in two Web Workers over
+ * the `aitna-wasm` bundle (`core-worker.js`).
  *
  * The Python service is OPTIONAL and, when present, adds back the endpoints the
  * port has not reached: direct modelling (`/api/rewrite_*`), the hover probe,
- * the structure tree, `/api/edit`, face paint, and the docs panel. Every one of
- * those calls is FEATURE-DETECTED (`serviceUp`) — when no service answers, the
- * affordance disables itself visibly and the compile loop carries on.
+ * the structure tree, and `/api/edit` face paint. Every one of those calls is
+ * FEATURE-DETECTED (`serviceUp`) — when no service answers, the affordance
+ * disables itself visibly and the compile loop carries on.
  */
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
@@ -39,6 +41,8 @@ import { aitnaLanguage } from "./lang.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
+import * as share from "./share.js";
+import { docText } from "./docs/index.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -49,6 +53,18 @@ import * as ws from "./workspace.js";
 // worker (a wasm panic that unwound past `catch_unwind`, an infinite loop in
 // a pathological program) parked forever.
 const WASM_WORKER_TIMEOUT_MS = 30000;
+
+// A design that arrived over a SHARE LINK is source from a stranger — the
+// visitor never typed it (plan §6.6). The 30 s budget above was sized for the
+// slowest HONEST asset, which is the wrong number for a first build nobody
+// has vetted: a visitor who waits 30 s on a blank page leaves. Give the FIRST
+// build of a shared design a tighter budget and raise it to the normal 30 s
+// the moment the visitor edits the buffer themselves (a slider drag does not
+// count — only a text edit does, because only a text edit means the visitor
+// has taken the design as their own). This number is a judgement call, not a
+// measurement (plan Q9, unruled): a few seconds comfortably covers every
+// showcase example's first build, which never nears the 30 s ceiling.
+const SHARE_BUILD_TIMEOUT_MS = 6000;
 
 const $ = (id) => document.getElementById(id);
 const api = async (ep, body, raw = false) => {
@@ -159,12 +175,20 @@ const editor = new EditorView({
       aitnaLanguage, oneDark,
       targetHighlightField, targetHighlightTheme,
       keymap.of([
-        { key: "Mod-s", run: () => (saveFile(), true) },
+        { key: "Mod-s", run: () => (exportSource(), true) },
         ...defaultKeymap, ...historyKeymap, ...searchKeymap,
       ]),
       EditorView.updateListener.of((u) => {
         if (u.docChanged) docGen++;
-        if (u.docChanged && !suppress) { dirty = true; scheduleCompile(); }
+        if (u.docChanged && !suppress) {
+          dirty = true;
+          // A REAL edit (not the programmatic replace `loadEditorBuffer` does
+          // to load a buffer — that sets `suppress`) means the visitor has
+          // taken a shared design as their own. Only then does its build
+          // budget go back to the normal 30 s (plan §6.6, `SHARE_BUILD_TIMEOUT_MS`).
+          if (sharedUntrusted) { sharedUntrusted = false; buildClient.timeoutMs = WASM_WORKER_TIMEOUT_MS; }
+          scheduleCompile();
+        }
         if (u.selectionSet && !suppressSourcePick) syncSelectionFromEditor();
       }),
     ],
@@ -221,7 +245,9 @@ function stashCurrentBuffer() {
 
 async function readFileSource(path) {
   if (bufferSources.has(path)) return bufferSources.get(path);
-  const source = isExample(path) ? exampleSource(exName(path)) : await ws.read(path);
+  const source = isExample(path) ? exampleSource(exName(path))
+    : isShared(path) ? (sharedBuffer?.path === path ? sharedBuffer.source : null)
+    : await ws.read(path);
   if (source === null || source === undefined) return null;
   bufferSources.set(path, source);
   return source;
@@ -803,6 +829,23 @@ const EX_PREFIX = "example:";
 const isExample = (path) => typeof path === "string" && path.startsWith(EX_PREFIX);
 const exName = (path) => path.slice(EX_PREFIX.length);
 
+// A design opened from a SHARE LINK (plan §6.7) is the same read-only,
+// copy-on-write shape as an example: it opens as a transient buffer, never
+// autosaves, and the first edit forks it into the workspace under its own
+// name. `sharedBuffer` holds the one link open in this tab, if any — a
+// visitor can only ever have one shared buffer open at a time.
+const SHARE_PREFIX = "shared:";
+const isShared = (path) => typeof path === "string" && path.startsWith(SHARE_PREFIX);
+let sharedBuffer = null;   // { path, name, source } | null
+let sharedUntrusted = false;   // true from opening a link until the first real edit
+
+// The name to show and to export under, for any kind of buffer.
+function displayName(path) {
+  if (isExample(path)) return exName(path);
+  if (isShared(path)) return sharedBuffer?.name || "shared.aitna";
+  return path || "untitled.aitna";
+}
+
 async function loadFileList() {
   const designs = await ws.list();
   const sel = $("file-select");
@@ -851,10 +894,97 @@ async function openStartFile() {
   await openFile(start);
 }
 
+// Boot: a `#a1.…` fragment opens as a TRANSIENT read-only buffer (plan §6.7)
+// instead of the visitor's own last design. Returns true when the boot was
+// handled here — successfully, or with a loud refusal — so the caller only
+// falls back to `openStartFile()` when there was no link to open.
+async function tryOpenSharedLink() {
+  const fragment = location.hash.slice(1);
+  if (!fragment) return false;
+  const r = await share.decodeShare(fragment);
+  if (!r.ok) {
+    pill("pill-check", r.reason.slice(0, 90), "err");
+    return false;
+  }
+  await loadFileList();   // the overlay map needs the workspace for imports
+  await openSharedDesign(r.value);
+  return true;
+}
+
+// A design name a share link can carry, sanitized with the SAME rule the
+// workspace uses (`workspace.js::safeName`) — one flat `NAME.aitna`, no
+// traversal — so a malicious or malformed `name` field can never do more than
+// pick an ugly file name.
+function shareDisplayName(raw) {
+  try { return ws.safeName(raw || "shared.aitna"); } catch { return "shared.aitna"; }
+}
+
+// Open a decoded share payload as the transient shared buffer. The buffer is
+// NEVER autosaved and NEVER changes `LAST_FILE_KEY` (plan §6.7): it forks into
+// the workspace only when the visitor edits it (`autosave` → `forkTransient`)
+// or clicks "save a copy" directly.
+async function openSharedDesign(payload) {
+  stashCurrentBuffer();
+  const name = shareDisplayName(payload.name);
+  const path = SHARE_PREFIX + name;
+  sharedBuffer = { path, name, source: payload.src };
+  scenePath = path;
+  curPath = path;
+  bufferSources.set(path, payload.src);
+  dirty = false;
+  dirtyPaths.delete(path);
+  sourcePill(null);
+  replaceEditorSource(payload.src);
+  // The same reset `loadEditorBuffer` does for a normal open, so the VIEW
+  // (plan §6.4) applies on top before `recompile()` below reads
+  // `paramVals` / `dofOverrides` / `channels` to seed the controls.
+  paramVals = {}; dofOverrides = {}; channels.clear();
+  tracks = null; geoHash = null; selectedTarget = null;
+  const view = (payload.view && typeof payload.view === "object") ? payload.view : {};
+  if (typeof view.profile === "string") setExportTargetLive(view.profile);
+  if (view.params && typeof view.params === "object") paramVals = { ...view.params };
+  if (view.pose && typeof view.pose === "object") dofOverrides = { ...view.pose };
+  if (view.anim && view.anim.phase && typeof view.anim.phase === "object") {
+    for (const [chName, phase] of Object.entries(view.anim.phase)) {
+      if (typeof phase !== "number") continue;
+      channels.set(chName, {
+        playing: !!view.anim.playing, phase, meta: {}, period: 1.6, direct: null, name: chName,
+      });
+    }
+  }
+  if (view.camera) { applyCameraView(view.camera); fitted = true; }
+  showSharedBanner(name);
+  updateSaveButton();
+  const sel = $("file-select");
+  if (sel) sel.value = "";   // no workspace/example entry names a transient buffer
+  // A stranger's source gets a tighter build budget until the visitor edits it
+  // themselves (plan §6.6; the `docChanged` listener restores the normal one).
+  sharedUntrusted = true;
+  buildClient.timeoutMs = SHARE_BUILD_TIMEOUT_MS;
+  await recompile();
+}
+
+function showSharedBanner(name) {
+  const b = $("shared-banner");
+  if (!b) return;
+  b.hidden = false;
+  const label = b.querySelector("span");
+  if (label) label.textContent = `shared design (not saved) — ${name}`;
+}
+
+function hideSharedBanner() {
+  const b = $("shared-banner");
+  if (b) b.hidden = true;
+}
+
 async function openFile(path) {
   stashCurrentBuffer();
   scenePath = path;
-  await ws.lastFile(isExample(path) ? null : path);
+  hideSharedBanner();   // leaving the shared buffer for any other design
+  // Opening an example or a shared link must NOT change the design a
+  // returning visitor lands back on (plan §6.7, point 4) — both are
+  // transient, read-only until the visitor edits them.
+  await ws.lastFile((isExample(path) || isShared(path)) ? null : path);
   const sel = $("file-select");
   if (sel) sel.value = path;
   const source = await readFileSource(path);
@@ -871,16 +1001,24 @@ async function openFile(path) {
 // `visibilitychange` and `beforeunload`. `Ctrl-S` therefore no longer means
 // "persist" — it means "export a file", and the button says so.
 //
-// An EXAMPLE is not autosaved in place: the first edit forks it.
+// An EXAMPLE is not autosaved in place: the first edit forks it into the
+// workspace (copy-on-write). A SHARED buffer is different (plan §6.7, point
+// 3): the first edit marks it dirty and nothing more — it forks ONLY on the
+// explicit "save a copy" action (`forkTransient`, wired to `#shared-save-btn`
+// and to autosave-on-write below), never silently on a keystroke.
 async function autosave() {
-  if (curPath && dirty && isExample(curPath)) { await forkExample(); return; }
+  if (curPath && dirty && isExample(curPath)) {
+    await forkTransient();
+    return;
+  }
+  if (curPath && dirty && isShared(curPath)) return;
   // Every dirty buffer, not only the one on screen: a direct-modelling commit
   // rewrites the file that DECLARES the part, which is often a sibling.
   const paths = new Set(dirtyPaths);
   if (curPath && dirty) paths.add(curPath);
   let wrote = false;
   for (const path of paths) {
-    if (isExample(path)) continue;                 // an example is read-only
+    if (isExample(path) || isShared(path)) continue;   // read-only until forked
     const source = path === curPath ? currentSource() : bufferSources.get(path);
     if (typeof source !== "string") continue;
     try {
@@ -899,11 +1037,13 @@ async function autosave() {
   if (wrote) await refreshWorkspaceNote();
 }
 
-// Copy-on-write: the first edit of a read-only example becomes the visitor's
-// own design, under a free name.
-async function forkExample() {
+// Copy-on-write: the first edit of a read-only buffer — an example or a
+// shared link (plan §6.7) — becomes the visitor's own design, under a free
+// name.
+async function forkTransient() {
   const source = currentSource();
-  const name = await ws.freeName(exName(curPath));
+  const wasShared = isShared(curPath);
+  const name = await ws.freeName(displayName(curPath));
   try {
     await ws.write(name, source);
   } catch (e) {
@@ -917,6 +1057,7 @@ async function forkExample() {
   curPath = name;
   if (wasScene) scenePath = name;
   dirty = false;
+  if (wasShared) { sharedBuffer = null; hideSharedBanner(); }
   await ws.lastFile(name);
   await loadFileList();
   const sel = $("file-select");
@@ -930,13 +1071,61 @@ async function forkExample() {
 // survives the user clearing site data.
 function exportSource() {
   if (!curPath) return;
-  const name = isExample(curPath) ? exName(curPath) : curPath;
+  const name = displayName(curPath);
   const url = URL.createObjectURL(new Blob([currentSource()], { type: "text/plain" }));
   const a = document.createElement("a");
   a.href = url;
   a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// The "export glb" button: build the current design in the browser realizer
+// at the TARGET CONSUMER PROFILE the visitor picked (`exportTarget`,
+// `#target-select`) and download the bytes. Refuses PLAINLY rather than
+// writing a stale or partial file — no fallback exists once this refuses,
+// because a static page has no server to retry against (plan Part 6).
+async function exportGlb() {
+  if (!curPath) return;
+  if (wasmDisabled) {
+    pill("pill-build", "glb export refused: the browser realizer is disabled (?server-glb)", "err");
+    return;
+  }
+  if (building) {
+    pill("pill-build", "glb export refused: a build is already running — wait for it to finish", "err");
+    return;
+  }
+  if (!lastCheck || !lastCheck.parsed
+      || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    pill("pill-build", "glb export refused: fix the checker errors first", "err");
+    return;
+  }
+  if (!asset) {
+    pill("pill-build", "glb export refused: no compiled model yet", "err");
+    return;
+  }
+  const source = getSourceForPath(scenePath || curPath);
+  const overlays = getOverlays();
+  const path = corePath(scenePath || curPath);
+  pill("pill-build", "exporting glb…", "busy");
+  const r = await wasmRealize(source, path, overlays);
+  if (!r || r.failed) {
+    pill("pill-build",
+      `glb export refused: ${r?.reason || "the realizer refused this build"}`.slice(0, 90), "err");
+    return;
+  }
+  // State the PROFILE THE BYTES ACTUALLY ARE, read from the realizer's own
+  // review — not just echoed from the dropdown — so a race between the
+  // dropdown and an in-flight build can never mislabel the file.
+  const profile = r.review?.target?.profile || exportTarget;
+  const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
+  const url = URL.createObjectURL(new Blob([r.buf], { type: "model/gltf-binary" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${stem}.glb`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  pill("pill-build", `exported ${stem}.glb (${profile})`, "ok");
 }
 
 function updateSaveButton() {
@@ -1110,10 +1299,13 @@ async function recompile() {
   }
 }
 
-// The workspace-relative path the core sees. An example is compiled under its
-// bare name (the `example:` marker is UI state, and the entry-point rule reads
-// the file STEM — `example:hexapod.aitna` would pick the wrong shape).
-const corePath = (path) => (isExample(path) ? exName(path) : path || "buffer.aitna");
+// The workspace-relative path the core sees. An example or a shared link is
+// compiled under its bare name (the `example:`/`shared:` marker is UI state,
+// and the entry-point rule reads the file STEM — `example:hexapod.aitna`
+// would pick the wrong shape).
+const corePath = (path) => (isExample(path) ? exName(path)
+  : isShared(path) ? path.slice(SHARE_PREFIX.length)
+  : path || "buffer.aitna");
 
 async function refreshTracks(source, overlays) {
   const r = await coreTracks(source, corePath(scenePath || curPath), overlays);
@@ -1973,6 +2165,109 @@ async function commitFinish(selector, mat) {
   }
 }
 
+// -------- share modal (plan Part 7): a link that carries this design ------
+// `view` (plan §6.4) always carries camera, profile, params and animation
+// phase. `dofOverrides` (a posed rig) travels ONLY when the checkbox is on —
+// a deliberately posed rig is worth sharing, a half-scrubbed DOF is noise —
+// and that ONE checkbox is the single place a ruling on plan Q6 can change.
+let shareModal = null;
+let shareEls = {};
+
+function ensureShareModal() {
+  if (shareModal) return;
+  const bg = document.createElement("div");
+  bg.id = "share-modal-bg";
+  bg.hidden = true;
+  bg.innerHTML = `
+    <div class="share-modal">
+      <div class="pp-modal-title">Share this design</div>
+      <div class="pp-modal-sub">The link carries your source, camera, params, profile and
+        animation phase — nothing reaches a server, the payload lives entirely after the
+        <code>#</code>.</div>
+      <div class="share-row">
+        <input class="share-link-input" type="text" readonly spellcheck="false" />
+        <button class="share-copy-btn" type="button">copy</button>
+      </div>
+      <label class="share-row">
+        <input class="share-pose-check" type="checkbox" />
+        <span>share this pose (joint DOF overrides)</span>
+      </label>
+      <div class="share-note"></div>
+      <div class="share-modal-actions"><button class="pp-modal-cancel" type="button">close</button></div>
+    </div>`;
+  document.body.appendChild(bg);
+  shareModal = bg;
+  shareEls = {
+    input: bg.querySelector(".share-link-input"),
+    copy: bg.querySelector(".share-copy-btn"),
+    pose: bg.querySelector(".share-pose-check"),
+    note: bg.querySelector(".share-note"),
+    close: bg.querySelector(".pp-modal-cancel"),
+  };
+  bg.onclick = (e) => { if (e.target === bg) closeShareModal(); };
+  shareEls.close.onclick = closeShareModal;
+  shareEls.pose.onchange = () => refreshShareLink();
+  shareEls.copy.onclick = async () => {
+    if (!shareEls.input.value) return;
+    try {
+      await navigator.clipboard.writeText(shareEls.input.value);
+    } catch {
+      shareEls.input.select();
+      document.execCommand("copy");
+    }
+    shareEls.copy.textContent = "copied";
+    setTimeout(() => { shareEls.copy.textContent = "copy"; }, 1200);
+  };
+}
+
+// The `view` object (plan §6.4). Selection and panel layout NEVER travel —
+// they are the sender's session state, not part of what the design looks
+// like — and joint DOF overrides travel only when `includePose` is set.
+async function buildSharePayload(includePose) {
+  const view = {
+    camera: currentCameraView(),
+    profile: exportTarget,
+    params: { ...paramVals },
+    anim: {
+      playing: [...channels.values()].some((c) => c.playing),
+      phase: Object.fromEntries([...channels.entries()]
+        .map(([n, c]) => [n, Math.round((c.phase ?? 0) * 1000) / 1000])),
+    },
+  };
+  if (includePose && Object.keys(dofOverrides).length) view.pose = { ...dofOverrides };
+  return { v: 1, name: displayName(curPath), src: currentSource(), view };
+}
+
+async function refreshShareLink() {
+  if (!curPath) return;
+  const payload = await buildSharePayload(shareEls.pose.checked);
+  const r = await share.encodeShare(payload);
+  if (!r.ok) {
+    shareEls.input.value = "";
+    shareEls.note.textContent = r.reason;
+    shareEls.note.className = "share-note err";
+    shareEls.copy.disabled = true;
+    return;
+  }
+  const url = `${location.origin}${location.pathname}#${r.fragment}`;
+  shareEls.input.value = url;
+  shareEls.note.textContent = `${r.length} characters (cap ${share.CAP_CHARS})`;
+  shareEls.note.className = "share-note";
+  shareEls.copy.disabled = false;
+}
+
+function openShareModal() {
+  if (!curPath) return;
+  ensureShareModal();
+  shareEls.pose.checked = false;
+  shareModal.hidden = false;
+  refreshShareLink();
+}
+
+function closeShareModal() {
+  if (shareModal) shareModal.hidden = true;
+}
+
 // -------- naming modal (piece 4): human-facing, no source syntax -----------
 let nameModal = null;
 let nameEls = {};
@@ -2401,6 +2696,17 @@ const coreTracks = (source, path, overlays) =>
 const TARGET_KEY = "aitna-ide-target";
 let exportTarget = "generic";
 
+// Set the LIVE profile (the variable the build call reads) and reflect it in
+// the dropdown, WITHOUT touching the visitor's own persisted preference
+// (`TARGET_KEY`). A share link (plan §6.4) carries the sender's profile so the
+// recipient sees the same lowering, but opening a link must not overwrite
+// what the visitor had chosen for their own designs.
+function setExportTargetLive(profile) {
+  const ts = $("target-select");
+  if (ts && [...ts.options].some((o) => o.value === profile)) ts.value = profile;
+  exportTarget = profile;
+}
+
 // Spawn both workers and assert the bundle is the one this build expects.
 //
 // PART 1 of the static-IDE plan, and it fixes a live bug: `ide/src/wasm/` is
@@ -2570,6 +2876,22 @@ function fitCamera() {
   const s = box.getSize(new THREE.Vector3()).length();
   controls3d.target.copy(c);
   camera.position.copy(c).add(new THREE.Vector3(0.9, -1.1, 0.65).multiplyScalar(s));
+}
+
+// The camera pose a share link carries (plan §6.4): six floats, quantized to
+// three decimals so they cost few characters in the compressed payload.
+function currentCameraView() {
+  const q = (n) => Math.round(n * 1000) / 1000;
+  return {
+    pos: [q(camera.position.x), q(camera.position.y), q(camera.position.z)],
+    target: [q(controls3d.target.x), q(controls3d.target.y), q(controls3d.target.z)],
+  };
+}
+
+function applyCameraView(cam) {
+  if (!cam) return;
+  if (Array.isArray(cam.pos) && cam.pos.length === 3) camera.position.set(...cam.pos);
+  if (Array.isArray(cam.target) && cam.target.length === 3) controls3d.target.set(...cam.target);
 }
 
 // ------------------------------------------------------------ controls -----
@@ -3078,28 +3400,17 @@ try {
   }
 } catch { /* ignore malformed saved state */ }
 
-const docCache = new Map();   // doc name -> Promise<{name, markdown}>
+const docCache = new Map();   // doc name -> Promise<string markdown>
 
-// The two spec documents are served by `/api/docs`. A statically served page
-// has no service, so the panel says so plainly instead of spinning on a fetch
-// that will never answer. (Plan Part 8 bundles them as static assets; until
-// then this is the visible degradation, not a silent one.)
+// The two spec documents are BUNDLED (`src/docs/`, plan Part 8), so the panel
+// works with no service at all — the only fetch is the browser's own dynamic
+// `import()` of the doc's chunk, the first time this tab is opened.
 function loadDoc(name, el) {
-  if (!serviceUp) {
-    el.innerHTML = '<div class="doc-error">The reference documents come from the '
-      + 'aitna service, which is not running for this page. '
-      + 'Read them in <code>spec/</code> in the repository.</div>';
-    return;
-  }
-  if (!docCache.has(name)) {
-    docCache.set(name, fetch(`/api/docs?name=${name}`).then((r) => {
-      if (!r.ok) throw new Error(r.statusText);
-      return r.json();
-    }));
-  }
+  if (!docCache.has(name)) docCache.set(name, docText(name));
   el.innerHTML = '<div class="doc-loading">loading…</div>';
-  docCache.get(name).then((doc) => {
-    el.innerHTML = `<div class="md">${marked.parse(doc.markdown)}</div>`;
+  docCache.get(name).then((text) => {
+    if (typeof text !== "string") throw new Error(`unknown document: ${name}`);
+    el.innerHTML = `<div class="md">${marked.parse(text)}</div>`;
   }).catch((e) => {
     docCache.delete(name);
     el.innerHTML = `<div class="doc-error">failed to load: ${e.message}</div>`;
@@ -3260,6 +3571,39 @@ window.__ideTest = {
   autosave,
   newDesign,
   exportSource,
+  // The GLB export path (plan Part 6), WITHOUT triggering a browser download —
+  // returns the bytes and the profile the realizer actually used, so a
+  // headless smoke can assert against them directly.
+  async exportGlbBytesTest() {
+    if (!curPath) return { ok: false, reason: "no design open" };
+    if (building) return { ok: false, reason: "a build is already running — wait for it to finish" };
+    if (!lastCheck || !lastCheck.parsed
+        || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+      return { ok: false, reason: "fix the checker errors first" };
+    }
+    if (!asset) return { ok: false, reason: "no compiled model yet" };
+    const source = getSourceForPath(scenePath || curPath);
+    const overlays = getOverlays();
+    const path = corePath(scenePath || curPath);
+    const r = await wasmRealize(source, path, overlays);
+    if (!r || r.failed) return { ok: false, reason: r?.reason || "the realizer refused this build" };
+    return {
+      ok: true,
+      byteLength: r.buf.byteLength,
+      profile: r.review?.target?.profile || exportTarget,
+      filename: `${displayName(curPath).replace(/\.aitna$/i, "")}.glb`,
+    };
+  },
+  // The share-link round trip (plan Part 7), driven the way the button does:
+  // build the payload from live state, encode it, and report the fragment
+  // without touching `location.hash` (the static smoke navigates a fresh page
+  // to the resulting URL to prove the REAL boot path, not just this call).
+  async computeShareLinkTest(includePose = false) {
+    if (!curPath) return { ok: false, reason: "no design open" };
+    const payload = await buildSharePayload(includePose);
+    const r = await share.encodeShare(payload);
+    return r.ok ? { ok: true, fragment: r.fragment, length: r.length, payload } : r;
+  },
   // Seed a design into the browser workspace. The headless smokes used to
   // point the SERVICE at a fixture directory; the workspace is browser storage
   // now, so a fixture reaches the IDE only through this door.
@@ -3301,6 +3645,9 @@ window.__ideTest = {
     pillCheck: $("pill-check")?.textContent || "",
     pillBuild: $("pill-build")?.textContent || "",
     examples: EXAMPLES.map((e) => e.name),
+    isShared: isShared(curPath),
+    sharedBannerVisible: !$("shared-banner")?.hidden,
+    exportTarget,
   }),
   getMeshParts: () => modelRoot.children
     .filter((o) => o.isMesh)
@@ -3414,8 +3761,8 @@ window.__ideTest = {
     const r = await wasmRealize(source, path, overlays || {});
     return r ? { ok: true, byteLength: r.buf.byteLength, review: r.review } : { ok: false };
   },
-  getWasmWorkerState: () => ({ hasWorker: !!wasmWorker, gen: wasmGen, disabled: wasmDisabled }),
-  respawnWasmWorkerTest: () => respawnWasmWorker(),
+  getWasmWorkerState: () => ({ hasWorker: !!buildClient.worker, gen: buildClient.gen, disabled: wasmDisabled }),
+  respawnWasmWorkerTest: () => respawnClient(buildClient),
 };
 // ------------------------------------------------ number hover + scrub ----
 // Learnable-Programming affordances: hovering a numeric literal shows what it
@@ -3797,11 +4144,20 @@ requestAnimationFrame(tick);
 //      disables itself the moment it answers (or does not);
 //   3. the wasm bundle, from an idle callback, AFTER the editor is interactive.
 // The multi-MB binary is not on the first-paint path and must stay off it.
-openStartFile().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
+// A `#a1.…` link takes priority over the visitor's own last design — it opens
+// as the transient shared buffer instead (plan §6.7).
+(async () => {
+  if (await tryOpenSharedLink()) return;
+  await openStartFile();
+})().catch((e) => pill("pill-check", `workspace: ${e.message}`, "err"));
 detectService();
 (window.requestIdleCallback || ((f) => setTimeout(f, 1000)))(() => { loadCore(); });
 $("save-btn").onclick = exportSource;
 updateSaveButton();
+$("export-glb-btn").onclick = exportGlb;
+$("share-btn").onclick = openShareModal;
+const sharedSaveBtn = $("shared-save-btn");
+if (sharedSaveBtn) sharedSaveBtn.onclick = () => forkTransient();
 const newBtn = $("new-btn");
 if (newBtn) newBtn.onclick = () => newDesign();
 // Persist on the two events a browser gives before it takes the page away.

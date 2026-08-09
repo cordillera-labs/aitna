@@ -2557,6 +2557,60 @@ face-paint panel — stays on the server path until those modules are ported.
 The static build reaches its LAN milestone at Part 5 without them, so this
 ruling delays the online showcase's INTERACTIVE half, not the showcase.
 
+## Export, share-by-URL and bundled docs land as Parts 6, 7, 8 (2026-08-08)
+
+**Shipped.** `agent-plans/2026-08-08-static-serverless-ide.md` Parts 6–8. Three
+independent changes, each self-contained, in `ide/src/main.js`,
+`ide/src/share.js` (new), `ide/src/docs/` (new, generated), and
+`ide/tools/sync-docs.mjs` (new).
+
+**Export (Part 6).** `#export-glb-btn` builds the current design through the
+SAME browser realizer the preview uses, at the profile `#target-select` holds,
+and downloads the bytes. The stated profile comes from the realizer's own
+`review.target.profile`, not an echo of the dropdown — `core-worker.js` now
+passes `review.target` through, where it used to strip it. WHY: a dropdown
+read races an in-flight build; the review is what the bytes actually are.
+Export refuses, stating why, on three conditions: a build already running
+(`building`), a checker error, or no compiled model yet — never a stale or
+partial file. `.aitna` export (`exportSource`, Part 2) now supplies the
+filename from the design's own name for BOTH formats, via one `displayName()`
+helper shared with the share-link and fork paths.
+
+**Two dormant bugs surfaced and got fixed alongside this, both dead code from
+Part 5's worker refactor:** `Mod-s` called an undefined `saveFile` (now
+`exportSource`), and the `__ideTest.getWasmWorkerState`/`respawnWasmWorkerTest`
+hooks referenced globals (`wasmWorker`, `wasmGen`, `respawnWasmWorker`) that
+Part 5 replaced with `buildClient`/`compileClient`. Neither was covered by an
+existing smoke, so neither had failed yet.
+
+**Share by URL (Part 7), following plan §6 exactly** — fragment payload
+(`#a1.<base64url>`), `CompressionStream('deflate-raw')`, the 8,000-char cap
+refusing rather than truncating, the version prefix read before decoding. The
+view object (§6.4) carries camera, profile, params and animation phase always;
+joint DOF overrides travel only behind a checkbox in the share modal ("share
+this pose") — ANSWERING Q6: the checkbox IS "the one place a ruling can
+change" the plan asked for, defaulting unchecked. A shared link opens as a
+`shared:`-prefixed transient buffer — the same copy-on-write shape as an
+example — with one deliberate DIFFERENCE from an example: an example
+auto-forks into the workspace on its first edit, but a shared design does NOT
+(§6.7 point 3 is explicit that a first edit "does not silently save"); it
+forks only on an explicit "save a copy" click. The build budget for a
+just-opened shared design is tighter (`SHARE_BUILD_TIMEOUT_MS`, 6 s vs the
+normal 30 s) until the visitor's first real text edit — ANSWERING Q9 as a
+judgement call, not a measurement: the plan named the shape of the number, not
+the number.
+
+**Docs panel (Part 8).** `ide/tools/sync-docs.mjs` copies
+`spec/aitna_cheatsheet.md` and `spec/aitna_operational_semantics.md` into
+`ide/src/docs/`, the same copy-and-check discipline `sync-examples.mjs`
+already uses for the showcase. `ide/src/docs/index.js` exposes them through
+`import.meta.glob` WITHOUT `eager: true`, so each document is its own chunk,
+fetched only the first time its tab opens — the two documents add 273,373 B
+raw / ~96 kB brotli to the page's total distributable weight, but NONE of it
+to the first-paint critical path. `loadDoc` in `main.js` no longer checks
+`serviceUp` or fetches `/api/docs` — the panel now works identically with or
+without a service.
+
 
 ## The IDE runs TWO Web Workers over one wasm module: a compile worker and a build worker
 

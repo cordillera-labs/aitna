@@ -32,6 +32,8 @@
       <option value="godot">Godot</option>
       <option value="blender">Blender</option>
     </select>
+    <button id="export-glb-btn" title="build and download a .glb at the profile above">export glb</button>
+    <button id="share-btn" title="get a link to this design">share</button>
     <span id="pill-check" class="pill">—</span>
     <span id="pill-build" class="pill">—</span>
     <span id="pill-mesh" class="pill">—</span>
@@ -41,6 +43,13 @@
     <span id="pill-source" class="pill">source: —</span>
     <button id="docs-toggle" class="spacer-left" title="toggle docs / chat panel">docs</button>
   </header>
+  <!-- A design opened from a share link (plan §6.7): read-only until the
+       visitor edits it or clicks "save a copy". Never shown for the visitor's
+       own workspace designs or for a bundled example. -->
+  <div id="shared-banner" hidden>
+    <span>shared design (not saved)</span>
+    <button id="shared-save-btn">save a copy</button>
+  </div>
   <main id="layout">
     <section id="editor-pane">
       <div id="pane-content">

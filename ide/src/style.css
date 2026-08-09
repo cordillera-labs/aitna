@@ -276,6 +276,35 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 .pp-modal-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--edge)); }
 .pp-modal-ok:hover { border-color: var(--ok); }
 
+/* -------------------------------------------------- shared-design banner - */
+#shared-banner {
+  display: flex; align-items: center; gap: 10px;
+  padding: 5px 12px; font-size: 12px;
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+  border-bottom: 1px solid var(--accent); color: var(--text);
+}
+#shared-banner button { padding: 2px 10px; font-size: 12px; }
+
+/* -------------------------------------------------------- share modal ---- */
+#share-modal-bg {
+  position: fixed; inset: 0; z-index: 50;
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  display: flex; align-items: center; justify-content: center;
+}
+.share-modal {
+  width: 420px; max-width: calc(100vw - 40px);
+  background: var(--panel); border: 1px solid var(--accent);
+  padding: 16px 18px;
+}
+.share-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
+.share-link-input {
+  flex: 1; background: var(--bg); color: var(--text);
+  border: 1px solid var(--edge); padding: 5px 8px; font: inherit; font-size: 12px;
+}
+.share-note { font-size: 11px; color: var(--dim); margin-top: 8px; line-height: 1.4; }
+.share-note.err { color: var(--err); }
+.share-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+
 /* -------------------------------------------------------- side pane ------ */
 #side-pane {
   border-left: 1px solid var(--edge); background: var(--panel);

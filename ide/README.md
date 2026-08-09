@@ -7,14 +7,16 @@ interactive controls.
 
 **The page is STATIC.** The compile loop — check, IR, animation tables, mesh
 build — runs in the browser over the `aitna-wasm` bundle. Designs live in
-browser storage. Eight examples ship inside the bundle. Serve `ide/dist` from
-any file server and the editor works with no server process at all.
+browser storage. Eight examples and the two reference documents ship inside the
+bundle. Export writes `.aitna` and `.glb` straight from the browser, and a
+design travels between browsers as a link. Serve `ide/dist` from any file
+server and the editor works with no server process at all.
 
 The Python service is OPTIONAL. When it answers, it adds back the affordances
 the Rust port has not reached: direct modelling (the gizmo drags), the hover
-probe, the structure tree, `/api/edit`, face paint, and the reference documents.
-Every one of those is feature-detected; with no service each disables itself
-visibly and the compile loop carries on.
+probe, the structure tree, and `/api/edit` face paint. Every one of those is
+feature-detected; with no service each disables itself visibly and the compile
+loop carries on.
 
 ## Build
 
@@ -69,11 +71,14 @@ Use `localhost`, or serve the LAN over HTTPS, to exercise those.
 ## Tests
 
 ```bash
-npm test              # pose-engine conformance vs golden vectors
+npm test              # pose-engine conformance + the share-link round trip
 npm run wasm-smoke    # the bundle: staleness gate, compile loop, realize vs CLI
-npm run static-smoke  # the whole loop against a static server with NO service
+npm run static-smoke  # the whole loop against a static server with NO service —
+                       # export .aitna/.glb, a share link opened in a fresh page,
+                       # the docs panel — all with nothing running
 npm run smoke         # the service path: direct modelling, cross-file rewrites
 npm run check-examples  # the bundled examples match the corpus
+npm run check-docs      # the bundled reference docs match spec/
 ```
 
 `npm run wasm-smoke` needs `cargo build --release -p aitna-cli`; the two smokes
@@ -94,12 +99,46 @@ file. The file dropdown lists your designs above the read-only examples.
 - **Examples are copy-on-write.** An example opens read-only; the first edit
   forks it into the workspace under its own name, suffixing on a collision
   (`hexapod-2.aitna`). The pristine example always survives.
+- **A shared link is ALSO copy-on-write, with one difference.** It opens as a
+  transient buffer (see "Share by URL" below); an example auto-forks on its
+  first edit, but a shared design does not — it forks only when you click
+  "save a copy", so a stray keystroke on a stranger's link never lands
+  silently in your workspace.
 - **Reopen** lands on the design you last edited; a first visit opens the first
-  example.
+  example. Opening an example or a shared link never changes what "last
+  edited" means.
 - **Clearing site data deletes every design.** There is no server copy, by
   direction. The notice beside the file list says so.
 - **Two tabs on one design race**, because `localStorage` has no transactions.
   The IDE warns on another tab's write; it never silently reloads over yours.
+
+## Export
+
+`export glb` builds the current design through the SAME browser realizer the
+viewport uses, at the profile `#target-select` holds, and downloads the bytes.
+It refuses — never a stale or partial file — while a build is running, while
+the checker has an error, or before the first compile finishes; the refusal
+states which. The file name always comes from the design's own name, for both
+`.aitna` (`Ctrl-S` / the export button) and `.glb`.
+
+## Share by URL
+
+`share` computes a link that carries the whole design: source, camera pose,
+geometry params, the target consumer profile, and each animation channel's
+play state and phase. The payload lives entirely after the `#` — a fragment is
+never sent to any server, so a static host and every access log in front of it
+never see a shared design's source. It is deflate-compressed and base64url-
+encoded, versioned (`#a1.…`), and capped at 8,000 characters; over the cap the
+IDE refuses and points at file export instead of ever emitting a truncated
+link. A posed rig's joint DOFs travel only when you check "share this pose" in
+the share dialog — an ordinary share carries the rest position.
+
+Opening a link never touches your own work: it loads as a transient, read-only
+buffer (see "Workspace" above) and the FIRST build of a just-opened link gets a
+tighter timeout than your own designs do, because it is source from someone
+you may not know — see `src/main.js`'s `SHARE_BUILD_TIMEOUT_MS` comment for the
+reasoning. `src/share.js` holds the encode/decode logic and runs unchanged
+under plain node, which is what `test/share-roundtrip.mjs` exercises directly.
 
 ## Bundled examples
 
@@ -177,12 +216,21 @@ would stall diagnostics for its whole run.
 - `src/core-worker.js` — the wasm boundary, in a Web Worker. Two instances: the
   compile worker and the build worker.
 - `src/workspace.js` — the browser-storage seam for designs.
+- `src/share.js` — share-by-URL encode/decode (deflate-raw + base64url); plain
+  JS over Web Streams, so it runs unchanged under node
+  (`test/share-roundtrip.mjs`) as well as in the browser.
 - `src/examples/` — the bundled showcase, copied by `tools/sync-examples.mjs`.
+- `src/docs/` — the two bundled reference documents, copied by
+  `tools/sync-docs.mjs`, lazy-loaded per tab (`import.meta.glob`, not eager).
 - `src/pose.mjs` — pose engine (rigmath port; keep in lockstep, run `npm test`).
 - `src/lang.js` — Aitna CodeMirror language (keep word sets in sync with
   `aitna/vocab.py` / the cheatsheet).
 - `test/pose-conformance.mjs` — golden-vector conformance (node, no browser).
-- `test/static-smoke.mjs` — the no-service milestone, driven headlessly.
+- `test/share-roundtrip.mjs` — share-link round trip + measured character
+  counts (node, no browser).
+- `test/static-smoke.mjs` — the no-service milestone, driven headlessly:
+  compile/build/pose/save, export `.aitna`/`.glb`, a share link opened in a
+  fresh page, the docs panel.
 - Service endpoints (the optional half): see the `aitna/service.py` docstring.
 
 ## Not yet
@@ -201,5 +249,7 @@ tracked privately, not in this repo. Deliberate v0 cuts still standing:
   `/api/synthesize`. They are Parts 9 to 13 of
   `agent-plans/2026-08-08-static-serverless-ide.md`, and they port into RUST
   (`DECISIONS.md`, "The IDE computes in Rust and paints in JavaScript").
-- Export of the GLB, share by URL, and the docs panel as bundled assets are
-  Parts 6, 7 and 8 of the same plan.
+- `showSaveFilePicker` (Chromium's native save dialog, overwriting the file a
+  design came from) is not wired for either export format — both download as
+  a plain anchor click, which works everywhere. It is a pure upgrade, not a
+  gap in what export can do.

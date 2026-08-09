@@ -1,8 +1,11 @@
 # The static, serverless web IDE
 
-**Status: PARTS 1 TO 5 SHIPPED (2026-08-08) — the LAN milestone is reached.
-Parts 6 to 13 SURVEYED, UNRATIFIED.** This file records the survey and a
-proposed build order. The DIRECTION is ratified —
+**Status: PARTS 1 TO 8 SHIPPED (2026-08-08) — export, share-by-URL and the
+bundled docs panel land, independent of each other. Parts 9 to 13 SURVEYED,
+UNRATIFIED.** This file records the survey and a proposed build order. Two
+of Part 7's design choices (Q6, Q9) are IMPLEMENTED as documented judgement
+calls, not ratified — see the entries below and `DECISIONS.md`. The DIRECTION
+is ratified —
 `DECISIONS.md`, "Deployment target: a self-contained web IDE (client compiles +
 realizes + renders)" says the browser does all compile, realize and render and
 the server is "accounts/collab only". This plan says what stands between the
@@ -26,16 +29,31 @@ drives exactly that sequence against `python3 -m http.server` and asserts it.
 | **3 · Bundled examples** | **SHIPPED (set PROVISIONAL)** | `ide/tools/sync-examples.mjs` holds the set in ONE table and copies into `ide/src/examples/`; `examples/index.js` inlines them with `import.meta.glob`. `npm run check-examples` fails on drift. No thumbnails — Q5 is unruled. |
 | **4 · Client-side check** | **SHIPPED** | `sem::check_full` + `sem::RigHandle`/`RigIface` grown to the reference's fields; the wasm envelope now carries `shapes` and `rigs`. Graded by `rust/aitna-core/tests/ide_envelope_equiv.rs`. |
 | **5 · Client-side IR and tracks** | **SHIPPED** | New exports `ir_wire` and `channel_tracks` over `aitna_core::ide::ir_envelope` and `aitna_core::anim::channel_tracks`; `geo_hash` and `_structured_drops` ported into `aitna-core::ide` (in RUST, not JS — Q1's general rule), with `hash.rs` and `pyjson::dumps_compact` behind them. |
+| **6 · Export `.aitna`/`.glb`** | **SHIPPED** | `#export-glb-btn` in `main.js`; `core-worker.js` now passes `review.target` through. `ide/test/static-smoke.mjs`. |
+| **7 · Share by URL** | **SHIPPED** | New `ide/src/share.js` + share modal in `main.js`. `ide/test/share-roundtrip.mjs` (new) + `static-smoke.mjs`. |
+| **8 · Docs panel bundled** | **SHIPPED** | New `ide/src/docs/` + `ide/tools/sync-docs.mjs`. `static-smoke.mjs`. |
 
-Two findings the build produced are filed rather than left here: a stale wasm
-bundle drops arguments silently, and the Rust compile has no `source_root` so an
-imported `source_ref.path` comes back absolute (`RESEARCH.md`; the second also
-has a `TECH_DEBT.md` exit).
+Two findings the Part 1–5 build produced are filed rather than left here: a
+stale wasm bundle drops arguments silently, and the Rust compile has no
+`source_root` so an imported `source_ref.path` comes back absolute
+(`RESEARCH.md`; the second also has a `TECH_DEBT.md` exit). Parts 6–8 surfaced
+two more, both dead code from Part 5's worker refactor rather than new bugs:
+`Mod-s` called an undefined `saveFile`, and two `__ideTest` hooks referenced
+globals Part 5 had already replaced. Neither had a smoke covering it.
 
-Measured page weight after the change: **5,151,831 B raw, 1,160,604 B brotli**,
+Measured page weight after Parts 1–5: **5,151,831 B raw, 1,160,604 B brotli**,
 against the 5,057,061 / 1,139,432 measured below. The wasm grew 62,674 B raw /
 11,575 B brotli for the three new exports and the digest; the app chunk grew
 29,842 B raw / 9,029 B brotli for the inlined examples and the new modules.
+
+Measured page weight after Parts 6–8: **5,440,607 B raw, 1,260,413 B brotli**
+— total DISTRIBUTABLE weight, everything a visitor could ever fetch. The two
+bundled spec documents account for essentially all of the growth (277,674 B
+raw / 96,409 B brotli combined) and neither is on the first-paint path: both
+are lazy chunks (`import.meta.glob` without `eager: true`), fetched only the
+first time a visitor opens that tab. Weight on the CRITICAL path — everything
+before any panel opens — grew by about 11 kB raw / 3.4 kB brotli, from the
+new export/share JS, essentially unchanged from Parts 1–5's number.
 
 ## The goal, as directed
 
@@ -699,9 +717,9 @@ NO server call on the interactive path, and can be served from
 | **4. Client-side check** — SHIPPED | `recompile` (`main.js:872`) calls the wasm `check_module` instead of `POST /api/check`. | The envelope is documented as byte-identical (`lib.rs:86`); add a differential test over the corpus comparing the wasm envelope with `aitna/checker.py`'s. | LOW — the export exists and is gated. | Mechanical. Decide what to do about the missing `rigs` field. |
 | **5. Client-side IR + tracks** — SHIPPED | Two new wasm exports: `ir_wire(src, path, params, overlays)` wrapping `compile_static_in_with_resolver` + `to_wire`, and `channel_tracks(...)` reshaping `anim::bake` into the IDE's envelope. `geo_hash` and `_structured_drops` ported to JS. `main.js:883` and `:915` switch over. | `ir_equiv` already gates the wire (388/388) and `anim_equiv` the bake (579/579); add a wasm-level test that the new exports reproduce the service's JSON byte for byte on the showcase set. **`geo_hash` needs its own test** — it must reproduce Python's `json.dumps(sort_keys=True)` canonicalization or the mesh cache silently misses. | MEDIUM — the tracks RESHAPE is new code, not a wrapper. | Mechanical in the core, but the tracks envelope shape needs a decision: reshape in Rust, or export `AnimBake` and reshape in JS. |
 | **— LAN MILESTONE — REACHED 2026-08-08** | After Part 5 nothing on the interactive path calls the server. Serve `ide/dist` statically and test on the LAN. | The playwright smoke runs against `python3 -m http.server` with no service at all. | | |
-| **6. Export: `.aitna` and `.glb`** | An export control: source download, and GLB download through the same `wasmRealize` call with `exportTarget`. `showSaveFilePicker` where available. | Smoke test asserts a downloaded GLB parses and that `review.target.profile` matches the selection for two different profiles. | LOW | Mechanical. |
-| **7. Share by URL** | Fragment encoder/decoder, the 8,000-character cap with a plain refusal, the view-settings object, the `a1.` version prefix, transient-buffer load semantics. | Round-trip unit test over the showcase set (encode, decode, byte-compare); a test that an over-cap design refuses; a test that an unknown version prefix refuses cleanly. | LOW-MEDIUM — the risk is in the semantics, not the code. | Needs rulings: the cap, and which view settings travel (§6.4). |
-| **8. Docs panel from bundled assets** | `loadDoc` (`main.js:2793`) fetches the two spec markdown files as static assets. | Smoke asserts the panel renders. | LOW | Mechanical. |
+| **6. Export: `.aitna` and `.glb`** — SHIPPED | `#export-glb-btn` calls the SAME browser realizer the preview uses at `exportTarget`, and downloads the bytes; refuses plainly on a running build, a checker error, or no compiled model. Both formats name the file from `displayName(curPath)`. The stated profile comes from the realizer's own `review.target.profile` (`core-worker.js` now passes it through — it used to strip it), not the dropdown. `showSaveFilePicker` NOT done — both exports are plain anchor downloads on every browser; the Chromium upgrade is future work, not a blocker. | `ide/test/static-smoke.mjs`: `exportGlbBytesTest()` asserts `review.target.profile` matches two different selections; a real `page.waitForEvent("download")` asserts the `.aitna` filename; an invalid model asserts the plain refusal. | LOW | Mechanical, as scoped. |
+| **7. Share by URL** — SHIPPED | `ide/src/share.js` (new): `encodeShare`/`decodeShare`, deflate-raw + base64url, the `a1.` prefix read before decoding, the 8,000-char cap refusing rather than truncating. `view` carries camera/profile/params/anim always; `dofOverrides` travels only behind the share modal's "share this pose" checkbox (ANSWERS Q6 — that checkbox IS the one place a ruling can change). A link opens a `shared:`-prefixed transient buffer, copy-on-write like an example but NOT auto-forked on first edit (§6.7 point 3) — only on an explicit "save a copy". First build of a shared design gets a tighter timeout (`SHARE_BUILD_TIMEOUT_MS` = 6 s, ANSWERS Q9 as a judgement call) until the visitor's first real text edit. | `ide/test/share-roundtrip.mjs` (new, pure node): round-trip + measured character counts against §6.2's figures, over the cap, over the plan's own four reference assets. `ide/test/static-smoke.mjs`: a FRESH page (same browser context, separate tab) opens a computed link and gets byte-identical source, the banner shows, and the workspace is untouched until save. | LOW-MEDIUM | Both rulings (Q6, Q9) made as documented judgement calls — see `DECISIONS.md`. |
+| **8. Docs panel from bundled assets** — SHIPPED | `ide/tools/sync-docs.mjs` (new) copies the two whitelisted spec docs into `ide/src/docs/`, mirroring `sync-examples.mjs`'s discipline; `ide/src/docs/index.js` lazy-loads each as its own chunk (`import.meta.glob`, NOT eager) so the ~273 kB never sits on the first-paint path. `loadDoc` in `main.js` no longer touches `serviceUp` or `/api/docs`. | `ide/test/static-smoke.mjs`: both the cheat sheet and docs tabs render >500 characters of real content with NO service running (the old assertion checked for the "no service" NOTICE — now the panel just works). | LOW | Mechanical. |
 | **9. Outline in Rust** | An `outline` module in `aitna-core` + a wasm export, returning the same JSON. Restores the structure tree AND the shape list. | A differential test against `aitna/outline.py` over the corpus. | MEDIUM — parse-only, but a new module. | Mechanical after the (a)/(b) ruling in §1. |
 | **10. Probe in Rust** | A `probe_literal` equivalent + export. Restores hover dimension lines and number scrubbing. | Differential test against `aitna/rewrite.py:610` over the corpus, at every numeric literal position. | MEDIUM | Same ruling. |
 | **11. The rewrite engine in Rust** | One span-splice engine plus 18 heads, matching `aitna/rewrite.py` function for function. Restores direct modelling. | A differential test per function over the corpus — this is the one place where an ungraded divergence corrupts a user's source, so the gate must be exhaustive. | **HIGH** — 18 functions, exact numeric formatting (`fmt_num`), and it writes to the user's buffer. | Needs the §1 ruling. The largest single item in the plan. |
@@ -756,10 +774,12 @@ These are the decisions this plan cannot make for itself.
 - **Q5 — Do bundled examples get thumbnails?** No renders are committed
   (`renders/` is gitignored everywhere), so a card grid needs a render step in
   the build. A text list needs nothing.
-- **Q6 — The share-link cap and its view settings.** §6.3 recommends 8,000
-  characters; §6.4 recommends carrying camera, params, profile and animation
-  state but not selection or panel layout, and carrying joint DOF only when the
-  sender posed the rig deliberately.
+- **Q6 — The share-link cap and its view settings. IMPLEMENTED per §6.3/§6.4's
+  own recommendation, NOT RATIFIED — still Alex's call.** The 8,000-char cap
+  and the camera/profile/params/anim-always, no-selection-no-layout split are
+  built as recommended. The joint-DOF choice is a checkbox in the share modal
+  ("share this pose", default unchecked) — ONE place, as asked — rather than a
+  separate action, because a modal already gates every share.
 - **Q7 — The tracks envelope. RATIFIED: RUST (2026-08-08).**
   `anim::channel_tracks` reshapes it, beside the bake it shares its re-entrant
   compile with, and `ide_envelope_equiv.rs` grades it against
@@ -771,8 +791,15 @@ These are the decisions this plan cannot make for itself.
   `shapes` + `rigs` from one check pass. The IDE does not read either field
   today; the envelope is a published contract and must not differ by
   deployment. See `DECISIONS.md`.
-- **Q9 — What is the hostile-input build budget?** §6.6 argues a shared link
-  should get a few seconds, not the 30 s a local buffer gets. What number?
+- **Q9 — What is the hostile-input build budget? IMPLEMENTED as a JUDGEMENT
+  CALL, NOT a measurement — still Alex's call.** `SHARE_BUILD_TIMEOUT_MS = 6000`
+  in `main.js`, applied from the moment a share link opens until the visitor's
+  first real text edit (`docChanged` in the editor's update listener, guarded
+  so a slider drag does not count — only a text edit means the visitor has
+  taken the design as their own, per §6.6). 6 s comfortably covers every
+  showcase example's first build; nothing measured the SLOWEST plausible
+  hostile input against it, so this is exactly the "reported, not silently
+  changed" number the brief asked for.
 - **Q10 — Does the Python service stay?** It remains the Blender path, the
   synthesize path and the development server. This plan assumes it stays and
   stops being REQUIRED. If it is to be retired outright, Part 13 becomes

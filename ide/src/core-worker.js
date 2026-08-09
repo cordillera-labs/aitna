@@ -72,7 +72,11 @@ function realize(mod, { source, path, params, overlays, target }) {
   return {
     ok: true,
     buf: glb.buffer,
-    review: { parts: review.parts.length, advisories },
+    // `target` carries the TARGET CONSUMER PROFILE the realizer actually used
+    // (`aitna_core::profile`) — the IDE's export path states which profile
+    // built the file from THIS, not from the dropdown's live value, so the
+    // stated profile is what the bytes actually are.
+    review: { parts: review.parts.length, advisories, target: review.target || null },
     transfer: [glb.buffer],
   };
 }

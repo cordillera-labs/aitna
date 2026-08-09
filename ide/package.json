@@ -6,12 +6,14 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "test": "node test/pose-conformance.mjs",
+    "test": "node test/pose-conformance.mjs && node test/share-roundtrip.mjs",
     "smoke": "node test/interactive-smoke.mjs",
     "static-smoke": "node test/static-smoke.mjs",
     "wasm-smoke": "node test/wasm-smoke.mjs",
     "sync-examples": "node tools/sync-examples.mjs",
-    "check-examples": "node tools/sync-examples.mjs --check"
+    "check-examples": "node tools/sync-examples.mjs --check",
+    "sync-docs": "node tools/sync-docs.mjs",
+    "check-docs": "node tools/sync-docs.mjs --check"
   },
   "dependencies": {
     "@codemirror/commands": "^6.6.0",

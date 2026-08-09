@@ -3462,3 +3462,46 @@ interleave with the payload of any harness that writes to stdout. The fix is one
 line — swap `sys.stdout` for `sys.stderr` around the work and restore it for the
 final `json.dump`. Any new Python harness that emits a document on stdout needs
 the same guard.
+
+## A worker-abstraction refactor left two `__ideTest` hooks calling globals that no longer exist
+
+Found while landing static-IDE Parts 6–8 (2026-08-08). Part 5 replaced the
+IDE's single `wasmWorker`/`wasmGen`/`respawnWasmWorker` globals with the
+`compileClient`/`buildClient` pair (`main.js::makeWorkerClient`). The refactor
+updated every CALL SITE on the interactive path — but two `window.__ideTest`
+hooks, `getWasmWorkerState` and `respawnWasmWorkerTest`, still read the old
+names. JavaScript does not evaluate an arrow function's body until it is
+CALLED, so `getWasmWorkerState: () => ({ hasWorker: !!wasmWorker, … })`
+type-checked, committed, and sat silent — a `ReferenceError` waiting for the
+first test that actually called it. None did; no smoke exercises either hook.
+
+Same shape of bug, same day, elsewhere in the file: `Mod-s` was bound to
+`saveFile()`, a function that was renamed to `exportSource` in an earlier pass
+and never existed under the old name in this file. `Ctrl-S` had been broken
+since that rename — it throws on the keystroke, caught nowhere, so a user
+would see nothing happen and no console error unless DevTools was open to a
+tab that kept it.
+
+**The general shape:** a rename or a refactor that greps the FILE for call
+sites will miss a reference that lives only inside a function body never
+called by anything under test — a keymap binding evaluated lazily, or a test
+hook nothing exercises yet. Grepping the whole file for the OLD name (not just
+"call sites the refactor touched") is the check that would have caught both;
+neither bug produced a build error, a lint warning, or a failing test until
+this session added the first coverage for either path.
+
+## The browser's `CompressionStream('deflate-raw')` is a few percent worse than Python's `zlib` level 9
+
+The static-IDE plan's §6.2 share-link character counts were measured with
+`zlib.deflateRawSync` at level 9 (Python, on the server side of the original
+survey). `ide/src/share.js` compresses with the BROWSER's
+`CompressionStream('deflate-raw')`, which carries no level knob — the spec
+leaves the compression level to the implementation. Measured over the same
+four assets the plan names (`ide/test/share-roundtrip.mjs`): 23 to 49 encoded
+characters MORE than the plan's figures, a delta that grows slowly with source
+size and stays under 1% of the 8,000-character cap even at the corpus maximum
+(harbor_crane: 5,872 planned vs 5,921 measured). Not a bug — every browser
+tested (V8, the engine behind Chromium) produces a valid, standard-compliant
+`deflate-raw` stream; it is simply not tuned to zlib's level 9. A porter
+comparing a browser-measured share-link length against a Python-measured
+baseline should expect this gap, not chase it.

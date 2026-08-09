@@ -60,7 +60,12 @@ try {
     executablePath: CHROMIUM, headless: true,
     args: ["--no-sandbox", "--disable-gpu"],
   });
-  const page = await browser.newPage();
+  // An explicit context (not the bare `browser.newPage()` shorthand) so a
+  // SECOND page can join it later, sharing `localStorage` — the share-link
+  // check needs a real second tab in the same browser storage, the way a
+  // visitor actually opens a link.
+  const browserContext = await browser.newContext();
+  const page = await browserContext.newPage();
   // The service PROBE (`GET /api/files`) 404s on a static host by design, and
   // the browser logs every 404 as a resource error whatever the page does with
   // it. That one line is expected; anything else is not.
@@ -152,11 +157,112 @@ try {
   if (degraded.bodyFlag !== "down") fail(`body service flag is ${degraded.bodyFlag}`);
   ok("direct modelling, face paint and the structure tree disable themselves");
 
+  // ---- docs panel: bundled at build time (plan Part 8), no service needed --
   await delay(300);
-  const docText = await page.evaluate(() =>
+  const cheatsheetText = await page.evaluate(() =>
     document.getElementById("side-cheatsheet").textContent);
-  if (!/aitna service/.test(docText)) fail(`the docs panel said: ${docText.slice(0, 120)}`);
-  ok("the docs panel states why it is empty");
+  // A real heading from spec/aitna_cheatsheet.md, not the "no service" notice
+  // the panel used to show — the whole point of Part 8 is that this now works
+  // with NOTHING running.
+  if (!/cheat ?sheet/i.test(cheatsheetText) || cheatsheetText.length < 500) {
+    fail(`the cheat sheet panel did not render bundled content: ${cheatsheetText.slice(0, 120)}`);
+  }
+  ok(`the cheat sheet panel renders ${cheatsheetText.length} characters with no service`);
+
+  await page.evaluate(() => document.getElementById("side-tab-docs").click());
+  await page.waitForFunction(() =>
+    (document.getElementById("side-docs")?.textContent || "").length > 500, null, { timeout: 10000 });
+  const opsemText = await page.evaluate(() => document.getElementById("side-docs").textContent);
+  if (opsemText.length < 500) fail(`the docs panel did not render bundled content: ${opsemText.slice(0, 120)}`);
+  ok(`the docs (opsem) panel renders ${opsemText.length} characters with no service`);
+
+  // ---- export: .aitna and .glb, with the chosen profile (plan Part 6) ------
+  await page.evaluate(() => window.__ideTest.openFile("example:faceted_gem.aitna"));
+  await page.waitForFunction(() => {
+    const s = window.__ideTest.getState();
+    return s.asset?.shape === "faceted_gem" && s.asset.parts.length > 0;
+  }, null, { timeout: 60000 });
+  // Selecting a profile triggers its own rebuild (the geometry is unchanged,
+  // so the geo-hash short circuit would otherwise skip it) — wait for that to
+  // finish before exporting, the way a visitor waits for the pill to settle.
+  async function selectProfileAndWait(page2, profile) {
+    await page2.evaluate((p) => {
+      const ts = document.getElementById("target-select");
+      ts.value = p;
+      ts.dispatchEvent(new Event("change"));
+    }, profile);
+    await page2.waitForFunction(() => !window.__ideTest.getState().pillBuild.includes("building"),
+      null, { timeout: 30000 });
+  }
+
+  await selectProfileAndWait(page, "three");
+  const glbA = await page.evaluate(() => window.__ideTest.exportGlbBytesTest());
+  if (!glbA.ok) fail(`glb export (three) refused: ${glbA.reason}`);
+  if (glbA.profile !== "three") fail(`glb export used profile ${glbA.profile}, expected three`);
+  if (glbA.byteLength < 100) fail(`glb export produced too few bytes: ${glbA.byteLength}`);
+  ok(`glb export builds ${glbA.byteLength} bytes at profile "three" (${glbA.filename})`);
+
+  await selectProfileAndWait(page, "unity");
+  const glbB = await page.evaluate(() => window.__ideTest.exportGlbBytesTest());
+  if (!glbB.ok) fail(`glb export (unity) refused: ${glbB.reason}`);
+  if (glbB.profile !== "unity") fail(`glb export used profile ${glbB.profile}, expected unity`);
+  ok(`switching the profile changes the exported glb's stated profile (unity)`);
+
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.evaluate(() => document.getElementById("save-btn").click()),
+  ]);
+  if (!download.suggestedFilename().endsWith(".aitna")) {
+    fail(`the .aitna export filename was ${download.suggestedFilename()}`);
+  }
+  if (!download.suggestedFilename().includes("faceted_gem")) {
+    fail(`the export filename did not come from the design's name: ${download.suggestedFilename()}`);
+  }
+  ok(`.aitna export downloads as ${download.suggestedFilename()} (Ctrl+S / save button)`);
+
+  // ---- an invalid model refuses the glb export plainly ---------------------
+  await page.evaluate(() => window.__ideTest.setSource(
+    `${window.__ideTest.getState().source}\n\n-- a deliberate parse error {`));
+  await page.waitForFunction(() => window.__ideTest.getState().pillCheck.includes("error"),
+    null, { timeout: 20000 });
+  const refused = await page.evaluate(() => window.__ideTest.exportGlbBytesTest());
+  if (refused.ok) fail("glb export succeeded on an invalid model");
+  ok(`glb export refuses plainly while invalid: "${refused.reason}"`);
+  await page.evaluate(() => window.__ideTest.setSource(
+    window.__ideTest.getState().source.replace(/\n\n-- a deliberate parse error \{$/, "\n")));
+  await page.waitForFunction(() => !window.__ideTest.getState().pillCheck.includes("error"),
+    null, { timeout: 20000 });
+
+  // ---- share by URL (plan Part 7): round trip through a FRESH page load ----
+  const shareLink = await page.evaluate(() => window.__ideTest.computeShareLinkTest());
+  if (!shareLink.ok) fail(`share link computation refused: ${shareLink.reason}`);
+  ok(`share link computed: ${shareLink.length} characters`);
+  const originalSource = await page.evaluate(() => window.__ideTest.getState().source);
+  const designsBeforeShare = await page.evaluate(() => window.__ideTest.listDesigns());
+
+  // Same BROWSER CONTEXT as `page` (not `browser.newPage()`, which creates an
+  // isolated context with its own storage) — a real visitor opens a share
+  // link in a new TAB of their own browser, same `localStorage`, and the
+  // point of this check is that opening the link does not touch it.
+  const sharePage = await browserContext.newPage();
+  sharePage.on("pageerror", (e) => consoleErrors.push(`share page: ${e}`));
+  await sharePage.goto(`${HOST}/#${shareLink.fragment}`, { waitUntil: "load" });
+  await sharePage.waitForFunction(() => !!window.__ideTest?.getState, null, { timeout: 20000 });
+  await sharePage.waitForFunction(() => window.__ideTest.getState().isShared === true,
+    null, { timeout: 20000 });
+  const sharedState = await sharePage.evaluate(() => window.__ideTest.getState());
+  if (sharedState.source !== originalSource) {
+    fail("the design that arrived over the share link is not byte-identical to the source shared");
+  }
+  ok("a fresh page opened on the share link renders the byte-identical source");
+  if (!sharedState.sharedBannerVisible) fail("the shared-design banner did not show");
+  ok("the shared-design banner shows (not saved)");
+  const designsAfterShare = await sharePage.evaluate(() => window.__ideTest.listDesigns());
+  if (JSON.stringify(designsAfterShare) !== JSON.stringify(designsBeforeShare)) {
+    fail("opening a share link changed the workspace before any save");
+  }
+  ok("opening a share link does not touch the workspace until the visitor saves it");
+  await sharePage.close();
 
   if (consoleErrors.length) {
     fail(`the console carries ${consoleErrors.length} error(s):\n  ${consoleErrors.join("\n  ")}`);
