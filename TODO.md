@@ -16,6 +16,10 @@ A running state for whoever picks the work up next, human or agent. Everything
 below is a pointer into a doc that owns the detail; this section owns only the
 ORDER and what is in flight.
 
+`HANDOFF-2026-08-08.md` in the repo root says the same thing at more length,
+for a session that is starting cold: the working contract, the commands, and
+the traps that cost this session time. That file decays; this section does not.
+
 ### What landed on 2026-08-08
 
 Thirteen commits, `20bcdf2..2f37961`. Three threads.
