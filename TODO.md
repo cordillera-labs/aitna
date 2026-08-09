@@ -4,6 +4,93 @@ Small, deliberately-deferred improvements that aren't bugs. Each is safe to skip
 none blocks the port. Larger design threads live in `spec/` (see the `DEFERRED`
 sections); surprising *current* behavior lives in `RESEARCH.md`.
 
+**Start with "STATE OF PLAY" below** — it carries the current work order, what is
+in flight, and what waits on a ruling. The rest of this file is the deferred
+backlog, oldest entries last.
+
+---
+
+## STATE OF PLAY — 2026-08-08 (read this first)
+
+A running state for whoever picks the work up next, human or agent. Everything
+below is a pointer into a doc that owns the detail; this section owns only the
+ORDER and what is in flight.
+
+### What landed on 2026-08-08
+
+Thirteen commits, `20bcdf2..2f37961`. Three threads.
+
+1. **The port and the corpus.** `20bcdf2` a stamper contributes its element type
+   (a `weld` of stamped Surfaces used to fall to the Solid default);
+   `cca6b44` `gear_spinner_beacon` re-authored so every channel moves something a
+   sampled frame sees.
+2. **The gates.** `fb40589` per-asset timing, a shared realize dump, opt-in
+   incremental gating, a gate lock (all opt-in — a plain `--gate` run is still a
+   full sweep); `a9c241c` a skip is reported explicitly on nine surfaces that
+   used to read as a pass; `e2502c3` + `779ffe2` `B-CARRY` stops reading a
+   bearing as an unbound seat, reads contact exactly at zero DOF, and knows a
+   host from a rider (5 true positives against 23 false ones, now 5 against 7).
+3. **The static IDE**, `agent-plans/2026-08-08-static-serverless-ide.md`, Parts 1
+   to 9: the compile, realize and pose loop runs in the browser; designs live in
+   browser storage; examples, export, share-by-URL and the reference documents
+   ship in the bundle; `outline` is the first span-driven endpoint in Rust.
+
+### Next, in this order
+
+1. **Part 10 — `probe` in Rust.** Self-contained, and it proves the
+   span-module pattern a second time before anything touches the rewrites.
+   Probe must resolve a literal to its role, which is where the two AST
+   reconciliations in `RESEARCH.md` (a clause is a node here and a call field
+   there; `Call.head` is an `Expr` here and an `"@apply"` string there) first
+   bite.
+2. **`ir_equiv` does not grade `aitna/assets/lib/` at all.** `TECH_DEBT.md`
+   holds it with the `rail_carrier` divergence the first sweep there found. The
+   blind spot matters more than the one divergence: the library is the shipped
+   chassis set and nothing has been comparing the two implementations on it.
+3. **Part 11 — the 18 `rewrite_*` routes.** The highest-risk slice in the plan.
+   It splices a span into the buffer the user is editing, so a wrong splice
+   corrupts the user's source and no existing gate would catch it. It wants its
+   own slice, a differential gate per route, and a quiet machine.
+4. **Parts 12 and 13 — `edit`, then `synthesize`.** `synthesize` is the only one
+   that removes a Blender dependency (`aitna/bpy/synth.py` imports `bpy`).
+5. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
+   shape and the rule any replacement must meet: keep all five true positives on
+   the same 661-pair table.
+
+### Waiting on Alex
+
+- The static-IDE plan's LIVE OPEN QUESTIONS: **Q4** the example set (a one-table
+  edit at `ide/tools/sync-examples.mjs`), **Q5** thumbnails, **Q6** which view
+  settings travel in a share link, **Q9** the tighter first-build timeout on a
+  shared design. Q6 and Q9 are IMPLEMENTED as documented judgement calls.
+- From the GLB-parity run: the self-crossing sweep and text-path direction
+  (`agent-plans/2026-08-06-self-crossing-sweeps-and-text-paths.md`), the flow
+  morph-tier trigger and profiles Parts 3 and 4
+  (`agent-plans/2026-08-06-target-consumer-profiles.md`), the Blender
+  `export_optimize_animation_size` gap (`TECH_DEBT.md`), and the `W-RANGE`
+  signed-DOF spelling that keeps `airlock_keypad` and `keypad_grid_probe` off
+  zero-lint.
+
+### Operating notes a fresh agent needs
+
+- **Build the wasm BEFORE the bundle.** `ide/src/wasm/` is generated and
+  gitignored, so pulling a commit does not update it, and a stale copy fails
+  SILENTLY — the JS glue drops any argument the older `.wasm` does not declare.
+  `ide/README.md` carries the order and the two guards that now catch it.
+- **Take the gate lock for a whole-corpus sweep**
+  (`PYTHONPATH=. python3 -m grammar_freeze.gate_lock -- <command>`). Two sweeps
+  on one checkout starve each other.
+- **`aitna materials --json` over the corpus takes about 28 minutes on a loaded
+  box**, which exceeds the gate's own 1800 s subprocess timeout. When
+  `material_equiv` reports every asset as SKIP, that is the timeout, not a
+  regression — re-run through the `AITNA_MATERIAL_EQUIV_RUST_JSON` hook.
+- **Exit 2 means "the check did not run to completion"**, distinct from 0 (ran,
+  clean) and 1 (ran, found a real divergence). See `CONTRIBUTING.md`.
+- **A port is not finished without a differential gate.**
+  `rust/aitna-core/tests/ide_envelope_equiv.rs` against
+  `grammar_freeze/ide_envelope_ref.py` is the pattern: `check` and `ir` agree on
+  288 assets, `outline` on 306, byte for byte.
+
 ---
 
 ## bug: post-freeze's juxtaposition-reject message misdiagnoses the most common author mistake — DONE (2026-07-31)
