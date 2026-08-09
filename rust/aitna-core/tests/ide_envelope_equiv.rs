@@ -1,8 +1,9 @@
 //! The IDE compile loop, graded Python ↔ Rust.
 //!
-//! The browser editor used to ask `aitna/service.py` for three envelopes on
-//! every keystroke: `/api/check`, `/api/ir` and `/api/tracks`. It now computes
-//! all three itself, through this crate. The two implementations must AGREE —
+//! The browser editor used to ask `aitna/service.py` for four envelopes on
+//! every keystroke: `/api/check`, `/api/ir`, `/api/tracks` and `/api/outline`.
+//! It now computes all four itself, through this crate. The two
+//! implementations must AGREE —
 //! a diagnostic list that differs between the client and the server is a defect,
 //! and a `geo_hash` that differs makes the mesh cache miss forever.
 //!
@@ -10,11 +11,14 @@
 //! other cross-language gates take (`ir_equiv`, `anim_equiv`): the Python
 //! reference publishes its answer through
 //! `grammar_freeze/ide_envelope_ref.py`, and this test reproduces it with
-//! [`aitna_core::sem::check_full`], [`aitna_core::ide::ir_envelope`] and
-//! [`aitna_core::anim::channel_tracks`].
+//! [`aitna_core::sem::check_full`], [`aitna_core::ide::ir_envelope`],
+//! [`aitna_core::anim::channel_tracks`] and
+//! [`aitna_core::outline::build_outline`].
 //!
-//! Scope. `check` + `ir` run over a representative SUBSET by default and over
-//! the whole committed corpus with `IDE_ENVELOPE_FULL=1`. `tracks` runs over the
+//! Scope. `check` + `ir` + `outline` run over a representative SUBSET by
+//! default and over the whole committed corpus with `IDE_ENVELOPE_FULL=1`.
+//! `outline` is parse-only, so it also grades the files `full_sweep_skips`
+//! withholds from `check` and `ir`. `tracks` runs over the
 //! coupled-channel subset only: each sample is a whole re-entrant compile, so a
 //! corpus sweep costs minutes and buys nothing the subset does not already show.
 //!
@@ -169,21 +173,40 @@ fn check_and_ir_envelopes_match_the_service() {
 
     let mut fails = Vec::new();
     let mut n = 0usize;
+    let mut outlined = 0usize;
     for name in &names {
         let Some(want) = refs.get(*name) else { continue };
         let (src, prog) = program(name);
-        if full && full_sweep_skips(name, &src) {
-            continue;
-        }
-        n += 1;
         let Some(prog) = prog else {
             // A file neither side parses. The only contract is that they AGREE
             // on the rejection; the diagnostic text is `same_source_equiv`'s.
             if want["check"]["parsed"] != serde_json::json!(false) {
                 fails.push(format!("{name}: rust refused the parse, python accepted it"));
             }
+            if want["outline"]["outline"] != Value::Null {
+                fails.push(format!("{name}: outline — rust refused the parse, python built a tree"));
+            }
             continue;
         };
+
+        // ---- /api/outline -------------------------------------------------
+        // Parse-only, so it grades EVERY file that parses — including the ones
+        // `full_sweep_skips` withholds from `check`/`ir`, whose reasons are all
+        // about the compile, never about the parse tree.
+        outlined += 1;
+        same(
+            name,
+            "outline",
+            &want["outline"]["outline"],
+            &serde_json::to_value(aitna_core::outline::build_outline(&src, &prog))
+                .expect("outline serialize"),
+            &mut fails,
+        );
+
+        if full && full_sweep_skips(name, &src) {
+            continue;
+        }
+        n += 1;
 
         // ---- /api/check ---------------------------------------------------
         let out = aitna_core::sem::check_full(&prog, None, Default::default(), &[]);
@@ -286,7 +309,7 @@ fn check_and_ir_envelopes_match_the_service() {
     }
     assert!(n > 0, "no corpus files graded");
     assert!(fails.is_empty(), "{n} files graded\n{}", fails.join("\n"));
-    eprintln!("ide envelope: check + ir agree on {n} assets");
+    eprintln!("ide envelope: check + ir agree on {n} assets; outline on {outlined}");
 }
 
 #[test]

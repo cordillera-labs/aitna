@@ -1793,6 +1793,25 @@ EXIT: none needed in the code; it is a host requirement. Record the binaryen
 version beside any published size figure.
 
 
+## A synthesized statement is marked by `span.end == 0`, not by a field
+
+Found while porting `outline` (2026-08-08). The parser fabricates one statement
+kind: the `animate <dof> loop` channel `desugar_spins` appends to a bare `spin`.
+It has a source POSITION (the joint that minted it) and no source EXTENT.
+`crate::parser` marks that with `Span { start: <the joint's start>, end: 0 }`,
+and `outline` reads `end == 0` to write the reference's `end_line: 0,
+end_col: 0`.
+
+The marker is SOUND — a parsed statement always ends after at least one token,
+so no real span can carry `end == 0` — but it is implicit. A reader of
+`Stmt.span` who does not know the rule sees a malformed span with `end < start`.
+
+EXIT: an explicit `synthesized: bool` on `Stmt`, the day a SECOND consumer needs
+to tell a synthesized statement from a parsed one. `probe` and `rewrite` (plan
+Parts 10 and 11) are the likely trigger: both splice source text at a span, and
+both must refuse a node that has none.
+
+
 ## `ir_equiv` does not grade `aitna/assets/lib/`, and one asset there diverges
 
 Found by the IDE envelope sweep over the whole flat corpus (2026-08-08).

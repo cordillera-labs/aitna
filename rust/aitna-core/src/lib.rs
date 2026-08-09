@@ -51,6 +51,9 @@ pub mod ir;
 pub mod lexer;
 pub mod mat4;
 pub mod modules;
+/// The IDE's authored-structure tree (`/api/outline`) — the structure pane and
+/// the shape list, read off the parse tree's spans.
+pub mod outline;
 pub mod parser;
 pub mod pathmath;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.

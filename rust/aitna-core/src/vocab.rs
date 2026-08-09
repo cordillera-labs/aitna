@@ -9,6 +9,12 @@
 /// routes to `_flat_chart` (`vocab.py:218`).
 pub const SURFACE_PRIM_KINDS: &[&str] = &["disc", "quad", "ngon", "polygon", "annulus", "sector"];
 
+/// `vocab.STAMP_HEADS` (`vocab.py:100`): the stamping combinators that lay down
+/// a FrameSet and stamp a body per frame. `sem::check_instances` keys instance
+/// detection on this set, and `outline` marks a part that carries one.
+pub const STAMP_HEADS: &[&str] =
+    &["place", "map", "ring", "radial", "linear", "grid", "chain", "scatter"];
+
 /// A flat surface prim (`dim==2 and planar`), holed or not — i.e. a member of
 /// [`SURFACE_PRIM_KINDS`] (`is_flat_surface_kind`, `vocab.py:222`). What
 /// `_is_surface_value` / `surface_chart` accept as a mountable bare prim.

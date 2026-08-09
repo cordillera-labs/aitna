@@ -2612,6 +2612,55 @@ to the first-paint critical path. `loadDoc` in `main.js` no longer checks
 without a service.
 
 
+## The serialized AST stays span-free; a span consumer is a Rust module
+
+Ratified 2026-08-08, with plan Part 9 (`outline`). This is the design call the
+span-driven ports needed, and it is the OPPOSITE of what the plan expected.
+
+`rust/aitna-core/src/ast.rs` (13-15, 154-156) hand-delegates serde on `Expr`
+and `Stmt` to their `kind`, so the span never reaches the wire. The static-IDE
+plan called that "the cross-cutting blocker" for `outline`, `probe`, the 18
+`rewrite_*` routes, `edit` and `synthesize`, and asked for spans on the wire.
+
+**We keep the exclusion, and we add nothing.** No serialization flag, no
+parallel span table. A span-driven endpoint is a Rust module that reads
+`Stmt.span` and `Expr.span` off the typed AST in memory.
+
+Three findings decide it.
+
+- **The spans are already there.** `crate::parser` threads a real byte span onto
+  every `Expr` and every `Stmt` (`span_of`, `merge`, `apply_post`). The
+  exclusion binds the WIRE, not the tree. `outline` reads `st.span` directly and
+  reproduces the reference's `{line, col, end_line, end_col}` on all 306
+  parsing corpus assets.
+- **The exclusion protects a LIVE contract, and it is not the AST goldens.**
+  `grammar_freeze/same_source_equiv.py` feeds ONE source to three parsers and
+  reads the Rust tree from `aitna parse --json` — the serde form. Inline span
+  fields would change that document and the canonicalizer that compares it, for
+  no consumer that wants them. The goldens under
+  `rust/aitna-core/tests/corpus_ast/` are NOT at risk either way:
+  `tests/ast_parity.rs` canonicalizes the typed AST with its own `cx`/`cs`
+  functions over `&e.kind` and never calls the serde impl.
+- **Only a JavaScript consumer needs a span on the wire**, and "The IDE computes
+  in Rust and paints in JavaScript" (above) already ruled JavaScript out for
+  exactly this work. Putting spans on the wire would serve a route we do not
+  take.
+
+**What this costs.** An out-of-process consumer of `aitna parse --json` still
+cannot see a span. Nothing consumes it that way today except
+`same_source_equiv`, which does not want one. If a span-driven consumer outside
+the process ever appears, it takes a NEW endpoint that answers the finished
+result — the shape `outline` and `ir_wire` already have — not a spanned AST.
+
+**The one parser change this needed.** The `animate <dof> loop` channel the
+parser appends to a bare `spin` is SYNTHESIZED: it has a source position but no
+source extent. `desugar_spins` now marks it `Span { start: <the joint's start>,
+end: 0 }`, where it previously carried `Span::default()`. `end == 0` is
+unambiguous, because a parsed statement always ends after at least one token.
+The reference says the same thing a different way: it builds the node with the
+joint's `(line, col)` and never runs `_finish`, so `end_line`/`end_col` keep the
+dataclass default of `0` (`parser_postfreeze.py:217`).
+
 ## The IDE runs TWO Web Workers over one wasm module: a compile worker and a build worker
 
 Ratified 2026-08-08, with the static-IDE port (plan Parts 1 to 5).

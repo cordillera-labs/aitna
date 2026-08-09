@@ -1117,6 +1117,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
         .collect();
     let mut extra: Vec<Stmt> = Vec::new();
     for st in body.iter_mut() {
+        let at = st.span.start;
         let StmtKind::Joint { name, kind, dof, .. } = &mut st.kind else {
             continue;
         };
@@ -1154,6 +1155,15 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
                 && !animated.contains(&dof_name)
                 && !animated.contains(name)
             {
+                // The synthesized channel has a source POSITION but no source
+                // EXTENT: it sits on the joint that minted it, and no token
+                // range belongs to it. `end = 0` marks that, and no parsed
+                // statement can collide with the marker because a parsed
+                // statement always ends after at least one token. The reference
+                // says the same thing a different way — it builds the node with
+                // the joint's `(line, col)` and never runs `_finish`, so its
+                // `end_line`/`end_col` keep the dataclass default of `0`
+                // (`parser_postfreeze.py:217`).
                 extra.push(
                     StmtKind::Animate {
                         name: dof_name,
@@ -1163,7 +1173,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
                         rate: None,
                         ease: None,
                     }
-                    .bare(),
+                    .spanned(Span { start: at, end: 0 }),
                 );
             }
         }
@@ -1395,22 +1405,23 @@ mod tests {
     }
 
     #[test]
-    fn synthetic_desugared_animate_has_a_zero_span() {
+    fn synthetic_desugared_animate_has_a_position_but_no_extent() {
         // The `animate` channel the parser fabricates for a bare `spin` has no
-        // source text, so it keeps a default (zero-width, zero-offset) span —
-        // Stage 2 does not invent a span for synthetic nodes.
+        // source TEXT, so it carries no extent: `end == 0`. It does have a
+        // source POSITION — the joint that minted it — and `outline` reports
+        // that position, matching the reference (which builds the node with the
+        // joint's line/col and never runs `_finish`).
         let b = body("s = shape {\n  joint twirl = spin drum to:ax\n}\n");
-        let synth = b
-            .iter()
-            .find(|s| matches!(&s.kind, StmtKind::Animate { .. }))
-            .expect("a synthesized animate");
-        assert_eq!(synth.span, Span::default());
-        // ...while the real joint statement carries a real, non-default span.
         let joint = b
             .iter()
             .find(|s| matches!(&s.kind, StmtKind::Joint { .. }))
             .expect("the joint");
-        assert_ne!(joint.span, Span::default());
+        assert_ne!(joint.span, Span::default(), "the joint carries a real span");
+        let synth = b
+            .iter()
+            .find(|s| matches!(&s.kind, StmtKind::Animate { .. }))
+            .expect("a synthesized animate");
+        assert_eq!(synth.span, Span { start: joint.span.start, end: 0 });
     }
 
     #[test]

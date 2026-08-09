@@ -94,11 +94,10 @@ async function detectService() {
     serviceUp = false;
   }
   applyServiceState();
-  // The tree pane and the docs panel both change what they can show.
-  try { setPaneView("tree", paneViews.tree && serviceUp); } catch { /* pre-init */ }
+  // The structure tree is NO LONGER service-gated: `outline` is a wasm export
+  // (plan Part 9), so the pane and its toggle work on a static page. The docs
+  // panel still re-reads what it can show.
   try { applySideDom(); } catch { /* pre-init */ }
-  const mt = $("mode-tree");
-  if (mt) needsService(mt, "the structure tree");
   return serviceUp;
 }
 
@@ -2688,6 +2687,8 @@ const coreIr = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "ir", source, path, params, overlays });
 const coreTracks = (source, path, overlays) =>
   callWorker(compileClient, { op: "tracks", source, path, overlays, samples: 24 });
+const coreOutline = (source) =>
+  callWorker(compileClient, { op: "outline", source });
 // The TARGET CONSUMER PROFILE this session exports for (`#target-select`).
 // `generic` — core glTF 2.0 — is the default for the IDE as it is for the CLI
 // (plan Q2, RATIFIED): the IDE rendering with three.js says nothing about what
@@ -3903,11 +3904,11 @@ function setPaneView(which, on) {
 // ported yet (plan Part 9). With no service the tree pane HIDES itself rather
 // than showing an empty box or an error.
 async function refreshOutline(source) {
-  if (!serviceUp) { outlineData = null; return; }
-  try {
-    const r = await api("outline", { source, path: corePath(scenePath || curPath) });
-    outlineData = r.outline;
-  } catch { outlineData = null; }
+  // The structure tree and the shape list both read this, and both work with
+  // no service: `outline` is a wasm export (plan Part 9). A parse refusal
+  // comes back as `ok: false`, which reads the same as the old catch arm.
+  const r = await coreOutline(source);
+  outlineData = r.ok ? r.value.outline : null;
   if (paneViews.tree) renderOutline();
 }
 

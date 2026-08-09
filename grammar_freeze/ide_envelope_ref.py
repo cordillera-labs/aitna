@@ -1,16 +1,18 @@
 """Emit the Python reference's IDE envelopes for a corpus, as one JSON document.
 
-`aitna/service.py` answers the web editor's compile loop on three routes —
-`/api/check`, `/api/ir` and `/api/tracks`. The browser now computes all three
-itself, through `aitna-core` (`sem::check_full`, `ide::ir_envelope`,
-`anim::channel_tracks`) and the `aitna-wasm` boundary. This script publishes
-what the SERVICE would answer, so the Rust side is graded against it rather
-than against a hand-written expectation.
+`aitna/service.py` answers the web editor's compile loop on four routes —
+`/api/check`, `/api/ir`, `/api/tracks` and `/api/outline`. The browser now
+computes all four itself, through `aitna-core` (`sem::check_full`,
+`ide::ir_envelope`, `anim::channel_tracks`, `outline::build_outline`) and the
+`aitna-wasm` boundary. This script publishes what the SERVICE would answer, so
+the Rust side is graded against it rather than against a hand-written
+expectation.
 
     PYTHONPATH=. python3 grammar_freeze/ide_envelope_ref.py CORPUS_DIR \
         [--tracks] [--only a.aitna,b.aitna]
 
-Output on stdout: `{ "<file name>": { "check": …, "ir": …, "tracks": … } }`.
+Output on stdout:
+`{ "<file name>": { "check": …, "ir": …, "outline": …, "tracks": … } }`.
 `tracks` is present only with `--tracks`. A file the reference REFUSES carries
 `{"error": "…"}` in place of the envelope, so the Rust side is graded on the
 refusal too.
@@ -23,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from aitna import service                                    # noqa: E402
 from aitna.checker import check_text                         # noqa: E402
+from aitna.outline import build_outline                      # noqa: E402
 
 
 def one(root: str, name: str, want_tracks: bool) -> dict:
@@ -52,6 +55,14 @@ def one(root: str, name: str, want_tracks: bool) -> dict:
         }
     except Exception as e:                                   # noqa: BLE001
         out["ir"] = {"error": f"{type(e).__name__}: {e}"}
+
+    # `/api/outline` — the authored-structure tree AND the IDE's shape list.
+    # The handler answers `{"outline": null, "error": …}` for a source the
+    # parser refuses, so publish the refusal in the same shape.
+    try:
+        out["outline"] = {"outline": build_outline(src)}
+    except ValueError as e:
+        out["outline"] = {"outline": None, "error": str(e)}
 
     if want_tracks:
         try:

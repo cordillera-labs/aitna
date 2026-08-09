@@ -1197,6 +1197,39 @@ post-freeze twins. Boundary fixtures must be COMMON-SUBSET (parse on both sides)
 parser-disjoint forms are unit-tested against reference twins instead. See
 TECH_DEBT.md for the split itself.
 
+### The Rust AST and the reference AST differ in TWO places every span port must fold
+
+Both trees describe the same source, and `ast_parity` proves it, but two shapes
+are represented differently. A port that reads the reference module line by line
+gets both wrong and the differential gate then reports a puzzling miss. The
+`outline` port (`rust/aitna-core/src/outline.rs`) folds both; read it before you
+write `probe`, `rewrite` or `edit`.
+
+1. **A clause is a NODE here and a FIELD there.** The reference parser folds a
+   trailing clause into the call it trails: `Call.blocks` holds the one block
+   clause (`of { … }`) and `Call.clause_expr` holds the rest (`of <expr>`,
+   `along`, `from`, `with`, `on`), both in source order. This crate keeps each
+   clause as its own `ExprKind::Clause { word, head, arg }` wrapper, so
+   `cube of {…} on face` is a CHAIN whose innermost head is the call. Two
+   consequences. A left-spine descent (`_leftmost_head`) must step THROUGH a
+   `Clause` to reach the call. And a source-order walk must unfold the chain and
+   then visit the block clause BEFORE the expression clauses, because the
+   reference walks dataclass fields in declaration order and `blocks` precedes
+   `clause_expr` — the two orders differ whenever an author writes
+   `head on face of { … }`.
+2. **`Call.head` is a STRING there and an `Expr` here.** The reference spells a
+   non-name head as the literal head `"@apply"` with the real head pushed onto
+   `pos[0]`. So `head_str` must answer `"@apply"` for a non-name head, the
+   `@apply` branch must read the head EXPRESSION where the reference reads
+   `pos[0]`, and a walk must NOT visit a name head as a node (the reference has
+   no node there to visit).
+
+There is a third shape with no node at all on this side: the reference promotes
+a bare `Name` or `FieldAcc` that carries a clause into a `Call`. So
+`x.y along rail` is one `Call("@apply", pos=[FieldAcc])` in the reference and a
+`Clause` over a bare `Field` here. `outline`'s scan mints the reference's call
+for that case explicitly; a walk that only matches `ExprKind::Call` misses it.
+
 ## `sweep` and `travel` frame the same rail DIFFERENTLY (two path-framing laws)
 
 Aitna has **two** unrelated path-framing conventions, and they disagree on the

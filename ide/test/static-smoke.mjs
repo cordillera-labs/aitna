@@ -153,9 +153,20 @@ try {
   });
   if (degraded.serviceUp) fail("the page thinks a service is up");
   if (!degraded.toolsDisabled) fail("the direct-modelling tools are not disabled");
-  if (!degraded.treeDisabled) fail("the structure tree toggle is not disabled");
   if (degraded.bodyFlag !== "down") fail(`body service flag is ${degraded.bodyFlag}`);
-  ok("direct modelling, face paint and the structure tree disable themselves");
+  ok("direct modelling and face paint disable themselves");
+
+  // ---- the structure tree WORKS with no service (plan Part 9) -------------
+  // `outline` is a wasm export now, so the pane is no longer service-gated.
+  if (degraded.treeDisabled) fail("the structure tree toggle is still disabled");
+  const tree = await page.evaluate(async () => {
+    document.getElementById("mode-tree").click();
+    await new Promise((r) => setTimeout(r, 600));
+    const box = document.getElementById("tree-view");
+    return { rows: box ? box.children.length : 0, text: box ? box.textContent : "" };
+  });
+  if (!tree.rows && !tree.text.trim()) fail("the structure tree is empty with no service");
+  ok(`the structure tree renders ${tree.rows} rows with no service`);
 
   // ---- docs panel: bundled at build time (plan Part 8), no service needed --
   await delay(300);

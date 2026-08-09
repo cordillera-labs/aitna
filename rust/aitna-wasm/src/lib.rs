@@ -363,6 +363,29 @@ pub fn ir_wire(
     serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The `/api/outline` envelope — `{ outline: { shapes: [ … ] } }`, the
+/// authored-structure tree, one node per SOURCE construct.
+///
+/// The IDE has TWO consumers: the structure pane, and the SHAPE LIST it offers
+/// the user as an entry point (`ide/src/main.js:3217`). Both read
+/// `outline.shapes`.
+///
+/// Parse-only — no check, no compile — so it answers on any buffer the parser
+/// accepts and stays cheap enough for the compile debounce. A buffer the parser
+/// REFUSES is not an exception: it answers `{ outline: null, error: "…" }`,
+/// which is what `aitna/service.py::_outline` answers, so a mid-edit parse
+/// break just leaves the tree as it was.
+#[wasm_bindgen]
+pub fn outline(src: &str) -> Result<String, JsError> {
+    let env = match aitna_core::parse(src) {
+        Ok(prog) => serde_json::json!({
+            "outline": aitna_core::outline::build_outline(src, &prog),
+        }),
+        Err(e) => serde_json::json!({ "outline": null, "error": e.message() }),
+    };
+    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// The `/api/tracks` envelope — `{ rig_key, samples, channels }`, per-channel
 /// DOF tables so the IDE poses COUPLED joints by interpolation instead of
 /// evaluating Aitna per frame.

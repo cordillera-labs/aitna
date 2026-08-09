@@ -102,6 +102,10 @@ self.onmessage = async (ev) => {
     } else if (op === "tracks") {
       json = mod.channel_tracks(msg.source, msg.path, JSON.stringify(msg.overlays || {}),
         msg.samples || 0);
+    } else if (op === "outline") {
+      // Parse-only, so it takes the source alone: the reference handler
+      // (`service.py::_outline`) ignores the `path` the IDE used to send.
+      json = mod.outline(msg.source);
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length } });

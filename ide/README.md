@@ -194,7 +194,8 @@ would stall diagnostics for its whole run.
   a plain text edit through the normal compile loop.
 - **Structure tree**: the left pane's bottom bar toggles source and tree views
   independently (either or both, VS-Code style). The tree is the AUTHORED
-  structure (`/api/outline`, parse-only): one node per source construct — a
+  structure (the `outline` wasm export, parse-only, so it needs no service):
+  one node per source construct — a
   mirrored assembly is one `mirror ×2` node nesting its sub-shape once, never
   per-stamp copies. Clicking a node selects the first stamp in the scene and
   jumps/highlights the authored statement; scene selection highlights back.
