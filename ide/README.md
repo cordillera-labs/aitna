@@ -12,9 +12,9 @@ bundle. Export writes `.aitna` and `.glb` straight from the browser, and a
 design travels between browsers as a link. Serve `ide/dist` from any file
 server and the editor works with no server process at all.
 
-The Python service is OPTIONAL. Direct modelling runs through Rust/WASM; only
-`/api/edit` face paint still needs the service and disables itself visibly on a
-static page.
+The Python service is OPTIONAL. Direct modelling and checker-gated structured
+edits run through Rust/WASM. Face paint still needs the Blender-backed
+`/api/synthesize` lookup, so it disables itself visibly on a static page.
 
 ## Build
 
@@ -50,7 +50,7 @@ with binaryen ≥ 116 produces a smaller one.
 # Static, no service — the deployment target.
 python3 -m http.server --directory ide/dist --bind 0.0.0.0 8080
 
-# With the service, which adds direct modelling and the docs panel.
+# With the service, which adds Blender-backed face-paint synthesis.
 python3 -m aitna.service --port 5177 --ui ide/dist
 
 # UI development with hot reload (proxies /api to a service on 5177).
@@ -239,10 +239,9 @@ tracked privately, not in this repo. Deliberate v0 cuts still standing:
 - Incremental compile: every edit recompiles the whole shape today (fast
   enough for current assets); a future backend IR could support compiling
   just the changed sub-tree.
-- The remaining span-driven affordances are `/api/edit` and `/api/synthesize`.
-  They are Parts 12 to 13 of
-  `agent-plans/2026-08-08-static-serverless-ide.md`, and they port into RUST
-  (`DECISIONS.md`, "The IDE computes in Rust and paints in JavaScript").
+- The remaining face-paint affordance is `/api/synthesize` (Part 13 of
+  `agent-plans/2026-08-08-static-serverless-ide.md`). It ports into Rust under
+  the rule in `DECISIONS.md`: the IDE computes in Rust and paints in JavaScript.
 - `showSaveFilePicker` (Chromium's native save dialog, overwriting the file a
   design came from) is not wired for either export format — both download as
   a plain anchor click, which works everywhere. It is a pure upgrade, not a

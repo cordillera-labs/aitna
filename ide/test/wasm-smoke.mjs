@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  channel_tracks, check_module, initSync, ir_wire, probe, rewrite, realize_glb,
+  channel_tracks, check_module, edit, initSync, ir_wire, probe, rewrite, realize_glb,
   realize_glb_with_overlays, version,
 } from "../src/wasm/aitna_wasm.js";
 
@@ -117,7 +117,8 @@ check("realize_glb_with_overlays takes 6 arguments (src, path, params, overlays,
   realize_glb_with_overlays.length === 6, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
-  && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function");
+  && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function"
+  && typeof edit === "function");
 
 {
   const src = "mk = shape {\n  part p = cube(-1.25)\n}\n";
@@ -130,6 +131,10 @@ check("the compile-loop exports are present",
   const rewriteSrc = "mk = shape {\n  let n = 1\n}\n";
   const rewritten = JSON.parse(rewrite(rewriteSrc, "rewrite_scalar", JSON.stringify({ source_ref: { line: 2, col: 3 }, delta: 0.25 })));
   check("rewrite: the generated export performs a span-exact scalar edit", rewritten.source.includes("let n = 1.25"), JSON.stringify(rewritten));
+  const editSrc = "let neon: Material = matte((1, 0, 0))\nmk = shape {\n  part p = cube(1)\n}\n";
+  const edited = JSON.parse(edit(editSrc, "add_finish", JSON.stringify({ selector: "p", material: "neon" }), "mk.aitna", JSON.stringify({ "mk.aitna": editSrc })));
+  check("edit: the generated export inserts a checker-gated finish", edited.replaced === false
+    && edited.source.includes("finish p with:neon"), JSON.stringify(edited));
 }
 
 // ---- the compile loop the IDE runs client-side ------------------------------

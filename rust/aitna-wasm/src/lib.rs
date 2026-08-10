@@ -412,6 +412,43 @@ pub fn rewrite(src: &str, op: &str, body_json: &str) -> Result<String, JsError> 
     serde_json::to_string(&value).map_err(|error| JsError::new(&error.to_string()))
 }
 
+/// Checker-gated structured authoring edit. `body_json` is the `/api/edit`
+/// request without routing-only fields. `path` and `overlays_json` provide the
+/// same import-resolving checker context as [`check_module`], so an edit cannot
+/// introduce a workspace-only error the compile loop would later discover.
+#[wasm_bindgen]
+pub fn edit(
+    src: &str,
+    op: &str,
+    body_json: &str,
+    path: &str,
+    overlays_json: &str,
+) -> Result<String, JsError> {
+    let body: serde_json::Value = serde_json::from_str(body_json)
+        .map_err(|error| JsError::new(&format!("bad edit request: {error}")))?;
+    let value = aitna_core::edit::edit_request(src, op, &body)
+        .map_err(|error| JsError::new(&error))?;
+    if !path.is_empty() {
+        let errors = |source: &str| -> Result<std::collections::BTreeMap<String, usize>, JsError> {
+            let env: serde_json::Value = serde_json::from_str(&check_module(source, path, overlays_json, "")?)
+                .map_err(|error| JsError::new(&error.to_string()))?;
+            let mut counts = std::collections::BTreeMap::new();
+            for diagnostic in env["diagnostics"].as_array().into_iter().flatten() {
+                if diagnostic["severity"].as_str() == Some("error") {
+                    if let Some(code) = diagnostic["code"].as_str() { *counts.entry(code.to_string()).or_default() += 1; }
+                }
+            }
+            Ok(counts)
+        };
+        let before = errors(src)?;
+        let after = errors(value["source"].as_str().ok_or_else(|| JsError::new("edit returned no source"))?)?;
+        if let Some((code, _)) = after.iter().find(|(code, count)| **count > *before.get(*code).unwrap_or(&0)) {
+            return Err(JsError::new(&format!("{op} rejected by checker: {code}")));
+        }
+    }
+    serde_json::to_string(&value).map_err(|error| JsError::new(&error.to_string()))
+}
+
 /// The `/api/tracks` envelope — `{ rig_key, samples, channels }`, per-channel
 /// DOF tables so the IDE poses COUPLED joints by interpolation instead of
 /// evaluating Aitna per frame.

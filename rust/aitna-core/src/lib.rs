@@ -36,6 +36,8 @@ pub mod csg;
 pub mod curve;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
 pub mod easing;
+/// Checker-gated structured source edits for the static IDE.
+pub mod edit;
 pub mod edges;
 pub mod eval;
 /// The finish manifest, resolved onto realized meshes — material slots, their

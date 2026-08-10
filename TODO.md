@@ -53,8 +53,14 @@ library assets. The ratchet records 404 passes and two `rail_carrier` failures.
 routes. `rewrite_equiv` compares corpus refusal paths and a positive case per
 route with Python; the static IDE calls the WASM worker directly.
 
-1. **Parts 12 and 13 — `edit`, then `synthesize`.** `synthesize` is the only one
-   that removes a Blender dependency (`aitna/bpy/synth.py` imports `bpy`).
+**Part 12 shipped on 2026-08-10.** Rust now owns all five checker-gated
+structured edits: finish upsert, statement replacement, operand naming, surface
+naming, and statement deletion. `edit_equiv` compares every successful source
+splice and response field with Python and checks paired refusals; the static
+IDE calls the WASM compile worker directly.
+
+1. **Part 13 — `synthesize`.** It is the only one that removes a Blender
+   dependency (`aitna/bpy/synth.py` imports `bpy`).
 2. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
    shape and the rule any replacement must meet: keep all five true positives on
    the same 661-pair table.

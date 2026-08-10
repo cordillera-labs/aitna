@@ -169,6 +169,24 @@ try {
   if (!tree.rows && !tree.text.trim()) fail("the structure tree is empty with no service");
   ok(`the structure tree renders ${tree.rows} rows with no service`);
 
+  // ---- checker-gated structured editing works with no service (Part 12) ---
+  await page.evaluate(() => window.__ideTest.importDesign("edit_smoke.aitna", [
+    "let neon: Material = matte((1, 0, 0))",
+    "edit_smoke = shape {",
+    "  part body = cube(1)",
+    "}",
+    "",
+  ].join("\n")));
+  await page.evaluate(() => window.__ideTest.openFile("edit_smoke.aitna"));
+  await page.evaluate(async () => { await window.__ideTest.recompile(); });
+  const editReply = await page.evaluate(() => window.__ideTest.editSourceTest("add_finish", {
+    selector: "body", material: "neon",
+  }));
+  if (editReply.replaced !== false || !editReply.source?.includes("finish body with:neon")) {
+    fail(`the WASM edit route did not author a finish: ${JSON.stringify(editReply)}`);
+  }
+  ok("checker-gated structured edit works with no service");
+
   // ---- docs panel: bundled at build time (plan Part 8), no service needed --
   await delay(300);
   const cheatsheetText = await page.evaluate(() =>

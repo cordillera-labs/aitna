@@ -16,8 +16,8 @@
  * the `aitna-wasm` bundle (`core-worker.js`).
  *
  * The Python service is OPTIONAL and, when present, adds back the endpoints the
- * port has not reached: direct modelling (`/api/rewrite_*`) and `/api/edit`
- * face paint. Every call is FEATURE-DETECTED (`serviceUp`) — when no service
+ * port has not reached: `/api/synthesize` face paint. Every call is
+ * FEATURE-DETECTED (`serviceUp`) — when no service
  * answers, the affordance disables itself visibly and the compile loop carries on.
  */
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
@@ -68,6 +68,7 @@ const SHARE_BUILD_TIMEOUT_MS = 6000;
 const $ = (id) => document.getElementById(id);
 const api = async (ep, body, raw = false) => {
   if (ep.startsWith("rewrite_")) return rewriteViaCore(ep, body);
+  if (ep === "edit") return editViaCore(body);
   if (!serviceUp) throw new Error("no aitna service on this page");
   const r = await fetch(`/api/${ep}`, body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -1785,8 +1786,8 @@ function applyGizmo() {
   updateToolbar();
 }
 
-// Direct modelling commits through the Rust/WASM span-exact rewriter. Face
-// paint still needs `/api/synthesize` + `/api/edit`, so it alone stays gated.
+// Direct modelling and checker-gated source edits run in Rust/WASM. Face paint
+// still needs `/api/synthesize`, so it alone stays gated.
 const SERVER_MODES = new Set(["paint"]);
 
 function setGizmoMode(mode) {
@@ -1856,8 +1857,8 @@ function setHandlesVisible(v) {
 // ============================================================ face paint ====
 // The visual counterpart to typing `finish (<selector>) with:<mat>`: pick a
 // face → /api/synthesize returns ranked, MEANING-BASED selectors (each with the
-// exact world-space face set it would paint) → choose one + a material →
-// /api/edit authors the finish (checker-gated) → the compile loop repaints.
+// exact world-space face set it would paint) → choose one + a material → a
+// WASM edit authors the finish (checker-gated) → the compile loop repaints.
 // Selectors are by-meaning (never by index), so what's authored survives a
 // param change / rebuild — that's the whole point of synthesizing rather than
 // baking a face index.
@@ -2690,6 +2691,8 @@ const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
 const coreRewrite = (source, rewriteOp, body) =>
   callWorker(compileClient, { op: "rewrite", source, rewriteOp, body });
+const coreEdit = (source, editOp, body, path, overlays) =>
+  callWorker(compileClient, { op: "edit", source, editOp, body, path, overlays });
 
 function rewriteViaCore(op, body) {
   const paths = new Set();
@@ -2706,6 +2709,17 @@ function rewriteViaCore(op, body) {
   const { path: _path, source: _source, overlays: _overlays, ...request } = body || {};
   return coreRewrite(source, op, request).then((reply) => {
     if (!reply.ok) throw new Error(reply.error || "rewrite failed");
+    return { ...reply.value, path };
+  });
+}
+
+function editViaCore(body) {
+  const path = body?.path || curPath;
+  const source = path === body?.path ? body.source : body?.overlays?.[path];
+  if (typeof source !== "string") return Promise.reject(new Error(`edit source unavailable: ${path}`));
+  const { path: _path, source: _source, overlays: _overlays, op, ...request } = body || {};
+  return coreEdit(source, op, request, path, body?.overlays || {}).then((reply) => {
+    if (!reply.ok) throw new Error(reply.error || "edit failed");
     return { ...reply.value, path };
   });
 }
@@ -3592,6 +3606,17 @@ window.__ideTest = {
   autosave,
   newDesign,
   exportSource,
+  // Checker-gated structured edits through the same compile worker as the
+  // paint/naming UI. This lets the no-service smoke prove Part 12 without a
+  // Blender-backed face hit to synthesize a selector first.
+  async editSourceTest(op, body = {}) {
+    if (!curPath) return { ok: false, reason: "no design open" };
+    const reply = await editViaCore({
+      ...body, op, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
+    });
+    await applyRewriteResponse(reply);
+    return reply;
+  },
   // The GLB export path (plan Part 6), WITHOUT triggering a browser download —
   // returns the bytes and the profile the realizer actually used, so a
   // headless smoke can assert against them directly.
