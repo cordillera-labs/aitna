@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-ir_equiv — Python↔Rust IR-WIRE differential over the WHOLE eval/gallery corpus.
+ir_equiv — Python↔Rust IR-WIRE differential over the WHOLE eval/gallery/library corpus.
 
 Where `test_ir_wire_postfreeze` gates the Rust port byte-exact against ~36 curated
 goldens, this diffs `compile_ir` across the language boundary on EVERY asset under
-`aitna/eval/programs/` + `aitna/gallery/` (~226 files, ~300 shapes): for each
+`aitna/eval/programs/`, `aitna/gallery/` and `aitna/assets/lib/`: for each
 top-level shape it compares the wire the Python REFERENCE compiles against the wire
 the Rust port's new `aitna compile --json` emits.
 
@@ -88,8 +88,14 @@ from grammar_freeze import rust_bin as RB
 REPO = os.getcwd()
 DEFAULT_BIN = RB.DEFAULT_BIN
 
-# Every asset the differential covers: eval programs + the gallery.
-TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
+# Every shipped asset the differential covers: eval programs, the gallery and
+# reusable library mechanisms. The whole `aitna/` tree still materializes so
+# imports resolve against their real siblings.
+TARGET_GLOBS = (
+    "aitna/eval/programs/**/*.aitna",
+    "aitna/gallery/**/*.aitna",
+    "aitna/assets/lib/**/*.aitna",
+)
 
 # The committed count ratchet (see `--gate`, `--update-baseline`).
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -620,7 +626,7 @@ def main() -> int:
     print("=" * 72)
     print("IR-WIRE DIFFERENTIAL — Python reference  vs  Rust `aitna compile`")
     print("=" * 72)
-    print(f"target files (eval/programs + gallery): {len(targets)}")
+    print(f"target files (eval/programs + gallery + assets/lib): {len(targets)}")
     print(f"top-level shapes compiled:              {n_shapes}")
     print("-" * 72)
     print(f"  PASS      (byte-exact)          {passes}")

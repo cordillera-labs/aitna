@@ -10,7 +10,7 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-08 (read this first)
+## STATE OF PLAY — 2026-08-09 (read this first)
 
 A running state for whoever picks the work up next, human or agent. Everything
 below is a pointer into a doc that owns the detail; this section owns only the
@@ -35,29 +35,27 @@ Thirteen commits, `20bcdf2..2f37961`. Three threads.
    bearing as an unbound seat, reads contact exactly at zero DOF, and knows a
    host from a rider (5 true positives against 23 false ones, now 5 against 7).
 3. **The static IDE**, `agent-plans/2026-08-08-static-serverless-ide.md`, Parts 1
-   to 9: the compile, realize and pose loop runs in the browser; designs live in
+   to 10: the compile, realize and pose loop runs in the browser; designs live in
    browser storage; examples, export, share-by-URL and the reference documents
-   ship in the bundle; `outline` is the first span-driven endpoint in Rust.
+   ship in the bundle; `outline` and `probe` are span-driven endpoints in Rust.
 
 ### Next, in this order
 
-1. **Part 10 — `probe` in Rust.** Self-contained, and it proves the
-   span-module pattern a second time before anything touches the rewrites.
-   Probe must resolve a literal to its role, which is where the two AST
-   reconciliations in `RESEARCH.md` (a clause is a node here and a call field
-   there; `Call.head` is an `Expr` here and an `"@apply"` string there) first
-   bite.
-2. **`ir_equiv` does not grade `aitna/assets/lib/` at all.** `TECH_DEBT.md`
-   holds it with the `rail_carrier` divergence the first sweep there found. The
-   blind spot matters more than the one divergence: the library is the shipped
-   chassis set and nothing has been comparing the two implementations on it.
-3. **Part 11 — the 18 `rewrite_*` routes.** The highest-risk slice in the plan.
+**Part 10 shipped on 2026-08-09.** Rust now computes the numeric hover probe.
+The compile worker calls it with no service. `ide_envelope_equiv` compares every
+parsed numeric literal with `rewrite.probe_literal` across the corpus.
+
+**The library IR gate shipped on 2026-08-09.** `ir_equiv` now grades all nine
+library assets. The ratchet records 404 passes and two `rail_carrier` failures.
+`TECH_DEBT.md` owns the Rust edge-parent fix.
+
+1. **Part 11 — the 18 `rewrite_*` routes.** The highest-risk slice in the plan.
    It splices a span into the buffer the user is editing, so a wrong splice
    corrupts the user's source and no existing gate would catch it. It wants its
    own slice, a differential gate per route, and a quiet machine.
-4. **Parts 12 and 13 — `edit`, then `synthesize`.** `synthesize` is the only one
+2. **Parts 12 and 13 — `edit`, then `synthesize`.** `synthesize` is the only one
    that removes a Blender dependency (`aitna/bpy/synth.py` imports `bpy`).
-5. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
+3. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
    shape and the rule any replacement must meet: keep all five true positives on
    the same 661-pair table.
 

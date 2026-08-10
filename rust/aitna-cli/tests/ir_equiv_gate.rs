@@ -1,10 +1,9 @@
 //! Python↔Rust IR-WIRE differential gate (the count RATCHET).
 //!
 //! Runs `grammar_freeze.ir_equiv --gate`, which compiles every asset under
-//! `aitna/eval/programs/` + `aitna/gallery/` (~264 files, ~301 shapes) twice — once
-//! through the Python reference's `compile_ir` on the ORIGINAL pre-freeze source,
-//! once through this CLI's `aitna compile --json` over a post-freeze twin the
-//! harness MATERIALIZES ON THE FLY into a tempdir — and buckets each shape
+//! `aitna/eval/programs/`, `aitna/gallery/` and `aitna/assets/lib/` twice — once
+//! through the Python reference's `compile_ir`, once through this CLI's
+//! `aitna compile --json` over the same source copied into a tempdir — and buckets each shape
 //! PASS / PROV-ONLY / SKIP / FAIL / ref-fail.
 //!
 //! What this gate asserts is NOT "FAIL == 0". The port has a known, enumerated tail

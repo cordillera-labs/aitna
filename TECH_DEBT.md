@@ -1816,16 +1816,16 @@ Parts 10 and 11) are the likely trigger: both splice source text at a span, and
 both must refuse a node that has none.
 
 
-## `ir_equiv` does not grade `aitna/assets/lib/`, and one asset there diverges
+## `ir_equiv` grades `aitna/assets/lib/`; `rail_carrier` has two gated divergences
 
-Found by the IDE envelope sweep over the whole flat corpus (2026-08-08).
-`ir_equiv.py`'s `TARGET_GLOBS` are `aitna/eval/programs/**/*.aitna` and
-`aitna/gallery/**/*.aitna`. `aitna/assets/lib/` — the nine committed reusable
-mechanisms — is in NEITHER, so nothing compares its IR wire across the two
-implementations.
+Found by the IDE envelope sweep over the whole flat corpus (2026-08-08). The
+extension landed 2026-08-09: `ir_equiv.py` now grades the nine reusable library
+mechanisms with the eval programs and the gallery. The deliberate baseline is
+404 byte-exact shapes and two real failures.
 
-`assets/lib/rail_carrier.aitna` diverges there. On a `joint-parent` edge record
-the reference writes `parent: "ride"` and the port writes `parent: null`:
+`assets/lib/rail_carrier.aitna` owns both failures. Its `rail_slider` and
+`rail_traveler` shapes each lose `ride` on a `joint-parent` edge record. The
+reference writes `parent: "ride"` and the port writes `parent: null`:
 
     py:   {"child":"arm_unit::sh","kind":"joint-parent","parent":"ride","part":"arm_unit::upper"}
     rust: {"child":"arm_unit::sh","kind":"joint-parent","parent":null,"part":"arm_unit::upper"}
@@ -1833,12 +1833,10 @@ the reference writes `parent: "ride"` and the port writes `parent: null`:
 It matters now in a way it did not before: the IDE reads the IR the BROWSER
 produces, so a consumer that walks `edges[].parent` sees the port's answer, not
 the reference's.
-`rust/aitna-core/tests/ide_envelope_equiv.rs` carries the file in
-`full_sweep_skips` with this reason, so a NEW divergence still fails while this
-one stays recorded.
+The IR gate reports both edge and joint records. Its ratchet pins the two failures,
+so a new divergence or a moved count fails the gate. The IDE-envelope test still
+excludes this file until the port agrees.
 
-EXIT: two steps, and the first is the cheap one. Add
-`aitna/assets/lib/**/*.aitna` to `ir_equiv`'s `TARGET_GLOBS` and re-baseline
-deliberately, so the pool is graded at all. Then fix the joint-parent edge in
-whichever side is wrong — the reference's `"ride"` names a joint, so the port
-losing it is the likelier defect.
+EXIT: fix the joint-parent edge in the Rust port. The reference's `"ride"`
+names a joint, so the port losing it is the likely defect. Remove both failures
+from the ratchet only in the same commit as that fix.
