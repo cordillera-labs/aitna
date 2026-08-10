@@ -3,7 +3,8 @@
  *
  * Loop: edit → (debounced) wasm `check` → lint markers → wasm `ir_wire` →
  * controls + pose data; geometry hash changed → wasm `realize` → swap meshes;
- * unchanged → nothing to rebuild (param/animation edits are free — E-ANIM).
+ * unchanged → nothing to rebuild. Joint animation edits are free — geometry
+ * channels are realized in the browser at a deliberately modest cadence.
  * Posing runs entirely client-side: the pose engine (pose.mjs, conformance-
  * tested against rigmath's golden vectors) drives per-part world matrices;
  * coupled drivers interpolate the DOF tables wasm `channel_tracks` bakes.
@@ -131,6 +132,7 @@ let paramVals = {};        // geometry-param slider overrides
 let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
 let building = false;
+let buildCount = 0;        // overlapping stale builds must not clear this early
 let dirty = false;
 let selectedTarget = null;
 let previewDelta = null;
@@ -977,8 +979,8 @@ function hideSharedBanner() {
   if (b) b.hidden = true;
 }
 
-async function openFile(path) {
-  stashCurrentBuffer();
+async function openFile(path, { skipStash = false } = {}) {
+  if (!skipStash) stashCurrentBuffer();
   scenePath = path;
   hideSharedBanner();   // leaving the shared buffer for any other design
   // Opening an example or a shared link must NOT change the design a
@@ -1158,6 +1160,45 @@ async function newDesign() {
   await openFile(name);
 }
 
+// Load local source files into the browser workspace. Multi-file selection is
+// intentional: an Aitna design may import sibling `.aitna` files, and loading
+// the whole small bundle keeps those imports resolvable on a static IDE.
+async function importLocalFiles(files) {
+  const selected = [...(files || [])].filter((file) => file?.name);
+  if (!selected.length) return;
+  const loaded = [];
+  try {
+    for (const file of selected) {
+      const name = ws.safeName(file.name);
+      const source = await file.text();
+      const existing = await ws.read(name);
+      if (existing !== null && existing !== source
+          && !window.confirm(`${name} already exists in this browser. Replace it?`)) {
+        continue;
+      }
+      await ws.write(name, source);
+      bufferSources.delete(name); // never load a stale in-memory copy after import
+      dirtyPaths.delete(name);
+      loaded.push(name);
+    }
+  } catch (e) {
+    pill("pill-check", `open failed: ${e.message}`.slice(0, 90), "err");
+    return;
+  }
+  if (!loaded.length) return;
+  // A confirmed replacement must win over an open buffer of the same file;
+  // otherwise `openFile` would stash the old editor text over the import.
+  const replacedCurrent = !!curPath && loaded.includes(curPath);
+  if (replacedCurrent) {
+    bufferSources.delete(curPath);
+    dirtyPaths.delete(curPath);
+    dirty = false;
+  }
+  await loadFileList();
+  await openFile(loaded[0], { skipStash: replacedCurrent });
+  pill("pill-check", `opened ${loaded.length} design${loaded.length > 1 ? "s" : ""}`, "ok");
+}
+
 // ------------------------------------------------------------ compile ------
 const SEV = { error: "error", lint: "warning", warn: "warning",
               improve: "info", notice: "info", style: "info" };
@@ -1247,11 +1288,20 @@ function cycleDiagLevel() {
 }
 
 async function recompile() {
+  // Persist first: an edited example may fork into the workspace, changing
+  // its path. Wait for that transition before taking the compile snapshot.
+  await autosave();
+  // Worker replies can arrive after the visitor selected another design (or
+  // typed newer source). Never let an old compile repaint the new selection.
+  const editorPath = curPath;
+  const rootPath = scenePath || curPath;
+  const generation = docGen;
+  const stillCurrent = () => editorPath === curPath
+    && rootPath === (scenePath || curPath) && generation === docGen;
   const editorSource = currentSource();
-  const sceneSource = getSourceForPath(scenePath || curPath);
+  const sceneSource = getSourceForPath(rootPath);
   const overlays = getOverlays();
-  // Persist first: the compile can be slow, and the buffer is the user's work.
-  autosave();
+  const params = { ...paramVals };
   // The first design opens before the wasm bundle is even requested (that
   // happens from an idle callback, after first paint). Say "loading" rather
   // than "error" — `loadCore` recompiles once the worker answers.
@@ -1259,7 +1309,8 @@ async function recompile() {
     pill("pill-check", "loading compiler…", "busy");
     return;
   }
-  const cr = await coreCheck(editorSource, corePath(curPath), overlays);
+  const cr = await coreCheck(editorSource, corePath(editorPath), overlays);
+  if (!stillCurrent()) return;
   if (!cr.ok) {
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
     return;
@@ -1271,12 +1322,15 @@ async function recompile() {
   if (!check.parsed || errs) return;      // keep the last good model
 
   {
-    const rr = await coreIr(sceneSource, corePath(scenePath || curPath), paramVals, overlays);
+    const rr = await coreIr(sceneSource, corePath(rootPath), params, overlays);
+    if (!stillCurrent()) return;
     if (!rr.ok) {
       pill("pill-build", `compile: ${rr.error}`.slice(0, 60), "err");
       return;
     }
     const ir = rr.value;
+    await refreshTracks(sceneSource, overlays, rootPath);
+    if (!stillCurrent()) return;
     asset = ir.asset;
     // IR drops (a part the build dropped/errored — e.g. an attach onto an
     // un-chartable face → E-CAP) become editor error markers, so a silently
@@ -1290,11 +1344,10 @@ async function recompile() {
     rebuildAnchorOverlays();
     rebuildMountOverlays();
     buildControls();
-    refreshTracks(sceneSource, overlays);
     refreshOutline(sceneSource);
     if (ir.geo_hash !== geoHash) {
       geoHash = ir.geo_hash;
-      rebuildMeshes(sceneSource, overlays);
+      await rebuildMeshes(sceneSource, overlays, rootPath);
     }
   }
 }
@@ -1307,11 +1360,13 @@ const corePath = (path) => (isExample(path) ? exName(path)
   : isShared(path) ? path.slice(SHARE_PREFIX.length)
   : path || "buffer.aitna");
 
-async function refreshTracks(source, overlays) {
-  const r = await coreTracks(source, corePath(scenePath || curPath), overlays);
+async function refreshTracks(source, overlays, rootPath = scenePath || curPath) {
+  const r = await coreTracks(source, corePath(rootPath), overlays);
+  if (rootPath !== (scenePath || curPath)) return false;
   // A refusal is not an error the user must act on: coupled channels stay at
   // rest until a table arrives, exactly as they did when the service was slow.
   tracks = r.ok ? r.value : null;
+  return true;
 }
 
 const flat = (id) => id.replaceAll("::", "__");
@@ -1811,6 +1866,23 @@ const TOOLS = [
 const toolBtns = new Map();
 let handlesBtn = null;
 let handlesVisible = true;
+let controlsBtn = null;
+// A desktop has room for persistent sliders. On a phone they otherwise hide
+// the model, so start closed and expose them from the same reachable toolbar.
+const controlsMedia = window.matchMedia("(max-width: 700px)");
+let controlsOpen = !controlsMedia.matches;
+
+function updateControlsVisibility() {
+  document.body.classList.toggle("controls-open", controlsOpen);
+  controlsBtn?.classList.toggle("on", controlsOpen);
+}
+controlsMedia.addEventListener("change", (event) => {
+  // A desktop window can become a phone viewport in the same session. Close
+  // the overlay at that boundary, but keep a phone user's explicit choice
+  // while they remain in the phone layout.
+  controlsOpen = !event.matches;
+  updateControlsVisibility();
+});
 
 function buildToolbar() {
   const bar = $("vtoolbar");
@@ -1832,6 +1904,15 @@ function buildToolbar() {
   handlesBtn.title = "anchor / mount handles (H)";
   handlesBtn.onclick = () => setHandlesVisible(!handlesVisible);
   bar.appendChild(handlesBtn);
+  controlsBtn = document.createElement("button");
+  controlsBtn.textContent = "☷";
+  controlsBtn.title = "show / hide controls";
+  controlsBtn.onclick = () => {
+    controlsOpen = !controlsOpen;
+    updateControlsVisibility();
+  };
+  bar.appendChild(controlsBtn);
+  updateControlsVisibility();
   updateToolbar();
 }
 
@@ -2806,9 +2887,15 @@ async function wasmRealize(source, path, overlays) {
   return { buf: r.buf, review: r.review };
 }
 
-async function rebuildMeshes(source, overlays) {
+async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPath) {
+  buildCount++;
   building = true;
-  const want = scenePath || curPath;
+  const want = expectedPath;
+  if (want !== (scenePath || curPath)) {
+    buildCount--;
+    building = buildCount > 0;
+    return;
+  }
   pill("pill-build", "building…", "busy");
   try {
     let buf;
@@ -2902,7 +2989,8 @@ async function rebuildMeshes(source, overlays) {
   } catch (e) {
     pill("pill-build", `${e.message}`.slice(0, 60), "err");
   } finally {
-    building = false;
+    buildCount = Math.max(0, buildCount - 1);
+    building = buildCount > 0;
   }
 }
 
@@ -3022,6 +3110,18 @@ function buildControls() {
   const box = $("controls");
   box.innerHTML = "";
   if (!asset) return;
+  const mobileHead = document.createElement("div");
+  mobileHead.className = "controls-mobile-head";
+  mobileHead.innerHTML = "<span>controls</span>";
+  const mobileClose = document.createElement("button");
+  mobileClose.type = "button";
+  mobileClose.textContent = "done";
+  mobileClose.onclick = () => {
+    controlsOpen = false;
+    updateControlsVisibility();
+  };
+  mobileHead.appendChild(mobileClose);
+  box.appendChild(mobileHead);
   const chanNames = new Set(asset.channels.map((c) => c.name));
   const driverNames = new Set(Object.keys(asset.drivers));
   const directTargets = new Map();          // channel name -> joint id
@@ -3051,6 +3151,7 @@ function buildControls() {
     const { row, input, val } = slider(ch.name, 0, 1, st.phase, (v) => {
       st.phase = v; st.playing = false; play.classList.remove("on");
       play.textContent = "▶";
+      queueGeometryChannel(st, sweepValue(st.meta, v), true);
     }, (v) => (v * 100).toFixed(0) + "%");
     const play = document.createElement("button");
     play.className = "play" + (st.playing ? " on" : "");
@@ -3246,12 +3347,66 @@ function buildControls() {
 
   const note = document.createElement("div");
   note.className = "note";
-  note.textContent = "geometry edits rebuild via warm Blender; pose & channel "
-    + "edits are instant (client-side pose engine).";
+  note.textContent = "joint channels animate at display speed. Geometry channels "
+    + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
   box.appendChild(note);
 }
 
 // ------------------------------------------------------------ pose loop ----
+// A channel can drive a joint directly or through a baked track. Everything
+// else is a parameter used by realization (for example Spectrum Ring's
+// `drive` changes the height and emission of its radial bars). Rebuilding that
+// geometry every display frame would swamp the worker, so retain smooth
+// frame-rate posing and sample geometry channels at 8 Hz instead.
+const GEOMETRY_CHANNEL_INTERVAL_MS = 125;
+let geometryChannelTimer = null;
+let geometryChannelPending = false;
+let geometryChannelBuilding = false;
+let lastGeometryChannelBuild = 0;
+
+function isGeometryChannel(st) {
+  return !st.direct && !tracks?.channels?.[st.name];
+}
+
+function queueGeometryChannel(st, value, immediate = false) {
+  if (!isGeometryChannel(st)) return;
+  paramVals[st.name] = value;
+  geometryChannelPending = true;
+  if (geometryChannelBuilding) return;
+  const wait = immediate ? 0 : Math.max(0,
+    GEOMETRY_CHANNEL_INTERVAL_MS - (performance.now() - lastGeometryChannelBuild));
+  if (geometryChannelTimer != null) {
+    if (!immediate) return;
+    clearTimeout(geometryChannelTimer);
+  }
+  geometryChannelTimer = setTimeout(flushGeometryChannel, wait);
+}
+
+async function flushGeometryChannel() {
+  geometryChannelTimer = null;
+  if (!geometryChannelPending || geometryChannelBuilding) return;
+  // Do not keep recompiling a last-good model while the user has a checker
+  // error in the editor. The next successful compile resumes the channel.
+  if (!lastCheck?.parsed || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    return;
+  }
+  if (building) {
+    geometryChannelTimer = setTimeout(flushGeometryChannel, GEOMETRY_CHANNEL_INTERVAL_MS);
+    return;
+  }
+  geometryChannelPending = false;
+  geometryChannelBuilding = true;
+  lastGeometryChannelBuild = performance.now();
+  try {
+    await recompile();
+  } finally {
+    geometryChannelBuilding = false;
+    if (geometryChannelPending && geometryChannelTimer == null) {
+      geometryChannelTimer = setTimeout(flushGeometryChannel, GEOMETRY_CHANNEL_INTERVAL_MS);
+    }
+  }
+}
+
 let last = performance.now();
 function tick(now) {
   requestAnimationFrame(tick);
@@ -3271,6 +3426,7 @@ function tick(now) {
       if (st.direct) dofs[st.direct] = v;
       const table = tracks?.channels?.[st.name];
       if (table) Object.assign(dofs, trackDofs(table, v));
+      queueGeometryChannel(st, v);
     }
     Object.assign(dofs, dofOverrides);
     const pw = partWorlds(asset.joints, owner, dofs);
@@ -3532,6 +3688,7 @@ function applyLayout() {
   L.style.setProperty("--col-side-open", layout.sideW + "px");
   L.classList.toggle("editor-hidden", layout.editorHidden);
   $("code-toggle").classList.toggle("on", !layout.editorHidden);
+  $("mobile-code-toggle")?.classList.toggle("on", !layout.editorHidden);
 }
 
 function initGutterDrag(el, onMove) {
@@ -3620,7 +3777,7 @@ window.__ideTest = {
   exportSource,
   // Checker-gated structured edits through the same compile worker as the
   // paint/naming UI. This lets the no-service smoke prove Part 12 without a
-  // Blender-backed face hit to synthesize a selector first.
+  // Synthesize a selector first, then author the checker-gated finish.
   async editSourceTest(op, body = {}) {
     if (!curPath) return { ok: false, reason: "no design open" };
     const reply = await editViaCore({
@@ -3634,6 +3791,12 @@ window.__ideTest = {
     return synthesizeViaCore({
       ...body, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
     });
+  },
+  // Visual harness: exercise the same responsive naming modal without writing
+  // a source edit. Production opens it only for an isolable paint candidate.
+  openNameModalTest() {
+    openNameModal({ suggest: "piece", span: [1, 1, 1, 1] }, "");
+    return true;
   },
   // The GLB export path (plan Part 6), WITHOUT triggering a browser download —
   // returns the bytes and the profile the realizer actually used, so a
@@ -3696,6 +3859,20 @@ window.__ideTest = {
           || Math.abs(m[0] - 1) + Math.abs(m[5] - 1) + Math.abs(m[10] - 1) > 1e-9) n++;
     }
     return n;
+  },
+  // A compact, stable fingerprint of realized mesh positions. Geometry-channel
+  // regression tests compare this across time; joint-only motion deliberately
+  // does not alter it because those transforms are applied in the pose loop.
+  meshGeometrySignature() {
+    return [...partMeshes].sort(([a], [b]) => a.localeCompare(b)).map(([id, meshes]) => [
+      id,
+      ...meshes.map((mesh) => {
+        const p = mesh.geometry?.attributes?.position?.array || [];
+        let z = 0;
+        for (let i = 2; i < p.length; i += 3) z += p[i];
+        return Math.round(z * 100000) / 100000;
+      }),
+    ]);
   },
   getState: () => ({
     path: scenePath,
@@ -4175,7 +4352,15 @@ window.addEventListener("keydown", (e) => {
   else if (k === "r") setGizmoMode("scale");
   else if (k === "p") setGizmoMode("paint");
   else if (k === "h") setHandlesVisible(!handlesVisible);
-  else if (k === "escape") { if (paint) closePaintPanel(); else setEditorSourceRef(null); }
+  else if (k === "escape") {
+    if (mobileMenu && !mobileMenu.hidden) setMobileMenu(false);
+    else if (shareModal && !shareModal.hidden) closeShareModal();
+    else if (nameModal && !nameModal.hidden) closeNameModal();
+    else if (controlsOpen) { controlsOpen = false; updateControlsVisibility(); }
+    else if (sideState.open) setSideOpen(false);
+    else if (paint) closePaintPanel();
+    else setEditorSourceRef(null);
+  }
   else return;
   e.preventDefault();
 });
@@ -4221,6 +4406,14 @@ const sharedSaveBtn = $("shared-save-btn");
 if (sharedSaveBtn) sharedSaveBtn.onclick = () => forkTransient();
 const newBtn = $("new-btn");
 if (newBtn) newBtn.onclick = () => newDesign();
+const importInput = $("import-input");
+const importBtn = $("import-btn");
+if (importBtn && importInput) importBtn.onclick = () => importInput.click();
+if (importInput) importInput.onchange = async () => {
+  await importLocalFiles(importInput.files);
+  // Selecting the same file again must still fire `change`.
+  importInput.value = "";
+};
 // Persist on the two events a browser gives before it takes the page away.
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") autosave();
@@ -4249,6 +4442,60 @@ ws.onExternalChange((path) => {
     rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
   };
 })();
+
+// The desktop app bar exposes every action side by side. A phone gives it a
+// compact, no-horizontal-scroll action sheet with the SAME controls behind it.
+const mobileMenu = $("mobile-menu");
+const mobileMenuBtn = $("mobile-menu-btn");
+const mobileTarget = $("mobile-target-select");
+const mobileStatus = $("mobile-status");
+function syncMobileStatus() {
+  if (!mobileStatus) return;
+  mobileStatus.innerHTML = "";
+  for (const id of ["pill-check", "pill-build", "pill-mesh", "pill-source"]) {
+    const source = $(id);
+    if (!source?.textContent || source.textContent === "—") continue;
+    const item = document.createElement("span");
+    item.className = `mobile-status-pill ${[...source.classList].filter((c) => c !== "pill").join(" ")}`;
+    item.textContent = source.textContent;
+    mobileStatus.appendChild(item);
+  }
+}
+function setMobileMenu(open) {
+  if (!mobileMenu || !mobileMenuBtn) return;
+  mobileMenu.hidden = !open;
+  mobileMenuBtn.setAttribute("aria-expanded", String(!!open));
+  if (open) {
+    const desktopTarget = $("target-select");
+    mobileTarget.innerHTML = desktopTarget.innerHTML;
+    mobileTarget.value = desktopTarget.value;
+    syncMobileStatus();
+  }
+}
+mobileMenuBtn?.addEventListener("click", () => setMobileMenu(mobileMenu.hidden));
+mobileTarget?.addEventListener("change", () => {
+  const desktopTarget = $("target-select");
+  desktopTarget.value = mobileTarget.value;
+  desktopTarget.dispatchEvent(new Event("change"));
+  syncMobileStatus();
+});
+function mobileAction(fn) {
+  return () => { setMobileMenu(false); fn(); };
+}
+$("mobile-new-btn")?.addEventListener("click", mobileAction(newDesign));
+$("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput?.click()));
+$("mobile-code-toggle")?.addEventListener("click", () => $("code-toggle").click());
+$("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
+$("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));
+$("mobile-share-btn")?.addEventListener("click", mobileAction(openShareModal));
+$("mobile-docs-btn")?.addEventListener("click", mobileAction(() => {
+  setSideTab("docs");
+  setSideOpen(true);
+}));
+document.addEventListener("pointerdown", (event) => {
+  if (mobileMenu?.hidden || mobileMenu.contains(event.target) || mobileMenuBtn?.contains(event.target)) return;
+  setMobileMenu(false);
+});
 // click the check pill to cycle the gutter diagnostic level (errors only →
 // warnings + → all notes); the selection persists across sessions.
 (() => {

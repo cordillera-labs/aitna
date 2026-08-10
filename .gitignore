@@ -8,6 +8,7 @@ dist/
 # aitna IDE (ide/): dependencies + build output are reproducible from package.json
 ide/node_modules/
 ide/dist/
+ide/test/artifacts/
 
 # transient per-request compile scratch written next to workspace files
 # (wherever the service's --root points)

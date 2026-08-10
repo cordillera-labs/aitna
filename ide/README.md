@@ -74,6 +74,7 @@ npm run wasm-smoke    # the bundle: staleness gate, compile loop, realize vs CLI
 npm run static-smoke  # the whole loop against a static server with NO service —
                        # export .aitna/.glb, a share link opened in a fresh page,
                        # the docs panel — all with nothing running
+npm run visual         # desktop + phone screenshots for manual layout review
 npm run smoke         # the service path: direct modelling, cross-file rewrites
 npm run check-examples  # the bundled examples match the corpus
 npm run check-docs      # the bundled reference docs match spec/
@@ -81,6 +82,8 @@ npm run check-docs      # the bundled reference docs match spec/
 
 `npm run wasm-smoke` needs `cargo build --release -p aitna-cli`; the two smokes
 need chromium (`CHROMIUM_PATH`, default `/snap/bin/chromium`).
+`npm run visual` writes ignored PNG evidence to `test/artifacts/visual/`; run it
+after `npm run build` and inspect the phone captures before changing responsive UI.
 
 ## Workspace (loading and saving designs)
 
@@ -226,6 +229,8 @@ would stall diagnostics for its whole run.
 - `test/static-smoke.mjs` — the no-service milestone, driven headlessly:
   compile/build/pose/save, export `.aitna`/`.glb`, a share link opened in a
   fresh page, the docs panel.
+- `test/visual-smoke.mjs` — desktop and phone screenshot harness; its ignored
+  PNGs make responsive-layout iteration inspectable without brittle pixel goldens.
 - Service endpoints (the optional half): see the `aitna/service.py` docstring.
 
 ## Not yet

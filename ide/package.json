@@ -9,6 +9,7 @@
     "test": "node test/pose-conformance.mjs && node test/share-roundtrip.mjs",
     "smoke": "node test/interactive-smoke.mjs",
     "static-smoke": "node test/static-smoke.mjs",
+    "visual": "node test/visual-smoke.mjs",
     "wasm-smoke": "node test/wasm-smoke.mjs",
     "sync-examples": "node tools/sync-examples.mjs",
     "check-examples": "node tools/sync-examples.mjs --check",

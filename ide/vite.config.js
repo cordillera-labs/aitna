@@ -7,6 +7,7 @@ export default defineConfig({
   server: {
     port: 5199,
     strictPort: true,
+    allowedHosts: ["kalliope.zubron-grouse.ts.net"],
     proxy: { "/api": "http://127.0.0.1:5177" },
   },
   build: { outDir: "dist", target: "es2022" },

@@ -14,6 +14,8 @@
     <span class="brand">AITNA</span>
     <select id="file-select"></select>
     <button id="new-btn" title="start a new design">new</button>
+    <button id="import-btn" title="load one or more .aitna files into this browser">open</button>
+    <input id="import-input" type="file" accept=".aitna,text/plain" multiple hidden>
     <button id="save-btn" title="Ctrl+S">export</button>
     <!-- Designs live in THIS BROWSER's storage; there is no server copy.
          Clearing site data deletes them, so the notice sits beside the file
@@ -42,7 +44,21 @@
     <span id="pill-relate" class="pill warn" hidden>—</span>
     <span id="pill-source" class="pill">source: —</span>
     <button id="docs-toggle" class="spacer-left" title="toggle docs / chat panel">docs</button>
+    <button id="mobile-code-toggle" type="button" title="show / hide source">code</button>
+    <button id="mobile-menu-btn" type="button" title="open design actions" aria-expanded="false">menu</button>
   </header>
+  <section id="mobile-menu" hidden aria-label="design actions">
+    <div id="mobile-status" aria-live="polite"></div>
+    <button id="mobile-new-btn" type="button">new design</button>
+    <button id="mobile-import-btn" type="button">open .aitna</button>
+    <button id="mobile-export-source-btn" type="button">export .aitna</button>
+    <label class="mobile-target-label">GLB target
+      <select id="mobile-target-select" title="target consumer profile"></select>
+    </label>
+    <button id="mobile-export-glb-btn" type="button">export .glb</button>
+    <button id="mobile-share-btn" type="button">share design</button>
+    <button id="mobile-docs-btn" type="button">docs and reference</button>
+  </section>
   <!-- A design opened from a share link (plan §6.7): read-only until the
        visitor edits it or clicks "save a copy". Never shown for the visitor's
        own workspace designs or for a bundled example. -->

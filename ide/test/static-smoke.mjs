@@ -282,6 +282,18 @@ try {
     null, { timeout: 20000 });
 
   // ---- share by URL (plan Part 7): round trip through a FRESH page load ----
+  await page.locator("#share-btn").click();
+  await page.waitForSelector("#share-modal-bg:not([hidden])");
+  await page.locator("#share-modal-bg .pp-modal-cancel").click();
+  await page.waitForSelector("#share-modal-bg[hidden]");
+  const shareClosed = await page.locator("#share-modal-bg").evaluate((el) => ({
+    hidden: el.hidden, display: getComputedStyle(el).display,
+  }));
+  if (!shareClosed.hidden || shareClosed.display !== "none") {
+    fail(`share modal did not close: ${JSON.stringify(shareClosed)}`);
+  }
+  ok("the share modal closes fully");
+
   const shareLink = await page.evaluate(() => window.__ideTest.computeShareLinkTest());
   if (!shareLink.ok) fail(`share link computation refused: ${shareLink.reason}`);
   ok(`share link computed: ${shareLink.length} characters`);
@@ -311,6 +323,132 @@ try {
   }
   ok("opening a share link does not touch the workspace until the visitor saves it");
   await sharePage.close();
+
+  // ---- narrow screens: every desktop action has a reachable mobile route ---
+  await page.evaluate(() => window.__ideTest.openFile("example:hexapod.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "hexapod",
+    null, { timeout: 60000 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobile = await page.evaluate(() => {
+    const rect = (id) => document.getElementById(id).getBoundingClientRect();
+    const view = rect("view-pane");
+    const editor = rect("editor-pane");
+    const side = rect("side-pane");
+    const controls = document.getElementById("controls");
+    const controlsToggle = [...document.querySelectorAll("#vtoolbar button")]
+      .find((button) => button.title === "show / hide controls");
+    const controlsClosed = getComputedStyle(controls).display === "none";
+    controlsToggle?.click();
+    const controlsOpen = document.body.classList.contains("controls-open")
+      && getComputedStyle(controls).display !== "none";
+    controlsToggle?.click();
+    return {
+      columns: getComputedStyle(document.getElementById("layout")).gridTemplateColumns,
+      stacked: view.top < editor.top && view.width === editor.width,
+      appBarFits: document.getElementById("topbar").scrollWidth
+        <= document.getElementById("topbar").clientWidth,
+      railIsReachable: side.width >= 30 && side.right <= innerWidth + 1,
+      controlsClosed,
+      controlsOpen,
+    };
+  });
+  if (!mobile.columns || !mobile.stacked || !mobile.appBarFits || !mobile.railIsReachable
+      || !mobile.controlsClosed || !mobile.controlsOpen) {
+    fail(`mobile layout is not usable: ${JSON.stringify(mobile)}`);
+  }
+  await page.locator("#mobile-menu-btn").click();
+  await page.waitForSelector("#mobile-menu:not([hidden])");
+  const mobileActions = await page.locator("#mobile-menu button:visible, #mobile-target-select:visible").count();
+  if (mobileActions < 6) fail(`mobile action sheet exposes only ${mobileActions} controls`);
+  await page.locator("#mobile-menu-btn").click();
+  await page.locator("#mobile-code-toggle").click();
+  await page.waitForFunction(() => document.getElementById("layout").classList.contains("editor-hidden"));
+  await page.locator("#mobile-code-toggle").click();
+  await page.waitForFunction(() => !document.getElementById("layout").classList.contains("editor-hidden"));
+  await page.locator("#mobile-menu-btn").click();
+  await page.locator("#mobile-docs-btn").click();
+  await page.waitForFunction(() => document.getElementById("layout").classList.contains("side-open"));
+  await page.locator("#side-collapse-btn").click();
+  await page.waitForFunction(() => !document.getElementById("layout").classList.contains("side-open"));
+  await page.locator("#mobile-menu-btn").click();
+  await page.locator("#mobile-share-btn").click();
+  await page.waitForSelector("#share-modal-bg:not([hidden])");
+  await page.locator("#share-modal-bg .pp-modal-cancel").click();
+  await page.waitForSelector("#share-modal-bg[hidden]");
+  await page.locator('#vtoolbar button[title="show / hide controls"]').click();
+  await page.waitForSelector("body.controls-open #controls .controls-mobile-head");
+  await page.locator("#controls details summary").first().click();
+  const expanded = await page.locator("#controls details").first().evaluate((el) => el.open);
+  if (!expanded) fail("a mobile controls disclosure did not open");
+  await page.locator("#controls .controls-mobile-head button").click();
+  await page.waitForFunction(() => !document.body.classList.contains("controls-open"));
+  await page.evaluate(() => window.__ideTest.openNameModalTest());
+  await page.waitForSelector("#pp-modal-bg:not([hidden])");
+  await page.locator("#pp-modal-bg .pp-modal-cancel").click();
+  await page.waitForSelector("#pp-modal-bg[hidden]");
+  ok("mobile layout stacks model and source; action sheet, drawer, modal, and controls all operate");
+
+  // ---- geometry-channel animation realizes over time ----------------------
+  // Spectrum Ring's `drive` has no joint track: it changes the bars' actual
+  // geometry. The preview must refresh those meshes rather than merely moving
+  // a slider value in the controls.
+  await page.evaluate(() => window.__ideTest.openFile("example:spectrum_ring.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "spectrum_ring",
+    null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__ideTest.getMeshParts().length >= 19,
+    null, { timeout: 120000 });
+  const spectrumBefore = await page.evaluate(() => window.__ideTest.meshGeometrySignature());
+  await delay(1100);
+  const spectrumAfter = await page.evaluate(() => window.__ideTest.meshGeometrySignature());
+  if (JSON.stringify(spectrumBefore) === JSON.stringify(spectrumAfter)) {
+    fail("Spectrum Ring's geometry channel did not change the realized meshes");
+  }
+  ok("a geometry channel animates Spectrum Ring's realized meshes");
+
+  // ---- local custom designs: load a main file and a sibling import --------
+  await page.locator("#import-input").setInputFiles([
+    {
+      name: "loaded_main.aitna", mimeType: "text/plain", buffer: Buffer.from([
+        'import "./loaded_dep.aitna" as dep',
+        "loaded_main = shape {",
+        "  part body = cube(1)",
+        "  part remote = dep.loaded_dep",
+        "}",
+        "",
+      ].join("\n")),
+    },
+    {
+      name: "loaded_dep.aitna", mimeType: "text/plain", buffer: Buffer.from([
+        "loaded_dep = shape {",
+        "  part tip = cube(0.4)",
+        "}",
+        "",
+      ].join("\n")),
+    },
+  ]);
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "loaded_main",
+    null, { timeout: 60000 });
+  await page.waitForFunction(() => (window.__ideTest.getMeshParts() || [])
+    .some((part) => part.partId === "remote::tip"), null, { timeout: 120000 });
+  ok("local custom designs and their sibling imports load into the browser workspace");
+
+  // The native chooser can be changed while a previous selection is compiling.
+  // The final dropdown choice must win; a stale worker reply must not repaint it.
+  await page.evaluate(() => {
+    const select = document.getElementById("file-select");
+    select.value = "example:spectrum_ring.aitna";
+    select.dispatchEvent(new Event("change"));
+    select.value = "loaded_main.aitna";
+    select.dispatchEvent(new Event("change"));
+  });
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "loaded_main"
+    && window.__ideTest.getState().editorPath === "loaded_main.aitna", null, { timeout: 60000 });
+  await delay(1000);
+  const finalChoice = await page.evaluate(() => window.__ideTest.getState());
+  if (finalChoice.asset?.shape !== "loaded_main" || finalChoice.editorPath !== "loaded_main.aitna") {
+    fail(`a stale dropdown load replaced the final choice: ${JSON.stringify(finalChoice)}`);
+  }
+  ok("the final dropdown selection wins over an in-flight prior design load");
 
   if (consoleErrors.length) {
     fail(`the console carries ${consoleErrors.length} error(s):\n  ${consoleErrors.join("\n  ")}`);
