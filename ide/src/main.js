@@ -292,11 +292,63 @@ async function applyRewriteResponse(r) {
   if (path !== curPath) return;
 }
 
+// Direct manipulation should not force an author to flatten a useful
+// expression such as `move((0, 0, height / 2))`.  The core rewriter still
+// edits literal slots exactly when it can; if it cannot, add a final literal
+// transform to the part instead.  Future drags then edit that new literal.
+// SourceRef columns are Unicode character columns, whereas JS slices use UTF-16
+// offsets, so translate the endpoint rather than assuming ASCII source.
+function sourceOffsetAt(source, line, col) {
+  const rows = source.split("\n");
+  const rowIndex = Math.max(0, Number(line || 1) - 1);
+  if (rowIndex >= rows.length) return source.length;
+  let offset = 0;
+  for (let i = 0; i < rowIndex; i++) offset += rows[i].length + 1;
+  return offset + Array.from(rows[rowIndex]).slice(0, Math.max(0, Number(col || 1) - 1)).join("").length;
+}
+
+function isLiteralRewriteRefusal(error) {
+  return /is not a literal here/.test(String(error?.message || error));
+}
+
+function appendPartTransform(target, text) {
+  const ref = target?.source_ref;
+  const request = currentEditRequest();
+  const path = ref?.path || request.path;
+  const source = path === request.path ? request.source : request.overlays?.[path];
+  if (typeof source !== "string" || !ref?.end_line || !ref?.end_col) {
+    throw new Error("source unavailable for direct transform");
+  }
+  const offset = sourceOffsetAt(source, ref.end_line, ref.end_col);
+  return { path, source: `${source.slice(0, offset)}${text}${source.slice(offset)}` };
+}
+
+const transformNumber = (value) => {
+  const text = Number(value || 0).toFixed(6).replace(/0+$/, "").replace(/\.$/, "");
+  return text === "-0" || text === "" ? "0" : text;
+};
+
+async function appendPartTransformFallback(target, kind, value) {
+  let text;
+  if (kind === "move") {
+    text = ` |> move((${transformNumber(value.x)}, ${transformNumber(value.y)}, ${transformNumber(value.z)}))`;
+  } else if (kind === "rotate") {
+    text = ` |> rot${value.axis}(${transformNumber(value.delta)})`;
+  } else {
+    const { x, y, z } = value;
+    text = Math.abs(x - y) <= 1e-6 && Math.abs(x - z) <= 1e-6
+      ? ` |> scale(${transformNumber(x)})`
+      : ` |> scale((${transformNumber(x)}, ${transformNumber(y)}, ${transformNumber(z)}))`;
+  }
+  await applyRewriteResponse(appendPartTransform(target, text));
+  pill("pill-build", `added editable ${kind} offset`, "ok");
+}
+
 async function rewriteSelectedRotate(axis, delta) {
   if (!selectedTarget?.source_ref || selectedTarget.kind !== "part") return;
   if (!["x", "y", "z"].includes(axis) || Math.abs(delta || 0) <= 1e-6) return;
+  const target = selectedTarget;
   try {
-    const target = selectedTarget;
     const upstreamRef = axis === "x" ? target.rotate_x_source_ref
       : axis === "y" ? target.rotate_y_source_ref
         : target.rotate_z_source_ref;
@@ -319,6 +371,13 @@ async function rewriteSelectedRotate(axis, delta) {
       setEditorSourceRef(target, `← ${target.id}`);
     }
   } catch (e) {
+    if (isLiteralRewriteRefusal(e)) {
+      try {
+        await appendPartTransformFallback(target, "rotate", { axis, delta });
+        setEditorSourceRef(target, `← ${target.id}`);
+        return;
+      } catch (fallbackError) { e = fallbackError; }
+    }
     pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
   }
 }
@@ -328,8 +387,8 @@ async function rewriteSelectedMoveVec(delta) {
   if (Math.abs(delta.x || 0) <= 1e-6
       && Math.abs(delta.y || 0) <= 1e-6
       && Math.abs(delta.z || 0) <= 1e-6) return;
+  const target = selectedTarget;
   try {
-    const target = selectedTarget;
     const r = await api("rewrite_move_vec", {
       ...currentEditRequest(),
       source_ref: target.source_ref,
@@ -338,6 +397,13 @@ async function rewriteSelectedMoveVec(delta) {
     await applyRewriteResponse(r);
     setEditorSourceRef(target, `← ${target.id}`);
   } catch (e) {
+    if (isLiteralRewriteRefusal(e)) {
+      try {
+        await appendPartTransformFallback(target, "move", delta);
+        setEditorSourceRef(target, `← ${target.id}`);
+        return;
+      } catch (fallbackError) { e = fallbackError; }
+    }
     pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
   }
 }
@@ -490,8 +556,8 @@ async function rewriteSelectedScale(scale) {
   if (Math.abs(sx - 1) <= 1e-6
       && Math.abs(sy - 1) <= 1e-6
       && Math.abs(sz - 1) <= 1e-6) return;
+  const target = selectedTarget;
   try {
-    const target = selectedTarget;
     const upstreamRef = target.scale_source_ref;
     const r = !upstreamRef && target.scale_kind === "vec"
       && (target.scale_x_source_ref || target.scale_y_source_ref
@@ -531,6 +597,13 @@ async function rewriteSelectedScale(scale) {
       setEditorSourceRef(target, `← ${target.id}`);
     }
   } catch (e) {
+    if (isLiteralRewriteRefusal(e)) {
+      try {
+        await appendPartTransformFallback(target, "scale", { x: sx, y: sy, z: sz });
+        setEditorSourceRef(target, `← ${target.id}`);
+        return;
+      } catch (fallbackError) { e = fallbackError; }
+    }
     pill("pill-build", `rewrite: ${e.message}`.slice(0, 60), "err");
   }
 }
@@ -797,6 +870,16 @@ function pill(id, text, cls) {
   const el = $(id);
   el.textContent = text;
   el.className = `pill ${cls || ""}`;
+  // Phone layouts cannot afford a row of status pills. Mirror actionable
+  // checker/build feedback into the canvas where manipulation happens.
+  if (["pill-check", "pill-build"].includes(id)
+      && text && text !== "—" && text !== "up to date") {
+    const feedback = $("viewport-feedback");
+    if (feedback) {
+      feedback.textContent = text;
+      feedback.className = `show ${cls || ""}`;
+    }
+  }
 }
 
 function sourcePill(target, extra = "") {
@@ -1814,8 +1897,8 @@ let dragStartScale = null;
 
 // ------------------------------------------------------- tools / toolbar ---
 // One mode drives everything: select (pick only) / move / rotate / scale.
-// Rotate/scale fall back to move when the selection can't do them; the
-// toolbar disables the buttons so the fallback is visible, not surprising.
+// A requested tool is either available for the selected target or inactive;
+// it must never silently turn into a different edit operation.
 function targetGizmoCaps(t) {
   if (!t) return { move: false, rotate: false, scale: false };
   if (t.kind === "part") return { move: true, rotate: true, scale: true };
@@ -1831,10 +1914,10 @@ function targetGizmoCaps(t) {
 
 function applyGizmo() {
   const caps = targetGizmoCaps(selectedTarget);
-  const effective = gizmoMode === "rotate" && caps.rotate ? "rotate"
-    : gizmoMode === "scale" && caps.scale ? "scale"
-    : gizmoMode !== "select" && caps.move ? "translate"
-    : null;
+  const supported = gizmoMode === "translate" ? caps.move
+    : gizmoMode === "rotate" ? caps.rotate
+      : gizmoMode === "scale" ? caps.scale : false;
+  const effective = supported ? gizmoMode : null;
   transform.enabled = !!effective;
   if (effective) transform.setMode(effective);
   else gizmoAnchor.visible = false;
@@ -1854,14 +1937,19 @@ function setGizmoMode(mode) {
   if (gizmoMode === "paint" && next !== "paint") closePaintPanel();
   gizmoMode = next;
   applyGizmo();
+  const caps = targetGizmoCaps(selectedTarget);
+  const cap = next === "translate" ? "move" : next;
+  if (selectedTarget && ["move", "rotate", "scale"].includes(cap) && !caps[cap]) {
+    pill("pill-build", `${cap} is unavailable for this ${selectedTarget.kind}`, "warn");
+  }
 }
 
 const TOOLS = [
-  ["select", "\u2316", "select \u2014 pick, no gizmo (Q)"],
-  ["translate", "\u2725", "move (W)"],
-  ["rotate", "\u27f2", "rotate (E)"],
-  ["scale", "\u2922", "scale (R)"],
-  ["paint", "\u25a8", "paint face \u2014 pick a face, author a finish (P)"],
+  ["select", "\u2316", "select", "select \u2014 pick, no gizmo (Q)"],
+  ["translate", "\u2725", "move", "move (W)"],
+  ["rotate", "\u27f2", "rotate", "rotate (E)"],
+  ["scale", "\u2922", "scale", "scale (R)"],
+  ["paint", "\u25a8", "paint", "paint face \u2014 pick a face, author a finish (P)"],
 ];
 const toolBtns = new Map();
 let handlesBtn = null;
@@ -1886,10 +1974,14 @@ controlsMedia.addEventListener("change", (event) => {
 
 function buildToolbar() {
   const bar = $("vtoolbar");
-  for (const [mode, icon, tip] of TOOLS) {
+  bar.setAttribute("role", "toolbar");
+  bar.setAttribute("aria-label", "model tools");
+  for (const [mode, icon, label, tip] of TOOLS) {
     const btn = document.createElement("button");
-    btn.textContent = icon;
+    btn.innerHTML = `<span class="tool-icon" aria-hidden="true">${icon}</span><span class="tool-label">${label}</span>`;
     btn.title = tip;
+    btn.setAttribute("aria-label", tip);
+    btn.dataset.mode = mode;
     btn.onclick = () => setGizmoMode(mode);
     btn.dataset.baseTitle = tip;
     bar.appendChild(btn);
@@ -1900,13 +1992,15 @@ function buildToolbar() {
   sep.className = "sep";
   bar.appendChild(sep);
   handlesBtn = document.createElement("button");
-  handlesBtn.textContent = "\u25c9";
+  handlesBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">◉</span><span class="tool-label">handles</span>';
   handlesBtn.title = "anchor / mount handles (H)";
+  handlesBtn.setAttribute("aria-label", handlesBtn.title);
   handlesBtn.onclick = () => setHandlesVisible(!handlesVisible);
   bar.appendChild(handlesBtn);
   controlsBtn = document.createElement("button");
-  controlsBtn.textContent = "☷";
+  controlsBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">☷</span><span class="tool-label">controls</span>';
   controlsBtn.title = "show / hide controls";
+  controlsBtn.setAttribute("aria-label", controlsBtn.title);
   controlsBtn.onclick = () => {
     controlsOpen = !controlsOpen;
     updateControlsVisibility();
@@ -1923,8 +2017,20 @@ function updateToolbar() {
     btn.disabled = (!serviceUp && SERVER_MODES.has(mode))
       || (!!selectedTarget
         && ((mode === "rotate" && !caps.rotate) || (mode === "scale" && !caps.scale)));
+    btn.setAttribute("aria-pressed", String(gizmoMode === mode));
   }
   handlesBtn?.classList.toggle("on", handlesVisible);
+  handlesBtn?.setAttribute("aria-pressed", String(handlesVisible));
+  controlsBtn?.setAttribute("aria-pressed", String(controlsOpen));
+  const context = $("viewport-context");
+  if (context) {
+    const tool = gizmoMode === "translate" ? "move" : gizmoMode;
+    const target = selectedTarget ? `${selectedTarget.kind} ${selectedTarget.id}` : "no selection";
+    const supported = !selectedTarget || !["move", "rotate", "scale"].includes(tool)
+      || !!caps[tool];
+    context.textContent = `${target} · ${tool}${supported ? "" : " unavailable"}`;
+    context.classList.toggle("unavailable", !supported);
+  }
 }
 
 function setHandlesVisible(v) {
@@ -2014,6 +2120,7 @@ function ensurePaintPanel() {
   const p = document.createElement("aside");
   p.id = "paint-panel";
   p.hidden = true;
+  p.setAttribute("aria-label", "Paint face");
   p.innerHTML = `
     <div class="pp-head"><span>PAINT FACE</span><button class="pp-x" title="close (Esc)">✕</button></div>
     <div class="pp-part">—</div>
@@ -2249,6 +2356,45 @@ async function commitFinish(selector, mat) {
 // and that ONE checkbox is the single place a ruling on plan Q6 can change.
 let shareModal = null;
 let shareEls = {};
+const modalFocusReturn = new WeakMap();
+
+function installModalBehavior(bg, close) {
+  bg.setAttribute("role", "dialog");
+  bg.setAttribute("aria-modal", "true");
+  bg.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      close();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const focusable = [...bg.querySelectorAll(
+      'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    )].filter((el) => el.offsetParent !== null);
+    if (!focusable.length) return;
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault(); last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault(); first.focus();
+    }
+  });
+}
+
+function showModal(bg, initialFocus) {
+  modalFocusReturn.set(bg, document.activeElement);
+  bg.hidden = false;
+  requestAnimationFrame(() => initialFocus?.focus());
+}
+
+function hideModal(bg) {
+  if (!bg || bg.hidden) return;
+  bg.hidden = true;
+  const returnTo = modalFocusReturn.get(bg);
+  if (returnTo?.isConnected) returnTo.focus();
+  modalFocusReturn.delete(bg);
+}
 
 function ensureShareModal() {
   if (shareModal) return;
@@ -2256,8 +2402,8 @@ function ensureShareModal() {
   bg.id = "share-modal-bg";
   bg.hidden = true;
   bg.innerHTML = `
-    <div class="share-modal">
-      <div class="pp-modal-title">Share this design</div>
+    <div class="share-modal" aria-labelledby="share-modal-title">
+      <div class="pp-modal-title" id="share-modal-title">Share this design</div>
       <div class="pp-modal-sub">The link carries your source, camera, params, profile and
         animation phase — nothing reaches a server, the payload lives entirely after the
         <code>#</code>.</div>
@@ -2281,6 +2427,7 @@ function ensureShareModal() {
     note: bg.querySelector(".share-note"),
     close: bg.querySelector(".pp-modal-cancel"),
   };
+  installModalBehavior(bg, closeShareModal);
   bg.onclick = (e) => { if (e.target === bg) closeShareModal(); };
   shareEls.close.onclick = closeShareModal;
   shareEls.pose.onchange = () => refreshShareLink();
@@ -2337,12 +2484,12 @@ function openShareModal() {
   if (!curPath) return;
   ensureShareModal();
   shareEls.pose.checked = false;
-  shareModal.hidden = false;
+  showModal(shareModal, shareEls.input);
   refreshShareLink();
 }
 
 function closeShareModal() {
-  if (shareModal) shareModal.hidden = true;
+  hideModal(shareModal);
 }
 
 // -------- naming modal (piece 4): human-facing, no source syntax -----------
@@ -2354,8 +2501,8 @@ function ensureNameModal() {
   bg.id = "pp-modal-bg";
   bg.hidden = true;
   bg.innerHTML = `
-    <div class="pp-modal">
-      <div class="pp-modal-title">Name this piece</div>
+    <div class="pp-modal" aria-labelledby="name-modal-title">
+      <div class="pp-modal-title" id="name-modal-title">Name this piece</div>
       <div class="pp-modal-sub">Give this piece a name so you can paint it on its own.</div>
       <input class="pp-modal-input" spellcheck="false" />
       <div class="pp-modal-actions">
@@ -2370,6 +2517,7 @@ function ensureNameModal() {
     ok: bg.querySelector(".pp-modal-ok"),
     cancel: bg.querySelector(".pp-modal-cancel"),
   };
+  installModalBehavior(bg, closeNameModal);
   bg.onclick = (e) => { if (e.target === bg) closeNameModal(); };
   nameEls.cancel.onclick = closeNameModal;
   nameEls.input.addEventListener("keydown", (e) => {
@@ -2378,7 +2526,7 @@ function ensureNameModal() {
   });
 }
 function closeNameModal() {
-  if (nameModal) nameModal.hidden = true;
+  hideModal(nameModal);
 }
 
 // Name the isolable operand, then re-synthesize on the now-named piece and
@@ -2387,9 +2535,8 @@ function openNameModal(cand, mat) {
   ensureNameModal();
   const suggest = (cand.suggest || "piece").replace(/[^A-Za-z0-9_]/g, "") || "piece";
   nameEls.input.value = suggest;
-  nameModal.hidden = false;
-  nameEls.input.focus();
-  nameEls.input.select();
+  showModal(nameModal, nameEls.input);
+  requestAnimationFrame(() => nameEls.input.select());
   nameEls.ok.onclick = async () => {
     const name = nameEls.input.value.trim();
     if (!/^[A-Za-z_]\w*$/.test(name)) { nameEls.input.focus(); return; }
@@ -3671,7 +3818,7 @@ applySideDom();
 
 // ---- resizable / hideable panes -------------------------------------------
 const LAYOUT_KEY = "aitna-ide-layout";
-const layout = { editorW: 480, sideW: 340, editorHidden: false };
+const layout = { editorW: 480, sideW: 340, editorHidden: false, mobileView: "split" };
 try {
   const s = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
   if (s && typeof s === "object") {
@@ -3687,8 +3834,20 @@ function applyLayout() {
   L.style.setProperty("--col-editor", (layout.editorHidden ? 0 : layout.editorW) + "px");
   L.style.setProperty("--col-side-open", layout.sideW + "px");
   L.classList.toggle("editor-hidden", layout.editorHidden);
+  L.classList.toggle("mobile-model", layout.mobileView === "model");
+  L.classList.toggle("mobile-code", layout.mobileView === "code");
   $("code-toggle").classList.toggle("on", !layout.editorHidden);
-  $("mobile-code-toggle")?.classList.toggle("on", !layout.editorHidden);
+  for (const mode of ["model", "split", "code"]) {
+    const button = $(`mobile-view-${mode}`) || (mode === "code" ? $("mobile-code-toggle") : null);
+    button?.classList.toggle("on", layout.mobileView === mode);
+    button?.setAttribute("aria-pressed", String(layout.mobileView === mode));
+  }
+}
+
+function setMobileView(mode) {
+  if (!["model", "split", "code"].includes(mode)) return;
+  layout.mobileView = mode;
+  applyLayout();
 }
 
 function initGutterDrag(el, onMove) {
@@ -3973,8 +4132,17 @@ window.__ideTest = {
     setEditorSourceRef(target, `← ${target.id}`);
     return true;
   },
+  // Regression-only target with deliberately no transform capabilities. It
+  // exercises tool resolution without depending on any example's IR shape.
+  selectUnsupportedTargetTest() {
+    selectedTarget = { kind: "anchor", id: "unsupported-target", source_ref: null };
+    applyGizmo();
+    return true;
+  },
   rewriteSelectedPlacementMove,
   rewriteSelectedPlacementRotate,
+  rewriteSelectedMoveVec,
+  rewriteSelectedRotate,
   rewriteSelectedScale,
   rewriteSelectedAnchorMove,
   rewriteSelectedAnchorRotate,
@@ -3989,6 +4157,13 @@ window.__ideTest = {
   },
   setGizmoMode,
   getGizmoMode: () => gizmoMode,
+  getGizmoState: () => ({
+    requested: gizmoMode,
+    enabled: transform.enabled,
+    effective: transform.mode,
+    caps: targetGizmoCaps(selectedTarget),
+    context: $("viewport-context")?.textContent || "",
+  }),
   setHandlesVisible,
   setPaneView,
   getOutline: () => outlineData,
@@ -4484,7 +4659,9 @@ function mobileAction(fn) {
 }
 $("mobile-new-btn")?.addEventListener("click", mobileAction(newDesign));
 $("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput?.click()));
-$("mobile-code-toggle")?.addEventListener("click", () => $("code-toggle").click());
+$("mobile-view-model")?.addEventListener("click", () => setMobileView("model"));
+$("mobile-view-split")?.addEventListener("click", () => setMobileView("split"));
+$("mobile-code-toggle")?.addEventListener("click", () => setMobileView("code"));
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));
 $("mobile-share-btn")?.addEventListener("click", mobileAction(openShareModal));
@@ -4535,38 +4712,45 @@ transform.addEventListener("dragging-changed", (e) => {
     dragStart = null;
     dragStartQuat = null;
     dragStartScale = null;
-    if (selectedTarget?.kind === "anchor" && gizmoMode === "rotate"
-        && anchorRotationEditable(selectedTarget)) {
-      rewriteSelectedAnchorRotate(quatCommit);
-    } else if (selectedTarget?.kind === "anchor") {
-      rewriteSelectedAnchorMove(commit);
-    } else if (selectedTarget?.kind === "mount" && gizmoMode === "rotate"
-        && mountRotationEditable(selectedTarget)) {
-      rewriteSelectedMountRotate(quatCommit);
-    } else if (selectedTarget?.kind === "mount") {
-      if (["path-sample", "surface-sample"].includes(selectedTarget.mount_kind)) {
-        const sampleDelta = projectMountSampleDelta(selectedTarget, commit);
-        if (sampleDelta) rewriteSelectedMountSample(sampleDelta);
+    if (gizmoMode === "rotate") {
+      if (selectedTarget?.kind === "anchor" && anchorRotationEditable(selectedTarget)) {
+        rewriteSelectedAnchorRotate(quatCommit);
+      } else if (selectedTarget?.kind === "mount" && mountRotationEditable(selectedTarget)) {
+        rewriteSelectedMountRotate(quatCommit);
+      } else if (selectedTarget?.kind === "part" && placementRotationEditable(selectedTarget)) {
+        rewriteSelectedPlacementRotate(quatCommit);
+      } else if (selectedTarget?.kind === "part" && ["X", "Y", "Z"].includes(axis)) {
+        const euler = new THREE.Euler().setFromQuaternion(q, "XYZ");
+        const angle = axis === "X" ? euler.x : axis === "Y" ? euler.y : euler.z;
+        rewriteSelectedRotate(axis.toLowerCase(), angle);
       } else {
-        rewriteSelectedMountMove(commit);
+        pill("pill-build", `rotate is unavailable for this ${selectedTarget?.kind || "selection"}`, "warn");
       }
     } else if (gizmoMode === "scale") {
-      rewriteSelectedScale(s);
-    } else if (gizmoMode === "rotate" && placementRotationEditable(selectedTarget)) {
-      rewriteSelectedPlacementRotate({ x: q.x, y: q.y, z: q.z, w: q.w });
-    } else if (gizmoMode === "rotate" && ["X", "Y", "Z"].includes(axis)) {
-      const euler = new THREE.Euler().setFromQuaternion(q, "XYZ");
-      const angle = axis === "X" ? euler.x : axis === "Y" ? euler.y : euler.z;
-      rewriteSelectedRotate(axis.toLowerCase(), angle);
-    } else if (selectedTarget?.kind === "part" && selectedTarget.placement_source_ref) {
-      if (["path-sample", "surface-sample"].includes(selectedTarget.placement_kind)) {
-        const sampleDelta = projectMountSampleDelta(selectedTarget, commit);
-        if (sampleDelta) rewriteSelectedPlacementSample(sampleDelta);
+      if (targetGizmoCaps(selectedTarget).scale) rewriteSelectedScale(s);
+      else pill("pill-build", `scale is unavailable for this ${selectedTarget?.kind || "selection"}`, "warn");
+    } else if (gizmoMode === "translate") {
+      if (selectedTarget?.kind === "anchor") {
+        rewriteSelectedAnchorMove(commit);
+      } else if (selectedTarget?.kind === "mount") {
+        if (["path-sample", "surface-sample"].includes(selectedTarget.mount_kind)) {
+          const sampleDelta = projectMountSampleDelta(selectedTarget, commit);
+          if (sampleDelta) rewriteSelectedMountSample(sampleDelta);
+        } else {
+          rewriteSelectedMountMove(commit);
+        }
+      } else if (selectedTarget?.kind === "part" && selectedTarget.placement_source_ref) {
+        if (["path-sample", "surface-sample"].includes(selectedTarget.placement_kind)) {
+          const sampleDelta = projectMountSampleDelta(selectedTarget, commit);
+          if (sampleDelta) rewriteSelectedPlacementSample(sampleDelta);
+        } else {
+          rewriteSelectedPlacementMove(commit);
+        }
+      } else if (selectedTarget?.kind === "part") {
+        rewriteSelectedMoveVec(commit);
       } else {
-        rewriteSelectedPlacementMove(commit);
+        pill("pill-build", `move is unavailable for this ${selectedTarget?.kind || "selection"}`, "warn");
       }
-    } else {
-      rewriteSelectedMoveVec(commit);
     }
   }
 });

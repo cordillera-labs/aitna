@@ -187,6 +187,34 @@ try {
     fail(`the WASM edit route did not author a finish: ${JSON.stringify(editReply)}`);
   }
   ok("checker-gated structured edit works with no service");
+
+  // Calculated transforms must remain directly manipulable.  The first gizmo
+  // drag preserves the expression and appends a literal offset; subsequent
+  // drags can rewrite that offset in the normal span-exact path.
+  await page.evaluate(() => window.__ideTest.importDesign("transform_fallback.aitna", [
+    "transform_fallback = shape {",
+    "  let height = 1",
+    "  part body = cube(1) |> move((0, 0, height / 2)) |> rotz(height / 2) |> scale((height + 1, height + 1, height + 1))",
+    "}",
+    "",
+  ].join("\n")));
+  await page.evaluate(async () => {
+    await window.__ideTest.openFile("transform_fallback.aitna");
+    await window.__ideTest.recompile();
+    window.__ideTest.selectPart("body");
+    await window.__ideTest.rewriteSelectedMoveVec({ x: 0.5, y: 0, z: 0 });
+    await window.__ideTest.rewriteSelectedRotate("z", 0.25);
+    await window.__ideTest.rewriteSelectedScale({ x: 2, y: 2, z: 2 });
+  });
+  await page.waitForFunction(() => {
+    const source = window.__ideTest.getState().source;
+    return source.includes("height / 2")
+      && source.includes("move((0.5, 0, 0))")
+      && source.includes("rotz(0.25)")
+      && source.includes("scale(2)");
+  }, null, { timeout: 30000 });
+  ok("direct transforms preserve calculated source by adding editable offsets");
+
   await page.evaluate(() => window.__ideTest.importDesign("synth_smoke.aitna", [
     "synth_smoke = shape {",
     "  part body = cube(1)",
@@ -284,15 +312,24 @@ try {
   // ---- share by URL (plan Part 7): round trip through a FRESH page load ----
   await page.locator("#share-btn").click();
   await page.waitForSelector("#share-modal-bg:not([hidden])");
+  await page.waitForFunction(() => document.activeElement?.classList.contains("share-link-input"));
+  const shareA11y = await page.locator("#share-modal-bg").evaluate((el) => ({
+    role: el.getAttribute("role"), modal: el.getAttribute("aria-modal"),
+    labelled: !!el.querySelector(`#${el.firstElementChild.getAttribute("aria-labelledby")}`),
+  }));
+  if (shareA11y.role !== "dialog" || shareA11y.modal !== "true" || !shareA11y.labelled) {
+    fail(`share modal lacks dialog semantics: ${JSON.stringify(shareA11y)}`);
+  }
   await page.locator("#share-modal-bg .pp-modal-cancel").click();
-  await page.waitForSelector("#share-modal-bg[hidden]");
+  await page.waitForFunction(() => document.getElementById("share-modal-bg")?.hidden);
   const shareClosed = await page.locator("#share-modal-bg").evaluate((el) => ({
     hidden: el.hidden, display: getComputedStyle(el).display,
   }));
-  if (!shareClosed.hidden || shareClosed.display !== "none") {
+  const focusReturned = await page.evaluate(() => document.activeElement?.id === "share-btn");
+  if (!shareClosed.hidden || shareClosed.display !== "none" || !focusReturned) {
     fail(`share modal did not close: ${JSON.stringify(shareClosed)}`);
   }
-  ok("the share modal closes fully");
+  ok("the share modal has dialog semantics, focused content, and restores focus on close");
 
   const shareLink = await page.evaluate(() => window.__ideTest.computeShareLinkTest());
   if (!shareLink.ok) fail(`share link computation refused: ${shareLink.reason}`);
@@ -322,18 +359,53 @@ try {
     fail("opening a share link changed the workspace before any save");
   }
   ok("opening a share link does not touch the workspace until the visitor saves it");
+  await sharePage.evaluate(() => document.getElementById("shared-save-btn").click());
+  await sharePage.waitForFunction(() => {
+    const state = window.__ideTest.getState();
+    const banner = document.getElementById("shared-banner");
+    return !state.isShared && !state.sharedBannerVisible && banner.hidden
+      && getComputedStyle(banner).display === "none";
+  }, null, { timeout: 20000 });
+  ok("forking a shared design removes the shared-design banner");
   await sharePage.close();
 
   // ---- narrow screens: every desktop action has a reachable mobile route ---
   await page.evaluate(() => window.__ideTest.openFile("example:hexapod.aitna"));
   await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "hexapod",
     null, { timeout: 60000 });
+
+  // An unsupported tool must remain unavailable. In particular, Scale on an
+  // anchor may not quietly become Move while the UI still says Scale.
+  const unsupportedTool = await page.evaluate(async () => {
+    const source = window.__ideTest.getState().source;
+    window.__ideTest.selectUnsupportedTargetTest();
+    window.__ideTest.setGizmoMode("scale");
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    const gizmo = window.__ideTest.getGizmoState();
+    const scaleButton = document.querySelector('#vtoolbar button[data-mode="scale"]');
+    return {
+      ...gizmo,
+      scaleDisabled: scaleButton?.disabled,
+      contextWarn: document.getElementById("viewport-context")?.classList.contains("unavailable"),
+      feedback: document.getElementById("viewport-feedback")?.textContent,
+      sourceUnchanged: window.__ideTest.getState().source === source,
+    };
+  });
+  if (unsupportedTool.requested !== "scale"
+      || unsupportedTool.enabled || !unsupportedTool.scaleDisabled
+      || !unsupportedTool.contextWarn || !unsupportedTool.feedback?.includes("unavailable")
+      || !unsupportedTool.sourceUnchanged) {
+    fail(`unsupported Scale did not stay inert and visible: ${JSON.stringify(unsupportedTool)}`);
+  }
+  ok("unsupported Rotate/Scale cannot silently fall through to Move");
+  await page.evaluate(() => window.__ideTest.setGizmoMode("select"));
+
   await page.setViewportSize({ width: 390, height: 844 });
   const mobile = await page.evaluate(() => {
     const rect = (id) => document.getElementById(id).getBoundingClientRect();
     const view = rect("view-pane");
     const editor = rect("editor-pane");
-    const side = rect("side-pane");
+    const sideRail = document.getElementById("side-rail");
     const controls = document.getElementById("controls");
     const controlsToggle = [...document.querySelectorAll("#vtoolbar button")]
       .find((button) => button.title === "show / hide controls");
@@ -347,13 +419,21 @@ try {
       stacked: view.top < editor.top && view.width === editor.width,
       appBarFits: document.getElementById("topbar").scrollWidth
         <= document.getElementById("topbar").clientWidth,
-      railIsReachable: side.width >= 30 && side.right <= innerWidth + 1,
+      railHidden: getComputedStyle(sideRail).display === "none",
+      splitActive: !document.getElementById("layout").classList.contains("mobile-model")
+        && !document.getElementById("layout").classList.contains("mobile-code"),
+      labelledTools: [...document.querySelectorAll("#vtoolbar button[data-mode]")]
+        .every((button) => {
+          const label = button.querySelector(".tool-label");
+          return button.getBoundingClientRect().height >= 44
+            && label && getComputedStyle(label).display !== "none";
+        }),
       controlsClosed,
       controlsOpen,
     };
   });
-  if (!mobile.columns || !mobile.stacked || !mobile.appBarFits || !mobile.railIsReachable
-      || !mobile.controlsClosed || !mobile.controlsOpen) {
+  if (!mobile.columns || !mobile.stacked || !mobile.appBarFits || !mobile.railHidden
+      || !mobile.splitActive || !mobile.labelledTools || !mobile.controlsClosed || !mobile.controlsOpen) {
     fail(`mobile layout is not usable: ${JSON.stringify(mobile)}`);
   }
   await page.locator("#mobile-menu-btn").click();
@@ -361,10 +441,15 @@ try {
   const mobileActions = await page.locator("#mobile-menu button:visible, #mobile-target-select:visible").count();
   if (mobileActions < 6) fail(`mobile action sheet exposes only ${mobileActions} controls`);
   await page.locator("#mobile-menu-btn").click();
+  await page.locator("#mobile-view-model").click();
+  await page.waitForFunction(() => document.getElementById("layout").classList.contains("mobile-model"));
   await page.locator("#mobile-code-toggle").click();
-  await page.waitForFunction(() => document.getElementById("layout").classList.contains("editor-hidden"));
-  await page.locator("#mobile-code-toggle").click();
-  await page.waitForFunction(() => !document.getElementById("layout").classList.contains("editor-hidden"));
+  await page.waitForFunction(() => document.getElementById("layout").classList.contains("mobile-code"));
+  await page.locator("#mobile-view-split").click();
+  await page.waitForFunction(() => {
+    const layout = document.getElementById("layout");
+    return !layout.classList.contains("mobile-model") && !layout.classList.contains("mobile-code");
+  });
   await page.locator("#mobile-menu-btn").click();
   await page.locator("#mobile-docs-btn").click();
   await page.waitForFunction(() => document.getElementById("layout").classList.contains("side-open"));
@@ -374,9 +459,17 @@ try {
   await page.locator("#mobile-share-btn").click();
   await page.waitForSelector("#share-modal-bg:not([hidden])");
   await page.locator("#share-modal-bg .pp-modal-cancel").click();
-  await page.waitForSelector("#share-modal-bg[hidden]");
+  await page.waitForFunction(() => document.getElementById("share-modal-bg")?.hidden);
   await page.locator('#vtoolbar button[title="show / hide controls"]').click();
   await page.waitForSelector("body.controls-open #controls .controls-mobile-head");
+  const bottomSheet = await page.evaluate(() => {
+    const controls = document.getElementById("controls").getBoundingClientRect();
+    const model = document.getElementById("view-pane").getBoundingClientRect();
+    return controls.top > 48 && controls.height < innerHeight * 0.6
+      && getComputedStyle(document.getElementById("view-pane")).display !== "none"
+      && model.height > 150;
+  });
+  if (!bottomSheet) fail("mobile controls did not preserve a visible model above the bottom sheet");
   await page.locator("#controls details summary").first().click();
   const expanded = await page.locator("#controls details").first().evaluate((el) => el.open);
   if (!expanded) fail("a mobile controls disclosure did not open");
@@ -385,8 +478,8 @@ try {
   await page.evaluate(() => window.__ideTest.openNameModalTest());
   await page.waitForSelector("#pp-modal-bg:not([hidden])");
   await page.locator("#pp-modal-bg .pp-modal-cancel").click();
-  await page.waitForSelector("#pp-modal-bg[hidden]");
-  ok("mobile layout stacks model and source; action sheet, drawer, modal, and controls all operate");
+  await page.waitForFunction(() => document.getElementById("pp-modal-bg")?.hidden);
+  ok("mobile Model/Split/Code, action sheet, docs drawer, modal, and bottom-sheet controls operate");
 
   // ---- geometry-channel animation realizes over time ----------------------
   // Spectrum Ring's `drive` has no joint track: it changes the bars' actual

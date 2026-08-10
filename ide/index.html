@@ -12,39 +12,49 @@
 <body>
   <header id="topbar">
     <span class="brand">AITNA</span>
-    <select id="file-select"></select>
-    <button id="new-btn" title="start a new design">new</button>
-    <button id="import-btn" title="load one or more .aitna files into this browser">open</button>
-    <input id="import-input" type="file" accept=".aitna,text/plain" multiple hidden>
-    <button id="save-btn" title="Ctrl+S">export</button>
-    <!-- Designs live in THIS BROWSER's storage; there is no server copy.
-         Clearing site data deletes them, so the notice sits beside the file
-         list, where a user reads it once, and export is the durable copy. -->
-    <span id="ws-note" class="note-inline">designs save in this browser</span>
+    <div class="file-actions" aria-label="design files">
+      <select id="file-select" aria-label="open design"></select>
+      <button id="new-btn" title="start a new design">new</button>
+      <button id="import-btn" title="load one or more .aitna files into this browser">open</button>
+      <input id="import-input" type="file" accept=".aitna,text/plain" multiple hidden>
+      <!-- Designs live in THIS BROWSER's storage; there is no server copy. -->
+      <span id="ws-note" class="note-inline">saved in this browser</span>
+    </div>
     <button id="code-toggle" class="on" title="hide / show the code panel">code</button>
-    <!-- The TARGET CONSUMER PROFILE the GLB is lowered for. `generic` is the
-         default (plan Q2, RATIFIED): the web IDE renders with three.js, which
-         implies nothing about the downstream consumer of the file it builds. -->
-    <select id="target-select" title="target consumer profile for the exported GLB">
-      <option value="generic" selected>generic</option>
-      <option value="three">three.js</option>
-      <option value="babylon">Babylon.js</option>
-      <option value="unity">Unity</option>
-      <option value="unreal">Unreal</option>
-      <option value="godot">Godot</option>
-      <option value="blender">Blender</option>
-    </select>
-    <button id="export-glb-btn" title="build and download a .glb at the profile above">export glb</button>
+    <details id="export-menu">
+      <summary>export</summary>
+      <div class="export-popover">
+        <button id="save-btn" title="download source · Ctrl+S">source .aitna</button>
+        <label for="target-select">GLB target</label>
+        <!-- The target consumer profile the GLB is lowered for. -->
+        <select id="target-select" title="target consumer profile for the exported GLB">
+          <option value="generic" selected>generic</option>
+          <option value="three">three.js</option>
+          <option value="babylon">Babylon.js</option>
+          <option value="unity">Unity</option>
+          <option value="unreal">Unreal</option>
+          <option value="godot">Godot</option>
+          <option value="blender">Blender</option>
+        </select>
+        <button id="export-glb-btn" title="build and download a .glb at the profile above">model .glb</button>
+      </div>
+    </details>
     <button id="share-btn" title="get a link to this design">share</button>
-    <span id="pill-check" class="pill">—</span>
-    <span id="pill-build" class="pill">—</span>
-    <span id="pill-mesh" class="pill">—</span>
-    <span id="pill-pieces" class="pill" hidden>—</span>
-    <span id="pill-finish" class="pill warn" hidden>—</span>
-    <span id="pill-relate" class="pill warn" hidden>—</span>
-    <span id="pill-source" class="pill">source: —</span>
+    <div id="build-health" aria-label="design status">
+      <span id="pill-check" class="pill">—</span>
+      <span id="pill-build" class="pill">—</span>
+      <span id="pill-mesh" class="pill">—</span>
+      <span id="pill-pieces" class="pill" hidden>—</span>
+      <span id="pill-finish" class="pill warn" hidden>—</span>
+      <span id="pill-relate" class="pill warn" hidden>—</span>
+      <span id="pill-source" class="pill">source: —</span>
+    </div>
     <button id="docs-toggle" class="spacer-left" title="toggle docs / chat panel">docs</button>
-    <button id="mobile-code-toggle" type="button" title="show / hide source">code</button>
+    <nav id="mobile-view-modes" aria-label="workspace view">
+      <button id="mobile-view-model" type="button">model</button>
+      <button id="mobile-view-split" class="on" type="button">split</button>
+      <button id="mobile-code-toggle" type="button">code</button>
+    </nav>
     <button id="mobile-menu-btn" type="button" title="open design actions" aria-expanded="false">menu</button>
   </header>
   <section id="mobile-menu" hidden aria-label="design actions">
@@ -80,6 +90,8 @@
     <div class="lay-gutter" id="gutter-editor" title="drag to resize · double-click to hide"></div>
     <section id="view-pane">
       <canvas id="gl"></canvas>
+      <div id="viewport-context" aria-live="polite">no selection · select</div>
+      <div id="viewport-feedback" aria-live="polite"></div>
       <div id="vtoolbar"></div>
       <aside id="controls"></aside>
     </section>

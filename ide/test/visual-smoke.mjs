@@ -86,8 +86,43 @@ async function capture(name, viewport, state = "workbench") {
     await page.locator('#vtoolbar button[title^="paint face"]').click();
     await page.locator("#gl").click({ position: { x: 190, y: 200 } });
     await page.waitForSelector("#paint-panel:not([hidden])", { timeout: 20_000 });
+  } else if (state === "selection") {
+    await page.evaluate(() => {
+      const part = window.__ideTest.getState().asset?.parts?.[0];
+      if (part) window.__ideTest.selectPart(part.id);
+      window.__ideTest.setGizmoMode("translate");
+    });
+  } else if (state === "unsupported") {
+    await page.evaluate(() => {
+      window.__ideTest.selectUnsupportedTargetTest();
+      window.__ideTest.setGizmoMode("scale");
+    });
+  } else if (state === "model") {
+    await page.locator("#mobile-view-model").click();
+  } else if (state === "code") {
+    await page.locator("#mobile-code-toggle").click();
   }
-  await page.screenshot({ path: `${OUT}/${name}.png` });
+  const layout = await page.evaluate(() => {
+    const top = document.getElementById("topbar").getBoundingClientRect();
+    const visible = (el) => el && getComputedStyle(el).display !== "none";
+    const controls = document.getElementById("controls");
+    const model = document.getElementById("view-pane");
+    return {
+      horizontalOverflow: document.documentElement.scrollWidth > innerWidth + 1,
+      topbarOverflow: top.right > innerWidth + 1
+        || document.getElementById("topbar").scrollWidth > document.getElementById("topbar").clientWidth + 1,
+      contextVisible: visible(document.getElementById("viewport-context")),
+      controlsCoverAll: document.body.classList.contains("controls-open")
+        && controls.getBoundingClientRect().height >= innerHeight * 0.75,
+      modelVisibleWithControls: !document.body.classList.contains("controls-open") || visible(model),
+    };
+  });
+  if (layout.horizontalOverflow || layout.topbarOverflow || !layout.contextVisible
+      || layout.controlsCoverAll || !layout.modelVisibleWithControls) {
+    throw new Error(`${name}: visual layout invariant failed ${JSON.stringify(layout)}`);
+  }
+  const png = await page.screenshot({ path: `${OUT}/${name}.png` });
+  if (png.byteLength < 10_000) throw new Error(`${name}: screenshot is unexpectedly blank`);
   await context.close();
   if (errors.length) throw new Error(`${name}: ${errors.join("; ")}`);
 }
@@ -102,7 +137,13 @@ try {
     args: ["--no-sandbox", "--use-angle=swiftshader"],
   });
   await capture("desktop-workbench", { width: 1440, height: 900 });
+  await capture("desktop-selection", { width: 1440, height: 900 }, "selection");
+  await capture("desktop-unsupported-tool", { width: 1440, height: 900 }, "unsupported");
+  await capture("tablet-workbench", { width: 920, height: 800 });
   await capture("mobile-workbench", { width: 390, height: 844 });
+  await capture("mobile-model", { width: 390, height: 844 }, "model");
+  await capture("mobile-code", { width: 390, height: 844 }, "code");
+  await capture("mobile-transform-error", { width: 390, height: 844 }, "unsupported");
   await capture("mobile-landscape-workbench", { width: 640, height: 390 });
   await capture("mobile-actions", { width: 390, height: 844 }, "actions");
   await capture("mobile-controls", { width: 390, height: 844 }, "controls");
@@ -110,6 +151,7 @@ try {
   await capture("mobile-docs-drawer", { width: 390, height: 844 }, "docs");
   await capture("mobile-share-modal", { width: 390, height: 844 }, "share");
   await capture("mobile-name-modal", { width: 390, height: 844 }, "name");
+  await capture("mobile-short-name-modal", { width: 390, height: 560 }, "name");
   await capture("mobile-face-paint", { width: 390, height: 844 }, "paint");
   console.log(`visual screenshots: ${OUT}`);
 } finally {
