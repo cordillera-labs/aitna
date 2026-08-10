@@ -400,6 +400,18 @@ pub fn probe(src: &str, line: u32, col: u32) -> Result<String, JsError> {
         .map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// Span-exact direct-modelling rewrite. `body_json` is the service route body
+/// without transport-only fields (`path`, `overlays`); the caller owns buffer
+/// routing, while the core owns the authored-source mutation.
+#[wasm_bindgen]
+pub fn rewrite(src: &str, op: &str, body_json: &str) -> Result<String, JsError> {
+    let body: serde_json::Value = serde_json::from_str(body_json)
+        .map_err(|error| JsError::new(&format!("bad rewrite request: {error}")))?;
+    let value = aitna_core::rewrite::rewrite_request(src, op, &body)
+        .map_err(|error| JsError::new(&error))?;
+    serde_json::to_string(&value).map_err(|error| JsError::new(&error.to_string()))
+}
+
 /// The `/api/tracks` envelope — `{ rig_key, samples, channels }`, per-channel
 /// DOF tables so the IDE poses COUPLED joints by interpolation instead of
 /// evaluating Aitna per frame.

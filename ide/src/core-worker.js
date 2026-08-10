@@ -20,6 +20,7 @@
 //   op "ir"       { source, path, params, overlays }
 //   op "tracks"   { source, path, overlays, samples }
 //   op "probe"    { source, line, col }
+//   op "rewrite"  { source, rewriteOp, body }
 //   op "outline"  { source }
 //   op "version"  {}
 //
@@ -111,6 +112,8 @@ self.onmessage = async (ev) => {
     } else if (op === "probe") {
       // A malformed edit returns `{probe:null}`, not a worker failure.
       json = mod.probe(msg.source, msg.line, msg.col);
+    } else if (op === "rewrite") {
+      json = mod.rewrite(msg.source, msg.rewriteOp, JSON.stringify(msg.body || {}));
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length } });

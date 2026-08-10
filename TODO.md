@@ -49,13 +49,13 @@ parsed numeric literal with `rewrite.probe_literal` across the corpus.
 library assets. The ratchet records 404 passes and two `rail_carrier` failures.
 `TECH_DEBT.md` owns the Rust edge-parent fix.
 
-1. **Part 11 — the 18 `rewrite_*` routes.** The highest-risk slice in the plan.
-   It splices a span into the buffer the user is editing, so a wrong splice
-   corrupts the user's source and no existing gate would catch it. It wants its
-   own slice, a differential gate per route, and a quiet machine.
-2. **Parts 12 and 13 — `edit`, then `synthesize`.** `synthesize` is the only one
+**Part 11 shipped on 2026-08-10.** Rust now owns all 18 span-exact rewrite
+routes. `rewrite_equiv` compares corpus refusal paths and a positive case per
+route with Python; the static IDE calls the WASM worker directly.
+
+1. **Parts 12 and 13 — `edit`, then `synthesize`.** `synthesize` is the only one
    that removes a Blender dependency (`aitna/bpy/synth.py` imports `bpy`).
-3. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
+2. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
    shape and the rule any replacement must meet: keep all five true positives on
    the same 661-pair table.
 

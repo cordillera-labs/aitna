@@ -146,15 +146,16 @@ try {
     document.getElementById("docs-toggle").click();
     return {
       serviceUp: window.__ideTest.getState().serviceUp,
-      toolsDisabled: tools.length > 0 && tools.every((b) => b.disabled),
+      paintDisabled: tools.filter((b) => b.dataset.needsService === "face paint").every((b) => b.disabled),
+      directEnabled: ["move (", "rotate (", "scale ("].every((text) => ![...document.querySelectorAll("#vtoolbar button")].find((b) => b.title.includes(text))?.disabled),
       treeDisabled: !!document.getElementById("mode-tree")?.disabled,
       bodyFlag: document.body.dataset.service,
     };
   });
   if (degraded.serviceUp) fail("the page thinks a service is up");
-  if (!degraded.toolsDisabled) fail("the direct-modelling tools are not disabled");
+  if (!degraded.paintDisabled || !degraded.directEnabled) fail("direct modelling is not static while face paint is gated");
   if (degraded.bodyFlag !== "down") fail(`body service flag is ${degraded.bodyFlag}`);
-  ok("direct modelling and face paint disable themselves");
+  ok("direct modelling works statically; face paint disables itself");
 
   // ---- the structure tree WORKS with no service (plan Part 9) -------------
   // `outline` is a wasm export now, so the pane is no longer service-gated.

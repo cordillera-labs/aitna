@@ -12,10 +12,9 @@ bundle. Export writes `.aitna` and `.glb` straight from the browser, and a
 design travels between browsers as a link. Serve `ide/dist` from any file
 server and the editor works with no server process at all.
 
-The Python service is OPTIONAL. When it answers, it adds back the affordances
-the Rust port has not reached: direct modelling (the gizmo drags) and
-`/api/edit` face paint. Every one is feature-detected; with no service it
-disables itself visibly and the compile loop carries on.
+The Python service is OPTIONAL. Direct modelling runs through Rust/WASM; only
+`/api/edit` face paint still needs the service and disables itself visibly on a
+static page.
 
 ## Build
 
@@ -179,9 +178,7 @@ would stall diagnostics for its whole run.
   panel + source-span highlight in the editor); dragging the gizmo commits a
   span-exact rewrite of the authored literal (`aitna/rewrite.py`) and the
   model rebuilds. Rotate/scale grey out when the selection can't take them.
-  **NEEDS THE SERVICE** — the span rewriters are not ported (plan Part 11). With
-  no service the four gizmo modes are disabled, not broken: a gizmo that moves
-  and then snaps back is worse than no gizmo.
+  The Rust/WASM rewriter is span-exact and works with no service.
 - **Learnable-Programming affordances** (worrydream.com/LearnableProgramming):
   hovering a numeric literal in the code probes its role (`/api/probe`: call
   head, arg slot, vector component, owning statement) and draws an in-scene
@@ -242,9 +239,8 @@ tracked privately, not in this repo. Deliberate v0 cuts still standing:
 - Incremental compile: every edit recompiles the whole shape today (fast
   enough for current assets); a future backend IR could support compiling
   just the changed sub-tree.
-- The remaining span-driven affordances are not in the browser yet: the
-  eighteen `rewrite_*` routes, `/api/edit` and `/api/synthesize`. They are
-  Parts 11 to 13 of
+- The remaining span-driven affordances are `/api/edit` and `/api/synthesize`.
+  They are Parts 12 to 13 of
   `agent-plans/2026-08-08-static-serverless-ide.md`, and they port into RUST
   (`DECISIONS.md`, "The IDE computes in Rust and paints in JavaScript").
 - `showSaveFilePicker` (Chromium's native save dialog, overwriting the file a

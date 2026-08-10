@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  channel_tracks, check_module, initSync, ir_wire, probe, realize_glb,
+  channel_tracks, check_module, initSync, ir_wire, probe, rewrite, realize_glb,
   realize_glb_with_overlays, version,
 } from "../src/wasm/aitna_wasm.js";
 
@@ -117,7 +117,7 @@ check("realize_glb_with_overlays takes 6 arguments (src, path, params, overlays,
   realize_glb_with_overlays.length === 6, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
-  && typeof channel_tracks === "function" && typeof probe === "function");
+  && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function");
 
 {
   const src = "mk = shape {\n  part p = cube(-1.25)\n}\n";
@@ -127,6 +127,9 @@ check("the compile-loop exports are present",
     && got?.stmt_kind === "part" && got?.span?.col === 17 && got?.span?.end_col === 22,
     JSON.stringify(got));
   check("probe: a parse-broken buffer returns null", JSON.parse(probe("mk = shape {", 1, 1)).probe === null);
+  const rewriteSrc = "mk = shape {\n  let n = 1\n}\n";
+  const rewritten = JSON.parse(rewrite(rewriteSrc, "rewrite_scalar", JSON.stringify({ source_ref: { line: 2, col: 3 }, delta: 0.25 })));
+  check("rewrite: the generated export performs a span-exact scalar edit", rewritten.source.includes("let n = 1.25"), JSON.stringify(rewritten));
 }
 
 // ---- the compile loop the IDE runs client-side ------------------------------

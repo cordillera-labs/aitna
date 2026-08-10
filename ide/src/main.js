@@ -67,6 +67,7 @@ const SHARE_BUILD_TIMEOUT_MS = 6000;
 
 const $ = (id) => document.getElementById(id);
 const api = async (ep, body, raw = false) => {
+  if (ep.startsWith("rewrite_")) return rewriteViaCore(ep, body);
   if (!serviceUp) throw new Error("no aitna service on this page");
   const r = await fetch(`/api/${ep}`, body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -1784,16 +1785,13 @@ function applyGizmo() {
   updateToolbar();
 }
 
-// Direct modelling COMMITS through the service's span-exact rewriters
-// (`/api/rewrite_*`), and face paint through `/api/synthesize` + `/api/edit`.
-// Neither is ported yet (plan Parts 11 to 13), so with no service the modes
-// that would drag and then snap back are refused outright. A gizmo that moves
-// and does not commit is worse than no gizmo.
-const SERVER_MODES = new Set(["translate", "rotate", "scale", "paint"]);
+// Direct modelling commits through the Rust/WASM span-exact rewriter. Face
+// paint still needs `/api/synthesize` + `/api/edit`, so it alone stays gated.
+const SERVER_MODES = new Set(["paint"]);
 
 function setGizmoMode(mode) {
   if (!serviceUp && SERVER_MODES.has(mode)) {
-    pill("pill-source", "direct modelling needs the aitna service", "warn");
+    pill("pill-source", "face paint needs the aitna service", "warn");
     return;
   }
   const next = ["select", "translate", "rotate", "scale", "paint"].includes(mode)
@@ -2690,6 +2688,27 @@ const coreOutline = (source) =>
   callWorker(compileClient, { op: "outline", source });
 const coreProbe = (source, line, col) =>
   callWorker(compileClient, { op: "probe", source, line, col });
+const coreRewrite = (source, rewriteOp, body) =>
+  callWorker(compileClient, { op: "rewrite", source, rewriteOp, body });
+
+function rewriteViaCore(op, body) {
+  const paths = new Set();
+  const visit = (value) => {
+    if (!value || typeof value !== "object") return;
+    if (typeof value.path === "string") paths.add(value.path);
+    for (const child of Object.values(value)) visit(child);
+  };
+  for (const key of ["source_ref", "refs", "normal_refs", "up_refs", "start_refs", "end_refs"]) visit(body?.[key]);
+  if (paths.size > 1) return Promise.reject(new Error("rewrite refs must target one source file"));
+  const path = [...paths][0] || body?.path || curPath;
+  const source = path === body?.path ? body.source : body?.overlays?.[path];
+  if (typeof source !== "string") return Promise.reject(new Error(`rewrite source unavailable: ${path}`));
+  const { path: _path, source: _source, overlays: _overlays, ...request } = body || {};
+  return coreRewrite(source, op, request).then((reply) => {
+    if (!reply.ok) throw new Error(reply.error || "rewrite failed");
+    return { ...reply.value, path };
+  });
+}
 // The TARGET CONSUMER PROFILE this session exports for (`#target-select`).
 // `generic` — core glTF 2.0 — is the default for the IDE as it is for the CLI
 // (plan Q2, RATIFIED): the IDE rendering with three.js says nothing about what
