@@ -15,10 +15,9 @@
  * link (`share.js`), and the compiler and realizer run in two Web Workers over
  * the `aitna-wasm` bundle (`core-worker.js`).
  *
- * The Python service is OPTIONAL and, when present, adds back the endpoints the
- * port has not reached: `/api/synthesize` face paint. Every call is
- * FEATURE-DETECTED (`serviceUp`) — when no service
- * answers, the affordance disables itself visibly and the compile loop carries on.
+ * The Python service is OPTIONAL. Face paint, direct modelling, and structured
+ * edits all run through the same Rust/WASM compile worker, so a static page has
+ * the complete authoring loop without a server.
  */
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
@@ -69,6 +68,7 @@ const $ = (id) => document.getElementById(id);
 const api = async (ep, body, raw = false) => {
   if (ep.startsWith("rewrite_")) return rewriteViaCore(ep, body);
   if (ep === "edit") return editViaCore(body);
+  if (ep === "synthesize") return synthesizeViaCore(body);
   if (!serviceUp) throw new Error("no aitna service on this page");
   const r = await fetch(`/api/${ep}`, body === undefined ? {} : {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -1786,9 +1786,8 @@ function applyGizmo() {
   updateToolbar();
 }
 
-// Direct modelling and checker-gated source edits run in Rust/WASM. Face paint
-// still needs `/api/synthesize`, so it alone stays gated.
-const SERVER_MODES = new Set(["paint"]);
+// Direct modelling, structured edits, and face paint run in Rust/WASM.
+const SERVER_MODES = new Set();
 
 function setGizmoMode(mode) {
   if (!serviceUp && SERVER_MODES.has(mode)) {
@@ -1856,7 +1855,7 @@ function setHandlesVisible(v) {
 
 // ============================================================ face paint ====
 // The visual counterpart to typing `finish (<selector>) with:<mat>`: pick a
-// face → /api/synthesize returns ranked, MEANING-BASED selectors (each with the
+// face → Rust/WASM `synthesize` returns ranked, MEANING-BASED selectors (each with the
 // exact world-space face set it would paint) → choose one + a material → a
 // WASM edit authors the finish (checker-gated) → the compile loop repaints.
 // Selectors are by-meaning (never by index), so what's authored survives a
@@ -2693,6 +2692,8 @@ const coreRewrite = (source, rewriteOp, body) =>
   callWorker(compileClient, { op: "rewrite", source, rewriteOp, body });
 const coreEdit = (source, editOp, body, path, overlays) =>
   callWorker(compileClient, { op: "edit", source, editOp, body, path, overlays });
+const coreSynthesize = (source, path, part, point, normal, shape, params, overlays) =>
+  callWorker(compileClient, { op: "synthesize", source, path, part, point, normal, shape, params, overlays });
 
 function rewriteViaCore(op, body) {
   const paths = new Set();
@@ -2722,6 +2723,17 @@ function editViaCore(body) {
     if (!reply.ok) throw new Error(reply.error || "edit failed");
     return { ...reply.value, path };
   });
+}
+
+function synthesizeViaCore(body) {
+  const path = body?.path || curPath;
+  const source = path === body?.path ? body.source : body?.overlays?.[path];
+  if (typeof source !== "string") return Promise.reject(new Error(`synthesize source unavailable: ${path}`));
+  return coreSynthesize(source, path, body?.part, body?.point, body?.normal,
+    body?.shape || "", body?.params || {}, body?.overlays || {}).then((reply) => {
+      if (!reply.ok) throw new Error(reply.error || "synthesize failed");
+      return reply.value;
+    });
 }
 // The TARGET CONSUMER PROFILE this session exports for (`#target-select`).
 // `generic` — core glTF 2.0 — is the default for the IDE as it is for the CLI
@@ -3616,6 +3628,12 @@ window.__ideTest = {
     });
     await applyRewriteResponse(reply);
     return reply;
+  },
+  async synthesizeTest(body = {}) {
+    if (!curPath) return { ok: false, reason: "no design open" };
+    return synthesizeViaCore({
+      ...body, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
+    });
   },
   // The GLB export path (plan Part 6), WITHOUT triggering a browser download —
   // returns the bytes and the profile the realizer actually used, so a

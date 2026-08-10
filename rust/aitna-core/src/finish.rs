@@ -843,7 +843,7 @@ fn resolve(mesh: &Mesh, part_geo: &Value, kind: &str, sel: &Value) -> Result<Vec
 /// A cylinder or cone wall is every face NOT on a flat cap (`|n̂·â|` small); a
 /// sphere is its whole surface. `facing:inward` keeps the faces whose normal
 /// points TOWARD the axis, which is the bore wall of any hollow host.
-fn lateral(m: &Mesh, axis: [f64; 3], shape: &str, facing: &str) -> Vec<usize> {
+pub(crate) fn lateral(m: &Mesh, axis: [f64; 3], shape: &str, facing: &str) -> Vec<usize> {
     let alen = (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
     if alen < 1e-9 {
         return Vec::new();

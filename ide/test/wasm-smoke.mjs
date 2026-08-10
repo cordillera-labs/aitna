@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  channel_tracks, check_module, edit, initSync, ir_wire, probe, rewrite, realize_glb,
+  channel_tracks, check_module, edit, initSync, ir_wire, probe, rewrite, synthesize, realize_glb,
   realize_glb_with_overlays, version,
 } from "../src/wasm/aitna_wasm.js";
 
@@ -118,7 +118,7 @@ check("realize_glb_with_overlays takes 6 arguments (src, path, params, overlays,
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
   && typeof channel_tracks === "function" && typeof probe === "function" && typeof rewrite === "function"
-  && typeof edit === "function");
+  && typeof edit === "function" && typeof synthesize === "function");
 
 {
   const src = "mk = shape {\n  part p = cube(-1.25)\n}\n";
@@ -135,6 +135,10 @@ check("the compile-loop exports are present",
   const edited = JSON.parse(edit(editSrc, "add_finish", JSON.stringify({ selector: "p", material: "neon" }), "mk.aitna", JSON.stringify({ "mk.aitna": editSrc })));
   check("edit: the generated export inserts a checker-gated finish", edited.replaced === false
     && edited.source.includes("finish p with:neon"), JSON.stringify(edited));
+  const synthSrc = "s = shape {\n  part b = cube(1)\n}\n";
+  const synth = JSON.parse(synthesize(synthSrc, "s.aitna", "b", "[0.5,0,0]", "null", "s", "{}", JSON.stringify({ "s.aitna": synthSrc })));
+  check("synthesize: generated export returns paint candidates and highlight triangles",
+    synth.shape === "s" && synth.candidates.some((c) => c.kind === "planar" && c.tris.length), JSON.stringify(synth));
 }
 
 // ---- the compile loop the IDE runs client-side ------------------------------

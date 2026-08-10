@@ -83,6 +83,8 @@ pub mod seat;
 pub mod select;
 pub mod sem;
 pub mod solidify;
+/// Blender-free face-selector synthesis for IDE paint authoring.
+pub mod synthesize;
 /// The procedural-pattern rasterizer — a `TextureDef` baked to a raster the GLB
 /// can carry.
 pub mod texbake;

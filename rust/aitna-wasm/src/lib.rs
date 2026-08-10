@@ -449,6 +449,37 @@ pub fn edit(
     serde_json::to_string(&value).map_err(|error| JsError::new(&error.to_string()))
 }
 
+/// Blender-free face-paint reverse lookup. The point and optional normal are
+/// in the world space of the browser's baked GLB; `overlays_json` supplies the
+/// same in-memory import workspace as every other IDE export.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn synthesize(
+    src: &str,
+    path: &str,
+    part: &str,
+    point_json: &str,
+    normal_json: &str,
+    shape: &str,
+    params_json: &str,
+    overlays_json: &str,
+) -> Result<String, JsError> {
+    let point: [f64; 3] = serde_json::from_str(point_json)
+        .map_err(|error| JsError::new(&format!("point must be [x, y, z]: {error}")))?;
+    let normal: Option<[f64; 3]> = if normal_json.trim().is_empty() || normal_json == "null" {
+        None
+    } else { Some(serde_json::from_str(normal_json).map_err(|error| JsError::new(&format!("normal must be [x, y, z]: {error}")) )?) };
+    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() { Default::default() }
+        else { serde_json::from_str(params_json).map_err(|error| JsError::new(&error.to_string()))? };
+    let (resolver, base_dir) = workspace(path, overlays_json)?;
+    let (candidates, picked_shape) = aitna_core::synthesize::synthesize_source(
+        src, path, part, point, normal, (!shape.is_empty()).then_some(shape), &params,
+        Some(base_dir.as_path()), &resolver,
+    ).map_err(|error| JsError::new(&error))?;
+    serde_json::to_string(&serde_json::json!({ "candidates": candidates, "shape": picked_shape }))
+        .map_err(|error| JsError::new(&error.to_string()))
+}
+
 /// The `/api/tracks` envelope — `{ rig_key, samples, channels }`, per-channel
 /// DOF tables so the IDE poses COUPLED joints by interpolation instead of
 /// evaluating Aitna per frame.

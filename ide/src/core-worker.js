@@ -22,6 +22,7 @@
 //   op "probe"    { source, line, col }
 //   op "rewrite"  { source, rewriteOp, body }
 //   op "edit"     { source, editOp, body, path, overlays }
+//   op "synthesize" { source, path, part, point, normal, shape, params, overlays }
 //   op "outline"  { source }
 //   op "version"  {}
 //
@@ -117,6 +118,10 @@ self.onmessage = async (ev) => {
       json = mod.rewrite(msg.source, msg.rewriteOp, JSON.stringify(msg.body || {}));
     } else if (op === "edit") {
       json = mod.edit(msg.source, msg.editOp, JSON.stringify(msg.body || {}), msg.path || "",
+        JSON.stringify(msg.overlays || {}));
+    } else if (op === "synthesize") {
+      json = mod.synthesize(msg.source, msg.path, msg.part, JSON.stringify(msg.point),
+        JSON.stringify(msg.normal || null), msg.shape || "", JSON.stringify(msg.params || {}),
         JSON.stringify(msg.overlays || {}));
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),

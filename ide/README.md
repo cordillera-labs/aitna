@@ -12,9 +12,9 @@ bundle. Export writes `.aitna` and `.glb` straight from the browser, and a
 design travels between browsers as a link. Serve `ide/dist` from any file
 server and the editor works with no server process at all.
 
-The Python service is OPTIONAL. Direct modelling and checker-gated structured
-edits run through Rust/WASM. Face paint still needs the Blender-backed
-`/api/synthesize` lookup, so it disables itself visibly on a static page.
+The Python service is OPTIONAL. Direct modelling, checker-gated structured
+edits, and face paint run through Rust/WASM, so all authoring works on a static
+page with no Blender dependency.
 
 ## Build
 
@@ -239,9 +239,6 @@ tracked privately, not in this repo. Deliberate v0 cuts still standing:
 - Incremental compile: every edit recompiles the whole shape today (fast
   enough for current assets); a future backend IR could support compiling
   just the changed sub-tree.
-- The remaining face-paint affordance is `/api/synthesize` (Part 13 of
-  `agent-plans/2026-08-08-static-serverless-ide.md`). It ports into Rust under
-  the rule in `DECISIONS.md`: the IDE computes in Rust and paints in JavaScript.
 - `showSaveFilePicker` (Chromium's native save dialog, overwriting the file a
   design came from) is not wired for either export format — both download as
   a plain anchor click, which works everywhere. It is a pure upgrade, not a

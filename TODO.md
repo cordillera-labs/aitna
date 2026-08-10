@@ -59,9 +59,12 @@ naming, and statement deletion. `edit_equiv` compares every successful source
 splice and response field with Python and checks paired refusals; the static
 IDE calls the WASM compile worker directly.
 
-1. **Part 13 — `synthesize`.** It is the only one that removes a Blender
-   dependency (`aitna/bpy/synth.py` imports `bpy`).
-2. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
+**Part 13 shipped.** Rust now owns face-paint synthesis. It returns
+generate-and-forward-tested selector candidates, world-space highlight triangles,
+and one source-positional inline operand for the naming path; face paint therefore
+works in the static IDE without Blender.
+
+1. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
    shape and the rule any replacement must meet: keep all five true positives on
    the same 661-pair table.
 

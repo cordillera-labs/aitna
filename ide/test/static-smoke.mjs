@@ -146,16 +146,17 @@ try {
     document.getElementById("docs-toggle").click();
     return {
       serviceUp: window.__ideTest.getState().serviceUp,
-      paintDisabled: tools.filter((b) => b.dataset.needsService === "face paint").every((b) => b.disabled),
+      paintEnabled: ![...document.querySelectorAll("#vtoolbar button")]
+        .find((b) => b.title.includes("paint face"))?.disabled,
       directEnabled: ["move (", "rotate (", "scale ("].every((text) => ![...document.querySelectorAll("#vtoolbar button")].find((b) => b.title.includes(text))?.disabled),
       treeDisabled: !!document.getElementById("mode-tree")?.disabled,
       bodyFlag: document.body.dataset.service,
     };
   });
   if (degraded.serviceUp) fail("the page thinks a service is up");
-  if (!degraded.paintDisabled || !degraded.directEnabled) fail("direct modelling is not static while face paint is gated");
+  if (!degraded.paintEnabled || !degraded.directEnabled) fail("direct modelling or face paint is not static");
   if (degraded.bodyFlag !== "down") fail(`body service flag is ${degraded.bodyFlag}`);
-  ok("direct modelling works statically; face paint disables itself");
+  ok("direct modelling and face paint work statically");
 
   // ---- the structure tree WORKS with no service (plan Part 9) -------------
   // `outline` is a wasm export now, so the pane is no longer service-gated.
@@ -186,6 +187,23 @@ try {
     fail(`the WASM edit route did not author a finish: ${JSON.stringify(editReply)}`);
   }
   ok("checker-gated structured edit works with no service");
+  await page.evaluate(() => window.__ideTest.importDesign("synth_smoke.aitna", [
+    "synth_smoke = shape {",
+    "  part body = cube(1)",
+    "}",
+    "",
+  ].join("\n")));
+  await page.evaluate(async () => {
+    await window.__ideTest.openFile("synth_smoke.aitna");
+    await window.__ideTest.recompile();
+  });
+  const candidates = await page.evaluate(() => window.__ideTest.synthesizeTest({
+    part: "body", point: [0.5, 0, 0], shape: "synth_smoke",
+  }));
+  if (!candidates.candidates?.some((c) => c.kind === "planar" && c.tris?.length)) {
+    fail(`the WASM synthesizer did not return a planar candidate: ${JSON.stringify(candidates)}`);
+  }
+  ok("face-paint synthesis works with no service");
 
   // ---- docs panel: bundled at build time (plan Part 8), no service needed --
   await delay(300);
