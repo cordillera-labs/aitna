@@ -19,6 +19,8 @@
 //   op "check"    { source, path, overlays, styles }
 //   op "ir"       { source, path, params, overlays }
 //   op "tracks"   { source, path, overlays, samples }
+//   op "probe"    { source, line, col }
+//   op "outline"  { source }
 //   op "version"  {}
 //
 //   `overlays` is `{ "<path>": "<source>", … }` — the workspace map (see
@@ -106,6 +108,9 @@ self.onmessage = async (ev) => {
       // Parse-only, so it takes the source alone: the reference handler
       // (`service.py::_outline`) ignores the `path` the IDE used to send.
       json = mod.outline(msg.source);
+    } else if (op === "probe") {
+      // A malformed edit returns `{probe:null}`, not a worker failure.
+      json = mod.probe(msg.source, msg.line, msg.col);
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
         realize_arity: mod.realize_glb_with_overlays.length } });

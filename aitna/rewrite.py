@@ -612,7 +612,15 @@ def probe_literal(source: str, line: int, col: int):
     role — enclosing call head, named-arg or positional slot, vector component,
     and the owning statement. Returns None when the position isn't on a number.
     Powers the IDE's hover dimension-lines (Learnable-Programming style)."""
-    nodes = _parse(source)
+    return _probe_literal_nodes(_parse(source), line, col)
+
+
+def _probe_literal_nodes(nodes, line: int, col: int):
+    """`probe_literal` over an already-parsed source tree.
+
+    The IDE handler uses `probe_literal`. The differential corpus gate parses
+    each source once, then calls this helper for every numeric literal.
+    """
 
     def stmt_iter():
         for n in nodes:

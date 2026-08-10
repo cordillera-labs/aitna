@@ -386,6 +386,20 @@ pub fn outline(src: &str) -> Result<String, JsError> {
     serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The `/api/probe` envelope — `{ probe: … }` for the numeric literal at the
+/// given 1-based source coordinate.
+///
+/// A malformed edit answers `{ "probe": null }`, like the service endpoint.
+#[wasm_bindgen]
+pub fn probe(src: &str, line: u32, col: u32) -> Result<String, JsError> {
+    let value = match aitna_core::parse(src) {
+        Ok(prog) => aitna_core::probe::probe_literal(src, &prog, line, col),
+        Err(_) => None,
+    };
+    serde_json::to_string(&serde_json::json!({ "probe": value }))
+        .map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// The `/api/tracks` envelope — `{ rig_key, samples, channels }`, per-channel
 /// DOF tables so the IDE poses COUPLED joints by interpolation instead of
 /// evaluating Aitna per frame.

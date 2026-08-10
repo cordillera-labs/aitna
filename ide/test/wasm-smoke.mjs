@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  channel_tracks, check_module, initSync, ir_wire, realize_glb,
+  channel_tracks, check_module, initSync, ir_wire, probe, realize_glb,
   realize_glb_with_overlays, version,
 } from "../src/wasm/aitna_wasm.js";
 
@@ -117,7 +117,17 @@ check("realize_glb_with_overlays takes 6 arguments (src, path, params, overlays,
   realize_glb_with_overlays.length === 6, `arity ${realize_glb_with_overlays.length}`);
 check("the compile-loop exports are present",
   typeof check_module === "function" && typeof ir_wire === "function"
-  && typeof channel_tracks === "function");
+  && typeof channel_tracks === "function" && typeof probe === "function");
+
+{
+  const src = "mk = shape {\n  part p = cube(-1.25)\n}\n";
+  const got = JSON.parse(probe(src, 2, 17)).probe;
+  check("probe: a negative literal carries its role and editable span",
+    got?.value === -1.25 && got?.head === "cube" && got?.pos_index === 0
+    && got?.stmt_kind === "part" && got?.span?.col === 17 && got?.span?.end_col === 22,
+    JSON.stringify(got));
+  check("probe: a parse-broken buffer returns null", JSON.parse(probe("mk = shape {", 1, 1)).probe === null);
+}
 
 // ---- the compile loop the IDE runs client-side ------------------------------
 {

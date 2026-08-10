@@ -58,6 +58,8 @@ pub mod parser;
 pub mod pathmath;
 /// A minimal PNG encoder — the container [`texbake`] writes a baked pattern into.
 pub mod png;
+/// Numeric-literal roles for the IDE hover annotation (`/api/probe`).
+pub mod probe;
 /// The TARGET CONSUMER PROFILE table — what each glTF consumer verifiably
 /// reads, which is what a GLB writer lowers against.
 pub mod profile;

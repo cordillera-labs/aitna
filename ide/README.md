@@ -13,10 +13,9 @@ design travels between browsers as a link. Serve `ide/dist` from any file
 server and the editor works with no server process at all.
 
 The Python service is OPTIONAL. When it answers, it adds back the affordances
-the Rust port has not reached: direct modelling (the gizmo drags), the hover
-probe, the structure tree, and `/api/edit` face paint. Every one of those is
-feature-detected; with no service each disables itself visibly and the compile
-loop carries on.
+the Rust port has not reached: direct modelling (the gizmo drags) and
+`/api/edit` face paint. Every one is feature-detected; with no service it
+disables itself visibly and the compile loop carries on.
 
 ## Build
 
@@ -190,8 +189,8 @@ would stall diagnostics for its whole run.
   up ALL their stamps. Press-and-drag horizontally on any number to scrub it
   (step = the literal's own decimal precision, Shift = 10x finer); the source
   updates live and the model follows through the normal compile loop.
-  The PROBE needs the service (plan Part 10); scrubbing does not, because it is
-  a plain text edit through the normal compile loop.
+  The Rust probe is parse-only, so it works with no service. Scrubbing is a
+  plain text edit through the normal compile loop.
 - **Structure tree**: the left pane's bottom bar toggles source and tree views
   independently (either or both, VS-Code style). The tree is the AUTHORED
   structure (the `outline` wasm export, parse-only, so it needs no service):
@@ -199,8 +198,6 @@ would stall diagnostics for its whole run.
   mirrored assembly is one `mirror ×2` node nesting its sub-shape once, never
   per-stamp copies. Clicking a node selects the first stamp in the scene and
   jumps/highlights the authored statement; scene selection highlights back.
-  **NEEDS THE SERVICE** (plan Part 9). With no service the tree toggle is
-  disabled and the pane stays hidden.
 - **Posing** runs in `src/pose.mjs` — the JS port of `aitna/rigmath.py`,
   conformance-tested against `aitna/golden/rigmath_golden.json`
   (`npm test`). Coupled drivers (a param feeding joint DOF expressions)
@@ -245,9 +242,9 @@ tracked privately, not in this repo. Deliberate v0 cuts still standing:
 - Incremental compile: every edit recompiles the whole shape today (fast
   enough for current assets); a future backend IR could support compiling
   just the changed sub-tree.
-- The span-driven affordances are not in the browser yet: the structure tree,
-  the hover probe, the eighteen `rewrite_*` routes, `/api/edit` and
-  `/api/synthesize`. They are Parts 9 to 13 of
+- The remaining span-driven affordances are not in the browser yet: the
+  eighteen `rewrite_*` routes, `/api/edit` and `/api/synthesize`. They are
+  Parts 11 to 13 of
   `agent-plans/2026-08-08-static-serverless-ide.md`, and they port into RUST
   (`DECISIONS.md`, "The IDE computes in Rust and paints in JavaScript").
 - `showSaveFilePicker` (Chromium's native save dialog, overwriting the file a

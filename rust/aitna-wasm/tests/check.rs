@@ -15,6 +15,36 @@ fn check_styled(src: &str, styles: &str) -> Value {
     serde_json::from_str(&aitna_wasm::check(src, styles).unwrap()).unwrap()
 }
 
+fn probe(src: &str, line: u32, col: u32) -> Value {
+    serde_json::from_str(&aitna_wasm::probe(src, line, col).unwrap()).unwrap()
+}
+
+#[test]
+fn probe_describes_a_negative_vector_component() {
+    let src = "mk = shape {\n  part p = move((1,-2.5,3)) of { cube(1) }\n}\n";
+    let env = probe(src, 2, 20);
+    let got = &env["probe"];
+    assert_eq!(got["value"], -2.5);
+    assert_eq!(got["head"], "move");
+    assert_eq!(got["pos_index"], 0);
+    assert_eq!(got["component"], 1);
+    assert_eq!(got["vec_len"], 3);
+    assert_eq!(got["stmt_kind"], "part");
+    assert_eq!(got["stmt_name"], "p");
+    assert_eq!(
+        got["span"],
+        serde_json::json!({
+            "line": 2, "col": 20, "end_line": 2, "end_col": 24,
+        })
+    );
+}
+
+#[test]
+fn probe_returns_null_for_a_parse_broken_buffer() {
+    let env = probe("mk = shape {\n  part p = cube(1\n}\n", 2, 17);
+    assert_eq!(env, serde_json::json!({"probe": null}));
+}
+
 fn codes(env: &Value) -> Vec<(String, String)> {
     env["diagnostics"]
         .as_array()

@@ -1,7 +1,8 @@
 //! The IDE compile loop, graded Python ↔ Rust.
 //!
 //! The browser editor used to ask `aitna/service.py` for four envelopes on
-//! every keystroke: `/api/check`, `/api/ir`, `/api/tracks` and `/api/outline`.
+//! every keystroke: `/api/check`, `/api/ir`, `/api/tracks`, `/api/outline` and
+//! `/api/probe`.
 //! It now computes all four itself, through this crate. The two
 //! implementations must AGREE —
 //! a diagnostic list that differs between the client and the server is a defect,
@@ -12,8 +13,8 @@
 //! reference publishes its answer through
 //! `grammar_freeze/ide_envelope_ref.py`, and this test reproduces it with
 //! [`aitna_core::sem::check_full`], [`aitna_core::ide::ir_envelope`],
-//! [`aitna_core::anim::channel_tracks`] and
-//! [`aitna_core::outline::build_outline`].
+//! [`aitna_core::anim::channel_tracks`], [`aitna_core::outline::build_outline`]
+//! and [`aitna_core::probe::probe_literal`].
 //!
 //! Scope. `check` + `ir` + `outline` run over a representative SUBSET by
 //! default and over the whole committed corpus with `IDE_ENVELOPE_FULL=1`.
@@ -90,7 +91,7 @@ const TRACKS_SUBSET: &[&str] = &[
     "assets__lib__hinge_walker.aitna",
 ];
 
-fn reference(names: &[&str], tracks: bool) -> Option<BTreeMap<String, Value>> {
+fn reference(names: &[&str], tracks: bool, probe: bool) -> Option<BTreeMap<String, Value>> {
     let root = repo_root();
     let mut cmd = Command::new("python3");
     cmd.current_dir(&root)
@@ -99,6 +100,9 @@ fn reference(names: &[&str], tracks: bool) -> Option<BTreeMap<String, Value>> {
         .arg(corpus());
     if tracks {
         cmd.arg("--tracks");
+    }
+    if probe {
+        cmd.arg("--probe");
     }
     if !names.is_empty() {
         cmd.arg(format!("--only={}", names.join(",")));
@@ -166,7 +170,7 @@ fn check_and_ir_envelopes_match_the_service() {
         SUBSET.iter().map(|s| s.to_string()).collect()
     };
     let names: Vec<&str> = owned.iter().map(String::as_str).collect();
-    let Some(refs) = reference(if full { &[] } else { &names }, false) else {
+    let Some(refs) = reference(if full { &[] } else { &names }, false, true) else {
         eprintln!("python3 unavailable — skipping the IDE envelope gate");
         return;
     };
@@ -202,6 +206,24 @@ fn check_and_ir_envelopes_match_the_service() {
                 .expect("outline serialize"),
             &mut fails,
         );
+
+        // ---- /api/probe ---------------------------------------------------
+        // One result for every authored numeric literal, including a leading
+        // minus as part of the literal's editable span. The Python emitter
+        // publishes its source coordinates, so a missing Rust AST walk returns
+        // null and fails the same exact comparison.
+        for want_probe in want["probe"].as_array().expect("probe array") {
+            let line = want_probe["line"].as_u64().expect("probe line") as u32;
+            let col = want_probe["col"].as_u64().expect("probe col") as u32;
+            let got_probe = aitna_core::probe::probe_literal(&src, &prog, line, col);
+            same(
+                name,
+                &format!("probe {line}:{col}"),
+                &want_probe["probe"],
+                &serde_json::to_value(got_probe).expect("probe serialize"),
+                &mut fails,
+            );
+        }
 
         if full && full_sweep_skips(name, &src) {
             continue;
@@ -314,7 +336,7 @@ fn check_and_ir_envelopes_match_the_service() {
 
 #[test]
 fn tracks_envelope_matches_the_service() {
-    let Some(refs) = reference(TRACKS_SUBSET, true) else {
+    let Some(refs) = reference(TRACKS_SUBSET, true, false) else {
         eprintln!("python3 unavailable — skipping the IDE tracks gate");
         return;
     };

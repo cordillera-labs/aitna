@@ -16,10 +16,9 @@
  * the `aitna-wasm` bundle (`core-worker.js`).
  *
  * The Python service is OPTIONAL and, when present, adds back the endpoints the
- * port has not reached: direct modelling (`/api/rewrite_*`), the hover probe,
- * the structure tree, and `/api/edit` face paint. Every one of those calls is
- * FEATURE-DETECTED (`serviceUp`) — when no service answers, the affordance
- * disables itself visibly and the compile loop carries on.
+ * port has not reached: direct modelling (`/api/rewrite_*`) and `/api/edit`
+ * face paint. Every call is FEATURE-DETECTED (`serviceUp`) — when no service
+ * answers, the affordance disables itself visibly and the compile loop carries on.
  */
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { lintGutter, setDiagnostics } from "@codemirror/lint";
@@ -1580,7 +1579,7 @@ selBoxHelper.renderOrder = 999;
 scene.add(selBoxHelper);
 
 // ---- hover annotations (Learnable Programming: what does this number DO?) -
-// hovering a numeric literal in the editor probes its role server-side and
+// hovering a numeric literal in the editor probes its role in the compile worker and
 // draws a dimension line / offset arrow on the affected part in the scene
 const hoverBox = new THREE.Box3();
 const hoverBoxHelper = new THREE.Box3Helper(hoverBox, 0x27c7ff);
@@ -2689,6 +2688,8 @@ const coreTracks = (source, path, overlays) =>
   callWorker(compileClient, { op: "tracks", source, path, overlays, samples: 24 });
 const coreOutline = (source) =>
   callWorker(compileClient, { op: "outline", source });
+const coreProbe = (source, line, col) =>
+  callWorker(compileClient, { op: "probe", source, line, col });
 // The TARGET CONSUMER PROFILE this session exports for (`#target-select`).
 // `generic` — core glTF 2.0 — is the default for the IDE as it is for the CLI
 // (plan Q2, RATIFIED): the IDE rendering with three.js says nothing about what
@@ -3794,23 +3795,20 @@ let probeTimer = null;
 let probeToken = null;      // last token we asked about (offsets + doc gen)
 let docGen = 0;             // bumped on every doc change (see updateListener)
 
-// The hover dimension line asks `/api/probe` what a numeric literal MEANS.
-// The probe is span-driven and not ported yet (plan Part 10), so with no
-// service there is no annotation. Scrubbing the number still works — it is a
-// plain text edit through the normal compile loop.
+// The hover dimension line asks the Rust `/api/probe` equivalent what a numeric
+// literal MEANS. Scrubbing the number stays a plain text edit through the
+// normal compile loop.
 function requestProbe(tok) {
-  if (!serviceUp) { clearHoverAnnotation(); return; }
   clearTimeout(probeTimer);
   probeTimer = setTimeout(async () => {
     const gen = docGen;
     try {
       const line = editor.state.doc.lineAt(tok.from);
-      const { probe } = await api("probe", {
-        source: currentSource(),
-        line: line.number,
-        col: tok.from - line.from + 2,   // 1-based, just inside the token
-      });
+      const r = await coreProbe(currentSource(), line.number,
+        tok.from - line.from + 2);       // 1-based, just inside the token
       if (gen !== docGen) return;        // stale: doc changed since
+      if (!r.ok) { clearHoverAnnotation(); return; }
+      const { probe } = r.value;
       if (probe) setHoverAnnotation(probe);
       else clearHoverAnnotation();
     } catch { clearHoverAnnotation(); }
@@ -4141,7 +4139,7 @@ document.addEventListener("mouseup", endScrub);
 requestAnimationFrame(tick);
 // Start-up, in the order that keeps the first paint fast:
 //   1. the workspace + the first design — pure `localStorage`, microseconds;
-//   2. the service probe — one fetch, and every server-only affordance
+//   2. the service probe — one fetch, and every remaining server-only affordance
 //      disables itself the moment it answers (or does not);
 //   3. the wasm bundle, from an idle callback, AFTER the editor is interactive.
 // The multi-MB binary is not on the first-paint path and must stay off it.
