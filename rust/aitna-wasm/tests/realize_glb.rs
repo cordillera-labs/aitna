@@ -465,6 +465,47 @@ fn glb_animations(g: &Glb) -> Vec<(String, Vec<AnimRow>)> {
         .collect()
 }
 
+/// The Rust/WASM half of the quaternion branch-cut regression. Blender's rig
+/// parity suite reads this SAME canonical solar source and asserts the same
+/// adjacent-key hemisphere invariant before its F-curves are evaluated.
+#[test]
+fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../aitna/eval/programs/solar_concentrator.aitna");
+    let src = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let out = aitna_wasm::realize_glb(
+        &src, "solar_concentrator.aitna", "", None, None,
+    );
+    let glb = parse_glb(&out.glb());
+    let animation = &glb.doc["animations"][0];
+    let mut rotation_tracks = 0;
+    let mut worst = 1.0f32;
+    for channel in animation["channels"].as_array().unwrap() {
+        if channel["target"]["path"] != "rotation" {
+            continue;
+        }
+        rotation_tracks += 1;
+        let node = channel["target"]["node"].as_u64().unwrap() as usize;
+        let rest = glb.doc["nodes"][node]["rotation"].as_array().unwrap();
+        let mut previous = [
+            rest[0].as_f64().unwrap() as f32,
+            rest[1].as_f64().unwrap() as f32,
+            rest[2].as_f64().unwrap() as f32,
+            rest[3].as_f64().unwrap() as f32,
+        ];
+        let sampler = &animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
+        let values = read_f32(&glb, sampler["output"].as_u64().unwrap() as usize);
+        for key in values.chunks_exact(4) {
+            let dot = (0..4).map(|i| previous[i] * key[i]).sum::<f32>();
+            worst = worst.min(dot);
+            previous.copy_from_slice(key);
+        }
+    }
+    assert_eq!(rotation_tracks, 72);
+    assert!(worst >= -1e-6, "opposite quaternion keys remain (min dot {worst})");
+}
+
 /// With no clip list the writer emits the ONE whole-asset loop it always has:
 /// named `loop`, every key set full, no rest-hold track.
 #[test]

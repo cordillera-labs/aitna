@@ -100,6 +100,12 @@ async function detectService() {
   // (plan Part 9), so the pane and its toggle work on a static page. The docs
   // panel still re-reads what it can show.
   try { applySideDom(); } catch { /* pre-init */ }
+  // A strict tier may have produced a local model while service detection was
+  // still pending. Once the analysis service answers, replace that provisional
+  // review with the requested swept-geometry pass.
+  if (serviceUp && lintTier !== "standard" && asset && (scenePath || curPath)) {
+    rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
+  }
   return serviceUp;
 }
 
@@ -127,7 +133,9 @@ let curPath = null;
 let asset = null;          // canonical IR (wire JSON)
 let owner = {};            // part id -> joint id
 let tracks = null;         // /api/tracks result
+let rotationalDofs = new Set(); // hinge/spin ids that interpolate modulo one turn
 let geoHash = null;
+let renderedGeoHash = null; // hash of the mesh currently mounted in the viewport
 let paramVals = {};        // geometry-param slider overrides
 let dofOverrides = {};     // joint-slider overrides (joint id -> dof)
 const channels = new Map(); // name -> {playing, phase, meta, period, row}
@@ -169,7 +177,7 @@ let suppress = false;
 const editor = new EditorView({
   parent: $("source-view"),
   state: EditorState.create({
-    doc: "-- loading…",
+    doc: "# loading…",
     extensions: [
       lineNumbers(), highlightActiveLine(), highlightActiveLineGutter(),
       history(), bracketMatching(), highlightSelectionMatches(), lintGutter(),
@@ -273,7 +281,7 @@ async function loadEditorBuffer(path, source, { markDirty = false, recompileScen
   replaceEditorSource(source);
   if (recompileScene) {
     paramVals = {}; dofOverrides = {}; channels.clear();
-    tracks = null; geoHash = null; dirty = markDirty;
+    tracks = null; geoHash = null; renderedGeoHash = null; dirty = markDirty;
     selectedTarget = null;
     await recompile();
   }
@@ -1024,7 +1032,7 @@ async function openSharedDesign(payload) {
   // (plan §6.4) applies on top before `recompile()` below reads
   // `paramVals` / `dofOverrides` / `channels` to seed the controls.
   paramVals = {}; dofOverrides = {}; channels.clear();
-  tracks = null; geoHash = null; selectedTarget = null;
+  tracks = null; geoHash = null; renderedGeoHash = null; selectedTarget = null;
   const view = (payload.view && typeof payload.view === "object") ? payload.view : {};
   if (typeof view.profile === "string") setExportTargetLive(view.profile);
   if (view.params && typeof view.params === "object") paramVals = { ...view.params };
@@ -1457,6 +1465,9 @@ async function recompile({ background = false } = {}) {
     await refreshTracks(sceneSource, overlays, rootPath);
     if (!stillCurrent()) return;
     asset = ir.asset;
+    rotationalDofs = new Set(asset.joints
+      .filter((joint) => !["slide", "travel"].includes(joint.kind))
+      .map((joint) => joint.id));
     // IR drops (a part the build dropped/errored — e.g. an attach onto an
     // un-chartable face → E-CAP) become editor error markers, so a silently
     // vanished part is visible instead of a mystery.
@@ -2719,6 +2730,17 @@ function applyTargetHighlight(ref) {
 
 async function setEditorSourceRef(target, extra = "",
                                   { moveCursor = true, focusEditor = false } = {}) {
+  // A source jump selects the Source activity. Viewport picks respect an
+  // intentionally collapsed editor, while an explicit jump button reopens it.
+  if ((focusEditor && (layout.editorHidden || layout.editorTab !== "source"))
+      || (!layout.editorHidden && layout.editorTab !== "source")) {
+    setPaneView("source", true);
+  }
+  else if (layout.editorTab !== "source") {
+    layout.editorTab = "source";
+    applyEditorTabDom();
+    persistLayout();
+  }
   selectedTarget = target || null;
   previewDelta = null;
   previewQuat = null;
@@ -3034,6 +3056,37 @@ function synthesizeViaCore(body) {
 // parameter, so a server-built GLB is always `generic`.
 const TARGET_KEY = "aitna-ide-target";
 let exportTarget = "generic";
+const LINT_TIER_KEY = "aitna-ide-lint-tier";
+const LINT_TIERS = ["standard", "animation", "mechanism"];
+const LINT_TIER_LABEL = {
+  standard: "standard",
+  animation: "animation",
+  mechanism: "mechanical",
+};
+let lintTier = LINT_TIERS.includes(localStorage.getItem(LINT_TIER_KEY))
+  ? localStorage.getItem(LINT_TIER_KEY) : "standard";
+
+function syncLintTierControls() {
+  for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
+    const select = $(id);
+    if (select) select.value = lintTier;
+  }
+}
+
+async function setLintTier(tier) {
+  if (!LINT_TIERS.includes(tier) || tier === lintTier) {
+    syncLintTierControls();
+    return;
+  }
+  lintTier = tier;
+  localStorage.setItem(LINT_TIER_KEY, lintTier);
+  syncLintTierControls();
+  // Reviews from a weaker tier must not remain on screen under a stronger
+  // selector. The next build replaces them with findings from the chosen rung.
+  applyReview(null);
+  if (!asset || !(scenePath || curPath)) return;
+  await rebuildMeshes(getSourceForPath(scenePath || curPath), getOverlays());
+}
 
 // Set the LIVE profile (the variable the build call reads) and reflect it in
 // the dropdown, WITHOUT touching the visitor's own persisted preference
@@ -3103,7 +3156,10 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   buildCount++;
   building = true;
   const want = expectedPath;
-  if (want !== (scenePath || curPath)) {
+  const requestedLintTier = lintTier;
+  const requestIsCurrent = () => want === (scenePath || curPath)
+    && requestedLintTier === lintTier;
+  if (!requestIsCurrent()) {
     buildCount--;
     building = buildCount > 0;
     return;
@@ -3112,8 +3168,14 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
   try {
     let buf;
     let review;
-    const local = await wasmRealize(source, corePath(want), overlays);
-    if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
+    const needsPhysicalService = requestedLintTier !== "standard";
+    // Animation/mechanical reviews use Blender's swept geometry analysis. If
+    // the service is absent, still realize the model locally and say that the
+    // selected physical claim could not be checked.
+    const local = (!needsPhysicalService || !serviceUp)
+      ? await wasmRealize(source, corePath(want), overlays) : null;
+    const physicalReviewUnavailable = needsPhysicalService && !serviceUp;
+    if (!requestIsCurrent()) return;                  // file or review tier changed — stale
     if (local && !local.failed) {
       ({ buf, review } = local);
     } else if (!serviceUp) {
@@ -3127,8 +3189,10 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
         source,
         params: paramVals,
         overlays,
+        lint_tier: requestedLintTier,
+        geo_hash: renderedGeoHash,
       }, true);
-      if (want !== (scenePath || curPath)) return;    // user switched root file mid-build — stale
+      if (!requestIsCurrent()) return;
       if ((r.headers.get("Content-Type") || "").includes("json")) {
         pill("pill-build", "up to date", "ok");   // unchanged short-circuit
         applyReview(r.headers.get("X-Aitna-Review"));
@@ -3137,7 +3201,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       buf = await r.arrayBuffer();
       review = r.headers.get("X-Aitna-Review");
     }
-    if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
+    if (!requestIsCurrent()) return;
     const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
     // re-root every mesh flat under modelRoot: geometry is dof-0 world-baked,
     // node transforms are the Blender rest rig — we own matrices instead.
@@ -3205,9 +3269,14 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     scene.remove(old);
     disposeGroup(old);
     scene.add(modelRoot);
+    renderedGeoHash = geoHash;
     // The implementation/cache backend is not useful author-facing state.
     // A stable, plain-language confirmation is.
-    if (!background) pill("pill-build", "model ready", "ok");
+    if (!background) {
+      pill("pill-build", physicalReviewUnavailable
+        ? `model ready · ${LINT_TIER_LABEL[requestedLintTier]} review needs the analysis service`
+        : "model ready", physicalReviewUnavailable ? "warn" : "ok");
+    }
     pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
     applyReview(review);
     if (!fitted) { fitCamera(); fitted = true; }
@@ -3652,7 +3721,7 @@ function tick(now) {
       const v = sweepValue(st.meta, st.phase);
       if (st.direct) dofs[st.direct] = v;
       const table = tracks?.channels?.[st.name];
-      if (table) Object.assign(dofs, trackDofs(table, v));
+      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
       queueGeometryChannel(st, v);
     }
     Object.assign(dofs, dofOverrides);
@@ -3819,6 +3888,16 @@ const SIDE_TAB_META = {
   docs:       { label: "Docs",        icon: SVG('<path d="M4 1.5h5l3 3V14a.5.5 0 0 1-.5.5h-7A.5.5 0 0 1 4 14z"/><path d="M9 1.5V5h3.5"/>') },
   chat:       { label: "Chat",        icon: SVG('<path d="M2.5 3.5h11v7h-6l-3 2.5v-2.5h-2z"/>') },
 };
+const EDITOR_TAB_META = {
+  source: {
+    label: "Source",
+    icon: SVG('<path d="M5.5 3 1.5 8l4 5M10.5 3l4 5-4 5M9 1.5 7 14.5"/>'),
+  },
+  tree: {
+    label: "Structure",
+    icon: SVG('<circle cx="4" cy="3" r="1.5"/><circle cx="11.5" cy="7.5" r="1.5"/><circle cx="4" cy="13" r="1.5"/><path d="M4 4.5v7M5.5 7.5H10"/>'),
+  },
+};
 const SIDE_KEY = "aitna-ide-side";
 const LAST_FILE_KEY = "aitna-ide-last-file";
 const sideState = { open: false, tab: "cheatsheet" };
@@ -3866,6 +3945,16 @@ function buildSideRail() {
   }
 }
 
+function buildEditorRail() {
+  for (const tab of Object.keys(EDITOR_TAB_META)) {
+    const button = $(`mode-${tab}`);
+    if (!button) continue;
+    button.innerHTML = EDITOR_TAB_META[tab].icon;
+    button.dataset.tip = EDITOR_TAB_META[tab].label;
+    button.setAttribute("aria-label", EDITOR_TAB_META[tab].label);
+  }
+}
+
 function applySideDom() {
   $("layout").classList.toggle("side-open", sideState.open);
   for (const t of SIDE_TABS) {
@@ -3894,29 +3983,39 @@ $("docs-toggle").onclick = () => setSideOpen(!sideState.open);
 $("side-collapse-btn").onclick = () => setSideOpen(false);
 for (const t of SIDE_TABS) $(`side-tab-${t}`).onclick = () => setSideTab(t);
 buildSideRail();
+buildEditorRail();
 applySideDom();
 
 // ---- resizable / hideable panes -------------------------------------------
 const LAYOUT_KEY = "aitna-ide-layout";
-const layout = { editorW: 480, sideW: 340, editorHidden: false, mobileView: "split" };
+const layout = {
+  editorW: 480, sideW: 340, editorHidden: false, editorTab: "source", mobileView: "split",
+};
 try {
   const s = JSON.parse(localStorage.getItem(LAYOUT_KEY) || "null");
   if (s && typeof s === "object") {
     if (s.editorW > 0) layout.editorW = s.editorW;
     if (s.sideW > 0) layout.sideW = s.sideW;
     layout.editorHidden = !!s.editorHidden;
+    if (["source", "tree"].includes(s.editorTab)) layout.editorTab = s.editorTab;
   }
 } catch { /* ignore malformed layout */ }
 
 function persistLayout() { localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout)); }
 function applyLayout() {
   const L = $("layout");
-  L.style.setProperty("--col-editor", (layout.editorHidden ? 0 : layout.editorW) + "px");
+  L.style.setProperty("--col-editor",
+    (layout.editorHidden ? 32 : Math.max(180, layout.editorW)) + "px");
   L.style.setProperty("--col-side-open", layout.sideW + "px");
   L.classList.toggle("editor-hidden", layout.editorHidden);
   L.classList.toggle("mobile-model", layout.mobileView === "model");
   L.classList.toggle("mobile-code", layout.mobileView === "code");
-  $("code-toggle").classList.toggle("on", !layout.editorHidden);
+  for (const tab of ["source", "tree"]) {
+    const button = $(`mode-${tab}`);
+    const active = !layout.editorHidden && layout.editorTab === tab;
+    button?.classList.toggle("on", active);
+    button?.setAttribute("aria-pressed", String(active));
+  }
   for (const mode of ["model", "split", "code"]) {
     const button = $(`mobile-view-${mode}`) || (mode === "code" ? $("mobile-code-toggle") : null);
     button?.classList.toggle("on", layout.mobileView === mode);
@@ -3962,12 +4061,13 @@ initGutterDrag($("gutter-side"), (ev) => {
   layout.sideW = Math.max(220, Math.min(w, r.width - 500));
   applyLayout();
 });
-// double-click the editor gutter to toggle the code panel entirely
+// Double-click the editor gutter to collapse the body; the activity rail stays
+// visible so Source or Structure can restore it without a separate app-bar button.
 $("gutter-editor")?.addEventListener("dblclick", () => {
   layout.editorHidden = !layout.editorHidden; applyLayout(); persistLayout();
 });
-$("code-toggle").onclick = () => {
-  layout.editorHidden = !layout.editorHidden; applyLayout(); persistLayout();
+$("editor-collapse-btn").onclick = () => {
+  layout.editorHidden = true; applyLayout(); persistLayout();
 };
 applyLayout();
 
@@ -4089,6 +4189,19 @@ window.__ideTest = {
   },
   // Drive one joint DOF, exactly as its slider does.
   setDof(id, value) { dofOverrides[id] = value; return true; },
+  // Scrub a channel deterministically for animation regressions. Production
+  // uses the same `st.phase` in the render loop; this only avoids synthesizing
+  // pointer events in a headless browser.
+  setChannelPhase(name, phase) {
+    const st = channels.get(name);
+    if (!st) return false;
+    st.phase = Math.max(0, Math.min(1, phase));
+    st.playing = false;
+    st.input.value = st.phase;
+    st.val.textContent = `${(st.phase * 100).toFixed(0)}%`;
+    return true;
+  },
+  setLintTier,
   // How many parts the pose engine currently places away from the identity —
   // the observable proof that driving a DOF moved geometry.
   movedPartCount() {
@@ -4129,6 +4242,9 @@ window.__ideTest = {
     isShared: isShared(curPath),
     sharedBannerVisible: !$("shared-banner")?.hidden,
     exportTarget,
+    lintTier,
+    editorTab: layout.editorTab,
+    editorHidden: layout.editorHidden,
   }),
   getMeshParts: () => modelRoot.children
     .filter((o) => o.isMesh)
@@ -4374,22 +4490,37 @@ function endScrub(e) {
 // Authored-structure tree: one node per SOURCE construct (a mirrored assembly
 // is ONE part node referencing its sub-shape once; the xN badge comes from
 // the IR's stamp count). Click = select in scene + jump/highlight in source.
-const paneViews = { source: true, tree: false };
 let outlineData = null;
 const treeExpanded = new Map();     // node key -> bool (persists re-renders)
 const treeRows = [];                // [{el, kind, name, root}] for sel sync
 
 function setPaneView(which, on) {
-  if (!on && !Object.entries(paneViews).some(([k, v]) => k !== which && v)) {
-    return;   // at least one view stays on
+  if (!["source", "tree"].includes(which)) return;
+  const activeAndOpen = layout.editorTab === which && !layout.editorHidden;
+  if (on === false || (on === undefined && activeAndOpen)) {
+    layout.editorHidden = true;
+  } else {
+    layout.editorTab = which;
+    layout.editorHidden = false;
   }
-  paneViews[which] = on;
-  $("source-view").hidden = !paneViews.source;
-  $("tree-view").hidden = !paneViews.tree;
-  $("tree-view").classList.toggle("solo", paneViews.tree && !paneViews.source);
-  $("mode-source").classList.toggle("on", paneViews.source);
-  $("mode-tree").classList.toggle("on", paneViews.tree);
-  if (paneViews.tree) renderOutline();
+  applyEditorTabDom();
+  applyLayout();
+  persistLayout();
+}
+
+function applyEditorTabDom() {
+  const source = layout.editorTab === "source";
+  $("source-view").hidden = !source;
+  $("tree-view").hidden = source;
+  $("tree-view").classList.toggle("solo", !source);
+  $("editor-tab-title").textContent = source ? "source" : "structure";
+  for (const tab of ["source", "tree"]) {
+    const button = $(`mode-${tab}`);
+    const active = !layout.editorHidden && layout.editorTab === tab;
+    button.classList.toggle("on", active);
+    button.setAttribute("aria-pressed", String(active));
+  }
+  if (!source) renderOutline();
 }
 
 // The structure tree is `/api/outline`, parse-only but span-driven, and not
@@ -4401,7 +4532,7 @@ async function refreshOutline(source) {
   // comes back as `ok: false`, which reads the same as the old catch arm.
   const r = await coreOutline(source);
   outlineData = r.ok ? r.value.outline : null;
-  if (paneViews.tree) renderOutline();
+  if (layout.editorTab === "tree") renderOutline();
 }
 
 const TREE_ICONS = {
@@ -4592,8 +4723,9 @@ function highlightOutlineSelection() {
   firstHit?.scrollIntoView({ block: "nearest" });
 }
 
-$("mode-source").onclick = () => setPaneView("source", !paneViews.source);
-$("mode-tree").onclick = () => setPaneView("tree", !paneViews.tree);
+$("mode-source").onclick = () => setPaneView("source");
+$("mode-tree").onclick = () => setPaneView("tree");
+applyEditorTabDom();
 
 buildToolbar();
 window.addEventListener("keydown", (e) => {
@@ -4700,6 +4832,12 @@ ws.onExternalChange((path) => {
   };
 })();
 
+syncLintTierControls();
+for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
+  const select = $(id);
+  if (select) select.onchange = () => { setLintTier(select.value); };
+}
+
 // The desktop app bar exposes every action side by side. A phone gives it a
 // compact, no-horizontal-scroll action sheet with the SAME controls behind it.
 const mobileMenu = $("mobile-menu");
@@ -4726,6 +4864,7 @@ function setMobileMenu(open) {
     const desktopTarget = $("target-select");
     mobileTarget.innerHTML = desktopTarget.innerHTML;
     mobileTarget.value = desktopTarget.value;
+    syncLintTierControls();
     syncMobileStatus();
   }
 }

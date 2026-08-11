@@ -21,7 +21,6 @@
       <!-- Designs live in THIS BROWSER's storage; there is no server copy. -->
       <span id="ws-note" class="note-inline">saved in this browser</span>
     </div>
-    <button id="code-toggle" class="on" title="hide / show the code panel">code</button>
     <details id="export-menu">
       <summary>export</summary>
       <div class="export-popover">
@@ -50,6 +49,15 @@
       <span id="pill-relate" class="pill warn" hidden>—</span>
       <span id="pill-source" class="pill">source: —</span>
     </div>
+    <label id="lint-tier-control" class="lint-tier-control"
+           title="choose how strongly Aitna checks the model's physical behaviour">
+      <span>lint</span>
+      <select id="lint-tier-select" aria-label="physical review level">
+        <option value="standard">standard</option>
+        <option value="animation">animation</option>
+        <option value="mechanism">mechanical</option>
+      </select>
+    </label>
     <button id="docs-toggle" class="spacer-left" title="toggle docs / chat panel">docs</button>
     <nav id="mobile-view-modes" aria-label="workspace view">
       <button id="mobile-view-model" type="button">model</button>
@@ -68,6 +76,13 @@
       <select id="mobile-target-select" title="target consumer profile"></select>
     </label>
     <button id="mobile-export-glb-btn" type="button">export .glb</button>
+    <label class="mobile-target-label">Lint level
+      <select id="mobile-lint-tier-select" title="physical review level">
+        <option value="standard">standard</option>
+        <option value="animation">animation</option>
+        <option value="mechanism">mechanical</option>
+      </select>
+    </label>
     <button id="mobile-share-btn" type="button">share design</button>
     <button id="mobile-docs-btn" type="button">docs and reference</button>
   </section>
@@ -80,14 +95,22 @@
   </div>
   <main id="layout">
     <section id="editor-pane">
-      <div id="pane-content">
-        <div id="tree-view" hidden></div>
-        <div id="source-view"></div>
-      </div>
-      <nav id="pane-modes">
-        <button id="mode-source" class="on" title="show source view">source</button>
-        <button id="mode-tree" title="show structure tree">tree</button>
+      <nav id="editor-rail" aria-label="code panel">
+        <button id="mode-source" class="editor-rail-ico on" type="button"
+                data-tip="Source" title="show source editor" aria-pressed="true"></button>
+        <button id="mode-tree" class="editor-rail-ico" type="button"
+                data-tip="Structure" title="show structure tree" aria-pressed="false"></button>
       </nav>
+      <div id="editor-body">
+        <nav id="editor-tabs">
+          <span id="editor-tab-title">source</span>
+          <button id="editor-collapse-btn" type="button" title="hide code panel">&laquo;</button>
+        </nav>
+        <div id="pane-content">
+          <div id="tree-view" hidden></div>
+          <div id="source-view"></div>
+        </div>
+      </div>
     </section>
     <div class="lay-gutter" id="gutter-editor" title="drag to resize · double-click to hide"></div>
     <section id="view-pane">

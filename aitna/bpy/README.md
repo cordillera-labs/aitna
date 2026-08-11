@@ -108,7 +108,7 @@ split by layer:
 - the **`B-*` build-tier geometry review** (needs real meshes, so it lives here,
   not in the type checker — hence `B-`, distinct from the checker's `E-/W-/I-/S-`),
   selected by **`--geo-check off|standard|intensive`** (default `standard`). All
-  `B-*` codes are suppressible with `-- aitna-ignore: B-…` on the relevant part's
+  `B-*` codes are suppressible with `# aitna-ignore: B-…` on the relevant part's
   line (or `-file`).
   - **`standard`** (DEFAULT): cheap quality checks —
     - **`B-CARRY`** — UNDECLARED carry miss: a part centred on a moving target,

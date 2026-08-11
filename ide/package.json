@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "npm run test:unit && npm run test:regression",
-    "test:unit": "node test/pose-conformance.mjs && node test/share-roundtrip.mjs",
+    "test:unit": "node --test test/unit/*.test.mjs && node test/pose-conformance.mjs && node test/share-roundtrip.mjs",
     "test:browser": "node --test --test-concurrency=1 test/browser/*.test.mjs",
     "test:regression": "npm run build && npm run test:browser",
     "smoke": "node test/interactive-smoke.mjs",

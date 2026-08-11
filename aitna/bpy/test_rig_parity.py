@@ -212,6 +212,49 @@ def test_sweep_parity():
     check("loop_timebase mirrors render._loop_timebase", ok)
 
 
+def test_solar_quaternion_continuity():
+    """The solar field's atan2-derived yaw crosses +pi/-pi on several mirrors.
+    Both values denote neighboring orientations, so every backend must choose
+    compatible quaternion representatives instead of feeding opposite signs
+    into an interpolator. This is the Blender half of the cross-backend fixture;
+    `aitna-wasm/tests/realize_glb.rs` reads the same canonical source."""
+    clear()
+    path = os.path.join(CORPUS, "solar_concentrator.aitna")
+    nodes = parse(open(path).read())
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef)
+              and n.name == "solar_concentrator")
+    bdir = os.path.dirname(path)
+    _, joints, part_owner = E.eval_assembly(sd, {}, nodes, bdir)
+    proxies = {}
+    for pname in part_owner:
+        obj = bpy.data.objects.new(pname + "_continuity_proxy", None)
+        bpy.context.scene.collection.objects.link(obj)
+        proxies[pname] = obj
+    rig = R.build_rig(proxies, joints, part_owner)
+    joint_keyed, coupled, material, geom = RD.resolve_channels(
+        sd, rig, "drive", nodes, bdir)
+    if joint_keyed or material or geom or len(coupled) != 1:
+        check("solar quaternion continuity fixture resolves", False,
+              f"joint={joint_keyed} coupled={coupled} material={material} geom={geom}")
+        return
+    targets = coupled[0][2]
+    rest = {name: rig[name]["empty"].rotation_quaternion.copy()
+            for name in targets}
+    RD.drive_rig(sd, rig, joint_keyed, coupled, 24, nodes, bdir)
+    dg = bpy.context.evaluated_depsgraph_get()
+    worst = 1.0
+    for name in targets:
+        previous = rest[name]
+        for frame in range(1, 25):
+            bpy.context.scene.frame_set(frame)
+            dg.update()
+            q = rig[name]["empty"].rotation_quaternion.copy()
+            worst = min(worst, previous.dot(q))
+            previous = q
+    check(f"solar quaternion keys stay in one hemisphere ({len(targets)} joints, "
+          f"min dot {worst:.6f})", len(targets) == 72 and worst >= -1e-7)
+
+
 # --------------------------------------------------------------------------- #
 #  3. resolve_channels — nested-instance channel discovery                    #
 # --------------------------------------------------------------------------- #
@@ -282,6 +325,7 @@ def main():
     print("-- rig parity (rigmath vs Blender)")
     test_track_quat_fuzz()
     test_sweep_parity()
+    test_solar_quaternion_continuity()
     for fname, shape in FIXTURES:
         test_pose_parity(fname, shape)
     test_channel_resolution()

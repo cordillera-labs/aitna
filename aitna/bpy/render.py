@@ -2366,7 +2366,7 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
     def keep(advs):
         for a in advs:
             lns = [plines[p] for p in a["parts"] if p in plines] or [0]
-            if any(sup.covers(a["code"], ln) for ln in lns):   # -- aitna-ignore
+            if any(sup.covers(a["code"], ln) for ln in lns):   # # aitna-ignore
                 continue
             out.append(a)
 
@@ -2778,6 +2778,12 @@ def keyframe_joint(info, vals):
     # law (spec §3.7.1) ONCE per joint, then rides that polyline per frame.
     _pcs = info.get("path_pieces")
     pts = _curve.sample_pieces(_pcs) if _pcs else None
+    # Seed compatibility from the realized rest rotation as well as chaining
+    # the animated keys. Named clips then choose the same sign at their first
+    # key, so a cross-fade cannot meet equivalent rest/clip quaternions in
+    # opposite hemispheres.
+    previous_quaternion = (empty.rotation_quaternion.copy()
+                           if info["kind"] != "slide" else None)
     for i, val in enumerate(vals):
         f = i + 1
         if info["kind"] == "travel":
@@ -2790,14 +2796,22 @@ def keyframe_joint(info, vals):
             if s is not None:
                 pt, tang = s
                 empty.location = Vector(pt)
-                empty.rotation_quaternion = Quaternion(_rigmath.track_z_y(tang))
+                q = Quaternion(_rigmath.track_z_y(tang))
+                if previous_quaternion is not None:
+                    q.make_compatible(previous_quaternion)
+                empty.rotation_quaternion = q
+                previous_quaternion = q.copy()
                 empty.keyframe_insert("location", frame=f)
                 empty.keyframe_insert("rotation_quaternion", frame=f)
         elif info["kind"] == "slide":
             empty.location = pivot + axis * val
             empty.keyframe_insert("location", frame=f)
         else:                                   # hinge
-            empty.rotation_quaternion = Quaternion(_rigmath.quat_axis_angle(tuple(axis), val))
+            q = Quaternion(_rigmath.quat_axis_angle(tuple(axis), val))
+            if previous_quaternion is not None:
+                q.make_compatible(previous_quaternion)
+            empty.rotation_quaternion = q
+            previous_quaternion = q.copy()
             empty.keyframe_insert("rotation_quaternion", frame=f)
 
 

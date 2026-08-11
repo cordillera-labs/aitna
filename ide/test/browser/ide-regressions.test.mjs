@@ -38,6 +38,120 @@ test("selecting a part in an example preserves source and focuses its declaratio
     assert.equal(result.selectedLine, result.expectedLine);
   });
 
+test("Ctrl+/ toggles the current # line-comment syntax", { timeout: 120_000 }, async (t) => {
+  const page = await harness.newPage(t);
+  await openExample(page, "hexapod.aitna", "hexapod");
+
+  const original = await page.evaluate(() => {
+    const doc = window.__ideEditor.state.doc;
+    let line = 1;
+    for (let i = 1; i <= doc.lines; i++) {
+      if (/=\s*shape\s*\{/.test(doc.line(i).text)) { line = i; break; }
+    }
+    window.__ideTest.selectSourceLine(line, 1);
+    return { line, text: doc.line(line).text };
+  });
+  await page.keyboard.press("Control+/");
+  const commented = await page.evaluate((line) => window.__ideEditor.state.doc.line(line).text,
+    original.line);
+  assert.match(commented, /^\s*#\s/);
+  assert.ok(!commented.includes("--"), "comment command inserted the retired -- marker");
+
+  await page.keyboard.press("Control+/");
+  const restored = await page.evaluate((line) => window.__ideEditor.state.doc.line(line).text,
+    original.line);
+  assert.equal(restored, original.text);
+});
+
+test("desktop editor activity rail selects and collapses Source or Structure",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "hexapod.aitna", "hexapod");
+
+    const result = await page.evaluate(async () => {
+      const state = () => ({
+        ...window.__ideTest.getState(),
+        sourceHidden: document.getElementById("source-view").hidden,
+        treeHidden: document.getElementById("tree-view").hidden,
+        editorWidth: document.getElementById("editor-pane").getBoundingClientRect().width,
+      });
+      window.__ideTest.setPaneView("tree", true);
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const tree = state();
+      document.getElementById("mode-tree").click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const collapsed = state();
+      document.getElementById("mode-source").click();
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const source = state();
+      return {
+        tree,
+        collapsed,
+        source,
+        hasSeparateCodeButton: !!document.getElementById("code-toggle"),
+      };
+    });
+
+    assert.equal(result.tree.editorTab, "tree");
+    assert.equal(result.tree.treeHidden, false);
+    assert.equal(result.tree.sourceHidden, true);
+    assert.equal(result.collapsed.editorHidden, true);
+    assert.ok(result.collapsed.editorWidth <= 34,
+      `collapsed activity rail is ${result.collapsed.editorWidth}px wide`);
+    assert.equal(result.source.editorHidden, false);
+    assert.equal(result.source.editorTab, "source");
+    assert.equal(result.source.sourceHidden, false);
+    assert.equal(result.source.treeHidden, true);
+    assert.equal(result.hasSeparateCodeButton, false);
+  });
+
+test("source and structure panes use the IDE dark scrollbar palette",
+  { timeout: 120_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "hexapod.aitna", "hexapod");
+    const styles = await page.evaluate(() => {
+      const read = (element) => {
+        const style = getComputedStyle(element);
+        return {
+          colorScheme: style.colorScheme,
+          scrollbarColor: style.scrollbarColor,
+          scrollbarWidth: style.scrollbarWidth,
+        };
+      };
+      return {
+        source: read(document.querySelector("#source-view .cm-scroller")),
+        tree: read(document.getElementById("tree-view")),
+      };
+    });
+    for (const [pane, style] of Object.entries(styles)) {
+      assert.equal(style.colorScheme, "dark", `${pane} pane did not request dark controls`);
+      assert.equal(style.scrollbarWidth, "thin", `${pane} pane scrollbar is not theme-sized`);
+      assert.match(style.scrollbarColor, /rgb\(38, 50, 66\).*rgb\(11, 14, 19\)/,
+        `${pane} pane uses ${style.scrollbarColor}`);
+    }
+  });
+
+test("physical review selector persists strict opt-in without pretending static analysis ran",
+  { timeout: 180_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "hexapod.aitna", "hexapod");
+    await page.selectOption("#lint-tier-select", "animation");
+    await page.waitForFunction(() => window.__ideTest.getState().lintTier === "animation");
+    await page.waitForFunction(() => window.__ideTest.getState().pillBuild.includes("analysis service"),
+      null, { timeout: 120_000 });
+    const state = await page.evaluate(() => ({
+      ...window.__ideTest.getState(),
+      saved: localStorage.getItem("aitna-ide-lint-tier"),
+      desktop: document.getElementById("lint-tier-select").value,
+      mobile: document.getElementById("mobile-lint-tier-select").value,
+    }));
+    assert.equal(state.serviceUp, false);
+    assert.equal(state.saved, "animation");
+    assert.equal(state.desktop, "animation");
+    assert.equal(state.mobile, "animation");
+    assert.match(state.pillBuild, /animation review needs the analysis service/);
+  });
+
 test("multi-material reflector primitives retain correct culling bounds while posed",
   { timeout: 240_000 }, async (t) => {
     const page = await harness.newPage(t);
@@ -152,4 +266,36 @@ test("multi-material reflector primitives retain correct culling bounds while po
     assert.ok(after.maxRadius <= 4.7, `reflector left field radius (${after.maxRadius})`);
     assert.ok(after.maxHeightError <= 0.02,
       `reflector left its pitch pivot (${after.maxHeightError})`);
+
+    // Sweep the same phase slider a visitor sees and compare the reflector's
+    // world-space +Z axis between adjacent frames. Before shortest-arc angle
+    // interpolation, atan2's +π/-π representation boundary produced roughly
+    // one-radian jumps here even though the two endpoint aims are equivalent.
+    const maxOrientationStep = await page.evaluate(async () => {
+      const previous = new Map();
+      let worst = 0;
+      const frame = () => new Promise((resolve) => requestAnimationFrame(
+        () => requestAnimationFrame(resolve)));
+      for (let sample = 0; sample <= 120; sample++) {
+        window.__ideTest.setChannelPhase("drive", sample / 120);
+        await frame();
+        for (const [name, meshes] of window.__ide.partMeshes) {
+          if (!name.endsWith("reflector") || !meshes.length) continue;
+          const e = meshes[0].matrix.elements;
+          const length = Math.hypot(e[8], e[9], e[10]) || 1;
+          const normal = [e[8] / length, e[9] / length, e[10] / length];
+          const prior = previous.get(name);
+          if (prior) {
+            const dot = Math.max(-1, Math.min(1,
+              prior[0] * normal[0] + prior[1] * normal[1] + prior[2] * normal[2]));
+            worst = Math.max(worst, Math.acos(dot));
+          }
+          previous.set(name, normal);
+        }
+      }
+      return worst;
+    });
+    assert.ok(maxOrientationStep < 0.35,
+      `heliostat animation jumped ${maxOrientationStep} radians between adjacent frames`);
+    t.diagnostic(`maximum adjacent heliostat orientation step: ${maxOrientationStep.toFixed(4)} rad`);
   });

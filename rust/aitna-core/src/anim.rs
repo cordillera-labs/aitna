@@ -1171,6 +1171,25 @@ fn node_local_trs(j: &Joint, dof: f64, parent: Option<&Joint>) -> ([f64; 3], rig
     (t, q)
 }
 
+/// Choose the sign of each quaternion key to stay in the same hemisphere as
+/// its predecessor. `q` and `-q` encode the same rotation, but raw component
+/// interpolation (notably Blender F-curves) travels the long way between
+/// opposite representatives. glTF's LINEAR rotation rule already selects the
+/// short path; canonicalizing here also protects less careful consumers and
+/// keeps the Rust and Blender bakes byte-semantically aligned.
+fn make_quaternions_compatible(qs: &mut [rigmath::Quat], reference: rigmath::Quat) {
+    let mut previous = reference;
+    for q in qs {
+        let dot = (0..4).map(|k| previous[k] * q[k]).sum::<f64>();
+        if dot < 0.0 {
+            for k in 0..4 {
+                q[k] = -q[k];
+            }
+        }
+        previous = *q;
+    }
+}
+
 /// The node-LOCAL TRS of `j` in the REST pose the realizer BAKES.
 ///
 /// A travel joint's rest frame is NOT `joint_local` at the rest DOF: the
@@ -1514,6 +1533,7 @@ fn bake_from_ctx(
             ts.push(tr);
             qs.push(q);
         }
+        make_quaternions_compatible(&mut qs, rest_node_trs(j, parent).1);
         let moves_t = ts.iter().any(|v| v != &ts[0]);
         let moves_r = qs.iter().any(|v| v != &qs[0]);
         // A joint whose sampled DOF never moves still gets its ONE natural

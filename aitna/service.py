@@ -24,7 +24,7 @@ API (JSON unless noted; CORS open — the vite dev server runs on another port):
   POST /api/ir        {source, path, shape?}
                                       → {"asset": <aitna_ir wire JSON>,
                                          "geo_hash": h, "skips": […]}
-  POST /api/glb       {source, path, shape?, geo_hash?}
+  POST /api/glb       {source, path, shape?, geo_hash?, lint_tier?}
                                       → GLB bytes (model/gltf-binary),
                                         X-Geo-Hash header; 304 if geo_hash
                                         matches the current build
@@ -96,7 +96,7 @@ DOCS = {                          # /api/docs?name=... -> spec/*.md (whitelist, 
     "opsem": "aitna_operational_semantics.md",
 }
 CACHE_DIR = tempfile.mkdtemp(prefix="aitna-ide-")
-GLB_CACHE: dict = {}              # (path, shape) -> {"hash": h, "glb": bytes}
+GLB_CACHE: dict = {}              # (path, shape, lint tier) -> cached GLB + review
 _JOB_IDS = __import__("itertools").count(1)
 
 _worker = {"proc": None}
@@ -389,13 +389,19 @@ def run_synth(source: str, rel_path: str, part, point, normal=None,
     return res.get("candidates") or [], res.get("shape")
 
 
-def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None):
+def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None,
+              lint_tier="standard"):
     """Compile → geometry hash → cached GLB or a warm-worker build. `params`
     is a build-time binding (geometry sliders); it flows into the hash via the
     compiled part geometry, so the cache stays sound."""
+    if lint_tier not in ("standard", "animation", "mechanism"):
+        raise ValueError(f"unknown physical review tier {lint_tier!r}")
     asset_json, ghash, shape_name = compile_asset(
         source, rel_path, shape, params, overlays=overlays)
-    key = (rel_path, shape_name)
+    # Geometry bytes are tier-independent, but review findings are not. Keep
+    # each selected rung in its own cache entry so a standard cache hit can
+    # never masquerade as a completed mechanism sweep.
+    key = (rel_path, shape_name, lint_tier)
     hit = GLB_CACHE.get(key)
     if hit and hit["hash"] == ghash:
         return hit["glb"], ghash, shape_name, True, hit.get("review") or {}
@@ -412,6 +418,7 @@ def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None
     try:
         job = {"src": scratch, "shape": shape_name, "out": out,
                "params": dict(params or {}),
+               "geo_tier": lint_tier,
                "overlays": dict(overlays or {}),
                "overlay_root": CFG["root"]}
         res = worker_job(job)
@@ -432,6 +439,7 @@ def build_glb(source: str, rel_path: str, shape=None, params=None, overlays=None
     # reports them, not just a fresh build.
     review = {"parts": res.get("parts"), "pieces": res.get("pieces"),
               "islands": res.get("islands"), "advisories": res.get("advisories") or []}
+    review["lint_tier"] = res.get("lint_tier") or lint_tier
     GLB_CACHE[key] = {"hash": ghash, "glb": glb, "review": review}
     return glb, ghash, shape_name, False, review
 
@@ -680,7 +688,8 @@ class Handler(BaseHTTPRequestHandler):
         rel = _safe_rel(body.get("path", "buffer.aitna"))
         glb, ghash, shape, cached, review = build_glb(
             body["source"], rel, body.get("shape"), body.get("params"),
-            overlays=_request_overlays(body))
+            overlays=_request_overlays(body),
+            lint_tier=body.get("lint_tier") or "standard")
         # The build review (piece count + ALL build-time diagnostics) rides a header (the
         # body is the binary GLB) so it isn't silent — even on an `unchanged` response the
         # client can still show it. Omitted when empty.

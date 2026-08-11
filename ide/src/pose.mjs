@@ -300,8 +300,10 @@ export function loopTimebase(periods) {
 }
 
 /** Interpolate a server-side channel track ({values:[…], joints:{j:[…]}}) at
- *  driver value v → {joint: dof}. Linear between samples, clamped. */
-export function trackDofs(track, v) {
+ *  driver value v → {joint: dof}. Slide/travel values are linear between
+ *  samples. Rotational values use their equivalent shortest angular delta, so
+ *  an `atan2` track crossing +π → -π does not visibly spin through zero. */
+export function trackDofs(track, v, rotationalJoints = null) {
   const vals = track.values;
   const out = {};
   if (!vals || vals.length === 0) return out;
@@ -311,7 +313,11 @@ export function trackDofs(track, v) {
   const f = b > a ? Math.max(0, Math.min(1, (v - a) / (b - a))) : 0;
   for (const [j, arr] of Object.entries(track.joints)) {
     const x = arr[i], y = arr[Math.min(i + 1, arr.length - 1)];
-    out[j] = x + (y - x) * f;
+    let delta = y - x;
+    if (rotationalJoints?.has(j)) {
+      delta = ((delta + Math.PI) % TAU + TAU) % TAU - Math.PI;
+    }
+    out[j] = x + delta * f;
   }
   return out;
 }

@@ -2804,7 +2804,7 @@ def seam_advisories(objs, related, band_frac=0.065, min_overlap_frac=0.35,
                 f"{detail} to:(planar on {host} normal:… @ (u,v))` closes the gap exactly "
                 f"and tracks '{host}' if it moves or resizes; a raw `move` leaves this gap "
                 f"and drifts when a build param moves it. (geo-review intensive heuristic; suppress "
-                f"with `-- aitna-ignore B-SEAM`.)")})
+                f"with `# aitna-ignore: B-SEAM`.)")})
     return out
 
 

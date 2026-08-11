@@ -107,22 +107,24 @@ def run_job(job):
         obj["aitna_part_id"] = part_id
         obj["aitna_part_flat"] = flat
     EX.export(out, sd.name, anim=False)
-    # Full build-time diagnostics for the editor (IDE backlog §20, private — not
-    # tracked in this repo): the standard-tier
-    # geo_review B-* set — B-EMPTY / B-FINISH-EMPTY / B-CARRY / B-ZFIGHT / B-FLOAT /
-    # B-SEAT-APPROX — PLUS
+    # Full build-time diagnostics for the editor at the explicitly selected
+    # physical-review rung. Standard covers the rest pose; animation sweeps the
+    # declared motion; mechanism checks the reachable DOF domain. PLUS
     # this build's EVAL_SKIPS (parts silently dropped at eval, e.g. `attach` onto an
     # un-chartable face → a whole part vanishes while the static check stays green). One
     # contact pass feeds geo_review's relation advisory AND the piece-count stat.
     # (B-LOOSE stays intensive-only — too noisy for live editing.)
     an = RD._contact_analysis(objs)
-    advisories = RD.geo_review(sd, src_text, objs, "standard", analysis=an)
+    geo_tier = job.get("geo_tier") or "standard"
+    if geo_tier not in ("standard", "animation", "mechanism"):
+        raise ValueError(f"unknown physical review tier {geo_tier!r}")
+    advisories = RD.geo_review(sd, src_text, objs, geo_tier, analysis=an)
     for (shp, part), err in {(s, p): e for s, p, e in build_skips}.items():
         advisories.append({"code": "B-DROP", "parts": [part],
                            "msg": f"part '{part}' dropped at eval — {err}"})
     return {"ok": True, "shape": sd.name, "parts": len(objs),
             "pieces": an["pieces"], "islands": an["islands"],
-            "advisories": advisories,
+            "advisories": advisories, "lint_tier": geo_tier,
             "ms": int((time.time() - t0) * 1000)}
 
 

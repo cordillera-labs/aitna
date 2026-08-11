@@ -1,6 +1,6 @@
 /**
  * Aitna syntax highlighting — a CodeMirror StreamLanguage over the same
- * lexicon aitna/vocab.py + the parser define (comments `--`, strings, the
+ * lexicon aitna/vocab.py + the parser define (comments `#`, strings, the
  * unicode-with-ascii-twin operator set, statement keywords, builder heads,
  * sorts, constants). Keep the word sets in sync with the cheatsheet.
  */
@@ -44,7 +44,7 @@ export const aitnaLanguage = StreamLanguage.define({
   name: "aitna",
   startState: () => ({}),
   token(stream) {
-    if (stream.match("--")) { stream.skipToEnd(); return "comment"; }
+    if (stream.match("#")) { stream.skipToEnd(); return "comment"; }
     if (stream.eatSpace()) return null;
     if (stream.match(/^"[^"\n]*"?/) || stream.match(/^'[^'\n]*'?/)) return "string";
     if (stream.match(/^\d+(\.\d+)?([eE][+-]?\d+)?/)) return "number";
@@ -71,6 +71,6 @@ export const aitnaLanguage = StreamLanguage.define({
     return null;
   },
   languageData: {
-    commentTokens: { line: "--" },
+    commentTokens: { line: "#" },
   },
 });
