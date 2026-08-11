@@ -1,0 +1,83 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import process from "node:process";
+import { setTimeout as delay } from "node:timers/promises";
+import { chromium } from "playwright-core";
+
+const ROOT = new URL("../../../", import.meta.url).pathname;
+const CHROMIUM = process.env.CHROMIUM_PATH || "/snap/bin/chromium";
+const PORT = Number(process.env.AITNA_REGRESSION_PORT || 55180);
+const HOST = `http://127.0.0.1:${PORT}`;
+
+async function waitForServer(timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      if ((await fetch(`${HOST}/index.html`)).ok) return;
+    } catch { /* static server is still starting */ }
+    await delay(200);
+  }
+  throw new Error(`browser regression server did not start on ${HOST}`);
+}
+
+export async function startBrowserHarness() {
+  // Deliberately serve only the production bundle. A regression that starts
+  // depending on the Python API must fail here rather than passing locally by
+  // accident.
+  const server = spawn("python3", [
+    "-m", "http.server", String(PORT), "--directory", "ide/dist", "--bind", "127.0.0.1",
+  ], { cwd: ROOT, stdio: ["ignore", "ignore", "pipe"] });
+
+  let browser;
+  try {
+    await waitForServer();
+    const api = await fetch(`${HOST}/api/files`).catch(() => null);
+    assert.ok(!api?.ok, "regression fixture unexpectedly has an Aitna service");
+    browser = await chromium.launch({
+      executablePath: CHROMIUM,
+      headless: true,
+      args: ["--no-sandbox", "--use-angle=swiftshader"],
+    });
+  } catch (error) {
+    server.kill("SIGTERM");
+    throw error;
+  }
+
+  return {
+    host: HOST,
+    async newPage(t, options = {}) {
+      const context = await browser.newContext({
+        viewport: options.viewport || { width: 1280, height: 800 },
+      });
+      const page = await context.newPage();
+      const errors = [];
+      page.on("console", (message) => {
+        if (message.type() !== "error") return;
+        const url = message.location?.()?.url || "";
+        // The service probe is expected to 404 on this fixture.
+        if (!url.includes("/api/")) errors.push(`${message.text()} ${url}`.trim());
+      });
+      page.on("pageerror", (error) => errors.push(String(error)));
+      t.after(async () => {
+        await context.close();
+        assert.deepEqual(errors, [], `browser console errors:\n${errors.join("\n")}`);
+      });
+      await page.goto(`${HOST}/`, { waitUntil: "load" });
+      await page.waitForFunction(() => !!window.__ideTest?.openFile, null, { timeout: 20_000 });
+      return page;
+    },
+    async close() {
+      try { await browser?.close(); } finally { server.kill("SIGTERM"); }
+    },
+  };
+}
+
+export async function openExample(page, name, shape, minMeshes = 1) {
+  await page.evaluate((example) => window.__ideTest.openFile(`example:${example}`), name);
+  await page.waitForFunction((expected) => {
+    const state = window.__ideTest.getState();
+    return state.asset?.shape === expected && state.asset.parts.length > 0;
+  }, shape, { timeout: 60_000 });
+  await page.waitForFunction((minimum) => window.__ideTest.getMeshParts().length >= minimum,
+    minMeshes, { timeout: 120_000 });
+}

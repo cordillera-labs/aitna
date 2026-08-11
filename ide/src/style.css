@@ -497,14 +497,14 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   #topbar .brand { flex: 0 0 48px; font-size: 11px; letter-spacing: 0.12em; }
   .file-actions { flex: 1 1 auto !important; min-width: 0; padding: 0; border: 0; }
   #file-select { flex: 1 1 auto; min-width: 72px; width: 1px; max-width: none; }
-  #ws-note, #new-btn, #import-btn, #code-toggle, #export-menu,
+  #ws-note, #new-btn, #import-btn, #delete-btn, #code-toggle, #export-menu,
   #share-btn, #build-health, #docs-toggle { display: none !important; }
   #mobile-view-modes { display: flex; flex: 0 0 auto; }
   #mobile-view-modes button {
     min-height: 32px; padding: 4px 7px; border-radius: 0; color: var(--dim);
     font-size: 11px;
   }
-  #mobile-view-modes button + button { border-left: 0; }
+  #mobile-view-modes button + button { border-left: 1px solid var(--edge); }
   #mobile-view-modes button.on { color: var(--accent); border-color: var(--accent); }
   #mobile-menu-btn { display: block; }
 

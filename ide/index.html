@@ -16,6 +16,7 @@
       <select id="file-select" aria-label="open design"></select>
       <button id="new-btn" title="start a new design">new</button>
       <button id="import-btn" title="load one or more .aitna files into this browser">open</button>
+      <button id="delete-btn" title="delete this local design from this browser">delete</button>
       <input id="import-input" type="file" accept=".aitna,text/plain" multiple hidden>
       <!-- Designs live in THIS BROWSER's storage; there is no server copy. -->
       <span id="ws-note" class="note-inline">saved in this browser</span>
@@ -61,6 +62,7 @@
     <div id="mobile-status" aria-live="polite"></div>
     <button id="mobile-new-btn" type="button">new design</button>
     <button id="mobile-import-btn" type="button">open .aitna</button>
+    <button id="mobile-delete-btn" type="button">delete design</button>
     <button id="mobile-export-source-btn" type="button">export .aitna</button>
     <label class="mobile-target-label">GLB target
       <select id="mobile-target-select" title="target consumer profile"></select>

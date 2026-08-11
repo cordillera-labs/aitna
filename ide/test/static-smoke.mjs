@@ -97,6 +97,36 @@ try {
   const meshes = await page.evaluate(() => window.__ideTest.getMeshParts().length);
   ok(`geometry rebuilt in the browser (${meshes} meshes, no Blender, no server)`);
 
+  // Compiler SourceRefs use the bare workspace path, while the same read-only
+  // buffer is open under the UI's `example:` marker. A viewport selection must
+  // recognize those as the same file, retain the source, and move the cursor
+  // to the part declaration instead of trying to load a nonexistent custom
+  // design under the bare name.
+  const examplePick = await page.evaluate(async () => {
+    const before = window.__ideTest.getState();
+    const part = before.asset.parts.find((p) => p.source_ref?.line);
+    if (!part) return { error: "example has no source-addressable part" };
+    await window.__ideTest.selectPart(part.id);
+    const after = window.__ideTest.getState();
+    const head = window.__ideEditor.state.selection.main.head;
+    const line = window.__ideEditor.state.doc.lineAt(head).number;
+    return {
+      sourceUnchanged: after.source === before.source,
+      editorPath: after.editorPath,
+      selectedId: after.selectedTarget?.id,
+      expectedId: part.id,
+      line,
+      expectedLine: part.source_ref.line,
+    };
+  });
+  if (examplePick.error || !examplePick.sourceUnchanged
+      || examplePick.editorPath !== "example:hexapod.aitna"
+      || examplePick.selectedId !== examplePick.expectedId
+      || examplePick.line !== examplePick.expectedLine) {
+    fail(`example part source navigation failed: ${JSON.stringify(examplePick)}`);
+  }
+  ok("selecting an example part preserves its source and focuses its declaration");
+
   // ---- every joint DOF poses ------------------------------------------------
   const posed = await page.evaluate(() => {
     const st = window.__ideTest.getState();
@@ -422,6 +452,7 @@ try {
       railHidden: getComputedStyle(sideRail).display === "none",
       splitActive: !document.getElementById("layout").classList.contains("mobile-model")
         && !document.getElementById("layout").classList.contains("mobile-code"),
+      splitLeftBorder: getComputedStyle(document.getElementById("mobile-view-split")).borderLeftWidth === "1px",
       labelledTools: [...document.querySelectorAll("#vtoolbar button[data-mode]")]
         .every((button) => {
           const label = button.querySelector(".tool-label");
@@ -433,7 +464,7 @@ try {
     };
   });
   if (!mobile.columns || !mobile.stacked || !mobile.appBarFits || !mobile.railHidden
-      || !mobile.splitActive || !mobile.labelledTools || !mobile.controlsClosed || !mobile.controlsOpen) {
+      || !mobile.splitActive || !mobile.splitLeftBorder || !mobile.labelledTools || !mobile.controlsClosed || !mobile.controlsOpen) {
     fail(`mobile layout is not usable: ${JSON.stringify(mobile)}`);
   }
   await page.locator("#mobile-menu-btn").click();
@@ -481,6 +512,86 @@ try {
   await page.waitForFunction(() => document.getElementById("pp-modal-bg")?.hidden);
   ok("mobile Model/Split/Code, action sheet, docs drawer, modal, and bottom-sheet controls operate");
 
+  // ---- nested indexed rig composition stays seated and animated -----------
+  // Solar Concentrator expands one two-axis heliostat through map(row) ×
+  // ring(sector). Its textured reflector has two glTF material primitives that
+  // share one position buffer: the viewport must basis-convert that buffer only
+  // once, or every reflector tears away from its pedestal when posed.
+  await page.evaluate(() => window.__ideTest.openFile("example:solar_concentrator.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "solar_concentrator",
+    null, { timeout: 60000 });
+  await page.waitForFunction(() => window.__ideTest.getMeshParts().length >= 152,
+    null, { timeout: 120000 });
+  await delay(500);
+  const solarBefore = await page.evaluate(() => {
+    const asset = window.__ideTest.getState().asset;
+    const first = asset.drivers.drive?.[0];
+    let maxBoundsError = 0;
+    for (const [name, meshes] of window.__ide.partMeshes) {
+      if (!name.endsWith("reflector")) continue;
+      for (const mesh of meshes) {
+        const p = mesh.geometry.attributes.position;
+        const box = mesh.geometry.boundingBox;
+        if (!p || !box) {
+          maxBoundsError = Infinity;
+          continue;
+        }
+        const lo = [Infinity, Infinity, Infinity];
+        const hi = [-Infinity, -Infinity, -Infinity];
+        for (let i = 0; i < p.count; i++) {
+          const xyz = [p.getX(i), p.getY(i), p.getZ(i)];
+          for (let axis = 0; axis < 3; axis++) {
+            lo[axis] = Math.min(lo[axis], xyz[axis]);
+            hi[axis] = Math.max(hi[axis], xyz[axis]);
+          }
+        }
+        const cached = [box.min.x, box.min.y, box.min.z, box.max.x, box.max.y, box.max.z];
+        const actual = [...lo, ...hi];
+        for (let i = 0; i < actual.length; i++) {
+          maxBoundsError = Math.max(maxBoundsError, Math.abs(cached[i] - actual[i]));
+        }
+      }
+    }
+    return {
+      joints: asset.joints.length,
+      fanout: asset.drivers.drive?.length || 0,
+      dof: first ? window.__ide.dofs[first] : null,
+      maxBoundsError,
+    };
+  });
+  await delay(500);
+  const solarAfter = await page.evaluate(() => {
+    const asset = window.__ideTest.getState().asset;
+    const first = asset.drivers.drive?.[0];
+    let maxRadius = 0;
+    let maxHeightError = 0;
+    for (const [name, meshes] of window.__ide.partMeshes) {
+      if (!name.endsWith("reflector")) continue;
+      for (const mesh of meshes) {
+        mesh.geometry.computeBoundingBox();
+        const center = mesh.geometry.boundingBox.getCenter(mesh.position.clone())
+          .applyMatrix4(mesh.matrix);
+        maxRadius = Math.max(maxRadius, Math.hypot(center.x, center.y));
+        maxHeightError = Math.max(maxHeightError, Math.abs(center.z - 0.62));
+      }
+    }
+    return { dof: first ? window.__ide.dofs[first] : null, maxRadius, maxHeightError };
+  });
+  if (solarBefore.joints !== 72 || solarBefore.fanout !== 72) {
+    fail(`Solar Concentrator rig fan-out is ${solarBefore.joints}/${solarBefore.fanout}, expected 72/72`);
+  }
+  if (solarBefore.dof == null || solarAfter.dof == null
+      || Math.abs(solarAfter.dof - solarBefore.dof) < 1e-4) {
+    fail("Solar Concentrator's one drive did not animate its indexed joint fan-out");
+  }
+  if (solarBefore.maxBoundsError > 1e-5) {
+    fail(`reflector material primitive kept stale bounds (${solarBefore.maxBoundsError})`);
+  }
+  if (solarAfter.maxRadius > 4.7 || solarAfter.maxHeightError > 0.02) {
+    fail(`posed heliostats left their pivots (${solarAfter.maxRadius}, ${solarAfter.maxHeightError})`);
+  }
+  ok("a single drive animates 72 seated joints across a nested indexed heliostat field");
+
   // ---- geometry-channel animation realizes over time ----------------------
   // Spectrum Ring's `drive` has no joint track: it changes the bars' actual
   // geometry. The preview must refresh those meshes rather than merely moving
@@ -497,6 +608,27 @@ try {
     fail("Spectrum Ring's geometry channel did not change the realized meshes");
   }
   ok("a geometry channel animates Spectrum Ring's realized meshes");
+
+  // Gear Spinner combines two smooth joint channels with a material channel.
+  // The material needs background realization, but it must not flash the
+  // normal wasm/build/check status on every sampled frame.
+  await page.evaluate(() => window.__ideTest.openFile("example:gear_spinner_beacon.aitna"));
+  await page.waitForFunction(() => window.__ideTest.getState().asset?.shape === "gear_spinner_beacon",
+    null, { timeout: 60000 });
+  await delay(300);
+  const gearStatusBefore = await page.evaluate(() => {
+    const s = window.__ideTest.getState();
+    return [s.pillBuild, s.pillCheck];
+  });
+  await delay(900);
+  const gearStatusAfter = await page.evaluate(() => {
+    const s = window.__ideTest.getState();
+    return [s.pillBuild, s.pillCheck];
+  });
+  if (JSON.stringify(gearStatusBefore) !== JSON.stringify(gearStatusAfter)) {
+    fail(`background animation repainted status: ${gearStatusBefore} → ${gearStatusAfter}`);
+  }
+  ok("jointed models with material animation rebuild quietly");
 
   // ---- local custom designs: load a main file and a sibling import --------
   await page.locator("#import-input").setInputFiles([
@@ -524,6 +656,15 @@ try {
   await page.waitForFunction(() => (window.__ideTest.getMeshParts() || [])
     .some((part) => part.partId === "remote::tip"), null, { timeout: 120000 });
   ok("local custom designs and their sibling imports load into the browser workspace");
+
+  await page.evaluate(async () => {
+    await window.__ideTest.importDesign("delete_smoke.aitna", "delete_smoke = shape { part body = cube(1) }\n");
+    await window.__ideTest.openFile("delete_smoke.aitna");
+    window.confirm = () => true;
+    return window.__ideTest.deleteCurrentDesign();
+  });
+  await page.waitForFunction(async () => !(await window.__ideTest.listDesigns()).includes("delete_smoke.aitna"));
+  ok("a local design can be deleted from browser storage");
 
   // The native chooser can be changed while a previous selection is compiling.
   // The final dropdown choice must win; a stale worker reply must not repaint it.

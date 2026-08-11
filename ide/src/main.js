@@ -1243,6 +1243,34 @@ async function newDesign() {
   await openFile(name);
 }
 
+async function deleteCurrentDesign() {
+  if (!curPath || isExample(curPath) || isShared(curPath)) {
+    pill("pill-check", "only local designs can be deleted", "warn");
+    return false;
+  }
+  const name = curPath;
+  if (!window.confirm(`Delete ${name} from this browser?\n\nExport it first if you may need it again.`)) {
+    return false;
+  }
+  try {
+    await ws.remove(name);
+    bufferSources.delete(name);
+    dirtyPaths.delete(name);
+    dirty = false;
+    await loadFileList();
+    const remaining = await ws.list();
+    const next = remaining.find((path) => path !== name)
+      || (FIRST_EXAMPLE ? EX_PREFIX + FIRST_EXAMPLE : null);
+    if (next) await openFile(next, { skipStash: true });
+    else await ws.lastFile(null);
+    pill("pill-check", `deleted ${name}`, "ok");
+    return true;
+  } catch (e) {
+    pill("pill-check", `not deleted: ${e.message}`.slice(0, 60), "err");
+    return false;
+  }
+}
+
 // Load local source files into the browser workspace. Multi-file selection is
 // intentional: an Aitna design may import sibling `.aitna` files, and loading
 // the whole small bundle keeps those imports resolvable on a static IDE.
@@ -1337,7 +1365,7 @@ let diagLevel = DIAG_LEVELS.includes(localStorage.getItem(DIAG_LEVEL_KEY))
   ? localStorage.getItem(DIAG_LEVEL_KEY) : "warning";
 let lastCheck = null;
 
-function renderCheckDiags() {
+function renderCheckDiags({ background = false } = {}) {
   if (!lastCheck) return;
   const doc = editor.state.doc;
   const min = LEVEL_MIN[diagLevel];
@@ -1355,12 +1383,26 @@ function renderCheckDiags() {
   applyDiags();
   const errs = lastCheck.diagnostics.filter((d) => d.severity === "error").length;
   const total = lastCheck.diagnostics.length;
-  pill("pill-check",
-       errs ? `${errs} error${errs > 1 ? "s" : ""}`
-       : warns ? `${warns} warning${warns > 1 ? "s" : ""}`
-       : `${total} note${total === 1 ? "" : "s"}`,
-       errs ? "err" : warns ? "warn" : "ok");
   const pc = $("pill-check");
+  // A clean checker needs no permanent "0 notes" badge. When there is useful
+  // guidance, make its count explicit; that is the author-facing idle signal.
+  if (!errs && !warns && total === 0) {
+    pill("pill-check", "—", "ok");
+    if (pc) pc.hidden = true;
+  } else if (pc) {
+    pc.hidden = false;
+  }
+  // A material/geometry animation rechecks at a modest cadence. Its healthy
+  // diagnostic count is not new information, and repainting it makes the
+  // status area flash "ready / building / notes" even while joint posing is
+  // smooth. Keep genuine problems visible, but leave a healthy status alone.
+  if ((!background && total > 0) || errs || warns) {
+    pill("pill-check",
+         errs ? `${errs} error${errs > 1 ? "s" : ""}`
+         : warns ? `${warns} warning${warns > 1 ? "s" : ""}`
+         : `${total} note${total === 1 ? "" : "s"}`,
+         errs ? "err" : warns ? "warn" : "ok");
+  }
   if (pc) pc.title = `gutter: ${DIAG_LABEL[diagLevel]} — click to cycle`;
 }
 
@@ -1370,7 +1412,7 @@ function cycleDiagLevel() {
   renderCheckDiags();
 }
 
-async function recompile() {
+async function recompile({ background = false } = {}) {
   // Persist first: an edited example may fork into the workspace, changing
   // its path. Wait for that transition before taking the compile snapshot.
   await autosave();
@@ -1400,7 +1442,7 @@ async function recompile() {
   }
   const check = cr.value;
   lastCheck = check;
-  renderCheckDiags();      // filters to the configured gutter level; sets the pill
+  renderCheckDiags({ background });
   const errs = check.diagnostics.filter((d) => d.severity === "error").length;
   if (!check.parsed || errs) return;      // keep the last good model
 
@@ -1430,7 +1472,7 @@ async function recompile() {
     refreshOutline(sceneSource);
     if (ir.geo_hash !== geoHash) {
       geoHash = ir.geo_hash;
-      await rebuildMeshes(sceneSource, overlays, rootPath);
+      await rebuildMeshes(sceneSource, overlays, rootPath, { background });
     }
   }
 }
@@ -1442,6 +1484,22 @@ async function recompile() {
 const corePath = (path) => (isExample(path) ? exName(path)
   : isShared(path) ? path.slice(SHARE_PREFIX.length)
   : path || "buffer.aitna");
+
+// SourceRefs come from the compiler and therefore carry workspace-relative
+// core paths, never the UI-only `example:` / `shared:` buffer markers. Map a
+// root reference back onto the buffer that is actually open before navigating
+// the editor. Without this, clicking a part in an example looked for a custom
+// design with the same bare name and replaced the source pane with its missing
+// result.
+function editorPathForSourcePath(path) {
+  if (!path) return curPath;
+  if (curPath && path === corePath(curPath)) return curPath;
+  if (scenePath && path === corePath(scenePath)) return scenePath;
+  return path;
+}
+
+const sourceRefIsInCurrentBuffer = (ref) =>
+  !!ref && editorPathForSourcePath(ref.path) === curPath;
 
 async function refreshTracks(source, overlays, rootPath = scenePath || curPath) {
   const r = await coreTracks(source, corePath(rootPath), overlays);
@@ -1462,7 +1520,7 @@ const sourceSpanKey = (ref) => {
   return { start, end, span: Math.max(0, end - start) };
 };
 const sourceRefContains = (ref, line, col) => {
-  if (!ref || !ref.path || ref.path !== curPath) return false;
+  if (!ref || !sourceRefIsInCurrentBuffer(ref)) return false;
   if (line < (ref.line || 0) || line > (ref.end_line || 0)) return false;
   if (line === (ref.line || 0) && col < (ref.col || 0)) return false;
   if (line === (ref.end_line || 0) && col > (ref.end_col || 0)) return false;
@@ -2651,7 +2709,7 @@ function refToRange(ref) {
 }
 
 function applyTargetHighlight(ref) {
-  const range = ref && ref.path === curPath ? refToRange(ref) : null;
+  const range = sourceRefIsInCurrentBuffer(ref) ? refToRange(ref) : null;
   editor.dispatch({
     effects: setTargetHighlight.of(range && range.to > range.from
       ? Decoration.set([targetMark.range(range.from, range.to)])
@@ -2674,10 +2732,16 @@ async function setEditorSourceRef(target, extra = "",
     return;
   }
   const ref = target.source_ref;
-  if (ref.path && ref.path !== curPath) {
+  const editorPath = editorPathForSourcePath(ref.path);
+  if (editorPath && editorPath !== curPath) {
     stashCurrentBuffer();
-    const source = await readFileSource(ref.path);
-    await loadEditorBuffer(ref.path, source, { markDirty: dirtyPaths.has(ref.path) });
+    const source = await readFileSource(editorPath);
+    if (typeof source !== "string") {
+      pill("pill-source", `source unavailable: ${ref.path}`, "warn");
+      applyTargetHighlight(null);
+      return;
+    }
+    await loadEditorBuffer(editorPath, source, { markDirty: dirtyPaths.has(editorPath) });
     sourcePill({ source_ref: ref }, extra);
   }
   applyTargetHighlight(ref);
@@ -3034,7 +3098,8 @@ async function wasmRealize(source, path, overlays) {
   return { buf: r.buf, review: r.review };
 }
 
-async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPath) {
+async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPath,
+                             { background = false } = {}) {
   buildCount++;
   building = true;
   const want = expectedPath;
@@ -3043,16 +3108,14 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     building = buildCount > 0;
     return;
   }
-  pill("pill-build", "building…", "busy");
+  if (!background) pill("pill-build", "building…", "busy");
   try {
     let buf;
     let review;
-    let cacheTag;
     const local = await wasmRealize(source, corePath(want), overlays);
     if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
     if (local && !local.failed) {
       ({ buf, review } = local);
-      cacheTag = "wasm";
     } else if (!serviceUp) {
       // No server to fall back to. State the refusal instead of leaving the
       // last good mesh on screen with no explanation.
@@ -3073,7 +3136,6 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
       }
       buf = await r.arrayBuffer();
       review = r.headers.get("X-Aitna-Review");
-      cacheTag = r.headers.get("X-Cache");
     }
     if (want !== (scenePath || curPath)) return;      // user switched root file mid-build — stale
     const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
@@ -3088,6 +3150,17 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // the pose engine (and aitna) are Z-up — rotate each geometry back once,
     // then geometry is dof-0 world coords and pose matrices apply directly.
     const yupToZup = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    // GLTFLoader may create one BufferGeometry per material primitive while
+    // sharing the same POSITION/NORMAL attribute buffers between them. Keying
+    // this guard by the geometry object then rotates a multi-finish part once
+    // per material (two slots = 180° instead of 90°), which tears a posed part
+    // away from its rig pivot. Deduplicate on the shared position buffer.
+    //
+    // Each primitive still owns its own cached bounding box/sphere, however.
+    // Recompute those for EVERY geometry after the shared positions move;
+    // otherwise Three's frustum test uses the untouched Y-up bounds for the
+    // later material primitives and an isolated finish can blink as the camera
+    // zooms even though its triangles are still in the right place.
     const converted = new Set();
     gltf.scene.updateMatrixWorld(true);
     gltf.scene.traverse((o) => {
@@ -3112,10 +3185,13 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
         const part = asset?.parts?.find((p) => flat(p.id) === name);
         partId = part?.id || null;
       }
-      if (!converted.has(o.geometry)) {
+      const positionBuffer = o.geometry.getAttribute("position")?.array || o.geometry;
+      if (!converted.has(positionBuffer)) {
         o.geometry.applyMatrix4(yupToZup);
-        converted.add(o.geometry);
+        converted.add(positionBuffer);
       }
+      o.geometry.computeBoundingBox();
+      o.geometry.computeBoundingSphere();
       const m = new THREE.Mesh(o.geometry, o.material);
       m.matrixAutoUpdate = false;
       m.userData.partId = partId;
@@ -3129,11 +3205,15 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     scene.remove(old);
     disposeGroup(old);
     scene.add(modelRoot);
-    pill("pill-build", `${cacheTag} ✓`, "ok");
+    // The implementation/cache backend is not useful author-facing state.
+    // A stable, plain-language confirmation is.
+    if (!background) pill("pill-build", "model ready", "ok");
     pill("pill-mesh", `${partMeshes.size}/${asset.parts.length} parts, ${(buf.byteLength / 1024) | 0} KB`);
     applyReview(review);
     if (!fitted) { fitCamera(); fitted = true; }
   } catch (e) {
+    // Animation rebuilds are quiet only while successful; a realizer failure
+    // still needs to interrupt the user visibly.
     pill("pill-build", `${e.message}`.slice(0, 60), "err");
   } finally {
     buildCount = Math.max(0, buildCount - 1);
@@ -3545,7 +3625,7 @@ async function flushGeometryChannel() {
   geometryChannelBuilding = true;
   lastGeometryChannelBuild = performance.now();
   try {
-    await recompile();
+    await recompile({ background: true });
   } finally {
     geometryChannelBuilding = false;
     if (geometryChannelPending && geometryChannelTimer == null) {
@@ -4000,6 +4080,7 @@ window.__ideTest = {
   },
   listDesigns: () => ws.list(),
   readDesign: (name) => ws.read(name),
+  deleteCurrentDesign,
   // Replace the buffer the way a keystroke would: the update listener marks it
   // dirty and schedules the debounced recompile.
   setSource(text) {
@@ -4066,7 +4147,7 @@ window.__ideTest = {
   selectPart(id) {
     const part = partById(id);
     if (!part?.source_ref) return false;
-    setEditorSourceRef({
+    return setEditorSourceRef({
       kind: "part",
       id: part.id,
       source_ref: part.source_ref,
@@ -4097,8 +4178,7 @@ window.__ideTest = {
       scale_x_source_ref: part.scale_x_source_ref,
       scale_y_source_ref: part.scale_y_source_ref,
       scale_z_source_ref: part.scale_z_source_ref,
-    }, `← ${part.id}`);
-    return true;
+    }, `← ${part.id}`).then(() => true);
   },
   selectAnchor(id) {
     const anchor = anchorById(id);
@@ -4581,6 +4661,8 @@ const sharedSaveBtn = $("shared-save-btn");
 if (sharedSaveBtn) sharedSaveBtn.onclick = () => forkTransient();
 const newBtn = $("new-btn");
 if (newBtn) newBtn.onclick = () => newDesign();
+const deleteBtn = $("delete-btn");
+if (deleteBtn) deleteBtn.onclick = () => deleteCurrentDesign();
 const importInput = $("import-input");
 const importBtn = $("import-btn");
 if (importBtn && importInput) importBtn.onclick = () => importInput.click();
@@ -4659,6 +4741,7 @@ function mobileAction(fn) {
 }
 $("mobile-new-btn")?.addEventListener("click", mobileAction(newDesign));
 $("mobile-import-btn")?.addEventListener("click", mobileAction(() => importInput?.click()));
+$("mobile-delete-btn")?.addEventListener("click", mobileAction(deleteCurrentDesign));
 $("mobile-view-model")?.addEventListener("click", () => setMobileView("model"));
 $("mobile-view-split")?.addEventListener("click", () => setMobileView("split"));
 $("mobile-code-toggle")?.addEventListener("click", () => setMobileView("code"));

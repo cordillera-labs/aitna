@@ -22,6 +22,9 @@ const CHROMIUM = process.env.CHROMIUM_PATH || "/snap/bin/chromium";
 const ROOT = new URL("../../", import.meta.url).pathname;
 const OUT = process.env.AITNA_VISUAL_OUT
   || new URL("artifacts/visual/", import.meta.url).pathname;
+const EXAMPLE = process.env.AITNA_VISUAL_EXAMPLE || "hexapod.aitna";
+const QUICK = process.env.AITNA_VISUAL_QUICK === "1";
+const ZOOM_SWEEP = process.env.AITNA_VISUAL_ZOOM_SWEEP === "1";
 
 const server = spawn("python3", [
   "-m", "http.server", String(PORT), "--directory", "ide/dist", "--bind", "127.0.0.1",
@@ -50,7 +53,7 @@ async function capture(name, viewport, state = "workbench") {
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(`${HOST}/`, { waitUntil: "load" });
   await page.waitForFunction(() => !!window.__ideTest?.openFile, null, { timeout: 20_000 });
-  await page.evaluate(() => window.__ideTest.openFile("example:hexapod.aitna"));
+  await page.evaluate((example) => window.__ideTest.openFile(`example:${example}`), EXAMPLE);
   await page.waitForFunction(() => (window.__ideTest.getMeshParts() || []).length > 0,
     null, { timeout: 120_000 });
   if (state === "actions") {
@@ -97,11 +100,26 @@ async function capture(name, viewport, state = "workbench") {
       window.__ideTest.selectUnsupportedTargetTest();
       window.__ideTest.setGizmoMode("scale");
     });
+  } else if (state === "clean") {
+    await page.evaluate(() => window.__ideTest.setHandlesVisible(false));
+    const controlsButton = page.locator('#vtoolbar button[title="show / hide controls"]');
+    if (await controlsButton.getAttribute("aria-pressed") === "true") await controlsButton.click();
+  } else if (state === "zoom-in" || state === "zoom-out") {
+    await page.evaluate(() => window.__ideTest.setHandlesVisible(false));
+    const canvas = page.locator("#gl");
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error(`${name}: model canvas has no bounds`);
+    await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    await page.mouse.wheel(0, state === "zoom-in" ? -1800 : 1800);
   } else if (state === "model") {
     await page.locator("#mobile-view-model").click();
   } else if (state === "code") {
     await page.locator("#mobile-code-toggle").click();
   }
+  // Camera fitting, responsive mode changes, and the first pose all land on
+  // adjacent animation frames. Give the screenshot one settled paint so a
+  // loaded mobile model cannot be captured as an empty viewport.
+  await page.waitForTimeout(500);
   const layout = await page.evaluate(() => {
     const top = document.getElementById("topbar").getBoundingClientRect();
     const visible = (el) => el && getComputedStyle(el).display !== "none";
@@ -137,6 +155,17 @@ try {
     args: ["--no-sandbox", "--use-angle=swiftshader"],
   });
   await capture("desktop-workbench", { width: 1440, height: 900 });
+  if (ZOOM_SWEEP) {
+    await capture("desktop-zoom-in", { width: 1440, height: 900 }, "zoom-in");
+    await capture("desktop-zoom-out", { width: 1440, height: 900 }, "zoom-out");
+  }
+  if (QUICK) {
+    await capture("desktop-clean-model", { width: 1440, height: 900 }, "clean");
+    await capture("tablet-workbench", { width: 920, height: 800 });
+    await capture("mobile-model", { width: 390, height: 844 }, "model");
+    console.log(`visual screenshots: ${OUT}`);
+    process.exitCode = 0;
+  } else {
   await capture("desktop-selection", { width: 1440, height: 900 }, "selection");
   await capture("desktop-unsupported-tool", { width: 1440, height: 900 }, "unsupported");
   await capture("tablet-workbench", { width: 920, height: 800 });
@@ -154,6 +183,7 @@ try {
   await capture("mobile-short-name-modal", { width: 390, height: 560 }, "name");
   await capture("mobile-face-paint", { width: 390, height: 844 }, "paint");
   console.log(`visual screenshots: ${OUT}`);
+  }
 } finally {
   try { await browser?.close(); } catch { /* browser did not start */ }
   server.kill("SIGTERM");

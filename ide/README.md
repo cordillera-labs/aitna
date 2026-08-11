@@ -69,7 +69,10 @@ Use `localhost`, or serve the LAN over HTTPS, to exercise those.
 ## Tests
 
 ```bash
-npm test              # pose-engine conformance + the share-link round trip
+npm test              # unit checks + build + isolated browser regressions
+npm run test:unit     # pose-engine conformance + the share-link round trip
+npm run test:regression # build, then run the production browser suite
+npm run test:browser  # browser suite only, against the existing dist/
 npm run wasm-smoke    # the bundle: staleness gate, compile loop, realize vs CLI
 npm run static-smoke  # the whole loop against a static server with NO service —
                        # export .aitna/.glb, a share link opened in a fresh page,
@@ -80,8 +83,10 @@ npm run check-examples  # the bundled examples match the corpus
 npm run check-docs      # the bundled reference docs match spec/
 ```
 
-`npm run wasm-smoke` needs `cargo build --release -p aitna-cli`; the two smokes
-need chromium (`CHROMIUM_PATH`, default `/snap/bin/chromium`).
+`npm run wasm-smoke` needs `cargo build --release -p aitna-cli`; the browser
+regressions and the two smokes need chromium (`CHROMIUM_PATH`, default
+`/snap/bin/chromium`). The regression suite uses Node's test runner for named,
+isolated cases and a shared plain-static-server fixture—no Python Aitna service.
 `npm run visual` writes ignored PNG evidence to `test/artifacts/visual/`; run it
 after `npm run build` and inspect the phone captures before changing responsive UI.
 
@@ -226,6 +231,10 @@ would stall diagnostics for its whole run.
 - `test/pose-conformance.mjs` — golden-vector conformance (node, no browser).
 - `test/share-roundtrip.mjs` — share-link round trip + measured character
   counts (node, no browser).
+- `test/browser/` — focused production-browser regressions with isolated
+  storage/pages and shared server/browser fixtures. Add a case here whenever a
+  user-visible bug is fixed; assertions should express the broken invariant,
+  not screenshot pixels.
 - `test/static-smoke.mjs` — the no-service milestone, driven headlessly:
   compile/build/pose/save, export `.aitna`/`.glb`, a share link opened in a
   fresh page, the docs panel.

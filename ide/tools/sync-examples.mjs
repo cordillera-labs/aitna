@@ -32,6 +32,8 @@ const EXAMPLES = [
     "Three rings swept along exact circles, each with a flow charge racing it."],
   ["aitna/eval/programs/hexapod.aitna", "hexapod.aitna",
     "One drive clock, a coupled hip/knee chain, a per-copy phase offset — it walks."],
+  ["aitna/eval/programs/solar_concentrator.aitna", "solar_concentrator.aitna",
+    "One sun-angle drive optically aims a nested, indexed field of live heliostat rigs."],
   ["aitna/gallery/spectrum_ring.aitna", "spectrum_ring.aitna",
     "Animated per-copy scale sends a wave around eighteen bars."],
   ["aitna/eval/programs/gear_spinner_beacon.aitna", "gear_spinner_beacon.aitna",

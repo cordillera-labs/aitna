@@ -1,0 +1,167 @@
+# Solar thermal concentrator / heliostat field.
+#
+# This is the motivating example for indexed composition of a rigged sub-shape:
+# author ONE two-axis heliostat, then stamp its live rig into concentric rows.
+# Every copy receives the row and sector indices, derives its own optical aim,
+# and still follows ONE `drive` parameter — the sun's morning-to-evening angle.
+#
+# Optical model (all vectors are evaluated in a heliostat's radial local frame):
+#   S = unit vector from mirror to sun
+#   R = unit vector from mirror to the tower receiver
+#   N = S + R
+# A mirror whose normal is parallel to N reflects the incoming ray toward R.
+# `aim_yaw` and `aim_pitch` below are the spherical angles of that bisector.
+
+let mirror_skin: Material = material(
+  base_color: texture(pattern: grid, scale: 18, colors: [(0.82, 0.9, 0.96), (0.42, 0.58, 0.68)]),
+  emission: (0.08, 0.28, 0.46),
+  emission_strength: 0.42,
+  metallic: 1,
+  roughness: 0.055,
+  normal: texture(pattern: noise, scale: 90, range: (0, 0.08)))
+
+let galvanized: Material = material(
+  base_color: (0.48, 0.55, 0.59),
+  metallic: 0.88,
+  roughness: texture(pattern: noise, scale: 42, range: (0.26, 0.52)),
+  normal: texture(pattern: noise, scale: 120, range: (0, 0.22)))
+
+let concrete: Material = material(
+  base_color: texture(pattern: noise, scale: 22, colors: [(0.36, 0.35, 0.32), (0.58, 0.55, 0.48)]),
+  metallic: 0,
+  roughness: texture(pattern: noise, scale: 55, range: (0.68, 0.94)))
+
+let pad_concrete: Material = material(base_color: (0.46, 0.44, 0.39), metallic: 0, roughness: 0.88)
+
+let field_gravel: Material = material(
+  base_color: texture(pattern: voronoi, scale: 70, colors: [(0.16, 0.12, 0.075), (0.43, 0.31, 0.13)]),
+  roughness: 0.96)
+
+let insulation: Material = material(
+  base_color: texture(pattern: checker, scale: 20, colors: [(0.72, 0.68, 0.56), (0.16, 0.17, 0.18)]),
+  metallic: 0.5,
+  roughness: 0.48)
+
+# One reusable live reflector. The pedestal and fork stay fixed; the complete
+# reflector yaws about +Z, then pitches about its yawed +Y axis. Both DOFs are
+# coupled to arguments supplied by the indexed field — there are no per-copy
+# controls to keyframe.
+heliostat = shape {
+  param solar_drive: angle in -1.05..1.05 = 0
+  param row_index: index = 0
+  param sector_index: index = 0
+  param mirror_count: count in <8, 10, 12, 16> = 12
+  param inner_radius: distance in 2..4 = 2.45
+  param row_pitch: distance in 0.8..1.4 = 1.05
+  param receiver_height: distance in 4..8 = 5.95
+
+  let mirror_w: distance = 0.92
+  let mirror_h: distance = 0.68
+  let mirror_t: distance = 0.035
+  let pivot_z: distance = 0.62
+  let pivot_offset = (0, 0, pivot_z)
+
+  # Each copy solves its own reflection bisector from its two indices and the
+  # shared solar clock. Keeping this math inside the rigged sub-shape means the
+  # parent only has to pass `solar_drive: drive`; the driver's joint fan-out is
+  # preserved natively through composition.
+  let sun_elevation: angle = 0.38 + 0.72 * cos(solar_drive)
+  let local_sun_azimuth: angle = solar_drive - sector_index * tau / mirror_count
+  let field_distance: distance = inner_radius + row_index * row_pitch
+  let tower_elevation: angle = atan2(receiver_height - pivot_z, field_distance)
+  let bisector_x: ratio = cos(sun_elevation) * cos(local_sun_azimuth) - cos(tower_elevation)
+  let bisector_y: ratio = cos(sun_elevation) * sin(local_sun_azimuth)
+  let bisector_z: ratio = sin(sun_elevation) + sin(tower_elevation)
+  let aim_yaw: angle = atan2(bisector_y, bisector_x)
+  let aim_pitch: angle = atan2(sqrt(bisector_x * bisector_x + bisector_y * bisector_y), bisector_z)
+
+  # A low concrete shoe and galvanized pedestal make every copy read as a real
+  # machine instead of a floating rectangle.
+  part foundation = cyl(0.16, 0.08) |> move((0, 0, 0.04))
+  part pedestal = cyl(0.055, pivot_z - 0.06) |> move((0, 0, (pivot_z - 0.06) * 0.5 + 0.06))
+  part fork = cube((0.08, mirror_h + 0.12, 0.08)) |> move(pivot_offset)
+
+  # The top face is the optical aperture; selecting it by meaning keeps the
+  # moving body a single cheap solid while still separating glass from backing.
+  part reflector = cube((mirror_w, mirror_h, mirror_t)) |> bevel(0.018) |> move(pivot_offset)
+  surface optical_face = planar(normal: (0, 0, 1)) on reflector
+
+  finish foundation with:pad_concrete
+  finish pedestal with:galvanized
+  finish fork with:galvanized
+  finish reflector with:galvanized
+  finish optical_face with:mirror_skin uv:chart
+
+  anchor yaw_axis = axis(segment((0, 0, 0.12), (0, 0, pivot_z + 0.12)))
+  anchor pitch_axis = axis(segment((0, -mirror_h * 0.62, pivot_z), (0, mirror_h * 0.62, pivot_z)))
+  joint azimuth = hinge reflector to:yaw_axis -> yaw = aim_yaw
+  joint elevation = hinge reflector on azimuth to:pitch_axis -> pitch = aim_pitch
+}
+
+solar_concentrator = shape {
+  # The only animated input. It is the sun's azimuth / hour angle; elevation is
+  # derived into a high noon arc so one timeline sweeps the whole optical field.
+  param drive: angle in -1.05..1.05 = -0.82
+  param row_count: count in <3, 4, 5> = 3
+  param mirrors_per_row: count in <8, 10, 12, 16> = 12
+
+  let tower_height: distance = 5.6
+  let receiver_height: distance = 5.95
+  let inner_radius: distance = 2.45
+  let row_pitch: distance = 1.05
+  let field_radius: distance = inner_radius + (row_count - 1) * row_pitch + 0.8
+
+  fn ring_radius(row_index: index): distance = inner_radius + row_index * row_pitch
+
+  # ── Site and central receiver tower ───────────────────────────────────────
+  part ground = disc(field_radius) |> extrude(0.08) |> move((0, 0, -0.08))
+  part service_apron = annulus(0.9, 1.55) |> extrude(0.045)
+  part tower = cone(r_base: 0.68, r_top: 0.42, height: tower_height) |> move((0, 0, tower_height * 0.5))
+
+  # The molten-salt receiver: dark insulated shell, exposed orange core, hot
+  # crown, and four radial transfer pipes.
+  let receiver_shell: Solid = annulus(0.43, 0.62) |> extrude(0.92) |> move((0, 0, tower_height - 0.1))
+  let receiver_collar: Solid = annulus(0.58, 0.72) |> extrude(0.12) |> move((0, 0, tower_height - 0.16))
+  part receiver_housing = receiver_shell ∪ receiver_collar
+  part molten_salt_core = cyl(0.405, 0.78) |> bevel(0.025) |> move((0, 0, tower_height + 0.34))
+  part receiver_crown = cone(r_base: 0.49, r_top: 0.16, height: 0.36) |> move((0, 0, tower_height + 0.91))
+  let hot_band: Solid = annulus(0.6, 0.69) |> extrude(0.065) |> move((0, 0, tower_height + 0.02))
+  part thermal_bands = linear(count: 2, offset: (0, 0, 0.62)) of { hot_band }
+  let pipe_proto: Solid = cyl(0.055, 0.74) |> roty(pi / 2) |> move((0.34, 0, tower_height + 0.12))
+  part salt_pipes = place(ring(count: 4, radius: 0, at: (0, 0, 0))) of { pipe_proto }
+
+  finish ground with:field_gravel uv:generated
+  finish service_apron with:concrete
+  finish tower with:concrete uv:generated
+  finish receiver_housing with:insulation uv:chart
+  finish salt_pipes with:galvanized
+  let salt_glow: Material = material(
+    base_color: (1, 0.18, 0.015),
+    emission: (1, 0.11, 0.008),
+    emission_strength: 14,
+    metallic: 0.05,
+    roughness: 0.2)
+  finish molten_salt_core with:salt_glow
+  finish receiver_crown with:salt_glow
+  finish thermal_bands with:salt_glow
+
+  # ── Indexed composition of the live reflector rig ────────────────────────
+  # Outer `map` binds the radial row index without adding a transform. The inner
+  # ring binds sector index AND supplies each copy's outward-facing local frame.
+  # At defaults the compiler harvests 3×12 independent two-joint rigs from this
+  # one expression; `row_count` can raise the same design to 48 or 60 mirrors.
+  part heliostat_field = map(count: row_count) of { row_index: index ->
+    place(ring(count: mirrors_per_row, radius: ring_radius(row_index))) of { sector_index: index ->
+      heliostat(
+        solar_drive: drive,
+        row_index: row_index,
+        sector_index: sector_index,
+        mirror_count: mirrors_per_row,
+        inner_radius: inner_radius,
+        row_pitch: row_pitch,
+        receiver_height: receiver_height)
+    }
+  }
+
+  animate drive pingpong period: 12 ease: sine.inOut
+}
