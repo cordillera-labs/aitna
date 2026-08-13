@@ -923,6 +923,14 @@ resolved ref — the DOF isn't in scope yet; (2) a value binding that SHADOWS a 
 name (`surface cc` over `joint cc`) must survive, so `… ∪ cc` re-resolves to the
 surface (and earns its E-CAP/E-SORT) rather than the joint's `Any`.
 
+Since 2026-08-13 a joint's DOF name is also unreadable from ANOTHER joint's
+coupled driver: `E-DOF-DRIVER` refuses it (DECISIONS.md, "The checker refuses an
+unbound DOF-name driver"). The DOF name stays bound in the value table while the
+rest of the shape is checked — the binding is what makes the name RESOLVE — so
+the refusal reads a separate table (`_dof_only` / `shape_dof_only`): the joint DOF
+names that no value binding also carries.
+
+
 ---
 
 ## Rig & Animation
@@ -3790,6 +3798,17 @@ Found 2026-08-13, during the corpus re-author. `grammar_freeze/gen_sem.py`
 does not follow its siblings' contract: `gen_conformance.py` and `gen_ast.py`
 verify by default and write only under `--update`, but a BARE `gen_sem.py`
 run writes, and it PRUNED 21 files out of `rust/aitna-core/tests/sem_cases/`
-(restored with `git checkout`; no harm landed). Do not run it to "check" —
-inspect `git status` after any invocation. The exit is to give it the same
-verify-by-default contract as its siblings.
+(restored with `git checkout`; no harm landed).
+
+The mechanism (read 2026-08-13, `main()` step 3): `sem_cases/` is a fully
+GENERATED directory — the in-script `BOUNDARY` list is its single source of
+truth, and the committed tree confirms that (122 fixtures = 122 MANIFEST
+rows, every one in `BOUNDARY`; no hand-added drift). The defect is the write
+order: the script WIPES the whole directory first, then verifies and writes
+each case one at a time, and `return 1` on the first case the reference
+fails to verify. A mid-edit checker therefore leaves the directory
+part-written — that is where the 21 missing files came from. Two exits, both
+small: build and verify every fixture in memory BEFORE touching the
+directory, and give the script the siblings' verify-by-default / `--update`
+contract. Until then: never run it against a tree whose checker is mid-edit,
+and inspect `git status` after any invocation.

@@ -3069,9 +3069,26 @@ presentation (`", "`, `": "`, `ensure_ascii=True`), which is NOT the pretty one
 `dumps_pretty` produces for the IR wire. The separators differ in every
 position, so one function cannot serve both.
 
+## Every golden generator verifies by default; only an explicit flag writes
+
+Ratified 2026-08-13. `gen_conformance.py` and `gen_ast.py` already hold this
+contract; `gen_sem.py` violated it silently and a bare "check" run pruned 21
+committed fixtures (RESEARCH.md, "`gen_sem.py` WRITES by default"). The rule
+is now family-wide: a generator's DEFAULT invocation compares what it would
+produce against what is committed and exits non-zero on a diff; only
+`--update` touches the tree, and only after every artifact verifies in
+memory. WHY the default matters: a verify run is how an agent probes an
+unfamiliar workflow, so the default must be the safe probe — it surfaces the
+workflow issue before a destructive step exists to take. Implementation on
+`gen_sem.py` pending.
+
 ## The checker refuses an unbound DOF-name driver
 
-Ratified 2026-08-13. Implementation pending. Today the checker ACCEPTS a
+Ratified 2026-08-13, IMPLEMENTED 2026-08-13 as `E-DOF-DRIVER` (both kernels,
+byte-identical text: `checker.py` `_check_dof_driver`, `sem.rs`
+`check_joint_dof`). The paragraphs below record the state it replaced.
+
+Today the checker ACCEPTS a
 joint driver that references another joint's DOF name (`-> s = slew` where
 `slew` is only some joint's inline DOF), because a DOF name is a legal driver
 reference at check time. The value environment never binds that name, so the
@@ -3091,6 +3108,16 @@ into scope: a joint's DOF is not a value binding (RESEARCH.md, "A joint does
 NOT bind its name"); making it one would mint an implicit cross-joint
 dependency channel the dependency model (closure-context plan §6) is being
 designed to carry explicitly.
+
+What landed: `E-DOF-DRIVER` fires when a coupled driver reads a name that ONLY a
+joint DOF declares (the checker builds that table right after the prebind pass,
+so a name a `param`/`let` also carries stays legal). The two broken rigs are
+repaired — each driver is now a `param` both the primary joint and its followers
+read — and `dof_frozen_probe` is retired: the spelling it pinned is now the
+`dof_driver_names_sibling_dof` boundary case in `sem_cases`. No corpus asset can
+reach the evaluator's freeze path from source any more, so that path is
+DEFENSIVE-only (TECH_DEBT.md records the stale baked goldens the retirement
+leaves for the next Blender bake wave).
 
 ## B-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
 

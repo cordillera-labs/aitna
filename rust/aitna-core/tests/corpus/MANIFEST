@@ -94,7 +94,6 @@ eval__programs__dish_sensor_bowl_v2.aitna ACCEPT
 eval__programs__dist_mark_probe.aitna ACCEPT
 eval__programs__dive_helmet.aitna ACCEPT
 eval__programs__dock_beacon.aitna ACCEPT
-eval__programs__dof_frozen_probe.aitna ACCEPT
 eval__programs__draped_cable.aitna ACCEPT
 eval__programs__drawer_cabinet.aitna ACCEPT
 eval__programs__duct_elbow.aitna ACCEPT

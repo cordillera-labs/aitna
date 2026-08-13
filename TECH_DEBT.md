@@ -670,18 +670,49 @@ the checker's `_inf_Num` returns RATIO vs SCALAR off it.
 parity rests on unit tests + inspection. The import layer is fully ported, but the
 gate coverage has a hole here. (Adding the gate is tracked in `TODO.md`.)
 
-## `harbor_crane` and `tower_crane` — known-broken corpus rigs
+## `harbor_crane` and `tower_crane` — REPAIRED; their baked goldens await a re-bake
 
-The `harbor_crane` asset has unbound `slew`/`trolley_pos`/`hoist` drivers; it is a
-pre-existing broken rig, now LOUD rather than silent. `tower_crane` carries the
-IDENTICAL defect class (unbound `slew`/`trolley_pos`), found 2026-08-13 by the
-geo-review differential: its golden's 10 `eval_skips` are all this. Both kernels
-freeze the same way — `dof_frozen_probe` pins the freeze-loudly contract as a
-gate, so this is an AUTHORING defect in the two assets, not an evaluator defect.
-The fix on each asset: bind the driver under a real `param` (or retire the rig).
-The language-side question — the checker accepts a joint-DOF NAME as a driver
-reference that the value environment never binds — belongs to the closure-context
-plan's `derive` thread.
+The two rigs drove their followers off another joint's DOF NAME
+(`slew`/`trolley_pos`/`hoist`), which the value environment never binds, so every
+follower froze at rest. Repaired 2026-08-13: each driver is now a real `param`
+that the primary joint and every follower read, and the `animate` statements
+drive that param. The rest pose is unchanged — `aitna realize --json` is
+bit-identical per part on both assets — so only the ANIMATED pose moves, and it
+moves from broken to correct (harbor_crane 5 → 22 driven joint curves,
+tower_crane 3 → 13). The checker now refuses the spelling outright
+(`E-DOF-DRIVER`, DECISIONS.md), so this defect class cannot re-enter the corpus.
+
+What stays debt is the BLENDER-BAKED goldens, which this repair cannot regenerate
+without Blender:
+
+- `aitna/golden/geo_review/`, `mesh_equiv/`, `material_equiv/` — the two cranes'
+  per-asset goldens still carry the obsolete `eval_skips` rows (the freeze that no
+  longer happens), and their `index.json` still lists `partial` rows for them.
+- The same three `index.json` files still name the retired `dof_frozen_probe`
+  asset (its per-asset goldens are deleted; only a Blender bake rewrites an index).
+
+The metrics themselves grade the REST pose, which did not move, so the gates stay
+honest. The exit: the next Blender bake wave (`--bake-goldens` on each of the
+three instruments) drops the stale `eval_skips`/`partial` rows and the retired
+probe's index rows in one pass.
+
+## The evaluator's `dof frozen` path has no corpus pin
+
+`dof_frozen_probe` pinned the wire's `dof frozen: <error>` `eval_skips` rows —
+their ORDER and their byte-exact text. `E-DOF-DRIVER` made its spelling illegal,
+so the probe retired (DECISIONS.md). The freeze path itself is still REACHABLE
+from legal source, so this is a coverage gap, not a dead path. Two spellings
+check clean today and freeze at eval:
+
+- a driver that names a SHAPE (`-> a = helper`) — the value environment binds no
+  shape, so the wire carries the identical `dof frozen: unbound name 'helper'`
+  text the retired probe pinned;
+- a driver that names a non-numeric VALUE, e.g. an anchor (`-> a = pivot2`) →
+  `dof frozen: unsupported head 'axis'`.
+
+A replacement probe is one small asset away, but a NEW corpus asset needs its
+mesh/material/geo-review goldens BAKED, so it waits on the same Blender bake wave
+as the entry above. Author it there, from the shape-name spelling.
 
 ## `"rust-more-exhaustive"` — RATIFIED, no longer tech debt (see DECISIONS.md)
 

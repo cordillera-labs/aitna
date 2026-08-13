@@ -4253,6 +4253,33 @@ t = shape {
 }
 """)
 
+# ---- E-DOF-DRIVER (DECISIONS.md, "The checker refuses an unbound DOF-name
+# driver"): a follower joint whose driver reads another joint's DOF NAME. A joint
+# keeps its DOF in a namespace of its own, so the value environment never binds
+# that name and the follower froze at rest — silent at check, loud only at eval.
+# The checker refuses it and names the repair: bind the driver under a `param`. ----
+
+NEG["E-DOF-DRIVER follower driven off another joint's DOF name"] = ("E-DOF-DRIVER", """
+t = shape {
+  part hub = cyl(0.2, 0.1)
+  part vane = box((-0.2, -0.02, -0.02), (0.2, 0.02, 0.02))
+  anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))
+  joint turn = hinge hub to:ax -> drive: angle in 0..tau rest: 0
+  joint follow = hinge vane on turn to:ax -> follow_angle = drive
+}
+""")
+
+POS["a follower coupled to a real param is the repair E-DOF-DRIVER steers to"] = """
+t = shape {
+  param drive: angle in 0..tau = 0
+  part hub = cyl(0.2, 0.1)
+  part vane = box((-0.2, -0.02, -0.02), (0.2, 0.02, 0.02))
+  anchor ax = axis(segment((0, 0, 0), (0, 0, 1)))
+  joint turn = hinge hub to:ax -> hub_angle = drive
+  joint follow = hinge vane on turn to:ax -> follow_angle = drive
+}
+"""
+
 POS["√ glues to a number, an identifier, or a paren expr"] = """
 t = shape {
   let side: distance = 0.3

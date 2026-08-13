@@ -928,6 +928,13 @@ attach B to:a [by:<port>]              seat B onto anchor a (a Frame `by:` MATES
 Surface attach tile to:deck.top at:(u, v) [roll:θ]             3 DOF — fully pinned `at:(u,v)` may omit `roll:` (=0); otherwise pin or make params
 ```
 
+⚠ **A coupled driver (`-> s = grip`) reads a `param` or a `let` — NEVER another
+joint's DOF name.** A joint keeps its DOF in a namespace of its own, so a DOF name
+is not a value binding and nothing binds it at build time (`E-DOF-DRIVER`). To make
+several joints move together, declare ONE `param` and couple each joint to it:
+`param slew: angle in 0..tau = 0` … `-> mast_angle = slew` … `-> jib_angle = slew`.
+Animate the PARAM (`animate slew …`), which drives every joint coupled to it.
+
 **THE KEYWORD LADDER: `attach` and a joint SEAT the same way; the keyword only adds
 the DOF.** `attach part to:F` and `joint j = spin part to:F -> …` place `part`
 IDENTICALLY — origin at `F`, oriented out of `F`'s normal. The spin then frees a

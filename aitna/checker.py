@@ -33,6 +33,7 @@ from . import rigmath as _rigmath
 ANY = T("Any")
 
 HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+        "E-DOF-DRIVER",
         "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
@@ -997,6 +998,19 @@ class Checker:
             if isinstance(st, (A.PartStmt, A.LetStmt, A.SurfaceStmt)):
                 for side in self._double_sided_names(getattr(st, "expr", None)):
                     self.bind(side, "surface", T(SURFACE, ONESIDED))
+        # E-DOF-DRIVER's table: every joint DOF name this shape declares that NO
+        # value binding also carries. The prebind loop above bound every value
+        # member, so a `lookup` miss here means the name lives in the joint DOF
+        # namespace alone — the value environment never binds it (RESEARCH.md,
+        # "A joint does NOT bind its name"). `check_joint` refuses a driver that
+        # reads one. The map records the OWNER joint (the first that declares the
+        # DOF), which the diagnostic names.
+        self._dof_only = {}
+        for st in sd.body:
+            if isinstance(st, A.JointStmt) and getattr(st, "dof_name", None) \
+                    and st.dof_name not in self._dof_only \
+                    and self.lookup(st.dof_name) is None:
+                self._dof_only[st.dof_name] = st.name
         # type each member, recompute bindings
         for st in sd.body:
             self.check_member(st)
@@ -3705,6 +3719,27 @@ class Checker:
             return isinstance(arg, A.ListLit) and len(arg.items) > 2
         return False
 
+    def _check_dof_driver(self, st: A.JointStmt):
+        """E-DOF-DRIVER (DECISIONS.md, "The checker refuses an unbound DOF-name
+        driver") — a coupled DOF `-> d = <expr>` whose driver reads another
+        joint's DOF NAME. A joint keeps its DOF in a namespace of its own, so the
+        value environment never binds that name: the joint used to freeze at rest
+        and only the evaluator said so. The checker refuses it here and names the
+        repair — bind the driver under a `param` both joints read.
+
+        The joint's OWN DOF name is not in scope yet, so `infer` reports it as
+        E-NAME; this gate steps over it to keep one diagnostic per defect."""
+        offenders = sorted((refgraph.refd_names(st.dof_expr)
+                            & set(getattr(self, "_dof_only", {}))) - {st.dof_name})
+        for d in offenders:
+            owner = self._dof_only[d]
+            self.err("E-DOF-DRIVER",
+                     f"joint '{st.name}': the driver `{d}` names the DOF of joint "
+                     f"'{owner}' — a DOF name is not a value binding, so nothing "
+                     f"binds it at build time and this joint would freeze at rest. "
+                     f"Bind the driver under a `param` (`param {d}: …`) and couple "
+                     f"both joints to that param (§10)", st)
+
     def check_joint(self, st: A.JointStmt):
         if st.of is not None:
             self.infer(st.of)
@@ -3844,6 +3879,7 @@ class Checker:
                      f"derived (coupled) `-> name = expr` of driver params (no implicit DOF, §10)", st)
         elif has_derived:
             # coupled DOF: a let-derivation of params/lets (drives off a shared knob)
+            self._check_dof_driver(st)
             self.infer(st.dof_expr)
             self.bind(st.dof_name, "let", T(SCALAR))
         else:

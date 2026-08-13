@@ -843,6 +843,7 @@ fn boundary_positives() {
                 "E-NAME"
                     | "E-SORT"
                     | "E-DOF"
+                    | "E-DOF-DRIVER"
                     | "E-CAP"
                     | "E-ARG"
                     | "E-BIND"

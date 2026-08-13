@@ -1136,6 +1136,26 @@ d = 3  (Surface anchor) : at:(u,v) roll:θ   — each of u,v,θ either pinned (a
                           axis is an ERROR
 ```
 
+### A coupled driver reads params and lets, never another joint's DOF name
+
+A joint declares its DOF in a namespace of its own: the DOF name is not a value
+binding. A coupled DOF (`-> d = <expr>`) is an expression over the shape's
+`param`s and `let`s, so its driver must resolve there. A driver that names
+another joint's DOF resolves to nothing at build time; the checker refuses it
+with **E-DOF-DRIVER** and names the repair — bind the value under a `param` and
+couple BOTH joints to that param:
+
+```
+param slew: angle in 0..tau = 0                     -- the one driver
+joint turn   = hinge mast to:ax          -> mast_angle = slew
+joint follow = hinge jib  on turn to:ax  -> jib_angle  = slew
+```
+
+The refusal is a CHECK-time rule. The evaluator keeps its own guard: a DOF
+expression it cannot evaluate freezes the joint at rest and records an
+`eval_skips` row on the IR wire. That guard is now defensive — the checker refuses the
+one spelling that reached it from source.
+
 ### DOF units by sort (slide / travel)
 
 A translational DOF's NUMERIC KIND picks its units — the same sort-keyed move as
@@ -1990,6 +2010,8 @@ E-CAP        capability missing (surface on a smoothed solid; loft on open profi
              metric `gap` on a cone/revolved-shell/sphere; `on` an unCharted surface —
              a closed shell, a holed/annular face, a field face — §3.8)
 E-DOF        attach/joint residual DOF unaccounted (or hinge on a Surface/Solid anchor)
+E-DOF-DRIVER a joint's coupled driver reads another joint's DOF NAME — not a value
+             binding, so nothing binds it at build time (bind it under a `param`)
 E-REL-OVERRIDE relation replacement would strand a live articulated chain
 E-REL-CYCLE  surviving attach ancestry forms a cycle
 E-REL-AMBIG  rebuilt attach target is derived from multiple host parts

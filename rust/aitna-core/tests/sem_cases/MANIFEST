@@ -31,6 +31,7 @@ const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
 distributed_mark_nested_on.aitna E-CAP
 distributed_mark_non_disc_quad.aitna E-CAP
+dof_driver_names_sibling_dof.aitna E-DOF-DRIVER
 dof_units_railless_kind.aitna W-DOF-UNITS
 dof_units_undecidable.aitna W-DOF-UNITS
 ease_control_point_out_of_band.aitna W-EASE

@@ -235,6 +235,7 @@ pub fn check_styled(program: &[Stmt], styles: &[&str]) -> Vec<SemDiag> {
 pub fn severity(code: &str) -> &'static str {
     const HARD_SEV: &[&str] = &[
         "E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+        "E-DOF-DRIVER",
         "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
@@ -516,6 +517,7 @@ struct ModuleCtx {
 /// land.
 const HARD: &[&str] = &[
     "E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+    "E-DOF-DRIVER",
     "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
     "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
@@ -557,6 +559,13 @@ struct Sem {
     /// Every declared joint, not just the surviving ones (a bare `spin`'s DOF
     /// param may clobber the joint binding, but riding it must still resolve).
     shape_joint_names: HashSet<String>,
+    /// E-DOF-DRIVER's table: each joint DOF name the current shape declares that
+    /// NO value binding also carries, mapped to the joint that declares it (the
+    /// FIRST, in body order). The prebind pass binds every value member, so a
+    /// `lookup` miss right after it means the name lives in the joint DOF
+    /// namespace alone and the value environment never binds it (`checker.py`
+    /// `_dof_only`, RESEARCH.md "A joint does NOT bind its name").
+    shape_dof_only: HashMap<String, String>,
     /// Per-node element-type override for the group functor-map (`_elem_override`
     /// in the reference, `_inf_Call` 4744): when a per-element unary op is mapped
     /// over a `Group{Uniform}`, the group operand's node is temporarily forced to
@@ -636,6 +645,7 @@ impl Sem {
             shape_defs: HashMap::new(),
             shape_body: None,
             shape_joint_names: HashSet::new(),
+            shape_dof_only: HashMap::new(),
             elem_override: HashMap::new(),
             base_dir: None,
             mod_ctx: None,
@@ -962,6 +972,23 @@ impl Sem {
         for st in body {
             self.prebind_member(st);
         }
+        // E-DOF-DRIVER's table (`checker.py` `_dof_only`, built at the same point
+        // — right after the prebind loop, before any member is walked).
+        let mut dof_only: HashMap<String, String> = HashMap::new();
+        for st in body {
+            if let StmtKind::Joint { name, dof: Some(d), .. } = &st.kind {
+                let dof_name = match d {
+                    Dof::Coupled { name, .. } | Dof::Param { name, .. } => name,
+                };
+                if !dof_name.is_empty()
+                    && !dof_only.contains_key(dof_name)
+                    && self.lookup(dof_name).is_none()
+                {
+                    dof_only.insert(dof_name.clone(), name.clone());
+                }
+            }
+        }
+        let prev_do = std::mem::replace(&mut self.shape_dof_only, dof_only);
         for st in body {
             self.walk_member(st);
         }
@@ -1050,6 +1077,7 @@ impl Sem {
         self.pop();
         self.shape_body = prev;
         self.shape_joint_names = prev_jn;
+        self.shape_dof_only = prev_do;
     }
 
     /// `check_style` (checker.py 1182) — the opt-in style-convention pass
@@ -5771,6 +5799,35 @@ impl Sem {
                 "E-DOF",
                 format!("joint '{name}': hinge/slide MUST account for its freed DOF — either an independent `-> name: kind in domain` or a derived `-> name = expr`"),
             );
+        } else if has_derived {
+            // E-DOF-DRIVER (DECISIONS.md, "The checker refuses an unbound DOF-name
+            // driver"): the coupled driver reads another joint's DOF NAME. A joint
+            // keeps its DOF in a namespace of its own, so the value environment
+            // never binds that name and the joint would freeze at rest. Fires here,
+            // in the reference's `elif has_derived` arm — BEFORE `walk_dof` infers
+            // the expression, so the diagnostic order matches.
+            if let Some(Dof::Coupled { name: dof_name, expr }) = dof {
+                let mut refd = HashSet::new();
+                refd_names(expr, &mut refd);
+                let mut offenders: Vec<&String> = refd
+                    .iter()
+                    .filter(|d| *d != dof_name && self.shape_dof_only.contains_key(*d))
+                    .collect();
+                offenders.sort();
+                for d in offenders {
+                    let owner = &self.shape_dof_only[d];
+                    self.err(
+                        "E-DOF-DRIVER",
+                        format!(
+                            "joint '{name}': the driver `{d}` names the DOF of joint \
+                             '{owner}' — a DOF name is not a value binding, so nothing \
+                             binds it at build time and this joint would freeze at rest. \
+                             Bind the driver under a `param` (`param {d}: …`) and couple \
+                             both joints to that param (§10)"
+                        ),
+                    );
+                }
+            }
         } else if has_param {
             // the DOF domain must be a Range (3480).
             if let Some(Dof::Param { domain: Some(Domain::Range(e)), .. }) = dof {
@@ -12825,6 +12882,24 @@ mod tests {
     }
 
     // ---- E-CALL (a non-callable binding applied to positional arguments) ----
+
+    #[test]
+    fn dof_driver_naming_a_sibling_dof_is_edof_driver() {
+        // E-DOF-DRIVER: a follower's coupled driver reads another joint's DOF
+        // NAME. The value environment never binds that name, so the joint used
+        // to freeze at rest (DECISIONS.md, "The checker refuses an unbound
+        // DOF-name driver").
+        let src = "s = shape {\n  part hub = cyl(1, 2)\n  part vane = box((0,0,0), (1, 0.1, 0.1))\n                     anchor ax = axis(segment((0,0,0), (0,0,1)))\n                     joint turn = hinge hub to:ax -> drive: angle in 0..tau\n                     joint follow = hinge vane on turn to:ax -> a = drive\n}";
+        assert!(codes(src).contains(&"E-DOF-DRIVER"));
+    }
+
+    #[test]
+    fn dof_driver_naming_a_real_param_is_clean() {
+        // The repair the diagnostic steers to: ONE param, both joints coupled to
+        // it. No E-DOF-DRIVER — the driver is a value binding.
+        let src = "s = shape {\n  param drive: angle in 0..tau = 0\n  part hub = cyl(1, 2)\n                     part vane = box((0,0,0), (1, 0.1, 0.1))\n                     anchor ax = axis(segment((0,0,0), (0,0,1)))\n                     joint turn = hinge hub to:ax -> hub_angle = drive\n                     joint follow = hinge vane on turn to:ax -> a = drive\n}";
+        assert!(!codes(src).contains(&"E-DOF-DRIVER"));
+    }
 
     #[test]
     fn noncallable_let_applied_is_ecall() {

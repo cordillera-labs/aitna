@@ -452,6 +452,17 @@ BOUNDARY = [
      "s = shape {\n  part b = cyl(1, 2)\n"
      "  anchor pin = segment((0,0,0), (1,0,0))\n"
      "  joint sw = slide b to:pin -> t: velocity in 0..1\n}\n", "W-DOF-UNITS"),
+    # E-DOF-DRIVER (a follower joint whose coupled driver reads another joint's
+    # DOF NAME). A joint keeps its DOF in a namespace of its own, so the value
+    # environment never binds that name: the follower used to freeze at rest and
+    # only the evaluator said so (DECISIONS.md, "The checker refuses an unbound
+    # DOF-name driver"). This case replaces the retired `dof_frozen_probe` corpus
+    # asset, which pinned the freeze the checker now refuses.
+    ("dof_driver_names_sibling_dof",
+     "s = shape {\n  part hub = cyl(1, 2)\n  part vane = box((0,0,0), (1, 0.1, 0.1))\n"
+     "  anchor ax = axis(segment((0,0,0), (0,0,1)))\n"
+     "  joint turn = hinge hub to:ax -> drive: angle in 0..tau\n"
+     "  joint follow = hinge vane on turn to:ax -> a = drive\n}\n", "E-DOF-DRIVER"),
     # W-REVOLVE-FLAT (a `revolve` whose profile is FLAT in the spin plane —
     # revolving it directly lathes a flat washer). The centred case (a bare
     # `disc`/`sector` on the axis) earns the warning; the off-axis KNOWN-offset

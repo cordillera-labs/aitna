@@ -155,7 +155,11 @@ harbor_crane = shape {
   # ── Slew joint (DOF 1): whole superstructure rotates about tower vertical axis ──
   # Pivot is at gantry deck level, axis = +Z (vertical)
   anchor slew_axis = axis(segment((0, 0, tower_base_z), (0, 0, tower_base_z + 0.01)))
-  joint slew_joint = hinge tower_column to:slew_axis -> slew: angle in 0..tau rest: 0
+  # One driver param, read by every joint in the slew chain. A joint's DOF name is
+  # NOT a value binding, so a follower must couple to a `param`, never to another
+  # joint's DOF name.
+  param slew: angle in 0..tau = 0
+  joint slew_joint = hinge tower_column to:slew_axis -> slew_tower_angle = slew
   # Tower column carries the rest of the superstructure via the chain
   joint slew_mast = hinge mast_arm on slew_joint to:slew_axis -> slew_mast_angle = slew
   joint slew_machine = hinge machine_room on slew_joint to:slew_axis -> slew_machine_angle = slew
@@ -168,7 +172,9 @@ harbor_crane = shape {
   # `slide` on a straight axis; the DOF is an absolute distance along +X. The
   # trolley (and the whole hoist/spreader assembly that rides it) is authored at
   # the rail start, so the DOF carries it out along the jib. Rest ≈ 40% out.
-  joint trolley_travel = slide trolley_car on slew_jib to:trolley_rail -> trolley_pos: distance in -trolley_back..trolley_fwd rest: 0
+  # One driver param for the trolley and everything that rides it.
+  param trolley_pos: distance in -trolley_back..trolley_fwd = 0
+  joint trolley_travel = slide trolley_car on slew_jib to:trolley_rail -> trolley_car_pos = trolley_pos
   joint trolley_whl_ride = slide trolley_wheels on slew_jib to:trolley_rail -> trolley_whl = trolley_pos
   # Hoist cables ride the trolley (fixed at the top, attached at rest)
   joint cable_port_ride = slide hoist_cable_port on slew_jib to:trolley_rail -> cab_p = trolley_pos
@@ -178,7 +184,9 @@ harbor_crane = shape {
   # full-hang rest (cables attached); rest DOF = 0, and the hoist LIFTS it upward
   # toward the trolley as the DOF increases. The fixed cables ride the trolley.
   anchor spreader_hoist_axis = segment((assembly_x, 0, spreader_top_z), (assembly_x, 0, spreader_top_z + hoist_lift))
-  joint spreader_hoist = slide spreader_body on trolley_travel to:spreader_hoist_axis -> hoist: distance in 0..hoist_lift rest: 0
+  # One driver param for the spreader and its twistlocks.
+  param hoist: distance in 0..hoist_lift = 0
+  joint spreader_hoist = slide spreader_body on trolley_travel to:spreader_hoist_axis -> spreader_lift = hoist
   # Spreader sub-parts ride with spreader_body via explicit on-chains
   joint spreader_side_a_hoist = slide spreader_side_a on spreader_hoist to:spreader_hoist_axis -> ssa = hoist
   joint spreader_side_b_hoist = slide spreader_side_b on spreader_hoist to:spreader_hoist_axis -> ssb = hoist
@@ -196,9 +204,9 @@ harbor_crane = shape {
   joint spreader_port_slide = slide spreader_side_a on spreader_hoist to:spreader_extend_port -> ext_port = spreader_extend
   joint spreader_stbd_slide = slide spreader_side_b on spreader_hoist to:spreader_extend_stbd -> ext_stbd = spreader_extend
   # ── Animate the four primary DOFs for a working idle ───────────────────────
-  animate slew_joint loop period: 18 ease: sine.inOut
-  animate trolley_travel pingpong period: 12 ease: sine.inOut
-  animate spreader_hoist pingpong period: 8 ease: quad.inOut
+  animate slew loop period: 18 ease: sine.inOut
+  animate trolley_pos pingpong period: 12 ease: sine.inOut
+  animate hoist pingpong period: 8 ease: quad.inOut
   animate spreader_extend pingpong period: 6 ease: sine.inOut
   # ── Materials ───────────────────────────────────────────────────────────────
   finish rail_front with:steel_dark
