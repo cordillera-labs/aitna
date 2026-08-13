@@ -384,6 +384,18 @@ before it, if it stays silent on extents.
    marks — the mark analogue of the depth-law question.
 5. I-TRAVEL-SEG's `sharp_thresh` vertex exclusion has no continuous-curve
    analogue — the lint needs a curve-native reformulation in phase 2.
+7. **Symbolic planes for `B-ZFIGHT` coplanarity — RECORDED 2026-08-13 as this
+   plan's destination.** Alex ratified the interim rule the same day
+   (DECISIONS.md, "B-ZFIGHT coplanarity is an exact predicate"): exact
+   `orient3d`-style coplanarity on evaluated f64 vertices, the rounded plane
+   key demoted to a candidate filter. The interim rule's residue is
+   computation-path noise — two expressions that denote ONE plane can evaluate
+   to planes `3e-16` apart (`conveyor_tee`'s two cleats), and the exact
+   predicate then honestly answers "not coplanar". The destination is the same
+   move this plan makes for curves: a planar face carries the plane it was
+   GENERATED from (prim parameter + transform), and coplanarity compares
+   design values. When a phase gives faces a symbolic plane, retire the
+   interim rule's evaluated-float comparison and delete this rider.
 6. **ANSWERED in D3 — (b) for the general case, (c) narrowly for the residue.**
    An `Arc` under a non-uniform scale is an ELLIPSE and no piece kind holds one.
 

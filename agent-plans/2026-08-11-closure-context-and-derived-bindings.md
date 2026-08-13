@@ -19,6 +19,13 @@ What remains live:
   whether a binder names the ordinal or the element. IMPLEMENTATION is still to do —
   four minting sites and `_inf_Closure`, plus their `sem.rs` mirrors.
 - **`derive`** — §4, §6 and §7, AF-17's actual content, independent of the above.
+  New motivation 2026-08-13: Alex ratified that the checker REFUSES an unbound
+  joint-DOF driver reference (`DECISIONS.md`, "The checker refuses an unbound
+  DOF-name driver"). The silent-at-check / frozen-at-eval asymmetry let two
+  broken rigs (`harbor_crane`, `tower_crane`) into the corpus unnoticed. The
+  refusal's steer text names the legal repair — bind a `param` — and upgrades
+  to name `derive` when this thread ships, because a follower reading another
+  joint's DOF is exactly a derived value.
 - **AF-14** — discharged by unconditional context and instance records, with no new
   keyword and no dependency on either thread (§14 B5). Ship it first.
 

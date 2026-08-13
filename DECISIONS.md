@@ -3068,3 +3068,92 @@ The companion is `pyjson::dumps_compact` — CPython's DEFAULT `json.dumps`
 presentation (`", "`, `": "`, `ensure_ascii=True`), which is NOT the pretty one
 `dumps_pretty` produces for the IR wire. The separators differ in every
 position, so one function cannot serve both.
+
+## The checker refuses an unbound DOF-name driver
+
+Ratified 2026-08-13. Implementation pending. Today the checker ACCEPTS a
+joint driver that references another joint's DOF name (`-> s = slew` where
+`slew` is only some joint's inline DOF), because a DOF name is a legal driver
+reference at check time. The value environment never binds that name, so the
+joint freezes at rest with a loud `eval_skips` row — the contract
+`dof_frozen_probe` pins. The asymmetry — silent at check, frozen at eval —
+is what let two broken rigs (`harbor_crane`, `tower_crane`) into the corpus
+unnoticed (`TECH_DEBT.md`, "known-broken corpus rigs").
+
+The ruling: the checker refuses the reference with a diagnostic that names
+the unbound driver and the legal repair — bind the value under a `param`.
+When `derive` ships (the closure-context plan), the steer text upgrades to
+name it, because a follower reading another joint's DOF is exactly a derived
+value. The freeze-at-eval path stays for whatever still reaches eval unbound;
+`dof_frozen_probe` reworks into a checker-diagnostic conformance case, and
+its freeze goldens retire with it. WHY refuse rather than bind the DOF name
+into scope: a joint's DOF is not a value binding (RESEARCH.md, "A joint does
+NOT bind its name"); making it one would mint an implicit cross-joint
+dependency channel the dependency model (closure-context plan §6) is being
+designed to carry explicitly.
+
+## B-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
+
+Ratified 2026-08-13. Implementation pending (the review-ladder thread). The
+current rule buckets a face by `(round(n̂, 2), round(n̂·c, 3))` and lets the
+bucket DECIDE coplanarity. A design value on a bucket edge is then decided by
+the last bit of a float: `conveyor_tee`'s cleats share the exact offset
+`−0.1775` and land one bucket apart in f64, together in f32
+(`grammar_freeze/geo_review_equiv.py`, the `plane-key-tie` pins).
+
+The ratified rule: two faces are coplanar iff every vertex of one satisfies
+`orient3d = 0` against three non-collinear vertices of the other, evaluated
+EXACTLY. A Python float is a rational, so `fractions.Fraction` computes the
+determinant's sign with zero error, stdlib-only; the Rust side uses exact
+adaptive predicates. The rounded key survives only as the candidate filter,
+and the filter must probe its neighbor buckets so a tie cannot hide a pair.
+The verdict then matches what the advisory message claims — "coincident
+coplanar faces" — the same repair the port made for the `1e-4` centroid grid.
+
+The residue is honest: two expressions that denote one plane can evaluate
+`3e-16` apart, and the exact predicate answers "not coplanar". That is an
+upstream determinism question, not a rule question. The destination — a face
+carries the plane it was generated from, and coplanarity compares design
+values — is recorded as rider 7 of
+`agent-plans/2026-08-01-resolution-invariant-denotation.md`.
+
+## B-ZFIGHT exposure reads the exact coincident region, not one probe per face
+
+Ratified 2026-08-13. Implementation pending. The current exposure test lifts
+each MESH face's centroid `1e-3` along its normal and asks whether that one
+point is buried. The verdict is then a property of the triangulation:
+`tower_crane`'s two superstructures share one plane in both kernels, and the
+reference (1 polygon against 4) reads the region as buried while the port
+(46 triangles against 80) finds an exposed pair (`probe-per-face` pin). The
+in-plane overlap test is also only a 2D bounding-box check today, which can
+match faces that do not overlap.
+
+The ratified rule: per part, take the union of its faces in the shared plane —
+that region is the solid's boundary restricted to the plane, so it is
+solid-invariant however a kernel triangulated it. Intersect the two parts'
+regions with an EXACT 2D polygon boolean (rational arithmetic on the float
+coordinates). An empty intersection ends the question and retires the
+bounding-box approximation. A non-empty intersection is probed for exposure
+per connected component, at interior points of the component's own CANONICAL
+triangulation — deterministic given the region, independent of either
+kernel's mesh. Burial stays a sampled 3D question on purpose: subtracting the
+covering solids exactly is not worth building, and the samples are now
+anchored to a canonical decomposition, so both kernels probe the same points.
+
+## A flush contact that only coordinates know is an advisory, and the corpus fix is to seat it
+
+Ratified 2026-08-13. Three corpus assets place a part exactly flush on
+another by hand-computed literals, with no seat, no attach, and no joint:
+`conveyor_segment`'s rollers, `gantry_arm`'s carriage on its track,
+`stamp_press`'s anvil on its tie. The language has seating precisely so that
+"resting on" is a declared relation; a flush contact that exists only as an
+arithmetic coincidence breaks silently the moment a parameter moves.
+
+The ruling: when a review rule learns to read declared relations, such parts
+READ AS FLOATING, and the response to a pre-existing corpus case is to
+re-author the asset with the seat idiom — not to carve the rule, and not to
+add a tolerance that blesses the coincidence. The advisory must say the
+repair: the part is flush by coordinates, not by seating; seat it. Corpus
+re-authoring is quality-critical work: the fix must keep the realized
+geometry equivalent and must read as an exemplary use of the idiom, because
+the corpus teaches cold authors.

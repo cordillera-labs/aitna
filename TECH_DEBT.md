@@ -670,11 +670,18 @@ the checker's `_inf_Num` returns RATIO vs SCALAR off it.
 parity rests on unit tests + inspection. The import layer is fully ported, but the
 gate coverage has a hole here. (Adding the gate is tracked in `TODO.md`.)
 
-## `harbor_crane` — a known-broken corpus rig
+## `harbor_crane` and `tower_crane` — known-broken corpus rigs
 
-The `harbor_crane` asset has an unbound `slew` driver; it is a pre-existing broken
-rig, now LOUD rather than silent. Left in the corpus as-is; either bind the driver or
-retire the asset.
+The `harbor_crane` asset has unbound `slew`/`trolley_pos`/`hoist` drivers; it is a
+pre-existing broken rig, now LOUD rather than silent. `tower_crane` carries the
+IDENTICAL defect class (unbound `slew`/`trolley_pos`), found 2026-08-13 by the
+geo-review differential: its golden's 10 `eval_skips` are all this. Both kernels
+freeze the same way — `dof_frozen_probe` pins the freeze-loudly contract as a
+gate, so this is an AUTHORING defect in the two assets, not an evaluator defect.
+The fix on each asset: bind the driver under a real `param` (or retire the rig).
+The language-side question — the checker accepts a joint-DOF NAME as a driver
+reference that the value environment never binds — belongs to the closure-context
+plan's `derive` thread.
 
 ## `"rust-more-exhaustive"` — RATIFIED, no longer tech debt (see DECISIONS.md)
 

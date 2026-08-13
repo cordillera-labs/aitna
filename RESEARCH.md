@@ -3783,3 +3783,13 @@ touches the process-global sink, so the port records only at compile depth 1.
 And a seat that named NO face port and NO charted host never asked the law for
 depth, so it declines with no row at all; the order of the three tests in
 `_seat_inset` is therefore observable, and the port follows it.
+
+## `gen_sem.py` WRITES by default — a bare invocation pruned 21 committed cases
+
+Found 2026-08-13, during the corpus re-author. `grammar_freeze/gen_sem.py`
+does not follow its siblings' contract: `gen_conformance.py` and `gen_ast.py`
+verify by default and write only under `--update`, but a BARE `gen_sem.py`
+run writes, and it PRUNED 21 files out of `rust/aitna-core/tests/sem_cases/`
+(restored with `git checkout`; no harm landed). Do not run it to "check" —
+inspect `git status` after any invocation. The exit is to give it the same
+verify-by-default contract as its siblings.
