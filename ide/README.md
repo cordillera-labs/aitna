@@ -74,6 +74,7 @@ npm run test:unit     # pose-engine conformance + the share-link round trip
 npm run test:regression # build, then run the production browser suite
 npm run test:browser  # browser suite only, against the existing dist/
 npm run wasm-smoke    # the bundle: staleness gate, compile loop, realize vs CLI
+npm run records-smoke  # the AF-14 instance-records export + the path-law match
 npm run static-smoke  # the whole loop against a static server with NO service —
                        # export .aitna/.glb, a share link opened in a fresh page,
                        # the docs panel — all with nothing running

@@ -14,6 +14,7 @@
     "static-smoke": "node test/static-smoke.mjs",
     "visual": "node test/visual-smoke.mjs",
     "wasm-smoke": "node test/wasm-smoke.mjs",
+    "records-smoke": "node test/instance-records-smoke.mjs",
     "sync-examples": "node tools/sync-examples.mjs",
     "check-examples": "node tools/sync-examples.mjs --check",
     "sync-docs": "node tools/sync-docs.mjs",

@@ -683,20 +683,19 @@ cross-backend solar regression as the conformance fixture.
 
 **Kind:** authoring observability · IR provenance · no new syntax required
 
-**STATUS — OPEN (2026-08-13).** Source navigation for generated parts is fixed and
-covered by the IDE regression suite. The instance/index environment now EXISTS in
-the Python reference: `ir.compile_ir(..., instance_records=True)` emits, for every
-realized copy of a distribution, the bound binder values, the generated placement
-frame, the pose applied, the sub-shape argument bindings, and the combinator /
-frame-generator / call spans (design: `agent-plans/2026-08-11-closure-context-and-derived-bindings.md`
-§15; contract: `spec/aitna_asset_ir.md` § "Instance-context records").
+**STATUS — OPEN (2026-08-13).** The IDE selected-instance inspector now exists
+(`ide/src/main.js`, the "instance" section of the part control panel). Selecting a
+generated part shows the provider chain innermost-first (provider head, ordinal,
+count), the bound binders, the generated frame and applied placement, and the
+sub-shape call's argument bindings, each with a click-to-jump source button. A
+part not under a distribution shows nothing extra. The panel reads the Rust
+core's opt-in `instance_records` wasm export lazily on selection, cached per
+document version, never on the keystroke compile loop.
 
-This entry stays OPEN. It asks for an AUTHOR-facing surface, and records with no
-reader explain nothing. It closes when the IDE selected-instance inspector shows
-them; the Rust port comes first, since the IDE reads the wasm core (`TODO.md`
-items 4 and 4a). Derived DOF provenance — the expression chain from `drive`
-through `aim_yaw` to the two DOFs — is NOT part of this slice; it is AF-15's
-trace and AF-17's `derive`.
+This closes three of the four asks below. It stays OPEN for the fourth: derived
+DOF provenance — the expression chain from `drive` through `aim_yaw` to the two
+DOFs — is NOT covered by instance records and NOT part of this slice; it is
+AF-15's trace and AF-17's `derive`.
 
 The motivating composition feature succeeded: one authored `heliostat` is nested
 under `map` and `place(ring …)`, receives `row_index` and `sector_index`, and preserves
@@ -709,10 +708,12 @@ at this angle?** The generated part/joint id identifies a stamp, and source navi
 can return to the shared combinator or sub-shape declaration, but no author-facing
 surface shows:
 
-- the selected stamp's bound `row_index` and `sector_index`;
-- the generated placement/frame supplied by the ring;
-- the argument bindings passed into `heliostat`;
-- the expression chain from `drive` through `aim_yaw` / `aim_pitch` to the two DOFs.
+- the selected stamp's bound `row_index` and `sector_index` — COVERED (`binders[]`);
+- the generated placement/frame supplied by the ring — COVERED (`frame_*` / `placement_*`);
+- the argument bindings passed into `heliostat` — COVERED (`call_args[]`);
+- the expression chain from `drive` through `aim_yaw` / `aim_pitch` to the two
+  DOFs — NOT COVERED; this is AF-15's trace and AF-17's `derive`, both still
+  unratified.
 
 Debugging therefore meant reconstructing an instance's indices from names, repeating
 the math externally, and comparing pictures. That method does not scale to nested

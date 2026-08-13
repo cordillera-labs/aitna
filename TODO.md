@@ -151,11 +151,13 @@ radius-blind, and it rides the wire.
    `spec/aitna_asset_ir.md` § "Instance-context records"; tests: `aitna/test_ir.py`
    (`test_instance_records_*`).
 
-   **REMAINING for AF-14:** the IDE selected-instance inspector, which is what
-   actually closes AF-14 — records without a reader explain nothing to an
-   author. The Rust port (item 4a below) is DONE. AF-15 (the generic driver
-   trace) and AF-17 (`derive`) are untouched by this slice; the ordinal law's
-   own implementation is still to do, and does not change the record shape.
+   **SHIPPED (2026-08-13, IDE inspector).** The Rust port (item 4a below) and
+   the selected-instance inspector are both done: `ide/src/main.js` shows the
+   provider chain, bound binders, generated frame, and sub-shape call args for
+   a selected generated part. AF-14 stays OPEN only for the fourth ask —
+   derived DOF provenance, AF-15's trace and AF-17's `derive`. The ordinal
+   law's own implementation is still to do, and does not change the record
+   shape.
 
 4a. **Port the instance-context records to `aitna-core`.** DONE. The Rust core
    collects the records through `instance_records.rs`, the opt-in entry is
@@ -164,7 +166,8 @@ radius-blind, and it rides the wire.
    (`rust/aitna-core/tests/instance_records_equiv.rs` +
    `grammar_freeze/instance_records_ref.py`) grades 408 corpus shapes and 1390
    records BYTE-exact against the reference. The IDE selected-instance
-   inspector is still pending, so AF-14 stays OPEN.
+   inspector now reads this endpoint (`ide/src/main.js`); AF-14 stays OPEN only
+   for derived DOF provenance, which is AF-15/AF-17's thread.
 
 Parked with triggers in `DEFERRED.md`: the selector stability sweep, piped
 replicators, distribution-closure binder sorts, `let x: index` integrality.

@@ -24,6 +24,7 @@
 //   op "edit"     { source, editOp, body, path, overlays }
 //   op "synthesize" { source, path, part, point, normal, shape, params, overlays }
 //   op "outline"  { source }
+//   op "instance_records" { source, path, params, overlays }
 //   op "version"  {}
 //
 //   `overlays` is `{ "<path>": "<source>", … }` — the workspace map (see
@@ -111,6 +112,12 @@ self.onmessage = async (ev) => {
       // Parse-only, so it takes the source alone: the reference handler
       // (`service.py::_outline`) ignores the `path` the IDE used to send.
       json = mod.outline(msg.source);
+    } else if (op === "instance_records") {
+      // AF-14's opt-in overlay (rust/aitna-wasm/src/lib.rs::instance_records).
+      // A SEPARATE recompile from "ir" — the panel asks for it lazily on
+      // selection, never on the keystroke compile loop.
+      json = mod.instance_records(msg.source, msg.path, JSON.stringify(msg.params || {}),
+        JSON.stringify(msg.overlays || {}));
     } else if (op === "probe") {
       // A malformed edit returns `{probe:null}`, not a worker failure.
       json = mod.probe(msg.source, msg.line, msg.col);
