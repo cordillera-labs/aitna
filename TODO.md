@@ -97,8 +97,18 @@ where an author will look for it.
    selected-instance inspector, the generic driver trace, and named `derive`
    bindings. AF-14's half needs no new keyword and can ship first.
 
+5. **`floor` / `ceil` are missing, and `round` is taken.** The numeric escape hatch
+   for integer-ish work is one function: `mod(x, n)`. `floor`, `ceil`, `trunc` and
+   `sign` are all `E-NAME`, and `round` is the geometry fillet op, so a numeric
+   `round(x)` answers "round needs a Solid or Surface, got Scalar". Named while
+   ratifying `Index` as a kind (DECISIONS.md 2026-08-13): explicit rounding is the
+   stated alternative to integer semantics, so the alternative should exist. Small —
+   `vocab.MATH1` plus the Rust mirror, a fmath golden entry, and a cheatsheet row —
+   but it needs a ruling on the `round` collision (a numeric `round` cannot share the
+   name; `floor`/`ceil`/`trunc` are free).
+
 Parked with triggers in `DEFERRED.md`: the selector stability sweep, piped
-replicators, distribution-closure binder sorts.
+replicators, distribution-closure binder sorts, `let x: index` integrality.
 
 ### Waiting on Alex
 

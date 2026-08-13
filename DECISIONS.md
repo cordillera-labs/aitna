@@ -153,6 +153,49 @@ form — it is authoring/preview + offline only.
   symbols first-class, twins for human keyboards) —
   `spec/aitna_operational_semantics.md` §1269, `spec/GRAMMAR_SPEC.md` §82.
 
+### `Index` is a KIND over the numeric tower, not an integer type (2026-08-13)
+
+Aitna keeps ONE numeric representation. `Index` and `Count` are kinds carried on it —
+they promise a value domain (a non-negative whole number), not a machine type. There
+is no user-facing `int`, and the backend stores an ordinal as the same number
+everything else uses (`_ev_Num` → `float`, `Val::Num(f64)`).
+
+WHY, in the order that decided it:
+
+1. **The promise is already exact.** Every integer up to 2⁵³ is exactly representable
+   in the numeric tower, so a provider-minted ordinal (`float(idx)`, a loop counter)
+   is exact, not approximate — checked to 100 000 with zero error, and `mod()` on
+   integral values is exact too. There is no imprecision for an integer type to
+   remove.
+2. **For calculation — the ordinal's whole job — an integer backend is bit-identical.**
+   Every corpus use combines the index with a non-integer: `stride + i * pi`,
+   `0.022 + 0.012 * i`, `rotz(i * 0.4)`, `i / 18`. An int would promote to the same
+   double the moment it entered the expression. Verified on `strider_mech`'s own
+   expression at i = 0..3: identical bits.
+3. **An UNSIGNED int would break a shipped asset.** `orbital_dock` writes
+   `(i - 0.5) * gap`, which is −0.15 at i = 0. Centring a pair around zero is an
+   ordinary thing to do with an ordinal, and it needs the index to sit in the normal
+   numeric tower rather than in a type whose first subtraction underflows.
+4. **There is no infix `%`** (it is the ratio suffix; modulo is the function
+   `mod(x, n)`), so `/` never has to choose between integer and float division. An
+   integer type would ACQUIRE that wart, not resolve one.
+
+Where the promise is held: a provider-minted ordinal cannot be fractional, by
+construction. An AUTHORED domain is checked — `_kind_hard` (`checker.py:3446`)
+refuses a non-integer `count`/`index` in a param's range, default, or CHOICE SET
+(`param k: index in <2,4,5>` type-checks; `<2,4.5>` is `E-CONSTR`).
+
+Known gap, recorded rather than closed: `let k: index = 1.5` checks clean, because
+the integrality test runs only on `param` domains. No corpus asset declares a `let`
+of either kind, so the rule is unbuilt (DEFERRED holds it with its trigger).
+
+Revisit only for integer SEMANTICS, not integer values: integer division, bit
+operations, or an ordinal beyond 2⁵³. None exist in the language. If texture work
+wants rounding, the escape hatch is explicit functions — and note that today only
+`mod` exists: `floor`, `ceil`, `trunc` and `sign` are all `E-NAME`, and `round` is
+the geometry fillet op, so a numeric `round(x)` reports "round needs a Solid or
+Surface". TODO carries the addition.
+
 ### The closure binder names what the PROVIDER supplies (2026-08-13)
 
 A closure's unannotated binder means one of two different things, and the PROVIDER

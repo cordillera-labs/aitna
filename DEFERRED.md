@@ -659,6 +659,20 @@ port of the cycling code.
 
 **Trigger:** an asset that wants scattered copies which articulate independently.
 
+## Integrality on an authored `let x: index` / `let n: count`
+
+`_kind_hard` refuses a non-integer `count`/`index` in a param's range, default or
+choice set, but a `let` declaring either kind is unchecked: `let k: index = 1.5`
+checks clean. The rule is the same three lines the param path already runs, over a
+constant-foldable RHS.
+
+Unbuilt because it is speculative: ZERO corpus assets declare a `let` of either kind
+(measured 2026-08-13, 300 files), so the rule would fire on nothing and its message
+has never been read by an author.
+
+**Trigger:** the first asset that declares one — or the numeric-sort enforcement work
+extending kind checks past param domains, which would carry this for free.
+
 ## The selector stability sweep (does a selector stay singular across its domain?)
 
 PARKED 2026-08-12, the day it was designed. The design is real and Alex ratified its
