@@ -1323,3 +1323,118 @@ Split B5 out now and ship it first. Unconditional context and instance records
 discharge AF-14 with no new keyword and no dependency on either thread above.
 B4 is closed by §9 J. Phase 1 of §10 is withdrawn with §3.1; Phase 2 becomes the
 dependency on the collections plan rather than an integration step.
+
+---
+
+## 15. Instance-context records — DESIGN, shipped in the Python reference (2026-08-13)
+
+**Status: DESIGN, SHIPPED IN THE REFERENCE, PORT PENDING.** This section is §14
+B5 split out and built: the AF-14 half, which needs no new keyword, no checker
+change, and no change to the default IR wire. It does NOT depend on the ordinal
+law's implementation or on `derive`; it REPORTS the ordinal the four minting
+sites already bind. The Rust port and the IDE inspector are later slices.
+
+One correction to B5's wording. B5 says the records must be UNCONDITIONAL. The
+shipped surface makes them OPT-IN at the COMPILE ENTRY POINT, not at the asset:
+`compile_ir(..., instance_records=True)`. The distinction B5 argues for is
+preserved — an author re-authors nothing, and every existing asset explains
+itself — while the default wire stays byte-identical, which `test_ir_wire` and
+`ir_equiv --gate` grade. A caller that wants the explanation asks for it; an
+asset never has to.
+
+### 15.1 Where each datum lives (survey, 2026-08-13)
+
+| datum | site |
+|---|---|
+| the instancing part (the `InstanceNode` id) | `evaluator.py:5515` `_finalize_assembly_graph` — one instance per harvested `Group{rig}`, named by its `part` statement; `ir.py:1381` builds the node |
+| the per-copy part names | `evaluator.py:3111` `_namespace_rig` — `<idx>__` per copy, the `<part>::` prefix added at harvest |
+| the combinator site and its span | the `A.Call` node at `_call_map` (`:3778`), `_call_place` (`:3861`), `_stamp_or_frames` (`:3660`), `_call_chain` (`:3883`), `_call_mirror` (`:3964`) |
+| the generated placement frame | `evaluator.py:3151` `_frames_for` lays the `FrameSet` down; `_stamp_frames` (`:2907`) walks it |
+| the binder name, sort and bound value | `evaluator.py:2798` `_bind_stamp_params` (stampers), `:3911` (`chain`), `:3987` (`mirror`) |
+| the pose actually applied to the copy | `_stamp_frames` `m` (`:2907`) — `f.mat()`, identity when the closure is frame-placed, the seat pose under `by:` |
+| the sub-shape call's argument bindings | `evaluator.py:3028` `_eval_subshape_value` — `params[pst.name] = self.eval(ae)`, in the CURRENT scope, so the copy's ordinal is already bound |
+
+Two of these are not on the value: the combinator span and the binder names are
+syntax, and the frame is consumed and discarded. So the records are collected as
+the evaluator stamps, not reconstructed afterwards.
+
+### 15.2 The path law
+
+One record is addressed by `path`. A path is a list of segments — a `part`
+statement contributes its name, a distribution copy contributes its ordinal —
+joined by the evaluator's own naming law: a part segment ends in `::`, an
+ordinal joins with `__`. So the mirror at row 1, sector 5 of the solar
+concentrator is `heliostat_field::1__5`, and its parts are that path plus
+`__foundation`, `__pedestal`, `__fork`, `__reflector`.
+
+The path is the copy's ADDRESS in the distribution tree. Where a copy owns parts,
+the path is exactly their name prefix; where a distribution produces plain
+geometry (no rig to namespace), the copy has no part of its own and the path is
+an address only. Nesting composes by construction: the inner `place` evaluates
+inside the outer `map` copy's scope, so it extends that copy's path
+(`tiles::1__studs::2` — copy 2 of the `studs` distribution inside copy 1 of
+`tiles`). `parent_path` names the enclosing copy or part, so an inspector walks
+the chain without parsing the string.
+
+A `part` statement RESETS the path to itself inside the shape instance that
+declares it. Without that, `part b = … a …` would file `a`'s copies under `b`,
+because a name reference resolves the other part inside `b`'s scope.
+
+### 15.3 One record shape
+
+`aitna/ir.py`, `InstanceRecord`. Every value is one both ports already agree on:
+a number through the existing float codec, a name, a `SourceRef` span, or a
+frame as origin plus basis vectors.
+
+| field | meaning |
+|---|---|
+| `path` | the copy's address, §15.2 |
+| `parent_path` | the enclosing copy or part; null at the top |
+| `provider` | the combinator head — `map`, `place`, `linear`, `grid`, `ring`, `radial`, `chain`, `mirror` |
+| `frames_provider` | the frame generator inside a `place` (`ring` for `place (ring …)`); null otherwise |
+| `ordinal` | this copy's index in the provider's instance sequence |
+| `count` | the provider's instance count |
+| `frame_placed` | true when the closure consumes its `Frame` binder and places the copy itself (op-sem §7.1) |
+| `binders[]` | `{name, sort, role, value}` per declared binder. `role` is `ordinal` (value = the index) or `frame` (the frame is in `frame_*`). This follows the ordinal law: the record reports what the PROVIDER supplied. `sort` reports what the AUTHOR declared, and is null on an unannotated binder — a record may not claim a type the front ends do not yet mint |
+| `frame_origin/right/up/normal` | the placement frame the distribution GENERATED. Null for `chain` (a fold: the pose follows the body) and `mirror` (a reflection, not a laid frame) |
+| `placement_origin/right/up/normal` | the pose actually APPLIED. Equal to the frame for an ordinary stamp; identity when `frame_placed`; the seat pose under `by:` |
+| `callee` | the sub-shape this copy instances; null when the body is not a shape call |
+| `call_args[]` | `{name, sort, kind, value, vector, from_default, source_ref}` per declared parameter of the callee. `kind` is `number`, `vector`, `bool`, or the value's type name when the value is not numeric — the record explains a placement, it does not duplicate the value layer |
+| `source_ref` | the combinator call site |
+| `frames_source_ref` | the frame generator's site (`ring …` inside `place`) |
+| `call_source_ref` | the sub-shape call's site |
+
+### 15.4 The entry point, and what the default pays
+
+```python
+ir.compile_ir(sd, params, program=…, base_dir=…, instance_records=True) -> AssetIR
+#   AssetIR.instance_records: List[InstanceRecord]   # empty at the default
+```
+
+`asset_to_json` writes the `instance_records` key ONLY when the list is
+non-empty. The overlay therefore takes NO wire minor: a default compile emits the
+same bytes as before it existed, which is what the two untouched gates grade.
+`asset_from_json` reads the key when present.
+
+Collection is gated on an open collector (`aitna/instance_records.py`), so the
+default path evaluates one `is None` test per copy and allocates nothing.
+
+A shape body is evaluated several times per build (`eval_shape`, `eval_rig`,
+`eval_materials`, `eval_anchors` each re-enter it, and `_eval_subshape_value`
+builds a nested assembly graph). Records are keyed by path and the FIRST sighting
+wins. Two sightings of one path describe the same copy, so this is
+de-duplication, not a choice.
+
+### 15.5 What this does not do
+
+- It does not explain the DOF expression chain (`drive` → `aim_yaw` → the joint).
+  That is AF-15's trace and AF-17's `derive`, both still unratified.
+- It records the ordinal-minting sites the evaluator has TODAY: the stampers
+  (`_bind_stamp_params`), `chain` and `mirror`. When the ordinal law's
+  implementation lands, `binders[].sort` reports `Index` on every ordinal binder
+  and a second binder becomes a static error; the record SHAPE does not change.
+- `map` over a value collection (`_map_over`) mints no copy identity in the IR,
+  so it emits no record. It gets one when the collections plan gives an element
+  map an addressable instance.
+- The Rust port and the IDE selected-instance inspector are separate slices.
+  AF-14 closes when the inspector exists, not when these records do.

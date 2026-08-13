@@ -20,6 +20,7 @@ from .. import modules as _modules
 from .. import easing as _easing
 from .. import instancing as _instancing
 from .. import relation_resolution
+from .. import instance_records as _irec
 from .. import vocab as _vocab
 from .. import pathmath as _pathmath
 from . import geo as G
@@ -85,6 +86,21 @@ TAU = _vocab.TAU
 CONSTS = {**_vocab.CONSTS, **_vocab.BOOLS}   # math constants + true/false
 MATH1, MATH2 = _vocab.MATH1, _vocab.MATH2
 PRIM_PARAMS = _vocab.PRIM_PARAMS     # prim arg NAMES — the SAME table the checker validates
+
+
+def _arg_value(v):
+    """One sub-shape argument's recorded value. A number rides the ordinary float
+    codec, a numeric tuple rides as a vector, and anything else (a Material, a
+    Solid) records its kind alone — the record explains a placement, it does not
+    duplicate the value layer."""
+    if isinstance(v, bool):
+        return {"kind": "bool", "value": float(v), "vector": None}
+    if isinstance(v, (int, float)):
+        return {"kind": "number", "value": float(v), "vector": None}
+    if isinstance(v, tuple) and v and all(isinstance(c, (int, float)) for c in v):
+        return {"kind": "vector", "value": None,
+                "vector": tuple(float(c) for c in v)}
+    return {"kind": type(v).__name__, "value": None, "vector": None}
 
 
 class EvalError(Exception):
@@ -256,7 +272,11 @@ class Env:
             elif isinstance(st, A.FnStmt):
                 self.cache[name] = FnVal(st, self)
             elif isinstance(st, A.PartStmt):
-                self.cache[name] = self.eval(st.expr)
+                # the part name is the ROOT segment of every instance-record path
+                # under it (`instance_records.join_path`); the scope is a no-op
+                # unless a caller opened a collector.
+                with _irec.part_scope(name):
+                    self.cache[name] = self.eval(st.expr)
             elif isinstance(st, (A.AnchorStmt, A.SurfaceStmt)):
                 self.cache[name] = self.eval(st.expr)
             else:
@@ -301,14 +321,14 @@ class Env:
             # a bare same-file sub-shape name (`of { leg }`) → its Group{rig}
             tgt = self._local_shape(n.id)
             if tgt is not None and tgt[0] is not None:
-                return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], {}, [])
+                return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], {}, [], site=n)
             raise
 
     def _ev_FieldAcc(self, n: A.FieldAcc):
         # a bare imported sub-shape reference (`alias.shape`, no args) → its Group{rig}
         tgt = self._subshape_target(n)
         if tgt is not None and tgt[0] is not None:
-            return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], {}, [])
+            return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], {}, [], site=n)
         # qualified module member: `p.boltcyl` -> the imported binding's value
         # (resolved in the module's own scope, so a fn closes over its siblings).
         if isinstance(n.base, A.Name):
@@ -626,7 +646,8 @@ class Env:
         if resolved is not None:
             tgt, named, pos = resolved
             if tgt[0] is not None:
-                return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], named, pos)
+                return self._eval_subshape_value(tgt[0], tgt[1], tgt[2], named, pos,
+                                                 site=n)
         # applying a non-Name callee, e.g. a module member `p.boltcyl(0.12)`
         # (parsed as @apply with the callee as pos[0]).
         if h == "@apply":
@@ -2724,6 +2745,60 @@ class Env:
                 (m[1], m[5], m[9]),       # up     (col 1)
                 (m[0], m[4], m[8]))       # right  (col 0)
 
+    @staticmethod
+    def _frame_axes(m):
+        """`Mat4.m` → the (origin, right, up, normal) axis tuple the instance
+        records carry. Same column law as `_frame_value`."""
+        return ((m[3], m[7], m[11]), (m[0], m[4], m[8]),
+                (m[1], m[5], m[9]), (m[2], m[6], m[10]))
+
+    def _span(self, n):
+        """One AST node's span as the 4-tuple the instance records carry
+        (`aitna.ir` turns it into a `SourceRef`)."""
+        if n is None:
+            return None
+        return (n.line, n.col, getattr(n, "end_line", None), getattr(n, "end_col", None))
+
+    def _record_binders(self, params, idx: int):
+        """The closure's binders as this copy sees them, under the ordinal law
+        (DECISIONS.md, "The closure binder names what the PROVIDER supplies"): a
+        `Frame` binder takes the placement frame, every other binder takes the
+        ordinal. This mirrors `_bind_stamp_params`, which does the binding."""
+        out = []
+        for (pname, psort) in (params or []):
+            if psort == "Frame":
+                out.append({"name": pname, "sort": "Frame", "role": "frame",
+                            "value": None})
+            else:
+                # `sort` reports what the AUTHOR declared, null when the binder
+                # is unannotated. It does NOT report `Index` yet: minting the
+                # ordinal's sort is the ordinal law's own implementation, and a
+                # record may not claim a type the front ends do not yet give.
+                out.append({"name": pname, "sort": psort or None,
+                            "role": "ordinal", "value": float(idx)})
+        return out
+
+    def _record_provider(self, site, closure, count: int, frame_placed: bool):
+        """The provider half of an instance record — everything the distribution
+        knows before a copy's body runs. Returns None when no collector is open,
+        so the stampers pay nothing on the default path."""
+        if _irec.active() is None:
+            return None
+        head = getattr(site, "head", None) if site is not None else None
+        frames_head, frames_span = None, None
+        if head == "place" and getattr(site, "pos", None):
+            fe = site.pos[0]
+            frames_head = getattr(fe, "head", None)
+            frames_span = self._span(fe)
+        return {"provider": head,
+                "provider_source_ref": self._span(site),
+                "frames_provider": frames_head,
+                "frames_source_ref": frames_span,
+                "source_path": self.source_path,
+                "count": int(count),
+                "frame_placed": bool(frame_placed),
+                "closure": closure}
+
     def _bind_stamp_params(self, scope: dict, params, idx: int, f: "G.Frame"):
         """Bind a stamp closure's declared params by SORT: `Frame` → the copy's frame
         value, anything else (`index`/sort-less) → the copy index. Shared by every
@@ -2777,7 +2852,7 @@ class Env:
         return src, face
 
     def _stamp(self, fs: G.FrameSet, closure: A.Closure, by_port=None,
-               seat_ctx=None) -> G.Group:
+               seat_ctx=None, site: A.Call = None) -> G.Group:
         # Each copy evaluates the body; a sub-shape body evaluates to a Group{rig}
         # (value-level instancing — call()/_ev_Name/_ev_FieldAcc resolve a local or
         # IMPORTED sub-shape to its parts+rig), which is namespaced + frame-posed
@@ -2816,11 +2891,12 @@ class Env:
                 f"consumes the `Frame` binder and places each copy itself), so "
                 f"a port seat has no pose to adjust — fold the seat offset into "
                 f"the closure placement, or drop the `Frame` binder")
-        return self._stamp_frames(fs, body_at, frame_placed, by_port=by_port,
-                                  seat_ctx=seat_ctx)
+        return self._stamp_frames(
+            fs, body_at, frame_placed, by_port=by_port, seat_ctx=seat_ctx,
+            provider=self._record_provider(site, closure, len(fs.frames), frame_placed))
 
     def _stamp_cycle(self, fs: G.FrameSet, elems: list, by_port=None,
-                     seat_ctx=None) -> G.Group:
+                     seat_ctx=None, site: A.Call = None) -> G.Group:
         """`<layout> … of [a, b, …]` — each frame stamps `elems[idx % len]`, the same
         cycling law as material cycles (`finish with:[m0,m1,…]`) and scatter kits, so
         the mounted thing's KIND/part/rigged sub-shape varies per copy. The list entries
@@ -2828,11 +2904,12 @@ class Env:
         like any seat body, and rigged entries carry their rig through `_stamp_frames`."""
         def body_at(idx, _f):
             return self.eval(elems[idx % len(elems)])
-        return self._stamp_frames(fs, body_at, frame_placed=False, by_port=by_port,
-                                  seat_ctx=seat_ctx)
+        return self._stamp_frames(
+            fs, body_at, frame_placed=False, by_port=by_port, seat_ctx=seat_ctx,
+            provider=self._record_provider(site, None, len(fs.frames), False))
 
     def _stamp_frames(self, fs: G.FrameSet, body_at, frame_placed: bool,
-                      by_port=None, seat_ctx=None) -> G.Group:
+                      by_port=None, seat_ctx=None, provider=None) -> G.Group:
         """Shared stamping core: evaluate `body_at(idx, frame)` per frame, pose it
         (unless the body frame-placed itself), and accumulate rig across copies. Both
         the closure stamper (`_stamp`) and the `of [list]` cycler (`_stamp_cycle`)
@@ -2844,7 +2921,16 @@ class Env:
         stamp_mats: list = []            # per-copy placement maps (idx-ordered)
         rigged = False
         for idx, f in enumerate(fs.frames):
-            val = body_at(idx, f)
+            rec = None
+            if provider is not None:
+                prov = dict(provider)
+                prov["binders"] = self._record_binders(
+                    getattr(prov.pop("closure", None), "params", None), idx)
+                prov["frame"] = self._frame_axes(f.mat().m)
+                with _irec.copy_scope(idx, prov) as rec:
+                    val = body_at(idx, f)
+            else:
+                val = body_at(idx, f)
             m = G.Mat4() if frame_placed else f.mat()   # frame-placed → no re-pose
             if by_port is not None:
                 # seat the copy by its port: f.mat() · frame_inv(port), the
@@ -2854,6 +2940,7 @@ class Env:
                 m = self._seat_push(m, self._frame_normal(f),
                                     self._stamp_inset(seat_ctx, idx, face, f))
             stamp_mats.append(m)
+            _irec.set_placement(rec, self._frame_axes(m.m))
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
                 posed = self._apply_mat(self._namespace_rig(val, idx), m)
@@ -2943,7 +3030,7 @@ class Env:
                 alias)
 
     def _eval_subshape_value(self, sub: A.ShapeDef, prog, bdir,
-                             named, pos) -> G.Group:
+                             named, pos, site=None) -> G.Group:
         """Evaluate a sub-shape (local or imported) to a Group{rig}: its parts +
         resolved rig, with the instance's args bound.  Args evaluate in the CURRENT
         scope (so a `of { i -> leg(phase: drive + i*…) }` index is in scope, and a
@@ -2956,6 +3043,7 @@ class Env:
                   if self.sd else set())
         params: Dict[str, float] = {}
         parent_refs: Dict[str, set] = {}
+        arg_recs: List[dict] = []
         for i, pst in enumerate(sparams):
             ae = named.get(pst.name)
             if ae is None and i < len(pos):
@@ -2966,6 +3054,17 @@ class Env:
             refs = (refgraph.ref_closure(self.sd, ae)
                     if (ae is not None and self.sd is not None) else set())
             parent_refs[pst.name] = refs & pnames
+            if _irec.active() is not None:
+                arg_recs.append({
+                    "name": pst.name,
+                    "sort": pst.kind or None,
+                    "from_default": named.get(pst.name) is None and i >= len(pos),
+                    "source_ref": self._span(ae),
+                    **_arg_value(params[pst.name])})
+        if _irec.active() is not None:
+            # the sub-shape call this copy instances — AF-14's third question
+            _irec.note_call(sub.name, None, self._span(site), self.source_path,
+                            arg_recs)
         parts = eval_shape(sub, params, program=prog, base_dir=bdir,
                            strict=getattr(self, "_strict", False))
         joints, owner = eval_rig(sub, params, program=prog, base_dir=bdir)
@@ -3580,9 +3679,10 @@ class Env:
         fs = self._frames_for(n, ctx=ctx)
         by_port = self._stamp_by_port(n)
         if "of" in n.blocks:
-            return self._stamp(fs, self._closure_arg(n), by_port=by_port, seat_ctx=ctx)
+            return self._stamp(fs, self._closure_arg(n), by_port=by_port, seat_ctx=ctx,
+                               site=n)
         if cycle is not None:
-            return self._stamp_cycle(fs, cycle, by_port=by_port, seat_ctx=ctx)
+            return self._stamp_cycle(fs, cycle, by_port=by_port, seat_ctx=ctx, site=n)
         return fs
 
     def _eval_closure_body_at(self, closure: A.Closure, idx: int):
@@ -3690,7 +3790,7 @@ class Env:
         if elems is not None:
             return self._map_over(elems, self._closure_arg(n))
         return self._stamp(self._frames_for(n), self._closure_arg(n),
-                           by_port=self._stamp_by_port(n))
+                           by_port=self._stamp_by_port(n), site=n)
 
     def _map_elements(self, arg):
         """The elements a functional `map` iterates, or None if `arg` isn't a value
@@ -3766,8 +3866,9 @@ class Env:
         cycle = self._of_cycle_items(n)
         by_port = self._stamp_by_port(n)
         if cycle is not None:                         # `place (frames) of [a, b, …]` — cycle
-            return self._stamp_cycle(self._frames_for(n), cycle, by_port=by_port)
-        return self._stamp(self._frames_for(n), self._closure_arg(n), by_port=by_port)
+            return self._stamp_cycle(self._frames_for(n), cycle, by_port=by_port, site=n)
+        return self._stamp(self._frames_for(n), self._closure_arg(n), by_port=by_port,
+                           site=n)
 
     @staticmethod
     def _leaf_joint(joints):
@@ -3806,19 +3907,33 @@ class Env:
         rigged = False
         acc_z = 0.0          # the running top of the laid-down chain (segment bases)
         prev_leaf = None     # the previous copy's leaf joint (namespaced) to ride
+        prov = self._record_provider(n, closure, count, False)
+        recs: list = []
         for idx in range(count):
             scope = {}
             if closure.params:
                 scope[closure.params[0][0]] = float(idx)
             self.push(scope)
+            rec = None
             try:
-                val = self.eval(closure.body)
+                if prov is not None:
+                    cp = dict(prov)
+                    cp["binders"] = self._record_binders(
+                        (closure.params or [])[:1], idx)
+                    cp.pop("closure", None)
+                    cp["frame"] = None      # a chain FOLDS: the pose follows the body
+                    with _irec.copy_scope(idx, cp) as rec:
+                        val = self.eval(closure.body)
+                else:
+                    val = self.eval(closure.body)
             finally:
                 self.pop()
+            recs.append(rec)
             bb = self._geo_aabb(val)
             zmin, zmax = (bb[0][2], bb[1][2]) if bb is not None else (0.0, 0.0)
             mat = G.Mat4.translate((0.0, 0.0, acc_z - zmin))   # seat base at acc_z
             stamp_mats.append(mat)
+            _irec.set_placement(recs[idx], self._frame_axes(mat.m))
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
                 posed = self._apply_mat(self._namespace_rig(val, idx), mat)
@@ -3861,6 +3976,7 @@ class Env:
         #                                  value (the uniform tier).
         closure = n.blocks.get("of")
         cycle = self._of_cycle_items(n)
+        mirror_recs: list = []
         if cycle is not None:
             # `of [a, b]` — the SAME instance ordinal, spelled positionally:
             # copy 0 is the original and copy 1 the reflection, each taking
@@ -3870,10 +3986,21 @@ class Env:
             sides = [self.eval(cycle[idx % len(cycle)]) for idx in range(2)]
         elif isinstance(closure, A.Closure) and closure.params:
             sides = []
+            prov = self._record_provider(n, closure, 2, False)
             for idx in range(2):
                 self.push({closure.params[0][0]: float(idx)})
                 try:
-                    sides.append(self.eval(closure.body))
+                    if prov is not None:
+                        cp = dict(prov)
+                        cp["binders"] = self._record_binders(
+                            (closure.params or [])[:1], idx)
+                        cp.pop("closure", None)
+                        cp["frame"] = None   # side 0 is the original, side 1 the reflection
+                        with _irec.copy_scope(idx, cp) as rec:
+                            sides.append(self.eval(closure.body))
+                        mirror_recs.append(rec)
+                    else:
+                        sides.append(self.eval(closure.body))
                 finally:
                     self.pop()
         else:
@@ -3893,6 +4020,9 @@ class Env:
             rig_attach: dict = {}
             rig_anchors: dict = {}
             stamp_mats = [G.Mat4(), reflect]      # per-copy stamp maps (idx-ordered)
+            for idx, mat in enumerate(stamp_mats):
+                if idx < len(mirror_recs):
+                    _irec.set_placement(mirror_recs[idx], self._frame_axes(mat.m))
             for idx, (val, mat) in enumerate(zip(sides, stamp_mats)):
                 posed = self._apply_mat(self._namespace_rig(val, idx), mat)
                 rig_parts += posed.rig.parts
@@ -5092,7 +5222,8 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         if not isinstance(st, A.PartStmt):
             continue
         try:
-            val = env.eval(st.expr)
+            with _irec.part_scope(st.name):
+                val = env.eval(st.expr)
         except Exception as e:
             if strict:
                 raise
@@ -5135,7 +5266,8 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         if name is None:
             continue
         try:
-            val = env.eval(subj_expr)
+            with _irec.part_scope(name):
+                val = env.eval(subj_expr)
         except Exception as e:
             if strict:
                 raise

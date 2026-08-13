@@ -28,6 +28,7 @@ from .bpy import geo as G
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ASSETS = os.path.join(HERE, "assets", "lib")
+PROGRAMS = os.path.join(HERE, "eval", "programs")
 
 FIXTURES = [
     ("belt_curve.aitna", "belt_curve"),      # travel DOF on a curved path + map-instanced cleats
@@ -1568,6 +1569,192 @@ def test_material_identity_tokens():
                                           for _, m in got), got)
 
 
+# --------------------------------------------------------------------------- #
+#  Instance-context records — the OPT-IN authoring overlay (AF-14)             #
+# --------------------------------------------------------------------------- #
+_INLINE_NESTED_DISTRIBUTION = """
+tile = shape {
+  param row: index = 0
+
+  part base = cube((0.3, 0.3, 0.04))
+  part studs = place(ring(count: 3, radius: 0.1)) of { k: index ->
+    cyl(radius: 0.02, height: 0.05) |> move((0, 0, 0.02 + 0.01 * row))
+  }
+}
+
+panel = shape {
+  part rail = cube((1.2, 0.2, 0.05))
+  part tiles = map(count: 2) of { row: index ->
+    tile(row: row)
+  }
+}
+"""
+
+
+def _xf_frames(geo):
+    """Every `Xf` matrix on `geo`'s spine, as (origin, right, up, normal) —
+    the axis tuple an `InstanceRecord` carries for its placement."""
+    out = []
+    node = geo
+    while isinstance(node, G.Xf):
+        m = node.mat.m
+        out.append(((m[3], m[7], m[11]), (m[0], m[4], m[8]),
+                    (m[1], m[5], m[9]), (m[2], m[6], m[10])))
+        node = node.child
+    return out
+
+
+def test_instance_records_solar_field():
+    # AF-14's acceptance case: one authored `heliostat` under `map` + `place(ring …)`
+    # gives 36 copies. For a SELECTED copy the records must answer "why is this
+    # mirror at this angle" — the two bound indices, the ring-generated frame, and
+    # the arguments the copy passed into `heliostat`.
+    path = os.path.join(PROGRAMS, "solar_concentrator.aitna")
+    nodes = parse(open(path).read())
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef)
+              and n.name == "solar_concentrator")
+    a = ir.compile_ir(sd, {}, program=nodes, base_dir=PROGRAMS,
+                      source="solar_concentrator.aitna", instance_records=True)
+    by_path = {r.path: r for r in a.instance_records}
+    field = [r for r in a.instance_records if r.path.startswith("heliostat_field")]
+    _check("solar: one record per realized copy (3 rows + 36 mirrors)",
+           len(field) == 39, len(field))
+
+    row = by_path.get("heliostat_field::1")
+    _check("solar: the row copy is the outer `map`",
+           row is not None and row.provider == "map" and row.count == 3,
+           row)
+    _check("solar: the row binder carries the ordinal",
+           row is not None and [(b.name, b.role, b.value) for b in row.binders]
+           == [("row_index", "ordinal", 1.0)],
+           row.binders if row else None)
+
+    sel = by_path.get("heliostat_field::1__5")
+    _check("solar: the mirror copy is the inner `place (ring …)`",
+           sel is not None and sel.provider == "place"
+           and sel.frames_provider == "ring" and sel.count == 12,
+           sel)
+    _check("solar: the mirror copy nests under its row",
+           sel is not None and sel.parent_path == "heliostat_field::1",
+           sel.parent_path if sel else None)
+    _check("solar: the sector binder carries the ordinal",
+           sel is not None and [(b.name, b.role, b.value) for b in sel.binders]
+           == [("sector_index", "ordinal", 5.0)],
+           sel.binders if sel else None)
+
+    # the two indices as the sub-shape RECEIVES them (the ordinal law: the binder
+    # names what the provider supplies, and the call passes it on by name)
+    args = {x.name: x.value for x in (sel.call_args if sel else [])}
+    _check("solar: the copy instances `heliostat`",
+           sel is not None and sel.callee == "heliostat", sel.callee if sel else None)
+    _check("solar: the argument bindings carry both indices",
+           args.get("row_index") == 1.0 and args.get("sector_index") == 5.0,
+           args)
+    _check("solar: the argument bindings carry the shared driver and geometry",
+           args.get("mirror_count") == 12.0 and args.get("inner_radius") == 2.45
+           and args.get("row_pitch") == 1.05, args)
+
+    # the ring-generated frame: row 1 sits at inner_radius + 1 * row_pitch, and
+    # sector 5 of 12 is 150° around it.
+    radius = 2.45 + 1 * 1.05
+    ang = 5 * 2 * math.pi / 12
+    _check("solar: the generated frame is the ring's own placement",
+           sel is not None and _vec_close(
+               sel.frame_origin, (radius * math.cos(ang), radius * math.sin(ang), 0.0)),
+           sel.frame_origin if sel else None)
+
+    # …and that frame IS the pose the realized part carries.
+    pedestal = a.part("heliostat_field::1__5__pedestal")
+    _check("solar: the selected copy's part exists", pedestal is not None)
+    frames = _xf_frames(pedestal.geo) if pedestal is not None else []
+    _check("solar: the record's placement matches the realized placement",
+           sel is not None and any(
+               _vec_close(o, sel.placement_origin) and _vec_close(r, sel.placement_right)
+               and _vec_close(u, sel.placement_up) and _vec_close(nrm, sel.placement_normal)
+               for (o, r, u, nrm) in frames),
+           (sel.placement_origin if sel else None, frames))
+
+    # source navigation: the combinator site, the ring, and the call all resolve
+    _check("solar: the record carries its combinator span",
+           sel is not None and sel.source_ref is not None
+           and sel.source_ref.kind == "combinator" and sel.source_ref.name == "place",
+           _ref_dict(sel.source_ref) if sel and sel.source_ref else None)
+    _check("solar: the record carries the frame generator's span",
+           sel is not None and sel.frames_source_ref is not None
+           and sel.frames_source_ref.name == "ring",
+           _ref_dict(sel.frames_source_ref) if sel and sel.frames_source_ref else None)
+    _check("solar: the record carries the sub-shape call's span",
+           sel is not None and sel.call_source_ref is not None
+           and sel.call_source_ref.kind == "call"
+           and sel.call_source_ref.name == "heliostat",
+           _ref_dict(sel.call_source_ref) if sel and sel.call_source_ref else None)
+
+
+def test_instance_records_nested_distribution():
+    # Nesting composes: a distribution INSIDE an instanced sub-shape extends the
+    # enclosing copy's path, so one stamp inside a nested distribution is
+    # addressable by that path alone.
+    nodes = parse(_INLINE_NESTED_DISTRIBUTION)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "panel")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna",
+                      instance_records=True)
+    got = [r.path for r in a.instance_records]
+    want = ["tiles::0", "tiles::0__studs::0", "tiles::0__studs::1",
+            "tiles::0__studs::2", "tiles::1", "tiles::1__studs::0",
+            "tiles::1__studs::1", "tiles::1__studs::2"]
+    _check("nested: one record per copy at both levels", got == want, got)
+
+    by_path = {r.path: r for r in a.instance_records}
+    inner = by_path["tiles::1__studs::2"]
+    _check("nested: the inner copy names its own provider",
+           inner.provider == "place" and inner.ordinal == 2 and inner.count == 3,
+           inner)
+    _check("nested: the inner copy's binder is its own ordinal",
+           [(b.name, b.value) for b in inner.binders] == [("k", 2.0)], inner.binders)
+    _check("nested: the inner copy's parent is the part it lives in",
+           inner.parent_path == "tiles::1__studs", inner.parent_path)
+    outer = by_path["tiles::1"]
+    _check("nested: the outer copy passes its ordinal into the sub-shape",
+           outer.callee == "tile"
+           and [(x.name, x.value) for x in outer.call_args] == [("row", 1.0)],
+           (outer.callee, outer.call_args))
+    # the path is the copy's ADDRESS; where a copy owns parts, it is exactly
+    # their name prefix.
+    _check("nested: an owning copy's path prefixes its parts",
+           {p.id for p in a.parts} >= {"tiles::1__base", "tiles::1__studs"},
+           sorted(p.id for p in a.parts))
+
+
+def test_instance_records_are_opt_in():
+    # The overlay is EXPLANATION, not model semantics: without the flag there are
+    # no records, and the JSON wire is byte-identical to a compile that never knew
+    # the flag existed. This is what keeps `test_ir_wire` and `ir_equiv` untouched.
+    sd, nodes, base = _compile("hinge_walker.aitna", "hinge_walker")
+    plain = ir.compile_ir(sd, {}, program=nodes, base_dir=base, source="w.aitna")
+    rich = ir.compile_ir(sd, {}, program=nodes, base_dir=base, source="w.aitna",
+                         instance_records=True)
+    _check("opt-in: the default compile records nothing",
+           plain.instance_records == [], len(plain.instance_records))
+    _check("opt-in: the flag records the mirror's copies",
+           len(rich.instance_records) > 0
+           and all(r.provider == "mirror" for r in rich.instance_records),
+           [(r.path, r.provider) for r in rich.instance_records])
+
+    plain_json = ir.asset_to_json(plain)
+    rich_json = ir.asset_to_json(rich)
+    _check("opt-in: the default wire carries no `instance_records` key",
+           "instance_records" not in plain_json, sorted(plain_json))
+    _check("opt-in: the requested wire carries the key",
+           "instance_records" in rich_json, sorted(rich_json))
+    stripped = {k: v for k, v in rich_json.items() if k != "instance_records"}
+    _check("opt-in: the rest of the wire is byte-identical",
+           json.dumps(stripped, sort_keys=True) == json.dumps(plain_json, sort_keys=True))
+    # the overlay itself survives the wire round-trip
+    back = ir.asset_from_json(rich_json)
+    _check("opt-in: records round-trip through the wire",
+           ir.asset_to_json(back)["instance_records"] == rich_json["instance_records"])
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1608,6 +1795,9 @@ def main():
               test_edit_delete_statement,
               test_service_edit_dispatch,
               test_material_identity_tokens,
+              test_instance_records_solar_field,
+              test_instance_records_nested_distribution,
+              test_instance_records_are_opt_in,
               test_version_gate):
         print(f"-- {t.__name__}")
         # DEGRADATION IS FAILURE here. The evaluator's assembly build is

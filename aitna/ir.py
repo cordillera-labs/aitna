@@ -242,6 +242,67 @@ class InstanceNode:
 
 
 @dataclass
+class BinderRec:
+    """One closure binder of a distribution, as the provider bound it for this
+    copy. `role` follows the ordinal law (DECISIONS.md, "The closure binder names
+    what the PROVIDER supplies"): `ordinal` carries the copy index in `value`,
+    `frame` carries the placement frame, which the record holds in `frame_*`."""
+    name: str
+    sort: Optional[str] = None
+    role: str = "ordinal"
+    value: Optional[float] = None
+
+
+@dataclass
+class ArgBinding:
+    """One argument the copy passed into the sub-shape it instances. `kind` is
+    `number`, `vector`, `bool`, or the value's type name when the value is not a
+    number (a Material, a Solid) — the record explains a placement, it does not
+    duplicate the value layer."""
+    name: str
+    sort: Optional[str] = None
+    kind: str = "number"
+    value: Optional[float] = None
+    vector: Optional[Tuple[float, ...]] = None
+    from_default: bool = False
+    source_ref: Optional[SourceRef] = None
+
+
+@dataclass
+class InstanceRecord:
+    """One realized copy of a distribution — the OPT-IN authoring overlay of
+    `compile_ir(..., instance_records=True)`. See `spec/aitna_asset_ir.md`
+    § "Instance-context records"."""
+    path: str                                  # `heliostat_field::0__1`
+    parent_path: Optional[str] = None          # the enclosing copy, or the part
+    provider: Optional[str] = None             # `map` / `place` / `ring` / …
+    frames_provider: Optional[str] = None      # `ring`, for `place (ring …)`
+    ordinal: int = 0
+    count: int = 0
+    frame_placed: bool = False                 # the closure placed the copy itself
+    binders: List[BinderRec] = field(default_factory=list)
+    # the placement frame the distribution GENERATED for this copy (origin +
+    # basis vectors, the `_frame_value` column law). Null when the provider
+    # folds (`chain`) or reflects (`mirror`) instead of laying frames down.
+    frame_origin: Optional[Tuple[float, ...]] = None
+    frame_right: Optional[Tuple[float, ...]] = None
+    frame_up: Optional[Tuple[float, ...]] = None
+    frame_normal: Optional[Tuple[float, ...]] = None
+    # the pose the distribution APPLIED to the copy. Equal to the frame above
+    # for an ordinary stamp; identity when `frame_placed`; the seat pose when
+    # the site carries `by:`.
+    placement_origin: Optional[Tuple[float, ...]] = None
+    placement_right: Optional[Tuple[float, ...]] = None
+    placement_up: Optional[Tuple[float, ...]] = None
+    placement_normal: Optional[Tuple[float, ...]] = None
+    callee: Optional[str] = None               # the sub-shape this copy instances
+    call_args: List[ArgBinding] = field(default_factory=list)
+    source_ref: Optional[SourceRef] = None     # the combinator call site
+    frames_source_ref: Optional[SourceRef] = None
+    call_source_ref: Optional[SourceRef] = None
+
+
+@dataclass
 class EdgeRec:
     """One typed relationship. Kinds today: attach, part-owner, joint-parent,
     instance-parent, instance-part, instance-root-joint, instance-joint-parent."""
@@ -277,6 +338,10 @@ class AssetIR:
     edges: List[EdgeRec] = field(default_factory=list)
     finishes: List[G.Finish] = field(default_factory=list)
     skips: List[str] = field(default_factory=list)     # diagnostics: parts skipped non-strict
+    # OPT-IN authoring overlay: empty unless the caller asked for it with
+    # `compile_ir(..., instance_records=True)`. It never reaches the default
+    # wire — `asset_to_json` writes the key only when the list is non-empty.
+    instance_records: List[InstanceRecord] = field(default_factory=list)
 
     def part(self, node_id: str) -> Optional[PartNode]:
         return next((p for p in self.parts if p.id == node_id), None)
@@ -356,19 +421,34 @@ def geo_from_json(v: Any) -> Any:
 def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, program=None,
                base_dir=None, strict: bool = False,
                source: Optional[str] = None,
-               source_root: Optional[str] = None) -> AssetIR:
+               source_root: Optional[str] = None,
+               instance_records: bool = False) -> AssetIR:
     """Compile one shape to its canonical asset IR at `params` (build-time param
     binding; omitted params take their declared defaults).
 
     Built from the evaluator's PRE-projection assembly graph, so instance members
     keep their `::` graph-local identity. This function is the supported boundary;
-    the evaluator's `_AssemblyGraph` is compiler-internal scratch state."""
+    the evaluator's `_AssemblyGraph` is compiler-internal scratch state.
+
+    `instance_records=True` adds the AUTHORING OVERLAY of AF-14: one
+    `InstanceRecord` per realized copy of a distribution, with the bound binder
+    values, the generated placement frame, and the sub-shape argument bindings.
+    The overlay is OPT-IN. At the default the list is empty and the JSON wire is
+    byte-identical to a compile that never knew the flag."""
     from .bpy import evaluator as E
+    from . import instance_records as _irec
 
     params = dict(params or {})
     skips_before = len(E.EVAL_SKIPS)
-    graph = E._assembly_graph_with_instances(sd, params, program, base_dir,
-                                             strict=strict)
+    if instance_records:
+        with _irec.collect() as collector:
+            graph = E._assembly_graph_with_instances(sd, params, program, base_dir,
+                                                     strict=strict)
+        raw_records = list(collector.records.values())
+    else:
+        graph = E._assembly_graph_with_instances(sd, params, program, base_dir,
+                                                 strict=strict)
+        raw_records = []
     skips = [f"{shape}:{part}: {msg}"
              for shape, part, msg in E.EVAL_SKIPS[skips_before:]]
 
@@ -1307,6 +1387,58 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                for e in graph.assembly_edges],
         finishes=canonical_material_ids(graph.assembly_finishes),
         skips=skips,
+        instance_records=[_instance_record(r, _src_path) for r in raw_records],
+    )
+
+
+def _instance_record(raw: dict, src_path) -> InstanceRecord:
+    """One raw collector record (`aitna.instance_records`) as an `InstanceRecord`.
+    The collector holds spans as 4-tuples and one source path; this is where they
+    become `SourceRef`s, so the evaluator stays free of the IR wire types."""
+    def ref(span, kind, name, path):
+        if span is None:
+            return None
+        line, col, end_line, end_col = span
+        return SourceRef(path=src_path(path), line=line, col=col,
+                         end_line=end_line, end_col=end_col, kind=kind, name=name)
+
+    def axes(v, i):
+        return tuple(float(c) for c in v[i]) if v is not None else None
+
+    frame, place = raw.get("frame"), raw.get("placement")
+    call = raw.get("call") or {}
+    spath = raw.get("source_path")
+    return InstanceRecord(
+        path=raw["path"],
+        parent_path=raw.get("parent_path"),
+        provider=raw.get("provider"),
+        frames_provider=raw.get("frames_provider"),
+        ordinal=int(raw.get("ordinal", 0)),
+        count=int(raw.get("count", 0)),
+        frame_placed=bool(raw.get("frame_placed")),
+        binders=[BinderRec(name=b["name"], sort=b.get("sort"), role=b.get("role", "ordinal"),
+                           value=(None if b.get("value") is None else float(b["value"])))
+                 for b in raw.get("binders", [])],
+        frame_origin=axes(frame, 0), frame_right=axes(frame, 1),
+        frame_up=axes(frame, 2), frame_normal=axes(frame, 3),
+        placement_origin=axes(place, 0), placement_right=axes(place, 1),
+        placement_up=axes(place, 2), placement_normal=axes(place, 3),
+        callee=call.get("callee"),
+        call_args=[ArgBinding(
+            name=a["name"], sort=a.get("sort"), kind=a.get("kind", "number"),
+            value=(None if a.get("value") is None else float(a["value"])),
+            vector=(None if a.get("vector") is None
+                    else tuple(float(c) for c in a["vector"])),
+            from_default=bool(a.get("from_default")),
+            source_ref=ref(a.get("source_ref"), "arg", a["name"],
+                           call.get("source_path")))
+            for a in call.get("args", [])],
+        source_ref=ref(raw.get("provider_source_ref"), "combinator",
+                       raw.get("provider"), spath),
+        frames_source_ref=ref(raw.get("frames_source_ref"), "combinator",
+                              raw.get("frames_provider"), spath),
+        call_source_ref=ref(call.get("span"), "call", call.get("callee"),
+                            call.get("source_path")),
     )
 
 
@@ -1358,7 +1490,7 @@ def asset_to_json(ir: AssetIR) -> dict:
             d[f.name] = wire(getattr(x, f.name))
         return d
 
-    return {
+    out = {
         "aitna_ir": IR_MAJOR,
         "aitna_ir_minor": IR_MINOR,
         "shape": ir.shape,
@@ -1375,6 +1507,78 @@ def asset_to_json(ir: AssetIR) -> dict:
         "finishes": [geo_to_json(f) for f in ir.finishes],
         "skips": list(ir.skips),
     }
+    # The OPT-IN authoring overlay. The key is ABSENT when no caller asked for
+    # records, so the default wire is byte-identical to one written before the
+    # overlay existed — that identity is what `test_ir_wire` and `ir_equiv`
+    # grade, and it is why the overlay does NOT take a wire minor.
+    if ir.instance_records:
+        out["instance_records"] = [_instance_record_json(r) for r in ir.instance_records]
+    return out
+
+
+def _instance_record_json(r: InstanceRecord) -> dict:
+    def ref(v):
+        return None if v is None else {f.name: getattr(v, f.name)
+                                       for f in dataclasses.fields(v)}
+
+    def vec(v):
+        return None if v is None else [float(c) for c in v]
+
+    return {
+        "path": r.path, "parent_path": r.parent_path, "provider": r.provider,
+        "frames_provider": r.frames_provider, "ordinal": r.ordinal,
+        "count": r.count, "frame_placed": r.frame_placed,
+        "binders": [{"name": b.name, "sort": b.sort, "role": b.role,
+                     "value": b.value} for b in r.binders],
+        "frame_origin": vec(r.frame_origin), "frame_right": vec(r.frame_right),
+        "frame_up": vec(r.frame_up), "frame_normal": vec(r.frame_normal),
+        "placement_origin": vec(r.placement_origin),
+        "placement_right": vec(r.placement_right),
+        "placement_up": vec(r.placement_up),
+        "placement_normal": vec(r.placement_normal),
+        "callee": r.callee,
+        "call_args": [{"name": a.name, "sort": a.sort, "kind": a.kind,
+                       "value": a.value, "vector": vec(a.vector),
+                       "from_default": a.from_default,
+                       "source_ref": ref(a.source_ref)} for a in r.call_args],
+        "source_ref": ref(r.source_ref),
+        "frames_source_ref": ref(r.frames_source_ref),
+        "call_source_ref": ref(r.call_source_ref),
+    }
+
+
+def _instance_record_from_json(d: dict) -> InstanceRecord:
+    def ref(v):
+        return SourceRef(**v) if isinstance(v, dict) else None
+
+    def vec(v):
+        return None if v is None else tuple(float(c) for c in v)
+
+    return InstanceRecord(
+        path=d["path"], parent_path=d.get("parent_path"),
+        provider=d.get("provider"), frames_provider=d.get("frames_provider"),
+        ordinal=int(d.get("ordinal", 0)), count=int(d.get("count", 0)),
+        frame_placed=bool(d.get("frame_placed")),
+        binders=[BinderRec(name=b["name"], sort=b.get("sort"),
+                           role=b.get("role", "ordinal"), value=b.get("value"))
+                 for b in d.get("binders", [])],
+        frame_origin=vec(d.get("frame_origin")), frame_right=vec(d.get("frame_right")),
+        frame_up=vec(d.get("frame_up")), frame_normal=vec(d.get("frame_normal")),
+        placement_origin=vec(d.get("placement_origin")),
+        placement_right=vec(d.get("placement_right")),
+        placement_up=vec(d.get("placement_up")),
+        placement_normal=vec(d.get("placement_normal")),
+        callee=d.get("callee"),
+        call_args=[ArgBinding(name=a["name"], sort=a.get("sort"),
+                              kind=a.get("kind", "number"), value=a.get("value"),
+                              vector=vec(a.get("vector")),
+                              from_default=bool(a.get("from_default")),
+                              source_ref=ref(a.get("source_ref")))
+                   for a in d.get("call_args", [])],
+        source_ref=ref(d.get("source_ref")),
+        frames_source_ref=ref(d.get("frames_source_ref")),
+        call_source_ref=ref(d.get("call_source_ref")),
+    )
 
 
 def _rec_from(cls, d: dict):
@@ -1446,4 +1650,6 @@ def asset_from_json(data: dict) -> AssetIR:
         edges=[_rec_from(EdgeRec, e) for e in data.get("edges", [])],
         finishes=[geo_from_json(f) for f in data.get("finishes", [])],
         skips=list(data.get("skips", [])),
+        instance_records=[_instance_record_from_json(r)
+                          for r in data.get("instance_records", [])],
     )

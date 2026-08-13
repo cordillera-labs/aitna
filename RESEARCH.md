@@ -3573,3 +3573,32 @@ by the pipe inference, so a refusal can name the pipe instead of a slot.
 
 If you add a rule that reads `pos`, decide what it should say when the argument
 arrived through `|>`. It will fire there.
+
+## One shape body is evaluated SEVERAL times per build — anything you collect during evaluation must be keyed, not appended
+
+Found on 2026-08-13 while building the AF-14 instance-context records
+(`aitna/instance_records.py`). A collector that appends one record per stamped
+copy does not give one record per copy. The solar concentrator's 36 mirrors are
+stamped several times over during one compile.
+
+The cause is not a bug. Harvesting an instanced sub-shape re-enters its body
+once per FACET: `_eval_subshape_value` (`evaluator.py:3028`) calls `eval_shape`,
+`eval_rig`, `eval_materials` and `eval_anchors`, and then builds a nested
+`_assembly_graph_with_instances` for the grandchild finishes. Each of those
+walks the same distributions again. The `Env` memo (`env.cache`) prevents the
+repeat WITHIN one evaluation, not across five of them.
+
+So a side-channel collected during evaluation must be idempotent by
+construction. The records are keyed by the copy's path and the first sighting
+wins, which is de-duplication rather than a choice: two sightings of one path
+describe the same copy. If you add another such channel — a trace, a profile, a
+provenance overlay — key it the same way and do NOT count evaluations.
+
+The second half of the same landmine: a `part` statement is evaluated from TWO
+sites. The parts phase (`_eval_assembly_graph`) evaluates every `PartStmt`
+directly, and `_resolve_def` evaluates one on demand when another part
+references it by name. A path built by pushing a scope in both places files
+`a`'s copies under `b` for `part b = … a …`. `instance_records.part_scope`
+therefore truncates back to the innermost open copy before it pushes, so a part
+statement is always the root of its own path inside the shape instance that
+declares it.

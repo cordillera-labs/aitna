@@ -134,7 +134,35 @@ radius-blind, and it rides the wire.
 
 4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
    selected-instance inspector, the generic driver trace, and named `derive`
-   bindings. AF-14's half needs no new keyword and can ship first.
+   bindings.
+
+   **SHIPPED (2026-08-13, Python reference): instance-context records.** AF-14's
+   no-keyword half. `ir.compile_ir(..., instance_records=True)` emits one
+   `InstanceRecord` per realized copy of a distribution — the bound binder values
+   under the ordinal law, the generated placement frame, the pose applied, the
+   sub-shape argument bindings, and the three source spans (combinator, frame
+   generator, call). Copies are addressed by a path that composes through nesting
+   (`heliostat_field::1__5`, `tiles::1__studs::2`). The overlay is OPT-IN and
+   takes no wire minor: `asset_to_json` writes the key only when records exist,
+   so `test_ir_wire` and `ir_equiv --gate` are untouched. Design + schema:
+   `agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §15; contract:
+   `spec/aitna_asset_ir.md` § "Instance-context records"; tests: `aitna/test_ir.py`
+   (`test_instance_records_*`).
+
+   **REMAINING for AF-14:** the Rust port (item 4a below) and the IDE
+   selected-instance inspector, which is what actually closes AF-14 — records
+   without a reader explain nothing to an author. AF-15 (the generic driver
+   trace) and AF-17 (`derive`) are untouched by this slice; the ordinal law's
+   own implementation is still to do, and does not change the record shape.
+
+4a. **Port the instance-context records to `aitna-core`.** The schema is a
+   contract the port must reproduce: the same path law, the same field set, the
+   same opt-in rule (no key on the default wire). Every value is one both sides
+   already agree on — numbers through the float codec, names, `source_ref`
+   spans, frames as origin plus basis vectors — so the port needs no new codec.
+   Grade it the way every other port is graded: compile the corpus both sides
+   with the flag on and diff the records. The IDE inspector should wait for the
+   port, since the IDE reads the wasm core.
 
 Parked with triggers in `DEFERRED.md`: the selector stability sweep, piped
 replicators, distribution-closure binder sorts, `let x: index` integrality.

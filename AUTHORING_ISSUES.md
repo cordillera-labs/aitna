@@ -683,9 +683,20 @@ cross-backend solar regression as the conformance fixture.
 
 **Kind:** authoring observability · IR provenance · no new syntax required
 
-**STATUS — OPEN (2026-08-11).** Source navigation for generated parts is fixed and
-covered by the IDE regression suite, but the instance/index environment and derived
-DOF provenance are not exposed to an author.
+**STATUS — OPEN (2026-08-13).** Source navigation for generated parts is fixed and
+covered by the IDE regression suite. The instance/index environment now EXISTS in
+the Python reference: `ir.compile_ir(..., instance_records=True)` emits, for every
+realized copy of a distribution, the bound binder values, the generated placement
+frame, the pose applied, the sub-shape argument bindings, and the combinator /
+frame-generator / call spans (design: `agent-plans/2026-08-11-closure-context-and-derived-bindings.md`
+§15; contract: `spec/aitna_asset_ir.md` § "Instance-context records").
+
+This entry stays OPEN. It asks for an AUTHOR-facing surface, and records with no
+reader explain nothing. It closes when the IDE selected-instance inspector shows
+them; the Rust port comes first, since the IDE reads the wasm core (`TODO.md`
+items 4 and 4a). Derived DOF provenance — the expression chain from `drive`
+through `aim_yaw` to the two DOFs — is NOT part of this slice; it is AF-15's
+trace and AF-17's `derive`.
 
 The motivating composition feature succeeded: one authored `heliostat` is nested
 under `map` and `place(ring …)`, receives `row_index` and `sector_index`, and preserves

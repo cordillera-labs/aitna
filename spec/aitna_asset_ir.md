@@ -234,6 +234,53 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 
 Emit from the CLI: `python -m aitna.cli FILE.aitna --ir`.
 
+## Instance-context records (OPT-IN authoring overlay)
+
+A distribution stamps one authored body many times. The IR names each result —
+`heliostat_field::0__1__reflector` is a real part id — but it does not say WHY
+that copy is where it is. `compile_ir(..., instance_records=True)` adds one
+`InstanceRecord` per realized copy, with the bound binder values, the generated
+placement frame, and the arguments the copy passed into the sub-shape.
+
+The overlay is **explanation, not model semantics**. It has three rules:
+
+1. **It is opt-in at the compile entry point.** The author re-authors nothing;
+   a caller that wants the explanation asks for it.
+2. **It never reaches the default wire.** `asset_to_json` writes the
+   `instance_records` key ONLY when the list is non-empty, so a default compile
+   emits the bytes it emitted before the overlay existed. The overlay therefore
+   takes NO wire minor.
+3. **It never changes geometry, rig behavior, or node identity.** A consumer
+   that drops the key loses no model information.
+
+One record carries: `path` and `parent_path` (the copy's address, below);
+`provider` and `frames_provider` (the combinator head, and the frame generator
+inside a `place`); `ordinal` and `count`; `frame_placed`; `binders[]`
+(`{name, sort, role, value}`, `role` being `ordinal` or `frame`); the generated
+frame and the applied pose, each as `origin` plus the `right`/`up`/`normal`
+basis vectors; `callee` and `call_args[]`
+(`{name, sort, kind, value, vector, from_default, source_ref}`); and the
+`source_ref` / `frames_source_ref` / `call_source_ref` spans.
+
+**The path is the copy's address.** A `part` statement contributes its name, a
+copy contributes its ordinal, and the two join by the IR's own naming law — a
+part segment ends in `::`, an ordinal joins with `__`. So the copy
+`heliostat_field::1__5` owns the parts `heliostat_field::1__5__pedestal` and the
+rest. Nesting composes: a distribution inside an instanced sub-shape extends the
+enclosing copy's path (`tiles::1__studs::2`). Where a distribution produces plain
+geometry, the copy owns no part and the path is an address only.
+
+`binders[].sort` reports what the author declared, and is null on an
+unannotated binder.
+
+**`binders[].role` follows the ordinal law** (`DECISIONS.md`, "The closure binder
+names what the PROVIDER supplies"): the record reports what the provider bound,
+never what the annotation asked for.
+
+A port reproduces the records under the same three rules. The design, the survey
+of where each datum lives, and the field-by-field table are in
+`agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §15.
+
 ## What is deliberately NOT in v1
 
 - **Meshes.** Geometry crosses as the Geo value tree, not tessellated
