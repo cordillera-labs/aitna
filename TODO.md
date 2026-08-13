@@ -10,7 +10,40 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-09 (read this first)
+## STATE OF PLAY — 2026-08-13 overnight (read this first)
+
+### What landed overnight 2026-08-12 → 13
+
+Nine commits, `eec2041..82d1949`, coordinator-plus-subagents. Four threads.
+
+1. **B-CARRY.** The measurement instrument gained solid columns (`5d34b58`),
+   and the measured winner shipped (`d2fb1fe`): the rotor's solid against the
+   candidate's convex hull, threshold read off a 10.2× population window.
+   Five of seven false positives are silent; two residuals stay in
+   `TECH_DEBT.md`, one waiting on a RULING for the exact travel clause.
+2. **AF-14, end to end.** Instance-context records in the reference
+   (`201a4f7`), the Rust port with a 1390-record differential gate
+   (`fbc76b6`), and the IDE selected-instance inspector (`4a74b35`).
+   AF-14 narrows to derived-DOF provenance, AF-15/AF-17's thread. The port
+   caught an infix SPAN-LAW divergence in the Rust parser, fixed and graded.
+3. **The review-tier port opened.** The Blender-free differential harness plus
+   `B-EMPTY`/`B-FLOAT` (`8b58436`), then `B-ZFIGHT`/`B-SEAT-APPROX`
+   (`82d1949`). The standard tier is complete EXCEPT `B-CARRY`. The
+   differential found reference-rule defects — `artic`-blind `eval_joints`
+   (42 false `B-FLOAT`s), a fan-triangulation phantom, f32/f64 tangency and
+   plane-key ties. NOT fixed on purpose: each changes reference advisory
+   semantics and waits on review. `RESEARCH.md` has the measurements,
+   `TECH_DEBT.md` the exits.
+4. **`rail_carrier`** (`eec2041`): an instanced sub-rig's root joint rides the
+   host owner; `ir_equiv` holds 408/408.
+
+**Waiting on Alex:** review of `d2fb1fe` (then `B-CARRY`'s port unblocks); the
+travel-clause ruling; the `B-ZFIGHT` mesh-vs-solid ruling; the three
+reference-rule defect fixes. **Next implementation work:** the `animation`
+tier ladder row (`B-HIDDEN`, `B-OVERLAP`, `B-SEAM`, `B-LOOSE`, swept
+`B-CLASH`) — the harness, BVH and goldens it needs all exist now.
+
+## STATE OF PLAY — 2026-08-09 (superseded detail below)
 
 A running state for whoever picks the work up next, human or agent. Everything
 below is a pointer into a doc that owns the detail; this section owns only the
