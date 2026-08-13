@@ -49,6 +49,9 @@ pub mod geom;
 pub mod hash;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
+/// Instance-context records — the OPT-IN authoring overlay of AF-14, collected
+/// while the static compile stamps a distribution.
+pub mod instance_records;
 pub mod ir;
 pub mod lexer;
 pub mod mat4;

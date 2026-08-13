@@ -574,23 +574,41 @@ fn apply_post(spans: &[(u32, u32)], head: Expr, op: PostOp, hi: usize) -> Expr {
 /// Left-fold a `..` chain into nested first-class `Range` nodes: `a..b..c` →
 /// `Range(Range(a,b), c)` (mirrors the reference `parse_range`; the checker
 /// rejects a chained range via E-RANGE-CHAIN by inspecting the LEFT endpoint).
-fn fold_range(first: Expr, rest: Vec<Expr>) -> Expr {
-    rest.into_iter().fold(first, |acc, r| {
-        let sp = merge(acc.span, r.span);
+/// An infix node's span: it starts where its LEFT operand starts and ends where
+/// the PARSER stands once the right operand is read — `hi` is the token index
+/// `position!()` reports there.
+///
+/// The end is the parser position, NOT the right operand's own span, because that
+/// is the reference's law: `Parser._finish` (`parser_postfreeze.py`) stamps
+/// `end_line`/`end_col` from the last token CONSUMED when the node is built, and
+/// a parenthesized right operand is `items[0]` returned un-re-spanned, so its `)`
+/// belongs to the enclosing node. `a + (b / c)` therefore ends after the `)` on
+/// both sides. An instance record's `call_args[].source_ref` reports exactly such
+/// an expression span, which is where the two laws first diverged.
+fn infix_span(spans: &[(u32, u32)], start: u32, hi: usize) -> Span {
+    if spans.is_empty() || hi == 0 {
+        return Span { start, end: start };
+    }
+    Span { start, end: spans[(hi - 1).min(spans.len() - 1)].1 }
+}
+
+fn fold_range(spans: &[(u32, u32)], first: Expr, rest: Vec<(Expr, usize)>) -> Expr {
+    rest.into_iter().fold(first, |acc, (r, hi)| {
+        let sp = infix_span(spans, acc.span.start, hi);
         ExprKind::Range(Box::new(acc), Box::new(r)).spanned(sp)
     })
 }
 
-fn fold_bin_ops(first: Expr, rest: Vec<(String, Expr)>) -> Expr {
-    rest.into_iter().fold(first, |acc, (op, r)| {
-        let sp = merge(acc.span, r.span);
+fn fold_bin_ops(spans: &[(u32, u32)], first: Expr, rest: Vec<(String, Expr, usize)>) -> Expr {
+    rest.into_iter().fold(first, |acc, (op, r, hi)| {
+        let sp = infix_span(spans, acc.span.start, hi);
         ExprKind::Bin(op, Box::new(acc), Box::new(r)).spanned(sp)
     })
 }
 
-fn fold_pipe(first: Expr, rest: Vec<Expr>) -> Expr {
-    rest.into_iter().fold(first, |acc, r| {
-        let sp = merge(acc.span, r.span);
+fn fold_pipe(spans: &[(u32, u32)], first: Expr, rest: Vec<(Expr, usize)>) -> Expr {
+    rest.into_iter().fold(first, |acc, (r, hi)| {
+        let sp = infix_span(spans, acc.span.start, hi);
         ExprKind::Pipe(Box::new(acc), Box::new(r)).spanned(sp)
     })
 }
@@ -645,30 +663,30 @@ peg::parser! {
         pub rule expr() -> Expr = range()
 
         rule range() -> Expr =
-            first:pipe() rest:(op(Op::Range) p:pipe() { p })* { fold_range(first, rest) }
+            first:pipe() rest:(op(Op::Range) p:pipe() hi:position!() { (p, hi) })* { fold_range(spans, first, rest) }
 
         // r7: '|>' is the loosest binary below '..' — every infix chain binds
         // first, so `a ∪ b |> f` pipes the whole union.
         rule pipe() -> Expr =
-            first:or() rest:(op(Op::Pipe) r:or() { r })* { fold_pipe(first, rest) }
+            first:or() rest:(op(Op::Pipe) r:or() hi:position!() { (r, hi) })* { fold_pipe(spans, first, rest) }
 
         rule or() -> Expr =
-            first:and() rest:(o:or_op() r:and() { (o, r) })* { fold_bin_ops(first, rest) }
+            first:and() rest:(o:or_op() r:and() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
         rule or_op() -> String =
             op(Op::Cup) { "∪".into() } / op(Op::Setminus) { "∖".into() }
             / kw("union") { "union".into() } / kw("difference") { "difference".into() }
 
         rule and() -> Expr =
-            first:cmp() rest:(o:and_op() r:cmp() { (o, r) })* { fold_bin_ops(first, rest) }
+            first:cmp() rest:(o:and_op() r:cmp() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
         rule and_op() -> String =
             op(Op::Cap) { "∩".into() } / kw("intersect") { "intersect".into() }
 
         // non-associative: at most one comparison
         rule cmp() -> Expr =
-            l:add() r:(o:cmp_op() rr:add() { (o, rr) })? {
+            l:add() r:(o:cmp_op() rr:add() hi:position!() { (o, rr, hi) })? {
                 match r {
-                    Some((o, rr)) => {
-                        let sp = merge(l.span, rr.span);
+                    Some((o, rr, hi)) => {
+                        let sp = infix_span(spans, l.span.start, hi);
                         ExprKind::Bin(o, Box::new(l), Box::new(rr)).spanned(sp)
                     }
                     None => l,
@@ -680,11 +698,11 @@ peg::parser! {
             / op(Op::Lt) { "<".into() } / op(Op::Gt) { ">".into() }
 
         rule add() -> Expr =
-            first:mul() rest:(o:addop() r:mul() { (o, r) })* { fold_bin_ops(first, rest) }
+            first:mul() rest:(o:addop() r:mul() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
         rule addop() -> String = op(Op::Plus) { "+".into() } / op(Op::Minus) { "-".into() }
 
         rule mul() -> Expr =
-            first:at() rest:(o:mulop() r:at() { (o, r) })* { fold_bin_ops(first, rest) }
+            first:at() rest:(o:mulop() r:at() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
         rule mulop() -> String = op(Op::Star) { "*".into() } / op(Op::Slash) { "/".into() }
 
         rule at() -> Expr =
@@ -692,12 +710,12 @@ peg::parser! {
 
         // AtCoord: greedy left-assoc `..` chain; the coord owns the range.
         rule atcoord() -> Expr =
-            first:coordadd() rest:(op(Op::Range) r:coordadd() { r })* { fold_range(first, rest) }
+            first:coordadd() rest:(op(Op::Range) r:coordadd() hi:position!() { (r, hi) })* { fold_range(spans, first, rest) }
         rule coordadd() -> Expr =
-            first:coordmul() rest:(o:addop() r:coordmul() { (o, r) })* { fold_bin_ops(first, rest) }
+            first:coordmul() rest:(o:addop() r:coordmul() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
         // operands are clause-free, no nested '@' (must parenthesize)
         rule coordmul() -> Expr =
-            first:operand() rest:(o:mulop() r:operand() { (o, r) })* { fold_bin_ops(first, rest) }
+            first:operand() rest:(o:mulop() r:operand() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
 
         // ---- unary / operand (prefix ops) ----
         rule unary() -> Expr =

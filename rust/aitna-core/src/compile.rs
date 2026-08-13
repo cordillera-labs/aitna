@@ -1208,6 +1208,36 @@ pub fn compile_static_in<'a>(
     compile_static_in_with_resolver(shape, body, src, source, param_values, program, base_dir, &resolver)
 }
 
+/// The static compile PLUS the OPT-IN authoring overlay of AF-14: the returned
+/// asset carries one [`crate::ir::InstanceRecord`] per realized copy of a
+/// distribution, with the bound binder values, the generated placement frame, and
+/// the sub-shape argument bindings (`spec/aitna_asset_ir.md` § "Instance-context
+/// records").
+///
+/// The overlay is OPT-IN. Every other entry point collects nothing, its
+/// `instance_records` stays empty, and `AssetIR::to_wire` omits the key — so the
+/// default wire is byte-identical to one written before the overlay existed.
+#[allow(clippy::too_many_arguments)]
+pub fn compile_static_recorded<'a>(
+    shape: &str,
+    body: &'a [Stmt],
+    src: &str,
+    source: Option<&str>,
+    param_values: &BTreeMap<String, f64>,
+    program: &'a [Stmt],
+    base_dir: Option<&std::path::Path>,
+    resolver: &'a crate::modules::Resolver,
+) -> Result<AssetIR, String> {
+    let (asset, records) = crate::instance_records::collect(|| {
+        compile_static_in_with_resolver(
+            shape, body, src, source, param_values, program, base_dir, resolver,
+        )
+    });
+    let mut asset = asset?;
+    asset.instance_records = records;
+    Ok(asset)
+}
+
 /// The static compile with this file's resolved `import`s in hand, resolved
 /// under an explicit [`crate::modules::Resolver`] — the entry a caller with an
 /// in-memory workspace (the IDE's wasm realizer) uses to serve overlay buffers
@@ -1228,6 +1258,9 @@ pub fn compile_static_in_with_resolver<'a>(
     // The `mid` scope: `material(…)` spans in THIS body are line/col in `src`. The
     // outermost call also drops the mint table (see [`crate::eval::MidScope`]).
     let _mid_scope = crate::eval::MidScope::enter(src);
+    // The file an instance record's spans are measured against. A shape body
+    // reports a NULL path, matching the reference's `Env.source_path`.
+    let _rec_file = crate::instance_records::push_file(src, None);
     let imports = Imports::load(program, base_dir, resolver);
     let home = ShapeHome { program, src, source, base_dir, resolver };
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
@@ -1237,6 +1270,7 @@ pub fn compile_static_in_with_resolver<'a>(
     // runs against ITS siblings (`_lookup_import_fn`).
     for (alias, m) in &imports.modules {
         env.add_module(alias, &m.nodes);
+        env.set_module_file(alias, &m.src, m.path.to_str());
     }
     let params = shape_params(body)?;
     let cls = Classifier::new(body, src, source);
@@ -1293,6 +1327,10 @@ pub fn compile_static_in_with_resolver<'a>(
                 name,
                 value,
             } => {
+                // The part name is the ROOT segment of every instance-record path
+                // under it (`instance_records::join_path`). The scope is a no-op
+                // unless a caller opened a collector.
+                let _rec_part = crate::instance_records::part_scope(name);
                 // A combinator (`mirror(…) of {closure}`) or a direct instance
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
@@ -1310,7 +1348,7 @@ pub fn compile_static_in_with_resolver<'a>(
                         )?)
                     }
                 } else if let Some(inst) = instance_of(value, home, &imports) {
-                    Some(harvest_instance(name, value, &inst, &mut env, body, &cls)?)
+                    Some(harvest_instance(name, value, &inst, &mut env, body, src, &cls)?)
                 } else {
                     None
                 };
@@ -1540,7 +1578,7 @@ pub fn compile_static_in_with_resolver<'a>(
             continue;
         }
         let Some(inst) = instance_of(of, home, &imports) else { continue };
-        let h = harvest_instance(&pname, of, &inst, &mut env, body, &cls)?;
+        let h = harvest_instance(&pname, of, &inst, &mut env, body, src, &cls)?;
         parts.extend(h.parts);
         h_joints.extend(h.joints);
         // Inline mount subjects harvest their parts/joints/finishes but NOT their
@@ -1747,6 +1785,11 @@ pub fn compile_static_in_with_resolver<'a>(
         edges,
         finishes: canonical_material_ids(finishes),
         skips,
+        // The overlay is a CALLER's opt-in, collected in a side channel and
+        // attached by `compile_static_recorded`. A nested sub-shape compile
+        // must not carry it: its copies' records already live in the enclosing
+        // build's collector, under the enclosing copy's path.
+        instance_records: Vec::new(),
     })
 }
 
@@ -5484,6 +5527,9 @@ struct InstanceRef<'a> {
     sub_body: &'a [Stmt],
     named: &'a [(String, Expr)],
     pos: &'a [Expr],
+    /// The sub-shape CALL's own span, under the pipe chain — what an instance
+    /// record reports as `call_source_ref`.
+    call_span: Span,
     /// pipe transforms in EVAL order (innermost first).
     transforms: Vec<&'a Expr>,
     /// The file the sub-shape is authored in — see [`ShapeHome`].
@@ -5546,6 +5592,7 @@ fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a
                     sub_body,
                     named,
                     pos,
+                    call_span: cur.span,
                     transforms,
                     home,
                 });
@@ -5559,6 +5606,7 @@ fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a
                 sub_body,
                 named,
                 pos,
+                call_span: cur.span,
                 transforms,
                 home: sub_home,
             });
@@ -5574,6 +5622,7 @@ fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a
                 sub_body,
                 named: &[],
                 pos: &[],
+                call_span: cur.span,
                 transforms,
                 home,
             });
@@ -5586,6 +5635,7 @@ fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a
             sub_body,
             named: &[],
             pos: &[],
+            call_span: cur.span,
             transforms,
             home: sub_home,
         });
@@ -5865,6 +5915,11 @@ fn harvest_copy(
     sub_body: &[Stmt],
     named: &[(String, Expr)],
     pos: &[Expr],
+    // The file the ARGUMENTS are authored in — the INSTANCING shape's, not the
+    // sub-shape's. An instance record's `call_args[].source_ref` is measured
+    // against it, and `call_span` is the sub-shape call's own span in it.
+    parent_src: &str,
+    call_span: Option<Span>,
     transforms: &[&Expr],
     extra_mats: &[Mat4],
     index: Option<(&str, f64)>,
@@ -5924,24 +5979,51 @@ fn harvest_copy(
         .collect();
     let mut bind: BTreeMap<String, f64> = BTreeMap::new();
     let mut parent_refs: HashMap<String, BTreeSet<String>> = HashMap::new();
-    let sub_params: Vec<(&str, Option<&Expr>)> = sub_body
+    let sub_params: Vec<(&str, Option<&str>, Option<&Expr>)> = sub_body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Param { name, default, .. } => Some((name.as_str(), default.as_ref())),
+            StmtKind::Param { name, kind, default, .. } => {
+                Some((name.as_str(), kind.as_deref(), default.as_ref()))
+            }
             _ => None,
         })
         .collect();
-    for (i, (pname, pdefault)) in sub_params.iter().enumerate() {
-        let ae: Option<&Expr> = named
-            .iter()
-            .find(|(n, _)| n == pname)
-            .map(|(_, e)| e)
-            .or_else(|| pos.get(i))
-            .or(*pdefault);
+    // The instance record's third question: the arguments this copy passed into
+    // the sub-shape (`evaluator.py::_eval_subshape_value`). Collected only when a
+    // caller opened a collector.
+    let recording = crate::instance_records::active();
+    let mut arg_recs: Vec<crate::ir::ArgBinding> = Vec::new();
+    for (i, (pname, pkind, pdefault)) in sub_params.iter().enumerate() {
+        let named_ae = named.iter().find(|(n, _)| n == pname).map(|(_, e)| e);
+        let ae: Option<&Expr> = named_ae.or_else(|| pos.get(i)).or(*pdefault);
         let v = match ae {
             Some(e) => val_num(parent_env.eval(e)?)?,
             None => 0.0,
         };
+        if recording {
+            // An argument taken from the sub-shape's own DEFAULT is authored in
+            // the SUB-shape's file, so its span maps against that file.
+            let from_default = named_ae.is_none() && i >= pos.len();
+            let span_src = if from_default { src } else { parent_src };
+            let span_file = crate::instance_records::AuthoringFile {
+                src: span_src.into(),
+                path: None,
+            };
+            arg_recs.push(crate::ir::ArgBinding {
+                name: (*pname).to_string(),
+                sort: pkind.map(str::to_string),
+                // Every sub-shape argument this port binds is a number: `val_num`
+                // above refuses anything else, so the reference's vector/bool/
+                // type-name arms cannot be reached here.
+                kind: "number".into(),
+                value: Some(v),
+                vector: None,
+                from_default,
+                source_ref: ae.map(|e| {
+                    crate::instance_records::record_ref(&span_file, e.span, "arg", Some(pname))
+                }),
+            });
+        }
         bind.insert((*pname).to_string(), v);
         let refs: BTreeSet<String> = match ae {
             Some(e) => sem::ref_closure(parent_body, e)
@@ -5951,6 +6033,19 @@ fn harvest_copy(
             None => BTreeSet::new(),
         };
         parent_refs.insert((*pname).to_string(), refs);
+    }
+    if recording {
+        crate::instance_records::note_call(
+            sub_name,
+            call_span.map(|sp| {
+                let file = crate::instance_records::AuthoringFile {
+                    src: parent_src.into(),
+                    path: None,
+                };
+                crate::instance_records::record_ref(&file, sp, "call", Some(sub_name))
+            }),
+            arg_recs,
+        );
     }
 
     // 2. the pose = the pipe transforms (with the index bound) then `extra_mats`.
@@ -6012,8 +6107,12 @@ fn harvest_copy(
             (_, Some(c), _) => (0.0, c.normal),
             _ => (0.0, [0.0, 0.0, 1.0]),
         };
-        mats.push(seat::seat_push(m, n, d));
+        let seated = seat::seat_push(m, n, d);
+        mats.push(seated);
         mats.extend_from_slice(extra_mats.get(1..).unwrap_or(&[]));
+        // The pose the distribution APPLIED to this copy: the seat pose, not the
+        // layout frame. Written here because only this branch knows it.
+        crate::instance_records::set_placement(crate::instance_records::frame_axes(&seated));
     } else {
         mats.extend_from_slice(extra_mats);
     }
@@ -6262,6 +6361,8 @@ fn harvest_instance(
     inst: &InstanceRef,
     parent_env: &mut Env,
     parent_body: &[Stmt],
+    // The INSTANCING shape's own source text — where the arguments are authored.
+    parent_src: &str,
     cls: &Classifier,
 ) -> Result<Harvest, String> {
     let prefix = format!("{st_name}::");
@@ -6273,6 +6374,8 @@ fn harvest_instance(
         inst.sub_body,
         inst.named,
         inst.pos,
+        parent_src,
+        Some(inst.call_span),
         &inst.transforms,
         &[],
         None,
@@ -6319,9 +6422,16 @@ fn harvest_instance(
 /// (radial/ring …)` with NO host) PLUS on-mount `grid/linear … on S` flat-chart
 /// layouts (Phase 2 Slice 2). `ring/radial … on S` on-chart layouts stay out of
 /// this pass (Slice 3 — they need the θ-roll trig branch).
+/// A closure's declared binders — `(name, author-declared sort)` in order.
+type Binders<'a> = &'a [(String, Option<String>)];
+
 struct CombinatorRef<'a> {
     head: &'a Expr,
     index_name: Option<&'a str>,
+    /// The closure's declared binders in order, with their author-declared sorts
+    /// — what an instance record reports under the ordinal law. An `of [a, b, …]`
+    /// list declares none.
+    params: Binders<'a>,
     /// The stamped element(s). A closure body (`of { … }`) contributes ONE, used
     /// for every copy; an `of [a, b, …]` list contributes several and copy `i`
     /// takes `elems[i % len]` — `_stamp_cycle` (`evaluator.py:2826`), the same
@@ -6404,13 +6514,19 @@ fn combinator_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<
     // `of { … }` binds one body (optionally with an index binder); `of [a, b, …]`
     // cycles a LIST of bare expressions, with no binder (`_of_elems`,
     // `evaluator.py:3558`).
-    let (index_name, elems): (Option<&str>, Vec<&Expr>) = match &arg.kind {
-        ExprKind::Closure { params, body } => {
-            (params.first().map(|(n, _)| n.as_str()), vec![&body.result])
-        }
-        ExprKind::List(items) if !items.is_empty() => (None, items.iter().collect()),
-        _ => return None,
-    };
+    const NO_BINDERS: Binders = &[];
+    let (index_name, binders, elems): (Option<&str>, Binders, Vec<&Expr>) =
+        match &arg.kind {
+            ExprKind::Closure { params, body } => (
+                params.first().map(|(n, _)| n.as_str()),
+                params.as_slice(),
+                vec![&body.result],
+            ),
+            ExprKind::List(items) if !items.is_empty() => {
+                (None, NO_BINDERS, items.iter().collect())
+            }
+            _ => return None,
+        };
     // Every stamped element must itself instance a sibling shape — or be ANOTHER
     // combinator over one. The reference has no special case for the nested form:
     // `_stamp` just evaluates the body per copy, and a body that is itself a
@@ -6423,7 +6539,7 @@ fn combinator_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<
     {
         return None;
     }
-    Some(CombinatorRef { head, index_name, elems })
+    Some(CombinatorRef { head, index_name, params: binders, elems })
 }
 
 /// The frame-generating call inside a `place (<frames>)`.
@@ -7386,6 +7502,48 @@ fn combinator_joint_extra(src: Value) -> BTreeMap<String, Value> {
     e
 }
 
+/// The provider half of an instance record — everything a stamping combinator
+/// knows before a copy's body runs. A port of `evaluator.py::_record_provider`,
+/// including its two reads: `provider` is the combinator's HEAD NAME, and
+/// `frames_provider` is the head name of a `place`'s first positional argument
+/// (null when that argument is not a bare call, e.g. `place (ring … |> rotz θ)`).
+///
+/// Returns the empty provider when no collector is open, so the stampers pay
+/// nothing on the default path.
+pub(crate) fn record_provider(
+    head: &Expr,
+    params: Binders,
+    idx: i64,
+    file: &crate::instance_records::AuthoringFile,
+    count: usize,
+    frame_placed: bool,
+) -> crate::instance_records::Provider {
+    use crate::instance_records as irec;
+    let mut p = irec::Provider::default();
+    if !irec::active() {
+        return p;
+    }
+    // A charted head is `<layout> on S`; the reference's site node is the LAYOUT
+    // call, and the `on` clause rides it as a block.
+    let (name, site) = match chart_mount_of(head) {
+        Some((name, _, inner)) => (Some(name), inner),
+        None => (call_head_name(head), head),
+    };
+    p.provider = name.map(str::to_string);
+    p.provider_source_ref = Some(irec::record_ref(file, site.span, "combinator", name));
+    if name == Some("place") {
+        if let Some(fe) = place_frame_call(head) {
+            let fname = call_head_name(fe);
+            p.frames_provider = fname.map(str::to_string);
+            p.frames_source_ref = Some(irec::record_ref(file, fe.span, "combinator", fname));
+        }
+    }
+    p.count = count as i64;
+    p.frame_placed = frame_placed;
+    p.binders = irec::binders(params, idx);
+    p
+}
+
 /// One level of a (possibly nested) chart-free combinator: lay this level's stamps,
 /// then per copy either harvest the leaf sub-shape instance or RECURSE into the
 /// combinator the closure body holds. Mirrors `_stamp` → `_stamp_frames` → (body is
@@ -7424,6 +7582,30 @@ fn harvest_comb_level(
         let level_prefix = format!("{prefix}{idx}__");
         let mut mats = vec![*stamp];
         mats.extend_from_slice(enclosing);
+        // The instance record for this copy. Two `mirror` rules ride here:
+        //  * a BINDER-FREE `mirror` (and the `of [a, b]` list form) records
+        //    NOTHING. `_call_mirror` (`evaluator.py`) opens a copy scope only in
+        //    its binder arm, because a body evaluated once for both sides has no
+        //    per-copy context to explain.
+        //  * a `mirror` REFLECTS rather than laying frames down, so its record
+        //    carries no generated frame — as `chain`'s does not.
+        let is_mirror = call_head_name(comb.head) == Some("mirror");
+        let records = !(is_mirror && comb.index_name.is_none());
+        let _rec_copy = records.then(|| {
+            let mut prov = record_provider(
+                comb.head,
+                comb.params,
+                idx as i64,
+                &crate::instance_records::AuthoringFile {
+                    src: home.src.into(),
+                    path: None,
+                },
+                stamps.len(),
+                false,
+            );
+            prov.frame = (!is_mirror).then(|| crate::instance_records::frame_axes(stamp));
+            crate::instance_records::copy_scope(idx as i64, prov)
+        });
         if let Some(inner) = combinator_of(comb.body_at(idx), home, imports) {
             // `chain` is a sequential fold with its own harvest (cross-copy leaf
             // wiring + measured extents); nesting one is not ported.
@@ -7455,6 +7637,11 @@ fn harvest_comb_level(
                 parent_env.pop_local();
             }
             r?;
+            // This level's own pose. Set AFTER the inner level, so an inner copy's
+            // seat-adjusted pose still wins for ITS path (first write wins).
+            crate::instance_records::set_placement(
+                crate::instance_records::frame_axes(stamp),
+            );
             continue;
         }
         let inst = instance_of(comb.body_at(idx), home, imports)
@@ -7472,6 +7659,8 @@ fn harvest_comb_level(
             inst.sub_body,
             inst.named,
             inst.pos,
+            home.src,
+            Some(inst.call_span),
             &inst.transforms,
             &mats,
             comb.index_name.map(|n| (n, idx as f64)),
@@ -7492,6 +7681,10 @@ fn harvest_comb_level(
             },
         )?;
         copy.stamp = Some(*stamp);
+        // `harvest_copy` already wrote the pose it applied (the `by:` seat when
+        // the site carries one); this is the plain-stamp fallback and is a no-op
+        // after it.
+        crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
         out.push(copy);
     }
     Ok(())
@@ -7726,6 +7919,19 @@ fn harvest_chain(
         let stamp = Mat4::translate([0.0, 0.0, acc_z - zmin]);
         // 2. harvest the copy posed by that stamp.
         let prefix = format!("{st_name}::{idx}__");
+        // The instance record for this copy. A chain FOLDS — the pose follows the
+        // measured body rather than a laid frame — so it carries NO generated
+        // frame, and only the FIRST binder, which is the one the fold binds.
+        let mut prov = record_provider(
+            comb.head,
+            comb.params.get(..1).unwrap_or(&[]),
+            idx,
+            &crate::instance_records::AuthoringFile { src: home.src.into(), path: None },
+            count.max(0) as usize,
+            false,
+        );
+        prov.frame = None;
+        let _rec_copy = crate::instance_records::copy_scope(idx, prov);
         let mut c = harvest_copy(
             st_name,
             &prefix,
@@ -7733,6 +7939,8 @@ fn harvest_chain(
             inst.sub_body,
             inst.named,
             inst.pos,
+            home.src,
+            Some(inst.call_span),
             &inst.transforms,
             std::slice::from_ref(&stamp),
             comb.index_name.map(|n| (n, idxf)),
@@ -7757,6 +7965,7 @@ fn harvest_chain(
             }
         }
         prev_leaf = leaf;
+        crate::instance_records::set_placement(crate::instance_records::frame_axes(&stamp));
         parts.extend(c.parts);
         joints.extend(c.joints);
         finishes.extend(c.finishes);

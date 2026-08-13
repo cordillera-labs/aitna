@@ -277,8 +277,11 @@ unannotated binder.
 names what the PROVIDER supplies"): the record reports what the provider bound,
 never what the annotation asked for.
 
-A port reproduces the records under the same three rules. The design, the survey
-of where each datum lives, and the field-by-field table are in
+A port reproduces the records under the same three rules. `aitna-core` does:
+`compile::compile_static_recorded` is its opt-in entry, and
+`rust/aitna-core/tests/instance_records_equiv.rs` grades every corpus shape's
+records BYTE-exact against the reference. The design, the survey of where each
+datum lives, and the field-by-field table are in
 `agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §15.
 
 ## What is deliberately NOT in v1

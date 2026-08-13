@@ -3602,3 +3602,46 @@ references it by name. A path built by pushing a scope in both places files
 therefore truncates back to the innermost open copy before it pushes, so a part
 statement is always the root of its own path inside the shape instance that
 declares it.
+
+## An infix node's end span is the PARSER POSITION, not the merge of its operands
+
+Found on 2026-08-13 while porting the AF-14 instance records to `aitna-core`.
+The record's `call_args[].source_ref` is the first thing on the wire that reports
+an arbitrary EXPRESSION span, and two of 408 corpus shapes disagreed by exactly
+one column: `drive + leg_index * (tau / 6)` ended at column 142 in Rust and 143
+in the reference.
+
+The cause is a difference of law. `Parser._finish`
+(`aitna/parser_postfreeze.py`) stamps `end_line`/`end_col` from the last token
+CONSUMED when the node is built. A parenthesized group is not a node — both
+parsers return `items[0]` un-re-spanned — so the `)` belongs to the ENCLOSING
+node. `parser.rs` used to build an infix node's span by merging its two operands'
+spans, which drops that `)`.
+
+`parser.rs` now takes the reference's law: `infix_span` starts at the left
+operand's start and ends at the parser position `position!()` reports once the
+right operand is read (`fold_bin_ops` / `fold_range` / `fold_pipe`, and the
+non-associative `cmp` rule). `ir_equiv` held at 408/408 across the change, which
+says no wire `source_ref` had been reading a span that ended in a closing
+parenthesis. The next one would have.
+
+If you add a span-reporting field, do not derive it by merging children. Report
+the parser position.
+
+## An imported `fn` runs in ITS module's file — and a span collected inside it is measured against THAT text
+
+The same port, the same day. `mounted_bracket.aitna` imports `hw.flange`, whose
+body holds a `place (ring …)`. The reference records that copy's provenance
+against `lib/fasteners.aitna` — the module's own text and the module's path —
+because it evaluates an imported `fn` in a per-module `Env(..., source_path=
+mod.path)`. The Rust port held ONE `Env` and lent it the module's scope
+(`call_module_fn`), so it mapped the module's byte offsets into the IMPORTER's
+text and produced a span pointing at nothing.
+
+`ModScope` now carries its module's source text and path, and `call_module_fn`
+opens `instance_records::push_file` for the duration of the call. The same
+latent fault sits in `eval::MidScope`, which names the text a `material(…)`
+`mid` is minted against: a `material` inside an imported `fn` mints against the
+importer's text today. It is invisible only because `canonical_material_ids`
+rewrites every minted token to `m0`, `m1`, … before the wire. If you make a
+`mid` observable, fix that too.

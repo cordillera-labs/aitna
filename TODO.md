@@ -93,11 +93,13 @@ binder still SELECTS the placement frame.
 defect in `agent-plans/2026-08-01-resolution-invariant-denotation.md` §A.1 —
 radius-blind, and it rides the wire.
 
-1. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the shape
-   and the rule any replacement must meet: keep all five true positives on the same
-   661-pair table.
-2. **`ir_equiv`'s two `rail_carrier` failures** — the Rust `edges[].parent`
-   divergence. `TECH_DEBT.md` owns it.
+1. **`B-CARRY` — DONE 2026-08-13.** The solid host test shipped: `DECISIONS.md`
+   "B-CARRY reads the rotor's solid, not its box". Five of the seven false
+   positives are silent; `TECH_DEBT.md` carries the two residuals (one waits on
+   a ruling for the exact travel clause, one has no separating measure).
+2. **`ir_equiv`'s `rail_carrier` failures — DONE 2026-08-13.** The port now
+   substitutes the host owner for an instanced sub-rig's root joint; the ratchet
+   holds 408/408.
 3. **The `animation` and `intensive` review tiers in RUST, so the IDE stops needing
    Blender.** Today the geometry review (`B-*`) is Blender-only: 16 codes live in
    `aitna/bpy/render.py` + `realize.py`, and the Rust core implements ZERO of them
@@ -149,20 +151,20 @@ radius-blind, and it rides the wire.
    `spec/aitna_asset_ir.md` § "Instance-context records"; tests: `aitna/test_ir.py`
    (`test_instance_records_*`).
 
-   **REMAINING for AF-14:** the Rust port (item 4a below) and the IDE
-   selected-instance inspector, which is what actually closes AF-14 — records
-   without a reader explain nothing to an author. AF-15 (the generic driver
+   **REMAINING for AF-14:** the IDE selected-instance inspector, which is what
+   actually closes AF-14 — records without a reader explain nothing to an
+   author. The Rust port (item 4a below) is DONE. AF-15 (the generic driver
    trace) and AF-17 (`derive`) are untouched by this slice; the ordinal law's
    own implementation is still to do, and does not change the record shape.
 
-4a. **Port the instance-context records to `aitna-core`.** The schema is a
-   contract the port must reproduce: the same path law, the same field set, the
-   same opt-in rule (no key on the default wire). Every value is one both sides
-   already agree on — numbers through the float codec, names, `source_ref`
-   spans, frames as origin plus basis vectors — so the port needs no new codec.
-   Grade it the way every other port is graded: compile the corpus both sides
-   with the flag on and diff the records. The IDE inspector should wait for the
-   port, since the IDE reads the wasm core.
+4a. **Port the instance-context records to `aitna-core`.** DONE. The Rust core
+   collects the records through `instance_records.rs`, the opt-in entry is
+   `compile::compile_static_recorded`, and `aitna-wasm` serves them on their own
+   `instance_records` endpoint. The differential gate
+   (`rust/aitna-core/tests/instance_records_equiv.rs` +
+   `grammar_freeze/instance_records_ref.py`) grades 408 corpus shapes and 1390
+   records BYTE-exact against the reference. The IDE selected-instance
+   inspector is still pending, so AF-14 stays OPEN.
 
 Parked with triggers in `DEFERRED.md`: the selector stability sweep, piped
 replicators, distribution-closure binder sorts, `let x: index` integrality.

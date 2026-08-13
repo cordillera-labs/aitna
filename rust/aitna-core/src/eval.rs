@@ -545,6 +545,11 @@ struct ModScope<'a> {
     fns: HashMap<String, Rc<FnDecl>>,
     defs: HashMap<String, &'a Expr>,
     cache: HashMap<String, Val>,
+    /// The module's OWN source text and path — the authoring file of every
+    /// expression its `fn` bodies evaluate. See
+    /// [`crate::instance_records::push_file`].
+    src: Option<String>,
+    path: Option<String>,
 }
 
 impl<'a> Env<'a> {
@@ -629,6 +634,17 @@ impl<'a> Env<'a> {
             }
         }
         self.mod_scopes.insert(alias.to_string(), sc);
+    }
+
+    /// Name one registered module's own source text and path. An imported `fn`
+    /// body runs in ITS module's file scope, so an instance record collected
+    /// inside it measures its spans against that text and reports that path — the
+    /// reference gets the same from its per-module `Env(..., source_path=…)`.
+    pub fn set_module_file(&mut self, alias: &str, src: &str, path: Option<&str>) {
+        if let Some(sc) = self.mod_scopes.get_mut(alias) {
+            sc.src = Some(src.to_string());
+            sc.path = path.map(str::to_string);
+        }
     }
 
     /// Publish one harvested instance boundary's port record (see
@@ -936,6 +952,11 @@ impl<'a> Env<'a> {
         let mod_fns = std::mem::take(&mut sc.fns);
         let mod_defs = std::mem::take(&mut sc.defs);
         let mod_cache = std::mem::take(&mut sc.cache);
+        // The module's own file, for the duration of the call.
+        let mod_file = sc.src.clone().map(|src| (src, sc.path.clone()));
+        let _rec_file = mod_file
+            .as_ref()
+            .map(|(src, path)| crate::instance_records::push_file(src, path.as_deref()));
         let saved = (
             std::mem::replace(&mut self.fn_file, mod_fns),
             std::mem::replace(&mut self.defs_file, mod_defs),
@@ -1012,6 +1033,15 @@ impl<'a> Env<'a> {
             return Err(format!("cyclic definition '{name}'"));
         }
         let expr = *self.defs.get(name).unwrap();
+        // A `part` statement is evaluated from TWO sites: the compile's own part
+        // pass, and here, on demand, when another expression names it. An
+        // instance record's path must root at the part that DECLARES the copy
+        // either way, so both sites open the same scope (`RESEARCH.md`, "One
+        // shape body is evaluated SEVERAL times per build"). `derived` holds
+        // every non-part definition, so its complement inside `defs` is exactly
+        // the part statements.
+        let _rec_part = (!self.derived.contains(name))
+            .then(|| crate::instance_records::part_scope(name));
         self.resolving.push(name.to_string());
         self.dep_stack.push(HashSet::new());
         let out = self.eval(expr);
@@ -2120,14 +2150,34 @@ impl<'a> Env<'a> {
             }
             ExprKind::Closure { params, body } => {
                 if let Some((name, _)) = params.first() {
-                    self.push_local(name, Val::Num(0.0));
-                    let s0 = self.eval(&body.result);
-                    self.pop_local();
-                    let s0 = s0?;
-                    self.push_local(name, Val::Num(1.0));
-                    let s1 = self.eval(&body.result);
-                    self.pop_local();
-                    (s0, s1?)
+                    // AF-14 records the two sides of a BINDER mirror only: a
+                    // binder-free `mirror` evaluates its body once and has no
+                    // per-copy context to explain. A mirror REFLECTS instead of
+                    // laying frames down, so the record carries no frame, and the
+                    // raw-geo tier applies no per-copy pose to record either.
+                    let rec_file = crate::instance_records::current_file();
+                    let side = |this: &mut Self, idx: i64| -> Result<Val, String> {
+                        let mut prov = match &rec_file {
+                            Some(file) => crate::compile::record_provider(
+                                head,
+                                params.get(..1).unwrap_or(&[]),
+                                idx,
+                                file,
+                                2,
+                                false,
+                            ),
+                            None => Default::default(),
+                        };
+                        prov.frame = None;
+                        let _rec_copy = crate::instance_records::copy_scope(idx, prov);
+                        this.push_local(name, Val::Num(idx as f64));
+                        let v = this.eval(&body.result);
+                        this.pop_local();
+                        v
+                    };
+                    let s0 = side(self, 0)?;
+                    let s1 = side(self, 1)?;
+                    (s0, s1)
                 } else {
                     let subj = self.eval(&body.result)?;
                     (subj.clone(), subj)
@@ -2241,8 +2291,25 @@ impl<'a> Env<'a> {
             StampBody::Cycle(_) => false,
         };
         // ---- `_stamp_frames`: pose each copy, in FRAME order ----
+        // The AF-14 instance records ride the same loop: one record per laid
+        // frame, opened BEFORE the body runs so a nested distribution inside the
+        // body extends this copy's path. A no-op unless a caller opened a
+        // collector (`crate::instance_records`).
+        let rec_file = crate::instance_records::current_file();
+        let rec_params: &[(String, Option<String>)] = match &body {
+            StampBody::Closure(params, _) => params,
+            StampBody::Cycle(_) => &[],
+        };
         let mut items = Vec::with_capacity(mats.len());
         for (idx, f) in mats.iter().enumerate() {
+            let mut prov = match &rec_file {
+                Some(file) => crate::compile::record_provider(
+                    head, rec_params, idx as i64, file, mats.len(), frame_placed,
+                ),
+                None => Default::default(),
+            };
+            prov.frame = Some(crate::instance_records::frame_axes(f));
+            let _rec_copy = crate::instance_records::copy_scope(idx as i64, prov);
             let val = match &body {
                 StampBody::Closure(params, blk) => {
                     // `_bind_stamp_params` (`evaluator.py:2382`): bind EACH declared
@@ -2288,6 +2355,7 @@ impl<'a> Env<'a> {
                 ));
             }
             let m = if frame_placed { Mat4::IDENT } else { *f };
+            crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
             items.push(apply_mat(val, m).geo()?);
         }
         Ok(Val::Geo(Box::new(Geo::Group {

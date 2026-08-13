@@ -363,6 +363,51 @@ pub fn ir_wire(
     serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
 }
 
+/// The INSTANCE-CONTEXT RECORDS envelope — `{ shape, records }`, the OPT-IN
+/// authoring overlay of AF-14: one record per realized copy of a distribution,
+/// with the bound binder values, the generated placement frame, the applied
+/// pose, and the sub-shape argument bindings (`spec/aitna_asset_ir.md`
+/// § "Instance-context records").
+///
+/// A SEPARATE endpoint from [`ir_wire`] on purpose. The overlay is opt-in and
+/// the IDE compiles on every keystroke, so the compile loop pays nothing; an
+/// inspector that wants to explain ONE generated copy asks for the records.
+///
+/// Arguments read like [`ir_wire`]'s: `path` names the buffer and picks the
+/// entry point, `params_json` is the geometry-slider binding, `overlays_json`
+/// the workspace map. A refusal answers `{ "error": "…" }`, not an exception.
+#[wasm_bindgen]
+pub fn instance_records(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    overlays_json: &str,
+) -> Result<String, JsError> {
+    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
+        std::collections::BTreeMap::new()
+    } else {
+        serde_json::from_str(params_json).map_err(|e| JsError::new(&e.to_string()))?
+    };
+    let (resolver, base_dir) = workspace(path, overlays_json)?;
+    let mut env = match aitna_core::parse(src) {
+        Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
+        Ok(prog) => match aitna_core::ide::instance_records_envelope(
+            src,
+            path,
+            None,
+            &params,
+            &prog,
+            Some(base_dir.as_path()),
+            &resolver,
+        ) {
+            Ok(v) => v,
+            Err(msg) => serde_json::json!({ "error": msg }),
+        },
+    };
+    relativize_paths(&mut env);
+    serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
+}
+
 /// The `/api/outline` envelope — `{ outline: { shapes: [ … ] } }`, the
 /// authored-structure tree, one node per SOURCE construct.
 ///

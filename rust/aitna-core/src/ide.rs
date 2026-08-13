@@ -177,3 +177,28 @@ pub fn ir_envelope(
         "drops": drops,
     }))
 }
+
+/// The INSTANCE-CONTEXT RECORDS envelope — `{ shape, records }`, the OPT-IN
+/// authoring overlay of AF-14 for one buffer (`spec/aitna_asset_ir.md`
+/// § "Instance-context records").
+///
+/// It is a SEPARATE endpoint from [`ir_envelope`] on purpose. The overlay is
+/// opt-in, and the IDE compiles on every keystroke: a consumer that wants to
+/// explain one generated copy asks for the records, and every other compile pays
+/// nothing and carries no extra bytes.
+pub fn instance_records_envelope(
+    src: &str,
+    path: &str,
+    want_shape: Option<&str>,
+    params: &BTreeMap<String, f64>,
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: &crate::modules::Resolver,
+) -> Result<serde_json::Value, String> {
+    let (name, body) = pick_shape(program, path, want_shape)?;
+    let ir = crate::compile::compile_static_recorded(
+        name, body, src, Some(path), params, program, base_dir, resolver,
+    )?;
+    let records = serde_json::to_value(&ir.instance_records).map_err(|e| e.to_string())?;
+    Ok(serde_json::json!({ "shape": name, "records": records }))
+}

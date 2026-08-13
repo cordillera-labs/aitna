@@ -167,6 +167,119 @@ pub struct InstanceNode {
     pub source_ref: Option<SourceRef>,
 }
 
+
+/// Source provenance for one instance-record datum. Distinct from [`SourceRef`]:
+/// a record's `name` is NULL where the datum names no head — `place (<piped
+/// frames>)` has a frame span but no frame-generator name — and the reference
+/// writes that null on the wire (`ir.py::_instance_record`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RecordRef {
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub line: i64,
+    #[serde(default)]
+    pub col: i64,
+    #[serde(default)]
+    pub end_line: i64,
+    #[serde(default)]
+    pub end_col: i64,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+/// One closure binder of a distribution, as the provider bound it for this copy.
+/// `role` follows the ordinal law (`DECISIONS.md`, "The closure binder names what
+/// the PROVIDER supplies"): `ordinal` carries the copy index in `value`, `frame`
+/// carries the placement frame, which the record holds in `frame_*`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BinderRec {
+    pub name: String,
+    #[serde(default)]
+    pub sort: Option<String>,
+    #[serde(default)]
+    pub role: String,
+    #[serde(default)]
+    pub value: Option<f64>,
+}
+
+/// One argument the copy passed into the sub-shape it instances. `kind` is
+/// `number`, `vector`, `bool`, or the value's type name when the value is not a
+/// number — the record explains a placement, it does not duplicate the value
+/// layer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ArgBinding {
+    pub name: String,
+    #[serde(default)]
+    pub sort: Option<String>,
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub value: Option<f64>,
+    #[serde(default)]
+    pub vector: Option<Vec<f64>>,
+    #[serde(default)]
+    pub from_default: bool,
+    #[serde(default)]
+    pub source_ref: Option<RecordRef>,
+}
+
+/// One realized copy of a distribution — the OPT-IN authoring overlay of the
+/// recorded compile entry. See `spec/aitna_asset_ir.md` § "Instance-context
+/// records" for the three rules and the field law.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InstanceRecord {
+    /// The copy's address, e.g. `heliostat_field::0__1`.
+    pub path: String,
+    #[serde(default)]
+    pub parent_path: Option<String>,
+    #[serde(default)]
+    pub provider: Option<String>,
+    #[serde(default)]
+    pub frames_provider: Option<String>,
+    #[serde(default)]
+    pub ordinal: i64,
+    #[serde(default)]
+    pub count: i64,
+    /// The closure consumed a `Frame` binder and placed the copy itself.
+    #[serde(default)]
+    pub frame_placed: bool,
+    #[serde(default)]
+    pub binders: Vec<BinderRec>,
+    /// The placement frame the distribution GENERATED for this copy (origin plus
+    /// the basis columns). Null when the provider folds (`chain`) or reflects
+    /// (`mirror`) instead of laying frames down.
+    #[serde(default)]
+    pub frame_origin: Option<Vec<f64>>,
+    #[serde(default)]
+    pub frame_right: Option<Vec<f64>>,
+    #[serde(default)]
+    pub frame_up: Option<Vec<f64>>,
+    #[serde(default)]
+    pub frame_normal: Option<Vec<f64>>,
+    /// The pose the distribution APPLIED to the copy.
+    #[serde(default)]
+    pub placement_origin: Option<Vec<f64>>,
+    #[serde(default)]
+    pub placement_right: Option<Vec<f64>>,
+    #[serde(default)]
+    pub placement_up: Option<Vec<f64>>,
+    #[serde(default)]
+    pub placement_normal: Option<Vec<f64>>,
+    #[serde(default)]
+    pub callee: Option<String>,
+    #[serde(default)]
+    pub call_args: Vec<ArgBinding>,
+    #[serde(default)]
+    pub source_ref: Option<RecordRef>,
+    #[serde(default)]
+    pub frames_source_ref: Option<RecordRef>,
+    #[serde(default)]
+    pub call_source_ref: Option<RecordRef>,
+}
+
 /// One typed relationship edge.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct EdgeRec {
@@ -224,6 +337,12 @@ pub struct AssetIR {
     pub finishes: Vec<Value>,
     #[serde(default)]
     pub skips: Vec<String>,
+    /// The OPT-IN authoring overlay: empty unless the caller compiled through
+    /// the recorded entry point. It never reaches the default wire — the key is
+    /// ABSENT when the list is empty, so a default compile emits the bytes it
+    /// emitted before the overlay existed, and the overlay takes NO wire minor.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instance_records: Vec<InstanceRecord>,
 }
 
 impl AssetIR {
