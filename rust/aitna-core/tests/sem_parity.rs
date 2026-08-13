@@ -1199,6 +1199,27 @@ fn n_finish_override_fires_on_duplicate_target() {
     assert_eq!(count_code(single, "N-FINISH-OVERRIDE"), 0);
 }
 
+/// `floor`/`ceil` — the explicit escape hatch for integer-ish work, since `Index` is
+/// a KIND rather than an integer type (DECISIONS.md 2026-08-13). Both are known to
+/// the checker (name + arity) and fold like the rest of `MATH1`. No `trunc`: it
+/// equals `floor` on a non-negative ordinal and disagrees on the negatives authors
+/// write, and `mod` already committed to the floored convention.
+#[test]
+fn floor_and_ceil_are_known_scalar_math() {
+    let ok = "w = shape {\n  param t: ratio in 0..1 = 0.7\n  \
+              part steps = cyl(0.02 + 0.01 * floor(t * 4), 0.1)\n  \
+              part lids = cyl(0.02 + 0.01 * ceil(t * 4), 0.1)\n}";
+    assert_eq!(count_code(ok, "E-NAME"), 0, "floor/ceil must resolve");
+    assert_eq!(count_code(ok, "E-ARG"), 0);
+
+    let bad = "w = shape {\n  part p = cyl(0.1, floor(1.5, 2))\n}";
+    assert_eq!(count_code(bad, "E-ARG"), 1, "floor takes ONE scalar");
+
+    // `trunc` stays absent on purpose.
+    let trunc = "w = shape {\n  part p = cyl(0.1, trunc(1.5))\n}";
+    assert_eq!(count_code(trunc, "E-NAME"), 1);
+}
+
 /// THE CLOSURE BINDER NAMES WHAT THE PROVIDER SUPPLIES (DECISIONS.md 2026-08-13).
 /// A count/frame distribution supplies the ORDINAL (`Index`), a value collection the
 /// ELEMENT. An annotation CHECKS the provider's sort rather than selecting one, and

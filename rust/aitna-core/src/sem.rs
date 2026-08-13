@@ -8008,7 +8008,7 @@ impl Sem {
             }
             // ---- scalar math ----
             "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
-            | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
+            | "floor" | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
                 let argts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
                 // arity from the SAME source the evaluator dispatches from
                 // (`vocab.MATH1` = 1-arg, `MATH2` = 2+, `MATHV` = variadic range).
@@ -9663,6 +9663,7 @@ const POSITIONAL_OK: &[&str] = &[
     "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus", "sector",
     "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment", "pivot",
     "deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
+    "floor", "ceil",
 ];
 
 // ============ taint / refgraph infrastructure (checker.py + refgraph.py) ============
@@ -11656,7 +11657,8 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 }
 
 /// `vocab.MATH1` — the one-scalar-arg math heads.
-const MATH1: &[&str] = &["abs", "acos", "asin", "atan", "cos", "deg", "sin", "sqrt", "tan"];
+const MATH1: &[&str] =
+    &["abs", "acos", "asin", "atan", "ceil", "cos", "deg", "floor", "sin", "sqrt", "tan"];
 /// `vocab.MATH2` — the two-plus-scalar-arg math heads.
 const MATH2: &[&str] = &["atan2", "max", "min", "mod"];
 
@@ -11697,11 +11699,17 @@ fn math1_eval(h: &str, x: f64) -> Option<FoldVal> {
     let r = match h {
         "abs" => x.abs(),
         "acos" => libm::acos(x),
+        // `floor`/`ceil` are EXACT on a double, so they take the native op rather
+        // than `libm` — nothing to reproduce bit-for-bit (`vocab.MATH1` keeps them
+        // on `math` for the same reason). `trunc` is deliberately absent: see the
+        // vocab note.
+        "ceil" => x.ceil(),
         "asin" => libm::asin(x),
         "atan" => libm::atan(x),
         "cos" => libm::cos(x),
         // `vocab.MATH1['deg']` is math.radians (degrees→radians), NOT the reverse.
         "deg" => x * std::f64::consts::PI / 180.0,
+        "floor" => x.floor(),
         "sin" => libm::sin(x),
         "sqrt" => x.sqrt(),
         "tan" => libm::tan(x),

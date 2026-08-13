@@ -1006,6 +1006,22 @@ asset = shape {
 }
 """)
 
+# `floor`/`ceil` — the explicit escape hatch for integer-ish work, since `Index` is a
+# KIND and not an integer type (DECISIONS.md 2026-08-13).
+POS["floor_and_ceil_are_scalar_math"] = """
+asset = shape {
+  param t: ratio in 0..1 = 0.7
+  part steps = cyl(0.02 + 0.01 * floor(t * 4), 0.1)
+  part lids = cyl(0.02 + 0.01 * ceil(t * 4), 0.1) |> move((0.2, 0, 0))
+}
+"""
+
+NEG["E-ARG floor takes one scalar"] = ("E-ARG", """
+asset = shape {
+  part p = cyl(0.1, floor(1.5, 2))
+}
+""")
+
 # THE CLOSURE BINDER NAMES WHAT THE PROVIDER SUPPLIES (DECISIONS.md 2026-08-13).
 # A count/frame distribution supplies the ORDINAL (`Index`); an annotation CHECKS
 # that sort rather than selecting one, and only ONE binder receives it.

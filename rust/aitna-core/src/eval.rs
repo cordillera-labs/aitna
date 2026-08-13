@@ -3788,6 +3788,11 @@ impl<'a> Env<'a> {
             "cos" => Ok(Val::Num(libm::cos(self.parg(pos, named, 0, "x")?.as_f64()?))),
             "tan" => Ok(Val::Num(libm::tan(self.parg(pos, named, 0, "x")?.as_f64()?))),
             "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.abs())),
+            // `floor`/`ceil` round toward -inf / +inf and are EXACT on a double —
+            // the explicit escape hatch for integer-ish work, since `Index` is a
+            // KIND rather than an integer type (DECISIONS.md 2026-08-13).
+            "floor" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.floor())),
+            "ceil" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.ceil())),
             "sqrt" => Ok(Val::Num(sqrt_checked(self.parg(pos, named, 0, "x")?.as_f64()?)?)),
             "asin" => Ok(Val::Num(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?))),
             "acos" => Ok(Val::Num(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?))),

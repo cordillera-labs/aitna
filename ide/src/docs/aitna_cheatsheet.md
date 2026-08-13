@@ -1864,8 +1864,14 @@ names as param/let/DOF names — your declaration would win (shadowing the const
 W-NAME-CONST); pick another name.
 `√` is sugar for `sqrt`, glued to its operand: `√2` · `√leg_span` · `√(a+b)`.
 Scalar functions (all return a number, usable in any coordinate/size expression):
-`sin cos tan asin acos atan atan2 sqrt abs min max deg mod`. (`mod(x, n)` = x wrapped
-into `[0, n)` — the prefix modulo for tiling/texture coords; there is no infix `%`.)
+`sin cos tan asin acos atan atan2 sqrt abs min max deg mod floor ceil`. (`mod(x, n)`
+= x wrapped into `[0, n)` — the prefix modulo for tiling/texture coords; there is no
+infix `%`.) `floor`/`ceil` round toward −∞/+∞ and are the explicit way to do
+integer-ish work: `Index` is a KIND, not an integer type, so an ordinal is an exact
+whole number in the ordinary numeric tower (DECISIONS.md). There is no `trunc` — it
+equals `floor` on a non-negative ordinal and DISAGREES on the negatives you actually
+write (`floor(-1.5)` is −2, toward-zero would be −1), and `mod` already committed to
+the floored convention. `round` is the geometry fillet op, not numeric rounding.
 Use them to derive
 points/sizes parametrically instead of hand-baking literals — e.g. a point on a
 ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2(dy, dx)`

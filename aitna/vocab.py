@@ -60,6 +60,14 @@ MATH1 = {
     "cos": fmath.cos, "sin": fmath.sin, "tan": fmath.tan,
     "asin": fmath.asin, "acos": fmath.acos, "atan": fmath.atan,
     "sqrt": math.sqrt, "abs": abs, "deg": math.radians,
+    # `floor`/`ceil` round toward -inf / +inf — EXACT on a double, so they stay on
+    # `math` like `sqrt` rather than on `fmath` (nothing to reproduce bit-for-bit).
+    # They are the explicit escape hatch for integer-ish work, since `Index` is a
+    # KIND and not an integer type (DECISIONS.md 2026-08-13). `trunc` (toward zero)
+    # is deliberately absent: it equals `floor` on the non-negative ordinals and
+    # DISAGREES with it on the negatives authors actually write (`(i - 0.5)`), and
+    # the language already committed to the floored convention in `mod`.
+    "floor": math.floor, "ceil": math.ceil,
 }
 # `mod(x, n)` = x wrapped into [0, n) (Python `%`, sign of the divisor) — the modulo
 # for tiling/texture coords. It is the prefix spelling of modulo; there is no infix `%`

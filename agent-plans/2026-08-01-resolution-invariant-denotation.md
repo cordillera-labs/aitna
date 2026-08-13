@@ -1,6 +1,6 @@
 # Resolution-invariant denotation — exact curves in the value layer, sampling in the realizer
 
-**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2, D3, D4, D5 (DONE-with-residue) and D6 DONE (D3 and D4 pending the owner's golden review). Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. Spawned 2026-08-01 by Alex's
+**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2, D3, D4, D5 (DONE-with-residue) and D6 DONE (D3 and D4 pending the owner's golden review). Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. The inventory GREW on 2026-08-13: `bevel`/`round` segments put a sample count on the WIRE itself (§A.1). Spawned 2026-08-01 by Alex's
 redirect on the depth law's tier 2: *tessellation resolution is to become a
 configurable render parameter* (previews vs final renders, per-backend styles).
 A configurable resolution is only sound if the DENOTATION — values, charts,
@@ -34,6 +34,48 @@ because `sem.rs` carries an independent transcription.
 | relief footprint probes (`evaluator.py:4102`) | k = 24 — **GONE, D6** | E-CAP validity and boolean grouping — the coincidence verdict was a direct function of k |
 | `sustained_turn_fraction` (`pathmath.py:92`) | probes = 400 | I-TRAVEL-SEG |
 | `_HOST_SEG` (`evaluator.py:3931`) | 48 | borderline: the mesher's facet count leaking into a mark's seat — the sagitta sink shifts placement by `R(1−cos(π/48))` |
+| `bevel` / `round` segments (`evaluator.py:2387`, `eval.rs`'s shared arm) | 1 (bevel) / 4 (round) | **the WIRE ITSELF** — `Geo::Bevel { segments }` serializes the count (`{"$":"Bevel","segments":4,…}`), so every IR consumer reads a sample count directly. Added 2026-08-13, see §A.1 |
+
+### A.1 `bevel` / `round` segments — a fixed COUNT where a tolerance belongs
+
+Filed 2026-08-13 (Alex), after `round`'s default came up while adding `floor`/`ceil`.
+`bevel` and `round` share one eval arm and emit the same node; the only difference is
+the default cut count, `1` for a chamfer and `4` for a fillet. The count is not a
+realizer detail — it is a FIELD OF THE WIRE:
+
+```json
+{"$": "Bevel", "child": {…}, "segments": 4, "sel": null, "width": 0.05}
+```
+
+The defect is not the number, it is that the number is RADIUS-BLIND. A 90° edge
+filleted with n segments deviates from the true arc by `r·(1 − cos(45°/n))`, so a
+fixed n holds the ANGLE and lets the ERROR scale with the radius:
+
+| segments | facet angle | error | at `round(0.012)` | at `round(0.1)` |
+|---|---|---|---|---|
+| 1 (`bevel` default) | 90° | 29.3% of r | 3.5 mm | 29.3 mm |
+| 4 (`round` default) | 22.5° | 1.92% of r | 0.23 mm | 1.92 mm |
+| 8 | 11.2° | 0.48% of r | 0.06 mm | 0.48 mm |
+| 16 | 5.6° | 0.12% of r | 0.014 mm | 0.14 mm |
+
+The corpus hides it: 21 files call `round`, and the radii are small
+(`round(chamber_fillet)` ×8, `round(0.012)`, `round(0.01)`), where 4 segments is a
+quarter of a millimetre. At `round(0.1)` the same default is 1.9 mm and reads as
+faceted on a close render.
+
+**The fix this plan implies:** the count is a SAMPLING decision, so the wire should
+carry the fillet's exact denotation (width + selector) and the realizer should choose
+n from the resolution budget — `n = ceil(45° / acos(1 − tol/r))` holds the sagitta
+instead of the angle, making a 0.5 mm fillet cheap and a 100 mm fillet smooth.
+`segments:`/`cuts:` stays as the author's deliberate override, which is how a chamfer
+(`segments:1`) is expressed on purpose rather than by default.
+
+**Why NOT to just raise the default to 8 first:** it re-tessellates every filleted
+solid in the corpus, moving `mesh_equiv` goldens across those 21 files — a reviewed
+regen that has to be undone when the tolerance rule lands. Take it with the rest of
+the sampling work.
+
+Open with the rest of the phase list; nothing here is ratified.
 
 REALIZER-ONLY (allowed to sample, off the change list): `realize.py` facet
 counts, `_disc_grid`/quad-grid tessellation (builds `MeshData`, which never

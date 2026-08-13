@@ -97,15 +97,16 @@ where an author will look for it.
    selected-instance inspector, the generic driver trace, and named `derive`
    bindings. AF-14's half needs no new keyword and can ship first.
 
-5. **`floor` / `ceil` are missing, and `round` is taken.** The numeric escape hatch
-   for integer-ish work is one function: `mod(x, n)`. `floor`, `ceil`, `trunc` and
-   `sign` are all `E-NAME`, and `round` is the geometry fillet op, so a numeric
-   `round(x)` answers "round needs a Solid or Surface, got Scalar". Named while
-   ratifying `Index` as a kind (DECISIONS.md 2026-08-13): explicit rounding is the
-   stated alternative to integer semantics, so the alternative should exist. Small —
-   `vocab.MATH1` plus the Rust mirror, a fmath golden entry, and a cheatsheet row —
-   but it needs a ruling on the `round` collision (a numeric `round` cannot share the
-   name; `floor`/`ceil`/`trunc` are free).
+5. **`floor` / `ceil` SHIPPED (2026-08-13); `round` keeps the fillet.** The numeric
+   escape hatch exists now that `Index` is a kind rather than an integer type. No
+   `trunc` — it equals `floor` on a non-negative ordinal, disagrees on the negatives
+   authors write, and `mod` already committed to the floored convention. `round`
+   stays the geometry op: it is sugar on `bevel` (same IR node, `segments` default 4
+   vs 1), but 21 corpus files call it, so reclaiming the name costs a corpus-wide
+   rename to buy a round-to-nearest that `floor(x + 0.5)` already spells. Its default
+   segment count is filed as a SAMPLING defect in
+   `agent-plans/2026-08-01-resolution-invariant-denotation.md` §A.1 — the count is
+   radius-blind and rides the wire.
 
 Parked with triggers in `DEFERRED.md`: the selector stability sweep, piped
 replicators, distribution-closure binder sorts, `let x: index` integrality.
