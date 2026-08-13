@@ -659,6 +659,22 @@ port of the cycling code.
 
 **Trigger:** an asset that wants scattered copies which articulate independently.
 
+## The selector stability sweep (does a selector stay singular across its domain?)
+
+PARKED 2026-08-12, the day it was designed. The design is real and Alex ratified its
+direction and tier; it is a nice-to-have against the current work order, not a
+priority. `agent-plans/2026-08-12-selector-stability-sweep.md` holds the survey, the
+report format, seven open decisions and the risks.
+
+The gap it would close: `B-FINISH-EMPTY` / `B-FINISH-AMBIGUOUS` speak only about the
+geometry built at DEFAULT parameters, so a selector that is unambiguous at defaults
+and ambiguous at one end of a slider reports nothing. Cost is one geometry rebuild
+per parameter sample, which is why it is an intensive-tier instrument rather than a
+checker rule.
+
+**Trigger:** an asset that actually hits the failure, or any other work that already
+sweeps the corpus across parameter samples and can carry this check for free.
+
 ## Piped replicators (`wing |> mirror(axis:x)`)
 
 NOT accepted, 2026-08-12. The pipe stays for transforms and detail ops; a

@@ -73,9 +73,31 @@ discharged, and the fix uncovered a port bug: `sem.rs::count_of_expr` read the h
 off a `Clause` and so lost the count on the canonical `of` spelling, which killed
 `N-MATERIAL-COUNT` there.
 
+**No subscripting — RATIFIED (2026-08-12).** `x[k]` is refused in both front ends;
+the geometric selector vocabulary names the same features by MEANING, and an
+ordinal's failure is silent where a selector's is loud. `Index` keeps its real job,
+the ordinal you compute with. The cheatsheet answers "Why there is no indexing"
+where an author will look for it.
+
+### Live, in this order
+
 1. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
    shape and the rule any replacement must meet: keep all five true positives on
    the same 661-pair table.
+2. **The ordinal law** — one law for the ordinal binder across every consumer that
+   mints one (value, kind, how many binders it fills), plus a static refusal when a
+   closure declares more binders than its provider fills. Today three consumers
+   disagree and `_inf_Closure` types a binder from its annotation alone, so
+   `{ x: distance -> }` type-checks as a Distance and runs as an ordinal.
+   `agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §9 J.1.
+3. **`ir_equiv`'s two `rail_carrier` failures** — the Rust `edges[].parent`
+   divergence. `TECH_DEBT.md` owns it.
+4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
+   selected-instance inspector, the generic driver trace, and named `derive`
+   bindings. AF-14's half needs no new keyword and can ship first.
+
+Parked with triggers in `DEFERRED.md`: the selector stability sweep, piped
+replicators, distribution-closure binder sorts.
 
 ### Waiting on Alex
 

@@ -1,9 +1,16 @@
 # Plan: the selector stability sweep
 
 **Date:** 2026-08-12
-**Status:** DESIGN — surveyed, NOT ratified, NOT started. Seven decisions (§6) must
-be settled before anyone builds it. Alex ratified the DIRECTION on 2026-08-12
-("definitely worth building", intensive review tier); nothing below is ratified.
+**Status:** PARKED (2026-08-12) — surveyed, NOT ratified, NOT started, and NOT
+scheduled. Alex ratified the direction and the tier the same day, then parked it:
+a nice-to-have, not a priority. Seven decisions (§6) must be settled before anyone
+builds it, and D7 (measure the corpus first) comes before all of them.
+
+**Trigger to un-park:** an asset whose selector is provably stable at defaults and
+wrong at one end of a declared domain — i.e. the failure this file predicts, met in
+practice. Failing that, any work that already rebuilds the corpus across parameter
+samples (a resolution-invariance sweep, a profiles pass) makes the marginal cost of
+this check small enough to fold in.
 
 **Thesis.** Aitna's selector law is already ratified: a selector names a feature by
 MEANING and must survive parameterization (`DECISIONS.md`, "Selectors name a feature
