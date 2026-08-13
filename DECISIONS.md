@@ -153,6 +153,46 @@ form — it is authoring/preview + offline only.
   symbols first-class, twins for human keyboards) —
   `spec/aitna_operational_semantics.md` §1269, `spec/GRAMMAR_SPEC.md` §82.
 
+### Aitna has no subscripting (2026-08-12)
+
+`x[k]` is refused (`E-ARG`) in both front ends. That covers `faces(s)[k]`,
+`edges(s)[k]`, a `Group` copy, and a list element. Index arithmetic is untouched:
+the ordinal binder (`of { i: index -> f(i) }`) is what `Index` is FOR, and 27 of the
+28 ordinal binders in the corpus use it that way — phase offsets, progressive sizing
+— while ZERO assets subscript anything.
+
+WHY: subscripting was scoped before the geometric selector vocabulary existed. It
+was meant to give a deterministic order on primitives and then index onto it —
+"bevel this one edge", "paint this face", and IDE integration. That vocabulary now
+does the same work by MEANING: `(∂ top) ∩ (∂ front)` is the one edge two faces share,
+`edge @ 0.3..0.7` a partial edge, `faces from <operand>` a boolean-made face,
+`ribbon.left_rail` a named boundary. Those name a feature; an ordinal names whatever
+happens to be third.
+
+The stability argument runs the OTHER way from the intuition that motivated the
+exception. An ordinal is the less stable representation, because its failure is
+SILENT: bevel an edge, add a hole or change a `count`, and `[3]` names a different
+feature with no diagnostic possible — index 3 always exists. A meaning-based
+selector fails LOUDLY at the same moment, and says what to do: `B-FINISH-EMPTY`
+("a normal that matches no face is usually OFF-AXIS…") and `B-FINISH-AMBIGUOUS`
+("the normal names a whole family here; narrow it"). Ties and degeneracies are an
+AUTHORSHIP problem with a diagnostic attached, not a representation problem.
+
+The IDE case is already solved without indices. `synthesize.rs` (Part 13) turns a
+click into authorable selector candidates and FORWARD-TESTS each against the same
+mesh selector the realizer uses, so no face index travels anywhere. A click that no
+candidate can express is a gap in the selector VOCABULARY, and the fix is a new
+predicate rather than an ordinal.
+
+Reject-via-checker, not grammar (GRAMMAR_SPEC B1): the grammar still parses `x[k]`,
+so the `polyline[(x,y,z)]` one-point confusion keeps its own specific message.
+Authors expect indexing, so the cheatsheet answers the question where they will look
+for it — "Why there is no indexing", with the table of what to write instead.
+
+Not decided here: whether a selector that is unambiguous at default parameters stays
+so across its declared domain. That check is designed in
+`agent-plans/2026-08-12-selector-stability-sweep.md`.
+
 ### The body rides `of`; the positional slot is the domain (2026-08-12)
 
 A replication combinator (`place`/`grid`/`linear`/`ring`/`radial`/`scatter`/`chain`/

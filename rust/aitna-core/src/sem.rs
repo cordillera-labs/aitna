@@ -6371,13 +6371,26 @@ impl Sem {
                         return t(PATH, &[FRAMED]);
                     }
                 }
-                let bt = self.infer(base);
+                // SUBSCRIPTING IS NOT IN THE LANGUAGE (DECISIONS.md 2026-08-12).
+                // It was scoped before the geometric selector vocabulary existed;
+                // that vocabulary names the same features by MEANING and survives
+                // parameterization, which an ordinal cannot. The grammar still
+                // PARSES `x[k]` — reject via the checker, not the grammar
+                // (GRAMMAR_SPEC B1) — so the bracket confusion above keeps its own
+                // message. Byte-identical refusal to `checker.py::_inf_Subscript`.
+                self.infer(base);
                 self.infer(index);
-                if bt.sort == GROUP {
-                    if let Some(elem) = bt.elem {
-                        return *elem;
-                    }
-                }
+                self.err(
+                    "E-ARG",
+                    "Aitna has no subscripting — an ordinal names whatever happens to \
+                     be third, so it stops naming it the moment the geometry changes. \
+                     Select a face or edge by MEANING (`(∂ top) ∩ (∂ front)` is the one \
+                     edge two faces share, `faces(s, normal:…)`, `faces from <operand>`, \
+                     `edges(s, direction:…)`, `edge @ 0.3..0.7`); vary an array copy by \
+                     POSITION with `of [a, b, …]`; index arithmetic (`i * pi`) needs no \
+                     subscript"
+                        .to_string(),
+                );
                 Type::new(ANY)
             }
             ExprKind::Call { head, pos, named } => self.infer_call(head, pos, named, &[]),

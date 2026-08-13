@@ -29,8 +29,8 @@ hidden state (§3.8, §12).
 ```
 (a, b, c)   vector / tuple — fixed-arity coords (Vec3/Vec2):  move((0,0,1)), at:(0,0,0.35)
 [a, b, c]   list — variable ordered collection:  group([a,b]), polygon([p0,p1]), emit [x,y]
-            …and postfix subscript: (edges(x))[k]
             `[…]` vs `(…)`: same role you LOOP → list; distinct roles you NAME → tuple (type may vary in either)
+            NO SUBSCRIPT — `x[k]` is refused; see "Why there is no indexing" below
 <a, b, c>   choice set — enumerated param domain:  count in <3,4,6>
 a .. b      range — continuous interval:  distance in 1.4..2.0,  path @ 0.2..0.6
             first-class VALUE: bind it (`let dom = 0..tau`) and reuse in any domain
@@ -336,6 +336,28 @@ boolean-made faces (it alone tells two equal cuts apart), the shape selectors fo
 primitive-native curved faces, and named boundary edges to tell two parallel edges
 apart. No positional `[k]` edge picks, no literal points. (Filter is named-arg, not
 `where` — `where` is the constraint keyword.)
+
+**Why there is no indexing.** Every language you know has `faces(s)[3]`, and Aitna
+refuses it (`E-ARG`). An ordinal names whatever happens to be third: bevel an edge,
+add a hole, change a `count`, and `[3]` names something else with NO diagnostic —
+the failure is silent, which is the one thing a selector must never be. A selector
+names a feature by MEANING and either finds it or SAYS SO (`B-FINISH-EMPTY`,
+`B-FINISH-AMBIGUOUS`). What you reach for instead:
+
+| you want | write |
+|---|---|
+| one specific edge | `(∂ top) ∩ (∂ front)` — the edge two faces share |
+| part of an edge | `edge @ 0.3..0.7` |
+| one face | `faces(s, normal:(0,0,1))`, or `faces from <operand>` for a boolean-made face |
+| a named boundary | `ribbon.left_rail` |
+| ONE copy of an array to differ | `of [a, a, hero, a]` — vary the copy by POSITION |
+| one copy painted differently | `finish bank with:[m0, m1, …]` — the cycle names each copy |
+| a per-copy value | the ordinal binder: `of { i: index -> f(i) }`. Index ARITHMETIC needs no subscript |
+| to explain one generated copy | the IDE inspector (AUTHORING_ISSUES AF-14), not an address |
+
+The IDE's paint tool clicks a face and gets a MEANING-based selector: it generates
+candidates and forward-tests each against the same mesh selector the realizer uses
+(`rust/aitna-core/src/synthesize.rs`). No face indices travel anywhere.
 
 A `bevel`/`round` edge selector must be a **solid edge** (a `Path` that lies on the
 solid — from `edges`/`∂`/`∩` of a solid or its faces; facet `Incident`). A bare

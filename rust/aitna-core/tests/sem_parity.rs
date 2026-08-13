@@ -1199,6 +1199,24 @@ fn n_finish_override_fires_on_duplicate_target() {
     assert_eq!(count_code(single, "N-FINISH-OVERRIDE"), 0);
 }
 
+/// NO SUBSCRIPTING (DECISIONS.md 2026-08-12). The geometric selector vocabulary
+/// names the same features by meaning and survives parameterization; an ordinal
+/// stops naming a feature the moment the geometry changes, and fails silently when
+/// it does. The grammar still PARSES `x[k]` — the checker is the refusal, so the
+/// `polyline [(x,y,z)]` bracket confusion keeps its own message.
+#[test]
+fn e_arg_subscripting_is_refused() {
+    let group = "w = shape {\n  part bolts = place(ring(count: 3, radius: 0.5)) of { cyl(0.02, 0.05) }\n  \
+                 part one = bolts[0]\n}";
+    assert_eq!(count_code(group, "E-ARG"), 1);
+    let edges = "w = shape {\n  part body = cube(1)\n  \
+                 part rail = sweep(disc(0.02)) along (edges(body))[2]\n}";
+    assert_eq!(count_code(edges, "E-ARG"), 1);
+    // the one-point path confusion keeps its OWN message, ahead of the refusal.
+    let poly = "w = shape {\n  let p = polyline[(0,0,0)]\n  part b = cube(1)\n}";
+    assert_eq!(count_code(poly, "E-ARG"), 1);
+}
+
 /// THE BODY RIDES `of` (DECISIONS.md 2026-08-12) — a replicator's positional slot
 /// is its DOMAIN, never the thing it copies. Every spelling here used to check
 /// clean and then lose the part (AUTHORING_ISSUES AF-18/AF-19).

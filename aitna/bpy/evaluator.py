@@ -2661,18 +2661,14 @@ class Env:
         return G.Edges(child=self.eval(src), by=by, vec=vec)
 
     def _ev_Subscript(self, n: A.Subscript):
-        base = self.eval(n.base)
-        idx = int(self.eval(n.index))
-        if isinstance(base, G.Edges):             # edges(s)[k] → the k-th assembled path
-            return G.Edges(base.child, by=base.by, vec=base.vec,
-                           other=base.other, index=idx)
-        if isinstance(base, G.Faces):             # faces(s)[k] → the k-th face (canonical
-            return G.Faces(base.child, index=idx, normal=base.normal)   # order preserved)
-        if isinstance(base, G.Group):
-            return base.items[idx]
-        if isinstance(base, (list, tuple)):
-            return base[idx]
-        raise EvalError(f"cannot subscript a {type(base).__name__}")
+        # Subscripting left the language (DECISIONS.md 2026-08-12) — the checker
+        # refuses it (`_inf_Subscript`), so a CHECKED program never reaches here.
+        # The branch stays as a loud backstop rather than a dispatch AttributeError
+        # for anything that bypasses the checker.
+        raise EvalError(
+            "Aitna has no subscripting — select by MEANING (`(∂ top) ∩ (∂ front)`, "
+            "`faces(s, normal:…)`, `edges(s, direction:…)`) or vary an array copy "
+            "by position with `of [a, b, …]`")
 
     def _call_section(self, n: A.Call):
         solid = self.eval(n.pos[0])

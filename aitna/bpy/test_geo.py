@@ -4709,8 +4709,15 @@ def test_bridge():
 
 def test_fill_and_faces():
     # E7/fuzzer follow-up: `fill (closed path)` → a planar Surface (the region it
-    # bounds); `faces(solid)[k]` → the k-th face as a Surface (subscript). Both were
-    # checker-accepted but realizer-dropped (found by the fuzzer); now realized.
+    # bounds); `faces(solid)` → its faces as Surfaces. Both were checker-accepted but
+    # realizer-dropped (found by the fuzzer); now realized.
+    #
+    # The `faces(solid)[k]` sub-cases left with SUBSCRIPTING (DECISIONS.md
+    # 2026-08-12). One face is now selected by MEANING — `faces(s, normal:…)` — so
+    # that is what this pins. The canonical face ORDER survives as an INTERNAL
+    # determinism property of `_face_polys` (it sorts by `_fkey`, normal then
+    # centroid, so a paint order does not wander between builds); it is no longer
+    # observable from source, and no author-facing test can pin it.
     from aitna.parser_postfreeze import parse as _parse
 
     def build(src, part="p"):
@@ -4729,24 +4736,25 @@ def test_fill_and_faces():
         # fill then thicken → a closed slab (a solid, >1 face)
         fs = build('t = shape {\n  part p = fill(rect(0.6, 0.4)) |> thicken(0.05)\n}')
         slab_ok = fs is not None and len(fs.data.polygons) >= 5
-        # faces(cube)[k] → one quad face (4 verts, 1 poly)
-        fk = build('t = shape {\n  part p = faces(cube(1))[2]\n}')
+        # ONE face, named by MEANING: `normal:(0,0,1)` is the +Z face — one quad,
+        # 4 verts, on a cube.
+        fk = build('t = shape {\n  part p = faces(cube(1), normal: (0, 0, 1))\n}')
         face_ok = fk is not None and len(fk.data.polygons) == 1 and len(fk.data.vertices) == 4
         # bare faces(cube) → all six faces
         fa = build('t = shape {\n  part p = faces(cube(1))\n}')
         all_ok = fa is not None and len(fa.data.polygons) == 6
-        # CANONICAL order: [0] is the -X face (most-negative normal) on cube AND cyl —
-        # stable across solids, not the realizer's emission order.
-        canon_ok = (n0('t = shape {\n  part p = faces(cube(1))[0]\n}') == (-1.0, 0.0, 0.0)
-                    and n0('t = shape {\n  part p = faces(cyl(0.4, 0.8))[0]\n}')[0] == -1.0)
-        # PRINCIPLED selector: normal:(0,0,1) picks the +Z face on any solid.
-        sel_ok = (n0('t = shape {\n  part p = faces(cube(1), normal: (0, 0, 1))[0]\n}') == (0.0, 0.0, 1.0)
-                  and n0('t = shape {\n  part p = faces(cyl(0.4, 0.8), normal: (0, 0, 1))[0]\n}') == (0.0, 0.0, 1.0))
+        # the SAME selector reaches the -X face, so a face is addressable in any
+        # direction without an ordinal.
+        canon_ok = (n0('t = shape {\n  part p = faces(cube(1), normal: (-1, 0, 0))\n}') == (-1.0, 0.0, 0.0))
+        # PRINCIPLED selector: normal:(0,0,1) picks the +Z face on any solid — the
+        # cube above, and a cylinder whose +Z face is its cap.
+        sel_ok = (n0('t = shape {\n  part p = faces(cube(1), normal: (0, 0, 1))\n}') == (0.0, 0.0, 1.0)
+                  and n0('t = shape {\n  part p = faces(cyl(0.4, 0.8), normal: (0, 0, 1))\n}') == (0.0, 0.0, 1.0))
         # skin THROUGH ≥2 profiles → an uncapped surface bridging consecutive loops
         sk = build('t = shape {\n  part p = skin([circle(0.4), circle(0.2) |> move((0, 0, 0.5)), circle(0.4) |> move((0, 0, 1))])\n}')
         skin_ok = sk is not None and len(sk.data.polygons) > 0 and len(sk.data.vertices) > 0
         if fill_ok and slab_ok and face_ok and all_ok and canon_ok and sel_ok and skin_ok:
-            PASS.append("fill/faces/skin: fill loop; faces canonical+normal: selector; skin bridges profiles")
+            PASS.append("fill/faces/skin: fill loop; faces by normal: selector; skin bridges profiles")
         else:
             FAIL.append(f"fill/faces/skin: fill={fill_ok} slab={slab_ok} face={face_ok} "
                         f"all={all_ok} canon={canon_ok} sel={sel_ok} skin={skin_ok}")

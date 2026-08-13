@@ -7,6 +7,22 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## `Faces.index` / `Edges.index` are inert now that subscripting is gone
+
+Subscripting left the language (DECISIONS.md 2026-08-12) and `_ev_Subscript` was
+its ONLY writer, so `G.Faces.index` / `G.Edges.index` (`aitna/bpy/geo.py`) and the
+matching `Geo::Faces { index }` / `Geo::Edges { index }` (`rust/aitna-core/src/geo.rs`)
+can now only ever be null. `_face_polys` (`realize.py:1371`) still carries the
+`polys[int(index) % len(polys)]` branch that reads it, likewise dead.
+
+Carried rather than removed because `index` is a SERIALIZED field of the geo wire:
+dropping it edits the IR schema and every golden that encodes a `faces`/`edges`
+node. That is a wire change, not a cleanup, and it does not belong in the commit
+that removed the language feature.
+
+**Exit:** drop the three fields and the `_face_polys` index branch in the next
+change that already bumps the IR wire for a geo-node reason, and regold there.
+
 ## The gate sweeps realize the flat corpus copies too, then never grade them
 
 Found while building the `--timing-table` per-asset evidence for the harness-perf

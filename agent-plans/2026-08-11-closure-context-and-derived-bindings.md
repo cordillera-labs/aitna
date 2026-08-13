@@ -744,8 +744,37 @@ produces a collection value or it does not. It also removes a syntax oddity —
 reads `name: sort`, which is why the lexer emits a KEYARG for `f:`
 (`parser_postfreeze.py:1116`).
 
-**Why the ordinal still needs a carve-out.** Two closure consumers mint an ordinal
-with no collection to enumerate:
+**The carve-out is bigger than v4 first stated (measured 2026-08-12).** This section
+first justified the ordinal as an exception for two odd providers. The corpus says
+otherwise. Of 28 declared ordinal binders, **27 are REFERENCED in the body**, and the
+reference is always ARITHMETIC, never a subscript:
+
+```aitna
+mirror(axis: x) of { i: index -> leg(walk_phase: stride + i * pi) … }   # strider_mech
+map(count: chain_link_count) of { idx: index -> chain_link(link_phase: drive … ) }
+linear(count: 6, offset: 0.18) on top of { i: index -> disc(0.022 + 0.012 * i) }
+ring(count: 2, radius: 0) of { i -> cyl(0.62, 0.14) |> move((0, 0, (i - 0.5) * …)) }
+```
+
+They spread across every head, not two: `map` 8, `place` 7, `linear` 6, `chain` 2,
+`mirror` 2, `ring` 2. Phase offsets in animation are the single most common use.
+
+So the ordinal binder is not an exception for providers that lack a collection. It is
+the MAINSTREAM spelling, and it stays on every head. `enumerate`/`zip` re-spell where
+a value comes FROM; they do not remove the need to name the ordinal and compute with
+it. Migrating those 27 sites to `map (enumerate …) of { (i, f) -> … }` would make the
+commonest use the wordiest, and would give the ordinal a second spelling — the same
+"one obvious way" test that decided the body's spelling, pointing the other way here.
+
+**Its sort is `Index` (2026-08-12).** 25 of the 27 sites already annotate `i: index`,
+so authors assert the kind and `_inf_Closure` already mints it there; only the two
+unannotated binders type as `Any`, and the evaluator binds a raw `float` for all of
+them. Minting `Index` for the unannotated binder makes the two spellings agree and
+cannot misfire, because nothing in either front end READS `Index` — unlike `Ratio`,
+whose four live consumers were the reason §14 B2 asked for a measurement.
+
+**Two consumers still had no collection to enumerate**, which is where this
+carve-out started:
 
 - `_call_mirror` (`evaluator.py:3859`) binds 0 for the original side and 1 for the
   reflected side. Two sides are not a value the author can zip against.
@@ -861,9 +890,14 @@ may not decide the PLACEMENT LAW, because that changes the output. The frame
 detector (`evaluator.py:2793`) is on the wrong side of that line today, and the
 collections route has to redesign it anyway.
 
-**Still open after this law:** the ordinal's numeric kind. Minting `Index` reaches
-the checker consumers in §14 B2, so it needs the same measurement. Nothing else in
-J.1 depends on the answer.
+**Settled: the ordinal's numeric kind is `Index`** (measured above — no consumer
+reads it, and 25 of 27 sites already annotate it). What stays open is whether `Index`
+ever earns a CONSUMER. The feature it was minted for, subscripting, is a stub: the
+subscript rule checks nothing about its index (`bank[pi / 2]` is clean), the
+reference truncates with `int(...)`, the Rust port cannot evaluate a subscript at
+all, no corpus asset uses one, and `DECISIONS.md` already rejects positional `[k]`
+for selectors. That is its own question, filed separately — it does not gate the
+ordinal law, because the ordinal's job is arithmetic, not indexing.
 
 **Costs, stated plainly.** This route sequences BEHIND the collections plan, so
 §3.2's claim that context-only binders can ship first no longer holds. It also

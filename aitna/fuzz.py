@@ -198,11 +198,15 @@ def _rail(r):
 
 def _extract(r):
     """Pull one native face off a solid and give it thickness — exercises `faces` +
-    subscript + thicken. Cube/cyl/box have well-formed faces (a sphere's are slivers)."""
+    the normal selector + thicken. Cube/cyl/box have well-formed faces (a sphere's
+    are slivers). Selected by MEANING since subscripting left the language
+    (DECISIONS.md 2026-08-12); a cardinal normal survives the optional bevel, which
+    rounds the edges and leaves the face centres."""
     solid = r.choice([f"cube {_f(r, 0.5, 1.0)}", f"cyl {_f(r, 0.3, 0.5)} {_f(r, 0.4, 0.8)}",
                       f"box {_box_args(r)}"])
     solid = _bev(r, solid, p=0.3)     # a beveled host still has addressable faces
-    return f"(faces ({solid}))[{r.randint(0, 2)}] |> thicken {_f(r, 0.02, 0.05)}"
+    nrm = r.choice(["(0,0,1)", "(0,0,-1)", "(1,0,0)", "(0,1,0)"])
+    return f"(faces ({solid}) normal:{nrm}) |> thicken {_f(r, 0.02, 0.05)}"
 
 
 def _scatter(r):

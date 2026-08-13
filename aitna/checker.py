@@ -4649,10 +4649,22 @@ class Checker:
                      f"`{e.base.id} [(x,y,z), (x,y,z)]`", e)
             self.infer(e.index)
             return T(PATH, FRAMED)
-        base = self.infer(e.base)
+        # SUBSCRIPTING IS NOT IN THE LANGUAGE (DECISIONS.md 2026-08-12). It was
+        # scoped before the geometric selector vocabulary existed; that vocabulary
+        # now names the same features by MEANING and survives parameterization,
+        # which an ordinal cannot. The grammar still PARSES `x[k]` — reject via the
+        # checker, not the grammar (DECISIONS, GRAMMAR_SPEC B1) — so the two
+        # bracket confusions above keep their specific messages.
+        self.infer(e.base)
         self.infer(e.index)
-        if base.sort == GROUP and base.elem is not None:
-            return base.elem
+        self.err("E-ARG",
+                 "Aitna has no subscripting — an ordinal names whatever happens to "
+                 "be third, so it stops naming it the moment the geometry changes. "
+                 "Select a face or edge by MEANING (`(∂ top) ∩ (∂ front)` is the one "
+                 "edge two faces share, `faces(s, normal:…)`, `faces from <operand>`, "
+                 "`edges(s, direction:…)`, `edge @ 0.3..0.7`); vary an array copy by "
+                 "POSITION with `of [a, b, …]`; index arithmetic (`i * pi`) needs no "
+                 "subscript", e)
         return ANY
 
     def _inf_At(self, e: A.At) -> Type:

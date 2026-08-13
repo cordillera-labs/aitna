@@ -1006,6 +1006,23 @@ asset = shape {
 }
 """)
 
+# NO SUBSCRIPTING (DECISIONS.md 2026-08-12). The geometric selector vocabulary
+# names the same features by meaning; an ordinal stops naming one the moment the
+# geometry changes, and it fails SILENTLY when it does.
+NEG["E-ARG a group subscript is refused"] = ("E-ARG", """
+asset = shape {
+  part bolts = place(ring(count: 3, radius: 0.5)) of { cyl(0.02, 0.05) }
+  part one = bolts[0]
+}
+""")
+
+NEG["E-ARG an edges subscript is refused"] = ("E-ARG", """
+asset = shape {
+  part body = cube(1)
+  part rail = sweep(disc(0.02)) along (edges(body))[2]
+}
+""")
+
 # THE BODY RIDES `of` (DECISIONS.md 2026-08-12). All four spellings below used to
 # CHECK CLEAN and then lose the part — silently on `mirror`/`map`/`place`/`chain`,
 # with an unreadable realize-time error on the layout heads (AF-18/AF-19).
