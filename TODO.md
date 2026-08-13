@@ -101,9 +101,10 @@ radius-blind, and it rides the wire.
    substitutes the host owner for an instanced sub-rig's root joint; the ratchet
    holds 408/408.
 3. **The `animation` and `intensive` review tiers in RUST, so the IDE stops needing
-   Blender.** Today the geometry review (`B-*`) is Blender-only: 16 codes live in
-   `aitna/bpy/render.py` + `realize.py`, and the Rust core implements ZERO of them
-   (measured 2026-08-13). A static IDE therefore keeps its WASM model and says
+   Blender.** The geometry review (`B-*`) started Blender-only: 16 codes in
+   `aitna/bpy/render.py` + `realize.py` and none in Rust (measured 2026-08-13).
+   Four are ported now — see the progress notes below. A static IDE still keeps
+   its WASM model for the rest, and says
    plainly that strict review needs the analysis service (AF-11) — the one capability
    the browser cannot reach.
 
@@ -172,11 +173,23 @@ radius-blind, and it rides the wire.
      differently, or the reference dropped parts at eval. Not this
      instrument's question.
 
-   NEXT: fix the three reference defects (`TECH_DEBT.md` owns them) and re-bake,
-   then port `B-ZFIGHT` and `B-SEAT-APPROX` — both read only what the port
-   already has. `B-CARRY` waits on the two residuals in `TECH_DEBT.md`. The
-   animation tier needs point-in-solid and pair interpenetration DEPTH, which the
-   port does not have yet.
+   **PROGRESS 2026-08-13 (second slice) — `B-ZFIGHT` + `B-SEAT-APPROX`.** The
+   standard tier is now complete in Rust except `B-CARRY`. The grade over 291
+   assets: 268 PASS, 0 FAIL, 19 assets carrying 72 pinned divergences, 0 stale
+   pins. `B-ZFIGHT` reproduces 211 of 220 corpus advisories across two kernels;
+   the nine that differ are three NEW divergence classes, and all three say the
+   rule reads a MESH where it claims to read a solid (`mesh-not-solid` 4,
+   `plane-key-tie` 4, `probe-per-face` 1 — `RESEARCH.md`, `TECH_DEBT.md`). The
+   differential also caught one port defect: the reference's `1e-4` centroid
+   grid for "the same spot" is safe on a polygon and not on a triangle, so the
+   port tests exact coincidence instead and dropped 10 false advisories.
+   `B-SEAT-APPROX` is not a geometry rule at all — it rides a compile-time side
+   channel (`aitna-core::seat_declines`), which the CLI opens around the compile.
+
+   NEXT: fix the three reference defects (`TECH_DEBT.md` owns them) and re-bake.
+   `B-CARRY` waits on the two residuals in `TECH_DEBT.md`. The animation tier
+   needs point-in-solid and pair interpenetration DEPTH, which the port does not
+   have yet.
 
 4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
    selected-instance inspector, the generic driver trace, and named `derive`

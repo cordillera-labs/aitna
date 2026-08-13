@@ -1859,3 +1859,32 @@ the STATIC IDE already behaves correctly, and every case is pinned by name in
 The third class, `tangency`, is NOT a defect to fix here: a zero-clearance
 contact is undecidable between an f32 and an f64 kernel, so it is the RULE that
 needs a ruling. It waits with the rest of the review ladder (`TODO.md` item 3).
+
+## `B-ZFIGHT` decides a claim about a solid from a mesh (2026-08-13)
+
+`realize.py::zfight_advisories` and `_doubled_face_advisories` state a claim
+about a SOLID — "these two faces are coincident and both visible" — and read
+three things that belong to a MESH to decide it: whether a boolean left a
+doubled face, which side of a `1e-3` decimal bucket a plane offset falls on, and
+one exposure probe per face. `RESEARCH.md`, "`B-ZFIGHT` reads a MESH where it
+claims to read a solid", holds the measurements. Nine advisories over the corpus
+disagree between the two kernels for those three reasons, each pinned by name in
+`grammar_freeze/geo_review_equiv.py::KNOWN_DIVERGENCES`.
+
+Carried on purpose: the rule is useful as it stands — it catches every
+degenerate-instancing case it was written for, and 211 of its 220 corpus
+advisories reproduce exactly across two kernels.
+
+**The exit** is a ruling on the rule, not a patch on either side:
+
+1. The plane bucket wants a scale-relative quantum with a declared tie rule, or
+   an exact coplanarity test, so that a design value at `2.5605` cannot land in
+   two buckets. `plane-key-tie` (4 pins) goes with it.
+2. The exposure test wants to ask about the coincident REGION rather than one
+   probe point per face. `probe-per-face` (1 pin) goes with it.
+3. The doubled-face half wants a source that is not the kernel's triangle soup
+   — the degenerate combinator is visible in the IR, which is where the rule
+   was really aiming. `mesh-not-solid` (4 pins) goes with it.
+
+Until then, treat a `B-ZFIGHT` that appears or disappears under a realizer
+change as evidence about the rule.

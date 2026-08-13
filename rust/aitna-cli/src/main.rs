@@ -416,24 +416,29 @@ fn review_file_envelope(path: &Path, rel: &str, tier: aitna_core::review::Tier) 
         return fail("no top-level shape to review (a library module)".into());
     };
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
-    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::compile::compile_static_in(
-            name,
-            body,
-            &src,
-            Some(rel),
-            &std::collections::BTreeMap::new(),
-            &prog,
-            Some(base_dir),
-        )
-    }));
+    // The compile runs inside a seat-decline collector: `B-SEAT-APPROX` is not a
+    // geometry rule, and its evidence exists only while the seat pass runs
+    // (`seat_declines`, and `E.EVAL_SEAT_DECLINES` in the reference).
+    let (compiled, declines) = aitna_core::seat_declines::collect(|| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            aitna_core::compile::compile_static_in(
+                name,
+                body,
+                &src,
+                Some(rel),
+                &std::collections::BTreeMap::new(),
+                &prog,
+                Some(base_dir),
+            )
+        }))
+    });
     let ir = match compiled {
         Ok(Ok(ir)) => ir,
         Ok(Err(msg)) => return fail(msg),
         Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
     };
     let reviewed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::review::review(&ir, body, tier)
+        aitna_core::review::review(&ir, body, tier, &declines)
     }));
     let out = match reviewed {
         Ok(r) => r,

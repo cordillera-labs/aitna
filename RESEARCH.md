@@ -3692,3 +3692,94 @@ must reproduce it — and must therefore agree on the island count.
 
 `grammar_freeze/geo_review_equiv.py::KNOWN_DIVERGENCES` enumerates every case
 with its measurement; `TECH_DEBT.md` owns the fixes.
+
+## `B-ZFIGHT` reads a MESH where it claims to read a solid
+
+The port of `B-ZFIGHT` (`rust/aitna-core/src/review.rs`, 2026-08-13) reproduced
+211 advisories over the corpus and disagreed on 9. None of the nine is a
+coincidence the two kernels see differently. Each is the rule reading something
+that is not a property of the solid. Read this before you trust a `B-ZFIGHT`
+verdict, and before you widen a tolerance to make one agree.
+
+**What IS solid-invariant, and is safe to port.** `_world_faces` buckets a face
+by `(round(n̂, 2), round(n̂ · c, 3))` on the SIGNED normal. Both halves survive a
+re-triangulation: `n̂` is the face's plane normal, and `n̂ · c` is the plane's
+signed OFFSET, because the centroid `c` lies in the plane. A triangle of a
+polygon therefore lands in the polygon's own bucket. That is what lets a
+triangle-soup realizer reproduce a rule written against Blender polygons at all.
+The SIGN is the whole rule: two coincident faces that point the same way
+z-fight, and two that point opposite ways are a stacked interface.
+
+**1. A doubled coincident face is a fact about the MESH, not the solid.** The
+within-part half asks whether one face lies exactly on another. A boolean leaves
+such a pair in one kernel and not in another, on identical solids. Measured on
+`sensor_tower`: Blender builds `sensor_low` as 124 polygons carrying ONE doubled
+`+Z` face at `z = 1.95`, centroid `(0, 0, 1.95)` — the union of the base plate
+and the yoke left it — and the port builds the same solid as 780 triangles with
+no coincident pair at all. Measured on `tower_crane`: the reference's
+`base_static` is 36 polygons with one doubled `−Z` face at `z = 0.28`, the
+port's is 84 triangles with none. The cross-part half shows the same on
+`cobble_tile`: the reference's `cobbles` carries 816 polygons in the plane
+`n̂ = (0, 0, 1)` at `0.03` — the base's own top plane — and the port's carries
+NONE there, its nearest axial planes being `−Z` at `z ∈ [0.007, 0.014]` and `+Z`
+at `z ∈ [0.046, 0.053]`. The two `cobbles` meshes have the IDENTICAL AABB: the
+solids agree, the meshes do not.
+
+**2. The plane key is a decimal grid, and real geometry sits on its edges.**
+`round(n̂ · c, 3)` puts two faces `5e-4` apart in one bucket or two, and a design
+value that lands exactly on a bucket edge is decided by the last bit of a float.
+Measured on `conveyor_tee`: the two out-lane cleats share the plane
+`n̂ = (0.71, 0.71, 0)` whose exact offset is `−0.1775`, a tie at the third
+decimal. The port computes `−0.17750000000000007` for one face and
+`−0.17749999999999977` for the other, which round to `−0.178` and `−0.177` and
+land one bucket apart; the reference's f32-derived centroids put both at
+`−0.177`, so the pair z-fights there and not here. Measured on `orbital_dock`:
+the lens's bottom plane is at `2.5605`, another tie; the port's normalized
+normal gives `2.5604999999999998 → 2.560` and the reference gives
+`2.5605 → 2.561`, so the port buckets the lens with the drum and the reference
+does not. The advisory flips on `2e-16` of geometry.
+
+**3. The exposure test samples ONE point per face.** A coincident region that is
+partly buried reads as buried on a coarse mesh and as exposed on a fine one,
+because the probe is the face's own centroid lifted `1e-3` along its normal.
+Measured on `tower_crane`: `dark_super` and `yellow_super` share the plane
+`n̂ = (0, 0, 1)` at `12.0` in BOTH kernels; the reference holds 1 polygon there
+against 4, probes those 4 points and finds every one buried, while the port
+holds 46 triangles against 80, probes more of the same region and finds an
+exposed pair.
+
+**4. The "same spot" test is a `1e-4` centroid grid — and that one WAS a port
+defect.** `_doubled_face_advisories` calls two faces stacked when their
+centroids round to the same `1e-4` cell. On a Blender polygon that is a safe
+proxy for exactness; on a triangle it is not. The first port graded five parts
+as doubled that carry no doubled face at all — `console`'s `indicator_row` has
+two DISTINCT slivers of area `8.1e-6` whose centroids differ by `1.4e-5`, and
+`hanging_chain`'s `chain_body` two of area `1.2e-7` differing by `4.3e-5`. The
+advisory CLAIMS the faces are stacked exactly, so the port now tests exactly:
+same three vertices, same facing, with the grid kept only as the bucket. That
+removed 10 false advisories and cost none.
+
+The lesson for the rest of the ladder: before porting a `B-*` predicate, ask
+what it reads. `B-EMPTY` reads a solid. `B-FLOAT` reads a solid. `B-ZFIGHT`
+reads a mesh in three places, and each one is a place the two kernels can
+disagree while denoting the same form.
+
+## `B-SEAT-APPROX` is not a geometry rule — it is a side channel from the compile
+
+`B-SEAT-APPROX` reports that the depth law DECLINED to compute a seat's inset
+(`DECISIONS.md`, "§F.1 closed"). Nothing in the finished geometry says that
+happened: the seat falls back to origin-at-frame, which is a legal placement.
+The reference collects the rows while the seat pass runs, on
+`graph.seat_declines`, and publishes them on `E.EVAL_SEAT_DECLINES`; the port
+does the same on `crate::seat_declines`, which the CLI opens around the compile
+and hands to `review()`.
+
+Three rules of the reference decide which rows exist, and all three are
+reproduced. Only a SEATING STATEMENT reports — `_attach_mat` takes the report
+list from the `attach` loop and the joint-as-mount loop, so a stamping `by:`
+seat and a distributed attach decline silently. Only the TOP-LEVEL shape
+reports — an instanced sub-shape is evaluated through `eval_shape`, which never
+touches the process-global sink, so the port records only at compile depth 1.
+And a seat that named NO face port and NO charted host never asked the law for
+depth, so it declines with no row at all; the order of the three tests in
+`_seat_inset` is therefore observable, and the port follows it.

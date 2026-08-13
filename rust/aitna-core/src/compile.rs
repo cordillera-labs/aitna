@@ -1261,6 +1261,10 @@ pub fn compile_static_in_with_resolver<'a>(
     // The file an instance record's spans are measured against. A shape body
     // reports a NULL path, matching the reference's `Env.source_path`.
     let _rec_file = crate::instance_records::push_file(src, None);
+    // The compile NESTING depth. Only the shape the caller asked for publishes
+    // seat declines — an instanced sub-shape is re-entered here and must not
+    // (`seat_declines`, and `eval_shape` vs `eval_assembly` in the reference).
+    let _seat_depth = crate::seat_declines::enter();
     let imports = Imports::load(program, base_dir, resolver);
     let home = ShapeHome { program, src, source, base_dir, resolver };
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
@@ -2607,7 +2611,13 @@ fn attach_seat_pass(
             }
             continue;
         }
-        match statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &dm, &*inst_ports) {
+        let seated = {
+            // The seat DECLINE scope (`seat_report=…` at `evaluator.py:5336`) —
+            // a `B-SEAT-APPROX` row is attributed to this part.
+            let _report = crate::seat_declines::scope(name.as_str());
+            statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &dm, &*inst_ports)
+        };
+        match seated {
             Ok(m) => {
                 local.insert(name.clone(), m);
             }
@@ -2708,7 +2718,13 @@ fn attach_seat_pass(
             skips.push(format!("{shape}:joint {jname}: EvalError: {err}"));
             continue;
         }
-        match statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &dm, &*inst_ports) {
+        let seated = {
+            // The same decline scope on the joint-as-mount rung
+            // (`evaluator.py:5389`) — one seating law, one report channel.
+            let _report = crate::seat_declines::scope(name.as_str());
+            statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &dm, &*inst_ports)
+        };
+        match seated {
             Ok(m) => {
                 local.insert(name.clone(), m);
                 if by.is_none() {

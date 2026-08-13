@@ -13,8 +13,10 @@
 //! |---|---|---|
 //! | `B-EMPTY` | all | `realize.py::empty_advisories` |
 //! | `B-FLOAT` | all | `render.py::relation_advisories` |
+//! | `B-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
+//! | `B-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
 //!
-//! The remaining 14 codes of the ladder stay in the Blender back end. The
+//! The remaining 12 codes of the ladder stay in the Blender back end. The
 //! differential instrument that grades this port is
 //! `grammar_freeze/geo_review_equiv.py`; its Blender side is
 //! `tools/dump_review.py`.
@@ -48,6 +50,7 @@ use crate::ast::Stmt;
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
 use crate::realize::{realize_value, rest_part_worlds, Mesh};
+use crate::seat_declines::SeatDecline;
 use crate::synthesize::point_tri_dist2;
 
 /// The reference's island cap (`render.py::_contact_analysis`, `cap=600`).
@@ -433,6 +436,420 @@ fn float_advisories(
     out
 }
 
+// --------------------------------------------------------------- B-ZFIGHT --
+//
+// `B-ZFIGHT` is TWO rules with one geometric signal, and the standard tier runs
+// both (`realize.py::zfight_advisories`, which ends by adding
+// `_doubled_face_advisories`):
+//
+// * ACROSS parts — coincident coplanar faces of two parts that BOTH look into
+//   air. That is a visible render defect: the two surfaces flicker against each
+//   other. A stacked interface (one part's underside on another's top) faces the
+//   OPPOSITE way and is not one.
+// * WITHIN one part — a co-facing face stacked exactly on another, which a
+//   degenerate `mirror` / `linear` / `grid` / `radial` / `ring` leaves behind
+//   when its copies land in place.
+//
+// THE PLANE KEY IS THE LAW, AND IT IS TRIANGULATION-INVARIANT. `_world_faces`
+// buckets a face by `(round(n̂, 2), round(n̂·c, 3))` on the SIGNED normal. Both
+// halves survive a re-triangulation of the same face: `n̂` is the face's plane
+// normal, and `n̂·c` is the plane's signed offset — the centroid `c` lies IN the
+// plane, so the product does not depend on where in the face `c` falls. A
+// triangle of a polygon therefore lands in the polygon's own bucket, which is
+// what lets this port read triangles where the reference reads Blender polygons.
+//
+// The SIGN is the whole rule: two coincident faces that point the same way
+// z-fight, and two that point opposite ways are a stacked interface. Dropping
+// the sign would fire on every flush seat in the corpus.
+//
+// WHAT THIS PORT DOES NOT REPRODUCE. The reference measures the in-plane overlap
+// with the bounding box of a whole POLYGON; this port has the polygon's
+// triangles, whose boxes are smaller. Two faces that overlap only in the slack
+// between a triangle's box and its polygon's box therefore read as coincident
+// for the reference and clear for the port. The advisory's own claim — the two
+// faces overlap in plane — is the port's answer, and the divergence is measured
+// where the corpus shows it.
+//
+// A ZERO-AREA triangle is dropped. It has no plane, so it is not a face of the
+// solid; `Vector.normalized()` in the reference hands a degenerate polygon the
+// zero vector instead, which buckets it at the origin key with every other
+// degenerate face in the scene. That is an artifact of the mesh library, not a
+// claim about a solid.
+
+/// The decimal places `_world_faces` rounds the normal to.
+const ZF_NORMAL_DIGITS: i32 = 2;
+/// The decimal places `_world_faces` rounds the signed plane offset to.
+const ZF_OFFSET_DIGITS: i32 = 3;
+/// The decimal places `_doubled_face_advisories` rounds the centroid to.
+const ZF_CENTROID_DIGITS: i32 = 4;
+/// How far off the face the exposure test starts its ray (`c + n̂ · 1e-3`).
+const ZF_PROBE: f64 = 1e-3;
+/// How far past a hit the parity walk restarts (`loc + d · 1e-4`), and the hit
+/// cap (64) — `render.py::_inside`. The advance is not a tolerance: it is what
+/// makes two COINCIDENT faces count as ONE crossing, which is exactly the
+/// geometry this rule is about.
+const ZF_RAY_STEP: f64 = 1e-4;
+const ZF_RAY_HITS: usize = 64;
+
+/// The signed plane bucket of a face: `(round(n̂.x, 2), round(n̂.y, 2),
+/// round(n̂.z, 2), round(n̂·c, 3))`, each held as the scaled integer.
+type PlaneKey = [i64; 4];
+
+/// One world-space face of one part.
+struct Face {
+    key: PlaneKey,
+    tri: [Vec3; 3],
+    n: Vec3,
+    c: Vec3,
+}
+
+/// `round(x, digits)` as an integer multiple of `10⁻ᵈⁱᵍⁱᵗˢ`.
+///
+/// The decimal rounding runs through the formatter rather than through
+/// `(x · 10ᵈ).round()`: the reference rounds the DECIMAL value with ties to
+/// even, and scaling by a power of ten first moves a value across a bucket edge.
+/// `-0.0` collapses to `0` on the cast, which is the reference's behavior too —
+/// its tuple key hashes `-0.0` and `0.0` alike.
+fn round_key(x: f64, digits: i32) -> i64 {
+    if !x.is_finite() {
+        return i64::MIN;
+    }
+    let text = format!("{:.*}", digits as usize, x);
+    let r: f64 = text.parse().unwrap_or(0.0);
+    (r * 10f64.powi(digits)).round() as i64
+}
+
+/// Every face of one world mesh, keyed by signed plane. A zero-area triangle has
+/// no plane and is dropped — see the section note.
+fn world_faces(mesh: &Mesh) -> Vec<Face> {
+    let mut out = Vec::with_capacity(mesh.tris.len());
+    for t in &mesh.tris {
+        let tri = [
+            mesh.pos[t[0] as usize],
+            mesh.pos[t[1] as usize],
+            mesh.pos[t[2] as usize],
+        ];
+        let raw = cross(sub(tri[1], tri[0]), sub(tri[2], tri[0]));
+        let len = dot(raw, raw).sqrt();
+        // A zero-area (or non-finite) triangle has no plane — see the section
+        // note. `is_normal` also drops a subnormal length, which no real face has.
+        if !len.is_normal() || len <= 0.0 {
+            continue;
+        }
+        let n = [raw[0] / len, raw[1] / len, raw[2] / len];
+        let c = [
+            (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0,
+            (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0,
+            (tri[0][2] + tri[1][2] + tri[2][2]) / 3.0,
+        ];
+        let key = [
+            round_key(n[0], ZF_NORMAL_DIGITS),
+            round_key(n[1], ZF_NORMAL_DIGITS),
+            round_key(n[2], ZF_NORMAL_DIGITS),
+            round_key(dot(n, c), ZF_OFFSET_DIGITS),
+        ];
+        out.push(Face { key, tri, n, c });
+    }
+    out
+}
+
+/// The whole mesh as one [`Island`], for the ray-parity test. No island split:
+/// `_inside` casts against the object's WHOLE mesh.
+fn solid_of(mesh: &Mesh) -> Island {
+    let verts = mesh.pos.clone();
+    let tris: Vec<[usize; 3]> = mesh
+        .tris
+        .iter()
+        .map(|t| [t[0] as usize, t[1] as usize, t[2] as usize])
+        .collect();
+    let (lo, hi) = aabb(&verts);
+    let bvh = Bvh::build(&verts, &tris);
+    Island { verts, tris, lo, hi, owner: 0, bvh }
+}
+
+/// `render.py::_inside` — ray parity. Cast `+Z` from `p`, count the hits,
+/// restarting [`ZF_RAY_STEP`] past each one, at most [`ZF_RAY_HITS`] times.
+///
+/// The restart step is normative. Two coincident faces sit closer together than
+/// the step, so the walk counts them as ONE crossing — without that, a doubled
+/// face would flip the parity and read as air.
+///
+/// The reference casts along the object's LOCAL `+Z` and this port along the
+/// world `+Z`. Parity does not depend on the direction, so the two agree except
+/// where a ray grazes an edge; the direction is not part of the claim.
+fn inside(solid: &Island, p: Vec3) -> bool {
+    let Some(bvh) = &solid.bvh else { return false };
+    let d = [0.0, 0.0, 1.0];
+    let mut cur = p;
+    let mut hits = 0usize;
+    for _ in 0..ZF_RAY_HITS {
+        let Some(t) = bvh.ray_hit(solid, cur, d) else { break };
+        hits += 1;
+        cur = [cur[0] + d[0] * t, cur[1] + d[1] * t, cur[2] + d[2] * t];
+        cur[2] += ZF_RAY_STEP;
+    }
+    hits % 2 == 1
+}
+
+/// The in-plane basis the reference derives from a face's normal
+/// (`zfight_advisories`): `u = n̂ × ẑ` unless the normal is nearly `±ẑ`, in which
+/// case `u = n̂ × x̂`; then `v = n̂ × u`.
+fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
+    let u = if n[2].abs() < 0.9 {
+        cross(n, [0.0, 0.0, 1.0])
+    } else {
+        cross(n, [1.0, 0.0, 0.0])
+    };
+    let u = norm_or_zero(u);
+    let v = norm_or_zero(cross(n, u));
+    (u, v)
+}
+
+fn norm_or_zero(v: Vec3) -> Vec3 {
+    let len = dot(v, v).sqrt();
+    if len > 0.0 {
+        [v[0] / len, v[1] / len, v[2] / len]
+    } else {
+        [0.0; 3]
+    }
+}
+
+/// A face's bounding box in the `(u, v)` basis: `(u₀, u₁, v₀, v₁)`.
+fn plane_bbox(tri: &[Vec3; 3], u: Vec3, v: Vec3) -> (f64, f64, f64, f64) {
+    let us = [dot(tri[0], u), dot(tri[1], u), dot(tri[2], u)];
+    let vs = [dot(tri[0], v), dot(tri[1], v), dot(tri[2], v)];
+    (
+        us.iter().copied().fold(f64::INFINITY, f64::min),
+        us.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+        vs.iter().copied().fold(f64::INFINITY, f64::min),
+        vs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
+    )
+}
+
+/// `B-ZFIGHT` — both faces of the rule. Returns the advisories in no particular
+/// order; the driver sorts.
+fn zfight_advisories(parts: &[(String, Mesh)]) -> Vec<Advisory> {
+    let faces: Vec<Vec<Face>> = parts.iter().map(|(_, m)| world_faces(m)).collect();
+    let solids: Vec<Island> = parts.iter().map(|(_, m)| solid_of(m)).collect();
+    let mut out = cross_part_zfight(parts, &faces, &solids);
+    out.extend(doubled_face_advisories(parts, &faces, &solids));
+    out
+}
+
+/// The CROSS-part half: coincident co-facing faces of two parts, both exposed.
+fn cross_part_zfight(
+    parts: &[(String, Mesh)],
+    faces: &[Vec<Face>],
+    solids: &[Island],
+) -> Vec<Advisory> {
+    // The bucket holds `(part, face)` indices. `BTreeMap` rather than a hash map
+    // so the walk is deterministic — the verdict is a SET and does not depend on
+    // it, but a reproducible order makes a divergence reproducible too.
+    let mut buckets: BTreeMap<PlaneKey, Vec<(usize, usize)>> = BTreeMap::new();
+    for (pi, fs) in faces.iter().enumerate() {
+        for (fi, f) in fs.iter().enumerate() {
+            buckets.entry(f.key).or_default().push((pi, fi));
+        }
+    }
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    let mut out = Vec::new();
+    for entries in buckets.values() {
+        // Group the bucket by part, so only CROSS-part face pairs are walked. The
+        // reference walks every pair and drops the same-part ones; the result is
+        // the same set of pairs, at a fraction of the cost on a part whose flat
+        // face carries thousands of triangles.
+        let mut by_part: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for &(pi, fi) in entries {
+            by_part.entry(pi).or_default().push(fi);
+        }
+        if by_part.len() < 2 {
+            continue;
+        }
+        let owners: Vec<usize> = by_part.keys().copied().collect();
+        for (i, &pa) in owners.iter().enumerate() {
+            for &pb in &owners[i + 1..] {
+                if seen.contains(&(pa, pb)) {
+                    continue;
+                }
+                if zfight_pair(&by_part[&pa], &by_part[&pb], &faces[pa], &faces[pb],
+                               &solids[pa], &solids[pb])
+                {
+                    seen.insert((pa, pb));
+                    let (a, b) = (&parts[pa].0, &parts[pb].0);
+                    let mut pair = [a.clone(), b.clone()];
+                    pair.sort();
+                    out.push(Advisory {
+                        code: "B-ZFIGHT".into(),
+                        parts: pair.to_vec(),
+                        msg: format!(
+                            "parts '{}' and '{}' have coincident coplanar faces exposed to \
+                             view — they will z-fight. Offset one by a hair, merge them, or \
+                             trim with a boolean.",
+                            pair[0], pair[1]
+                        ),
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Does any face of `ia` coincide with any face of `ib` in plane, with BOTH
+/// looking into air?
+fn zfight_pair(
+    ia: &[usize],
+    ib: &[usize],
+    fa: &[Face],
+    fb: &[Face],
+    sa: &Island,
+    sb: &Island,
+) -> bool {
+    for &i in ia {
+        let a = &fa[i];
+        let (u, v) = plane_basis(a.n);
+        let abox = plane_bbox(&a.tri, u, v);
+        for &k in ib {
+            let b = &fb[k];
+            let bbox = plane_bbox(&b.tri, u, v);
+            if !(abox.0 <= bbox.1 && bbox.0 <= abox.1 && abox.2 <= bbox.3 && bbox.2 <= abox.3) {
+                continue;
+            }
+            // Both faces must look into AIR. A face buried by the other part is a
+            // hidden stacked interface, not a visible defect.
+            if inside(sb, offset(a.c, a.n)) || inside(sa, offset(b.c, a.n)) {
+                continue;
+            }
+            return true;
+        }
+    }
+    false
+}
+
+/// The identity of ONE face for the doubled-face test: its signed plane bucket,
+/// its rounded centroid cell (the reference's grid, kept as the bucket), and the
+/// EXACT bit pattern of its three vertices, sorted so a re-winding of the same
+/// triangle keys the same.
+type FaceKey = ([i64; 7], [[u64; 3]; 3]);
+
+fn face_key(f: &Face) -> FaceKey {
+    let mut verts = [
+        [f.tri[0][0].to_bits(), f.tri[0][1].to_bits(), f.tri[0][2].to_bits()],
+        [f.tri[1][0].to_bits(), f.tri[1][1].to_bits(), f.tri[1][2].to_bits()],
+        [f.tri[2][0].to_bits(), f.tri[2][1].to_bits(), f.tri[2][2].to_bits()],
+    ];
+    verts.sort_unstable();
+    (
+        [
+            f.key[0],
+            f.key[1],
+            f.key[2],
+            f.key[3],
+            round_key(f.c[0], ZF_CENTROID_DIGITS),
+            round_key(f.c[1], ZF_CENTROID_DIGITS),
+            round_key(f.c[2], ZF_CENTROID_DIGITS),
+        ],
+        verts,
+    )
+}
+
+fn offset(c: Vec3, n: Vec3) -> Vec3 {
+    [
+        c[0] + n[0] * ZF_PROBE,
+        c[1] + n[1] * ZF_PROBE,
+        c[2] + n[2] * ZF_PROBE,
+    ]
+}
+
+/// The WITHIN-part half (`realize.py::_doubled_face_advisories`): a co-facing
+/// face stacked on the same spot, and exposed.
+///
+/// THE IDENTITY TEST IS EXACT HERE, AND THE REFERENCE'S IS A GRID. The reference
+/// calls two faces "the same spot" when their centroids round to the same
+/// `1e-4` cell. That is safe on a Blender POLYGON, which is large; it is not
+/// safe on a triangle. Measured over the corpus, five parts put two DISTINCT
+/// slivers of a beveled or booleaned surface in one cell — `console`'s
+/// `indicator_row` has two triangles of area `8.1e-6` whose centroids differ by
+/// `1.4e-5`, and `hanging_chain`'s `chain_body` two of area `1.2e-7` differing by
+/// `4.3e-5`. Neither is geometry stacked on itself. The advisory CLAIMS the
+/// faces are stacked exactly, so this port tests exactly: two faces are doubled
+/// when they carry the same three vertices and face the same way. The grid stays
+/// as the bucket, which costs nothing and keeps the reference's shape.
+///
+/// The dup COUNT in the message is still triangulation-dependent — a doubled
+/// polygon is one repeat for the reference and one per triangle here. The
+/// advisory's claim is not: it names the PART, which is what the differential
+/// grades.
+fn doubled_face_advisories(
+    parts: &[(String, Mesh)],
+    faces: &[Vec<Face>],
+    solids: &[Island],
+) -> Vec<Advisory> {
+    let mut out = Vec::new();
+    for (pi, (name, _)) in parts.iter().enumerate() {
+        let mut first: HashMap<FaceKey, (Vec3, Vec3)> = HashMap::new();
+        // The exposure verdict of one stacking SPOT, memoized: every repeat of a
+        // spot probes the identical point, so the ray is cast once.
+        let mut exposed: HashMap<FaceKey, bool> = HashMap::new();
+        let mut dup = 0usize;
+        for f in &faces[pi] {
+            let ck = face_key(f);
+            let Some(&(c0, n0)) = first.get(&ck) else {
+                first.insert(ck, (f.c, f.n));
+                continue;
+            };
+            let air = *exposed
+                .entry(ck)
+                .or_insert_with(|| !inside(&solids[pi], offset(c0, n0)));
+            if air {
+                dup += 1;
+            }
+        }
+        if dup > 0 {
+            out.push(Advisory {
+                code: "B-ZFIGHT".into(),
+                parts: vec![name.clone()],
+                msg: format!(
+                    "part '{name}' has {dup} doubled coincident face(s) — geometry stacked \
+                     exactly on itself. A `mirror` across a plane through the body, or a \
+                     `linear`/`grid`/`radial`/`ring` with zero spacing (or a count/radius \
+                     that lands a copy on another), drops every copy in place: they z-fight \
+                     and silently double the mesh. Offset the body off the mirror plane, or \
+                     fix the spacing/count so copies land apart."
+                ),
+            });
+        }
+    }
+    out
+}
+
+// --------------------------------------------------------- B-SEAT-APPROX --
+
+/// `B-SEAT-APPROX` — the depth law declined to compute a seat's inset
+/// (`render.py::seat_approx_advisories`, DECISIONS "§F.1 closed"). The part
+/// still seats, flush at its frame; only the DEPTH is not analytic.
+///
+/// This reads no geometry. The rows come from the compile, through
+/// [`crate::seat_declines`] — the reference reads them off the same side channel
+/// (`E.EVAL_SEAT_DECLINES`).
+fn seat_approx_advisories(declines: &[SeatDecline]) -> Vec<Advisory> {
+    declines
+        .iter()
+        .map(|d| {
+            let part = obj_name(&d.part);
+            Advisory {
+                code: "B-SEAT-APPROX".into(),
+                parts: vec![part.clone()],
+                msg: format!(
+                    "'{part}' seat depth not computed — {}; the part seats flush at its \
+                     frame (origin-at-frame)",
+                    d.reason
+                ),
+            }
+        })
+        .collect()
+}
+
 // ------------------------------------------------------------- the driver --
 
 /// Run the geometry review over one compiled asset.
@@ -440,9 +857,14 @@ fn float_advisories(
 /// `body` is the entry-point shape's statement list, which the logical relation
 /// graph reads for the two AF-2 "rides on" edges the IR does not carry.
 ///
+/// `declines` is what the compile collected on [`crate::seat_declines`] — the
+/// evidence `B-SEAT-APPROX` reads. Pass an empty slice for a caller that did not
+/// open a collector; the code then stays silent, exactly as the reference stays
+/// silent when `E.EVAL_SEAT_DECLINES` is empty.
+///
 /// The advisories come back sorted by `(code, parts)` — a differential compares
 /// SETS, and a stable order keeps a diff readable.
-pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier) -> Review {
+pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline]) -> Review {
     let mut out = Review::default();
     if tier == Tier::Off {
         return out;
@@ -458,6 +880,8 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier) -> Review {
     out.islands_capped = capped;
     let (related, artic) = logical_relations(ir, body);
     advisories.extend(float_advisories(&parts, &touch, &related, &artic));
+    advisories.extend(zfight_advisories(&parts));
+    advisories.extend(seat_approx_advisories(declines));
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
     out.advisories = advisories;
@@ -599,6 +1023,46 @@ impl Bvh {
         false
     }
 
+    /// The distance to the NEAREST triangle the ray `(o, d)` hits ahead of `o`,
+    /// or `None` — `BVHTree.ray_cast(o, d)[0]` reduced to its parameter.
+    ///
+    /// `d` must be a unit vector, so the parameter is a distance. A hit exactly
+    /// at `o` counts: the parity walk restarts a step PAST each hit, so it never
+    /// asks about a surface it is standing on.
+    fn ray_hit(&self, island: &Island, o: Vec3, d: Vec3) -> Option<f64> {
+        let inv = [
+            if d[0] != 0.0 { 1.0 / d[0] } else { f64::INFINITY },
+            if d[1] != 0.0 { 1.0 / d[1] } else { f64::INFINITY },
+            if d[2] != 0.0 { 1.0 / d[2] } else { f64::INFINITY },
+        ];
+        let mut best = f64::INFINITY;
+        let mut stack = vec![0usize];
+        while let Some(i) = stack.pop() {
+            let n = &self.nodes[i];
+            match ray_box(n.lo, n.hi, o, inv) {
+                Some(t) if t <= best => {}
+                _ => continue,
+            }
+            if n.count > 0 {
+                for &t in &self.order[n.start..n.start + n.count] {
+                    if let Some(hit) = ray_tri(o, d, tri_of(island, t)) {
+                        if hit < best {
+                            best = hit;
+                        }
+                    }
+                }
+            } else {
+                stack.push(n.left);
+                stack.push(n.right);
+            }
+        }
+        if best.is_finite() {
+            Some(best)
+        } else {
+            None
+        }
+    }
+
     /// Is `p` within `eps` of the island's surface? (`BVHTree.find_nearest(v,
     /// eps)` answering non-`None`.)
     fn near(&self, island: &Island, p: Vec3, eps: f64) -> bool {
@@ -667,6 +1131,60 @@ fn tri_of(island: &Island, t: usize) -> [Vec3; 3] {
 
 fn boxes_touch(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3, eps: f64) -> bool {
     (0..3).all(|d| alo[d] - eps <= bhi[d] && blo[d] - eps <= ahi[d])
+}
+
+/// The ray parameter at which `(o, 1/d)` enters the box, or 0 when `o` is
+/// already inside — `None` when the ray misses it. The slab test, with the
+/// `INFINITY` reciprocal of a zero component doing the parallel case.
+fn ray_box(lo: Vec3, hi: Vec3, o: Vec3, inv: Vec3) -> Option<f64> {
+    let mut t0 = 0.0f64;
+    let mut t1 = f64::INFINITY;
+    for k in 0..3 {
+        let a = (lo[k] - o[k]) * inv[k];
+        let b = (hi[k] - o[k]) * inv[k];
+        let (near, far) = if a <= b { (a, b) } else { (b, a) };
+        if near.is_nan() || far.is_nan() {
+            // The ray is parallel to this slab AND starts on its plane. It
+            // neither enters nor leaves, so the slab does not constrain it.
+            continue;
+        }
+        t0 = t0.max(near);
+        t1 = t1.min(far);
+        if t0 > t1 {
+            return None;
+        }
+    }
+    Some(t0)
+}
+
+/// Möller–Trumbore: the distance from `o` along the unit `d` to the triangle, or
+/// `None`. A ray in the triangle's own plane misses — a grazing hit is not a
+/// crossing, and counting it would flip the parity.
+fn ray_tri(o: Vec3, d: Vec3, t: [Vec3; 3]) -> Option<f64> {
+    let e1 = sub(t[1], t[0]);
+    let e2 = sub(t[2], t[0]);
+    let p = cross(d, e2);
+    let det = dot(e1, p);
+    if det == 0.0 {
+        return None;
+    }
+    let inv = 1.0 / det;
+    let s = sub(o, t[0]);
+    let u = dot(s, p) * inv;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    let q = cross(s, e1);
+    let v = dot(d, q) * inv;
+    if v < 0.0 || u + v > 1.0 {
+        return None;
+    }
+    let dist = dot(e2, q) * inv;
+    if dist >= 0.0 {
+        Some(dist)
+    } else {
+        None
+    }
 }
 
 fn box_dist2(lo: Vec3, hi: Vec3, p: Vec3) -> f64 {
@@ -886,6 +1404,94 @@ mod tests {
             [0.45, -0.141_421_051_025_390_63, 0.308_578_414_916_992_2],
         ];
         assert!(!tri_tri_intersect(a, b));
+    }
+
+    #[test]
+    fn a_stripe_flush_on_a_floor_z_fights() {
+        // Both top faces lie in z = 0.1 and both point +Z into air — the
+        // canonical cross-part case (a decal stripe laid flush on a floor).
+        let floor = bm_box([0.0, 0.0, 0.0], [2.0, 2.0, 0.1]);
+        let stripe = bm_box([0.5, 0.5, 0.05], [1.5, 1.5, 0.1]);
+        let parts = vec![("floor".to_string(), floor), ("stripe".to_string(), stripe)];
+        let out = zfight_advisories(&parts);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, "B-ZFIGHT");
+        assert_eq!(out[0].parts, vec!["floor".to_string(), "stripe".to_string()]);
+    }
+
+    #[test]
+    fn a_stacked_interface_does_not_z_fight() {
+        // A smaller box resting on a bigger one. The shared plane carries the
+        // lower box's +Z face and the upper box's −Z face, which the SIGNED key
+        // separates — a hidden interface, not a visible defect. The upper box is
+        // INSET so that no side plane of the two coincides either: two flush
+        // columns share their side planes along the seam, and the reference
+        // reports THAT pair (`boom_crane`, `pile_driver`).
+        let lower = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let upper = bm_box([0.2, 0.2, 1.0], [0.8, 0.8, 2.0]);
+        let parts = vec![("lower".to_string(), lower), ("upper".to_string(), upper)];
+        assert!(zfight_advisories(&parts).is_empty());
+    }
+
+    #[test]
+    fn a_body_stacked_on_itself_is_a_doubled_face() {
+        // A degenerate `mirror`: the same solid dropped twice in place. Every
+        // face has a co-facing twin at the same spot, and the outer ones are
+        // exposed.
+        let doubled = concat(bm_box([0.0; 3], [1.0, 1.0, 1.0]), bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+        let parts = vec![("twin".to_string(), doubled)];
+        let out = zfight_advisories(&parts);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].parts, vec!["twin".to_string()]);
+    }
+
+    #[test]
+    fn one_body_alone_has_no_doubled_face() {
+        let parts = vec![("solo".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
+        assert!(zfight_advisories(&parts).is_empty());
+    }
+
+    #[test]
+    fn ray_parity_reads_a_box_inside_and_out() {
+        let solid = solid_of(&bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+        assert!(inside(&solid, [0.5, 0.5, 0.5]));
+        assert!(!inside(&solid, [0.5, 0.5, 1.5]));
+        assert!(!inside(&solid, [0.5, 0.5, -0.5]));
+        assert!(!inside(&solid, [5.0, 5.0, 0.5]));
+    }
+
+    #[test]
+    fn the_plane_key_survives_a_re_triangulation() {
+        // Two triangles of ONE square face bucket together: the key reads the
+        // plane, and `n̂·c` is the plane's offset wherever the centroid falls.
+        let a = [[0.0, 0.0, 2.0], [1.0, 0.0, 2.0], [1.0, 1.0, 2.0]];
+        let b = [[0.0, 0.0, 2.0], [1.0, 1.0, 2.0], [0.0, 1.0, 2.0]];
+        let mut m = Mesh::new();
+        m.pos = vec![a[0], a[1], a[2], b[0], b[1], b[2]];
+        m.tris = vec![[0, 1, 2], [3, 4, 5]];
+        let fs = world_faces(&m);
+        assert_eq!(fs.len(), 2);
+        assert_eq!(fs[0].key, fs[1].key);
+    }
+
+    #[test]
+    fn a_declined_seat_is_b_seat_approx() {
+        let rows = vec![SeatDecline {
+            part: "rig::perch".to_string(),
+            reason: crate::seat::SEAT_W2.to_string(),
+        }];
+        let out = seat_approx_advisories(&rows);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, "B-SEAT-APPROX");
+        assert_eq!(out[0].parts, vec!["rig__perch".to_string()]);
+    }
+
+    /// Two meshes as one triangle soup — a stamp that dropped its copy in place.
+    fn concat(mut a: Mesh, b: Mesh) -> Mesh {
+        let base = a.pos.len() as u32;
+        a.pos.extend(b.pos);
+        a.tris.extend(b.tris.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
+        a
     }
 
     #[test]

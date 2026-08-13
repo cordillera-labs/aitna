@@ -2,16 +2,18 @@
   "_": "Committed ratchet for grammar_freeze/geo_review_equiv.py --gate. Regenerate with: PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --update-baseline \u2014 then COMMIT the diff. The unit is an ASSET at one review tier. `island_diff` is a recorded measurement, not a verdict: it counts assets whose contact-analysis island count differs between the two kernels.",
   "codes": [
     "B-EMPTY",
-    "B-FLOAT"
+    "B-FLOAT",
+    "B-ZFIGHT",
+    "B-SEAT-APPROX"
   ],
   "counts": {
     "fail": 0,
     "island_diff": 17,
-    "known": 63,
-    "known_asset": 16,
+    "known": 72,
+    "known_asset": 19,
     "no_golden": 0,
     "no_shape": 4,
-    "pass": 271,
+    "pass": 268,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

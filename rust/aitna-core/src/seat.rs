@@ -336,7 +336,14 @@ pub fn seat_inset(
     }
     match best {
         Some(d) if d > 0.0 => d,
-        _ => 0.0,
+        Some(_) => 0.0,
+        // W2 — every corner's ray missed the host. A LEGITIMATE zero (a `plane`
+        // host, or a rectangle that sits flush) never reports; only a DECLINE
+        // does.
+        None => {
+            crate::seat_declines::note(SEAT_W2);
+            0.0
+        }
     }
 }
 
@@ -374,6 +381,7 @@ fn revolve_ctx(host: &SeatHost, v: f64, w: f64) -> Option<RevolveCtx<'_>> {
     let lens: Vec<f64> = pieces.iter().map(curve::piece_length).collect();
     let total = neumaier_sum(lens.iter().copied());
     if total.is_nan() || total <= 0.0 {
+        crate::seat_declines::note(SEAT_WINDOW_EMPTY);
         return None;
     }
     let f = v0 + v * (v1 - v0);
@@ -411,7 +419,12 @@ fn revolve_ctx(host: &SeatHost, v: f64, w: f64) -> Option<RevolveCtx<'_>> {
         }
         base += li;
     }
-    if cands.is_empty() || !revolve_gate(&cands) {
+    if cands.is_empty() {
+        crate::seat_declines::note(SEAT_WINDOW_EMPTY);
+        return None;
+    }
+    if !revolve_gate(&cands) {
+        crate::seat_declines::note(SEAT_GATE_FAILED);
         return None;
     }
     Some(RevolveCtx {
@@ -1077,6 +1090,27 @@ pub const ERR_AT_SHAPE: &str = "attach at: expects a `(u,v)` pair";
 /// `evaluator.py:1116` — a `to:` that is neither a Frame, an Axis nor a Surface.
 pub const ERR_TO_SORT: &str = "attach `to:` must evaluate to a Frame or Surface";
 
+// ── the seat DECLINE sentences (`B-SEAT-APPROX`, DECISIONS "§F.1 closed") ──
+//
+// Each names one cause the depth law declines for, in the reference's own
+// words (`chart.py::seat_inset` / `evaluator.py::_seat_inset`). The geometry
+// review grades the PART a decline names, never this text.
+
+/// The `by:` port names a face that is not flat.
+pub const SEAT_FACE_NOT_FLAT: &str = "the port face is not flat";
+/// The host kind carries no analytic inset. The reference can name the kind
+/// (`Chart.seat_reason`); this port carries no per-host reason, so it always
+/// gives the general sentence — a message difference, never a verdict one.
+pub const SEAT_HOST_NOT_ANALYTIC: &str = "the host kind has no analytic inset yet";
+/// The tier-2 meridian window under the seating face is empty.
+pub const SEAT_WINDOW_EMPTY: &str = "the seat window is empty";
+/// The tier-2 window holds a kink or an inflection, so `g` is not convex on it.
+pub const SEAT_GATE_FAILED: &str =
+    "the seat window fails the convex-monotone gate — a kink or inflection sits \
+     under the seating face";
+/// W2 — every corner of the seating face overhangs the host.
+pub const SEAT_W2: &str = "every corner of the seating face overhangs the host (W2)";
+
 /// `evaluator.py:1111` — an un-chartable Surface target. Raised by the caller
 /// (it owns the chart), kept here so the wording cannot drift.
 pub fn err_uncharted(reason: &str) -> String {
@@ -1381,17 +1415,28 @@ pub fn attach_mat(
 /// not tier 1. The host sample carries its own unrolled `(t̂_u, t̂_v)`; `tgt`
 /// carries `roll:`/`flip`.
 fn seat_depth(raw: Option<&SourceHandle>, host: Option<&SurfaceSample>, tgt: &Frame) -> f64 {
-    let (w_u, w_v) = match raw {
-        Some(SourceHandle::Region { w_u, w_v, flat: true, .. }) => (*w_u, *w_v),
+    // The ORDER is the reference's (`_seat_inset`), and it is observable through
+    // the decline channel: a seat with NO face port and NO host chart never asked
+    // the depth law for depth, so it declines SILENTLY. Only a seat that named a
+    // face on a charted host reports why it got none.
+    let (w_u, w_v, flat) = match raw {
+        Some(SourceHandle::Region { w_u, w_v, flat, .. }) => (*w_u, *w_v, *flat),
         _ => return 0.0,
     };
     let s = match host {
         Some(s) => s,
         None => return 0.0,
     };
+    if !flat {
+        crate::seat_declines::note(SEAT_FACE_NOT_FLAT);
+        return 0.0;
+    }
     let seat = match &s.seat {
         Some(h) => h,
-        None => return 0.0,
+        None => {
+            crate::seat_declines::note(SEAT_HOST_NOT_ANALYTIC);
+            return 0.0;
+        }
     };
     seat_inset(
         seat,

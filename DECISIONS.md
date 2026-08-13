@@ -2038,8 +2038,15 @@ multiples of `π` — spelled normatively in §5.4.
 that names a seating face, the seat still falls back to origin-at-frame (§E,
 unchanged) — and the build now emits a `B-SEAT-APPROX` advisory naming the
 CAUSE. The advisory is Blender-lint tier (`B-*`), like `B-LOOSE`/`B-ZFIGHT`:
-no Rust port, no gate, geometry stays valid. A bare frame attach with no face
+geometry stays valid whichever way it goes. A bare frame attach with no face
 port takes no inset and no lint — the law was never asked for depth there.
+
+*Amended 2026-08-13:* the clause "no Rust port, no gate" was true of the whole
+`B-*` ladder when this was ratified, and is no longer. `TODO.md` item 3 ports
+the ladder so a static IDE can review without Blender, and `B-SEAT-APPROX` went
+with `B-ZFIGHT` in that port (`rust/aitna-core/src/review.rs`, graded by
+`grammar_freeze/geo_review_equiv.py`). Nothing about the DECISION changes —
+degrade with a lint, not silently — only where the lint is computed.
 
 **Why now.** §A0.9 set the precedent (degrade-with-a-lint over silent
 degradation), and §D was the odd one out: it degraded silently, leaving

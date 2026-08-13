@@ -120,7 +120,7 @@ TIER = "standard"
 
 # The codes this port implements, and therefore the codes this instrument grades.
 # Grow it in the commit that ports the code — never to make a red run green.
-PORTED_CODES = ("B-EMPTY", "B-FLOAT")
+PORTED_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX")
 
 NO_SHAPE = "no top-level shape (a library module)"
 
@@ -170,9 +170,53 @@ DIVERGENCE_REASONS = {
         "this instrument's; the entry records that the review divergence is "
         "downstream of a geometry divergence.",
     "partial":
-        "the reference DROPPED parts at eval (`eval_skips` is non-empty), so "
-        "the two sides pose the model differently. The reference's own model "
-        "is incomplete; fix the asset, then re-bake.",
+        "the reference dropped parts or FROZE joint DOFs at eval "
+        "(`eval_skips` is non-empty), so the two sides pose the model "
+        "differently. The reference's own model is incomplete; fix the asset, "
+        "then re-bake.",
+    "mesh-not-solid":
+        "the advisory reads the TRIANGLE SOUP a kernel emitted rather than the "
+        "solid it denotes, so two kernels that agree on the solid can disagree "
+        "here. `B-ZFIGHT` asks whether one face lies on another, which is a "
+        "fact about a MESH: a boolean leaves a doubled coincident face in one "
+        "kernel and not in the other. Measured on `sensor_tower`: the "
+        "reference builds `sensor_low` as 124 polygons carrying ONE doubled +Z "
+        "face at z = 1.95 with centroid (0, 0, 1.95) — the union of the base "
+        "plate and the yoke left it — and the port builds the same solid as 780 "
+        "triangles with no coincident pair at all. Measured on `tower_crane`: "
+        "the reference's `base_static` is 36 polygons with one doubled −Z face "
+        "at z = 0.28, the port's is 84 triangles with none. The cross-part half "
+        "shows the same on `cobble_tile`: the reference's `cobbles` carries 816 "
+        "polygons in the plane n̂ = (0, 0, 1) at 0.03 — the base's own top plane "
+        "— and the port's carries NONE there (its nearest axial planes are −Z "
+        "at z ∈ [0.007, 0.014] and +Z at z ∈ [0.046, 0.053]). The two `cobbles` "
+        "meshes have the IDENTICAL AABB, so the solids agree and the meshes do "
+        "not.",
+    "plane-key-tie":
+        "the plane key rounds the signed offset to 3 decimals, and this "
+        "geometry sits EXACTLY on a bucket edge — so the last bit of a float "
+        "decides which bucket a face lands in. Measured on `conveyor_tee`: the "
+        "two out-lane cleats share the plane n̂ = (0.71, 0.71, 0) whose exact "
+        "offset is −0.1775, a tie at the third decimal. The port computes "
+        "−0.17750000000000007 for one face and −0.17749999999999977 for the "
+        "other, which round to −0.178 and −0.177 and land one bucket apart; the "
+        "reference's f32-derived centroids put both at −0.177, so the pair "
+        "z-fights there and not here. Measured on `orbital_dock`: the lens's "
+        "bottom plane is at 2.5605 exactly, another tie; the port's normalized "
+        "normal gives 2.5604999999999998 → 2.560 and the reference gives 2.5605 "
+        "→ 2.561, so the port buckets the lens with the drum and the reference "
+        "does not. An advisory that flips on 2e-16 of geometry is a fragile "
+        "RULE, and not a thing to chase with a tolerance.",
+    "probe-per-face":
+        "the exposure test takes ONE probe point per face — that face's own "
+        "centroid, lifted 1e-3 along its normal — so a coincident region that "
+        "is PARTLY buried reads as buried on a coarse mesh and as exposed on a "
+        "fine one. Measured on `tower_crane`: `dark_super` and `yellow_super` "
+        "share the plane n̂ = (0, 0, 1) at 12.0 in BOTH kernels. The reference "
+        "holds 1 polygon there against 4, probes those 4 points and finds every "
+        "one buried; the port holds 46 triangles against 80, probes more of the "
+        "same region and finds an exposed pair. The verdict is a property of "
+        "the triangulation, not of the solid.",
 }
 
 KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
@@ -214,6 +258,29 @@ KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
         'artic-blind',
     ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__9__link_body',)):
         'artic-blind',
+    ('aitna/eval/programs/cobble_tile.aitna', 'B-ZFIGHT', ('base', 'cobbles')):
+        'mesh-not-solid',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT',
+     ('out_cleats__1__cleat', 'out_cleats__5__cleat')):
+        'plane-key-tie',
+    ('aitna/eval/programs/orbital_dock.aitna', 'B-ZFIGHT',
+     ('pad_ring__1__drum', 'pad_ring__1__ring_lens')):
+        'plane-key-tie',
+    ('aitna/eval/programs/orbital_dock.aitna', 'B-ZFIGHT',
+     ('pad_ring__3__drum', 'pad_ring__3__ring_lens')):
+        'plane-key-tie',
+    ('aitna/eval/programs/orbital_dock.aitna', 'B-ZFIGHT',
+     ('pad_ring__5__drum', 'pad_ring__5__ring_lens')):
+        'plane-key-tie',
+    ('aitna/eval/programs/sensor_tower.aitna', 'B-ZFIGHT', ('sensor_high',)):
+        'mesh-not-solid',
+    ('aitna/eval/programs/sensor_tower.aitna', 'B-ZFIGHT', ('sensor_low',)):
+        'mesh-not-solid',
+    ('aitna/eval/programs/tower_crane.aitna', 'B-ZFIGHT', ('base_static',)):
+        'mesh-not-solid',
+    ('aitna/eval/programs/tower_crane.aitna', 'B-ZFIGHT',
+     ('dark_super', 'yellow_super')):
+        'probe-per-face',
     ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__0__hardware',)):
         'tangency',
     ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__1__hardware',)):
