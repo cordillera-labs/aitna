@@ -1,0 +1,25 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chassis"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "chassis",
+    "wheel_assemblies__0__arm_bar",
+    "wheel_assemblies__0__wheel_hub",
+    "wheel_assemblies__1__arm_bar",
+    "wheel_assemblies__1__wheel_hub"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/camera_dolly.aitna",
+  "shape": "camera_dolly",
+  "tier": "standard"
+}

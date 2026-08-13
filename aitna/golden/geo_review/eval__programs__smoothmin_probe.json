@@ -1,0 +1,53 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "blended"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chained"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "default_k"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "piped"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "zero_k"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "blended",
+    "chained",
+    "default_k",
+    "piped",
+    "zero_k"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/smoothmin_probe.aitna",
+  "shape": "smoothmin_probe",
+  "tier": "standard"
+}

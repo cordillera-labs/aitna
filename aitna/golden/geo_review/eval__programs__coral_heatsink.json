@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "collar",
+    "coral"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/coral_heatsink.aitna",
+  "shape": "coral_heatsink",
+  "tier": "standard"
+}

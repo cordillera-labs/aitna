@@ -1,0 +1,24 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "mount"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "fore",
+    "mount",
+    "shoulder_pin",
+    "upper"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/welder_arm.aitna",
+  "shape": "welder_arm",
+  "tier": "standard"
+}

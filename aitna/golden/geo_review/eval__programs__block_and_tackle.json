@@ -1,0 +1,197 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__10__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__16__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__17__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__18__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__19__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__1__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__20__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__21__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__22__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__23__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__24__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__2__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__3__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__4__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__5__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__6__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__7__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__8__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chain_falls__9__link_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "chain_falls__0__link_body",
+        "upper_sheave"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "hook",
+        "lower_block"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 37,
+  "ok": true,
+  "parts": [
+    "chain_falls__0__link_body",
+    "chain_falls__10__link_body",
+    "chain_falls__11__link_body",
+    "chain_falls__12__link_body",
+    "chain_falls__13__link_body",
+    "chain_falls__14__link_body",
+    "chain_falls__15__link_body",
+    "chain_falls__16__link_body",
+    "chain_falls__17__link_body",
+    "chain_falls__18__link_body",
+    "chain_falls__19__link_body",
+    "chain_falls__1__link_body",
+    "chain_falls__20__link_body",
+    "chain_falls__21__link_body",
+    "chain_falls__22__link_body",
+    "chain_falls__23__link_body",
+    "chain_falls__24__link_body",
+    "chain_falls__25__link_body",
+    "chain_falls__26__link_body",
+    "chain_falls__27__link_body",
+    "chain_falls__2__link_body",
+    "chain_falls__3__link_body",
+    "chain_falls__4__link_body",
+    "chain_falls__5__link_body",
+    "chain_falls__6__link_body",
+    "chain_falls__7__link_body",
+    "chain_falls__8__link_body",
+    "chain_falls__9__link_body",
+    "hook",
+    "lower_axle",
+    "lower_block",
+    "lower_sheave",
+    "upper_axle",
+    "upper_block",
+    "upper_sheave"
+  ],
+  "pieces": 21,
+  "rel": "aitna/eval/programs/block_and_tackle.aitna",
+  "shape": "block_and_tackle",
+  "tier": "standard"
+}

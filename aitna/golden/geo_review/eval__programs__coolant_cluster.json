@@ -1,0 +1,25 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "tanks"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "collar",
+    "manifold",
+    "manifold_cap",
+    "skid",
+    "tanks"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/coolant_cluster.aitna",
+  "shape": "coolant_cluster",
+  "tier": "standard"
+}

@@ -1,0 +1,50 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "base_static"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_static"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [
+    "tower_crane.joint cable_x: dof frozen: unbound name 'trolley_pos'",
+    "tower_crane.joint hook_x: dof frozen: unbound name 'trolley_pos'",
+    "tower_crane.joint slew_cabg: dof frozen: unbound name 'slew'",
+    "tower_crane.joint slew_cabs: dof frozen: unbound name 'slew'",
+    "tower_crane.joint slew_cw: dof frozen: unbound name 'slew'",
+    "tower_crane.joint slew_dark: dof frozen: unbound name 'slew'",
+    "tower_crane.joint slew_hcab: dof frozen: unbound name 'slew'",
+    "tower_crane.joint slew_hook: dof frozen: unbound name 'slew'",
+    "tower_crane.joint slew_pend: dof frozen: unbound name 'slew'",
+    "tower_crane.joint slew_troll: dof frozen: unbound name 'slew'"
+  ],
+  "islands": 24,
+  "ok": true,
+  "parts": [
+    "base_static",
+    "beacon_housing",
+    "beacon_lens",
+    "cab_glass",
+    "cab_shell",
+    "counterweight",
+    "dark_super",
+    "hook",
+    "hook_cables",
+    "pendants",
+    "trolley",
+    "yellow_super"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/tower_crane.aitna",
+  "shape": "tower_crane",
+  "tier": "standard"
+}

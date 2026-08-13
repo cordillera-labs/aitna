@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "deck",
+    "specks"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/scatter_probe.aitna",
+  "shape": "scatter_probe",
+  "tier": "standard"
+}

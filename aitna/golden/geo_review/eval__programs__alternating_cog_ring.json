@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "disc_base",
+    "teeth"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/alternating_cog_ring.aitna",
+  "shape": "alternating_cog_ring",
+  "tier": "standard"
+}

@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "slab",
+        "stones"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 20,
+  "ok": true,
+  "parts": [
+    "slab",
+    "stones"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/foundry_flagstones.aitna",
+  "shape": "foundry_flagstones",
+  "tier": "standard"
+}

@@ -1,0 +1,109 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "a_default",
+        "b_cyl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "a_default",
+        "c_unknown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "a_default",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "a_default",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "b_cyl",
+        "c_unknown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "b_cyl",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "b_cyl",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "c_unknown",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "c_unknown",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "d_bare",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "f_down",
+        "g_up"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 26,
+  "ok": true,
+  "parts": [
+    "a_default",
+    "b_cyl",
+    "c_unknown",
+    "d_bare",
+    "e_short",
+    "f_down",
+    "g_up",
+    "h_ulp"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/truss_probe.aitna",
+  "shape": "truss_probe",
+  "tier": "standard"
+}

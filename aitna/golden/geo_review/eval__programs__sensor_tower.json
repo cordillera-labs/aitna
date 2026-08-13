@@ -1,0 +1,49 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "sensor_low"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "top_ring"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "sensor_high"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "sensor_low"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 12,
+  "ok": true,
+  "parts": [
+    "antenna",
+    "foundation",
+    "mid_ring",
+    "sensor_high",
+    "sensor_low",
+    "shaft",
+    "struts",
+    "top_ring"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/sensor_tower.aitna",
+  "shape": "sensor_tower",
+  "tier": "standard"
+}

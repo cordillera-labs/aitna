@@ -1,0 +1,78 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "lights__0__end_cap",
+        "lights__1__end_cap"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "lights__0__lens",
+        "lights__1__lens"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "lights__0__post",
+        "lights__1__post"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [
+    ".linear: W-LAYOUT: 1/12 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the face) \u2014 to FILL the face give a RATIO range `spread:(a..b,c..d)` or drop the keyword for a bare fill; tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+  ],
+  "islands": 62,
+  "ok": true,
+  "parts": [
+    "kerb_body_solid",
+    "kerb_stripes",
+    "lights__0__end_cap",
+    "lights__0__lens",
+    "lights__0__post",
+    "lights__10__end_cap",
+    "lights__10__lens",
+    "lights__10__post",
+    "lights__11__end_cap",
+    "lights__11__lens",
+    "lights__11__post",
+    "lights__1__end_cap",
+    "lights__1__lens",
+    "lights__1__post",
+    "lights__2__end_cap",
+    "lights__2__lens",
+    "lights__2__post",
+    "lights__3__end_cap",
+    "lights__3__lens",
+    "lights__3__post",
+    "lights__4__end_cap",
+    "lights__4__lens",
+    "lights__4__post",
+    "lights__5__end_cap",
+    "lights__5__lens",
+    "lights__5__post",
+    "lights__6__end_cap",
+    "lights__6__lens",
+    "lights__6__post",
+    "lights__7__end_cap",
+    "lights__7__lens",
+    "lights__7__post",
+    "lights__8__end_cap",
+    "lights__8__lens",
+    "lights__8__post",
+    "lights__9__end_cap",
+    "lights__9__lens",
+    "lights__9__post",
+    "track_surface"
+  ],
+  "pieces": 12,
+  "rel": "aitna/eval/programs/banked_racetrack.aitna",
+  "shape": "banked_racetrack",
+  "tier": "standard"
+}

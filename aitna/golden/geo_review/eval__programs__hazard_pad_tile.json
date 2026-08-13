@@ -1,0 +1,28 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "emissive_ring",
+        "inspection_pad"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "emissive_ring",
+    "floor_plate",
+    "inspection_pad",
+    "stripe_east",
+    "stripe_north",
+    "stripe_south",
+    "stripe_west"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hazard_pad_tile.aitna",
+  "shape": "hazard_pad_tile",
+  "tier": "standard"
+}

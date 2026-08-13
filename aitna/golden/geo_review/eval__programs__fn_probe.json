@@ -1,0 +1,33 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "piped"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "stacked"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "named_args",
+    "piped",
+    "plate",
+    "single",
+    "stacked",
+    "twin"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/fn_probe.aitna",
+  "shape": "fn_probe",
+  "tier": "standard"
+}

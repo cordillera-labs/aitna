@@ -65,6 +65,8 @@ pub mod pathmath;
 pub mod png;
 /// Numeric-literal roles for the IDE hover annotation (`/api/probe`).
 pub mod probe;
+/// The build-time geometry review (`B-*` advisories).
+pub mod review;
 /// Span-exact direct-modelling rewrites for the static IDE.
 pub mod rewrite;
 /// The TARGET CONSUMER PROFILE table — what each glTF consumer verifiably

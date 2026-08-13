@@ -1,0 +1,183 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "upper__arm__service__inspection_flap"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__back_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__mid_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_l",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__back_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__mid_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_post_r",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_rail",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__back_rail",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__front_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__mid_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_l",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__front_rail"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__mid_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_post_r",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_rail",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__front_rail",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__mid_rail_l",
+        "upper__arm__service__side_rail_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "upper__arm__service__mid_rail_r",
+        "upper__arm__service__side_rail_r"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 19,
+  "ok": true,
+  "parts": [
+    "column",
+    "footing",
+    "upper__arm__boom",
+    "upper__arm__root_collar",
+    "upper__arm__service__back_post_l",
+    "upper__arm__service__back_post_r",
+    "upper__arm__service__back_rail",
+    "upper__arm__service__bracket_pad",
+    "upper__arm__service__bracket_stem",
+    "upper__arm__service__floor",
+    "upper__arm__service__front_post_l",
+    "upper__arm__service__front_post_r",
+    "upper__arm__service__front_rail",
+    "upper__arm__service__inspection_flap",
+    "upper__arm__service__mid_rail_l",
+    "upper__arm__service__mid_rail_r",
+    "upper__arm__service__side_rail_l",
+    "upper__arm__service__side_rail_r",
+    "upper__slewing_head"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/maintenance_gantry.aitna",
+  "shape": "maintenance_gantry",
+  "tier": "standard"
+}

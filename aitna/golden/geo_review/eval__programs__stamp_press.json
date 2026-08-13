@@ -1,0 +1,50 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "anvil"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "flywheel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "columns",
+        "crosshead"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "columns",
+        "lower_tie"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "anvil",
+    "columns",
+    "connecting_rod",
+    "crosshead",
+    "flywheel",
+    "lower_tie",
+    "ram"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/stamp_press.aitna",
+  "shape": "stamp_press",
+  "tier": "standard"
+}

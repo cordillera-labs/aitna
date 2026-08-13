@@ -134,6 +134,50 @@ radius-blind, and it rides the wire.
    geometry kernels — an advisory is a CLAIM about a solid, so it should survive a
    different triangulation, and any that does not is a finding about the rule.
 
+   **PROGRESS 2026-08-13 — the harness plus the two cheapest codes.**
+
+   SHIPPED: the differential, and `B-EMPTY` + `B-FLOAT` in `aitna-core::review`.
+   `aitna review --json [--tier=T]` is the port's endpoint;
+   `tools/dump_review.py` is the Blender side, calling the SHIPPED
+   `render.geo_review` so a rule cannot drift into a second copy;
+   `grammar_freeze/geo_review_equiv.py` bakes that into
+   `aitna/golden/geo_review/` and grades the port against it, code for code and
+   part set for part set; `rust/aitna-cli/tests/geo_review_equiv_gate.rs` is the
+   ratchet twin of `mesh_equiv_gate`. RUN IT IN RELEASE — the debug binary needs
+   over ten minutes for the corpus sweep.
+
+   THE DATA FLOW IS `mesh_equiv`'s, not `ir_equiv`'s: the Blender side is BAKED
+   ONCE into committed goldens, and the gate then runs with NO Blender. `ir_equiv`
+   can run both sides on demand because both are pure and cheap; a review bake
+   needs Blender 5.x and about 25 minutes of whole-corpus build, so an on-demand
+   gate would be unrunnable in CI and unrunnable for a contributor with no
+   Blender. Only `--bake-goldens` needs one. The golden is the RAW rule
+   (suppression is recorded per advisory, not applied), because the port has no
+   `# aitna-ignore` scanner yet.
+
+   THE GRADE: 291 corpus assets, 271 PASS, 0 FAIL, 4 no-shape, 16 assets carrying
+   63 pinned divergences. Every divergence is enumerated in
+   `KNOWN_DIVERGENCES` with the measurement behind it, and a pin that stops
+   firing fails the gate. THREE of the four reasons are defects in the REFERENCE
+   rule, not in the port (`RESEARCH.md`, "The geometry review's contact analysis
+   reads a mesh the renderer does not"):
+   * `artic-blind` (42) — `_logical_relations` reads `eval_joints` on the
+     TOP-LEVEL shape, which returns NOTHING for an instanced sub-shape, so a
+     hinge-driven rotor of an instanced rig reads as floating.
+   * `tangency` (10) — a zero-clearance contact decided only by the exact
+     triangle-triangle test, which Blender computes in f32 and the port in f64.
+   * `fan-phantom` (2) — `_mesh_islands` fan-triangulates a non-convex face, so
+     a part passing through a bore reads as interpenetrating.
+   * `realizer` (8) + `partial` (1) — the two realizers build the part
+     differently, or the reference dropped parts at eval. Not this
+     instrument's question.
+
+   NEXT: fix the three reference defects (`TECH_DEBT.md` owns them) and re-bake,
+   then port `B-ZFIGHT` and `B-SEAT-APPROX` — both read only what the port
+   already has. `B-CARRY` waits on the two residuals in `TECH_DEBT.md`. The
+   animation tier needs point-in-solid and pair interpenetration DEPTH, which the
+   port does not have yet.
+
 4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
    selected-instance inspector, the generic driver trace, and named `derive`
    bindings.

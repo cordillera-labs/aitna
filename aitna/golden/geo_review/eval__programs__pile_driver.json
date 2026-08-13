@@ -1,0 +1,120 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "leg_back_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "leg_back_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "leg_front_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "leg_front_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head_housing",
+        "leg_back_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head_housing",
+        "leg_back_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head_housing",
+        "leg_front_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head_housing",
+        "leg_front_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "rungs_back",
+        "rungs_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "rungs_back",
+        "rungs_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "rungs_front",
+        "rungs_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "rungs_front",
+        "rungs_right"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 31,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "head_housing",
+    "leg_back_left",
+    "leg_back_right",
+    "leg_front_left",
+    "leg_front_right",
+    "ram",
+    "rungs_back",
+    "rungs_front",
+    "rungs_left",
+    "rungs_right"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/pile_driver.aitna",
+  "shape": "pile_driver",
+  "tier": "standard"
+}

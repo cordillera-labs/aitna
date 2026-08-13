@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "chassis",
+    "forearm",
+    "head",
+    "upper_arm"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/service_bot.aitna",
+  "shape": "service_bot",
+  "tier": "standard"
+}

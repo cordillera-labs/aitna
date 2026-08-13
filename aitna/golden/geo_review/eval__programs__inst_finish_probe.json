@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "rotor__vane"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "deck",
+    "rotor__hub",
+    "rotor__vane"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/inst_finish_probe.aitna",
+  "shape": "inst_finish_probe",
+  "tier": "standard"
+}

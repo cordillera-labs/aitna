@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "blocks"
+  ],
+  "pieces": 8,
+  "rel": "aitna/eval/programs/diced_cargo_ingot.aitna",
+  "shape": "diced_cargo_ingot",
+  "tier": "standard"
+}

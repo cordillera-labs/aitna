@@ -1,0 +1,29 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "dish__head",
+        "dish__pedestal"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 12,
+  "ok": true,
+  "parts": [
+    "dish__dish",
+    "dish__head",
+    "dish__pedestal",
+    "gun__base",
+    "gun__body",
+    "gun__guns",
+    "hull_body",
+    "pods"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/spaceship_patrol.aitna",
+  "shape": "spaceship_patrol",
+  "tier": "standard"
+}

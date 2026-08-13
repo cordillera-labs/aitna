@@ -1,0 +1,29 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "stud"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "base",
+    "stud"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/attach_probe.aitna",
+  "shape": "attach_probe",
+  "tier": "standard"
+}

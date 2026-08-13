@@ -1,0 +1,36 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "lower_pod__mount",
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "mast",
+        "upper_pod__mount"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "lower_pod__head",
+    "lower_pod__mount",
+    "lower_pod__pan_base",
+    "mast",
+    "upper_pod__head",
+    "upper_pod__mount",
+    "upper_pod__pan_base"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sensor_mast_array.aitna",
+  "shape": "sensor_mast_array",
+  "tier": "standard"
+}

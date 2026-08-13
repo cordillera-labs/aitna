@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "keypad_panel",
+    "keys__0__pad",
+    "keys__1__pad",
+    "keys__2__pad",
+    "keys__3__pad"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/keypad_grid_probe.aitna",
+  "shape": "keypad_grid_probe",
+  "tier": "standard"
+}

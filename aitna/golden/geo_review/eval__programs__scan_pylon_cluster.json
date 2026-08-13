@@ -1,0 +1,17 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "collar",
+    "dish",
+    "head_assembly",
+    "pedestal",
+    "spindle"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/scan_pylon_cluster.aitna",
+  "shape": "scan_pylon_cluster",
+  "tier": "standard"
+}

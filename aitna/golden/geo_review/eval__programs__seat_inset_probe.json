@@ -1,0 +1,28 @@
+{
+  "advisories": [
+    {
+      "code": "B-SEAT-APPROX",
+      "parts": [
+        "perch"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "ball",
+    "barrel",
+    "curved",
+    "deck",
+    "domed",
+    "flat",
+    "perch",
+    "post"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/seat_inset_probe.aitna",
+  "shape": "seat_inset_probe",
+  "tier": "standard"
+}

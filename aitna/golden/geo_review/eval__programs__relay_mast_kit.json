@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "head__beacon",
+    "head__collar",
+    "head__high_crossbar",
+    "head__low_crossbar",
+    "head__mast_rod",
+    "head__mid_crossbar",
+    "pedestal__body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/relay_mast_kit.aitna",
+  "shape": "relay_mast_kit",
+  "tier": "standard"
+}

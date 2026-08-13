@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "bolts",
+    "column",
+    "plate"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/mounted_bracket.aitna",
+  "shape": "mounted_bracket",
+  "tier": "standard"
+}

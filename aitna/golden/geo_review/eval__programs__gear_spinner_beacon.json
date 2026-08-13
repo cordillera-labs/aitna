@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "base_deck",
+    "column",
+    "drive_gear",
+    "gallery_lamps",
+    "lamp",
+    "lamp_optic"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gear_spinner_beacon.aitna",
+  "shape": "gear_spinner_beacon",
+  "tier": "standard"
+}

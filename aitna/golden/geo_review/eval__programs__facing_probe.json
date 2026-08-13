@@ -1,0 +1,34 @@
+{
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "inner_studs",
+        "outer_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "inner_studs",
+        "wall"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 23,
+  "ok": true,
+  "parts": [
+    "bore_pins",
+    "default_studs",
+    "inner_studs",
+    "outer_studs",
+    "wall"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/facing_probe.aitna",
+  "shape": "facing_probe",
+  "tier": "standard"
+}

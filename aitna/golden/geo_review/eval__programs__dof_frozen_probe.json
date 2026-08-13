@@ -1,0 +1,19 @@
+{
+  "advisories": [],
+  "eval_skips": [
+    "dof_frozen_probe.joint follow: dof frozen: unbound name 'drive'",
+    "dof_frozen_probe.joint tag_along: dof frozen: unbound name 'reach'"
+  ],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "hub",
+    "slider",
+    "tail",
+    "vane"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/dof_frozen_probe.aitna",
+  "shape": "dof_frozen_probe",
+  "tier": "standard"
+}

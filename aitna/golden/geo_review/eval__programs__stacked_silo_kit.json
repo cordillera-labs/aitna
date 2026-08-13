@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base__body",
+    "middle__body",
+    "roof__body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/stacked_silo_kit.aitna",
+  "shape": "stacked_silo_kit",
+  "tier": "standard"
+}

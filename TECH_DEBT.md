@@ -1831,3 +1831,31 @@ Parts 10 and 11) are the likely trigger: both splice source text at a span, and
 both must refuse a node that has none.
 
 
+
+## The geometry review reads its own mesh and its own joint list (2026-08-13)
+
+`render.py`'s `B-*` review builds a private view of the model — `_mesh_islands`
+fan-triangulates `o.data`, and `_logical_relations` reads `E.eval_joints` on the
+top-level shape only. Both diverge from what `build()` actually emits, and the
+Rust port's differential measured the consequences: 44 false or missing
+advisories over the corpus, in two classes. `RESEARCH.md`, "The geometry
+review's contact analysis reads a mesh the renderer does not", holds the
+evidence and the numbers.
+
+Carried on purpose for now: the port is silent where the reference is wrong, so
+the STATIC IDE already behaves correctly, and every case is pinned by name in
+`grammar_freeze/geo_review_equiv.py::KNOWN_DIVERGENCES`.
+
+**The exit.** Two fixes in `aitna/bpy/render.py`, each with its own re-bake of
+`aitna/golden/geo_review/`:
+
+1. `_logical_relations` must take its `artic` set from the assembly the build
+   produced, not from `eval_joints(sd)` — the same source `ir.py` reads when it
+   fills `PartNode.owner`. That deletes the 42 `artic-blind` pins.
+2. `_mesh_islands` must triangulate a face the way the realizer does (ear-clip),
+   or read the evaluated triangles rather than fanning the polygon. That deletes
+   the 2 `fan-phantom` pins.
+
+The third class, `tangency`, is NOT a defect to fix here: a zero-clearance
+contact is undecidable between an f32 and an f64 kernel, so it is the RULE that
+needs a ruling. It waits with the rest of the review ladder (`TODO.md` item 3).

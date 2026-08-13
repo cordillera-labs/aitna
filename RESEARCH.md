@@ -3645,3 +3645,50 @@ latent fault sits in `eval::MidScope`, which names the text a `material(…)`
 importer's text today. It is invisible only because `canonical_material_ids`
 rewrites every minted token to `m0`, `m1`, … before the wire. If you make a
 `mid` observable, fix that too.
+
+## The geometry review's contact analysis reads a mesh the renderer does not — and a joint list the build does not
+
+The port of `B-FLOAT` to Rust (`rust/aitna-core/src/review.rs`, 2026-08-13)
+graded 291 corpus assets against the Blender review. It found 54 advisories the
+two sides disagree about, and in three separate classes the REFERENCE is wrong.
+All three come from the same root: `render.py`'s review reads its own private
+view of the model instead of the one the renderer builds. Read this before you
+trust a `B-*` verdict, and before you "fix" a port that disagrees with it.
+
+**1. The articulation exemption is blind to an instanced sub-rig.**
+`_logical_relations` builds its `artic` set from `E.eval_joints(sd, …)` on the
+TOP-LEVEL shape. When a shape's parts come from an instanced sub-shape, that
+call returns an EMPTY list. Measured on `instance_probe`: `build()` emits
+`deck`, `rotor__hub`, `rotor__vane`, and `eval_joints` returns `[]` — so the
+hinge-driven `rotor__vane` is not exempt and reads as floating. The asset IR
+carries every joint of every copy (`ir.joints[].part`), which is why the Rust
+port is silent on the same part. 42 of the 63 pinned divergences are this.
+
+**2. A non-convex face is fan-triangulated, so a bore fills in.**
+`_mesh_islands` triangulates each face with a naive fan
+(`tris.append((fv[0], fv[k], fv[k+1]))`). A fan of a NON-CONVEX polygon covers
+area the surface does not have — including the hole of a bored cap. A part
+passing through that bore then reads as interpenetrating the part it clears.
+Measured on `hydraulic_ram`: 240 overlapping triangle pairs between
+`body__body` and the rod that passes through its bore with 0.043 of clearance.
+The realizer's own `bm_polygon` ear-clips and has a test for exactly this
+(`non_convex_polygon_ear_clips_to_its_own_area`); the review's private
+triangulation does not.
+
+**3. A zero-clearance contact is not decidable across the two kernels.**
+When two parts touch EXACTLY — no interpenetration, and no vertex of either
+within `eps` of the other's surface — the verdict rests entirely on the exact
+triangle-triangle test. Blender runs it on f32 mesh coordinates, the port runs
+it in f64, and they answer differently. Measured on `conveyor_segment`:
+identical vertex counts, identical vertex-to-face distance to six decimals, 0
+overlapping pairs against 6. An advisory that flips on 1e-7 of geometry is a
+fragile RULE. Do not chase it with a tolerance; a rule that needs one is the
+finding.
+
+A fourth trap for anyone porting the rest of the ladder: `_contact_analysis`
+bails to an EMPTY contact graph above 600 islands, which turns every unrelated
+part into a `B-FLOAT`. That cap is a VERDICT, not an optimization, so a port
+must reproduce it — and must therefore agree on the island count.
+
+`grammar_freeze/geo_review_equiv.py::KNOWN_DIVERGENCES` enumerates every case
+with its measurement; `TECH_DEBT.md` owns the fixes.

@@ -1,0 +1,33 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "wing_pair__0__membrane"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "wing_pair__1__membrane"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "hull_body",
+    "nose",
+    "sensor",
+    "tail_fin",
+    "wing_pair__0__membrane",
+    "wing_pair__1__membrane"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/ornithopter_drone.aitna",
+  "shape": "ornithopter_drone",
+  "tier": "standard"
+}

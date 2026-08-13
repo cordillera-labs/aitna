@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "chip"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "body",
+    "chip",
+    "end_cap"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/sample_probe.aitna",
+  "shape": "sample_probe",
+  "tier": "standard"
+}

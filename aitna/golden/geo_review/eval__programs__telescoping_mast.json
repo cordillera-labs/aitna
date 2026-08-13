@@ -1,0 +1,26 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "base"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "base",
+    "segment_0",
+    "segment_1",
+    "segment_2",
+    "segment_3",
+    "segment_4"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/telescoping_mast.aitna",
+  "shape": "telescoping_mast",
+  "tier": "standard"
+}

@@ -1,0 +1,45 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "r__0__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "r__1__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "r__2__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "r__3__bar"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "r__0__bar",
+    "r__1__bar",
+    "r__2__bar",
+    "r__3__bar"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/radial_bare_probe.aitna",
+  "shape": "radial_bare_probe",
+  "tier": "standard"
+}

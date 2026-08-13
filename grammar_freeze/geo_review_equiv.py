@@ -1,0 +1,702 @@
+#!/usr/bin/env python3
+"""
+geo_review_equiv — the GEOMETRY REVIEW differential: Blender-baked advisory
+goldens vs the Rust review pass.
+
+The build-time review (`B-*`) is the last capability the static IDE cannot reach
+without Blender (`TODO.md` item 3, `AUTHORING_ISSUES.md` AF-11). Each advisory
+is a CLAIM ABOUT A SOLID — "this part built nothing", "this part touches
+nothing" — so it must survive a different triangulation. That is exactly
+`mesh_equiv`'s premise one tier up: `mesh_equiv` grades METRICS of the solid
+rather than its triangles, and this file grades VERDICTS about the solid rather
+than the geometry they were read off.
+
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py            # the matrix
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --verbose  # + every divergence
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --gate     # ratchet, CI contract
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --update-baseline
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --only SUBSTR
+
+    # needs Blender 5.x; writes aitna/golden/geo_review/
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --bake-goldens
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --bake-check
+
+    # grade a candidate that is not the CLI (a wasm dump, say)
+    AITNA_REVIEW_EQUIV_RUST_JSON=<file.ndjson> PYTHONPATH=. \
+        python3 grammar_freeze/geo_review_equiv.py --verbose
+
+
+COMMITTED GOLDENS, NOT AN ON-DEMAND BLENDER RUN
+-----------------------------------------------
+This is `mesh_equiv`'s data flow, deliberately, and not `ir_equiv`'s. `ir_equiv`
+runs both implementations on demand because both are pure and cheap. A review
+bake is neither: it needs Blender 5.x and tens of minutes of whole-corpus build.
+So the Blender side is BAKED ONCE into `aitna/golden/geo_review/<slug>.json` and
+committed, and the gate then runs with no Blender at all — which is what lets CI
+and a contributor without Blender grade the port. Only `--bake-goldens` needs
+Blender.
+
+The Blender side of the bake is `tools/dump_review.py`, which calls the SHIPPED
+`render.geo_review`. A rule that moves in `render.py` moves in the next bake; it
+cannot drift into a second copy here.
+
+
+THE UNIT, AND THE VERDICTS
+--------------------------
+The unit is an ASSET (one corpus file's entry-point shape) reviewed at one TIER.
+Per asset the verdict is one of:
+
+  * PASS     — for every PORTED code, the Rust advisory set equals the golden's,
+               code for code and PART SET for part set.
+  * FAIL     — a ported code fires on one side and not the other, or fires on a
+               different part set.
+  * SKIP     — the comparison could not be made honestly: the Rust side errored,
+               could not realize a part, or realized a DIFFERENT part set. A
+               missing advisory on a part the port never built is not evidence.
+  * KNOWN    — every divergence the asset shows is in `KNOWN_DIVERGENCES`,
+               each with the measured reason it carries. Three of the four
+               reasons name a defect in the REFERENCE rule; read the table.
+               `known` counts ADVISORIES, `known_asset` counts assets.
+  * ref-fail — Blender could not build the asset. Recorded by name, never
+               silently dropped (the `ir_equiv` rule).
+  * no-shape — the file declares no `shape` (a library module). It denotes no
+               form, so there is nothing to review.
+
+`PORTED_CODES` names what is graded. A code the port has not reached is IGNORED
+on both sides rather than counted as a failure — the ladder in `TODO.md` is the
+work order, and this instrument measures progress along it. Add a code to that
+tuple in the same commit that ports it.
+
+
+WHAT IS COMPARED, AND WHAT IS NOT
+----------------------------------
+Compared: the set of `(code, sorted part names)` per asset, for the ported codes.
+That is the advisory's whole observable claim — which rule fired, about which
+parts.
+
+NOT compared: the message text (prose for an author, not a verdict) and the
+advisory ORDER (a set has none).
+
+Recorded but not gated per asset, and reported in the matrix: the ISLAND COUNT
+of the contact analysis. The reference splits a part into islands by mesh
+topology and the port welds by position first (`review.rs` explains why), so the
+counts can differ legitimately. They still matter, because passing the island CAP
+(600) empties the contact graph and turns every unrelated part into a `B-FLOAT`
+— so a cap disagreement is a verdict disagreement and shows up as a FAIL.
+
+
+SUPPRESSION
+-----------
+The golden holds the RAW rule: `tools/dump_review.py` asks `geo_review` for the
+review with an empty source text, so no `# aitna-ignore` directive applies, and
+records each advisory's suppression verdict beside it. The Rust review has no
+suppression scanner yet, so the differential grades the raw rule on both sides.
+When the scanner lands, the golden already carries the answer to grade it with.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
+
+GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "geo_review")
+INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
+BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "geo_review_baseline.json")
+
+# The tier the goldens are baked at. `standard` is `render.py`'s default and the
+# one an IDE build runs; the higher tiers add codes this port has not reached.
+TIER = "standard"
+
+# The codes this port implements, and therefore the codes this instrument grades.
+# Grow it in the commit that ports the code — never to make a red run green.
+PORTED_CODES = ("B-EMPTY", "B-FLOAT")
+
+NO_SHAPE = "no top-level shape (a library module)"
+
+BLENDER = os.environ.get("BLENDER", "blender")
+_ASSET_STALL = 900.0
+_POLL = 2.0
+_CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s reason
+
+# ================================================== the known divergences ==
+# Each entry is one advisory the two implementations DISAGREE about, with the
+# measured reason. It is EVIDENCE, not an excuse: four reasons hold the whole
+# table, and three of them name a defect in the REFERENCE rule that the port
+# does not reproduce. Delete an entry the day its reason is fixed — a pin that
+# no longer fires is itself a gate failure (`stale_known`).
+DIVERGENCE_REASONS = {
+    "artic-blind":
+        "the reference's articulation exemption is blind to an INSTANCED or "
+        "NESTED sub-rig. `render.py::_logical_relations` builds `artic` from "
+        "`E.eval_joints(sd, …)` on the TOP-LEVEL shape, which returns an EMPTY "
+        "list when the parts come from an instanced sub-shape (measured on "
+        "`instance_probe`: 3 objects, 0 joints, so the hinge-driven "
+        "`rotor__vane` reads as floating). The IR carries every joint of every "
+        "copy, so the port exempts the rotor correctly. The REFERENCE is wrong "
+        "here, and a fix belongs in `_logical_relations`.",
+    "tangency":
+        "a ZERO-CLEARANCE contact, which the two kernels resolve differently. "
+        "The parts touch exactly — no interpenetration, and no VERTEX of "
+        "either within `eps` of the other's surface — so the verdict rests "
+        "entirely on the exact triangle-triangle test. Blender computes it on "
+        "f32 mesh coordinates and answers 'no pair'; the port computes it in "
+        "f64 and answers 'they touch'. Measured on `conveyor_segment`: "
+        "identical vertex counts, identical vertex-face distance to 6 "
+        "decimals, 0 overlapping pairs against 6. An advisory that flips on "
+        "1e-7 of geometry is a fragile RULE, not a port defect.",
+    "fan-phantom":
+        "the reference's contact analysis triangulates a face by a naive FAN "
+        "(`render.py::_mesh_islands`), which covers the hole of a NON-CONVEX "
+        "face with triangles the surface does not have. A part passing "
+        "through a bore therefore reads as interpenetrating the part it "
+        "clears. Measured on `hydraulic_ram`: 240 phantom overlapping pairs "
+        "between `body__body` and the rod that passes through its bore with "
+        "0.043 of clearance. The port ear-clips, so it sees the clearance. "
+        "The REFERENCE is wrong here.",
+    "realizer":
+        "the two REALIZERS build this part differently, so the review is "
+        "reading two different solids. This is `mesh_equiv`'s question, not "
+        "this instrument's; the entry records that the review divergence is "
+        "downstream of a geometry divergence.",
+    "partial":
+        "the reference DROPPED parts at eval (`eval_skips` is non-empty), so "
+        "the two sides pose the model differently. The reference's own model "
+        "is incomplete; fix the asset, then re-bake.",
+}
+
+KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__10__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__16__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__17__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__18__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__19__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__1__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__20__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__21__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__22__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__23__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__24__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__2__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__3__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__4__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__5__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__6__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__7__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__8__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__9__link_body',)):
+        'artic-blind',
+    ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__0__hardware',)):
+        'tangency',
+    ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__1__hardware',)):
+        'tangency',
+    ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__2__hardware',)):
+        'tangency',
+    ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__3__hardware',)):
+        'tangency',
+    ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__4__hardware',)):
+        'tangency',
+    ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__5__hardware',)):
+        'tangency',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_0',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_1',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_2',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_3',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_4',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_5',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_6',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_7',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_segment.aitna', 'B-FLOAT', ('roller_far',)):
+        'tangency',
+    ('aitna/eval/programs/conveyor_segment.aitna', 'B-FLOAT', ('roller_near',)):
+        'tangency',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__0__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__3__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__4__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__5__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__6__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__7__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__0__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__1__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__2__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__3__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__4__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__5__cleat',)):
+        'artic-blind',
+    ('aitna/eval/programs/gantry_arm.aitna', 'B-FLOAT', ('rail_track',)):
+        'tangency',
+    ('aitna/eval/programs/hydraulic_ram.aitna', 'B-FLOAT', ('body__body',)):
+        'fan-phantom',
+    ('aitna/eval/programs/inst_finish_probe.aitna', 'B-FLOAT', ('rotor__vane',)):
+        'artic-blind',
+    ('aitna/eval/programs/instance_probe.aitna', 'B-FLOAT', ('rotor__vane',)):
+        'artic-blind',
+    ('aitna/eval/programs/maintenance_gantry.aitna', 'B-FLOAT', ('upper__arm__service__inspection_flap',)):
+        'artic-blind',
+    ('aitna/eval/programs/nested_mirror_probe.aitna', 'B-FLOAT', ('fins__0__0__blade',)):
+        'artic-blind',
+    ('aitna/eval/programs/nested_mirror_probe.aitna', 'B-FLOAT', ('fins__0__1__blade',)):
+        'artic-blind',
+    ('aitna/eval/programs/nested_mirror_probe.aitna', 'B-FLOAT', ('fins__1__0__blade',)):
+        'artic-blind',
+    ('aitna/eval/programs/nested_mirror_probe.aitna', 'B-FLOAT', ('fins__1__1__blade',)):
+        'artic-blind',
+    ('aitna/eval/programs/oblique_mirror_probe.aitna', 'B-FLOAT', ('shifted_pair__1__blade',)):
+        'artic-blind',
+    ('aitna/eval/programs/oblique_mirror_probe.aitna', 'B-FLOAT', ('slant_pair__1__blade',)):
+        'artic-blind',
+    ('aitna/eval/programs/ornithopter_drone.aitna', 'B-FLOAT', ('wing_pair__0__membrane',)):
+        'artic-blind',
+    ('aitna/eval/programs/ornithopter_drone.aitna', 'B-FLOAT', ('wing_pair__1__membrane',)):
+        'artic-blind',
+    ('aitna/eval/programs/parts_drawer_v2.aitna', 'B-FLOAT', ('chest__carcass',)):
+        'fan-phantom',
+    ('aitna/eval/programs/stamp_press.aitna', 'B-FLOAT', ('anvil',)):
+        'tangency',
+    ('aitna/eval/programs/tower_crane.aitna', 'B-FLOAT', ('base_static',)):
+        'partial',
+}
+
+
+def target_files() -> list[str]:
+    files: set[str] = set()
+    for g in TARGET_GLOBS:
+        files |= set(glob.glob(os.path.join(REPO, g), recursive=True))
+    return sorted(os.path.relpath(f, REPO) for f in files)
+
+
+def slug_of(rel: str) -> str:
+    """`aitna/eval/programs/x.aitna` -> `eval__programs__x` (`mesh_equiv`'s rule,
+    so one asset has ONE slug across every golden tree)."""
+    r = rel[len("aitna/"):] if rel.startswith("aitna/") else rel
+    if r.endswith(".aitna"):
+        r = r[:-len(".aitna")]
+    return r.replace("/", "__")
+
+
+# ==================================================================== bake ==
+
+def run_bake(rels: list[str]) -> dict:
+    """Drive headless Blender over `rels` through `tools/dump_review.py`,
+    `_CHUNK` assets per process. Returns {rel: record}.
+
+    Chunked and watchdogged for `mesh_equiv.run_bake`'s two measured reasons: a
+    build leaks scene state, so one long process makes the last assets crawl;
+    and a segfault inside a Blender operator is not catchable in Python, so the
+    asset in flight must be CHARGED rather than silently dropped."""
+    tmp = tempfile.mkdtemp(prefix="aitna_geo_review_")
+    out_path = os.path.join(tmp, "out.ndjson")
+    open(out_path, "w").close()
+    done: dict[str, dict] = {}
+    pending = list(rels)
+    total = len(pending)
+    while pending:
+        chunk, rest = pending[:_CHUNK], pending[_CHUNK:]
+        cmd = [BLENDER, "--background", "--factory-startup", "--python",
+               os.path.join(REPO, "tools", "dump_review.py"), "--",
+               REPO, out_path, TIER, *chunk]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True)
+        size, mark = os.path.getsize(out_path), time.monotonic()
+        stalled = False
+        while proc.poll() is None:
+            time.sleep(_POLL)
+            now = os.path.getsize(out_path)
+            if now != size:
+                size, mark = now, time.monotonic()
+            elif time.monotonic() - mark > _ASSET_STALL:
+                proc.kill()
+                stalled = True
+                break
+        _o, err = proc.communicate()
+        tail = ([f"no record for {_ASSET_STALL:.0f}s — killed"] if stalled
+                else (err.strip().splitlines()[-1:] if proc.returncode else []))
+        with open(out_path) as fh:
+            for line in fh:
+                line = line.strip()
+                if line:
+                    r = json.loads(line)
+                    done[r["rel"]] = r
+        remaining = [r for r in chunk if r not in done]
+        if remaining:
+            victim = remaining[0]
+            done[victim] = {"rel": victim, "ok": False,
+                            "error": "blender aborted: "
+                                     + (tail[0][:160] if tail else "no output")}
+            print(f"  ! {victim}: blender aborted "
+                  f"({tail[0][:80] if tail else 'no output'})")
+            pending = remaining[1:] + rest
+        else:
+            pending = rest
+        print(f"  … {len(done)}/{total} assets", flush=True)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return done
+
+
+def bake_goldens(write: bool, only: str | None = None) -> int:
+    rels = [r for r in target_files() if only is None or only in r]
+    if not rels:
+        print(f"no corpus asset matches --only {only!r}", file=sys.stderr)
+        return 2
+    print(f"baking {len(rels)} assets through Blender ({BLENDER}) at tier {TIER} …")
+    recs = run_bake(rels)
+    if only is not None:
+        write = False           # a partial sweep must never rewrite the index
+        print("  (--only: reporting, writing nothing)")
+
+    changed, new = [], []
+    if write:
+        os.makedirs(GOLDEN_DIR, exist_ok=True)
+    for rel in rels:
+        rec = recs.get(rel, {"rel": rel, "ok": False, "error": "no record"})
+        path = os.path.join(GOLDEN_DIR, slug_of(rel) + ".json")
+        body = json.dumps(_golden_of(rec), indent=2, sort_keys=True) + "\n"
+        old = open(path).read() if os.path.exists(path) else None
+        if old is None:
+            new.append(rel)
+        elif old != body:
+            changed.append(rel)
+        if write:
+            with open(path, "w") as fh:
+                fh.write(body)
+
+    ref_fail = {r: recs[r].get("error") for r in rels
+                if not recs.get(r, {}).get("ok")
+                and recs.get(r, {}).get("error") != NO_SHAPE}
+    no_shape = [r for r in rels if recs.get(r, {}).get("error") == NO_SHAPE]
+    index = {
+        "_": ("The geometry-review goldens. Bake with: PYTHONPATH=. python3 "
+              "grammar_freeze/geo_review_equiv.py --bake-goldens (needs Blender)."),
+        "tier": TIER,
+        "assets": rels,
+        "blender": sorted({recs[r].get("blender", "?") for r in rels
+                           if recs.get(r, {}).get("ok")}),
+        "ref_fail": ref_fail,
+        "no_shape": no_shape,
+    }
+    if write:
+        with open(INDEX_PATH, "w") as fh:
+            fh.write(json.dumps(index, indent=2, sort_keys=True) + "\n")
+        for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
+            slug = os.path.basename(stale)[:-len(".json")]
+            if slug != "index" and slug not in {slug_of(r) for r in rels}:
+                os.remove(stale)
+    print(f"  new {len(new)}   changed {len(changed)}   "
+          f"ref-fail {len(ref_fail)}   no-shape {len(no_shape)}")
+    for r in changed:
+        print(f"    ~ {r}")
+    for r in sorted(ref_fail):
+        print(f"    ! {r}: {ref_fail[r]}")
+    if not write and (changed or new):
+        print("bake-check: the goldens MOVED — re-bake deliberately and review the diff.")
+        return 1
+    return 0
+
+
+def _golden_of(rec: dict) -> dict:
+    """The committed shape of one asset's record. Only what a verdict reads,
+    plus the diagnosis columns — no timings, no Blender build string per asset."""
+    if not rec.get("ok"):
+        return {"rel": rec["rel"], "ok": False, "error": rec.get("error", "?")}
+    return {
+        "rel": rec["rel"],
+        "ok": True,
+        "shape": rec.get("shape"),
+        "tier": rec.get("tier", TIER),
+        "parts": rec.get("parts", []),
+        "advisories": rec.get("advisories", []),
+        "islands": rec.get("islands"),
+        "pieces": rec.get("pieces"),
+        "eval_skips": rec.get("eval_skips", []),
+    }
+
+
+def load_goldens() -> dict:
+    out = {}
+    for path in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
+        if os.path.basename(path) == "index.json":
+            continue
+        with open(path) as fh:
+            g = json.load(fh)
+        out[g["rel"]] = g
+    return out
+
+
+# =============================================================== Rust side ==
+
+def rust_reviews(rels: list[str]) -> tuple[dict, str | None]:
+    """({rel: envelope}, unavailable_reason) from `aitna review --json`.
+
+    `cwd=REPO` and FILE arguments, so the envelope's `path` comes back as the
+    same repo-relative string every other key here uses (the CLI echoes a file
+    argument verbatim; only a DIRECTORY argument rewrites paths)."""
+    hook = os.environ.get("AITNA_REVIEW_EQUIV_RUST_JSON")
+    if hook:
+        with open(hook) as fh:
+            lines = [ln for ln in fh if ln.strip()]
+        return _parse_review_ndjson(lines), None
+
+    from grammar_freeze import rust_bin as RB
+    binary = RB.resolve()
+    if binary is None:
+        return {}, "no Rust `aitna` binary (build it: cd rust && cargo build)"
+    RB.assert_fresh(binary, "geo_review_equiv")
+    try:
+        out = subprocess.run([binary, "review", "--json", f"--tier={TIER}", *rels],
+                             cwd=REPO, capture_output=True, text=True,
+                             check=False, timeout=1800)
+    except (OSError, subprocess.TimeoutExpired) as ex:
+        return {}, f"`aitna review` did not run: {ex}"
+    lines = [ln for ln in out.stdout.splitlines() if ln.strip()]
+    if out.returncode != 0 and not lines:
+        why = (out.stderr.strip().splitlines() or ["no stderr"])[0][:160]
+        return {}, f"the Rust CLI has no usable `review` subcommand ({why})"
+    return _parse_review_ndjson(lines), None
+
+
+def _parse_review_ndjson(lines) -> dict:
+    out = {}
+    for ln in lines:
+        try:
+            env = json.loads(ln)
+        except json.JSONDecodeError:
+            continue
+        if env.get("path"):
+            out[env["path"]] = env
+    return out
+
+
+# ================================================================== grading ==
+
+def adv_set(advisories) -> set:
+    """The graded projection of an advisory list: `(code, sorted part names)` for
+    the PORTED codes only."""
+    return {(a["code"], tuple(sorted(a.get("parts", []))))
+            for a in advisories if a["code"] in PORTED_CODES}
+
+
+def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
+    goldens = load_goldens()
+    rels = [r for r in target_files() if only is None or only in r]
+    if not goldens:
+        print("no goldens baked — run --bake-goldens (needs Blender)", file=sys.stderr)
+        return {"no_golden": len(rels)}, []
+
+    envs, unavailable = rust_reviews(rels)
+    counts = {"pass": 0, "known_asset": 0, "known": 0, "fail": 0, "skip": 0,
+              "ref_fail": 0, "no_shape": 0, "no_golden": 0, "island_diff": 0,
+              "stale_known": 0}
+    findings: list[str] = []
+    seen_known: set = set()
+
+    for rel in rels:
+        g = goldens.get(rel)
+        if g is None:
+            counts["no_golden"] += 1
+            findings.append(f"{rel}: NO GOLDEN — re-bake")
+            continue
+        if not g.get("ok"):
+            if g.get("error") == NO_SHAPE:
+                counts["no_shape"] += 1
+            else:
+                counts["ref_fail"] += 1
+                findings.append(f"{rel}: ref-fail — {g.get('error')}")
+            continue
+        if unavailable:
+            counts["skip"] += 1
+            continue
+        env = envs.get(rel)
+        if env is None:
+            counts["skip"] += 1
+            findings.append(f"{rel}: SKIP — the Rust side emitted no envelope")
+            continue
+        if env.get("error"):
+            counts["skip"] += 1
+            findings.append(f"{rel}: SKIP — rust: {str(env['error'])[:120]}")
+            continue
+        if env.get("part_errors"):
+            counts["skip"] += 1
+            findings.append(f"{rel}: SKIP — the port cannot realize "
+                            f"{sorted(env['part_errors'])[:4]}")
+            continue
+        gp, rp = sorted(g.get("parts", [])), sorted(env.get("parts", []))
+        if gp != rp:
+            counts["skip"] += 1
+            findings.append(f"{rel}: SKIP — part sets differ "
+                            f"(+{sorted(set(rp) - set(gp))[:4]} "
+                            f"-{sorted(set(gp) - set(rp))[:4]})")
+            continue
+        if g.get("islands") != env.get("islands"):
+            counts["island_diff"] += 1
+            if verbose:
+                findings.append(f"{rel}: islands {g.get('islands')} (ref) vs "
+                                f"{env.get('islands')} (port) — recorded, not gated")
+        want = adv_set(g.get("advisories", []))
+        got = adv_set(env.get("advisories", []))
+        if want == got:
+            counts["pass"] += 1
+            continue
+        unknown = []
+        for code, parts in sorted(want - got):
+            key = KNOWN_DIVERGENCES.get((rel, code, parts))
+            if key:
+                counts["known"] += 1
+                seen_known.add((rel, code, parts))
+                if verbose:
+                    findings.append(f"{rel}: MISSING {code} on {list(parts)} "
+                                    f"— KNOWN ({key})")
+            else:
+                unknown.append(f"{rel}: MISSING {code} on {list(parts)}")
+        for code, parts in sorted(got - want):
+            key = KNOWN_DIVERGENCES.get((rel, code, parts))
+            if key:
+                counts["known"] += 1
+                seen_known.add((rel, code, parts))
+                if verbose:
+                    findings.append(f"{rel}: EXTRA   {code} on {list(parts)} "
+                                    f"— KNOWN ({key})")
+            else:
+                unknown.append(f"{rel}: EXTRA   {code} on {list(parts)}")
+        if unknown:
+            counts["fail"] += 1
+            findings.extend(unknown)
+        else:
+            counts["known_asset"] += 1
+    if unavailable:
+        findings.insert(0, f"every asset SKIPped: {unavailable}")
+    elif only is None:
+        # A pin that no longer fires is a gate failure, not a quiet win: the
+        # reason it names has been fixed, so the entry must go.
+        for key in sorted(set(KNOWN_DIVERGENCES) - seen_known):
+            counts["stale_known"] += 1
+            findings.append(f"{key[0]}: STALE PIN {key[1]} on {list(key[2])} — "
+                            f"the divergence is gone; delete the "
+                            f"KNOWN_DIVERGENCES entry")
+    return counts, findings
+
+
+def report(counts: dict, findings: list, verbose: bool) -> None:
+    print(f"geo_review_equiv — tier {TIER}, graded codes {', '.join(PORTED_CODES)}")
+    for k in ("pass", "known_asset", "known", "fail", "skip", "ref_fail",
+              "no_shape", "no_golden", "island_diff", "stale_known"):
+        print(f"  {k:<11} {counts.get(k, 0)}")
+    if findings and (verbose or counts.get("fail") or counts.get("no_golden")
+                     or counts.get("stale_known")):
+        print("\n".join(f"  {f}" for f in findings))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[1])
+    ap.add_argument("--bake-goldens", action="store_true")
+    ap.add_argument("--bake-check", action="store_true")
+    ap.add_argument("--gate", action="store_true")
+    ap.add_argument("--update-baseline", action="store_true")
+    ap.add_argument("--only", default=None)
+    ap.add_argument("--verbose", action="store_true")
+    a = ap.parse_args()
+
+    if a.bake_goldens or a.bake_check:
+        return bake_goldens(write=a.bake_goldens, only=a.only)
+
+    counts, findings = grade(a.only, a.verbose)
+    report(counts, findings, a.verbose)
+
+    if a.update_baseline:
+        if a.only:
+            print("--update-baseline needs the WHOLE sweep; drop --only",
+                  file=sys.stderr)
+            return 2
+        with open(BASELINE_PATH, "w") as fh:
+            fh.write(json.dumps({
+                "_": ("Committed ratchet for grammar_freeze/geo_review_equiv.py "
+                      "--gate. Regenerate with: PYTHONPATH=. python3 "
+                      "grammar_freeze/geo_review_equiv.py --update-baseline — then "
+                      "COMMIT the diff. The unit is an ASSET at one review tier. "
+                      "`island_diff` is a recorded measurement, not a verdict: it "
+                      "counts assets whose contact-analysis island count differs "
+                      "between the two kernels."),
+                "tier": TIER,
+                "codes": list(PORTED_CODES),
+                "counts": counts,
+            }, indent=2, sort_keys=True) + "\n")
+        print(f"baseline written: {BASELINE_PATH}")
+        return 0
+
+    if a.gate:
+        if not os.path.exists(BASELINE_PATH):
+            print("no baseline — write one with --update-baseline", file=sys.stderr)
+            return 2
+        with open(BASELINE_PATH) as fh:
+            base = json.load(fh)
+        if list(base.get("codes", [])) != list(PORTED_CODES):
+            print(f"the graded code set moved ({base.get('codes')} -> "
+                  f"{list(PORTED_CODES)}) — re-baseline deliberately", file=sys.stderr)
+            return 1
+        want = base.get("counts", {})
+        bad = []
+        for k, v in want.items():
+            got = counts.get(k, 0)
+            if k == "pass":
+                if got < v:
+                    bad.append(f"pass fell {v} -> {got}")
+            elif got > v:
+                bad.append(f"{k} rose {v} -> {got}")
+            elif got != v:
+                bad.append(f"{k} moved the RIGHT way {v} -> {got}; record it "
+                           f"with --update-baseline")
+        if bad:
+            print("GATE: " + "; ".join(bad), file=sys.stderr)
+            return 1
+        print("GATE: on baseline")
+    return 1 if counts.get("fail") and not a.gate else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,29 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "head"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "head"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/scanner_pylon.aitna",
+  "shape": "scanner_pylon",
+  "tier": "standard"
+}

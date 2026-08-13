@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "deck",
+    "pin",
+    "trunk"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/anchor_kind_probe.aitna",
+  "shape": "anchor_kind_probe",
+  "tier": "standard"
+}

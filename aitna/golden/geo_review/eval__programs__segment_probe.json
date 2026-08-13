@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "brace"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "pipe"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "riser"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "brace",
+    "pipe",
+    "riser",
+    "slider"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/segment_probe.aitna",
+  "shape": "segment_probe",
+  "tier": "standard"
+}

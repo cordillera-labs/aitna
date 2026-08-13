@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "post",
+    "rotor"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/turnstile.aitna",
+  "shape": "turnstile",
+  "tier": "standard"
+}

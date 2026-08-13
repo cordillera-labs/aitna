@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "cleat",
+    "slug"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/rect_rail_probe.aitna",
+  "shape": "rect_rail_probe",
+  "tier": "standard"
+}

@@ -1,0 +1,16 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "carcass",
+    "drawer_bottom",
+    "drawer_middle",
+    "drawer_top"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/drawer_cabinet.aitna",
+  "shape": "drawer_cabinet",
+  "tier": "standard"
+}

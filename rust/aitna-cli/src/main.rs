@@ -91,6 +91,7 @@ fn usage() -> ExitCode {
          aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
+         aitna review --json [--tier=T] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
          aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
     );
     ExitCode::from(2)
@@ -110,6 +111,7 @@ fn main() -> ExitCode {
         "ir" => cmd_ir(rest),
         "compile" => cmd_compile(rest),
         "realize" => cmd_realize(rest),
+        "review" => cmd_review(rest),
         "materials" => cmd_materials(rest),
         "textures" => cmd_textures(rest),
         "anim" => cmd_anim(rest),
@@ -342,6 +344,116 @@ fn cmd_realize(args: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn cmd_review(args: &[String]) -> ExitCode {
+    let tier_arg = args
+        .iter()
+        .find_map(|a| a.strip_prefix("--tier="))
+        .unwrap_or("standard");
+    let Some(tier) = aitna_core::review::Tier::parse(tier_arg) else {
+        eprintln!("aitna: unknown review tier {tier_arg:?}");
+        return ExitCode::from(2);
+    };
+    let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if paths.is_empty() {
+        return usage();
+    }
+    for path in paths {
+        let p = Path::new(path);
+        if p.is_dir() {
+            let mut files = Vec::new();
+            if let Err(e) = collect_aitna(p, &mut files) {
+                eprintln!("aitna: {path}: {e}");
+                return ExitCode::FAILURE;
+            }
+            files.sort();
+            for file in files {
+                let rel = file.strip_prefix(p).unwrap_or(&file);
+                println!("{}", review_file_envelope(&file, &rel.to_string_lossy(), tier));
+            }
+        } else {
+            println!("{}", review_file_envelope(p, path, tier));
+        }
+    }
+    ExitCode::SUCCESS
+}
+
+/// The `aitna review --json` envelope for one source file — the candidate side
+/// of `grammar_freeze/geo_review_equiv.py`.
+///
+/// It carries more than the advisories. `parts` and `part_errors` let the
+/// differential EXCUSE a part the port cannot realize rather than read its
+/// silence as a clean bill, and `islands` / `islands_capped` expose the one
+/// contact-analysis constant that can move a verdict on its own (see
+/// `review.rs`, the island cap).
+fn review_file_envelope(path: &Path, rel: &str, tier: aitna_core::review::Tier) -> serde_json::Value {
+    use aitna_core::ast::StmtKind;
+
+    let fail = |msg: String| serde_json::json!({"aitna_review": 1, "path": rel, "error": msg});
+
+    let src = match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(e) => return fail(format!("{e}")),
+    };
+    let prog = match aitna_core::parse(&src) {
+        Ok(p) => p,
+        Err(e) => return fail(format!("parse: {}", e.message())),
+    };
+    let shapes: Vec<(&str, &[aitna_core::ast::Stmt])> = prog
+        .iter()
+        .filter_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } => Some((name.as_str(), body.as_slice())),
+            _ => None,
+        })
+        .collect();
+    let stem = path.file_stem().map(|s| s.to_string_lossy().to_string());
+    let entry = shapes
+        .iter()
+        .find(|(n, _)| Some(*n) == stem.as_deref())
+        .or_else(|| shapes.last());
+    let Some((name, body)) = entry.copied() else {
+        return fail("no top-level shape to review (a library module)".into());
+    };
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::compile::compile_static_in(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &std::collections::BTreeMap::new(),
+            &prog,
+            Some(base_dir),
+        )
+    }));
+    let ir = match compiled {
+        Ok(Ok(ir)) => ir,
+        Ok(Err(msg)) => return fail(msg),
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    let reviewed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        aitna_core::review::review(&ir, body, tier)
+    }));
+    let out = match reviewed {
+        Ok(r) => r,
+        Err(panic) => return fail(format!("panic: {}", panic_message(&panic))),
+    };
+    serde_json::json!({
+        "aitna_review": 1,
+        "path": rel,
+        "shape": name,
+        "tier": format!("{tier:?}").to_lowercase(),
+        "parts": out.parts,
+        "part_errors": out.part_errors,
+        "islands": out.islands,
+        "islands_capped": out.islands_capped,
+        "advisories": out.advisories.iter().map(|a| serde_json::json!({
+            "code": a.code,
+            "parts": a.parts,
+            "msg": a.msg,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 /// The `aitna realize --json` envelope for one source file. Never panics out:

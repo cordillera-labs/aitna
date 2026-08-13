@@ -1,0 +1,18 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "tier1",
+    "tier2",
+    "tier3",
+    "tier4",
+    "tier5",
+    "tier6"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/stepped_pylon.aitna",
+  "shape": "stepped_pylon",
+  "tier": "standard"
+}

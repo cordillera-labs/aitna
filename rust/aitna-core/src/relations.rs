@@ -820,6 +820,63 @@ fn to_has_csg_host(parts: &HashSet<&str>, dm: &HashMap<&str, &Expr>, node: Optio
     kids.iter().any(|c| to_has_csg_host(parts, dm, Some(c)))
 }
 
+/// The stamping heads that mount copies onto a named host through an `on`
+/// clause (`relation_resolution._STAMP_HOST_HEADS`). `place` seats a `FrameSet`
+/// it is handed, `map` never reads `on`, and `chain` self-hosts its copies, so
+/// none of the three registers a host edge.
+const STAMP_HOST_HEADS: [&str; 5] = ["grid", "linear", "ring", "radial", "scatter"];
+
+/// Peel `At` / `Field` / `Pipe` wrappers to the expression a stamping call sits
+/// under (`relation_resolution._unwrap_stamp_call`). `part bank = (grid … on S
+/// of {…}) |> move(…)` still counts, and the host is the STAMP's.
+fn unwrap_stamp_call(e: &Expr) -> &Expr {
+    let mut cur = e;
+    loop {
+        match &cur.kind {
+            ExprKind::At(base, _) | ExprKind::Field(base, _) => cur = base,
+            ExprKind::Pipe(left, _) => cur = left,
+            _ => return cur,
+        }
+    }
+}
+
+/// `part -> the host part(s) its surface mount names`, for a PART statement
+/// defined by a stamping call carrying an `on` clause
+/// (`relation_resolution.stamped_host_parts`).
+///
+/// The surface-mount half of AF-2: `part bank = grid rows:3 cols:2 on (planar on
+/// frame …) of { bolt_hex }` mounts a bank on a host and registers NO
+/// `attach_parent` edge, so nothing else resolves its host. The geometry review
+/// reads this edge, so `B-FLOAT` stays silent on a bank that rides a surface.
+pub fn stamped_host_parts(body: &[Stmt]) -> HashMap<String, HashSet<String>> {
+    let dm = defmap(body);
+    let part_names: HashSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut out: HashMap<String, HashSet<String>> = HashMap::new();
+    for st in body {
+        let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind else {
+            continue;
+        };
+        let call = unwrap_stamp_call(value);
+        let Some(head) = base_call_head(call) else { continue };
+        if !STAMP_HOST_HEADS.contains(&head) {
+            continue;
+        }
+        let Some(host) = clause_arg(call, "on") else { continue };
+        let hosts =
+            attach_hidden_host_parts(&part_names, &dm, Some(host), &mut HashSet::new());
+        if !hosts.is_empty() {
+            out.insert(name.clone(), hosts);
+        }
+    }
+    out
+}
+
 /// `_attach_hidden_host_parts` (reference 149–181): like [`attach_host_parts`] but
 /// the non-`frame`/`pivot` call branch unions over ALL positional + named + clause
 /// arguments — host evidence reachable through an OPAQUE wrapper (warnings only).

@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "readers",
+    "worktop"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/cardreader_desk.aitna",
+  "shape": "cardreader_desk",
+  "tier": "standard"
+}

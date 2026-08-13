@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "body__body",
+    "rod_assy__collar",
+    "rod_assy__rod"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hydraulic_ram.aitna",
+  "shape": "hydraulic_ram",
+  "tier": "standard"
+}
