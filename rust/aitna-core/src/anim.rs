@@ -1182,8 +1182,10 @@ fn make_quaternions_compatible(qs: &mut [rigmath::Quat], reference: rigmath::Qua
     for q in qs {
         let dot = (0..4).map(|k| previous[k] * q[k]).sum::<f64>();
         if dot < 0.0 {
-            for k in 0..4 {
-                q[k] = -q[k];
+            // Negate all four components: `-q` is the same rotation, on the near
+            // side of the hemisphere boundary.
+            for c in q.iter_mut() {
+                *c = -*c;
             }
         }
         previous = *q;
