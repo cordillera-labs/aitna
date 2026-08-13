@@ -667,6 +667,15 @@ speculatively built.
 
 **Trigger:** an asset that wants a ramp across the distribution.
 
+**The trigger fired, and the answer is NO new binder sorts (2026-08-12).** The
+solar concentrator wanted the ramp. `agent-plans/2026-08-11-closure-context-and-
+derived-bindings.md` §9 J rules that iteration context arrives as ordinary
+collections and destructures through the collections plan's binder patterns:
+`frame` is a payload position, and `count`/`fraction` are ordinary producers. Only
+the ordinal keeps a binder, because `mirror` and the charted-mark distribution mint
+one with no collection to enumerate. Direction chosen by Alex; not yet ratified
+into `DECISIONS.md`, and the ordinal law is still open.
+
 ## Panel-cell and fracture-shard structural indexing
 
 Neither a panel cell nor a fracture shard can be addressed structurally. The

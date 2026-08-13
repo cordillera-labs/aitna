@@ -469,7 +469,12 @@ recommends `place (ring …)` over `radial` — but neither fact is visible from
 
 **Kind:** workflow + a concrete capability gap
 
-**STATUS — OPEN, not yet triaged (2026-07-23).**
+**STATUS — PARTIAL (2026-08-11, `2507a23`).** The IDE now exposes
+`standard` / `animation` / `mechanical`, threads the selected tier through the
+service to the warm Blender worker, and keys review caches by tier so a standard
+hit cannot masquerade as a mechanism pass. A static IDE keeps the WASM model but
+says plainly that strict review needs the analysis service. Still open from this
+entry: the CLI watch front-end and the authoring-loop documentation.
 
 I authored this entire asset paying a **cold Blender launch (~10–30 s) per geometry
 check**, dozens of times. A warm path was in the repo the whole time:
@@ -614,3 +619,257 @@ punch-list rather than a verdict.
   it sounds: it makes the checker something an author drives toward rather than
   something they learn to scroll past. Every false positive (AF-2, AF-3) costs
   disproportionately because it erodes exactly that.
+
+---
+
+## AF-13 — an `angle` track has no stated winding semantics
+
+**Kind:** language/runtime contract · cross-backend correctness · high visual cost
+
+**STATUS — PARTIAL (2026-08-11, `2507a23`).** The browser now interpolates
+rotational joint samples by the shortest angular arc, Blender makes every baked
+quaternion compatible with the rest pose and its predecessor, and the Rust/GLB
+writer canonicalizes quaternion signs. The solar-concentrator fixture pins all
+three paths. The runtime failure is fixed; the language-level distinction between
+a bounded orientation and an accumulated turn remains unratified.
+
+**Provenance.** Found while authoring
+`aitna/eval/programs/solar_concentrator.aitna`: one shared `drive` feeds 36 indexed
+two-axis heliostats (72 derived joint DOFs). Each azimuth is the spherical angle of
+a vector bisector:
+
+```
+let aim_yaw: angle = atan2(bisector_y, bisector_x)
+joint azimuth = hinge reflector to:yaw_axis -> yaw = aim_yaw
+```
+
+For several instances the physical orientation moves smoothly through the negative
+X direction while `atan2` changes representation from just below `+pi` to just
+above `-pi`. Those numbers are adjacent orientations but a scalar linear
+interpolator reads them as almost a full reverse turn. The field therefore snapped
+violently once per loop even though every sampled endpoint was correct. This was
+especially misleading because still renders and integer-frame inspection looked
+fine.
+
+The same ambiguity appears in quaternion form: `q` and `-q` encode the same
+orientation. glTF specifies short-path rotation interpolation, but raw Blender
+quaternion F-curves do not repair an opposite-sign key sequence; subframes,
+motion blur, retiming, or key reduction could expose the long path.
+
+**Design issue.** “Shortest path” is right for a bounded hinge orientation, but it
+is not a universal rule for every `angle`. A spin may intentionally accumulate one
+or several complete turns. The type currently says that a quantity is angular but
+does not say whether its winding number is meaningful, leaving each backend to
+guess from samples and joint kind.
+
+**Proposed direction:**
+
+1. Make interpolation semantics a property of the driven joint/track in the
+   normative runtime contract, not a viewer repair. A hinge orientation is circular
+   and normally takes the shortest adjacent arc.
+2. Preserve explicit winding for continuous spin. This could be derived from the
+   `spin` joint kind or represented as an explicit unwrapped/turn-valued track; do
+   not silently collapse an authored full revolution because its endpoints agree.
+3. Require quaternion-emitting backends to choose a compatible hemisphere from the
+   rest pose through every key, even when the target format promises to do so at
+   playback.
+
+**Suggested home:** `DECISIONS.md` + animation/runtime spec; keep the committed
+cross-backend solar regression as the conformance fixture.
+
+---
+
+## AF-14 — indexed rig composition produces the right machine but cannot explain one generated joint
+
+**Kind:** authoring observability · IR provenance · no new syntax required
+
+**STATUS — OPEN (2026-08-11).** Source navigation for generated parts is fixed and
+covered by the IDE regression suite, but the instance/index environment and derived
+DOF provenance are not exposed to an author.
+
+The motivating composition feature succeeded: one authored `heliostat` is nested
+under `map` and `place(ring …)`, receives `row_index` and `sector_index`, and preserves
+its two live joints. At defaults the result is 36 independently aimed instances and
+one top-level `drive` fans out to 72 DOFs. That is exactly the abstraction the asset
+needed and is worth protecting.
+
+The hard part was answering a much smaller question: **why is this selected mirror
+at this angle?** The generated part/joint id identifies a stamp, and source navigation
+can return to the shared combinator or sub-shape declaration, but no author-facing
+surface shows:
+
+- the selected stamp's bound `row_index` and `sector_index`;
+- the generated placement/frame supplied by the ring;
+- the argument bindings passed into `heliostat`;
+- the expression chain from `drive` through `aim_yaw` / `aim_pitch` to the two DOFs.
+
+Debugging therefore meant reconstructing an instance's indices from names, repeating
+the math externally, and comparing pictures. That method does not scale to nested
+grids, robotic arrays, repeated linkages, or any other indexed rig.
+
+**Proposed fix:** extend the IR's optional authoring/provenance surface with a stable
+instance context: combinator binder name, bound index value, source span, generated
+local frame, argument bindings, and `derived_from` edges for joint DOFs. The IDE can
+then provide a generic selected-instance inspector. Keep it out of geometry identity
+and runtime payloads that do not request debug metadata; it is explanation, not new
+model semantics.
+
+Do this before adding convenience syntax. The build demonstrated that the current
+composition syntax is expressive enough; the missing capability is seeing what it
+already means for one generated result.
+
+**Suggested home:** `TODO.md` for additive IR debug metadata + IDE inspector.
+
+---
+
+## AF-15 — there is no generic trace for “this derived value over that driver”
+
+**Kind:** tooling gap · animation debugging · broadly applicable
+
+**STATUS — OPEN (2026-08-11).**
+
+AF-14 explains one generated instance at one pose. The adjacent missing tool is a
+time/domain view. The solar flip would have been obvious in a plot of one selected
+joint's raw DOF against `drive`: a smooth physical motion with a numeric jump from
+`+pi` to `-pi`. Instead it was discovered only by watching a large animated field,
+then narrowing browser, WASM/GLB, and Blender behavior by hand.
+
+This need is not optics-specific. The same question occurs for cams, easing curves,
+linkages, indexed delays, travel paths, material channels, and any coupled param:
+
+> For this selected output, what values does it take over this declared driver
+> domain, and which expression produced each value?
+
+**Proposed fix:** a generic trace seam over the existing evaluator/animation sampler,
+available to both CLI and IDE. Given a selected authored or generated value and a
+driver, return sampled raw values, interpreted pose values, source provenance, and
+discontinuity markers. The IDE can render the result as a small plot/table; the CLI
+can emit JSON. For vectors and frames, the same data should feed generic arrow/frame
+overlays rather than introducing domain-specific ray tooling.
+
+The distinction between **raw** and **interpreted** is important: an `atan2` branch
+jump is real in the scalar expression but may be continuous after circular
+interpolation. Hiding either side would make the tool unable to explain the exact
+class of bug that motivated it.
+
+**Suggested home:** `TODO.md`; build on channel sampling and AF-14 provenance.
+
+---
+
+## AF-16 — a shared mesh buffer moved, but only one primitive's culling bounds moved with it
+
+**Kind:** IDE renderer correctness · visual output falsely implicated authored geometry
+
+**STATUS — DONE (2026-08-10, `c9fde57`).** Every geometry primitive now recomputes
+its own bounding box and sphere after the shared position buffer is transformed;
+the solar browser regression pins two material primitives per reflector while the
+rig is posed and the camera moves.
+
+The reflector is one beveled solid with a galvanized body and a separately finished
+optical face. GLB imports it as multiple Three.js primitives that share the same
+POSITION buffer. The IDE converts imported Y-up geometry to Aitna's Z-up coordinates
+once per shared buffer, correctly avoiding a double transform. It originally
+recomputed bounds only on the geometry object that performed that transform.
+
+The later primitive therefore kept its old Y-up bounding volume. Its triangles were
+present and correctly posed, but frustum culling sometimes rejected them as the
+camera zoomed. The optical face blinked out while the backing remained. This looked
+like a bad selector, reversed face, thin-solid problem, or rig error in the source;
+none of those was true.
+
+**Tooling lesson:** any importer-side transform deduplicated by a shared attribute
+buffer must invalidate derived caches on **every** geometry object that references
+that buffer. Visual regressions need camera movement and multi-material fixtures;
+a single still image at the default view does not exercise frustum-culling state.
+
+**Suggested home:** discharged by the regression; retain here as authoring evidence
+for why render/backend failures must be separated from language failures.
+
+---
+
+## AF-17 — a coupled joint drive is not a named observable derived binding
+
+**Kind:** language/IR design · generic closure binding · rig composition
+
+**STATUS — OPEN (2026-08-11).** The current language can express the behavior, but
+lowering retains only the endpoints: a named input `param`, joint-local resolved
+values, and `{param → joint ids}` fan-out. The named derivation between them is not
+an addressable value.
+
+The solar field made this distinction concrete. Each generated heliostat computes
+two meaningful derived signals, `aim_yaw` and `aim_pitch`, from the shared `drive`
+plus its closure-bound row and sector indices. Those signals are then consumed by
+coupled joint clauses. They have useful names in source, but they are ordinary
+`let` values: after lowering there is no stable item that means “the azimuth drive
+for row 2, sector 5,” no source-linked dependency expression, and no generic value
+for an inspector, trace, exporter, or another composed mechanism to bind.
+
+This is adjacent to an existing, more general design thread rather than a
+solar-specific feature:
+
+- `spec/aitna_language_brief_v2_3.md` already defines indexed per-instance DOFs as
+  `map count:n of { i -> sub(dof: f(driver, i)) }` and closures as pure functions
+  with lexical capture.
+- `agent-plans/2026-07-11-collections-and-zip.md` proposes positional product
+  destructuring alongside today's legacy sort-role closure binders; the follow-up
+  `2026-08-11-closure-context-and-derived-bindings.md` first proposed an explicit
+  `context(...)` binder pattern, then withdrew it (v4, §9 J, 2026-08-12). Context
+  arrives as ordinary collections and destructures; only the ordinal keeps a
+  binder.
+- `DEFERRED.md` explicitly parks distribution binder roles beyond `index` and
+  `Frame`, with `ratio` and `count` as likely additions.
+- `spec/aitna_asset_ir.md` deliberately omits coupled DOF expressions today; a
+  different driver value still requires evaluator re-entry.
+
+The concepts should be designed together, but not collapsed. A closure has three
+different sources of names:
+
+1. **supplied context** from its combinator (`index`, `frame`, `fraction`, `count`),
+   explicitly distinguished from positional product payloads;
+2. **lexical capture** from its enclosing scope (the shared `drive`, constants, and
+   helper functions);
+3. **named derived outputs** produced from those inputs and consumed by a joint or
+   another composed value (`aim_yaw`, `aim_pitch`).
+
+Only the first category is supplied by the distribution, through an explicit
+`context(role:name)` pattern; ordinary annotations remain type checks. Treating a
+drive as another implicit binder would be ambiguous for mechanisms with two angle
+drivers and incorrect for distributions that have no canonical driver at all.
+Drives should remain explicit named captures/arguments; the generalization is to
+let an author deliberately promote a pure typed derivation to a stable named
+channel/binding whose dependencies and per-instance context survive lowering.
+
+**Proposed direction:** define a small named observable derived-binding/channel model,
+not a solar or joint-only construct. It should preserve a stable authored name,
+sort, source span, dependency edges, and the closure instance environment that
+specialized it. Joint DOFs can consume such a binding, but so could a material
+channel, transform, trace, or future composed closure. Decide separately whether
+the runtime representation is a serializable expression subset, sampled data, or
+an evaluator-owned handle; AF-14 and AF-15 need the identity and provenance either
+way.
+
+**Suggested home:** the new
+`agent-plans/2026-08-11-closure-context-and-derived-bindings.md`, which depends on
+the collections plan's product destructuring without expanding `zip`'s scope; then
+ratify the runtime boundary in `spec/aitna_asset_ir.md`. This likely subsumes the
+narrow “named joint drive” idea while preserving the useful distinction between
+closure context and an authored driver.
+
+---
+
+## What worked in the solar-concentrator build
+
+- **Indexed composition of rigged sub-shapes delivered its motivating case.** One
+  reflector definition, nested row/sector combinators, one shared drive, and 72 live
+  joint DOFs worked without flattening the mechanism into copied source.
+- **Typed scalar/vector math was sufficient for a nontrivial derived mechanism.** The
+  reflection bisector required no privileged solver or callback. The request above
+  is for better general observability, not a solar-specific language feature.
+- **The same source could become the regression fixture.** Browser pose continuity,
+  emitted GLB quaternion continuity, and Blender key continuity now fail against one
+  canonical authored example, which was much more effective than synthetic backend-
+  specific cases.
+- **Iterative visual inspection found failures numeric checks did not.** The culling
+  bug and the long-path rotation both had correct-looking authored samples. Render
+  inspection plus transform/bounds assertions was necessary to localize them.
+

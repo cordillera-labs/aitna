@@ -56,6 +56,24 @@ Related: op-sem §2.1 (the role principle — the type-law this builds on), the
 `of`-vs-`with` law (cheatsheet; `zip`'s body rides `of`, never `with`), the
 mounting-uniformity plan (the "collapse a special-case into a closure" precedent).
 
+**Integration note (2026-08-11, revised 2026-08-12):**
+`2026-08-11-closure-context-and-derived-bindings.md` builds on this plan's tuple
+type and destructuring-binder slice, and owns retained named `derive` bindings.
+
+Its `context(...)` pattern is **WITHDRAWN** (that file, v4, §9 J; ratified by Alex
+on 2026-08-12). Iteration context now arrives as ordinary collections and
+destructures through THIS plan's binder patterns: `frame` is a payload position,
+and `count`/`fraction` are ordinary producers (`length`, `ramp`). This plan's
+illustrative mixed `{ i: index, (a,b) -> ... }` spelling therefore stands, and the
+ordinal binder is the one carve-out — `mirror` and the charted-mark distribution
+mint an ordinal with no collection to enumerate.
+
+Two consequences land on this plan's scope. The ordinal binder needs ONE law
+across every consumer that mints one (today three consumers disagree; that file's
+§9 J lists what to settle). The embed-versus-pose detector must be redesigned, not
+skipped: §7.2's "skip for patterns" note is no longer enough once a frame arrives
+as a pattern position by default.
+
 ## The three combinator shapes (why this is the whole design space)
 
 A pairing/replication combinator sits on exactly one of three shapes; conflating
