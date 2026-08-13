@@ -98,7 +98,41 @@ radius-blind, and it rides the wire.
    661-pair table.
 2. **`ir_equiv`'s two `rail_carrier` failures** — the Rust `edges[].parent`
    divergence. `TECH_DEBT.md` owns it.
-3. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
+3. **The `animation` and `intensive` review tiers in RUST, so the IDE stops needing
+   Blender.** Today the geometry review (`B-*`) is Blender-only: 16 codes live in
+   `aitna/bpy/render.py` + `realize.py`, and the Rust core implements ZERO of them
+   (measured 2026-08-13). A static IDE therefore keeps its WASM model and says
+   plainly that strict review needs the analysis service (AF-11) — the one capability
+   the browser cannot reach.
+
+   The ladder to port, from `render.py`'s `GEO_TIERS` (`off` 0, `standard` 1,
+   `animation`/`intensive` 2, `mechanism` 3):
+
+   | tier | adds | needs |
+   |---|---|---|
+   | standard | `B-EMPTY`, `B-CARRY` on animated joints, `B-ZFIGHT`, `B-SEAT-APPROX`, `B-FLOAT` | world triangles; coplanar-coincidence; the relation graph (already Rust) |
+   | animation | `B-CARRY` on every joint, `B-HIDDEN`, `B-OVERLAP` (named depths), `B-SEAM`, `B-LOOSE`, `B-CLASH` swept along the DECLARED path | point-in-solid, pair volume interpenetration WITH depth, pose sampling (`anim.rs` has the sampler) |
+   | mechanism | `B-CLASH` over the whole reachable DOF box at surface tolerance | the above, plus low-discrepancy DOF-box sampling |
+
+   What Rust already has: a realizer that emits world triangles with per-triangle
+   provenance (`realize::Mesh`), CSG (`csg.rs`), the animation sampler (`anim.rs`),
+   mesh-level selection (`select.rs`), and a nearest-triangle search
+   (`synthesize.rs::nearest`, written for the paint tool). What it lacks is the
+   spatial structure the advisories lean on — Blender's `BVHTree` backs
+   `hidden_advisories`, `overlap_pairs` and `clash_advisories` — plus a volume
+   interpenetration depth. `synthesize.rs::nearest` is a linear scan, fine for one
+   click and not for pairwise sweeps.
+
+   Sequencing note: `B-CARRY` is item 1 above, and its seven false positives should
+   settle BEFORE it is ported, or the port reproduces a rule we are about to change.
+
+   The differential is the same rule as every other port: grade the Rust advisories
+   against the Blender ones over the corpus, code for code and part-set for part-set.
+   `mesh_equiv`'s metric-vector approach is the precedent for comparing across two
+   geometry kernels — an advisory is a CLAIM about a solid, so it should survive a
+   different triangulation, and any that does not is a finding about the rule.
+
+4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
    selected-instance inspector, the generic driver trace, and named `derive`
    bindings. AF-14's half needs no new keyword and can ship first.
 
