@@ -672,14 +672,18 @@ peg::parser! {
 
         rule or() -> Expr =
             first:and() rest:(o:or_op() r:and() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
+        // Word aliases fold onto their canonical symbol AT PARSE TIME — the
+        // reference (`parser_postfreeze.py` BOOL_WORDS) does the same, so the
+        // AST never carries the surface spelling. Downstream code (eval,
+        // sem, checker) then dispatches on one spelling, not two.
         rule or_op() -> String =
             op(Op::Cup) { "∪".into() } / op(Op::Setminus) { "∖".into() }
-            / kw("union") { "union".into() } / kw("difference") { "difference".into() }
+            / kw("union") { "∪".into() } / kw("difference") { "∖".into() }
 
         rule and() -> Expr =
             first:cmp() rest:(o:and_op() r:cmp() hi:position!() { (o, r, hi) })* { fold_bin_ops(spans, first, rest) }
         rule and_op() -> String =
-            op(Op::Cap) { "∩".into() } / kw("intersect") { "intersect".into() }
+            op(Op::Cap) { "∩".into() } / kw("intersect") { "∩".into() }
 
         // non-associative: at most one comparison
         rule cmp() -> Expr =

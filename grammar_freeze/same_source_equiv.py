@@ -93,6 +93,18 @@ PROBES = {
     'spin_joint':     's = shape {\n  part pad = cube(1)\n  anchor hp = axis(segment((0,0,0),(0,0,1)))\n'
                       '  joint sw = spin pad to:hp -> t: angle in 0..tau\n}\n',
     'clean_call':     's = shape {\n  part b = cube(1)\n}\n',
+    # bool-word alias guard: the ASCII word spellings (`union`/`intersect`/
+    # `difference`) must canonicalize to their glyph (`∪`/`∩`/`∖`) in every
+    # parser's AST — GRAMMAR_SPEC.md §or_expr documents them as aliases of the
+    # SAME operator, not a distinct spelling that downstream code re-checks.
+    # Caught a real RD!=RUST divergence on `aitna/eval/programs/desk_fan.aitna`
+    # (`hub union blades` parsed to Bin('union', …) in Rust vs Bin('∪', …) in
+    # RD) — the Rust or_op/and_op rules kept the bare keyword instead of
+    # folding it, unlike parser_postfreeze.py's BOOL_WORDS.
+    'bool_word_alias': 's = shape {\n  part a = cube(1)\n  part b = cube(1)\n'
+                        '  part u1 = a union b\n  part u2 = a ∪ b\n'
+                        '  part i1 = a intersect b\n  part i2 = a ∩ b\n'
+                        '  part d1 = a difference b\n  part d2 = a ∖ b\n}\n',
     # NOTE: relief (emboss/engrave) needs surface-mounting scaffolding; ReliefStmt.kind
     # coverage comes from the corpus run, not a standalone probe.
 }

@@ -228,11 +228,17 @@ def p_pipe(toks, i):         # Pipe <- Or ('|>' Or)*   [r7: loosest binary below
 
 
 def p_or(toks, i):
+    # Word aliases fold onto their canonical glyph AT PARSE TIME, matching
+    # parser_postfreeze.py's BOOL_WORDS and parser.rs's or_op/and_op — `union`
+    # and `∪` are the SAME operator (GRAMMAR_SPEC.md §or_expr), not a distinct
+    # spelling downstream code should re-check.
     def t_of(t):
         if is_op(t, '∪', '∖'):
             return t.val
-        if is_word(t, 'union', 'difference'):
-            return t.val
+        if is_word(t, 'union'):
+            return '∪'
+        if is_word(t, 'difference'):
+            return '∖'
         return None
     return _binl(toks, i, p_and, t_of)
 
@@ -242,7 +248,7 @@ def p_and(toks, i):
         if is_op(t, '∩'):
             return '∩'
         if is_word(t, 'intersect'):
-            return 'intersect'
+            return '∩'
         return None
     return _binl(toks, i, p_cmp, t_of)
 
