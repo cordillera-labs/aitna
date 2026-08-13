@@ -24,7 +24,11 @@ stamp_press = shape {
   let anvil_depth: length = 0.5
   let anvil_height: length = 0.18
   let anvil_top_z: length = tie_height + anvil_height
-  part anvil = box(min: (-anvil_width * 0.5, -anvil_depth * 0.5, tie_height), max: (anvil_width * 0.5, anvil_depth * 0.5, anvil_top_z)) |> bevel(0.015)
+  # The anvil is modelled with its base at its own local z=0, so the seat below
+  # rests that base on the tie beam's top face. The stand-off is the tie, not a
+  # coordinate: raise tie_height and the anvil rides up with it.
+  part anvil = box(min: (-anvil_width * 0.5, -anvil_depth * 0.5, 0), max: (anvil_width * 0.5, anvil_depth * 0.5, anvil_height)) |> bevel(0.015)
+  attach anvil to:(planar(normal: (0, 0, 1)) on lower_tie) at:(50%, 50%)
   # Ram body — the moving punch head
   let ram_width: length = 0.44
   let ram_depth: length = 0.32

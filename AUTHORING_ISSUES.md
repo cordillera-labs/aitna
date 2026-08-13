@@ -1062,3 +1062,100 @@ silently dead on the CANONICAL spelling, and the old fixtures hid it. Fixed with
 
 **Suggested home:** discharged. AF-18 is the same defect seen through `mirror`
 alone, and closes with it.
+
+---
+
+## AF-20 — a part that RIDES a track cannot also DECLARE that it rests on it
+
+**Kind:** expressiveness gap · the author must keep a hand-computed stack height ·
+found while re-authoring `gantry_arm` to the seating idiom (2026-08-13)
+
+**STATUS — UNTRIAGED (2026-08-13).**
+
+The cheatsheet is emphatic: "To seat a part ON another part, PREFER `attach` over a
+hand-typed `move`." A carriage on a rail is the textbook case — and it is the one
+case the language refuses.
+
+`gantry_arm` builds a rail box over `z ∈ [0, 0.1]` and a carriage box over
+`z ∈ [0.1, post_top]`. The literal `0.1` appears twice; nothing ties the two. The
+carriage also carries `joint rail = slide carriage to:rail_axis`, because it rides
+the track. Both facts are true, and only one of them is expressible.
+
+Three routes, all measured on the real asset (2026-08-13):
+
+| route | result |
+|---|---|
+| model the carriage base-at-origin + `attach carriage to:(planar(normal:(0,0,1)) on rail_track) at:(50%,50%)` | `W-REL-OVERRIDE` — "this attach on 'carriage' is dead code — the joint 'rail' below replaces it". The carriage realizes at `z ∈ [0, 0.15]`: it sinks 0.1 into the rail, and only a LINT says so |
+| let the joint seat it: `slide carriage to:rail_axis` with a bare `to:` | a Path/Axis target is PIVOT GEOMETRY and never seats (opsem §5.1; the cheatsheet's "Four joint targets"). The carriage stays where it was built |
+| let the joint seat it by a mate: `slide carriage to:rail_axis by:<port>` | an Axis target co-aligns the LINE. A FACE port therefore turns the carriage's underside onto the rail direction — measured: a 0.15-high box realizes 0.15 WIDE in x, rotated a quarter turn. A LINE port (`anchor glide = axis(segment(…))`) is the documented spelling, but bare `by:` reads the SUBJECT's ports only, and a raw local `part` has none: `E-PORT-MISSING` |
+
+The relation resolver is the binding constraint. `analyze_shape_relations`
+(`relation_resolution.py`) kills an `attach` whenever ANY later joint names the same
+part — it never asks whether that joint actually seats. Here the slide provably does
+not seat (it is a Path target), so the attach and the joint describe two independent
+facts about the carriage: WHERE it rests, and WHAT it slides along. The resolver
+merges them and drops the first.
+
+The same limit holds `conveyor_segment`'s `carrier` at a hand-computed
+`carrier_z = housing_height * 0.5 + carrier_height * 0.5`. That asset shows both
+sides in one file: its `roller_near`/`roller_far` carry no joint and seat cleanly on
+the housing's top face, and its `carrier` cannot, for this reason alone.
+
+**Proposed fix (one of two).**
+
+1. Narrow the override rule. A joint that does NOT seat — `travel`, a Path target,
+   an Axis target, a target derived from the subject — must not kill an `attach` on
+   the same part. The evaluator already computes exactly this predicate
+   (`_joint_target_seats` / `_bare_joint_seats`), so the resolver can ask it. A part
+   would then carry at most one SEAT and any number of non-seating DOF, which is
+   what the one-seat law already means. This is the smaller change and it makes the
+   two statements read as what they are.
+2. Or make the seat side of a track mate reachable: let `slide … to:<Axis>
+   by:<face port>` seat the face on the LINE without turning the part onto it. This
+   is a bigger semantic call (what does a face mate onto a line mean?) and route 1
+   does not depend on it.
+
+**Suggested home:** DECISIONS if the current merge is deliberate; TODO if route 1
+ships.
+
+---
+
+## AF-21 — a seating `by:` joint cannot read a `.origin` off another anchor (Rust only)
+
+**Kind:** port defect · realize fails, check passes · found beside AF-20 (2026-08-13)
+
+**STATUS — UNTRIAGED (2026-08-13).**
+
+The cheatsheet's winch worked example builds joint geometry from a measured frame:
+`anchor top = (planar(normal:(0,0,1)) on post) @ center`, then
+`segment(top.origin + …, top.origin + …)`. That works — until the joint that reads
+the anchor also SEATS by a `by:` port. Then the Rust core cannot evaluate the field
+access at all.
+
+Minimal repro (whole file), `aitna check` VALID, `aitna realize --json`:
+
+```
+p8 = shape {
+  part base = box((-1, -0.2, 0), (1, 0.2, 0.1))
+  anchor deck = (planar(normal: (0, 0, 1)) on base) @ center
+  part car = box((-0.2, -0.2, 0), (0.2, 0.2, 0.15))
+  anchor track = axis(segment(deck.origin + (-1, 0, 0), deck.origin + (1, 0, 0)))
+  joint ride = slide car to:track by:(planar(normal: (0, 0, -1)) on car)
+    -> shift: length in 0.1..1 rest: 0.1
+}
+```
+
+```
+{"aitna_realize":1,"error":"cannot evaluate Field(Expr { kind: Name(\"deck\") … }, \"origin\")"}
+```
+
+Drop the `by:` clause and the identical `track` anchor evaluates and realizes.
+Replace `deck.origin + …` with the two literal points and the identical `by:` seat
+evaluates and realizes. Only the pair fails, which points at the mount pass reading
+`to:` before the anchor environment carries `deck`.
+
+**Suggested home:** RESEARCH if it is an ordering law the reference shares; TODO as a
+port bug otherwise. Note that the reference's own port lookup is DECLARATION-ORDER
+sensitive next door to this: `anchor glide = …` written BEFORE `part car` reports
+`E-PORT-MISSING`, and the same anchor written AFTER it checks clean — while the seat
+is a silent no-op either way, because a raw local `part` has no ports.

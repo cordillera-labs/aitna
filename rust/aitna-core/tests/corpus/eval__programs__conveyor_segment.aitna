@@ -7,12 +7,21 @@ conveyor_segment = shape {
   # rollers: cylinders reoriented to lie along Y (width) axis with rotx
   let roller_radius: distance = 0.055
   let roller_x_offset: distance = belt_length * 0.5 - roller_radius
-  let roller_z: distance = housing_height * 0.5 + roller_radius
-  # cyl default axis is Z; rotx pi/2 tips it to lie along Y
-  let roller_template: Solid = cyl(roller_radius, belt_width) |> rotx(pi / 2)
+  # cyl default axis is Z; rotx pi/2 tips it to lie along Y. The second move
+  # lifts the cylinder in its OWN frame until its lowest line touches z=0, so
+  # the roller's local origin is its contact line — that is what the seat rests
+  # on the housing.
+  let roller_template: Solid = cyl(roller_radius, belt_width) |> rotx(pi / 2) |> move((0, 0, roller_radius))
   part housing_body = housing
-  part roller_near = roller_template |> move((0 - roller_x_offset, 0, roller_z))
-  part roller_far = roller_template |> move((roller_x_offset, 0, roller_z))
+  # The rollers REST on the housing: seat them on its top face instead of
+  # computing a tangent height. Each sits one roller radius in from its end of
+  # the face, so the chart fraction is that inset over the face length.
+  surface housing_top = planar(normal: (0, 0, 1)) on housing_body
+  let roller_u: ratio = roller_radius / belt_length
+  part roller_near = roller_template
+  attach roller_near to:housing_top at:(roller_u, 50%)
+  part roller_far = roller_template
+  attach roller_far to:housing_top at:(1 - roller_u, 50%)
   # carrier block: chunky boxy payload that rides the belt surface
   let carrier_height: distance = 0.08
   let carrier_z: distance = housing_height * 0.5 + carrier_height * 0.5
