@@ -530,6 +530,12 @@ struct Sem {
     /// (`body_rides_of_msg`). A depth, not a flag: a piped call's arguments may
     /// contain further pipes.
     piped_call_depth: u32,
+    /// Closures whose PROVIDER supplies an ordinal rather than an element
+    /// (DECISIONS.md 2026-08-12, "The closure binder names what the PROVIDER
+    /// supplies"). Keyed by `expr_id` like `elem_override`, set at the `block_elem`
+    /// chokepoint and read by `infer_closure`, mirroring
+    /// `checker.py::_closure_ordinal`.
+    closure_ordinal: HashSet<usize>,
     /// The scope stack: innermost last. Each frame maps a name to its
     /// `(form, type)`.
     scopes: Vec<HashMap<String, (Form, Type)>>,
@@ -623,6 +629,7 @@ impl Sem {
     fn new() -> Sem {
         Sem {
             piped_call_depth: 0,
+            closure_ordinal: HashSet::new(),
             scopes: vec![HashMap::new()],
             shape_sigs: HashMap::new(),
             imports: HashSet::new(),
@@ -6422,7 +6429,7 @@ impl Sem {
                 }
                 group_of(elem, &[])
             }
-            ExprKind::Closure { params, body } => self.infer_closure(params, body),
+            ExprKind::Closure { params, body } => self.infer_closure(expr_id(e), params, body),
         }
     }
 
@@ -7014,11 +7021,61 @@ impl Sem {
     /// Infer a closure `{ params -> locals; result }`: a fresh scope with the
     /// params bound, block locals walked in-order (stamp bodies can bind parts),
     /// then the result inferred.
-    fn infer_closure(&mut self, params: &[(String, Option<String>)], body: &Block) -> Type {
+    fn infer_closure(
+        &mut self,
+        id: usize,
+        params: &[(String, Option<String>)],
+        body: &Block,
+    ) -> Type {
         self.push();
-        for (p, _sort) in params {
+        let ordinal = self.closure_ordinal.contains(&id);
+        if ordinal {
+            // ONE binder receives the ordinal (DECISIONS.md 2026-08-12). A `Frame`
+            // binder is the surviving exception — it SELECTS the placement frame and
+            // carries §7.1's placement law — so only a second ORDINAL binder is
+            // refused. Byte-identical to `checker.py::_inf_Closure`.
+            let ord: Vec<&str> = params
+                .iter()
+                .filter(|(_, a)| a.as_deref() != Some("Frame"))
+                .map(|(n, _)| n.as_str())
+                .collect();
+            if ord.len() > 1 {
+                let (first, second) = (ord[0], ord[1]);
+                let n = ord.len();
+                self.err(
+                    "E-ARG",
+                    format!(
+                        "this closure declares {n} binders, and its provider supplies \
+                         ONE ordinal — `{first}` is the copy index; `{second}` names \
+                         nothing. Drop it (a `Frame` binder is the one extra a stamper \
+                         supplies)"
+                    ),
+                );
+            }
+        }
+        for (p, sort) in params {
             self.flag_binding_shadows(p, "fn arg");
-            self.bind(p, "param", Type::new(ANY));
+            if ordinal && sort.as_deref() != Some("Frame") {
+                if let Some(a) = sort {
+                    if a != "index" && a != "Index" {
+                        // An annotation CHECKS the sort the provider supplies; it
+                        // never selects one.
+                        let got = ann_type(Some(a)).sort;
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "`{p}` is this provider's copy INDEX, not a {got} — a \
+                                 closure binder's sort comes from the provider, and an \
+                                 annotation only checks it. Write `{p}: index`, or drop \
+                                 the annotation"
+                            ),
+                        );
+                    }
+                }
+                self.bind(p, "param", Type::new(crate::types::INDEX));
+            } else {
+                self.bind(p, "param", Type::new(ANY));
+            }
         }
         for st in &body.locals {
             self.cur_span = st.span;
@@ -8532,7 +8589,7 @@ impl Sem {
                         }
                     }
                 }
-                let mut elem = self.block_elem(clauses);
+                let mut elem = self.block_elem(h, pos, clauses);
                 if h == "connect" && elem.sort == ANY {
                     // `connect` bridges two ports with a generated solid, so an
                     // un-inferrable body still yields a Solid (checker.py 6357).
@@ -8547,7 +8604,7 @@ impl Sem {
                 self.check_distributed_mark_diagnostics(clauses);
                 self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if Self::clause(clauses, "of").is_some() {
-                    let elem = self.block_elem(clauses);
+                    let elem = self.block_elem(h, pos, clauses);
                     group_of(elem, &[UNIFORM])
                 } else {
                     Type::new(FRAMESET)
@@ -8555,7 +8612,7 @@ impl Sem {
             }
             "mirror" => {
                 self.infer_call_args(pos, named, clauses, &[]);
-                let elem = self.block_elem(clauses);
+                let elem = self.block_elem(h, pos, clauses);
                 group_of(elem, &[])
             }
             "panel" | "inset" => {
@@ -8791,7 +8848,7 @@ impl Sem {
     /// fell through to the Solid default and the port reported three E-SORTs on
     /// a program the reference accepts. The `of` clause is inferred a second
     /// time here; `emit`'s `(code, span.start, msg)` dedup absorbs the repeat.
-    fn block_elem(&mut self, clauses: &[(String, Expr)]) -> Type {
+    fn block_elem(&mut self, h: &str, pos: &[Expr], clauses: &[(String, Expr)]) -> Type {
         match Self::clause(clauses, "of") {
             Some(Expr { kind: ExprKind::List(items), .. }) => {
                 let items = items.clone();
@@ -8800,9 +8857,44 @@ impl Sem {
             }
             Some(e) => {
                 let e = e.clone();
-                self.infer(&e)
+                // The PROVIDER decides what a binder names (DECISIONS.md
+                // 2026-08-12): a count or frame distribution supplies the ORDINAL,
+                // a value collection supplies the element. Mark the closure so
+                // `infer_closure` types its binder `Index`; `checker.py::_block_elem`
+                // does the same at the same chokepoint.
+                let ordinal = matches!(e.kind, ExprKind::Closure { .. }) && self.supplies_ordinal(h, pos);
+                if ordinal {
+                    self.closure_ordinal.insert(expr_id(&e));
+                }
+                let t = self.infer(&e);
+                if ordinal {
+                    self.closure_ordinal.remove(&expr_id(&e));
+                }
+                t
             }
             None => Type::new(ANY),
+        }
+    }
+
+    /// Does this provider hand its closure an ORDINAL (a count or frame
+    /// distribution) rather than an element? Mirrors the evaluator's own dispatch
+    /// (`_call_map`: a value COLLECTION binds the value, `map count:n` and every
+    /// frame-laying stamper bind the copy index) and `checker.py::_supplies_ordinal`.
+    /// `scatter` is excluded — it lays poses from a seeded chart and binds no
+    /// ordinal at all.
+    fn supplies_ordinal(&mut self, h: &str, pos: &[Expr]) -> bool {
+        if matches!(h, "mirror" | "place" | "ring" | "radial" | "grid" | "linear" | "chain") {
+            return true;
+        }
+        if h != "map" {
+            return false;
+        }
+        match pos.first() {
+            None => true, // `map(count:n)` — no positional domain
+            Some(p) => {
+                let sort = self.infer_quiet(p).sort;
+                !matches!(sort.as_str(), "Group" | "Empty" | "Any")
+            }
         }
     }
 

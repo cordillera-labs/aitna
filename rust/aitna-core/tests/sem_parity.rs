@@ -1199,6 +1199,38 @@ fn n_finish_override_fires_on_duplicate_target() {
     assert_eq!(count_code(single, "N-FINISH-OVERRIDE"), 0);
 }
 
+/// THE CLOSURE BINDER NAMES WHAT THE PROVIDER SUPPLIES (DECISIONS.md 2026-08-13).
+/// A count/frame distribution supplies the ORDINAL (`Index`), a value collection the
+/// ELEMENT. An annotation CHECKS the provider's sort rather than selecting one, and
+/// exactly one binder receives the ordinal — a `Frame` binder being the surviving
+/// exception, since it selects the placement frame.
+#[test]
+fn ordinal_binder_follows_its_provider() {
+    let wrong_ann = "w = shape {\n  \
+        part studs = map(count: 3) of { x: distance -> cyl(0.02, 0.1) |> move((x, 0, 0)) }\n}";
+    assert_eq!(count_code(wrong_ann, "E-SORT"), 1);
+
+    let two = "w = shape {\n  part studs = map(count: 3) of { i, j -> cyl(0.02 * i * j, 0.1) }\n}";
+    assert_eq!(count_code(two, "E-ARG"), 1);
+
+    // the forms the law keeps
+    for ok in [
+        "map(count: 3) of { i -> cyl(0.02 + 0.01 * i, 0.1) }",
+        "map(count: 3) of { i: index -> cyl(0.02, 0.1) |> rotz(i) }",
+        "place(ring(count: 3, radius: 0.5)) of { i, f: Frame -> cyl(0.01, 0.1) |> move(f.origin) }",
+    ] {
+        let src = format!("w = shape {{\n  part studs = {ok}\n}}");
+        assert_eq!(count_code(&src, "E-SORT"), 0, "must stay legal: {ok}");
+        assert_eq!(count_code(&src, "E-ARG"), 0, "must stay legal: {ok}");
+    }
+
+    // a VALUE collection binds the element, so its binder is NOT an ordinal and an
+    // annotation on it is not checked against `Index`.
+    let elem = "w = shape {\n  part body = cube(1)\n  \
+                part shells = map(faces(body)) of { s -> s |> thicken(0.01) }\n}";
+    assert_eq!(count_code(elem, "E-SORT"), 0);
+}
+
 /// NO SUBSCRIPTING (DECISIONS.md 2026-08-12). The geometric selector vocabulary
 /// names the same features by meaning and survives parameterization; an ordinal
 /// stops naming a feature the moment the geometry changes, and fails silently when

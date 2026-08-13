@@ -1006,6 +1006,34 @@ asset = shape {
 }
 """)
 
+# THE CLOSURE BINDER NAMES WHAT THE PROVIDER SUPPLIES (DECISIONS.md 2026-08-13).
+# A count/frame distribution supplies the ORDINAL (`Index`); an annotation CHECKS
+# that sort rather than selecting one, and only ONE binder receives it.
+NEG["E-SORT an ordinal binder is not a distance"] = ("E-SORT", """
+asset = shape {
+  part studs = map(count: 3) of { x: distance -> cyl(0.02, 0.1) |> move((x, 0, 0)) }
+}
+""")
+
+NEG["E-ARG a provider supplies ONE ordinal"] = ("E-ARG", """
+asset = shape {
+  part studs = map(count: 3) of { i, j -> cyl(0.02 * i * j, 0.1) }
+}
+""")
+
+# … and the forms the law keeps: the implicit ordinal, the annotated one, a `Frame`
+# binder alongside it (the surviving overload), and a value collection whose binder
+# is the ELEMENT, not an index.
+POS["closure_binder_follows_its_provider"] = """
+asset = shape {
+  part body = cube(1)
+  part studs = map(count: 3) of { i -> cyl(0.02 + 0.01 * i, 0.1) }
+  part ring_studs = place(ring(count: 3, radius: 0.5)) of { i: index -> cyl(0.02 * (1 + i), 0.1) }
+  part framed = place(ring(count: 3, radius: 0.6)) of { i, f: Frame -> cyl(0.01 * (1 + i), 0.1) |> move(f.origin) }
+  part shells = map(faces(body)) of { s -> s |> thicken(0.01) }
+}
+"""
+
 # NO SUBSCRIPTING (DECISIONS.md 2026-08-12). The geometric selector vocabulary
 # names the same features by meaning; an ordinal stops naming one the moment the
 # geometry changes, and it fails SILENTLY when it does.

@@ -12,10 +12,9 @@
 #   by:"normal"     — `normal:(v)`; edges incident to a face with that normal
 #   `direction:` WINS over `normal:` (the reference tests it in an if/elif)
 #
-# `other`/`index` stay null: a `by:"shared"` set only comes from `(∂A) ∩ (∂B)`,
-# which the corpus does not write, and `index` can no longer be set at all —
-# subscripting left the language (DECISIONS.md 2026-08-12) and it was the field's
-# only writer (TECH_DEBT holds its removal).
+# `other`/`index` stay null here: a `by:"shared"` set only comes from `(∂A) ∩ (∂B)`,
+# and an `index` only from `map (edges x) of { e -> … }`, which hands the closure one
+# assembled path per element (`_map_elements`). The corpus writes neither.
 edges_probe = shape {
   let cage: Solid = cube((0.9, 0.9, 0.6))
   # the unfiltered form, used raw

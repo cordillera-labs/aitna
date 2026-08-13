@@ -414,6 +414,11 @@ class Checker:
         # generic annotation-only closure param typing for param 0 only (see
         # `_map_faces_edges_elem` / `_inf_Closure`).
         self._closure_elem_override: Dict[int, Type] = {}
+        # Closures whose PROVIDER supplies an ordinal rather than an element
+        # (DECISIONS.md 2026-08-12, "The closure binder names what the PROVIDER
+        # supplies"). Set at the `_block_elem` chokepoint, read by `_inf_Closure`,
+        # and keyed like the element override so the two cannot both apply.
+        self._closure_ordinal: set = set()
         # the shape currently being checked; consulted by `_lookup_local_fn` etc. It is
         # set per-shape in check_shape, but `_rig_interface` runs BEFORE the first
         # check_shape in run(), so it must exist up-front — else a file whose FIRST shape
@@ -4732,8 +4737,31 @@ class Checker:
     def _inf_Closure(self, e: A.Closure) -> Type:
         self.push()
         ov = self._closure_elem_override.get(id(e))
+        ordinal = id(e) in self._closure_ordinal
+        if ordinal:
+            # ONE binder receives the ordinal (DECISIONS.md 2026-08-12). A `Frame`
+            # binder is the surviving exception: it SELECTS the placement frame and
+            # carries §7.1's placement law, so `{ i, f: Frame -> }` stays legal and
+            # only a second ORDINAL binder is refused. The collections plan owns
+            # removing that overload.
+            _ord = [pn for (pn, pann) in e.params if pann != "Frame"]
+            if len(_ord) > 1:
+                self.err("E-ARG",
+                         f"this closure declares {len(_ord)} binders, and its "
+                         f"provider supplies ONE ordinal — `{_ord[0]}` is the copy "
+                         f"index; `{_ord[1]}` names nothing. Drop it (a `Frame` "
+                         f"binder is the one extra a stamper supplies)", e)
         for i, (pn, pann) in enumerate(e.params):
             self._flag_binding_shadows(pn, e, "fn arg")
+            if ordinal and pann is not None and pann not in ("index", "Index", "Frame"):
+                # An annotation CHECKS the sort the provider supplies; it never
+                # selects one. This binder IS the ordinal, so any other kind is a
+                # type the checker would believe and the runtime would ignore.
+                self.err("E-SORT",
+                         f"`{pn}` is this provider's copy INDEX, not a "
+                         f"{self.ann_type(pann).sort} — a closure binder's sort "
+                         f"comes from the provider, and an annotation only checks "
+                         f"it. Write `{pn}: index`, or drop the annotation", e)
             # param 0 of a `map (faces s)`/`map (edges s)` closure is typed from
             # the TRUE per-element type when known (see `_map_faces_edges_elem`),
             # not the generic annotation row — `ann_type` mints an OPTIMISTIC full
@@ -4741,11 +4769,35 @@ class Checker:
             # false-positive on an erased row), but Closed gates the other way
             # (its presence itself is the refusal) so that optimism becomes a
             # false E-CAP for a single face/edge, which is never Closed.
-            pt = ov if (i == 0 and ov is not None) else self.ann_type(pann)
+            if i == 0 and ov is not None:
+                pt = ov                       # a value collection: the ELEMENT's type
+            elif ordinal and pann != "Frame":
+                pt = T(INDEX)                 # the copy index, annotated or not
+            else:
+                pt = self.ann_type(pann)
             self.bind(pn, "arg", pt)
         ty = self.infer(e.body)
         self.pop()
         return ty
+
+    def _supplies_ordinal(self, e: A.Call) -> bool:
+        """Does this provider hand its closure an ORDINAL (a count or frame
+        distribution) rather than an element? Mirrors `_call_map`'s dispatch: `map`
+        over a value COLLECTION binds the value, `map count:n` and every frame-laying
+        stamper bind the copy index. `scatter` is excluded — it lays poses from a
+        seeded chart and binds no ordinal at all (`_call_scatter`)."""
+        h = e.head
+        if h == "mirror" or h in ("place", "ring", "radial", "grid", "linear", "chain"):
+            return True
+        if h != "map":
+            return False
+        # `map <collection>` binds the ELEMENT; `map count:n` binds the ordinal. A
+        # positional argument that types as a collection is the element form (the
+        # faces/edges case already returned above, through the element override).
+        if not e.pos:
+            return True                      # `map(count:n)` — no positional domain
+        at = self._infer_quiet(e.pos[0])
+        return at.sort not in (GROUP, EMPTY, "Any")
 
     def _map_faces_edges_elem(self, e: A.Call) -> Optional[Type]:
         """`map (faces s) of {…}` / `map (edges s) of {…}` (§10, §3.9 panelling
@@ -6693,6 +6745,19 @@ class Checker:
                         return self.infer(blk)
                     finally:
                         self._closure_elem_override.pop(id(blk), None)
+                # The PROVIDER decides what a binder names (DECISIONS.md
+                # 2026-08-12). A value collection took the element branch above; a
+                # count or frame distribution supplies the ORDINAL, so mark the
+                # closure and let `_inf_Closure` type its binder `Index`. This is
+                # the checker's mirror of the evaluator's own dispatch
+                # (`_call_map`: `_map_elements` → `_map_over` binds the VALUE, else
+                # `_stamp` binds the ordinal).
+                if self._supplies_ordinal(e):
+                    self._closure_ordinal.add(id(blk))
+                    try:
+                        return self.infer(blk)
+                    finally:
+                        self._closure_ordinal.discard(id(blk))
             return self.infer(blk)   # closure infers its body type
         wexpr = e.clause_expr.get("of")
         if isinstance(wexpr, A.ListLit):
