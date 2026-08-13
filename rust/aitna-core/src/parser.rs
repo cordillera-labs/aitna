@@ -38,6 +38,14 @@ pub enum ParseError {
     /// `token` is the offending token's Python-`repr`-style quoted display
     /// text (a trailing `:` included for a label, matching `disp!r` there).
     Juxtaposed { span: Span, token: String },
+    /// The body block spelling retired by `55b028d` (2026-07-11), when every
+    /// replicator's body moved from `with` to `of`.
+    ///
+    /// The reference refuses it in the parser with a migration message
+    /// (`parser_postfreeze.py:867`); this port accepted it silently until
+    /// 2026-08-12, so a pre-migration file passed `aitna check` and then built
+    /// nothing (AUTHORING_ISSUES AF-19).
+    WithBlock { span: Span },
     /// A GLUED `(`/`[` argument list attached to a value that is not itself
     /// callable/applicable — a parenthesised arithmetic expression, a
     /// vector/list literal, a bare number, … (`(0.5/2)(1,2,3)`). Parity twin
@@ -69,6 +77,9 @@ impl ParseError {
         if let Some((bspan, token)) = applied_value_bracket_token(&e, toks, spans) {
             return ParseError::AppliedValue { span: bspan, token };
         }
+        if with_body_block(&e, toks) {
+            return ParseError::WithBlock { span };
+        }
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
         }
@@ -82,6 +93,7 @@ impl ParseError {
             ParseError::Lex(e) => e.span,
             ParseError::Parse { span, .. } => *span,
             ParseError::Juxtaposed { span, .. } => *span,
+            ParseError::WithBlock { span } => *span,
             ParseError::AppliedValue { span, .. } => *span,
         }
     }
@@ -101,6 +113,11 @@ impl ParseError {
         match self {
             ParseError::Lex(e) => format!("unexpected {:?}", e.ch),
             ParseError::Parse { expected, .. } => format!("expected {expected}"),
+            ParseError::WithBlock { .. } => String::from(
+                "`with { … }` is no longer a body block — use `of { … }`. \
+                 `with` now only names an APPLIED RESOURCE: `finish <r> with:<m>`, \
+                 `connect a b with <strut>`.",
+            ),
             ParseError::Juxtaposed { token, .. } => format!(
                 "unexpected {token}: arguments go in parentheses — write \
                  `head(a, b)` or `head(k: v)`."
@@ -119,9 +136,22 @@ impl std::fmt::Display for ParseError {
             ParseError::Lex(e) => write!(f, "lex error: {e}"),
             ParseError::Parse { expected, .. } => write!(f, "parse error: expected {expected}"),
             ParseError::Juxtaposed { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::WithBlock { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
         }
     }
+}
+
+/// The retired body-block spelling, `<head> with {`.
+///
+/// `clause_word` refuses to consume a `with` that a `{` follows, so the failure
+/// lands ON the `with` — the same token the reference points at
+/// (`parser_postfreeze.py:867`). Reported with the reference's migration message
+/// rather than a bare "expected …", because the author needs the replacement
+/// spelling, not the grammar's first-set.
+fn with_body_block(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> bool {
+    matches!(toks.get(e.location), Some(Tok::Name("with")))
+        && matches!(toks.get(e.location + 1), Some(Tok::Op { op: Op::LBrace, .. }))
 }
 
 /// The union of every top-level and shape-body statement keyword — mirrors
@@ -728,7 +758,13 @@ peg::parser! {
             / w:clause_word() arg:operand() { PostOp::Clause { word: w, arg } }
         rule clause_word() -> String =
             kw("on") { "on".into() } / kw("along") { "along".into() }
-            / kw("from") { "from".into() } / kw("with") { "with".into() }
+            / kw("from") { "from".into() }
+            // `with { … }` is the RETIRED body-block spelling (`55b028d`, when every
+            // replicator's body moved to `of`). Refuse to consume the `with` when a
+            // `{` follows, so the parse fails AT the brace — exactly where the
+            // reference raises its migration error (`parser_postfreeze.py:867`), and
+            // where `with_body_block` recognizes it.
+            / kw("with") !op(Op::LBrace) { "with".into() }
         // `of` takes a closure (peek `{`), a bracketed list (peek `[`), or an operand
         rule of_arg() -> Expr =
             c:closure() { c }

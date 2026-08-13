@@ -489,7 +489,10 @@ profile-along-axis end with `cap(at:end) on <solid>`.
 - **`of { … }`** = the body closure — uniform `of { e }`, per-index `of { i: index -> … }`,
   or per-frame `of { f: Frame -> … }`. **`of [ a, b, … ]`** = a cycle of bodies. Every
   replicator (`place`/`grid`/`linear`/`ring`/`radial`/`scatter`/`chain`/`map`/`mirror`) takes
-  its body under `of` — there is NO `of { … }` body block (it's a parse error).
+  its body under `of`, never positionally and never under `with` — the positional slot is
+  the DOMAIN (a count, a FrameSet, a collection), and `of` is the BODY. A body in the
+  positional slot is `E-ARG`; the retired `with { … }` body is `E-PARSE`
+  (DECISIONS.md 2026-08-12).
 - **`with`** never introduces a body. It names a resource applied to the target:
   `finish <r> with:<m>` / `emboss <m> depth:d with:<mat>` (a Material/Texture, or a
   `with:[m0,m1,…]` cycle), and `connect(a, b) with <strut>` (the connector). Colon form

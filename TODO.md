@@ -64,6 +64,15 @@ generate-and-forward-tested selector candidates, world-space highlight triangles
 and one source-positional inline operand for the naming path; face paint therefore
 works in the static IDE without Blender.
 
+**The body rides `of` — RATIFIED and ENFORCED (2026-08-12).** A replicator's
+positional slot is its DOMAIN; `of` carries the BODY. Both front ends refuse a
+positional body (`E-ARG`) and the retired `with { … }` block (`E-PARSE`); zero
+corpus diagnostics over 300 files. `mirror … of [a, b]` now cycles the list, so the
+two sides can be different PARTS. DECISIONS.md owns the law, AF-18/AF-19 are
+discharged, and the fix uncovered a port bug: `sem.rs::count_of_expr` read the head
+off a `Clause` and so lost the count on the canonical `of` spelling, which killed
+`N-MATERIAL-COUNT` there.
+
 1. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
    shape and the rule any replacement must meet: keep all five true positives on
    the same 661-pair table.

@@ -659,6 +659,36 @@ port of the cycling code.
 
 **Trigger:** an asset that wants scattered copies which articulate independently.
 
+## Piped replicators (`wing |> mirror(axis:x)`)
+
+NOT accepted, 2026-08-12. The pipe stays for transforms and detail ops; a
+replicator takes its body under `of` (DECISIONS.md, "The body rides `of`").
+
+WHY, in the order that decided it:
+
+1. **A pipe carries ONE subject, so it can only spell the uniform tier.** The
+   per-instance tiers — `of { i -> … }` and `of [a, b]` — have no pipe spelling at
+   all. Accepting the pipe would give one of the three tiers a second spelling and
+   leave the other two with one, which is the opposite of one obvious way.
+2. **It only works for `mirror`.** A replicator is BINARY — a domain and a body —
+   and the pipe fills one operand. `mirror`'s domain is its plane, a named argument,
+   so the pipe could carry the body. For the eight stamp heads the domain is the
+   POSITIONAL slot, so a piped body lands exactly where the domain belongs:
+   `a |> ring(count:3)` infers as `ring(a, count:3)`. "Piped combinators" is
+   therefore not a feature of the family; it is a `mirror`-only exception.
+3. **The composition it would buy already exists, inside the body.**
+   `mirror(axis:x) of { leg |> move((0.2, 0, 0)) }` pipes the transform where a
+   transform belongs, and the whole block reflects.
+
+Note what is NOT the reason: piped ops in this language may change cardinality
+already (`fracture` splits one solid into a group, `panel` tiles a face). The
+argument is arity, not cardinality — a detail op is a unary function of its
+subject, and a replicator is not.
+
+**Trigger:** an authored asset where `mirror(axis:x) of { … }` measurably hurts a
+composition chain, AND a proposal that covers all three tiers rather than the
+uniform one.
+
 ## Distribution-closure binder sorts beyond `index` and `Frame`
 
 A distribution closure binds by sort role. `ratio` and `count` are the likely next

@@ -96,6 +96,18 @@ _RIGID_HEADS = vocab.RIGID_HEADS
 # strong, low-false-positive proxy for "this is articulation, not a free body").
 _REPL_HEADS = {"place", "ring", "radial", "radial_array", "mirror", "grid"}
 
+# THE BODY RIDES `of` (DECISIONS.md 2026-08-12) — the replication family and the
+# sorts that are a BODY rather than a domain. `mirror` is the one replicator that
+# is not a frame-set stamper, so it joins `vocab.STAMP_HEADS` here rather than
+# there (the same union `_stamp_is_rigged` takes).
+_REPLICATOR_HEADS = set(vocab.STAMP_HEADS) | {"mirror"}
+# Group is deliberately NOT a body sort: a BARE frame-laying head types as one
+# (`radial(count:18, radius:2)` infers Group, where `ring(…)` infers FrameSet), so
+# `place (radial …) of { … }` — a shipped gallery spelling — passes a Group as its
+# DOMAIN. `mirror` needs no such exemption and takes the stricter rule below: it
+# has no positional domain at all.
+_BODY_SORTS = {SOLID, SURFACE, PATH}
+
 # Core solid primitives: fixed arity (min, max args) + ordered parameter names, so
 # the checker can take args POSITIONALLY (`cyl 0.3 1`) or by COLON-NAMED arg
 # (`cyl radius:0.3 height:1`) — compactness or clarity, author's choice. Bare
@@ -4458,6 +4470,36 @@ class Checker:
         return out
 
     # ===================== inference =====================
+    @staticmethod
+    def _body_rides_of_msg(h: str, e: A.Call) -> str:
+        """The refusal text for a body in a replicator's positional slot. A PIPED
+        subject never wrote that slot — `_inf_Pipe` put it there — so naming the
+        slot would describe source the author cannot see. Say what the pipe means
+        instead: a replicator is not a pipe stage."""
+        vary = ("`of [a, b]` to make the two sides different parts"
+                if h == "mirror" else "`of [a, b, …]` to vary the copies")
+        if getattr(e, "_piped", False):
+            return (f"`{h}` is not a pipe stage — it copies a body, so the body "
+                    f"goes under `of`, not through `|>`. Write "
+                    f"`{h}(…) of {{ <the piped value> }}` (or {vary})")
+        slot = ("names the PLANE (`mirror(x)`, or `axis:`/`normal:`/`at:` by name)"
+                if h == "mirror" else
+                "is the DOMAIN (a count, a FrameSet, a collection), not the thing "
+                "being copied")
+        return (f"`{h}` copies the body under `of` — its positional slot {slot}; "
+                f"write `{h}(…) of {{ … }}` (or {vary})")
+
+    def _infer_quiet(self, e: A.Node) -> Type:
+        """`infer` for a SPECULATIVE read — the type only, none of the diagnostics
+        the walk would raise. The caller is asking a question ABOUT a node the real
+        head branch infers later; without the truncation every such question would
+        double-report the node's own errors."""
+        _n = len(self.diags)
+        try:
+            return self.infer(e)
+        finally:
+            del self.diags[_n:]
+
     def infer(self, e: A.Node) -> Type:
         ov = self._elem_override.get(id(e))
         if ov is not None:
@@ -4973,9 +5015,11 @@ class Checker:
             call = A.Call(right.line, right.col, head=right.head,
                           pos=[e.left] + list(right.pos), named=dict(right.named),
                           blocks=dict(right.blocks), clause_expr=dict(right.clause_expr))
+            call._piped = True      # the subject at pos[0] was NOT written there
             return self._inf_Call(call)
         if isinstance(right, A.Name):
             call = A.Call(right.line, right.col, head=right.id, pos=[e.left])
+            call._piped = True
             return self._inf_Call(call)
         self.infer(e.left)
         return self.infer(right)
@@ -5367,6 +5411,36 @@ class Checker:
                      f"the port resolves per copy, so an inline selector "
                      f"(evaluated once, in the outer scope) cannot name it; "
                      f"declare `anchor <port> = …` in the stamped shape", e)
+        # THE BODY RIDES `of` (DECISIONS.md 2026-08-12). A replicator's positional
+        # slot is its DOMAIN — a count, a FrameSet, a collection — and `of` carries
+        # the BODY it copies. Both violations used to CHECK CLEAN and then lose the
+        # part: a positional body (`mirror(axis:x, a)`, `map(count:2, a)`) is
+        # dropped silently by four heads and raises an unreadable runtime error on
+        # the other four; a retired `with { … }` body (the pre-`55b028d` spelling)
+        # reaches the realizer as an unsupported clause. AUTHORING_ISSUES AF-18/AF-19
+        # measured all eight spellings. Gate on the BODY SORTS only (Solid/Surface/
+        # Path/Group): `place (ring …)` passes a FrameSet and `map (faces s)` a
+        # collection, and both stay legal.
+        if h == "mirror":
+            # `mirror`'s positional slot holds an AXIS SPECIFIER — `cube(1) |>
+            # mirror(x)` pipes the subject in and names the plane positionally, and
+            # `x` infers Scalar. So the refusal is by BODY SORT here too, plus Group
+            # (a bare frame-laying head is never a mirror plane, so `mirror` needs
+            # none of the domain exemption the stampers do).
+            for _p in e.pos:
+                if self._infer_quiet(_p).sort in _BODY_SORTS | {GROUP}:
+                    self.err("E-ARG", self._body_rides_of_msg("mirror", e), _p)
+                    break
+        elif h in _REPLICATOR_HEADS:
+            for _p in e.pos:
+                if self._infer_quiet(_p).sort in _BODY_SORTS:
+                    self.err("E-ARG", self._body_rides_of_msg(h, e), _p)
+                    break
+            _wb = e.clause_expr.get("with")
+            if _wb is not None and isinstance(_wb, (A.Closure, A.ListLit)):
+                self.err("E-ARG", f"`{h}` takes its body under `of`, never `with` — "
+                         f"`with` names an APPLIED RESOURCE (a material, a "
+                         f"connector). Write `{h}(…) of {{ … }}`", _wb)
         # A bare `grid` (no `on` host) is a 2-D rows×cols lattice — there is no
         # third axis for gap's z component to price, so a literal 3+-tuple
         # `gap:` is refused loudly rather than silently truncated (`_frames_grid`

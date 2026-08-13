@@ -524,6 +524,12 @@ const HARD: &[&str] = &[
 ];
 
 struct Sem {
+    /// Nonzero while inferring a call the PIPE synthesized (`a |> f(b)` becomes
+    /// `f(a, b)` for inference, `infer_pipe`). A refusal about `pos[0]` must then
+    /// describe the pipe the author typed, not a positional slot they never wrote
+    /// (`body_rides_of_msg`). A depth, not a flag: a piped call's arguments may
+    /// contain further pipes.
+    piped_call_depth: u32,
     /// The scope stack: innermost last. Each frame maps a name to its
     /// `(form, type)`.
     scopes: Vec<HashMap<String, (Form, Type)>>,
@@ -616,6 +622,7 @@ fn expr_id(e: &Expr) -> usize {
 impl Sem {
     fn new() -> Sem {
         Sem {
+            piped_call_depth: 0,
             scopes: vec![HashMap::new()],
             shape_sigs: HashMap::new(),
             imports: HashSet::new(),
@@ -2269,6 +2276,13 @@ impl Sem {
             return None;
         }
         let (base, _) = peel_pipe(expr);
+        // The reference AST FOLDS an `of`/`on` clause into the one `A.Call`, so
+        // `linear(count:2) of { bolt }` reads its head there where this port sees a
+        // `Clause` wrapping the call. Peel it, or the count is invisible and every
+        // count-reading notice (N-MATERIAL-COUNT) silently stops firing on the
+        // canonical `of` spelling — which is what the pre-2026-08-12 fixtures, all
+        // written with a positional body, hid.
+        let base = clause_base(base);
         if let ExprKind::Name(id) = &base.kind {
             if let Some(d) = dm.get(id.as_str()) {
                 return self.count_of_expr(Some(d), dm, depth + 1);
@@ -6262,6 +6276,44 @@ impl Sem {
 
     // ===================== inference =====================
 
+    /// `infer` for a SPECULATIVE read — the type only, none of the diagnostics the
+    /// walk would raise (`checker.py::_infer_quiet`). The caller asks a question
+    /// ABOUT a node the real head branch infers later; without the truncation every
+    /// such question double-reports that node's own errors.
+    fn infer_quiet(&mut self, e: &Expr) -> Type {
+        let n = self.diags.len();
+        let t = self.infer(e);
+        self.diags.truncate(n);
+        t
+    }
+
+    /// The refusal text for a body in a replicator's positional slot
+    /// (`checker.py::_body_rides_of_msg`). A PIPED subject never wrote that slot —
+    /// `infer_pipe` put it there — so naming the slot would describe source the
+    /// author cannot see. Say what the pipe means instead: a replicator is not a
+    /// pipe stage.
+    fn body_rides_of_msg(&self, h: &str) -> String {
+        let vary = if h == "mirror" {
+            "`of [a, b]` to make the two sides different parts"
+        } else {
+            "`of [a, b, …]` to vary the copies"
+        };
+        if self.piped_call_depth > 0 {
+            return format!(
+                "`{h}` is not a pipe stage — it copies a body, so the body goes \
+                 under `of`, not through `|>`. Write `{h}(…) of {{ <the piped \
+                 value> }}` (or {vary})"
+            );
+        }
+        let slot = if h == "mirror" {
+            "names the PLANE (`mirror(x)`, or `axis:`/`normal:`/`at:` by name)"
+        } else {
+            "is the DOMAIN (a count, a FrameSet, a collection), not the thing being \
+             copied"
+        };
+        format!("`{h}` copies the body under `of` — its positional slot {slot}; write `{h}(…) of {{ … }}` (or {vary})")
+    }
+
     /// Infer the [`Type`] of an expression, resolving every value reference along
     /// the way (the E-NAME sites). Sorts are faithful for the constant-return
     /// heads and coarse (marked) for the arg-dependent builds — E-NAME does not
@@ -6871,7 +6923,13 @@ impl Sem {
                 let mut p2 = Vec::with_capacity(pos.len() + 1);
                 p2.push(left.clone());
                 p2.extend(pos.iter().cloned());
-                self.infer_call(head, &p2, named, &[])
+                // The subject now sits at `pos[0]`, where the author never wrote it.
+                // `body_rides_of_msg` reads this so a refusal describes the PIPE the
+                // author typed, not a positional slot they cannot see.
+                self.piped_call_depth += 1;
+                let t = self.infer_call(head, &p2, named, &[]);
+                self.piped_call_depth -= 1;
+                t
             }
             ExprKind::Clause { .. } => {
                 let (head, pos, named, clauses) = peel_clauses(right);
@@ -7132,6 +7190,45 @@ impl Sem {
                              declare `anchor <port> = …` in the stamped shape"
                         ),
                     );
+                }
+            }
+        }
+        // THE BODY RIDES `of` (DECISIONS.md 2026-08-12). A replicator's positional
+        // slot is its DOMAIN — a count, a FrameSet, a collection — and `of` carries
+        // the BODY it copies. A positional body used to CHECK CLEAN on all nine
+        // heads and then vanish: four dropped the part silently, four raised an
+        // unreadable runtime error (AUTHORING_ISSUES AF-18/AF-19 measured them).
+        // Byte-identical gate to checker.py's. Keyed on the BODY SORTS only, so
+        // `place (ring …)` (a FrameSet) and `map (faces s)` (a collection) stay
+        // legal. The retired `with { … }` body is refused earlier, in the parser.
+        if h == "mirror" {
+            // `mirror`'s positional slot names the PLANE (`mirror(x)`), so the
+            // refusal is by BODY SORT here too — plus `Group`, since a bare
+            // frame-laying head is never a mirror plane and `mirror` therefore needs
+            // none of the domain exemption the stampers do. This also catches the
+            // PIPED spelling `cube(1) |> mirror(x)`, where inference injects the
+            // piped subject as `pos[0]`: that spelling reaches the realizer as
+            // "unsupported transform 'mirror'", so refusing it at check time is the
+            // point, not a casualty.
+            for p in pos {
+                let sort = self.infer_quiet(p).sort;
+                if matches!(sort.as_str(), "Solid" | "Surface" | "Path" | "Group") {
+                    let msg = self.body_rides_of_msg("mirror");
+                    self.err_at(p.span, "E-ARG", msg);
+                    break;
+                }
+            }
+        } else if STAMP_HEADS.contains(&h) {
+            for p in pos {
+                let sort = self.infer_quiet(p).sort;
+                // `Group` is deliberately absent: a BARE frame-laying head types as
+                // one (`radial(count:18, radius:2)` infers Group where `ring(…)`
+                // infers FrameSet), so `place (radial …) of { … }` — a shipped
+                // gallery spelling — passes a Group as its DOMAIN.
+                if matches!(sort.as_str(), "Solid" | "Surface" | "Path") {
+                    let msg = self.body_rides_of_msg(h);
+                    self.err_at(p.span, "E-ARG", msg);
+                    break;
                 }
             }
         }
@@ -12602,7 +12699,11 @@ mod tests {
 
     #[test]
     fn axis_specifier_x_not_unresolved() {
-        assert!(codes("d = cube(1) |> mirror(x)").is_empty());
+        // `x` names the mirror PLANE — an axis specifier, never a reference to
+        // resolve. Spelled `of { … }` since 2026-08-12: the body rides `of`
+        // (DECISIONS.md), and the old piped spelling `cube(1) |> mirror(x)` is now
+        // refused — it reached the realizer as "unsupported transform 'mirror'".
+        assert!(codes("d = shape { part p = mirror(x) of { cube(1) } }").is_empty());
     }
 
     #[test]

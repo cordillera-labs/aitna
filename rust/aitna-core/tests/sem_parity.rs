@@ -1199,6 +1199,43 @@ fn n_finish_override_fires_on_duplicate_target() {
     assert_eq!(count_code(single, "N-FINISH-OVERRIDE"), 0);
 }
 
+/// THE BODY RIDES `of` (DECISIONS.md 2026-08-12) — a replicator's positional slot
+/// is its DOMAIN, never the thing it copies. Every spelling here used to check
+/// clean and then lose the part (AUTHORING_ISSUES AF-18/AF-19).
+#[test]
+fn e_arg_a_replicator_body_must_ride_of() {
+    let body = "widget = shape {\n  part a = cube(0.2)\n  part out = ";
+    for spelling in [
+        "mirror(axis: x, a)",
+        "map(count: 2, a)",
+        "chain(count: 3, gap: 0.1, a)",
+        "grid(rows: 2, cols: 2, gap: 0.5, a)",
+        "linear(count: 3, offset: (0.3, 0, 0), a)",
+        "radial(count: 3, radius: 0.5, a)",
+        "ring(count: 3, radius: 0.5, a)",
+        "place(ring(count: 3, radius: 0.5), a)",
+    ] {
+        let src = format!("{body}{spelling}\n}}");
+        assert_eq!(
+            count_code(&src, "E-ARG"),
+            1,
+            "a positional body must refuse: {spelling}"
+        );
+    }
+    // The DOMAIN slot stays legal. `radial(…)` bare types as a Group (where `ring(…)`
+    // types as a FrameSet), so `place (radial …)` passes a Group as its domain — the
+    // one false positive the first draft of this gate produced, caught on the corpus.
+    for legal in [
+        "place(radial(count: 18, radius: 2)) of { a }",
+        "grid(rows: 2, cols: 2, gap: 0.5) of { a }",
+        "mirror(axis: x) of { a }",
+        "mirror(axis: x) of [a, a]",
+    ] {
+        let src = format!("{body}{legal}\n}}");
+        assert_eq!(count_code(&src, "E-ARG"), 0, "the domain slot must stay legal: {legal}");
+    }
+}
+
 /// N-SINGLETON-ARRAY — a replication combinator with a LITERAL `count:1`. Only
 /// a literal 1 fires; a parametric count is fine.
 #[test]

@@ -153,6 +153,53 @@ form — it is authoring/preview + offline only.
   symbols first-class, twins for human keyboards) —
   `spec/aitna_operational_semantics.md` §1269, `spec/GRAMMAR_SPEC.md` §82.
 
+### The body rides `of`; the positional slot is the domain (2026-08-12)
+
+A replication combinator (`place`/`grid`/`linear`/`ring`/`radial`/`scatter`/`chain`/
+`map`/`mirror`) takes the thing it copies under `of` — `of { … }` for one body,
+`of [a, b, …]` to vary the copies. Its POSITIONAL slot is the DOMAIN: a count, a
+FrameSet, a collection, the layout numbers. A body in that slot is now an `E-ARG`,
+and the retired `with { … }` body block is an `E-PARSE` in both front ends.
+
+WHY: this was already the language in practice, and only in practice. Commit
+`55b028d` (2026-07-11) moved every replicator's body from `with` to `of` and the
+cheatsheet stated the law, but nothing enforced it. The measured cost was silence:
+of the eight violating spellings, four dropped the part with NO diagnostic
+(`mirror(axis:x, a)`, `map(count:2, a)`, `place((ring …), a)`,
+`chain(count:3, gap:0.1, a)`), and four raised an unreadable realize-time error.
+The `with { … }` half was worse — the reference refused it in the parser, the Rust
+port accepted it, so a pre-migration file passed `aitna check` and built nothing.
+
+This NARROWS the accepted language, which the frozen grammar otherwise protects.
+Ratified anyway: no corpus asset uses any of the eight spellings (measured over 300
+files), every one of them is already broken at realize, and the narrowing turns a
+vanished part into a sentence naming the replacement.
+
+The rule is per head, not blanket:
+
+- `mirror` names its plane by keyword and has NO positional domain, so any
+  positional argument is refused.
+- The other eight refuse a positional `Solid`/`Surface`/`Path`. `Group` is
+  deliberately absent from that set: a bare frame-laying head types as a Group
+  (`radial(count:18, radius:2)` infers Group where `ring(…)` infers FrameSet), so
+  `place (radial …) of { … }` — a shipped gallery spelling — passes a Group as its
+  domain. That measurement caught the one false positive the first draft produced.
+- `group(a)` and `connect a b with strut` are NOT replicators and are untouched:
+  `group`'s positional slot IS its content, and `connect`'s are its endpoints.
+
+The gate also catches the PIPED spelling, because inference rewrites `a |> f(b)`
+to `f(a, b)` and the subject lands in `pos[0]`. That is intended, not collateral:
+`cube(1) |> mirror(x)` reaches the realizer as "unsupported transform 'mirror'".
+The refusal names the pipe rather than a slot the author never typed — "`mirror`
+is not a pipe stage" — read off a `_piped` tag / `piped_call_depth` counter set by
+the pipe inference on both sides. DEFERRED.md records why piped replicators are not
+accepted.
+
+Sites: `checker.py::_inf_Call` + `sem.rs` (the gate), `parser_postfreeze.py:867` +
+`parser.rs::with_body_block` (the `with` refusal), both reading one speculative
+`_infer_quiet`/`infer_quiet` so the question does not double-report the node's own
+errors. Discharges AUTHORING_ISSUES AF-18 and AF-19.
+
 ## Naming & vocabulary
 
 ### Joint kinds are hardware-mechanism NOUNS: `hinge` / `slide` / `travel`

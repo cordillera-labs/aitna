@@ -1006,6 +1006,48 @@ asset = shape {
 }
 """)
 
+# THE BODY RIDES `of` (DECISIONS.md 2026-08-12). All four spellings below used to
+# CHECK CLEAN and then lose the part — silently on `mirror`/`map`/`place`/`chain`,
+# with an unreadable realize-time error on the layout heads (AF-18/AF-19).
+NEG["E-ARG mirror takes no positional body"] = ("E-ARG", """
+asset = shape {
+  part a = cube(0.2)
+  part pair = mirror(axis: x, a)
+}
+""")
+
+NEG["E-ARG map takes no positional body"] = ("E-ARG", """
+asset = shape {
+  part a = cube(0.2)
+  part row = map(count: 2, a)
+}
+""")
+
+NEG["E-ARG a layout head takes no positional body"] = ("E-ARG", """
+asset = shape {
+  part a = cube(0.2)
+  part row = radial(count: 3, radius: 0.5, a)
+}
+""")
+
+NEG["E-PARSE `with { … }` is not a body block"] = ("E-PARSE", """
+asset = shape {
+  part a = cube(0.2)
+  part pair = mirror(axis: x) with { a }
+}
+""")
+
+# … and the domain slot stays legal: a bare frame-laying head types as a Group, so
+# `place (radial …)` passes a Group as its DOMAIN and must NOT trip the gate.
+POS["replicator_domain_slot_stays_legal"] = """
+asset = shape {
+  part a = cube(0.2)
+  part ring_of_a = place(radial(count: 18, radius: 2)) of { a }
+  part grid_of_a = grid(rows: 2, cols: 2, gap: 0.5) of { a }
+  part pair = mirror(axis: x) of [a, a]
+}
+"""
+
 NEG["E-ARG map refuses an `on S` clause"] = ("E-ARG", """
 asset = shape {
   part slab = box((-1, -1, -0.12), (1, 1, 0.12))

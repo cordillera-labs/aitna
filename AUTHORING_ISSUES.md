@@ -872,6 +872,7 @@ closure context and an authored driver.
 - **Iterative visual inspection found failures numeric checks did not.** The culling
   bug and the long-path rotation both had correct-looking authored samples. Render
   inspection plus transform/bounds assertions was necessary to localize them.
+
 ---
 
 ## AF-18 — the checker accepts two `mirror` spellings that no backend realizes
@@ -943,12 +944,12 @@ plus the one-entry and empty-list laws), and `test_geo.py`
 sides differ in z reach only when each takes its own entry). The cheatsheet's mirror
 entry now documents three tiers, not two.
 
-**STILL OPEN — the silent drop.** `mirror(axis:x, a)` — the subject as a positional
-argument — checks clean, and `aitna realize` emits no `pair` part at all, while the
-reference `_call_mirror` reads `n.pos[0]` and mirrors it. An accepted program must
-never lose a part without a diagnostic, and the two front ends must not disagree
-about it. Recommended answer: refuse it at check time with an `E-ARG` naming the
-`of { … }` and `of [a, b]` forms.
+**The silent drop is FIXED too (2026-08-12), family-wide.** The survey that followed
+this entry found the same hole on `map`, `place` and `chain`, plus the retired
+`with { … }` body on every replicator, and Alex ratified the law that closes all of
+them: DECISIONS.md, "The body rides `of`; the positional slot is the domain".
+`mirror(axis:x, a)` is now `E-ARG` in both front ends. See AF-19 for the measured
+table and what shipped.
 
 **Also open, and wider than `mirror`.** An OVER-LONG cycle is silently truncated on
 every stamper: `place (ring 2) of [a, b, c]` never mentions `c`. The finish cycle
@@ -960,3 +961,92 @@ stamper rather than to `mirror`.
 (`agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §9 J.1);
 `TODO.md` owns the checker/backend fix once the spelling is decided.
 
+---
+
+## AF-19 — "the body rides `of`" is a stated law that nothing enforces
+
+**Kind:** checker gap · silent geometry loss · family-wide (AF-18 is its `mirror` case)
+
+**STATUS — FIXED (2026-08-12).** Alex ratified the law it was always meant to be:
+DECISIONS.md, "The body rides `of`; the positional slot is the domain". Both front
+ends now refuse a positional body (`E-ARG`) and the retired `with { … }` body
+(`E-PARSE`). Zero corpus diagnostics over 300 files.
+
+The cheatsheet states the law: `of` is the CONTENT, `with` is an APPLIED RESOURCE,
+and every replicator takes its body under `of`. Commit `55b028d` (2026-07-11) moved
+every replicator's body from `with { … }` to `of { … }` for exactly this reason.
+
+The checker never learned it. A body supplied POSITIONALLY, or under the retired
+`with { … }`, still checks clean on every replicator. Measured with
+`aitna check` + `aitna realize` (2026-08-12):
+
+| spelling | check | realize |
+|---|---|---|
+| `mirror(axis:x, a)` | OK | part silently MISSING |
+| `map(count:2, a)` | OK | part silently MISSING |
+| `place((ring(count:3, radius:0.5)), a)` | OK | part silently MISSING |
+| `chain(count:3, gap:0.1, a)` | OK | part silently MISSING |
+| `grid(rows:2, cols:2, gap:0.5, a)` | OK | runtime error |
+| `linear(count:3, offset:(0.3,0,0), a)` | OK | runtime error |
+| `radial(count:3, radius:0.5, a)` | OK | runtime error, "expected a number, got Geo" |
+| `<any replicator> with { a }` | OK | runtime error, "unsupported clause `with`" |
+
+Four silent drops and four unreadable runtime errors, for eight spellings the
+reference documentation already calls wrong. The `with { … }` row is the migration's
+unfinished half: the docs moved to `of`, and the checker never refused the old form,
+so source written before `55b028d` still passes `aitna check` and then builds
+nothing.
+
+The cheatsheet also mis-stated its own law until 2026-08-12: it read "there is NO
+`of { … }` body block (it's a parse error)", where `55b028d`'s commit message makes
+plain it meant `with { … }`. Fixed in the same pass that filed this entry.
+
+**Proposed fix.** One gate on the replication family, in both front ends: a
+positional argument whose sort is geometry (`Solid`/`Surface`/`Group`/`Path`), or a
+`with { … }` block, is an `E-ARG` naming `of { … }` and `of [ a, b, … ]`. Keep it a
+per-head rule rather than a blanket one — each replicator's positional slot has a
+declared expected sort, and the error is a BODY sitting in a DOMAIN slot:
+
+- `place` takes a FrameSet, `map` a count or collection, `ring`/`radial`/`grid`/
+  `linear`/`chain` their layout numbers. None of them takes a part.
+- `group(a)` and `connect a b with strut` are NOT replicators. `group`'s positional
+  slot IS its content, and `connect`'s are its endpoints. The gate must not touch
+  them.
+
+This NARROWS the accepted language, so it needs a decision record: the frozen
+grammar accepts these spellings today. No corpus asset uses one (measured), and
+every one of them is already broken at realize, so the narrowing costs an author
+nothing that works.
+
+**What shipped (2026-08-12).** The rule is per head, as proposed:
+
+- `mirror` refuses a positional `Solid`/`Surface`/`Path`/`Group`. Its positional
+  slot names the PLANE (`mirror(x)`), so the refusal is by sort, not by arity. This
+  also catches the piped spelling `cube(1) |> mirror(x)`, where inference injects
+  the piped subject as `pos[0]` — that spelling reaches the realizer as "unsupported
+  transform 'mirror'", so refusing it is the point, not a casualty.
+- The eight stamp heads refuse a positional `Solid`/`Surface`/`Path`. `Group` is
+  deliberately absent: a bare frame-laying head types as a Group, so
+  `place (radial …) of { … }` passes a Group as its DOMAIN. That was the one false
+  positive the first draft produced, caught by grading the corpus rather than by
+  reading the rule.
+- `with { … }` is refused in the PARSER, where the reference already refused it
+  (`parser_postfreeze.py:867`); the Rust port grew the same `ParseError::WithBlock`
+  with the identical migration message.
+
+Sites: `checker.py::_inf_Call` + `sem.rs`, both through a new speculative
+`_infer_quiet`/`infer_quiet` so the question does not double-report the node's own
+errors. Tests: four `NEG` cases plus one `POS` case in `run_tests.py`,
+`sem_parity.rs::e_arg_a_replicator_body_must_ride_of` (all eight spellings and four
+legal ones).
+
+**It also uncovered a port bug.** Two regression fixtures were written in the
+positional spelling. Rewriting them to `of { … }` made `N-MATERIAL-COUNT` stop
+firing in Rust while the reference still fired it: `sem.rs::count_of_expr` read the
+head off the raw node, and the reference AST FOLDS an `of` clause into the one
+`A.Call` where this port wraps it in a `Clause`. So every count-reading notice was
+silently dead on the CANONICAL spelling, and the old fixtures hid it. Fixed with a
+`clause_base` peel.
+
+**Suggested home:** discharged. AF-18 is the same defect seen through `mirror`
+alone, and closes with it.
