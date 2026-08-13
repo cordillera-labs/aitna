@@ -36,11 +36,28 @@ The Rust test (`tests/sem_parity.rs`) asserts its `sem::check` agrees: E-NAME
 clean over the corpus, the E-SORT/E-DOF EXPECT reproduced per file, the full
 W-/I-verdicts reproduced per file, and the target code on each boundary case.
 
+VERIFY BY DEFAULT, WRITE ONLY UNDER `--update` — the family-wide contract
+(DECISIONS.md, "Every golden generator verifies by default; only an explicit
+flag writes"). Every artifact — the E-NAME guard, SEM_EXPECT/W_EXPECT/
+I_EXPECT, every BOUNDARY fixture + its MANIFEST, the module-system MANIFEST —
+is built and verified AGAINST THE REFERENCE fully in memory first, with no
+filesystem write. Only after everything verifies does a DEFAULT run diff each
+would-be artifact against what is committed; it reports every mismatch (path +
+reason) and exits non-zero, leaving the tree byte-identical. `--update` writes
+— and only the artifacts that verified. This replaces the old wipe-then-write
+loop over `sem_cases/` that a mid-edit checker could leave part-written
+(RESEARCH.md, "`gen_sem.py` WRITES by default").
+
 Run from the repo root:  PYTHONPATH=. python3 grammar_freeze/gen_sem.py
+Write:                    PYTHONPATH=. python3 grammar_freeze/gen_sem.py --update
 """
 from __future__ import annotations
 import glob
 import os
+import shutil
+import subprocess
+import sys
+import tempfile
 from collections import Counter
 
 from aitna.checker import check_text
@@ -557,14 +574,14 @@ BOUNDARY = [
     # frameset, so no W-FRAMESET-PART co-fires) and is a replication head.
     ("anim_detach_move_replicated",
      "s = shape {\n  param slip: length in 0..1 = 0.2\n"
-     "  part legs = mirror(sphere(1) |> move((slip, 0, 0)), across: x)\n"
+     "  part legs = mirror(axis:x) of { sphere(1) |> move((slip, 0, 0)) }\n"
      "  animate slip loop period: 1\n}\n", "W-DETACH"),
     # I-RIG (the same replicated-assembly hand-drive, but a ROTATION instead of a
     # translation — it renders, but the rig can't carry it; only the info notice,
     # no E-/W- co-fire).
     ("anim_rig_rot_replicated",
      "s = shape {\n  param swing: angle in 0..tau = 0\n"
-     "  part legs = mirror(sphere(1) |> rotz(swing), across: x)\n"
+     "  part legs = mirror(axis:x) of { sphere(1) |> rotz(swing) }\n"
      "  animate swing loop period: 1\n}\n", "I-RIG"),
     # E-CONSTR (`_check_timebase`: a period:/rate: literal ≤ 0). A negative literal
     # is `Unary(neg, Num)`, NOT a bare `Num`, so `check_anim_timebase`'s literal-Num
@@ -746,16 +763,30 @@ def slug(path: str) -> str:
     return rel.replace("/", "__")
 
 
+class VerifyError(RuntimeError):
+    """The reference itself failed to verify an artifact (a corpus asset went
+    E-NAME-dirty, a BOUNDARY case stopped emitting its target code, a module
+    fixture stopped parsing, …). Raised from `build_artifacts()`, always
+    BEFORE any artifact is compared against disk or written — a broken case
+    can never reach the filesystem, let alone partially wipe a directory."""
+
+
 def codes(src: str, name: str) -> list[str]:
     res = check_text(src, name=name)
     if not res.parsed:
-        raise SystemExit(f"BOUNDARY [{name}] does not parse under the reference")
+        raise VerifyError(f"BOUNDARY [{name}] does not parse under the reference")
     # ALL diagnostics (not just `res.errors`) — a W-* boundary carries the
     # "lint" severity, which `res.errors` filters out.
     return [d.code for d in res.diagnostics]
 
 
-def main() -> int:
+def build_artifacts() -> dict:
+    """Build and verify every artifact this generator owns, entirely in
+    memory — no filesystem write happens here, and no artifact this function
+    returns has skipped verification. Raises `VerifyError` on the first
+    artifact the reference itself refuses (corpus E-NAME guard, a BOUNDARY
+    case, a module fixture); the caller diffs/writes only what this returns.
+    """
     files = sorted(glob.glob("aitna/**/*.aitna", recursive=True))
 
     # 1. GUARD: the corpus must be E-NAME-clean, and 2. record each file's
@@ -792,79 +823,45 @@ def main() -> int:
             i_expect.append((slug(path),
                              ",".join(f"{c}:{infos[c]}" for c in sorted(infos))))
     if ename_dirty:
-        print(f"CORPUS NOT E-NAME-CLEAN — {len(ename_dirty)} file(s):")
-        for d in ename_dirty:
-            print("  ", d)
-        return 1
-    print(f"corpus E-NAME-clean: {len(files)} assets")
+        lines = "\n".join(f"   {d}" for d in ename_dirty)
+        raise VerifyError(
+            f"CORPUS NOT E-NAME-CLEAN — {len(ename_dirty)} file(s):\n{lines}")
 
     sem_expect.sort()
-    with open(os.path.join(CORPUS_DIR, "SEM_EXPECT"), "w") as fh:
-        for name, cs in sem_expect:
-            fh.write(f"{name} {cs}\n")
-    print(f"wrote SEM_EXPECT: {len(sem_expect)} corpus asset(s) carry E-SORT/E-DOF")
-    for name, cs in sem_expect:
-        print(f"  {name} -> {cs}")
+    sem_expect_text = "".join(f"{name} {cs}\n" for name, cs in sem_expect)
 
     w_expect.sort()
-    with open(os.path.join(CORPUS_DIR, "W_EXPECT"), "w") as fh:
-        for name, cs in w_expect:
-            fh.write(f"{name} {cs}\n")
-    print(f"wrote W_EXPECT: {len(w_expect)} corpus asset(s) carry a warning")
-    for name, cs in w_expect:
-        print(f"  {name} -> {cs}")
+    w_expect_text = "".join(f"{name} {cs}\n" for name, cs in w_expect)
 
     i_expect.sort()
-    with open(os.path.join(CORPUS_DIR, "I_EXPECT"), "w") as fh:
-        for name, cs in i_expect:
-            fh.write(f"{name} {cs}\n")
+    i_expect_text = "".join(f"{name} {cs}\n" for name, cs in i_expect)
     i_tally: Counter[str] = Counter()
     for _, cs in i_expect:
         for pair in cs.split(","):
             code, n = pair.rsplit(":", 1)
             i_tally[code] += int(n)
-    print(f"wrote I_EXPECT: {len(i_expect)} corpus asset(s) carry an info row, "
-          f"{sum(i_tally.values())} fires total across {len(i_tally)} code(s)")
-    for code in sorted(i_tally):
-        print(f"  {code} -> {i_tally[code]} fire(s)")
-    # the two ad-hoc predecessors are now subsumed by I_EXPECT — remove them so a
-    # stale copy can't keep a deleted gate alive.
-    for stale in ("IMOUNT_EXPECT", "IUNUSED_EXPECT"):
-        p = os.path.join(CORPUS_DIR, stale)
-        if os.path.exists(p):
-            os.remove(p)
-            print(f"removed superseded {stale}")
 
-    # 3. BOUNDARY positives.
-    os.makedirs(OUT_DIR, exist_ok=True)
-    for f in glob.glob(os.path.join(OUT_DIR, "*")):
-        os.remove(f)
-
+    # 3. BOUNDARY positives — verified against the reference, held in memory.
+    boundary_files: dict[str, str] = {}
     manifest: list[tuple[str, str]] = []
     for slug_name, src, code in BOUNDARY:
         name = f"{slug_name}.aitna"
         got = codes(src, slug_name)
         if code not in got:
-            print(f"BOUNDARY [{slug_name}]: reference did not emit {code} (got {got})")
-            return 1
+            raise VerifyError(
+                f"BOUNDARY [{slug_name}]: reference did not emit {code} (got {got})")
         # the boundary must emit ONLY the target code (no other error/warning),
         # so the Rust parity assertion is unambiguous. Info/notice rows (I-/N-)
         # are advisory and don't affect the E-/W- parity, so they're allowed.
         others = [c for c in got
                   if c != code and (c.startswith("E-") or c.startswith("W-"))]
         if others:
-            print(f"BOUNDARY [{slug_name}]: emits extra codes {others} besides {code}")
-            return 1
-        open(os.path.join(OUT_DIR, name), "w").write(src)
+            raise VerifyError(
+                f"BOUNDARY [{slug_name}]: emits extra codes {others} besides {code}")
+        boundary_files[name] = src
         manifest.append((name, code))
-
     manifest.sort()
-    with open(os.path.join(OUT_DIR, "MANIFEST"), "w") as fh:
-        for name, code in manifest:
-            fh.write(f"{name} {code}\n")
-    print(f"wrote {len(manifest)} boundary fixtures to {OUT_DIR}")
-    for name, code in manifest:
-        print(f"  {name} -> {code}")
+    boundary_manifest_text = "".join(f"{name} {code}\n" for name, code in manifest)
 
     # 4. MODULE SYSTEM verdict — the reference's diagnostics for each committed
     #    entry program, checked with the entry's own directory as the import
@@ -875,19 +872,277 @@ def main() -> int:
     for path in sorted(glob.glob(os.path.join(MODULES_DIR, "prog_*.aitna"))):
         res = check_text(open(path).read(), name=os.path.abspath(path))
         if not res.parsed:
-            print(f"MODULE [{os.path.basename(path)}] does not parse under the reference")
-            return 1
+            raise VerifyError(
+                f"MODULE [{os.path.basename(path)}] does not parse under the reference")
         cs = sorted(e.code for e in res.diagnostics if e.code in MODULE_CODES)
         mod_manifest.append((os.path.basename(path), ",".join(cs) or "-"))
     mod_manifest.sort()
-    with open(os.path.join(MODULES_DIR, "MANIFEST"), "w") as fh:
-        for name, cs in mod_manifest:
-            fh.write(f"{name} {cs}\n")
-    print(f"wrote module verdict for {len(mod_manifest)} entry program(s) to {MODULES_DIR}")
-    for name, cs in mod_manifest:
+    mod_manifest_text = "".join(f"{name} {cs}\n" for name, cs in mod_manifest)
+
+    return {
+        "n_files": len(files),
+        "sem_expect": sem_expect, "sem_expect_text": sem_expect_text,
+        "w_expect": w_expect, "w_expect_text": w_expect_text,
+        "i_expect": i_expect, "i_expect_text": i_expect_text, "i_tally": i_tally,
+        "boundary_files": boundary_files, "manifest": manifest,
+        "boundary_manifest_text": boundary_manifest_text,
+        "mod_manifest": mod_manifest, "mod_manifest_text": mod_manifest_text,
+    }
+
+
+def _diff_files(targets: list[tuple[str, str | None]]) -> list[str]:
+    """Compare each `(path, content)` target against disk. `content=None`
+    means the path must NOT exist (a stale artifact). Returns one mismatch
+    string per path that differs; empty when the tree already matches."""
+    mismatches = []
+    for path, content in targets:
+        exists = os.path.exists(path)
+        if content is None:
+            if exists:
+                mismatches.append(f"{path}: stale, no longer produced")
+            continue
+        if not exists:
+            mismatches.append(f"{path}: missing")
+        elif open(path).read() != content:
+            mismatches.append(f"{path}: differs from committed")
+    return mismatches
+
+
+def _diff_directory(out_dir: str, target_files: dict[str, str]) -> list[str]:
+    """`out_dir` is FULLY owned by this generator (every `.aitna` fixture
+    plus MANIFEST) — so besides drift/missing on each target, any file on
+    disk that is not in `target_files` is an orphan (e.g. a BOUNDARY entry
+    that was removed from the script)."""
+    mismatches = list(_diff_files(
+        [(os.path.join(out_dir, name), content)
+         for name, content in target_files.items()]))
+    existing = set(os.listdir(out_dir)) if os.path.isdir(out_dir) else set()
+    for name in sorted(existing - target_files.keys()):
+        mismatches.append(f"{os.path.join(out_dir, name)}: orphaned, no longer produced")
+    return mismatches
+
+
+def _write_files(targets: list[tuple[str, str | None]]) -> None:
+    for path, content in targets:
+        if content is None:
+            if os.path.exists(path):
+                os.remove(path)
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        open(path, "w").write(content)
+
+
+def _write_directory(out_dir: str, target_files: dict[str, str]) -> None:
+    os.makedirs(out_dir, exist_ok=True)
+    existing = set(os.listdir(out_dir))
+    for name in existing - target_files.keys():
+        os.remove(os.path.join(out_dir, name))
+    for name, content in target_files.items():
+        open(os.path.join(out_dir, name), "w").write(content)
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    update = "--update" in argv
+
+    try:
+        art = build_artifacts()
+    except VerifyError as e:
+        print(str(e))
+        return 1
+
+    print(f"corpus E-NAME-clean: {art['n_files']} assets")
+    print(f"SEM_EXPECT: {len(art['sem_expect'])} corpus asset(s) carry E-SORT/E-DOF")
+    for name, cs in art["sem_expect"]:
         print(f"  {name} -> {cs}")
-    return 0
+    print(f"W_EXPECT: {len(art['w_expect'])} corpus asset(s) carry a warning")
+    for name, cs in art["w_expect"]:
+        print(f"  {name} -> {cs}")
+    i_tally = art["i_tally"]
+    print(f"I_EXPECT: {len(art['i_expect'])} corpus asset(s) carry an info row, "
+          f"{sum(i_tally.values())} fires total across {len(i_tally)} code(s)")
+    for code in sorted(i_tally):
+        print(f"  {code} -> {i_tally[code]} fire(s)")
+    print(f"BOUNDARY: {len(art['manifest'])} fixture(s)")
+    for name, code in art["manifest"]:
+        print(f"  {name} -> {code}")
+    print(f"MODULE: verdict for {len(art['mod_manifest'])} entry program(s)")
+    for name, cs in art["mod_manifest"]:
+        print(f"  {name} -> {cs}")
+
+    corpus_targets: list[tuple[str, str | None]] = [
+        (os.path.join(CORPUS_DIR, "SEM_EXPECT"), art["sem_expect_text"]),
+        (os.path.join(CORPUS_DIR, "W_EXPECT"), art["w_expect_text"]),
+        (os.path.join(CORPUS_DIR, "I_EXPECT"), art["i_expect_text"]),
+        # the two ad-hoc predecessors are subsumed by I_EXPECT — a stale copy
+        # must not keep a deleted gate alive, so their target is "absent".
+        (os.path.join(CORPUS_DIR, "IMOUNT_EXPECT"), None),
+        (os.path.join(CORPUS_DIR, "IUNUSED_EXPECT"), None),
+        (os.path.join(MODULES_DIR, "MANIFEST"), art["mod_manifest_text"]),
+    ]
+    boundary_targets = dict(art["boundary_files"])
+    boundary_targets["MANIFEST"] = art["boundary_manifest_text"]
+
+    mismatches = _diff_files(corpus_targets) + _diff_directory(OUT_DIR, boundary_targets)
+
+    if not mismatches:
+        print("all artifacts verified — tree matches the committed generator output")
+        return 0
+
+    if update:
+        _write_files(corpus_targets)
+        _write_directory(OUT_DIR, boundary_targets)
+        print(f"--update: wrote {len(mismatches)} changed artifact(s)")
+        return 0
+
+    print(f"{len(mismatches)} artifact(s) differ from committed "
+          f"— re-run with --update to accept:")
+    for m in sorted(mismatches):
+        print(f"  {m}")
+    return 1
+
+
+# --------------------------------------------------------------- selftest --
+# `--selftest` pins the family-wide contract itself (DECISIONS.md, "Every
+# golden generator verifies by default…"), following the sibling
+# `grammar_freeze/*_equiv.py` scripts' own `--selftest` convention — there is
+# no `gen_conformance.py`/`gen_ast.py` precedent to follow instead (neither
+# `aitna/run_tests.py` nor the grammar_freeze suite exercises either script;
+# both are graded by hand, "read the report, believe it, `--update`"). A
+# generator's OWN regression coverage lives beside it for the same reason the
+# `*_equiv` comparators keep theirs there: it needs the reference checker and
+# the live BOUNDARY table, which only this module has in scope.
+
+def _owned_untracked_aitna_files() -> list[str]:
+    """`.aitna` files under `aitna/` that `git` does not track. The corpus
+    scan (`build_artifacts`) globs the whole tree, so an untracked asset from
+    unrelated concurrent work silently joins SEM_EXPECT/W_EXPECT/I_EXPECT —
+    the exact failure this generator's OWN verify/update contract exists to
+    catch, but here it would just be noise in the SELFTEST's "pristine tree"
+    check. Quarantining them (moved aside for the duration of the check, then
+    restored — never deleted) tests against the TRACKED, committed tree,
+    which is the only "pristine" a golden-file generator can promise."""
+    try:
+        out = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "--", "aitna"],
+            capture_output=True, text=True, check=True, cwd=os.getcwd())
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return [p for p in out.stdout.splitlines() if p.endswith(".aitna")]
+
+
+def _fingerprint_owned_files() -> dict[str, tuple[int, int]]:
+    """(mtime_ns, size) per file this generator can write. Used to prove
+    `build_artifacts()` alone never touches the filesystem — it only reads."""
+    paths = [os.path.join(CORPUS_DIR, "SEM_EXPECT"),
+             os.path.join(CORPUS_DIR, "W_EXPECT"),
+             os.path.join(CORPUS_DIR, "I_EXPECT"),
+             os.path.join(CORPUS_DIR, "IMOUNT_EXPECT"),
+             os.path.join(CORPUS_DIR, "IUNUSED_EXPECT"),
+             os.path.join(MODULES_DIR, "MANIFEST")]
+    if os.path.isdir(OUT_DIR):
+        paths += [os.path.join(OUT_DIR, n) for n in os.listdir(OUT_DIR)]
+    fp = {}
+    for p in paths:
+        if os.path.exists(p):
+            st = os.stat(p)
+            fp[p] = (st.st_mtime_ns, st.st_size)
+    return fp
+
+
+def selftest() -> list[str]:
+    """Two regressions, both pinning the contract this file's `main()` rework
+    exists to hold:
+
+    1. The default (verify) invocation, over the TRACKED tree, exits 0 when
+       the tree already matches what `build_artifacts()` computes, and — the
+       "leaves git status clean" half — it introduces NO working-tree change
+       of its own: `git status` on the generated paths reads identically
+       before and after. (Compared before/after rather than against a bare
+       "no changes at all", so this holds equally on a tree that starts
+       clean and on one mid-review with an already-staged fixture edit — a
+       verify run must never be the thing that adds to either.)
+    2. A BOUNDARY case that stops emitting its target code raises
+       `VerifyError` out of `build_artifacts()` BEFORE any artifact this
+       generator owns changes on disk — the old wipe-then-write bug
+       (RESEARCH.md, "`gen_sem.py` WRITES by default") can't recur even in a
+       future edit, because `build_artifacts()` structurally cannot write.
+
+    Returns a list of failure descriptions; empty means both hold.
+    """
+    fails: list[str] = []
+    quarantined = _owned_untracked_aitna_files()
+    tmpdir = tempfile.mkdtemp(prefix="gen_sem_selftest_")
+    moved: list[tuple[str, str]] = []
+    try:
+        for rel in quarantined:
+            dst = os.path.join(tmpdir, rel.replace(os.sep, "__").replace("/", "__"))
+            shutil.move(rel, dst)
+            moved.append((rel, dst))
+
+        def owned_status() -> str:
+            return subprocess.run(
+                ["git", "status", "--porcelain", "--",
+                 CORPUS_DIR, MODULES_DIR, OUT_DIR],
+                capture_output=True, text=True, check=True, cwd=os.getcwd()).stdout
+
+        # 1. default invocation over the tracked tree.
+        try:
+            status_before = owned_status()
+        except (OSError, subprocess.CalledProcessError) as e:
+            status_before = None
+            fails.append(f"could not check git status: {e}")
+        rc = main([])
+        if rc != 0:
+            fails.append(
+                f"default invocation over the tracked tree returned {rc}, expected 0 "
+                "(the tree does not yet match what this generator would produce)")
+        if status_before is not None:
+            try:
+                status_after = owned_status()
+                if status_after != status_before:
+                    fails.append(
+                        "a verify-only (no --update) run changed `git status` for "
+                        f"generated paths:\nbefore:\n{status_before}\nafter:\n{status_after}")
+            except (OSError, subprocess.CalledProcessError) as e:
+                fails.append(f"could not check git status: {e}")
+
+        # 2. a deliberately-broken in-memory BOUNDARY case aborts before any
+        #    write. `unresolved_name`'s own source emits E-NAME, not E-SORT —
+        #    a wrong TARGET code is the sabotage, not a parse failure.
+        before = _fingerprint_owned_files()
+        global BOUNDARY
+        saved = BOUNDARY
+        BOUNDARY = saved + [("__selftest_sabotage__", "d = wibble\n", "E-SORT")]
+        try:
+            try:
+                build_artifacts()
+                fails.append(
+                    "a BOUNDARY case with a wrong target code did not raise VerifyError")
+            except VerifyError:
+                pass
+        finally:
+            BOUNDARY = saved
+        after = _fingerprint_owned_files()
+        if before != after:
+            fails.append(
+                "build_artifacts() touched the filesystem despite raising VerifyError "
+                f"(before={before}, after={after})")
+    finally:
+        for rel, dst in moved:
+            os.makedirs(os.path.dirname(rel) or ".", exist_ok=True)
+            shutil.move(dst, rel)
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    return fails
 
 
 if __name__ == "__main__":
+    if "--selftest" in sys.argv[1:]:
+        _fails = selftest()
+        for _f in _fails:
+            print(f"SELFTEST FAIL: {_f}")
+        print("selftest: "
+              + ("FAILED" if _fails else
+                 "verify-by-default holds, and a broken case never reaches disk"))
+        raise SystemExit(1 if _fails else 0)
     raise SystemExit(main())
