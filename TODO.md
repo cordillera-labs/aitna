@@ -10,7 +10,53 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-13 overnight (read this first)
+## STATE OF PLAY — 2026-08-13 day session (read this first)
+
+### What landed 2026-08-13 daytime
+
+Seven commits, `746de8f..c836a49`, coordinator-plus-subagents. Five threads.
+
+1. **The reference-review defects, adjudicated.** Independent verification
+   CONFIRMED `artic-blind` and `fan-phantom` as reference defects the Rust
+   port does not share. Four rule redesigns RATIFIED in DECISIONS: exact
+   coplanarity (rounded key demoted to filter), exact coincident region for
+   exposure, contact = strict interpenetration ∪ IR-recorded attachment
+   (pending the IR seat-edge work), flush-by-coordinates = advisory + corpus
+   fix. `conveyor_segment` and `stamp_press` re-authored to seats
+   (`8adf341`, bit-identical geometry). AF-20 filed: a non-seating joint
+   kills an `attach` — RESOLVER RULING WAITED ON.
+2. **`E-DOF-DRIVER`** (`2112f98`): the checker refuses an unbound DOF-name
+   driver in both kernels; harbor_crane and tower_crane repaired (animated
+   pose broken → correct); `dof_frozen_probe` retired into a negative
+   boundary case. The tangency-pin story: the `partial` pin was actually
+   these broken rigs, not a contact question.
+3. **Eval round r46 (rotation pivots)** (`c836a49`): 4/4 cold authors
+   pivot-correct, zero move-then-rotate bugs; design evidence for the
+   `about:`/`rotate(a, F)`/syntactic-lint package in `aitna/eval/FINDINGS.md`
+   — RATIFICATION WAITED ON. Cheatsheet: `deg` direction, quad centring,
+   spin DOF clause.
+4. **Three defects the round flushed out, fixed same-day:** AF-21
+   (`62d7cc2`, frame-basis Field access evaluates anywhere; residual: only
+   `.origin`/`.pos`), the `union`/`∪` alias divergence (`014f328`, PEG and
+   Rust both folded now), and `gen_sem.py`'s wipe-before-verify (`2933627`,
+   the generator family contract is now ratified and enforced).
+5. **Corpus registration caught up**: `solar_concentrator` + the four r46
+   assets are corpus twins; `gen_sem` verify exits 0 on a clean tree.
+
+**Open investigations:** `desk_fan`'s `head__rotor` — Rust refuses
+`boolean operand a self-intersects` where Blender builds it (agent running,
+plus a full corpus realize sweep). **Waiting on Alex:** rotation-pivot
+ratification; AF-20 resolver narrowing; mesh-hygiene tier split for
+B-ZFIGHT; push. **Next implementation:** the IR seat-edge slice
+(distribution-site hosts → `attach_parent` + `InstanceRecord.host`, both
+kernels, wire regold), then the B-ZFIGHT wave (exact coplanarity + exact
+region + the two confirmed render.py fixes) ending in the ONE Blender bake
+that refreshes crane goldens, conveyor_segment's stale roller pins, and the
+review-rule goldens. Small queued: strip the dead `union` word arms in Rust
+eval/sem/checker; a corpus fix for `stamp_press`'s misplaced flywheel
+(`move` then `roty` about the origin — the r46 bug class in the wild).
+
+## STATE OF PLAY — 2026-08-13 overnight (superseded detail below)
 
 ### What landed overnight 2026-08-12 → 13
 
