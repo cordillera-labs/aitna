@@ -70,16 +70,8 @@ const SUBSET: &[&str] = &[
 ///   so neither side resolves the import, and the two disagree about what an
 ///   UNRESOLVED member call means. That is `ir_equiv`'s ground, over the real
 ///   (non-flat) paths where the imports do resolve.
-/// * `assets__lib__rail_carrier.aitna` — a REAL, ungated IR divergence: the
-///   reference writes `edges[].parent = "ride"` on a joint-parent edge where
-///   the port writes `null`. `ir_equiv`'s `TARGET_GLOBS` cover
-///   `aitna/eval/programs/` and `aitna/gallery/` only, so nothing grades
-///   `aitna/assets/lib/`. Filed in `TECH_DEBT.md`.
 fn full_sweep_skips(name: &str, src: &str) -> bool {
-    name.starts_with("_neg_")
-        || name.starts_with("_boundary_")
-        || src.contains("import ")
-        || name == "assets__lib__rail_carrier.aitna"
+    name.starts_with("_neg_") || name.starts_with("_boundary_") || src.contains("import ")
 }
 
 /// The coupled-channel assets: every one has a param that drives a joint DOF,

@@ -1622,13 +1622,23 @@ pub fn compile_static_in_with_resolver<'a>(
         let host_owner = host_part.as_ref().and_then(|h| part_owner.get(h).cloned());
         if let Some(inst) = instances.iter_mut().find(|i| i.id == block.st_name) {
             inst.parent_part = host_part.clone();
-            inst.parent_joint = host_owner;
+            inst.parent_joint = host_owner.clone();
         }
         let (block_edges, propagated) =
             instance_block_edges(block, &part_owner, &rel.attach_parent);
         for (pid, own) in propagated {
             if let Some(p) = parts.iter_mut().find(|p| p.id == pid) {
                 p.owner = Some(own);
+            }
+        }
+        // A harvested joint with no INTERNAL parent (a sub-rig root) rides the
+        // instance's host owner (`evaluator.py`:
+        // `nj["parent"] = local_parent if par else host_owner or None`) — the
+        // joint NODE itself, not just its `joint-parent` edge, carries this.
+        if let Some(ho) = &host_owner {
+            let ids: HashSet<&str> = block.joints.iter().map(|(id, _, _)| id.as_str()).collect();
+            for j in h_joints.iter_mut().filter(|j| j.parent.is_none() && ids.contains(j.id.as_str())) {
+                j.parent = Some(ho.clone());
             }
         }
         edges.extend(block_edges);
@@ -5748,7 +5758,7 @@ fn instance_block_edges(
     let host_part: Option<String> = attach_parent.get(st).and_then(Clone::clone);
     let host_owner: Option<String> = host_part.as_ref().and_then(|h| part_owner.get(h).cloned());
     let self_owner: Option<String> = part_owner.get(st).cloned();
-    let own: Option<String> = self_owner.or(host_owner);
+    let own: Option<String> = self_owner.or_else(|| host_owner.clone());
 
     let mut edges = Vec::new();
     let mut propagated: Vec<(String, String)> = Vec::new();
@@ -5773,10 +5783,17 @@ fn instance_block_edges(
         });
     }
     for (jid, parent, part) in &block.joints {
+        // A joint with no INTERNAL parent (a root of the sub-rig) rides the
+        // instance's host owner instead (`evaluator.py`:
+        // `nj["parent"] = local_parent if par else host_owner or None`).
+        // `instance-root-joint` still keys off the ORIGINAL `parent.is_some()`
+        // — an internally-rootless joint is a rig root even once it inherits
+        // a host owner.
+        let edge_parent = parent.clone().or_else(|| host_owner.clone());
         edges.push(EdgeRec {
             kind: "joint-parent".into(),
             child: jid.clone(),
-            parent: parent.clone(),
+            parent: edge_parent.clone(),
             part: part.clone(),
             host_part: host(),
         });
@@ -5784,7 +5801,7 @@ fn instance_block_edges(
             EdgeRec {
                 kind: "instance-joint-parent".into(),
                 child: jid.clone(),
-                parent: parent.clone(),
+                parent: edge_parent.clone(),
                 part: part.clone(),
                 host_part: host(),
             }
@@ -6049,7 +6066,11 @@ fn harvest_copy(
     for sj in &sub.joints {
         let local_name = ns_joint(&sj.id);
         let local_part = sj.part.as_ref().map(|p| ns(p));
-        // unseated root (parent None) → parent stays None (host_owner is None).
+        // a sub-rig root (`sj.parent` None) stays None HERE — `part_owner` for
+        // the outer shape is not resolved yet at harvest time. The caller
+        // patches it to the instance's host owner once that is known
+        // (`evaluator.py`'s `nj["parent"] = local_parent if par else
+        // host_owner or None`; see the `h_joints` patch loop over `blocks`).
         let local_parent = sj.parent.as_ref().map(|p| ns_joint(p));
         let law = if sj.kind == "hinge" {
             DirLaw::Pseudovector
