@@ -1926,3 +1926,19 @@ advisories reproduce exactly across two kernels.
 
 Until then, treat a `B-ZFIGHT` that appears or disappears under a realizer
 change as evidence about the rule.
+
+## `fold_union`'s accumulator can fail its own re-entry gate (2026-08-13)
+
+The Rust side unions a weld-as-boolean-operand pairwise (`csg::fold_union`)
+because the manifold kernel refuses self-intersecting input that Blender's
+exact solver tolerates (DECISIONS, "Reject self-intersecting … BEFORE the
+kernel"). On `desk_fan`'s rotor, step 0∪1 succeeds and the RESULT then fails
+`check_operand` as operand `a` of step 2 — a real few-mm crossing at the thin
+blade tips near the coincident ring-0 pivot (AF-22). Blast radius: one corpus
+asset (full Rust realize sweep, 2026-08-13, everything else clean). Do NOT
+loosen the gate — the bevel-hole precedent (DECISIONS, "A bevel's face
+substitution breaks over a HOLE") shows that path yields silently wrong
+volumes. **The exit:** clean the ACCUMULATOR between fold steps — re-run the
+input gate's quantize-weld pass on it before it is re-offered as an operand —
+or fold in an overlap-aware order. Blocks a clean `mesh_equiv` run on
+`desk_fan`, so it precedes the review-ladder bake wave.

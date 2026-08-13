@@ -1177,3 +1177,27 @@ port bug otherwise. Note that the reference's own port lookup is DECLARATION-ORD
 sensitive next door to this: `anchor glide = …` written BEFORE `part car` reports
 `E-PORT-MISSING`, and the same anchor written AFTER it checks clean — while the seat
 is a silent no-op either way, because a raw local `part` has no ports.
+
+---
+
+## AF-22 — a `weld` of a zero-radius ring stacks its copies on one pivot, and the overlap is razor-thin
+
+**Kind:** lint candidate · found by the `head__rotor` diagnosis (2026-08-13)
+
+**STATUS — UNTRIAGED (2026-08-13).**
+
+`desk_fan`'s rotor blades use `place(ring(count:3, radius:0)) of { blade() }` —
+the cheatsheet's own "pure rotational fan" idiom — then `weld`. A ring of
+radius 0 puts every copy's pivot on ONE exact point, so three thin (0.003)
+blades cross there in razor-thin slivers. Both realizers accept it: the
+reference's Blender exact solver tolerates the self-crossing join, and the
+Rust side's `fold_union` usually cleans it. `desk_fan` is the one corpus case
+where the fold's own accumulator re-enters the kernel gate and refuses
+(`boolean operand a self-intersects`) — the fold residual is TECH_DEBT's to
+fix, but the PATTERN is lint-worthy on its own: a `weld` over coincident
+placements manufactures near-degenerate overlap by construction, and the
+author gets no signal. A candidate `I-` lint: a `weld` whose placement set has
+coincident frames and thin elements.
+
+**Suggested home:** the lint ladder if ratified; otherwise DEFERRED with the
+fold_union fix as the trigger.
