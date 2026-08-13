@@ -3538,3 +3538,38 @@ tested (V8, the engine behind Chromium) produces a valid, standard-compliant
 `deflate-raw` stream; it is simply not tuned to zlib's level 9. A porter
 comparing a browser-measured share-link length against a Python-measured
 baseline should expect this gap, not chase it.
+
+## Editing a CORPUS FIXTURE'S COMMENT moves the provenance goldens — a doc-only edit is a mesh-gate change
+
+`aitna/eval/programs/*.aitna` (and its flat twin under `rust/aitna-core/tests/corpus/`)
+back the byte-exact provenance goldens. Those goldens pin line and column, so ANY
+edit that changes a line COUNT shifts every span below it — including a comment.
+
+Bit us on 2026-08-13: correcting a four-line comment in `edges_probe.aitna` to five
+lines shifted the shape below it by one line and broke
+`edges_probe_provenance_matches_postfreeze_golden_byte_exact`. The commit shipped
+red, because the Rust suite had been run BEFORE the fixture edit and the edit read
+like documentation. Fixed by restoring the original line count, not by regolding —
+a golden is a contract, and the semantics had not changed.
+
+The rule: a comment edit inside the corpus is a GATE-AFFECTING change. Either keep
+the line count identical, or re-run `cargo test -p aitna-core` after it and regold
+deliberately. "It is only a comment" is exactly the thought that skips the re-run.
+
+## `_inf_Pipe` synthesizes a call with the piped subject at `pos[0]` — a rule about positional arguments fires on piped code
+
+`a |> f(b)` is inferred as `f(a, b)`: `_inf_Pipe` (`checker.py`) builds a synthetic
+`A.Call` with the left operand PREPENDED to `pos`, and `infer_pipe` (`sem.rs`) does
+the same. So any checker rule that reasons about `e.pos` sees a positional argument
+the author never typed.
+
+Found on 2026-08-13 while gating "the body rides `of`": the rule refused a body in a
+replicator's positional slot, and it correctly caught `cube(1) |> mirror(x)` — but
+its MESSAGE described a positional slot that appears nowhere in the source. The fix
+is not to exempt piped calls (the piped spelling is genuinely broken — it reaches the
+realizer as "unsupported transform 'mirror'"); it is to know which form you are
+looking at. Both front ends now carry a `_piped` tag / `piped_call_depth` counter set
+by the pipe inference, so a refusal can name the pipe instead of a slot.
+
+If you add a rule that reads `pos`, decide what it should say when the argument
+arrived through `|>`. It will fire there.
