@@ -1173,6 +1173,25 @@ impl<'a> Env<'a> {
                         _ => {}
                     }
                 }
+                // Frame-basis selector on a LOCAL binding — `deck.origin`,
+                // `pf.normal` — mirrors `_ev_FieldAcc`'s 5-tuple dispatch
+                // (`evaluator.py:344–353`): evaluate the base and, if it is a
+                // seated Frame (an `anchor`/`let` built from `frame`/`pivot`/a
+                // charted `@ center`/…), read the member off it. AF-21: this was
+                // previously handled ONLY at the joint `to:` top level
+                // (`compile::eval_joint_target`/`mate_target`), so a Field access
+                // nested inside another expression — `deck.origin + (…)` building
+                // a second anchor — fell through to the instance-port arm above
+                // and failed even though `deck` itself evaluates fine. `.origin`/
+                // `.pos` is the only member representable as a `Val` today (a
+                // plain point); `.normal`/`.axis`/`.up`/`.right` yield the
+                // reference's tagged `("axis", o, n)` triple, which has no `Val`
+                // counterpart yet and stays on the `to:`-only special case.
+                if matches!(member.as_str(), "origin" | "pos") {
+                    if let Ok(Val::Frame { origin, .. }) = self.eval(base) {
+                        return Ok(Val::Vec(origin.to_vec()));
+                    }
+                }
                 Err(format!("cannot evaluate {:?}", e.kind))
             }
             other => Err(format!("cannot evaluate {other:?}")),

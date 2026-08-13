@@ -1124,7 +1124,25 @@ ships.
 
 **Kind:** port defect · realize fails, check passes · found beside AF-20 (2026-08-13)
 
-**STATUS — UNTRIAGED (2026-08-13).**
+**STATUS — FIXED (2026-08-13), residuals below.** The generic `Env::eval`
+`Field` arm now dispatches `.origin`/`.pos` off an evaluated `Val::Frame`,
+mirroring the reference's `_ev_FieldAcc` (`rust/aitna-core/src/eval.rs`, the
+AF-21 comment; regression `tests/af21_anchor_field_regression.rs`). The r46
+eval asset `desk_fan` hit this in the wild hours after filing and now
+realizes. Three findings from the fix:
+
+1. The claim below that the bare (no `by:`) form "evaluates and realizes"
+   was wrong — it did not crash because `bare_joint_seats` and the pivot
+   pass SWALLOW the eval error and default the pivot, silently mis-shifting
+   the part. The fix repairs both spellings.
+2. RESIDUAL: `.normal`/`.axis`/`.up`/`.right` still evaluate only at the
+   joint `to:` top level — the reference's tagged axis triple has no `Val`
+   counterpart yet. A nested `deck.normal` inside an expression still
+   refuses.
+3. The order-sensitivity note below did NOT reproduce at HEAD — both
+   checkers report the identical `E-PORT-MISSING` regardless of declaration
+   order (`_subject_static_ports` scans the whole body). It needs a concrete
+   second repro or it is retracted.
 
 The cheatsheet's winch worked example builds joint geometry from a measured frame:
 `anchor top = (planar(normal:(0,0,1)) on post) @ center`, then
