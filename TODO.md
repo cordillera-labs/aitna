@@ -81,32 +81,26 @@ where an author will look for it.
 
 ### Live, in this order
 
-1. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
-   shape and the rule any replacement must meet: keep all five true positives on
-   the same 661-pair table.
-2. **The ordinal law — RATIFIED 2026-08-13, NOT implemented.** `DECISIONS.md`,
-   "The closure binder names what the PROVIDER supplies". Four minting sites
-   (`_bind_stamp_params` plus the `params[0]` binders in `mirror`, `chain` and the
-   charted-mark path) and `_inf_Closure`, plus the `sem.rs` mirrors: `{ i -> }`
-   mints `Index`, one binder receives the ordinal and a second is a static error,
-   and an annotation CHECKS rather than selects (`{ x: distance -> }` becomes
-   `E-SORT`). `check_parity` is the differential.
-3. **`ir_equiv`'s two `rail_carrier` failures** — the Rust `edges[].parent`
+**The ordinal law — RATIFIED and IMPLEMENTED 2026-08-13** (`2cabcd5` the record,
+`8898ecd` the code). `DECISIONS.md`, "The closure binder names what the PROVIDER
+supplies": a count/frame distribution supplies the ORDINAL (`Index`), a value
+collection the ELEMENT. `{ i -> }` mints `Index`; one binder receives the ordinal
+and a second is `E-ARG`; an annotation CHECKS rather than selects. Zero corpus
+diagnostics. What it does NOT cover, and the collections plan owns: a `Frame`
+binder still SELECTS the placement frame.
+
+**`floor` / `ceil` shipped; `round`'s default segment count is filed** as a sampling
+defect in `agent-plans/2026-08-01-resolution-invariant-denotation.md` §A.1 —
+radius-blind, and it rides the wire.
+
+1. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the shape
+   and the rule any replacement must meet: keep all five true positives on the same
+   661-pair table.
+2. **`ir_equiv`'s two `rail_carrier` failures** — the Rust `edges[].parent`
    divergence. `TECH_DEBT.md` owns it.
-4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
+3. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
    selected-instance inspector, the generic driver trace, and named `derive`
    bindings. AF-14's half needs no new keyword and can ship first.
-
-5. **`floor` / `ceil` SHIPPED (2026-08-13); `round` keeps the fillet.** The numeric
-   escape hatch exists now that `Index` is a kind rather than an integer type. No
-   `trunc` — it equals `floor` on a non-negative ordinal, disagrees on the negatives
-   authors write, and `mod` already committed to the floored convention. `round`
-   stays the geometry op: it is sugar on `bevel` (same IR node, `segments` default 4
-   vs 1), but 21 corpus files call it, so reclaiming the name costs a corpus-wide
-   rename to buy a round-to-nearest that `floor(x + 0.5)` already spells. Its default
-   segment count is filed as a SAMPLING defect in
-   `agent-plans/2026-08-01-resolution-invariant-denotation.md` §A.1 — the count is
-   radius-blind and rides the wire.
 
 Parked with triggers in `DEFERRED.md`: the selector stability sweep, piped
 replicators, distribution-closure binder sorts, `let x: index` integrality.
