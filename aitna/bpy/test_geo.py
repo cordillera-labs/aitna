@@ -4999,6 +4999,41 @@ rower = shape {
 """
 
 
+def test_mirror_of_a_list_varies_the_part_per_side():
+    # `mirror(…) of [a, b]` — the instance ordinal spelled positionally: copy 0 is
+    # the original and takes `a`, copy 1 is the reflection and takes `b`. This is
+    # the RAW-GEO tier of the cycle (a sub-shape body takes the instance path);
+    # both sides land in ONE part, so the evidence is the realized geometry: the
+    # +x half is the box alone, and the −x half is the reflected cylinder alone.
+    from aitna.parser_postfreeze import parse as _parse
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
+        objs, _ = Rnd.build(_parse("""
+t = shape {
+  part pair = mirror(axis: x) of [cube((0.2, 0.2, 0.2)) |> move((0.4, 0, 0)),
+                                  cyl(0.05, 0.6) |> move((0.4, 0, 0))]
+}
+"""), {})
+        pair = [o for o in objs if o.name == "pair"]
+        if len(pair) != 1:
+            FAIL.append(f"mirror-cycle: expected one `pair` part, got {[o.name for o in objs]}")
+            return
+        pts = Rnd._eval_world_pts(pair)
+        pos = [p for p in pts if p[0] > 0]        # the ORIGINAL side: the box
+        neg = [p for p in pts if p[0] < 0]        # the REFLECTED side: the cylinder
+        # the box is 0.2 tall and the cylinder 0.6 — the two sides differ in z reach,
+        # which is only true when each side took its OWN list entry.
+        box_h = max(p[2] for p in pos) - min(p[2] for p in pos)
+        cyl_h = max(p[2] for p in neg) - min(p[2] for p in neg)
+        if not (abs(box_h - 0.2) < 1e-4 and abs(cyl_h - 0.6) < 1e-4):
+            FAIL.append(f"mirror-cycle: side heights {box_h:.3f}/{cyl_h:.3f} — each side "
+                        f"must take its own `elems[i % len]` entry")
+        else:
+            PASS.append("mirror `of [a, b]`: each side takes its own list entry")
+    except Exception as exc:
+        FAIL.append(f"mirror-cycle raised {type(exc).__name__}: {exc}")
+
+
 def test_mirror_pose_world_symmetry():
     # END-TO-END transform-law check (opsem 3.2.1): a mirrored pair driven to a
     # NONZERO, ASYMMETRIC pose must occupy mirror-image positions in WORLD
@@ -5164,6 +5199,7 @@ def main():
     test_uv_chart_fuzz()
     test_frame_joint_poses()
     test_frame_binder_places()
+    test_mirror_of_a_list_varies_the_part_per_side()
     test_mirror_pose_world_symmetry()
     test_mirror_winding_outward()
     test_revolve_offaxis_and_angled()

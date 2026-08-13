@@ -423,6 +423,7 @@ connect   connect(ringTop, ringBot) with strut(box, 0.16)  (one strut per pair; 
 mirror    mirror(axis:x) of { wing }                    (reflected copies; plane through the origin)
           mirror(normal:(1,1,0)) of { wing }            ANY plane orientation — a true reflection about the plane ⊥ the normal
           mirror(axis:x, at:(0.4, 0, 0)) of { wing }    `at:` = a POINT on the mirror plane (works with axis:/normal:); default origin
+          mirror(axis:x) of [plain_wing, radar_wing]    the two sides are DIFFERENT parts (copy i takes `elems[i % len]`)
 panel     solid |> panel(rows:3, cols:3, gap:0.08) on (planar(normal:n))              raised panels tiling the face; gaps = seams
           solid |> panel(dist:voronoi, count:24, gap:0.02, seed:3) on (planar(normal:n))   ORGANIC irregular cell panels
             `dist:` — `grid` (default: rows×cols rectangles) · `voronoi` (irregular cells, evenly-sized) · `poisson`
@@ -1282,14 +1283,16 @@ instancing a JOINTED sub-shape (`leg` is a `shape {…}` with joints — NOT a `
   · **`mirror` replicates a rig like the stamp combinators**, and the copy is the TRUE
     mirror image — motion included, no caveats: a mirrored knee bends the same way, a
     mirrored wheel rolls forward, outboard details land outboard on both sides. Model ONE
-    side as if the other didn't exist; mirror does the rest. Two tiers, like every stamper:
-    `of { leg(…) }` evaluates ONCE and mirrors it (the sides move as mirror twins);
-    `of { i: index -> leg(phase: stride + i*pi) }` re-evaluates per side (i = 0 original,
-    1 reflected) — per-side args, so a trot's antiphase pair is one line. EVERYTHING in the
+    side as if the other didn't exist; mirror does the rest. THREE tiers, like every stamper,
+    one instance ordinal (i = 0 original, 1 reflected): `of { leg(…) }` evaluates ONCE and
+    mirrors it (the sides move as mirror twins); `of { i: index -> leg(phase: stride + i*pi) }`
+    re-evaluates per side — per-side ARGS, so a trot's antiphase pair is one line;
+    `of [plain_wing, radar_wing]` cycles the LIST, so the two sides are different PARTS —
+    the tool when one side carries an antenna and the other does not (copy i takes
+    `elems[i % len]`, the same cycling law as `finish … with:[m0, m1]`, which varies only
+    the material). EVERYTHING in the
     block reflects, transforms included: `leg(…) |> move((0.2, 0, 0))` spreads the pair to
-    ±0.2 — write the one positive offset, never derive a signed offset from `i`. (A reflection
-    param on a per-side instance is still the tool when the two sides differ GEOMETRICALLY
-    beyond reflection, e.g. only one side carries an antenna.) `axis:` is `x`|`y`|`z`;
+    ±0.2 — write the one positive offset, never derive a signed offset from `i`. `axis:` is `x`|`y`|`z`;
     `normal:(v)` mirrors about ANY plane orientation (a true reflection — a mirrored rig
     still keeps the correct hinge sense); `at:(p)` names a POINT on the mirror plane for a
     plane not through the origin (works with axis: and normal:). Mirrors COMPOSE —

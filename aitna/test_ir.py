@@ -705,6 +705,41 @@ def test_face_named_port_mount():
         next(j for j in a2.joints if j.id == "port_direct").mount_source_ref, ir.SourceRef))
 
 
+_INLINE_MIRROR_CYCLE = """
+plain = shape {
+  part body = box((0,0,0),(0.2,0.2,0.2))
+}
+
+horned = shape {
+  part body = box((0,0,0),(0.2,0.2,0.2))
+  part horn = cyl(0.02, 0.3)
+}
+
+rig = shape {
+  part pair = mirror(axis:x) of [plain, horned]
+}
+"""
+
+
+def test_mirror_of_a_list_cycles_the_part_per_side():
+    """`mirror … of [a, b]` — the instance ordinal spelled positionally. Copy 0 is
+    the original and takes `a`; copy 1 is the reflection and takes `b`, so the two
+    sides can be DIFFERENT parts. `finish X with:[m0, m1]` varies only the material
+    and the `i` binder varies only the arguments, so this tier is the only one that
+    answers "one side carries an antenna". The Rust instance path already cycled
+    this list (`compile::combinator_of`); the reference raised an IndexError and the
+    part was SKIPPED (AUTHORING_ISSUES AF-18)."""
+    nodes = parse(_INLINE_MIRROR_CYCLE)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+    a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna", strict=True)
+    ids = [p.id for p in a.parts]
+    _check("mirror cycle side 0 takes the FIRST entry", "pair::0__body" in ids, ids)
+    _check("mirror cycle side 1 takes the SECOND entry", "pair::1__body" in ids, ids)
+    _check("mirror cycle side 1 carries the second entry's OWN part",
+           "pair::1__horn" in ids, ids)
+    _check("mirror cycle side 0 does NOT carry it", "pair::0__horn" not in ids, ids)
+
+
 def test_part_placement_refs():
     nodes = parse(_INLINE_PART_PLACEMENT)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
@@ -1546,6 +1581,7 @@ def main():
               test_completeness, test_stable_ids, test_source_refs,
               test_mount_source_refs,
               test_face_named_port_mount,
+              test_mirror_of_a_list_cycles_the_part_per_side,
               test_part_placement_refs,
               test_part_rotation_refs,
               test_part_scale_refs,

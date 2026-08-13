@@ -872,4 +872,91 @@ closure context and an authored driver.
 - **Iterative visual inspection found failures numeric checks did not.** The culling
   bug and the long-path rotation both had correct-looking authored samples. Render
   inspection plus transform/bounds assertions was necessary to localize them.
+---
+
+## AF-18 — the checker accepts two `mirror` spellings that no backend realizes
+
+**Kind:** checker/evaluator divergence · silent geometry loss · found while ratifying
+the ordinal law
+
+**STATUS — FIXED for the cycle, one item OPEN (2026-08-12).** Alex ruled: implement
+`of [a, b]`, because it is the only tier that varies the PART per side — a `finish`
+cycle varies the material and the `i` binder varies the arguments. Both front ends
+now cycle the list. What stays open is the second spelling below,
+`mirror(axis:x, a)`, which still checks clean and drops the part.
+
+Found while surveying how many spellings select a combinator instance
+(`agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §9 J.1). Not an
+authoring failure on a real asset; a probe of the selector surface.
+
+`mirror` takes an instance ordinal through `of { i: index -> … }`
+(`evaluator.py:3864`). Every other stamper ALSO takes the same ordinal positionally,
+as an `of [a, b, …]` cycle (`_of_cycle_items`, `evaluator.py:3559`; `place` uses it at
+`:3770`). The checker types a `mirror … of [ … ]` the same way it types the block
+form, and accepts it. No backend implements it.
+
+**Repro.**
+
+```aitna
+demo = shape {
+  part a = box((0,0,0),(0.2,0.2,0.2))
+  part pair = mirror(axis:x) of [a, a]     # accepted; realizes in neither backend
+}
+```
+
+```
+$ aitna check mir.aitna
+mir.aitna: OK — no diagnostics
+$ aitna realize --json mir.aitna
+{"aitna_realize":1,"error":"mirror `of` expects a `{ … }` body", …}
+```
+
+Python is worse than Rust here. `_call_mirror` falls to
+`self.eval(n.pos[0])` (`evaluator.py:3874`) with an empty `n.pos`, so the same source
+raises `IndexError` — an internal crash, not an `EvalError` an author can read. (Read
+from the source; not run, because the Python geometry path needs Blender.)
+
+A second spelling fails worse. `mirror(axis:x, a)` — the subject as a positional
+argument — also checks clean, and `aitna realize` emits NO `pair` part at all. The
+geometry is silently dropped:
+
+```
+mirror(axis:x) of { a }    parts: a, pair   (pair spans x = -0.20..0.20 — mirrored)
+mirror(axis:x, a)          parts: a         (pair is gone, with no diagnostic)
+```
+
+**What the survey found about the gap.** The gap was narrower than the first read
+suggested. Rust's INSTANCE path already cycled the list: `compile::combinator_of`
+accepts `Some("mirror")` with an `ExprKind::List`, so
+`mirror(axis:x) of [plain, horned]` over two sub-shapes already realized correctly
+in Rust. Two holes remained — the Rust RAW-GEO tier (`eval_mirror_geo` demanded a
+closure) and the whole Python side (one site, `evaluator.py:3874`, reached by both
+tiers, which is why the reference raised `IndexError` even from `compile_ir`).
+
+**Fixed (2026-08-12).** `_call_mirror` and `eval_mirror_geo` both cycle
+`elems[i % len]` for the two instances. A one-entry list gives both sides the same
+body; an empty list refuses. Tests: `test_ir.py`
+`test_mirror_of_a_list_cycles_the_part_per_side` (the sub-shape tier, per-side part
+ids), `eval_geo.rs` `mirror_of_a_list_cycles_the_part_per_side` (the raw-geo tier,
+plus the one-entry and empty-list laws), and `test_geo.py`
+`test_mirror_of_a_list_varies_the_part_per_side` (the realized geometry: the two
+sides differ in z reach only when each takes its own entry). The cheatsheet's mirror
+entry now documents three tiers, not two.
+
+**STILL OPEN — the silent drop.** `mirror(axis:x, a)` — the subject as a positional
+argument — checks clean, and `aitna realize` emits no `pair` part at all, while the
+reference `_call_mirror` reads `n.pos[0]` and mirrors it. An accepted program must
+never lose a part without a diagnostic, and the two front ends must not disagree
+about it. Recommended answer: refuse it at check time with an `E-ARG` naming the
+`of { … }` and `of [a, b]` forms.
+
+**Also open, and wider than `mirror`.** An OVER-LONG cycle is silently truncated on
+every stamper: `place (ring 2) of [a, b, c]` never mentions `c`. The finish cycle
+has `N-MATERIAL-COUNT` for exactly this case. A matching notice for `of [ … ]` would
+be consistent, and is deliberately NOT part of this fix, because it belongs to every
+stamper rather than to `mirror`.
+
+**Suggested home:** the ordinal law owns the spelling question
+(`agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §9 J.1);
+`TODO.md` owns the checker/backend fix once the spelling is decided.
 

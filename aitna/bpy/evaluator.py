@@ -3855,13 +3855,24 @@ class Env:
         return G.Group([items])
 
     def _call_mirror(self, n: A.Call):
-        # `of { i: index -> … }` re-evaluates the body PER SIDE (i = 0 original,
-        # 1 reflected) so the sides can differ — per-side phase for an articulated
-        # pair (`mirror axis:x of { i -> leg(phase: stride + i*pi) }`), matching
-        # the other stampers' per-instance tier.  `of { … }` (no binder)/positional
-        # evaluates once and mirrors that one value (the uniform tier).
+        # Three tiers, one instance ordinal (0 = original, 1 = reflected):
+        #   `of [a, b]`                  — copy i takes `elems[i % len]`, so the
+        #                                  two sides can be DIFFERENT parts;
+        #   `of { i: index -> … }`       — re-evaluates the body per side, so the
+        #                                  sides take per-side ARGUMENTS (a trot's
+        #                                  antiphase pair is one line);
+        #   `of { … }` (no binder)       — evaluates once and mirrors that one
+        #                                  value (the uniform tier).
         closure = n.blocks.get("of")
-        if isinstance(closure, A.Closure) and closure.params:
+        cycle = self._of_cycle_items(n)
+        if cycle is not None:
+            # `of [a, b]` — the SAME instance ordinal, spelled positionally:
+            # copy 0 is the original and copy 1 the reflection, each taking
+            # `elems[idx % len]` (`_stamp_cycle`'s cycling law). This is the tier
+            # that varies the PART per side — `finish X with:[m0, m1]` varies only
+            # the material, and the `i` binder varies only the arguments.
+            sides = [self.eval(cycle[idx % len(cycle)]) for idx in range(2)]
+        elif isinstance(closure, A.Closure) and closure.params:
             sides = []
             for idx in range(2):
                 self.push({closure.params[0][0]: float(idx)})

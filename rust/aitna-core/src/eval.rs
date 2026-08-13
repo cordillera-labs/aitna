@@ -2099,29 +2099,41 @@ impl<'a> Env<'a> {
         Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
     }
 
-    /// `_call_mirror` (`evaluator.py:3260`), the non-rigged (raw-geo) tier: a
+    /// `_call_mirror` (`evaluator.py:3857`), the non-rigged (raw-geo) tier: a
     /// `mirror(axis:…) of { … }` body evaluates to `sides = [subj, subj]` (UNIFORM,
-    /// no `i:` binder) or per-side (`i = 0` original, `1` reflected, when a binder
-    /// is present), then `reflect = _mirror_mat(head)` and the Group is
+    /// no `i:` binder), per-side (`i = 0` original, `1` reflected, when a binder
+    /// is present), or per-side from an `of [a, b, …]` list (copy `i` takes
+    /// `elems[i % len]`), then `reflect = _mirror_mat(head)` and the Group is
     /// `[sides[0], Xf(reflect, sides[1])]` (original, then reflected). The rigged
     /// branch (a jointed sub-shape body) is handled by the instance harvest, not
     /// here, so this always emits a rig-less, non-stamped `Group`.
     fn eval_mirror_geo(&mut self, head: &Expr, arg: &Expr) -> Result<Val, String> {
-        let ExprKind::Closure { params, body } = &arg.kind else {
-            return Err("mirror `of` expects a `{ … }` body".into());
-        };
-        let (side0, side1) = if let Some((name, _)) = params.first() {
-            self.push_local(name, Val::Num(0.0));
-            let s0 = self.eval(&body.result);
-            self.pop_local();
-            let s0 = s0?;
-            self.push_local(name, Val::Num(1.0));
-            let s1 = self.eval(&body.result);
-            self.pop_local();
-            (s0, s1?)
-        } else {
-            let subj = self.eval(&body.result)?;
-            (subj.clone(), subj)
+        let (side0, side1) = match &arg.kind {
+            // `of [a, b]` — the instance ordinal spelled positionally: copy `i`
+            // takes `elems[i % len]` (`_stamp_cycle`'s cycling law), so the two
+            // sides can be DIFFERENT geometry. The sub-shape tier of the same
+            // spelling is `compile::combinator_of`, which already cycles a list.
+            ExprKind::List(items) if !items.is_empty() => {
+                let s0 = self.eval(&items[0])?;
+                let s1 = self.eval(&items[1 % items.len()])?;
+                (s0, s1)
+            }
+            ExprKind::Closure { params, body } => {
+                if let Some((name, _)) = params.first() {
+                    self.push_local(name, Val::Num(0.0));
+                    let s0 = self.eval(&body.result);
+                    self.pop_local();
+                    let s0 = s0?;
+                    self.push_local(name, Val::Num(1.0));
+                    let s1 = self.eval(&body.result);
+                    self.pop_local();
+                    (s0, s1?)
+                } else {
+                    let subj = self.eval(&body.result)?;
+                    (subj.clone(), subj)
+                }
+            }
+            _ => return Err("mirror `of` expects a `{ … }` body or an `[a, b, …]` list".into()),
         };
         let reflect = self.mirror_mat(head)?;
         // `_apply_mat(sides[1], reflect)`: a plain geo reflects by wrapping in one

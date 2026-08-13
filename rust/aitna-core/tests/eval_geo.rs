@@ -1283,6 +1283,82 @@ fn mirror_pair(head: &str) -> Result<Geo, String> {
     }
 }
 
+/// `mirror(…) of [a, b]` — the instance ordinal spelled positionally. Copy 0 is
+/// the original and takes `a`; copy 1 is the reflection and takes `b`. This is the
+/// tier that varies the PART per side: `finish X with:[m0, m1]` varies only the
+/// material, and the `i` binder varies only the arguments. The reference cycles
+/// `elems[i % len]` (`_call_mirror`, `evaluator.py:3857`), so a ONE-entry list
+/// gives both sides the same body.
+#[test]
+fn mirror_of_a_list_cycles_the_part_per_side() {
+    fn sides(list: &str) -> Vec<Geo> {
+        let src = format!("t = shape {{\n  part pair = mirror(axis: x) of {list}\n}}\n");
+        let prog = aitna_core::parse(&src).expect("parse");
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "t" => Some(body),
+                _ => None,
+            })
+            .expect("shape");
+        let mut env = Env::from_body(body);
+        let part = body
+            .iter()
+            .find_map(|st| match &st.kind {
+                StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+                _ => None,
+            })
+            .expect("part");
+        match env.eval(part).expect("eval").geo().expect("geo") {
+            Geo::Group { items, .. } => items,
+            other => panic!("expected a Group, got {other:?}"),
+        }
+    }
+
+    // two entries: side 0 is the cube (a `box` prim), side 1 the reflected sphere.
+    let two = sides("[cube((0.2, 0.2, 0.2)), sphere(0.3)]");
+    assert_eq!(two.len(), 2, "a mirror always makes exactly two instances");
+    assert!(
+        matches!(&two[0], Geo::Prim { kind, .. } if kind == "box"),
+        "side 0 must be the FIRST list entry, unreflected: {:?}",
+        two[0]
+    );
+    // side 1 is the reflected SECOND entry — an `Xf(reflect, sphere)`.
+    let Geo::Xf { child: Some(child), .. } = &two[1] else {
+        panic!("side 1 must be an Xf(reflect, …): {:?}", two[1])
+    };
+    assert!(
+        matches!(&**child, Geo::Prim { kind, .. } if kind == "sphere"),
+        "side 1 must be the SECOND list entry: {child:?}"
+    );
+
+    // one entry: `elems[i % len]` gives both sides the same body.
+    let one = sides("[cube((0.2, 0.2, 0.2))]");
+    assert_eq!(one.len(), 2);
+    let Geo::Xf { child: Some(child), .. } = &one[1] else { panic!("side 1 must be an Xf") };
+    assert!(matches!(&**child, Geo::Prim { kind, .. } if kind == "box"));
+
+    // an EMPTY list picks no body — refuse, never emit a silent one-sided mirror.
+    let src = "t = shape {\n  part pair = mirror(axis: x) of []\n}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { body, .. } => Some(body),
+            _ => None,
+        })
+        .expect("shape");
+    let mut env = Env::from_body(body);
+    let part = body
+        .iter()
+        .find_map(|st| match &st.kind {
+            StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+            _ => None,
+        })
+        .expect("part");
+    assert!(env.eval(part).is_err(), "an empty `of []` must refuse");
+}
+
 /// The outer reflect stamp of a mirrored side as a `Mat4`.
 fn reflect_mat(side: Geo) -> aitna_core::mat4::Mat4 {
     let Geo::Xf { mat, .. } = side else {
