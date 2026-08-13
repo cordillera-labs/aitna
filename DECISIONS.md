@@ -2721,8 +2721,78 @@ shape as C and out of its reach: the candidate is the host, but it does NOT
 contain the rotor's footprint. `drawer_cabinet`'s drawer front stands proud of
 its carcass, `gondola_line`'s gondola hangs below its cable, `hanging_chain`'s
 chain swings clear of its eye. A bbox containment test cannot see those.
-`TECH_DEBT.md` ("B-CARRY still reads seven hosts as riders") holds the residual
-and the shape of the next step.
+`TECH_DEBT.md` ("B-CARRY still reads two hosts as riders") holds the residual
+and the shape of the next step. Five of the seven went silent on 2026-08-13 —
+see "B-CARRY reads the rotor's solid, not its box".
+
+## B-CARRY reads the rotor's solid, not its box (RATIFIED 2026-08-13)
+
+`B-CARRY` asks "is this part seated on a rotor the rig does not carry?". The
+orientation guard that answers "no, the candidate is the HOST" was a BOX test:
+`realize.py::_wraps_footprint` asks whether the candidate's XY footprint
+properly contains the rotor's. Seven false positives survived it, and every one
+of them was a host whose rotor STANDS PROUD on one axis — a drawer front past
+its carcass, a sheave rim past the block's cheeks, a handwheel wider than its
+pipe. A box cannot express "the rotor turns INSIDE the candidate" when either
+part protrudes.
+
+**The law.** The rotor lies inside the candidate when at least a tenth of the
+rotor's SOLID falls in the candidate's CONVEX HULL. `realize.py::_lies_inside`
+tests it. `_solid_points` samples the rotor's solid on a 14³ grid over the
+rotor's own box, keeping the cell centres a parity ray puts inside the rotor's
+own mesh, at the pose the shipped rule already reads (`_zero_dof_bbox` /
+`_hinge_chain`). `_hull_bvh` builds the candidate's hull with
+`bmesh.ops.convex_hull` and deletes the interior geometry, so the tree holds the
+hull surface alone; `_in_hull` counts the crossings of a +Z ray, the pattern
+`_inside` uses. The branch runs only after the cheap tests pass — about 12 times
+over the whole corpus — so the grid costs nothing measurable.
+
+**Why the SOLID and not the surface or the vertices.** Both cheaper readings
+answer a different question, and the corpus says so on the same pair. A VERTEX
+sample reads the tessellation: a box contributes 8 corners and a 48-facet handle
+contributes 96, so a small protruding feature outvotes the whole body. A polygon
+CENTROID sample reads the lathe: a disc carries its top as one ngon whose
+centroid sits on the axis. Both put `radar_sentry`'s 29 cm turntable inside a
+3.5 cm mast — 74% by polygon centroid, 31% by triangle centroid — and that pair
+is a true positive the rule must keep.
+
+**Measured, over the same 661 pairs.** `tools/measure_carry.py` rebuilds the
+table under Blender and `tools/carry_labels.py` holds the ruling for each of the
+28 firings, read from the asset source. The measurement ran on 2026-08-13 with
+0 FAILs and graded the 12 firings the shipped rule made — 5 true positives and 7
+false ones. The two populations separate cleanly on `vol_frac`:
+
+| population | `vol_frac` band |
+|---|---|
+| every true positive | ≤ 0.0260 |
+| every false positive this silences | ≥ 0.2647 |
+
+The window is a factor of 10.2. θ = 0.1 stands 3.85× above the highest true
+positive and 2.65× below the lowest false one. The gap survives grid refinement:
+at n = 9, 14 and 22 the worst case is still a true-positive maximum of 0.0260
+against a false-positive minimum of 0.2647. The threshold is READ OFF that gap;
+it is not fitted to the false positives, which is what killed the 2026-08-08
+scale-relative ratio (`RESEARCH.md`, "A scale-relative contact ratio does not
+separate B-CARRY's populations").
+
+**What it silences.** Five of the seven: `archive_drawers` slide_bottom ←
+`carcass`, `block_and_tackle` upper_wheel_spin ← `upper_block`, `coolant_loop`
+valve_spin ← `pipe_run`, and `drawer_cabinet` slide_bottom and slide_middle ←
+`carcass`. It costs no true positive and it adds no firing. The advisory now
+reports 5 true positives against 2 false ones at the animation tier.
+
+**What it does not silence, on purpose.** Two residuals stay, and each waits on
+something this change must not invent. `gondola_line` ride ← `cable` is a RAIL
+relation that no containment measure sees (`vol_frac` 0.0057). `hanging_chain`
+chain_sway ← `hanger_eye` is a pair of interlinked rings whose volume, vertex
+and area fractions are all 0.0000. `TECH_DEBT.md` ("B-CARRY still reads two
+hosts as riders") holds both, with the exact clause the first one wants and the
+reason no constant ships for the second.
+
+**Why the two host guards both stay.** `_wraps_footprint` and `_lies_inside`
+read the same relation on two different measures, and the box test is exact and
+free. Where both apply they agree, so `test_geo.py` ablates them together —
+dropping one alone proves nothing, because the other still silences the pair.
 
 ## The IDE computes in Rust and paints in JavaScript
 

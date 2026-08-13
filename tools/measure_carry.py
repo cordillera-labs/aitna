@@ -6,7 +6,7 @@
 It enumerates EVERY (joint, unparented candidate part) pair in each asset and
 records the geometry each candidate rule reads. It changes no shipped code.
 
-WHY THIS IS COMMITTED. `TECH_DEBT.md` ("B-CARRY still reads seven hosts as
+WHY THIS IS COMMITTED. `TECH_DEBT.md` ("B-CARRY still reads two hosts as
 riders") obliges any replacement predicate to be graded on the SAME 661-pair
 table this produces, and to keep all 5 true positives. An acceptance rule that
 names an artifact nobody can rebuild is not an acceptance rule.
@@ -17,7 +17,8 @@ The whole-corpus sweep (293 files) takes tens of minutes and writes about
 reading of each asset's source, not a measurement.
 
 COLUMNS. `shipped` is the rule `realize.py::carry_advisories` runs today,
-assembled from that module's own helpers, so the table always grades a
+assembled from that module's own helpers — including the solid exemption that
+shipped on 2026-08-13 (`R._lies_inside`) — so the table always grades a
 replacement against the rule in the tree. The columns after it are CONTINUOUS
 readings of the same pair — `vol_frac` (how much of the rotor's SOLID lies
 inside the candidate's convex hull, on a grid), `hull_frac` and
@@ -151,12 +152,13 @@ def _explicit_hosts(sd):
 
 
 # ---- the SOLID columns: convex hull, centroid, pivot anchor ----------------
-# `TECH_DEBT.md` ("B-CARRY still reads seven hosts as riders") names the exit:
-# replace the XY box containment of `_wraps_footprint` with a SOLID test. A box
-# cannot express "the rotor turns INSIDE the candidate" when either part
-# protrudes on one axis, and all seven residual false positives do protrude.
-# These columns are CONTINUOUS on purpose — a threshold must be read off the
-# table as a gap between two populations, not fitted to the seven.
+# `vol_frac` is the column the 2026-08-13 exemption was read off: a box cannot
+# express "the rotor turns INSIDE the candidate" when either part protrudes on
+# one axis, and every residual false positive did protrude. Five of the seven
+# are now silent (DECISIONS.md, "B-CARRY reads the rotor's solid, not its
+# box"); `TECH_DEBT.md` holds the two that stay. These columns are CONTINUOUS
+# on purpose — a threshold must be read off the table as a gap between two
+# populations, not fitted to the false positives.
 _HULL_SAMPLES = 600
 _AXIS_SAMPLES = 9
 _GRID = 14
@@ -210,92 +212,16 @@ def _pose_tris(o, zero_dof):
     return out
 
 
-def _pose_bvh(o, zero_dof):
-    """A BVH of the part's own evaluated mesh, at the pose the shipped rule
-    reads."""
-    from mathutils.bvhtree import BVHTree
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = o.evaluated_get(dg)
-    me = ev.to_mesh()
-    m = o.matrix_basis if zero_dof else ev.matrix_world
-    verts = [m @ v.co for v in me.vertices]
-    polys = [tuple(p.vertices) for p in me.polygons]
-    ev.to_mesh_clear()
-    return BVHTree.FromPolygons(verts, polys)
+# `_pose_bvh`, `_hull_bvh`, `_in_hull` and `_solid_points` now SHIP in
+# `realize.py` — the new exemption reads them. The instrument uses the shipped
+# helpers, so the table and the rule compute the same number by construction.
+_pose_bvh = R._pose_bvh
+_hull_bvh = R._hull_bvh
+_in_hull = R._in_hull
 
 
 def _solid_points(o, zero_dof, n=_GRID):
-    """Points of a regular grid inside the part's own SOLID, in world space at
-    the pose the shipped rule reads.
-
-    This is the sample a fraction "how much of the rotor lies inside the
-    candidate" must use. A surface sample answers a different question and a
-    vertex sample answers the tessellation. The grid holds the cell centres of
-    an n³ lattice over the part's box, kept when the parity ray says the point
-    is in the part."""
-    bvh = _pose_bvh(o, zero_dof)
-    mn, mx = (R._zero_dof_bbox(o) if zero_dof else R._world_bbox(o))
-    out = []
-    for i in range(n):
-        for jj in range(n):
-            for k in range(n):
-                p = Vector((mn.x + (mx.x - mn.x) * (i + 0.5) / n,
-                            mn.y + (mx.y - mn.y) * (jj + 0.5) / n,
-                            mn.z + (mx.z - mn.z) * (k + 0.5) / n))
-                if _in_hull(bvh, p):
-                    out.append(p)
-    return out
-
-
-def _hull_bvh(o):
-    """A world-space BVH of the part's CONVEX HULL.
-
-    `bmesh.ops.convex_hull` builds the hull from the evaluated mesh's world
-    vertices; the interior and unused geometry it reports is deleted, so the
-    tree holds the hull surface alone."""
-    import bmesh
-    from mathutils.bvhtree import BVHTree
-    dg = bpy.context.evaluated_depsgraph_get()
-    ev = o.evaluated_get(dg)
-    me = ev.to_mesh()
-    mw = ev.matrix_world
-    bm = bmesh.new()
-    for v in me.vertices:
-        bm.verts.new(mw @ v.co)
-    ev.to_mesh_clear()
-    bm.verts.ensure_lookup_table()
-    res = bmesh.ops.convex_hull(bm, input=bm.verts[:],
-                                use_existing_faces=False)
-    junk = list({g for k in ("geom_interior", "geom_unused", "geom_holes")
-                 for g in res.get(k, [])})
-    if junk:
-        bmesh.ops.delete(bm, geom=junk, context="VERTS")
-    bm.verts.ensure_lookup_table()
-    bm.faces.ensure_lookup_table()
-    for i, v in enumerate(bm.verts):
-        v.index = i
-    verts = [v.co.copy() for v in bm.verts]
-    polys = [tuple(v.index for v in f.verts) for f in bm.faces]
-    bm.free()
-    if not polys:
-        return None
-    return BVHTree.FromPolygons(verts, polys)
-
-
-def _in_hull(bvh, p):
-    """Is the world point inside the hull? A parity ray test — the pattern
-    `realize.py::_inside` uses, cast along +Z and counting the crossings."""
-    if bvh is None:
-        return False
-    d = Vector((0, 0, 1))
-    hits, cur = 0, p.copy()
-    for _ in range(64):
-        loc = bvh.ray_cast(cur, d)[0]
-        if loc is None:
-            break
-        hits += 1
-        cur = loc + d * 1e-4
-    return hits % 2 == 1
+    return R._solid_points(o, zero_dof, n)
 
 
 def _signed_clearance(bvh, p):
@@ -381,6 +307,15 @@ def measure(path, sink):
                 and (mn.z + mx.z) / 2 > stcz
                 and R._carry_contact((mn, mx), (smn, smx))
                 and not R._wraps_footprint((mn, mx), (smn, smx)))
+            if shipped:
+                # the rotor lies INSIDE the candidate — the solid exemption
+                try:
+                    if rsolid is None:
+                        rsolid = _solid_points(tgt, zdof)
+                    if R._lies_inside(rsolid, hull(o)):
+                        shipped = False
+                except Exception:
+                    pass
             if shipped and j.get("kind") == "hinge":
                 try:
                     if (not R._carries_a_chain(o, j, all_joints)

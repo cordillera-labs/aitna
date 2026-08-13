@@ -2358,6 +2358,117 @@ def _wraps_footprint(cand, rotor):
             and cmn.z < tmx.z)
 
 
+CARRY_INSIDE_FRAC = 0.1
+_CARRY_GRID = 14
+
+
+def _pose_bvh(o, zero_dof):
+    """A BVH of the part's own evaluated mesh, at the pose `carry_advisories`
+    reads: `matrix_basis` at zero DOF, the world matrix otherwise."""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    m = o.matrix_basis if zero_dof else ev.matrix_world
+    verts = [m @ v.co for v in me.vertices]
+    polys = [tuple(p.vertices) for p in me.polygons]
+    ev.to_mesh_clear()
+    return BVHTree.FromPolygons(verts, polys)
+
+
+def _hull_bvh(o):
+    """A world-space BVH of the part's CONVEX HULL.
+
+    `bmesh.ops.convex_hull` builds the hull from the evaluated mesh's world
+    vertices; the interior and unused geometry it reports is deleted, so the
+    tree holds the hull surface alone."""
+    from mathutils.bvhtree import BVHTree
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = o.evaluated_get(dg)
+    me = ev.to_mesh()
+    mw = ev.matrix_world
+    bm = bmesh.new()
+    for v in me.vertices:
+        bm.verts.new(mw @ v.co)
+    ev.to_mesh_clear()
+    bm.verts.ensure_lookup_table()
+    res = bmesh.ops.convex_hull(bm, input=bm.verts[:],
+                                use_existing_faces=False)
+    junk = list({g for k in ("geom_interior", "geom_unused", "geom_holes")
+                 for g in res.get(k, [])})
+    if junk:
+        bmesh.ops.delete(bm, geom=junk, context="VERTS")
+    bm.verts.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    for i, v in enumerate(bm.verts):
+        v.index = i
+    verts = [v.co.copy() for v in bm.verts]
+    polys = [tuple(v.index for v in f.verts) for f in bm.faces]
+    bm.free()
+    if not polys:
+        return None
+    return BVHTree.FromPolygons(verts, polys)
+
+
+def _in_hull(bvh, p):
+    """Is the world point inside the closed surface the BVH holds? A parity
+    ray test — the pattern `_inside` uses, cast along +Z and counting the
+    crossings."""
+    if bvh is None:
+        return False
+    d = Vector((0, 0, 1))
+    hits, cur = 0, p.copy()
+    for _ in range(64):
+        loc = bvh.ray_cast(cur, d)[0]
+        if loc is None:
+            break
+        hits += 1
+        cur = loc + d * 1e-4
+    return hits % 2 == 1
+
+
+def _solid_points(o, zero_dof, n=_CARRY_GRID):
+    """Points of a regular grid inside the part's own SOLID, in world space at
+    the pose `carry_advisories` reads.
+
+    This is the sample the fraction "how much of the rotor lies inside the
+    candidate" must use. A surface sample answers a different question and a
+    vertex sample answers the tessellation. The grid holds the cell centres of
+    an n³ lattice over the part's box, kept when the parity ray says the point
+    is in the part."""
+    bvh = _pose_bvh(o, zero_dof)
+    mn, mx = (_zero_dof_bbox(o) if zero_dof else _world_bbox(o))
+    out = []
+    for i in range(n):
+        for jj in range(n):
+            for k in range(n):
+                p = Vector((mn.x + (mx.x - mn.x) * (i + 0.5) / n,
+                            mn.y + (mx.y - mn.y) * (jj + 0.5) / n,
+                            mn.z + (mx.z - mn.z) * (k + 0.5) / n))
+                if _in_hull(bvh, p):
+                    out.append(p)
+    return out
+
+
+def _lies_inside(rotor_solid, cand_hull, frac=CARRY_INSIDE_FRAC):
+    """Does the rotor lie INSIDE the candidate? `rotor_solid` is the rotor's
+    grid sample from `_solid_points`; `cand_hull` is the candidate's hull tree
+    from `_hull_bvh`. The law: the fraction of the rotor's SOLID that falls in
+    the candidate's convex hull is at least `frac`, so the candidate encloses
+    the rotor and is the HOST, not the rider.
+
+    The threshold is READ OFF the 661-pair table, not fitted: every true
+    positive sits at 0.0260 or below and every false positive this silences at
+    0.2647 or above, a 10.2× window, and θ = 0.1 stands 3.85× above the highest
+    true positive and 2.65× below the lowest false one. The gap survives grid
+    refinement at n = 9/14/22. See `DECISIONS.md` "B-CARRY reads the rotor's
+    solid, not its box"."""
+    if cand_hull is None or not rotor_solid:
+        return False
+    ins = sum(1 for p in rotor_solid if _in_hull(cand_hull, p))
+    return ins / len(rotor_solid) >= frac
+
+
 def carry_advisories(objs, joints, mounted=None, all_joints=None):
     """B-CARRY — geometric 'seated but not carried' check (needs real meshes, so
     it lives here, NOT in the symbolic type checker).  Flags a part whose
@@ -2371,14 +2482,21 @@ def carry_advisories(objs, joints, mounted=None, all_joints=None):
     rotation is an offset from the authored pose, so it can OPEN the gap the
     advisory measures and hide a broken chain.
 
-    Three arrangements answer the question the advisory asks, so it stays silent
-    on all three (AUTHORING_ISSUES AF-12, DECISIONS.md "B-CARRY and the bearing"
-    and "B-CARRY reads contact exactly, at zero DOF"):
+    Four arrangements answer the question the advisory asks, so it stays silent
+    on all four (AUTHORING_ISSUES AF-12, DECISIONS.md "B-CARRY and the bearing",
+    "B-CARRY reads contact exactly, at zero DOF" and "B-CARRY reads the rotor's
+    solid, not its box"):
 
       * the candidate SURROUNDS the rotor (`_wraps_footprint`): it contains the
         rotor's footprint and its underside is below the rotor's top. The
         candidate is the host and the rotor is the rider, so the advisory has
         the pair the wrong way round and its remedy would invert the assembly.
+
+      * the rotor lies INSIDE the candidate (`_lies_inside`): at least a tenth
+        of the rotor's SOLID falls in the candidate's convex hull. A box cannot
+        express that relation when either part stands proud on one axis — a
+        drawer front past its carcass, a sheave rim past the block's cheeks —
+        and the candidate is the host in every such pair the corpus holds.
 
       * a BEARING — a part that stands still on the rotor's own axis and CARRIES
         NOTHING. The rotor turns about the line (pivot, axis); when the candidate
@@ -2400,13 +2518,24 @@ def carry_advisories(objs, joints, mounted=None, all_joints=None):
     mounted = mounted or {}
     all_joints = joints if all_joints is None else all_joints
     out = []
+    hulls = {}
+
+    def hull(o):
+        if o.name not in hulls:
+            try:
+                hulls[o.name] = _hull_bvh(o)
+            except Exception:
+                hulls[o.name] = None
+        return hulls[o.name]
+
     for j in joints:
         tgt = by.get(j["part"])
         if tgt is None:
             continue
-        tmn, tmx = (_zero_dof_bbox(tgt) if _hinge_chain(j, all_joints)
-                    else _world_bbox(tgt))
+        zdof = bool(_hinge_chain(j, all_joints))
+        tmn, tmx = (_zero_dof_bbox(tgt) if zdof else _world_bbox(tgt))
         tcz = (tmn.z + tmx.z) / 2
+        solid = None
         for o in objs:
             if o is tgt or o.parent is not None:   # skip the target / carried parts
                 continue
@@ -2423,6 +2552,13 @@ def carry_advisories(objs, joints, mounted=None, all_joints=None):
                 continue
             if _wraps_footprint((mn, mx), (tmn, tmx)):
                 continue                          # the candidate is the host
+            try:
+                if solid is None:
+                    solid = _solid_points(tgt, zdof)
+                if _lies_inside(solid, hull(o)):
+                    continue                      # the rotor turns INSIDE it
+            except Exception:
+                pass
             if (j.get("kind") == "hinge"
                     and not _carries_a_chain(o, j, all_joints)
                     and _line_hits_box(Vector(j["pivot"]), Vector(j["axis"]), mn, mx)

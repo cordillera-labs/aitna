@@ -123,14 +123,34 @@ def check_carry_pre_wrap_top(name, src, mode="standard"):
 
 
 def check_carry_pre_wrap(name, src, mode="standard"):
-    """Assert the predicate without the orientation guard raised B-CARRY.
+    """Assert the predicate without the HOST guards raised B-CARRY.
 
     `_wraps_footprint` silences a pair whose candidate surrounds the rotor in
     the plane — the candidate is the host. This removes the guard and requires
-    B-CARRY to fire, which is the false positive the fix removes."""
+    B-CARRY to fire, which is the false positive the fix removes.
+
+    It removes `_lies_inside` with it. The two guards read the SAME relation on
+    two different measures, so a candidate that surrounds its rotor in the plane
+    also holds the rotor's solid. Ablating one alone proves nothing about it:
+    the other still silences the pair."""
     check_carry_ablation(
-        name, src, mode, {(Rz, "_wraps_footprint"): (lambda cand, rotor: False)},
+        name, src, mode,
+        {(Rz, "_wraps_footprint"): (lambda cand, rotor: False),
+         (Rz, "_lies_inside"): (lambda solid, hull, **k: False)},
         True, "the unguarded predicate was already silent — the fixture tests nothing")
+
+
+def check_carry_pre_solid(name, src, mode="standard"):
+    """Assert the predicate WITHOUT the solid exemption raised B-CARRY.
+
+    `_lies_inside` silences a pair whose rotor turns INSIDE the candidate, on
+    the rotor's own solid rather than on its box. A box cannot see that
+    relation when either part stands proud on one axis. This removes the
+    exemption and requires B-CARRY to fire, which is the false positive the fix
+    removes. See DECISIONS.md "B-CARRY reads the rotor's solid, not its box"."""
+    check_carry_ablation(
+        name, src, mode, {(Rz, "_lies_inside"): (lambda solid, hull, **k: False)},
+        True, "the box-only predicate was already silent — the fixture tests nothing")
 
 
 def _world_verts(objs):
@@ -315,6 +335,21 @@ CARRY_WRAP = """
 t = shape {
   part cabinet = box((-0.3, -0.3, 0), (0.3, 0.3, 0.4))
   part vane = box((-0.2, -0.2, 0.05), (0.2, 0.2, 0.15))
+  anchor ax = axis(segment((0, 0, 0.05), (0, 0, 0.15)))
+  joint lean = hinge vane to:ax -> angle: angle in 0..tau rest: 0
+  animate lean loop
+}
+"""
+
+# --- carry: a host whose rotor STANDS PROUD of it is silent. The vane turns
+# inside the cabinet, but its nose reaches past the cabinet in +y, so the
+# cabinet does NOT contain the vane's footprint and `_wraps_footprint` cannot
+# see the relation. 77% of the vane's SOLID lies in the cabinet's convex hull,
+# so `_lies_inside` does. This is `drawer_cabinet`'s drawer front, in miniature.
+CARRY_PROUD = """
+t = shape {
+  part cabinet = box((-0.3, -0.3, 0), (0.3, 0.3, 0.4))
+  part vane = box((-0.2, -0.2, 0.05), (0.2, 0.45, 0.15))
   anchor ax = axis(segment((0, 0, 0.05), (0, 0, 0.15)))
   joint lean = hinge vane to:ax -> angle: angle in 0..tau rest: 0
   animate lean loop
@@ -5317,6 +5352,10 @@ def main():
           "standard", absent=["B-CARRY"])
     check_carry_pre_wrap("carry fired on the surrounding host before the guard",
                          CARRY_WRAP, "standard")
+    check("carry ignores a host its rotor stands proud of", CARRY_PROUD,
+          "standard", absent=["B-CARRY"])
+    check_carry_pre_solid("carry fired on the proud host before the solid test",
+                          CARRY_PROUD, "standard")
     check("carry fires on a wide part resting on a small rotor", CARRY_WIDE_TOP,
           "standard", present=["B-CARRY"])
     check_carry_pre_wrap_top("a containment-only guard swallowed the wide part",
