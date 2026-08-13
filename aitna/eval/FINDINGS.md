@@ -2317,3 +2317,56 @@ the open-hook recipe (swept partial `arc` stood upright — the gap is the mouth
 Dogfooding caught one thing: the first draft of the weld example named a part
 `chain`, which shadows the `chain` combinator (W-SHADOW-HEAD) — renamed. Lint-clean
 examples only.
+
+## Round r46 — rotation pivots (does anybody need `about:`?)
+
+Surface under test: `rot*`'s world-origin pivot. The corpus carries a manual
+pre-centering idiom (`move` the centroid to the origin, rotate, place) and one
+confirmed move-then-rotate bug (`stamp_press`'s flywheel swung 1.76 off its
+crosshead; `B-FLOAT` caught it, and `console.aitna:90`'s dial knob is a second
+suspect). Four design-level briefs that each force orienting a part in place
+away from the origin, plus two no-cheatsheet intuition probes. Constructs
+unnamed.
+
+| asset | valid | pivot strategy | geometry |
+|---|---|---|---|
+| valve_stand | ✅ | joint-seats the wheel on an authored `frame` — never hand-rotates it | ✅ face-vertical wheel on the pipe |
+| signal_board | ✅ | discovers PRE-CENTERING cold (`move((0,0,-t/2)) \|> rotx \|> move`) | ✅ board tilted back 20° on its arm |
+| desk_fan | ✅ | all frames: `attach … by:` onto a trig-built tilted mount; `spin` for the rotor | ✅ Blender; Rust realize hits AF-21 |
+| book_stand | ✅ | authors the desk with its LOCAL ORIGIN AT the pivot (back edge), rotates there, places | ✅ measured: 0.6 span, 30° drop, lip up |
+
+**Headline: 4/4 valid, 4/4 pivot-correct, zero move-then-rotate bugs — via four
+DIFFERENT correct strategies.** The intuition probes split 50/50 on what `rot*`
+"should" pivot about (world origin vs local origin), but both spontaneously
+wrote orient-then-place pipelines, which the origin semantics rewards. The
+conclusion: the origin default matches cold authoring; the bug class lives in
+the REVISION path (a late rotation added to an already-placed part), which no
+default change fixes and a lint can.
+
+**Design evidence produced** (the working proposal this round tested, for
+ratification): keep the origin default; `about:` on `rot*` takes a POINT
+(`origin` — explicit and lint-silencing — or `center`, the solid's own
+centroid, or any point expression); `rotate(a, F)` rotates about a FRAME's
+origin along its normal, identical to joint pivot semantics; a purely
+SYNTACTIC lint on a `rot*` with no `about:` applied after a `move` in the same
+pipeline. `about: center` retires the pre-centering idiom. The probes'
+counter-signal (a newcomer may guess a verb like `spin` first) is noted; the
+existing `spin` joint already owns that word.
+
+**Generalized fixes landed with this round** (cheatsheet, both copies):
+`deg(x)` now states its DIRECTION (degrees into radians, no inverse) — the
+book_stand author flagged that a misread silently scales every angle by ~57;
+the Surface row states `disc`/`quad`/`ngon` are centred and `polygon` is
+verbatim; the `spin` entry shows the independent `->` DOF clause replacing the
+cyclic default (the valve_stand author inferred it unconfirmed).
+
+**Two field hits on open issues.** `desk_fan` cannot realize under the Rust
+kernel — `frame(origin: column_top.origin, …)` dies with `cannot evaluate
+Field(…, "origin")`: AF-21 hit by a cold author's natural spelling within
+hours of being filed from a synthetic repro. The same file exposed a novel
+RD≠RUST divergence on infix `union` vs `∪` under `same_source_equiv --strict`.
+Both were dispatched as fixes out of this round. The tilt-off-normal gap the
+desk_fan author reported ("no spelling for: seat here, tilted N degrees off
+the face normal — I hand-built the frame from trig") is precisely what the
+proposed `rotate(a, F)` frame form answers; it is the strongest capability
+argument the round produced.

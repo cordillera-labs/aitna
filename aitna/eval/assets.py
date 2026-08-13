@@ -1141,4 +1141,25 @@ ASSETS = [
     ("turnstile", "dynamic",
      "A waist-high turnstile: a floor pedestal whose flat top carries a rotor "
      "of three horizontal arms that spins about the top's centre."),
+    # ---- r46: ROTATION PIVOTS — parts that must be oriented in place away
+    # from the origin (rot* is about the world origin; the pre-centering idiom
+    # and the move-then-rotate bug are the surface under test); constructs
+    # unnamed ----
+    ("valve_stand", "static",
+     "A floor-standing valve: a vertical pipe rising from a square base "
+     "plate, with a round hand-wheel mounted on the side of the pipe near "
+     "the top, the wheel's face vertical so a worker can grip its rim."),
+    ("signal_board", "static",
+     "A trackside signal: a slim mast on a ground foot, carrying a square "
+     "indicator board near its top, tilted back twenty degrees from vertical "
+     "so the board faces slightly upward."),
+    ("desk_fan", "dynamic",
+     "A desk fan: a weighted base and a short column carrying a fan head "
+     "high on the column. The head's three-blade rotor spins continuously "
+     "about its own hub, and the whole head is angled upward fifteen "
+     "degrees."),
+    ("book_stand", "static",
+     "A lectern: a pedestal whose top carries a sloped reading surface, "
+     "tilted thirty degrees toward the reader, with a thin lip along the "
+     "slope's lower edge to keep pages from sliding off."),
 ]

@@ -60,7 +60,7 @@ Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) �
                 (halfspace fills the side the normal points INTO — keeps points p with (p−at)·normal ≥ 0;
                 `∩` it to cap/crop, e.g. sphere → dome, tilt the normal for a slanted shear.
                 Also accepts a plane arg: `halfspace(plane(normal:…, at:…))`)
-Surface(2)    disc(radius) · quad(w, h) (square: quad(s)) · ngon(sides, radius) · polygon([a,b,c])   (filled 2-D)
+Surface(2)    disc(radius) · quad(w, h) (square: quad(s)) · ngon(sides, radius) · polygon([a,b,c])   (filled 2-D; disc/quad/ngon are CENTRED on the origin, polygon takes its points verbatim)
               annulus(inner, outer)   (flat ring; sugar for `disc(outer) ∖ disc(inner)`)
               sector(radius, a0, a1)   (filled pie slice; `sector(r, a0, a1) ∖ disc(i)` = annular-sector ray)
 Path(1)       circle(radius) · rect(w, h) · polyline([(x,y,z),…]) · catmull([p,q,r]) · elbow(from:a, via:c, to:b)
@@ -116,7 +116,7 @@ combinators — `cyl(r, 1)` passes the variable `r` positionally; `ring(count:6,
 and `ring(6, 2)` are equivalent. (There is no space-form `name value` named-arg
 syntax.) `of`/`with` introduce element blocks.
 
-### Transforms — ALL positional, no named args (radians; `deg(45)` converts)
+### Transforms — ALL positional, no named args (radians; `deg(45)` = 45° AS radians)
 
 ```
 move((x,y,z))                cube(1) |> move((0,0,1))          translate
@@ -1247,7 +1247,9 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
         joint hub = spin rotor to:axle                                  (a wheel/rotor/turntable: a hinge whose
           DOF defaults to a full-turn 0..tau (cyclic) angle AND auto-`loop`s — that one line is a COMPLETE
           spinning wheel: no `->` DOF clause, no `animate` statement needed (only hinge/slide require the `->`).
-          Add `-> r = driver` / your own `animate` to control it. Use this, NOT a `rotz spin` transform channel.
+          Add `-> r = driver` / your own `animate` to control it, or an explicit independent clause
+          (`spin wheel to:axle -> turn: angle in 0..tau rest: 0`) — a `spin` takes a `->` DOF clause
+          exactly like a hinge, and the clause replaces the cyclic default. Use this, NOT a `rotz spin` transform channel.
           A sub-shape's own channels ride its INSTANCES: a helper shape's bare `spin` (or its own `animate`
           on a joint) keeps running in every copy — an instanced clock hand sweeps, an idling beacon head
           scans — while a copy whose DOF you couple (`-> r = driver`) follows your driver instead.)
@@ -1882,8 +1884,9 @@ the floored convention. `round` is the geometry fillet op, not numeric rounding.
 Use them to derive
 points/sizes parametrically instead of hand-baking literals — e.g. a point on a
 ring of radius `r` at angle `θ` is `(r*cos(θ), r*sin(θ), 0)`, and `atan2(dy, dx)`
-recovers an angle (so a `param` radius stays robust). Angles are radians (`deg(45)`
-converts). For a radial array of N copies, prefer `place(ring(count:n, radius:0)) of { e }`
+recovers an angle (so a `param` radius stays robust). Angles are radians; `deg(x)`
+converts degrees INTO radians (`deg(45)` ≈ 0.785) and has no inverse — every angle a
+transform or joint reads is radians. For a radial array of N copies, prefer `place(ring(count:n, radius:0)) of { e }`
 (each copy auto-rotated `k·tau/n`) over emitting per-copy trig.
 
 DETERMINISTIC pseudo-random: `hash(i) → [0,1)`, `hash(i, k)` (k = a decorrelated stream —

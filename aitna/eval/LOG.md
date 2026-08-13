@@ -1,5 +1,14 @@
 # Aitna subagent-authoring eval log
 
+## Round `r46` — 4/4 valid (100%)
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| book_stand | static | ✅ | — |
+| desk_fan | dynamic | ✅ | — |
+| signal_board | static | ✅ | — |
+| valve_stand | static | ✅ | — |
+
 ## Round `r45` — 3/4 valid (75%)
 
 Failing codes: `E-DOF`×1

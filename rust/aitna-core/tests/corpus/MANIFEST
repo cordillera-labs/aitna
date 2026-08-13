@@ -40,6 +40,7 @@ eval__programs__beacon_tower.aitna ACCEPT
 eval__programs__beam_scanner.aitna ACCEPT
 eval__programs__bench_grinder.aitna ACCEPT
 eval__programs__block_and_tackle.aitna ACCEPT
+eval__programs__book_stand.aitna ACCEPT
 eval__programs__boom_crane.aitna ACCEPT
 eval__programs__booster_tile.aitna ACCEPT
 eval__programs__bore_lamp_ring.aitna ACCEPT
@@ -88,6 +89,7 @@ eval__programs__cyl_band_probe.aitna ACCEPT
 eval__programs__damper_valve.aitna ACCEPT
 eval__programs__debris_field.aitna ACCEPT
 eval__programs__deco_relay_pylon.aitna ACCEPT
+eval__programs__desk_fan.aitna ACCEPT
 eval__programs__diced_cargo_ingot.aitna ACCEPT
 eval__programs__dish_sensor_bowl.aitna ACCEPT
 eval__programs__dish_sensor_bowl_v2.aitna ACCEPT
@@ -239,10 +241,12 @@ eval__programs__sensor_tower.aitna ACCEPT
 eval__programs__service_bot.aitna ACCEPT
 eval__programs__shattered_boulder.aitna ACCEPT
 eval__programs__sheared_monolith.aitna ACCEPT
+eval__programs__signal_board.aitna ACCEPT
 eval__programs__signal_stalk.aitna ACCEPT
 eval__programs__slide_probe.aitna ACCEPT
 eval__programs__smoothmin_probe.aitna ACCEPT
 eval__programs__softened_console.aitna ACCEPT
+eval__programs__solar_concentrator.aitna ACCEPT
 eval__programs__solar_wing.aitna ACCEPT
 eval__programs__spaceship_patrol.aitna ACCEPT
 eval__programs__sphere_grid_probe.aitna ACCEPT
@@ -284,6 +288,7 @@ eval__programs__turned_vase.aitna ACCEPT
 eval__programs__turnstile.aitna ACCEPT
 eval__programs__turntable.aitna ACCEPT
 eval__programs__twin_pod_hauler.aitna ACCEPT
+eval__programs__valve_stand.aitna ACCEPT
 eval__programs__vent_collar.aitna ACCEPT
 eval__programs__vent_collar_v2.aitna ACCEPT
 eval__programs__vent_collar_v3.aitna ACCEPT
