@@ -153,6 +153,76 @@ form — it is authoring/preview + offline only.
   symbols first-class, twins for human keyboards) —
   `spec/aitna_operational_semantics.md` §1269, `spec/GRAMMAR_SPEC.md` §82.
 
+### The closure binder names what the PROVIDER supplies (2026-08-13)
+
+A closure's unannotated binder means one of two different things, and the PROVIDER
+decides which — never the binder, and never its annotation:
+
+| provider | one unannotated binder names | its sort |
+|---|---|---|
+| a count or frame distribution (`map count:n`, `place <frames>`, `ring`/`radial`/`grid`/`linear`, `chain`, `mirror`, charted marks) | the ORDINAL | `Index` |
+| a value collection (`map <values>`, `map (faces s)`, `map (edges s)`) | the ELEMENT | the element's own sort |
+| an explicit tuple pattern (collections plan) | positional payload | each position's sort |
+
+Both cases already exist in the implementation and the split is deliberate:
+`_map_over` (`evaluator.py:3750`) binds "the sole param to the VALUE (not an index
+or a frame — the distinction from `_stamp`)", where `_bind_stamp_params` (`:2731`)
+binds the ordinal. What was missing is the LAW that selects between them, and the
+sort on the ordinal side.
+
+**`{ i -> }` is `Index`-typed.** It is the commonest implicit form in the corpus —
+of 28 declared ordinal binders, 27 are referenced, and every reference is ARITHMETIC
+(`stride + i * pi`, `0.022 + 0.012 * i`, `(i - 0.5) * gap`), spread over `map` 8,
+`place` 7, `linear` 6, `chain` 2, `mirror` 2, `ring` 2. `Index` exists for exactly
+this, and 25 of the 27 already annotate `i: index`, so the annotated and unannotated
+spellings finally agree. Minting it cannot misfire: nothing in either front end READS
+`Index` (unlike `Ratio`, whose four live consumers are why that kind was NOT minted
+for a context binder).
+
+**The ordinal selects a combinator INSTANCE**, over an original shape and its copies.
+`mirror` makes one copy, a stamper makes n. That is the whole difference between a
+mirror side selector and a stamp ordinal, so they keep one spelling. Each combinator
+states its own instance sequence, deterministic and never evaluation order: `mirror`
+is (original at 0, reflection at 1), a stamper is FrameSet generation order, a
+charted layout is one instance per chart anchor.
+
+**One binder receives the ordinal.** A second binder is a static error. Today the
+four minting sites disagree — `_bind_stamp_params` gives the ordinal to EVERY
+non-`Frame` binder, so `{ i, j -> }` binds both to the same value, while `mirror`
+(`:3874`), `chain` (`:3812`) and the charted-mark path (`:3595`) bind `params[0]`
+and leave a second binder unbound (a `NameError` at evaluation, not a diagnostic).
+No corpus asset declares two binders, so the divergence is latent.
+
+**An annotation CHECKS the sort the provider supplies; it never selects one.**
+`{ x: distance -> }` on a count distribution is `E-SORT`, where today `_inf_Closure`
+(`checker.py:4690`) types the binder from its annotation alone and the evaluator
+binds an ordinal regardless — a type the checker believes and the runtime ignores.
+ONE exception survives: a `Frame`-annotated binder on a stamper still SELECTS the
+placement frame, and carries a placement law with it (`evaluator.py:2793` — a
+closure that REFERENCES its frame binder places each copy itself and is not re-posed,
+op-sem §7.1). That overload is the collections plan's to remove, when a frame becomes
+an ordinary payload; it is recorded here as the one thing this law does not cover.
+
+**The uniform tier is an OPTIMIZATION, keyed on REFERENCE, not on declaration.**
+`I-UNIFORM` (`checker.py:6299`) already tests whether the body references the
+ordinal; `_call_mirror` (`:3864`) tests whether a binder is declared. Unify on
+reference. Measured unobservable for a pure body, both tiers: a `mirror` closure that
+declares and ignores its ordinal realizes a byte-identical mesh to one with no binder
+(same sha256 over the realized parts), and a RIGGED body gives the identical joint
+ids and part count (`legs::0__knee`, `legs::1__knee`, 4 parts). That is what purity
+predicts, and it is why a reference test may decide an optimization here while it may
+NOT decide the placement law above — that one changes the output.
+
+WHY the ordinal keeps a binder at all, rather than arriving through
+`enumerate`/`zip` like the frame and the fraction: it is the mainstream spelling on
+every head, not a carve-out for the two providers that lack a collection. Migrating
+those 27 sites to `map (enumerate …) of { (i, f) -> … }` would make the commonest use
+the wordiest and would give the ordinal a second spelling.
+
+Sites to change: `_bind_stamp_params` + the three `params[0]` binders,
+`_inf_Closure`, and their `sem.rs` mirrors. Retires
+`agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §9 J.1.
+
 ### Aitna has no subscripting (2026-08-12)
 
 `x[k]` is refused (`E-ARG`) in both front ends. That covers `faces(s)[k]`,

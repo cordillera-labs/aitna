@@ -13,12 +13,11 @@ the recommendation, and it supersedes §3.1, §3.3 and D6.
 
 What remains live:
 
-- **The ordinal law** — `mirror` and the charted-mark distribution mint an ordinal
-  with no collection to enumerate, and the existing `{ i -> … }` spelling serves
-  both. **§9 J.1 states the law** (Alex, 2026-08-12): the ordinal selects a
-  combinator instance over an original shape and its copies; `mirror` makes one
-  copy, a stamper makes n. One measurement is left under it — the ordinal's
-  numeric kind (§14 B2).
+- **The ordinal law — RATIFIED 2026-08-13**, as `DECISIONS.md`, "The closure binder
+  names what the PROVIDER supplies". §9 J.1 is the survey behind it. Its sort is
+  `Index`, `{ i -> }` included; the binder stays on every head; the provider decides
+  whether a binder names the ordinal or the element. IMPLEMENTATION is still to do —
+  four minting sites and `_inf_Closure`, plus their `sem.rs` mirrors.
 - **`derive`** — §4, §6 and §7, AF-17's actual content, independent of the above.
 - **AF-14** — discharged by unconditional context and instance records, with no new
   keyword and no dependency on either thread (§14 B5). Ship it first.
@@ -813,7 +812,15 @@ Required before the carve-out ships:
 - A statement of whether a mirror side selector and a stamp ordinal are the same
   concept. They share a spelling today. **Answered in J.1: they are one concept.**
 
-#### J.1 The ordinal law (Alex, 2026-08-12)
+#### J.1 The ordinal law (Alex, 2026-08-12) — **RATIFIED 2026-08-13**
+
+**This section is now `DECISIONS.md`, "The closure binder names what the PROVIDER
+supplies".** That record adds what J.1 left open: which of the two things an
+unannotated binder names is decided by the PROVIDER (a count/frame distribution
+supplies an ordinal, a value collection supplies the element), one binder receives
+the ordinal, an annotation checks rather than selects, and the uniform tier keys on
+REFERENCE (measured unobservable). Implementation is still to do. The text below is
+the survey that produced it.
 
 **Definition. The ordinal selects a combinator INSTANCE, over an original shape
 and its copies.** `mirror` makes one copy; a stamper makes n. That is the whole

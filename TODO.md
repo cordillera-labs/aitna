@@ -84,12 +84,13 @@ where an author will look for it.
 1. **`B-CARRY`'s seven remaining false positives.** `TECH_DEBT.md` holds the
    shape and the rule any replacement must meet: keep all five true positives on
    the same 661-pair table.
-2. **The ordinal law** — one law for the ordinal binder across every consumer that
-   mints one (value, kind, how many binders it fills), plus a static refusal when a
-   closure declares more binders than its provider fills. Today three consumers
-   disagree and `_inf_Closure` types a binder from its annotation alone, so
-   `{ x: distance -> }` type-checks as a Distance and runs as an ordinal.
-   `agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §9 J.1.
+2. **The ordinal law — RATIFIED 2026-08-13, NOT implemented.** `DECISIONS.md`,
+   "The closure binder names what the PROVIDER supplies". Four minting sites
+   (`_bind_stamp_params` plus the `params[0]` binders in `mirror`, `chain` and the
+   charted-mark path) and `_inf_Closure`, plus the `sem.rs` mirrors: `{ i -> }`
+   mints `Index`, one binder receives the ordinal and a second is a static error,
+   and an annotation CHECKS rather than selects (`{ x: distance -> }` becomes
+   `E-SORT`). `check_parity` is the differential.
 3. **`ir_equiv`'s two `rail_carrier` failures** — the Rust `edges[].parent`
    divergence. `TECH_DEBT.md` owns it.
 4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
