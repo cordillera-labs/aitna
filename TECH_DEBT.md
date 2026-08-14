@@ -1870,7 +1870,53 @@ both must refuse a node that has none.
 
 
 
-## The geometry review reads its own mesh and its own joint list (2026-08-13)
+## The exact `B-ZFIGHT` kernel makes a DEBUG `aitna review` 10–30x slower than release (2026-08-13)
+
+`B-ZFIGHT` now computes an exact plane per face and an exact vertical
+cross-section per candidate abscissa, so the review runs
+arbitrary-precision integer arithmetic per triangle
+(`rust/aitna-core/src/exact2d.rs`, `aitna/coplanar.py`). Every operation is a
+`Vec`-backed big integer, which the optimizer folds well and a debug build does
+not. Measured over the corpus's heaviest assets:
+
+| asset | before | debug now | RELEASE now |
+|---|---|---|---|
+| `raw_stamp_probe` | 0.7 s | 31 s | 4.2 s |
+| `cobble_tile` | 7.3 s | 15.7 s | 2.1 s |
+| `carousel_lamp` | 0.2 s | 6.3 s | 0.9 s |
+| `align_probe` | 0.03 s | 0.6 s | 0.11 s |
+| `tower_crane` | 11.4 s | 12.5 s | 0.8 s |
+
+**Run `grammar_freeze/geo_review_equiv.py` against the RELEASE binary**
+(`AITNA_RUST_BIN=rust/target/release/aitna`, after `cargo build --release`).
+The debug sweep passes the harness's 1800 s cap on the whole corpus; the release
+sweep is minutes. This is the same reason `mesh_equiv_gate` runs release.
+
+The Python reference pays the same shape of cost: ~12 µs per face for the
+plane, and 0.75 s for one region over 46 × 184 triangles (`fractions.Fraction`
+is C-implemented, so it lands near the Rust DEBUG build). `_world_faces` now
+runs ONCE per object so both halves of the rule share it. Expect the Blender
+`geo_review` bake to take noticeably longer than the last one.
+
+Carried on purpose. The review is a build-time lint and the IDE reviews one
+design at a time in a release wasm build. Two cheap exits exist if it ever
+hurts: decompose each MESH VERTEX once instead of once per triangle corner (a
+~3x saving on the dyadic conversion), and add a fixed-width `i256` fast path for
+the plane cross product, which covers every corpus coordinate and drops the
+`Vec` allocation. Neither changes a verdict — the exact answer is the exact
+answer — so either can land without a re-bake.
+
+## ~~The geometry review reads its own mesh and its own joint list~~ — FIXED 2026-08-13, awaiting the bake
+
+**Both fixes are in the working tree; the pins retire at the next
+`aitna/golden/geo_review/` bake.** `_logical_relations` now takes `artic` from
+`_full_assembly_graph(...).assembly_joints` — the list `build()` rigs from — and
+maps each `part` through `E._export_graph_name`, so a hinge-driven part of an
+instanced sub-rig is exempt at any nesting depth (the 42 `artic-blind` pins).
+`_mesh_islands` now reads `me.loop_triangles` instead of fanning each polygon,
+so the contact analysis and the renderer read ONE mesh (the 2 `fan-phantom`
+pins). The `tangency` class is untouched, and stays a RULE question. The record
+below is the evidence trail.
 
 `render.py`'s `B-*` review builds a private view of the model — `_mesh_islands`
 fan-triangulates `o.data`, and `_logical_relations` reads `E.eval_joints` on the
@@ -1913,16 +1959,25 @@ Carried on purpose: the rule is useful as it stands — it catches every
 degenerate-instancing case it was written for, and 211 of its 220 corpus
 advisories reproduce exactly across two kernels.
 
-**The exit** is a ruling on the rule, not a patch on either side:
+**The exit** is a ruling on the rule, not a patch on either side. Points 1 and 2
+are RULED and IMPLEMENTED (2026-08-13); their pins retire at the next
+`aitna/golden/geo_review/` bake. Point 3 is still open.
 
-1. The plane bucket wants a scale-relative quantum with a declared tie rule, or
-   an exact coplanarity test, so that a design value at `2.5605` cannot land in
-   two buckets. `plane-key-tie` (4 pins) goes with it.
-2. The exposure test wants to ask about the coincident REGION rather than one
-   probe point per face. `probe-per-face` (1 pin) goes with it.
+1. ~~The plane bucket wants … an exact coplanarity test~~ — DONE. A face carries
+   the canonical exact plane `(A, B, C, D)`, so `2.5605` cannot land in two
+   buckets (DECISIONS, "B-ZFIGHT coplanarity is an exact predicate";
+   `aitna/coplanar.py` + `rust/aitna-core/src/exact2d.rs`). `plane-key-tie`
+   (4 pins) goes with it.
+2. ~~The exposure test wants to ask about the coincident REGION~~ — DONE. The
+   two parts' regions in the shared plane intersect exactly, and the probes are
+   the region's own canonical slab decomposition (DECISIONS, "B-ZFIGHT exposure
+   reads the exact coincident region"). `probe-per-face` (1 pin) goes with it.
 3. The doubled-face half wants a source that is not the kernel's triangle soup
    — the degenerate combinator is visible in the IR, which is where the rule
-   was really aiming. `mesh-not-solid` (4 pins) goes with it.
+   was really aiming. `mesh-not-solid` (4 pins) goes with it. The IDENTITY test
+   inside that half is now exact on BOTH sides — two faces are doubled when they
+   carry the same vertices on the same exact plane — but that does not touch the
+   root: a boolean still leaves a doubled face in one kernel and not the other.
 
 Until then, treat a `B-ZFIGHT` that appears or disappears under a realizer
 change as evidence about the rule.

@@ -40,6 +40,9 @@ pub mod easing;
 pub mod edit;
 pub mod edges;
 pub mod eval;
+/// Exact coplanarity and the exact coincident region — the shared kernel of
+/// `B-ZFIGHT`, ported from `aitna/coplanar.py`.
+pub mod exact2d;
 /// The finish manifest, resolved onto realized meshes — material slots, their
 /// PBR records, and the slot each triangle carries.
 pub mod finish;

@@ -12,6 +12,7 @@ from mathutils import Matrix, Vector, Quaternion
 
 from . import geo as G
 from .. import rigmath as _rigmath
+from .. import coplanar as _coplanar
 from . import curve as _curve
 
 _CYL_SEG = 48
@@ -2576,22 +2577,59 @@ def carry_advisories(objs, joints, mounted=None, all_joints=None):
     return out
 
 
+def _calc_tris(me):
+    """Make sure `me.loop_triangles` is current. Blender fills the cache itself
+    from 4.1 on; `calc_loop_triangles()` is the older spelling and is called only
+    when it is still there, so ONE review reads Blender's own triangulation on
+    every version the repo builds against."""
+    fn = getattr(me, "calc_loop_triangles", None)
+    if fn is not None:
+        fn()
+
+
 def _world_faces(o):
-    """Each polygon as (plane-key, world-verts, normal). The key uses the SIGNED
-    normal: only faces that point the SAME way at the same plane bucket together.
-    Two coincident OPPOSITE-facing faces (part A's underside on part B's top — a
-    hidden stacked interface) must NOT match; only co-facing coincidence (a stripe
-    flush on a floor, both visible from +Z) z-fights."""
+    """Each polygon as a record `(key, planar, verts, n, c, tris)`.
+
+    `key` is the CANONICAL EXACT plane of the polygon — `aitna.coplanar`'s
+    `(A, B, C, D)` integer tuple, whose `(A, B, C)` is a POSITIVE multiple of the
+    winding normal. Equal keys mean the two faces are coplanar AND co-facing,
+    decided exactly (DECISIONS, "B-ZFIGHT coplanarity is an exact predicate").
+    The signed rule is unchanged: two coincident OPPOSITE-facing faces (part A's
+    underside on part B's top — a hidden stacked interface) key to negated
+    tuples and must NOT match; only co-facing coincidence (a stripe flush on a
+    floor, both visible from +Z) z-fights.
+
+    `planar` is False when the polygon's own vertices do not all satisfy its
+    plane equation exactly. Such a polygon has no plane of its own, so the
+    cross-part rule files its TRIANGLES separately, each under its own exact
+    plane — which is what the port already does, since it only ever sees
+    triangles. The polygon keeps its key even so: the doubled-face test needs it
+    to tell a face from its own reverse.
+
+    `n` is derived from the EXACT key, not from `poly.normal`, so every kernel
+    that applies this rule probes in the identical direction. `tris` is the
+    polygon's own world triangulation — BLENDER's, read off `loop_triangles`,
+    never a fan (a fan of a non-convex polygon covers area the surface does not
+    have). The coincident region reads `tris`.
+    """
     mw = o.matrix_world
-    nm = mw.to_3x3().inverted_safe().transposed()
+    me = o.data
+    _calc_tris(me)
+    wco = [mw @ v.co for v in me.vertices]
+    bypoly = {}
+    for lt in me.loop_triangles:
+        bypoly.setdefault(lt.polygon_index, []).append(tuple(lt.vertices))
     out = []
-    for poly in o.data.polygons:
-        n = (nm @ poly.normal).normalized()
-        vs = [mw @ o.data.vertices[i].co for i in poly.vertices]
+    for poly in me.polygons:
+        vs = [wco[i] for i in poly.vertices]
+        plane = _coplanar.face_plane([tuple(v) for v in vs])
+        if plane is None:
+            continue                                   # no plane: a sliver
+        key, planar = plane
+        n = Vector(_coplanar.plane_normal(key))
         c = sum(vs, Vector((0, 0, 0))) / len(vs)
-        d = n.dot(c)                                   # signed plane offset
-        key = (round(n.x, 2), round(n.y, 2), round(n.z, 2), round(d, 3))
-        out.append((key, vs, n))
+        tris = [tuple(tuple(wco[i]) for i in t) for t in bypoly.get(poly.index, ())]
+        out.append((key, planar, vs, n, c, tris))
     return out
 
 
@@ -2634,7 +2672,7 @@ def _inside(o, wpt, cache):
     return hits % 2 == 1
 
 
-def _doubled_face_advisories(objs):
+def _doubled_face_advisories(objs, faces=None):
     """B-ZFIGHT WITHIN one part: co-facing faces stacked EXACTLY on each other —
     doubled, coincident geometry a degenerate instancing combinator leaves behind:
     a `mirror` across a plane through the body (a symmetric body reflected onto
@@ -2645,16 +2683,21 @@ def _doubled_face_advisories(objs):
     geometry. Legit geometry never repeats a co-facing face (adjacent coplanar
     tris share only an edge → distinct centroids; a flush interface faces the
     OPPOSITE way → a different signed-plane key), so a match is unambiguous. One
-    geometric signal catches EVERY degenerate-instancing combinator at once."""
+    geometric signal catches EVERY degenerate-instancing combinator at once.
+
+    THE IDENTITY TEST IS EXACT. It was a `1e-4` centroid grid, which put two
+    DISTINCT slivers of a beveled or booleaned surface in one cell. The advisory
+    CLAIMS the faces are stacked exactly, so the test is exact: two faces are
+    doubled when they carry the SAME vertices (as a set, so a re-winding of one
+    face keys the same) on the SAME exact plane (which carries the facing, so a
+    face and its reverse do not match). The Rust port applies the identical
+    rule."""
     out = []
     cache = {}
     for o in objs:
         first, dup = {}, 0
-        for key, vs, n in _world_faces(o):
-            c = sum(vs, Vector((0, 0, 0))) / len(vs)
-            # key already encodes the SIGNED plane (co-facing); add the rounded
-            # centroid → a repeat is a co-facing face stacked on the same spot
-            ck = key + (round(c.x, 4), round(c.y, 4), round(c.z, 4))
+        for key, _planar, vs, n, c, _tris in (faces or {}).get(o.name) or _world_faces(o):
+            ck = (key, tuple(sorted(tuple(v) for v in vs)))
             if ck not in first:
                 first[ck] = (c, n)
                 continue
@@ -2681,45 +2724,69 @@ def _doubled_face_advisories(objs):
 def zfight_advisories(objs):
     """B-ZFIGHT — coincident COPLANAR faces from two parts that BOTH look into
     empty space: a visible render defect (the flicker EDGE_EPS exists to avoid).
-    Buckets faces by SIGNED plane (co-facing only — a stacked back-to-back
-    interface has opposite normals and won't match), checks in-plane overlap,
-    then confirms each face's outward side is air (skips buried interfaces like a
-    part's underside resting on another's top). Only flush, exposed, co-facing
-    coincidence — e.g. a stripe decal on a floor — survives. PLUS the within-part
+    Groups faces by the EXACT signed plane (co-facing only — a stacked
+    back-to-back interface has opposite normals and won't match), intersects the
+    two parts' regions in that plane exactly, then confirms the shared region's
+    outward side is air (skips buried interfaces like a part's underside resting
+    on another's top). Only flush, exposed, co-facing coincidence — e.g. a
+    stripe decal on a floor — survives. PLUS the within-part
     case (`_doubled_face_advisories`): a degenerate mirror/array/grid/radial that
     stacks a copy exactly onto another."""
     by = {o.name: o for o in objs}
-    buckets = {}
+    # part faces grouped by the EXACT plane.
+    planes = {}
+    # `_world_faces` costs exact rational arithmetic per face, so it runs ONCE
+    # per object and both halves of the rule read the same records.
+    faces = {o.name: _world_faces(o) for o in objs}
     for o in objs:
-        for key, vs, n in _world_faces(o):
-            buckets.setdefault(key, []).append((o.name, vs, n))
+        for key, planar, _vs, _n, _c, tris in faces[o.name]:
+            if not tris:
+                continue
+            if planar:
+                planes.setdefault(key, {}).setdefault(o.name, []).extend(tris)
+                continue
+            # A polygon whose vertices are not EXACTLY coplanar has no plane of
+            # its own, but each of its triangles does. Filing the triangles
+            # separately is what the port already does — it only ever sees
+            # triangles — so the two kernels read the same faces here too.
+            for t in tris:
+                tp = _coplanar.face_plane(t)
+                if tp is not None:
+                    planes.setdefault(tp[0], {}).setdefault(o.name, []).append(t)
     out, seen, cache = [], set(), {}
-    for faces in buckets.values():
-        if len({f[0] for f in faces}) < 2:
+    for key in sorted(planes):
+        parts = planes[key]
+        if len(parts) < 2:
             continue                                   # all one part — fine
-        for i in range(len(faces)):
-            for k in range(i + 1, len(faces)):
-                a, b = faces[i], faces[k]
-                if a[0] == b[0]:
-                    continue
-                pair = tuple(sorted((a[0], b[0])))
+        n = Vector(_coplanar.plane_normal(key))
+        names = sorted(parts)
+        for i in range(len(names)):
+            for k in range(i + 1, len(names)):
+                pair = (names[i], names[k])
                 if pair in seen:
                     continue
-                n = a[2]
-                u = (n.cross(Vector((0, 0, 1))) if abs(n.z) < 0.9
-                     else n.cross(Vector((1, 0, 0)))).normalized()
-                v = n.cross(u).normalized()
-                def bb(vs):
-                    us = [p.dot(u) for p in vs]; ws = [p.dot(v) for p in vs]
-                    return min(us), max(us), min(ws), max(ws)
-                au0, au1, av0, av1 = bb(a[1]); bu0, bu1, bv0, bv1 = bb(b[1])
-                if not (au0 <= bu1 and bu0 <= au1 and av0 <= bv1 and bv0 <= av1):
-                    continue                           # don't overlap in-plane
-                ca = sum(a[1], Vector()) / len(a[1])
-                cb = sum(b[1], Vector()) / len(b[1])
-                # both faces must look into AIR (not buried by the other part)
-                if _inside(by[b[0]], ca + n * 1e-3, cache) or \
-                   _inside(by[a[0]], cb + n * 1e-3, cache):
+                # THE EXACT COINCIDENT REGION (DECISIONS, "B-ZFIGHT exposure
+                # reads the exact coincident region"). Per part, the union of
+                # its faces in this plane is the solid's boundary restricted to
+                # the plane; the two regions intersect exactly, in rational
+                # arithmetic. An empty intersection ends the question — it
+                # replaces the in-plane bounding-box test, which could match
+                # faces that do not overlap.
+                got = _coplanar.coincident_region(key, parts[pair[0]], parts[pair[1]])
+                if got is None:
+                    continue
+                probes, area = got
+                # Exposure is sampled at the region's OWN canonical decomposition,
+                # not at one centroid per face: both faces look into AIR at some
+                # interior point of the shared region.
+                hit = None
+                for p in probes:
+                    q = Vector(p) + n * 1e-3
+                    if not _inside(by[pair[0]], q, cache) and \
+                       not _inside(by[pair[1]], q, cache):
+                        hit = p
+                        break
+                if hit is None:
                     continue                           # a hidden stacked interface
                 seen.add(pair)
                 # NAME THE PLANE (outward normal + signed offset): "somewhere these
@@ -2730,9 +2797,10 @@ def zfight_advisories(objs):
                     "msg": (f"parts '{pair[0]}' and '{pair[1]}' have coincident "
                             f"coplanar faces exposed to view — they will z-fight. "
                             f"The shared plane faces ({n.x:.3f}, {n.y:.3f}, "
-                            f"{n.z:.3f}) at offset {n.dot(ca):.4f}. Offset one by a "
+                            f"{n.z:.3f}) at offset {n.dot(Vector(hit)):.4f}, over "
+                            f"{area:.5f} of shared area. Offset one by a "
                             f"hair, merge them, or trim with a boolean.")})
-    out += _doubled_face_advisories(objs)
+    out += _doubled_face_advisories(objs, faces)
     return out
 
 

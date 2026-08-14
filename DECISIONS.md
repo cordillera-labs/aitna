@@ -3121,7 +3121,10 @@ leaves for the next Blender bake wave).
 
 ## B-ZFIGHT coplanarity is an exact predicate; the rounded key is a filter
 
-Ratified 2026-08-13. Implementation pending (the review-ladder thread). The
+Ratified 2026-08-13, IMPLEMENTED the same day (`aitna/coplanar.py`,
+`rust/aitna-core/src/exact2d.rs`, both read by
+`aitna/bpy/realize.py::zfight_advisories` and
+`rust/aitna-core/src/review.rs`). The
 current rule buckets a face by `(round(n̂, 2), round(n̂·c, 3))` and lets the
 bucket DECIDE coplanarity. A design value on a bucket edge is then decided by
 the last bit of a float: `conveyor_tee`'s cleats share the exact offset
@@ -3144,9 +3147,25 @@ carries the plane it was generated from, and coplanarity compares design
 values — is recorded as rider 7 of
 `agent-plans/2026-08-01-resolution-invariant-denotation.md`.
 
+**How it landed, and the one place the mechanism differs from the wording.**
+A face carries the CANONICAL exact plane `(A, B, C, D)` — integers with
+`gcd = 1`, `(A, B, C)` a positive multiple of the winding normal — so equal
+tuples mean coplanar AND co-facing. That makes the ratified predicate a HASH,
+not a pairwise walk, because a reduced plane equation is unique: if every
+vertex of `A` lies on `B`'s plane then `A` is planar and its own reduced
+equation IS `B`'s. Grouping on the exact tuple is therefore the limit of the
+ratified filter — a candidate filter that cannot hide any pair at all — so the
+rounded key survives only in the advisory MESSAGE, which still names the plane.
+The neighbor-bucket probe the ruling asks for has nothing left to do.
+`aitna/test_coplanar.py` and `rust/aitna-core/tests/coplanar_parity.rs` grade
+the two kernels against one committed fixture,
+`grammar_freeze/coplanar_cases.json`.
+
 ## B-ZFIGHT exposure reads the exact coincident region, not one probe per face
 
-Ratified 2026-08-13. Implementation pending. The current exposure test lifts
+Ratified 2026-08-13, IMPLEMENTED the same day
+(`aitna/coplanar.py::coincident_region` and its port
+`rust/aitna-core/src/exact2d.rs`). The current exposure test lifts
 each MESH face's centroid `1e-3` along its normal and asks whether that one
 point is buried. The verdict is then a property of the triangulation:
 `tower_crane`'s two superstructures share one plane in both kernels, and the
@@ -3166,6 +3185,58 @@ triangulation — deterministic given the region, independent of either
 kernel's mesh. Burial stays a sampled 3D question on purpose: subtracting the
 covering solids exactly is not worth building, and the samples are now
 anchored to a canonical decomposition, so both kernels probe the same points.
+
+**How it landed.** The region is never BUILT, and no polygon boolean is needed.
+Everything the rule asks of `R = A ∩ B` is answered by its VERTICAL
+CROSS-SECTION at one abscissa: each triangle cuts one interval on the line,
+each part's intervals are UNIONED into maximal intervals, and the two parts'
+lists are met. Taking the union per part first is what erases the
+triangulation — an interior edge of either mesh disappears into its own part's
+union — so the cross-section is a function of the two SOLIDS. The 2-D
+coordinates cost nothing either: the plane's dominant axis is dropped, so a 2-D
+coordinate is a float coordinate copied verbatim.
+
+The canonical decomposition is the VERTICAL SLAB decomposition, and it is built
+in two steps. CANDIDATES: every corner of `R` lies on `∂A ∪ ∂B`, so its abscissa
+is the `x` of a triangle vertex of either part or of a proper boundary-edge
+crossing between them — a SUPERSET that still carries every interior vertex of
+both triangulations. THE CUT DOWN TO THE REGION: over a gap with no region
+vertex in it, `R` is a stack of trapezoids, so every interval end is a LINEAR
+function of the abscissa. A candidate is a region vertex exactly when the
+interval COUNT changes across it, or when an interval end at the candidate
+leaves the line through the two neighbouring gap mid-abscissae. A candidate
+that came from an interior mesh edge passes that linear test and is dropped, so
+what survives is a function of the REGION. That test is the whole canonicality
+argument.
+
+The probe of a slab is the midpoint of each maximal interval of the
+cross-section at the slab's mid-abscissa. A slab is a trapezoid whose two
+triangles carry the same interior, so the midpoint IS the canonical interior
+point a triangulation would probe; the trapezoid form is the one that is
+computable exactly WITHOUT building the region's boundary. The same
+construction gives the area exactly, because the interval ends are linear
+across a slab: the mid-abscissa length is the slab's average length. The
+advisory names it.
+
+`PROBE_CAP` (4096) bounds the ray casts. It is a VERDICT, not an optimization,
+so both kernels apply it to the same canonical sequence; no corpus region comes
+near it.
+
+**The measured consequence is a LARGE drop in the corpus `B-ZFIGHT` count, and
+every advisory it removes was a false positive.** The retired bounding-box test
+matched two faces that meet along a LINE. Measured on `conveyor_tee`:
+`base_slab`'s `−X` face spans `y ∈ [−0.5, 0.5]`, `z ∈ [0, 0.06]` and
+`out_rail_a`'s `−X` face spans `y ∈ [0.14, 0.165]`, `z ∈ [0.06, 0.1]`. The two
+share the plane `x = −0.5` exactly and touch at `z = 0.06` only, so the boxes
+overlap and the AREA is zero. Measured on `vent_collar_v2` too: `collar_band`'s
+underside reaches radius `0.7` and `bolt_ring`'s bolts start at `0.76`, so their
+`−Z` faces share the plane `z = 0` and no area at all.
+
+Over the whole corpus the port drops 51 such advisories on 18 assets
+(`grammar_freeze/geo_review_equiv.py` against the pre-change goldens,
+2026-08-13), led by `conveyor_tee` with 12. A shared edge is not a z-fight, and
+both kernels lose the same advisories, so the differential closes again at the
+bake.
 
 ## A flush contact that only coordinates know is an advisory, and the corpus fix is to seat it
 

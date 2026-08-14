@@ -3656,6 +3656,12 @@ rewrites every minted token to `m0`, `m1`, … before the wire. If you make a
 
 ## The geometry review's contact analysis reads a mesh the renderer does not — and a joint list the build does not
 
+
+**Status 2026-08-13: classes 1 and 2 are FIXED** — `_logical_relations` reads
+`assembly_joints`, and `_mesh_islands` reads `loop_triangles`. The pins retire
+at the next `aitna/golden/geo_review/` bake (TECH_DEBT owns the entry). Class 3
+(`tangency`) is still a RULE question.
+
 The port of `B-FLOAT` to Rust (`rust/aitna-core/src/review.rs`, 2026-08-13)
 graded 291 corpus assets against the Blender review. It found 54 advisories the
 two sides disagree about, and in three separate classes the REFERENCE is wrong.
@@ -3701,7 +3707,64 @@ must reproduce it — and must therefore agree on the island count.
 `grammar_freeze/geo_review_equiv.py::KNOWN_DIVERGENCES` enumerates every case
 with its measurement; `TECH_DEBT.md` owns the fixes.
 
+## The exact `B-ZFIGHT` kernel: five things that look wrong and are not
+
+`aitna/coplanar.py` and `rust/aitna-core/src/exact2d.rs` are one algorithm in
+two languages (DECISIONS, the two ratified `B-ZFIGHT` entries). Five points cost
+a session each; read them before you change either file.
+
+**1. Grouping on the exact plane key REPLACES the neighbor-bucket filter, and
+that is not a shortcut.** The ruling says the rounded key stays as a candidate
+filter that must probe its neighbors so a tie cannot hide a pair. The canonical
+exact tuple `(A, B, C, D)` groups coplanar co-facing faces with no bucket at
+all, which is the limit of that requirement. Do not re-add the rounded key to
+the verdict; it survives only in the advisory message.
+
+**2. A Blender POLYGON can fail the exact planarity test, and then it has no
+plane of its own.** `face_plane` builds the equation from the first
+non-collinear vertex triple and then checks EVERY vertex against it. A polygon
+whose vertices are not exactly coplanar cannot group with anything as a whole,
+so the cross-part rule files its TRIANGLES separately, each under its own exact
+plane — which is exactly what the port does, because the port only ever sees
+triangles. The polygon keeps its key even so: the doubled-face test reads it to
+tell a face from its own reverse.
+
+**3. The breakpoint test is what makes the probes canonical, and the cheap
+route destroys that.** The candidate abscissae are a SUPERSET of the region's
+own vertex abscissae — they carry every interior vertex of both
+triangulations. It is tempting to slab on all of them. That puts the probes
+back on the input TRIANGULATION and re-creates the `probe-per-face` defect the
+ruling exists to remove. `_is_breakpoint` cuts the superset down by the linear
+test (an interval end is a linear function of the abscissa across a gap with no
+region vertex in it), and only what survives is a function of the region.
+
+**4. Two filters in the region kernel are PROOFS, not approximations, and the
+proof rests on the projection.** The projection drops the plane's dominant axis,
+so a 2-D coordinate is an f64 coordinate copied verbatim — exact. `_tri_span`
+therefore decides which side of the vertical line a vertex lies on in floating
+point, against a TWO-ULP bracket around the abscissa, and only pays rational
+arithmetic for a vertex inside the bracket. `_boundary_edges` drops an edge only
+when exactly two triangles share it on OPPOSITE sides, which proves it interior
+to that part's own union. Both were measured, not guessed: without them
+`align_probe` took 64 s and `carousel_lamp` 109 s in the debug `aitna review`,
+against 33 ms and 184 ms before the rule changed.
+
+**5. `Rat::to_f64` must divide BEFORE it truncates.** Scaling the numerator and
+the denominator down to 53 bits independently and then dividing in `f64` looks
+right and is not: it throws away the numerator's low bits. `0.1` came back as
+`0.09999999999999987`, 14 ulp out. The port takes the quotient as a ~60-bit
+INTEGER first (`divmod_mag`) and then applies the binary exponent with
+`ldexp`. The reference has no such trap — CPython's `int / int` is correctly
+rounded — so a port that copies the reference's shape rather than its result
+gets this wrong.
+
 ## `B-ZFIGHT` reads a MESH where it claims to read a solid
+
+
+**Status 2026-08-13: measurements 2 and 3 are FIXED** — the plane key and the
+exposure test now read exact predicates (DECISIONS, the two ratified `B-ZFIGHT`
+entries). The numbers below stay as the evidence that produced the ruling;
+measurement 1 (`mesh-not-solid`) is still live.
 
 The port of `B-ZFIGHT` (`rust/aitna-core/src/review.rs`, 2026-08-13) reproduced
 211 advisories over the corpus and disagreed on 9. None of the nine is a

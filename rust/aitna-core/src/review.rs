@@ -47,6 +47,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::ast::Stmt;
+use crate::exact2d::{coincident_region, face_plane, plane_normal, PlaneKey};
 use crate::ir::AssetIR;
 use crate::mat4::Vec3;
 use crate::realize::{realize_value, rest_part_worlds, Mesh};
@@ -450,25 +451,35 @@ fn float_advisories(
 //   degenerate `mirror` / `linear` / `grid` / `radial` / `ring` leaves behind
 //   when its copies land in place.
 //
-// THE PLANE KEY IS THE LAW, AND IT IS TRIANGULATION-INVARIANT. `_world_faces`
-// buckets a face by `(round(n̂, 2), round(n̂·c, 3))` on the SIGNED normal. Both
-// halves survive a re-triangulation of the same face: `n̂` is the face's plane
-// normal, and `n̂·c` is the plane's signed offset — the centroid `c` lies IN the
-// plane, so the product does not depend on where in the face `c` falls. A
-// triangle of a polygon therefore lands in the polygon's own bucket, which is
-// what lets this port read triangles where the reference reads Blender polygons.
+// BOTH HALVES NOW READ EXACT PREDICATES, and the arithmetic lives in
+// [`crate::exact2d`], ported from `aitna/coplanar.py`. Read that module's docs
+// for the algorithm; the two rulings it implements are DECISIONS, "B-ZFIGHT
+// coplanarity is an exact predicate; the rounded key is a filter" and
+// "B-ZFIGHT exposure reads the exact coincident region, not one probe per
+// face".
 //
-// The SIGN is the whole rule: two coincident faces that point the same way
+// THE PLANE IS EXACT, SO IT IS TRIANGULATION-INVARIANT BY CONSTRUCTION. A face
+// carries the canonical integer tuple `(A, B, C, D)` of its plane, reduced to
+// `gcd = 1`, with `(A, B, C)` a positive multiple of the winding normal. Two
+// faces are coplanar AND co-facing exactly when their tuples are equal, so a
+// triangle of a polygon carries the polygon's own tuple and the reference's
+// Blender polygons group with this port's triangles. The old rounded key
+// `(round(n̂, 2), round(n̂·c, 3))` decided the question on a decimal grid, and
+// real geometry sits on that grid's edges (`conveyor_tee`'s cleats at
+// `−0.1775`, `orbital_dock`'s lens at `2.5605`); it is gone from the verdict.
+//
+// THE SIGN IS THE WHOLE RULE: two coincident faces that point the same way
 // z-fight, and two that point opposite ways are a stacked interface. Dropping
-// the sign would fire on every flush seat in the corpus.
+// the sign would fire on every flush seat in the corpus. The exact tuple keeps
+// it — a face and its reverse key to negated tuples.
 //
-// WHAT THIS PORT DOES NOT REPRODUCE. The reference measures the in-plane overlap
-// with the bounding box of a whole POLYGON; this port has the polygon's
-// triangles, whose boxes are smaller. Two faces that overlap only in the slack
-// between a triangle's box and its polygon's box therefore read as coincident
-// for the reference and clear for the port. The advisory's own claim — the two
-// faces overlap in plane — is the port's answer, and the divergence is measured
-// where the corpus shows it.
+// THE EXPOSURE TEST READS THE REGION, NOT THE FACES. Per part, the union of its
+// faces in the shared plane is the solid's boundary restricted to that plane.
+// The two regions intersect exactly; an empty intersection ends the question
+// (which retires the old in-plane bounding-box test, an approximation that
+// could match faces that do not overlap), and a non-empty one is probed at the
+// interior points of its own CANONICAL decomposition. Both kernels therefore
+// probe the SAME points, whatever either one triangulated.
 //
 // A ZERO-AREA triangle is dropped. It has no plane, so it is not a face of the
 // solid; `Vector.normalized()` in the reference hands a degenerate polygon the
@@ -476,13 +487,7 @@ fn float_advisories(
 // degenerate face in the scene. That is an artifact of the mesh library, not a
 // claim about a solid.
 
-/// The decimal places `_world_faces` rounds the normal to.
-const ZF_NORMAL_DIGITS: i32 = 2;
-/// The decimal places `_world_faces` rounds the signed plane offset to.
-const ZF_OFFSET_DIGITS: i32 = 3;
-/// The decimal places `_doubled_face_advisories` rounds the centroid to.
-const ZF_CENTROID_DIGITS: i32 = 4;
-/// How far off the face the exposure test starts its ray (`c + n̂ · 1e-3`).
+/// How far off the face the exposure test starts its ray (`p + n̂ · 1e-3`).
 const ZF_PROBE: f64 = 1e-3;
 /// How far past a hit the parity walk restarts (`loc + d · 1e-4`), and the hit
 /// cap (64) — `render.py::_inside`. The advance is not a tolerance: it is what
@@ -491,36 +496,15 @@ const ZF_PROBE: f64 = 1e-3;
 const ZF_RAY_STEP: f64 = 1e-4;
 const ZF_RAY_HITS: usize = 64;
 
-/// The signed plane bucket of a face: `(round(n̂.x, 2), round(n̂.y, 2),
-/// round(n̂.z, 2), round(n̂·c, 3))`, each held as the scaled integer.
-type PlaneKey = [i64; 4];
-
 /// One world-space face of one part.
 struct Face {
     key: PlaneKey,
     tri: [Vec3; 3],
-    n: Vec3,
     c: Vec3,
 }
 
-/// `round(x, digits)` as an integer multiple of `10⁻ᵈⁱᵍⁱᵗˢ`.
-///
-/// The decimal rounding runs through the formatter rather than through
-/// `(x · 10ᵈ).round()`: the reference rounds the DECIMAL value with ties to
-/// even, and scaling by a power of ten first moves a value across a bucket edge.
-/// `-0.0` collapses to `0` on the cast, which is the reference's behavior too —
-/// its tuple key hashes `-0.0` and `0.0` alike.
-fn round_key(x: f64, digits: i32) -> i64 {
-    if !x.is_finite() {
-        return i64::MIN;
-    }
-    let text = format!("{:.*}", digits as usize, x);
-    let r: f64 = text.parse().unwrap_or(0.0);
-    (r * 10f64.powi(digits)).round() as i64
-}
-
-/// Every face of one world mesh, keyed by signed plane. A zero-area triangle has
-/// no plane and is dropped — see the section note.
+/// Every face of one world mesh, carrying its EXACT plane. A zero-area triangle
+/// has no plane and is dropped — see the section note.
 fn world_faces(mesh: &Mesh) -> Vec<Face> {
     let mut out = Vec::with_capacity(mesh.tris.len());
     for t in &mesh.tris {
@@ -529,26 +513,13 @@ fn world_faces(mesh: &Mesh) -> Vec<Face> {
             mesh.pos[t[1] as usize],
             mesh.pos[t[2] as usize],
         ];
-        let raw = cross(sub(tri[1], tri[0]), sub(tri[2], tri[0]));
-        let len = dot(raw, raw).sqrt();
-        // A zero-area (or non-finite) triangle has no plane — see the section
-        // note. `is_normal` also drops a subnormal length, which no real face has.
-        if !len.is_normal() || len <= 0.0 {
-            continue;
-        }
-        let n = [raw[0] / len, raw[1] / len, raw[2] / len];
+        let Some(key) = face_plane(&tri) else { continue };
         let c = [
             (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0,
             (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0,
             (tri[0][2] + tri[1][2] + tri[2][2]) / 3.0,
         ];
-        let key = [
-            round_key(n[0], ZF_NORMAL_DIGITS),
-            round_key(n[1], ZF_NORMAL_DIGITS),
-            round_key(n[2], ZF_NORMAL_DIGITS),
-            round_key(dot(n, c), ZF_OFFSET_DIGITS),
-        ];
-        out.push(Face { key, tri, n, c });
+        out.push(Face { key, tri, c });
     }
     out
 }
@@ -591,41 +562,6 @@ fn inside(solid: &Island, p: Vec3) -> bool {
     hits % 2 == 1
 }
 
-/// The in-plane basis the reference derives from a face's normal
-/// (`zfight_advisories`): `u = n̂ × ẑ` unless the normal is nearly `±ẑ`, in which
-/// case `u = n̂ × x̂`; then `v = n̂ × u`.
-fn plane_basis(n: Vec3) -> (Vec3, Vec3) {
-    let u = if n[2].abs() < 0.9 {
-        cross(n, [0.0, 0.0, 1.0])
-    } else {
-        cross(n, [1.0, 0.0, 0.0])
-    };
-    let u = norm_or_zero(u);
-    let v = norm_or_zero(cross(n, u));
-    (u, v)
-}
-
-fn norm_or_zero(v: Vec3) -> Vec3 {
-    let len = dot(v, v).sqrt();
-    if len > 0.0 {
-        [v[0] / len, v[1] / len, v[2] / len]
-    } else {
-        [0.0; 3]
-    }
-}
-
-/// A face's bounding box in the `(u, v)` basis: `(u₀, u₁, v₀, v₁)`.
-fn plane_bbox(tri: &[Vec3; 3], u: Vec3, v: Vec3) -> (f64, f64, f64, f64) {
-    let us = [dot(tri[0], u), dot(tri[1], u), dot(tri[2], u)];
-    let vs = [dot(tri[0], v), dot(tri[1], v), dot(tri[2], v)];
-    (
-        us.iter().copied().fold(f64::INFINITY, f64::min),
-        us.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-        vs.iter().copied().fold(f64::INFINITY, f64::min),
-        vs.iter().copied().fold(f64::NEG_INFINITY, f64::max),
-    )
-}
-
 /// `B-ZFIGHT` — both faces of the rule. Returns the advisories in no particular
 /// order; the driver sorts.
 fn zfight_advisories(parts: &[(String, Mesh)]) -> Vec<Advisory> {
@@ -636,123 +572,6 @@ fn zfight_advisories(parts: &[(String, Mesh)]) -> Vec<Advisory> {
     out
 }
 
-/// The CROSS-part half: coincident co-facing faces of two parts, both exposed.
-fn cross_part_zfight(
-    parts: &[(String, Mesh)],
-    faces: &[Vec<Face>],
-    solids: &[Island],
-) -> Vec<Advisory> {
-    // The bucket holds `(part, face)` indices. `BTreeMap` rather than a hash map
-    // so the walk is deterministic — the verdict is a SET and does not depend on
-    // it, but a reproducible order makes a divergence reproducible too.
-    let mut buckets: BTreeMap<PlaneKey, Vec<(usize, usize)>> = BTreeMap::new();
-    for (pi, fs) in faces.iter().enumerate() {
-        for (fi, f) in fs.iter().enumerate() {
-            buckets.entry(f.key).or_default().push((pi, fi));
-        }
-    }
-    let mut seen: HashSet<(usize, usize)> = HashSet::new();
-    let mut out = Vec::new();
-    for entries in buckets.values() {
-        // Group the bucket by part, so only CROSS-part face pairs are walked. The
-        // reference walks every pair and drops the same-part ones; the result is
-        // the same set of pairs, at a fraction of the cost on a part whose flat
-        // face carries thousands of triangles.
-        let mut by_part: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for &(pi, fi) in entries {
-            by_part.entry(pi).or_default().push(fi);
-        }
-        if by_part.len() < 2 {
-            continue;
-        }
-        let owners: Vec<usize> = by_part.keys().copied().collect();
-        for (i, &pa) in owners.iter().enumerate() {
-            for &pb in &owners[i + 1..] {
-                if seen.contains(&(pa, pb)) {
-                    continue;
-                }
-                if zfight_pair(&by_part[&pa], &by_part[&pb], &faces[pa], &faces[pb],
-                               &solids[pa], &solids[pb])
-                {
-                    seen.insert((pa, pb));
-                    let (a, b) = (&parts[pa].0, &parts[pb].0);
-                    let mut pair = [a.clone(), b.clone()];
-                    pair.sort();
-                    out.push(Advisory {
-                        code: "B-ZFIGHT".into(),
-                        parts: pair.to_vec(),
-                        msg: format!(
-                            "parts '{}' and '{}' have coincident coplanar faces exposed to \
-                             view — they will z-fight. Offset one by a hair, merge them, or \
-                             trim with a boolean.",
-                            pair[0], pair[1]
-                        ),
-                    });
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Does any face of `ia` coincide with any face of `ib` in plane, with BOTH
-/// looking into air?
-fn zfight_pair(
-    ia: &[usize],
-    ib: &[usize],
-    fa: &[Face],
-    fb: &[Face],
-    sa: &Island,
-    sb: &Island,
-) -> bool {
-    for &i in ia {
-        let a = &fa[i];
-        let (u, v) = plane_basis(a.n);
-        let abox = plane_bbox(&a.tri, u, v);
-        for &k in ib {
-            let b = &fb[k];
-            let bbox = plane_bbox(&b.tri, u, v);
-            if !(abox.0 <= bbox.1 && bbox.0 <= abox.1 && abox.2 <= bbox.3 && bbox.2 <= abox.3) {
-                continue;
-            }
-            // Both faces must look into AIR. A face buried by the other part is a
-            // hidden stacked interface, not a visible defect.
-            if inside(sb, offset(a.c, a.n)) || inside(sa, offset(b.c, a.n)) {
-                continue;
-            }
-            return true;
-        }
-    }
-    false
-}
-
-/// The identity of ONE face for the doubled-face test: its signed plane bucket,
-/// its rounded centroid cell (the reference's grid, kept as the bucket), and the
-/// EXACT bit pattern of its three vertices, sorted so a re-winding of the same
-/// triangle keys the same.
-type FaceKey = ([i64; 7], [[u64; 3]; 3]);
-
-fn face_key(f: &Face) -> FaceKey {
-    let mut verts = [
-        [f.tri[0][0].to_bits(), f.tri[0][1].to_bits(), f.tri[0][2].to_bits()],
-        [f.tri[1][0].to_bits(), f.tri[1][1].to_bits(), f.tri[1][2].to_bits()],
-        [f.tri[2][0].to_bits(), f.tri[2][1].to_bits(), f.tri[2][2].to_bits()],
-    ];
-    verts.sort_unstable();
-    (
-        [
-            f.key[0],
-            f.key[1],
-            f.key[2],
-            f.key[3],
-            round_key(f.c[0], ZF_CENTROID_DIGITS),
-            round_key(f.c[1], ZF_CENTROID_DIGITS),
-            round_key(f.c[2], ZF_CENTROID_DIGITS),
-        ],
-        verts,
-    )
-}
-
 fn offset(c: Vec3, n: Vec3) -> Vec3 {
     [
         c[0] + n[0] * ZF_PROBE,
@@ -761,20 +580,104 @@ fn offset(c: Vec3, n: Vec3) -> Vec3 {
     ]
 }
 
+/// The CROSS-part half: the exact coincident region of two parts in one exact
+/// plane, exposed at some interior point.
+fn cross_part_zfight(
+    parts: &[(String, Mesh)],
+    faces: &[Vec<Face>],
+    solids: &[Island],
+) -> Vec<Advisory> {
+    // Grouped by the EXACT plane, then by part. `BTreeMap` rather than a hash
+    // map so the walk is deterministic — the verdict is a SET and does not
+    // depend on it, but a reproducible order makes a divergence reproducible.
+    let mut planes: BTreeMap<PlaneKey, BTreeMap<usize, Vec<[Vec3; 3]>>> = BTreeMap::new();
+    for (pi, fs) in faces.iter().enumerate() {
+        for f in fs {
+            planes
+                .entry(f.key.clone())
+                .or_default()
+                .entry(pi)
+                .or_default()
+                .push(f.tri);
+        }
+    }
+    let mut seen: HashSet<(usize, usize)> = HashSet::new();
+    let mut out = Vec::new();
+    for (key, by_part) in &planes {
+        if by_part.len() < 2 {
+            continue;
+        }
+        let n = plane_normal(key);
+        let owners: Vec<usize> = by_part.keys().copied().collect();
+        for (i, &pa) in owners.iter().enumerate() {
+            for &pb in &owners[i + 1..] {
+                if seen.contains(&(pa, pb)) {
+                    continue;
+                }
+                let Some((probes, area)) =
+                    coincident_region(key, &by_part[&pa], &by_part[&pb])
+                else {
+                    continue;
+                };
+                let hit = probes.into_iter().find(|p| {
+                    let q = offset(*p, n);
+                    !inside(&solids[pa], q) && !inside(&solids[pb], q)
+                });
+                let Some(hit) = hit else { continue };
+                seen.insert((pa, pb));
+                let (a, b) = (&parts[pa].0, &parts[pb].0);
+                let mut pair = [a.clone(), b.clone()];
+                pair.sort();
+                let off = n[0] * hit[0] + n[1] * hit[1] + n[2] * hit[2];
+                out.push(Advisory {
+                    code: "B-ZFIGHT".into(),
+                    parts: pair.to_vec(),
+                    msg: format!(
+                        "parts '{}' and '{}' have coincident coplanar faces exposed to \
+                         view — they will z-fight. The shared plane faces ({:.3}, {:.3}, \
+                         {:.3}) at offset {:.4}, over {:.5} of shared area. Offset one by \
+                         a hair, merge them, or trim with a boolean.",
+                        pair[0], pair[1], n[0], n[1], n[2], off, area
+                    ),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The identity of ONE face for the doubled-face test: its EXACT plane (which
+/// carries the facing, so a face and its reverse do not match) and the exact
+/// bit pattern of its three vertices, sorted so a re-winding of the same
+/// triangle keys the same.
+type FaceKey = (PlaneKey, [[u64; 3]; 3]);
+
+fn face_key(f: &Face) -> FaceKey {
+    // `-0.0` is normalised to `0.0`: the reference compares Python floats, where
+    // the two are equal, so the bit pattern must not tell them apart.
+    let z = |x: f64| if x == 0.0 { 0.0f64 } else { x };
+    let mut verts = [
+        [z(f.tri[0][0]).to_bits(), z(f.tri[0][1]).to_bits(), z(f.tri[0][2]).to_bits()],
+        [z(f.tri[1][0]).to_bits(), z(f.tri[1][1]).to_bits(), z(f.tri[1][2]).to_bits()],
+        [z(f.tri[2][0]).to_bits(), z(f.tri[2][1]).to_bits(), z(f.tri[2][2]).to_bits()],
+    ];
+    verts.sort_unstable();
+    (f.key.clone(), verts)
+}
+
 /// The WITHIN-part half (`realize.py::_doubled_face_advisories`): a co-facing
 /// face stacked on the same spot, and exposed.
 ///
-/// THE IDENTITY TEST IS EXACT HERE, AND THE REFERENCE'S IS A GRID. The reference
-/// calls two faces "the same spot" when their centroids round to the same
-/// `1e-4` cell. That is safe on a Blender POLYGON, which is large; it is not
-/// safe on a triangle. Measured over the corpus, five parts put two DISTINCT
-/// slivers of a beveled or booleaned surface in one cell — `console`'s
-/// `indicator_row` has two triangles of area `8.1e-6` whose centroids differ by
-/// `1.4e-5`, and `hanging_chain`'s `chain_body` two of area `1.2e-7` differing by
-/// `4.3e-5`. Neither is geometry stacked on itself. The advisory CLAIMS the
-/// faces are stacked exactly, so this port tests exactly: two faces are doubled
-/// when they carry the same three vertices and face the same way. The grid stays
-/// as the bucket, which costs nothing and keeps the reference's shape.
+/// THE IDENTITY TEST IS EXACT ON BOTH SIDES NOW. The reference used to call two
+/// faces "the same spot" when their centroids round to the same `1e-4` cell.
+/// That is safe on a Blender POLYGON, which is large; it is not safe on a
+/// triangle. Measured over the corpus, five parts put two DISTINCT slivers of a
+/// beveled or booleaned surface in one cell — `console`'s `indicator_row` has
+/// two triangles of area `8.1e-6` whose centroids differ by `1.4e-5`, and
+/// `hanging_chain`'s `chain_body` two of area `1.2e-7` differing by `4.3e-5`.
+/// Neither is geometry stacked on itself. The advisory CLAIMS the faces are
+/// stacked exactly, so both kernels now test exactly: two faces are doubled when
+/// they carry the same vertices on the same exact plane.
 ///
 /// The dup COUNT in the message is still triangulation-dependent — a doubled
 /// polygon is one repeat for the reference and one per triangle here. The
@@ -795,7 +698,7 @@ fn doubled_face_advisories(
         for f in &faces[pi] {
             let ck = face_key(f);
             let Some(&(c0, n0)) = first.get(&ck) else {
-                first.insert(ck, (f.c, f.n));
+                first.insert(ck, (f.c, plane_normal(&f.key)));
                 continue;
             };
             let air = *exposed

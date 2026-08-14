@@ -9,6 +9,9 @@ Three layers:
   2. eval/parser/sup — aitna.bpy.test_eval     (AST→Geo IR, parse edges, ignores)
   3. library compat  — aitna.library_compat    (real library files + curated importers)
   3b. transcendental — aitna.test_fmath        (fmath == libm 0.2.16, bit for bit)
+  3c. B-ZFIGHT kernel — aitna.test_coplanar    (exact coplanarity + coincident
+                                                region == the Rust port, case
+                                                for case)
   4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
 Exit code is nonzero if any layer fails.
 """
@@ -47,6 +50,9 @@ def main(argv):
 
     from aitna import test_rigmath
     results.append(("rigmath (pure pose core)", test_rigmath.main()))
+
+    from aitna import test_coplanar
+    results.append(("B-ZFIGHT exact kernel (differential)", test_coplanar.main([])))
 
     from aitna import library_compat
     lib_args = ["--with-blender"] if "--lib-geo" in argv else []

@@ -1938,11 +1938,18 @@ def _mesh_islands(o):
     """Topological loose-parts of one realized object, in WORLD space: a list of
     (world_verts, triangles, bbox_min, bbox_max, BVHTree). One `part` can be several
     islands (a `mirror of {leg}` with no shared spine), so contiguity is measured at
-    island granularity, not part granularity."""
-    bm = bmesh.new()
-    bm.from_mesh(o.data)
-    bm.verts.ensure_lookup_table()
-    n = len(bm.verts)
+    island granularity, not part granularity.
+
+    THE TRIANGLES ARE BLENDER'S OWN, not a fan. A naive fan of a NON-CONVEX
+    polygon covers area the surface does not have — the hole of a bored cap
+    included — so a part passing through a bore read as interpenetrating the part
+    it clears (TECH_DEBT, "The geometry review reads its own mesh and its own
+    joint list"; measured on `hydraulic_ram` as 240 phantom overlapping pairs).
+    `calc_loop_triangles` triangulates the evaluated mesh the way the rest of
+    Blender does, so the contact analysis and the renderer now read ONE mesh."""
+    me = o.data
+    R._calc_tris(me)
+    n = len(me.vertices)
     par = list(range(n))
 
     def find(a):
@@ -1951,32 +1958,28 @@ def _mesh_islands(o):
             a = par[a]
         return a
 
-    for e in bm.edges:              # verts joined by an edge share a component
-        ra, rb = find(e.verts[0].index), find(e.verts[1].index)
+    for e in me.edges:              # verts joined by an edge share a component
+        ra, rb = find(e.vertices[0]), find(e.vertices[1])
         if ra != rb:
             par[ra] = rb
     mw = o.matrix_world
-    wco = [mw @ v.co for v in bm.verts]
+    wco = [mw @ v.co for v in me.vertices]
     groups = {}
-    for v in bm.verts:
-        groups.setdefault(find(v.index), []).append(v.index)
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    bytri = {}
+    for lt in me.loop_triangles:
+        tv = tuple(lt.vertices)
+        bytri.setdefault(find(tv[0]), []).append(tv)   # a face lies wholly in one island
     out = []
-    for gis in groups.values():
+    for root, gis in groups.items():
         local = {gi: li for li, gi in enumerate(gis)}
-        idxset = set(gis)
         verts = [wco[gi] for gi in gis]
-        tris = []
-        for f in bm.faces:
-            fv = [v.index for v in f.verts]
-            if fv[0] not in idxset:          # a face lies wholly in one island
-                continue
-            for k in range(1, len(fv) - 1):  # fan-triangulate for the BVH
-                tris.append((local[fv[0]], local[fv[k]], local[fv[k + 1]]))
+        tris = [(local[a], local[b], local[c]) for a, b, c in bytri.get(root, ())]
         bmin = Vector((min(v.x for v in verts), min(v.y for v in verts), min(v.z for v in verts)))
         bmax = Vector((max(v.x for v in verts), max(v.y for v in verts), max(v.z for v in verts)))
         bvh = BVHTree.FromPolygons(verts, tris) if tris else None
         out.append((verts, tris, bmin, bmax, bvh))
-    bm.free()
     return out
 
 
@@ -2078,17 +2081,30 @@ def _logical_relations(sd):
         if ra != rb:
             parent[ra] = rb
 
+    graph = None
     try:
-        ap = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).attach_parent
-        for child, host in ap.items():
+        graph = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR)
+        for child, host in graph.attach_parent.items():
             if host:
                 union(child, host)
     except Exception:
         pass
     try:
-        for j in E.eval_joints(sd, {}, PROGRAM, BASE_DIR):
+        # ARTIC READS THE ASSEMBLY THE BUILD PRODUCED, not `eval_joints(sd)`.
+        # `eval_joints` resolves the shape's DIRECT joints only — its own
+        # docstring says an instanced sub-shape's joints ride the `Group{rig}`
+        # value and are harvested in `eval_assembly` — so on a shape whose parts
+        # come from an instanced sub-shape it returns an EMPTY list, and every
+        # hinge-driven part of that sub-shape read as floating (TECH_DEBT, "The
+        # geometry review reads its own mesh and its own joint list"; 42 pinned
+        # `artic-blind` divergences). `assembly_joints` is the list `build()`
+        # rigs from, at any nesting depth and across imports. Its `part` field is
+        # graph-local (`legs::0__thigh`); the objects `build()` emits carry the
+        # flattened spelling (`legs__0__thigh`), so it goes through the same
+        # `_export_graph_name` the manifest uses.
+        for j in (graph.assembly_joints if graph is not None else ()):
             if j.get("part"):
-                artic.add(j["part"])
+                artic.add(E._export_graph_name(j["part"]))
     except Exception:
         pass
     try:
