@@ -3982,25 +3982,29 @@ quantization asymmetry; TECH_DEBT carries it as its own entry.
 
 ## The Blender bake drifts TOPOLOGY on a re-realized shared Solid (fuel_depot)
 
-**Found 2026-08-14, during the stamp_press golden rebake.** Two bakes of
-UNCHANGED source do not agree on `fuel_depot`'s twin tanks, and the drift
-is not float jitter — it is closure. At the 5d76544 bake: `tank_left`
-closed, euler 2, 1392 ref tris; `tank_right` open, euler 0, 1390. At the
-next full bake: `tank_left` carries EXACTLY the old `tank_right`
-signature (open, euler 0, 1390 tris, volume equal to 9 digits), and
-`tank_right` slides one more step (euler -2, 1388). Each step loses 2
-triangles, closure, and ~3.5e-6 volume.
+**Found 2026-08-14, during the stamp_press golden rebake; cause settled
+the same day by experiment.** Two bakes of UNCHANGED source do not agree
+on `fuel_depot`'s twin tanks, and the drift is topology, not float
+jitter: the tanks flap between three discrete outcomes — {1388 tris,
+euler -2, open}, {1390, euler 0, open}, {1392, euler +2, closed}.
 
-Both parts realize the same shared `let tank_capsule` (a 3-way sphere ∪
-cyl ∪ sphere union). The stepping pattern — the second instance carries
-the first instance's degraded state, and the NEXT bake starts one step
-further along — points at in-place mutation of a cached realized mesh
-(each instantiation degrades the cache by one step) or at realize-order
-state in `aitna/bpy/realize.py`, not at randomness. The five known
-float-jitter repeat offenders (dive_helmet, hangar_lamp,
-indicator_console, water_tower_kit, smoothmin_probe) show NO topology
-movement — this class is separate.
+The cause is NOT aitna state. The first hypothesis — in-place mutation
+of a cached realized mesh for the shared `let tank_capsule` — was
+FALSIFIED: two independently constructed node graphs for the same shape,
+realized in a loop in one Blender process, and single realizes in
+fresh factory-startup processes, all show the same flapping. There is no
+cache to mutate: `_bm_prim` builds a fresh bmesh per call and `_boolean`
+applies a fresh modifier to a fresh object copy. The apparent
+"stepping" pattern across bakes was coincidence over three discrete
+outcomes.
 
-Until the cause is fixed, do not ratify a fuel_depot golden diff that
-flips `closed` — it records the drift, not a change. The 2026-08-14
-rebake reverted exactly that diff.
+The real mechanism is already on record: `tank_capsule` unions
+`sphere(0.18)` caps EXACTLY tangent onto a `cyl(0.18, …)` end circle — a
+zero-margin input on which Blender's EXACT boolean solver is
+nondeterministic run-to-run (`RESEARCH.md`, the earlier fuel_depot
+tangency entry; `grammar_freeze/mesh_equiv.py` excuses the parts via
+`REFERENCE_UNSTABLE`, and the recorded exit is the deterministic
+manifold-kernel swap). There is NO true fixed-point golden for these
+parts. Do not ratify a fuel_depot golden diff that flips `closed` — it
+records the flap, not a change. The 2026-08-14 rebake reverted exactly
+that diff.
