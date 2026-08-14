@@ -91,6 +91,15 @@ const WIDTH_FLOOR: f64 = 1.0e-4;
 /// inset. 1e-9 is far under any corner a lathe or a boolean produces.
 const SIN_FLOOR: f64 = 1.0e-9;
 
+/// A region normal counts as AXIS-ALIGNED when one component reaches this.
+///
+/// `1 − 1e-12` is 1.4e-6 rad off the axis — four orders under the 40° edge
+/// limit and under any facet angle a lathe at 48 segments produces (0.13 rad),
+/// so no genuinely oblique face can reach it. The tolerance decides only
+/// whether the port applies the EXACT flat-interior rule below; it never moves
+/// a point that the rule does not apply to.
+const AXIS_COS: f64 = 1.0 - 1.0e-12;
+
 fn sub(a: Vec3, b: Vec3) -> Vec3 {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
@@ -999,10 +1008,45 @@ fn ear_clip(poly: &[u32], to2: &dyn Fn(u32) -> [f64; 2]) -> Option<Vec<[u32; 3]>
 }
 
 /// The corner point of every (region, boundary vertex), at width `w`.
+///
+/// # The flat interior
+///
+/// A bevel moves a boundary vertex INSIDE its own region's plane. It must not
+/// move it ALONG that plane's normal: the reference's modifier rounds the edge
+/// band and leaves the rest of the face on the face's original plane, and the
+/// exact plane key (`exact2d::face_plane`) that `B-ZFIGHT` reads is destroyed
+/// by a single ULP of drift along the normal.
+///
+/// The offset `w/s · (â + b̂)` is in the plane in EXACT arithmetic, because `â`
+/// and `b̂` are directions of the region's own boundary edges. In f64 it is
+/// not: `â` and `b̂` each carry a rounding residue along the normal, and the
+/// scale `w/s` multiplies it up. The residue is ~1e-18 on a corpus-sized part —
+/// invisible as geometry, and fatal to an exact predicate, because
+/// `pv[m] + 1e-18` rounds back to `pv[m]` for some vertices of a face and up one
+/// ULP for others. One flat face then carries as many plane keys as it has
+/// triangles.
+///
+/// So, where the region's normal is an AXIS (`AXIS_COS`), the port writes the
+/// vertex's OWN coordinate back into the corner point along that axis. That is
+/// exact, not approximate: the corner point's normal coordinate is the bits the
+/// input mesh held, so every corner point of a face whose vertices agreed on
+/// that coordinate still agrees, and the face keys to ONE plane — the same
+/// plane the UNBEVELED face keyed to. Measured on `bench_grinder`: the wheel's
+/// beveled cap goes from 46 distinct keys over 46 facets to the split the
+/// unbeveled cylinder already had, and the `B-ZFIGHT` against the spindle
+/// returns.
+///
+/// An OBLIQUE region gets no such guarantee, and cannot: no rounding of
+/// `pv + delta` lands on an oblique plane exactly for every vertex, whatever
+/// the arithmetic. That residue is the `f64-exactness` class
+/// (`grammar_freeze/geo_review_equiv.py`), not a bevel defect, and its exit is
+/// the symbolic plane.
 fn corner_points(r: &Regions, beveled: &HashMap<(u32, u32), ()>, w: f64) -> Vec<Corner> {
     let is_bev = |a: u32, b: u32| beveled.contains_key(&if a < b { (a, b) } else { (b, a) });
     let mut corners: Vec<Corner> = Vec::new();
     for (rid, reg) in r.regions.iter().enumerate() {
+        // The axis the region's plane is normal to, when it has one.
+        let axis = (0..3).find(|&i| reg.normal[i].abs() >= AXIS_COS);
         for lp in &reg.loops {
             let l = lp.len();
             for k in 0..l {
@@ -1012,7 +1056,7 @@ fn corner_points(r: &Regions, beveled: &HashMap<(u32, u32), ()>, w: f64) -> Vec<
                 let bp = is_bev(prev, v);
                 let bn = is_bev(v, next);
                 let pv = r.pos[v as usize];
-                let pt = if !bp && !bn {
+                let mut pt = if !bp && !bn {
                     pv
                 } else {
                     let ahat = unit(sub(r.pos[next as usize], pv));
@@ -1039,6 +1083,10 @@ fn corner_points(r: &Regions, beveled: &HashMap<(u32, u32), ()>, w: f64) -> Vec<
                         add(pv, muls(off, w / s))
                     }
                 };
+                // The flat interior: no motion along an axial region's normal.
+                if let Some(m) = axis {
+                    pt[m] = pv[m];
+                }
                 corners.push(Corner {
                     region: rid as u32,
                     v,
@@ -1460,6 +1508,107 @@ mod tests {
             (v - 0.000330601).abs() < 1e-8,
             "rounded rim volume {v} against the measured 0.000330601"
         );
+    }
+
+    /// The flat interior: outside the band an AXIAL face keeps the exact plane
+    /// the unbeveled face had, over ONE exact key.
+    ///
+    /// The witness is a 48-gon cylinder turned onto the `x` axis by
+    /// `roty(π/2)`, which is `bench_grinder`'s `wheel`. `cos(π/2)` is 6.12e-17,
+    /// not zero, so the composed transform leaves the cap ring's `x` on two
+    /// ADJACENT f64 values — the flat face is already split before any bevel.
+    /// The bevel must not move the cap ALONG its normal: every beveled cap
+    /// vertex keeps an `x` the unbeveled cap already held, so the exact plane a
+    /// flush neighbour keys to survives the bevel.
+    #[test]
+    fn a_beveled_axial_face_keeps_the_unbeveled_face_s_exact_plane() {
+        use crate::exact2d::face_plane;
+        use crate::mat4::Mat4;
+        use std::collections::HashSet;
+
+        let xf = Mat4::translate([0.215, 0.0, 0.32])
+            .matmul(&Mat4::rot('y', core::f64::consts::FRAC_PI_2));
+        let mut cyl = bm_cone(0.13, 0.13, 0.03, 48);
+        cyl.transform(&xf);
+
+        // The `x` bits of every vertex within the cap band, and the plane keys
+        // of every +x-facing facet there.
+        let cap_x = |m: &Mesh| -> HashSet<u64> {
+            m.pos
+                .iter()
+                .filter(|p| (p[0] - 0.23).abs() < 1.0e-3)
+                .map(|p| p[0].to_bits())
+                .collect()
+        };
+        let cap_keys = |m: &Mesh| -> Vec<crate::exact2d::PlaneKey> {
+            m.tris
+                .iter()
+                .filter_map(|t| {
+                    let tri = [
+                        m.pos[t[0] as usize],
+                        m.pos[t[1] as usize],
+                        m.pos[t[2] as usize],
+                    ];
+                    let cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0;
+                    if (cx - 0.23).abs() > 1.0e-3 {
+                        return None;
+                    }
+                    let k = face_plane(&tri)?;
+                    (crate::exact2d::plane_normal(&k)[0] > 0.999).then_some(k)
+                })
+                .collect()
+        };
+
+        let plain_x = cap_x(&cyl);
+        assert!(!plain_x.is_empty(), "the unbeveled cap has a +x face");
+        let plain: HashSet<_> = cap_keys(&cyl).into_iter().collect();
+
+        let b = bevel(&cyl, 0.006, 1, None).unwrap();
+        // THE GUARANTEE: the bevel introduces no NEW `x` on the flat interior.
+        assert!(
+            cap_x(&b).is_subset(&plain_x),
+            "the bevel moved the cap along its own normal"
+        );
+        // So the flush plane survives. `plain_top` below pins the EXACT case;
+        // here the cap's own dominant plane — the one a neighbour whose face
+        // lands on the same `x` keys to — must still carry a share of the cap.
+        // Before the flat-interior rule it carried NONE of it (46 facets, 46
+        // distinct keys, `bench_grinder`'s measured defect).
+        let keys = cap_keys(&b);
+        let kept = keys.iter().filter(|k| plain.contains(*k)).count();
+        assert!(
+            kept * 3 >= keys.len(),
+            "the beveled cap must stay on the planes the unbeveled cap carried, \
+             got {kept} of {}",
+            keys.len()
+        );
+        // A face that is EXACTLY axial to begin with keeps its single key.
+        let cube = bm_box([-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let bc = bevel(&cube, 0.2, 1, None).unwrap();
+        let top: HashSet<_> = bc
+            .tris
+            .iter()
+            .filter_map(|t| {
+                let tri = [bc.pos[t[0] as usize], bc.pos[t[1] as usize], bc.pos[t[2] as usize]];
+                if tri.iter().any(|p| (p[2] - 1.0).abs() > 1.0e-9) {
+                    return None;
+                }
+                face_plane(&tri)
+            })
+            .collect();
+        assert_eq!(top.len(), 1, "the beveled cube's top face is ONE plane");
+        let plain_top: HashSet<_> = cube
+            .tris
+            .iter()
+            .filter_map(|t| {
+                let tri = [cube.pos[t[0] as usize], cube.pos[t[1] as usize], cube.pos[t[2] as usize]];
+                if tri.iter().any(|p| (p[2] - 1.0).abs() > 1.0e-9) {
+                    return None;
+                }
+                face_plane(&tri)
+            })
+            .collect();
+        assert_eq!(top, plain_top, "and it is the UNBEVELED top's own plane");
     }
 
     #[test]
