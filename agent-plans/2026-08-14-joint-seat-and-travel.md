@@ -86,13 +86,29 @@ matches the implementation exactly — the formula the page shows is the
 formula the lint runs.
 
 Why this one gets a page: the lint grades an ANIMATION, not a static
-pose. Lintable animations are rare — most tools can lint a mesh, few can
-lint a motion — and this rule shows the idea in one picture: a corner
-that swings out of its host as the DOF sweeps, the contact-region curve
-dropping below its rest value, the advisory firing at the minimum. The
-page should let the reader drag the DOF value and watch the region and
-the curve respond. It is the showcase example of the animation tier
-(2026-08-14, Alex).
+pose, and it does so as STATIC ANALYSIS of source. The page copy must be
+precise about what is unique. Swept interference checks exist elsewhere
+— CAD mechanism studies, robotics trajectory collision checking, studio
+QC scripts — but every one is an interactive session or a runtime pass
+over one scene or one trajectory. None attaches to source, fires on
+authorship, names the construct at fault, or gates a corpus in CI.
+
+In Aitna the animation is IN the denotation: a `joint` declares its DOF,
+range, and rest value as typed program text, so the whole motion domain
+is enumerable from source. That form is the prerequisite for an
+AGENT-DRIVEN AUTHORING LOOP over animation: an agent writes a program,
+the checker grades the motion, the advisory points at a line, the agent
+edits and re-checks — headless, no scene file, no human in the render
+loop. The other tooling cannot drive that loop; Aitna already does
+(the eval rounds run it, and cold authoring agents have UNPROMPTED
+praised the lint system for a zero-warning state that is difficult but
+achievable). That loop, not the geometry math, is the claim the page
+makes.
+
+The demo shows the claim in one picture: twenty lines of readable
+source, a corner that swings out of its host as the reader drags the
+DOF value, the contact-region curve dropping below its rest value, the
+advisory firing at the minimum with its source location.
 
 ## Open questions
 
