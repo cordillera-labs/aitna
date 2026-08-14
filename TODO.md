@@ -36,9 +36,13 @@ backlog, oldest entries last.
    (authored semantics, consistent with existing seat denotations), the
    SPELLING waits on an eval round (blocking). The shrinking-contact
    animation advisory rides in that plan.
-4. **IR seat-edge slice** — cleared to start (AF-20 no longer adjacent):
-   distribution-site hosts → `attach_parent` + `InstanceRecord.host`, both
-   kernels, deliberate ir_wire regold.
+4. **IR seat-edge slice LANDED** (`b47ec31`): the spec's new "Seat
+   hosts" rule makes the recorder generic over a resolved seat; a
+   distribution site's host reaches `parent_part`, the `instance-parent`
+   edge, per-copy `attach_parent`, and `InstanceRecord.host` in both
+   kernels (byte-exact differential); seat wins over site; record only.
+   6 ir_wire goldens regolded deliberately. Residual noted in the spec:
+   the `place`-with-host path has no corpus witness yet.
 5. **The public-launch gate is a plan**
    (`agent-plans/2026-08-14-agent-connected-ide.md`): IDE at full parity
    with the CLI surface + a self-serve, fully client-side agent
