@@ -46,12 +46,21 @@ compounds.
 
 ## Hard problems (survey these; do not spell anything first)
 
-- **Blend control**, the classic failure of implicit modeling: nearby
-  bones that must NOT blend (two fingers) vs joints that must
-  (shoulder). Needs a blending structure over the skeleton graph. The
-  novel angle: "two bone fields interact above threshold with no blend
-  relation declared" is a DIAGNOSABLE condition, not just a modeling
-  wart.
+- **Blend control — PROPOSED RESOLUTION (2026-08-14, Alex): the tree.**
+  Blend ONLY along skeleton parent edges — the same parenting graph the
+  language already carries (the one-placement law, `instance-parent`
+  edges, the seat-host scheme) applied to a skeleton. Adjacent bones
+  (parent-child) compose by the smooth kernel sum; non-adjacent bones
+  compose by plain union. Fingers blend into the palm through their
+  edges; finger-to-finger has no edge, so no blend. The tree's
+  "failure case" — spatially near but tree-far bones (thighs in a
+  crouch) — is CORRECT skin behavior: the surfaces meet as contact,
+  they do not fuse; pressed fingers stay two fingers. The deliberate
+  exception (webbing, a dewlap) is an explicit declared blend
+  relation. The diagnosable condition stands: "two bone fields
+  interact above threshold with no edge and no declared relation" is a
+  checkable advisory, not a modeling wart. UNRATIFIED — the survey
+  tests this on real briefs.
 - **What a bone is in the language.** Joints articulate parts today; a
   skeleton with no rigid parts is a new rig subject. Likely: bones are
   the segment/frame chain the joint system already poses; the envelope
@@ -64,5 +73,14 @@ compounds.
   instances of ONE concept — pose-dependent geometry over the rig — or
   two constructs sharing a lowering? The abstraction choice decides
   whether this is a feature pair or a tier of the language.
+- **Candidate syntax heads** (2026-08-14, Alex): `skeleton` (the bone
+  tree), `envelope` (the field statement over a bone set), `bone`,
+  possibly others. One-word-one-meaning LANDMINE: `skin` as a head
+  collides with the export vocabulary — "skin weights"/"skinning" is
+  the glTF term of art this design necessarily uses, so `skin` would
+  name both the authored envelope and the derived export artifact.
+  `skeleton` + `envelope` keeps the vocabularies disjoint. The heads
+  get MEASURED, not chosen: the eval round's naming probes see what
+  cold authors call these things unprimed.
 - Eval round before any spelling, as always: what do cold authors
   reach for when a brief demands a creature limb that bends smoothly?
