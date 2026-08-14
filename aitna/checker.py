@@ -3961,26 +3961,37 @@ class Checker:
         return (base, e.name)
 
     def _subject_static_ports(self, subject):
-        """The SUBJECT part's static port interface: (port-names, resolvable).
+        """The SUBJECT part's static port interface: (port-names, resolvable,
+        has_shape_body).
+
         Resolvable when the part def is a shape instance (optionally piped
         through transforms — ports ride pipes, D10), a prim (no ports, and
-        never any), or a uniform stamp of a shape closure (each copy carries
-        the sub-shape's ports). Opaque defs (CSG, fn calls, variant cycles…)
-        return (None, False) — eval is the truth there, the checker stays
-        silent."""
+        never any), a CSG/algebraic composite (no ports, and never any — a
+        `∪`/`∩`/`∖` result carries no shape-instance provenance to attach an
+        anchor to), or a uniform stamp of a shape closure (each copy carries
+        the sub-shape's ports). Opaque defs (fn calls, variant cycles…)
+        return (None, False, False) — eval is the truth there, the checker
+        stays silent.
+
+        `has_shape_body` is True only when the port list, empty or not, comes
+        from an actual ShapeDef the author can add an `anchor` statement to —
+        the shape-instance and stamp-of-a-shape branches. A prim or a CSG
+        composite resolves ports (empty, always) but has no shape body at
+        all: `has_shape_body` is False, and a caller steering a missing-port
+        fix must not suggest declaring an anchor there (defect (a), r47)."""
         if isinstance(subject, A.Call) and subject.head:
             # anonymous instance-call subject — ports come from the shape head
             head = subject.head
             if head in self.shape_defs:
                 b = self.lookup(head)
                 if b is not None and b[0] != "shape":
-                    return None, False
-                return self._port_names_of(head), True
+                    return None, False, False
+                return self._port_names_of(head), True, True
             if self._is_geom_prim_head(head):
-                return [], True
-            return None, False
+                return [], True, False
+            return None, False, False
         if not isinstance(subject, A.Name) or self._sd is None:
-            return None, False
+            return None, False, False
         pd = next((s for s in self._sd.body if isinstance(s, A.PartStmt)
                    and s.name == subject.id), None)
         if pd is None:
@@ -3990,8 +4001,8 @@ class Checker:
             b = self.lookup(subject.id)
             if b is not None and b[0] == "shape" \
                     and subject.id in self.shape_defs:
-                return self._port_names_of(subject.id), True
-            return None, False
+                return self._port_names_of(subject.id), True, True
+            return None, False, False
         e = pd.expr
         while isinstance(e, A.Pipe):
             e = e.left
@@ -4004,8 +4015,8 @@ class Checker:
             sd2 = self._module_shape_def(e.pos[0].base.id, e.pos[0].name)
             if sd2 is not None:
                 return ([a.name for a in sd2.body
-                         if isinstance(a, A.AnchorStmt)], True)
-            return None, False
+                         if isinstance(a, A.AnchorStmt)], True, True)
+            return None, False, False
         if isinstance(e, A.Call) and self._is_stamp_head(e.head, mirror=True) \
                 and "of" in e.blocks:
             b = e.blocks["of"].body
@@ -4016,21 +4027,25 @@ class Checker:
             if head is not None and head in self.shape_defs:
                 lb = self.lookup(head)   # locals shadow shapes → opaque
                 if lb is not None and lb[0] != "shape":
-                    return None, False
-                return self._port_names_of(head), True
-            return None, False
+                    return None, False, False
+                return self._port_names_of(head), True, True
+            return None, False, False
         head = e.id if isinstance(e, A.Name) else (
             e.head if isinstance(e, A.Call) else None)
         if head is None:
-            return None, False
+            # not a Name and not a Call at all — a CSG Bin (`∪`/`∩`/`∖`), a
+            # Unary, or another algebraic composite. None of these can carry
+            # shape-instance provenance: no anchor is ever attached to a
+            # CSG/algebraic result, so the port list is resolvably empty.
+            return [], True, False
         if head in self.shape_defs:
             b = self.lookup(head)   # locals shadow shapes → opaque
             if b is not None and b[0] != "shape":
-                return None, False
-            return self._port_names_of(head), True
+                return None, False, False
+            return self._port_names_of(head), True, True
         if self._is_geom_prim_head(head):
-            return [], True
-        return None, False
+            return [], True, False
+        return None, False, False
 
     def _subject_frame_placed(self, subject):
         """True when the subject part is a stamp whose closure CONSUMES a
@@ -4192,15 +4207,22 @@ class Checker:
                              f"kind on every variant (a frame MATES, an "
                              f"axis/point only aligns) — {listing}.", st)
                     return True
-            ports, resolvable = self._subject_static_ports(subject)
+            ports, resolvable, has_shape_body = self._subject_static_ports(subject)
             if resolvable and by_e.id not in (ports or []):
                 plist = ", ".join(ports) if ports else "(none declared)"
+                if has_shape_body:
+                    steer = (f"declare `anchor {by_e.id} = …` in its shape, "
+                             f"or use an inline selector "
+                             f"(`by:(planar on <part> … @ center)`).")
+                else:
+                    steer = (f"the subject is a raw part, not a shape "
+                             f"instance — it has no shape body to declare a "
+                             f"port in. Use an inline selector instead "
+                             f"(`by:(planar on <part> … @ center)`).")
                 self.err("E-PORT-MISSING",
                          f"`by:{by_e.id}`: the subject '{subj_label}' has no "
                          f"port '{by_e.id}' — its ports: {plist}. Bare `by:` "
-                         f"reads the subject's ports only; declare "
-                         f"`anchor {by_e.id} = …` in its shape, or use an "
-                         f"inline selector (`by:(planar on <part> … @ center)`).",
+                         f"reads the subject's ports only; {steer}",
                          st)
                 return True
         # D9.2 (v7): a part-dotted `by:` head must name the SUBJECT itself —
@@ -4216,7 +4238,7 @@ class Checker:
                     b[0] == "part"
                     or (b[0] in ("let", "surface")
                         and self._instanceish_binding(by_e.base.id))):
-                ports, resolvable = self._subject_static_ports(subject)
+                ports, resolvable, _ = self._subject_static_ports(subject)
                 hint = (f" (its ports: {', '.join(ports)})"
                         if resolvable and ports else "")
                 self.err("E-PORT-SUBJECT",

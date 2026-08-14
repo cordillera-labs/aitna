@@ -5957,32 +5957,41 @@ impl Sem {
     }
 
     /// `_subject_static_ports` (3564): the SUBJECT part's static port interface as
-    /// `(port-names, resolvable)`. Resolvable for a shape instance (ports ride
-    /// pipes, D10), a prim (`[]`, never any), an imported instance (ports from the
-    /// module's exported ShapeDef), or a uniform stamp of a shape closure. Opaque
-    /// defs (CSG, fn calls, variant cycles…) return `(None, false)` — eval is the
-    /// truth there.
-    fn subject_static_ports(&self, subject: &Expr, sd: Option<&[Stmt]>) -> (Option<Vec<String>>, bool) {
+    /// `(port-names, resolvable, has_shape_body)`. Resolvable for a shape instance
+    /// (ports ride pipes, D10), a prim (`[]`, never any), a CSG/algebraic composite
+    /// (`[]`, never any — a `∪`/`∩`/`∖` result carries no shape-instance provenance
+    /// to attach an anchor to), an imported instance (ports from the module's
+    /// exported ShapeDef), or a uniform stamp of a shape closure. Opaque defs (fn
+    /// calls, variant cycles…) return `(None, false, false)` — eval is the truth
+    /// there.
+    ///
+    /// `has_shape_body` is true only when the port list, empty or not, comes from
+    /// an actual ShapeDef the author can add an `anchor` statement to — the
+    /// shape-instance and stamp-of-a-shape branches. A prim or a CSG composite
+    /// resolves ports (empty, always) but has no shape body at all: a caller
+    /// steering a missing-port fix must not suggest declaring an anchor there
+    /// (defect (a), r47).
+    fn subject_static_ports(&self, subject: &Expr, sd: Option<&[Stmt]>) -> (Option<Vec<String>>, bool, bool) {
         // anonymous instance-call subject — ports come from the shape head.
         if let ExprKind::Call { head, .. } = &subject.kind {
             if let ExprKind::Name(h) = &head.kind {
                 if self.shape_defs.contains_key(h) {
                     if matches!(self.lookup(h), Some((f, _)) if f != "shape") {
-                        return (None, false);
+                        return (None, false, false);
                     }
-                    return (Some(self.port_names_of(h)), true);
+                    return (Some(self.port_names_of(h)), true, true);
                 }
                 if self.is_geom_prim_head(h.as_str()) {
-                    return (Some(Vec::new()), true);
+                    return (Some(Vec::new()), true, false);
                 }
             }
-            return (None, false);
+            return (None, false, false);
         }
         let ExprKind::Name(base) = &subject.kind else {
-            return (None, false);
+            return (None, false, false);
         };
         let Some(body) = sd else {
-            return (None, false);
+            return (None, false, false);
         };
         let pd = body.iter().find_map(|s| match &s.kind {
             StmtKind::Named { tag: NamedTag::Part, name, value } if name == base => Some(value),
@@ -5994,9 +6003,9 @@ impl Sem {
             if matches!(self.lookup(base), Some((f, _)) if f == "shape")
                 && self.shape_defs.contains_key(base)
             {
-                return (Some(self.port_names_of(base)), true);
+                return (Some(self.port_names_of(base)), true, true);
             }
-            return (None, false);
+            return (None, false, false);
         };
         while let ExprKind::Pipe(l, _) = &e.kind {
             e = l;
@@ -6019,9 +6028,9 @@ impl Sem {
                                     _ => None,
                                 })
                                 .collect();
-                            (Some(ports), true)
+                            (Some(ports), true, true)
                         }
-                        None => (None, false),
+                        None => (None, false, false),
                     };
                 }
             }
@@ -6040,30 +6049,33 @@ impl Sem {
                     if let Some(bh) = peeled_head(b) {
                         if self.shape_defs.contains_key(bh) {
                             if matches!(self.lookup(bh), Some((f, _)) if f != "shape") {
-                                return (None, false);
+                                return (None, false, false);
                             }
-                            return (Some(self.port_names_of(bh)), true);
+                            return (Some(self.port_names_of(bh)), true, true);
                         }
                     }
-                    return (None, false);
+                    return (None, false, false);
                 }
             }
         }
+        // not a Name and not a Call at all — a CSG Bin (`∪`/`∩`/`∖`), a Unary, or
+        // another algebraic composite. None of these can carry shape-instance
+        // provenance: no anchor is ever attached to a CSG/algebraic result, so the
+        // port list is resolvably empty.
+        let Some(h) = head else {
+            return (Some(Vec::new()), true, false);
+        };
         // a direct shape instance / prim (`part b = widget(…)` / `cube(1)`).
-        match head {
-            None => (None, false),
-            Some(h) => {
-                if self.shape_defs.contains_key(h) {
-                    if matches!(self.lookup(h), Some((f, _)) if f != "shape") {
-                        return (None, false);
-                    }
-                    (Some(self.port_names_of(h)), true)
-                } else if self.is_geom_prim_head(h) {
-                    (Some(Vec::new()), true)
-                } else {
-                    (None, false)
-                }
+        if self.shape_defs.contains_key(h) {
+            if matches!(self.lookup(h), Some((f, _)) if f != "shape") {
+                (None, false, false)
+            } else {
+                (Some(self.port_names_of(h)), true, true)
             }
+        } else if self.is_geom_prim_head(h) {
+            (Some(Vec::new()), true, false)
+        } else {
+            (None, false, false)
         }
     }
 
@@ -6285,19 +6297,27 @@ impl Sem {
                     return true;
                 }
             }
-            let (ports, resolvable) = self.subject_static_ports(subject, sd);
+            let (ports, resolvable, has_shape_body) = self.subject_static_ports(subject, sd);
             if resolvable && !ports.as_ref().is_some_and(|p| p.contains(by_id)) {
                 let plist = match &ports {
                     Some(p) if !p.is_empty() => p.join(", "),
                     _ => "(none declared)".to_string(),
                 };
+                let steer = if has_shape_body {
+                    format!(
+                        "declare `anchor {by_id} = …` in its shape, or use an inline selector \
+                         (`by:(planar on <part> … @ center)`)."
+                    )
+                } else {
+                    "the subject is a raw part, not a shape instance — it has no shape body to \
+                     declare a port in. Use an inline selector instead \
+                     (`by:(planar on <part> … @ center)`).".to_string()
+                };
                 self.err(
                     "E-PORT-MISSING",
                     format!(
                         "`by:{by_id}`: the subject '{subj_label}' has no port '{by_id}' — its \
-                         ports: {plist}. Bare `by:` reads the subject's ports only; declare \
-                         `anchor {by_id} = …` in its shape, or use an inline selector \
-                         (`by:(planar on <part> … @ center)`)."
+                         ports: {plist}. Bare `by:` reads the subject's ports only; {steer}"
                     ),
                 );
                 return true;
@@ -6316,7 +6336,7 @@ impl Sem {
                     let is_instanceish_let = matches!(&b, Some((f, _)) if *f == "let" || *f == "surface")
                         && self.instanceish_binding(base_id, sd);
                     if is_part || is_instanceish_let {
-                        let (ports, resolvable) = self.subject_static_ports(subject, sd);
+                        let (ports, resolvable, _) = self.subject_static_ports(subject, sd);
                         let hint = match (resolvable, &ports) {
                             (true, Some(p)) if !p.is_empty() => format!(" (its ports: {})", p.join(", ")),
                             _ => String::new(),
