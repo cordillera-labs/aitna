@@ -15,12 +15,37 @@ structured edits, face-paint synthesis).
 
 ## Part A — the parity audit (FIRST; read-only; gates everything)
 
-Measure, do not guess: enumerate what the CLI and the Python reference
-expose that the browser IDE does not. Sources of truth: the CLI's
-command surface, the render/transpile entry points, the review ladder,
-the eval harness verbs, the IDE's endpoint list. Output: a checklist in
-this file, each row marked SHIP / DEFER-WITH-REASON. "Full parity" for
-launch means every SHIP row lands.
+**AUDITED 2026-08-14** (read-only survey over `rust/aitna-cli/src/main.rs`,
+`rust/aitna-wasm/src/lib.rs`, `aitna/bpy/{render,transpile}.py`,
+`ide/src/main.js`). Headline: the whole authoring loop —
+compile / check / realize / pose / outline / probe / the 18 rewrites /
+structured edits / face-paint synthesis — is client-side TODAY
+(`ide/src/main.js` `SERVER_MODES` is the empty set). The gaps are few
+and named:
+
+| # | Gap | Disposition |
+|---|---|---|
+| 1 | S-* style lint tier: the wasm `check(src, styles)` arg exists and is plumbed through the worker, but the app never sends it and no UI toggle exists | **SHIP** — cheap: a UI control + thread `styles` through recompile |
+| 2 | 12 of 16 B-* review codes are Blender-only. NOT an IDE gap: the native Rust CLI lacks the same 12 (`review.rs` carries only B-EMPTY/B-FLOAT/B-ZFIGHT/B-SEAT-APPROX). The IDE tier selector shows "animation"/"mechanism" but degrades to a "needs the analysis service" pill | **DEFER-WITH-REASON** + a follow-up per-code triage: the contact-family codes (B-CLASH, B-OVERLAP, B-LOOSE) look portable by the same exact-geometry recipe as B-FLOAT/B-ZFIGHT; the UV/finish codes (B-SEAM, B-FINISH-*, B-DECAL-DIST-CYL) need their own assessment. Until then, a serverless build should DISABLE the two ungradable tiers, not show a permanently degraded pill |
+| 3 | No image export at all in the IDE (the reference's headline artifact is `transpile.py` → studio-lit PNG / animated GIF via Blender) | **SHIP** a canvas-capture screenshot button (`canvas.toBlob`, no Rust work) and a client-side GIF capture of the animation loop; **DEFER** studio-render fidelity (structurally needs Blender) |
+| 4 | Docs bundle carries 2 of 8 spec files | **SHIP** — one-line additions to `sync-docs.mjs` |
+| 5 | Examples: 8 curated single-file assets vs the ~300-file corpus; `import`-based assets deferred with the bundle's `lib/` question | **DEFER** — deliberate curation, already tracked as the prior plan's Q4 |
+
+**Reverse gaps — the IDE EXCEEDS the CLI/reference; do not "fix" these
+into parity by removal:** live 3D preview with pose/animation scrubbing,
+gizmo direct modelling, share-by-URL, browser workspace persistence,
+profile-aware GLB export (the CLI has no GLB verb at all), and
+face-paint synthesis with no Blender dependency.
+
+Also noted: the agent-chat side panel already exists in the UI as an
+honest stub ("— agent not connected —") — that is Part B's landing
+site. And `agent-plans/2026-08-08-static-serverless-ide.md` has a stale
+HEADER (it says Parts 9–14 are unratified; the body records them
+SHIPPED) — fix that header when next touching the file.
+
+"Full parity" for launch = rows 1, 3 (screenshot + GIF capture), and 4
+land, and row 2's tier selector stops advertising tiers the build
+cannot grade.
 
 ## Part B — the client-side agent loop
 
