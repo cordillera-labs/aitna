@@ -56,8 +56,8 @@
     "light_bank": {
       "slots": [
         {
-          "area": 0.0156727101,
-          "area_fraction": 0.125000014,
+          "area": 0.0156727102,
+          "area_fraction": 0.125000015,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -81,7 +81,7 @@
         },
         {
           "area": 0.0156727079,
-          "area_fraction": 0.124999997,
+          "area_fraction": 0.124999996,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -129,7 +129,7 @@
         },
         {
           "area": 0.0156727108,
-          "area_fraction": 0.125000019,
+          "area_fraction": 0.12500002,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -153,7 +153,7 @@
         },
         {
           "area": 0.0156727113,
-          "area_fraction": 0.125000023,
+          "area_fraction": 0.125000024,
           "name": "aitna_finish.004",
           "pbr": {
             "alpha": 1.0,
@@ -200,8 +200,8 @@
           }
         },
         {
-          "area": 0.0156727058,
-          "area_fraction": 0.124999979,
+          "area": 0.0156727056,
+          "area_fraction": 0.124999978,
           "name": "aitna_finish.006",
           "pbr": {
             "alpha": 1.0,
@@ -224,7 +224,7 @@
           }
         },
         {
-          "area": 0.0156727052,
+          "area": 0.0156727051,
           "area_fraction": 0.124999975,
           "name": "aitna_finish.007",
           "pbr": {

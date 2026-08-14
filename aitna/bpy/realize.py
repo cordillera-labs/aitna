@@ -2003,7 +2003,26 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         # SCREW, which then spins it about the wrong axis — it collapses onto the origin
         # at a bogus radius. So realize the profile local, screw, and transform after.
         obj = realize(g.profile, G.Mat4())
-        if obj is None:                      # OPEN profile (Path/segment) → a lathed shell
+        filled_profile = obj is not None
+        if filled_profile:
+            # FILLED-Surface profile: `realize` returns a triangle FAN (see
+            # `_bm_sector`), and SCREW sweeps EVERY edge of the mesh it is given,
+            # including the fan's internal center→rim diagonals. When the fan
+            # pivot sits ON the revolve axis, the swept diagonal copies collapse
+            # at the axis into non-manifold internal web faces that break the
+            # ray-parity `inside` test (see RESEARCH.md, "revolve of a FILLED
+            # Surface sweeps the fan's internal diagonals"). The profile's faces
+            # are coplanar by construction (one flat cross-section), so dissolve
+            # them into the single boundary n-gon before SCREW: only the
+            # boundary loop gets swept, never an internal diagonal.
+            bm = bmesh.new()
+            bm.from_mesh(obj.data)
+            bm.faces.ensure_lookup_table()
+            bmesh.ops.dissolve_faces(bm, faces=bm.faces[:])
+            bm.to_mesh(obj.data)
+            bm.free()
+            obj.data.update()
+        else:                                 # OPEN profile (Path/segment) → a lathed shell
             obj = _open_profile_obj(g.profile)
         if obj is None:
             return None
@@ -2013,6 +2032,20 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         mod.steps = _cyl_seg()
         mod.use_merge_vertices = True
         _apply_mod(obj, mod)
+        if filled_profile:
+            # A fan pivot ON the revolve axis (r = 0) sweeps to zero area: SCREW
+            # degenerates that spoke into a WIRE edge (0 linked faces) instead of
+            # a face. The edge carries no face, so it cannot affect a ray-parity
+            # `inside` test, but it is a needless non-manifold reading — strip it.
+            bm = bmesh.new()
+            bm.from_mesh(obj.data)
+            bm.edges.ensure_lookup_table()
+            wire = [e for e in bm.edges if not e.link_faces]
+            if wire:
+                bmesh.ops.delete(bm, geom=wire, context="EDGES")
+            bm.to_mesh(obj.data)
+            bm.free()
+            obj.data.update()
         _xform_mesh(obj, mat)
         return obj
 

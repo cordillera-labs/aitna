@@ -56,7 +56,7 @@
     "water_tank__body": {
       "slots": [
         {
-          "area": 7.12370682,
+          "area": 7.12370675,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 7.12370682
+      "total_area": 7.12370675
     }
   },
   "shape": "water_tower_kit"
