@@ -9535,13 +9535,14 @@ fn move_xy(pos: &[Expr]) -> Option<(f64, f64)> {
 }
 
 /// Normalize a binary-op string to its boolean-set symbol (`∪`/`∩`/`∖`), or
-/// `None` if it is not a set op. The word twins (`union`/`intersect`/
-/// `difference`) fold onto the same symbol the reference dispatches on.
+/// `None` if it is not a set op. The word spellings (`union`/`intersect`/
+/// `difference`) fold onto the glyph at parse time (`parser.rs::or_op`/
+/// `and_op`), so the AST here never carries the word.
 fn boolean_op(op: &str) -> Option<&'static str> {
     match op {
-        "∪" | "union" => Some("∪"),
-        "∩" | "intersect" => Some("∩"),
-        "∖" | "difference" => Some("∖"),
+        "∪" => Some("∪"),
+        "∩" => Some("∩"),
+        "∖" => Some("∖"),
         _ => None,
     }
 }
@@ -11993,7 +11994,7 @@ fn static_aabb(
             }
             None
         }
-        ExprKind::Bin(op, left, right) if op == "∪" || op == "union" => {
+        ExprKind::Bin(op, left, right) if op == "∪" => {
             let a = static_aabb(body, left, env, lets, depth + 1)?;
             let b = static_aabb(body, right, env, lets, depth + 1)?;
             Some((

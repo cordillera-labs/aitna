@@ -2903,9 +2903,9 @@ impl<'a> Env<'a> {
     fn eval_bin(&mut self, op: &str, l: &Expr, r: &Expr) -> Result<Val, String> {
         // set ops → boolean geo
         let boolean = match op {
-            "∪" | "union" => Some("union"),
-            "∩" | "intersect" => Some("intersect"),
-            "∖" | "difference" => Some("diff"),
+            "∪" => Some("union"),
+            "∩" => Some("intersect"),
+            "∖" => Some("diff"),
             _ => None,
         };
         if let Some(name) = boolean {
@@ -4198,14 +4198,13 @@ fn stmt_expr(st: &Stmt) -> Option<&Expr> {
 /// `e`, first match in a pre-order walk. Returns `(host, intersect)`.
 fn scan_cut<'a>(e: &'a Expr, cname: &str) -> Option<(Option<&'a Expr>, bool)> {
     if let ExprKind::Bin(op, l, r) = &e.kind {
-        if op == "∩" || op == "intersect" {
+        if op == "∩" {
             for (host, other) in [(l.as_ref(), r.as_ref()), (r.as_ref(), l.as_ref())] {
                 if matches!(&other.kind, ExprKind::Name(id) if id == cname) {
                     return Some((Some(host), true));
                 }
             }
-        } else if (op == "∖" || op == "difference")
-            && matches!(&r.kind, ExprKind::Name(id) if id == cname)
+        } else if op == "∖" && matches!(&r.kind, ExprKind::Name(id) if id == cname)
         {
             return Some((Some(l.as_ref()), false)); // host ∖ cutter only
         }
