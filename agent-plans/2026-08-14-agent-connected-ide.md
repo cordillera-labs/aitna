@@ -49,12 +49,22 @@ anywhere except the provider:
    OpenAI-compatible endpoints on localhost, so a local model drives the
    IDE with no credential at all.
 
-**Recorded so it is not re-litigated:** consumer SUBSCRIPTIONS
-(claude.ai, ChatGPT Plus) have NO sanctioned third-party client-side
-path today — no OAuth for external apps, and product-scoped tokens are
-off-limits by the providers' terms. The launch scope is API key or
-local model. If a provider ships consumer OAuth, the connector slot in
-this design takes it; watch for that, do not build for it.
+3. **ChatGPT subscription (Codex OAuth) — VIABLE, spike required.**
+   OpenAI's position since 2026-04 is explicit: "We want people to be
+   able to use Codex, and their ChatGPT subscription, wherever they
+   like." Third-party tools run the Codex device-auth flow and draw on
+   the user's plan quota. The open question for THIS design is
+   browser-origin completion: device auth polls a token endpoint, and a
+   static page can finish it only if those endpoints permit CORS. Spike
+   it; if CORS refuses, ship the copy-paste device-code step rather
+   than a relay (a relay bends the no-infra rule).
+
+**Recorded so it is not re-litigated:** the providers SPLIT on
+subscription access in 2026. OpenAI sanctions third-party use of a
+ChatGPT plan through the Codex flow (connector 3). Anthropic cut off
+third-party use of Claude Code OAuth tokens, so a claude.ai
+subscription has no sanctioned path — Anthropic access is API key only
+(connector 1) until that changes.
 
 ## Part D — launch hygiene
 
