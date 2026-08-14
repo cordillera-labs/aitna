@@ -1938,7 +1938,18 @@ blade tips near the coincident ring-0 pivot (AF-22). Blast radius: one corpus
 asset (full Rust realize sweep, 2026-08-13, everything else clean). Do NOT
 loosen the gate — the bevel-hole precedent (DECISIONS, "A bevel's face
 substitution breaks over a HOLE") shows that path yields silently wrong
-volumes. **The exit:** clean the ACCUMULATOR between fold steps — re-run the
-input gate's quantize-weld pass on it before it is re-offered as an operand —
-or fold in an overlap-aware order. Blocks a clean `mesh_equiv` run on
-`desk_fan`, so it precedes the review-ladder bake wave.
+volumes. **Both first-line exits are MEASURED REFUTED (2026-08-13, same
+day):** re-cleaning the accumulator is a no-op (`to_kernel` already runs
+`gated()` on every operand lazily, and the near-touching vertices sit 0.15 mm
+apart — far outside the exact-bit-pattern weld), and all 6 fold orders fail
+identically (the blades are 120° copies of one pivot; every first union makes
+the same seam). The sharper root cause: the kernel's OWN union output carries
+a ~1e-14 penetration at the degenerate seam, and `self_intersects`' strict
+`> 0` predicate classifies that as a proper crossing (barycentric margins
+1.4e-11 … 6e-18 — the noise floor, not geometry). Exact arithmetic does not
+dissolve it: the float mesh genuinely crosses by 1e-14. **The remaining
+design space is a RULING, not a patch:** quantize the kernel's boolean
+OUTPUT at a declared quantum so noise-scale penetration collapses to
+tangency (which the gate rightly admits), or pin the asset as a known
+kernel divergence until robust booleans exist. Blocks a clean `mesh_equiv`
+run on `desk_fan`, so it precedes the review-ladder bake wave.
