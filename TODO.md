@@ -17,16 +17,17 @@ backlog, oldest entries last.
 1. **The `union` word arms** (`f56b999`): the eval/sem/checker arms the
    parse-time fold made unreachable are gone; the author-facing alias is
    untouched (the `bool_word_alias` probe pins it).
-2. **stamp_press flywheel corpus fix** — IN FLIGHT: the source fix is in
-   the working tree (the wheel seats on the crosshead front face; the r46
-   move-then-rotate bug class in the wild). The full golden rebake battery
-   runs detached (`fw_*.log` in the scratchpad, `fw_done` touchfile);
-   commit source + goldens + baselines together when it exits green.
-   RIDER after the battery: the ram OVER-PLUNGES — `rail_bottom_z` must be
-   `anvil_top_z + ram_body_height + die_tip_height + 0.01` (the author put
-   the rail bottom where the TIP should end; the origin travels there, so
-   the tip drives 0.43 below the anvil face). Anim-only; rest pose and the
-   just-baked goldens stay valid; anim_equiv regolds deliberately.
+2. **stamp_press repaired end to end** (`9c12119`, `8119a28`): the
+   flywheel seats on the crosshead face (the r46 move-then-rotate class
+   in committed corpus, B-FLOAT cleared) and the ram stops 0.01 above
+   the anvil instead of driving 0.43 through it. Goldens re-baked on all
+   four surfaces; renders reviewed frame by frame. The bake also
+   registered first anim goldens for desk_fan / solar_concentrator /
+   valve_stand. RIDER FINDING, settled by experiment (`7302522`, corrected
+   in `8119a28`): fuel_depot's tank topology "drift" is Blender's EXACT
+   boolean flapping on the exactly-tangent capsule union — already
+   excused via REFERENCE_UNSTABLE; unreviewed golden movement from full
+   bakes gets REVERTED, not committed.
 3. **AF-20 RULED AND CLOSED**: the attach-vs-joint override is deliberate
    — a joint is a placement law and subsumes an attach (DECISIONS). The
    residual gap (a slide that seats on one face and travels along another
