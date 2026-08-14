@@ -3184,3 +3184,48 @@ repair: the part is flush by coordinates, not by seating; seat it. Corpus
 re-authoring is quality-critical work: the fix must keep the realized
 geometry equivalent and must read as an exemplary use of the idiom, because
 the corpus teaches cold authors.
+
+## A same-slab extrusion group composes in 2-D, not in the 3-D kernel
+
+Ratified and implemented 2026-08-13, closing the `fold_union` re-entry-gate
+entry in TECH_DEBT. When a weld or union group's leaves are all extrusions
+over ONE shared slab, `realize::compose_same_slab_group` unions their 2-D
+profiles exactly (`manifold_rust::cross_section::CrossSection`, clipper2) and
+extrudes the union ONCE. The 3-D kernel then never sees the degenerate
+coplanar seam between two overlapping leaves.
+
+**Why the fix sits upstream of the kernel.** A pairwise 3-D fold of such
+leaves produces an accumulator that fails `csg::check_operand` as the next
+step's operand — measured on `desk_fan`'s three-blade rotor. Three first-line
+exits were measured and refuted the same day (re-clean the accumulator, change
+the fold order, test the operand in the kernel's f32 domain), and a
+differential against upstream C++ Manifold v3.5.2 settled it: crossing-freedom
+is not part of EITHER kernel's contract (RESEARCH, "The boolean kernels
+guarantee topological validity, NOT crossing-freedom"). So the gate is right
+and the kernel is right; the input class is what must change. `check_operand`
+stays exactly as it is, on every operand.
+
+**The recognition is in the GROUP's frame, and every test is exact.** Each
+leaf must be an `Xf` chain over a `Geo::Extrude`, every matrix in the chain
+must couple nothing into or out of `z`, and the leaf's realized profile must
+carry ONE bit-identical `z`. All leaves must then agree bit-for-bit on the
+slab base, the height and the winding sign. The caller's own matrix is common
+to every leaf and is applied once at the end, so a part attached at an angle
+— `desk_fan`'s head sits on a 15° mount — is recognized just the same. A false
+negative costs one profile realize and the old fold runs unchanged; a false
+positive would be a correctness bug, so every test is `==`, never a tolerance.
+
+**The standalone weld path does NOT get the recognition.** `realize_in`'s
+`Geo::Weld` arm is `_join` CONCATENATION parity with the reference: `_join` is
+`bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
+and every graded metric reads the concatenation. A 2-D union there would move
+the volume by exactly the overlap. The recognition belongs only where the
+group must become one clean kernel OPERAND.
+
+**Provenance is reproduced by REGION, not triangle for triangle** — no
+re-triangulation can do the latter. A cap triangle takes the provenance of the
+leaf profile triangle containing its centroid, which is the id the fold's own
+cap fragments carry; a rim triangle takes the id of the `Extrude` node of the
+leaf whose profile boundary it stands on, which is the id `realize_in` stamps
+on that leaf's walls. So `faces from <leaf>` and `faces from <profile>` select
+the same SURFACE REGION on both paths.

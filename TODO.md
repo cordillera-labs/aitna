@@ -43,9 +43,11 @@ Seven commits, `746de8f..c836a49`, coordinator-plus-subagents. Five threads.
 5. **Corpus registration caught up**: `solar_concentrator` + the four r46
    assets are corpus twins; `gen_sem` verify exits 0 on a clean tree.
 
-**Open investigations:** `desk_fan`'s `head__rotor` — Rust refuses
-`boolean operand a self-intersects` where Blender builds it (agent running,
-plus a full corpus realize sweep). **Waiting on Alex:** rotation-pivot
+**Open investigations:** none carried from `desk_fan` — `head__rotor` is
+FIXED (2026-08-13): a weld/union group of same-slab extrusions now composes
+as an exact 2-D union and extrudes once, upstream of the 3-D kernel
+(DECISIONS, "A same-slab extrusion group composes in 2-D"). **Waiting on
+Alex:** rotation-pivot
 ratification; AF-20 resolver narrowing; mesh-hygiene tier split for
 B-ZFIGHT; push. **Next implementation:** the IR seat-edge slice
 (distribution-site hosts → `attach_parent` + `InstanceRecord.host`, both

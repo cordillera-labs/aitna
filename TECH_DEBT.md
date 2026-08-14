@@ -1927,7 +1927,17 @@ advisories reproduce exactly across two kernels.
 Until then, treat a `B-ZFIGHT` that appears or disappears under a realizer
 change as evidence about the rule.
 
-## `fold_union`'s accumulator can fail its own re-entry gate (2026-08-13)
+## ~~`fold_union`'s accumulator can fail its own re-entry gate~~ — CLOSED 2026-08-13
+
+**Closed the same day by the ratified exit, implemented.**
+`realize::compose_same_slab_group` recognizes a weld/union group whose leaves
+are extrusions over ONE shared slab and composes them as an exact 2-D
+`CrossSection` union, extruded once, so the degenerate coplanar seam never
+reaches the 3-D kernel. `check_operand` is unchanged, on every operand. The
+record of WHY sits in DECISIONS, "A same-slab extrusion group composes in 2-D".
+The survey below stands as the evidence trail — every refuted exit stays
+written down, because each one is a route a later session would otherwise
+re-walk.
 
 The Rust side unions a weld-as-boolean-operand pairwise (`csg::fold_union`)
 because the manifold kernel refuses self-intersecting input that Blender's

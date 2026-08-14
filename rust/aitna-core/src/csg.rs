@@ -906,6 +906,85 @@ fn planar_boolean_in(
     Ok(Some(out))
 }
 
+/// The EXACT 2-D union of several XY contour sets, triangulated flat at `z = z0`
+/// and wound +Z.
+///
+/// This is the same 2-D leg [`planar_boolean`] takes — `CrossSection` (clipper2)
+/// for the set operation, the kernel's own ear-clipper for the fill — published
+/// for the realizer's SAME-SLAB EXTRUSION recognition
+/// (`realize::compose_same_slab_group`). A weld whose leaves are extrusions
+/// along one axis over one span composes here, in 2-D, and extrudes ONCE, so
+/// the degenerate coplanar seam between two overlapping leaves never reaches
+/// the 3-D kernel (TECH_DEBT, the `fold_union` entry; RESEARCH, "The boolean
+/// kernels guarantee topological validity, NOT crossing-freedom").
+///
+/// Each element of `contour_sets` is one leaf's boundary loops, already in world
+/// XY. `None` when a leaf carries no loop, or the union is empty, or the fill
+/// produces no triangle — every one of those falls the caller back to the 3-D
+/// fold.
+pub(crate) fn union_regions_xy(contour_sets: &[Vec<Vec<[f64; 2]>>], z0: f64) -> Option<Mesh> {
+    use manifold_rust::cross_section::CrossSection;
+    use manifold_rust::linalg::Vec2;
+
+    let mut acc: Option<CrossSection> = None;
+    for set in contour_sets {
+        if set.is_empty() {
+            return None;
+        }
+        let polys: Vec<Vec<Vec2>> = set
+            .iter()
+            .map(|l| l.iter().map(|p| Vec2::new(p[0], p[1])).collect())
+            .collect();
+        let cs = CrossSection::new(polys);
+        acc = Some(match acc {
+            None => cs,
+            Some(a) => a.union(&cs),
+        });
+    }
+    let polys = acc?.to_polygons();
+    if polys.is_empty() {
+        return None;
+    }
+    let tris = manifold_rust::polygon::triangulate(&polys, 0.0, false);
+    if tris.is_empty() {
+        return None;
+    }
+    let mut out = Mesh::new();
+    for c in &polys {
+        for q in c {
+            out.vert([q.x, q.y, z0]);
+        }
+    }
+    let n = out.pos.len();
+    for t in &tris {
+        let (i, j, k) = (t.x as usize, t.y as usize, t.z as usize);
+        if i < n && j < n && k < n {
+            out.tris.push([i as u32, j as u32, k as u32]);
+        }
+    }
+    if out.tris.is_empty() {
+        return None;
+    }
+    // The fill must wind +Z, so the caller's own winding test decides the slab
+    // direction and nothing else does.
+    let mut area = 0.0f64;
+    for t in &out.tris {
+        let (a, b, c) = (
+            out.pos[t[0] as usize],
+            out.pos[t[1] as usize],
+            out.pos[t[2] as usize],
+        );
+        area += (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+    }
+    if area == 0.0 {
+        return None;
+    }
+    if area < 0.0 {
+        out.flip();
+    }
+    Some(out)
+}
+
 // --------------------------------------------------------------------------- //
 //  convex cells — the `Fracture` dicer's pure-math half                        //
 // --------------------------------------------------------------------------- //

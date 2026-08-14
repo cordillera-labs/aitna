@@ -1622,6 +1622,334 @@ fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> 
     Ok(out)
 }
 
+// --------------------------------------------------------------------------- //
+//  the same-slab extrusion route                                               //
+// --------------------------------------------------------------------------- //
+
+/// One recognized leaf of a same-slab extrusion group.
+struct SlabLeaf<'g> {
+    /// The leaf's extrusion PROFILE, realized in the GROUP's frame — that is,
+    /// under the leaf's own `Xf` chain alone, with the caller's `mat` left off.
+    /// The chain is in-plane (see [`slab_leaf`]), so this mesh lies in one
+    /// `z = const` plane and its XY coordinates are the exact 2-D profile.
+    profile: Mesh,
+    /// The `Geo::Extrude` node. Its id is what a leaf's WALL triangles carry on
+    /// the 3-D fold path, so the 2-D route stamps the same id on the rim.
+    node: &'g Geo,
+}
+
+/// The slab a leaf occupies in the group's frame: `(base z, height, ccw)`.
+/// Every field must match BIT-FOR-BIT across the group.
+type Slab = (f64, f64, bool);
+
+/// One leaf's provenance id and the 2-D segments of its profile boundary — what
+/// the rim attribution matches a wall triangle against.
+type LeafBoundary = (u32, Vec<([f64; 2], [f64; 2])>);
+
+/// The leaf transform couples nothing into or out of `z`: the third row is
+/// exactly `(0, 0, 1, 0)`, and `x'`/`y'` do not read `z`.
+///
+/// This is the algebraic form of "the transform acts IN-PLANE only". `rotz`, an
+/// XY translation and any in-plane linear map satisfy it; `rotx`, `roty`, a `z`
+/// scale and a `z` move all break it. Every test is an exact `== 0.0` / `== 1.0`
+/// — a transform that is merely CLOSE to in-plane is not recognized.
+fn xf_is_in_plane(m: &Mat4) -> bool {
+    let m = &m.m;
+    m[2] == 0.0 && m[6] == 0.0 && m[8] == 0.0 && m[9] == 0.0 && m[10] == 1.0 && m[11] == 0.0
+}
+
+/// The 2-D signed area of triangle `t` of `m`, in XY.
+fn area2(m: &Mesh, t: [u32; 3]) -> f64 {
+    let (a, b, c) = (
+        m.pos[t[0] as usize],
+        m.pos[t[1] as usize],
+        m.pos[t[2] as usize],
+    );
+    (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+}
+
+/// The total 2-D signed area of `m` in XY.
+fn signed_area2(m: &Mesh) -> f64 {
+    m.tris.iter().map(|t| area2(m, *t)).sum()
+}
+
+/// Recognize ONE leaf as an extrusion over a definite slab of the group's frame.
+///
+/// The predicate, in full:
+///
+/// * the leaf is an `Xf` chain over a `Geo::Extrude` that carries a profile.
+///   The chain composes exactly as `realize_boolean_operand`'s `Xf` arm
+///   composes it, but from the IDENTITY — the caller's `mat` is COMMON to every
+///   leaf, so it cannot break the co-slab relation and is applied once, at the
+///   end. Any other leaf kind (a prim, a nested weld, a boolean, a sweep) fails
+///   here.
+/// * every matrix in that chain passes [`xf_is_in_plane`], so the leaf's own
+///   transform moves the profile inside its plane and nowhere else.
+/// * the profile realizes, through the same `realize_in` call the
+///   `Geo::Extrude` arm makes, to a non-empty mesh.
+/// * EVERY vertex of that profile carries a BIT-IDENTICAL `z`. `solidify`
+///   displaces along the corner-angle-weighted vertex normal, and a mesh whose
+///   vertices share one `z` has every triangle normal exactly `[0, 0, ±1]` —
+///   the cross product's first two components are exactly zero. So the leaf is
+///   a prism over `[z0, z0 ± h]` of this frame, exactly.
+/// * the height is finite and non-zero.
+/// * the profile's signed area is non-zero. Its SIGN is the slab direction:
+///   `+` (counter-clockwise from `+Z`) extrudes to `z0 + h`, `−` to `z0 − h`.
+fn slab_leaf<'g>(g: &'g Geo) -> Option<(SlabLeaf<'g>, Slab)> {
+    let mut m = Mat4::IDENT;
+    let mut cur = g;
+    while let Geo::Xf { mat: xm, child } = cur {
+        let inner = match xm.as_ref() {
+            Geo::Mat4 { m: mm } => {
+                let mut a = Mat4::IDENT.m;
+                a[..mm.len().min(16)].copy_from_slice(&mm[..mm.len().min(16)]);
+                Mat4 { m: a }
+            }
+            _ => Mat4::IDENT,
+        };
+        if !xf_is_in_plane(&inner) {
+            return None;
+        }
+        m = m.matmul(&inner);
+        cur = child.as_deref()?;
+    }
+    let Geo::Extrude {
+        profile: Some(p),
+        height,
+    } = cur
+    else {
+        return None;
+    };
+    if !height.is_finite() || *height == 0.0 {
+        return None;
+    }
+    let profile = realize_in(p, &m).ok()??;
+    if profile.tris.is_empty() || profile.pos.is_empty() {
+        return None;
+    }
+    let z0 = profile.pos[0][2];
+    if !z0.is_finite() || profile.pos.iter().any(|q| q[2] != z0) {
+        return None;
+    }
+    let area = signed_area2(&profile);
+    if !area.is_finite() || area == 0.0 {
+        return None;
+    }
+    Some((SlabLeaf { profile, node: cur }, (z0, *height, area > 0.0)))
+}
+
+/// Is `p` inside triangle `t` of `m`, projected to XY? Orientation-agnostic:
+/// the three edge cross products agree in sign, a zero counting as either.
+fn point_in_tri2(p: [f64; 2], m: &Mesh, t: [u32; 3]) -> bool {
+    let v: [[f64; 3]; 3] = [
+        m.pos[t[0] as usize],
+        m.pos[t[1] as usize],
+        m.pos[t[2] as usize],
+    ];
+    let (mut pos, mut neg) = (false, false);
+    for k in 0..3 {
+        let (a, b) = (v[k], v[(k + 1) % 3]);
+        let d = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        if d > 0.0 {
+            pos = true;
+        } else if d < 0.0 {
+            neg = true;
+        }
+    }
+    !(pos && neg)
+}
+
+/// The squared XY distance from `p` to the segment `a → b`.
+fn seg_dist2(p: [f64; 2], a: [f64; 2], b: [f64; 2]) -> f64 {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = dx * dx + dy * dy;
+    let t = if len2 > 0.0 {
+        (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (qx, qy) = (a[0] + dx * t, a[1] + dy * t);
+    (p[0] - qx) * (p[0] - qx) + (p[1] - qy) * (p[1] - qy)
+}
+
+/// Compose a weld/union group whose leaves are extrusions over ONE shared slab
+/// as an EXACT 2-D polygon union, extruded once.
+///
+/// **Why the route exists.** The 3-D kernel's own union output carries a
+/// ~1e-14 penetration at a degenerate coplanar seam, and `csg::check_operand`'s
+/// exact proper-crossing predicate rightly reads that as a crossing — so a fold
+/// of same-slab extrusions can produce an accumulator that fails the gate the
+/// next fold step applies to it (TECH_DEBT, "`fold_union`'s accumulator can fail
+/// its own re-entry gate"; `desk_fan`'s three-blade rotor is the corpus case).
+/// Crossing-freedom is not part of EITHER kernel's contract (RESEARCH, "The
+/// boolean kernels guarantee topological validity, NOT crossing-freedom"), so
+/// the fix sits upstream of the kernel: compose the leaves where the question is
+/// exact — in 2-D, through `CrossSection` — and hand the kernel one prism with
+/// no seam in it. The `check_operand` gate is untouched, on every operand.
+///
+/// **The frame.** Recognition runs in the GROUP's frame, under each leaf's own
+/// `Xf` chain and no more. `mat` is common to every leaf, and an affine map
+/// carries one plane to one plane, so a group that shares a slab in the group's
+/// frame shares it under `mat` too. Working below `mat` is what lets the tests
+/// be exact `==` comparisons on a `z = const` plane even when the part is
+/// attached at an angle — `desk_fan`'s head sits on a 15° mount, so its rotor
+/// blades share NO world axis at all.
+///
+/// **Conservative by construction.** A false negative costs one profile realize
+/// and the old fold runs unchanged; a false positive is a correctness bug. So
+/// every leaf must pass [`slab_leaf`], and all leaves must agree BIT-FOR-BIT on
+/// the slab base, the height and the winding sign. One leaf moved along the
+/// axis, tilted out of the plane, or of another kind disqualifies the WHOLE
+/// group.
+///
+/// **Why the standalone weld path does NOT get this recognition.**
+/// `realize_in`'s `Geo::Weld` arm is `_join` CONCATENATION parity with the
+/// reference (coordinator ruling, 2026-08-05): the reference's `_join` is
+/// `bpy.ops.object.join`, not a boolean, so overlapping leaves keep both shells
+/// and every graded metric reads the concatenation. A 2-D union there would move
+/// the volume by exactly the overlap, against the ε mesh-gate and the reference
+/// goldens. The recognition belongs ONLY where the group must become one clean
+/// kernel OPERAND.
+///
+/// **Provenance.** The route reproduces the fold path's answer by REGION rather
+/// than triangle for triangle, which no re-triangulation can do:
+///
+/// * a cap triangle takes the provenance of the leaf PROFILE triangle that
+///   contains its centroid — the same id the fold path's cap fragments carry,
+///   because the fold cuts those fragments out of the very same profile
+///   triangles;
+/// * a rim triangle takes the id of the `Extrude` node of the leaf whose profile
+///   boundary it stands on — the id `realize_in` stamps on that leaf's own walls;
+/// * anything neither rule places stays [`PROV_UNSET`], and the caller's
+///   bottom-up stamp claims it for the weld node, exactly as a boolean's new cut
+///   faces are claimed.
+///
+/// Returns `None` on any recognition failure, which is the caller's signal to
+/// run the 3-D fold unchanged.
+fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
+    if items.len() < 2 {
+        return None;
+    }
+    let mut leaves: Vec<SlabLeaf> = Vec::with_capacity(items.len());
+    let mut slab: Option<Slab> = None;
+    for it in items {
+        let (leaf, s) = slab_leaf(it)?;
+        match slab {
+            None => slab = Some(s),
+            Some(k) if k == s => {}
+            Some(_) => return None,
+        }
+        leaves.push(leaf);
+    }
+    let (z0, h, ccw) = slab?;
+
+    // the 2-D union, in the group's frame where the profiles are exact
+    let mut sets: Vec<Vec<Vec<[f64; 2]>>> = Vec::with_capacity(leaves.len());
+    for l in &leaves {
+        let loops = boundary_loops_of(&l.profile);
+        if loops.is_empty() {
+            return None;
+        }
+        sets.push(
+            loops
+                .iter()
+                .map(|lp| {
+                    lp.iter()
+                        .map(|&i| [l.profile.pos[i][0], l.profile.pos[i][1]])
+                        .collect()
+                })
+                .collect(),
+        );
+    }
+    let mut region = crate::csg::union_regions_xy(&sets, z0)?;
+    if !ccw {
+        region.flip();
+    }
+
+    // the cap provenance, which `solidify` carries onto BOTH shells
+    let mut rprov = vec![PROV_UNSET; region.tris.len()];
+    for (i, t) in region.tris.iter().enumerate() {
+        if area2(&region, *t) == 0.0 {
+            continue;
+        }
+        let (a, b, c) = (
+            region.pos[t[0] as usize],
+            region.pos[t[1] as usize],
+            region.pos[t[2] as usize],
+        );
+        let cen = [(a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0];
+        'leaf: for l in &leaves {
+            for (j, lt) in l.profile.tris.iter().enumerate() {
+                if point_in_tri2(cen, &l.profile, *lt) {
+                    rprov[i] = l.profile.prov_of(j);
+                    break 'leaf;
+                }
+            }
+        }
+    }
+    if rprov.iter().any(|&p| p != PROV_UNSET) {
+        region.set_prov(rprov);
+    }
+
+    // the region's own 2-D coordinates, kept for the rim attribution below —
+    // `solidify` indexes its two shells `i` and `i + n` off this same block.
+    let flat2: Vec<[f64; 2]> = region.pos.iter().map(|p| [p[0], p[1]]).collect();
+    let n = region.pos.len();
+
+    // into the caller's frame, then the SINGLE extrusion — the same `solidify`
+    // call, with the same height, that the `Geo::Extrude` arm makes for one leaf
+    for p in region.pos.iter_mut() {
+        *p = mat.xform_point(*p);
+    }
+    let mut solid = crate::solidify::solidify(&region, h, false);
+
+    // the rim provenance: the wall of the leaf whose profile boundary it stands on
+    let bounds: Vec<LeafBoundary> = leaves
+        .iter()
+        .zip(&sets)
+        .map(|(l, set)| {
+            let mut segs = Vec::new();
+            for lp in set {
+                for k in 0..lp.len() {
+                    segs.push((lp[k], lp[(k + 1) % lp.len()]));
+                }
+            }
+            (crate::select::prov_id(l.node), segs)
+        })
+        .collect();
+    // `solidify` lays its two shells down first, two triangles per region
+    // triangle, and the rim after them — so the rim is exactly the tail.
+    let shells = 2 * region.tris.len();
+    let tris = solid.tris.clone();
+    let mut sprov: Vec<u32> = (0..solid.tris.len()).map(|i| solid.prov_of(i)).collect();
+    for (i, slot) in sprov.iter_mut().enumerate().skip(shells) {
+        if *slot != PROV_UNSET {
+            continue;
+        }
+        let t = tris[i];
+        let mut cen = [0.0f64; 2];
+        for k in 0..3 {
+            let q = flat2[t[k] as usize % n];
+            cen[0] += q[0] / 3.0;
+            cen[1] += q[1] / 3.0;
+        }
+        let mut best = f64::INFINITY;
+        for (id, segs) in &bounds {
+            for (s0, s1) in segs {
+                let d = seg_dist2(cen, *s0, *s1);
+                if d < best {
+                    best = d;
+                    *slot = *id;
+                }
+            }
+        }
+    }
+    if sprov.iter().any(|&p| p != PROV_UNSET) {
+        solid.set_prov(sprov);
+    }
+    Some(solid)
+}
+
 fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     match g {
         Geo::Xf { mat: xm, child } => {
@@ -1649,6 +1977,15 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
             let r = all_fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
             if r > 0.0 {
                 return realize_in(g, mat);
+            }
+            // The SAME-SLAB EXTRUSION route, tried FIRST: when every immediate
+            // item is an extrusion over one shared slab, the group composes as
+            // an exact 2-D union and extrudes ONCE, so the degenerate coplanar
+            // seam never reaches the 3-D kernel. See `compose_same_slab_group`.
+            // A recognition miss costs one profile realize per leaf and falls
+            // straight through to the bottom-up fold below.
+            if let Some(m) = compose_same_slab_group(items, mat) {
+                return Ok(Some(m));
             }
             // Regularize ONE LEVEL at a time: each IMMEDIATE item goes back
             // through `realize_boolean_operand`, so a NESTED weld (`weld(radial(…)
@@ -2447,5 +2784,158 @@ mod tests {
             v1: 1.0,
         };
         assert_eq!(realize(&g).unwrap_err(), "unsupported: Geo::SubSurf");
+    }
+
+    // ----------------------------------------------------------------- //
+    //  the same-slab extrusion route                                     //
+    // ----------------------------------------------------------------- //
+
+    /// `desk_fan`'s rotor blade, as the compiler emits it: a disc scaled in X,
+    /// moved out along X, extruded 3 mm, and turned by `deg` about Z.
+    fn blade_leaf(deg: f64) -> String {
+        let (c, s) = (libm::cos(deg.to_radians()), libm::sin(deg.to_radians()));
+        format!(
+            r#"{{"$":"Xf","mat":{{"$":"Mat4","m":[{c},{ms},0,0,{s},{c},0,0,0,0,1,0,0,0,0,1]}},
+               "child":{{"$":"Extrude","height":0.003,"profile":
+                 {{"$":"Xf","mat":{{"$":"Mat4","m":[1,0,0,0.055,0,1,0,0,0,0,1,0,0,0,0,1]}},
+                   "child":{{"$":"Xf","mat":{{"$":"Mat4","m":[3.5,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}},
+                     "child":{{"$":"Prim","kind":"disc","params":{{"r":0.02}}}}}}}}}}}}"#,
+            ms = -s
+        )
+    }
+
+    /// Wrap `leaves` in an unfilleted weld.
+    fn weld_of(leaves: &[String]) -> Geo {
+        let src = format!(r#"{{"$":"Weld","fillet":0.0,"items":[{}]}}"#, leaves.join(","));
+        serde_json::from_str(&src).expect("weld fixture")
+    }
+
+    /// A `move((0, 0, dz))` wrapped round a leaf — the recognition-NEGATIVE
+    /// transform: it takes the leaf off the group's shared slab.
+    fn z_moved(leaf: &str, dz: f64) -> String {
+        format!(
+            r#"{{"$":"Xf","mat":{{"$":"Mat4","m":[1,0,0,0,0,1,0,0,0,0,1,{dz},0,0,0,1]}},"child":{leaf}}}"#
+        )
+    }
+
+    /// The corpus case (`desk_fan`'s `head__rotor`): three thin same-slab blades
+    /// on a ZERO-radius ring — so all three meet at one coincident pivot — welded
+    /// and then unioned with a hub. On the 3-D fold this fails
+    /// `csg::check_operand` at step 2 (TECH_DEBT, "`fold_union`'s accumulator can
+    /// fail its own re-entry gate"). The 2-D route composes the blades exactly and
+    /// the hub union then proceeds on a clean operand.
+    #[test]
+    fn same_slab_rotor_realizes_through_the_two_d_route() {
+        let blades = weld_of(&[blade_leaf(0.0), blade_leaf(120.0), blade_leaf(240.0)]);
+        let composed = match &blades {
+            Geo::Weld { items, .. } => compose_same_slab_group(items, &Mat4::IDENT),
+            _ => unreachable!(),
+        };
+        let composed = composed.expect("three same-slab blades are recognized");
+        // one prism, not three: the 2-D union has ONE slab and no interior seam
+        assert!(crate::csg::operand_passes_gate(&composed));
+        let v = composed.signed_volume();
+        assert!(
+            (v - 3.6246e-5).abs() < 1e-8,
+            "the 2-D union volume {v} must match the upstream differential's \
+             3-blade union volume"
+        );
+
+        // provenance: nothing is left unclaimed, and every leaf still selects a
+        // region of the composed prism (`faces from <leaf>`)
+        assert!(!crate::select::has_unclaimed(&composed));
+        match &blades {
+            Geo::Weld { items, .. } => {
+                for it in items {
+                    assert!(
+                        !crate::select::faces_from(&composed, it).is_empty(),
+                        "`faces from <leaf>` must still select"
+                    );
+                }
+            }
+            _ => unreachable!(),
+        }
+
+        // and the whole `hub union blades` realizes, which is what the fold refuses
+        let src = format!(
+            r#"{{"$":"Op","op":"union",
+                 "a":{{"$":"Prim","kind":"cyl","params":{{"r":0.02,"h":0.015}}}},
+                 "b":{}}}"#,
+            serde_json::to_string(&blades).unwrap()
+        );
+        let rotor: Geo = serde_json::from_str(&src).expect("rotor fixture");
+        let m = realize(&rotor).expect("the rotor realizes").expect("non-empty");
+        assert!(m.signed_volume() > 4.0e-5, "hub ∪ blades: {}", m.signed_volume());
+    }
+
+    /// The recognition NEGATIVE: one leaf moved along the extrusion axis leaves
+    /// the shared slab, so the group is not recognized and the 3-D fold runs
+    /// unchanged. The moved leaf also breaks the coincident coplanar seam, so
+    /// the fold SUCCEEDS here — which is the point: the fallback is the old path,
+    /// untouched, and it still answers.
+    #[test]
+    fn a_leaf_off_the_slab_falls_back_to_the_fold() {
+        let blades = weld_of(&[
+            blade_leaf(0.0),
+            blade_leaf(120.0),
+            z_moved(&blade_leaf(240.0), 0.001),
+        ]);
+        match &blades {
+            Geo::Weld { items, .. } => assert!(
+                compose_same_slab_group(items, &Mat4::IDENT).is_none(),
+                "a leaf off the slab must NOT be recognized"
+            ),
+            _ => unreachable!(),
+        }
+        // the operand path still answers, through the 3-D fold, and its answer
+        // spans BOTH slabs (0 … 0.004) — the single-extrusion route cannot
+        // produce that, so the span is proof the fallback ran
+        let m = realize_boolean_operand(&blades, &Mat4::IDENT)
+            .expect("the fold path still answers")
+            .expect("non-empty");
+        let zs: Vec<f64> = m.pos.iter().map(|p| p[2]).collect();
+        let span = zs.iter().cloned().fold(f64::MIN, f64::max)
+            - zs.iter().cloned().fold(f64::MAX, f64::min);
+        assert!(span > 0.0035, "the fold's own two-slab answer: span {span}");
+    }
+
+    /// A tilted leaf (`rotx`) is refused too — the extrusion no longer runs
+    /// along the group's shared axis, and the exact `xf_is_in_plane` test says so
+    /// without any tolerance.
+    #[test]
+    fn a_tilted_leaf_is_not_recognized() {
+        let (c, s) = (libm::cos(0.3), libm::sin(0.3));
+        let tilted = format!(
+            r#"{{"$":"Xf","mat":{{"$":"Mat4","m":[1,0,0,0,0,{c},{ms},0,0,{s},{c},0,0,0,0,1]}},
+                 "child":{}}}"#,
+            blade_leaf(240.0),
+            ms = -s
+        );
+        let blades = weld_of(&[blade_leaf(0.0), blade_leaf(120.0), tilted]);
+        match &blades {
+            Geo::Weld { items, .. } => assert!(
+                compose_same_slab_group(items, &Mat4::IDENT).is_none(),
+                "a tilted leaf must NOT be recognized"
+            ),
+            _ => unreachable!(),
+        }
+    }
+
+    /// The route survives an arbitrary GROUP transform — `desk_fan`'s head sits
+    /// on a 15° mount, so its blades share no WORLD axis. Recognition runs below
+    /// `mat`, where the slab is exact.
+    #[test]
+    fn the_group_transform_may_be_any_affine() {
+        let blades = weld_of(&[blade_leaf(0.0), blade_leaf(120.0), blade_leaf(240.0)]);
+        let tilt = Mat4::rot('y', 0.2).matmul(&Mat4::translate([0.0, 0.0, 0.025]));
+        let m = match &blades {
+            Geo::Weld { items, .. } => compose_same_slab_group(items, &tilt),
+            _ => unreachable!(),
+        }
+        .expect("a tilted GROUP frame does not block recognition");
+        assert!(crate::csg::operand_passes_gate(&m));
+        // a rigid frame moves no volume
+        let v = m.signed_volume();
+        assert!((v - 3.6246e-5).abs() < 1e-8, "volume under a rigid frame: {v}");
     }
 }

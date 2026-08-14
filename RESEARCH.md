@@ -3837,5 +3837,7 @@ same input class — its port of the gear test is `#[ignore]` pending
 BatchBoolean precision (`src/manifold_tests/complex.rs:283`), and the crate's
 3-way fold output went non-manifold where upstream's stayed valid — so the
 gate stays as the guard against that. The structural fix for the input class
-is upstream of the kernel entirely (TECH_DEBT, the fold_union entry: compose
-coplanar same-span extrusions as an exact 2D union, extruded once).
+is upstream of the kernel entirely, and it SHIPPED the same day: a weld/union
+group of same-slab extrusions composes as an exact 2-D union and extrudes once
+(DECISIONS, "A same-slab extrusion group composes in 2-D, not in the 3-D
+kernel"; `realize::compose_same_slab_group`).
