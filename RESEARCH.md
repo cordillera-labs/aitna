@@ -4008,3 +4008,37 @@ manifold-kernel swap). There is NO true fixed-point golden for these
 parts. Do not ratify a fuel_depot golden diff that flips `closed` — it
 records the flap, not a change. The 2026-08-14 rebake reverted exactly
 that diff.
+
+## A bare-Path slide ADDS s·(b−a) to the built pose — the rail's position never places the part
+
+**Measured 2026-08-14 (eval round r47), after TWO wrong fixes shipped on the
+same wrong model.** The rule: a bare-Path `slide` displaces the part by
+`s·(b−a)` FROM ITS BUILT POSE. The segment's absolute endpoints are ignored;
+only the vector matters. The part must be BUILT at its `s = 0` pose.
+Measured with `aitna realize --json` over `rest:` sweeps: crane_trolley's
+hoist (built at −travel_half) travels −1.5 → +1.5 exactly; stamp_press's
+ram (built with its top at z=0, rail at 0.31..1.65) never reached the rail
+— it posed at z·[0.46, 0.90] at rest and dove underground at s=0.
+
+Three people held the wrong model — the belief that the rail's endpoints
+carry the part to them: the stamp_press corpus author ("the slide anchor
+naturally drives its Z position" — false), the 2026-08-14 "over-plunge"
+fix (`8119a28`, which resized the stroke but kept the wrong model), and
+the fix's render review, which passed a mid-frame that only LOOKED like
+contact. Two r47 cold authors guessed the rule correctly; one avoided it.
+
+Two lessons, both operational:
+
+- **Render review of an ANIMATION must check the extreme poses by
+  measurement, not by frame-watching.** `realize --json` over a `rest:`
+  sweep gives exact posed AABBs in seconds. A mid-frame that looks like
+  contact proves nothing.
+- The cheatsheet now states the rule at both Path passages (the ⚠
+  "endpoint positions are ignored" block). Before 2026-08-14 the two
+  halves of the rule sat 300 lines apart and neither stated the
+  consequence.
+
+The stamp_press repair that follows from the correct model: build the ram
+at the contact pose (`ram_contact_z`), rest 1 lifts it by the full rail
+vector to 0.01 under the crosshead. Verified by measurement at both
+stroke ends.

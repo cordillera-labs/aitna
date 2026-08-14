@@ -2370,3 +2370,66 @@ desk_fan author reported ("no spelling for: seat here, tilted N degrees off
 the face normal — I hand-built the frame from trig") is precisely what the
 proposed `rotate(a, F)` frame form answers; it is the strongest capability
 argument the round produced.
+
+## Round r47 — a part that RESTS on a track and TRAVELS along it
+
+Surface under test: the transverse-slide gap
+(`agent-plans/2026-08-14-joint-seat-and-travel.md`) — a part whose seat
+normal is perpendicular to its travel direction. AF-20 measured every
+spelling of this as unreachable or a trap; the round asks what a cold
+author reaches for. Four design-level briefs (floor carriage, hanging
+trolley, drawer, mast-riding platform), constructs unnamed.
+
+| asset | valid | spelling reached for | geometry/motion |
+|---|---|---|---|
+| rail_shuttle | ❌ E-PORT-MISSING | Axis×Axis `by:` mate with a shape-level anchor as the mate port | — (the AF-20 route-3 hole, verbatim) |
+| crane_trolley | ✅ | hand-`move` to the s=0 pose + bare-Path slide | ✅ measured: hoist travels post-to-post exactly |
+| map_drawer | ❌→⚠ E-PARSE (a REFERENCE defect) | build-at-rest + degenerate identical `to:`/`by:` anchors | ✅ geometry (flush drawer, handle, plinth) — but the joint DIES AT REALIZE: `by:` on a union-expression subject passes the CHECKER and fails as an EvalError (`! joint 'pull' mount skipped`) |
+| mast_platform | ✅ | build-at-rest + stroke-vector-from-origin bare-Path slide | ✅ measured: rides the mast face full stroke |
+
+Headline: **the composition rule for a bare-Path slide was effectively
+folklore.** All four authors' notes independently flag the same
+under-specified rule — does the DOF displacement ADD to the built pose or
+REPLACE it, and does the rail's position place the part? The measured
+truth (`s·(b−a)` added to the built pose; endpoints ignored) was guessed
+right by two authors, dodged by one — and held WRONG by the corpus author
+of stamp_press and by the coordinator across two successive shipped fixes
+(RESEARCH, "A bare-Path slide ADDS s·(b−a) to the built pose"). A rule
+that experts repeatedly get wrong while the reference doc is silent is a
+language-surface defect, not an author failure.
+
+Generalized fixes out of the round:
+
+1. **Cheatsheet**: the ⚠ "A Path rail's ENDPOINT POSITIONS are ignored"
+   block, plus the same rule restated at the slide-DOF table row. States
+   the additive law and the "build the part at its s = 0 pose"
+   instruction.
+2. **Reference parser fix (measured divergence)**: map_drawer's E-PARSE
+   is a REFERENCE defect — GRAMMAR_SPEC §1.6 cond-3 continues a line
+   whose next line starts with a cond-2 binary operator, and the
+   reference implements this for `+ |> .` and the clause words but NOT
+   for `∪ ∩ ∖ union intersect difference` (all six measured REJECT at
+   HEAD; Rust and the PEG accept). A blind author found a
+   grammar-conformance divergence no corpus witness covered. Fix +
+   witnesses in flight.
+3. **E-PORT-MISSING, two defects**: (a) the text steers to "declare
+   `anchor <name> = …` in its shape" — impossible for a raw local part,
+   which has no port namespace; the message must fork and steer a
+   local-part subject to the inline selector. (b) A CHECK/REALIZE
+   ASYMMETRY: a raw-part subject fails at check time (rail_shuttle), but
+   a union-expression subject passes `_subject_static_ports`'
+   resolvability gate and dies at REALIZE as an `EvalError` with the
+   joint silently skipped (map_drawer). The checker must catch both at
+   check time. QUEUED.
+4. **Capability confirmation for the joint-seat-and-travel design**: the
+   round reproduces AF-20's hole from cold (rail_shuttle) and shows the
+   two working spellings are both "build at s=0 + know the additive law"
+   — exactly the hand-computed idiom the seat-with-travel clause is
+   designed to retire. The invented spelling to beat is the
+   Axis×Axis mate both failing authors reached for.
+
+Validity 2/4 at round time. After the parser fix, map_drawer is
+checker-VALID and its geometry is right, but its joint dies at realize
+(the asymmetry in fix 3b), so it STAYS in `eval-rounds/r47/` as the
+check/realize-asymmetry witness rather than joining the corpus.
+rail_shuttle stays there too, as the capability-gap witness.

@@ -1,0 +1,20 @@
+rail_shuttle = shape {
+  param rail_length: distance in 2.0..6.0 = 4.0
+
+  let rail_width: distance = 0.4
+  let rail_height: distance = 0.15
+  let carriage_length: distance = 0.6
+  let carriage_width: distance = 0.5
+  let carriage_height: distance = 0.25
+  let carriage_travel_half: distance = (rail_length - carriage_length) / 2
+
+  part rail = box((-rail_length/2, -rail_width/2, 0), (rail_length/2, rail_width/2, rail_height))
+  part carriage = cube((carriage_length, carriage_width, carriage_height))
+
+  anchor carriage_spine = axis(segment((-carriage_length/2, 0, -carriage_height/2), (carriage_length/2, 0, -carriage_height/2)))
+  anchor rail_track = axis(segment((-carriage_travel_half, 0, rail_height), (carriage_travel_half, 0, rail_height)))
+
+  joint carriage_travel = slide carriage to:rail_track by:carriage_spine -> shuttle_position: ratio in 0..1 rest: 0.5
+
+  animate carriage_travel pingpong period: 4.0 ease: sine.inOut
+}

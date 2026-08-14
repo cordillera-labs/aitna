@@ -1162,4 +1162,25 @@ ASSETS = [
      "A lectern: a pedestal whose top carries a sloped reading surface, "
      "tilted thirty degrees toward the reader, with a thin lip along the "
      "slope's lower edge to keep pages from sliding off."),
+    # ---- r47: a part that RESTS on a track and TRAVELS along it (the
+    # transverse-slide gap, agent-plans/2026-08-14-joint-seat-and-travel.md;
+    # measure what spelling cold authors invent); constructs unnamed ----
+    ("rail_shuttle", "dynamic",
+     "A factory transfer shuttle: a long straight floor rail with a flat "
+     "top, and a squat carriage that rests on that top face and runs back "
+     "and forth along the rail's full length between its two ends."),
+    ("crane_trolley", "dynamic",
+     "An overhead crane trolley: a horizontal box girder spanning between "
+     "two end posts, and a wheeled hoist unit hanging under the girder's "
+     "bottom face that travels along the girder from one post to the "
+     "other, carrying a short hook below itself."),
+    ("map_drawer", "dynamic",
+     "A flat-file map cabinet: a wide shallow cabinet body on a plinth, "
+     "with one wide thin drawer sitting in an opening near the top that "
+     "pulls straight out toward the viewer to three quarters of its depth "
+     "and pushes back flush."),
+    ("mast_platform", "dynamic",
+     "A maintenance lift: a vertical square mast on a ground base, and a "
+     "railed work platform held against one face of the mast that rides "
+     "up and down that face between knee height and near the mast top."),
 ]

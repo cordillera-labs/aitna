@@ -1,5 +1,16 @@
 # Aitna subagent-authoring eval log
 
+## Round `r47` — 2/4 valid (50%)
+
+Failing codes: `E-PARSE`×1, `E-PORT-MISSING`×1
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| crane_trolley | dynamic | ✅ | — |
+| map_drawer | dynamic | ❌ | 38:24 E-PARSE [error] unexpected '∖' in shape body |
+| mast_platform | dynamic | ✅ | — |
+| rail_shuttle | dynamic | ❌ | 17:3 E-PORT-MISSING [error] `by:carriage_spine`: the subject 'carriage' has no port 'carriage_spine' — its ports: (none declared). Bare `by:` reads the subject's ports only; declare `anchor carriage_spine = …` in its shape, or use an inline selector (`by:(planar on <part> … @ center)`). |
+
 ## Round `r46` — 4/4 valid (100%)
 
 | asset | category | valid | errors |
