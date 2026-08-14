@@ -363,7 +363,10 @@ radius-blind, and it rides the wire.
    authoring is suspect: fire an advisory naming the joint, the parent, and
    the DOF value where contact is smallest. The B-ZFIGHT exact coincident
    region machinery already computes the per-pose region; the lint adds the
-   sweep over the DOF domain.
+   sweep over the DOF domain. REQUIRED OUTPUT once the code ships: an
+   interactive explainer page in the mold of `spec/seating_depth_law.html`,
+   built AFTER implementation so it matches the shipped formula exactly
+   (the plan file owns the page's design notes).
 
 4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
    selected-instance inspector, the generic driver trace, and named `derive`

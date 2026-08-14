@@ -76,6 +76,24 @@ queued animation-tier row owns it. The B-ZFIGHT exact-region machinery
 already computes contact regions at a pose; the advisory grades the region
 across sampled DOF values.
 
+### Required output artifact: an interactive explainer page
+
+When the lint is FULLY IMPLEMENTED, build an interactive webpage that
+explains it, in the mold of `spec/seating_depth_law.html` (the seating
+depth law explainer). The page is a REQUIRED output of the lint work, not
+an optional extra, and it is built AFTER the code ships so the explainer
+matches the implementation exactly — the formula the page shows is the
+formula the lint runs.
+
+Why this one gets a page: the lint grades an ANIMATION, not a static
+pose. Lintable animations are rare — most tools can lint a mesh, few can
+lint a motion — and this rule shows the idea in one picture: a corner
+that swings out of its host as the DOF sweeps, the contact-region curve
+dropping below its rest value, the advisory firing at the minimum. The
+page should let the reader drag the DOF value and watch the region and
+the curve respond. It is the showcase example of the animation tier
+(2026-08-14, Alex).
+
 ## Open questions
 
 - Does the seat-with-travel form generalize to `hinge` (seat on a face,
