@@ -3,14 +3,6 @@
     {
       "code": "B-ZFIGHT",
       "parts": [
-        "blade_ring",
-        "rim"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
         "housing",
         "rim"
       ],

@@ -1,20 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "wing_pair__0__membrane"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "wing_pair__1__membrane"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 6,
   "ok": true,

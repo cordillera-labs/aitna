@@ -1,14 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "bore_pads__1__body",
-        "bore_pads__2__body"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 7,
   "ok": true,

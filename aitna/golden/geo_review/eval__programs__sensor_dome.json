@@ -1,5 +1,14 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "dome_body"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 4,
   "ok": true,

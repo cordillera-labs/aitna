@@ -1,14 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "emissive_ring",
-        "inspection_pad"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 7,
   "ok": true,

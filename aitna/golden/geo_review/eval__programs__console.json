@@ -13,14 +13,6 @@
         "indicator_row"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "instrument_drum",
-        "warning_base"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

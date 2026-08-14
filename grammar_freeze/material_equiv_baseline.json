@@ -4,8 +4,8 @@
     "fail": 5,
     "no_golden": 0,
     "no_shape": 4,
-    "partial": 5,
-    "pass": 1509,
+    "partial": 3,
+    "pass": 1680,
     "ref_fail": 0,
     "skip": 11
   },

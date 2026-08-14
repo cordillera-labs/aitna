@@ -2055,3 +2055,20 @@ leaves are SAME-AXIS, SAME-SPAN extrusions as an exact 2D polygon union
 (`CrossSection`, already in the crate and in `csg.rs`'s use) extruded once
 — the degenerate coplanar seam then never reaches the 3D kernel.** The
 `check_operand` gate stays exactly as it is, on every operand.
+
+## The SDF bevel keeps no flat interior, so a beveled flush interface loses its advisory (2026-08-13)
+
+The reference's polygon-level bevel modifier rounds the edge band and keeps
+the face FLAT outside it. The port's SDF fillet/smoothmin bevel produces a
+continuously curved surface with no exact flat region at all (measured on
+`bench_grinder`: the reference wheel keeps an exact cap flush with the
+spindle; the port's 92 near-axis facets each carry a distinct exact plane
+key. `booster_tile`: the port's bevel consumes the whole side wall into the
+chamfer). A `B-ZFIGHT` that depends on a beveled face staying flush is
+therefore silently lost in the port — two corpus pins carry it
+(`bevel-no-flat` in `grammar_freeze/geo_review_equiv.py`). **The exit:** a
+flat-interior guarantee in the SDF bevel — blend only within the declared
+edge band and reproduce the exact face plane outside it — or a flat-region
+reconstruction after the SDF pass. Also the difference is VISIBLE geometry,
+not only an advisory: the port's beveled wall is rounder than the
+reference's, inside the ε mesh gate today but worth the fix on its own.

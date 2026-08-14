@@ -50,22 +50,6 @@
     {
       "code": "B-ZFIGHT",
       "parts": [
-        "dial_left",
-        "ticks_alt_minor"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "dial_right",
-        "ticks_airspeed"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
         "panel_body",
         "switch_panel"
       ],

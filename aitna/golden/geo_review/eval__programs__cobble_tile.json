@@ -1,14 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "base",
-        "cobbles"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 111,
   "ok": true,

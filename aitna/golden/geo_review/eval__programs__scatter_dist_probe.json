@@ -19,32 +19,8 @@
     {
       "code": "B-ZFIGHT",
       "parts": [
-        "poisson_dense",
-        "voronoi_sized"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
         "poisson_thin",
         "voronoi_even"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "poisson_thin",
-        "voronoi_sized"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "voronoi_even",
-        "voronoi_sized"
       ],
       "suppressed": false
     }

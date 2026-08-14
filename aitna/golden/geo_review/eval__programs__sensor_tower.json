@@ -13,20 +13,6 @@
         "top_ring"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "sensor_high"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "sensor_low"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

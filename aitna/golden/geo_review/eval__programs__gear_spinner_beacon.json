@@ -11,7 +11,7 @@
     "lamp",
     "lamp_optic"
   ],
-  "pieces": 1,
+  "pieces": 3,
   "rel": "aitna/eval/programs/gear_spinner_beacon.aitna",
   "shape": "gear_spinner_beacon",
   "tier": "standard"

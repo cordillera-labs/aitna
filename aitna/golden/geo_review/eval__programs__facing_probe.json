@@ -1,22 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "inner_studs",
-        "outer_studs"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "inner_studs",
-        "wall"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 23,
   "ok": true,

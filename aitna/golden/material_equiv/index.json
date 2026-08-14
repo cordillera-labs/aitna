@@ -21,6 +21,7 @@
     "aitna/eval/programs/beam_scanner.aitna",
     "aitna/eval/programs/bench_grinder.aitna",
     "aitna/eval/programs/block_and_tackle.aitna",
+    "aitna/eval/programs/book_stand.aitna",
     "aitna/eval/programs/boom_crane.aitna",
     "aitna/eval/programs/booster_tile.aitna",
     "aitna/eval/programs/bore_lamp_ring.aitna",
@@ -69,13 +70,13 @@
     "aitna/eval/programs/damper_valve.aitna",
     "aitna/eval/programs/debris_field.aitna",
     "aitna/eval/programs/deco_relay_pylon.aitna",
+    "aitna/eval/programs/desk_fan.aitna",
     "aitna/eval/programs/diced_cargo_ingot.aitna",
     "aitna/eval/programs/dish_sensor_bowl.aitna",
     "aitna/eval/programs/dish_sensor_bowl_v2.aitna",
     "aitna/eval/programs/dist_mark_probe.aitna",
     "aitna/eval/programs/dive_helmet.aitna",
     "aitna/eval/programs/dock_beacon.aitna",
-    "aitna/eval/programs/dof_frozen_probe.aitna",
     "aitna/eval/programs/draped_cable.aitna",
     "aitna/eval/programs/drawer_cabinet.aitna",
     "aitna/eval/programs/duct_elbow.aitna",
@@ -217,10 +218,12 @@
     "aitna/eval/programs/service_bot.aitna",
     "aitna/eval/programs/shattered_boulder.aitna",
     "aitna/eval/programs/sheared_monolith.aitna",
+    "aitna/eval/programs/signal_board.aitna",
     "aitna/eval/programs/signal_stalk.aitna",
     "aitna/eval/programs/slide_probe.aitna",
     "aitna/eval/programs/smoothmin_probe.aitna",
     "aitna/eval/programs/softened_console.aitna",
+    "aitna/eval/programs/solar_concentrator.aitna",
     "aitna/eval/programs/solar_wing.aitna",
     "aitna/eval/programs/spaceship_patrol.aitna",
     "aitna/eval/programs/sphere_grid_probe.aitna",
@@ -262,6 +265,7 @@
     "aitna/eval/programs/turnstile.aitna",
     "aitna/eval/programs/turntable.aitna",
     "aitna/eval/programs/twin_pod_hauler.aitna",
+    "aitna/eval/programs/valve_stand.aitna",
     "aitna/eval/programs/vent_collar.aitna",
     "aitna/eval/programs/vent_collar_v2.aitna",
     "aitna/eval/programs/vent_collar_v3.aitna",
@@ -304,43 +308,8 @@
     "aitna/eval/programs/dish_sensor_bowl_v2.aitna": [
       ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) — tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
     ],
-    "aitna/eval/programs/dof_frozen_probe.aitna": [
-      "dof_frozen_probe.joint follow: dof frozen: unbound name 'drive'",
-      "dof_frozen_probe.joint tag_along: dof frozen: unbound name 'reach'"
-    ],
-    "aitna/eval/programs/harbor_crane.aitna": [
-      "harbor_crane.joint cable_port_ride: dof frozen: unbound name 'trolley_pos'",
-      "harbor_crane.joint cable_stbd_ride: dof frozen: unbound name 'trolley_pos'",
-      "harbor_crane.joint slew_counterjib: dof frozen: unbound name 'slew'",
-      "harbor_crane.joint slew_cweight: dof frozen: unbound name 'slew'",
-      "harbor_crane.joint slew_jib: dof frozen: unbound name 'slew'",
-      "harbor_crane.joint slew_machine: dof frozen: unbound name 'slew'",
-      "harbor_crane.joint slew_mast: dof frozen: unbound name 'slew'",
-      "harbor_crane.joint slew_tie_b: dof frozen: unbound name 'slew'",
-      "harbor_crane.joint slew_tie_f: dof frozen: unbound name 'slew'",
-      "harbor_crane.joint spreader_side_a_hoist: dof frozen: unbound name 'hoist'",
-      "harbor_crane.joint spreader_side_b_hoist: dof frozen: unbound name 'hoist'",
-      "harbor_crane.joint spreader_side_c_hoist: dof frozen: unbound name 'hoist'",
-      "harbor_crane.joint trolley_whl_ride: dof frozen: unbound name 'trolley_pos'",
-      "harbor_crane.joint twistlock_bl_hoist: dof frozen: unbound name 'hoist'",
-      "harbor_crane.joint twistlock_br_hoist: dof frozen: unbound name 'hoist'",
-      "harbor_crane.joint twistlock_fl_hoist: dof frozen: unbound name 'hoist'",
-      "harbor_crane.joint twistlock_fr_hoist: dof frozen: unbound name 'hoist'"
-    ],
     "aitna/eval/programs/parts_drawer.aitna": [
       "chest_body.carcass: EvalError: unsupported head 'height'"
-    ],
-    "aitna/eval/programs/tower_crane.aitna": [
-      "tower_crane.joint cable_x: dof frozen: unbound name 'trolley_pos'",
-      "tower_crane.joint hook_x: dof frozen: unbound name 'trolley_pos'",
-      "tower_crane.joint slew_cabg: dof frozen: unbound name 'slew'",
-      "tower_crane.joint slew_cabs: dof frozen: unbound name 'slew'",
-      "tower_crane.joint slew_cw: dof frozen: unbound name 'slew'",
-      "tower_crane.joint slew_dark: dof frozen: unbound name 'slew'",
-      "tower_crane.joint slew_hcab: dof frozen: unbound name 'slew'",
-      "tower_crane.joint slew_hook: dof frozen: unbound name 'slew'",
-      "tower_crane.joint slew_pend: dof frozen: unbound name 'slew'",
-      "tower_crane.joint slew_troll: dof frozen: unbound name 'slew'"
     ]
   },
   "ref_fail": {}

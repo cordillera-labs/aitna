@@ -9,7 +9,7 @@
     "drawer_middle",
     "drawer_top"
   ],
-  "pieces": 4,
+  "pieces": 6,
   "rel": "aitna/eval/programs/drawer_cabinet.aitna",
   "shape": "drawer_cabinet",
   "tier": "standard"

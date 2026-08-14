@@ -3,54 +3,6 @@
     {
       "code": "B-ZFIGHT",
       "parts": [
-        "counter_jib",
-        "jib_boom"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "machine_room",
-        "tower_column"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "rail_back",
-        "rail_left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "rail_back",
-        "rail_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "rail_front",
-        "rail_left"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "rail_front",
-        "rail_right"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
         "spreader_body",
         "spreader_side_a"
       ],
@@ -97,25 +49,7 @@
       "suppressed": false
     }
   ],
-  "eval_skips": [
-    "harbor_crane.joint cable_port_ride: dof frozen: unbound name 'trolley_pos'",
-    "harbor_crane.joint cable_stbd_ride: dof frozen: unbound name 'trolley_pos'",
-    "harbor_crane.joint slew_counterjib: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_cweight: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_jib: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_machine: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_mast: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_tie_b: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_tie_f: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint spreader_side_a_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint spreader_side_b_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint spreader_side_c_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint trolley_whl_ride: dof frozen: unbound name 'trolley_pos'",
-    "harbor_crane.joint twistlock_bl_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint twistlock_br_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint twistlock_fl_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint twistlock_fr_hoist: dof frozen: unbound name 'hoist'"
-  ],
+  "eval_skips": [],
   "islands": 32,
   "ok": true,
   "parts": [

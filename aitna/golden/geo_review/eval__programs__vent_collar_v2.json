@@ -20,22 +20,6 @@
         "fin_ring"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "bolt_ring",
-        "collar_band"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "collar_band",
-        "fin_ring"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

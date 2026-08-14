@@ -251,14 +251,6 @@
         "heliostat_field__2__9__reflector"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "service_apron",
-        "tower"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

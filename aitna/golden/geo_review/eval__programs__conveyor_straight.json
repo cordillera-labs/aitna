@@ -3,22 +3,6 @@
     {
       "code": "B-ZFIGHT",
       "parts": [
-        "cleats__1__bar",
-        "cleats__5__bar"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "cleats__2__bar",
-        "cleats__6__bar"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
         "roller_far",
         "roller_near"
       ],

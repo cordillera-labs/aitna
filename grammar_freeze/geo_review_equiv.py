@@ -136,15 +136,6 @@ _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s re
 # does not reproduce. Delete an entry the day its reason is fixed — a pin that
 # no longer fires is itself a gate failure (`stale_known`).
 DIVERGENCE_REASONS = {
-    "artic-blind":
-        "the reference's articulation exemption is blind to an INSTANCED or "
-        "NESTED sub-rig. `render.py::_logical_relations` builds `artic` from "
-        "`E.eval_joints(sd, …)` on the TOP-LEVEL shape, which returns an EMPTY "
-        "list when the parts come from an instanced sub-shape (measured on "
-        "`instance_probe`: 3 objects, 0 joints, so the hinge-driven "
-        "`rotor__vane` reads as floating). The IR carries every joint of every "
-        "copy, so the port exempts the rotor correctly. The REFERENCE is wrong "
-        "here, and a fix belongs in `_logical_relations`.",
     "tangency":
         "a ZERO-CLEARANCE contact, which the two kernels resolve differently. "
         "The parts touch exactly — no interpenetration, and no VERTEX of "
@@ -155,15 +146,6 @@ DIVERGENCE_REASONS = {
         "identical vertex counts, identical vertex-face distance to 6 "
         "decimals, 0 overlapping pairs against 6. An advisory that flips on "
         "1e-7 of geometry is a fragile RULE, not a port defect.",
-    "fan-phantom":
-        "the reference's contact analysis triangulates a face by a naive FAN "
-        "(`render.py::_mesh_islands`), which covers the hole of a NON-CONVEX "
-        "face with triangles the surface does not have. A part passing "
-        "through a bore therefore reads as interpenetrating the part it "
-        "clears. Measured on `hydraulic_ram`: 240 phantom overlapping pairs "
-        "between `body__body` and the rod that passes through its bore with "
-        "0.043 of clearance. The port ear-clips, so it sees the clearance. "
-        "The REFERENCE is wrong here.",
     "realizer":
         "the two REALIZERS build this part differently, so the review is "
         "reading two different solids. This is `mesh_equiv`'s question, not "
@@ -174,6 +156,43 @@ DIVERGENCE_REASONS = {
         "(`eval_skips` is non-empty), so the two sides pose the model "
         "differently. The reference's own model is incomplete; fix the asset, "
         "then re-bake.",
+    "f64-exactness":
+        "coplanarity is an EXACT predicate over each kernel's own vertex "
+        "stream, and exactness at two precisions does not commute. Two "
+        "construction paths that denote one plane can land one f64 ULP apart; "
+        "Blender's f32 mesh (24-bit mantissa) rounds both paths to the SAME "
+        "bits, so the reference sees an exact match the port does not "
+        "(measured on `align_probe`: side facets agree to 1e-17 in direction, "
+        "D offsets one ULP apart; ref intersects 48/50 keys, port 0/50) — or, "
+        "once, f32 rounds one plane to two ADJACENT values that are exactly "
+        "equal in f64, so the port fires and the reference is silent "
+        "(measured on `harbor_crane`: z = 10.59999942779541 vs "
+        "10.600000381469727 in the reference's own f32 store, one shared "
+        "exact key in f64). Neither kernel is wrong, and neither answer is a "
+        "thing to chase with a tolerance; the residual's exit is the symbolic "
+        "plane (the resolution-invariance plan, rider 7).",
+    "bevel-no-flat":
+        "the port's SDF fillet/smoothmin bevel produces a continuously curved "
+        "surface with NO exact flat interior, where the reference's "
+        "polygon-level bevel modifier keeps the face flat outside the rounded "
+        "edge band. A beveled face flush against a neighbor therefore carries "
+        "no matching plane key in the port and the advisory is silently lost. "
+        "Measured on `bench_grinder`: the reference's wheel keeps an exact "
+        "cap at x = 0.23 flush with the spindle; the port's 92 near-x facets "
+        "each carry a DISTINCT key, no flat region at all. Measured on "
+        "`booster_tile`: the port's bevel consumes the whole side wall into "
+        "the chamfer (nearest facet 45° off). The exit is a flat-interior "
+        "guarantee (or a flat-region reconstruction) in the SDF bevel.",
+    "region-boundary":
+        "the coincident-region area is a continuous function of the vertex "
+        "streams, and at a touch-without-overlap boundary the true area is "
+        "exactly zero — which side of zero each kernel lands on rides the "
+        "same sub-ULP path differences as `f64-exactness`. Measured on "
+        "`iris_hatch`: both kernels agree on the plane key; the reference's "
+        "f32-derived triangles close the gap to exactly zero (region None), "
+        "the port's f64 leaves a 0.00012-wide sliver. The region algorithm "
+        "itself is parity-clean: both implementations return the identical "
+        "area to 13 significant figures on identical input.",
     "mesh-not-solid":
         "the advisory reads the TRIANGLE SOUP a kernel emitted rather than the "
         "solid it denotes, so two kernels that agree on the solid can disagree "
@@ -192,95 +211,55 @@ DIVERGENCE_REASONS = {
         "at z ∈ [0.007, 0.014] and +Z at z ∈ [0.046, 0.053]). The two `cobbles` "
         "meshes have the IDENTICAL AABB, so the solids agree and the meshes do "
         "not.",
-    "plane-key-tie":
-        "the plane key rounds the signed offset to 3 decimals, and this "
-        "geometry sits EXACTLY on a bucket edge — so the last bit of a float "
-        "decides which bucket a face lands in. Measured on `conveyor_tee`: the "
-        "two out-lane cleats share the plane n̂ = (0.71, 0.71, 0) whose exact "
-        "offset is −0.1775, a tie at the third decimal. The port computes "
-        "−0.17750000000000007 for one face and −0.17749999999999977 for the "
-        "other, which round to −0.178 and −0.177 and land one bucket apart; the "
-        "reference's f32-derived centroids put both at −0.177, so the pair "
-        "z-fights there and not here. Measured on `orbital_dock`: the lens's "
-        "bottom plane is at 2.5605 exactly, another tie; the port's normalized "
-        "normal gives 2.5604999999999998 → 2.560 and the reference gives 2.5605 "
-        "→ 2.561, so the port buckets the lens with the drum and the reference "
-        "does not. An advisory that flips on 2e-16 of geometry is a fragile "
-        "RULE, and not a thing to chase with a tolerance.",
-    "probe-per-face":
-        "the exposure test takes ONE probe point per face — that face's own "
-        "centroid, lifted 1e-3 along its normal — so a coincident region that "
-        "is PARTLY buried reads as buried on a coarse mesh and as exposed on a "
-        "fine one. Measured on `tower_crane`: `dark_super` and `yellow_super` "
-        "share the plane n̂ = (0, 0, 1) at 12.0 in BOTH kernels. The reference "
-        "holds 1 polygon there against 4, probes those 4 points and finds every "
-        "one buried; the port holds 46 triangles against 80, probes more of the "
-        "same region and finds an exposed pair. The verdict is a property of "
-        "the triangulation, not of the solid.",
 }
 
 KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__10__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__16__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__17__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__18__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__19__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__1__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__20__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__21__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__22__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__23__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__24__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__2__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__3__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__4__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__5__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__6__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__7__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__8__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/block_and_tackle.aitna', 'B-FLOAT', ('chain_falls__9__link_body',)):
-        'artic-blind',
-    ('aitna/eval/programs/cobble_tile.aitna', 'B-ZFIGHT', ('base', 'cobbles')):
+    ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'b_cyl')):
+        'realizer',
+    ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'c_unknown')):
+        'realizer',
+    ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('b_cyl', 'd_bare')):
+        'realizer',
+    ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('c_unknown', 'd_bare')):
+        'realizer',
+    ('aitna/eval/programs/align_probe.aitna', 'B-ZFIGHT', ('stud_centred', 'stud_flat')):
+        'f64-exactness',
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-ZFIGHT', ('hook', 'lower_block')):
+        'f64-exactness',
+    ('aitna/eval/programs/conveyor_straight.aitna', 'B-ZFIGHT', ('roller_far', 'roller_near')):
+        'f64-exactness',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('left_cleats__2__cleat', 'left_rail_b')):
+        'f64-exactness',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('left_rail_b', 'right_cleats__6__cleat')):
+        'f64-exactness',
+    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('right_cleats__6__cleat', 'right_rail_a')):
+        'f64-exactness',
+    ('aitna/eval/programs/harbor_crane.aitna', 'B-ZFIGHT', ('machine_room', 'tower_column')):
+        'f64-exactness',
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
+        'f64-exactness',
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
+        'f64-exactness',
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__9__stud')):
+        'f64-exactness',
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__11__stud', 'grid_studs__8__stud')):
+        'f64-exactness',
+    ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__8__stud', 'grid_studs__9__stud')):
+        'f64-exactness',
+    ('aitna/eval/programs/strider_mech.aitna', 'B-ZFIGHT', ('legs__0__shin', 'legs__0__shin_bone')):
+        'f64-exactness',
+    ('aitna/eval/programs/strider_mech.aitna', 'B-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
+        'f64-exactness',
+    ('aitna/eval/programs/bench_grinder.aitna', 'B-ZFIGHT', ('spindle', 'wheel')):
+        'bevel-no-flat',
+    ('aitna/eval/programs/booster_tile.aitna', 'B-ZFIGHT', ('base_plate', 'border_recess')):
+        'bevel-no-flat',
+    ('aitna/eval/programs/sensor_dome.aitna', 'B-ZFIGHT', ('base_plate', 'dome_body')):
         'mesh-not-solid',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT',
-     ('out_cleats__1__cleat', 'out_cleats__5__cleat')):
-        'plane-key-tie',
-    ('aitna/eval/programs/orbital_dock.aitna', 'B-ZFIGHT',
-     ('pad_ring__1__drum', 'pad_ring__1__ring_lens')):
-        'plane-key-tie',
-    ('aitna/eval/programs/orbital_dock.aitna', 'B-ZFIGHT',
-     ('pad_ring__3__drum', 'pad_ring__3__ring_lens')):
-        'plane-key-tie',
-    ('aitna/eval/programs/orbital_dock.aitna', 'B-ZFIGHT',
-     ('pad_ring__5__drum', 'pad_ring__5__ring_lens')):
-        'plane-key-tie',
-    ('aitna/eval/programs/sensor_tower.aitna', 'B-ZFIGHT', ('sensor_high',)):
-        'mesh-not-solid',
-    ('aitna/eval/programs/sensor_tower.aitna', 'B-ZFIGHT', ('sensor_low',)):
-        'mesh-not-solid',
+    ('aitna/eval/programs/iris_hatch.aitna', 'B-ZFIGHT', ('blade_ring', 'rim')):
+        'region-boundary',
     ('aitna/eval/programs/tower_crane.aitna', 'B-ZFIGHT', ('base_static',)):
         'mesh-not-solid',
-    ('aitna/eval/programs/tower_crane.aitna', 'B-ZFIGHT',
-     ('dark_super', 'yellow_super')):
-        'probe-per-face',
     ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__0__hardware',)):
         'tangency',
     ('aitna/eval/programs/buoy_cleats.aitna', 'B-FLOAT', ('cleats__1__hardware',)):
@@ -309,63 +288,7 @@ KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
         'realizer',
     ('aitna/eval/programs/conveyor_curved.aitna', 'B-EMPTY', ('cleat_7',)):
         'realizer',
-    ('aitna/eval/programs/conveyor_segment.aitna', 'B-FLOAT', ('roller_far',)):
-        'tangency',
-    ('aitna/eval/programs/conveyor_segment.aitna', 'B-FLOAT', ('roller_near',)):
-        'tangency',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__0__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__3__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__4__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__5__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__6__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('left_cleats__7__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__0__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__1__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__2__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__3__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__4__cleat',)):
-        'artic-blind',
-    ('aitna/eval/programs/conveyor_tee.aitna', 'B-FLOAT', ('right_cleats__5__cleat',)):
-        'artic-blind',
     ('aitna/eval/programs/gantry_arm.aitna', 'B-FLOAT', ('rail_track',)):
-        'tangency',
-    ('aitna/eval/programs/hydraulic_ram.aitna', 'B-FLOAT', ('body__body',)):
-        'fan-phantom',
-    ('aitna/eval/programs/inst_finish_probe.aitna', 'B-FLOAT', ('rotor__vane',)):
-        'artic-blind',
-    ('aitna/eval/programs/instance_probe.aitna', 'B-FLOAT', ('rotor__vane',)):
-        'artic-blind',
-    ('aitna/eval/programs/maintenance_gantry.aitna', 'B-FLOAT', ('upper__arm__service__inspection_flap',)):
-        'artic-blind',
-    ('aitna/eval/programs/nested_mirror_probe.aitna', 'B-FLOAT', ('fins__0__0__blade',)):
-        'artic-blind',
-    ('aitna/eval/programs/nested_mirror_probe.aitna', 'B-FLOAT', ('fins__0__1__blade',)):
-        'artic-blind',
-    ('aitna/eval/programs/nested_mirror_probe.aitna', 'B-FLOAT', ('fins__1__0__blade',)):
-        'artic-blind',
-    ('aitna/eval/programs/nested_mirror_probe.aitna', 'B-FLOAT', ('fins__1__1__blade',)):
-        'artic-blind',
-    ('aitna/eval/programs/oblique_mirror_probe.aitna', 'B-FLOAT', ('shifted_pair__1__blade',)):
-        'artic-blind',
-    ('aitna/eval/programs/oblique_mirror_probe.aitna', 'B-FLOAT', ('slant_pair__1__blade',)):
-        'artic-blind',
-    ('aitna/eval/programs/ornithopter_drone.aitna', 'B-FLOAT', ('wing_pair__0__membrane',)):
-        'artic-blind',
-    ('aitna/eval/programs/ornithopter_drone.aitna', 'B-FLOAT', ('wing_pair__1__membrane',)):
-        'artic-blind',
-    ('aitna/eval/programs/parts_drawer_v2.aitna', 'B-FLOAT', ('chest__carcass',)):
-        'fan-phantom',
-    ('aitna/eval/programs/stamp_press.aitna', 'B-FLOAT', ('anvil',)):
         'tangency',
     ('aitna/eval/programs/tower_crane.aitna', 'B-FLOAT', ('base_static',)):
         'partial',

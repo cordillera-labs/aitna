@@ -1,20 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-FLOAT",
-      "parts": [
-        "shifted_pair__1__blade"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
-        "slant_pair__1__blade"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-ZFIGHT",
       "parts": [
         "shifted_pair__0__blade",

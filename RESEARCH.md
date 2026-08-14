@@ -3904,3 +3904,20 @@ is upstream of the kernel entirely, and it SHIPPED the same day: a weld/union
 group of same-slab extrusions composes as an exact 2-D union and extrudes once
 (DECISIONS, "A same-slab extrusion group composes in 2-D, not in the 3-D
 kernel"; `realize::compose_same_slab_group`).
+
+## The reference's strut miter cut is SHAPE-DEPENDENT; the port's is not
+
+Found 2026-08-13 by the exact B-ZFIGHT predicate on `truss_probe`. At one
+truss node, the reference's `connect … with strut(<shape>, <thickness>)`
+construction (`_align_z`'s branches) orients a member's end-cap plane
+differently per cross-section: a cyl member's cap sits 1.44e-4 off a box
+member's DIRECTION at the same node (~1200× f32 resolution — real geometry,
+not rounding), and a thickness change moves it 3.2e-7. The port's
+construction is shape-invariant: all four member types key to the
+bit-identical exact plane at a node. The intent is that the cut depends only
+on the node frame, so the port is the more faithful reading — but the
+reference's per-shape jitter means it never groups those caps as coplanar,
+so the port fires four B-ZFIGHTs the reference cannot see. Pinned as
+`realizer` in `geo_review_equiv.py` (the review is downstream of a
+construction divergence; `mesh_equiv`'s ε passes it today). The fix, when
+taken, belongs in the reference's `_align_z`/strut path, with a re-bake.

@@ -1,18 +1,7 @@
 {
   "_": "Blender-baked MATERIAL VECTOR, NOT a mesh/render. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference exporter would emit as GLB material slots.",
   "asset": "aitna/eval/programs/tower_crane.aitna",
-  "eval_skips": [
-    "tower_crane.joint cable_x: dof frozen: unbound name 'trolley_pos'",
-    "tower_crane.joint hook_x: dof frozen: unbound name 'trolley_pos'",
-    "tower_crane.joint slew_cabg: dof frozen: unbound name 'slew'",
-    "tower_crane.joint slew_cabs: dof frozen: unbound name 'slew'",
-    "tower_crane.joint slew_cw: dof frozen: unbound name 'slew'",
-    "tower_crane.joint slew_dark: dof frozen: unbound name 'slew'",
-    "tower_crane.joint slew_hcab: dof frozen: unbound name 'slew'",
-    "tower_crane.joint slew_hook: dof frozen: unbound name 'slew'",
-    "tower_crane.joint slew_pend: dof frozen: unbound name 'slew'",
-    "tower_crane.joint slew_troll: dof frozen: unbound name 'slew'"
-  ],
+  "eval_skips": [],
   "parts": {
     "base_static": {
       "slots": [

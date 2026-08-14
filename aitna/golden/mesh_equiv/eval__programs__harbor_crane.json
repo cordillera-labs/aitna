@@ -1,25 +1,7 @@
 {
   "_": "Blender-baked METRIC vector, NOT a mesh. Regenerate with: PYTHONPATH=. python3 grammar_freeze/mesh_equiv.py --bake-goldens (needs Blender 5.x). A moved number is a reviewed claim about what the reference realizer denotes. `ref_tris`/`ref_verts` are recorded for context and are NEVER gated.",
   "asset": "aitna/eval/programs/harbor_crane.aitna",
-  "eval_skips": [
-    "harbor_crane.joint cable_port_ride: dof frozen: unbound name 'trolley_pos'",
-    "harbor_crane.joint cable_stbd_ride: dof frozen: unbound name 'trolley_pos'",
-    "harbor_crane.joint slew_counterjib: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_cweight: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_jib: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_machine: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_mast: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_tie_b: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint slew_tie_f: dof frozen: unbound name 'slew'",
-    "harbor_crane.joint spreader_side_a_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint spreader_side_b_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint spreader_side_c_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint trolley_whl_ride: dof frozen: unbound name 'trolley_pos'",
-    "harbor_crane.joint twistlock_bl_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint twistlock_br_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint twistlock_fl_hoist: dof frozen: unbound name 'hoist'",
-    "harbor_crane.joint twistlock_fr_hoist: dof frozen: unbound name 'hoist'"
-  ],
+  "eval_skips": [],
   "parts": {
     "counter_jib": {
       "aabb": [

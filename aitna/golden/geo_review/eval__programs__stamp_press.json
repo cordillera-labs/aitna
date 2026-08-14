@@ -3,13 +3,6 @@
     {
       "code": "B-FLOAT",
       "parts": [
-        "anvil"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-FLOAT",
-      "parts": [
         "flywheel"
       ],
       "suppressed": false

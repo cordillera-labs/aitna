@@ -6,22 +6,6 @@
         "cabinet"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "key_grid_bottom",
-        "panel_body"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-ZFIGHT",
-      "parts": [
-        "key_grid_top_right",
-        "panel_body"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

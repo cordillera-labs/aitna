@@ -43,45 +43,22 @@ Seven commits, `746de8f..c836a49`, coordinator-plus-subagents. Five threads.
 5. **Corpus registration caught up**: `solar_concentrator` + the four r46
    assets are corpus twins; `gen_sem` verify exits 0 on a clean tree.
 
-### In flight, uncommitted (2026-08-13, this working tree)
+### The bake LANDED (2026-08-13, end of day)
 
-**The B-ZFIGHT wave is IMPLEMENTED and waiting on the ONE Blender bake.** Four
-changes sit in the working tree, all gates green except the geo_review goldens,
-which are now STALE BY DESIGN:
-
-1. `render.py::_logical_relations` takes `artic` from
-   `_full_assembly_graph(...).assembly_joints` — retires the 42 `artic-blind`
-   pins.
-2. `render.py::_mesh_islands` reads `me.loop_triangles` instead of fanning —
-   retires the 2 `fan-phantom` pins.
-3. Exact coplanarity in both kernels — a canonical exact plane key
-   (`aitna/coplanar.py`, `rust/aitna-core/src/exact2d.rs`); retires the 4
-   `plane-key-tie` pins.
-4. Exact coincident region + canonical slab probes in both kernels — retires
-   the 1 `probe-per-face` pin.
-
-**Operating note for the bake: run `geo_review_equiv` against the RELEASE
-binary.** The exact predicates run arbitrary-precision integer arithmetic per
-triangle, which a debug build does not optimize: the whole-corpus sweep passes
-the harness's 1800 s cap in debug and takes minutes in release. Use
-`cargo build --release` and `AITNA_RUST_BIN=rust/target/release/aitna`.
-TECH_DEBT holds the per-asset numbers and the two cheap exits.
-
-**The bake will show a LARGE, ratified drop in `B-ZFIGHT` count.** The old rule
-matched two faces on an in-plane BOUNDING BOX, so a part resting edge-on-edge
-in a shared plane fired. Measured on `conveyor_tee`: `base_slab`'s `−X` face
-(y ∈ [−0.5, 0.5], z ∈ [0, 0.06]) and `out_rail_a`'s `−X` face (y ∈ [0.14,
-0.165], z ∈ [0.06, 0.1]) share the plane `x = −0.5` and meet along ONE LINE.
-The exact region is empty, so the advisory is gone — the golden's 16
-`B-ZFIGHT` on that asset become 3 on the port. MEASURED over the whole corpus
-(release binary, against the pre-change goldens): **51 such `B-ZFIGHT` drop on
-18 assets**, and they are the only unknown divergences the run reports. Both
-kernels lose the same false positives, so the differential closes again at the
-bake.
-
-Already visible without the bake: `orbital_dock`'s three `plane-key-tie` pins
-report STALE — the exact plane made the port agree with the CURRENT golden, so
-those three entries come out of `KNOWN_DIVERGENCES` whatever the bake shows.
+**The one Blender bake ran, and the differential closed green**: pass 274,
+fail 0, stale 0, no_golden 0 over the standard tier; mesh_equiv PASS
+1525 → 1696 (partial 5 → 3), material_equiv PASS 1509 → 1680, all baselines
+recorded. The predicted 49 pin retirements held, plus the seated-corpus and
+converged mesh-not-solid pins — 55 retired in all. The 12 fail assets the
+new exact rules exposed were each classified by measurement into three NEW
+pin classes (`f64-exactness` 14, `bevel-no-flat` 2, `region-boundary` 1,
+plus `sensor_dome` under `mesh-not-solid` and `truss_probe` ×4 under
+`realizer`) — `geo_review_equiv.py` holds the measured reasons; NO parity
+bug exists between `coplanar.py` and `exact2d.rs`. Two follow-ups minted:
+the SDF bevel keeps no flat interior (TECH_DEBT, with its exit) and the
+reference's strut miter cut is shape-dependent (RESEARCH; the port is the
+faithful reading). Operating note that stays true: run `geo_review_equiv`
+against the RELEASE binary — debug builds time out on the exact predicates.
 
 **Open investigations:** none carried from `desk_fan` — `head__rotor` is
 FIXED (2026-08-13): a weld/union group of same-slab extrusions now composes
