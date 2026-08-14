@@ -3979,3 +3979,28 @@ asserted. There is no SDF anywhere in the bevel path: `Geo::Bevel` goes to
 0.056435999) — both consume the side wall at the 0.03 clamp, so the port's
 wall is not "rounder than the reference's". That pin's real cause is the f32
 quantization asymmetry; TECH_DEBT carries it as its own entry.
+
+## The Blender bake drifts TOPOLOGY on a re-realized shared Solid (fuel_depot)
+
+**Found 2026-08-14, during the stamp_press golden rebake.** Two bakes of
+UNCHANGED source do not agree on `fuel_depot`'s twin tanks, and the drift
+is not float jitter — it is closure. At the 5d76544 bake: `tank_left`
+closed, euler 2, 1392 ref tris; `tank_right` open, euler 0, 1390. At the
+next full bake: `tank_left` carries EXACTLY the old `tank_right`
+signature (open, euler 0, 1390 tris, volume equal to 9 digits), and
+`tank_right` slides one more step (euler -2, 1388). Each step loses 2
+triangles, closure, and ~3.5e-6 volume.
+
+Both parts realize the same shared `let tank_capsule` (a 3-way sphere ∪
+cyl ∪ sphere union). The stepping pattern — the second instance carries
+the first instance's degraded state, and the NEXT bake starts one step
+further along — points at in-place mutation of a cached realized mesh
+(each instantiation degrades the cache by one step) or at realize-order
+state in `aitna/bpy/realize.py`, not at randomness. The five known
+float-jitter repeat offenders (dive_helmet, hangar_lamp,
+indicator_console, water_tower_kit, smoothmin_probe) show NO topology
+movement — this class is separate.
+
+Until the cause is fixed, do not ratify a fuel_depot golden diff that
+flips `closed` — it records the drift, not a change. The 2026-08-14
+rebake reverted exactly that diff.
