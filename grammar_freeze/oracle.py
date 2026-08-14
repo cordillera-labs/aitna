@@ -45,6 +45,15 @@ NEGATIVES = [
     # dropped. Do NOT "restore" a bare-expr toplevel in the Rust/PEG front end to
     # chase the reference; this negative pins the frozen contract.
     ('bare top-level expr',    'cube(1)'),
+    # §1.6 policy: a blank line between two physical lines defeats cond-3
+    # continuation, even when the next line starts with a leading operator —
+    # there are no retroactive joins across a gap. Uses a set operator (∖) so
+    # the carve-out is pinned for the SAME operator family whose line-initial
+    # continuation cond-3 itself covers (see 'lead_continuation_setops' in
+    # grammar_freeze/same_source_equiv.py) — the fix that makes cond-3 accept
+    # a leading ∖ must not also make a blank line stop terminating the
+    # statement first.
+    ('blank line defeats cond-3', 's = shape {\n  let a: Solid = cube(1)\n\n    ∖ sphere(0.4)\n  part p = a\n}'),
 ]
 
 # TIER-2 BOUNDARY cases: the frozen grammar must ACCEPT (permissive parse) AND

@@ -105,6 +105,27 @@ PROBES = {
                         '  part u1 = a union b\n  part u2 = a ∪ b\n'
                         '  part i1 = a intersect b\n  part i2 = a ∩ b\n'
                         '  part d1 = a difference b\n  part d2 = a ∖ b\n}\n',
+    # GRAMMAR_SPEC §1.6 cond 3: a physical newline is CONTINUATION when the first
+    # token of the immediately next line is a binary operator from the cond-2 set
+    # — which names `∪ ∩ ∖` and their word aliases `union intersect difference`
+    # explicitly, alongside the other cond-3 leaders. `parser_postfreeze.py`'s
+    # LEAD_OPS/CLAUSE_WORDS (aitna/lexer_postfreeze.py) omitted the three glyphs
+    # and three words, so the RD reference raised E-PARSE on a line-initial `∖`
+    # while grammar_peg.py and rust/aitna-core/src/lexer.rs already accepted it —
+    # a same-source RD-vs-{PEG,RUST} parse divergence this probe pins shut.
+    'lead_continuation_setops': 's = shape {\n  let a: Solid = cube(1)\n'
+                                 '    ∪ sphere(0.4)\n'
+                                 '  let b: Solid = a\n'
+                                 '    ∩ sphere(0.5)\n'
+                                 '  let c: Solid = b\n'
+                                 '    ∖ sphere(0.2)\n'
+                                 '  let d: Solid = c\n'
+                                 '    union sphere(0.3)\n'
+                                 '  let e: Solid = d\n'
+                                 '    intersect sphere(0.6)\n'
+                                 '  let f: Solid = e\n'
+                                 '    difference sphere(0.1)\n'
+                                 '  part p = f\n}\n',
     # NOTE: relief (emboss/engrave) needs surface-mounting scaffolding; ReliefStmt.kind
     # coverage comes from the corpus run, not a standalone probe.
 }

@@ -46,19 +46,27 @@ SYM_ALIASES = {"▷": "|>", "⧐": "|>"}
 # with a trailing operator; or the next line starts with a leading continuation
 # (operator / `.` / a clause word / a `k:` label). Ported from
 # grammar_freeze/token_peg_spike.resolve_logical_lines.
-TRAIL_OPS = {'+', '-', '*', '/', '..', '@', '<=', '>=', '==', '!=', '|>', '=', '->', ',', ':'}
-LEAD_OPS  = {'|>', '->', '.', '=', '+', '-', '*', '/', '..', '@', '<=', '>=', '==', '!=', ',', ':'}
+TRAIL_OPS = {'+', '-', '*', '/', '..', '@', '<=', '>=', '==', '!=', '|>', '=',
+             '->', ',', ':', '∪', '∩', '∖', '•'}
+LEAD_OPS  = {'|>', '->', '.', '=', '+', '-', '*', '/', '..', '@', '<=', '>=',
+             '==', '!=', ',', ':', '∪', '∩', '∖', '•'}
 CLAUSE_WORDS = {'on', 'of', 'along', 'from', 'over', 'in', 'as', 'reversed', 'flip', 'with'}
+# The word aliases of the ∪ ∩ ∖ set operators (BOOL_WORDS in parser_postfreeze.py)
+# are cond-2/cond-3 continuation words too — GRAMMAR_SPEC §1.6 cond 2/3 name them
+# explicitly alongside the glyphs.
+WORD_OPS = {'union', 'intersect', 'difference'}
 
 
 def _is_trail(t: Tok) -> bool:      # cond 2: last token on the line continues it
-    return t.kind == "KEYARG" or (t.kind == "SYM" and t.val in TRAIL_OPS)
+    return (t.kind == "KEYARG"
+            or (t.kind == "SYM" and t.val in TRAIL_OPS)
+            or (t.kind == "IDENT" and t.val in WORD_OPS))
 
 
 def _is_lead(t: Tok) -> bool:       # cond 3: first token of next line continues it
     return (t.kind == "KEYARG"
             or (t.kind == "SYM" and t.val in LEAD_OPS)
-            or (t.kind == "IDENT" and t.val in CLAUSE_WORDS))
+            or (t.kind == "IDENT" and (t.val in CLAUSE_WORDS or t.val in WORD_OPS)))
 
 
 def resolve_logical_lines(raw: List[Tok]) -> List[Tok]:
