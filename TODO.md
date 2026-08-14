@@ -38,6 +38,12 @@ backlog, oldest entries last.
 4. **IR seat-edge slice** — cleared to start (AF-20 no longer adjacent):
    distribution-site hosts → `attach_parent` + `InstanceRecord.host`, both
    kernels, deliberate ir_wire regold.
+5. **The public-launch gate is a plan**
+   (`agent-plans/2026-08-14-agent-connected-ide.md`): IDE at full parity
+   with the CLI surface + a self-serve, fully client-side agent
+   connection (Anthropic direct / OpenAI-compatible base URL + key /
+   local models). Part A, the read-only parity audit, runs FIRST and
+   gates the rest. The whole tree ships open.
 
 ## STATE OF PLAY — 2026-08-13 day session (superseded detail below)
 
