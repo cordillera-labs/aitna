@@ -3812,3 +3812,30 @@ small: build and verify every fixture in memory BEFORE touching the
 directory, and give the script the siblings' verify-by-default / `--update`
 contract. Until then: never run it against a tree whose checker is mid-edit,
 and inspect `git status` after any invocation.
+
+## The boolean kernels guarantee topological validity, NOT crossing-freedom
+
+Measured 2026-08-13 by a differential against locally-built upstream C++
+Manifold v3.5.2 on the identical f32 input (the `desk_fan` rotor blades —
+three thin same-slab extrusions on one coincident pivot). Upstream's
+`Boolean(Add)` succeeds with `NoError` and the correct volume (agrees with
+`manifold-rust` to 6 significant figures), and its raw output STILL carries
+noise-floor proper-crossings under `csg.rs::self_intersects`' exact-strict
+predicate: 9 pairs on `b0∪b1` (min magnitude 1.0e-18), 44 on the full
+union. Upstream's symbolic perturbation resolves the boolean's own
+classification ties; it never promises the output soup is crossing-free —
+its own `Perturb3` gear test asserts only Status, Genus, Volume and
+SurfaceArea. A plane through three f32 points is not f32-representable, so
+a fourth f32 point sits 1e-14 off it BY CONSTRUCTION at a degenerate seam.
+
+The consequence: `check_operand`'s self-intersection refusal is correct for
+meshes arriving from OUTSIDE the kernel, and STRICTER than the contract for
+the kernel's own read-backs. Do not read a `boolean operand a
+self-intersects` on an accumulator as kernel breakage, and do not chase it
+with a tolerance. `manifold-rust` carries one real, acknowledged gap in the
+same input class — its port of the gear test is `#[ignore]` pending
+BatchBoolean precision (`src/manifold_tests/complex.rs:283`), and the crate's
+3-way fold output went non-manifold where upstream's stayed valid — so the
+gate stays as the guard against that. The structural fix for the input class
+is upstream of the kernel entirely (TECH_DEBT, the fold_union entry: compose
+coplanar same-span extrusions as an exact 2D union, extruded once).

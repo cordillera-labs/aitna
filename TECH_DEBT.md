@@ -1976,5 +1976,17 @@ refusal does NOT recover the asset either: the fold then completes the
 3-blade union and produces a 1025-vertex, 2046-triangle accumulator that is
 NON-MANIFOLD (a directed edge used twice), which the next step refuses. The
 kernel returns broken topology when it is fed the seam, which is the
-silent-wrong-answer class the gate exists to stop. The ruling above stands as
-the only remaining design space.
+silent-wrong-answer class the gate exists to stop.
+
+**The differential against upstream (2026-08-13, same day) settles the
+design.** Upstream C++ v3.5.2 on the identical input also emits noise-floor
+crossings — crossing-freedom is not part of EITHER kernel's contract
+(RESEARCH.md, "The boolean kernels guarantee topological validity, NOT
+crossing-freedom") — and the crate's 3-way output additionally goes
+non-manifold where upstream's stays valid (its gear-test port is
+`#[ignore]`d for exactly this class). So: not a kernel swap, not an
+upstream bug, not a gate tolerance. **The exit: compose a weld/union whose
+leaves are SAME-AXIS, SAME-SPAN extrusions as an exact 2D polygon union
+(`CrossSection`, already in the crate and in `csg.rs`'s use) extruded once
+— the degenerate coplanar seam then never reaches the 3D kernel.** The
+`check_operand` gate stays exactly as it is, on every operand.
