@@ -354,6 +354,17 @@ radius-blind, and it rides the wire.
    needs point-in-solid and pair interpenetration DEPTH, which the port does not
    have yet.
 
+   **Animation-tier lint TO BUILD — shrinking kinematic contact** (ratified
+   2026-08-14, from the AF-20 ruling; design rider in
+   `agent-plans/2026-08-14-joint-seat-and-travel.md`). For each joint edge,
+   compute the intersection region between the part and its KINEMATIC parent
+   at sampled DOF values across the declared range. If the region's area
+   DECREASES from its rest value — a corner swings out of the host — the
+   authoring is suspect: fire an advisory naming the joint, the parent, and
+   the DOF value where contact is smallest. The B-ZFIGHT exact coincident
+   region machinery already computes the per-pose region; the lint adds the
+   sweep over the DOF domain.
+
 4. **AF-14 / AF-15 / AF-17**, the solar-concentrator observability thread: the
    selected-instance inspector, the generic driver trace, and named `derive`
    bindings.
