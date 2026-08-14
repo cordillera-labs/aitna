@@ -1,7 +1,11 @@
 # Filament connectors — rig-aware cables as authored, exportable constraints
 
 **Status: DIRECTION SKETCHED (2026-08-14, Alex), UNSURVEYED.** Nothing
-here is ratified. The trigger conversation: a "filament operator" for
+here is ratified. Sibling thread:
+[2026-08-14-soft-tissue-envelopes.md](2026-08-14-soft-tissue-envelopes.md)
+— both are POSE-DEPENDENT geometry over the rig; whether they are one
+language concept or two constructs sharing a lowering is a LIVE question
+recorded there. The trigger conversation: a "filament operator" for
 DYNAMIC geometry — a cable that follows a joint — is expressible nowhere
 today, and the export target is a PHYSICS-ENABLED object in a game
 engine. Two other readings of "filament" were considered and DROPPED:

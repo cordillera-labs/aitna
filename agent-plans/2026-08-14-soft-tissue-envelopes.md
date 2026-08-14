@@ -1,0 +1,68 @@
+# Soft-tissue envelopes — organic form as a field over bones
+
+**Status: DIRECTION SKETCHED (2026-08-14, Alex), UNSURVEYED.** Nothing
+ratified. The intent: organic ANIMATED forms denoted as bones + animated
+DOF + a flexible soft-tissue envelope. Sibling thread:
+[2026-08-14-filament-connectors.md](2026-08-14-filament-connectors.md)
+— both are POSE-DEPENDENT geometry, the first tier past rigid parts.
+
+## The denotation
+
+The envelope is the level set of a FIELD summed over bone segments
+(skeleton-based implicit modeling / convolution surfaces). Each bone
+carries a radius profile along its length; each contributes a smooth
+kernel; the soft tissue IS the iso-surface of the sum. Deformation
+falls out of the semantics: pose the skeleton, the sources move, the
+envelope re-evaluates, and flesh blends across a bending joint with no
+weight painting — there are no weights, there is a function.
+
+This is the first construct where the SDF reading of the denotation
+(README/CLAUDE.md: "mesh / scene graph / SDF") is the PRIMARY
+semantics. The exact field lives in the value layer; the realizer
+samples — the resolution-invariance plan
+([2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md))
+owns that split.
+
+## Export: derive the skin from the same field
+
+Engines want glTF skins: mesh + joints + weights. Lowering: realize
+the envelope at REST pose into a mesh; derive each vertex's per-bone
+weight as that bone's normalized field contribution at the vertex
+(implicit skinning, Vaillant et al.). The wire form is a standard
+skinned mesh over the SAME bone-chain node representation the filament
+lowering needs — one skeleton export story serves both threads, per
+consumer profile
+([2026-08-06-target-consumer-profiles.md](2026-08-06-target-consumer-profiles.md)).
+
+## The lint no engine-side tool can offer
+
+The realizer can evaluate the EXACT posed iso-surface; the exported
+LBS mesh is an approximation with known failure modes (elbow collapse,
+candy-wrapper twist). "The divergence between the exact envelope and
+the skinned approximation exceeds ε at DOF value x" is an
+animation-tier rule in the shrinking-contact family — checkable only
+because the exact denotation exists. The lintable-animation claim
+compounds.
+
+## Hard problems (survey these; do not spell anything first)
+
+- **Blend control**, the classic failure of implicit modeling: nearby
+  bones that must NOT blend (two fingers) vs joints that must
+  (shoulder). Needs a blending structure over the skeleton graph. The
+  novel angle: "two bone fields interact above threshold with no blend
+  relation declared" is a DIAGNOSABLE condition, not just a modeling
+  wart.
+- **What a bone is in the language.** Joints articulate parts today; a
+  skeleton with no rigid parts is a new rig subject. Likely: bones are
+  the segment/frame chain the joint system already poses; the envelope
+  is a statement referencing a bone set with radius profiles. A radius
+  spline along a bone is the domain language for organic form, not
+  sugar.
+- **Volume behavior** under pose (fields do not conserve volume),
+  muscle/skin layering, self-contact — all explicitly v2+.
+- **The unifying question, keep LIVE**: are filament and envelope two
+  instances of ONE concept — pose-dependent geometry over the rig — or
+  two constructs sharing a lowering? The abstraction choice decides
+  whether this is a feature pair or a tier of the language.
+- Eval round before any spelling, as always: what do cold authors
+  reach for when a brief demands a creature limb that bends smoothly?
