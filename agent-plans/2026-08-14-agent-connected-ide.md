@@ -84,6 +84,25 @@ anywhere except the provider:
    it; if CORS refuses, ship the copy-paste device-code step rather
    than a relay (a relay bends the no-infra rule).
 
+4. **WebMCP (`navigator.modelContext`) — ADOPT EARLY, DORMANT.** The
+   W3C proposal lets the PAGE declare callable tools to an agent that
+   runs in the visitor's browser — the visitor brings their whole
+   agent, subscription included, and the IDE needs no credential at
+   all. Status 2026-08: Chrome origin trial only, and NO mainstream
+   agent client calls `modelContext` tools yet (May 2026 audit). So it
+   cannot be the launch path — but Part B already defines the IDE's
+   tool schema, and WebMCP is a second registration of the SAME schema
+   behind feature detection. Ship it dormant; when an agent client
+   lights up, the IDE is the demo the standard was invented for.
+
+**Deferred, separate shape — the Anthropic Connectors Directory:** a
+directory listing is a hosted REMOTE MCP server (works across
+claude.ai / Desktop / Code, gets usage-ranked in-chat suggestions).
+That crosses the no-infra line: it connects Claude to Aitna TOOLS in
+chat, not to the visitor's IDE session. Post-launch option: a
+stateless compile/check/realize server over the existing wasm core on
+a worker. Submission requires a Team/Enterprise org.
+
 **Recorded so it is not re-litigated:** the providers SPLIT on
 subscription access in 2026. OpenAI sanctions third-party use of a
 ChatGPT plan through the Codex flow (connector 3). Anthropic cut off
