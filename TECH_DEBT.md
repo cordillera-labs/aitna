@@ -1953,3 +1953,28 @@ OUTPUT at a declared quantum so noise-scale penetration collapses to
 tangency (which the gate rightly admits), or pin the asset as a known
 kernel divergence until robust booleans exist. Blocks a clean `mesh_equiv`
 run on `desk_fan`, so it precedes the review-ladder bake wave.
+
+**A third exit is MEASURED REFUTED (2026-08-13): "test the operand in the
+kernel's f32 input domain".** The reading was that `check_operand` grades an
+f64 mesh while the kernel ingests f32, so an f32 round-trip before the check
+would turn the 1e-14 penetration into exact coplanarity. It does not, for two
+independent reasons. First, the gate ALREADY runs on the quantized mesh:
+`to_kernel` computes `gated(m)` — which applies `quantize` to every
+coordinate — and hands THAT to `check_operand`. Second, the failing
+accumulator is the kernel's own read-back, so its coordinates are f32-exact
+before any port code touches them: all 389 vertices satisfy
+`quantize1(x) == x`, and a re-quantize plus a re-weld both leave
+`self_intersects` true. The noise is in the PREDICATE arithmetic over
+f32-exact coordinates, not in the coordinates. A plane through three f32
+points is not itself f32-representable, so a fourth f32 point sits 1e-14 off
+it; no input-side rounding can move it onto the plane. All 15 crossing pairs
+share one shape: one edge endpoint lies at f32-noise distance from the other
+triangle's plane (2.9e-9 … 9e-10 in model units, blade radius 0.014) while
+the other endpoint lies 3 mm clear, so the predicate reports a crossing at a
+point that is geometrically a vertex touch. Bypassing the self-intersection
+refusal does NOT recover the asset either: the fold then completes the
+3-blade union and produces a 1025-vertex, 2046-triangle accumulator that is
+NON-MANIFOLD (a directed edge used twice), which the next step refuses. The
+kernel returns broken topology when it is fed the seam, which is the
+silent-wrong-answer class the gate exists to stop. The ruling above stands as
+the only remaining design space.
