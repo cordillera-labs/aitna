@@ -3905,19 +3905,77 @@ group of same-slab extrusions composes as an exact 2-D union and extrudes once
 (DECISIONS, "A same-slab extrusion group composes in 2-D, not in the 3-D
 kernel"; `realize::compose_same_slab_group`).
 
-## The reference's strut miter cut is SHAPE-DEPENDENT; the port's is not
+## A strut cap's exact plane key is WITNESS-SENSITIVE, not shape-dependent
 
-Found 2026-08-13 by the exact B-ZFIGHT predicate on `truss_probe`. At one
-truss node, the reference's `connect … with strut(<shape>, <thickness>)`
-construction (`_align_z`'s branches) orients a member's end-cap plane
-differently per cross-section: a cyl member's cap sits 1.44e-4 off a box
-member's DIRECTION at the same node (~1200× f32 resolution — real geometry,
-not rounding), and a thickness change moves it 3.2e-7. The port's
-construction is shape-invariant: all four member types key to the
-bit-identical exact plane at a node. The intent is that the cut depends only
-on the node frame, so the port is the more faithful reading — but the
-reference's per-shape jitter means it never groups those caps as coplanar,
-so the port fires four B-ZFIGHTs the reference cannot see. Pinned as
-`realizer` in `geo_review_equiv.py` (the review is downstream of a
-construction divergence; `mesh_equiv`'s ε passes it today). The fix, when
-taken, belongs in the reference's `_align_z`/strut path, with a re-bake.
+Corrected 2026-08-14; the first reading (2026-08-13, "the strut miter cut is
+shape-dependent, `_align_z`'s branches") is FALSIFIED by direct measurement:
+`_align_z`/`_strut` produce the bit-identical transform for every member
+shape and thickness — `d`, `L` and `mat` never read `shape` or `t`.
+
+The real mechanism: `face_plane` derives the exact key from a witness triple
+of REALIZED vertices, and IEEE-754 cannot guarantee bit-exact coplanarity
+for a rotated, non-axis-aligned point set. On `truss_probe`'s node, the true
+analytic cap normal has Y-component exactly 0; a box cap reproduces that
+exactly only because its witness triple contains two corners sharing local
+(x, z), which cancels the cross-product's Y-term as `a·b − a·b`. The cyl
+cap's 32-gon has no such coincidence (spurious B up to 1.6e-4, varying per
+triangle of Blender's own triangulation), and even box caps at DIFFERENT
+thickness key apart by 3.2e-7. The Rust port's caps happen to key
+bit-identically across members, so the port fires four B-ZFIGHTs the
+reference cannot see — pinned as `f64-exactness` (the fitted-plane face of
+that class). No quick fix exists: a mirror-pair vertex construction zeroes
+the spurious component but still misses the analytic plane by ~1e-15 and
+does nothing across thicknesses. The exit is the ANALYTIC plane — the cap
+carries the plane the construction meant, which is rider 7 of the
+resolution-invariance plan, with strut caps as a named consumer.
+## `revolve` of a FILLED Surface sweeps the fan's internal diagonals
+
+Found 2026-08-13 by the sensor_dome exposure divergence; measured on Blender
+5.2.0, FIXED 2026-08-14 (dissolve the fan to its boundary n-gon before the
+SCREW, strip the zero-area on-axis wire after). `_bm_sector` alone realizes
+a filled `Surface` as a triangle FAN — `disc` builds a single n-gon
+(`create_circle(cap_ends=True)`) and was never affected, so turbine_intake
+was clean all along. The `Revolve` arm (`realize.py:2005`) handed the fan
+mesh to the SCREW modifier — which sweeps EVERY edge, the internal
+`center→rim` diagonals included. When the fan pivot sits ON the revolve axis
+(`sector |> rotx(pi/2) |> revolve(tau)`, the idiomatic hemisphere), the
+swept diagonal copies collapse at the axis into 576 winding-flipped internal
+web faces: 0 boundary edges (so `closed` stays true-looking), 577
+non-manifold edges, and a ray-parity `inside` test miscounts near them —
+that is the sensor_dome `mesh-not-solid` pin's whole mechanism. Control test: the identical
+profile as one n-gon sweeps CLEAN through the same SCREW call. The fix is
+in the realizer, not the asset: dissolve the profile's coplanar fan into its
+boundary face before SCREW; the one residual at the collapsed pole was a
+face-less wire edge, now stripped. Corpus blast radius: sensor_dome alone
+(11 revolve call sites swept, 10 byte-identical).
+
+## The bevel must not move a boundary vertex ALONG its own face's normal — an exact predicate dies at 1e-18
+
+Found 2026-08-14 while closing the `bevel-no-flat` pins. `bevel.rs` builds a
+corner point as `X = V + (w/S)·(â + b̂)`. In exact arithmetic that offset lies
+in the region's own plane, because `â` and `b̂` are directions of the region's
+boundary edges. In f64 it does not: each unit direction carries a rounding
+residue along the normal, and the scale `w/S` multiplies it up to about 1e-18
+on a corpus-sized part. That is invisible as geometry — under the ε mesh
+gate by twelve orders — and fatal to `exact2d::face_plane`, because
+`V[m] + 1e-18` rounds back to `V[m]` for some vertices of one face and up one
+ULP for others. One flat face then carries one plane key PER TRIANGLE, and
+every rule that reads the exact plane (`B-ZFIGHT` first) goes silent on it.
+MEASURED on `bench_grinder`: the wheel's beveled cap at `x = 0.23` held 46
+facets on 46 distinct keys, none of them the spindle's.
+
+The fix is not a tolerance and not a projection. Where the region's normal is
+an AXIS, the port writes the vertex's OWN coordinate back along that axis
+(`AXIS_COS`, `corner_points`). That is exact: the corner point's normal
+coordinate is the bits the input mesh held, so the beveled face keys exactly
+as the UNBEVELED face did. The rule generalizes to any operator that moves a
+vertex INSIDE a face — an inset, an offset, a solidify rim — so read this
+before writing one.
+
+Two things the same measurement RULED OUT, both of which the first diagnosis
+asserted. There is no SDF anywhere in the bevel path: `Geo::Bevel` goes to
+`bevel.rs`, and the SDF trio never sees it. And `booster_tile`'s beveled
+`base_plate` is BIT-IDENTICAL to the reference's (24 verts, 44 tris, volume
+0.056435999) — both consume the side wall at the 0.03 clamp, so the port's
+wall is not "rounder than the reference's". That pin's real cause is the f32
+quantization asymmetry; TECH_DEBT carries it as its own entry.

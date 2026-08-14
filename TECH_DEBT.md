@@ -2056,19 +2056,56 @@ leaves are SAME-AXIS, SAME-SPAN extrusions as an exact 2D polygon union
 — the degenerate coplanar seam then never reaches the 3D kernel.** The
 `check_operand` gate stays exactly as it is, on every operand.
 
-## The SDF bevel keeps no flat interior, so a beveled flush interface loses its advisory (2026-08-13)
+## The bevel kept no flat interior, so a beveled flush interface lost its advisory — CLOSED for `bench_grinder`, and the DIAGNOSIS was wrong (2026-08-13, corrected 2026-08-14)
 
-The reference's polygon-level bevel modifier rounds the edge band and keeps
-the face FLAT outside it. The port's SDF fillet/smoothmin bevel produces a
-continuously curved surface with no exact flat region at all (measured on
-`bench_grinder`: the reference wheel keeps an exact cap flush with the
-spindle; the port's 92 near-axis facets each carry a distinct exact plane
-key. `booster_tile`: the port's bevel consumes the whole side wall into the
-chamfer). A `B-ZFIGHT` that depends on a beveled face staying flush is
-therefore silently lost in the port — two corpus pins carry it
-(`bevel-no-flat` in `grammar_freeze/geo_review_equiv.py`). **The exit:** a
-flat-interior guarantee in the SDF bevel — blend only within the declared
-edge band and reproduce the exact face plane outside it — or a flat-region
-reconstruction after the SDF pass. Also the difference is VISIBLE geometry,
-not only an advisory: the port's beveled wall is rounder than the
-reference's, inside the ε mesh gate today but worth the fix on its own.
+The original entry named the mechanism as "the port's SDF fillet/smoothmin
+bevel produces a continuously curved surface". **That is false.** There is no
+SDF in the bevel path: `Geo::Bevel` goes to `bevel.rs`, a polygon-level bevel
+built from first principles under DECISIONS ruling Q-b, and the SDF trio
+(`weld fillet:`, `smoothmin`, closed-solid `offset`) never sees it. The two
+pins carry two DIFFERENT causes; the entry above merged them.
+
+**`bench_grinder` — a bevel defect, and now fixed.** The bevel moved a
+boundary vertex ALONG its own region's normal by about 1e-18. The offset
+`w/s·(â + b̂)` is in the region's plane in exact arithmetic; in f64 each unit
+direction carries a rounding residue along the normal, and the scale `w/s`
+multiplies it up. `pv[m] + 1e-18` rounds back to `pv[m]` for some vertices of
+a face and up one ULP for others, so one flat face carried one plane key per
+triangle. Measured: the wheel's cap at `x = 0.23` held 46 facets on 46
+DISTINCT exact keys, none of them the spindle's, and `B-ZFIGHT` was silent.
+`corner_points` now writes the vertex's OWN coordinate back along an AXIAL
+region's normal (`AXIS_COS`), which is exact rather than approximate. The cap
+now holds 21 of its 46 facets on the spindle's exact key — the same split the
+UNBEVELED cylinder already had — and the advisory fires.
+
+**`booster_tile` — NOT a bevel defect.** The port's `base_plate` is
+bit-identical to the reference's: 24 vertices, 44 triangles, volume
+0.056435999, the golden's own numbers. Both bevels consume the whole side
+wall (the clamp lands at 0.03, half the plate's thickness), so "the port's
+beveled wall is rounder than the reference's" is also false. The flush plane
+the reference matches on is the TOP face at `z = 0.03`, and the port's two
+sides disagree there for a different reason — see the entry below.
+
+Residual: an OBLIQUE region gets no flat-interior guarantee, and cannot. No
+rounding of `pv + delta` lands on an oblique plane exactly for every vertex.
+That is the `f64-exactness` class, whose exit is the symbolic plane.
+
+## Only kernel-touched parts are quantized to f32, so two flush faces of one asset can key to different planes (2026-08-14)
+
+The kernel integration contract quantizes every coordinate to f32 BEFORE the
+kernel (DECISIONS, "The realizer kernel is `manifold-rust`"). A part that
+never reaches the kernel keeps f64. Blender has no such split: it stores every
+mesh coordinate in f32, so the reference quantizes the whole scene.
+
+MEASURED on `booster_tile`. `base_plate` is `cube |> bevel`, no kernel, so its
+top face sits at `z = 0.03` in f64 and keys to `(0, 0, 2⁵⁵, 1080863910568919)`.
+`border_recess` is `border_outer ∖ border_inner`, so the kernel quantized it
+and its top face sits at `z = 0.029999999329447746` — f32's `0.03` — and keys
+to `(0, 0, 2²⁹, 16106127)`. The two faces are flush, co-facing, and overlap
+over the annulus between `±0.42` and `±0.47`. The reference sees ONE plane and
+fires `B-ZFIGHT`; the port sees two and is silent. `grammar_freeze/
+geo_review_equiv.py` pins this as `bevel-no-flat`, which is the wrong reason.
+
+**The exit:** quantize the realized mesh to f32 uniformly, as the reference's
+own storage does, rather than only on the kernel boundary. The blast radius is
+every mesh metric in the corpus, so it is a deliberate regold, not a patch.

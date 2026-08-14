@@ -43,6 +43,42 @@ Seven commits, `746de8f..c836a49`, coordinator-plus-subagents. Five threads.
 5. **Corpus registration caught up**: `solar_concentrator` + the four r46
    assets are corpus twins; `gen_sem` verify exits 0 on a clean tree.
 
+### The 2026-08-14 reconciliation LANDED
+
+The gate battery came back green on all six gates (geo, mesh_equiv,
+material_equiv, the Python gate, cargo, the release mesh gate). The
+differential closed at **pass 276, fail 0, stale 0** — the predicted
+close held exactly. The three slices landed in order:
+
+1. **Dome slice** — `aitna/bpy/realize.py` Revolve arm: dissolve the filled
+   profile's fan to its boundary n-gon before SCREW, strip the zero-area
+   on-axis wire after. sensor_dome watertight (577 non-manifold edges → 0,
+   volume unchanged); 10 of 11 revolve assets byte-identical; sensor_dome
+   goldens re-baked on all three surfaces. Commit with its goldens.
+2. **Bevel slice** — `rust/aitna-core/src/bevel.rs`: the flat-interior fix
+   is ONE exact rule (an axis-normal region writes each corner point's own
+   normal coordinate back; `AXIS_COS` decides only applicability, never
+   moves a point). bench_grinder's cap keys like the unbeveled cylinder;
+   corpus movement 6 parts, all ULP-level. NOT SDF — Q-b rejected SDF for
+   bevel; the earlier TECH_DEBT framing was wrong and is corrected.
+3. **Reconciliation** — `geo_review_equiv.py`: bench_grinder +
+   sensor_dome pins DELETED, booster_tile re-reasoned to the NEW
+   `mixed-precision` class (kernel-touched parts are f32-quantized,
+   kernel-free parts stay f64 — TECH_DEBT holds the exit: uniform f32
+   quantization, a RULING with a corpus-wide regold), truss_probe's four
+   re-classed `realizer` → `f64-exactness` (the shape-dependent-miter
+   diagnosis was FALSIFIED: `_align_z` is bit-identical across shapes; the
+   noise is witness-triple sensitivity in fitted plane keys — RESEARCH
+   corrected). `mesh_equiv.py`: the sensor_dome `closed` pin deleted (the
+   `probe_dist` pin stays — the release mesh gate holds its baseline with
+   it in place). Baselines recorded by the battery.
+
+**Rulings queued for Alex:** uniform f32 quantization (mixed-precision
+exit); rotation-pivot package (r46 FINDINGS); AF-20 resolver narrowing;
+mesh-hygiene tier split; AF-22 triage. **Rider 7 (symbolic planes) now has
+THREE named consumers** — evaluated plane keys, constructed strut caps,
+oblique bevel regions — and owns 18 of the remaining pins.
+
 ### The bake LANDED (2026-08-13, end of day)
 
 **The one Blender bake ran, and the differential closed green**: pass 274,

@@ -9,11 +9,11 @@
   "counts": {
     "fail": 0,
     "island_diff": 17,
-    "known": 39,
-    "known_asset": 16,
+    "known": 37,
+    "known_asset": 14,
     "no_golden": 0,
     "no_shape": 4,
-    "pass": 274,
+    "pass": 276,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

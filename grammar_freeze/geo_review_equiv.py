@@ -168,21 +168,15 @@ DIVERGENCE_REASONS = {
         "equal in f64, so the port fires and the reference is silent "
         "(measured on `harbor_crane`: z = 10.59999942779541 vs "
         "10.600000381469727 in the reference's own f32 store, one shared "
-        "exact key in f64). Neither kernel is wrong, and neither answer is a "
-        "thing to chase with a tolerance; the residual's exit is the symbolic "
-        "plane (the resolution-invariance plan, rider 7).",
-    "bevel-no-flat":
-        "the port's SDF fillet/smoothmin bevel produces a continuously curved "
-        "surface with NO exact flat interior, where the reference's "
-        "polygon-level bevel modifier keeps the face flat outside the rounded "
-        "edge band. A beveled face flush against a neighbor therefore carries "
-        "no matching plane key in the port and the advisory is silently lost. "
-        "Measured on `bench_grinder`: the reference's wheel keeps an exact "
-        "cap at x = 0.23 flush with the spindle; the port's 92 near-x facets "
-        "each carry a DISTINCT key, no flat region at all. Measured on "
-        "`booster_tile`: the port's bevel consumes the whole side wall into "
-        "the chamfer (nearest facet 45° off). The exit is a flat-interior "
-        "guarantee (or a flat-region reconstruction) in the SDF bevel.",
+        "exact key in f64). The class also covers WITNESS sensitivity within one "
+        "kernel: a key fitted from realized vertices depends on the witness "
+        "triple, and a rotated cap reproduces its analytic plane only by "
+        "coordinate coincidence (measured on `truss_probe`: box caps cancel "
+        "the spurious normal component via two corners sharing local (x,z); "
+        "the cyl cap and box caps at another thickness do not — RESEARCH, "
+        "the witness-sensitivity entry). Neither kernel is wrong, and neither "
+        "answer is a thing to chase with a tolerance; the exit is the "
+        "symbolic/analytic plane (the resolution-invariance plan, rider 7).",
     "region-boundary":
         "the coincident-region area is a continuous function of the vertex "
         "streams, and at a touch-without-overlap boundary the true area is "
@@ -193,6 +187,18 @@ DIVERGENCE_REASONS = {
         "the port's f64 leaves a 0.00012-wide sliver. The region algorithm "
         "itself is parity-clean: both implementations return the identical "
         "area to 13 significant figures on identical input.",
+    "mixed-precision":
+        "only KERNEL-TOUCHED parts are quantized to f32 — a part that never "
+        "meets the CSG kernel keeps its f64 coordinates, so two flush "
+        "co-facing faces key one plane in the reference's uniform f32 store "
+        "and TWO planes in the port. Measured on `booster_tile`: `base_plate` "
+        "is `cube |> bevel`, no kernel, top face at f64 z = 0.03; "
+        "`border_recess` is a boolean, quantized to f32 z = "
+        "0.029999999329447746. The meshes are bit-identical to the golden "
+        "otherwise (24 verts, 44 tris, volume 0.056435999). The exit is "
+        "UNIFORM f32 quantization of the realized mesh — a ratified-contract "
+        "question with a deliberate corpus-wide regold (TECH_DEBT, the "
+        "mixed-precision entry), not a review-rule change.",
     "mesh-not-solid":
         "the advisory reads the TRIANGLE SOUP a kernel emitted rather than the "
         "solid it denotes, so two kernels that agree on the solid can disagree "
@@ -215,13 +221,13 @@ DIVERGENCE_REASONS = {
 
 KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'b_cyl')):
-        'realizer',
+        'f64-exactness',
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'c_unknown')):
-        'realizer',
+        'f64-exactness',
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('b_cyl', 'd_bare')):
-        'realizer',
+        'f64-exactness',
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('c_unknown', 'd_bare')):
-        'realizer',
+        'f64-exactness',
     ('aitna/eval/programs/align_probe.aitna', 'B-ZFIGHT', ('stud_centred', 'stud_flat')):
         'f64-exactness',
     ('aitna/eval/programs/block_and_tackle.aitna', 'B-ZFIGHT', ('hook', 'lower_block')):
@@ -250,12 +256,8 @@ KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
         'f64-exactness',
     ('aitna/eval/programs/strider_mech.aitna', 'B-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
         'f64-exactness',
-    ('aitna/eval/programs/bench_grinder.aitna', 'B-ZFIGHT', ('spindle', 'wheel')):
-        'bevel-no-flat',
     ('aitna/eval/programs/booster_tile.aitna', 'B-ZFIGHT', ('base_plate', 'border_recess')):
-        'bevel-no-flat',
-    ('aitna/eval/programs/sensor_dome.aitna', 'B-ZFIGHT', ('base_plate', 'dome_body')):
-        'mesh-not-solid',
+        'mixed-precision',
     ('aitna/eval/programs/iris_hatch.aitna', 'B-ZFIGHT', ('blade_ring', 'rim')):
         'region-boundary',
     ('aitna/eval/programs/tower_crane.aitna', 'B-ZFIGHT', ('base_static',)):

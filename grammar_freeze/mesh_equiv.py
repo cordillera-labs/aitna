@@ -570,8 +570,6 @@ _REVOLVE_POLE_WELD = ("SCREW-modifier pole gap: a revolve profile edge on "
                       "unwelded there, the port's revolve merges them — "
                       "the port is the correct closed solid")
 KNOWN_DIVERGENCES.update({
-    ('aitna/eval/programs/sensor_dome.aitna', 'dome_body', 'closed'):
-        _REVOLVE_POLE_WELD,
     ('aitna/eval/programs/sensor_dome.aitna', 'dome_body', 'probe_dist'):
         _REVOLVE_POLE_WELD + " (probe 36 reads the pole gap)",
 })
