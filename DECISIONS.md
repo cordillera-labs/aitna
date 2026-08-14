@@ -3300,3 +3300,36 @@ cap fragments carry; a rim triangle takes the id of the `Extrude` node of the
 leaf whose profile boundary it stands on, which is the id `realize_in` stamps
 on that leaf's walls. So `faces from <leaf>` and `faces from <profile>` select
 the same SURFACE REGION on both paths.
+
+## A later joint replaces an earlier attach because a joint is a placement law, not a rider
+
+**Ratified 2026-08-14 (AF-20 closes into this entry; the successor design is
+[agent-plans/2026-08-14-joint-seat-and-travel.md](agent-plans/2026-08-14-joint-seat-and-travel.md)).**
+
+`analyze_shape_relations` (`aitna/relation_resolution.py`) drops an `attach`
+when a later joint names the same part. AF-20 read this as a defect and
+proposed to keep the attach when the joint does not seat. We refuse that
+route. The drop is deliberate, and the reason is semantic, not mechanical.
+
+An `attach` asserts a static fact: the part rests on a host face. A joint
+moves the part across a DOF domain. The truth of the attach fact then
+depends on the DOF value: under a `spin` the contact holds at every angle,
+under a `slide` on a rail the part leaves the host entirely, under a `hinge`
+the contact region grows and shrinks as corners swing. A relation that is
+true at only some DOF values is not a relation the IR can record as a
+standing edge. So a part carries exactly ONE placement law: its build
+coordinates, or an `attach`, or a joint — and a joint subsumes an attach
+(the Frame-target and `by:`-mate forms already seat exactly as `attach`
+does, then free the DOF).
+
+Two consequences, both filed:
+
+- The kinematic parent (who moves you) is the joint's edge and is already
+  recorded. A contact seat that stays true across the whole DOF domain is a
+  PROPERTY to check, not a relation to declare — the animation-tier review
+  can grade it (the shrinking-contact advisory in the successor plan).
+- The real residual of AF-20 is an expressiveness gap in the JOINT: a slide
+  whose seat normal is perpendicular to its travel direction (a carriage on
+  a rail) cannot state both directions in one target. The successor plan
+  owns that design; an eval round decides the spelling before anything
+  ships.

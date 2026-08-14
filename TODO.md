@@ -10,7 +10,36 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-13 day session (read this first)
+## STATE OF PLAY — 2026-08-14 (read this first)
+
+### 2026-08-14 session
+
+1. **The `union` word arms** (`f56b999`): the eval/sem/checker arms the
+   parse-time fold made unreachable are gone; the author-facing alias is
+   untouched (the `bool_word_alias` probe pins it).
+2. **stamp_press flywheel corpus fix** — IN FLIGHT: the source fix is in
+   the working tree (the wheel seats on the crosshead front face; the r46
+   move-then-rotate bug class in the wild). The full golden rebake battery
+   runs detached (`fw_*.log` in the scratchpad, `fw_done` touchfile);
+   commit source + goldens + baselines together when it exits green.
+   RIDER after the battery: the ram OVER-PLUNGES — `rail_bottom_z` must be
+   `anvil_top_z + ram_body_height + die_tip_height + 0.01` (the author put
+   the rail bottom where the TIP should end; the origin travels there, so
+   the tip drives 0.43 below the anvil face). Anim-only; rest pose and the
+   just-baked goldens stay valid; anim_equiv regolds deliberately.
+3. **AF-20 RULED AND CLOSED**: the attach-vs-joint override is deliberate
+   — a joint is a placement law and subsumes an attach (DECISIONS). The
+   residual gap (a slide that seats on one face and travels along another
+   direction) is the new plan
+   `agent-plans/2026-08-14-joint-seat-and-travel.md`: direction ratified
+   (authored semantics, consistent with existing seat denotations), the
+   SPELLING waits on an eval round (blocking). The shrinking-contact
+   animation advisory rides in that plan.
+4. **IR seat-edge slice** — cleared to start (AF-20 no longer adjacent):
+   distribution-site hosts → `attach_parent` + `InstanceRecord.host`, both
+   kernels, deliberate ir_wire regold.
+
+## STATE OF PLAY — 2026-08-13 day session (superseded detail below)
 
 ### What landed 2026-08-13 daytime
 

@@ -1070,7 +1070,13 @@ alone, and closes with it.
 **Kind:** expressiveness gap · the author must keep a hand-computed stack height ·
 found while re-authoring `gantry_arm` to the seating idiom (2026-08-13)
 
-**STATUS — UNTRIAGED (2026-08-13).**
+**STATUS — CLOSED (2026-08-14).** The override is DELIBERATE — see DECISIONS
+("A later joint replaces an earlier attach because a joint is a placement law,
+not a rider"). Route 1 below is REFUSED: an attach under a joint asserts a fact
+that is only true at some DOF values. The residual expressiveness gap (a slide
+that seats on one face and travels along another direction) moves to
+[agent-plans/2026-08-14-joint-seat-and-travel.md](agent-plans/2026-08-14-joint-seat-and-travel.md);
+an eval round decides the spelling.
 
 The cheatsheet is emphatic: "To seat a part ON another part, PREFER `attach` over a
 hand-typed `move`." A carriage on a rail is the textbook case — and it is the one

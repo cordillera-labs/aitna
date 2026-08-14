@@ -1,0 +1,87 @@
+# A joint that seats on one face and travels along another direction
+
+**Status: SURVEYED, UNRATIFIED.** Direction ratified in principle
+(2026-08-14, Alex): expose the missing capability as AUTHORED SEMANTICS
+consistent with the rest of the language — the same seat denotations
+(`planar(...) on host`, charts, `by:` mates) the joint forms already take.
+The exact spelling is NOT decided; an eval round decides it. Do not
+implement from this file.
+
+Successor to AF-20 (`AUTHORING_ISSUES.md`), which closed into DECISIONS
+("A later joint replaces an earlier attach because a joint is a placement
+law, not a rider", 2026-08-14).
+
+## The gap, exactly
+
+A joint already seats in most of its forms:
+
+| target form | seats? | example |
+|---|---|---|
+| Frame / Surface chart | YES — and the DOF reads the frame (slide travels the normal, hinge turns about it) | `slide key to:(panel_face @ (0.25,0.82))` |
+| `by:` port mate | YES — the same mate as `attach ... by:`, then the DOF frees about the target port | `spin turret to:hardpoint by:foot` |
+| bare Axis / Path | NO — pivot geometry only; the part stays where built | `slide car to:rail_axis` |
+
+The unreachable case is a slide whose SEAT NORMAL is perpendicular to its
+TRAVEL DIRECTION. A carriage rests on the rail's top face (+Z) and travels
+along the rail (X). One target carries one direction, never both:
+
+- the Frame form slides along the face NORMAL (the key-press), not across it;
+- the bare Axis form does not seat;
+- a FACE port mated `by:` onto the line turns the part a quarter-turn onto
+  the line (measured, AF-20);
+- a LINE port would mate correctly, but a raw local `part` has no ports:
+  `E-PORT-MISSING`.
+
+Three corpus assets hand-compute the stack height because of this gap:
+`gantry_arm` (carriage), `conveyor_segment` (carrier), `stamp_press` (ram —
+and its hand-computed rail bottom is WRONG by the ram's own height: the die
+tip drives 0.43 below the anvil face at full stroke, found 2026-08-14 in a
+render review).
+
+## Candidate spellings (the eval round decides)
+
+1. **Seat target + travel clause.** The joint's `to:` takes the seat (a
+   Frame form that places, as today), and a new clause supplies the travel
+   line: `slide car to:(planar(normal:(0,0,1)) on rail_track) at:(50%,50%)
+   along:rail_axis`. Smallest step; `rest:`/range keep their meaning; the
+   seat fixes the pose at the rest stroke value and the DOF displaces along
+   the clause's line.
+2. **Ports on raw parts**, so `by:<line port>` becomes reachable and the
+   existing mate machinery does the work. More general (retires
+   `E-PORT-MISSING` for every local part) but a part-level language
+   feature, not a joint fix.
+3. **Face-port-onto-line mate semantics** (AF-20's route 2). The biggest
+   call: the mate is under-constrained (rotation about the line, position
+   along it) and needs new math and spec text.
+
+These can compose — 1 does not foreclose 2.
+
+## The eval round (blocking; run before ratification)
+
+Per the aitna-eval skill, with briefs whose natural construction is a
+transverse slide (carriage on rail, drawer on runners, gantry trolley).
+Measure: (a) what spelling cold authors INVENT or reach for when the
+cheatsheet is silent; (b) whether they find the Frame-target seat form at
+all; (c) whether they fall into the hand-computed-height trap and how they
+spell their intent in comments. Probe authors run on Sonnet (the ratified
+weaker-model probe policy). The invented spellings are the primary datum
+for choosing among the candidates.
+
+## Rider: the shrinking-contact advisory (animation tier)
+
+From the same ruling. When a jointed part's intersection region with its
+kinematic parent DECREASES across the animation domain (a corner swings
+out of the host), that indicates an authoring error. The review ladder's
+queued animation-tier row owns it. The B-ZFIGHT exact-region machinery
+already computes contact regions at a pose; the advisory grades the region
+across sampled DOF values.
+
+## Open questions
+
+- Does the seat-with-travel form generalize to `hinge` (seat on a face,
+  pivot about a line elsewhere), or is it slide-only?
+- What does the IR record: the seat host as `attach_parent` plus the
+  travel geometry on the joint edge? (Coordinate with the seat-edge IR
+  slice — TODO.)
+- `W-REL-OVERRIDE` wording: once the joint can state both facts, the lint
+  should steer the attach-then-joint author to the combined spelling.
