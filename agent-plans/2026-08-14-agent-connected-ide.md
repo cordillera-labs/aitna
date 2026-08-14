@@ -95,13 +95,30 @@ anywhere except the provider:
    behind feature detection. Ship it dormant; when an agent client
    lights up, the IDE is the demo the standard was invented for.
 
-**Deferred, separate shape — the Anthropic Connectors Directory:** a
-directory listing is a hosted REMOTE MCP server (works across
-claude.ai / Desktop / Code, gets usage-ranked in-chat suggestions).
-That crosses the no-infra line: it connects Claude to Aitna TOOLS in
-chat, not to the visitor's IDE session. Post-launch option: a
-stateless compile/check/realize server over the existing wasm core on
-a worker. Submission requires a Team/Enterprise org.
+**Deferred, shape RATIFIED (2026-08-14) — the Anthropic Connectors
+Directory as a DUMB-PIPE RELAY.** A directory listing is a hosted
+remote MCP server (works across claude.ai / Desktop / Code, gets
+usage-ranked in-chat suggestions). The hosted part is a ROUTER, not a
+service: the IDE session opens an outbound WebSocket and registers
+under the design's unique identifier; the relay's MCP tools forward
+each call down the socket; the BROWSER executes it (wasm
+compile/check/edit, canvas capture for renders) and the result routes
+back. The server compiles nothing, renders nothing, stores nothing —
+it moves text and images. Per-session routing of this shape is the
+Worker + Durable Object sweet spot, near-zero cost until usage is
+real.
+
+Design pins: the tool schema is the SAME Part B schema (third
+transport, after the in-page loop and WebMCP). The identifier doubles
+as the pairing key now (short-lived, single-use, unguessable, shown in
+the IDE and pasted into claude.ai) and the account-backed handle when
+cloud save exists; OAuth arrives with accounts. The IDE shows a
+visible "agent connected" indicator while paired. Constraint: the pipe
+is live only while the tab is open — "drive my IDE" works, "work while
+I am away" waits for the cloud-save era. The parity checklist's canvas
+screenshot (gap 3) is the same capability the relay's render tool
+reads. Sequenced AFTER launch; submission requires a Team/Enterprise
+org.
 
 **Recorded so it is not re-litigated:** the providers SPLIT on
 subscription access in 2026. OpenAI sanctions third-party use of a
