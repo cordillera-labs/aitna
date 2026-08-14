@@ -231,6 +231,49 @@ def stamped_host_parts(sd: A.ShapeDef, dm=None) -> Dict[str, set]:
     return out
 
 
+def distribution_site_hosts(sd: A.ShapeDef, dm=None) -> Dict[str, str]:
+    """part -> the SINGLE host part its distribution site mounts copies on.
+
+    The IR records a surviving seat's host, and a distribution site is one
+    producer of a seat (spec/aitna_asset_ir.md, "Seat hosts"): a stamping call
+    with an `on` clause (`_STAMP_HOST_HEADS`), or a `place` handed frames laid
+    on a host (its first positional argument is the host evidence). The walk is
+    `_attach_hidden_host_parts`, the same walk `stamped_host_parts` uses. A
+    site whose evidence names zero or several parts records nothing."""
+    if dm is None:
+        dm = refgraph.defmap(sd)
+    out: Dict[str, str] = {}
+    for st in sd.body:
+        if not isinstance(st, A.PartStmt):
+            continue
+        call = _unwrap_stamp_call(st.expr)
+        if not isinstance(call, A.Call):
+            continue
+        if call.head in _STAMP_HOST_HEADS:
+            evidence = call.clause_expr.get("on")
+        elif call.head == "place" and getattr(call, "pos", None):
+            evidence = call.pos[0]
+        else:
+            continue
+        if evidence is None:
+            continue
+        hosts = _attach_hidden_host_parts(sd, evidence, dm)
+        if len(hosts) == 1:
+            out[st.name] = next(iter(hosts))
+    return out
+
+
+def seat_host_map(sd: A.ShapeDef) -> Dict[str, str]:
+    """part -> the host of its recorded seat, over every STATIC seat producer:
+    a surviving `attach`/seating joint first, else the distribution site's host
+    (`distribution_site_hosts`). The instance-record overlay reads this map."""
+    rel = analyze_shape_relations(sd)
+    hosts = {p: h for p, h in rel.attach_parent.items() if h}
+    for p, h in distribution_site_hosts(sd).items():
+        hosts.setdefault(p, h)
+    return hosts
+
+
 def _body_combinator_calls(node, _out=None):
     """Every `Call` in `node` carrying an `of {…}`/`of {…}` block — a stamp /
     mirror / reflect combinator that re-emits its block body as INDEPENDENT copies.

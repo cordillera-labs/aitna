@@ -75,6 +75,13 @@
       "part": "unit::drum"
     },
     {
+      "child": "pads",
+      "host_part": "pads",
+      "kind": "instance-parent",
+      "parent": "barrel",
+      "part": null
+    },
+    {
       "child": "pads::0__body",
       "host_part": "pads",
       "kind": "instance-part",
@@ -108,7 +115,7 @@
     {
       "id": "pads",
       "parent_joint": null,
-      "parent_part": null,
+      "parent_part": "barrel",
       "source_ref": {
         "col": 3,
         "end_col": 102,
@@ -391,7 +398,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "barrel",
       "geo": {
         "$": "Xf",
         "child": {
@@ -473,7 +480,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "barrel",
       "geo": {
         "$": "Xf",
         "child": {

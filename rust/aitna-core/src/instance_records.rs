@@ -51,6 +51,10 @@ struct Collector {
     /// Path → index into `order`, so a second sighting of one path is dropped.
     seen: HashMap<String, usize>,
     order: Vec<InstanceRecord>,
+    /// Part path prefix (`join_path` at [`part_scope`] open) → the part's seat
+    /// host, body-local (`relations::seat_host_map`). [`copy_scope`] qualifies
+    /// it into the record's `host` field.
+    hosts: HashMap<String, String>,
 }
 
 thread_local! {
@@ -186,7 +190,10 @@ pub(crate) struct PartScope {
 /// declares it. So the scope keeps the segments up to the innermost open copy and
 /// drops any trailing part segment: a part evaluated on demand from inside another
 /// part's expression still files its copies under its OWN name.
-pub(crate) fn part_scope(name: &str) -> PartScope {
+/// `host` is the part's seat host in its OWN body (the caller resolves it with
+/// `relations::seat_host_map`). The collector files it under the part path so
+/// [`copy_scope`] can stamp the qualified id on each record.
+pub(crate) fn part_scope(name: &str, host: Option<&str>) -> PartScope {
     if !active() {
         return PartScope { saved: None };
     }
@@ -201,8 +208,29 @@ pub(crate) fn part_scope(name: &str) -> PartScope {
         let mut next = saved[..keep].to_vec();
         next.push(Seg::Part(name.to_string()));
         c.segments = next;
+        if let Some(h) = host {
+            let key = join_path(&c.segments);
+            c.hosts.entry(key).or_insert_with(|| h.to_string());
+        }
         PartScope { saved: Some(saved) }
     })
+}
+
+/// The innermost part segment's seat host, as a graph-local part id.
+///
+/// The host name is body-local, so its full id takes the prefix of the
+/// enclosing copy path: segments before the innermost part segment, joined by
+/// the path law. `None` when no part segment is open or the part recorded no
+/// host. Mirrors the reference's `_qualified_host`.
+fn qualified_host(c: &Collector) -> Option<String> {
+    let k = c
+        .segments
+        .iter()
+        .rposition(|s| matches!(s, Seg::Part(_)))?;
+    let host = c.hosts.get(&join_path(&c.segments[..k + 1]))?;
+    let mut segs = c.segments[..k].to_vec();
+    segs.push(Seg::Part(host.clone()));
+    Some(join_path(&segs).trim_end_matches(':').to_string())
 }
 
 impl Drop for PartScope {
@@ -237,11 +265,13 @@ pub(crate) fn copy_scope(ordinal: i64, provider: Provider) -> CopyScope {
         if !c.seen.contains_key(&path) {
             let parent = join_path(&c.segments[..c.segments.len() - 1]);
             let parent = parent.trim_end_matches(':').to_string();
+            let host = qualified_host(c);
             let frame = provider.frame;
             c.seen.insert(path.clone(), c.order.len());
             c.order.push(InstanceRecord {
                 path: path.clone(),
                 parent_path: (!parent.is_empty()).then_some(parent),
+                host,
                 provider: provider.provider,
                 frames_provider: provider.frames_provider,
                 ordinal,

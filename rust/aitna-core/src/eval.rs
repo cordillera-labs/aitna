@@ -536,6 +536,10 @@ pub struct Env<'a> {
     /// `Env(module_nodes)`, `evaluator.py`), so the whole file-scope triple —
     /// declarations, bindings, memo — is swapped for the duration of the call.
     mod_scopes: HashMap<String, ModScope<'a>>,
+    /// `part → seat host` (`relations::seat_host_map`), resolved once on first
+    /// use and only while an instance-record collector is open — the default
+    /// path never pays for it. [`Env::part_seat_host`] reads it.
+    seat_hosts: Option<HashMap<String, String>>,
 }
 
 /// One imported module's file scope: its top-level `fn` declarations, its
@@ -612,7 +616,20 @@ impl<'a> Env<'a> {
             dep_stack: Vec::new(),
             inst_ports: HashMap::new(),
             mod_scopes: HashMap::new(),
+            seat_hosts: None,
         }
+    }
+
+    /// The seat host to file on `name`'s instance-record part scope, or `None`.
+    /// The reference twin is `Env._part_seat_host` (`evaluator.py`).
+    fn part_seat_host(&mut self, name: &str) -> Option<String> {
+        if !crate::instance_records::active() {
+            return None;
+        }
+        if self.seat_hosts.is_none() {
+            self.seat_hosts = Some(crate::relations::seat_host_map(self.body));
+        }
+        self.seat_hosts.as_ref().unwrap().get(name).cloned()
     }
 
     /// Register one imported module's top-level bindings under its alias, so
@@ -1040,8 +1057,11 @@ impl<'a> Env<'a> {
         // shape body is evaluated SEVERAL times per build"). `derived` holds
         // every non-part definition, so its complement inside `defs` is exactly
         // the part statements.
+        let rec_host = (!self.derived.contains(name))
+            .then(|| self.part_seat_host(name))
+            .flatten();
         let _rec_part = (!self.derived.contains(name))
-            .then(|| crate::instance_records::part_scope(name));
+            .then(|| crate::instance_records::part_scope(name, rec_host.as_deref()));
         self.resolving.push(name.to_string());
         self.dep_stack.push(HashSet::new());
         let out = self.eval(expr);

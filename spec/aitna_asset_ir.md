@@ -229,6 +229,23 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   constructs. The `uv mode` leg of the cache key is separate and stays: one
   material box-projected and chart-projected is two slots, because the texture
   coordinate source differs.
+- **Seat hosts.** A seat places one part on a host part. `PartNode.attach_parent`
+  names the host of the seat that survives relation resolution. The recorder does
+  not depend on the statement that produced the seat. Three producers exist:
+  - an `attach` statement;
+  - a seating `joint … by:`;
+  - a distribution site with a host — `grid`/`linear`/`ring`/`radial`/`scatter`
+    with an `on` clause, or `place` handed frames laid on a host.
+
+  For a distribution site, the compiler resolves the host part from the site's
+  host evidence (the same walk the geometry review uses). When exactly one named
+  part results, the compiler records it three ways: the `InstanceNode` carries it
+  as `parent_part`, the compiler emits the `instance-parent` edge, and each
+  copy's root part (a part with no internal seat) carries it as `attach_parent`.
+  When the evidence names zero or several parts, the compiler records nothing.
+  A surviving `attach` or seating joint on the same part wins over the site host.
+  The site host is a record only: it does not change joint parentage, part
+  ownership, or geometry.
 - **Floats** are written at full precision (round-trip fidelity beats
   prettiness). Consumers must not compare floats textually.
 
@@ -254,8 +271,9 @@ The overlay is **explanation, not model semantics**. It has three rules:
    that drops the key loses no model information.
 
 One record carries: `path` and `parent_path` (the copy's address, below);
-`provider` and `frames_provider` (the combinator head, and the frame generator
-inside a `place`); `ordinal` and `count`; `frame_placed`; `binders[]`
+`host` (the seat host, below); `provider` and `frames_provider` (the combinator
+head, and the frame generator inside a `place`); `ordinal` and `count`;
+`frame_placed`; `binders[]`
 (`{name, sort, role, value}`, `role` being `ordinal` or `frame`); the generated
 frame and the applied pose, each as `origin` plus the `right`/`up`/`normal`
 basis vectors; `callee` and `call_args[]`
@@ -269,6 +287,14 @@ part segment ends in `::`, an ordinal joins with `__`. So the copy
 rest. Nesting composes: a distribution inside an instanced sub-shape extends the
 enclosing copy's path (`tiles::1__studs::2`). Where a distribution produces plain
 geometry, the copy owns no part and the path is an address only.
+
+**`host` is the seat host of the record's part statement.** The compiler
+resolves it by the "Seat hosts" rule above: a surviving `attach`/seating joint's
+host first, else the distribution site's host. The value is a graph-local part
+id in the path's own scheme, qualified by the enclosing copy path (top level:
+`float`; inside copy 1 of instance `tiles`: `tiles::1__float`). It is null when
+no single host resolves. The resolution is static — a bare joint whose seat only
+the evaluated target sort reveals does not reach the overlay.
 
 `binders[].sort` reports what the author declared, and is null on an
 unannotated binder.

@@ -275,6 +275,10 @@ class InstanceRecord:
     § "Instance-context records"."""
     path: str                                  # `heliostat_field::0__1`
     parent_path: Optional[str] = None          # the enclosing copy, or the part
+    # the seat host of the record's part statement, as a graph-local part id
+    # (spec "Seat hosts" + the overlay's `host` law). None when no single host
+    # resolves statically.
+    host: Optional[str] = None
     provider: Optional[str] = None             # `map` / `place` / `ring` / …
     frames_provider: Optional[str] = None      # `ring`, for `place (ring …)`
     ordinal: int = 0
@@ -1411,6 +1415,7 @@ def _instance_record(raw: dict, src_path) -> InstanceRecord:
     return InstanceRecord(
         path=raw["path"],
         parent_path=raw.get("parent_path"),
+        host=raw.get("host"),
         provider=raw.get("provider"),
         frames_provider=raw.get("frames_provider"),
         ordinal=int(raw.get("ordinal", 0)),
@@ -1525,7 +1530,8 @@ def _instance_record_json(r: InstanceRecord) -> dict:
         return None if v is None else [float(c) for c in v]
 
     return {
-        "path": r.path, "parent_path": r.parent_path, "provider": r.provider,
+        "path": r.path, "parent_path": r.parent_path, "host": r.host,
+        "provider": r.provider,
         "frames_provider": r.frames_provider, "ordinal": r.ordinal,
         "count": r.count, "frame_placed": r.frame_placed,
         "binders": [{"name": b.name, "sort": b.sort, "role": b.role,
@@ -1555,7 +1561,7 @@ def _instance_record_from_json(d: dict) -> InstanceRecord:
         return None if v is None else tuple(float(c) for c in v)
 
     return InstanceRecord(
-        path=d["path"], parent_path=d.get("parent_path"),
+        path=d["path"], parent_path=d.get("parent_path"), host=d.get("host"),
         provider=d.get("provider"), frames_provider=d.get("frames_provider"),
         ordinal=int(d.get("ordinal", 0)), count=int(d.get("count", 0)),
         frame_placed=bool(d.get("frame_placed")),

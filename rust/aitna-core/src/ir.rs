@@ -235,6 +235,11 @@ pub struct InstanceRecord {
     pub path: String,
     #[serde(default)]
     pub parent_path: Option<String>,
+    /// The seat host of the record's part statement, as a graph-local part id
+    /// (`spec/aitna_asset_ir.md`, "Seat hosts" + the overlay's `host` law).
+    /// `None` when no single host resolves statically.
+    #[serde(default)]
+    pub host: Option<String>,
     #[serde(default)]
     pub provider: Option<String>,
     #[serde(default)]

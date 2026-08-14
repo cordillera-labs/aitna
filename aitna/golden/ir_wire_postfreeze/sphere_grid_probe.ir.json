@@ -6,6 +6,13 @@
   "drivers": {},
   "edges": [
     {
+      "child": "grid_studs",
+      "host_part": "grid_studs",
+      "kind": "instance-parent",
+      "parent": "orb",
+      "part": null
+    },
+    {
       "child": "grid_studs::0__stud",
       "host_part": "grid_studs",
       "kind": "instance-part",
@@ -90,6 +97,13 @@
       "part": "grid_studs::11__stud"
     },
     {
+      "child": "ring_studs",
+      "host_part": "ring_studs",
+      "kind": "instance-parent",
+      "parent": "orb",
+      "part": null
+    },
+    {
       "child": "ring_studs::0__stud",
       "host_part": "ring_studs",
       "kind": "instance-part",
@@ -137,7 +151,7 @@
     {
       "id": "grid_studs",
       "parent_joint": null,
-      "parent_part": null,
+      "parent_part": "orb",
       "source_ref": {
         "col": 3,
         "end_col": 69,
@@ -151,7 +165,7 @@
     {
       "id": "ring_studs",
       "parent_joint": null,
-      "parent_part": null,
+      "parent_part": "orb",
       "source_ref": {
         "col": 3,
         "end_col": 74,
@@ -217,7 +231,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -323,7 +337,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -429,7 +443,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -535,7 +549,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -641,7 +655,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -747,7 +761,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -853,7 +867,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -959,7 +973,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1065,7 +1079,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1171,7 +1185,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1277,7 +1291,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1383,7 +1397,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1489,7 +1503,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1595,7 +1609,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1701,7 +1715,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1807,7 +1821,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1913,7 +1927,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {
@@ -2019,7 +2033,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "orb",
       "geo": {
         "$": "Xf",
         "child": {

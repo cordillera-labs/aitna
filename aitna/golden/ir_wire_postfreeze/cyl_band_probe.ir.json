@@ -6,6 +6,13 @@
   "drivers": {},
   "edges": [
     {
+      "child": "band",
+      "host_part": "band",
+      "kind": "instance-parent",
+      "parent": "drum",
+      "part": null
+    },
+    {
       "child": "band::0__stud",
       "host_part": "band",
       "kind": "instance-part",
@@ -90,6 +97,13 @@
       "part": "band::11__stud"
     },
     {
+      "child": "ring_band",
+      "host_part": "ring_band",
+      "kind": "instance-parent",
+      "parent": "drum",
+      "part": null
+    },
+    {
       "child": "ring_band::0__stud",
       "host_part": "ring_band",
       "kind": "instance-part",
@@ -151,7 +165,7 @@
     {
       "id": "band",
       "parent_joint": null,
-      "parent_part": null,
+      "parent_part": "drum",
       "source_ref": {
         "col": 3,
         "end_col": 57,
@@ -165,7 +179,7 @@
     {
       "id": "ring_band",
       "parent_joint": null,
-      "parent_part": null,
+      "parent_part": "drum",
       "source_ref": {
         "col": 3,
         "end_col": 67,
@@ -232,7 +246,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -338,7 +352,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -444,7 +458,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -550,7 +564,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -656,7 +670,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -762,7 +776,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -868,7 +882,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -974,7 +988,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1080,7 +1094,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1186,7 +1200,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1292,7 +1306,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1398,7 +1412,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1504,7 +1518,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1610,7 +1624,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1716,7 +1730,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1822,7 +1836,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1928,7 +1942,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -2034,7 +2048,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -2140,7 +2154,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {
@@ -2246,7 +2260,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "drum",
       "geo": {
         "$": "Xf",
         "child": {

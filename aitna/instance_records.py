@@ -44,6 +44,10 @@ class Collector:
     def __init__(self) -> None:
         self.segments: List[Tuple[str, Any]] = []
         self.records: Dict[str, dict] = {}
+        # part path prefix (join_path at part_scope open) -> the part's seat
+        # host, body-local (`relation_resolution.seat_host_map`). `copy_scope`
+        # qualifies it into the record's `host` field.
+        self.hosts: Dict[str, Optional[str]] = {}
 
 
 _ACTIVE: List[Collector] = []
@@ -81,13 +85,17 @@ def join_path(segments) -> str:
 
 
 @contextlib.contextmanager
-def part_scope(name: str):
+def part_scope(name: str, host: Optional[str] = None):
     """Evaluate one `part` statement under `name`.
 
     A part statement is the ROOT of its own path inside the shape instance that
     declares it. So the scope keeps the segments up to the innermost open copy
     and drops any trailing part segment: `part b = … a …` resolves `a` while `b`
-    is open, and `a`'s copies are `a::0`, never `b::a::0`."""
+    is open, and `a`'s copies are `a::0`, never `b::a::0`.
+
+    `host` is the part's seat host in its OWN body (the caller resolves it with
+    `relation_resolution.seat_host_map`). The collector files it under the part
+    path so `copy_scope` can stamp the qualified id on each record."""
     c = active()
     if c is None:
         yield
@@ -97,10 +105,31 @@ def part_scope(name: str):
         keep -= 1
     saved = c.segments
     c.segments = saved[:keep] + [("part", name)]
+    if host is not None:
+        c.hosts.setdefault(join_path(c.segments), host)
     try:
         yield
     finally:
         c.segments = saved
+
+
+def _qualified_host(c: Collector) -> Optional[str]:
+    """The innermost part segment's seat host, as a graph-local part id.
+
+    The host name is body-local, so its full id takes the prefix of the
+    enclosing copy path: segments before the innermost part segment, joined by
+    the path law. Returns None when no part segment is open or the part
+    recorded no host."""
+    k = None
+    for i, (kind, _val) in enumerate(c.segments):
+        if kind == "part":
+            k = i
+    if k is None:
+        return None
+    host = c.hosts.get(join_path(c.segments[:k + 1]))
+    if host is None:
+        return None
+    return join_path(c.segments[:k] + [("part", host)]).rstrip(":")
 
 
 @contextlib.contextmanager
@@ -120,6 +149,7 @@ def copy_scope(ordinal: int, provider: dict):
         rec["path"] = path
         rec["parent_path"] = join_path(c.segments[:-1]).rstrip(":") or None
         rec["ordinal"] = int(ordinal)
+        rec["host"] = _qualified_host(c)
         rec["call"] = None
         rec["placement"] = None
         c.records[path] = rec

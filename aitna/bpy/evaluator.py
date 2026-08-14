@@ -181,6 +181,10 @@ class Env:
         # shape with no derived bindings.
         self.deps: Dict[str, set] = {}
         self._dep_stack: List[set] = []
+        # part -> seat host (`relation_resolution.seat_host_map`), computed on
+        # first use and only while an instance-record collector is open — the
+        # default path never pays for it. `_part_seat_host` reads it.
+        self._seat_hosts: Optional[Dict[str, str]] = None
 
     def _load_module(self, st: A.ImportStmt):
         """Resolve an `import` to a module Env over the imported file's top level.
@@ -255,6 +259,20 @@ class Env:
             if own:
                 frame |= own
 
+    def _part_seat_host(self, name: str):
+        """The seat host to file on `name`'s instance-record part scope, or
+        None. Resolved once per Env from the static seat map
+        (`relation_resolution.seat_host_map`) — only while a collector is open,
+        so the default path pays nothing."""
+        if _irec.active() is None or self.sd is None:
+            return None
+        if self._seat_hosts is None:
+            try:
+                self._seat_hosts = relation_resolution.seat_host_map(self.sd)
+            except Exception:
+                self._seat_hosts = {}
+        return self._seat_hosts.get(name)
+
     def _resolve_def(self, name: str):
         if name in self._resolving:
             raise EvalError(f"cyclic definition '{name}'")
@@ -275,7 +293,7 @@ class Env:
                 # the part name is the ROOT segment of every instance-record path
                 # under it (`instance_records.join_path`); the scope is a no-op
                 # unless a caller opened a collector.
-                with _irec.part_scope(name):
+                with _irec.part_scope(name, host=self._part_seat_host(name)):
                     self.cache[name] = self.eval(st.expr)
             elif isinstance(st, (A.AnchorStmt, A.SurfaceStmt)):
                 self.cache[name] = self.eval(st.expr)
@@ -4270,6 +4288,12 @@ class _AssemblyGraph:
     assembly_finishes: List["G.Finish"] = field(default_factory=list)
     assembly_instances: List[_AssemblyInstance] = field(default_factory=list)
     assembly_edges: List[_AssemblyEdge] = field(default_factory=list)
+    # part -> the single host its DISTRIBUTION SITE mounts copies on
+    # (`relation_resolution.distribution_site_hosts`). A record only
+    # (spec/aitna_asset_ir.md, "Seat hosts"): `_finalize_assembly_graph` reads
+    # it as the host fallback for `parent_part` / the `instance-parent` edge /
+    # per-copy root `attach_parent`, and NOTHING geometric reads it.
+    site_host: Dict[str, str] = field(default_factory=dict)
     # B-SEAT-APPROX (DECISIONS.md "§F.1 closed"): one {"part", "reason"} row per
     # `attach`/seating-joint whose seat depth the law DECLINED to compute — the
     # part still seats (origin-at-frame, §E), but the lint names why the inset
@@ -5217,12 +5241,13 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         joint_closure={},
         joint_parent={},
         part_owner={},
+        site_host=relation_resolution.distribution_site_hosts(sd),
     )
     for st in sd.body:
         if not isinstance(st, A.PartStmt):
             continue
         try:
-            with _irec.part_scope(st.name):
+            with _irec.part_scope(st.name, host=env._part_seat_host(st.name)):
                 val = env.eval(st.expr)
         except Exception as e:
             if strict:
@@ -5266,7 +5291,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         if name is None:
             continue
         try:
-            with _irec.part_scope(name):
+            with _irec.part_scope(name, host=env._part_seat_host(name)):
                 val = env.eval(subj_expr)
         except Exception as e:
             if strict:
@@ -5535,8 +5560,14 @@ def _finalize_assembly_graph(graph: _AssemblyGraph) -> _AssemblyGraph:
 
     for st_name, val in graph.raw_parts:
         if isinstance(val, G.Group) and val.rig is not None:
-            host_part = graph.attach_parent.get(st_name)
-            host_owner = graph.part_owner.get(host_part or "")
+            # the seat host (a surviving attach / seating joint) wins; the
+            # DISTRIBUTION-SITE host is the fallback, and it is a RECORD only
+            # (spec "Seat hosts"): `host_owner` — which parents harvested root
+            # joints and propagates mesh ownership — stays seat-derived, so a
+            # site host changes no joint parentage and no geometry.
+            seat_host = graph.attach_parent.get(st_name)
+            host_part = seat_host or graph.site_host.get(st_name)
+            host_owner = graph.part_owner.get(seat_host or "")
             instances.append(_AssemblyInstance(
                 name=st_name,
                 rig=val.rig,

@@ -1308,6 +1308,10 @@ pub fn compile_static_in_with_resolver<'a>(
     // out to SEAT (the one-seating-law) — only the EVALUATED target sort says so, so
     // the static pass cannot know it (`evaluator.py`, `graph.attach_parent`).
     let mut rel = relations::analyze_shape_relations(body);
+    // The seat-host map for the instance-record overlay (spec "Seat hosts"),
+    // resolved lazily on the first recorded part — the default compile never
+    // builds it.
+    let mut rec_seat_hosts: Option<HashMap<String, String>> = None;
     // An `attach` whose target is a frame REBUILT from several host parts has no
     // single parenting edge, and the reference refuses rather than guessing
     // (`evaluator.py:4058–4066`). Loud on BOTH sides — this raise is outside the
@@ -1334,7 +1338,16 @@ pub fn compile_static_in_with_resolver<'a>(
                 // The part name is the ROOT segment of every instance-record path
                 // under it (`instance_records::join_path`). The scope is a no-op
                 // unless a caller opened a collector.
-                let _rec_part = crate::instance_records::part_scope(name);
+                let rec_host = crate::instance_records::active()
+                    .then(|| {
+                        rec_seat_hosts
+                            .get_or_insert_with(|| relations::seat_host_map(body))
+                            .get(name)
+                            .cloned()
+                    })
+                    .flatten();
+                let _rec_part =
+                    crate::instance_records::part_scope(name, rec_host.as_deref());
                 // A combinator (`mirror(…) of {closure}`) or a direct instance
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
@@ -1657,17 +1670,27 @@ pub fn compile_static_in_with_resolver<'a>(
     // Per-instance C5 edges + ownership propagation (`_finalize_assembly_graph`):
     // now that `part_owner`/`attach_parent` are resolved, build each harvested
     // block's edges and stamp the propagated owner onto its live sub-parts.
+    // Distribution-site hosts (spec "Seat hosts"): the host fallback for
+    // `parent_part` / the `instance-parent` edge / per-copy root
+    // `attach_parent`. A RECORD only — `host_owner` stays seat-derived, so a
+    // site host changes no joint parentage and no ownership.
+    let site_hosts = relations::distribution_site_hosts(body);
     for block in &blocks {
         // `_AssemblyInstance` parentage: the host part this instance is seated on
-        // and that host's owning joint (`evaluator.py:4365–4372`).
-        let host_part = rel.attach_parent.get(&block.st_name).and_then(Clone::clone);
-        let host_owner = host_part.as_ref().and_then(|h| part_owner.get(h).cloned());
+        // and that host's owning joint (`evaluator.py:4365–4372`). The seat host
+        // (a surviving attach / seating joint) wins; the distribution-site host
+        // is the record-only fallback.
+        let seat_host = rel.attach_parent.get(&block.st_name).and_then(Clone::clone);
+        let host_part = seat_host
+            .clone()
+            .or_else(|| site_hosts.get(&block.st_name).cloned());
+        let host_owner = seat_host.as_ref().and_then(|h| part_owner.get(h).cloned());
         if let Some(inst) = instances.iter_mut().find(|i| i.id == block.st_name) {
             inst.parent_part = host_part.clone();
             inst.parent_joint = host_owner.clone();
         }
         let (block_edges, propagated) =
-            instance_block_edges(block, &part_owner, &rel.attach_parent);
+            instance_block_edges(block, &part_owner, host_part.as_ref(), host_owner.as_ref());
         for (pid, own) in propagated {
             if let Some(p) = parts.iter_mut().find(|p| p.id == pid) {
                 p.owner = Some(own);
@@ -5817,12 +5840,13 @@ fn make_block(
 fn instance_block_edges(
     block: &InstanceBlock,
     part_owner: &HashMap<String, String>,
-    attach_parent: &HashMap<String, Option<String>>,
+    host_part: Option<&String>,
+    host_owner: Option<&String>,
 ) -> (Vec<EdgeRec>, Vec<(String, String)>) {
     let st = &block.st_name;
     let host = || Some(st.clone());
-    let host_part: Option<String> = attach_parent.get(st).and_then(Clone::clone);
-    let host_owner: Option<String> = host_part.as_ref().and_then(|h| part_owner.get(h).cloned());
+    let host_part: Option<String> = host_part.cloned();
+    let host_owner: Option<String> = host_owner.cloned();
     let self_owner: Option<String> = part_owner.get(st).cloned();
     let own: Option<String> = self_owner.or_else(|| host_owner.clone());
 

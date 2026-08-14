@@ -6,6 +6,13 @@
   "drivers": {},
   "edges": [
     {
+      "child": "studs",
+      "host_part": "studs",
+      "kind": "instance-parent",
+      "parent": "horn",
+      "part": null
+    },
+    {
       "child": "studs::0__stud",
       "host_part": "studs",
       "kind": "instance-part",
@@ -137,7 +144,7 @@
     {
       "id": "studs",
       "parent_joint": null,
-      "parent_part": null,
+      "parent_part": "horn",
       "source_ref": {
         "col": 3,
         "end_col": 59,
@@ -205,7 +212,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -311,7 +318,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -417,7 +424,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -523,7 +530,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -629,7 +636,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -735,7 +742,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -841,7 +848,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -947,7 +954,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1053,7 +1060,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1159,7 +1166,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1265,7 +1272,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1371,7 +1378,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1477,7 +1484,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1583,7 +1590,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1689,7 +1696,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1795,7 +1802,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -1901,7 +1908,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {
@@ -2007,7 +2014,7 @@
       }
     },
     {
-      "attach_parent": null,
+      "attach_parent": "horn",
       "geo": {
         "$": "Xf",
         "child": {

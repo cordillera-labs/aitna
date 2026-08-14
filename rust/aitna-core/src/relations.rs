@@ -877,6 +877,65 @@ pub fn stamped_host_parts(body: &[Stmt]) -> HashMap<String, HashSet<String>> {
     out
 }
 
+/// `part -> the SINGLE host part its distribution site mounts copies on`
+/// (`relation_resolution.distribution_site_hosts`).
+///
+/// The IR records a surviving seat's host, and a distribution site is one
+/// producer of a seat (`spec/aitna_asset_ir.md`, "Seat hosts"): a stamping call
+/// with an `on` clause ([`STAMP_HOST_HEADS`]), or a `place` handed frames laid
+/// on a host (its first positional argument is the host evidence). The walk is
+/// [`attach_hidden_host_parts`], the same walk [`stamped_host_parts`] uses. A
+/// site whose evidence names zero or several parts records nothing.
+pub fn distribution_site_hosts(body: &[Stmt]) -> HashMap<String, String> {
+    let dm = defmap(body);
+    let part_names: HashSet<&str> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut out: HashMap<String, String> = HashMap::new();
+    for st in body {
+        let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind else {
+            continue;
+        };
+        let call = unwrap_stamp_call(value);
+        let Some(head) = base_call_head(call) else { continue };
+        let evidence = if STAMP_HOST_HEADS.contains(&head) {
+            clause_arg(call, "on")
+        } else if head == "place" {
+            call_pos(call).first()
+        } else {
+            None
+        };
+        let Some(evidence) = evidence else { continue };
+        let hosts =
+            attach_hidden_host_parts(&part_names, &dm, Some(evidence), &mut HashSet::new());
+        if hosts.len() == 1 {
+            out.insert(name.clone(), hosts.into_iter().next().unwrap());
+        }
+    }
+    out
+}
+
+/// `part -> the host of its recorded seat`, over every STATIC seat producer
+/// (`relation_resolution.seat_host_map`): a surviving `attach`/seating joint
+/// first, else the distribution site's host. The instance-record overlay reads
+/// this map.
+pub fn seat_host_map(body: &[Stmt]) -> HashMap<String, String> {
+    let rel = analyze_shape_relations(body);
+    let mut hosts: HashMap<String, String> = rel
+        .attach_parent
+        .iter()
+        .filter_map(|(p, h)| h.clone().map(|h| (p.clone(), h)))
+        .collect();
+    for (p, h) in distribution_site_hosts(body) {
+        hosts.entry(p).or_insert(h);
+    }
+    hosts
+}
+
 /// `_attach_hidden_host_parts` (reference 149–181): like [`attach_host_parts`] but
 /// the non-`frame`/`pivot` call branch unions over ALL positional + named + clause
 /// arguments — host evidence reachable through an OPAQUE wrapper (warnings only).
@@ -907,7 +966,17 @@ fn attach_hidden_host_parts(
         ExprKind::Field(base, _) => attach_hidden_host_parts(parts, dm, Some(base), seen),
         _ => {
             if base_call(node).is_none() {
-                return HashSet::new();
+                // A selector spelled WITHOUT parentheses (`cylindrical on
+                // drum`) is a `Clause` over a bare `Name` here, where the
+                // reference has a `Call` carrying a `clause_expr` — and the
+                // reference's hidden walk unions over that call's clause args.
+                // Descend into the clause args instead of giving up, exactly
+                // as [`attach_host_parts`] already does.
+                let mut hosts = HashSet::new();
+                for arg in clause_args(node) {
+                    hosts.extend(attach_hidden_host_parts(parts, dm, Some(arg), &mut seen.clone()));
+                }
+                return hosts;
             }
             let head = base_call_head(node).unwrap_or("");
             if head == "frame" || head == "pivot" {
