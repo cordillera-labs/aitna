@@ -138,6 +138,36 @@ subscription has no sanctioned path — Anthropic access is API key only
   and the seating-depth page are the launch demo pages; the agent loop
   is what makes their claim self-evident.
 
+## Part E — the desktop app (Tauri packaging)
+
+Ship the same IDE as an installable desktop application via Tauri (in
+the public tree, alongside `ide/`). The fit is structural: the app
+payload is the static browser bundle unchanged, and Tauri's shell is
+Rust — the toolchain the repo already carries. One codebase, two
+distributions; the web IDE stays the canonical build and the desktop
+app wraps it.
+
+What the desktop shell ADDS (each behind capability detection, so the
+web build keeps working identically):
+
+- **Real files.** Native open/save of `.aitna` on disk replaces
+  browser-storage-only persistence; a designs folder becomes a real
+  directory the CLI and the IDE share.
+- **A cleaner connector story.** No CORS constraints (native HTTP from
+  the shell), and the Codex device-auth flow completes the way it was
+  designed to — as a local app. The connector spike's browser-origin
+  question does not exist here.
+- **Native core, optional.** The webview can keep calling `aitna-wasm`,
+  or Tauri commands can route to `aitna-core` natively for large
+  assets. Start with wasm-only (zero divergence); measure before
+  adding the native path.
+
+Constraints: no desktop-only FEATURES — anything the shell enables
+must degrade gracefully on the web, or it splits the product. Releases
+ride the repo's CI (Tauri builds Linux/macOS/Windows from one config).
+Sequenced with launch, not gating it: the web IDE is the launch
+artifact; the installer is the follow-on.
+
 ## Open questions
 
 - Which models are named in the picker at launch, and what the default
