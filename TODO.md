@@ -50,27 +50,13 @@ backlog, oldest entries last.
    local models). Part A, the read-only parity audit, runs FIRST and
    gates the rest. The whole tree ships open.
 
-### Design seed — the "filament" operator (2026-08-14, unformed; no plan yet)
+### The filament-connector thread has a plan (2026-08-14)
 
-Three stacked readings, each with corpus evidence:
-
-1. **Shorthand**: a thin solid along a path. The corpus hand-rolls
-   `sweep(disc(tiny)) along (polyline…)` for every railing, cable, hook
-   and pipe (mast_platform's guardrails, crane_trolley's hook curl).
-2. **A thinness class**: radius ≪ length geometry, where tessellation
-   policy and the review ladder's contact expectations differ. Connects
-   to the resolution-invariance plan (exact curve in the value layer,
-   sample at realize).
-3. **A rig-aware connector**: a filament spanning two FRAMES,
-   re-evaluated per pose (slack/catenary optional). The corpus fakes
-   this today — stamp_press's connecting_rod is commented "static visual
-   link" and follows nothing. First geometry whose shape is a function
-   of DOF state; pairs with the animation tier ("the cable exceeds its
-   length at DOF value x" is a lintable-animation rule like shrinking
-   contact).
-
-Trigger for a survey: an eval round on what authors reach for when a
-brief demands a cable that follows a joint.
+`agent-plans/2026-08-14-filament-connectors.md` — a rig-aware cable as
+an authored CONSTRAINT (two frames + rest length), solved per pose,
+linted across the DOF domain, exported per consumer profile as a
+physics-ready bone chain. Direction sketched, unsurveyed; the sweep-
+sugar and thinness-class readings were considered and dropped.
 
 ## STATE OF PLAY — 2026-08-13 day session (superseded detail below)
 
