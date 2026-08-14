@@ -106,7 +106,7 @@
     "flywheel": {
       "slots": [
         {
-          "area": 0.240757867,
+          "area": 0.240757976,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.240757867
+      "total_area": 0.240757976
     },
     "lower_tie": {
       "slots": [

@@ -45,7 +45,13 @@ stamp_press = shape {
   # Drive eccentric / flywheel visual on the crosshead (decorative, static)
   let flywheel_radius: distance = 0.16
   let flywheel_thick: length = 0.08
-  part flywheel = cyl(flywheel_radius, flywheel_thick) |> move((0, crosshead_depth * 0.5 + flywheel_thick * 0.5, column_height - flywheel_thick * 0.5)) |> roty(pi * 0.5)
+  # The wheel is modelled with its back face at its own local z=0 (a disc grown
+  # up from the origin), so the seat below rests that back face on the
+  # crosshead's front face and the wheel stands proud of it. The seat also puts
+  # the axis horizontal (+Z turns to the face normal +Y) — do NOT rotate after a
+  # move, which turns the part about the WORLD origin and throws it clear.
+  part flywheel = disc(flywheel_radius) |> extrude(flywheel_thick)
+  attach flywheel to:(planar(normal: (0, 1, 0)) on crosshead) at:(50%, 50%)
   # Connecting rod stub (static visual link from flywheel to ram top)
   let rod_length: length = 0.28
   part connecting_rod = cyl(0.03, rod_length) |> move((0, crosshead_depth * 0.5 - 0.01, column_height - crosshead_thick - rod_length * 0.5))
