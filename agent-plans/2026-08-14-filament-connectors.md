@@ -101,10 +101,12 @@ animations: the constraint lives in the denotation.
   the host plane at the rim; cone half-angle is the one authored
   parameter. Exact, closed form, G1 both ends; the oblique case
   constructs the same conic per azimuth in the plane of rim normal and
-  filament direction, so the disc re-aims continuously. LEAN: conic
-  for filament v1; re-base on the envelope kernels later if they land,
-  with the conic as the degenerate two-body case. Sequencing is a LIVE
-  question.
+  filament direction, so the disc re-aims continuously. **DIRECTION
+  CHOSEN (2026-08-14, Alex): the constructive conic, with the cone
+  half-angle as an AUTHORED parameter.** Multiple meridian MODES (a
+  field-blend mode re-based on the envelope kernels, other profiles)
+  stay a deferred option, added only if a need shows — the conic is
+  the one mode until then.
 - **Non-circular profiles: yes.** A profile (default `disc(r)`) whose
   ORIENTATION is determined because the endpoints are FRAMES: roll
   interpolates between the endpoint frames about the filament axis,
