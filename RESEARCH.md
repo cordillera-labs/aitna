@@ -4339,3 +4339,51 @@ The general lesson: when a reference reads a quantity off a mesh library's
 convenience accessor, port the ACCESSOR's definition, not the name it was given.
 `bound_box` says "bounding box" and means "local bounding box", and the
 difference is a verdict.
+
+---
+
+## A ZERO-AREA polygon has a UNIT normal in Blender — `B-FINISH-AMBIGUOUS` counted it as a face (FIXED)
+
+Found while porting `B-FINISH-EMPTY` and `B-FINISH-AMBIGUOUS` to
+`rust/aitna-core/src/review.rs` (2026-08-15). **Ruled and fixed the same day**:
+`render.py::_polys_on_plane` now guards on `_has_normal`, and DECISIONS carries
+the predicate ("A zero-area polygon is invisible to plane selection"). The text
+below is the measurement that decided it; it describes the behavior BEFORE the
+guard.
+
+The reference selects a `planar` region with `render.py::_polys_on_plane`, which
+keeps a polygon when `p.normal.normalized().dot(n) >= cos 33°` and the centre
+lies within `max(1e-3, 0.02 · max(obj.dimensions))` of the plane. Both terms read
+`p.normal`. Blender computes that attribute for a DEGENERATE polygon too, and
+returns the default `(0, 0, 1)` with length 1 rather than a zero vector. A
+zero-area face therefore passes a `+Z` normal test that no real face at its
+position passes.
+
+`solar_concentrator`'s reflector is `cube |> bevel(0.018)` on a plate 0.035
+thick. The reference's bevel leaves 8 zero-area quads with duplicated vertices at
+the plate's MID plane, `z = 0.62` (measured: `polygons[16] = [2, 13, 12, 0]`,
+area 0.0, normal `(0, 0, 1)`, both vertex pairs coincident). The real top face
+sits at `z = 0.6375`, and `0.0175 < dtol = 0.0184`, so the selector takes the
+ring of ghosts AND the top face. They share no vertex, so `_face_components`
+answers 2, and `B-FINISH-AMBIGUOUS` fires on all 36 reflector copies of the
+asset — the whole of that code's corpus evidence.
+
+The port's `select::on_plane` refuses a triangle whose cross product has length
+below 1e-9, so it selects the top face alone and answers 1. The two realizers
+agree on the SOLID here: both build 44 triangles, and the 16 the port drops are
+the same 8 degenerate quads.
+
+Two lessons. First, a normal read off a mesh library is not the geometric
+normal; `_polys_on_plane` needed an AREA test to state what it means, and the
+port could not reproduce a verdict that rests on library garbage without
+emitting garbage of its own. Second, the mismatch is invisible in an
+advisory-set comparison alone — the count column
+(`grammar_freeze/geo_review_equiv.py`, `component_diff` /
+`component_ungraded`) is what made it measurable, which is why the count now
+rides the advisory as evidence.
+
+The general rule this leaves: **a normalized accessor has thrown its magnitude
+away, and a degenerate input is where that costs a verdict.** When a predicate
+needs "does this thing exist", read the quantity that still carries the
+magnitude — `p.area` here — not the normalized direction that always has
+length 1.

@@ -95,6 +95,13 @@ parts.
 NOT compared: the message text (prose for an author, not a verdict) and the
 advisory ORDER (a set has none).
 
+Recorded and reported in the matrix, beside the island count: the per-region
+COMPONENT COUNT of `B-FINISH-AMBIGUOUS`. The reference counts disjoint faces over
+Blender POLYGONS and the port counts them over WELDED TRIANGLES, so the two agree
+only when the weld is right. The advisory set alone grades the `> 1` predicate;
+this column grades the number itself (`component_diff`), and `component_ungraded`
+counts the reference rows whose golden predates the column.
+
 Recorded but not gated per asset, and reported in the matrix: the ISLAND COUNT
 of the contact analysis. The reference splits a part into islands by mesh
 topology and the port welds by position first (`review.rs` explains why), so the
@@ -139,7 +146,14 @@ TIER = "standard"
 # The codes this port implements, and therefore the codes this instrument grades.
 # Grow it in the commit that ports the code — never to make a red run green.
 PORTED_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
-                "B-DROP")
+                "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS")
+
+# The two finish codes, together. `finish_errors` on the Rust side excuses
+# exactly these and nothing else: the port declines a construct the reference
+# paints (a `tubular` selector, a relief-sugar target the wire cannot narrow, a
+# pre-join array cycle), so it has NO answer about that finish. Every geometry
+# code still grades on such an asset, because none of them reads a finish.
+FINISH_CODES = ("B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS")
 
 # Codes the port implements that this instrument CANNOT grade, and why. The
 # goldens are baked at ONE tier (`TIER`, above), and the reference runs these
@@ -718,11 +732,40 @@ def _parse_review_ndjson(lines) -> dict:
 
 # ================================================================== grading ==
 
-def adv_set(advisories) -> set:
+def adv_set(advisories, codes=PORTED_CODES) -> set:
     """The graded projection of an advisory list: `(code, sorted part names)` for
     the PORTED codes only."""
     return {(a["code"], tuple(sorted(a.get("parts", []))))
-            for a in advisories if a["code"] in PORTED_CODES}
+            for a in advisories if a["code"] in codes}
+
+
+def ref_components(advisories) -> dict:
+    """`{finish subject: disjoint face count}` the REFERENCE measured, from its
+    `B-FINISH-AMBIGUOUS` rows.
+
+    The count rides the advisory as `components` (`render.py::apply_finishes`
+    records it; `tools/dump_review.py` carries it into the golden). A golden
+    baked before that column existed carries no count, and this map is then
+    empty — the run reports the rows as UNGRADED rather than as agreement.
+    """
+    out: dict[str, int] = {}
+    for a in advisories:
+        if a["code"] != "B-FINISH-AMBIGUOUS" or a.get("components") is None:
+            continue
+        for p in (a.get("parts") or [""]):
+            out[p] = max(out.get(p, 0), int(a["components"]))
+    return out
+
+
+def port_components(env: dict) -> dict:
+    """The same map from the port's `finish_components` column, restricted to
+    the counts ABOVE ONE — those are the regions the reference records."""
+    out: dict[str, int] = {}
+    for row in env.get("finish_components") or []:
+        subject, n = row[0], int(row[1])
+        if n > 1:
+            out[subject] = max(out.get(subject, 0), n)
+    return out
 
 
 def golden_advisories(g: dict) -> list:
@@ -759,7 +802,8 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
     envs, unavailable = rust_reviews(rels)
     counts = {"pass": 0, "known_asset": 0, "known": 0, "fail": 0, "skip": 0,
               "ref_fail": 0, "no_shape": 0, "no_golden": 0, "island_diff": 0,
-              "stale_known": 0}
+              "stale_known": 0, "finish_excused": 0, "component_diff": 0,
+              "component_ungraded": 0}
     findings: list[str] = []
     seen_known: set = set()
 
@@ -805,8 +849,32 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
             if verbose:
                 findings.append(f"{rel}: islands {g.get('islands')} (ref) vs "
                                 f"{env.get('islands')} (port) — recorded, not gated")
-        want = adv_set(golden_advisories(g))
-        got = adv_set(env.get("advisories", []))
+        codes = PORTED_CODES
+        if env.get("finish_errors"):
+            codes = tuple(c for c in PORTED_CODES if c not in FINISH_CODES)
+            counts["finish_excused"] += 1
+            if verbose:
+                findings.append(
+                    f"{rel}: the finish codes are EXCUSED — the port declines "
+                    f"{sorted(env['finish_errors'])[:2]}")
+        # The component-count column: the numeric risk the triage named. The two
+        # sides count over different face units (Blender polygons against welded
+        # triangles), so the COUNT is compared, not only the advisory set.
+        if "B-FINISH-AMBIGUOUS" in codes:
+            rc = ref_components(g.get("advisories", []))
+            pc = port_components(env)
+            fired = {a["parts"][0] if a.get("parts") else ""
+                     for a in g.get("advisories", [])
+                     if a["code"] == "B-FINISH-AMBIGUOUS"}
+            if fired and not rc:
+                counts["component_ungraded"] += len(fired)
+            for k in sorted(set(rc) & set(pc)):
+                if rc[k] != pc[k]:
+                    counts["component_diff"] += 1
+                    findings.append(f"{rel}: components on '{k}' "
+                                    f"{rc[k]} (ref) vs {pc[k]} (port)")
+        want = adv_set(golden_advisories(g), codes)
+        got = adv_set(env.get("advisories", []), codes)
         if want == got:
             counts["pass"] += 1
             continue
@@ -869,10 +937,12 @@ def report(counts: dict, findings: list, verbose: bool) -> None:
     for code, why in sorted(UNGRADED_CODES.items()):
         print(f"  (ungraded: {code} — {why})")
     for k in ("pass", "known_asset", "known", "fail", "skip", "ref_fail",
-              "no_shape", "no_golden", "island_diff", "stale_known"):
+              "no_shape", "no_golden", "island_diff", "stale_known",
+              "finish_excused", "component_diff", "component_ungraded"):
         print(f"  {k:<11} {counts.get(k, 0)}")
     if findings and (verbose or counts.get("fail") or counts.get("no_golden")
-                     or counts.get("stale_known")):
+                     or counts.get("stale_known")
+                     or counts.get("component_diff")):
         print("\n".join(f"  {f}" for f in findings))
 
 

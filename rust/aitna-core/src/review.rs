@@ -20,8 +20,10 @@
 //! | `B-LOOSE` | animation | `render.py::relation_advisories` (its `intensive` half) |
 //! | `B-SEAM` | animation | `realize.py::seam_advisories` |
 //! | `B-HIDDEN` | animation | `realize.py::hidden_advisories` |
+//! | `B-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
+//! | `B-FINISH-AMBIGUOUS` | all | `render.py::apply_finishes` + `_face_components` |
 //!
-//! The remaining 7 codes of the ladder stay in the Blender back end. The
+//! The remaining 5 codes of the ladder stay in the Blender back end. The
 //! differential instrument that grades this port is
 //! `grammar_freeze/geo_review_equiv.py`; its Blender side is
 //! `tools/dump_review.py`.
@@ -133,6 +135,15 @@ pub struct Review {
     /// differential must EXCUSE such a part rather than read its silence as a
     /// clean bill.
     pub part_errors: BTreeMap<String, String>,
+    /// `part -> the finish resolver's refusal`, for a finish construct this
+    /// port declines to resolve. It excuses the `B-FINISH-*` codes on that
+    /// asset and nothing else — the geometry codes read no finish.
+    pub finish_errors: BTreeMap<String, String>,
+    /// `(finish subject, disjoint component count)` for every `planar` region
+    /// finish that painted. The reference counts components over Blender
+    /// POLYGONS and the port over welded triangles, so the number is reported
+    /// for the differential to grade rather than left inside a verdict.
+    pub finish_components: Vec<(String, usize)>,
     /// The island count the contact analysis measured.
     pub islands: usize,
     /// Whether the island count passed [`ISLAND_CAP`], which empties the contact
@@ -151,13 +162,21 @@ fn obj_name(id: &str) -> String {
 ///
 /// The third return is the reference's `_world_bbox` per part, in the same
 /// order — see the module docstring for why it is not the tight world AABB.
+///
+/// The fourth return is the LOCAL mesh of each part, with the part's index in
+/// `ir.parts`, and it is empty unless `want_local` asks for it. `B-FINISH-*`
+/// needs it: `render.py::apply_finishes` runs BEFORE the rig poses anything, so
+/// every finish selector resolves in the part's own frame. The clone is paid for
+/// only by an asset that carries a side or region finish.
 #[allow(clippy::type_complexity)]
 fn realize_parts(
     ir: &AssetIR,
+    want_local: bool,
 ) -> (
     Vec<(String, Mesh)>,
     BTreeMap<String, String>,
     Vec<(Vec3, Vec3)>,
+    Vec<(usize, Mesh)>,
 ) {
     use crate::rigmath::{Joint, JointKind};
 
@@ -183,8 +202,9 @@ fn realize_parts(
 
     let mut out = Vec::with_capacity(ir.parts.len());
     let mut boxes = Vec::with_capacity(ir.parts.len());
+    let mut locals = Vec::new();
     let mut errs = BTreeMap::new();
-    for p in &ir.parts {
+    for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
         let realized =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| realize_value(&p.geo)));
@@ -203,6 +223,9 @@ fn realize_parts(
                 continue;
             }
         };
+        if want_local {
+            locals.push((pi, mesh.clone()));
+        }
         // The reference's `_world_bbox`: the LOCAL bound box, cornered, moved,
         // then boxed again.
         let (llo, lhi) = aabb(&mesh.pos);
@@ -223,7 +246,7 @@ fn realize_parts(
         boxes.push(aabb(&corners));
         out.push((name, mesh));
     }
-    (out, errs, boxes)
+    (out, errs, boxes, locals)
 }
 
 fn vec3_or_zero(v: &[f64]) -> Vec3 {
@@ -1144,6 +1167,303 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
     out
 }
 
+// ------------------------------------------------ B-FINISH-EMPTY / -AMBIGUOUS --
+//
+// Both codes read the FINISH MANIFEST against the resolved face sets, and the
+// reference collects them in `render.py::apply_finishes` rather than in
+// `geo_review` — `geo_review` only replays the `FINISH_MISS` list it left
+// behind, at EVERY tier. The port runs the same loop here.
+//
+// Two facts of the reference decide the shape of this function:
+//
+//   * A finish resolves in the part's OWN frame. `apply_finishes` runs before
+//     the rig poses anything, so the selector reads the LOCAL mesh. That is why
+//     [`realize_parts`] keeps a local copy for this pass.
+//   * The advisory is per FINISH, not per part. `painted` sums over every object
+//     the finish owns, and the component count is the MAXIMUM over them.
+
+/// How many CONNECTED components the selected triangles form, the reference's
+/// `render.py::_face_components`.
+///
+/// The reference's adjacency is a SHARED VERTEX of Blender's welded mesh. This
+/// realizer emits triangles with no welding guarantee, so the port welds by
+/// POSITION first at [`WELD_REL`] of the part's AABB diagonal — the same recipe
+/// [`islands_of`] uses — and then joins two selected triangles that share a
+/// welded vertex. One coherent face is 1, whatever its triangulation; two
+/// disjoint coplanar faces are 2.
+fn face_components(mesh: &Mesh, idxs: &[usize]) -> usize {
+    if idxs.is_empty() {
+        return 0;
+    }
+    let (lo, hi) = aabb(&mesh.pos);
+    let weld = WELD_REL * dist(lo, hi).max(1.0);
+    let cell = if weld > 0.0 { weld } else { 1.0 };
+    let key = |p: Vec3| {
+        [
+            (p[0] / cell).floor() as i64,
+            (p[1] / cell).floor() as i64,
+            (p[2] / cell).floor() as i64,
+        ]
+    };
+    // Weld only the vertices the SELECTION touches — the rest cannot join two
+    // selected triangles, and the grid stays small on a big part.
+    let mut wanted: Vec<usize> = Vec::new();
+    let mut seen: HashSet<usize> = HashSet::new();
+    for &t in idxs {
+        for &v in &mesh.tris[t] {
+            if seen.insert(v as usize) {
+                wanted.push(v as usize);
+            }
+        }
+    }
+    let mut uf = UnionFind::new(mesh.pos.len());
+    let mut grid: HashMap<[i64; 3], Vec<usize>> = HashMap::new();
+    for &i in &wanted {
+        let p = mesh.pos[i];
+        let k = key(p);
+        for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(bucket) = grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]) {
+                        for &j in bucket {
+                            if dist(p, mesh.pos[j]) <= weld {
+                                uf.union(i, j);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        grid.entry(k).or_default().push(i);
+    }
+    // Then the reference's rule: two SELECTED faces that share a vertex are one
+    // component. `first` is its `vfirst` map, over welded vertex roots.
+    let mut tri_uf = UnionFind::new(idxs.len());
+    let mut first: HashMap<usize, usize> = HashMap::new();
+    for (ti, &t) in idxs.iter().enumerate() {
+        for &v in &mesh.tris[t] {
+            let r = uf.find(v as usize);
+            match first.get(&r) {
+                Some(&other) => tri_uf.union(ti, other),
+                None => {
+                    first.insert(r, ti);
+                }
+            }
+        }
+    }
+    let roots: HashSet<usize> = (0..idxs.len()).map(|i| tri_uf.find(i)).collect();
+    roots.len()
+}
+
+/// What the finish pass answers.
+struct FinishReview {
+    advisories: Vec<Advisory>,
+    /// `part -> the resolver's refusal`, for a construct this port declines.
+    errors: BTreeMap<String, String>,
+    /// `(finish subject, disjoint component count)` per `planar` region finish.
+    components: Vec<(String, usize)>,
+}
+
+/// `B-FINISH-EMPTY` and `B-FINISH-AMBIGUOUS`
+/// (`render.py::apply_finishes`, its side/region arm).
+///
+/// * `B-FINISH-EMPTY` — a side or region finish that painted NO face on any
+///   object it owns. The reference's own hint text branches on the SELECTOR
+///   kind, so the port carries the same three branches.
+/// * `B-FINISH-AMBIGUOUS` — a `planar` finish that painted, whose selection
+///   splits into more than one disjoint face on some object it owns. `planar`
+///   names exactly ONE face; a count above one means the normal names a family.
+///
+/// REFUSAL IS NOT AN EMPTY MATCH. Where [`crate::finish::resolve`] declines a
+/// construct the reference paints — a `tubular` selector, a relief-sugar target
+/// the wire cannot narrow — the port has NO answer for that finish. It records
+/// the refusal in [`Review::finish_errors`] and emits neither code, because a
+/// refusal reported as an empty match reads as an authoring defect.
+///
+/// The returned counts are the per-region component numbers
+/// ([`Review::finish_components`]), which the differential grades against the
+/// reference's own — the two count over different face units (Blender polygons
+/// against welded triangles) and agree only when the weld is right.
+fn finish_advisories(
+    ir: &AssetIR,
+    parts: &[(String, Mesh)],
+    locals: &[(usize, Mesh)],
+) -> FinishReview {
+    use crate::finish::{export_name, is_group_part, resolve};
+
+    let mut out = Vec::new();
+    let mut errs: BTreeMap<String, String> = BTreeMap::new();
+    let mut comps: Vec<(String, usize)> = Vec::new();
+    if ir.finishes.is_empty() || locals.len() != parts.len() {
+        return FinishReview { advisories: out, errors: errs, components: comps };
+    }
+    let geo_of = |i: usize| &ir.parts[locals[i].0].geo;
+    // `owned`: the named object, every namespaced copy under it, or — with no
+    // owner named — every part. The reference's `apply_finishes::owned`.
+    let index: HashMap<&str, usize> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, (n, _))| (n.as_str(), i))
+        .collect();
+    let owned = |name: Option<&str>| -> Vec<usize> {
+        match name {
+            None => (0..parts.len()).collect(),
+            Some(n) => {
+                let n = export_name(n);
+                if let Some(&i) = index.get(n.as_str()) {
+                    return vec![i];
+                }
+                let pre = format!("{n}__");
+                (0..parts.len())
+                    .filter(|&i| parts[i].0.starts_with(&pre))
+                    .collect()
+            }
+        }
+    };
+    // A plain-array `with:[…]` cycle paints per copy BEFORE the join, and this
+    // port does not reproduce that path (`finish.rs::apply_finishes` marks the
+    // part unanswerable). The set is that function's own: a GROUP part named by
+    // a `part`-kind finish that carries a cycle.
+    let mut pre_join: HashSet<usize> = HashSet::new();
+    for f in &ir.finishes {
+        let cycle = f.get("cycle").and_then(|v| v.as_array());
+        let t = f.get("target").and_then(|v| v.as_array());
+        if let (Some(c), Some(t)) = (cycle, t) {
+            if c.is_empty() || t.first().and_then(|v| v.as_str()) != Some("part") {
+                continue;
+            }
+            let Some(n) = t.get(1).and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if let Some(&i) = index.get(export_name(n).as_str()) {
+                if is_group_part(geo_of(i)) {
+                    pre_join.insert(i);
+                }
+            }
+        }
+    }
+
+    let mut ordered: Vec<&serde_json::Value> = ir.finishes.iter().collect();
+    ordered.sort_by_key(|f| f.get("specificity").and_then(|v| v.as_i64()).unwrap_or(0));
+
+    for f in ordered {
+        let Some(target) = f.get("target").and_then(|v| v.as_array()) else {
+            continue;
+        };
+        let kind = target.first().and_then(|v| v.as_str()).unwrap_or("");
+        if kind != "side" && kind != "region" {
+            continue; // all / part / subpart never reach the miss list
+        }
+        let owner = target.get(1).and_then(|v| v.as_str());
+        let targets = owned(owner);
+        if targets.is_empty() {
+            continue; // the reference prints "no part to finish" and emits nothing
+        }
+        let sel = target.get(2).cloned().unwrap_or(serde_json::Value::Null);
+        // `sel.get("kind", kind)` — a side names its face group with a bare
+        // string, so its selector kind is the target kind itself.
+        let subkind = sel
+            .as_object()
+            .and_then(|o| o.get("kind"))
+            .and_then(|v| v.as_str())
+            .unwrap_or(kind)
+            .to_string();
+        let decal = sel.get("decal").filter(|d| !d.is_null());
+
+        let mut painted = 0usize;
+        let mut ambiguous = 0usize;
+        let mut refused = false;
+        for i in targets {
+            if pre_join.contains(&i) {
+                errs.entry(parts[i].0.clone()).or_insert_with(|| {
+                    "a plain-array `with:[…]` cycle paints per copy BEFORE the join — \
+                     not ported"
+                        .into()
+                });
+                refused = true;
+                continue;
+            }
+            let idxs = match resolve(&locals[i].1, geo_of(i), kind, &sel) {
+                Ok(v) => v,
+                Err(why) => {
+                    errs.entry(parts[i].0.clone()).or_insert(why);
+                    refused = true;
+                    continue;
+                }
+            };
+            if idxs.is_empty() {
+                continue;
+            }
+            if let Some(d) = decal {
+                // A flush DECAL paints its host faces, so it is never an empty
+                // match — EXCEPT the one shape the reference refuses to bake: a
+                // DISTRIBUTED decal on a cylinder wall. There it paints nothing,
+                // reports `B-DECAL-DIST-CYL`, and `B-FINISH-EMPTY` follows.
+                let marks = d.get("marks").and_then(|m| m.as_array()).map_or(0, Vec::len);
+                let wall = d.get("axis").is_some_and(|a| !a.is_null());
+                if marks == 0 || (marks > 1 && wall) {
+                    continue;
+                }
+                painted += idxs.len();
+                continue;
+            }
+            if subkind == "planarplane" {
+                ambiguous = ambiguous.max(face_components(&locals[i].1, &idxs));
+            }
+            painted += idxs.len();
+        }
+        if refused {
+            continue; // no answer for this finish — see the doc comment
+        }
+        // The manifest names its subject by PART ID (`field::0__reflector`); the
+        // reference's advisory names the OBJECT (`field__0__reflector`), because
+        // `apply_finishes` reads the object it just painted. `export_name` is the
+        // same substitution `obj_name` makes for every other code here.
+        let sub = owner.map(export_name).unwrap_or_default();
+        let place = if sub.is_empty() { "any part" } else { sub.as_str() };
+        if painted > 0 && subkind == "planarplane" {
+            comps.push((sub.clone(), ambiguous));
+        }
+        if painted > 0 && subkind == "planarplane" && ambiguous > 1 {
+            out.push(Advisory {
+                code: "B-FINISH-AMBIGUOUS".into(),
+                parts: owner.map(|_| vec![sub.clone()]).unwrap_or_default(),
+                msg: format!(
+                    "`planar` finish on '{place}' matched {ambiguous} disjoint faces, not \
+                     one — the normal names a whole family here; narrow it (`faces from \
+                     <operand>` for a boolean-made face, or a more specific selector) so \
+                     it targets a single face"
+                ),
+            });
+        }
+        if painted == 0 {
+            let hint = match subkind.as_str() {
+                "normal" | "planarplane" => {
+                    " — a normal that matches no face is usually OFF-AXIS (e.g. (1,1,0) \
+                     on a box); use a real face's outward normal. If the part is \
+                     `attach`ed, a face-region is resolved in its PRE-attach frame and \
+                     misses — finish it by whole-part name (`finish <part> with:…`), or \
+                     finish the host's named surface"
+                }
+                "provenance" => {
+                    " — the operand contributes no face here (it may be fully carved \
+                     away, or isn't part of this solid)"
+                }
+                _ => "",
+            };
+            out.push(Advisory {
+                code: "B-FINISH-EMPTY".into(),
+                parts: owner.map(|_| vec![sub.clone()]).unwrap_or_default(),
+                msg: format!(
+                    "finish on the {subkind} region of '{place}' matched no faces, so it \
+                     painted nothing{hint}"
+                ),
+            });
+        }
+    }
+    FinishReview { advisories: out, errors: errs, components: comps }
+}
+
 // ------------------------------------------------------------- the driver --
 
 /// Run the geometry review over one compiled asset.
@@ -1163,12 +1483,26 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
     if tier == Tier::Off {
         return out;
     }
-    let (parts, part_errors, boxes) = realize_parts(ir);
+    // A side or region finish resolves on the LOCAL mesh, so keep one only when
+    // the manifest carries such a target.
+    let want_local = ir.finishes.iter().any(|f| {
+        matches!(
+            f.get("target")
+                .and_then(|t| t.get(0))
+                .and_then(|v| v.as_str()),
+            Some("side") | Some("region")
+        )
+    });
+    let (parts, part_errors, boxes, locals) = realize_parts(ir, want_local);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
 
     let mut advisories = empty_advisories(&parts);
     advisories.extend(drop_advisories(&ir.skips));
+    let fin = finish_advisories(ir, &parts, &locals);
+    advisories.extend(fin.advisories);
+    out.finish_errors = fin.errors;
+    out.finish_components = fin.components;
 
     let (touch, islands, capped) = contact_analysis(&parts);
     out.islands = islands;
@@ -2021,6 +2355,142 @@ mod tests {
         a.pos.extend(b.pos);
         a.tris.extend(b.tris.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
         a
+    }
+
+    // ------------------------------------------------------ the finish codes --
+
+    /// A wire with one part per name and the finish manifest under test.
+    fn ir_finished(parts: &[&str], finishes: &str) -> AssetIR {
+        let ps: Vec<String> = parts
+            .iter()
+            .map(|n| format!(r#"{{"id": "{n}", "geo": {{"$": "Box"}}}}"#))
+            .collect();
+        AssetIR::from_wire(&format!(
+            r#"{{"aitna_ir": 3, "aitna_ir_minor": 0, "shape": "t",
+                 "parts": [{}], "finishes": [{finishes}]}}"#,
+            ps.join(",")
+        ))
+        .expect("the test wire parses")
+    }
+
+    /// The `(parts, locals)` pair `finish_advisories` takes.
+    type PartPair = (Vec<(String, Mesh)>, Vec<(usize, Mesh)>);
+
+    /// `(parts, locals)` for one named part with one mesh.
+    fn one_part(name: &str, mesh: Mesh) -> PartPair {
+        (vec![(name.to_string(), mesh.clone())], vec![(0, mesh)])
+    }
+
+    #[test]
+    fn one_flat_face_is_one_component() {
+        let m = bm_box([0.0; 3], [1.0, 1.0, 1.0]);
+        let top = crate::select::on_plane(
+            &m,
+            [0.5, 0.5, 1.0],
+            [0.0, 0.0, 1.0],
+            crate::select::NORMAL_TOL_DEG,
+        );
+        assert!(top.len() >= 2, "a square face is at least two triangles");
+        assert_eq!(face_components(&m, &top), 1);
+    }
+
+    #[test]
+    fn two_disjoint_coplanar_faces_are_two_components() {
+        let m = concat(
+            bm_box([0.0; 3], [1.0, 1.0, 1.0]),
+            moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [3.0, 0.0, 0.0]),
+        );
+        let top = crate::select::on_plane(
+            &m,
+            [0.5, 0.5, 1.0],
+            [0.0, 0.0, 1.0],
+            crate::select::NORMAL_TOL_DEG,
+        );
+        assert_eq!(face_components(&m, &top), 2);
+    }
+
+    #[test]
+    fn a_planar_finish_over_two_tabs_is_b_finish_ambiguous() {
+        let m = concat(
+            bm_box([0.0; 3], [1.0, 1.0, 1.0]),
+            moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [3.0, 0.0, 0.0]),
+        );
+        let (parts, locals) = one_part("plate", m);
+        let ir = ir_finished(
+            &["plate"],
+            r#"{"specificity": 3, "material": {"color": [1,0,0]},
+                "target": ["region", "plate",
+                           {"kind": "planarplane", "point": [0.5, 0.5, 1.0],
+                            "normal": [0, 0, 1]}]}"#,
+        );
+        let fin = finish_advisories(&ir, &parts, &locals);
+        assert!(fin.errors.is_empty());
+        assert_eq!(fin.components, vec![("plate".to_string(), 2)]);
+        assert_eq!(fin.advisories.len(), 1);
+        assert_eq!(fin.advisories[0].code, "B-FINISH-AMBIGUOUS");
+        assert_eq!(fin.advisories[0].parts, vec!["plate".to_string()]);
+        assert!(fin.advisories[0].msg.contains("matched 2 disjoint faces"));
+    }
+
+    #[test]
+    fn a_planar_finish_on_one_face_is_silent() {
+        let (parts, locals) = one_part("plate", bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+        let ir = ir_finished(
+            &["plate"],
+            r#"{"specificity": 3, "material": {"color": [1,0,0]},
+                "target": ["region", "plate",
+                           {"kind": "planarplane", "point": [0.5, 0.5, 1.0],
+                            "normal": [0, 0, 1]}]}"#,
+        );
+        let fin = finish_advisories(&ir, &parts, &locals);
+        assert_eq!(fin.components, vec![("plate".to_string(), 1)]);
+        assert!(fin.advisories.is_empty());
+    }
+
+    #[test]
+    fn an_off_axis_normal_is_b_finish_empty() {
+        let (parts, locals) = one_part("plate", bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+        let ir = ir_finished(
+            &["plate"],
+            r#"{"specificity": 3, "material": {"color": [1,0,0]},
+                "target": ["region", "plate",
+                           {"kind": "normal", "normal": [1, 1, 0]}]}"#,
+        );
+        let fin = finish_advisories(&ir, &parts, &locals);
+        assert!(fin.errors.is_empty());
+        assert_eq!(fin.advisories.len(), 1);
+        let a = &fin.advisories[0];
+        assert_eq!(a.code, "B-FINISH-EMPTY");
+        assert_eq!(a.parts, vec!["plate".to_string()]);
+        assert!(a.msg.contains("the normal region of 'plate' matched no faces"));
+        assert!(a.msg.contains("OFF-AXIS"));
+    }
+
+    #[test]
+    fn a_refused_selector_answers_nothing_rather_than_an_empty_match() {
+        let (parts, locals) = one_part("rail", bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+        let ir = ir_finished(
+            &["rail"],
+            r#"{"specificity": 3, "material": {"color": [1,0,0]},
+                "target": ["region", "rail", {"kind": "tubular", "caps": []}]}"#,
+        );
+        let fin = finish_advisories(&ir, &parts, &locals);
+        assert!(fin.advisories.is_empty(), "a refusal is not an authoring defect");
+        assert_eq!(fin.errors.len(), 1);
+        assert!(fin.errors["rail"].contains("tubular"));
+    }
+
+    #[test]
+    fn a_whole_part_finish_never_reaches_the_miss_list() {
+        let (parts, locals) = one_part("plate", bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+        let ir = ir_finished(
+            &["plate"],
+            r#"{"specificity": 1, "material": {"color": [1,0,0]},
+                "target": ["part", "plate"]}"#,
+        );
+        let fin = finish_advisories(&ir, &parts, &locals);
+        assert!(fin.advisories.is_empty() && fin.errors.is_empty()
+                && fin.components.is_empty());
     }
 
     #[test]

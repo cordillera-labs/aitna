@@ -387,6 +387,12 @@ fn cmd_review(args: &[String]) -> ExitCode {
 /// silence as a clean bill, and `islands` / `islands_capped` expose the one
 /// contact-analysis constant that can move a verdict on its own (see
 /// `review.rs`, the island cap).
+///
+/// `finish_errors` is the same excuse one rule narrower: a finish construct the
+/// resolver declines excuses the `B-FINISH-*` codes on that asset alone, because
+/// no geometry code reads a finish. `finish_components` carries the per-region
+/// disjoint-face count `B-FINISH-AMBIGUOUS` decides on, so the differential
+/// grades the NUMBER and not only the `> 1` predicate.
 fn review_file_envelope(path: &Path, rel: &str, tier: aitna_core::review::Tier) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
 
@@ -451,6 +457,10 @@ fn review_file_envelope(path: &Path, rel: &str, tier: aitna_core::review::Tier) 
         "tier": format!("{tier:?}").to_lowercase(),
         "parts": out.parts,
         "part_errors": out.part_errors,
+        "finish_errors": out.finish_errors,
+        "finish_components": out.finish_components.iter()
+            .map(|(o, n)| serde_json::json!([o, n]))
+            .collect::<Vec<_>>(),
         "islands": out.islands,
         "islands_capped": out.islands_capped,
         "advisories": out.advisories.iter().map(|a| serde_json::json!({

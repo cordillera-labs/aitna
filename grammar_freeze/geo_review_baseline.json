@@ -6,10 +6,15 @@
     "B-ZFIGHT",
     "B-SEAT-APPROX",
     "B-SEAT",
-    "B-DROP"
+    "B-DROP",
+    "B-FINISH-EMPTY",
+    "B-FINISH-AMBIGUOUS"
   ],
   "counts": {
+    "component_diff": 0,
+    "component_ungraded": 0,
     "fail": 0,
+    "finish_excused": 3,
     "island_diff": 17,
     "known": 31,
     "known_asset": 13,

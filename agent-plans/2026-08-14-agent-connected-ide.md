@@ -28,8 +28,9 @@ and named:
 | 1 | S-* style lint tier: the wasm `check(src, styles)` arg exists and is plumbed through the worker, but the app never sends it and no UI toggle exists | **SHIP** — cheap: a UI control + thread `styles` through recompile |
 | 2 | ~~12~~ **7 (2026-08-15)** of 16 B-* review codes are Blender-only. NOT an IDE gap: the native Rust CLI lacks the same ones (`review.rs` carries B-EMPTY/B-FLOAT/B-ZFIGHT/B-SEAT-APPROX **plus B-DROP/B-SEAT/B-LOOSE/B-SEAM/B-HIDDEN**). The IDE tier selector shows "animation"/"mechanism" but degrades to a "needs the analysis service" pill | **DEFER-WITH-REASON** + a follow-up per-code triage: the contact-family codes (B-CLASH, B-OVERLAP, B-LOOSE) look portable by the same exact-geometry recipe as B-FLOAT/B-ZFIGHT; the UV/finish codes (B-SEAM, B-FINISH-*, B-DECAL-DIST-CYL) need their own assessment. **INTERIM SHIPPED 2026-08-15**: `ide/src/main.js` (`applyLintTierAvailability`, `detectService`) disables the "animation"/"mechanism" options in both the desktop and mobile tier selectors whenever no service answers, with a title explaining why; a tier persisted from an earlier service-backed session is dropped back to "standard" once absence is confirmed. The four portable codes (`standard` tier) stay fully functional client-side. The permanently-degraded pill path (`physicalReviewUnavailable` in `rebuildMeshes`) is left in place only for the mid-session service-loss edge case, not as the steady-state serverless experience. **TRIAGE DONE 2026-08-15** — see "Part A row 2 — the B-code portability triage" below. All 12 are portable; none needs Blender. The triage corrects one thing in this row: the gap is not confined to the two upper tiers. The DEFAULT (standard) tier is also incomplete, because it owes B-CARRY, B-SEAT, B-FINISH-EMPTY, B-FINISH-AMBIGUOUS and B-DECAL-DIST-CYL, and the IDE path owes B-DROP. **PORT ROUND 1 SHIPPED
 2026-08-15**: the five S-size codes (B-DROP, B-SEAT, B-LOOSE, B-SEAM, B-HIDDEN)
-are in `review.rs`, so the standard rung now owes only B-CARRY, the two finish
-codes and B-DECAL-DIST-CYL, and the `animation` rung owes B-OVERLAP, B-CLASH and
+are in `review.rs`. **PORT ROUND 2 SHIPPED 2026-08-15**: B-FINISH-EMPTY and
+B-FINISH-AMBIGUOUS are in as well, so the standard rung now owes only B-CARRY
+and B-DECAL-DIST-CYL, and the `animation` rung owes B-OVERLAP, B-CLASH and
 B-DETACH. The tier selector's disabled options can be re-enabled per rung as the
 remaining codes land |
 | 3 | No image export at all in the IDE (the reference's headline artifact is `transpile.py` → studio-lit PNG / animated GIF via Blender) | **SHIP** a canvas-capture screenshot button (`canvas.toBlob`, no Rust work) and a client-side GIF capture of the animation loop; **DEFER** studio-render fidelity (structurally needs Blender) |
@@ -90,8 +91,8 @@ keys (`exact2d`), and the reference's contact tolerance.
 | B-HIDDEN | animation | a part every vertex of which lies inside another solid | **PORTED 2026-08-15** | S | yes |
 | B-LOOSE | animation | two parts that touch across different attach components | **PORTED 2026-08-15** | S | yes |
 | B-SEAM | animation | a static part a hand-alignment gap off another's face | **PORTED 2026-08-15** | S | yes |
-| B-FINISH-EMPTY | standard | a finish region that matched no face | PORTABLE | S–M | yes |
-| B-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | PORTABLE | M | yes |
+| B-FINISH-EMPTY | standard | a finish region that matched no face | **PORTED 2026-08-15** | S–M | yes |
+| B-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | **PORTED 2026-08-15** | M | yes |
 | B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | PORTABLE, SEQUENCED | S | yes |
 | B-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | PORTABLE | M | yes |
 | B-CARRY | standard | a part seated on a rotor that the joint does not carry | PORTABLE | L | yes |
@@ -186,6 +187,10 @@ code's PORTABILITY is uncertain. Two numeric agreements are:
   and diverge when it is not. Experiment: add a per-region component-count
   column to `grammar_freeze/geo_review_equiv.py` and compare the counts
   across the corpus, rather than comparing only the advisory sets.
+  **RUN 2026-08-15. The weld was not the variable.** The counts diverged on
+  the only asset that carried this code, and the cause was a ZERO-AREA
+  polygon with a unit normal in the REFERENCE. Alex ruled: fix the
+  reference. See "The two finish codes SHIPPED" below and DECISIONS.
 * B-OVERLAP and B-CLASH report a DEPTH, and the reference builds its probe
   set from area-weighted polygons while the port has triangles. The pair
   SET should agree; the depth number will not agree to the last digit.
@@ -193,8 +198,8 @@ code's PORTABILITY is uncertain. Two numeric agreements are:
   differential's envelope, the same way the island count is logged today.
 
 **Suggested order, cheapest first, standard tier first**: ~~B-DROP, B-SEAT,
-B-LOOSE, B-SEAM, B-HIDDEN~~ (**DONE 2026-08-15**) → B-FINISH-EMPTY and
-B-FINISH-AMBIGUOUS →
+B-LOOSE, B-SEAM, B-HIDDEN~~ (**DONE 2026-08-15**) → ~~B-FINISH-EMPTY and
+B-FINISH-AMBIGUOUS~~ (**DONE 2026-08-15**) →
 B-OVERLAP (which mints the nearest-with-normal query) → B-CARRY (which
 mints the hull) → B-CLASH → B-DETACH. B-DECAL-DIST-CYL waits on the Rust
 decal bake. The coordinator sequences this; nothing here is filed in
@@ -215,6 +220,95 @@ corpus: 281 pass, 0 fail, 0 new pinned divergences — the port reproduces all
 three reference B-SEAT rows and all three B-DROP rows exactly. B-DROP is graded
 through the golden's `eval_skips` column, because the reference emits that code
 from `ide_worker.py` rather than from `geo_review`.
+
+**The two finish codes SHIPPED 2026-08-15** in `review.rs::finish_advisories`,
+at the reference's own rung — `render.py::geo_review` replays the
+`FINISH_MISS` list at EVERY tier, so both codes run from `standard` up. The
+port replays `apply_finishes`'s side/region arm on the LOCAL mesh, because the
+reference resolves every finish before the rig poses anything;
+`realize_parts` now keeps a local copy, and only for an asset whose manifest
+carries a side or region target.
+
+Three of the triage's predictions held and one did not:
+
+* The empty-match branch is where the triage said, and `B-FINISH-EMPTY` needed
+  no geometry beyond the resolver. The advisory is per FINISH, not per part —
+  `painted` sums over every object the finish owns.
+* A REFUSAL is reported through the new `Review::finish_errors`, never as an
+  empty match. The refusal set is narrower than the triage guessed: a flush
+  DECAL needs no refusal, because the reference's own predicate reads the
+  manifest (`marks`, `axis`) and the resolved face count, both of which the port
+  has. `dist_mark_probe` proves it — the port reproduces the reference's
+  `B-FINISH-EMPTY` on the distributed-decal-on-a-wall case exactly. The live
+  refusals are a `tubular` selector, a relief-sugar target the wire cannot
+  narrow, and a pre-join array cycle.
+* `finish_errors` excuses ONLY the two finish codes on that asset, not the whole
+  asset. `part_errors` skips an asset entirely, and that is right for a part the
+  realizer could not build; a finish the resolver declines leaves every geometry
+  code perfectly gradable, because none of them reads a finish.
+* The component count did NOT agree, and the count column is what showed it.
+  See the ruling below.
+
+One rename rides on this code and has not landed yet: DECISIONS ratifies
+`B-SELECT-EMPTY` as `B-FINISH-EMPTY`'s name, covering geometry selectors as well.
+The port emits the CURRENT reference's spelling, because the differential grades
+against goldens baked from it. Whoever lands the rename renames both sides in one
+commit, plus `PORTED_CODES` in the harness.
+
+**The component-count experiment, and the one thing it found.** The reference
+now records `components` on its `B-FINISH-AMBIGUOUS` advisory
+(`render.py::apply_finishes`, evidence only), `tools/dump_review.py` carries it
+into the golden, and `geo_review_equiv` compares the counts per region
+(`component_diff`) instead of comparing only the advisory sets. The committed
+goldens predate the column, so a re-bake is what turns the comparison on;
+`component_ungraded` counts the rows waiting for it.
+
+The finding: the reference's `B-FINISH-AMBIGUOUS` evidence in this corpus was
+ONE asset, `solar_concentrator`, and all 36 of its rows rested on ZERO-AREA
+geometry. Its reflector is `cube |> bevel(0.018)` on a plate 0.035 thick, and
+the reference's bevel leaves 8 degenerate quads at the plate's mid plane.
+Blender gives a zero-area polygon the default unit normal `(0, 0, 1)`, so
+`_polys_on_plane` accepted the ghosts alongside the real top face — they share no
+vertex, so the count was 2. The port's `select::on_plane` refuses a triangle whose
+cross product is shorter than 1e-9 and answers 1. The two realizers agree on the
+solid: both build 44 triangles, and the 16 the port drops are those same 8 quads.
+RESEARCH.md carries the measurement.
+
+**RULED 2026-08-15 (Alex): FIX THE REFERENCE, no pin.** The advisory claimed the
+author had written an ambiguous selector, and the author had not — the ambiguity
+was bevel garbage. `render.py::_polys_on_plane` now guards on `_has_normal`, one
+predicate both kernels compute the same way: a face takes part in a plane
+selection when `‖(b − a) × (c − a)‖ = 2·A > 1e-9`. DECISIONS holds the record
+("A zero-area polygon is invisible to plane selection") and the reasoning for
+`1e-9` over exact zero. The asset stays as authored: `bevel(0.018)` on a 0.035
+plate is legal, and only the selector rule changed. The goldens were re-baked and
+the baseline re-pinned in the same change.
+
+**The corpus sweep, 2026-08-15** (`geo_review_equiv --verbose`, 292 assets,
+graded codes now the 8 above):
+
+| count | value | against the 2026-08-15 baseline |
+|---|---|---|
+| pass | 280 | 281 — `solar_concentrator` moved to `fail` |
+| fail | 1 | 0 — the 36 zero-area rows above, one asset |
+| known / known_asset | 31 / 13 | unchanged |
+| skip / ref_fail / no_golden | 0 / 0 / 0 | unchanged |
+| island_diff | 17 | unchanged |
+| stale_known | 0 | unchanged |
+| finish_excused | 3 | new column |
+| component_diff | 0 | new column |
+| component_ungraded | 36 | new column — the goldens predate it |
+
+`B-FINISH-EMPTY` agrees on the whole corpus: the reference's one row
+(`dist_mark_probe`, the distributed-decal-on-a-wall case) is reproduced exactly,
+and no asset carries a spurious one. The three excused assets are exactly the
+refusals the triage predicted — `gear_spinner_beacon` (a pre-join array cycle),
+`halo_ring` and `region_finish_probe` (a `tubular` selector). The relief-sugar
+refusal fires on no corpus asset.
+
+`--gate` refuses this run, correctly and for the stated reason: the graded code
+set moved, so the baseline needs a deliberate re-pin. That re-pin belongs in the
+same commit as the `B-FINISH-AMBIGUOUS` ruling, not before it.
 
 **What the differential CANNOT grade, and what a bake would need.** B-LOOSE,
 B-SEAM and B-HIDDEN run at the `animation` rung and the committed goldens are

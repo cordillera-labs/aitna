@@ -491,6 +491,13 @@ pub fn by_normal(m: &Mesh, n: Vec3, tol_deg: f64) -> Vec<usize> {
 /// (`render.py::_polys_on_plane`) — the `planar on X` and `cap on X` targets.
 /// The plane test, rather than a bare normal match, is what keeps the selector
 /// off a parallel face elsewhere on the solid.
+///
+/// `norm(f) > 1e-9` is the ZERO-AREA guard, and it is one predicate shared with
+/// the reference: `f` is the unnormalized cross product, so `norm(f) = 2·A`, and
+/// `render.py::_has_normal` spells the same test as `p.area * 2.0 > 1e-9`.
+/// Blender hands a degenerate polygon the default unit `(0, 0, 1)`, which would
+/// otherwise pass a `+Z` plane test that no real face at its position passes.
+/// See DECISIONS, "A zero-area polygon is invisible to plane selection".
 pub fn on_plane(m: &Mesh, point: Vec3, normal: Vec3, tol_deg: f64) -> Vec<usize> {
     if norm(normal) < 1e-9 {
         return Vec::new();

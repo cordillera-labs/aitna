@@ -842,11 +842,35 @@ def _polys_by_normal(obj, normal, tol_deg=33.0):
             if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c}
 
 
+FACE_NORMAL_MIN = 1e-9      # ‖unnormalized face normal‖ = 2·area (DECISIONS)
+
+
+def _has_normal(p):
+    """Does polygon `p` HAVE a normal? A zero-area face does not — its unnormalized
+    normal is the zero vector, and no direction is more true of it than any other.
+
+    Blender does not say so. `p.normal` is already NORMALIZED, and for a degenerate
+    polygon it returns the default `(0, 0, 1)` with length 1 — a unit +Z direction the
+    face never had. So the magnitude has to come from `p.area`, which is the only
+    accessor that still carries it: `‖(b−a)×(c−a)‖ = 2·A`.
+
+    ONE predicate, both kernels: a face is visible to a selector when `2·A >
+    FACE_NORMAL_MIN`. The Rust port spells the same test as `norm(f) > 1e-9` on the
+    unnormalized cross product (`select.rs::on_plane`), which is the same number.
+    See DECISIONS, "A zero-area polygon is invisible to plane selection"."""
+    return p.area * 2.0 > FACE_NORMAL_MIN
+
+
 def _polys_on_plane(obj, point, normal, tol_deg=33.0):
     """Polys lying IN a cap plane — centre on the plane through `point` with `normal`,
     AND facing `normal`. The plane-membership test (not a bare normal match) keeps it
     from grabbing a parallel face elsewhere on the solid — a lofted / swept / revolved /
-    extruded end cap, resolved from the same chart the mount uses."""
+    extruded end cap, resolved from the same chart the mount uses.
+
+    `_has_normal` comes FIRST: a zero-area face has no direction to compare, and
+    Blender's default `(0, 0, 1)` for one would otherwise pass a `+Z` plane test that
+    no real face at its position passes (measured on `solar_concentrator` — RESEARCH,
+    the zero-area-polygon entry)."""
     n = Vector(normal)
     if n.length < 1e-9:
         return set()
@@ -855,7 +879,8 @@ def _polys_on_plane(obj, point, normal, tol_deg=33.0):
     dtol = max(1e-3, 0.02 * max(obj.dimensions))
     c = math.cos(math.radians(tol_deg))
     return {p.index for p in obj.data.polygons
-            if p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c
+            if _has_normal(p)
+            and p.normal.length > 1e-9 and p.normal.normalized().dot(n) >= c
             and abs((p.center - pt).dot(n)) < dtol}
 
 
@@ -1342,6 +1367,11 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
             FINISH_MISS.append({
                 "code": "B-FINISH-AMBIGUOUS",
                 "parts": [owner] if owner else [],
+                # EVIDENCE, not a verdict: the component count itself, so a port
+                # that counts over a different face unit can be graded on the
+                # NUMBER and not only on the `> 1` predicate
+                # (grammar_freeze/geo_review_equiv.py, the component column).
+                "components": ambiguous,
                 "msg": f"`planar` finish on '{where}' matched {ambiguous} disjoint faces, "
                        f"not one — the normal names a whole family here; narrow it "
                        f"(`faces from <operand>` for a boolean-made face, or a more "

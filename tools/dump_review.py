@@ -29,7 +29,9 @@ flag means the day the scanner lands, the golden already holds the answer.
 
 COLUMNS, per asset:
   parts        — the built MESH objects, by name. The unit every advisory names.
-  advisories   — {code, parts, joint, suppressed} per advisory, sorted.
+  advisories   — {code, parts, joint, components, suppressed} per advisory,
+                 sorted. `components` rides `B-FINISH-AMBIGUOUS` alone: the
+                 count of disjoint faces the `planar` selector matched.
   islands      — `_contact_analysis`'s raw loose-part count, and `pieces` its
                  contact-merged chunk count. Both are recorded because the island
                  CAP (600) empties the contact graph on its own, which turns
@@ -94,6 +96,10 @@ def review(path):
                "suppressed": bool(is_suppressed(a))}
         if a.get("joint"):
             rec["joint"] = a["joint"]
+        if a.get("components") is not None:
+            # `B-FINISH-AMBIGUOUS`'s disjoint-face count — the number the port
+            # is graded on, beside the advisory itself.
+            rec["components"] = a["components"]
         out.append(rec)
     out.sort(key=lambda r: (r["code"], r["parts"], r.get("joint") or ""))
 

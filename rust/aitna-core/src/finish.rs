@@ -460,7 +460,7 @@ fn copy_idx(objname: &str, array: &str) -> Option<usize> {
 /// Does this part's Geo peel (through `Xf` wrappers) to a `Group`? That is the
 /// reference's `unwrap_group` test, and it decides whether an array cycle paints
 /// per copy BEFORE the join — a path this port does not reproduce.
-fn is_group_part(geo: &Value) -> bool {
+pub(crate) fn is_group_part(geo: &Value) -> bool {
     let mut g = geo;
     loop {
         match g.get("$").and_then(Value::as_str) {
@@ -477,7 +477,7 @@ fn is_group_part(geo: &Value) -> bool {
 /// A finish names its subject by PART ID (`lights::0__cap`); a realized object
 /// carries the EXPORT name (`lights__0__cap`). The reference's object namer
 /// applies the same substitution, so the two meet here.
-fn export_name(id: &str) -> String {
+pub(crate) fn export_name(id: &str) -> String {
     id.replace("::", "__")
 }
 
@@ -796,7 +796,12 @@ impl Decal {
 
 /// Resolve one region/side selector to triangle indices, or report the construct
 /// this port declines to resolve.
-fn resolve(mesh: &Mesh, part_geo: &Value, kind: &str, sel: &Value) -> Result<Vec<usize>, String> {
+pub(crate) fn resolve(
+    mesh: &Mesh,
+    part_geo: &Value,
+    kind: &str,
+    sel: &Value,
+) -> Result<Vec<usize>, String> {
     if kind == "side" {
         let which = sel.as_str().unwrap_or("front");
         return Ok(select::side(mesh, which == "front"));

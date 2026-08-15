@@ -68,22 +68,45 @@ Landed this run, newest first (each with its gates):
    pass, 0 fail, no new pins); the other three run at the `animation`
    rung, which the committed goldens (baked at `standard`) hold no row
    for — the harness now names them in `UNGRADED_CODES` with what a
-   bake would need. Remaining unported: `B-CARRY`, the two finish
-   codes, `B-DECAL-DIST-CYL`, `B-OVERLAP`, `B-CLASH`, `B-DETACH`.
+   bake would need.
+   **Round 2 (2026-08-15)**: `B-FINISH-EMPTY` and `B-FINISH-AMBIGUOUS`
+   are in as well, at the reference's own rung (every tier, from
+   `render.py::apply_finishes`'s miss list). The harness now carries a
+   per-region COMPONENT-COUNT column, and the reference records the
+   count on the advisory as evidence. That column found ONE divergence
+   and **Alex ruled: fix the reference, no pin.** The reference's
+   `B-FINISH-AMBIGUOUS` on `solar_concentrator` (all 36 reflector
+   copies, the whole of that code's corpus evidence) rested on 8
+   ZERO-AREA bevel quads to which Blender gives a unit `(0, 0, 1)`
+   normal. `render.py::_polys_on_plane` now guards on `_has_normal` —
+   one predicate both kernels compute alike, `2·A > 1e-9` (DECISIONS,
+   "A zero-area polygon is invisible to plane selection"; RESEARCH
+   carries the measurement). The geo_review goldens were re-baked and
+   the baseline re-pinned in the same change. Remaining unported:
+   `B-CARRY`, `B-DECAL-DIST-CYL`, `B-OVERLAP`, `B-CLASH`, `B-DETACH`.
 
 **Rulings queued for Alex:** uniform f32 quantization; the
 B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
 both candidates share).
 
-**Next work:** the B-code ports, round 2 (the launch plan's order after
-the five S-size codes: `B-FINISH-EMPTY`, `B-FINISH-AMBIGUOUS`, then
-`B-OVERLAP`, `B-CARRY`, `B-CLASH`, `B-DETACH`); the joint-seat spelling design revision against the r48 datum;
+**Next work:** the B-code ports, round 3 (the launch plan's order after
+the two finish codes: `B-OVERLAP`, which mints the nearest-point-with-normal
+query, then `B-CARRY`, which mints the convex hull, then `B-CLASH` and
+`B-DETACH`; `B-DECAL-DIST-CYL` waits on the Rust decal bake);
+the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
 (a fresh periscope-class author against the improved E-PORT steering);
 housekeeping: `texture_equiv --gate` is red on a stale baseline
 (pinned 2026-08-06 at pass 50; HEAD is PASS 201 / FAIL 0) — a
-deliberate ratchet by whoever next touches the texture path.
+deliberate ratchet by whoever next touches the texture path;
+housekeeping: two `test_geo.py` B-ZFIGHT fixtures fail in the GPU-less
+sandbox (`degenerate instancing … no-zfight`, `zfight fires on flush
+exposed coincidence [standard]`) — PROVEN independent of the 2026-08-15
+zero-area guard (A/B with the guard neutralized: identical), no
+`finish` statement in either; suspect the documented exact-boolean
+nondeterminism on tangent unions (RESEARCH) — reproduce on a GPU host
+before treating as a defect.
 
 ### End-of-day 2026-08-14: everything is LANDED and PUSHED
 

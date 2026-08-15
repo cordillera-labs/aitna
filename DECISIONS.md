@@ -3423,3 +3423,58 @@ that the identity is a SERIALIZED field. A Python attribute that is not a
 dataclass field is invisible to `geo_to_json`, the reference keeps working, and
 nothing in the Python matrix reddens. The gap appears only at a port, and it
 appears as a plausible-looking geometry divergence.
+
+## A zero-area polygon is invisible to plane selection (RATIFIED 2026-08-15)
+
+**The predicate.** A face takes part in a plane selection when the MAGNITUDE of
+its unnormalized normal is above `1e-9`:
+
+    ‖(b − a) × (c − a)‖ = 2·A > 1e-9
+
+Both kernels compute exactly that number. `render.py::_has_normal` reads it as
+`p.area * 2.0 > FACE_NORMAL_MIN`, because Blender's `p.area` is the only
+accessor that still carries the magnitude. `select.rs::on_plane` reads it as
+`norm(f) > 1e-9` on the cross product itself. The constant lives in
+`render.py::FACE_NORMAL_MIN` and is the port's existing selector constant.
+
+**Why a face with no area has no normal.** The normal of a face is the direction
+of `(b − a) × (c − a)`. When that vector is zero there is no direction: no
+orientation is more true of the face than any other. Blender does not say so.
+`Polygon.normal` is already NORMALIZED, and for a degenerate polygon it returns
+the default `(0, 0, 1)` with length 1 — a unit `+Z` the face never had. Every
+test written on `p.normal` alone therefore reads a fabricated direction, and a
+`+Z` plane test accepts a face that lies nowhere near the plane.
+
+**The evidence.** `solar_concentrator`'s reflector is `cube |> bevel(0.018)` on a
+plate 0.035 thick. The reference's bevel leaves 8 zero-area quads with duplicated
+vertices at the plate's MID plane, `z = 0.62` (measured: `polygons[16] =
+[2, 13, 12, 0]`, area 0.0, normal `(0, 0, 1)`, both vertex pairs coincident). The
+real top face is at `z = 0.6375`, and `0.0175 < dtol = 0.02 · 0.92 = 0.0184`, so
+`_polys_on_plane` took the ring of ghosts AND the top face. They share no vertex,
+so `_face_components` answered 2 and `B-FINISH-AMBIGUOUS` fired on all 36
+reflector copies — which was the whole of that code's corpus evidence. The Rust
+port refused the zero-area triangles and answered 1. RESEARCH.md's zero-area
+entry holds the full measurement; its open question is settled here.
+
+**Why the REFERENCE moves, not the port.** The advisory claimed the author had
+written an ambiguous selector. The author had not: the ambiguity was mesh
+garbage from a bevel, and no other reading of the solid supports it. A port
+cannot reproduce that verdict without fabricating the same garbage, so the rule
+was wrong rather than the port. This is the `mesh-not-solid` divergence class
+answered by fixing the rule instead of pinning it.
+
+**Why `1e-9` and not exact zero.** Exact zero is the honest mathematical
+boundary, and it is the wrong engineering choice here for two reasons. The
+threshold already governs the port's whole selector layer, so picking exact zero
+would change `by_normal` and every sibling selector to no benefit; and a sliver
+a kernel rounds to `1e-18` of area is not a face either — nothing consumes it,
+and its direction is noise. One predicate, one constant, both kernels.
+
+**Scope.** `_polys_on_plane` only. `_polys_by_normal` carries the same latent
+artifact in the reference and the same guard in the port, and no corpus asset
+exercises it today; widening the guard is a separate change with its own bake,
+not a rider on this one.
+
+**The asset stays as authored.** `bevel(0.018)` on a 0.035 plate is legal — the
+bevel is large relative to the thickness, and that is the author's call. Only the
+selector rule changed.
