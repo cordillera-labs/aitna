@@ -80,7 +80,10 @@ both candidates share).
 the five S-size codes: `B-FINISH-EMPTY`, `B-FINISH-AMBIGUOUS`, then
 `B-OVERLAP`, `B-CARRY`, `B-CLASH`, `B-DETACH`); the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
-(a fresh periscope-class author against the improved E-PORT steering).
+(a fresh periscope-class author against the improved E-PORT steering);
+housekeeping: `texture_equiv --gate` is red on a stale baseline
+(pinned 2026-08-06 at pass 50; HEAD is PASS 201 / FAIL 0) — a
+deliberate ratchet by whoever next touches the texture path.
 
 ### End-of-day 2026-08-14: everything is LANDED and PUSHED
 
