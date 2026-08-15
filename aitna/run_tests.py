@@ -3188,6 +3188,22 @@ knob = shape {
 
 # a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
+# I-HOLLOW carve-out (r48 barn_door): a through-cut (the inner box reaches
+# past the outer on some axis — a doorway punched clean through a wall) is a
+# genuine notch, not a hollow, even with no `|> move` in the pipe chain.
+NO_IMPROVE["I-HOLLOW a through-cut stays silent even with literal box corners"] = ("I-HOLLOW", """
+wallface = shape {
+  part panel = box((-1, -0.05, 0), (1, 0.05, 1)) ∖ box((-0.2, -0.1, 0.3), (0.2, 0.1, 0.7))
+}
+""")
+# I-HOLLOW carve-out (r48 barn_door): an off-centre cut (a doorway not
+# centred on the wall) is a genuine notch, even fully contained and with no
+# `|> move` in the pipe chain.
+NO_IMPROVE["I-HOLLOW an off-centre contained cut stays silent even with literal box corners"] = ("I-HOLLOW", """
+wallface = shape {
+  part panel = box((-1, -0.5, 0), (1, 0.5, 1)) ∖ box((0.2, -0.3, 0.2), (0.6, 0.3, 0.6))
+}
+""")
 NO_IMPROVE["about: silences I-PIVOT (any value)"] = ("I-PIVOT", """
 t = shape {
   part a = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3, about: origin)

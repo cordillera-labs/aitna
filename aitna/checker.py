@@ -1732,14 +1732,33 @@ class Checker:
             if ex is not None:
                 self._walk_nodes(ex, visit)
 
+    # I-HOLLOW concentricity tolerance — an absolute epsilon on the AABB
+    # centers/extents (world units), loose enough for float round-trip
+    # through `_scalar_folder` arithmetic, tight enough that no plausible
+    # authored inset offset reads as "the same" by accident.
+    _HOLLOW_EPS = 1e-6
+
     def suggest_hollow(self, sd: A.ShapeDef):
         """I-HOLLOW: `outer ∖ inner` of the SAME primitive kind, with `inner` a
         concentric (un-moved) inset, hand-rolls a hollow — `shell t` gives a true
         even-thickness wall (and stays even on angled faces, which a boolean inset
         doesn't). Fires only when the subtrahend is the same shape kind AND not placed
         off-centre (a moved or different-kind cut is a genuine notch, left alone). The
-        equal-height coaxial `cyl ∖ cyl` is the flat-ring idiom (I-PLANAR-CSG owns it)."""
+        equal-height coaxial `cyl ∖ cyl` is the flat-ring idiom (I-PLANAR-CSG owns it).
+
+        A pipe-chain `move`/`rotate` is one way to place the cut off-centre, but
+        NOT the only way: `box(min, max)` literals can differ per-operand with no
+        `|> move` in sight (r48 barn_door — a doorway box carved straight into a
+        wall box, both spelled as bare corner literals). So beyond the pipe-chain
+        `placed` check, when both operands' AABBs are statically readable
+        (`_static_aabb`), require GEOMETRIC concentricity too: the inner AABB's
+        center must match the outer's on every axis, and the inner AABB must not
+        extend past the outer on any axis (a through-cut is a genuine notch, not
+        a hollow — it punches a hole, `shell` cannot reproduce it). Either check
+        failing silences the lint; when the AABB is not statically readable, the
+        pipe-chain `placed` check is all there is (unchanged, conservative)."""
         dm = refgraph.defmap(sd)
+        fold = self._scalar_folder(sd)
         seen = []
 
         def visit(n):
@@ -1755,6 +1774,21 @@ class Checker:
             if lc.head == "cyl" and len(lc.pos) >= 2 and len(rc.pos) >= 2 \
                     and self._exact_sig(lc.pos[1]) == self._exact_sig(rc.pos[1]):
                 return
+            outer = self._static_aabb(sd, n.left, fold)
+            inner = self._static_aabb(sd, n.right, fold)
+            if outer is not None and inner is not None:
+                o_lo, o_hi = outer
+                i_lo, i_hi = inner
+                eps = self._HOLLOW_EPS
+                # through-cut: the inner AABB reaches past the outer on some axis
+                if any(i_lo[k] < o_lo[k] - eps or i_hi[k] > o_hi[k] + eps
+                       for k in range(3)):
+                    return
+                # off-centre: the AABB centers disagree on some axis
+                o_c = [(o_lo[k] + o_hi[k]) / 2 for k in range(3)]
+                i_c = [(i_lo[k] + i_hi[k]) / 2 for k in range(3)]
+                if any(abs(o_c[k] - i_c[k]) > eps for k in range(3)):
+                    return
             seen.append(n)
             self.err("I-HOLLOW",
                      f"`outer ∖ inner` of two {lc.head}s hand-rolls a hollow — prefer "
@@ -1801,9 +1835,17 @@ class Checker:
             return f"{self._render(n.base)}.{n.name}"
         if isinstance(n, A.Subscript):
             return f"{self._render(n.base)}[{self._render(n.index)}]"
+        if isinstance(n, A.VecLit):
+            return "(" + ", ".join(self._render(c) for c in n.items) + ")"
+        if isinstance(n, A.At):
+            return f"{self._render(n.base)} @ {self._render(n.coord)}"
         if isinstance(n, A.Call):
-            args = " ".join(self._render(p) for p in n.pos)
-            return (n.head + (" " + args if args else "")).strip() or "…"
+            args = [self._render(p) for p in n.pos]
+            args += [f"{k}:{self._render(v)}" for k, v in n.named.items()]
+            s = n.head + (" " + " ".join(args) if args else "")
+            if "on" in n.clause_expr:
+                s += f" on {self._render(n.clause_expr['on'])}"
+            return s.strip() or "…"
         return "…"
 
     def _is_mirror(self, a, b) -> bool:
@@ -4209,6 +4251,22 @@ class Checker:
                     return True
             ports, resolvable, has_shape_body = self._subject_static_ports(subject)
             if resolvable and by_e.id not in (ports or []):
+                # a SHAPE-level `anchor foo = …` with the same name is a
+                # different binding entirely — not a port of the subject at
+                # all, however it reads the subject inside its own selector
+                # (`anchor foo = (… on subj) …`). Three independent authors
+                # spelled `by:foo` expecting the port-of-subj reading; steer
+                # them at the actual binding instead of the generic fork.
+                anchor_st = next(
+                    (s for s in self._sd.body if isinstance(s, A.AnchorStmt)
+                     and s.name == by_e.id), None) if self._sd is not None else None
+                if anchor_st is not None:
+                    sel = self._render(anchor_st.expr)
+                    self.err("E-PORT-MISSING",
+                             f"`anchor {by_e.id}` is a SHAPE-level binding, "
+                             f"not a port of '{subj_label}' — inline its "
+                             f"selector: `by:({sel})`.", st)
+                    return True
                 plist = ", ".join(ports) if ports else "(none declared)"
                 if has_shape_body:
                     steer = (f"declare `anchor {by_e.id} = …` in its shape, "

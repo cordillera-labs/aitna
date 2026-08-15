@@ -2196,15 +2196,42 @@ impl Sem {
         }
     }
 
-    /// `suggest_hollow` (checker.py 1528) — **I-HOLLOW**. `outer ∖ inner` of the
+    /// `suggest_hollow` (checker.py 1735) — **I-HOLLOW**. `outer ∖ inner` of the
     /// SAME primitive kind, with `inner` a concentric (un-moved) inset, hand-rolls
     /// a hollow — `shell t` gives a true even-thickness wall. Fires only when the
     /// subtrahend derefs to the same primitive head, that head is in
     /// [`HOLLOW_PRIMS`], the subtrahend is NOT placed (a moved/rotated/scaled cut
     /// is a genuine notch), and it is NOT the equal-height coaxial `cyl ∖ cyl`
     /// flat-ring idiom (which I-PLANAR-CSG owns).
+    ///
+    /// A pipe-chain `move`/`rotate` is one way to place the cut off-centre, but
+    /// NOT the only way: `box(min, max)` literals can differ per-operand with no
+    /// `|> move` in sight (r48 barn_door — a doorway box carved straight into a
+    /// wall box, both spelled as bare corner literals). So beyond the pipe-chain
+    /// `placed` check, when both operands' AABBs are statically readable
+    /// ([`static_aabb`]), this also requires GEOMETRIC concentricity: the inner
+    /// AABB's center must match the outer's on every axis, and the inner AABB
+    /// must not extend past the outer on any axis (a through-cut is a genuine
+    /// notch, not a hollow — it punches a hole, `shell` cannot reproduce it).
+    /// Either check failing silences the lint; when the AABB is not statically
+    /// readable, the pipe-chain `placed` check is all there is (unchanged).
     fn suggest_hollow(&mut self, body: &[Stmt]) {
         let dm = defmap(body);
+        let mut env: HashMap<&str, f64> = HashMap::new();
+        for st in body {
+            if let StmtKind::Param { name, default: Some(d), .. } = &st.kind {
+                if let Some(v) = self.const_fold(d) {
+                    env.insert(name.as_str(), v);
+                }
+            }
+        }
+        let mut lets: HashMap<&str, &Expr> = HashMap::new();
+        for st in body {
+            if let StmtKind::Let { name, value, .. } = &st.kind {
+                lets.insert(name.as_str(), value);
+            }
+        }
+        const HOLLOW_EPS: f64 = 1e-6;
         let mut hits: Vec<String> = Vec::new();
         for st in body {
             let Some(ex) = stmt_expr(st) else { continue };
@@ -2233,6 +2260,23 @@ impl Sem {
                         {
                             continue;
                         }
+                    }
+                }
+                if let (Some((o_lo, o_hi)), Some((i_lo, i_hi))) = (
+                    static_aabb(body, l, &env, &lets, 0),
+                    static_aabb(body, r, &env, &lets, 0),
+                ) {
+                    // through-cut: the inner AABB reaches past the outer on some axis.
+                    let through = (0..3).any(|k| {
+                        i_lo[k] < o_lo[k] - HOLLOW_EPS || i_hi[k] > o_hi[k] + HOLLOW_EPS
+                    });
+                    // off-centre: the AABB centers disagree on some axis.
+                    let off_centre = (0..3).any(|k| {
+                        ((o_lo[k] + o_hi[k]) / 2.0 - (i_lo[k] + i_hi[k]) / 2.0).abs()
+                            > HOLLOW_EPS
+                    });
+                    if through || off_centre {
+                        continue;
                     }
                 }
                 hits.push(lh.to_string());
@@ -6299,6 +6343,33 @@ impl Sem {
             }
             let (ports, resolvable, has_shape_body) = self.subject_static_ports(subject, sd);
             if resolvable && !ports.as_ref().is_some_and(|p| p.contains(by_id)) {
+                // a SHAPE-level `anchor foo = …` with the same name is a
+                // different binding entirely — not a port of the subject at
+                // all, however it reads the subject inside its own selector
+                // (`anchor foo = (… on subj) …`). Three independent authors
+                // spelled `by:foo` expecting the port-of-subj reading; steer
+                // them at the actual binding instead of the generic fork.
+                let anchor_st = sd.and_then(|b| {
+                    b.iter().find_map(|s| match &s.kind {
+                        StmtKind::Named { tag: NamedTag::Anchor, name, value }
+                            if name == by_id =>
+                        {
+                            Some(value)
+                        }
+                        _ => None,
+                    })
+                });
+                if let Some(anchor_expr) = anchor_st {
+                    let sel = render_expr(anchor_expr);
+                    self.err(
+                        "E-PORT-MISSING",
+                        format!(
+                            "`anchor {by_id}` is a SHAPE-level binding, not a port of \
+                             '{subj_label}' — inline its selector: `by:({sel})`."
+                        ),
+                    );
+                    return true;
+                }
                 let plist = match &ports {
                     Some(p) if !p.is_empty() => p.join(", "),
                     _ => "(none declared)".to_string(),
@@ -11051,13 +11122,22 @@ fn render_expr(e: &Expr) -> String {
         }
         ExprKind::Field(b, name) => format!("{}.{name}", render_expr(b)),
         ExprKind::Subscript(b, i) => format!("{}[{}]", render_expr(b), render_expr(i)),
-        ExprKind::Call { head, pos, .. } => {
+        ExprKind::Vec(items) => {
+            format!("({})", items.iter().map(render_expr).collect::<Vec<_>>().join(", "))
+        }
+        ExprKind::At(base, coord) => format!("{} @ {}", render_expr(base), render_expr(coord)),
+        ExprKind::Clause { word, head, arg } if word == "on" => {
+            format!("{} on {}", render_expr(head), render_expr(arg))
+        }
+        ExprKind::Call { head, pos, named } => {
             let h = match &head.kind {
                 ExprKind::Name(s) => s.clone(),
                 _ => render_expr(head),
             };
-            let args = pos.iter().map(render_expr).collect::<Vec<_>>().join(" ");
-            let s = if args.is_empty() { h } else { format!("{h} {args}") };
+            let mut args: Vec<String> = pos.iter().map(render_expr).collect();
+            args.extend(named.iter().map(|(k, v)| format!("{k}:{}", render_expr(v))));
+            let args_s = args.join(" ");
+            let s = if args_s.is_empty() { h } else { format!("{h} {args_s}") };
             if s.is_empty() { "…".into() } else { s }
         }
         _ => "…".into(),
@@ -16030,6 +16110,71 @@ mod tests {
                    part fam = place(ring(count:4)) of { i: index -> pad }\n  \
                    attach fam to:seat by:foot\n}\n";
         assert!(!codes(src).contains(&"E-PORT-PLACED"));
+    }
+
+    /// E-PORT-MISSING, shape-level-anchor branch (r47 rail_shuttle / r48
+    /// periscope_mirror / the coordinator — three independent authors): a
+    /// SHAPE-level `anchor foo = (… on subj) …` and a bare `by:foo` where the
+    /// subject `subj` is a raw part. The generic "no port" fork used to fire
+    /// here with no hint that a same-named binding exists a few lines away;
+    /// this pins the byte-identical message both kernels now emit.
+    #[test]
+    fn port_missing_names_shape_level_anchor() {
+        let src = "s = shape {\n  \
+                   part tube = cyl(0.07, 0.3)\n  \
+                   anchor tube_top = (cap(at:end) on tube) @ center\n  \
+                   anchor housing_base = point((0,0,0))\n  \
+                   attach tube to:housing_base by:tube_top\n}\n";
+        assert_eq!(
+            diags(src),
+            vec![(
+                "E-PORT-MISSING",
+                "`anchor tube_top` is a SHAPE-level binding, not a port of 'tube' — \
+                 inline its selector: `by:(cap at:end on tube @ center)`."
+                    .to_string()
+            )]
+        );
+    }
+
+    // ===== I-HOLLOW concentricity carve-out (r48 barn_door) =====
+    //
+    // `suggest_hollow` fires on a concentric same-shape inset (`shell` gives
+    // the same result more robustly). It must NOT fire on a genuine notch —
+    // and a notch can be spelled as bare `box(min, max)` literals with no
+    // `|> move` in the pipe chain at all, which the AABB check below catches.
+
+    /// The baseline positive: a literal box inset by the same amount on every
+    /// axis, concentric with the outer — I-HOLLOW must fire.
+    #[test]
+    fn hollow_concentric_inset_fires() {
+        let src = "s = shape {\n  \
+                   let outer = box((-0.5, -0.4, -0.3), (0.5, 0.4, 0.3))\n  \
+                   let inner = box((-0.46, -0.36, -0.26), (0.46, 0.36, 0.26))\n  \
+                   part case = outer ∖ inner\n}\n";
+        assert!(codes(src).contains(&"I-HOLLOW"));
+    }
+
+    /// A through-cut: the inner box reaches past the outer on the y axis (a
+    /// doorway punched clean through a wall) — a genuine notch, `shell`
+    /// cannot reproduce it. No `|> move` anywhere; only the literal corner
+    /// coordinates differ. Must stay silent (r48 barn_door variant_a/b).
+    #[test]
+    fn hollow_through_cut_stays_silent() {
+        let src = "s = shape {\n  \
+                   part panel = box((-1, -0.05, 0), (1, 0.05, 1)) \
+                   ∖ box((-0.2, -0.1, 0.3), (0.2, 0.1, 0.7))\n}\n";
+        assert!(!codes(src).contains(&"I-HOLLOW"));
+    }
+
+    /// An off-centre cut, fully contained within the outer box (no
+    /// through-cut) — still a genuine notch, not a concentric inset. Must
+    /// stay silent even with no `|> move` in the pipe chain.
+    #[test]
+    fn hollow_off_centre_contained_cut_stays_silent() {
+        let src = "s = shape {\n  \
+                   part panel = box((-1, -0.5, 0), (1, 0.5, 1)) \
+                   ∖ box((0.2, -0.3, 0.2), (0.6, 0.3, 0.6))\n}\n";
+        assert!(!codes(src).contains(&"I-HOLLOW"));
     }
 
     /// E-REL-SUBJECT, joint site (b): a `by:` mount subject that is neither a Name
