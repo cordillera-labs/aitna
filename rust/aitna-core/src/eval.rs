@@ -264,6 +264,14 @@ pub enum Val {
     /// consumes — so `place (ring …)` and `place <let-bound name>` are the SAME
     /// path, as in the reference.
     FrameSet(Vec<Mat4>),
+    /// A rotation line `("axis", origin, dir)` (`_call_axis`, evaluator.py:1129):
+    /// `origin` is a POINT on the line (a `segment` argument's MIDPOINT; the
+    /// world origin otherwise), `dir` a (not necessarily unit) direction. This is
+    /// the anchor-declaration `axis(...)` builtin, widened to a general Val so an
+    /// INLINE `by:(axis(...))` (no named `anchor`) reaches `source_handle` the
+    /// same way a named `axis` anchor does (`compile::eval_anchor`'s `"axis"`
+    /// arm) — see RESEARCH.md, the by:-inline-axis kernel-divergence entry.
+    Axis { origin: [f64; 3], dir: [f64; 3] },
 }
 
 impl Val {
@@ -3881,6 +3889,35 @@ impl<'a> Env<'a> {
                     pts: json!([vec_json(a), vec_json(b)]),
                     pieces: vec![Piece::Line { a, b }],
                 })))
+            }
+            // `axis(<segment>|<vec>)` (`_call_axis`, evaluator.py:1129) — a rotation
+            // line. A `segment` argument gives the CHORD's midpoint and direction;
+            // any other argument gives a bare direction through the world origin
+            // (mirrors `_v3`'s scalar/vector/Frame coercions). This is the general
+            // builtin the reference dispatches everywhere `axis(...)` appears — a
+            // named `anchor a = axis(...)` (ported separately, `compile::eval_anchor`)
+            // AND an inline `by:(axis(...))`/`to:(axis(...))` slot both reach it.
+            "axis" => {
+                let arg = pos
+                    .first()
+                    .ok_or_else(|| "axis(): missing argument".to_string())?;
+                let v = self.eval(arg)?;
+                let spine = match &v {
+                    Val::Geo(g) => chart::geo_path_pts(g),
+                    _ => None,
+                };
+                let (origin, dir) = match spine.as_deref() {
+                    Some([a, b]) => (
+                        [
+                            (a[0] + b[0]) / 2.0,
+                            (a[1] + b[1]) / 2.0,
+                            (a[2] + b[2]) / 2.0,
+                        ],
+                        [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
+                    ),
+                    _ => ([0.0, 0.0, 0.0], v.v3()?),
+                };
+                Ok(Val::Axis { origin, dir })
             }
             "point" => {
                 // an anchor point value: an explicit 3-vector (`point((x,y,z))` /

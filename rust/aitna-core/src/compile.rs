@@ -1912,6 +1912,7 @@ fn py_type_name(v: &Val) -> String {
         Val::Mark(_) => "ChartedMark".into(),
         Val::FrameSet(_) => "FrameSet".into(),
         Val::Frame { .. } => "tuple".into(),
+        Val::Axis { .. } => "tuple".into(),
         Val::Geo(g) => serde_json::to_value(g)
             .ok()
             .and_then(|j| j.get("$").and_then(Value::as_str).map(str::to_string))
@@ -1922,10 +1923,11 @@ fn py_type_name(v: &Val) -> String {
 /// `_attach_mat`'s `raw` (`evaluator.py:1152–1159`) for a NON-bare `by:` — the
 /// evaluated handle, classified into the shapes `_coerce_source_frame` accepts.
 ///
-/// There is no `SourceHandle::Axis` arm because this port has no axis VALUE: the
-/// reference's `("axis", pivot, dir)` is minted by `anchor a = axis(…)`, and
-/// `Env::eval` has no `axis` builtin, so such a `by:` raises "unsupported head
-/// 'axis'" before it ever gets here (an unported construct → the shape SKIPs).
+/// The `Val::Axis` arm is the INLINE twin of `anchor_source_handle`'s
+/// `AnchorGeom::Axis` arm: a named `anchor a = axis(…)` and an inline
+/// `by:(axis(…))` both resolve to the same `SourceHandle::Axis`, and both take
+/// the same mate path from there (co-align, origins coincident — opsem §5). See
+/// RESEARCH.md, the by:-inline-axis kernel-divergence entry.
 fn source_handle(v: Val) -> Result<seat::SourceHandle, String> {
     Ok(match v {
         Val::Frame { origin, normal, up, right } => seat::SourceHandle::Frame(seat::Frame {
@@ -1934,6 +1936,7 @@ fn source_handle(v: Val) -> Result<seat::SourceHandle, String> {
             up,
             right,
         }),
+        Val::Axis { origin, dir } => seat::SourceHandle::Axis { origin, dir },
         Val::Vec(ref t) if t.len() == 3 => seat::SourceHandle::Point([t[0], t[1], t[2]]),
         // A SURFACE `by:` names the seating FACE (`_seat_port_face`): its centre
         // frame is the seat and its extent drives the inset (opsem §5, "Seat
