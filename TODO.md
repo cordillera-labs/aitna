@@ -50,21 +50,37 @@ backlog, oldest entries last.
    local models). Part A, the read-only parity audit, runs FIRST and
    gates the rest. The whole tree ships open.
 
+### Investigate: revolve finish-area divergence, five assets (2026-08-14)
+
+The full rebake after the Revolve fan-dissolve fix moved five assets'
+material `area_fraction` values beyond tolerance vs the port —
+cargo_drum::drum_body, control_pedestal::column,
+gauge_pod::gauge__housing_body, stamp_seal::puck, tread_plate::plate —
+with `cand=0` slot areas: the port's finish-area computation matches the
+OLD fan-based reference face structure. The fails are RECORDED in the
+material baseline (visible, ratcheted); the fix is a port-side
+investigation of finish-region area on revolved parts, then the
+baseline entries retire. RESEARCH holds the full mechanism ("An
+OPEN-path sweep realizes uncapped…", second half).
+
 ### Workflow: bake-side incrementality for the golden batteries (2026-08-14)
 
-A full battery (3 Blender bakes + gates, ~40 min) is only NEEDED on a
-golden-moving event, but the all-or-nothing write protection makes a
-ONE-asset regold cost a FULL bake: `--bake-goldens --only X` refuses to
-write (a partial bake would desync the index). The exit: extend the
-grade side's incremental cache (mesh_equiv `--gate --incremental`
-already keys per-asset inputs) to the BAKE side — `--bake-goldens
---changed` hashes each asset's source + realize-relevant code version,
-bakes only moved assets, updates their index entries, and REFUSES when
-the corpus enumeration differs from the index (membership changes still
-take the full bake, keeping the integrity the refusal protects). A
-one-asset regold drops to ~2 minutes. Operational rule until then:
-FREEZE the corpus set while a battery runs — mid-run adds/moves poison
-the indexes (2026-08-14 cost one full extra battery).
+SHIPPED 2026-08-14: `grammar_freeze/bake_cache.py` + `--bake-goldens
+--changed` / `--seed-cache` on the three Blender harnesses
+(`geo_review_equiv.py`, `mesh_equiv.py`, `material_equiv.py`;
+`anim_equiv.py` is cheap and stays full-bake). Each golden index now
+carries `input_hash` per asset — sha256 over the asset source, its
+transitive imports, and the realize version stamp (all non-test
+`aitna/**.py`, the harness, `bake_cache.py`, the Blender version).
+`--changed` bakes only moved assets, writes each golden as it lands
+(a killed run resumes from the last baked asset), then rebuilds the
+index from the current enumeration — membership changes are handled,
+dropped assets lose their rows and goldens with a printed report.
+`--seed-cache` records hashes against existing goldens without baking
+(a loud trust operation). The default invocation still only verifies.
+A one-asset regold now costs one hash sweep + one Blender launch.
+Operational rule stays: FREEZE the corpus set while a bake runs —
+`--changed`'s final rebuild is the membership commit point.
 
 ### The filament-connector thread has a plan (2026-08-14)
 

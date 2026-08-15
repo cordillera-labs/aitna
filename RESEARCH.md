@@ -4042,3 +4042,31 @@ The stamp_press repair that follows from the correct model: build the ram
 at the contact pose (`ram_contact_z`), rest 1 lifts it by the full rail
 vector to 0.01 under the crosshead. Verified by measurement at both
 stroke ends.
+
+## An OPEN-path sweep realizes uncapped in the reference — and a realize change regolds EVERYTHING
+
+**Found 2026-08-14 by the r47 corpus asset mast_platform.** Its `platform`
+unions two `sweep(disc(r)) along (polyline …)` guardrails whose paths are
+OPEN (four points, not closed). The reference realizes each as an
+uncapped tube, so the union carries boundary: golden `closed=False,
+euler=4`. The port caps the sweep ends and produces a closed solid. The
+spec DECIDES this: opsem §sweep sorts a Surface profile along a rail as
+`Solid{Field}`, and its self-crossing clause names the END CAPS as part
+of the tube — the reference violates the normative table. (An author who
+wants an open shell sweeps an open PATH profile, which the same table
+sorts as a ribbon `Surface{OneSided,Edges}`, uncapped — a halfpipe as a
+swept C-REGION correctly ends in flat C-shaped faces.)
+The mesh differential pins the three topology fields with the reason
+(`_OPEN_SWEEP_CAPS`); the exit is reference-side end caps + a regold.
+
+**The second lesson costs more.** The Revolve fan-dissolve fix
+(`ae36108`) changed Blender's realized face structure for EVERY revolved
+part, but the commit regolded only sensor_dome and the float-jitter
+riders. The next FULL bake moved five unrelated assets' material
+area_fractions (cargo_drum, control_pedestal, gauge_pod, stamp_seal,
+tread_plate — `cand=0` slot areas, the port matching the OLD fan-based
+face structure), a real cross-kernel divergence the narrow regold
+masked for a day. The rule: **a realize-code change invalidates every
+golden; regold the corpus, not the assets you were looking at.** The
+incremental-bake machinery now enforces exactly this — the realize
+version stamp flips every input hash on any realize-code edit.

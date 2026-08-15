@@ -27,6 +27,11 @@ Same reasons as `mesh_equiv` for METRIC goldens, not meshes/images:
 
     # needs Blender 5.x; writes aitna/golden/material_equiv/
     PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens
+    PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens --changed
+    #   bake ONLY the assets whose input hash moved (grammar_freeze/bake_cache.py)
+    PYTHONPATH=. python3 grammar_freeze/material_equiv.py --seed-cache
+    #   record the current input hashes against the EXISTING goldens — a loud
+    #   TRUST operation, see bake_cache.py
     PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-check    # re-bake, diff, write nothing
     #   … --only SUBSTR              restrict to matching assets (debugging; never writes goldens)
     #   … --dump-materials FILE      also dump the REFERENCE material vectors in the
@@ -932,16 +937,38 @@ _CHUNK = 25          # assets per Blender process — see mesh_equiv.run_bake's 
 
 
 def run_bake(rels: list[str], verbose: bool = False,
-             dump_path: str | None = None) -> dict:
+             dump_path: str | None = None, on_record=None) -> dict:
     """Drive headless Blender over `rels`, `_CHUNK` assets per process. Returns
     {rel: record}. Structurally identical to `mesh_equiv.run_bake` (same
-    chunking/stall/crash-recovery reasoning — see that function's docstring);
-    duplicated rather than imported because it dispatches to THIS file's own
-    `--bake-worker` entry point (`os.path.abspath(__file__)`)."""
+    chunking/stall/crash-recovery reasoning and the same per-record `on_record`
+    stream — see that function's docstring); duplicated rather than imported
+    because it dispatches to THIS file's own `--bake-worker` entry point
+    (`os.path.abspath(__file__)`)."""
     tmp = tempfile.mkdtemp(prefix="aitna_material_equiv_")
     out_path = os.path.join(tmp, "out.ndjson")
     open(out_path, "w").close()
     done: dict[str, dict] = {}
+    offset = 0
+
+    def _drain() -> None:
+        nonlocal offset
+        with open(out_path) as fh:
+            fh.seek(offset)
+            data = fh.read()
+        end = data.rfind("\n")
+        if end < 0:
+            return
+        for line in data[:end].splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            r = json.loads(line)
+            if r["rel"] not in done:
+                done[r["rel"]] = r
+                if on_record is not None:
+                    on_record(r)
+        offset += end + 1
+
     pending = list(rels)
     total = len(pending)
     while pending:
@@ -962,6 +989,7 @@ def run_bake(rels: list[str], verbose: bool = False,
             now = os.path.getsize(out_path)
             if now != size:
                 size, mark = now, time.monotonic()
+                _drain()
             elif time.monotonic() - mark > _ASSET_STALL:
                 proc.kill()
                 stalled = True
@@ -969,18 +997,15 @@ def run_bake(rels: list[str], verbose: bool = False,
         _o, err = proc.communicate()
         tail = ([f"no record for {_ASSET_STALL:.0f}s — killed"] if stalled
                 else (err.strip().splitlines()[-1:] if proc.returncode else []))
-        with open(out_path) as fh:
-            for line in fh:
-                line = line.strip()
-                if line:
-                    r = json.loads(line)
-                    done[r["rel"]] = r
+        _drain()
         remaining = [r for r in chunk if r not in done]
         if remaining:
             victim = remaining[0]
             done[victim] = {"rel": victim, "ok": False,
                             "error": "blender aborted: "
                                      + (tail[0][:160] if tail else "no output")}
+            if on_record is not None:
+                on_record(done[victim])
             print(f"  ! {victim}: blender aborted "
                   f"({tail[0][:80] if tail else 'no output'})")
             pending = remaining[1:] + rest
@@ -997,6 +1022,8 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
         print(f"no corpus asset matches --only {only!r}", file=sys.stderr)
         return 2
     print(f"baking {len(rels)} assets through Blender ({BLENDER}) …")
+    # Hashes come BEFORE the bake — `mesh_equiv.bake_goldens` states why.
+    hashes = stamp_hashes(rels) if (write and only is None) else {}
     if dump_path:
         open(dump_path, "w").close()
     recs = run_bake(rels, verbose, dump_path)
@@ -1052,28 +1079,162 @@ def bake_goldens(write: bool, verbose: bool, only: str | None = None,
         return 2
     for r in ok:
         write_golden(r, golden_recs[r])
-    import glob
-    for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
-        if os.path.basename(stale) == "index.json":
-            continue
-        if os.path.basename(stale)[:-len(".json")] not in {slug_of(r) for r in ok}:
-            os.remove(stale)
-            print(f"  pruned orphan golden {os.path.basename(stale)}")
-    _write_json(INDEX_PATH, {
-        "_": ("Index for grammar_freeze/material_equiv.py. Regenerate with: "
-              "PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens "
-              "(needs Blender 5.x). Same ref_fail/partial/no_shape contract as "
-              "mesh_equiv's index — see that file's index docstring."),
-        "blender": sorted({recs[r].get("blender", "?") for r in ok}),
-        "assets": sorted(ok),
-        "ref_fail": ref_fail,
-        "partial": partial,
-        "no_shape": no_shape,
-    })
+    prune_orphan_goldens(set(ok))
+    _write_json(INDEX_PATH, index_doc(
+        assets=ok, ref_fail=ref_fail, partial=partial, no_shape=no_shape,
+        blender=sorted({recs[r].get("blender", "?") for r in ok}),
+        input_hash=hashes))
     print(f"\nwrote {len(ok)} goldens + index → "
           f"{os.path.relpath(GOLDEN_DIR, REPO)}\n"
           f"  COMMIT them, then re-pin the baseline "
           f"(--update-baseline) in the same commit.")
+    return 0
+
+
+def prune_orphan_goldens(keep: set[str]) -> None:
+    """Delete every golden file whose asset is not in `keep` (rels), and
+    report each deletion — a dropped golden is a reviewed event."""
+    import glob
+    slugs = {slug_of(r) for r in keep}
+    for stale in glob.glob(os.path.join(GOLDEN_DIR, "*.json")):
+        if os.path.basename(stale) == "index.json":
+            continue
+        if os.path.basename(stale)[:-len(".json")] not in slugs:
+            os.remove(stale)
+            print(f"  pruned orphan golden {os.path.basename(stale)}")
+
+
+def index_doc(assets, ref_fail, partial, no_shape, blender, input_hash) -> dict:
+    return {
+        "_": ("Index for grammar_freeze/material_equiv.py. Regenerate with: "
+              "PYTHONPATH=. python3 grammar_freeze/material_equiv.py --bake-goldens "
+              "(needs Blender 5.x); re-bake only the moved assets with "
+              "--bake-goldens --changed. Same ref_fail/partial/no_shape/"
+              "input_hash contract as mesh_equiv's index — see that file's "
+              "index docstring and grammar_freeze/bake_cache.py."),
+        "blender": blender,
+        "assets": sorted(assets),
+        "ref_fail": ref_fail,
+        "partial": partial,
+        "no_shape": sorted(no_shape),
+        "input_hash": input_hash,
+    }
+
+
+def stamp_hashes(rels: list[str]) -> dict[str, str]:
+    """{rel: input_hash} over `rels`. The stamp adds `mesh_equiv.py`: this
+    harness imports its corpus walk AND its `_round_sig`/`ROUND_SIG`, and the
+    rounding shapes every committed value."""
+    from grammar_freeze import bake_cache as BC
+    ver = BC.blender_version(BLENDER)
+    st = BC.stamp(BC.realize_files(
+        __file__, extra=("grammar_freeze/mesh_equiv.py",)), ver)
+    hashes, errs = BC.compute_hashes(rels, st)
+    for r, e in sorted(errs.items()):
+        print(f"  ! {r}: no input hash ({e[:120]}) — always baked")
+    return hashes
+
+
+def bake_changed(verbose: bool, dump_path: str | None = None) -> int:
+    """`--bake-goldens --changed` — `mesh_equiv.bake_changed`'s contract, for
+    this harness's goldens."""
+    from grammar_freeze import bake_cache as BC
+    from grammar_freeze.mesh_equiv import apply_outcome, filtered_index
+    rels = target_files()
+    idx = load_index()
+    if idx is None:
+        print(f"!! no golden index at {os.path.relpath(INDEX_PATH, REPO)} — "
+              f"run the full --bake-goldens first", file=sys.stderr)
+        return 2
+    hashes = stamp_hashes(rels)
+    old_members = (set(idx.get("assets", [])) | set(idx.get("ref_fail", {}))
+                   | set(idx.get("partial", {})) | set(idx.get("no_shape", [])))
+    to_bake, removed = BC.plan(rels, hashes, idx.get("input_hash", {}))
+    removed = sorted(set(removed) | (old_members - set(rels)))
+    print(f"--changed: {len(rels)} assets enumerated, {len(to_bake)} to bake, "
+          f"{len(removed)} index entries to drop")
+    for r in removed:
+        print(f"  - dropped (no longer in the corpus): {r}")
+
+    doc = filtered_index(idx, rels)
+    recs: dict[str, dict] = {}
+
+    def on_record(rec: dict) -> None:
+        rel = rec["rel"]
+        recs[rel] = rec
+        if rec.get("ok"):
+            write_golden(rel, {
+                "shape": rec["shape"], "eval_skips": rec["eval_skips"],
+                "parts": {p: material_metrics(raw)
+                          for p, raw in rec["parts"].items()}})
+        apply_outcome(doc, rel, rec)
+        if rel in hashes:
+            doc["input_hash"][rel] = hashes[rel]
+        BC.write_json_atomic(INDEX_PATH, index_doc(**doc))
+
+    if to_bake:
+        if dump_path:
+            open(dump_path, "w").close()
+        print(f"baking {len(to_bake)} assets through Blender ({BLENDER}) …")
+        run_bake(to_bake, verbose, dump_path, on_record=on_record)
+
+    final = filtered_index(idx, rels)
+    for rel, rec in recs.items():
+        if rel in set(rels):
+            apply_outcome(final, rel, rec)
+    final["input_hash"] = {r: hashes[r] for r in rels if r in hashes}
+    prune_orphan_goldens(set(final["assets"]))
+    _write_json(INDEX_PATH, index_doc(**final))
+    n_ok = sum(1 for r in to_bake if recs.get(r, {}).get("ok"))
+    print(f"\n--changed: baked {len(to_bake)} assets ({n_ok} ok), dropped "
+          f"{len(removed)} index entries; index rebuilt over {len(rels)} "
+          f"assets → {os.path.relpath(INDEX_PATH, REPO)}")
+    if to_bake:
+        print("  COMMIT the moved goldens + index, then re-pin the baseline "
+              "(--update-baseline) in the same commit.")
+    return 0
+
+
+def seed_cache() -> int:
+    """`--seed-cache` — `mesh_equiv.seed_cache`'s TRUST contract, for this
+    harness's goldens."""
+    from grammar_freeze.mesh_equiv import filtered_index
+    rels = target_files()
+    idx = load_index()
+    if idx is None:
+        print(f"!! no golden index at {os.path.relpath(INDEX_PATH, REPO)} — "
+              f"nothing to seed; run the full --bake-goldens", file=sys.stderr)
+        return 2
+    ref_fail = idx.get("ref_fail", {})
+    no_shape = set(idx.get("no_shape", []))
+    unaccounted = [r for r in rels
+                   if load_golden(r) is None
+                   and r not in ref_fail and r not in no_shape]
+    if unaccounted:
+        print(f"--seed-cache REFUSES: {len(unaccounted)} enumerated assets "
+              f"have no golden file and no failure row — bake them first:",
+              file=sys.stderr)
+        for r in unaccounted[:20]:
+            print(f"  {r}", file=sys.stderr)
+        return 2
+    final = filtered_index(idx, rels)
+    keep = set(rels)
+    final["assets"] = sorted(r for r in rels
+                             if r not in ref_fail and r not in no_shape)
+    dropped = sorted((set(idx.get("assets", [])) | set(ref_fail)
+                      | set(idx.get("partial", {}))
+                      | set(idx.get("no_shape", []))) - keep)
+    final["input_hash"] = stamp_hashes(rels)
+    _write_json(INDEX_PATH, index_doc(**final))
+    print(f"\n== SEED-CACHE (a TRUST operation) ==\n"
+          f"  Recorded {len(final['input_hash'])} input hashes against the "
+          f"EXISTING goldens in {os.path.relpath(GOLDEN_DIR, REPO)} WITHOUT "
+          f"baking.\n"
+          f"  This asserts: the goldens on disk come from a fully green bake "
+          f"of exactly the current sources.\n"
+          f"  assets {len(final['assets'])}; ref_fail {len(final['ref_fail'])}; "
+          f"partial {len(final['partial'])}; no_shape {len(final['no_shape'])}; "
+          f"dropped stale rows: {dropped if dropped else 'none'}")
     return 0
 
 
@@ -1223,10 +1384,25 @@ def main(argv: list[str]) -> int:
             print(f"  * {b}", file=sys.stderr)
         return 2
     if "--selftest" in argv:
-        print("material_equiv comparator self-test: OK")
+        from grammar_freeze import bake_cache as BC
+        blunt = BC.selftest()
+        if blunt:
+            print("material_equiv BAKE-CACHE SELF-TEST FAILED:", file=sys.stderr)
+            for b in blunt:
+                print(f"  * {b}", file=sys.stderr)
+            return 2
+        print("material_equiv comparator + bake-cache self-test: OK")
         return 0
     only = _opt(argv, "--only")
+    if "--seed-cache" in argv:
+        return seed_cache()
     if "--bake-goldens" in argv:
+        if "--changed" in argv:
+            if only is not None:
+                print("--changed already bakes the minimal set; drop --only",
+                      file=sys.stderr)
+                return 2
+            return bake_changed(verbose, _opt(argv, "--dump-materials"))
         return bake_goldens(True, verbose, only, _opt(argv, "--dump-materials"))
     if "--bake-check" in argv:
         return bake_goldens(False, verbose, only, _opt(argv, "--dump-materials"))
