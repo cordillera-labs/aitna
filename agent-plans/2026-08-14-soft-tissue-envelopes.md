@@ -56,8 +56,25 @@ Blender is a consumer), and the wasm bundle splits by job:
   (skeleton + pinned kernels + blend tree; bone transforms as
   uniforms) and the IDE raymarches it. Live posing costs uniform
   updates only: exact, per-pixel, any zoom, no meshing, no per-pose
-  CPU. Resolution-invariance made literal. Integration wrinkle:
-  gl_FragDepth compositing against the mesh scene.
+  CPU. Resolution-invariance made literal.
+
+  **How it composes with three.js (2026-08-14):** the shader never
+  bypasses the renderer — it is a `ShaderMaterial` on a PROXY MESH
+  (the envelope's per-pose bounding box, exact from bones + radii +
+  kernel support), a normal scene-graph citizen rendered in the same
+  pass as the GLB parts. The fragment shader marches inside the proxy,
+  projects its hit point to clip space and writes `gl_FragDepth`
+  (misses discard); the ordinary depth test then composites — a rigid
+  part piercing the flesh resolves per pixel, no sorting, no special
+  passes. Animation: ONE pose source, two consumers — the same
+  per-frame channel evaluation that writes rigid parts' node matrices
+  fills the shader's bone-transform uniform array, so the two cannot
+  desynchronize. Caveats on the record: the emitted shader implements
+  the viewport's lighting itself (match the simple preview rig, not
+  PBR); raymarched objects neither cast nor receive shadow maps
+  (unused in the preview today); `gl_FragDepth` disables early-z for
+  the proxy's fragments; WebGPU (compute meshing per pose) is the
+  growth path, not a v1 need.
 - **Track 2, triangles: ONE pinned mesher in both kernels.** Export
   (glTF skin + field-derived weights), the review ladder, and goldens
   need deterministic meshes. Lean: naive surface nets (small,
