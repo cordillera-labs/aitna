@@ -781,7 +781,26 @@ that loaded it, so a half-cached pairing degrades to a clean refusal.
    visits — SW Cache Storage plus `navigator.storage.persist()` is the
    fix for that, and only that.
 
-**SHIPPED 2026-08-15** (pieces 1 and 2): `ide/tools/build-info.mjs`
+**The hosting ladder (2026-08-15, Alex).** Three rungs, one artifact:
+
+1. **GitHub Pages at launch** — zero cost; wasm MIME correct; viable
+   BECAUSE §5 proved no COOP/COEP need. Two accepted caveats: headers
+   are fixed at `max-age=600` (the §8 header design degrades to
+   "fresh within 10 minutes", acceptable), and compression is gzip
+   (~1.3MB wasm instead of ~0.9MB brotli).
+2. **Cloudflare Pages as the pressure valve** — free, exact header
+   control (`_headers`: true `immutable`, true `no-cache`), brotli,
+   effectively uncapped bandwidth. Same artifact; deploy-config
+   change only.
+3. **A node host running a full SvelteKit shell** — the rung for user
+   accounts, cloud save, and hosted services (the connector relay and
+   the analysis-service tiers). The SvelteKit app serves the SAME
+   static IDE bundle under a route and adds API routes beside it. The
+   migration seam already exists: the IDE bundle stays
+   server-agnostic, and `detectService` / `applyLintTierAvailability`
+   already degrade gracefully by probing what answers — a hosted
+   deployment simply makes more services answer. Keep that property:
+   the IDE must never REQUIRE the shell.
 (build id = git HEAD; wasm version read from `aitna-wasm/Cargo.toml`,
 the source of truth behind `WASM_EXPECT`), `versionJsonPlugin` in
 `vite.config.js` (unhashed `dist/version.json`, `__AITNA_BUILD_ID__`
