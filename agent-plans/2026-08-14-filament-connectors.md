@@ -135,3 +135,24 @@ animations: the constraint lives in the denotation.
   rigid part (it can never change shape — steer to `sweep along`).
 - Eval round: what do cold authors reach for when a brief demands a
   cable that follows a joint? Run BEFORE ratifying a spelling.
+
+## The rest-shape curve families (filed 2026-08-15, from the curve survey)
+
+The resolution-invariant plan's §F holds the full inventory
+([2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md)).
+The filament-relevant rows:
+
+- **Catenary** — the zero-stiffness, inextensible hanging strand. Fully
+  closed-form in arc length (`κ(s) = a/(a² + s²)`, position and `θ`
+  likewise), so frames and charts on a slack cable are exact
+  arithmetic. The authored denotation is the CONSTRAINT (two anchor
+  frames, a declared length or sag, gravity), not the coefficient —
+  which is this plan's own framing of a filament.
+- **Elastic catenary** — the stretchy mode (rubber band, spider-web
+  strand). A known closed-form parametric solution; stretch-thins-
+  diameter falls out of volume conservation.
+- **Elastica** — bending stiffness (a stiff cable that resists
+  curvature at its anchors). Closed form only in Jacobi elliptic
+  functions; the hyperbezier family (watch note in the other plan's §F)
+  approximates it well and may be the practical route if exact elliptic
+  functions prove heavier than the export target justifies.

@@ -12,7 +12,8 @@ for that faceted form — and belongs on the wire. The defect is only the
 DEFAULT: a count the author did not write is a sampling decision, and the
 wire must not present it as denotation. The implied wire shape is an
 optional count — present when authored, absent when the realizer is to
-choose n from the tolerance budget. phases D1, D2, D3, D4, D5 (DONE-with-residue) and D6 DONE (D3 and D4 pending the owner's golden review). Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. The inventory GREW on 2026-08-13: `bevel`/`round` segments put a sample count on the WIRE itself (§A.1). Spawned 2026-08-01 by Alex's
+choose n from the tolerance budget.
+**Phases:** D1, D2, D3, D4, D5 (DONE-with-residue) and D6 DONE (D3 and D4 pending the owner's golden review). Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. The inventory GREW on 2026-08-13: `bevel`/`round` segments put a sample count on the WIRE itself (§A.1). The curve-family inventory and future targets (SVG, hyperbezier watch) are §F, filed 2026-08-15. Spawned 2026-08-01 by Alex's
 redirect on the depth law's tier 2: *tessellation resolution is to become a
 configurable render parameter* (previews vs final renders, per-backend styles).
 A configurable resolution is only sound if the DENOTATION — values, charts,
@@ -94,7 +95,8 @@ counts, `_disc_grid`/quad-grid tessellation (builds `MeshData`, which never
 reaches the wire), `_mark_poly_2d`, `_voronoi_coords`, preview poses.
 
 Where closed-form exactness is IMPOSSIBLE: arc length / `@ t` inversion on a
-cubic Catmull-Rom, and the turn integral over one. The §F.9 pattern applies:
+cubic Catmull-Rom, and the turn integral over one. The seating plan's §F.9
+pattern ([2026-07-31-seating-and-frame-consumers.md](2026-07-31-seating-and-frame-consumers.md)) applies:
 fixed-NODE Gauss-Legendre quadrature + fixed-count Newton inversion — a
 deterministic function of the source with a statable bound, trading a
 sampling constant for a better-converging normative one. Everything else —
@@ -444,3 +446,67 @@ before it, if it stays silent on extents.
    `Arc` is the only kind that is not. Its arc length then needs the Gauss-
    Legendre machinery rider 2 built anyway, and the closed form stays available
    on the `|u| = |v| ⟂` special case so nothing regresses.
+
+## F. The curve-family inventory and future targets (2026-08-15, Alex)
+
+Filed from the curve-family survey. The value layer already holds `Line`,
+`Arc`, `QuadBez`, `Cubic` (phase D) with Gauss-Legendre arc length
+(rider 2). The survey grades candidate families by what is CLOSED-FORM in
+arc length `s`, because `s` is what charts, `@ t`, seat positions and
+travel consume.
+
+**Tier 1 — complete the core set with two kinds:**
+
+- **`Catenary`** — the filament rest shape
+  ([2026-08-14-filament-connectors.md](2026-08-14-filament-connectors.md)).
+  Fully closed-form IN `s`: `x(s) = a·asinh(s/a)`, `y(s) = √(a² + s²)`,
+  `θ(s) = atan(s/a)`, `κ(s) = a/(a² + s²)` — no quadrature anywhere, the
+  best wire citizen in the table. The AUTHORED denotation is the
+  constraint (two anchor frames, a declared length or sag, the gravity
+  direction), not the coefficient: the solve for `a` is transcendental
+  but monotone, and the wire carries the constraint per the 2026-08-15
+  wire law. The plane is the span of the chord and gravity; a vertical
+  chord is a checker refusal. Relatives, for the filament plan: the
+  ELASTIC catenary (stretchy strands; known closed-form parametric
+  solution) and the ELASTICA (bending stiffness; Jacobi elliptic
+  functions — approximation notes below).
+- **`Helix`** — the corkscrew/spring/thread class, our only native-3D
+  curve; position, arc length and curvature all closed-form.
+
+Honest tension, recorded: `QuadBez`/`Cubic` arc length is quadrature, so
+`@ t` on a spline is exact-TO-TOLERANCE. This is the one Tier-1 place
+where the wire law's "unless mathematics forbids a closed form" clause
+does real work. Catmull stays sugar that lowers to exact piecewise
+`Cubic` — no new kind.
+
+**Tier 2 — add when a consumer demands:** the elliptical arc (the
+conjugate-semi-diameter field change §E already costs out; arc length is
+the elliptic integral E) and the Euler spiral (`κ` linear in `s`,
+position via Fresnel integrals) if curvature-continuous fillets ever
+become a want.
+
+**Deliberately NOT supported: NURBS.** We author; we do not import STEP.
+Knot vectors and rational weights are an interchange answer to a question
+this language does not ask, and no export target of ours consumes them.
+
+**Future target — SVG interop (Alex, 2026-08-15: "legit").** Two distinct
+routes, and both are in scope eventually:
+
+1. **SVG as texture**: import or inline an SVG, RASTERIZED during realize
+   and export — a decal/mark source. This is a realizer/bake concern, not
+   a value-layer concern: the denotation is the vector source; the raster
+   is sampling, which is exactly where this plan puts sampling.
+2. **SVG as paths**: elliptical-arc support (Tier 2) plus the families we
+   already hold cover the SVG path grammar; fonts are quadratic/cubic
+   outlines, so this route also serves
+   [2026-08-06-self-crossing-sweeps-and-text-paths.md](2026-08-06-self-crossing-sweeps-and-text-paths.md).
+
+**Watch: hyperbezier** (linebender.org/blog/hyperbezier — Levien).
+Intrinsic Cesàro form `κ(s) = (as+b)/(cs²+ds+1)^1.5` with closed-form
+`θ(s)`; Euler spirals and arcs are special cases; approximates elastica
+(the stiff-filament shape). Blog-stage: the parameter mapping is a
+self-described first draft, the family is planar, and position needs
+quadrature. Not a wire kind today. Alex's authoring impression from the
+interactive demo (2026-08-15): it handles MORE NATURALLY than a standard
+Bézier — worth re-evaluating for the authoring surface when Linebender
+ships the spline work.
