@@ -50,6 +50,34 @@ none is an AUTHORED, TYPED, CHECKABLE declaration that survives export
 with its semantics attached. Same structural claim as lintable
 animations: the constraint lives in the denotation.
 
+## Extensions sketched 2026-08-14 (Alex; unratified)
+
+- **Elastic filaments.** An elasticity option: the filament stays TAUT
+  (straight between the posed endpoints) with stretch ratio
+  λ = current/rest length, and the diameter scales as r/√λ — volume
+  conservation gives the thinning law exactly, no tuning parameter.
+  The lint shifts: a rigid filament refuses a span beyond rest length;
+  an elastic one carries a max strain, and the animation tier fires
+  "λ exceeds λ_max at DOF value x". Export honesty: engine rope
+  components do not thin — the thinning bakes per pose, rides a scale
+  channel on the bone chain, or travels as extras metadata a consumer
+  may drop.
+- **The anchor disc.** A filament's anchor is not a point: the real
+  object (a spider thread's attachment disc) is a conical splay whose
+  axis follows the filament's incident direction and whose base
+  follows the host face. When the anchored object moves PERPENDICULAR
+  to the thread, the cone re-aims — continuously interpolating between
+  host plane and thread direction. That is a small ENVELOPE (a field
+  blend between filament and host surface): a THIRD instance of
+  geometry as a function of posed frames, and strong evidence that
+  filament / envelope / anchor disc are one language TIER, not a
+  feature pair (the sibling plan's live question).
+- **Landmark asset: a literal spider web.** Hub, radials, spiral
+  (filaments, some elastic), attachment discs on a frame, one endpoint
+  on a JOINTED part: drive the DOF and the threads re-stretch and thin
+  while the discs re-aim. Exercises the whole tier in one asset; the
+  animation-tier showcase after the shrinking-contact explainer.
+
 ## Open questions (survey these before any Part is cut)
 
 - Statement kind: is a filament a `part` with special realize, or a new

@@ -73,9 +73,19 @@ compounds.
   instances of ONE concept — pose-dependent geometry over the rig — or
   two constructs sharing a lowering? The abstraction choice decides
   whether this is a feature pair or a tier of the language.
+- **The `web`/`webbing` override head (2026-08-14, Alex) — a semantics
+  FORK to decide.** Two readable meanings: (a) PERMISSION — `web`
+  declares an extra blend-graph edge so two tree-far bones may sum
+  fields; cheap, but it produces a BULGE, not a membrane. (b) MEMBRANE
+  — `web` introduces its own field source: a thin spanning surface
+  between the bones, thickened, blending into each bone's field at its
+  borders; matches the anatomy, generalizes to a bat wing (a membrane
+  over MANY bones), and scales down to the filament anchor disc (the
+  sibling plan). Lean: membrane — permission is a tuning knob wearing
+  a statement's clothes. The survey tests both on real briefs.
 - **Candidate syntax heads** (2026-08-14, Alex): `skeleton` (the bone
   tree), `envelope` (the field statement over a bone set), `bone`,
-  possibly others. One-word-one-meaning LANDMINE: `skin` as a head
+  `web`/`webbing` (the blend override, fork above), possibly others. One-word-one-meaning LANDMINE: `skin` as a head
   collides with the export vocabulary — "skin weights"/"skinning" is
   the glTF term of art this design necessarily uses, so `skin` would
   name both the authored envelope and the derived export artifact.
