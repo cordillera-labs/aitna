@@ -84,6 +84,7 @@ eval__programs__coral_heatsink.aitna ACCEPT
 eval__programs__cracked_concrete_slab.aitna ACCEPT
 eval__programs__cracked_hull_plate.aitna ACCEPT
 eval__programs__crane_cab_pillar.aitna ACCEPT
+eval__programs__crane_trolley.aitna ACCEPT
 eval__programs__crate_double_label.aitna ACCEPT
 eval__programs__cyl_band_probe.aitna ACCEPT
 eval__programs__damper_valve.aitna ACCEPT
@@ -170,6 +171,7 @@ eval__programs__loft_probe.aitna ACCEPT
 eval__programs__maintenance_gantry.aitna ACCEPT
 eval__programs__map_probe.aitna ACCEPT
 eval__programs__marker_bollard.aitna ACCEPT
+eval__programs__mast_platform.aitna ACCEPT
 eval__programs__mathfn_probe.aitna ACCEPT
 eval__programs__millipede_drone.aitna ACCEPT
 eval__programs__mining_crawler.aitna ACCEPT

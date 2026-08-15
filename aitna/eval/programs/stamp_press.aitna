@@ -41,7 +41,12 @@ stamp_press = shape {
   let die_tip_depth: length = 0.2
   let die_tip_height: length = 0.06
   let die_tip: Solid = box(min: (-die_tip_width * 0.5, -die_tip_depth * 0.5, -ram_body_height - die_tip_height), max: (die_tip_width * 0.5, die_tip_depth * 0.5, -ram_body_height)) |> bevel(0.008)
-  part ram = ram_body ∪ die_tip
+  # A bare-Path slide ADDS s·(b−a) to the BUILT pose — the rail's absolute
+  # endpoints never place the part. So the ram is BUILT at its s=0 (contact)
+  # pose: the die tip 0.01 above the anvil face. rest:1 then lifts it by the
+  # full rail vector to just under the crosshead.
+  let ram_contact_z: length = anvil_top_z + ram_body_height + die_tip_height + 0.01
+  part ram = (ram_body ∪ die_tip) |> move((0, 0, ram_contact_z))
   # Drive eccentric / flywheel visual on the crosshead (decorative, static)
   let flywheel_radius: distance = 0.16
   let flywheel_thick: length = 0.08

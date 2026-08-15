@@ -81,7 +81,7 @@
         },
         {
           "area": 0.0156727079,
-          "area_fraction": 0.124999996,
+          "area_fraction": 0.124999997,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -176,7 +176,7 @@
           }
         },
         {
-          "area": 0.0156727049,
+          "area": 0.0156727048,
           "area_fraction": 0.124999972,
           "name": "aitna_finish.005",
           "pbr": {
@@ -224,7 +224,7 @@
           }
         },
         {
-          "area": 0.0156727051,
+          "area": 0.0156727052,
           "area_fraction": 0.124999975,
           "name": "aitna_finish.007",
           "pbr": {

@@ -1,6 +1,14 @@
 {
   "advisories": [
     {
+      "code": "B-CARRY",
+      "joint": "ram_slide",
+      "parts": [
+        "connecting_rod"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "B-ZFIGHT",
       "parts": [
         "columns",
@@ -29,7 +37,7 @@
     "lower_tie",
     "ram"
   ],
-  "pieces": 5,
+  "pieces": 4,
   "rel": "aitna/eval/programs/stamp_press.aitna",
   "shape": "stamp_press",
   "tier": "standard"

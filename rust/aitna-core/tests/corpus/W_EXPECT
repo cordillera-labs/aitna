@@ -1,4 +1,5 @@
 eval__programs__airlock_keypad.aitna W-RANGE
 eval__programs__desk_fan.aitna W-ANIM-PERIOD
 eval__programs__keypad_grid_probe.aitna W-RANGE
+eval__programs__mast_platform.aitna W-SHADOW-HEAD
 eval__programs__valve_stand.aitna W-ANIM-PERIOD,W-RANGE
