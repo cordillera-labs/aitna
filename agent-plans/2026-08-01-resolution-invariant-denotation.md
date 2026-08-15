@@ -1,6 +1,18 @@
 # Resolution-invariant denotation — exact curves in the value layer, sampling in the realizer
 
-**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md; phases D1, D2, D3, D4, D5 (DONE-with-residue) and D6 DONE (D3 and D4 pending the owner's golden review). Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. The inventory GREW on 2026-08-13: `bevel`/`round` segments put a sample count on the WIRE itself (§A.1). Spawned 2026-08-01 by Alex's
+**Status:** north star (§C) RATIFIED 2026-08-01, filed in DECISIONS.md.
+**2026-08-15, Alex:** the wire principle is ratified in the same direction.
+The wire represents the form ANALYTICALLY — exact primitives and
+compositions, closed-form unless mathematics forbids a closed form — and
+BACKEND-AGNOSTIC: no realizer's sample count, mesh detail, or capability
+leaks into the wire. (Stated while approving the relief-finish spans change;
+see DECISIONS, the relief-identity entry.) Alex's rider on §A.1: an
+AUTHORED `segments:`/`cuts:` count is exact denotation — the author asked
+for that faceted form — and belongs on the wire. The defect is only the
+DEFAULT: a count the author did not write is a sampling decision, and the
+wire must not present it as denotation. The implied wire shape is an
+optional count — present when authored, absent when the realizer is to
+choose n from the tolerance budget. phases D1, D2, D3, D4, D5 (DONE-with-residue) and D6 DONE (D3 and D4 pending the owner's golden review). Riders 2, 3 and 6 ANSWERED; 1, 4, 5 open. The inventory GREW on 2026-08-13: `bevel`/`round` segments put a sample count on the WIRE itself (§A.1). Spawned 2026-08-01 by Alex's
 redirect on the depth law's tier 2: *tessellation resolution is to become a
 configurable render parameter* (previews vs final renders, per-backend styles).
 A configurable resolution is only sound if the DENOTATION — values, charts,
