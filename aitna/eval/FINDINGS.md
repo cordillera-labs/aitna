@@ -2433,3 +2433,80 @@ checker-VALID and its geometry is right, but its joint dies at realize
 (the asymmetry in fix 3b), so it STAYS in `eval-rounds/r47/` as the
 check/realize-asymmetry witness rather than joining the corpus.
 rail_shuttle stays there too, as the capability-gap witness.
+
+## Round r48 — rotation-pivot validation + the transverse-slide A/B
+
+Two-part round, 2026-08-15. Part 1 validates the `about:`/I-PIVOT surface
+(shipped the same day; DECISIONS "rot* keeps the world-origin pivot") with
+three standard briefs and two fix-loop probes. Part 2 A/B-tests the two
+candidate transverse-slide spellings with cheatsheet VARIANTS: (a)
+documents the measured EXISTING inline-axis `by:` mate; (b) documents a
+DRAFTED `along:` clause. Variant programs live in `eval-rounds/r48/`
+(the (b) surface does not parse — by design).
+
+### Part 1 — `about:` validation
+
+| asset | valid | reached for | geometry |
+|---|---|---|---|
+| solar_tracker | ✅ | a real `hinge` on the panel's lower edge, `rest: deg(35)` — no `rot*` at all | ✅ measured: far edge z 1.45 ≈ 0.5 + 1.6·sin 35°; lower edge stays on the ridge |
+| valve_bank | ✅ | one valve shape, three instances with a per-instance `spin` rest — no baked rotations | ⚠ valid but the valves hung UNDER the pipe: the cylindrical chart's phase origin was a guess (`u = 0.5`), and the guess was wrong |
+| periscope_mirror | ❌ E-PORT-MISSING | **discovered `about: center` COLD** and used it exactly where designed (`rotx(deg(45), about: center)` on the mirror's own centerline) | the failure is unrelated to rotation: a shape-level `anchor` offered as a `by:` port |
+
+Fix-loop probes (cold fixer + verbatim checker output, verified
+mechanically): **console** — the fixer chose `about: center` on the
+animated dial knob; measured at `dial_spin = 1.5`, the original knob
+SWEEPS a world-origin arc (y +0.38 → −0.32) and the fixed one spins in
+place — the r46 "second suspect" was a REAL animation bug, found and
+fixed by the lint's steering. Rest-pose mesh hash identical; the fix is
+applied to the corpus (anim golden regold rides with it).
+**signal_board** — the fixer collapsed the deliberate pre-centering
+idiom to `about: center` after TRACING that the centroid sat at the
+origin at that pipeline point; mesh hash byte-identical before/after.
+Both fixers called the text actionable; both correctly identified the
+origin-vs-center choice as intent the diagnostic leaves to the author.
+
+Headline: the surface validates. One author discovers `about:` cold;
+two others route around `rot*` entirely into REAL joints — which is the
+language working as designed, not a miss. I-PIVOT's wording survives
+the fix-loop protocol and repaired a live corpus bug on its first
+outing.
+
+### Part 2 — the transverse-slide A/B
+
+| brief | variant (a): existing `by:` line mate | variant (b): drafted `along:` |
+|---|---|---|
+| lathe_carriage (rest MID-rail) | ✅ drove the mate correctly, reproduced the midpoint law — but its natural `-0.5..0.5` range draws `W-RANGE` | ✅ drove `along:` correctly; built the carriage at its LOCAL origin and let the seat place it |
+| barn_door (rest at one END) | ✗ DODGED: "the midpoint seat cannot rest at a rail end" → bare-segment fallback (used correctly) | ✗ DODGED: "the seat's orient-out rule would flip my door onto its face" → bare-segment fallback (used correctly) |
+
+The decision datum (recorded in the joint-seat-and-travel plan): the
+deciding dimension is SEAT-POSITION CONTROL (end vs middle of the
+target) and seat ORIENTATION (a slide seat must not re-orient an
+upright part) — travel direction alone is the solved part. Also: r47's
+bare-Path ⚠ fix has closed its loop — both dodging authors used the
+additive law CORRECTLY and cited it.
+
+### Generalized fixes out of the round
+
+1. **Cheatsheet (both copies): the curved-chart phase origin stated** —
+   `u = 0` is the host's local −X, counter-clockwise about the axis
+   (measured with a four-marker probe; valve_bank's miss is the
+   witness). valve_bank corrected to `at:(0%, …)`; re-rendered and
+   verified: three valves on top, three clockings.
+2. **Cheatsheet (both copies): the bare-axis rotation sense stated** —
+   positive DOF is the right-hand rule about the segment's a → b
+   direction (solar_tracker's author derived it unaided and asked).
+3. **E-PORT-MISSING steering** (dispatched): when the `by:` name matches
+   a shape-level anchor, say so and show the inline rewrite — the third
+   independent instance of this confusion (r47 rail_shuttle, r48
+   periscope_mirror, and the coordinator running the phase probe).
+4. **I-HOLLOW predicate/message mismatch** (dispatched): fires on an
+   off-centre through-cut doorway against its own "concentric same-shape
+   inset only" carve-out; two witnesses in `eval-rounds/r48/`.
+5. **The transverse-slide measurements** (plan, not code): candidate 2
+   already works reference-side; the Rust inline-axis `by:` realize gap
+   is a dispatched kernel-divergence fix; the A/B's seat-position/
+   orientation finding shapes the successor design.
+
+Corpus: solar_tracker and valve_bank (corrected) stay; periscope_mirror
+moved to `eval-rounds/r48/` with its codes; console carries the
+verified I-PIVOT fix.

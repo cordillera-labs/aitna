@@ -1,5 +1,15 @@
 # Aitna subagent-authoring eval log
 
+## Round `r48` — 2/3 valid (66%)
+
+Failing codes: `E-PORT-MISSING`×1
+
+| asset | category | valid | errors |
+|---|---|---|---|
+| periscope_mirror | static | ❌ | 35:3 E-PORT-MISSING [error] `by:tube_top`: the subject 'tube' has no port 'tube_top' — its ports: (none declared). Bare `by:` reads the subject's ports only; the subject is a raw part, not a shape instance — it has no shape body to declare a port in. Use an inline selector instead (`by:(planar on <part> … @ center)`). |
+| solar_tracker | static | ✅ | — |
+| valve_bank | static | ✅ | — |
+
 ## Round `r47` — 2/4 valid (50%)
 
 Failing codes: `E-PARSE`×1, `E-PORT-MISSING`×1

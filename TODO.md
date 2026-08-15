@@ -10,7 +10,64 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-14 (read this first)
+## STATE OF PLAY — 2026-08-15 (read this first)
+
+### Overnight 2026-08-15: the autonomous run — landed, gates green
+
+Landed this run, newest first (each with its gates):
+
+1. **Eval round r48** (FINDINGS §r48): the `about:`/I-PIVOT surface
+   VALIDATES — one cold author discovers `about: center`; the I-PIVOT
+   fix-loop probes pass, and the console fixer's edit repaired a REAL
+   corpus animation bug (the dial knob swept a 0.7-unit world-origin
+   arc; measured, fixed, corpus updated). The transverse-slide A/B:
+   both candidates drive a MID-rest carriage; both get dodged on an
+   END-rest door — the deciding dimension is seat-position control and
+   seat orientation (the joint-seat-and-travel plan holds the datum).
+   Corpus keepers: solar_tracker, valve_bank (chart-phase corrected).
+2. **Candidate 2 is REAL**: the inline-axis `by:` mate seats today
+   (measured; opsem §5 co-align, origin = segment midpoint). The Rust
+   realizer's `unsupported head 'axis'` refusal was a dispatch-table
+   gap (inline by: reached a different evaluator than named anchors) —
+   fixed, differential-measured, no goldens moved.
+3. **Checker fixes from r48**: E-PORT-MISSING now names a same-named
+   shape-level anchor and prints the inline rewrite (three measured
+   confusions); I-HOLLOW honors its own concentric carve-out via
+   static AABB containment (5 explained corpus retirements). Two
+   cheatsheet laws written from measurement: the curved-chart phase
+   origin (u = 0 → local −X, CCW) and the bare-axis rotation sense
+   (right-hand rule about a → b).
+4. **Gate hygiene**: a stale KNOWN_DIVERGENCES pin fails EVERY mode of
+   all three differential graders (the 31daaad asymmetry closed);
+   gen_regressions refuses a stale binary.
+5. **Revolve finish-area investigation CLOSED as two defects, neither
+   revolve**: (a) the port dropped `faces from … normal:` narrowing —
+   fixed in finish.rs, gauge_pod passes; (b) the four remaining fails
+   are a WIRE-CONTRACT gap: a relief-sugar finish target carries no
+   identity on the IR wire (`_prov` is a plain attribute the
+   serializer never writes; opsem §3.9 states the law the wire fails
+   to carry). **RULING QUEUED (top of the list): the wire change is a
+   reviewed contract change** — both kernels + ir_wire regold + spec
+   edit (see RESEARCH; the agent's arithmetic closes exactly).
+6. **Launch plan Part B SHIPPED**: the in-page agent loop
+   (`ide/src/agent/`) — Anthropic + OpenAI-compatible connectors,
+   keys-in-browser-only, schema-enforced check-after-edit, guardrails,
+   dormant WebMCP registration. Remaining on that thread: the Codex
+   OAuth CORS spike; the relay stays post-launch. Also: the B-code
+   triage says ALL 12 unported review codes are portable (plan holds
+   the per-code table + recommended order), and the serverless build
+   now disables the two ungradable tiers.
+
+**Rulings queued for Alex:** the relief-finish wire contract (item 5 —
+ripest, four baseline fails wait on it); uniform f32 quantization; the
+B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
+decision now has its A/B evidence (seat-position control is the gap
+both candidates share).
+
+**Next work:** the B-code ports (cheapest-first order in the launch
+plan); the joint-seat spelling design revision against the r48 datum;
+the Codex OAuth spike; Part F staged preview; the r48 re-run probes
+(a fresh periscope-class author against the improved E-PORT steering).
 
 ### End-of-day 2026-08-14: everything is LANDED and PUSHED
 
@@ -26,8 +83,9 @@ Landed today, newest first:
    input_hash realize stamp). The reconciliation rode with it: six
    stale buoy_cleats pins deleted, mast_platform pinned as
    `_OPEN_SWEEP_CAPS` (a REFERENCE defect — opsem §sweep demands end
-   caps), the five revolve finish-area fails visible in the material
-   baseline with their investigation filed below.
+   caps), the five material `cand=0` fails visible in the material
+   baseline with their investigation filed below (now diagnosed: one
+   was port-side and is fixed, four need a wire ruling).
 2. **The r47 corpus keepers + stamp_press re-fix** (`5b3be10`): the ram
    is built at its s=0 pose per the MEASURED slide law; buoy_cleats'
    B-FLOAT advisories retired by the seat-edge host recording.
@@ -48,8 +106,8 @@ Landed today, newest first:
    staged preview), incremental bake (SHIPPED).
 
 **Next work, in rough order:** a corpus regold for the `_clean_coincident`
-tolerance fix (mast_platform's `platform` — below); the revolve finish-area
-investigation (five assets, below); the joint-spelling eval round (blocks the
+tolerance fix (mast_platform's `platform` — below); the relief span-target
+WIRE ruling (four material fails, below); the joint-spelling eval round (blocks the
 AF-20 successor); Part B of the launch plan (the agent loop); the
 B-code portability triage. **Rulings queued for Alex:** uniform f32
 quantization; the B-ZFIGHT mesh-hygiene tier split; AF-22 triage.
@@ -91,18 +149,36 @@ RESEARCH holds the corrected mechanism. A corpus regold (`--changed`)
 picks up mast_platform's now-stale mesh golden — not run in this change
 per the standing incremental-bake workflow.
 
-### Investigate: revolve finish-area divergence, five assets (2026-08-14)
+### Investigate: the five material `cand=0` fails — DIAGNOSED (2026-08-14)
 
-The full rebake after the Revolve fan-dissolve fix moved five assets'
-material `area_fraction` values beyond tolerance vs the port —
-cargo_drum::drum_body, control_pedestal::column,
-gauge_pod::gauge__housing_body, stamp_seal::puck, tread_plate::plate —
-with `cand=0` slot areas: the port's finish-area computation matches the
-OLD fan-based reference face structure. The fails are RECORDED in the
-material baseline (visible, ratcheted); the fix is a port-side
-investigation of finish-region area on revolved parts, then the
-baseline entries retire. RESEARCH holds the full mechanism ("An
-OPEN-path sweep realizes uncapped…", second half).
+The entry's original title, "revolve finish-area divergence", is a
+MISATTRIBUTION. The Revolve fan-dissolve fix did not cause these five
+fails. The material baseline carried `fail: 5` from `9e2d5bc` (the
+material-identity commit, which names the residue "the relief
+span-target class"), long before the fan-dissolve rebake; the rebake
+moved the five reference goldens only in the 8th significant figure.
+
+The five parts are TWO defect classes, not one.
+
+**Class A — the provenance `normal:` narrow (1 part). FIXED
+2026-08-15.** `faces from X normal:N` compiles to a provenance target
+carrying an extra `normal` key. The reference intersects the provenance
+set with the normal family (`render.py::_select_polys`, the
+`provenance` arm). The port's `finish.rs::resolve` never read the key,
+so the region claimed every face `X` contributed.
+gauge_pod::gauge__housing_body: the dial finish took 97.4% of the
+housing instead of 3.75%. `resolve` now applies the narrow, and the
+part PASSes. Material grader 1687 → 1688 PASS, 5 → 4 FAIL, nothing
+else moved.
+
+**Class B — the relief span-target (4 parts). OPEN; it needs a WIRE
+field, so it is NOT port-side.** cargo_drum::drum_body,
+control_pedestal::column, stamp_seal::puck, tread_plate::plate. See
+RESEARCH, "A `finish` on a raised mark carries no identity on the IR
+wire". The next step is a ruling on the wire change: the finish target
+stub must carry the relief statement's span. That touches both
+kernels, the `ir_wire` goldens and `spec/aitna_asset_ir.md`, so it is a
+reviewed contract change, not a port repair.
 
 ### Workflow: bake-side incrementality for the golden batteries (2026-08-14)
 

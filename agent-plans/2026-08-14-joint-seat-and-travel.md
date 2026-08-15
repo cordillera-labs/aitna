@@ -56,6 +56,73 @@ render review).
 
 These can compose — 1 does not foreclose 2.
 
+### Measured 2026-08-15: candidate 2 ALREADY WORKS in the reference
+
+The gap table's last row is wrong in one cell. A raw local part has no
+NAMED ports, but `by:` takes an INLINE selector (the E-PORT-MISSING
+steering text says so), and an inline AXIS handle mates today:
+
+```
+joint run = slide car to:ridge by:(axis(segment((-0.06, 0, 0.10), (0.06, 0, 0.10))))
+  -> s: ratio in 0..1 rest: 0.5
+```
+
+Measured on the reference (AABB sweep over `rest:` values, probe in the
+session scratchpad):
+
+- The mate SEATS: a car built hovering off the rail (+0.2 y, +0.05 z)
+  lands exactly on the ridge line. Upright stays upright — no
+  quarter-turn (that failure belongs to the FACE-port-onto-line route).
+- Alignment is origin-to-origin, and an `axis(segment(a, b))` handle's
+  origin is the segment MIDPOINT: a car whose by:-line sits at
+  x = −0.3 seats at the ridge midpoint (x = 0). This is opsem §5's
+  co-align law ("origins coincident — there is no face to press"); the
+  reference conforms.
+- Travel then ADDS `s·(target length)` along the line from the seated
+  pose — the same bare-Path additive law, endpoints ignored: `s = 1`
+  overshoots the rail end by half the rail length when the seat starts
+  at the midpoint. The author must choose the range around the seat
+  (for a midpoint seat, `in -0.5..0.5` spans post-to-post).
+
+What actually blocks the capability:
+
+1. **A Rust realize gap (kernel divergence).** Both checkers accept the
+   spelling; the reference realizes it; the Rust realizer dies with
+   `unsupported head 'axis'` on the inline by: selector. Fix dispatched
+   2026-08-15.
+2. **Cheatsheet silence.** No entry teaches the inline-axis mate for a
+   raw part, the midpoint-origin law, or the range-around-the-seat
+   consequence. r48 drafts the entry and measures whether cold authors
+   can drive it.
+
+Candidate 1 (`along:`) is now a COMPARATIVE question, not a rescue: the
+eval round measures whether the existing spelling's midpoint/overshoot
+laws are drivable cold, against a drafted `along:` clause that clamps
+travel to the seat target's extent.
+
+### r48 A/B results (2026-08-15; full table in eval FINDINGS §r48)
+
+Two briefs (mid-rest lathe carriage; end-rest hanging barn door), each
+authored cold against a cheatsheet VARIANT: (a) documents the existing
+inline-axis mate; (b) documents a drafted `along:` clause.
+
+- Mid-rest carriage: BOTH variants drove their spelling correctly.
+  Variant (a)'s author reproduced the midpoint law and the
+  `-0.5..0.5` range — which draws `W-RANGE` (ratio outside [0,1]): the
+  existing spelling cannot reach zero warnings with its own natural
+  range. Variant (b)'s author built the carriage at its LOCAL origin
+  and let the seat place it — the placement freedom (a) cannot offer.
+- End-rest door: BOTH authors DODGED their variant's new spelling and
+  fell back to the bare-segment additive slide (both used it correctly,
+  citing the r47 ⚠ rule — that fix has closed its loop). (a)'s author:
+  the midpoint seat cannot rest at a rail END. (b)'s author: the seat's
+  orient-out rule would flip a ground-plane-built door onto its face.
+- Conclusion for the decision: the deciding dimension is SEAT-POSITION
+  CONTROL (where along the target the seat lands, end vs middle) and
+  seat ORIENTATION (a slide seat should not re-orient an upright part),
+  not travel direction. Neither candidate as drafted covers the
+  end-rest case.
+
 ## The eval round (blocking; run before ratification)
 
 Per the aitna-eval skill, with briefs whose natural construction is a

@@ -53,7 +53,7 @@ console = shape {
   # Button element: small cylindrical cap
   let button_cap: Solid = cyl(radius: 0.028, height: 0.025) |> bevel(0.004)
   # 4 rows × 6 cols, metric pitch 0.09m, anchored at front-centre (u=0.5, v=0.25)
-  part button_bank = grid(rows: 4, cols: 6, gap: (0.09, 0.09), at: (0.5, 0.25)) on body_top of { button_cap }
+  part button_bank = grid(rows: 4, cols: 6, gap: (0.09, 0.09), at: (50%, 25%)) on body_top of { button_cap }
   # ── SURFACE MOUNT 2: linear…on cylindrical wall (dials around drum) ──────────
   # Select the curved wall of the instrument drum
   surface drum_wall = cylindrical(axis: (0, 0, 1)) on dial_drum_geo
@@ -87,7 +87,7 @@ console = shape {
   # ── Animation: param + rotz channel on a representative spinning dial ─────────
   let anim_knob_shape: Solid = cyl(radius: 0.042, height: 0.032) |> bevel(0.005)
   param dial_spin: angle in 0..tau = 0
-  part anim_indicator = anim_knob_shape |> move((-0.35, 0.38, 0.83)) |> rotz(dial_spin)
+  part anim_indicator = anim_knob_shape |> move((-0.35, 0.38, 0.83)) |> rotz(dial_spin, about: center)
   animate dial_spin loop period: 3.2 ease: sine.inOut
   # ── Materials / finish ────────────────────────────────────────────────────────
   finish console_body with:housing_metal

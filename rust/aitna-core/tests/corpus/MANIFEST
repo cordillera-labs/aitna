@@ -11,6 +11,7 @@ _neg_05.aitna REJECT
 _neg_06.aitna REJECT
 _neg_07.aitna REJECT
 _neg_08.aitna REJECT
+_neg_09.aitna REJECT
 assets__lib__ball_socket.aitna ACCEPT
 assets__lib__belt_curve.aitna ACCEPT
 assets__lib__clevis_hinge.aitna ACCEPT
@@ -249,6 +250,7 @@ eval__programs__slide_probe.aitna ACCEPT
 eval__programs__smoothmin_probe.aitna ACCEPT
 eval__programs__softened_console.aitna ACCEPT
 eval__programs__solar_concentrator.aitna ACCEPT
+eval__programs__solar_tracker.aitna ACCEPT
 eval__programs__solar_wing.aitna ACCEPT
 eval__programs__spaceship_patrol.aitna ACCEPT
 eval__programs__sphere_grid_probe.aitna ACCEPT
@@ -290,6 +292,7 @@ eval__programs__turned_vase.aitna ACCEPT
 eval__programs__turnstile.aitna ACCEPT
 eval__programs__turntable.aitna ACCEPT
 eval__programs__twin_pod_hauler.aitna ACCEPT
+eval__programs__valve_bank.aitna ACCEPT
 eval__programs__valve_stand.aitna ACCEPT
 eval__programs__vent_collar.aitna ACCEPT
 eval__programs__vent_collar_v2.aitna ACCEPT

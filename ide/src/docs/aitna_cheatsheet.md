@@ -586,7 +586,14 @@ there is nothing to rest. See `spec/aitna_operational_semantics.md` §5, "Seat i
 
 The same law gates on the `to:` side too (opsem §5, "Seat inset", condition 2):
 `to:<Surface> at:(u,v)` (a bare selector, e.g. `to:(cylindrical(axis:…) on barrel)
-at:(0.5,0.5)`) names the HOST, so the sagitta inset above applies; `to:(surf @
+at:(0.5,0.5)`) names the HOST, so the sagitta inset above applies; **Where `u`
+points on a curved chart** (measured; the convention is not a guessable one):
+`u = 0` is the host's local **−X** direction, and `u` sweeps counter-clockwise
+about the chart axis — `u = 25%` → local −Y, `u = 50%` → local +X, `u = 75%` →
+local +Y. The chart reads the host's LOCAL frame, so a pipe laid along world X
+by `roty(pi/2)` has its TOP at `u = 0` (local −X → world +Z), not `u = 50%`.
+Check a placement on a curved wall with a render — a wrong phase builds clean
+and simply hangs the fitting on the wrong side. `to:(surf @
 (u,v))` is a `Frame` — sampling `@ (u,v)` PROJECTS away the host, so it carries no
 face and seats tangent (inset 0), the same silent flattening `I-SEAT-TANGENT`
 already flags on `by:`. That lint covers only `by:`; on `to:` there is no lint —
@@ -984,7 +991,11 @@ where it was built, and the target only supplies the pivot: a STACKED joint
 has no face to press; a **Path** target and every `travel`; and a target derived from
 the SUBJECT ITSELF (`hinge rotor to:(rotor @ axis)`). Use `F.normal` — not the bare
 `F` — when you mean "turn about this line, leave the part where I built it", and pick
-the basis member for the axis you want (`.normal` / `.up` / `.right`).
+the basis member for the axis you want (`.normal` / `.up` / `.right`). **Rotation
+sense on a bare axis target**: positive DOF follows the right-hand rule about the
+segment's `a → b` direction (`axis(segment(a, b))`) — swap the endpoints, or add
+`reversed`, for the other sense. Pick the endpoint order so the motion you name
+(`lift`, `open`) is the positive direction.
 
 ⚠ **A Path rail's ENDPOINT POSITIONS are ignored** — a bare-Path `slide` ADDS
 `s·(b−a)` to the part's BUILT pose; only the segment's vector matters. WHERE you

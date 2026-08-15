@@ -1,0 +1,25 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "pipe",
+    "valve_first__bar",
+    "valve_first__body",
+    "valve_first__boss",
+    "valve_first__stem",
+    "valve_second__bar",
+    "valve_second__body",
+    "valve_second__boss",
+    "valve_second__stem",
+    "valve_third__bar",
+    "valve_third__body",
+    "valve_third__boss",
+    "valve_third__stem"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/valve_bank.aitna",
+  "shape": "valve_bank",
+  "tier": "standard"
+}

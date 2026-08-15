@@ -1183,4 +1183,23 @@ ASSETS = [
      "A maintenance lift: a vertical square mast on a ground base, and a "
      "railed work platform held against one face of the mast that rides "
      "up and down that face between knee height and near the mast top."),
+    # ---- r48: rotation pivots VALIDATION (the about:/I-PIVOT surface shipped
+    # 2026-08-15, DECISIONS "rot* keeps the world-origin pivot"; measure
+    # discoverability of the new spelling); constructs unnamed ----
+    ("solar_tracker", "static",
+     "A ground-mounted sun tracker: a low A-frame stand carrying a flat "
+     "rectangular collector panel that lies on the stand tilted thirty-five "
+     "degrees up from horizontal about the panel's own lower edge, so the "
+     "lower edge stays on the stand and the far edge lifts toward the sky."),
+    ("valve_bank", "static",
+     "A manifold of three valves: a horizontal supply pipe with three "
+     "identical tee-handle valves mounted in a row along its top; each "
+     "handle is turned to a different setting — the first straight across, "
+     "the second turned a third of a turn about its own stem, the third "
+     "turned two thirds — so the row reads as three positions of one dial."),
+    ("periscope_mirror", "static",
+     "A periscope head: an open-fronted rectangular housing on a short "
+     "tube, holding a thin square mirror plate inside it; the mirror sits "
+     "in the middle of the housing turned forty-five degrees about its own "
+     "horizontal centerline so it faces the viewer at a diagonal."),
 ]

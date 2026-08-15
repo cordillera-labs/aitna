@@ -61,7 +61,6 @@
     "aitna/eval/programs/pulse_beacon.aitna",
     "aitna/eval/programs/radar_sentry.aitna",
     "aitna/eval/programs/radar_turret.aitna",
-    "aitna/eval/programs/rail_shuttle.aitna",
     "aitna/eval/programs/reactor_core.aitna",
     "aitna/eval/programs/reactor_lid.aitna",
     "aitna/eval/programs/reactor_lid_v2.aitna",
@@ -102,7 +101,5 @@
     "aitna/eval/programs/lib/materials.aitna",
     "aitna/eval/programs/lib/sensor.aitna"
   ],
-  "ref_fail": {
-    "aitna/eval/programs/map_drawer.aitna": "ParseError: unexpected '∖' in shape body"
-  }
+  "ref_fail": {}
 }

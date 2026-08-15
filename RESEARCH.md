@@ -4122,12 +4122,114 @@ value known to break something else.
 part, but the commit regolded only sensor_dome and the float-jitter
 riders. The next FULL bake moved five unrelated assets' material
 area_fractions (cargo_drum, control_pedestal, gauge_pod, stamp_seal,
-tread_plate — `cand=0` slot areas, the port matching the OLD fan-based
-face structure), a real cross-kernel divergence the narrow regold
-masked for a day. The rule: **a realize-code change invalidates every
-golden; regold the corpus, not the assets you were looking at.** The
-incremental-bake machinery now enforces exactly this — the realize
-version stamp flips every input hash on any realize-code edit.
+tread_plate — `cand=0` slot areas). The rule stands: **a realize-code
+change invalidates every golden; regold the corpus, not the assets you
+were looking at.** The incremental-bake machinery now enforces exactly
+this — the realize version stamp flips every input hash on any
+realize-code edit.
+
+**Corrected 2026-08-15: the five fails are NOT the fan-dissolve's.**
+The material baseline carried `fail: 5` from `9e2d5bc`, which names the
+residue itself ("the relief span-target class") — days before the
+fan-dissolve rebake. That rebake moved the five reference goldens in the
+8th significant figure only. The lesson repeats the one above: a golden
+FAIL that appears in the same session as a realize change is not
+thereby caused by it. Read the baseline's own history before you name a
+cause. The real mechanisms are in the next entry.
+
+## A `finish` on a raised mark carries no identity on the IR wire — and `faces from X normal:N` lost its narrow in the port
+
+Found 2026-08-15, diagnosing the five material `cand=0` fails above. They
+are two unrelated defects, and only one of them is port-side.
+
+**Defect 1 — the port dropped the provenance `normal:` narrow. Port-side,
+fixed.** `faces from X normal:N` (opsem §10, "narrowed provenance")
+compiles to `{"kind": "provenance", "geo": X, "normal": [nx, ny, nz]}`.
+The reference reads both keys — `_polys_from_geo(...) &
+_polys_by_normal(...)` in `render.py::_select_polys`. The port's
+`finish.rs::resolve` matched on `kind` and never looked at `normal`, so
+the region claimed EVERY face the operand contributed.
+gauge_pod's `finish (faces from housing_body(normal:(0,0,1)))` therefore
+painted 97.4% of the housing instead of its 3.75% dial face, and the
+base coat under it read 0. `resolve` now applies the narrow last — after
+the relief branch and after the unclaimed-face refusal, where the
+reference applies it.
+
+**Defect 2 — a relief-sugar finish target is an EMPTY `MeshData` on the
+wire. Not port-side: the wire cannot express the law the opsem states.**
+The opsem is explicit (§3.9, `finish <mark>`): a raised mark's faces
+resolve "by the relief solid's boolean provenance (prov ids are a pure
+function of the relief statement's source span)". The reference obeys it
+by stamping the span on a stub — `evaluator.py::_mark_relief_region`
+sets `stub._prov = (line, col, end_line, end_col)`. `_prov` is a plain
+attribute, never a dataclass field, so `geo_to_json` does not write it.
+What reaches a wire consumer is `{"$": "MeshData", "verts": [],
+"faces": [], "spans": []}` — the same nine bytes of identity for every
+mark on every part.
+
+The port therefore cannot narrow. `finish.rs::relief_span_ids` answers
+with the union of ALL the part's relief faces, so on a part with two or
+more reliefs the LAST relief-sugar finish applied takes every relief
+face and the earlier ones read zero. Measured, and the arithmetic closes
+exactly: tread_plate::plate — reference `bright` 0.00926 + `dark`
+0.02694; port `bright` 0, `dark` 0.03620 = the sum. stamp_seal::puck —
+0.12038 + 0.04876 → 0 and 0.16902. cargo_drum::drum_body — the badge and
+slot regions plus the un-finished lid boss all land on the slot's
+material. control_pedestal::column — `finish raised_boss with:column_steel`
+is applied last, so it repaints the pressed ring and the label panel back
+to the base coat and the part reads 100% one slot.
+
+Note which half of the identity DOES ride: `MeshData.spans` is a real
+wire field and the interaction-group relief path fills it per face
+(`evaluator.py::_apply_relief_group`), so control_pedestal's relief mesh
+carries 252 spans on the wire. The solitary-mark path
+(`_apply_single_relief`) writes `spans: []` and relies on `_prov`. So the
+missing piece is the TARGET's span, and — for a solitary mark — the
+relief mesh's own per-face spans.
+
+The exit is a wire change, on both kernels together, not a port repair:
+give the stub `spans: [<the relief statement's span>]`, fill the
+solitary relief mesh's per-face `spans` the same way the group path
+does, and resolve the target against its own spans instead of the
+part-wide union. The reference's realized output does not move — it
+already stamps the identical id by either route — but the `ir_wire`
+goldens do, so it is a reviewed contract change with a
+`spec/aitna_asset_ir.md` edit beside it. `ir_equiv` will not accept a
+one-sided experiment: `_canon_spans` folds a span list to
+first-appearance indices, so a Rust-only `spans: [0]` diverges from a
+Python `[]` by LENGTH and reaches FAIL.
+
+The landmine: a Python attribute that is not a dataclass field is
+invisible to `geo_to_json`, and the reference keeps working, so nothing
+in the Python matrix ever reddens. The gap only appears at a port, and
+it appears as a plausible-looking geometry divergence. When a spec law
+names an identity, check that the identity is a SERIALIZED field.
+
+## A stale `KNOWN_DIVERGENCES` pin failed `--gate` but not a bare run — the three mesh/material/geo-review differentials now agree
+
+Named in the mast_platform genus pin commit (`31daaad`, 2026-08-15): the
+Rust release mesh gate (`rust/aitna-cli/tests/mesh_equiv_gate.rs`) shells out
+to `mesh_equiv.py --gate`, which already failed on a stale pin (a
+`KNOWN_DIVERGENCES` entry no longer observed — a compare that structurally
+skips a field, such as `genus` on an open mesh, never registers a "known
+hit", so the entry never fires and is stale by construction). A BARE run —
+`python3 grammar_freeze/mesh_equiv.py`, no `--gate` — printed the same
+"STALE PIN" line but still exited 0: report mode's exit formula
+(`1 if fails else 0`) never consulted `stale_pins`. A contributor iterating
+locally without `--gate` saw green, pushed, and only found out from CI. The
+same asymmetry existed in `material_equiv.py` (identical structure) and
+`geo_review_equiv.py` (`stale_known`, gated only through the baseline
+ratchet's `want.items()` loop — a baseline missing the key hid it in
+`--gate` too, and report mode ignored it entirely).
+
+**CLOSED 2026-08-15.** All three now redden BOTH exit contracts on a stale
+pin: `mesh_equiv.py` and `material_equiv.py` gained a shared `verdict()`
+helper (`1 if (fails or stale_pins) else 0` in report mode, alongside the
+existing `--gate` formula) that `selftest()` — which already runs
+unconditionally at the top of every `main()` call — pins at four corners.
+`geo_review_equiv.py` gained the equivalent `verdict()` and an explicit
+`stale_known` check in `--gate` that no longer depends on the baseline
+carrying the key; its `--selftest` flag checks the same four corners.
 
 ## `gen_regressions` grades whatever `rust/target/debug/aitna` binary is on disk — a stale one writes a py≠rust golden without complaint
 
@@ -4144,6 +4246,60 @@ the failure points at the golden, not at the stale binary that produced it,
 which reads as "my Rust port is wrong" when the port is fine.
 
 The rule: **rebuild `aitna-cli` before any `gen_regressions` run**, and treat
-a py≠rust row in its output as a red flag, never something to commit. (The
-right exit is for `gen_regressions` to adopt `same_source_equiv`'s
-stale-binary refusal; not done as part of the lint change.)
+a py≠rust row in its output as a red flag, never something to commit.
+
+**CLOSED 2026-08-15.** `gen_regressions.py` now imports `grammar_freeze.rust_bin`
+and calls `RB.assert_fresh` on the resolved binary before driving it — the same
+refusal `same_source_equiv.py` and `mesh_equiv.py` carry, with the same escape
+hatches (`AITNA_RUST_BIN`, `AITNA_ALLOW_STALE_BIN=1`). A stale binary now aborts
+`gen_regressions` outright instead of writing a silent py≠rust row for
+`regressions_match_golden` to discover later. It still does not fail on a
+py≠rust row from a FRESH binary — that disagreement is the Rust test's job to
+catch, unchanged.
+
+## An INLINE `by:(axis(...))` reached a different evaluator than a NAMED `anchor a = axis(...)` — one ported the builtin, the other did not
+
+Measured 2026-08-15 (`agent-plans/2026-08-14-joint-seat-and-travel.md`,
+"Measured 2026-08-15"). A `slide` joint whose `by:` slot carries an inline
+`axis(segment(...))` selector checks clean in both kernels and realizes
+correctly in the Python reference. The Rust realizer refused it:
+`aitna realize --json` returned `{"error":"unsupported head 'axis'"}`, even
+though `aitna check` passed the same source clean.
+
+Root cause: the Rust port has TWO separate AST walkers for an anchor-shaped
+expression. `compile::eval_anchor` walks a NAMED `anchor NAME = axis(...)`
+statement and already had an `"axis"` arm. `Env::eval` (`eval.rs`) is the
+GENERAL expression evaluator — it runs for every inline expression, including
+an inline `by:(...)` slot — and had no `"axis"` arm at all, so it fell through
+to the generic `"unsupported head '{other}'"` error before
+`compile::source_handle` (the function that classifies a `by:` value into a
+`seat::SourceHandle`) ever saw a value to classify. The reference has no such
+split: `_call_axis` (evaluator.py:1129) is one builtin, dispatched everywhere
+`axis(...)` appears.
+
+The mate math itself was never missing. `seat::SourceHandle::Axis` already
+existed and already carried the co-align mate (opsem §5: origins coincident,
+no face to press) — `anchor_source_handle` (compile.rs) had used it for the
+NAMED-anchor path since that path was ported. The fix widens `Env::eval` with
+a general `"axis"` builtin (mirrors `_call_axis`: a `segment` argument gives
+the chord's midpoint and direction, any other argument gives a bare direction
+through the world origin) producing a new `Val::Axis { origin, dir }`, and
+gives `compile::source_handle` a `Val::Axis` arm that maps straight onto the
+existing `SourceHandle::Axis` — no new mate math, just a value reaching the
+existing one.
+
+The general lesson: when the reference has ONE builtin dispatch table and the
+port has grown TWO parallel walkers for the same syntax (one for a `let`/
+`anchor` DECLARATION, one for a general expression), check that every builtin
+the declaration walker understands is ALSO a general `Env::eval` head — a
+construct can look "ported" from the declaration form alone and still be
+unreachable from every other position the reference allows it.
+
+Fixed in `rust/aitna-core/src/eval.rs` (the `"axis"` head) and
+`rust/aitna-core/src/compile.rs` (`source_handle`'s `Val::Axis` arm). Verified
+by differential AABB measurement (Rust `aitna realize --json` vs. a headless
+Blender build of the Python reference, `aitna.bpy.render.build`) across
+`rest: {0, 0.25, 0.5, 1}`, plus a variant with the car and its `by:`-line built
+off-seat and moved identically — both kernels agree to float precision. The
+witness is a Rust regression test,
+`rust/aitna-core/tests/joint_seat_inline_axis_by.rs`, pinning the posed AABB.
