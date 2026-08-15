@@ -95,6 +95,13 @@ async function detectService() {
   } catch {
     serviceUp = false;
   }
+  // Confirmed absent, not merely not-yet-answered: drop a persisted
+  // animation/mechanism choice back to the one tier this build can grade.
+  if (!serviceUp && lintTier !== "standard") {
+    lintTier = "standard";
+    localStorage.setItem(LINT_TIER_KEY, lintTier);
+    syncLintTierControls();
+  }
   applyServiceState();
   // The structure tree is NO LONGER service-gated: `outline` is a wasm export
   // (plan Part 9), so the pane and its toggle work on a static page. The docs
@@ -126,6 +133,7 @@ function applyServiceState() {
     el.title = serviceUp ? (el.dataset.baseTitle || el.title || "")
       : `${el.dataset.needsService} needs the aitna service — this page is static`;
   }
+  applyLintTierAvailability();
 }
 
 let scenePath = null;
@@ -3301,7 +3309,41 @@ let lintTier = LINT_TIERS.includes(localStorage.getItem(LINT_TIER_KEY))
 const STYLE_LINT_KEY = "aitna-ide-style-lint";
 let styleLintOn = localStorage.getItem(STYLE_LINT_KEY) === "1";
 
+// The animation/mechanical tiers grade swept geometry — the Blender-only
+// analysis behind `/api/glb`'s `lint_tier` — and a static page has no
+// Blender to call. Parity audit gap 2 (agent-plans/2026-08-14-
+// agent-connected-ide.md, Part A row 2): a serverless build DISABLES the
+// two ungradable tiers instead of letting the visitor pick one and then
+// showing a permanently degraded "needs the analysis service" pill. This
+// only touches the CONTROLS; `detectService` is the one place that forces
+// the persisted tier back to "standard", once service absence is confirmed
+// rather than assumed (the default `serviceUp = false` before the first
+// probe answers must not clobber a service-backed visitor's saved tier).
+function applyLintTierAvailability() {
+  const disable = !serviceUp;
+  for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
+    const select = $(id);
+    if (!select) continue;
+    for (const opt of select.options) {
+      if (opt.value === "standard") continue;
+      opt.disabled = disable;
+      opt.title = disable
+        ? "needs the aitna service — this page is static and cannot grade swept-geometry checks"
+        : "";
+    }
+  }
+  for (const id of ["lint-tier-control", "mobile-lint-tier-control"]) {
+    const label = $(id);
+    if (!label) continue;
+    label.title = disable
+      ? "standard review only — animation and mechanical checks need the aitna service, "
+        + "which this static page does not have"
+      : "choose how strongly Aitna checks the model's physical behaviour";
+  }
+}
+
 function syncLintTierControls() {
+  applyLintTierAvailability();
   for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
     const select = $(id);
     if (select) select.value = lintTier;

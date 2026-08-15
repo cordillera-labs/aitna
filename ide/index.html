@@ -85,8 +85,9 @@
     <button id="mobile-export-glb-btn" type="button">export .glb</button>
     <button id="mobile-screenshot-btn" type="button">screenshot .png</button>
     <button id="mobile-capture-gif-btn" type="button" disabled>capture .gif</button>
-    <label class="mobile-target-label">Lint level
-      <select id="mobile-lint-tier-select" title="physical review level">
+    <label id="mobile-lint-tier-control" class="mobile-target-label"
+           title="choose how strongly Aitna checks the model's physical behaviour">Lint level
+      <select id="mobile-lint-tier-select" aria-label="physical review level">
         <option value="standard">standard</option>
         <option value="animation">animation</option>
         <option value="mechanism">mechanical</option>
