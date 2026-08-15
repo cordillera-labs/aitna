@@ -12,43 +12,45 @@ backlog, oldest entries last.
 
 ## STATE OF PLAY — 2026-08-14 (read this first)
 
-### 2026-08-14 session
+### End-of-day 2026-08-14: everything is LANDED and PUSHED
 
-1. **The `union` word arms** (`f56b999`): the eval/sem/checker arms the
-   parse-time fold made unreachable are gone; the author-facing alias is
-   untouched (the `bool_word_alias` probe pins it).
-2. **stamp_press repaired end to end** (`9c12119`, `8119a28`): the
-   flywheel seats on the crosshead face (the r46 move-then-rotate class
-   in committed corpus, B-FLOAT cleared) and the ram stops 0.01 above
-   the anvil instead of driving 0.43 through it. Goldens re-baked on all
-   four surfaces; renders reviewed frame by frame. The bake also
-   registered first anim goldens for desk_fan / solar_concentrator /
-   valve_stand. RIDER FINDING, settled by experiment (`7302522`, corrected
-   in `8119a28`): fuel_depot's tank topology "drift" is Blender's EXACT
-   boolean flapping on the exactly-tangent capsule union — already
-   excused via REFERENCE_UNSTABLE; unreviewed golden movement from full
-   bakes gets REVERTED, not committed.
-3. **AF-20 RULED AND CLOSED**: the attach-vs-joint override is deliberate
-   — a joint is a placement law and subsumes an attach (DECISIONS). The
-   residual gap (a slide that seats on one face and travels along another
-   direction) is the new plan
-   `agent-plans/2026-08-14-joint-seat-and-travel.md`: direction ratified
-   (authored semantics, consistent with existing seat denotations), the
-   SPELLING waits on an eval round (blocking). The shrinking-contact
-   animation advisory rides in that plan.
-4. **IR seat-edge slice LANDED** (`b47ec31`): the spec's new "Seat
-   hosts" rule makes the recorder generic over a resolved seat; a
-   distribution site's host reaches `parent_part`, the `instance-parent`
-   edge, per-copy `attach_parent`, and `InstanceRecord.host` in both
-   kernels (byte-exact differential); seat wins over site; record only.
-   6 ir_wire goldens regolded deliberately. Residual noted in the spec:
-   the `place`-with-host path has no corpus witness yet.
-5. **The public-launch gate is a plan**
-   (`agent-plans/2026-08-14-agent-connected-ide.md`): IDE at full parity
-   with the CLI surface + a self-serve, fully client-side agent
-   connection (Anthropic direct / OpenAI-compatible base URL + key /
-   local models). Part A, the read-only parity audit, runs FIRST and
-   gates the rest. The whole tree ships open.
+The day closed at `0cea8ee`, tree clean. The final release mesh gate
+ran after the push (a verification, not a blocker — the same goldens
+passed it mid-day). Landed today, newest first:
+
+1. **Bake-side incrementality** (`0cea8ee`): a one-asset regold costs
+   ~15 s per harness (`--bake-goldens --changed`, `--seed-cache`, the
+   input_hash realize stamp). The reconciliation rode with it: six
+   stale buoy_cleats pins deleted, mast_platform pinned as
+   `_OPEN_SWEEP_CAPS` (a REFERENCE defect — opsem §sweep demands end
+   caps), the five revolve finish-area fails visible in the material
+   baseline with their investigation filed below.
+2. **The r47 corpus keepers + stamp_press re-fix** (`5b3be10`): the ram
+   is built at its s=0 pose per the MEASURED slide law; buoy_cleats'
+   B-FLOAT advisories retired by the seat-edge host recording.
+3. **The IDE parity SHIP items** (`5e303f9`): style-lint toggle,
+   screenshot + GIF capture, five-doc bundle. The launch plan's "full
+   parity" rows 1/3/4 are met; row 2's tier-selector disable remains.
+4. **Eval round r47** (`94546c3` + fixes `9ba1bda`, `2212868`): the
+   transverse-slide round; both failures were OUR defects (the cond-3
+   lexer family, the E-PORT check/realize asymmetry), both fixed with
+   witnesses. The bare-Path slide law is now stated in the cheatsheet.
+5. **The IR seat-edge slice** (`b47ec31`), the AF-20 ruling + successor
+   plan, the union dead arms, the flywheel fix — earlier today.
+6. **Design threads opened** (plans, all sketched/unsurveyed unless
+   noted): joint-seat-and-travel (spelling waits on an eval round),
+   filament connectors (conic disc DIRECTION CHOSEN, endpoints = the
+   anchor system), soft-tissue envelopes (tree-scoped blending, shader
+   + mesher tracks), the agent-connected IDE (launch gate; Part F
+   staged preview), incremental bake (SHIPPED).
+
+**Next work, in rough order:** the reference open-sweep end-caps fix
+(+ cheap `--changed` regold); the revolve finish-area investigation
+(five assets, below); the joint-spelling eval round (blocks the
+AF-20 successor); Part B of the launch plan (the agent loop); the
+B-code portability triage. **Rulings queued for Alex:** uniform f32
+quantization; the rotation-pivot package (r46 evidence complete);
+the B-ZFIGHT mesh-hygiene tier split; AF-22 triage.
 
 ### Investigate: revolve finish-area divergence, five assets (2026-08-14)
 
