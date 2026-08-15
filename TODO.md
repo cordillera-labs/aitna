@@ -50,6 +50,22 @@ backlog, oldest entries last.
    local models). Part A, the read-only parity audit, runs FIRST and
    gates the rest. The whole tree ships open.
 
+### Workflow: bake-side incrementality for the golden batteries (2026-08-14)
+
+A full battery (3 Blender bakes + gates, ~40 min) is only NEEDED on a
+golden-moving event, but the all-or-nothing write protection makes a
+ONE-asset regold cost a FULL bake: `--bake-goldens --only X` refuses to
+write (a partial bake would desync the index). The exit: extend the
+grade side's incremental cache (mesh_equiv `--gate --incremental`
+already keys per-asset inputs) to the BAKE side — `--bake-goldens
+--changed` hashes each asset's source + realize-relevant code version,
+bakes only moved assets, updates their index entries, and REFUSES when
+the corpus enumeration differs from the index (membership changes still
+take the full bake, keeping the integrity the refusal protects). A
+one-asset regold drops to ~2 minutes. Operational rule until then:
+FREEZE the corpus set while a battery runs — mid-run adds/moves poison
+the indexes (2026-08-14 cost one full extra battery).
+
 ### The filament-connector thread has a plan (2026-08-14)
 
 `agent-plans/2026-08-14-filament-connectors.md` — a rig-aware cable as
