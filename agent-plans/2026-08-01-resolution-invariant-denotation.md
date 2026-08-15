@@ -510,3 +510,48 @@ quadrature. Not a wire kind today. Alex's authoring impression from the
 interactive demo (2026-08-15): it handles MORE NATURALLY than a standard
 Bézier — worth re-evaluating for the authoring surface when Linebender
 ships the spline work.
+
+### F.1 3D coverage, the expected-family audit, and the stdlib tier (2026-08-15, Alex)
+
+**3D coverage of §F as filed:** `Helix` is the only natively non-planar
+kind. `Line` is trivially 3D; `QuadBez`/`Cubic` are 3D when their control
+points are non-coplanar. `Arc`, `Catenary`, and both Tier-2 families are
+planar curves embedded by a frame.
+
+**The audit — families a typical author expects, none currently
+expressible as an exact curve:** the circle involute (`s = r·t²/2`,
+closed-form — gear teeth), the cycloid family (cycloidal gears, cams,
+spirograph marks), the Archimedean and logarithmic spirals (coils,
+volutes; both closed-form in `s`), the tapered/conic helix (springs,
+seashell forms; closed-form in the linear-radius case), the sine wave
+and the torus knot (quadrature; decorative).
+
+**The ruling (Alex, 2026-08-15): three tiers, not two.** A family that
+does not earn a wire kind can ship as a STANDARD-LIBRARY function —
+importable (`import "x" as y`, the mechanism `assets/lib/` already
+uses), not part of the core language. A stdlib curve `fn` emits an
+explicit path of EXISTING wire kinds (cubic pieces, arcs) fit to a
+stated tolerance. The approximation is therefore AUTHORED, and by the
+§A.1 rider an authored approximation is denotation — the wire law holds
+with no new kinds and no synthesized sampling.
+
+The test that sorts a family into a tier: does a DENOTATION CONSUMER
+need its exactness — a chart on it, a seat riding it, `@ t` frames, a
+lint reasoning about its curvature? If yes, it is a wire-kind candidate
+(Tier 1/2). If it is only ever realized geometry, it is stdlib.
+
+| family | tier | why |
+|---|---|---|
+| circle involute | Tier-2 candidate | a seat on a gear flank and any future mesh-contact lint want the exact curve; fully closed-form |
+| cycloid / epi- / hypocycloid | stdlib, promotable | decorative and cam uses are realize-only; promote the day a gear/cam lint reads it |
+| Archimedean spiral | stdlib | coils and ramps are realize-only; closed-form fit is cheap |
+| logarithmic spiral | stdlib | volutes/shells; same |
+| tapered/conic helix | stdlib, promotable | if charts on tapered springs show up, it graduates beside `Helix` |
+| sine wave | stdlib | decorative; arc length is quadrature anyway |
+| torus knot | stdlib | decorative only |
+
+Open sub-questions: the stdlib curve fns' home and naming
+(`assets/lib/` vs a dedicated curves module), the tolerance parameter's
+spelling (an explicit argument keeps the §A.1 authored-count analogy
+exact), and whether `library_compat` is the right conformance home for
+their goldens.
