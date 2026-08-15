@@ -44,6 +44,37 @@ animation-tier rule in the shrinking-contact family — checkable only
 because the exact denotation exists. The lintable-animation claim
 compounds.
 
+## Client-side realization (2026-08-14; two tracks, no Blender dependency)
+
+Blender's armatures/metaballs could implement the reference backend —
+but then Blender's code defines the behavior. Instead the PINNED math
+lives in both kernels (a small stdlib mesher in the Python reference;
+Blender is a consumer), and the wasm bundle splits by job:
+
+- **Track 1, the viewport: compile the denotation to a SHADER.** The
+  field is closed-form over posed bones, so the wasm core emits GLSL
+  (skeleton + pinned kernels + blend tree; bone transforms as
+  uniforms) and the IDE raymarches it. Live posing costs uniform
+  updates only: exact, per-pixel, any zoom, no meshing, no per-pose
+  CPU. Resolution-invariance made literal. Integration wrinkle:
+  gl_FragDepth compositing against the mesh scene.
+- **Track 2, triangles: ONE pinned mesher in both kernels.** Export
+  (glTF skin + field-derived weights), the review ladder, and goldens
+  need deterministic meshes. Lean: naive surface nets (small,
+  quad-dominant, wants the analytic gradients the pinned kernels give
+  for free); marching cubes is the fallback. Sparse evaluation seeded
+  from the bone segments; octree/SIMD only if profiling demands.
+  Rest-pose meshing is one-shot (export); per-pose re-meshing serves
+  only the review ladder's DOF sweeps (batch cost, acceptable).
+
+Cheap wins: taut filaments and the conic disc are closed-form
+surfaces — direct triangulation, no field machinery. Three.js plays
+glTF skinned meshes natively, so the browser shows the raymarched
+EXACT envelope and the LBS export approximation side by side — the
+two comparands of the exact-vs-LBS lint, and the natural explainer
+artifact for the tier. Wasm size: no new dependencies (mesher tables
+and the GLSL emitter are hand-rolled small).
+
 ## Hard problems (survey these; do not spell anything first)
 
 - **Blend control — PROPOSED RESOLUTION (2026-08-14, Alex): the tree.**
