@@ -327,8 +327,6 @@ KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
         _OPEN_SWEEP_CAPS,
     ("aitna/eval/programs/mast_platform.aitna", "platform", "euler"):
         _OPEN_SWEEP_CAPS,
-    ("aitna/eval/programs/mast_platform.aitna", "platform", "genus"):
-        _OPEN_SWEEP_CAPS,
     ("aitna/eval/programs/gondola_line.aitna", "gondola", "components"):
         _CONTACT_RETENTION,
     ("aitna/eval/programs/gondola_line.aitna", "gondola", "euler"):
