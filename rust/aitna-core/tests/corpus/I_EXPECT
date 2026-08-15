@@ -1,4 +1,6 @@
+assets__lib__double_clevis.aitna I-PIVOT:1
 assets__lib__hinge_walker.aitna I-LABEL-NAME:1
+assets__lib__piston_ram.aitna I-PIVOT:1
 eval__programs__airlock_keypad.aitna I-RATIO:1
 eval__programs__align_probe.aitna I-LET:1
 eval__programs__archive_drawers.aitna I-ARRAY:1,I-COUPLE:1,I-HOLLOW:1,I-MOUNT:3
@@ -7,6 +9,7 @@ eval__programs__banked_racetrack.aitna I-DOUBLE-SIDED:1
 eval__programs__beacon_tower.aitna I-HOLLOW:1,I-LET:5
 eval__programs__beam_scanner.aitna I-LET:1
 eval__programs__bench_grinder.aitna I-LET:1
+eval__programs__block_and_tackle.aitna I-PIVOT:3
 eval__programs__boom_crane.aitna I-ANIM-OVER:1,I-LET:1
 eval__programs__booster_tile.aitna I-HOLLOW:1,I-LET:1
 eval__programs__cap_probe.aitna I-ARRAY:1,I-LET:1
@@ -14,7 +17,7 @@ eval__programs__cargo_crane.aitna I-LET:1
 eval__programs__catmull_elbow_probe.aitna I-COUPLE:1,I-DOUBLE-SIDED:4,I-LET:1
 eval__programs__centrifuge.aitna I-MOUNT:1
 eval__programs__chalice.aitna I-DOUBLE-SIDED:1
-eval__programs__console.aitna I-RATIO:1
+eval__programs__console.aitna I-PIVOT:1,I-RATIO:1
 eval__programs__console_deck.aitna I-RATIO:1
 eval__programs__conveyor_curved.aitna I-ARRAY:1
 eval__programs__conveyor_straight.aitna I-LET:1,I-MOUNT:1
@@ -41,10 +44,11 @@ eval__programs__hazard_pad_tile.aitna I-LET:3
 eval__programs__hazard_rail.aitna I-LET:1
 eval__programs__hydraulic_ram.aitna I-LABEL-NAME:1
 eval__programs__idle_beacon.aitna I-LET:1
-eval__programs__indicator_console.aitna I-LET:1
+eval__programs__indicator_console.aitna I-LET:1,I-PIVOT:2
 eval__programs__inner_rib_pipe.aitna I-DOUBLE-SIDED:1
-eval__programs__instrument_console.aitna I-ANIM-OVER:1,I-LET:1
+eval__programs__instrument_console.aitna I-ANIM-OVER:1,I-LET:1,I-PIVOT:2
 eval__programs__iris_hatch.aitna I-ANIM-OVER:1,I-RIG:1
+eval__programs__iris_vent.aitna I-PIVOT:1
 eval__programs__keypad_grid_probe.aitna I-RATIO:1
 eval__programs__landing_halo.aitna I-DOUBLE-SIDED:1
 eval__programs__lib__radar.aitna I-LET:1
@@ -76,6 +80,7 @@ eval__programs__seat_inset_probe.aitna I-ARRAY:1,I-LET:1
 eval__programs__semaphore_signal.aitna I-LET:1
 eval__programs__sensor_boom.aitna I-SEAT-TANGENT:2
 eval__programs__sensor_mast_array.aitna I-LET:3
+eval__programs__signal_board.aitna I-PIVOT:1
 eval__programs__spaceship_patrol.aitna I-LET:2
 eval__programs__spiral_conduit.aitna I-UNUSED-PARAM:2
 eval__programs__sponsor_gantry.aitna I-LET:1

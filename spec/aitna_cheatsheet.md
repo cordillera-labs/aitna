@@ -116,12 +116,18 @@ combinators — `cyl(r, 1)` passes the variable `r` positionally; `ring(count:6,
 and `ring(6, 2)` are equivalent. (There is no space-form `name value` named-arg
 syntax.) `of`/`with` introduce element blocks.
 
-### Transforms — ALL positional, no named args (radians; `deg(45)` = 45° AS radians)
+### Transforms — positional (radians; `deg(45)` = 45° AS radians); rotations also take `about:`
 
 ```
 move((x,y,z))                cube(1) |> move((0,0,1))          translate
 rotx(a) · roty(a) · rotz(a)  cyl(0.3, 1) |> rotz(pi/4)          rotate about ONE axis (a in radians)
 rotate(a, (x,y,z))           part |> rotate(pi/2, (0,0,1))      rotate angle a about axis VECTOR (x,y,z)
+   … , about: <point>        part |> move(p) |> rotz(a, about: center)   PIVOT for any rot*: `origin` (the
+                            default, stated — silences I-PIVOT) · `center` (the part's own centroid — rotate
+                            IN PLACE) · any point expression. Refused on move/scale/align.
+rotate(a, <frame>)           lid |> rotate(deg(30), hinge_seat)  rotate about the frame's AXIS LINE
+                            (pivot = F.origin, axis = F.normal — the same (pivot, axis) a joint reads;
+                            "seat here, tilted a off the face normal" is one call, no trig)
 scale((x,y,z))                part |> scale((1,1,2))            uniform keeps Field; non-uniform drops it
                             transforms act on ANY geometry value — a Path too:
                             circle(0.021) |> scale((1, 1.9, 1)) is an ellipse rail (an oval link's sweep path)
@@ -130,16 +136,25 @@ align(<frame>)            arm |> align(dock @ center) pose AT a frame (orient +Z
 
 There is **no** `rotate axis:… angle:…` form — rotation is `rotx/roty/rotz(angle)`
 (one axis) or `rotate(angle, (x,y,z))` (arbitrary axis: angle + an axis VECTOR, grouped
-like `move`/`scale` — NOT bare scalars), all positional. A transform with a `name:`
-argument is an error. The angle arg's SORT is checked: a `Distance`/`Length`/`Ratio`-
+like `move`/`scale` — NOT bare scalars), or `rotate(angle, <frame>)` (axis line from the
+frame). The ONE named arg a rotation takes is `about:`; any other `name:` argument on a
+transform is an error. The angle arg's SORT is checked: a `Distance`/`Length`/`Ratio`-
 sorted value (a declared `param d: distance`, etc.) is E-SORT ("rotation takes an
 angle") — a bare Scalar or an `Angle`-kind value both build fine; a fraction needs
 an explicit turn (`rotz(frac * tau)`).
 
+⚠ **`rot*` pivots about the WORLD ORIGIN** — a rotation after a `move` swings the
+moved part on an arc (advisory `I-PIVOT`). To rotate an already-placed part in
+place, write `about: center` — it pivots on the part's own centroid at that point
+in the pipeline. `about: p` is exactly the pre-centering idiom
+`move((-px,-py,-pz)) |> rot(a) |> move((px,py,pz))` (that manual spelling stays valid —
+`about:` says the same thing in one call, and the checker can see the intent).
+Do not reach for `spin` here: `spin` is a JOINT (a rig DOF), not a transform.
+
 **Aligning to a FRAME** (a `surf @ (u,v)`, a `pivot`, a `part @ center`) — three ops, by intent:
 - `part |> move(<frame>)` — translate to the frame's POSITION only; **discards orientation**
-  (`move` is a translation; there is no `rotate <frame>` — `rotate` is angle + axis). Use for a
-  symmetric / already-oriented part.
+  (`move` is a translation; `rotate(angle, <frame>)` ROTATES about the frame's axis line —
+  it does not seat the part at the frame). Use for a symmetric / already-oriented part.
 - `part |> align(<frame>)` — the GEOMETRIC seat: orient the part's `+Z` → the frame's normal
   AND translate onto it, as a pure transform — **but the part stays INDEPENDENT** (no parent/child
   edge). This is a resting POSE (`arm |> align(dock @ center)`: the arm sits on the dock but
@@ -1856,7 +1871,10 @@ subtree — it won't move with the joint; `I-MOUNT` two joints whose targets sha
 a positional anchor dependency but sit in separate subtrees — authored as
 connected, won't move together; `I-RIG` an animated param hand-drives transforms
 on a replicated limb instead of a joint DOF — works, but the attachment is
-implicit; express it as a `joint` about an `anchor`) › **notice** `N-*` (VALID, but
+implicit; express it as a `joint` about an `anchor`;
+`I-PIVOT` a rotation with no `about:` after a `move` in the same pipeline —
+it pivots about the WORLD ORIGIN and swings the moved part; state the pivot:
+`about: origin` keeps it, `about: center` rotates in place) › **notice** `N-*` (VALID, but
 your declared parts don't line up the way you probably intended — *reconcile against
 intent*; no defect asserted, no fix prescribed: `N-MATERIAL-COUNT` a `finish` material
 list longer than its array, `N-FINISH-OVERRIDE` two finishes on the same target (later

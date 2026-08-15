@@ -8007,10 +8007,67 @@ impl Sem {
                 }
                 t(PATH, &[FRAMED])
             }
-            // ---- transforms (positional only) ----
+            // ---- transforms (positional only — except a rotation's `about:` pivot,
+            // ratified DECISIONS.md 2026-08-15: `about: origin` states the world-
+            // origin default and silences I-PIVOT; `about: center` pivots on the
+            // subject's own centroid at application time; any point expression is
+            // legal; the eval desugar is T(p)·R·T(−p)) ----
             "move" | "rotx" | "roty" | "rotz" | "rotate" | "world" | "local" | "align" => {
                 let subj = self.parg(pos, 0);
-                self.no_named_esort(h, named, clauses);
+                let is_rot = matches!(h, "rotx" | "roty" | "rotz" | "rotate");
+                if is_rot {
+                    // `about:` is the ONE named arg a rotation takes (checker.py,
+                    // the `_REV_ROT` arm of the transform branch).
+                    let bad: BTreeSet<String> = named
+                        .iter()
+                        .map(|(k, _)| k.clone())
+                        .filter(|k| k != "about")
+                        .chain(clauses.iter().map(|(w, _)| w.clone()))
+                        .collect();
+                    if !bad.is_empty() {
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "'{h}' takes no named args (got {}:) — the one named arg a \
+                                 rotation takes is the pivot: `about: origin` · `about: center` \
+                                 · `about: (x,y,z)`",
+                                bad.iter().cloned().collect::<Vec<_>>().join(", ")
+                            ),
+                        );
+                    }
+                    for (k, v) in named {
+                        if k != "about" {
+                            self.infer(v);
+                        }
+                    }
+                    for (_, a) in clauses {
+                        self.infer(a);
+                    }
+                    if let Some((_, ab)) = named.iter().find(|(k, _)| k == "about") {
+                        let is_pivot_word = matches!(&ab.kind,
+                            ExprKind::Name(id) if matches!(id.as_str(), "origin" | "center" | "centre"));
+                        if !is_pivot_word {
+                            let abt = self.infer(ab);
+                            if !matches!(abt.sort.as_str(), s if s == VEC || s == POINT
+                                || s == FRAME || s == ANY || s == crate::types::EMPTY)
+                            {
+                                self.err_at(
+                                    ab.span,
+                                    "E-SORT",
+                                    format!(
+                                        "`about:` takes a POINT — `origin`, `center`, or a point \
+                                         expression `(x,y,z)`; got {}. To pivot about a Frame's \
+                                         origin along its normal, write `rotate(angle, <frame>)` \
+                                         instead (§3.2)",
+                                        abt.sort
+                                    ),
+                                );
+                            }
+                        }
+                    }
+                } else {
+                    self.no_named_esort(h, named, clauses);
+                }
                 // C2 (§3.8, ratified DECISIONS.md 2026-07-29): rotx/roty/rotz/
                 // rotate's FIRST positional arg is the rotation ANGLE — the
                 // spec fixes its kind. A Distance/Length/Ratio-sorted leaf has
@@ -8033,9 +8090,7 @@ impl Sem {
                         );
                     }
                 }
-                for p in pos.iter().skip(1) {
-                    self.infer(p);
-                }
+                let argts: Vec<Type> = pos.iter().skip(1).map(|p| self.infer(p)).collect();
                 if h == "align" && pos.len() > 1 {
                     let at = self.infer(&pos[1]);
                     if !matches!(at.sort.as_str(), s if s == FRAME || s == ANY || s == crate::types::EMPTY)
@@ -8061,6 +8116,53 @@ impl Sem {
                             format!("{ar} arg(s): `{h} angle`")
                         };
                         self.err("E-ARG", format!("`{h}` takes {hint} (got {n})"));
+                    }
+                }
+                // `rotate(a, F, about: p)` states two pivots — the Frame already
+                // carries one (its origin). Refuse the conflict statically.
+                let axis_is_frame = h == "rotate"
+                    && argts.len() > 1
+                    && argts[1].sort == FRAME;
+                let has_about = named.iter().any(|(k, _)| k == "about");
+                if axis_is_frame && has_about {
+                    self.err(
+                        "E-ARG",
+                        "`rotate(angle, <frame>)` already pivots about the frame's origin — \
+                         drop `about:` (§3.2)"
+                            .to_string(),
+                    );
+                }
+                // I-PIVOT (ratified DECISIONS.md 2026-08-15, evidence r46): a
+                // rotation with no stated pivot, applied AFTER a `move` in the
+                // SAME pipeline, pivots about the world origin and swings the
+                // moved part on an arc — the measured revision-path bug class.
+                // Purely syntactic: walk the piped subject's own `|>` chain; any
+                // `about:` (or a Frame pivot) silences. Mirrors checker.py's
+                // transform-branch lint exactly (I_EXPECT counts must match).
+                if is_rot && !has_about && !axis_is_frame && !pos.is_empty() {
+                    let mut x = &pos[0];
+                    while let ExprKind::Pipe(l, r) = &x.kind {
+                        let rh: Option<&str> = match &r.kind {
+                            ExprKind::Call { head, .. } => match &head.kind {
+                                ExprKind::Name(id) => Some(id.as_str()),
+                                _ => None,
+                            },
+                            ExprKind::Name(id) => Some(id.as_str()),
+                            _ => None,
+                        };
+                        if rh == Some("move") {
+                            self.err(
+                                "I-PIVOT",
+                                format!(
+                                    "a rotation after a `move` pivots about the WORLD ORIGIN, \
+                                     which swings the moved part on an arc — state the pivot: \
+                                     `{h}(…, about: origin)` keeps this behavior, `about: center` \
+                                     rotates the part in place (§3.2)"
+                                ),
+                            );
+                            break;
+                        }
+                        x = l;
                     }
                 }
                 subj
@@ -12643,6 +12745,45 @@ mod tests {
             "}\n"
         ));
         assert!(cs.contains(&"E-CAP"), "expected E-CAP, got {cs:?}");
+    }
+
+    // ---- I-PIVOT + `about:` (ratified DECISIONS.md 2026-08-15, evidence r46):
+    // a rotation with no stated pivot AFTER a `move` in the same pipeline draws
+    // the advisory; `about:` (any value) or a Frame pivot silences; `about:`
+    // itself is sort-gated to a point.
+    #[test]
+    fn i_pivot_fires_on_move_then_rotate() {
+        let cs = codes("t = shape { part p = cube(0.2) |> move((0.4,0,0)) |> rotz(0.3) }");
+        assert_eq!(cs, vec!["I-PIVOT"], "{cs:?}");
+    }
+
+    #[test]
+    fn i_pivot_silent_with_about_and_without_a_preceding_move() {
+        for src in [
+            "t = shape { part p = cube(0.2) |> move((0.4,0,0)) |> rotz(0.3, about: origin) }",
+            "t = shape { part p = cube(0.2) |> move((0.4,0,0)) |> rotz(0.3, about: center) }",
+            "t = shape { part p = cube(0.2) |> move((0.4,0,0)) |> rotz(0.3, about: (0.4,0,0)) }",
+            "t = shape { part p = cube(0.2) |> rotz(0.3) |> move((0.4,0,0)) }",
+            "t = shape { part p = cube(0.2) |> move((0.4,0,0)) \
+             |> rotate(0.3, frame(origin:(0.4,0,0), normal:(0,0,1))) }",
+        ] {
+            let cs = codes(src);
+            assert!(!cs.contains(&"I-PIVOT"), "{src}: {cs:?}");
+        }
+    }
+
+    #[test]
+    fn about_takes_a_point_and_conflicts_with_a_frame_pivot() {
+        let cs = codes("t = shape { part p = cube(0.2) |> rotz(0.3, about: \"x\") }");
+        assert!(cs.contains(&"E-SORT"), "{cs:?}");
+        let cs = codes(
+            "t = shape { part p = cube(0.2) \
+             |> rotate(0.3, frame(origin:(0.4,0,0), normal:(0,0,1)), about: center) }",
+        );
+        assert!(cs.contains(&"E-ARG"), "{cs:?}");
+        // other named args on a rotation stay refused
+        let cs = codes("t = shape { part p = cube(0.2) |> rotz(0.3, pivot: (1,0,0)) }");
+        assert!(cs.contains(&"E-SORT"), "{cs:?}");
     }
 
     #[test]

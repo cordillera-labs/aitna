@@ -3333,3 +3333,35 @@ Two consequences, both filed:
   a rail) cannot state both directions in one target. The successor plan
   owns that design; an eval round decides the spelling before anything
   ships.
+
+## `rot*` keeps the world-origin pivot; `about:` is the explicit opt-in; a lint guards the revision path
+
+**Ratified 2026-08-15 (Alex; evidence: eval round r46, FINDINGS §r46).**
+
+The default does not change: `rotx`/`roty`/`rotz`/`rotate` rotate about the
+world origin, as matrix composition reads. r46 measured the default against
+cold authors: 4/4 pivot-correct, zero move-then-rotate bugs, four different
+correct strategies. The intuition probes split 50/50 on the expected pivot,
+but both probes wrote orient-then-place pipelines — the order the origin
+default rewards. The default matches cold authoring; we keep it.
+
+Three additions, ratified together as one package:
+
+1. **`about:` on `rot*` takes a POINT.** `about: origin` states the default
+   explicitly and silences the lint below. `about: center` rotates about the
+   solid's own centroid and retires the manual pre-centering idiom
+   (`move(-c) |> rot |> move(c)`). Any point expression is legal.
+2. **`rotate(a, F)` with a Frame** rotates about the frame's origin along its
+   normal — the same `(pivot, axis)` reading a joint gives a frame. This
+   answers the r46 desk_fan gap: "seat here, tilted N degrees off the face
+   normal" becomes one call instead of hand-built trig.
+3. **`I-PIVOT`, a syntactic lint.** A `rot*` with no `about:` applied after a
+   `move` in the same pipeline draws the advisory. The measured bug class
+   (the stamp_press flywheel, 1.76 off its crosshead) lives in the REVISION
+   path — a late rotation added to an already-placed part. No default change
+   reaches that path; a lint does. `about: origin` or `about: center` states
+   intent and silences it.
+
+The counter-signal on the record: a newcomer may first guess a verb like
+`spin` for "rotate in place". The `spin` joint already owns that word; the
+cheatsheet steers.

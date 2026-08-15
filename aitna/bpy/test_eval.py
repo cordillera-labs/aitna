@@ -6489,6 +6489,71 @@ asm = shape {
            seat == want, f"{seat!r} want {want!r}")
 
 
+def test_rotation_pivot_about():
+    # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
+    # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
+    # (ratified DECISIONS.md 2026-08-15; opsem §3.2). The assertion is EXACT
+    # matrix equality against the manually spelled idiom — no ε.
+    def parts_of(src):
+        prog = parse(src)
+        sd = next(x for x in prog if type(x).__name__ == "ShapeDef")
+        return dict(E.eval_shape(sd, {}, program=prog))
+
+    def mats(g):
+        out = []
+        while isinstance(g, G.Xf):
+            out.append(tuple(g.mat.m))
+            g = g.child
+        return out, g
+
+    a1, base1 = mats(parts_of(
+        't = shape { part p = cube(0.2) |> move((0.4, 0, 0)) '
+        '|> rotz(0.3, about: (0.1, 0.2, 0.3)) }')["p"])
+    a2, base2 = mats(parts_of(
+        't = shape { part p = cube(0.2) |> move((0.4, 0, 0)) '
+        '|> move((-0.1, -0.2, -0.3)) |> rotz(0.3) |> move((0.1, 0.2, 0.3)) }')["p"])
+    ok("about: (x,y,z) == the manual pre-centering idiom, matrix-exact",
+       a1 == a2 and type(base1) is type(base2), f"{a1} != {a2}")
+
+    # `about: center` reads the subject's OWN centroid at application time —
+    # the same AABB centre `subj @ center` measures. cube(0.2) |> move((0.4,0,0))
+    # centres at (0.4, 0, 0).
+    b1, _ = mats(parts_of(
+        't = shape { part p = cube(0.2) |> move((0.4, 0, 0)) '
+        '|> rotz(0.3, about: center) }')["p"])
+    b2, _ = mats(parts_of(
+        't = shape { part p = cube(0.2) |> move((0.4, 0, 0)) '
+        '|> move((-0.4, 0, 0)) |> rotz(0.3) |> move((0.4, 0, 0)) }')["p"])
+    ok("about: center == the manual centroid idiom, matrix-exact",
+       b1 == b2, f"{b1} != {b2}")
+
+    # `about: origin` is the explicit spelling of the default — identical
+    # transform stack to the bare rotation.
+    c1, _ = mats(parts_of(
+        't = shape { part p = cube(0.2) |> rotz(0.3, about: origin) }')["p"])
+    c2, _ = mats(parts_of(
+        't = shape { part p = cube(0.2) |> rotz(0.3) }')["p"])
+    ok("about: origin == the bare rotation (world-origin default)", c1 == c2)
+
+    # `rotate(a, F)` rotates about the axis line (F.origin, F.normal) —
+    # T(o)·R(n̂,a)·T(−o), matrix-exact against the manual spelling.
+    d1, _ = mats(parts_of(
+        't = shape { part p = cube(0.2) '
+        '|> rotate(0.7, frame(origin: (0.2, 0, 0), normal: (0, 1, 0))) }')["p"])
+    d2, _ = mats(parts_of(
+        't = shape { part p = cube(0.2) |> move((-0.2, 0, 0)) '
+        '|> rotate(0.7, (0, 1, 0)) |> move((0.2, 0, 0)) }')["p"])
+    ok("rotate(a, F) == the manual axis idiom about F.origin, matrix-exact",
+       d1 == d2, f"{d1} != {d2}")
+
+    # a point expression that IS the origin stays the default path
+    e1, _ = mats(parts_of(
+        't = shape { part p = cube(0.2) |> rotx(0.4, about: (0, 0, 0)) }')["p"])
+    e2, _ = mats(parts_of(
+        't = shape { part p = cube(0.2) |> rotx(0.4) }')["p"])
+    ok("about: (0,0,0) == the bare rotation", e1 == e2)
+
+
 def main():
     test_parser()
     test_stamp_by_port()
@@ -6596,6 +6661,7 @@ def main():
     test_mirror_at()
     test_mirror_oblique_rig()
     test_chart_coord_nonfinite()
+    test_rotation_pivot_about()
     for f in FAIL:
         print("  FAIL", f)
     for f in XFAIL:

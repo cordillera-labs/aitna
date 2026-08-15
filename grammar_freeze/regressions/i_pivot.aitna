@@ -1,0 +1,3 @@
+pivot_rig = shape {
+  part swung = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3)
+}

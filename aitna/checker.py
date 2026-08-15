@@ -5959,16 +5959,47 @@ class Checker:
                          f"{at.sort} (§10)", e)
             return T(PATH, FRAMED)
 
-        # transforms — positional only (no named args / clauses)
+        # transforms — positional only (no named args / clauses), EXCEPT the one
+        # named pivot arg the rotations take: `about:` (ratified DECISIONS.md
+        # 2026-08-15). `about: origin` states the world-origin default (and
+        # silences I-PIVOT); `about: center` pivots on the solid's own centroid
+        # at application time; any point expression is legal. The desugar is
+        # T(p)·R·T(−p) at the evaluator's transform chokepoint — the checker
+        # only sorts the argument.
         if h in ("move", "rotx", "roty", "rotz", "rotate", "world", "local", "align"):
             t = parg(0)
             if t.has(CHARTED):
                 self.err("E-CAP", "a charted mark is placed by its chart anchor "
                          "(`@ (u%,v%)`), not by a transform — it rides the host "
                          "face (§3.9)", e)
-            self._no_named(e, h, "transforms are positional: "
-                          "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z) · "
-                          "align (<frame>)")
+            if h in self._REV_ROT:
+                bad = sorted((set(e.named) - {"about"})
+                             | set(e.clause_expr) | set(e.blocks))
+                if bad:
+                    self.err("E-SORT",
+                             f"'{h}' takes no named args (got {', '.join(bad)}:) — "
+                             f"the one named arg a rotation takes is the pivot: "
+                             f"`about: origin` · `about: center` · `about: (x,y,z)`", e)
+                for k, v in e.named.items():
+                    if k != "about":
+                        self.infer(v)
+                for v in e.clause_expr.values():
+                    self.infer(v)
+                ab = e.named.get("about")
+                if ab is not None and not (
+                        isinstance(ab, A.Name)
+                        and ab.id in ("origin", "center", "centre")):
+                    abt = self.infer(ab)
+                    if abt.sort not in (VEC, POINT, FRAME, "Any", EMPTY):
+                        self.err("E-SORT",
+                                 f"`about:` takes a POINT — `origin`, `center`, or a "
+                                 f"point expression `(x,y,z)`; got {abt.sort}. To pivot "
+                                 f"about a Frame's origin along its normal, write "
+                                 f"`rotate(angle, <frame>)` instead (§3.2)", ab)
+            else:
+                self._no_named(e, h, "transforms are positional: "
+                              "move (x,y,z) · rotx/roty/rotz angle · rotate angle (x,y,z) · "
+                              "align (<frame>)")
             # C2 (§3.8, ratified DECISIONS.md 2026-07-29): rotx/roty/rotz/rotate's
             # FIRST positional arg is the rotation angle — the spec fixes its
             # kind (an Angle, radians). A Distance/Length/Ratio-sorted leaf has
@@ -5984,7 +6015,7 @@ class Checker:
                              f"angle (radians), not a {_angle_t.sort}; a "
                              f"fraction needs an explicit turn: "
                              f"`{h} (frac * tau)`", e.pos[1])
-            for p in e.pos[1:]: self.infer(p)
+            argts = [self.infer(p) for p in e.pos[1:]]
             if h == "align" and len(e.pos) > 1:
                 # align needs a FRAME (it aligns to the frame's orientation) — a bare
                 # vector has none. Steer: `move` for a plain translate, `attach` to also PARENT.
@@ -6005,6 +6036,36 @@ class Checker:
                         f"{sorted(arities)[0]} arg(s): `{h} "
                         + ("(x,y,z)`" if h in ("move", "scale") else "angle`"))
                 self.err("E-ARG", f"`{h}` takes {hint} (got {len(e.pos) - 1})", e)
+            # `rotate(a, F, about: p)` states two pivots — the Frame already
+            # carries one (its origin). Refuse the conflict here, statically.
+            _axis_is_frame = (h == "rotate" and len(argts) > 1
+                              and argts[1].sort == FRAME)
+            if _axis_is_frame and "about" in e.named:
+                self.err("E-ARG",
+                         "`rotate(angle, <frame>)` already pivots about the "
+                         "frame's origin — drop `about:` (§3.2)", e)
+            # I-PIVOT (ratified DECISIONS.md 2026-08-15, evidence r46): a
+            # rotation with no stated pivot, applied AFTER a `move` in the SAME
+            # pipeline, pivots about the world origin and swings the moved
+            # part on an arc — the measured revision-path bug class (the
+            # stamp_press flywheel). Purely syntactic: walk the piped subject's
+            # own `|>` chain; any `about:` (or a Frame pivot) silences.
+            if (h in self._REV_ROT and "about" not in e.named
+                    and not _axis_is_frame and e.pos):
+                x = e.pos[0]
+                while isinstance(x, A.Pipe):
+                    r = x.right
+                    rh = (r.head if isinstance(r, A.Call)
+                          else (r.id if isinstance(r, A.Name) else None))
+                    if rh == "move":
+                        self.err("I-PIVOT",
+                                 f"a rotation after a `move` pivots about the WORLD "
+                                 f"ORIGIN, which swings the moved part on an arc — "
+                                 f"state the pivot: `{h}(…, about: origin)` keeps "
+                                 f"this behavior, `about: center` rotates the part "
+                                 f"in place (§3.2)", e)
+                        break
+                    x = x.left
             return t
         if h == "scale":
             t = parg(0)

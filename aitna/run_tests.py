@@ -895,6 +895,23 @@ plate = shape {
 """
 
 # ---------------- NEGATIVE (must be invalid, with the named code) ----------------
+POS["rotation about: takes origin, center, and a point expression"] = """
+pivots = shape {
+  let c = (0.1, 0.2, 0.0)
+  part a = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3, about: origin)
+  part b = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3, about: center)
+  part d = cube(0.2) |> move((0.4, 0, 0)) |> rotx(0.3, about: c)
+  part e = cube(0.2) |> rotate(0.3, (0, 0, 1), about: (0.4, 0, 0))
+}
+"""
+
+POS["rotate about a Frame's axis line"] = """
+tilted = shape {
+  part panel = cube((0.3, 0.02, 0.2))
+       |> rotate(0.35, frame(origin: (0.4, 0, 0.1), normal: (0, 1, 0)))
+}
+"""
+
 NEG = {}
 
 NEG["E-ARG stamp by: takes a bare port name"] = ("E-ARG", """
@@ -2471,6 +2488,25 @@ asset = shape {
 }
 """)
 
+NEG["E-SORT rotation about: takes a point, not a string"] = ("E-SORT", """
+t = shape {
+  part p = cube(0.2) |> rotz(0.3, about: "x")
+}
+""")
+
+NEG["E-ARG rotate frame form refuses a second pivot via about:"] = ("E-ARG", """
+t = shape {
+  part p = cube(0.2)
+       |> rotate(0.3, frame(origin: (0.4, 0, 0), normal: (0, 0, 1)), about: center)
+}
+""")
+
+NEG["E-SORT rotation still refuses named args other than about:"] = ("E-SORT", """
+t = shape {
+  part p = cube(0.2) |> rotz(0.3, pivot: (1, 0, 0))
+}
+""")
+
 # ---- LINT cases: still VALID, but must raise the W-RANGE warning ----
 LINT = {}
 LINT["angle beyond ±tau"] = ("W-RANGE", """
@@ -3091,6 +3127,16 @@ strider = shape {
 """)
 
 # ---- NOTICE (N-): valid, on by default, intent-reconciliation, suppressible ----
+# ---- I-PIVOT (ratified DECISIONS.md 2026-08-15, evidence r46): a rotation
+# with no `about:` applied AFTER a `move` in the SAME pipeline pivots about
+# the world origin and swings the moved part — the revision-path bug class
+# (the stamp_press flywheel). `about:` (any value) silences.
+IMPROVE["I-PIVOT rotation after a move in the same pipeline"] = ("I-PIVOT", """
+t = shape {
+  part p = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3)
+}
+""")
+
 NOTICE = {}
 NOTICE["duplicate finish target (N-FINISH-OVERRIDE)"] = ("N-FINISH-OVERRIDE", """
 panel = shape {
@@ -3142,6 +3188,24 @@ knob = shape {
 
 # a specific code must NOT be suggested (others may legitimately fire).
 NO_IMPROVE = {}
+NO_IMPROVE["about: silences I-PIVOT (any value)"] = ("I-PIVOT", """
+t = shape {
+  part a = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3, about: origin)
+  part b = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3, about: center)
+  part c = cube(0.2) |> move((0.4, 0, 0)) |> rotz(0.3, about: (0.4, 0, 0))
+}
+""")
+NO_IMPROVE["no preceding move → no I-PIVOT"] = ("I-PIVOT", """
+t = shape {
+  part p = cube(0.2) |> rotz(0.3) |> move((0.4, 0, 0))
+}
+""")
+NO_IMPROVE["a Frame pivot silences I-PIVOT"] = ("I-PIVOT", """
+t = shape {
+  part p = cube(0.2) |> move((0.4, 0, 0))
+       |> rotate(0.3, frame(origin: (0.4, 0, 0), normal: (0, 0, 1)))
+}
+""")
 # divisor-chain periods share a short loop (lcm = the longest) — no I-ANIM-LCM.
 NO_IMPROVE["commensurate periods are not flagged I-ANIM-LCM"] = ("I-ANIM-LCM", """
 rover_like = shape {

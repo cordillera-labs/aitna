@@ -2369,22 +2369,67 @@ class Env:
         v = self._v3(self.eval(call.pos[0]))
         return self._apply_mat(subj, G.Mat4.translate(v))
 
+    def _about_pivot(self, subj, call):
+        """The pivot point p a rotation's `about:` names, or None (no `about:`).
+        `origin` → (0,0,0); `center`/`centre` → the subject's OWN centroid at
+        application time (the SAME AABB-centre `subj @ center` measures,
+        `_geo_centroid`); anything else evaluates as a point expression (`_v3`,
+        so a Frame yields its origin). Ratified DECISIONS.md 2026-08-15."""
+        ab = call.named.get("about")
+        if ab is None:
+            return None
+        if isinstance(ab, A.Name) and ab.id == "origin":
+            return (0.0, 0.0, 0.0)
+        if isinstance(ab, A.Name) and ab.id in ("center", "centre"):
+            # the SAME measurement `subj @ center` makes (`_geo_centroid`, the
+            # AABB centre) — only a geometry value has one to measure.
+            if isinstance(subj, (G.FrameSet, G.Frame, tuple, list)):
+                raise EvalError("`about: center` measures the piped subject's own "
+                                "centroid — this subject carries no geometry to "
+                                "measure; give an explicit point instead")
+            return self._geo_centroid(subj)
+        return self._v3(self.eval(ab))
+
+    def _rot_about(self, subj, call, rmat, pivot=None):
+        """Apply a rotation about a pivot as EXACTLY the pre-centering idiom —
+        T(p) · R · T(−p), composed by the same three `_apply_mat` steps
+        `move((-p)) |> rot |> move(p)` takes, so the result is byte-identical
+        to the manual spelling (opsem §3.2, the rotation-pivot law). p = (0,0,0)
+        (and no `about:` at all) is the world-origin default, unchanged."""
+        p = pivot if pivot is not None else self._about_pivot(subj, call)
+        if p is None or p == (0.0, 0.0, 0.0):
+            return self._apply_mat(subj, rmat)
+        p = self._v3(p)
+        subj = self._apply_mat(subj, G.Mat4.translate((-p[0], -p[1], -p[2])))
+        subj = self._apply_mat(subj, rmat)
+        return self._apply_mat(subj, G.Mat4.translate(p))
+
     def _xf_rotx(self, subj, call):
-        return self._apply_mat(subj, G.Mat4.rot("x", self.eval(call.pos[0])))
+        return self._rot_about(subj, call, G.Mat4.rot("x", self.eval(call.pos[0])))
 
     def _xf_roty(self, subj, call):
-        return self._apply_mat(subj, G.Mat4.rot("y", self.eval(call.pos[0])))
+        return self._rot_about(subj, call, G.Mat4.rot("y", self.eval(call.pos[0])))
 
     def _xf_rotz(self, subj, call):
-        return self._apply_mat(subj, G.Mat4.rot("z", self.eval(call.pos[0])))
+        return self._rot_about(subj, call, G.Mat4.rot("z", self.eval(call.pos[0])))
 
     def _xf_rotate(self, subj, call):
         # `rotate angle (x,y,z)` — an angle and an axis VECTOR (grouped, like move/
         # scale). The arity is enforced by apply_transform (vocab.TRANSFORM_SIG), so
         # pos[1] is always the axis vector — no flat-scalar ambiguity to mis-read.
+        # `rotate(angle, <frame>)` rotates about the frame's AXIS LINE — the line
+        # (F.origin, F.normal), the same (pivot, axis) reading a joint gives a
+        # frame — as the composed T(o)·R(n̂,a)·T(−o) (opsem §3.2).
         a = self.eval(call.pos[0])
-        axis = self._v3(self.eval(call.pos[1]))
-        return self._apply_mat(subj, G.Mat4.axis_angle(axis, a))
+        axv = self.eval(call.pos[1])
+        if isinstance(axv, tuple) and len(axv) == 5 and axv[0] == "frame":
+            if "about" in call.named:
+                raise EvalError("`rotate(angle, <frame>)` already pivots about "
+                                "the frame's origin — drop `about:`")
+            rmat = G.Mat4.axis_angle(self._v3(axv[2]), a)
+            return self._rot_about(subj, call, rmat, pivot=self._v3(axv[1]))
+        axis = self._v3(axv)
+        return self._rot_about(subj, call, G.Mat4.axis_angle(axis, a))
 
     def _xf_align(self, subj, call):
         # the GEOMETRIC half of `attach`: pose the part AT a frame (orient local +Z → the

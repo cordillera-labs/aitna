@@ -2972,6 +2972,67 @@ impl<'a> Env<'a> {
         num_or_vec(op, &a, &b, f)
     }
 
+    /// The pivot point p a rotation's `about:` names, or None (no `about:`) —
+    /// `_about_pivot` (evaluator.py). `origin` → (0,0,0); `center`/`centre` →
+    /// the subject's OWN centroid at application time (the SAME AABB-centre
+    /// `subj @ center` measures, `geom::geo_centroid`); anything else evaluates
+    /// as a point expression (`v3`, so a Frame yields its origin). Ratified
+    /// DECISIONS.md 2026-08-15.
+    fn about_pivot(
+        &mut self,
+        subj: &Val,
+        named: &[(String, Expr)],
+    ) -> Result<Option<[f64; 3]>, String> {
+        let Some((_, ab)) = named.iter().find(|(k, _)| k == "about") else {
+            return Ok(None);
+        };
+        if let ExprKind::Name(id) = &ab.kind {
+            match id.as_str() {
+                "origin" => return Ok(Some([0.0, 0.0, 0.0])),
+                "center" | "centre" => {
+                    return match subj {
+                        Val::Geo(g) => Ok(Some(crate::geom::geo_centroid(g))),
+                        _ => Err("`about: center` measures the piped subject's own \
+                                  centroid — this subject carries no geometry to \
+                                  measure; give an explicit point instead"
+                            .into()),
+                    };
+                }
+                _ => {}
+            }
+        }
+        Ok(Some(self.eval(ab)?.v3()?))
+    }
+
+    /// Apply a rotation about a pivot as EXACTLY the pre-centering idiom —
+    /// T(p) · R · T(−p), composed by the same three `apply_mat` steps
+    /// `move((-p)) |> rot |> move(p)` takes, so the result is byte-identical to
+    /// the manual spelling (`_rot_about`, evaluator.py; opsem §3.2). p = (0,0,0)
+    /// (and no `about:` at all) is the world-origin default, unchanged.
+    fn rot_about(
+        &mut self,
+        subj: Val,
+        named: &[(String, Expr)],
+        rmat: Mat4,
+        pivot: Option<[f64; 3]>,
+    ) -> Result<Val, String> {
+        let p = match pivot {
+            Some(p) => Some(p),
+            None => self.about_pivot(&subj, named)?,
+        };
+        match p {
+            None => Ok(apply_mat(subj, rmat)),
+            // float-literal pattern: matches by ==, so a -0.0 component still
+            // counts as the origin (same as the reference's tuple equality)
+            Some([0.0, 0.0, 0.0]) => Ok(apply_mat(subj, rmat)),
+            Some(p) => {
+                let s = apply_mat(subj, Mat4::translate([-p[0], -p[1], -p[2]]));
+                let s = apply_mat(s, rmat);
+                Ok(apply_mat(s, Mat4::translate(p)))
+            }
+        }
+    }
+
     fn apply_transform(&mut self, subj: Val, right: &Expr) -> Result<Val, String> {
         // A trailing clause on the pipe RHS (`x |> panel on <face> rows:…`) is ONE
         // `A.Call` in the reference, with the operand hung on `clause_expr[word]`;
@@ -2997,12 +3058,28 @@ impl<'a> Env<'a> {
             "rotx" | "roty" | "rotz" => {
                 let a = self.eval(&pos[0])?.as_f64()?;
                 let axis = head.chars().last().unwrap();
-                Ok(apply_mat(subj, Mat4::rot(axis, a)))
+                let rmat = Mat4::rot(axis, a);
+                self.rot_about(subj, named, rmat, None)
             }
             "rotate" => {
                 let a = self.eval(&pos[0])?.as_f64()?;
-                let axis = self.eval(&pos[1])?.v3()?;
-                Ok(apply_mat(subj, Mat4::axis_angle(axis, a)))
+                // `rotate(angle, <frame>)` rotates about the frame's AXIS LINE —
+                // the line (F.origin, F.normal), the same (pivot, axis) reading a
+                // joint gives a frame — as the composed T(o)·R(n̂,a)·T(−o)
+                // (`_xf_rotate`, evaluator.py; opsem §3.2).
+                let axv = self.eval(&pos[1])?;
+                if let Val::Frame { origin, normal, .. } = axv {
+                    if named.iter().any(|(k, _)| k == "about") {
+                        return Err("`rotate(angle, <frame>)` already pivots about \
+                                    the frame's origin — drop `about:`"
+                            .into());
+                    }
+                    let rmat = Mat4::axis_angle(normal, a);
+                    self.rot_about(subj, named, rmat, Some(origin))
+                } else {
+                    let rmat = Mat4::axis_angle(axv.v3()?, a);
+                    self.rot_about(subj, named, rmat, None)
+                }
             }
             "scale" => {
                 let v = self.eval(&pos[0])?;
