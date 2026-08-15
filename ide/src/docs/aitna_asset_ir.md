@@ -1,0 +1,340 @@
+# Aitna Canonical Asset IR — Contract
+
+Status: v1, shipped with `aitna/ir.py`: the backend-neutral compiled form of
+one Aitna shape, and its versioned JSON wire format. The evaluator's
+`_AssemblyGraph` is
+compiler-internal scratch state; **this IR is the supported boundary** between
+the compiler (parse → check → eval) and every backend (Blender realizer, GLB
+export, browser/three.js viewer, tooling).
+
+```
+Aitna source ── parse/check/eval ──► AssetIR ── lowering ──► Blender / GLB / web
+                                      │
+                                      └── asset_to_json / asset_from_json (wire)
+```
+
+## The pipeline position
+
+`ir.compile_ir(sd, params, program, base_dir) → AssetIR` evaluates one shape at
+a build-time param binding and captures the **fully resolved** asset:
+
+| field          | contents                                                            |
+|----------------|---------------------------------------------------------------------|
+| `shape`        | shape name                                                          |
+| `source`       | provenance: source file path (when the caller passes it)            |
+| `param_values` | the param binding this asset was compiled at                        |
+| `params`       | declared param metas `{kind, domain, default}`                      |
+| `channels`     | `animate` channels: name, mode, domain, period, ease *label*        |
+| `drivers`      | fan-out `{param → [joint ids it actuates]}` across the assembly     |
+| `parts`        | `PartNode`: id, Geo payload, owner joint, attach parent, instance, source_ref, optional placement metadata (`placement_target`, `placement_kind`, `placement_source_ref`) |
+| `anchors`      | `AnchorNode`: resolved point/axis/frame/region anchors with source_ref |
+| `joints`       | `JointNode`: expanded joint tree (direct + harvested instances), source_ref, optional mount metadata (`mount`, `mount_kind`, `mount_source_ref`). Pose payload: `pivot`, `axis`, `rest`, `dof`, `dof_kind`, `domain`, `cyclic`, `drivers`. A `travel` joint also carries `path_pieces` (wire 3.0) — see below. |
+| `instances`    | `InstanceNode`: instance boundaries (stamps of rigged sub-shapes), source_ref |
+| `edges`        | `EdgeRec`: every typed relationship (see below)                     |
+| `finishes`     | `G.Finish` material targets — EVERY finish painting the assembly: the shape's OWN direct/composition-site finishes AND propagated instanced ones, in override order (instanced/base-priority first, composition-site last). A backend renders appearance from THIS array (sort by specificity `all < part < subpart < side < region`, apply in order) and does NOT re-scan source. Direct-provenance (`faces from`) targets currently carry a provenance stub; embedding evaluated selector geo is deferred to the charting layer. Each entry's `MaterialDef` carries `mid`, the material identity token — see "Material identity" below. |
+| `skips`        | diagnostics: parts skipped during a non-strict compile              |
+
+Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
+`part-owner`, `joint-parent`, `instance-parent`, `instance-part`,
+`instance-root-joint`, `instance-joint-parent`.
+
+## Invariants
+
+1. **Completeness before lowering.** Every reference inside the IR (edge
+   endpoints, `PartNode.owner`, `JointNode.part/parent`, instance parents,
+   driver fan-out targets) resolves to a node present in the IR. A backend
+   never chases anything outside the document. Enforced by
+   `aitna/test_ir.py::test_completeness`.
+
+2. **Projection is pure export.** A lowering/export may *rename, serialize,
+   adapt* — it may NOT infer ownership, invent parentage, resolve semantic
+   structure, or repair relationships. The flat namespaced export used by
+   GLB/Blender is exactly `flat_name(id)` (`::` → `__`) applied to the
+   canonical IR, nothing more. Enforced by `test_projection_purity`, which
+   asserts the evaluator's flat output equals a pure rename of the IR (parts,
+   geo payloads, joints, owners, edges, finishes).
+
+3. **Stable, name-derived ids.** A node's id is its *graph-local* name:
+   authored name segments joined by the instance-boundary marker `::`
+   (e.g. `cleats::3::run`; combinator copy indices live inside segments, e.g.
+   `legs__0__hip` harvested through instance `walker` →
+   `walker::legs__0__hip`). Ids survive statement reordering and innocent
+   refactors (enforced by `test_stable_ids`); they change only when the author
+   renames a node or a copy index changes. The flat `__` spelling is a
+   projection and can collide with authored `__`; it is **not** identity.
+
+4. **Determinism.** Same source + same `param_values` → byte-identical wire
+   output. Serialization invents nothing (no timestamps, no synthesized ids).
+   This is what makes the wire form diffable and cacheable (Phase 4 graph
+   diffing builds on it).
+
+5. **No behavior smuggling.** Ease functions cross the wire as *labels*
+   (`ChannelRec.ease`), never as callables; backends map labels through
+   `aitna.easing`. Geometry payloads are value trees over `aitna/bpy/geo.py`
+   dataclasses only — the codec raises on any unknown object type rather than
+   silently encoding junk.
+
+6. **Source provenance is declaration-level.** `source_ref` points at the
+   authored declaration site (`path`, `line`, `col`, `end_line`, `end_col`,
+   `kind`, `name`) for
+   direct parts/joints/instances. Harvested `::` members inherit the instancing
+   site's part declaration for now, which is enough for mesh-click → source
+   highlight even before sub-shape-local spans are threaded through the rig.
+
+## Wire format
+
+`asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
+
+```json
+{ "aitna_ir": 2, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+  "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
+  "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
+  "skips": [...] }
+```
+
+- **Versioning**: the wire is **`MAJOR.minor`** (glTF-style). `aitna_ir` is the
+  MAJOR integer; `aitna_ir_minor` rides alongside.
+  - **MAJOR** bumps on a **breaking** change — a field renamed, removed, or
+    re-typed, or a change to the *meaning* of an existing field. A decoder
+    **rejects a wire whose major differs from its own**.
+  - **minor** bumps on an **additive** change — a new *optional* field. A
+    decoder of the same major **accepts any minor** and ignores fields it does
+    not know, so a newer producer stays readable by an older consumer (the IDE,
+    the server, and the wasm build advance on different cadences).
+
+  The golden conformance test (`aitna/test_ir_wire.py`) pins the wire shape:
+  any change to the serialized bytes fails the diff, forcing the major-vs-minor
+  decision at review time.
+
+  Version history: **2.0** `finishes` carries every finish painting the
+  assembly. **2.1** geo `Bevel` nodes carry a `segments` field. **2.2**
+  `AnchorNode` gains the region payload (`kind="region"` + the `region_*`
+  fields below). **3.0** `JointNode.path` — a sampled polyline — is REMOVED and
+  `JointNode.path_pieces` — the travel rail's exact curve — takes its place
+  (see the `JointNode` row above). MAJOR because the field is gone: a v2 reader
+  given a v3 wire finds no `path` and poses every `travel` joint at the
+  identity, which seats the part at the shape origin instead of on its rail.
+  That is a mis-render, so the reader must reject on the major. **3.1** a geo
+  `MaterialDef` carries `mid`, the material identity token — see
+  "Material identity" below.
+- **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
+  Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
+  discovers them by introspection); `Mat4` serializes as
+  `{"$": "Mat4", "m": [16 floats]}`.
+- **Canonical shapes on the wire**: tuples encode as JSON arrays; on decode an
+  all-numeric array becomes a tuple (Vec and friends), any other array a list.
+  Sets (e.g. rig driver sets) encode as *sorted* arrays and stay lists on
+  decode. `Finish.target` is re-coerced to a tuple by contract. Round-trip
+  fidelity is defined as **re-encode equality**
+  (`encode(decode(encode(x))) == encode(x)`), which `test_ir` asserts on real
+  assets — not Python object identity.
+- **Source refs** encode inline as plain JSON objects:
+  `{"path","line","col","end_line","end_col","kind","name"}`.
+- **Rewrites are span-exact.** The IDE's direct-modelling endpoints
+  (`aitna/rewrite.py`) re-parse the current source, locate the statement a
+  `source_ref` names, and walk its AST to the exact literal node carrying the
+  requested channel (last `|> move` vector, `rot*` angle, frame basis, pivot
+  axis, `@` sample, or a name resolved to its literal `let`). Edits splice new
+  numbers over those nodes' parser end-spans; a non-literal target refuses with
+  an error instead of pattern-matching for "the last number in the statement".
+- **Part placement metadata** is optional and describes the authored upstream
+  target for a part's final `|> move …` placement when that target is
+  rewriteable from the IDE. `placement_kind ∈ {"anchor","frame","point","vec",
+  "path-sample","surface-sample"}` with optional `placement_target`,
+  `placement_anchor_kind`, `placement_value`, `placement_basis_u`,
+  `placement_basis_v`, and `placement_source_ref`.
+- **Anchors** encode as resolved runtime geometry, not AST payloads:
+  `{"id","kind","origin","axis?","up?","right?","region_*","source_ref"}` where
+  `kind ∈ {"point","axis","frame","region"}` and `axis` is the axis direction /
+  frame normal.
+- **Region anchors** (wire 2.2). A Surface-valued anchor (`anchor pad =
+  planar(normal:(0,0,1)) on plate`, or its restriction `… @ (a..b, c..d)`)
+  compiles to `kind="region"` and carries the face on six optional fields:
+  - `region_form` — the region's parameterisation. The compiler emits
+    `"subsurf"` (a rectangle in chart space). `"disc"` and `"quad"` are
+    RESERVED for chart-region forms and are not emitted yet.
+  - `region_host` — the part whose chart the region lives on, resolved from
+    the selector AST through `let` and `surface` statements. `null` when the
+    host is not a named part.
+  - `region_u0`,`region_u1`,`region_v0`,`region_v1` — the chart window in the
+    ROOT surface's chart coordinates. A full-face port is `0, 1, 0, 1`.
+    Nested restrictions compose into root coordinates.
+
+  The type parameter of `Anchor(T)` is INFERRED from the selector, never
+  written: `point(…)` / `axis(…)` / a frame projection (`… @ center`) / a
+  Surface-valued selector already name the kind.
+
+  **Subsumption rule:** `origin/axis/up/right` hold the region's CENTRE frame
+  — the chart sample at the window midpoint (`χ(0.5, 0.5)` of the sub-domain),
+  `axis` = the outward normal, `up` = the chart's `t_v`, `right` = `t_u`. A
+  frame consumer therefore reads a region anchor unchanged; a decoder older
+  than 2.2 ignores the `region_*` fields and sees exactly that frame. On every
+  non-region kind the six fields are `null`. An UNCHARTED surface anchor emits
+  no node (the pre-2.2 behavior).
+- **Travel curves** (wire 3.0). A `travel` joint rides a rail. The wire carries
+  that rail as its EXACT curve — `path_pieces`, an ordered list of tagged geo
+  pieces (`Line`, `Arc`, `QuadBez`, `Cubic`) in WORLD space — never a sampled
+  polyline and never a declared sample count (DECISIONS.md, "The wire carries
+  pieces only; the canonical sampler is spec text"). The field is `null` on every
+  non-travel joint, and on a `travel` joint whose `to:` target has no spine.
+
+  A reader that needs ONE agreed polyline — to pose the joint, to draw the rail,
+  to diff two assets — takes the CANONICAL SAMPLING of
+  `aitna_operational_semantics.md` §3.7.1. That law is normative and lives in the
+  spec, not on the wire: a count beside the pieces would be a resolution number
+  in the format's most permanent layer, and a realizer style change would move
+  wire bytes again. `pivot` and `axis` stay a derived point and tangent at the
+  rest fraction, read from the same exact curve.
+
+  When the emitter cannot express the world curve — a curved piece under a
+  non-similarity transform, §3.7.1's refusal — it writes the sampled polyline as
+  one `Line` per span. A reader sees a chain of `Line`s where it expected one
+  `Arc`, which is the honest statement of what the realizer built.
+- **Material identity** (wire 3.1). A geo `MaterialDef` carries `mid`, a string
+  token. It answers ONE question, and a backend needs the answer before it can
+  export: **which finishes share one material?**
+
+  A backend gives one material — one GLB material slot, one name — to a SET of
+  finishes. Two finishes belong to the same set **if and only if their `mid`s
+  are equal**. That is the whole contract:
+
+  - `mid` is OPAQUE. A consumer compares it for equality and never parses it.
+    It carries no source position, no ordering and no meaning of its own.
+  - `mid` is COMPILE-LOCAL. It identifies a material inside ONE asset IR. Two
+    IRs' tokens have no relation, even for the same source file.
+  - A producer writes the CANONICAL spelling: `m0`, `m1`, `m2`, … assigned in
+    FIRST-APPEARANCE order over `finishes`, visiting each entry's `material`
+    before its `cycle` entries. Two producers that partition the finishes the
+    same way therefore emit the same bytes. (`ir.py::canonical_material_ids`,
+    `compile.rs::canonical_material_ids`.)
+  - `mid` is `null` on a `MaterialDef` no evaluator minted — a hand-built
+    fixture, or a decoded wire older than 3.1. A backend then falls back to its
+    own identity rule.
+
+  **How a backend derives the GLB slot NAME.** Take the finishes in the order
+  this array gives (the specificity sort of the `finishes` row above). For each
+  material the finishes name, in the order the materials are first used, claim a
+  name: the material's own `name` when it has one, else `aitna_finish`. When a
+  name is already claimed, append the lowest free `.NNN` (`.001`, `.002`, …).
+  The unfinished default is `aitna_clay`. A consuming engine re-binds a material
+  by that slot name, so the derivation is a published contract, not a
+  convenience — `aitna/bpy/render.py::build_finish_material` and
+  `rust/aitna-core/src/finish.rs::Table::get` both key their cache on
+  `(mid, uv mode)` and produce the same names from it.
+
+  **Why the token and not the material's VALUE.** Two `material(…)` calls with
+  identical arguments are two materials, and an author who edits one expects one
+  slot to change. The value cannot express that, and neither can any function of
+  the value. The token can, because the evaluator mints one per `MaterialDef` it
+  constructs. The `uv mode` leg of the cache key is separate and stays: one
+  material box-projected and chart-projected is two slots, because the texture
+  coordinate source differs.
+- **Seat hosts.** A seat places one part on a host part. `PartNode.attach_parent`
+  names the host of the seat that survives relation resolution. The recorder does
+  not depend on the statement that produced the seat. Three producers exist:
+  - an `attach` statement;
+  - a seating `joint … by:`;
+  - a distribution site with a host — `grid`/`linear`/`ring`/`radial`/`scatter`
+    with an `on` clause, or `place` handed frames laid on a host.
+
+  For a distribution site, the compiler resolves the host part from the site's
+  host evidence (the same walk the geometry review uses). When exactly one named
+  part results, the compiler records it three ways: the `InstanceNode` carries it
+  as `parent_part`, the compiler emits the `instance-parent` edge, and each
+  copy's root part (a part with no internal seat) carries it as `attach_parent`.
+  When the evidence names zero or several parts, the compiler records nothing.
+  A surviving `attach` or seating joint on the same part wins over the site host.
+  The site host is a record only: it does not change joint parentage, part
+  ownership, or geometry.
+- **Floats** are written at full precision (round-trip fidelity beats
+  prettiness). Consumers must not compare floats textually.
+
+Emit from the CLI: `python -m aitna.cli FILE.aitna --ir`.
+
+## Instance-context records (OPT-IN authoring overlay)
+
+A distribution stamps one authored body many times. The IR names each result —
+`heliostat_field::0__1__reflector` is a real part id — but it does not say WHY
+that copy is where it is. `compile_ir(..., instance_records=True)` adds one
+`InstanceRecord` per realized copy, with the bound binder values, the generated
+placement frame, and the arguments the copy passed into the sub-shape.
+
+The overlay is **explanation, not model semantics**. It has three rules:
+
+1. **It is opt-in at the compile entry point.** The author re-authors nothing;
+   a caller that wants the explanation asks for it.
+2. **It never reaches the default wire.** `asset_to_json` writes the
+   `instance_records` key ONLY when the list is non-empty, so a default compile
+   emits the bytes it emitted before the overlay existed. The overlay therefore
+   takes NO wire minor.
+3. **It never changes geometry, rig behavior, or node identity.** A consumer
+   that drops the key loses no model information.
+
+One record carries: `path` and `parent_path` (the copy's address, below);
+`host` (the seat host, below); `provider` and `frames_provider` (the combinator
+head, and the frame generator inside a `place`); `ordinal` and `count`;
+`frame_placed`; `binders[]`
+(`{name, sort, role, value}`, `role` being `ordinal` or `frame`); the generated
+frame and the applied pose, each as `origin` plus the `right`/`up`/`normal`
+basis vectors; `callee` and `call_args[]`
+(`{name, sort, kind, value, vector, from_default, source_ref}`); and the
+`source_ref` / `frames_source_ref` / `call_source_ref` spans.
+
+**The path is the copy's address.** A `part` statement contributes its name, a
+copy contributes its ordinal, and the two join by the IR's own naming law — a
+part segment ends in `::`, an ordinal joins with `__`. So the copy
+`heliostat_field::1__5` owns the parts `heliostat_field::1__5__pedestal` and the
+rest. Nesting composes: a distribution inside an instanced sub-shape extends the
+enclosing copy's path (`tiles::1__studs::2`). Where a distribution produces plain
+geometry, the copy owns no part and the path is an address only.
+
+**`host` is the seat host of the record's part statement.** The compiler
+resolves it by the "Seat hosts" rule above: a surviving `attach`/seating joint's
+host first, else the distribution site's host. The value is a graph-local part
+id in the path's own scheme, qualified by the enclosing copy path (top level:
+`float`; inside copy 1 of instance `tiles`: `tiles::1__float`). It is null when
+no single host resolves. The resolution is static — a bare joint whose seat only
+the evaluated target sort reveals does not reach the overlay.
+
+`binders[].sort` reports what the author declared, and is null on an
+unannotated binder.
+
+**`binders[].role` follows the ordinal law** (`DECISIONS.md`, "The closure binder
+names what the PROVIDER supplies"): the record reports what the provider bound,
+never what the annotation asked for.
+
+A port reproduces the records under the same three rules. `aitna-core` does:
+`compile::compile_static_recorded` is its opt-in entry, and
+`rust/aitna-core/tests/instance_records_equiv.rs` grades every corpus shape's
+records BYTE-exact against the reference. The design, the survey of where each
+datum lives, and the field-by-field table are in
+`agent-plans/2026-08-11-closure-context-and-derived-bindings.md` §15.
+
+## What is deliberately NOT in v1
+
+- **Meshes.** Geometry crosses as the Geo value tree, not tessellated
+  triangles. A browser backend either lowers the tree itself or asks a
+  geometry service (warm Blender, `WARM_BLENDER_DESIGN.md`) for a mesh cache
+  keyed by the part's encoded geo. A `mesh-ref` payload alternative is the
+  planned extension point when that cache exists.
+- **Baked animation.** The IR carries channels + the joint tree + driver
+  fan-out (what `build_manifest` pioneered); pose sampling stays a pure
+  function of these (the pose-function extraction is the next Phase-1/2
+  slice). Baked clips remain an export-time product (GLB `--clip`).
+- **Sub-shape source structure.** Instances are *boundaries with provenance*,
+  not nested documents; parts/joints arrive pre-harvested and namespaced. If a
+  future editor needs the unexpanded tree it reads the AST, not this IR.
+- **Coupled DOF expressions.** `JointNode.rest` is the magnitude at
+  `param_values`; re-evaluating a coupled expression at a *different* driver
+  value still requires the evaluator (`dof_values`). This keeps arbitrary
+  expression semantics out of backends; the pose-function work will define the
+  sampled/derived contract a runtime consumes instead.
+
+## Consumers and the transition plan
+
+Today `build_manifest` (rig-only view) and the `--ir` CLI are the readers.
+Phase 2 makes the Blender realizer consume `AssetIR` instead of the flat
+tuples; Phase 3 adds the web/three.js lowering as the neutrality proof. Both
+must treat this document as the definition of what they may assume — anything
+a backend needs that is not in the IR is a gap in the IR, not a license to
+peek into the evaluator.

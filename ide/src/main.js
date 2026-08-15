@@ -41,7 +41,7 @@ import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
 import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
-import { docText } from "./docs/index.js";
+import { docText, DOC_LABEL } from "./docs/index.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -1221,6 +1221,233 @@ async function exportGlb() {
   pill("pill-build", `exported ${stem}.glb (${profile})`, "ok");
 }
 
+// ------------------------------------------------------- image capture -----
+// Parity audit gap 3 (agent-plans/2026-08-14-agent-connected-ide.md Part A):
+// a still screenshot and, for animated designs, a GIF of one full cycle —
+// both read straight off the WebGL canvas, no server and no external
+// library.
+
+// Recompute one frame's pose and render it, with no gizmo/selection overlay
+// in the pixels. `phaseOverride`, when given, is a Map channel-name → phase
+// in [0,1] used INSTEAD of that channel's live phase — the GIF capture path
+// drives every channel through a synchronized 0→1 cycle this way, while the
+// screenshot path passes no override and captures the live pose.
+//
+// `preserveDrawingBuffer` is off (`renderer` above), so a canvas read must
+// follow a `renderer.render` call in the SAME synchronous task — the browser
+// clears the drawing buffer once it composites, after the task returns.
+function renderCaptureFrame(phaseOverride) {
+  if (asset) {
+    const dofs = {};
+    for (const st of channels.values()) {
+      const phase = phaseOverride ? (phaseOverride.get(st.name) ?? st.phase) : st.phase;
+      const v = sweepValue(st.meta, phase);
+      if (st.direct) dofs[st.direct] = v;
+      const table = tracks?.channels?.[st.name];
+      if (table) Object.assign(dofs, trackDofs(table, v, rotationalDofs));
+    }
+    Object.assign(dofs, dofOverrides);
+    const pw = partWorlds(asset.joints, owner, dofs);
+    for (const [name, meshes] of partMeshes) {
+      const m = pw.get(name);
+      for (const mesh of meshes) {
+        if (m) mesh.matrix.set(...m); else mesh.matrix.identity();
+      }
+    }
+  }
+  const gizmoWas = gizmoHelper.visible;
+  const selWas = selBoxHelper.visible;
+  gizmoHelper.visible = false;
+  selBoxHelper.visible = false;
+  renderer.render(scene, camera);
+  gizmoHelper.visible = gizmoWas;
+  selBoxHelper.visible = selWas;
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Render + encode a PNG blob, but do NOT trigger a browser download — the
+// shared body behind both the click handler and the headless test hook
+// (`__ideTest.captureScreenshotBytesTest`, mirroring `exportGlbBytesTest`).
+function screenshotBlob() {
+  renderCaptureFrame(null);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
+async function captureScreenshot() {
+  if (!curPath) return;
+  const blob = await screenshotBlob();
+  if (!blob) { pill("pill-build", "screenshot failed: canvas produced no image", "err"); return; }
+  const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
+  downloadBlob(blob, `${stem}.png`);
+  pill("pill-build", `saved ${stem}.png`, "ok");
+}
+
+// A fixed 8×8×4 (256-entry) RGB quantization — no per-design palette
+// computation, so a GIF frame's color reduction is deterministic and cheap.
+// Good enough for a capture, not for photographic fidelity.
+const GIF_PALETTE = (() => {
+  const table = new Uint8Array(256 * 3);
+  for (let r8 = 0; r8 < 8; r8++) {
+    for (let g8 = 0; g8 < 8; g8++) {
+      for (let b2 = 0; b2 < 4; b2++) {
+        const i = (r8 * 32 + g8 * 4 + b2) * 3;
+        table[i] = Math.round((r8 * 255) / 7);
+        table[i + 1] = Math.round((g8 * 255) / 7);
+        table[i + 2] = Math.round((b2 * 255) / 3);
+      }
+    }
+  }
+  return table;
+})();
+
+function quantizePixel(r, g, b) {
+  const r8 = Math.round((r / 255) * 7);
+  const g8 = Math.round((g / 255) * 7);
+  const b2 = Math.round((b / 255) * 3);
+  return r8 * 32 + g8 * 4 + b2;
+}
+
+// Minimal GIF LZW writer: every symbol is coded as its own literal 9-bit
+// code (no dictionary matching), with a forced Clear code every 200 pixels
+// so a compliant decoder's OWN dictionary growth (which happens on every
+// code it receives, independent of what the encoder does) never crosses the
+// 511-entry mark that would force a wider code. The result is a valid,
+// self-contained GIF LZW stream — just not a compressed one (permitted:
+// agent-plans/2026-08-14-agent-connected-ide.md Part A gap 3).
+function gifLzwEncode(indices) {
+  const minCodeSize = 8;
+  const codeWidth = minCodeSize + 1;
+  const clearCode = 1 << minCodeSize;   // 256
+  const endCode = clearCode + 1;        // 257
+  const CLEAR_EVERY = 200;
+  const bytes = [];
+  let bitBuf = 0, bitCount = 0;
+  const writeCode = (code) => {
+    bitBuf |= code << bitCount;
+    bitCount += codeWidth;
+    while (bitCount >= 8) {
+      bytes.push(bitBuf & 0xff);
+      bitBuf >>= 8;
+      bitCount -= 8;
+    }
+  };
+  writeCode(clearCode);
+  let sinceClear = 0;
+  for (let i = 0; i < indices.length; i++) {
+    if (sinceClear >= CLEAR_EVERY) { writeCode(clearCode); sinceClear = 0; }
+    writeCode(indices[i]);
+    sinceClear++;
+  }
+  writeCode(endCode);
+  if (bitCount > 0) bytes.push(bitBuf & 0xff);
+  return Uint8Array.from(bytes);
+}
+
+// Assemble a GIF89a: one global color table (`GIF_PALETTE`), a NETSCAPE2.0
+// loop extension, then one Graphic Control Extension + Image Descriptor +
+// LZW data block per frame. `frames` is an array of `Uint8Array` palette
+// index buffers, each `width * height` long.
+function buildGif(frames, width, height, delayCentis) {
+  const out = [];
+  const pushBytes = (...b) => out.push(...b);
+  const pushStr = (s) => { for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i)); };
+  const push16 = (v) => out.push(v & 0xff, (v >> 8) & 0xff);
+
+  pushStr("GIF89a");
+  push16(width); push16(height);
+  pushBytes(0xf7, 0x00, 0x00);           // packed: GCT present, 256 entries; bg index; pixel aspect
+  for (const c of GIF_PALETTE) out.push(c);
+  pushBytes(0x21, 0xff, 0x0b);           // application extension
+  pushStr("NETSCAPE2.0");
+  pushBytes(0x03, 0x01, 0x00, 0x00, 0x00); // sub-block: loop forever
+  for (const frame of frames) {
+    pushBytes(0x21, 0xf9, 0x04, 0x00);   // graphic control extension, no transparency
+    push16(delayCentis);
+    pushBytes(0x00, 0x00);               // transparent index (unused), block terminator
+    pushBytes(0x2c);                     // image descriptor
+    push16(0); push16(0); push16(width); push16(height);
+    pushBytes(0x00);                     // no local color table
+    pushBytes(8);                        // LZW minimum code size
+    const stream = gifLzwEncode(frame);
+    for (let off = 0; off < stream.length; off += 255) {
+      const chunk = stream.subarray(off, off + 255);
+      pushBytes(chunk.length, ...chunk);
+    }
+    pushBytes(0x00);                     // block terminator
+  }
+  pushBytes(0x3b);                       // trailer
+  return new Uint8Array(out);
+}
+
+const GIF_MAX_DIM = 480;    // cap the capture so a big viewport still ships a small file
+const GIF_FRAMES = 24;      // one full cycle, sampled evenly
+
+// Render the whole GIF as bytes, with no browser download — the shared body
+// behind the click handler and the headless test hook (mirrors `screenshotBlob`
+// / `exportGlbBytesTest`).
+function gifBytes() {
+  if (!channels.size) return null;
+  const gl = renderer.getContext();
+  const fullW = canvas.width, fullH = canvas.height;
+  const scale = Math.min(1, GIF_MAX_DIM / Math.max(fullW, fullH));
+  const w = Math.max(1, Math.round(fullW * scale));
+  const h = Math.max(1, Math.round(fullH * scale));
+  const raw = new Uint8Array(fullW * fullH * 4);
+  const names = [...channels.keys()];
+  const saved = names.map((n) => {
+    const st = channels.get(n);
+    return { name: n, phase: st.phase, playing: st.playing };
+  });
+  const frames = [];
+  for (let f = 0; f < GIF_FRAMES; f++) {
+    const phase = f / GIF_FRAMES;
+    const override = new Map(names.map((n) => [n, phase]));
+    renderCaptureFrame(override);
+    gl.readPixels(0, 0, fullW, fullH, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+    // WebGL's readback is bottom-up; a GIF frame is top-down. Downsample
+    // (nearest-neighbour) and quantize to the fixed palette in the same pass.
+    const indices = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const srcY = fullH - 1 - Math.min(fullH - 1, Math.round((y / h) * fullH));
+      for (let x = 0; x < w; x++) {
+        const srcX = Math.min(fullW - 1, Math.round((x / w) * fullW));
+        const o = (srcY * fullW + srcX) * 4;
+        indices[y * w + x] = quantizePixel(raw[o], raw[o + 1], raw[o + 2]);
+      }
+    }
+    frames.push(indices);
+  }
+  // Restore the live channel state exactly — the capture must not leave the
+  // viewport mid-cycle relative to what the visitor had set.
+  for (const { name, phase, playing } of saved) {
+    const st = channels.get(name);
+    if (!st) continue;
+    st.phase = phase; st.playing = playing;
+    if (st.input) st.input.value = phase;
+    if (st.val) st.val.textContent = `${(phase * 100).toFixed(0)}%`;
+  }
+  const totalPeriod = Math.max(...names.map((n) => channels.get(n)?.period || 1.6));
+  const delayCentis = Math.max(2, Math.round((totalPeriod * 100) / GIF_FRAMES));
+  return buildGif(frames, w, h, delayCentis);
+}
+
+function captureGif() {
+  if (!curPath || !channels.size) return;
+  const gif = gifBytes();
+  if (!gif) { pill("pill-build", "gif capture failed: no animation channel", "err"); return; }
+  const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
+  downloadBlob(new Blob([gif], { type: "image/gif" }), `${stem}.gif`);
+  pill("pill-build", `saved ${stem}.gif`, "ok");
+}
+
 function updateSaveButton() {
   const b = $("save-btn");
   if (!b) return;
@@ -1442,7 +1669,7 @@ async function recompile({ background = false } = {}) {
     pill("pill-check", "loading compiler…", "busy");
     return;
   }
-  const cr = await coreCheck(editorSource, corePath(editorPath), overlays);
+  const cr = await coreCheck(editorSource, corePath(editorPath), overlays, styleLintOn ? "all" : "");
   if (!stillCurrent()) return;
   if (!cr.ok) {
     pill("pill-check", `checker: ${cr.error}`.slice(0, 60), "err");
@@ -2992,8 +3219,8 @@ function callWorker(c, msg, transfer) {
   });
 }
 
-const coreCheck = (source, path, overlays) =>
-  callWorker(compileClient, { op: "check", source, path, overlays });
+const coreCheck = (source, path, overlays, styles = "") =>
+  callWorker(compileClient, { op: "check", source, path, overlays, styles });
 const coreIr = (source, path, params, overlays) =>
   callWorker(compileClient, { op: "ir", source, path, params, overlays });
 const coreTracks = (source, path, overlays) =>
@@ -3068,11 +3295,29 @@ const LINT_TIER_LABEL = {
 let lintTier = LINT_TIERS.includes(localStorage.getItem(LINT_TIER_KEY))
   ? localStorage.getItem(LINT_TIER_KEY) : "standard";
 
+// The opt-in S-* STYLE tier (naming, house/art profiles — `aitna_core::sem`
+// style rules). Matches the CLI's `--styles` alone-form: "all" enables every
+// rule, "" (the default) keeps the tier OFF entirely (parity audit gap 1).
+const STYLE_LINT_KEY = "aitna-ide-style-lint";
+let styleLintOn = localStorage.getItem(STYLE_LINT_KEY) === "1";
+
 function syncLintTierControls() {
   for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
     const select = $(id);
     if (select) select.value = lintTier;
   }
+  for (const id of ["style-lint-toggle", "mobile-style-lint-toggle"]) {
+    const box = $(id);
+    if (box) box.checked = styleLintOn;
+  }
+}
+
+function setStyleLint(on) {
+  if (on === styleLintOn) { syncLintTierControls(); return; }
+  styleLintOn = on;
+  localStorage.setItem(STYLE_LINT_KEY, styleLintOn ? "1" : "0");
+  syncLintTierControls();
+  recompile();
 }
 
 async function setLintTier(tier) {
@@ -3554,7 +3799,7 @@ function buildControls() {
   controlsGen++;
   const box = $("controls");
   box.innerHTML = "";
-  if (!asset) return;
+  if (!asset) { syncCaptureButtons(); return; }
   const mobileHead = document.createElement("div");
   mobileHead.className = "controls-mobile-head";
   mobileHead.innerHTML = "<span>controls</span>";
@@ -3798,6 +4043,17 @@ function buildControls() {
   note.textContent = "joint channels animate at display speed. Geometry channels "
     + "rebuild shapes/materials in the browser at about 8 fps to keep the IDE responsive.";
   box.appendChild(note);
+  syncCaptureButtons();
+}
+
+// The GIF capture button only makes sense with at least one animation
+// channel to cycle through (parity audit gap 3).
+function syncCaptureButtons() {
+  const disabled = channels.size === 0;
+  for (const id of ["capture-gif-btn", "mobile-capture-gif-btn"]) {
+    const btn = $(id);
+    if (btn) btn.disabled = disabled;
+  }
 }
 
 // ------------------------------------------------------------ pose loop ----
@@ -4033,7 +4289,15 @@ function tick(now) {
 // and a chat stub (sendChat is the single seam a real agent endpoint plugs
 // into later). Open/active-tab persists in localStorage.
 const SIDE_TABS = ["cheatsheet", "docs", "chat"];
-const SIDE_DOC_NAME = { cheatsheet: "cheatsheet", docs: "opsem" };
+const SIDE_DOC_NAME = { cheatsheet: "cheatsheet" };
+// The "docs" tab hosts the rest of `spec/` (parity audit gap 4) behind a
+// picker — `DOC_LABEL` (from `docs/index.js`) names each entry, in display
+// order. `opsem` is first: it was the sole "docs" tab entry before this
+// picker existed, so it stays the tab's default document.
+const DOCS_TAB_ORDER = ["opsem", "grammar", "ir", "rewrites"];
+const DOCS_DOC_KEY = "aitna-ide-docs-doc";
+let docsTabDoc = DOCS_TAB_ORDER.includes(localStorage.getItem(DOCS_DOC_KEY))
+  ? localStorage.getItem(DOCS_DOC_KEY) : "opsem";
 const SVG = (p) => `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${p}</svg>`;
 const SIDE_TAB_META = {
   cheatsheet: { label: "Cheat sheet", icon: SVG('<path d="M2.5 4h.01M2.5 8h.01M2.5 12h.01M5.5 4h8M5.5 8h8M5.5 12h8"/>') },
@@ -4117,6 +4381,29 @@ function applySideDom() {
   }
   const docName = SIDE_DOC_NAME[sideState.tab];
   if (docName) loadDoc(docName, $(`side-${sideState.tab}`));
+  if (sideState.tab === "docs") {
+    buildDocsSelect();
+    loadDoc(docsTabDoc, $("side-docs-content"));
+  }
+}
+
+// The "docs" tab picker: one `<option>` per `DOC_LABEL` entry, built once and
+// kept in sync with `docsTabDoc` on every activation (cheap — it is a handful
+// of options, not a rebuild of anything heavy).
+function buildDocsSelect() {
+  const select = $("side-docs-select");
+  if (!select) return;
+  if (select.options.length !== DOCS_TAB_ORDER.length) {
+    select.innerHTML = DOCS_TAB_ORDER
+      .map((name) => `<option value="${name}">${DOC_LABEL[name] || name}</option>`)
+      .join("");
+    select.onchange = () => {
+      docsTabDoc = select.value;
+      localStorage.setItem(DOCS_DOC_KEY, docsTabDoc);
+      loadDoc(docsTabDoc, $("side-docs-content"));
+    };
+  }
+  select.value = docsTabDoc;
 }
 
 function setSideOpen(open) {
@@ -4354,6 +4641,23 @@ window.__ideTest = {
     return true;
   },
   setLintTier,
+  setStyleLint,
+  // The screenshot/GIF capture paths (plan Part A gap 3), WITHOUT triggering a
+  // browser download — mirrors `exportGlbBytesTest` above.
+  async captureScreenshotBytesTest() {
+    if (!curPath) return { ok: false, reason: "no design open" };
+    const blob = await screenshotBlob();
+    if (!blob) return { ok: false, reason: "canvas produced no image" };
+    return { ok: true, byteLength: blob.size, mime: blob.type };
+  },
+  captureGifBytesTest() {
+    if (!curPath) return { ok: false, reason: "no design open" };
+    const gif = gifBytes();
+    if (!gif) return { ok: false, reason: "no animation channel" };
+    // GIF89a signature check up front, cheap and decisive for a smoke test.
+    const sig = String.fromCharCode(...gif.slice(0, 6));
+    return { ok: true, byteLength: gif.byteLength, signature: sig };
+  },
   // How many parts the pose engine currently places away from the identity —
   // the observable proof that driving a DOF moved geometry.
   movedPartCount() {
@@ -4940,6 +5244,8 @@ detectService();
 $("save-btn").onclick = exportSource;
 updateSaveButton();
 $("export-glb-btn").onclick = exportGlb;
+$("screenshot-btn").onclick = captureScreenshot;
+$("capture-gif-btn").onclick = captureGif;
 $("share-btn").onclick = openShareModal;
 const sharedSaveBtn = $("shared-save-btn");
 if (sharedSaveBtn) sharedSaveBtn.onclick = () => forkTransient();
@@ -4988,6 +5294,10 @@ syncLintTierControls();
 for (const id of ["lint-tier-select", "mobile-lint-tier-select"]) {
   const select = $(id);
   if (select) select.onchange = () => { setLintTier(select.value); };
+}
+for (const id of ["style-lint-toggle", "mobile-style-lint-toggle"]) {
+  const box = $(id);
+  if (box) box.onchange = () => { setStyleLint(box.checked); };
 }
 
 // The desktop app bar exposes every action side by side. A phone gives it a
@@ -5038,6 +5348,8 @@ $("mobile-view-split")?.addEventListener("click", () => setMobileView("split"));
 $("mobile-code-toggle")?.addEventListener("click", () => setMobileView("code"));
 $("mobile-export-source-btn")?.addEventListener("click", mobileAction(exportSource));
 $("mobile-export-glb-btn")?.addEventListener("click", mobileAction(exportGlb));
+$("mobile-screenshot-btn")?.addEventListener("click", mobileAction(captureScreenshot));
+$("mobile-capture-gif-btn")?.addEventListener("click", mobileAction(captureGif));
 $("mobile-share-btn")?.addEventListener("click", mobileAction(openShareModal));
 $("mobile-docs-btn")?.addEventListener("click", mobileAction(() => {
   setSideTab("docs");

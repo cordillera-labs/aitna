@@ -971,6 +971,12 @@ the SUBJECT ITSELF (`hinge rotor to:(rotor @ axis)`). Use `F.normal` — not the
 `F` — when you mean "turn about this line, leave the part where I built it", and pick
 the basis member for the axis you want (`.normal` / `.up` / `.right`).
 
+⚠ **A Path rail's ENDPOINT POSITIONS are ignored** — a bare-Path `slide` ADDS
+`s·(b−a)` to the part's BUILT pose; only the segment's vector matters. WHERE you
+draw the segment never places the part. **Build the part at its `s = 0` pose**,
+then size the segment = the stroke. A rail drawn "from the start position to the
+end position" does NOT carry the part to those positions.
+
 **Worked: a horizontal spin axis held above a measured face.** A winch drum needs
 an axis that is NOT on the post's own face — it floats `drum_h` above the post's
 TOP, offset ±half the drum length along Y. Measure the face to a Frame, read its
@@ -1266,6 +1272,8 @@ joint   joint e = hinge fore to:elbow -> angle: angle in 0..2.4 rest: 0.6   (ind
 a `slide` DOF MULTIPLIES the rail vector: `slide … to:(segment(a, b)) -> s` moves the part `s·(b−a)`,
         so size the segment = the full stroke and `s` is a 0..1 fraction, OR use a unit-length segment and `s` is a
         raw length (the DOF's declared kind — `ratio`/`distance` — sets the domain/manifest, not the motion scale).
+        The displacement ADDS to the part's BUILT pose; the segment's absolute position is IGNORED —
+        build the part at its `s = 0` pose (the ⚠ "endpoint positions are ignored" above).
 anchor `to:` a joint by SORT — hinge: an Axis (`axis(segment(a, b))`, pivot=midpoint); slide: a Path rail
         (`segment(a, b)`); either also takes a Frame:
         pivot((0,0,.2), about:(0,1,0))       sugar for `frame(origin:(..), normal:(..))` — pivot=origin, axis=normal

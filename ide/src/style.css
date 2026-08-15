@@ -453,6 +453,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 }
 .side-doc .doc-loading, .side-doc .doc-error { color: var(--dim); font-size: 12px; }
 .side-doc .doc-error { color: var(--err); }
+#side-docs-select { margin-bottom: 10px; width: 100%; }
 
 /* rendered markdown, kept flat: no gradients, thin edges */
 .md h1, .md h2, .md h3, .md h4 {

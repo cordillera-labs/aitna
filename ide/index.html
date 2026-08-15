@@ -37,6 +37,8 @@
           <option value="blender">Blender</option>
         </select>
         <button id="export-glb-btn" title="build and download a .glb at the profile above">model .glb</button>
+        <button id="screenshot-btn" title="save a PNG of the current viewport">screenshot .png</button>
+        <button id="capture-gif-btn" title="save a GIF of one full animation cycle (needs a channel)" disabled>capture .gif</button>
       </div>
     </details>
     <button id="share-btn" title="get a link to this design">share</button>
@@ -58,6 +60,11 @@
         <option value="mechanism">mechanical</option>
       </select>
     </label>
+    <label id="style-lint-control" class="lint-tier-control"
+           title="opt in the S-* style tier (naming, house/art profiles) on top of the checker's diagnostics">
+      <input type="checkbox" id="style-lint-toggle" aria-label="enable style lint tier" />
+      <span>style</span>
+    </label>
     <button id="docs-toggle" class="spacer-left" title="toggle docs / chat panel">docs</button>
     <nav id="mobile-view-modes" aria-label="workspace view">
       <button id="mobile-view-model" type="button">model</button>
@@ -76,12 +83,18 @@
       <select id="mobile-target-select" title="target consumer profile"></select>
     </label>
     <button id="mobile-export-glb-btn" type="button">export .glb</button>
+    <button id="mobile-screenshot-btn" type="button">screenshot .png</button>
+    <button id="mobile-capture-gif-btn" type="button" disabled>capture .gif</button>
     <label class="mobile-target-label">Lint level
       <select id="mobile-lint-tier-select" title="physical review level">
         <option value="standard">standard</option>
         <option value="animation">animation</option>
         <option value="mechanism">mechanical</option>
       </select>
+    </label>
+    <label class="mobile-target-label">
+      <input type="checkbox" id="mobile-style-lint-toggle" aria-label="enable style lint tier" />
+      Style lint (S-*)
     </label>
     <button id="mobile-share-btn" type="button">share design</button>
     <button id="mobile-docs-btn" type="button">docs and reference</button>
@@ -132,7 +145,10 @@
         </nav>
         <div id="side-content">
           <div id="side-cheatsheet" class="side-doc" data-panel="cheatsheet"></div>
-          <div id="side-docs" class="side-doc" data-panel="docs" hidden></div>
+          <div id="side-docs" class="side-doc" data-panel="docs" hidden>
+            <select id="side-docs-select" aria-label="reference document"></select>
+            <div id="side-docs-content"></div>
+          </div>
           <div id="side-chat" data-panel="chat" hidden>
             <div id="chat-log"></div>
             <div id="chat-input-row">
