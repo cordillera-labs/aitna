@@ -72,6 +72,19 @@ on both sides rather than counted as a failure — the ladder in `TODO.md` is th
 work order, and this instrument measures progress along it. Add a code to that
 tuple in the same commit that ports it.
 
+`UNGRADED_CODES` names the opposite case: a code the port DOES implement that
+this instrument cannot grade, with the reason. The goldens are baked at ONE
+tier, so a code the reference runs only higher up the ladder has no golden row
+to compare against, and an empty golden set is not evidence of agreement. Such a
+code stays out of `PORTED_CODES` and is listed there instead, so the report says
+what it is not measuring.
+
+`B-DROP` is graded through `golden_advisories`, not through the golden's
+`advisories` list. The reference emits it from `aitna/bpy/ide_worker.py` rather
+than from `geo_review`, so the golden carries the EVIDENCE (`eval_skips`) and
+this file derives the reference's advisory set from it the same way the IDE
+does.
+
 
 WHAT IS COMPARED, AND WHAT IS NOT
 ----------------------------------
@@ -125,7 +138,27 @@ TIER = "standard"
 
 # The codes this port implements, and therefore the codes this instrument grades.
 # Grow it in the commit that ports the code — never to make a red run green.
-PORTED_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX")
+PORTED_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
+                "B-DROP")
+
+# Codes the port implements that this instrument CANNOT grade, and why. The
+# goldens are baked at ONE tier (`TIER`, above), and the reference runs these
+# three only at the `animation` rung — so the golden holds no row for them and
+# an empty golden set is not evidence of agreement.
+#
+# What a bake would need: a SECOND golden tree at `animation`
+# (`--bake-goldens` with `TIER = "animation"` and a second `GOLDEN_DIR`), or one
+# tree whose record carries the advisories of every tier. Both need Blender and
+# a whole-corpus sweep; neither is a change this instrument can make on its own,
+# because a re-bake of the committed reference goldens is a reviewed event.
+UNGRADED_CODES = {
+    "B-LOOSE": "the reference runs it at the `animation` rung only; the "
+               "goldens are baked at `standard`",
+    "B-SEAM": "the reference runs it at the `animation` rung only; the "
+              "goldens are baked at `standard`",
+    "B-HIDDEN": "the reference runs it at the `animation` rung only; the "
+                "goldens are baked at `standard`",
+}
 
 NO_SHAPE = "no top-level shape (a library module)"
 
@@ -692,6 +725,30 @@ def adv_set(advisories) -> set:
             for a in advisories if a["code"] in PORTED_CODES}
 
 
+def golden_advisories(g: dict) -> list:
+    """The REFERENCE's advisory list for one asset, in the shape `adv_set`
+    reads.
+
+    `B-DROP` needs this indirection. The reference does not emit it from
+    `geo_review` at all — `aitna/bpy/ide_worker.py` appends one advisory per
+    `EVAL_SKIPS` row after the review returns, keyed by `(shape, part)`. The
+    golden records that same evidence in its own `eval_skips` column
+    (`"{shape}.{part}: {note}"`, `tools/dump_review.py`), so the reference's
+    `B-DROP` set is DERIVED here from exactly the rows the IDE derives it from.
+    The port reads the same evidence off `AssetIR.skips`.
+    """
+    out = list(g.get("advisories", []))
+    seen = set()
+    for row in g.get("eval_skips", []):
+        head = row.split(": ", 1)[0]
+        part = head.split(".", 1)[1] if "." in head else head
+        if part in seen:
+            continue
+        seen.add(part)
+        out.append({"code": "B-DROP", "parts": [part]})
+    return out
+
+
 def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
     goldens = load_goldens()
     rels = [r for r in target_files() if only is None or only in r]
@@ -748,7 +805,7 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
             if verbose:
                 findings.append(f"{rel}: islands {g.get('islands')} (ref) vs "
                                 f"{env.get('islands')} (port) — recorded, not gated")
-        want = adv_set(g.get("advisories", []))
+        want = adv_set(golden_advisories(g))
         got = adv_set(env.get("advisories", []))
         if want == got:
             counts["pass"] += 1
@@ -809,6 +866,8 @@ def verdict(gate: bool, bad: list, stale_known: int, fail: int) -> int:
 
 def report(counts: dict, findings: list, verbose: bool) -> None:
     print(f"geo_review_equiv — tier {TIER}, graded codes {', '.join(PORTED_CODES)}")
+    for code, why in sorted(UNGRADED_CODES.items()):
+        print(f"  (ungraded: {code} — {why})")
     for k in ("pass", "known_asset", "known", "fail", "skip", "ref_fail",
               "no_shape", "no_golden", "island_diff", "stale_known"):
         print(f"  {k:<11} {counts.get(k, 0)}")

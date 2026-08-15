@@ -4,7 +4,9 @@
     "B-EMPTY",
     "B-FLOAT",
     "B-ZFIGHT",
-    "B-SEAT-APPROX"
+    "B-SEAT-APPROX",
+    "B-SEAT",
+    "B-DROP"
   ],
   "counts": {
     "fail": 0,
@@ -13,7 +15,7 @@
     "known_asset": 13,
     "no_golden": 0,
     "no_shape": 4,
-    "pass": 279,
+    "pass": 281,
     "ref_fail": 0,
     "skip": 0,
     "stale_known": 0

@@ -57,6 +57,15 @@ Landed this run, newest first (each with its gates):
    triage says ALL 12 unported review codes are portable (plan holds
    the per-code table + recommended order), and the serverless build
    now disables the two ungradable tiers.
+7. **B-code port round 1 SHIPPED (2026-08-15)**: the five S-size codes
+   — `B-DROP`, `B-SEAT`, `B-LOOSE`, `B-SEAM`, `B-HIDDEN` — are in
+   `rust/aitna-core/src/review.rs` at the reference's own tiers.
+   `geo_review_equiv` grades `B-SEAT` and `B-DROP` corpus-wide (281
+   pass, 0 fail, no new pins); the other three run at the `animation`
+   rung, which the committed goldens (baked at `standard`) hold no row
+   for — the harness now names them in `UNGRADED_CODES` with what a
+   bake would need. Remaining unported: `B-CARRY`, the two finish
+   codes, `B-DECAL-DIST-CYL`, `B-OVERLAP`, `B-CLASH`, `B-DETACH`.
 
 **Rulings queued for Alex:** the relief-finish wire contract (item 5 —
 ripest, four baseline fails wait on it); uniform f32 quantization; the
@@ -64,8 +73,9 @@ B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
 both candidates share).
 
-**Next work:** the B-code ports (cheapest-first order in the launch
-plan); the joint-seat spelling design revision against the r48 datum;
+**Next work:** the B-code ports, round 2 (the launch plan's order after
+the five S-size codes: `B-FINISH-EMPTY`, `B-FINISH-AMBIGUOUS`, then
+`B-OVERLAP`, `B-CARRY`, `B-CLASH`, `B-DETACH`); the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
 (a fresh periscope-class author against the improved E-PORT steering).
 

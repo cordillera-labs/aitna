@@ -4303,3 +4303,32 @@ Blender build of the Python reference, `aitna.bpy.render.build`) across
 off-seat and moved identically — both kernels agree to float precision. The
 witness is a Rust regression test,
 `rust/aitna-core/tests/joint_seat_inline_axis_by.rs`, pinning the posed AABB.
+
+## `_world_bbox` is NOT the tight world AABB — three B-* codes read the box of a ROTATED local box
+
+Found while porting `B-SEAT`, `B-SEAM` and `B-HIDDEN` to
+`rust/aitna-core/src/review.rs` (2026-08-15).
+
+The reference's `aitna/bpy/realize.py::_world_bbox` reads
+`o.matrix_world @ Vector(c) for c in o.bound_box`. `o.bound_box` is Blender's
+LOCAL bounding box — eight corners already axis-aligned in the part's own
+frame — so the function transforms a BOX and boxes the result. On a part with a
+rotation in its rest world matrix that answer is strictly LARGER than the tight
+AABB of the surface, and it is not the same number.
+
+Three codes decide their verdict on it: `B-SEAT` (pivot distance against half
+the box diagonal), `B-SEAM` (per-axis gaps, extents and overlap fractions) and
+`B-HIDDEN` (the containment pre-filter). A port that took the tight world AABB
+of the realized triangles would agree on every unrotated part in the corpus and
+diverge silently on a rotated one, which is the worst failure mode: it reads as
+correct until an asset rotates a hinge subject at rest.
+
+The port therefore reproduces the construction rather than the intent:
+`realize_parts` takes the LOCAL AABB of each realized mesh, transforms its eight
+corners by the same rest world matrix, and boxes those. Both answers are
+triangulation-invariant, so the recipe still holds.
+
+The general lesson: when a reference reads a quantity off a mesh library's
+convenience accessor, port the ACCESSOR's definition, not the name it was given.
+`bound_box` says "bounding box" and means "local bounding box", and the
+difference is a verdict.

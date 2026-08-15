@@ -26,7 +26,12 @@ and named:
 | # | Gap | Disposition |
 |---|---|---|
 | 1 | S-* style lint tier: the wasm `check(src, styles)` arg exists and is plumbed through the worker, but the app never sends it and no UI toggle exists | **SHIP** — cheap: a UI control + thread `styles` through recompile |
-| 2 | 12 of 16 B-* review codes are Blender-only. NOT an IDE gap: the native Rust CLI lacks the same 12 (`review.rs` carries only B-EMPTY/B-FLOAT/B-ZFIGHT/B-SEAT-APPROX). The IDE tier selector shows "animation"/"mechanism" but degrades to a "needs the analysis service" pill | **DEFER-WITH-REASON** + a follow-up per-code triage: the contact-family codes (B-CLASH, B-OVERLAP, B-LOOSE) look portable by the same exact-geometry recipe as B-FLOAT/B-ZFIGHT; the UV/finish codes (B-SEAM, B-FINISH-*, B-DECAL-DIST-CYL) need their own assessment. **INTERIM SHIPPED 2026-08-15**: `ide/src/main.js` (`applyLintTierAvailability`, `detectService`) disables the "animation"/"mechanism" options in both the desktop and mobile tier selectors whenever no service answers, with a title explaining why; a tier persisted from an earlier service-backed session is dropped back to "standard" once absence is confirmed. The four portable codes (`standard` tier) stay fully functional client-side. The permanently-degraded pill path (`physicalReviewUnavailable` in `rebuildMeshes`) is left in place only for the mid-session service-loss edge case, not as the steady-state serverless experience. **TRIAGE DONE 2026-08-15** — see "Part A row 2 — the B-code portability triage" below. All 12 are portable; none needs Blender. The triage corrects one thing in this row: the gap is not confined to the two upper tiers. The DEFAULT (standard) tier is also incomplete, because it owes B-CARRY, B-SEAT, B-FINISH-EMPTY, B-FINISH-AMBIGUOUS and B-DECAL-DIST-CYL, and the IDE path owes B-DROP |
+| 2 | ~~12~~ **7 (2026-08-15)** of 16 B-* review codes are Blender-only. NOT an IDE gap: the native Rust CLI lacks the same ones (`review.rs` carries B-EMPTY/B-FLOAT/B-ZFIGHT/B-SEAT-APPROX **plus B-DROP/B-SEAT/B-LOOSE/B-SEAM/B-HIDDEN**). The IDE tier selector shows "animation"/"mechanism" but degrades to a "needs the analysis service" pill | **DEFER-WITH-REASON** + a follow-up per-code triage: the contact-family codes (B-CLASH, B-OVERLAP, B-LOOSE) look portable by the same exact-geometry recipe as B-FLOAT/B-ZFIGHT; the UV/finish codes (B-SEAM, B-FINISH-*, B-DECAL-DIST-CYL) need their own assessment. **INTERIM SHIPPED 2026-08-15**: `ide/src/main.js` (`applyLintTierAvailability`, `detectService`) disables the "animation"/"mechanism" options in both the desktop and mobile tier selectors whenever no service answers, with a title explaining why; a tier persisted from an earlier service-backed session is dropped back to "standard" once absence is confirmed. The four portable codes (`standard` tier) stay fully functional client-side. The permanently-degraded pill path (`physicalReviewUnavailable` in `rebuildMeshes`) is left in place only for the mid-session service-loss edge case, not as the steady-state serverless experience. **TRIAGE DONE 2026-08-15** — see "Part A row 2 — the B-code portability triage" below. All 12 are portable; none needs Blender. The triage corrects one thing in this row: the gap is not confined to the two upper tiers. The DEFAULT (standard) tier is also incomplete, because it owes B-CARRY, B-SEAT, B-FINISH-EMPTY, B-FINISH-AMBIGUOUS and B-DECAL-DIST-CYL, and the IDE path owes B-DROP. **PORT ROUND 1 SHIPPED
+2026-08-15**: the five S-size codes (B-DROP, B-SEAT, B-LOOSE, B-SEAM, B-HIDDEN)
+are in `review.rs`, so the standard rung now owes only B-CARRY, the two finish
+codes and B-DECAL-DIST-CYL, and the `animation` rung owes B-OVERLAP, B-CLASH and
+B-DETACH. The tier selector's disabled options can be re-enabled per rung as the
+remaining codes land |
 | 3 | No image export at all in the IDE (the reference's headline artifact is `transpile.py` → studio-lit PNG / animated GIF via Blender) | **SHIP** a canvas-capture screenshot button (`canvas.toBlob`, no Rust work) and a client-side GIF capture of the animation loop; **DEFER** studio-render fidelity (structurally needs Blender) |
 | 4 | Docs bundle carries 2 of 8 spec files | **SHIP** — one-line additions to `sync-docs.mjs` |
 | 5 | Examples: 8 curated single-file assets vs the ~300-file corpus; `import`-based assets deferred with the bundle's `lib/` question | **DEFER** — deliberate curation, already tracked as the prior plan's Q4 |
@@ -80,11 +85,11 @@ keys (`exact2d`), and the reference's contact tolerance.
 
 | code | tier | grades | verdict | size | wasm |
 |---|---|---|---|---|---|
-| B-DROP | all (IDE) | a part the evaluator dropped, so it never reached the mesh | PORTABLE NOW | S | yes |
-| B-SEAT | standard | a hinge subject whose pivot lies outside its own bounds | PORTABLE | S | yes |
-| B-HIDDEN | animation | a part every vertex of which lies inside another solid | PORTABLE | S | yes |
-| B-LOOSE | animation | two parts that touch across different attach components | PORTABLE | S | yes |
-| B-SEAM | animation | a static part a hand-alignment gap off another's face | PORTABLE | S | yes |
+| B-DROP | all (IDE) | a part the evaluator dropped, so it never reached the mesh | **PORTED 2026-08-15** | S | yes |
+| B-SEAT | standard | a hinge subject whose pivot lies outside its own bounds | **PORTED 2026-08-15** | S | yes |
+| B-HIDDEN | animation | a part every vertex of which lies inside another solid | **PORTED 2026-08-15** | S | yes |
+| B-LOOSE | animation | two parts that touch across different attach components | **PORTED 2026-08-15** | S | yes |
+| B-SEAM | animation | a static part a hand-alignment gap off another's face | **PORTED 2026-08-15** | S | yes |
 | B-FINISH-EMPTY | standard | a finish region that matched no face | PORTABLE | S–M | yes |
 | B-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | PORTABLE | M | yes |
 | B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | PORTABLE, SEQUENCED | S | yes |
@@ -187,13 +192,40 @@ code's PORTABILITY is uncertain. Two numeric agreements are:
   Experiment: grade the pair set as the verdict and log the depth in the
   differential's envelope, the same way the island count is logged today.
 
-**Suggested order, cheapest first, standard tier first**: B-DROP, B-SEAT,
-B-LOOSE, B-SEAM, B-HIDDEN (all S, and four of the five reuse machinery
-`review.rs` already holds) → B-FINISH-EMPTY and B-FINISH-AMBIGUOUS →
+**Suggested order, cheapest first, standard tier first**: ~~B-DROP, B-SEAT,
+B-LOOSE, B-SEAM, B-HIDDEN~~ (**DONE 2026-08-15**) → B-FINISH-EMPTY and
+B-FINISH-AMBIGUOUS →
 B-OVERLAP (which mints the nearest-with-normal query) → B-CARRY (which
 mints the hull) → B-CLASH → B-DETACH. B-DECAL-DIST-CYL waits on the Rust
 decal bake. The coordinator sequences this; nothing here is filed in
 TODO or DECISIONS yet.
+
+**The five S-size codes SHIPPED 2026-08-15** in `rust/aitna-core/src/review.rs`,
+at the reference's own tiers: B-DROP and B-SEAT at every tier (B-SEAT reading
+the reference's standard-rung joint filter — animated hinges only below the
+animation rung), B-LOOSE, B-SEAM and B-HIDDEN at `animation` and above. The
+triage's estimates held: no code needed a new algorithm, and the only new
+machinery is the attach-COMPONENT map (a union-find over the edges
+`logical_relations` already collected) and the reference's `_world_bbox`, which
+is the box of the transformed LOCAL bound box rather than the tight world AABB
+(RESEARCH.md carries that finding).
+
+`grammar_freeze/geo_review_equiv.py` now grades B-SEAT and B-DROP over the whole
+corpus: 281 pass, 0 fail, 0 new pinned divergences — the port reproduces all
+three reference B-SEAT rows and all three B-DROP rows exactly. B-DROP is graded
+through the golden's `eval_skips` column, because the reference emits that code
+from `ide_worker.py` rather than from `geo_review`.
+
+**What the differential CANNOT grade, and what a bake would need.** B-LOOSE,
+B-SEAM and B-HIDDEN run at the `animation` rung and the committed goldens are
+baked at `standard`, so no golden row exists to compare against. The harness
+lists them in `UNGRADED_CODES` with that reason rather than counting an empty
+golden set as agreement. To grade them, a bake must produce a SECOND golden tree
+at the `animation` tier (`TIER = "animation"` with its own `GOLDEN_DIR`), or one
+record per asset that carries every tier's advisories. Both need Blender and a
+whole-corpus sweep. The port's own numbers at that rung, for whoever bakes it:
+over 292 corpus assets it emits 710 B-LOOSE (126 assets), 46 B-HIDDEN (20
+assets) and 13 B-SEAM (6 assets).
 
 ## Part B — the client-side agent loop
 

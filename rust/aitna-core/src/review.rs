@@ -15,8 +15,13 @@
 //! | `B-FLOAT` | all | `render.py::relation_advisories` |
 //! | `B-ZFIGHT` | all | `realize.py::zfight_advisories` + `_doubled_face_advisories` |
 //! | `B-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
+//! | `B-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
+//! | `B-SEAT` | standard | `realize.py::seat_advisories` |
+//! | `B-LOOSE` | animation | `render.py::relation_advisories` (its `intensive` half) |
+//! | `B-SEAM` | animation | `realize.py::seam_advisories` |
+//! | `B-HIDDEN` | animation | `realize.py::hidden_advisories` |
 //!
-//! The remaining 12 codes of the ladder stay in the Blender back end. The
+//! The remaining 7 codes of the ladder stay in the Blender back end. The
 //! differential instrument that grades this port is
 //! `grammar_freeze/geo_review_equiv.py`; its Blender side is
 //! `tools/dump_review.py`.
@@ -43,6 +48,16 @@
 //! `grammar_freeze/mesh_equiv.py` already uses for its topology metrics. The
 //! island COUNT is reported in the envelope so the differential can grade it,
 //! rather than letting it move a verdict silently.
+//!
+//! # The world bounding box `B-SEAT`, `B-SEAM` and `B-HIDDEN` read
+//!
+//! The reference's `realize.py::_world_bbox` is NOT the tight world AABB of the
+//! surface. It transforms the eight corners of Blender's LOCAL `bound_box` and
+//! takes the AABB of those, so a rotated part gets the box of its rotated local
+//! box. The port reproduces exactly that: [`realize_parts`] takes the local AABB
+//! of each realized mesh, transforms its eight corners by the part's rest world
+//! matrix, and boxes the result. The two agree at every rest pose, and both
+//! answers stay triangulation-invariant, which is what the recipe asks for.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -133,7 +148,17 @@ fn obj_name(id: &str) -> String {
 
 /// Realize every part of `ir` into WORLD space at the rest pose, exactly as
 /// `aitna realize --json` does.
-fn realize_parts(ir: &AssetIR) -> (Vec<(String, Mesh)>, BTreeMap<String, String>) {
+///
+/// The third return is the reference's `_world_bbox` per part, in the same
+/// order — see the module docstring for why it is not the tight world AABB.
+#[allow(clippy::type_complexity)]
+fn realize_parts(
+    ir: &AssetIR,
+) -> (
+    Vec<(String, Mesh)>,
+    BTreeMap<String, String>,
+    Vec<(Vec3, Vec3)>,
+) {
     use crate::rigmath::{Joint, JointKind};
 
     let joints: Vec<Joint> = ir
@@ -157,6 +182,7 @@ fn realize_parts(ir: &AssetIR) -> (Vec<(String, Mesh)>, BTreeMap<String, String>
     let worlds = rest_part_worlds(&joints, &owner);
 
     let mut out = Vec::with_capacity(ir.parts.len());
+    let mut boxes = Vec::with_capacity(ir.parts.len());
     let mut errs = BTreeMap::new();
     for p in &ir.parts {
         let name = obj_name(&p.id);
@@ -177,12 +203,27 @@ fn realize_parts(ir: &AssetIR) -> (Vec<(String, Mesh)>, BTreeMap<String, String>
                 continue;
             }
         };
+        // The reference's `_world_bbox`: the LOCAL bound box, cornered, moved,
+        // then boxed again.
+        let (llo, lhi) = aabb(&mesh.pos);
+        let mut corners = Vec::with_capacity(8);
+        for i in 0..8 {
+            corners.push([
+                if i & 1 == 0 { llo[0] } else { lhi[0] },
+                if i & 2 == 0 { llo[1] } else { lhi[1] },
+                if i & 4 == 0 { llo[2] } else { lhi[2] },
+            ]);
+        }
         if let Some(w) = worlds.get(&p.id) {
             mesh.transform(w);
+            for c in &mut corners {
+                *c = w.xform_point(*c);
+            }
         }
+        boxes.push(aabb(&corners));
         out.push((name, mesh));
     }
-    (out, errs)
+    (out, errs, boxes)
 }
 
 fn vec3_or_zero(v: &[f64]) -> Vec3 {
@@ -376,11 +417,23 @@ fn surfaces_touch(a: &Island, b: &Island, eps: f64) -> bool {
 /// assembly graph's `attach_parent` (which the IR carries per part), widened by
 /// the two "rides on" edges of AF-2: a `let`-hosted attach target and a
 /// surface-mounted stamping bank.
-fn logical_relations(ir: &AssetIR, body: &[Stmt]) -> (HashSet<String>, HashSet<String>) {
+///
+/// The third return is the reference's `comp`: the attach-CONNECTED component
+/// of each related part, from a union-find over the same edge set. Two parts in
+/// one component are related through a common host, which is what makes
+/// `B-LOOSE` stay silent on them. A part in NO edge is absent from the map,
+/// exactly as it is absent from the reference's `parent` dict.
+fn logical_relations(
+    ir: &AssetIR,
+    body: &[Stmt],
+) -> (HashSet<String>, HashSet<String>, HashMap<String, usize>) {
     let mut related: HashSet<String> = HashSet::new();
+    let mut edges: Vec<(String, String)> = Vec::new();
     let mut relate = |a: &str, b: &str| {
-        related.insert(obj_name(a));
-        related.insert(obj_name(b));
+        let (a, b) = (obj_name(a), obj_name(b));
+        related.insert(a.clone());
+        related.insert(b.clone());
+        edges.push((a, b));
     };
     for p in &ir.parts {
         if let Some(host) = &p.attach_parent {
@@ -401,7 +454,23 @@ fn logical_relations(ir: &AssetIR, body: &[Stmt]) -> (HashSet<String>, HashSet<S
         .iter()
         .filter_map(|j| j.part.as_deref().map(obj_name))
         .collect();
-    (related, artic)
+
+    let mut slot: HashMap<&str, usize> = HashMap::new();
+    for (a, b) in &edges {
+        let n = slot.len();
+        slot.entry(a.as_str()).or_insert(n);
+        let n = slot.len();
+        slot.entry(b.as_str()).or_insert(n);
+    }
+    let mut uf = UnionFind::new(slot.len());
+    for (a, b) in &edges {
+        uf.union(slot[a.as_str()], slot[b.as_str()]);
+    }
+    let mut comp: HashMap<String, usize> = HashMap::new();
+    for (name, &i) in &slot {
+        comp.insert((*name).to_string(), uf.find(i));
+    }
+    (related, artic, comp)
 }
 
 /// `B-FLOAT` — a part that touches no other part and carries no attach or joint.
@@ -753,6 +822,328 @@ fn seat_approx_advisories(declines: &[SeatDecline]) -> Vec<Advisory> {
         .collect()
 }
 
+// ----------------------------------------------------------------- B-DROP --
+
+/// `B-DROP` — a part the evaluator dropped, so it never reached the mesh
+/// (`aitna/bpy/ide_worker.py`: the loop over `build_skips`). The static check
+/// stays green and the part simply vanishes, which is the whole reason the code
+/// exists.
+///
+/// This reads no geometry. The rows are [`AssetIR::skips`], which `compile.rs`
+/// carries in the reference's own spelling, `"{shape}:{part}: {note}"`.
+///
+/// The reference keys the rows by `(shape, part)` in a dict before it emits
+/// them, so two rows for one part of one shape collapse and the LAST note wins.
+/// The map below reproduces that.
+fn drop_advisories(skips: &[String]) -> Vec<Advisory> {
+    let mut rows: BTreeMap<(String, String), String> = BTreeMap::new();
+    for row in skips {
+        let Some((shape, rest)) = row.split_once(':') else {
+            continue;
+        };
+        let Some((part, note)) = rest.split_once(": ") else {
+            continue;
+        };
+        rows.insert((shape.to_string(), part.to_string()), note.to_string());
+    }
+    rows.into_iter()
+        .map(|((_, part), note)| Advisory {
+            code: "B-DROP".into(),
+            parts: vec![part.clone()],
+            msg: format!("part '{part}' dropped at eval — {note}"),
+        })
+        .collect()
+}
+
+// ----------------------------------------------------------------- B-SEAT --
+
+/// `B-SEAT` — a hinge subject whose pivot lies OUTSIDE its own bounds by more
+/// than half its box diagonal (`realize.py::seat_advisories`). A joint
+/// ANNOTATES placement; it does not move a part, so the author who expected it
+/// to gets a part left where it was authored, orbiting a distant anchor.
+///
+/// The measurement is the reference's exactly: the distance from the pivot to
+/// the part's world bounding box (zero inside it), against half the box
+/// diagonal. Both terms read the box of the module docstring, so the predicate
+/// is triangulation-invariant.
+///
+/// The TIER GATE is the reference's too, and it is not on this rule — it is on
+/// the joint list. `render.py::geo_review` narrows the joints to the ANIMATED
+/// ones below the animation tier, so the standard rung asks the question only
+/// of a hinge some `animate` channel drives. Above it, every hinge is asked.
+fn seat_advisories(
+    ir: &AssetIR,
+    parts: &[(String, Mesh)],
+    boxes: &[(Vec3, Vec3)],
+    tier: Tier,
+) -> Vec<Advisory> {
+    let index: HashMap<&str, usize> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, (n, _))| (n.as_str(), i))
+        .collect();
+    let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
+    let mut out = Vec::new();
+    for j in &ir.joints {
+        if j.kind != "hinge" {
+            continue;
+        }
+        if tier < Tier::Animation {
+            let driven = chan.contains(j.id.as_str())
+                || j.dof.as_deref().is_some_and(|d| chan.contains(d));
+            if !driven {
+                continue;
+            }
+        }
+        let Some(part) = j.part.as_deref().map(obj_name) else {
+            continue;
+        };
+        let Some(&pi) = index.get(part.as_str()) else {
+            continue;
+        };
+        let (lo, hi) = boxes[pi];
+        let piv = vec3_or_zero(&j.pivot);
+        let diag = dist(lo, hi);
+        let diag = if diag == 0.0 { 1e-9 } else { diag };
+        let mut sq = 0.0;
+        for d in 0..3 {
+            let g = (lo[d] - piv[d]).max(0.0).max(piv[d] - hi[d]);
+            sq += g * g;
+        }
+        let d = sq.sqrt();
+        if d > diag * 0.5 {
+            let name = &j.id;
+            out.push(Advisory {
+                code: "B-SEAT".into(),
+                parts: vec![part.clone()],
+                msg: format!(
+                    "joint '{name}' pivots '{part}' about an anchor {d:.2} away from the \
+                     part (outside its bounds) and the part carries no seat — joints \
+                     ANNOTATE placement, they don't move parts. To place it at the anchor, \
+                     mount it (`{} {part} to:<anchor> by:<port>`) or author the part AT its \
+                     pivot.",
+                    j.kind
+                ),
+            });
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- B-LOOSE --
+
+/// `B-LOOSE` — two parts that TOUCH but sit in different attach components with
+/// no relation between them (`render.py::relation_advisories`, its `intensive`
+/// half). They read as one piece and are not bound; the overlap counterpart of
+/// `B-SEAM`'s gap.
+///
+/// The contact graph is the one `B-FLOAT` already builds, and the components
+/// are `logical_relations`'s union-find over the attach edges. An articulated
+/// part is exempt on either side — the rig owns it.
+fn loose_advisories(
+    parts: &[(String, Mesh)],
+    touch: &HashMap<String, HashSet<String>>,
+    artic: &HashSet<String>,
+    comp: &HashMap<String, usize>,
+) -> Vec<Advisory> {
+    if parts.len() < 2 {
+        return Vec::new();
+    }
+    let mut seen: HashSet<[String; 2]> = HashSet::new();
+    let mut out = Vec::new();
+    for (p, _) in parts {
+        let Some(others) = touch.get(p) else { continue };
+        if artic.contains(p) {
+            continue;
+        }
+        let mut others: Vec<&String> = others.iter().collect();
+        others.sort();
+        for q in others {
+            if artic.contains(q) {
+                continue;
+            }
+            let mut key = [p.clone(), q.clone()];
+            key.sort();
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (comp.get(p), comp.get(q)) {
+                if a == b {
+                    continue;
+                }
+            }
+            out.push(Advisory {
+                code: "B-LOOSE".into(),
+                parts: key.to_vec(),
+                msg: format!(
+                    "'{p}' and '{q}' touch but share no attach/joint — they read as one \
+                     piece yet aren't bound; `attach` one to the other if it should ride it"
+                ),
+            });
+        }
+    }
+    out
+}
+
+// ----------------------------------------------------------------- B-SEAM --
+//
+// `B-SEAM` reads WORLD BOUNDING BOXES and the attach relation set alone. It is
+// therefore triangulation-invariant by construction, and it is not a UV or a
+// material rule despite where it sits in the reference's tier table.
+//
+// The four fractions below are the reference's, corpus-calibrated over 120
+// assets; `realize.py::seam_advisories` argues each one. They decide the
+// verdict, so they are copied, not re-tuned.
+
+/// The upper end of the hand-alignment band, as a fraction of the face scale.
+const SEAM_BAND_FRAC: f64 = 0.065;
+/// The overlap each perpendicular axis needs for the pair to read face-over-face.
+const SEAM_MIN_OVERLAP_FRAC: f64 = 0.35;
+/// The lower end of the band — below it the parts are effectively touching.
+const SEAM_MIN_GAP_FRAC: f64 = 0.005;
+/// Two footprints within this ratio on BOTH perpendicular axes are comparable,
+/// which reads as coincidental adjacency rather than a detail on a host.
+const SEAM_ASYM_FRAC: f64 = 0.7;
+
+/// `B-SEAM` — a STATIC part hovering a hand-alignment gap off another's face,
+/// aligned like a seat but with no attach or joint between them
+/// (`realize.py::seam_advisories`). The signature of a typed `move` that did not
+/// quite land flush.
+///
+/// `related` is the attach-edge pair set, and an articulated part is excluded by
+/// the caller, exactly as `render.py::geo_review` excludes it.
+fn seam_advisories(
+    parts: &[(String, Mesh)],
+    boxes: &[(Vec3, Vec3)],
+    artic: &HashSet<String>,
+    related: &HashSet<[String; 2]>,
+) -> Vec<Advisory> {
+    let live: Vec<usize> = (0..parts.len())
+        .filter(|&i| !artic.contains(&parts[i].0))
+        .collect();
+    let mut out = Vec::new();
+    for (ii, &i) in live.iter().enumerate() {
+        for &k in &live[ii + 1..] {
+            let (a, b) = (&parts[i].0, &parts[k].0);
+            let mut pair = [a.clone(), b.clone()];
+            pair.sort();
+            if related.contains(&pair) {
+                continue;
+            }
+            // Two copies of ONE instanced array (they share the root before
+            // `__`) — an internal seam there is the design's own.
+            if let (Some(ra), Some(rb)) = (a.split_once("__"), b.split_once("__")) {
+                if ra.0 == rb.0 {
+                    continue;
+                }
+            }
+            let (amn, amx) = boxes[i];
+            let (bmn, bmx) = boxes[k];
+            let mut gaps = [0.0f64; 3];
+            for d in 0..3 {
+                gaps[d] = (bmn[d] - amx[d]).max(amn[d] - bmx[d]).max(0.0);
+            }
+            let sep: Vec<usize> = (0..3).filter(|&d| gaps[d] > 1e-6).collect();
+            if sep.len() != 1 {
+                continue; // overlapping, touching, or a corner/edge near-miss
+            }
+            let s = sep[0];
+            let other: Vec<usize> = (0..3).filter(|&d| d != s).collect();
+            let ea = [amx[0] - amn[0], amx[1] - amn[1], amx[2] - amn[2]];
+            let eb = [bmx[0] - bmn[0], bmx[1] - bmn[1], bmx[2] - bmn[2]];
+            let face_scale = ea[other[0]]
+                .min(eb[other[0]])
+                .min(ea[other[1]].min(eb[other[1]]));
+            if face_scale < 1e-6 {
+                continue;
+            }
+            let lo = 1e-6f64.max(SEAM_MIN_GAP_FRAC * face_scale);
+            if !(lo <= gaps[s] && gaps[s] <= SEAM_BAND_FRAC * face_scale) {
+                continue; // touching, or an intentional standoff
+            }
+            let thin = other.iter().any(|&x| {
+                let ov = (amx[x].min(bmx[x]) - amn[x].max(bmn[x])).max(0.0);
+                ov < SEAM_MIN_OVERLAP_FRAC * ea[x].min(eb[x])
+            });
+            if thin {
+                continue; // not a real face-over-face seat
+            }
+            let comparable = other
+                .iter()
+                .all(|&x| ea[x].min(eb[x]) >= SEAM_ASYM_FRAC * ea[x].max(eb[x]));
+            if comparable {
+                continue;
+            }
+            // The DETAIL is the part with the smaller seat footprint.
+            let (detail, host) = if ea[other[0]] * ea[other[1]] <= eb[other[0]] * eb[other[1]] {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            out.push(Advisory {
+                code: "B-SEAM".into(),
+                parts: pair.to_vec(),
+                msg: format!(
+                    "part '{detail}' sits {:.4} apart from '{host}' with aligned, \
+                     overlapping faces but no attach/joint between them — a hand-placed \
+                     seat that didn't quite land flush. Seat it with a relation instead: \
+                     `attach {detail} to:(planar on {host} normal:… @ (u,v))` closes the \
+                     gap exactly and tracks '{host}' if it moves or resizes; a raw `move` \
+                     leaves this gap and drifts when a build param moves it. (geo-review \
+                     intensive heuristic; suppress with `# aitna-ignore: B-SEAM`.)",
+                    gaps[s]
+                ),
+            });
+        }
+    }
+    out
+}
+
+// --------------------------------------------------------------- B-HIDDEN --
+
+/// `B-HIDDEN` — an emitted part every vertex of which lies inside another solid
+/// (`realize.py::hidden_advisories`): invisible, wasted geometry.
+///
+/// The reference's two steps, unchanged: a bounding-box containment pre-filter,
+/// then the ray-parity test [`inside`] on every vertex. Both pieces already
+/// exist here — the box from the module docstring, the parity walk from
+/// `B-ZFIGHT`'s exposure test.
+fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Advisory> {
+    let n = parts.len();
+    let mut solids: Vec<Option<Island>> = Vec::new();
+    solids.resize_with(n, || None);
+    let mut out = Vec::new();
+    for x in 0..n {
+        let (xmn, xmx) = boxes[x];
+        for y in 0..n {
+            if y == x {
+                continue;
+            }
+            let (ymn, ymx) = boxes[y];
+            if !(0..3).all(|d| ymn[d] <= xmn[d] && ymx[d] >= xmx[d]) {
+                continue; // x's box is not inside y's
+            }
+            if solids[y].is_none() {
+                solids[y] = Some(solid_of(&parts[y].1));
+            }
+            let sy = solids[y].as_ref().expect("just built");
+            if parts[x].1.pos.iter().all(|&v| inside(sy, v)) {
+                let (xn, yn) = (&parts[x].0, &parts[y].0);
+                out.push(Advisory {
+                    code: "B-HIDDEN".into(),
+                    parts: vec![xn.clone()],
+                    msg: format!(
+                        "part '{xn}' is fully enclosed inside '{yn}' — invisible, wasted \
+                         geometry. Remove it or fold it in with a boolean."
+                    ),
+                });
+                break;
+            }
+        }
+    }
+    out
+}
+
 // ------------------------------------------------------------- the driver --
 
 /// Run the geometry review over one compiled asset.
@@ -772,19 +1163,37 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
     if tier == Tier::Off {
         return out;
     }
-    let (parts, part_errors) = realize_parts(ir);
+    let (parts, part_errors, boxes) = realize_parts(ir);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
 
     let mut advisories = empty_advisories(&parts);
+    advisories.extend(drop_advisories(&ir.skips));
 
     let (touch, islands, capped) = contact_analysis(&parts);
     out.islands = islands;
     out.islands_capped = capped;
-    let (related, artic) = logical_relations(ir, body);
+    let (related, artic, comp) = logical_relations(ir, body);
     advisories.extend(float_advisories(&parts, &touch, &related, &artic));
+    advisories.extend(seat_advisories(ir, &parts, &boxes, tier));
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
+    if tier >= Tier::Animation {
+        advisories.extend(loose_advisories(&parts, &touch, &artic, &comp));
+        advisories.extend(hidden_advisories(&parts, &boxes));
+        // `B-SEAM`'s relation set is the ATTACH edges only, not the widened
+        // `related` above — `render.py::geo_review` builds it from
+        // `attach_parent` alone.
+        let mut attached: HashSet<[String; 2]> = HashSet::new();
+        for p in &ir.parts {
+            if let Some(host) = &p.attach_parent {
+                let mut pair = [obj_name(&p.id), obj_name(host)];
+                pair.sort();
+                attached.insert(pair);
+            }
+        }
+        advisories.extend(seam_advisories(&parts, &boxes, &artic, &attached));
+    }
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
     out.advisories = advisories;
@@ -1387,6 +1796,223 @@ mod tests {
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "B-SEAT-APPROX");
         assert_eq!(out[0].parts, vec!["rig__perch".to_string()]);
+    }
+
+    // ------------------------------------------------ the five S-size codes --
+
+    #[test]
+    fn an_eval_skip_is_one_b_drop() {
+        let rows = vec![
+            "chest_body:carcass: EvalError: unsupported head 'height'".to_string(),
+            "outer:attach@12: EvalError: no such face".to_string(),
+        ];
+        let out = drop_advisories(&rows);
+        assert_eq!(out.len(), 2);
+        assert!(out.iter().all(|a| a.code == "B-DROP"));
+        let parts: Vec<&str> = out.iter().map(|a| a.parts[0].as_str()).collect();
+        assert!(parts.contains(&"carcass"));
+        assert!(parts.contains(&"attach@12"));
+        assert!(out[0].msg.contains("dropped at eval — "));
+    }
+
+    #[test]
+    fn a_second_skip_for_one_part_collapses() {
+        // The reference keys `(shape, part)` in a dict, so the LAST note wins.
+        let rows = vec![
+            "s:p: first".to_string(),
+            "s:p: second".to_string(),
+        ];
+        let out = drop_advisories(&rows);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].msg.ends_with("second"));
+    }
+
+    #[test]
+    fn a_build_with_no_skip_is_silent() {
+        assert!(drop_advisories(&[]).is_empty());
+    }
+
+    /// A minimal wire with the joints and channels a `B-SEAT` test needs.
+    fn ir_with(joints: &str, channels: &str) -> AssetIR {
+        AssetIR::from_wire(&format!(
+            r#"{{"aitna_ir": 3, "aitna_ir_minor": 0, "shape": "t",
+                 "channels": [{channels}], "joints": [{joints}]}}"#
+        ))
+        .expect("the test wire parses")
+    }
+
+    #[test]
+    fn a_pivot_far_outside_the_part_is_b_seat() {
+        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
+        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        // Half the diagonal is 0.866; the pivot sits 4 away on +X.
+        let ir = ir_with(
+            r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
+                "pivot": [5.0, 0.5, 0.5]}"#,
+            r#"{"name": "turn", "mode": ""}"#,
+        );
+        let out = seat_advisories(&ir, &parts, &boxes, Tier::Standard);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, "B-SEAT");
+        assert_eq!(out[0].parts, vec!["wheel".to_string()]);
+        assert!(out[0].msg.contains("4.00 away from the part"));
+    }
+
+    #[test]
+    fn a_pivot_inside_the_part_is_silent() {
+        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
+        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let ir = ir_with(
+            r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
+                "pivot": [0.5, 0.5, 0.5]}"#,
+            r#"{"name": "turn", "mode": ""}"#,
+        );
+        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Standard).is_empty());
+    }
+
+    #[test]
+    fn the_standard_rung_asks_only_the_animated_hinges() {
+        let parts = vec![("wheel".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
+        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let ir = ir_with(
+            r#"{"id": "spin", "kind": "hinge", "part": "wheel", "dof": "turn",
+                "pivot": [5.0, 0.5, 0.5]}"#,
+            "",
+        );
+        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Standard).is_empty());
+        assert_eq!(seat_advisories(&ir, &parts, &boxes, Tier::Animation).len(), 1);
+    }
+
+    #[test]
+    fn a_slide_is_not_a_b_seat_subject() {
+        let parts = vec![("sled".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0]))];
+        let boxes = vec![([0.0; 3], [1.0, 1.0, 1.0])];
+        let ir = ir_with(
+            r#"{"id": "glide", "kind": "slide", "part": "sled", "dof": "pos",
+                "pivot": [5.0, 0.5, 0.5]}"#,
+            r#"{"name": "pos", "mode": ""}"#,
+        );
+        assert!(seat_advisories(&ir, &parts, &boxes, Tier::Animation).is_empty());
+    }
+
+    #[test]
+    fn two_touching_parts_in_different_components_are_b_loose() {
+        let parts = vec![
+            ("a".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0])),
+            (
+                "b".to_string(),
+                moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [1.0, 0.0, 0.0]),
+            ),
+        ];
+        let (touch, _, _) = contact_analysis(&parts);
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &HashMap::new());
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, "B-LOOSE");
+        assert_eq!(out[0].parts, vec!["a".to_string(), "b".to_string()]);
+    }
+
+    #[test]
+    fn one_attach_component_silences_b_loose() {
+        let parts = vec![
+            ("a".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0])),
+            (
+                "b".to_string(),
+                moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [1.0, 0.0, 0.0]),
+            ),
+        ];
+        let (touch, _, _) = contact_analysis(&parts);
+        let comp: HashMap<String, usize> =
+            [("a".to_string(), 0), ("b".to_string(), 0)].into_iter().collect();
+        assert!(loose_advisories(&parts, &touch, &HashSet::new(), &comp).is_empty());
+        // An articulated part on either side is exempt too.
+        let artic: HashSet<String> = ["b".to_string()].into_iter().collect();
+        assert!(loose_advisories(&parts, &touch, &artic, &HashMap::new()).is_empty());
+    }
+
+    /// Two named boxes with the geometry `B-SEAM` reads.
+    fn seam_case(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> Vec<Advisory> {
+        let parts = vec![
+            ("host".to_string(), bm_box(a.0, a.1)),
+            ("detail".to_string(), bm_box(b.0, b.1)),
+        ];
+        let boxes = vec![a, b];
+        seam_advisories(&parts, &boxes, &HashSet::new(), &HashSet::new())
+    }
+
+    #[test]
+    fn a_small_pad_hovering_over_a_plate_is_b_seam() {
+        // A 0.01 gap under a 0.3-wide pad: 3.3% of the face scale, inside the band.
+        let out = seam_case(
+            ([0.0, 0.0, 0.0], [1.0, 1.0, 0.2]),
+            ([0.3, 0.3, 0.21], [0.6, 0.6, 0.3]),
+        );
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, "B-SEAM");
+        assert_eq!(out[0].parts, vec!["detail".to_string(), "host".to_string()]);
+        assert!(out[0].msg.contains("sits 0.0100 apart"));
+    }
+
+    #[test]
+    fn a_deliberate_standoff_is_not_b_seam() {
+        // A 0.10 gap over the same 0.3-wide pad face — far above the band.
+        let out = seam_case(
+            ([0.0, 0.0, 0.0], [1.0, 1.0, 0.2]),
+            ([0.3, 0.3, 0.3], [0.6, 0.6, 0.4]),
+        );
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn an_attached_pair_is_not_b_seam() {
+        let a = ([0.0, 0.0, 0.0], [1.0, 1.0, 0.2]);
+        let b = ([0.3, 0.3, 0.22], [0.6, 0.6, 0.3]);
+        let parts = vec![
+            ("host".to_string(), bm_box(a.0, a.1)),
+            ("detail".to_string(), bm_box(b.0, b.1)),
+        ];
+        let related: HashSet<[String; 2]> =
+            [["detail".to_string(), "host".to_string()]].into_iter().collect();
+        assert!(seam_advisories(&parts, &[a, b], &HashSet::new(), &related).is_empty());
+        // An articulated part is the caller's exclusion, and it silences the rule too.
+        let artic: HashSet<String> = ["detail".to_string()].into_iter().collect();
+        assert!(seam_advisories(&parts, &[a, b], &artic, &HashSet::new()).is_empty());
+    }
+
+    #[test]
+    fn two_comparable_footprints_a_hair_apart_are_not_b_seam() {
+        // Same-size stacked layers: coincidental adjacency, not a detail on a host.
+        let out = seam_case(
+            ([0.0, 0.0, 0.0], [1.0, 1.0, 0.2]),
+            ([0.0, 0.0, 0.22], [1.0, 1.0, 0.4]),
+        );
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn a_part_buried_in_another_is_b_hidden() {
+        let outer = bm_box([0.0; 3], [2.0, 2.0, 2.0]);
+        let inner = bm_box([0.5, 0.5, 0.5], [1.5, 1.5, 1.5]);
+        let parts = vec![("outer".to_string(), outer), ("inner".to_string(), inner)];
+        let boxes = vec![
+            ([0.0; 3], [2.0, 2.0, 2.0]),
+            ([0.5, 0.5, 0.5], [1.5, 1.5, 1.5]),
+        ];
+        let out = hidden_advisories(&parts, &boxes);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].code, "B-HIDDEN");
+        assert_eq!(out[0].parts, vec!["inner".to_string()]);
+    }
+
+    #[test]
+    fn a_part_that_pokes_out_is_not_b_hidden() {
+        let outer = bm_box([0.0; 3], [2.0, 2.0, 2.0]);
+        let spike = bm_box([0.5, 0.5, 1.0], [1.5, 1.5, 3.0]);
+        let parts = vec![("outer".to_string(), outer), ("spike".to_string(), spike)];
+        let boxes = vec![
+            ([0.0; 3], [2.0, 2.0, 2.0]),
+            ([0.5, 0.5, 1.0], [1.5, 1.5, 3.0]),
+        ];
+        assert!(hidden_advisories(&parts, &boxes).is_empty());
     }
 
     /// Two meshes as one triangle soup — a stamp that dropped its copy in place.
