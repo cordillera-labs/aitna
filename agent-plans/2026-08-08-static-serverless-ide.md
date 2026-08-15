@@ -749,6 +749,47 @@ When no service answers, the affordance disables itself visibly and the compile
 loop carries on. That single discipline is what lets the online showcase ship
 before Parts 9–13 exist.
 
+## 8 · Cache invalidation and the update notice (filed 2026-08-15, Alex: build it)
+
+**The structural fact.** The Vite build content-hashes every asset (wasm,
+workers, docs, examples), so those are immutable and self-invalidating.
+The whole invalidation story therefore collapses onto `index.html`, the
+one unhashed entry, and onto the HTTP cache headers the static host
+serves for it. A load-time guard already exists: `WASM_EXPECT` in
+`main.js` refuses a wasm module whose version or arity mismatches the JS
+that loaded it, so a half-cached pairing degrades to a clean refusal.
+
+**The design (three pieces, all serverless):**
+
+1. **Host headers, documented as a deploy requirement**: `index.html`
+   ships `no-cache` (etag revalidation). One header on the static host;
+   recorded in `ide/README.md` so the eventual deploy cannot miss it.
+2. **`version.json` + focus check**: the build writes an unhashed
+   `version.json` (build id = the git commit, plus the wasm version).
+   On `window` focus the IDE fetches it with `cache: "no-store"`,
+   compares against its own baked-in build id, and shows a dismissible
+   "a new version is available — reload" toast on mismatch. No
+   auto-reload: designs autosave to browser storage, but a forced
+   reload mid-edit is hostile. No polling loop; focus is the signal.
+3. **No service worker.** Offline/installable is the Tauri packaging
+   item's job, with a real updater. A SW would add the stale-SW class
+   of defects to solve a problem the hash-plus-header scheme already
+   solves. A SW does NOT reduce server traffic either: immutable-hashed
+   assets already produce zero repeat requests from the HTTP cache.
+   **Reopening trigger (2026-08-15):** reports that the browser EVICTS
+   the large wasm from the HTTP cache and re-downloads it between
+   visits — SW Cache Storage plus `navigator.storage.persist()` is the
+   fix for that, and only that.
+
+**SHIPPED 2026-08-15** (pieces 1 and 2): `ide/tools/build-info.mjs`
+(build id = git HEAD; wasm version read from `aitna-wasm/Cargo.toml`,
+the source of truth behind `WASM_EXPECT`), `versionJsonPlugin` in
+`vite.config.js` (unhashed `dist/version.json`, `__AITNA_BUILD_ID__`
+baked via `define`), `ide/src/version-check.js` (pure throttle /
+stale-compare / dismiss-until-newer rules, 12 unit tests), the
+`#update-banner` ribbon beside `#shared-banner` in both layouts, and
+the deploy-requirements header section in `ide/README.md`.
+
 ## LIVE OPEN QUESTIONS
 
 These are the decisions this plan cannot make for itself.

@@ -107,6 +107,15 @@
     <span>shared design (not saved)</span>
     <button id="shared-save-btn">save a copy</button>
   </div>
+  <!-- A newer build is available (plan §8): shown only when the running
+       bundle's own build id disagrees with `version.json`, checked on
+       window focus. No auto-reload — designs autosave, but a forced
+       refresh mid-edit is hostile. -->
+  <div id="update-banner" hidden>
+    <span>a new version of the IDE is available</span>
+    <button id="update-reload-btn">reload</button>
+    <button id="update-dismiss-btn" aria-label="dismiss">dismiss</button>
+  </div>
   <main id="layout">
     <section id="editor-pane">
       <nav id="editor-rail" aria-label="code panel">

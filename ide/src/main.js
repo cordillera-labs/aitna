@@ -43,6 +43,7 @@ import * as ws from "./workspace.js";
 import * as share from "./share.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
 import { installAgentPanel } from "./agent/panel.js";
+import { shouldCheck, isStale, shouldNotify } from "./version-check.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -1076,6 +1077,45 @@ function showSharedBanner(name) {
 
 function hideSharedBanner() {
   const b = $("shared-banner");
+  if (b) b.hidden = true;
+}
+
+// The build-update notice (plan §8). Same banner idiom as `shared-banner`
+// above: a top ribbon, hidden by default, one action button. `version.json`
+// is written unhashed at build time (`vite.config.js`) beside the immutable,
+// content-hashed bundle it describes, so a `cache: "no-store"` fetch of it
+// is the one place staleness can be observed from the page itself.
+let lastVersionCheckAt = null;
+let dismissedUpdateBuildId = null;
+
+async function checkForUpdate() {
+  if (!BUILD_ID) return;   // no baked-in id (e.g. a bare module import) — nothing to compare
+  const now = Date.now();
+  if (!shouldCheck(lastVersionCheckAt, now)) return;
+  lastVersionCheckAt = now;
+  let data;
+  try {
+    const r = await fetch("/version.json", { cache: "no-store" });
+    if (!r.ok) return;
+    data = await r.json();
+  } catch {
+    return;   // offline, file://, no version.json on this host — fail silently
+  }
+  const remoteBuildId = data && data.buildId;
+  if (!isStale(BUILD_ID, remoteBuildId)) { hideUpdateBanner(); return; }
+  if (!shouldNotify(dismissedUpdateBuildId, remoteBuildId)) return;
+  showUpdateBanner(remoteBuildId);
+}
+
+function showUpdateBanner(remoteBuildId) {
+  const b = $("update-banner");
+  if (!b) return;
+  b.dataset.remoteBuildId = remoteBuildId;
+  b.hidden = false;
+}
+
+function hideUpdateBanner() {
+  const b = $("update-banner");
   if (b) b.hidden = true;
 }
 
@@ -3406,6 +3446,12 @@ function setExportTargetLive(profile) {
 // start-up and states a mismatch in the build pill.
 const WASM_EXPECT = { version: "0.1.0", realizeArity: 6 };
 
+// This bundle's own build id, baked in by `vite.config.js` (`define`) from
+// the git commit of HEAD at build time — plan §8, "Cache invalidation and
+// the update notice". Unset under a plain `node --test` import (no Vite
+// define pass), so `checkForUpdate` below degrades to "never stale".
+const BUILD_ID = typeof __AITNA_BUILD_ID__ !== "undefined" ? __AITNA_BUILD_ID__ : null;
+
 async function loadCore() {
   spawnClient(compileClient);
   if (!wasmDisabled) spawnClient(buildClient);
@@ -5439,6 +5485,17 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") autosave();
 });
 window.addEventListener("beforeunload", () => { autosave(); });
+// A newer build is available (plan §8): focus is the only trigger — no
+// polling loop — and the check itself throttles and fails silently.
+window.addEventListener("focus", () => { checkForUpdate(); });
+const updateReloadBtn = $("update-reload-btn");
+if (updateReloadBtn) updateReloadBtn.onclick = () => window.location.reload();
+const updateDismissBtn = $("update-dismiss-btn");
+if (updateDismissBtn) updateDismissBtn.onclick = () => {
+  const b = $("update-banner");
+  dismissedUpdateBuildId = b?.dataset.remoteBuildId ?? dismissedUpdateBuildId;
+  hideUpdateBanner();
+};
 // Two tabs on one design race, and `localStorage` has no transactions. Warn;
 // never silently reload over the user's edits.
 ws.onExternalChange((path) => {

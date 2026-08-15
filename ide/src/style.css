@@ -394,15 +394,17 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 .pp-modal-ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, var(--edge)); }
 .pp-modal-ok:hover { border-color: var(--ok); }
 
-/* -------------------------------------------------- shared-design banner - */
-#shared-banner {
+/* -------------------------------------------- top notice banners --------- */
+/* Shared idiom for a dismissible top ribbon: shared-design (read-only,
+   plan §6.7) and build-update (plan §8) both use it. */
+#shared-banner, #update-banner {
   display: flex; align-items: center; gap: 10px;
   padding: 5px 12px; font-size: 12px;
   background: color-mix(in srgb, var(--accent) 14%, var(--panel));
   border-bottom: 1px solid var(--accent); color: var(--text);
 }
-#shared-banner button { padding: 2px 10px; font-size: 12px; }
-#shared-banner[hidden] { display: none; }
+#shared-banner button, #update-banner button { padding: 2px 10px; font-size: 12px; }
+#shared-banner[hidden], #update-banner[hidden] { display: none; }
 
 /* -------------------------------------------------------- share modal ---- */
 #share-modal-bg {
@@ -648,10 +650,14 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
     grid-template-rows: minmax(250px, 46dvh) minmax(220px, 1fr);
     height: calc(100dvh - 48px);
   }
-  /* A shared-design ribbon is in normal document flow. Account for it so the
-     source pane does not disappear below the phone viewport. */
+  /* A top banner (shared-design or build-update) is in normal document flow.
+     Account for it so the source pane does not disappear below the phone
+     viewport. The two banners are not expected to show at once; this does
+     not stack a second offset for that rare case. */
   body:has(#shared-banner:not([hidden])) #layout,
-  body:has(#shared-banner:not([hidden])) #layout.side-open {
+  body:has(#shared-banner:not([hidden])) #layout.side-open,
+  body:has(#update-banner:not([hidden])) #layout,
+  body:has(#update-banner:not([hidden])) #layout.side-open {
     height: calc(100dvh - 80px);
   }
   #layout.mobile-model { grid-template-rows: 1fr 0; }
@@ -669,7 +675,8 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
     width: auto; border-left: 1px solid var(--edge);
     box-shadow: -4px 0 14px color-mix(in srgb, var(--bg) 60%, transparent);
   }
-  body:has(#shared-banner:not([hidden])) #side-pane { top: 80px; }
+  body:has(#shared-banner:not([hidden])) #side-pane,
+  body:has(#update-banner:not([hidden])) #side-pane { top: 80px; }
   #layout.side-open #side-pane { display: flex; width: auto; }
   #side-rail { display: none; }
   #layout.side-open #side-body { display: flex; }

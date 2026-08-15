@@ -66,6 +66,25 @@ A page served over plain HTTP from another machine is not a SECURE CONTEXT.
 `localStorage` works there; `showSaveFilePicker`/`showDirectoryPicker` do not.
 Use `localhost`, or serve the LAN over HTTPS, to exercise those.
 
+### Deploy requirements: cache headers
+
+`npm run build` content-hashes every asset under `dist/assets/` (wasm,
+workers, docs, examples), so those are IMMUTABLE — serve them with a
+long-lived, `immutable` cache header. Two files are NOT hashed and need
+different treatment from the static host:
+
+- **`dist/index.html`** — serve `no-cache` (etag revalidation), never a long
+  max-age. It is the one entry point a stale cache can silently pin.
+- **`dist/version.json`** — serve `no-cache` too. The running page fetches it
+  with `cache: "no-store"` on window focus and compares its build id
+  (the git commit of HEAD at build time) against its own baked-in id; a
+  mismatch shows a dismissible "a new version is available" banner with a
+  reload button. A cached `version.json` defeats that check silently, with
+  no error to notice.
+
+There is no service worker and no polling loop — see
+`agent-plans/2026-08-08-static-serverless-ide.md` §8 for the full design.
+
 ## Tests
 
 ```bash
