@@ -786,6 +786,21 @@ fn resolve(mesh: &Mesh, part_geo: &Value, kind: &str, sel: &Value) -> Result<Vec
         )),
         "provenance" => {
             let g = sel.get("geo").cloned().unwrap_or(Value::Null);
+            // `faces from X normal:N` NARROWS the provenance set to X's faces that
+            // also face `N` (`render.py::_select_polys`, the `provenance` arm:
+            // `polys & _polys_by_normal(obj, sel["normal"])`). The narrow applies
+            // to whatever the provenance answered, so it runs LAST — after the
+            // relief-sugar branch and after the unclaimed-face refusal, exactly
+            // where the reference puts it.
+            let narrow = |hit: Vec<usize>| -> Vec<usize> {
+                let Some(n) = sel.get("normal").and_then(vec3) else {
+                    return hit;
+                };
+                let keep: HashSet<usize> = select::by_normal(mesh, n, select::NORMAL_TOL_DEG)
+                    .into_iter()
+                    .collect();
+                hit.into_iter().filter(|i| keep.contains(i)).collect()
+            };
             if g.is_null() {
                 return Ok(Vec::new());
             }
@@ -815,7 +830,7 @@ fn resolve(mesh: &Mesh, part_geo: &Value, kind: &str, sel: &Value) -> Result<Vec
                                 the wire drops the mark SPAN that narrows it"
                         .into());
                 }
-                return Ok(hit);
+                return Ok(narrow(hit));
             }
             let geo: Geo = serde_json::from_value(g)
                 .map_err(|e| format!("a provenance target this port cannot read: {e}"))?;
@@ -828,7 +843,7 @@ fn resolve(mesh: &Mesh, part_geo: &Value, kind: &str, sel: &Value) -> Result<Vec
                             faces — the reference falls back to a proximity probe"
                     .into());
             }
-            Ok(hit)
+            Ok(narrow(hit))
         }
         "tubular" => Err("a `tubular` selector needs the rail centreline clustering — \
                           not ported"
@@ -1545,6 +1560,27 @@ mod tests {
         );
     }
 
+
+    #[test]
+    fn a_normal_narrows_a_provenance_region() {
+        // `faces from X normal:N` is the provenance set INTERSECTED with the
+        // normal family (`render.py::_select_polys`, the `provenance` arm). The
+        // cap operand contributes five faces to the union — one +Z top of area 1
+        // and four 1×0.5 sides — so the narrowed region carries 1.0, not 3.0.
+        let src = "probe = shape {\n  \
+                   let cap: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n  \
+                   part a = cube((1, 1, 1)) ∪ cap\n  \
+                   finish all with:material(base_color: (1, 0, 0))\n  \
+                   finish (faces from cap(normal: (0, 0, 1))) with:material(base_color: (0, 1, 0))\n}\n";
+        let got = resolve_source(src, "probe");
+        let areas = &got[0].2;
+        assert_eq!(areas.len(), 3, "clay + base coat + the narrowed region");
+        assert!(
+            (areas[2] - 1.0).abs() < 1e-9,
+            "the narrowed region is the cap's +Z face alone, got {}",
+            areas[2]
+        );
+    }
 
     #[test]
     fn blender_name_counter() {

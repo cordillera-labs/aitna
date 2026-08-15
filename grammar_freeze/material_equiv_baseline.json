@@ -1,11 +1,11 @@
 {
   "_": "Committed ratchet for grammar_freeze/material_equiv.py --gate. Regenerate with: PYTHONPATH=. python3 grammar_freeze/material_equiv.py --update-baseline   — then COMMIT the diff. The unit of PASS/SKIP/FAIL is a PART; ref-fail, partial and no-golden count ASSETS.",
   "counts": {
-    "fail": 5,
+    "fail": 4,
     "no_golden": 0,
     "no_shape": 4,
     "partial": 3,
-    "pass": 1687,
+    "pass": 1707,
     "ref_fail": 0,
     "skip": 11
   },
