@@ -24,7 +24,19 @@ follows nothing.
 ## Direction: a filament DENOTES a constraint, not a mesh
 
 Endpoints as two FRAMES on rig nodes, a rest length, a radius, and
-physical properties (linear density, slack). Backends interpret:
+physical properties (linear density, slack). **The endpoint language
+already exists (2026-08-14, Alex): the anchor system.** `anchor`
+declarations, measured frames (`(planar(normal:…) on part) @ (u,v)`),
+surface charts, and shape ports are the language's way to name a frame
+on a thing — a filament takes two of those values, no new endpoint
+spelling. Composition dividends: an anchor on a JOINTED part already
+poses with it (re-stretch comes free); the anchor disc needs no new
+inputs (the anchor frame carries the host plane, the filament carries
+the incident direction — the disc blends two objects that already
+exist, plausibly an opt-in flag at an anchor-typed endpoint); and the
+wire identity of each endpoint uses the seat-host scheme the seat-edge
+slice standardized. The eval-round question narrows to how authors
+spell the CONNECTION, not the endpoints. Backends interpret:
 
 - **The realizer** solves a per-pose shape: taut line first; catenary
   under slack later (the world Z-up convention supplies "down"). This
