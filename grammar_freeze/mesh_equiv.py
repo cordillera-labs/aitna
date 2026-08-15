@@ -315,18 +315,7 @@ TOL_PROBE_REL = 1.0e-4          # times diag
 _CONTACT_RETENTION = ("a ∪ b joined on a positive-area contact face with no "
                       "shared volume — Blender's f32 EXACT solver retains the "
                       "interior face, the exact kernel dissolves it")
-_OPEN_SWEEP_CAPS = ("open-path sweep end caps — opsem §sweep: a Surface "
-                    "profile along a rail is Solid{Field}, and the "
-                    "self-crossing clause names the END CAPS as part of the "
-                    "tube. The reference realizes the tube UNCAPPED (boundary "
-                    "on a Solid — a spec violation); the port conforms. "
-                    "(RESEARCH 2026-08-14, the r47 mast_platform entry.) "
-                    "Re-measure when the reference caps.")
 KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
-    ("aitna/eval/programs/mast_platform.aitna", "platform", "closed"):
-        _OPEN_SWEEP_CAPS,
-    ("aitna/eval/programs/mast_platform.aitna", "platform", "euler"):
-        _OPEN_SWEEP_CAPS,
     ("aitna/eval/programs/gondola_line.aitna", "gondola", "components"):
         _CONTACT_RETENTION,
     ("aitna/eval/programs/gondola_line.aitna", "gondola", "euler"):

@@ -47,13 +47,49 @@ Landed today, newest first:
    + mesher tracks), the agent-connected IDE (launch gate; Part F
    staged preview), incremental bake (SHIPPED).
 
-**Next work, in rough order:** the reference open-sweep end-caps fix
-(+ cheap `--changed` regold); the revolve finish-area investigation
-(five assets, below); the joint-spelling eval round (blocks the
+**Next work, in rough order:** a corpus regold for the `_clean_coincident`
+tolerance fix (mast_platform's `platform` — below); the revolve finish-area
+investigation (five assets, below); the joint-spelling eval round (blocks the
 AF-20 successor); Part B of the launch plan (the agent loop); the
 B-code portability triage. **Rulings queued for Alex:** uniform f32
-quantization; the rotation-pivot package (r46 evidence complete);
-the B-ZFIGHT mesh-hygiene tier split; AF-22 triage.
+quantization; the B-ZFIGHT mesh-hygiene tier split; AF-22 triage.
+**Ratified 2026-08-15:** the rotation-pivot package (see DECISIONS:
+origin default kept; `about:` point opt-in; `rotate(a, F)` frame form;
+`I-PIVOT` lint) — IMPLEMENTED in both kernels 2026-08-15, in tree for
+review (spec: opsem §3.2 "Rotation pivot" + cheatsheet, both copies;
+`I_EXPECT`/`REGRESSIONS_EXPECT` regenerated for the new advisory — 12
+I-PIVOT sites on 8 corpus assets, both kernels agree; no mesh golden
+changed). The queued `stamp_press` corpus fix can now be spelled
+`about:`-style.
+
+### DONE 2026-08-15: the mast_platform `_OPEN_SWEEP_CAPS` pin was a
+### misdiagnosis — the real fix is a predicate-gated repair in
+### `_clean_coincident`, not a wider global weld tolerance
+
+The pin blamed a missing sweep end cap; the reference already caps an
+open-path Surface-profile sweep correctly (verified in isolation, on the
+unmodified sweep code: `closed=True euler=2`, matching opsem §sweep). The
+`platform` part's `closed=False euler=4` came from a DIFFERENT defect one
+step later: the EXACT boolean union of the capped rail tube against a
+post it genuinely intersects at a shallow angle leaves a few
+near-duplicate boundary verts (a few `1e-5` apart) that `1e-6` does not
+catch — and that Blender's own `e.is_boundary`/non-manifold check cannot
+see either (measured zero on `platform`'s bmesh, before AND after
+cleanup): the two overlapping patches are each a clean local 2-manifold
+that just don't share a vertex. A first attempt widened
+`_clean_coincident`'s global `remove_doubles` to `3e-5`; RESEARCH records
+why that was rejected (bisected one step under `5e-5`, a distance the
+relief-fuzz seed-3 corpus case proved unsafe unconditionally) in favour
+of a predicate-gated repair: `_valence_anomalies` (a read-only coarser
+re-weld that counts genuine edge-multiplicity anomalies) gates a coarse
+repair pass that only ever fires — at any distance — on a mesh already
+proven defective at that scale, so a sound mesh never enters it.
+`platform` now reads `closed=True euler=-10`, matching the Rust port;
+`test_geo.py` reproduces the exact pre-change 183/2 pass/fail set. The
+`_OPEN_SWEEP_CAPS` pin is retired from `grammar_freeze/mesh_equiv.py`;
+RESEARCH holds the corrected mechanism. A corpus regold (`--changed`)
+picks up mast_platform's now-stale mesh golden — not run in this change
+per the standing incremental-bake workflow.
 
 ### Investigate: revolve finish-area divergence, five assets (2026-08-14)
 

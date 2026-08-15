@@ -90,9 +90,9 @@
         0.00830204944,
         0.0299496866
       ],
-      "ref_tris": 8958,
-      "ref_verts": 4477,
-      "volume": 0.00017255278
+      "ref_tris": 8938,
+      "ref_verts": 4467,
+      "volume": 0.000172552776
     }
   },
   "shape": "wall_hook"

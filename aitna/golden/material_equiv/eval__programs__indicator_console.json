@@ -81,7 +81,7 @@
         },
         {
           "area": 0.0156727079,
-          "area_fraction": 0.124999997,
+          "area_fraction": 0.124999996,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -176,7 +176,7 @@
           }
         },
         {
-          "area": 0.0156727048,
+          "area": 0.0156727049,
           "area_fraction": 0.124999972,
           "name": "aitna_finish.005",
           "pbr": {
@@ -200,8 +200,8 @@
           }
         },
         {
-          "area": 0.0156727056,
-          "area_fraction": 0.124999978,
+          "area": 0.0156727054,
+          "area_fraction": 0.124999976,
           "name": "aitna_finish.006",
           "pbr": {
             "alpha": 1.0,
@@ -248,7 +248,7 @@
           }
         }
       ],
-      "total_area": 0.125381667
+      "total_area": 0.125381666
     }
   },
   "shape": "indicator_console"

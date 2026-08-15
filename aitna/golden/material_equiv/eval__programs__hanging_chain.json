@@ -31,8 +31,8 @@
     "chain_body": {
       "slots": [
         {
-          "area": 0.0720079299,
-          "area_fraction": 0.821046165,
+          "area": 0.0720079377,
+          "area_fraction": 0.82104613,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -51,8 +51,8 @@
           }
         },
         {
-          "area": 0.0156947267,
-          "area_fraction": 0.178953835,
+          "area": 0.0156947321,
+          "area_fraction": 0.17895387,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -71,7 +71,7 @@
           }
         }
       ],
-      "total_area": 0.0877026566
+      "total_area": 0.0877026698
     },
     "hanger_eye": {
       "slots": [

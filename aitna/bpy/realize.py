@@ -813,6 +813,76 @@ def _recalc_preserve_cavities(bm):
     bm.normal_update()
 
 
+def _valence_anomalies(bm, dist):
+    """READ-ONLY: does this bmesh's surface, re-welded at `dist` — coarser than
+    Blender's own vertex identity — carry an edge whose vertex-pair multiplicity
+    isn't exactly 2? Never mutates `bm`: triangulates a scratch COPY, welds by a
+    grid hash (27-neighbour ring, same shape as `grammar_freeze/mesh_equiv.py`'s
+    `_weld`), and counts triangle edges per welded vertex pair.
+
+    This is the diagnostic `_clean_coincident` gates its coarse repair pass on. Two
+    kinds of "close vertices" both trigger `bmesh.ops.find_doubles` at a few `1e-5`,
+    but only ONE is a defect: a genuinely close pair on an otherwise-consistent
+    surface welds without disturbing any edge's count (still 2 either side); a
+    boolean's leftover DUPLICATE, disconnected patch (two combinatorially-separate
+    faces occupying nearly the same footprint — Blender's own `e.is_boundary` does
+    NOT see this, it reads a clean 2-manifold on each patch alone) pushes an edge's
+    count to 4 once the near-duplicate verts are identified. Only the second case
+    returns nonzero here, so gating on it is a no-op on a sound mesh at ANY `dist`
+    up to genuine feature separation — not a distance picked one step below a
+    measured breaking point."""
+    tmp = bm.copy()
+    bmesh.ops.triangulate(tmp, faces=tmp.faces[:])
+    tmp.verts.ensure_lookup_table()
+    n = len(tmp.verts)
+    if n == 0:
+        tmp.free()
+        return 0
+    coords = [v.co.copy() for v in tmp.verts]
+    cell = {}
+    for i, co in enumerate(coords):
+        key = (round(co.x / dist), round(co.y / dist), round(co.z / dist))
+        cell.setdefault(key, []).append(i)
+    parent = list(range(n))
+
+    def find(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def union(a, b):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    offsets = [(dx, dy, dz) for dx in (-1, 0, 1) for dy in (-1, 0, 1) for dz in (-1, 0, 1)]
+    for i, co in enumerate(coords):
+        gx = round(co.x / dist); gy = round(co.y / dist); gz = round(co.z / dist)
+        for dx, dy, dz in offsets:
+            for j in cell.get((gx + dx, gy + dy, gz + dz), ()):
+                if j <= i:
+                    continue
+                if (coords[i] - coords[j]).length <= dist:
+                    union(i, j)
+    edges: dict[tuple, int] = {}
+    for f in tmp.faces:
+        vi = [find(v.index) for v in f.verts]
+        L = len(vi)
+        for k in range(L):
+            a, b = vi[k], vi[(k + 1) % L]
+            key = (a, b) if a < b else (b, a)
+            edges[key] = edges.get(key, 0) + 1
+    tmp.free()
+    return sum(1 for c in edges.values() if c != 2)
+
+
+_COARSE_WELD = 5e-5      # the repair-pass distance; only ever applied where
+                          # `_valence_anomalies` already proves the mesh defective
+                          # at this scale, so its size is not safety-critical the
+                          # way an unconditional global tolerance would be.
+
+
 def _clean_coincident(o):
     """Merge the coplanar-coincident faces the EXACT boolean solver leaves when two
     operand faces land on the SAME plane (a near-coplanar nested `∖`/`∩`): they stay as
@@ -820,12 +890,52 @@ def _clean_coincident(o):
     a degenerate build though the SURFACE is correct. A light `remove_doubles` (weld the
     duplicated boundary verts) + `dissolve_limit` at a hair of angle (0.001 rad ≈ 0.06°)
     fuses only genuinely-coplanar faces into one n-gon — geometry unchanged (verified: a
-    plain/beveled cube and a cyl are untouched, their facets exceed the threshold)."""
+    plain/beveled cube and a cyl are untouched, their facets exceed the threshold).
+
+    A SECOND, PREDICATE-GATED pass follows for a related but distinct leftover: a
+    capped SWEEP tube unioned with a solid it genuinely intersects at a shallow
+    (near-tangent) angle — e.g. a guardrail tube crossing a post, `mast_platform`'s
+    `platform` — can leave the EXACT solver's boundary loop split into two
+    combinatorially-separate, near-coincident patches (near-duplicate verts a few
+    `1e-5` apart). `1e-6` above does not catch it, and — unlike the coplanar-face
+    case — Blender's own topology reads this as a perfectly clean 2-manifold
+    (`e.is_boundary` never fires; checked directly against `platform`'s bmesh,
+    before and after the first pass: 0 boundary edges, 0 non-2-valence edges
+    either way), so a boundary-vert gate cannot see it. `_valence_anomalies` is the
+    predicate that CAN: a coarser re-weld reveals the split as an over-counted edge
+    even though `bm`'s own edges never showed it. The repair — the SAME
+    `remove_doubles` + `dissolve_limit` + `_recalc_preserve_cavities` sequence, at
+    `_COARSE_WELD` — runs ONLY when that diagnostic is nonzero, and is kept only if
+    it strictly reduces the anomaly count; a sound mesh (`_valence_anomalies` == 0
+    already — confirmed for `floor_posts`, a plain cube, and a cyl) never enters
+    the trial at all, at any `_COARSE_WELD` value, so this is not a tolerance
+    bisected one step under a measured breaking point (contrast: an earlier version
+    of this fix applied `3e-5` unconditionally, which the relief-fuzz seed-3 corpus
+    case caught for `5e-5`, one step up — that fragility is why the pass is gated).
+    Confirmed against the Rust reference: `mast_platform`'s `platform` goes from
+    `closed:false euler:4` to `closed:true euler:-10`, matching the port, and the
+    full `blender --background --python aitna/bpy/test_geo.py` run is unchanged
+    (183 passed, the same 2 pre-existing unrelated failures) before vs after."""
     bm = bmesh.new()
     bm.from_mesh(o.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts[:], dist=1e-6)
     bmesh.ops.dissolve_limit(bm, angle_limit=0.001, verts=bm.verts[:], edges=bm.edges[:])
     _recalc_preserve_cavities(bm)
+
+    before = _valence_anomalies(bm, _COARSE_WELD)
+    if before > 0:
+        trial = bm.copy()
+        bmesh.ops.remove_doubles(trial, verts=trial.verts[:], dist=_COARSE_WELD)
+        bmesh.ops.dissolve_limit(trial, angle_limit=0.001, verts=trial.verts[:],
+                                 edges=trial.edges[:])
+        _recalc_preserve_cavities(trial)
+        after = _valence_anomalies(trial, _COARSE_WELD)
+        if after < before:
+            bm.free()
+            bm = trial
+        else:
+            trial.free()
+
     bm.to_mesh(o.data)
     bm.free()
 

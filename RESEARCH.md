@@ -4059,6 +4059,64 @@ swept C-REGION correctly ends in flat C-shaped faces.)
 The mesh differential pins the three topology fields with the reason
 (`_OPEN_SWEEP_CAPS`); the exit is reference-side end caps + a regold.
 
+**Corrected 2026-08-15: this was a misdiagnosis.** `_bm_sweep`
+(`aitna/bpy/realize.py`) already caps an open-rail, closed-section sweep —
+checked in isolation (a standalone `sweep(disc(0.02)) along
+(polyline([(0,0,0),(0,1,0),(1,1,0),(1,0,0)]))`, no other geometry, on the
+UNCHANGED sweep code — builds `closed=True euler=2 components=1`,
+matching opsem §sweep and the Rust port) and this was true before the
+2026-08-14 finding too (the capping code is `5ddcaf16`, 2026-07-02). The
+`platform` part's `closed=False euler=4` comes from a step LATER:
+`platform = floor ∪ posts_solid ∪ top_rail ∪ mid_rail` booleans the
+(correctly capped) rail tube against a post it genuinely intersects — the
+guardrail path runs close enough to a post centre (~0.011 apart, radii
+sum ~0.03) that the tube and the post overlap by design, not by a hair.
+Blender's EXACT solver's own boundary loop for that intersection comes
+out SLIGHTLY split — near-duplicate vertices a few `1e-5` apart, not
+exactly coincident. The surface is geometrically sound either way
+(`volume` matches the Rust port to 6 figures throughout); only the
+topology bookkeeping (`closed`, `euler`) reads wrong.
+
+**The split is invisible to Blender's own manifold check.** Measured
+directly on `platform`'s bmesh, before and after `_clean_coincident`'s
+existing `1e-6` pass: 0 boundary edges, 0 edges with a face-count outside
+{1,2}. The two overlapping patches are each individually a clean local
+2-manifold — they just occupy nearly the same footprint without sharing
+a vertex. `e.is_boundary` (or any `link_faces`-based non-manifold check)
+cannot see this; a widened `remove_doubles` at a raw global distance CAN
+close it, but a single fixed distance is a tolerance-tuning fragility
+this repo refuses (a first attempt bisected to `3e-5` — one step below
+`5e-5`, a distance the relief-fuzz seed-3 corpus case then proved
+UNSAFE applied unconditionally elsewhere).
+
+**The fix ships as a predicate-gated repair, not a wider global
+tolerance.** `_valence_anomalies(bm, dist)` (`aitna/bpy/realize.py`) is a
+READ-ONLY diagnostic: it re-welds a triangulated COPY of the mesh at a
+coarser `dist` (a grid-hash weld, the same shape as this file's own
+`_weld`) and counts edges whose welded vertex-pair multiplicity isn't
+exactly 2. `_clean_coincident` runs its coarse `remove_doubles +
+dissolve_limit + recalc` repair ONLY when this diagnostic is nonzero, and
+keeps the result only if it strictly reduces the anomaly count. A sound
+mesh — `floor_posts`, a plain cube, a cyl, every part of `gondola_line` /
+`hangar_lamp` / `sensor_mast_array` (the `_CONTACT_RETENTION` corpus,
+re-checked unchanged) — reads zero anomalies and never enters the trial,
+at ANY `dist`: the gate is structural, not a value picked one step under
+a measured breaking point. `mast_platform`'s `platform` goes from
+`closed:false euler:4` to `closed:true euler:-10`, matching the Rust
+port; `blender --background --python aitna/bpy/test_geo.py` reproduces
+the exact pre-change 183-passed/2-failed set (the 2 are pre-existing,
+unrelated). The `_OPEN_SWEEP_CAPS` pin is retired; a corpus regold picks
+up mast_platform's stale mesh golden.
+
+The lesson: a golden mismatch plus a plausible-sounding spec citation is
+not a diagnosis. The isolated construct that the spec text names
+(`sweep(disc) along polyline`) must be tested ALONE before blaming it —
+here it was already correct, and the real defect was one combinator
+downstream. And once the real defect IS a tolerance question, gate the
+repair on a predicate that detects the defect's own signature, not on a
+single global distance verified only by how far it sits from the nearest
+value known to break something else.
+
 **The second lesson costs more.** The Revolve fan-dissolve fix
 (`ae36108`) changed Blender's realized face structure for EVERY revolved
 part, but the commit regolded only sensor_dome and the float-jitter
@@ -4070,3 +4128,22 @@ masked for a day. The rule: **a realize-code change invalidates every
 golden; regold the corpus, not the assets you were looking at.** The
 incremental-bake machinery now enforces exactly this — the realize
 version stamp flips every input hash on any realize-code edit.
+
+## `gen_regressions` grades whatever `rust/target/debug/aitna` binary is on disk — a stale one writes a py≠rust golden without complaint
+
+Found while landing the rotation-pivot package (I-PIVOT, 2026-08-15).
+`python3 -m grammar_freeze.gen_regressions` reads the Rust verdict from
+`rust/target/debug/aitna`. Unlike `same_source_equiv`, it does NOT refuse a
+binary older than the Rust sources, and it does not fail when the two columns
+disagree — it writes the row as-is. Sequence that bit: add a new lint to both
+kernels, run `gen_regressions` before `cargo build -p aitna-cli`, and the tool
+writes `i_let | py=I-LET,I-PIVOT,I-PIVOT | rust=I-LET` into
+`REGRESSIONS_EXPECT` silently. The Rust `regressions_match_golden` test then
+fails (correctly) once the binary is rebuilt, so the drift cannot LAND — but
+the failure points at the golden, not at the stale binary that produced it,
+which reads as "my Rust port is wrong" when the port is fine.
+
+The rule: **rebuild `aitna-cli` before any `gen_regressions` run**, and treat
+a py≠rust row in its output as a red flag, never something to commit. (The
+right exit is for `gen_regressions` to adopt `same_source_equiv`'s
+stale-binary refusal; not done as part of the lint change.)
