@@ -792,6 +792,21 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
     return counts, findings
 
 
+def verdict(gate: bool, bad: list, stale_known: int, fail: int) -> int:
+    """The exit code `main()` returns for the graded (non-`--update-baseline`,
+    non-`--bake-*`) path, factored out so `selftest()` can pin its corners
+    directly. A STALE PIN (`stale_known > 0` — a `KNOWN_DIVERGENCES` entry no
+    longer observed) reddens BOTH the `--gate` ratchet and a bare report-mode
+    run, aligned with `mesh_equiv.py` / `material_equiv.py` — see RESEARCH.md's
+    mast_platform genus pin entry for the asymmetry this closes. `bad` is the
+    `--gate` ratchet's own ledger (baseline regressions/right-way moves);
+    `main()` already appends a stale-pin row to it before calling this, so a
+    truthy `bad` covers the `--gate` side."""
+    if gate:
+        return 1 if bad else 0
+    return 1 if (fail or stale_known) else 0
+
+
 def report(counts: dict, findings: list, verbose: bool) -> None:
     print(f"geo_review_equiv — tier {TIER}, graded codes {', '.join(PORTED_CODES)}")
     for k in ("pass", "known_asset", "known", "fail", "skip", "ref_fail",
@@ -818,13 +833,25 @@ def main() -> int:
     if a.selftest:
         from grammar_freeze import bake_cache as BC
         blunt = BC.selftest()
+        # A STALE PIN must redden BOTH exit contracts (`verdict`, above) —
+        # aligned with `mesh_equiv.py` / `material_equiv.py`'s selftests; see
+        # RESEARCH.md's mast_platform genus pin entry for the incident this
+        # guards against.
+        if verdict(False, [], stale_known=1, fail=0) == 0:
+            blunt.append("verdict(): a stale pin did not fail report mode")
+        if verdict(True, ["stale_known 1 -> ERROR"], stale_known=1, fail=0) == 0:
+            blunt.append("verdict(): a stale pin did not fail --gate mode")
+        if verdict(False, [], stale_known=0, fail=0) != 0:
+            blunt.append("verdict(): a clean sweep failed report mode")
+        if verdict(True, [], stale_known=0, fail=0) != 0:
+            blunt.append("verdict(): a clean sweep failed --gate mode")
         if blunt:
             print("geo_review_equiv BAKE-CACHE SELF-TEST FAILED:",
                   file=sys.stderr)
             for b in blunt:
                 print(f"  * {b}", file=sys.stderr)
             return 2
-        print("geo_review_equiv bake-cache self-test: OK")
+        print("geo_review_equiv bake-cache + verdict self-test: OK")
         return 0
     if a.seed_cache:
         return seed_cache()
@@ -861,6 +888,15 @@ def main() -> int:
         print(f"baseline written: {BASELINE_PATH}")
         return 0
 
+    # A STALE PIN (a `KNOWN_DIVERGENCES` entry no longer observed — `grade()`
+    # already tallies it into `counts["stale_known"]` and lists each one in
+    # `findings`) is an ERROR in BOTH exit contracts below, not merely a count
+    # the baseline ratchet happens to notice. It is checked here explicitly,
+    # not only via the ratchet's `want.items()` loop, so a baseline that omits
+    # the `stale_known` key (or was written before this key existed) still
+    # catches it — aligned with `mesh_equiv.py` / `material_equiv.py`; see
+    # RESEARCH.md's mast_platform genus pin entry for why this asymmetry bit.
+    stale_known = counts.get("stale_known", 0)
     if a.gate:
         if not os.path.exists(BASELINE_PATH):
             print("no baseline — write one with --update-baseline", file=sys.stderr)
@@ -883,11 +919,18 @@ def main() -> int:
             elif got != v:
                 bad.append(f"{k} moved the RIGHT way {v} -> {got}; record it "
                            f"with --update-baseline")
+        if stale_known and "stale_known" not in want:
+            bad.append(f"stale_known {stale_known} — ERROR: a KNOWN_DIVERGENCES "
+                       f"entry no longer fires (see findings above); delete it")
         if bad:
             print("GATE: " + "; ".join(bad), file=sys.stderr)
-            return 1
-        print("GATE: on baseline")
-    return 1 if counts.get("fail") and not a.gate else 0
+        else:
+            print("GATE: on baseline")
+        return verdict(True, bad, stale_known, counts.get("fail", 0))
+    if stale_known:
+        print(f"ERROR: {stale_known} stale KNOWN_DIVERGENCES pin(s) — see "
+              f"findings above; delete the dead entry/entries", file=sys.stderr)
+    return verdict(False, [], stale_known, counts.get("fail", 0))
 
 
 if __name__ == "__main__":

@@ -640,7 +640,33 @@ def selftest() -> list[str]:
     case1("single-slot metallic ref=0.8 cand=0.1", c, True,
           "pbr[0:steel_panel].metallic")
 
+    # A STALE PIN must redden BOTH exit contracts (`verdict`, below) — aligned
+    # with `mesh_equiv.py`'s selftest; see RESEARCH.md's mast_platform genus
+    # pin entry for the incident this guards against.
+    if verdict(gate=False, baseline_bad=False, stale_pins=[("x", "y", "z")],
+               fails=[]) == 0:
+        bad.append("verdict(): a stale pin did not fail report mode")
+    if verdict(gate=True, baseline_bad=False, stale_pins=[("x", "y", "z")],
+               fails=[]) == 0:
+        bad.append("verdict(): a stale pin did not fail --gate mode")
+    if verdict(gate=False, baseline_bad=False, stale_pins=[], fails=[]) != 0:
+        bad.append("verdict(): a clean sweep failed report mode")
+    if verdict(gate=True, baseline_bad=False, stale_pins=[], fails=[]) != 0:
+        bad.append("verdict(): a clean sweep failed --gate mode")
+
     return bad
+
+
+def verdict(gate: bool, baseline_bad: bool, stale_pins: list, fails: list) -> int:
+    """The FINAL (non-`unavailable`) exit code `main()` returns, factored out so
+    `selftest()` can pin its four corners directly. A STALE PIN — a
+    `KNOWN_DIVERGENCES` entry that no longer fires — reddens BOTH the `--gate`
+    ratchet and a bare report-mode run: it is not a "movement" question `--gate`
+    alone should own, it is a `KNOWN_DIVERGENCES` row that misrepresents a real
+    divergence RIGHT NOW. See RESEARCH.md, the mast_platform genus pin entry."""
+    if gate:
+        return 1 if (baseline_bad or stale_pins) else 0
+    return 1 if (fails or stale_pins) else 0
 
 
 # ============================================================== golden files ==
@@ -1609,8 +1635,15 @@ def main(argv: list[str]) -> int:
         for rel, part, field in stale_pins:
             print(f"    * {rel}::{part} {field}")
 
+    # A STALE PIN reddens BOTH the report and `--gate` exit contracts (aligned
+    # with `mesh_equiv.py` — see its comment at the equivalent site, and
+    # RESEARCH.md's mast_platform genus pin entry): a `KNOWN_DIVERGENCES` row
+    # that no longer fires lies about a real divergence right now, which is not
+    # a "movement" question `--gate` alone should own. `verdict()` (above, in
+    # `selftest()`'s neighbourhood) is unit-tested by `selftest()`, which runs
+    # unconditionally at the top of this function.
     if gate:
-        return 1 if (baseline_bad or stale_pins) else 0
+        return verdict(gate, baseline_bad, stale_pins, fails)
     if unavailable is not None:
         # `--gate` already reddens this case (SKIP moves off the pinned
         # baseline, a REGRESSION). Report mode does not consult the baseline
@@ -1622,7 +1655,7 @@ def main(argv: list[str]) -> int:
         # compared), same convention as same_source_equiv.
         _print_material_unavailable_banner(unavailable)
         return 2
-    return 1 if fails else 0
+    return verdict(gate, baseline_bad, stale_pins, fails)
 
 
 def _print_material_unavailable_banner(reason: str) -> None:

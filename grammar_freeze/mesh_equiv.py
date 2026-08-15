@@ -1096,7 +1096,34 @@ def selftest() -> list[str]:
             bad.append("the _TriGrid acceleration disagrees with brute force — "
                        "the ring lower bound is unsound")
             break
+
+    # A STALE PIN must redden BOTH exit contracts (`verdict`, below) — a
+    # regression here is exactly how mast_platform's dead genus pin sailed
+    # through a bare (non-`--gate`) run (RESEARCH.md). Four corners: a stale
+    # pin alone must fail either mode; a clean sweep must pass either mode.
+    if verdict(gate=False, baseline_bad=False, stale_pins=[("x", "y", "z")],
+               fails=[]) == 0:
+        bad.append("verdict(): a stale pin did not fail report mode")
+    if verdict(gate=True, baseline_bad=False, stale_pins=[("x", "y", "z")],
+               fails=[]) == 0:
+        bad.append("verdict(): a stale pin did not fail --gate mode")
+    if verdict(gate=False, baseline_bad=False, stale_pins=[], fails=[]) != 0:
+        bad.append("verdict(): a clean sweep failed report mode")
+    if verdict(gate=True, baseline_bad=False, stale_pins=[], fails=[]) != 0:
+        bad.append("verdict(): a clean sweep failed --gate mode")
     return bad
+
+
+def verdict(gate: bool, baseline_bad: bool, stale_pins: list, fails: list) -> int:
+    """The FINAL (non-`unavailable`) exit code `main()` returns, factored out so
+    `selftest()` can pin its four corners directly. A STALE PIN — a
+    `KNOWN_DIVERGENCES` entry that no longer fires — reddens BOTH the `--gate`
+    ratchet and a bare report-mode run: it is not a "movement" question `--gate`
+    alone should own, it is a `KNOWN_DIVERGENCES` row that misrepresents a real
+    divergence RIGHT NOW. See RESEARCH.md, the mast_platform genus pin entry."""
+    if gate:
+        return 1 if (baseline_bad or stale_pins) else 0
+    return 1 if (fails or stale_pins) else 0
 
 
 def _tesselated_sphere(n: int):
@@ -2261,9 +2288,18 @@ def main(argv: list[str]) -> int:
 
     # Two exit contracts, the `ir_equiv` split: report mode reddens only on FAIL,
     # so an exploratory run mid-fix is not gratuitously red; `--gate` reddens on
-    # any MOVEMENT, so an improvement gets recorded instead of absorbed.
+    # any MOVEMENT, so an improvement gets recorded instead of absorbed. A STALE
+    # PIN is neither kind of movement — it is a `KNOWN_DIVERGENCES` row that lies
+    # about a real divergence RIGHT NOW — so it reddens BOTH contracts, not just
+    # `--gate`. Before this, a bare (non-`--gate`) run printed "STALE PIN" and
+    # still exited 0, so a contributor iterating locally saw green and pushed; the
+    # `--gate` run in CI (the Rust release mesh gate shells out to this script
+    # with `--gate`) then caught it, reading as a surprise post-push failure for a
+    # divergence the local run had already shown, unread. See RESEARCH.md, the
+    # mast_platform genus pin entry. `verdict()` (above) is unit-tested in
+    # `selftest()`, which runs unconditionally at the top of this function.
     if gate:
-        return 1 if (baseline_bad or stale_pins) else 0
+        return verdict(gate, baseline_bad, stale_pins, fails)
     if unavailable is not None:
         # `--gate` already reddens this case (SKIP moves off the pinned
         # baseline, a REGRESSION). Report mode does not consult the baseline
@@ -2275,7 +2311,7 @@ def main(argv: list[str]) -> int:
         # compared), same convention as same_source_equiv.
         _print_mesh_unavailable_banner(unavailable)
         return 2
-    return 1 if fails else 0
+    return verdict(gate, baseline_bad, stale_pins, fails)
 
 
 def _print_mesh_unavailable_banner(reason: str) -> None:

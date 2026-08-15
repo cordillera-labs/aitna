@@ -24,6 +24,16 @@ parses differently (or fails) on either side is a parser-split artifact, not
 a real checker divergence, and must never reach the golden. Any violation
 ABORTS LOUDLY, names the offending fixture, and writes nothing.
 
+The RUST binary (`$AITNA_RUST_BIN`, default `rust/target/debug/aitna`) must be
+NEWER than the Rust sources; a stale one is refused with exit 2
+(`grammar_freeze/rust_bin.py`, `AITNA_ALLOW_STALE_BIN=1` to override) — the
+same refusal `same_source_equiv.py` and `mesh_equiv.py` already carry. Before
+this, a stale binary was graded silently and could write a py≠rust golden row
+into `REGRESSIONS_EXPECT` that only failed later, at `regressions_match_golden`,
+pointing at the golden rather than at the binary that produced it — see
+RESEARCH.md, "`gen_regressions` grades whatever `rust/target/debug/aitna`
+binary is on disk".
+
 Otherwise this writes `grammar_freeze/regressions/REGRESSIONS_EXPECT`, one
 line per fixture, sorted by slug:
 
@@ -45,11 +55,13 @@ import subprocess
 import sys
 
 from aitna.checker import check_text
+from grammar_freeze import rust_bin as RB
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES_DIR = os.path.join(ROOT, "grammar_freeze", "regressions")
 GOLDEN_PATH = os.path.join(FIXTURES_DIR, "REGRESSIONS_EXPECT")
-RUST_BIN = os.path.join(ROOT, "rust", "target", "debug", "aitna")
+RUST_BIN = os.environ.get("AITNA_RUST_BIN") or \
+    os.path.join(ROOT, "rust", "target", "debug", "aitna")
 
 
 def fixture_slugs() -> list[str]:
@@ -74,6 +86,10 @@ def rust_codes_all(slugs: list[str]) -> dict[str, tuple[bool, list[str]]]:
             f"gen_regressions: Rust CLI binary not found at {RUST_BIN!r} — "
             f"build it first: cd rust && cargo build -p aitna-cli"
         )
+    try:
+        RB.assert_fresh(RUST_BIN, "gen_regressions", ROOT)
+    except RB.StaleBinary as ex:
+        sys.exit(f"gen_regressions REFUSES to run — {ex}")
     paths = [os.path.join(FIXTURES_DIR, f"{slug}.aitna") for slug in slugs]
     proc = subprocess.run(
         [RUST_BIN, "check", "--json", *paths],
