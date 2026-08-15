@@ -197,6 +197,9 @@ TODO or DECISIONS yet.
 
 ## Part B — the client-side agent loop
 
+**IMPLEMENTED 2026-08-15**, with Part C connectors 1 and 2 and Part C
+item 4. See "Part B — what shipped" below.
+
 A plain tool-use loop in the browser. The tool schema is the IDE's
 existing Rust endpoint surface: compile, realize, pose, `outline`,
 `probe`, the rewrites, checker-gated structured edits. The checker and
@@ -209,7 +212,101 @@ Guardrails: a per-turn token ceiling, a visible running spend estimate,
 a hard stop the user sets. The loop must be interruptible at every tool
 boundary.
 
+### Part B — what shipped
+
+New tree under `ide/src/agent/`, one module per concern. Everything
+except `panel.js` is PURE — no DOM, no `fetch` — which is what lets
+`ide/test/unit/agent-tools.test.mjs` and `agent-loop.test.mjs` grade the
+schema, the dispatch and both wire shapes without a browser or a paid
+call.
+
+| file | holds |
+|---|---|
+| `tools.js` | the 12-tool schema, the OpenAI conversion, the result compaction, the dispatch table |
+| `providers.js` | the two wire adapters — Anthropic Messages, OpenAI chat-completions |
+| `loop.js` | the agentic loop, the guardrails, the spend estimate |
+| `prompt.js` | the system prompt, in readable prose (Part D) |
+| `settings.js` | the credential record, and the opt-in that gates writing a key |
+| `webmcp.js` | the dormant second registration (Part C item 4) |
+| `panel.js` | the chat tab: transcript, tool rows, settings form, interrupt |
+
+`main.js` contributes ONE thing: `agentHost`, the object that routes each
+tool onto the wasm worker call the IDE's own UI already makes. The agent
+gets the same endpoints the visitor does, never a privileged one.
+
+**The tool list, as the model sees it:** `get_source`, `set_source`,
+`edit_source`, `check`, `realize`, `outline`, `probe`, `list_rewrites`,
+`apply_rewrite`, `pose_state`, `set_pose`, `screenshot`.
+
+**The grading loop is enforced in the schema, not the prompt.**
+`edit_source`, `apply_rewrite` and `set_source` each run `check` and
+return the diagnostics in their own tool result, so the model cannot
+stack an edit on an error without having read the advisory first.
+
+**Nothing raw reaches the conversation.** `realize` answers with a part
+list, each part's rest-pose world bounding box rounded to 4 decimals, and
+the B-* advisories — never a triangle. Diagnostics cap at 40 rows, parts
+at 60, with a row that states the remainder.
+
+**Guardrail defaults:** 25 tool calls per turn, 30 model round trips per
+turn, 8192 `max_tokens` per response, a $1.00 cumulative hard stop. The
+first and last are visitor-settable in the panel. The running spend
+estimate reads the provider's own `usage` fields against the model's
+list price. The interrupt button aborts the `fetch` through an
+`AbortController` AND stops at the next tool boundary, leaving a legal
+conversation the next turn resumes from.
+
+**Credentials (Part C, Part D).** One `localStorage` key,
+`aitna-ide-agent`. The API key is written only when the visitor ticks
+"stored in this browser only, sent only to the provider"; unticking it
+rewrites the record WITHOUT the key rather than merely hiding it. No key
+touches a share link or an export — the share payload is built from the
+design alone. With no credential the panel says how to connect and the
+rest of the IDE is unaffected.
+
+**Connector 1, Anthropic direct.** `POST api.anthropic.com/v1/messages`
+with the `anthropic-dangerous-direct-browser-access: true` opt-in the
+browser origin requires. Models: `claude-sonnet-5` (default),
+`claude-opus-5`, `claude-haiku-4-5-20251001`. The assistant turn is
+echoed back VERBATIM, which is what keeps a thinking block legal on the
+continuation.
+
+**Connector 2, OpenAI-compatible.** Base URL plus an OPTIONAL key, so a
+localhost Ollama or LM Studio drives the IDE with no credential at all.
+Model name is free text. One wire difference is load-bearing: a
+chat-completions `tool` message carries text only, so the screenshot
+follows as its own `image_url` user turn.
+
+**Still open on this thread:** Part C item 3, the Codex OAuth spike (the
+browser-origin CORS question is untested); and the Connectors-Directory
+relay, which stays deferred behind launch. Neither blocks Part B.
+
+Design calls the plan left open, made here:
+
+* **Twelve tools, not one per wasm export.** `instance_records`,
+  `synthesize` and `tracks` are UI affordances that need a 3D pick or a
+  cursor; a model has neither. They are omitted rather than exposed as
+  tools the model would call blind.
+* **The screenshot is a tool, not an automatic attachment.** An image
+  costs far more context than a diagnostic, so the model asks for one
+  when the form itself is the question.
+* **`realize` reads the mounted mesh, not a fresh build.** The GLB's
+  vertex data is world-baked at dof 0, so a geometry bounding box IS the
+  rest-pose world box — the summary is free.
+* **A refusal is a tool result, never a throw.** A checker-gated edit
+  that the checker rejects comes back as `{ok:false, error}` for the
+  model to read and act on. That IS the grading signal; an exception
+  would end the turn instead.
+* **Assistant text renders through a small markdown-lite writer that
+  builds nodes**, not through `marked`. The docs panel may hand `marked`
+  a bundled spec file, because that file shipped with the build; a
+  model's answer did not.
+
 ## Part C — the credential connector
+
+**Connectors 1 and 2 SHIPPED 2026-08-15 with Part B; item 4 ships
+dormant. Item 3 (Codex OAuth) is unstarted — the spike still owes the
+browser-origin CORS answer.**
 
 Two connector kinds, both keys-in-browser-storage-only, never sent
 anywhere except the provider:

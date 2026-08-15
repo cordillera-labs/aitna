@@ -150,13 +150,27 @@
             <select id="side-docs-select" aria-label="reference document"></select>
             <div id="side-docs-content"></div>
           </div>
+          <!-- The in-page agent loop (agent-plans/2026-08-14-agent-connected-ide.md,
+               Part B). The visitor brings their own credential; it lives in this
+               browser only and is sent only to the provider they name. With no
+               credential the panel explains how to connect and the rest of the
+               IDE is unaffected. -->
           <div id="side-chat" data-panel="chat" hidden>
+            <div id="chat-head">
+              <span id="chat-conn" class="dim">— agent not connected —</span>
+              <span id="chat-spend" class="pill" hidden>—</span>
+              <button id="chat-settings-btn" type="button" title="connect a model">connect</button>
+              <button id="chat-stop-btn" type="button" hidden
+                      title="stop at the next tool boundary">stop</button>
+              <button id="chat-clear-btn" type="button" title="clear this conversation">clear</button>
+            </div>
+            <div id="chat-setup" hidden></div>
             <div id="chat-log"></div>
             <div id="chat-input-row">
               <textarea id="chat-input" rows="2" placeholder="ask aitna…"></textarea>
               <button id="chat-send">send</button>
             </div>
-            <div class="note">agent backend not wired yet</div>
+            <div class="note">the agent drives this IDE with your own model credential</div>
           </div>
         </div>
       </div>

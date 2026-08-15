@@ -494,7 +494,58 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
 }
 .chat-msg.user .who { color: var(--text); }
 .chat-msg.agent .who { color: var(--accent); }
-.chat-msg.agent .body { color: var(--dim); font-style: italic; }
+.chat-msg.system .who { color: var(--dim); }
+.chat-msg.system .body { color: var(--dim); }
+.chat-md p { margin: 0 0 6px; }
+.chat-md ul { margin: 0 0 6px; padding-left: 1.3em; }
+.chat-md code { font-family: var(--mono, monospace); font-size: 11.5px; }
+.chat-code {
+  background: var(--bg); border: 1px solid var(--edge); padding: 6px 8px;
+  overflow-x: auto; margin: 0 0 6px; font-size: 11.5px;
+}
+
+/* The panel header: connection, running spend, interrupt. */
+#chat-head {
+  display: flex; align-items: center; gap: 6px; flex: 0 0 auto;
+  padding: 6px 10px; border-bottom: 1px solid var(--edge); font-size: 11px;
+}
+#chat-conn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#chat-conn.dim { color: var(--dim); }
+#chat-head button { font-size: 11px; padding: 2px 6px; }
+#chat-spend { font-size: 10px; }
+
+/* The credential form. A key is written to storage only behind the checkbox. */
+#chat-setup {
+  flex: 0 0 auto; padding: 8px 10px; border-bottom: 1px solid var(--edge);
+  max-height: 46%; overflow-y: auto;
+}
+.chat-setup-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 11px; }
+.chat-setup-row > span { flex: 0 0 96px; color: var(--dim); }
+.chat-setup-row input, .chat-setup-row select {
+  flex: 1; min-width: 0; background: var(--bg); color: var(--text);
+  border: 1px solid var(--edge); padding: 3px 5px; font: inherit; font-size: 11px;
+}
+.chat-setup-check {
+  display: flex; gap: 6px; align-items: flex-start; font-size: 10.5px;
+  color: var(--dim); margin: 6px 0;
+}
+.chat-setup-actions { display: flex; gap: 6px; }
+
+/* One tool call is one collapsed line; click it for the compact result JSON. */
+.chat-tool { margin: 0 0 6px; font-size: 11px; }
+.chat-tool-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
+  background: none; border: none; border-left: 2px solid var(--edge);
+  padding: 1px 8px; color: var(--dim); cursor: pointer; font: inherit; font-size: 11px;
+}
+.chat-tool.ok .chat-tool-head { border-left-color: var(--accent); }
+.chat-tool.err .chat-tool-head { border-left-color: var(--err, #e06c75); }
+.chat-tool-name { color: var(--text); }
+.chat-tool-args { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-tool-detail {
+  margin: 3px 0 0 10px; padding: 5px 7px; background: var(--bg);
+  border: 1px solid var(--edge); overflow-x: auto; font-size: 10.5px; max-height: 220px;
+}
 #chat-input-row {
   display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--edge);
   flex: 0 0 auto;

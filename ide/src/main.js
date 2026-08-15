@@ -42,6 +42,7 @@ import { EXAMPLES, FIRST_EXAMPLE, exampleSource } from "./examples/index.js";
 import * as ws from "./workspace.js";
 import * as share from "./share.js";
 import { docText, DOC_LABEL } from "./docs/index.js";
+import { installAgentPanel } from "./agent/panel.js";
 
 // ------------------------------------------------------------ state --------
 // The client-side realizer runs in a Web Worker (see `wasmRealize` /
@@ -2885,10 +2886,15 @@ function openNameModal(cand, mat) {
 // B-CARRY, B-ZFIGHT, B-FLOAT) plus B-DROP (a part the build silently dropped at eval —
 // worse than a lint: a whole part vanishes while the static check stays green). Each
 // becomes an inline marker on its part's line; the header pills summarize by kind.
+// The last build's review envelope, kept so the agent panel's `realize` tool can
+// report the physical-review advisories without forcing a second build.
+let lastReview = null;
+
 function applyReview(src) {
   let rev = null;
   try { rev = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
   catch { rev = null; }
+  lastReview = rev;
   const advs = (rev && rev.advisories) || [];
   const finishAdvs = advs.filter((a) => a.code.startsWith("B-FINISH"));
   const otherAdvs = advs.filter((a) => !a.code.startsWith("B-FINISH"));
@@ -4552,38 +4558,156 @@ $("editor-collapse-btn").onclick = () => {
 };
 applyLayout();
 
-function appendChatMsg(who, text) {
-  const row = document.createElement("div");
-  row.className = `chat-msg ${who}`;
-  row.innerHTML = `<span class="who">${who === "user" ? "you" : "agent"}</span>`;
-  const body = document.createElement("div");
-  body.className = "body";
-  body.textContent = text;
-  row.appendChild(body);
-  const log = $("chat-log");
-  log.appendChild(row);
-  log.scrollTop = log.scrollHeight;
-}
+// ------------------------------------------------------- the agent host -----
+// The tool surface the in-page agent loop drives (agent-plans/2026-08-14-
+// agent-connected-ide.md, Part B). Every entry routes to a wasm worker call the
+// IDE's own UI already makes — the agent gets the SAME endpoints the visitor
+// does, never a privileged one. Answers are compact and structured; the compaction
+// itself lives in `agent/tools.js`, which is pure and unit-tested.
+const agentHost = {
+  getSource() {
+    return { path: displayName(curPath || ""), source: currentSource() };
+  },
 
-// single seam for wiring a real agent backend later
-function sendChat(text) {
-  const trimmed = text.trim();
-  if (!trimmed) return;
-  appendChatMsg("user", trimmed);
-  appendChatMsg("agent", "— agent not connected —");
-}
+  // A whole-buffer replacement goes through the SAME update path a keystroke
+  // takes, then waits for the compile loop, so the diagnostics we report are the
+  // diagnostics of the text we just wrote.
+  async setSource(text) {
+    if (!curPath) return { ok: false, error: "no design is open" };
+    replaceEditorSource(text);
+    dirty = true;
+    await recompile();
+    return { ok: true, parsed: lastCheck?.parsed !== false, diagnostics: lastCheck?.diagnostics || [] };
+  },
 
-$("chat-send").onclick = () => {
-  const input = $("chat-input");
-  sendChat(input.value);
-  input.value = "";
-  input.focus();
+  async check() {
+    await recompile();
+    return { parsed: lastCheck?.parsed !== false, diagnostics: lastCheck?.diagnostics || [] };
+  },
+
+  // The checker-gated structured edits — the same door the paint and naming UI
+  // uses. A refused edit leaves the buffer untouched.
+  async editSource(op, args) {
+    if (!curPath) return { ok: false, error: "no design is open" };
+    try {
+      const reply = await editViaCore({
+        ...args, op, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
+      });
+      await applyRewriteResponse(reply);
+      return { ok: true, line: reply?.let_line ?? null };
+    } catch (e) {
+      return { ok: false, error: e.message || String(e) };
+    }
+  },
+
+  async applyRewrite(op, args) {
+    try {
+      const reply = await rewriteViaCore(op, {
+        ...args, path: curPath, source: getSourceForPath(curPath), overlays: getOverlays(),
+      });
+      await applyRewriteResponse(reply);
+      return { ok: true };
+    } catch (e) {
+      return { ok: false, error: e.message || String(e) };
+    }
+  },
+
+  // Part list plus REST-POSE WORLD boxes, taken from the realized geometry that
+  // is already mounted. The GLB's vertex data is world-baked at dof 0, so a
+  // geometry bounding box IS the rest-pose world box — no rebuild needed, and no
+  // triangle ever reaches the conversation.
+  async realizeSummary() {
+    await recompile();
+    if (!asset) return { ok: false, error: "the design did not compile — run check first" };
+    const whole = new THREE.Box3();
+    const parts = [];
+    for (const [name, meshes] of partMeshes) {
+      const box = new THREE.Box3();
+      for (const mesh of meshes) {
+        if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+        box.union(mesh.geometry.boundingBox);
+      }
+      if (box.isEmpty()) continue;
+      whole.union(box);
+      parts.push({
+        name,
+        min: [box.min.x, box.min.y, box.min.z],
+        max: [box.max.x, box.max.y, box.max.z],
+      });
+    }
+    parts.sort((a, b) => a.name.localeCompare(b.name));
+    return {
+      ok: true,
+      parts,
+      bounds: whole.isEmpty() ? null
+        : [whole.min.x, whole.min.y, whole.min.z, whole.max.x, whole.max.y, whole.max.z],
+      advisories: lastReview?.advisories || [],
+    };
+  },
+
+  async outline() {
+    const r = await coreOutline(currentSource());
+    return r.ok ? { ok: true, outline: r.value.outline } : { ok: false, error: r.error };
+  },
+
+  async probe(line, col) {
+    const r = await coreProbe(currentSource(), Number(line) || 1, Number(col) || 1);
+    return r.ok ? { ok: true, probe: r.value.probe } : { ok: false, error: r.error };
+  },
+
+  poseState() {
+    return {
+      channels: [...channels.values()].map((st) => ({
+        name: st.name, phase: st.phase, playing: st.playing, period: st.period,
+      })),
+      joints: (asset?.joints || []).map((joint) => ({
+        id: joint.id,
+        kind: joint.kind,
+        dof: dofOverrides[joint.id] ?? 0,
+      })),
+    };
+  },
+
+  setPose({ channel, phase, joint, value }) {
+    if (channel != null) {
+      const st = channels.get(channel);
+      if (!st) return { ok: false, error: `no channel named ${channel}` };
+      st.phase = Math.max(0, Math.min(1, Number(phase) || 0));
+      st.playing = false;
+      st.input.value = st.phase;
+      st.val.textContent = `${(st.phase * 100).toFixed(0)}%`;
+      queueGeometryChannel(st, sweepValue(st.meta, st.phase), true);
+      return { ok: true, channel, phase: st.phase };
+    }
+    if (joint != null) {
+      if (!(asset?.joints || []).some((j) => j.id === joint)) {
+        return { ok: false, error: `no joint named ${joint}` };
+      }
+      dofOverrides[joint] = Number(value) || 0;
+      return { ok: true, joint, value: dofOverrides[joint] };
+    }
+    return { ok: false, error: "give either a channel with a phase, or a joint with a value" };
+  },
+
+  // The parity screenshot path (Part A gap 3), returned as a base64 image block
+  // rather than a download.
+  async screenshot() {
+    const blob = await screenshotBlob();
+    if (!blob) return { error: "the canvas produced no image" };
+    const buffer = new Uint8Array(await blob.arrayBuffer());
+    let binary = "";
+    for (let i = 0; i < buffer.length; i += 1) binary += String.fromCharCode(buffer[i]);
+    return { mediaType: blob.type || "image/png", base64: btoa(binary) };
+  },
 };
-$("chat-input").addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-    e.preventDefault();
-    $("chat-send").click();
-  }
+
+const agentPanel = installAgentPanel({
+  host: agentHost,
+  getContext: () => ({
+    path: curPath ? displayName(curPath) : null,
+    lintTier,
+    styleLint: styleLintOn,
+  }),
 });
 
 // ------------------------------------------------------------ boot ---------
@@ -4871,6 +4995,13 @@ window.__ideTest = {
     const r = await wasmRealize(source, path, overlays || {});
     return r ? { ok: true, byteLength: r.buf.byteLength, review: r.review } : { ok: false };
   },
+  // The agent panel's tool host, so a headless smoke can drive the SAME surface
+  // the model drives — without a provider credential.
+  agentHost,
+  agentPanelState: () => (agentPanel ? {
+    settings: agentPanel.getSettings(), budget: agentPanel.getBudget(),
+    webmcp: agentPanel.webmcp, turns: agentPanel.getMessages().length,
+  } : null),
   getWasmWorkerState: () => ({ hasWorker: !!buildClient.worker, gen: buildClient.gen, disabled: wasmDisabled }),
   respawnWasmWorkerTest: () => respawnClient(buildClient),
 };
