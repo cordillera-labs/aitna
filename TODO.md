@@ -14,9 +14,12 @@ backlog, oldest entries last.
 
 ### End-of-day 2026-08-14: everything is LANDED and PUSHED
 
-The day closed at `0cea8ee`, tree clean. The final release mesh gate
-ran after the push (a verification, not a blocker — the same goldens
-passed it mid-day). Landed today, newest first:
+The day closed at `31daaad`, tree clean, EVERY gate green — the final
+release mesh gate passed (1703 parts, fail 0) after one epilogue fix:
+the mast_platform `genus` pin was dead (the comparator skips a null
+field) and the Rust gate's stale-pin enforcement caught it; the Python
+gate tolerated it, a small enforcement asymmetry noted for alignment.
+Landed today, newest first:
 
 1. **Bake-side incrementality** (`0cea8ee`): a one-asset regold costs
    ~15 s per harness (`--bake-goldens --changed`, `--seed-cache`, the
