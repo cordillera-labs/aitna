@@ -1767,7 +1767,7 @@ pub fn compile_static_in_with_resolver<'a>(
     } else {
         HashMap::new()
     };
-    for f in shape_finishes(body, &mut env, &finish_seats)? {
+    for f in shape_finishes(body, &mut env, &finish_seats, src)? {
         finishes.push(serde_json::to_value(&f).map_err(|e| e.to_string())?);
     }
 
@@ -4823,6 +4823,7 @@ fn finish_target(
     surfaces: &HashMap<&str, &Expr>,
     env: &mut Env,
     reliefs: &[&Stmt],
+    src: &str,
 ) -> (Value, i64) {
     let whole = |node: &Expr| (json!(["region", first_name(node), { "kind": "whole" }]), 3);
     match &subject.kind {
@@ -4834,11 +4835,11 @@ fn finish_target(
         // (its analytic footprint over the host face). `_finish_target`.
         ExprKind::Name(id) => match surfaces.get(id.as_str()) {
             Some(sel) => match mark_host(sel) {
-                Some(host_on) => match mark_relief_region(id, reliefs) {
+                Some(host_on) => match mark_relief_region(id, reliefs, src) {
                     Some(t) => t,
-                    None => mark_decal_region(sel, host_on, surfaces, env, reliefs),
+                    None => mark_decal_region(sel, host_on, surfaces, env, reliefs, src),
                 },
-                None => finish_target(sel, surfaces, env, reliefs),
+                None => finish_target(sel, surfaces, env, reliefs, src),
             },
             None => (json!(["part", id]), 0),
         },
@@ -4932,14 +4933,24 @@ fn mark_host(sel: &Expr) -> Option<&Expr> {
     }
 }
 
+/// The empty `MeshData` stub a relief-sugar finish target rides on. It carries
+/// the relief statement's SOURCE SPAN in `spans` — the identity opsem §3.9 names
+/// and `spec/aitna_asset_ir.md` § "Relief identity" serializes. The relief solid
+/// stamps its own faces from the same span, so the two meet on the wire.
+fn relief_stub(span: Span, src: &str) -> Value {
+    let (l, c) = byte_to_linecol(src, span.start);
+    let (el, ec) = byte_to_linecol(src, span.end);
+    json!({ "$": "MeshData", "verts": [], "faces": [], "spans": [[l, c, el, ec]] })
+}
+
 /// `_mark_relief_region`: a `finish <mark>` on a RAISED mark targets the mark's
-/// relief faces — the `emboss`/`engrave` solid's boolean provenance. A stub
-/// `MeshData` per relief statement targeting `name` (the reference stamps its
-/// span as `_prov`, which is NOT serialized, so a bare empty mesh matches). One
-/// stub → `MeshData`; several (embossed AND engraved) → a `Group`. `None` if the
-/// mark was never raised (→ the caller paints a flush DECAL instead).
-fn mark_relief_region(name: &str, reliefs: &[&Stmt]) -> Option<(Value, i64)> {
-    let n = reliefs
+/// relief faces — the `emboss`/`engrave` solid's boolean provenance. One stub
+/// `MeshData` per relief statement targeting `name`, each carrying that
+/// statement's span. One stub → `MeshData`; several (embossed AND engraved) → a
+/// `Group`. `None` if the mark was never raised (→ the caller paints a flush
+/// DECAL instead).
+fn mark_relief_region(name: &str, reliefs: &[&Stmt], src: &str) -> Option<(Value, i64)> {
+    let stubs: Vec<Value> = reliefs
         .iter()
         .filter(|st| match &st.kind {
             StmtKind::Relief { subject, .. } => {
@@ -4947,17 +4958,17 @@ fn mark_relief_region(name: &str, reliefs: &[&Stmt]) -> Option<(Value, i64)> {
             }
             _ => false,
         })
-        .count();
-    if n == 0 {
+        .map(|st| relief_stub(st.span, src))
+        .collect();
+    if stubs.is_empty() {
         return None;
     }
-    let stub = || json!({ "$": "MeshData", "verts": [], "faces": [], "spans": [] });
-    let geo = if n == 1 {
-        stub()
+    let geo = if stubs.len() == 1 {
+        stubs.into_iter().next().unwrap()
     } else {
         json!({
             "$": "Group",
-            "items": (0..n).map(|_| stub()).collect::<Vec<_>>(),
+            "items": stubs,
             "rig": Value::Null,
             "stamps": [],
         })
@@ -4977,11 +4988,12 @@ fn mark_decal_region(
     surfaces: &HashMap<&str, &Expr>,
     env: &mut Env,
     reliefs: &[&Stmt],
+    src: &str,
 ) -> (Value, i64) {
     let empty = || (json!(["region", Value::Null, { "kind": "provenance", "geo": Value::Null }]), 3);
     // the host face's own finish region (`planar` → planarplane, `cylindrical` →
     // lateral, …); its owner becomes the decal region's host part.
-    let (host_tgt, _spec) = finish_target(host_on, surfaces, env, reliefs);
+    let (host_tgt, _spec) = finish_target(host_on, surfaces, env, reliefs, src);
     let Value::Array(ht) = &host_tgt else {
         return empty();
     };
@@ -5355,6 +5367,7 @@ fn shape_finishes(
     body: &[Stmt],
     env: &mut Env,
     seat_mats: &HashMap<String, Mat4>,
+    src: &str,
 ) -> Result<Vec<Geo>, String> {
     // `surface X = <selector>` handles — a finish subject naming one resolves to
     // its selector expr (`_finish_target`).
@@ -5380,8 +5393,7 @@ fn shape_finishes(
     for st in body {
         // `emboss <mark> depth:… with:<m>` sugar (`eval_materials`, evaluator.py:5191):
         // finish the relief's OWN faces — a `region`/`provenance` target keyed on an
-        // empty `MeshData` (the reference stamps its `_prov` span, which is NOT
-        // serialized, so the wire target is a bare empty mesh). Interleaved with
+        // empty `MeshData` stub carrying this statement's span. Interleaved with
         // `finish` statements in SOURCE order so the finish list order matches.
         if let StmtKind::Relief { material, .. } = &st.kind {
             let Some(mat_expr) = material else { continue };
@@ -5392,7 +5404,7 @@ fn shape_finishes(
                 target: json!([
                     "region",
                     null,
-                    { "kind": "provenance", "geo": { "$": "MeshData", "verts": [], "faces": [], "spans": [] } }
+                    { "kind": "provenance", "geo": relief_stub(st.span, src) }
                 ]),
                 material: Some(Box::new(mat)),
                 uv: String::new(),
@@ -5433,7 +5445,8 @@ fn shape_finishes(
                 None => continue,
             },
         };
-        let (mut target, specificity) = finish_target(subject, &surfaces, env, &reliefs);
+        let (mut target, specificity) =
+            finish_target(subject, &surfaces, env, &reliefs, src);
         // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
         // attach seat into a charted plane. Gated on the shape carrying an
         // `attach` at all — `seat_mats` is empty otherwise, exactly like the
@@ -6309,7 +6322,7 @@ fn harvest_copy(
     // No seat map for a harvested sub-shape: seating an INSTANCE's own parts is
     // C4b, and `harvest_*` never runs the attach pass, so its finish planes are
     // un-seated here exactly as they are today.
-    let sub_fin = shape_finishes(sub_body, &mut sub_env, &HashMap::new())?;
+    let sub_fin = shape_finishes(sub_body, &mut sub_env, &HashMap::new(), src)?;
     let mut finishes = propagated_finishes(&sub_fin, sub_body)
         .iter()
         .map(|f| serde_json::to_value(ns_finish(f, &ns)).map_err(|e| e.to_string()))

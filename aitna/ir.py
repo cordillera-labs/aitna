@@ -56,7 +56,13 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # "must reject, not mis-render" case the v2 note below records, so the reader
 # must reject on the major.
 IR_MAJOR = 3
-IR_MINOR = 1   # 3.1: additive — a geo `MaterialDef` carries `mid`, the material
+IR_MINOR = 2   # 3.2: additive — a SOLITARY relief's `MeshData` carries per-face
+#              `spans`, and a relief-sugar finish TARGET carries the relief
+#              statement's span in the same field. The identity the opsem §3.9
+#              names now rides the wire (`spec/aitna_asset_ir.md` § "Relief
+#              identity"). Forward-compatible: an older reader that ignores
+#              `spans` sees the same verts and faces it saw before.
+#              3.1: additive — a geo `MaterialDef` carries `mid`, the material
 #              IDENTITY token (`spec/aitna_asset_ir.md` § "Material identity").
 #              A backend partitions the finishes by it and derives the GLB slot
 #              names from that partition. Forward-compatible: an older reader

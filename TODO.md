@@ -43,12 +43,16 @@ Landed this run, newest first (each with its gates):
 5. **Revolve finish-area investigation CLOSED as two defects, neither
    revolve**: (a) the port dropped `faces from … normal:` narrowing —
    fixed in finish.rs, gauge_pod passes; (b) the four remaining fails
-   are a WIRE-CONTRACT gap: a relief-sugar finish target carries no
-   identity on the IR wire (`_prov` is a plain attribute the
-   serializer never writes; opsem §3.9 states the law the wire fails
-   to carry). **RULING QUEUED (top of the list): the wire change is a
-   reviewed contract change** — both kernels + ir_wire regold + spec
-   edit (see RESEARCH; the agent's arithmetic closes exactly).
+   were a WIRE-CONTRACT gap: a relief-sugar finish target carried no
+   identity on the IR wire. **LANDED 2026-08-15** — the relief
+   identity now rides the existing `spans` field on both kernels
+   (wire 3.1 → 3.2), the law is in `spec/aitna_asset_ir.md`
+   § "Relief identity", and the four fails CLOSE: tread_plate::plate,
+   stamp_seal::puck, cargo_drum::drum_body, control_pedestal::column.
+   See DECISIONS, "The relief identity rides the wire in `spans`" —
+   which also states the general wire law (the wire is ANALYTIC and
+   BACKEND-AGNOSTIC; identity is a serialized field, never a Python
+   attribute side channel).
 6. **Launch plan Part B SHIPPED**: the in-page agent loop
    (`ide/src/agent/`) — Anthropic + OpenAI-compatible connectors,
    keys-in-browser-only, schema-enforced check-after-edit, guardrails,
@@ -67,8 +71,7 @@ Landed this run, newest first (each with its gates):
    bake would need. Remaining unported: `B-CARRY`, the two finish
    codes, `B-DECAL-DIST-CYL`, `B-OVERLAP`, `B-CLASH`, `B-DETACH`.
 
-**Rulings queued for Alex:** the relief-finish wire contract (item 5 —
-ripest, four baseline fails wait on it); uniform f32 quantization; the
+**Rulings queued for Alex:** uniform f32 quantization; the
 B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
 both candidates share).

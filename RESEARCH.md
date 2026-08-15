@@ -4187,6 +4187,13 @@ carries 252 spans on the wire. The solitary-mark path
 missing piece is the TARGET's span, and — for a solitary mark — the
 relief mesh's own per-face spans.
 
+**CLOSED 2026-08-15** — see DECISIONS.md, "The relief identity rides the wire in
+`spans`". Both kernels landed together: a solitary relief's `MeshData` carries
+per-face `spans`, a relief-sugar finish target's stub carries the relief
+statement's span in the same field, and `finish.rs::relief_target_ids` resolves
+the target against its OWN spans. Wire 3.1 → 3.2, the law in
+`spec/aitna_asset_ir.md` § "Relief identity". The four assets close.
+
 The exit is a wire change, on both kernels together, not a port repair:
 give the stub `spans: [<the relief statement's span>]`, fill the
 solitary relief mesh's per-face `spans` the same way the group path

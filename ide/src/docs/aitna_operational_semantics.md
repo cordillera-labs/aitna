@@ -137,6 +137,36 @@ table is brief §3.3; this section states the ones the checker decides):
 Γ ⊢ a |> scale … : S{Φ \ {Field}}       (keep Faces/Edges/Planar/Closed; DROP Field)
 ```
 
+**Rotation pivot (ratified DECISIONS.md 2026-08-15).** `rotx`/`roty`/`rotz`/
+`rotate` rotate about the world origin. `about: p` names a pivot POINT `p` and
+denotes the composition
+
+```
+a |> rot(θ, about: p)   ≡   a |> move(−p) |> rot(θ) |> move(p)        = T(p)·R·T(−p)
+```
+
+where `T(v)` is the translation matrix (`Mat4.translate`, geo.py; `Mat4::
+translate`, mat4.rs) and `R` is the rotation the bare call denotes (`Mat4.rot`
+/ `Mat4.axis_angle`). The desugar IS that idiom — the evaluators apply the
+same three matrices in the same order (`_rot_about`, evaluator.py; `rot_about`,
+eval.rs), so the two spellings produce identical geometry trees, exactly. The
+words `origin` and `center` are pivot keywords in the `about:` slot, not
+bindings: `origin` = (0,0,0) (the explicit default; it silences `I-PIVOT`);
+`center` = the subject's own centroid AT APPLICATION TIME — the same
+AABB-centre measurement `subj @ center` makes (`_geo_centroid`, evaluator.py;
+`geom::geo_centroid`, geom.rs). Any other expression evaluates as a point
+(`_v3`: a Frame yields its origin).
+
+`rotate(θ, F)` with a Frame `F` rotates about the AXIS LINE `(F.origin,
+F.normal)` — the same (pivot, axis) reading a joint gives a frame:
+`T(o)·R(n̂,θ)·T(−o)` with `o = F.origin`, `n̂ = F.normal`. A Frame pivot plus
+`about:` states two pivots and is refused (`E-ARG`). `about:` on `move`/
+`scale`/`align` is refused (`E-SORT`): only a rotation has a pivot to name.
+
+`I-PIVOT` (advisory, syntactic): a `rot*` with no `about:` applied after a
+`move` in the SAME `|>` pipeline pivots about the world origin and swings the
+moved part on an arc. Any `about:` value — or a Frame pivot — silences it.
+
 ### 3.2.1 Directional quantities — three transformation laws
 
 A transform acts on *positions* one way (the affine map) and on *directions*

@@ -5026,7 +5026,15 @@ def _span_of(st):
 def _apply_single_relief(r, raw_parts, part_ix):
     """A solitary mark: the fast conform-grid path (v1), one boolean."""
     mesh = _relief_mesh(r["ch"], r["mark"], r["depth"], r["kind"])
-    mesh._prov = _span_of(r["st"])
+    span = _span_of(r["st"])
+    mesh._prov = span
+    # PER-FACE spans, the same encoding the group path writes
+    # (`_apply_relief_group`). `_prov` alone is a plain Python attribute, so
+    # `geo_to_json` drops it and a wire consumer gets no identity for the mark
+    # (opsem §3.9; DECISIONS 2026-08-15). Every face of a solitary relief comes
+    # from ONE relief statement, so every face takes that statement's span —
+    # the identical id `_prov` stamps, so the realized output does not move.
+    mesh.spans = [span] * len(mesh.faces)
     op = "union" if r["kind"] == "emboss" else "diff"
     ix = part_ix[r["owner"]]
     pname, geo = raw_parts[ix]
@@ -6280,8 +6288,11 @@ def _mark_relief_region(name: str, reliefs) -> Optional[tuple]:
     stubs = []
     for s in (reliefs or ()):
         if isinstance(s.target, A.Name) and s.target.id == name:
-            stub = G.MeshData()
-            stub._prov = (s.line, s.col, s.end_line, s.end_col)
+            span = (s.line, s.col, s.end_line, s.end_col)
+            # the span rides `spans`, a SERIALIZED field, so a wire consumer
+            # resolves the same faces the reference does (DECISIONS 2026-08-15)
+            stub = G.MeshData(spans=[span])
+            stub._prov = span
             stubs.append(stub)
     if not stubs:
         return None
@@ -6566,8 +6577,11 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             except EvalError:
                 mat = None
             if mat is not None:
-                stub = G.MeshData()
-                stub._prov = (st.line, st.col, st.end_line, st.end_col)
+                span = (st.line, st.col, st.end_line, st.end_col)
+                # `spans` is the serialized half of the identity — see
+                # `_mark_relief_region` and DECISIONS 2026-08-15
+                stub = G.MeshData(spans=[span])
+                stub._prov = span
                 tgt = ("region", None, {"kind": "provenance", "geo": stub})
                 out.append(G.Finish(target=tgt, material=mat, uv="",
                                     specificity=SPEC.get("region", 0), cycle=[]))

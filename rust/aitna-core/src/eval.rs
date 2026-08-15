@@ -1648,7 +1648,11 @@ impl<'a> Env<'a> {
             if g.len() == 1 {
                 // Solitary mark: the fast conform-grid path (`_apply_single_relief`).
                 let r = &recs[g[0]];
-                let mesh = relief::relief_mesh(&r.ch, &r.mg, r.depth, &r.kind, 0.0);
+                // the record's OWN statement span — `_span_of(r["st"])`, which is
+                // the FIRST span when `_merge_identical_marks` folded two marks
+                // into one record, so the reference's `_prov` and the wire agree.
+                let span = r.spans.first().cloned().unwrap_or(Value::Null);
+                let mesh = relief::relief_mesh(&r.ch, &r.mg, r.depth, &r.kind, 0.0, &span);
                 let op = if r.kind == "emboss" { "union" } else { "diff" };
                 wraps.push(ReliefWrap {
                     owner: r.owner.clone(),

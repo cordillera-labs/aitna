@@ -1052,9 +1052,9 @@ def check_version_gate() -> int:
     every travel joint at the identity — the part silently at the shape origin.
     The major gate is what turns that into a refusal."""
     fails = 0
-    if ir.IR_MAJOR != 3 or ir.IR_MINOR != 1:
-        print(f"  FAIL  version: the shipped wire is 3.1 (pieces 3.0 + `mid` "
-              f"3.1), not {ir.IR_MAJOR}.{ir.IR_MINOR}")
+    if ir.IR_MAJOR != 3 or ir.IR_MINOR != 2:
+        print(f"  FAIL  version: the shipped wire is 3.2 (pieces 3.0 + `mid` "
+              f"3.1 + relief identity 3.2), not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
         print("  FAIL  version: JointNode still carries a sampled `path`")
@@ -1067,7 +1067,7 @@ def check_version_gate() -> int:
     except ValueError:
         pass
     if not fails:
-        print("  ok    version: wire 3.1, `path` gone, a v2 wire is refused")
+        print("  ok    version: wire 3.2, `path` gone, a v2 wire is refused")
     return fails
 
 

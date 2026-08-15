@@ -162,7 +162,19 @@ fn steps(r: Option<f64>, span: f64) -> i64 {
 
 /// `_relief_mesh` (`evaluator.py:3536`): conform-lift the mark's profile through
 /// the host chart into a watertight relief solid (a symbolic `Geo::MeshData`).
-pub fn relief_mesh(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str, base_h: f64) -> Geo {
+///
+/// `span` is the relief statement's source span `[l, c, el, ec]`. Every face of
+/// a solitary relief comes from that one statement, so every face takes it —
+/// the per-face `spans` encoding the group path writes
+/// (`spec/aitna_asset_ir.md` § "Relief identity").
+pub fn relief_mesh(
+    ch: &Chart,
+    mark: &MarkGeom,
+    depth: f64,
+    kind: &str,
+    base_h: f64,
+    span: &Value,
+) -> Geo {
     let e_u = e_guard(ch.e_u);
     let e_v = e_guard(ch.e_v);
     let (u0, v0) = (mark.u, mark.v);
@@ -228,10 +240,11 @@ pub fn relief_mesh(ch: &Chart, mark: &MarkGeom, depth: f64, kind: &str, base_h: 
         let b = boundary[(i + 1) % m];
         faces.push(json!([a, b, nb + b, nb + a]));
     }
+    let spans: Vec<Value> = vec![span.clone(); faces.len()];
     Geo::MeshData {
         verts: json!(verts),
         faces: json!(faces),
-        spans: json!([]),
+        spans: json!(spans),
     }
 }
 

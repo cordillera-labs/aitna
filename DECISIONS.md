@@ -3365,3 +3365,61 @@ Three additions, ratified together as one package:
 The counter-signal on the record: a newcomer may first guess a verb like
 `spin` for "rotate in place". The `spin` joint already owns that word; the
 cheatsheet steers.
+
+## The relief identity rides the wire in `spans` — and the wire carries the DENOTATION, never a side channel (RATIFIED 2026-08-15)
+
+`aitna_operational_semantics.md` §3.9 states a law: `finish <mark>` on a raised
+mark paints the relief solid's boolean provenance, and a provenance id is a pure
+function of the relief statement's SOURCE SPAN. The wire could not carry that
+law. The Python reference stamped the span on `stub._prov`, a plain Python
+attribute, and `geo_to_json` serializes dataclass FIELDS only. A relief-sugar
+finish target therefore reached a wire consumer as
+`{"$": "MeshData", "verts": [], "faces": [], "spans": []}` — the same nine bytes
+of identity for every mark on every part.
+
+The Rust port could not narrow, so `finish.rs` answered with the part-wide union
+of relief faces. On a part with two or more reliefs the LAST finish applied took
+every relief face and the earlier ones read zero. Four assets measured the gap
+in `grammar_freeze/material_equiv.py`, and the arithmetic closed exactly:
+`tread_plate::plate` (reference `bright` 0.00926 + `dark` 0.02694; port 0 and
+0.03620 = the sum), `stamp_seal::puck`, `cargo_drum::drum_body`, and
+`control_pedestal::column`.
+
+**The decision: the identity rides `spans`, the field that already exists.** A
+solitary relief's `MeshData` now carries a per-face `spans` array, and a
+relief-sugar finish target's stub carries the relief statement's span in the
+same field. No new field, and no new encoding: the interaction-group relief path
+(`_apply_relief_group`) already wrote per-face spans, so the group path was the
+working model — `control_pedestal`'s relief mesh carried 252 spans before this
+change. A consumer resolves the target by span equality against the target's OWN
+spans. Wire 3.1 → 3.2 (additive: an older reader that ignores `spans` sees the
+verts and faces it saw before). The law is in `spec/aitna_asset_ir.md`
+§ "Relief identity".
+
+The reference's realized output does not move. `realize.py` stamps a solitary
+relief face with `prov_id(span)` where it stamped `prov_id(_prov)`, and the two
+spans are the same statement's span, so the ids are identical. `_prov` stays: it
+is what the reference's own selector reads.
+
+**The general ruling this instance serves (Alex, 2026-08-15).** The IR wire
+carries the FORM, under two conditions:
+
+1. **The wire is ANALYTIC.** It represents exact primitives and compositions,
+   closed-form unless mathematics forbids a closed form. It does not carry a
+   baked approximation of something the language states exactly.
+2. **The wire is BACKEND-AGNOSTIC.** No realizer's sample count, mesh detail, or
+   capability leaks into it.
+
+The relief identity is an instance of both. The identity is a serialized field
+of the denotation — a source span, which is what the opsem's law is written over
+— and not a Python-attribute side channel, and not something a consumer must
+recover by measuring realized triangles. The same two conditions govern the
+travel rail (the wire carries pieces, the sampler is spec text) and the
+resolution-invariant work; see the 2026-08-15 status note in
+`agent-plans/2026-08-01-resolution-invariant-denotation.md`.
+
+The durable lesson is in RESEARCH.md: when a spec law names an identity, check
+that the identity is a SERIALIZED field. A Python attribute that is not a
+dataclass field is invisible to `geo_to_json`, the reference keeps working, and
+nothing in the Python matrix reddens. The gap appears only at a port, and it
+appears as a plausible-looking geometry divergence.

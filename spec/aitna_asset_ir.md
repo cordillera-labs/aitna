@@ -116,7 +116,9 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   identity, which seats the part at the shape origin instead of on its rail.
   That is a mis-render, so the reader must reject on the major. **3.1** a geo
   `MaterialDef` carries `mid`, the material identity token — see
-  "Material identity" below.
+  "Material identity" below. **3.2** a solitary relief's `MeshData` carries
+  per-face `spans`, and a relief-sugar finish target's stub carries the relief
+  statement's span in the same field — see "Relief identity" below.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); `Mat4` serializes as
@@ -229,6 +231,34 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   constructs. The `uv mode` leg of the cache key is separate and stays: one
   material box-projected and chart-projected is two slots, because the texture
   coordinate source differs.
+- **Relief identity** (wire 3.2). `aitna_operational_semantics.md` §3.9 states
+  the law: a raised mark's faces are the relief solid's boolean provenance, and
+  a provenance id is a pure function of the relief statement's SOURCE SPAN. The
+  wire carries that span in `MeshData.spans`, so a consumer resolves the faces
+  without re-deriving anything.
+
+  Two rules, one field:
+
+  - **Every relief `MeshData` carries per-face `spans`.** `spans[i]` is the
+    source span `[line, col, end_line, end_col]` of the relief statement that
+    raised face `i`. A region relief of several interacting marks stamps each
+    face with its most specific contributing mark; a SOLITARY relief stamps
+    every face with its one statement's span. The two paths write the same
+    encoding (`evaluator.py::_apply_relief_group`,
+    `evaluator.py::_apply_single_relief`).
+  - **A relief-sugar finish TARGET is a `MeshData` stub that carries the same
+    span.** `finish <mark> with:<m>` and `emboss <mark> … with:<m>` compile to
+    `{"kind": "provenance", "geo": <stub>}`, where the stub has empty `verts`
+    and empty `faces` and holds the relief statement's span in `spans`. A mark
+    that two relief statements raise gives a `Group` of stubs, one span each.
+
+  A consumer resolves the target by span equality: the faces whose stamped id
+  matches an id the stub's `spans` name. Because the ids come from the same
+  span, a part carrying several reliefs finishes each mark on its own. A
+  consumer that resolves the target against the part's whole relief set instead
+  paints the LAST finish over every mark (`RESEARCH.md`, "A `finish` on a raised
+  mark carries no identity on the IR wire"). The id function is
+  `geo.py::prov_id` / `select.rs::prov_id_of_span`.
 - **Seat hosts.** A seat places one part on a host part. `PartNode.attach_parent`
   names the host of the seat that survives relation resolution. The recorder does
   not depend on the statement that produced the seat. Three producers exist:

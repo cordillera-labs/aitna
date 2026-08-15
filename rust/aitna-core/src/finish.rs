@@ -486,6 +486,53 @@ fn as_vec3(v: Option<&Value>) -> [f64; 3] {
     v.and_then(vec3).unwrap_or([0.0, 0.0, 0.0])
 }
 
+/// Is this value an EMPTY `MeshData` — a relief-sugar finish target?
+fn is_relief_stub(v: &Value) -> bool {
+    v.get("$").and_then(Value::as_str) == Some("MeshData")
+        && v.get("verts")
+            .and_then(Value::as_array)
+            .is_some_and(|a| a.is_empty())
+}
+
+/// The provenance ids a relief-sugar finish TARGET names, or `None` when the
+/// target is an ordinary geometry operand.
+///
+/// `finish <mark>` and `emboss <mark> … with:<m>` compile to a provenance target
+/// on an empty `MeshData` stub. The stub carries the relief statement's source
+/// span in `spans` (`spec/aitna_asset_ir.md`, the relief identity law; opsem
+/// §3.9), and the relief solid stamps its own faces from the SAME span, so the
+/// stub's ids name exactly that mark's faces — one mark of many on the part.
+/// A `Group` of stubs is one target: `finish <mark>` on a mark that two relief
+/// statements raise names both spans.
+fn relief_target_ids(geo: &Value) -> Option<HashSet<u32>> {
+    let items = if is_relief_stub(geo) {
+        vec![geo]
+    } else if geo.get("$").and_then(Value::as_str) == Some("Group") {
+        let a = geo.get("items").and_then(Value::as_array)?;
+        if a.is_empty() || !a.iter().all(is_relief_stub) {
+            return None;
+        }
+        a.iter().collect()
+    } else {
+        return None;
+    };
+    let mut out = HashSet::new();
+    for it in items {
+        for s in it
+            .get("spans")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            let id = select::prov_id_of_span(s);
+            if id != crate::realize::PROV_UNSET {
+                out.insert(id);
+            }
+        }
+    }
+    Some(out)
+}
+
 /// Every provenance id a RELIEF face on this part carries — the per-face ids the
 /// realizer stamps from a `MeshData.spans` entry.
 fn relief_span_ids(geo: &Value) -> HashSet<u32> {
@@ -804,30 +851,39 @@ fn resolve(mesh: &Mesh, part_geo: &Value, kind: &str, sel: &Value) -> Result<Vec
             if g.is_null() {
                 return Ok(Vec::new());
             }
-            // `emboss <mark> … with:<m>` sugar compiles to a provenance target on
-            // an EMPTY `MeshData`. The reference matches it by the SOURCE SPAN it
-            // stamped on that node, and a span is not a dataclass field, so
-            // `geo_to_json` never writes it. What DOES ride the wire is the
-            // relief's own `MeshData.spans`, which the realizer stamps per face
-            // (`select::prov_id_of_span`) — so the answer is the part's RELIEF
-            // faces. A part carrying two reliefs cannot tell them apart here;
-            // that narrowing needs the span on the target, which the wire drops.
-            if g.get("$").and_then(Value::as_str) == Some("MeshData")
-                && g.get("verts")
-                    .and_then(Value::as_array)
-                    .is_some_and(|v| v.is_empty())
-            {
-                let ids = relief_span_ids(part_geo);
+            // `finish <mark>` and `emboss <mark> … with:<m>` compile to a
+            // provenance target on an EMPTY `MeshData` stub. The stub carries the
+            // relief statement's SOURCE SPAN in `spans`, and the relief solid
+            // stamps its faces from the same span, so the target resolves against
+            // its OWN spans — one mark, not the part's whole relief set
+            // (DECISIONS 2026-08-15).
+            if let Some(ids) = relief_target_ids(&g) {
+                // A stub with NO span is a wire older than the identity law
+                // (3.2). The part-wide relief union is the best this port can do
+                // there, and it cannot separate two reliefs, so an answer that
+                // claims nearly every triangle is a refusal rather than a paint.
+                // A stub that CARRIES its span needs no such guard: the id names
+                // one mark, whatever share of the part that mark covers.
+                let (ids, spanless) = if ids.is_empty() {
+                    (relief_span_ids(part_geo), true)
+                } else {
+                    (ids, false)
+                };
                 let hit: Vec<usize> = (0..mesh.tris.len())
                     .filter(|&i| ids.contains(&mesh.prov_of(i)))
                     .collect();
-                // A relief raises MARKS on a host: it never re-surfaces the whole
-                // host. An answer that claims nearly every triangle means the
-                // relief node stands for the conformed SOLID, not its marks, so
-                // the layer cannot separate them and this port refuses.
-                if hit.len() * 10 >= mesh.tris.len() * 9 {
+                if spanless && hit.len() * 10 >= mesh.tris.len() * 9 {
                     return Err("a relief-sugar finish resolved to the whole part — \
-                                the wire drops the mark SPAN that narrows it"
+                                the wire carries no mark SPAN to narrow it"
+                        .into());
+                }
+                if hit.is_empty() && select::has_unclaimed(mesh) {
+                    // the reference's proximity backstop (`render.py`,
+                    // `_polys_from_geo`) — this port refuses instead of painting
+                    // nothing and calling it agreement.
+                    return Err("a relief-sugar finish resolved to nothing on a mesh \
+                                with unclaimed faces — the reference falls back to a \
+                                proximity probe"
                         .into());
                 }
                 return Ok(narrow(hit));
