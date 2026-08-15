@@ -90,6 +90,34 @@ animations: the constraint lives in the denotation.
   while the discs re-aim. Exercises the whole tier in one asset; the
   animation-tier showcase after the shrinking-contact explainer.
 
+### The disc meridian and the profile question (2026-08-14, Alex)
+
+- **The disc's transition curve must be PINNED or it is backend
+  folklore.** Two candidate semantics: (a) FIELD BLEND — tube field +
+  host field under a pinned kernel family; well-defined only relative
+  to the kernels, transcendental, but shared with the envelope tier,
+  which must pin kernels anyway. (b) CONSTRUCTIVE — the meridian is a
+  CONIC ARC, tangent to the filament axis at departure and tangent to
+  the host plane at the rim; cone half-angle is the one authored
+  parameter. Exact, closed form, G1 both ends; the oblique case
+  constructs the same conic per azimuth in the plane of rim normal and
+  filament direction, so the disc re-aims continuously. LEAN: conic
+  for filament v1; re-base on the envelope kernels later if they land,
+  with the conic as the degenerate two-body case. Sequencing is a LIVE
+  question.
+- **Non-circular profiles: yes.** A profile (default `disc(r)`) whose
+  ORIENTATION is determined because the endpoints are FRAMES: roll
+  interpolates between the endpoint frames about the filament axis,
+  twist is their relative roll — no new syntax. Thinning generalizes
+  exactly: incompressibility scales the profile AREA by 1/λ, every
+  linear dimension by 1/√λ (a w×h band → w/√λ × h/√λ). Slack +
+  non-circular later needs a frame field along the curve (RMF with end
+  conditions) — a real reason for taut-first scope.
+- **The rubber-band LOOP is out of v1 on purpose**: a closed filament
+  wrapped on pulleys has no endpoints and needs contact solving
+  against host geometry. The stretchy rectangular SEGMENT is cheap;
+  the loop is its own future line item.
+
 ## Open questions (survey these before any Part is cut)
 
 - Statement kind: is a filament a `part` with special realize, or a new
