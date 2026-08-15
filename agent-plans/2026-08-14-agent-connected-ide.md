@@ -47,6 +47,154 @@ SHIPPED) — fix that header when next touching the file.
 land, and row 2's tier selector stops advertising tiers the build
 cannot grade.
 
+### Part A row 2 — the B-code portability triage
+
+**TRIAGED 2026-08-15** (read-only survey over `aitna/bpy/realize.py`,
+`aitna/bpy/render.py`, `aitna/bpy/ide_worker.py`,
+`rust/aitna-core/src/{review,finish,relations,rigmath,anim,ir,compile}.rs`).
+
+**Headline: all 12 unported codes are portable. None is structurally
+Blender-bound.** Every check reads world bounding boxes, the realized
+triangles, the attach/joint graph, a posed transform, or the finish
+manifest — and the Rust core holds all five. The port needs exactly ONE
+new algorithm (a 3D convex hull, for B-CARRY) and ONE new query on the
+existing BVH (nearest point plus its face normal, for B-OVERLAP and
+B-CLASH).
+
+Two corrections to the guess this row carried:
+
+* The tier split is wrong. The reference runs B-CARRY, B-SEAT and the
+  three finish codes at the STANDARD tier, so the default rung is
+  incomplete today, not just "animation" and "mechanism".
+* B-SEAM is not a UV code. It reads world bounding boxes and the attach
+  relation set alone — no UV, no material, no bmesh. It belongs with the
+  contact family, and it is one of the cheapest ports in the table.
+
+The four already-ported codes set the recipe this triage grades against:
+realize the IR to triangles, weld by position, and state the predicate as
+a metric or topological fact about the surface — never a triangle count, a
+vertex order or a face id. `review.rs` already carries the parts that
+recipe needs: an island split with union-find, a triangle BVH with
+ray-parity `inside`, triangle-triangle intersection, exact coplanar plane
+keys (`exact2d`), and the reference's contact tolerance.
+
+| code | tier | grades | verdict | size | wasm |
+|---|---|---|---|---|---|
+| B-DROP | all (IDE) | a part the evaluator dropped, so it never reached the mesh | PORTABLE NOW | S | yes |
+| B-SEAT | standard | a hinge subject whose pivot lies outside its own bounds | PORTABLE | S | yes |
+| B-HIDDEN | animation | a part every vertex of which lies inside another solid | PORTABLE | S | yes |
+| B-LOOSE | animation | two parts that touch across different attach components | PORTABLE | S | yes |
+| B-SEAM | animation | a static part a hand-alignment gap off another's face | PORTABLE | S | yes |
+| B-FINISH-EMPTY | standard | a finish region that matched no face | PORTABLE | S–M | yes |
+| B-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | PORTABLE | M | yes |
+| B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | PORTABLE, SEQUENCED | S | yes |
+| B-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | PORTABLE | M | yes |
+| B-CARRY | standard | a part seated on a rotor that the joint does not carry | PORTABLE | L | yes |
+| B-CLASH | animation + mechanism | parts that sweep through each other under motion | PORTABLE | L | yes, with a cost budget |
+| B-DETACH | animation (geom channels) | a pair that touches at rest and loses contact under a rebuild sweep | PORTABLE | L | yes, on request only |
+
+Per-code rationale, portable codes with a recipe sketch:
+
+* **B-DROP** — `AssetIR.skips` already carries the reference's
+  `EVAL_SKIPS` rows verbatim (`"{shape}:{part}: {note}"`, `compile.rs`).
+  Recipe: one advisory per row, part name split from the row.
+* **B-SEAT** — the reference measures the distance from the joint pivot to
+  the part's world bounding box, and fires above half the box diagonal.
+  Recipe: `ir.joints` supplies `kind`/`part`/`pivot`; `rest_part_worlds`
+  and the realized mesh supply the box.
+* **B-HIDDEN** — a box-containment pre-filter, then a `+Z` ray-parity test
+  on every vertex. `review.rs` already has `solid_of` and `inside`, built
+  for the B-ZFIGHT exposure test. Recipe: reuse both, unchanged.
+* **B-LOOSE** — the same contact graph B-FLOAT already builds, minus the
+  pairs that share an attach component. Recipe: run `UnionFind` (already
+  in `review.rs`) over the attach edges `logical_relations` collects, then
+  report each touching pair whose components differ.
+* **B-SEAM** — recipe: for each unrelated static pair, take the per-axis
+  bounding-box gaps; require exactly one separating axis; require that gap
+  to sit in `[0.005, 0.065] × face_scale`; require at least 0.35 overlap
+  on the other two axes; drop pairs comparable on both perpendicular axes
+  (`asym_frac` 0.7). Every input is a world bounding box, which is
+  triangulation-invariant, so the port reproduces the verdict exactly.
+* **B-FINISH-EMPTY** — `finish.rs` already resolves each finish to a
+  triangle index set and already has the empty-match branch
+  (`if idxs.is_empty()`). Recipe: emit the advisory there. One caveat
+  decides correctness: the Rust selector layer REFUSES three cases the
+  reference paints (a flush decal, a `tubular` selector, a pre-join array
+  cycle). On a refused part the port must report "no answer" through
+  `Review::part_errors`, never an empty match, or a refusal reads as an
+  authoring defect.
+* **B-FINISH-AMBIGUOUS** — needs `_face_components`: the count of disjoint
+  components in the selected face set. Recipe: weld by position at
+  `WELD_REL`, then union-find over shared edges of the selected triangles
+  — the machinery `islands_of` already holds, restricted to the selection.
+* **B-DECAL-DIST-CYL** — the predicate itself is trivial: more than one
+  mark and a wall axis on the decal record. But the code is a CAPABILITY
+  notice, not a geometric finding — it states that the Blender bake cannot
+  do this shape. The Rust path refuses ALL flush decals today, a strictly
+  wider refusal. Port it AFTER the Rust decal bake exists, or the same
+  code fires for a different reason than the reference's, which is worse
+  than not firing.
+* **B-OVERLAP** — recipe: BVH overlap as the candidate filter, then the
+  reference's `_probe_depth` — for each surface probe of A mapped into B's
+  frame, the nearest-surface offset's component ALONG the face normal, and
+  the depth is the maximum over both directions. Two new pieces: the
+  deterministic ~220-point surface probe set, and a nearest-point query
+  returning the location and the face normal. `review.rs`'s `Bvh` has a
+  boolean `near` and a ray hit only, so the nearest query is the one real
+  addition.
+* **B-CARRY** — the heaviest, and the only code needing new computational
+  geometry. Four of its five exemptions are already reachable: the
+  zero-DOF box (the part's own basis instead of its rigged world),
+  `_hinge_chain` (`ir.joints`), `_line_hits_box`, and `_axisymmetric` —
+  the last one rotates sampled vertices by two generic angles and asks
+  whether they land within `tol_frac · R` of the surface, which is exactly
+  the boolean `Bvh::near` already there. The fifth, `_lies_inside`, needs
+  a 3D CONVEX HULL of the candidate (`bmesh.ops.convex_hull` in the
+  reference) plus the ray-parity point test. A quickhull is a few hundred
+  lines of pure geometry with no Blender dependency. Port this FIRST of
+  the standard-tier debts: it is the default rung's largest hole.
+* **B-CLASH** — B-OVERLAP's probe-depth measure, repeated over posed
+  relative transforms. `rigmath::part_worlds` supplies the poses and
+  `anim::channel_tracks` supplies the declared animation path; for the
+  mechanism tier, `channel_tracks` ALREADY re-assembles at each driver
+  value, which is the operation the reachable DOF box needs, and
+  `JointNode` carries `domain` and `drivers`. The remaining work is the
+  low-discrepancy sampling of the DOF box, the two penetration thresholds
+  (the game allowance versus surface tolerance), and the rest-pose
+  exclusion that hands overlapping pairs to B-OVERLAP. Cost is
+  `pairs × poses × probes`; the mechanism rung is the review's most
+  expensive and needs a stated budget before it ships in a tab.
+* **B-DETACH** — the only code that REBUILDS the mesh per sample, because
+  it grades a geometry channel. `aitna-core` can compile at a parameter
+  binding, which is the same thing `channel_tracks` does for a coupled
+  driver, so the rebuild is available. The contact test is the pair
+  contact the port already has. Note that the reference does NOT call this
+  from `geo_review`; `render.py` calls it on the geometry-rebuild render
+  path, so the port must decide its own entry point. In the browser it
+  belongs behind an explicit request, not a keystroke-driven recompile.
+
+**Where a verdict is uncertain, and the experiment that decides it.** No
+code's PORTABILITY is uncertain. Two numeric agreements are:
+
+* B-FINISH-AMBIGUOUS counts components over Blender POLYGONS; the port
+  counts them over welded triangles. The two agree when the weld is right
+  and diverge when it is not. Experiment: add a per-region component-count
+  column to `grammar_freeze/geo_review_equiv.py` and compare the counts
+  across the corpus, rather than comparing only the advisory sets.
+* B-OVERLAP and B-CLASH report a DEPTH, and the reference builds its probe
+  set from area-weighted polygons while the port has triangles. The pair
+  SET should agree; the depth number will not agree to the last digit.
+  Experiment: grade the pair set as the verdict and log the depth in the
+  differential's envelope, the same way the island count is logged today.
+
+**Suggested order, cheapest first, standard tier first**: B-DROP, B-SEAT,
+B-LOOSE, B-SEAM, B-HIDDEN (all S, and four of the five reuse machinery
+`review.rs` already holds) → B-FINISH-EMPTY and B-FINISH-AMBIGUOUS →
+B-OVERLAP (which mints the nearest-with-normal query) → B-CARRY (which
+mints the hull) → B-CLASH → B-DETACH. B-DECAL-DIST-CYL waits on the Rust
+decal bake. The coordinator sequences this; nothing here is filed in
+TODO or DECISIONS yet.
+
 ## Part B — the client-side agent loop
 
 A plain tool-use loop in the browser. The tool schema is the IDE's
