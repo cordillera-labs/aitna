@@ -1840,11 +1840,14 @@ class Checker:
         if isinstance(n, A.At):
             return f"{self._render(n.base)} @ {self._render(n.coord)}"
         if isinstance(n, A.Call):
+            # canonical CALL syntax — a rendered suggestion must parse as
+            # written (r48: the space-form `cap at:end` steered a fixer into
+            # the cheatsheet to repair the spelling).
             args = [self._render(p) for p in n.pos]
             args += [f"{k}:{self._render(v)}" for k, v in n.named.items()]
-            s = n.head + (" " + " ".join(args) if args else "")
+            s = n.head + (f"({', '.join(args)})" if args else "")
             if "on" in n.clause_expr:
-                s += f" on {self._render(n.clause_expr['on'])}"
+                s = f"({s} on {self._render(n.clause_expr['on'])})"
             return s.strip() or "…"
         return "…"
 

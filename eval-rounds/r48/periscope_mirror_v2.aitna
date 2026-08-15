@@ -1,0 +1,39 @@
+periscope_mirror = shape {
+  # housing — an open-fronted rectangular box on top of a short vertical tube
+  param hous_w: distance in 0.2..0.4  = 0.30   # X — left/right
+  param hous_d: distance in 0.2..0.4  = 0.28   # Y — front/back (front = +Y, faces the viewer)
+  param hous_h: distance in 0.2..0.4  = 0.28   # Z — up/down
+  param wall_t: distance in 0.008..0.03 = 0.015
+
+  param tube_r: distance in 0.03..0.12 = 0.07
+  param tube_h: distance in 0.1..0.5   = 0.30
+
+  param mirror_s: distance in 0.08..0.24 = 0.15   # square plate side
+  param mirror_t: distance in 0.002..0.01 = 0.004 # plate thickness
+
+  let mirror_mat: Material = material(base_color:(0.75, 0.78, 0.80), metallic:1.0, roughness:0.05)
+  let housing_mat: Material = material(base_color:(0.15, 0.15, 0.17), metallic:0.6, roughness:0.4)
+
+  # hollow box, then cut away the front (+Y) wall to leave the housing open-fronted
+  let housing_shell: Solid = box((-hous_w/2, -hous_d/2, -hous_h/2), (hous_w/2, hous_d/2, hous_h/2))
+    |> shell(wall_t)
+  let front_cut: Solid = box(
+    (-hous_w/2 + wall_t, hous_d/2 - wall_t, -hous_h/2 + wall_t),
+    ( hous_w/2 - wall_t, hous_d/2 + wall_t,  hous_h/2 - wall_t))
+  part housing = housing_shell ∖ front_cut
+
+  # thin square mirror plate, centred in the housing, tilted 45° about its own
+  # horizontal centerline (its local X axis) so it faces the +Y opening diagonally
+  part body = box((-mirror_s/2, -mirror_t/2, -mirror_s/2), (mirror_s/2, mirror_t/2, mirror_s/2))
+    |> rotx(deg(45), about: center)
+
+  # short tube, base-at-origin so it seats flush on the housing's underside
+  part tube = disc(tube_r) |> extrude(tube_h)
+
+  anchor housing_base = (planar(normal:(0, 0, -1)) on housing) @ center
+  attach tube to:housing_base by:((cap(at:end) on tube) @ center)
+
+  finish housing with:housing_mat
+  finish tube    with:housing_mat
+  finish body    with:mirror_mat
+}

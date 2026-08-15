@@ -2510,3 +2510,24 @@ additive law CORRECTLY and cited it.
 Corpus: solar_tracker and valve_bank (corrected) stay; periscope_mirror
 moved to `eval-rounds/r48/` with its codes; console carries the
 verified I-PIVOT fix.
+
+### r48 epilogue — the re-run probe closes the loop, and catches the renderer
+
+A fresh cold fixer against the IMPROVED E-PORT-MISSING message
+(periscope_mirror): the diagnosis steered the exact right edit — delete
+the shape-level anchor, inline its selector into `by:` — and
+`periscope_mirror_v2.aitna` checks clean (the one residual advisory is
+AF-23, below). But the fixer had to REPAIR the message's own suggested
+spelling: the renderer emitted the space-form `cap at:end on tube @
+center`, which is not legal call syntax; the fixer restored the parens
+from the cheatsheet. Fix landed with this round: `_render`/`render_expr`
+now emit canonical call syntax (`cap(at:end)`) and parenthesize an
+`on`-clause, so a rendered suggestion parses as written — byte-identical
+across kernels, pinned by the Rust message test.
+
+New issue out of the probe: **AF-23** — I-HOLLOW fires on
+`shelled ∖ cut` (the outer operand ALREADY a `shell()` result) and
+steers "prefer shell". The static-AABB carve-out cannot fold a shelled
+operand, so it falls back to the old predicate. Filed with a proposed
+fix (a shelled outer silences the lint) and the missing "open one wall
+of a shelled box" cheatsheet recipe the r48 author asked for.

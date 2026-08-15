@@ -11127,17 +11127,19 @@ fn render_expr(e: &Expr) -> String {
         }
         ExprKind::At(base, coord) => format!("{} @ {}", render_expr(base), render_expr(coord)),
         ExprKind::Clause { word, head, arg } if word == "on" => {
-            format!("{} on {}", render_expr(head), render_expr(arg))
+            format!("({} on {})", render_expr(head), render_expr(arg))
         }
         ExprKind::Call { head, pos, named } => {
             let h = match &head.kind {
                 ExprKind::Name(s) => s.clone(),
                 _ => render_expr(head),
             };
+            // canonical CALL syntax — a rendered suggestion must parse as
+            // written (r48: the space-form `cap at:end` steered a fixer into
+            // the cheatsheet to repair the spelling).
             let mut args: Vec<String> = pos.iter().map(render_expr).collect();
             args.extend(named.iter().map(|(k, v)| format!("{k}:{}", render_expr(v))));
-            let args_s = args.join(" ");
-            let s = if args_s.is_empty() { h } else { format!("{h} {args_s}") };
+            let s = if args.is_empty() { h } else { format!("{h}({})", args.join(", ")) };
             if s.is_empty() { "…".into() } else { s }
         }
         _ => "…".into(),
@@ -16130,7 +16132,7 @@ mod tests {
             vec![(
                 "E-PORT-MISSING",
                 "`anchor tube_top` is a SHAPE-level binding, not a port of 'tube' — \
-                 inline its selector: `by:(cap at:end on tube @ center)`."
+                 inline its selector: `by:((cap(at:end) on tube) @ center)`."
                     .to_string()
             )]
         );

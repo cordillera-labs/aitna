@@ -1207,3 +1207,27 @@ coincident frames and thin elements.
 
 **Suggested home:** the lint ladder if ratified; otherwise DEFERRED with the
 fold_union fix as the trigger.
+
+## AF-23 — I-HOLLOW fires on `shelled ∖ cut`, and tells the author to use `shell`
+
+**Kind:** lint false positive · found in the r48 re-run probe (2026-08-15)
+
+**STATUS — UNTRIAGED (2026-08-15).**
+
+`eval-rounds/r48/periscope_mirror.aitna:39` opens one wall of a SHELLED box —
+the exact pattern the cheatsheet recommends:
+
+```
+let housing_shell: Solid = box(…) |> shell(wall_t)
+part housing = housing_shell ∖ front_cut
+```
+
+I-HOLLOW fires on the `∖` and steers "prefer `<outer> |> shell t`" — advice
+the author already followed. Mechanism: the 2026-08-15 carve-out (static AABB
+containment + concentricity) cannot fold a `shell(…)` operand, so the check
+falls back to the old placed-only predicate, which sees two same-head boxes.
+The r48 author independently asked for an "open one wall of a shelled box"
+recipe; the lint punishing that recipe compounds the gap. Proposed fix:
+when the OUTER operand's pipe chain contains `shell`, the lint is silent —
+a shelled outer cannot be a hand-rolled hollow. Cheap syntactic check, both
+kernels, plus the missing cheatsheet recipe next to the I-HOLLOW note.
