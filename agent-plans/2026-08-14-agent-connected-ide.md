@@ -168,6 +168,28 @@ ride the repo's CI (Tauri builds Linux/macOS/Windows from one config).
 Sequenced with launch, not gating it: the web IDE is the launch
 artifact; the installer is the follow-on.
 
+## Part F — the staged preview (preview-export / high-quality mode)
+
+The work viewport stays fast and simply shaded. A second mode answers
+"what does the ARTIFACT look like": it takes the REAL export bytes —
+`realize_glb` for the selected consumer profile — loads them back with
+`GLTFLoader`, and stages them in a lit scene. What the user sees is
+byte-for-byte what a consumer engine receives, so the mode is a beauty
+view AND an end-to-end export test in one. Animation plays from the
+GLB's OWN exported clips (`AnimationMixer`), not the live channel loop
+— a second live-vs-artifact comparison view.
+
+Staging, all stock three.js, self-contained under the CSP: procedural
+`RoomEnvironment` → `PMREMGenerator` for IBL (no external HDR), a
+shadow-mapped key light, a ground plane with soft contact shadow, ACES
+filmic tone mapping. No new dependencies, no infra.
+
+Composes: the screenshot/GIF capture buttons pointed at this scene
+produce presentation-quality stills and turntables (the gallery/launch
+render path); the target-consumer-profiles plan supplies the profile
+selector; the soft-tissue tier later uses this mode to judge the LBS
+export skin against the raymarched work view.
+
 ## Open questions
 
 - Which models are named in the picker at launch, and what the default
