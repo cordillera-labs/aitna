@@ -781,17 +781,23 @@ that loaded it, so a half-cached pairing degrades to a clean refusal.
    visits — SW Cache Storage plus `navigator.storage.persist()` is the
    fix for that, and only that.
 
-**The hosting ladder (2026-08-15, Alex).** Three rungs, one artifact:
+**The hosting ladder (2026-08-15, Alex; rungs 1–2 REORDERED same day).**
+Three rungs, one artifact:
 
-1. **GitHub Pages at launch** — zero cost; wasm MIME correct; viable
-   BECAUSE §5 proved no COOP/COEP need. Two accepted caveats: headers
-   are fixed at `max-age=600` (the §8 header design degrades to
-   "fresh within 10 minutes", acceptable), and compression is gzip
-   (~1.3MB wasm instead of ~0.9MB brotli).
-2. **Cloudflare Pages as the pressure valve** — free, exact header
-   control (`_headers`: true `immutable`, true `no-cache`), brotli,
-   effectively uncapped bandwidth. Same artifact; deploy-config
-   change only.
+1. **Cloudflare Pages at launch** — free, exact header control
+   (`_headers`: true `immutable`, true `no-cache` — §8's design ships
+   as specified), brotli (~0.9MB wasm), no bandwidth cap our scale can
+   touch. Viable BECAUSE §5 proved no COOP/COEP need.
+   *Why not GitHub Pages first, though it also costs zero:* its
+   100GB/month bandwidth limit is SOFT with NO metering visible to the
+   site owner — no dashboard, no alert; enforcement is an email after
+   the fact, or throttling. A launch-day front-page spike
+   (~60k cold loads × ~2MB gzip payload) consumes the entire monthly
+   cap in one day, blind. The worst failure mode lands on the one
+   afternoon that matters most.
+2. **GitHub Pages as mirror/fallback** — same artifact, acceptable
+   caveats (fixed `max-age=600` headers → "fresh within 10 minutes";
+   gzip ~1.3MB wasm) at ordinary traffic, not at spike traffic.
 3. **A node host running a full SvelteKit shell** — the rung for user
    accounts, cloud save, and hosted services (the connector relay and
    the analysis-service tiers). The SvelteKit app serves the SAME
