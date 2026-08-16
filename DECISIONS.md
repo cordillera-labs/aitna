@@ -3668,3 +3668,93 @@ an artifact of a step size. This is the same call as the zero-area entry above.
 samples the part's OWN mesh, which is not convex. That walk carries the same
 `1e-4` step and the same thin-body caveat; no consumer reaches it today, and the
 exit is the same halfspace treatment applied per convex piece, not here.
+
+---
+
+## The `B-OVERLAP` candidate filter has two clauses — a surface crossing OR containment (RATIFIED by Alex 2026-08-15)
+
+**The ruling.** A part pair is a `B-OVERLAP` candidate when the two world
+surfaces INTERSECT, or when an ISLAND of one part lies inside the other's solid.
+The second clause is new, it is SYMMETRIC, and both kernels compute it the same
+way — `render.py::overlap_pairs` and `review.rs::overlap_pairs`, clause for
+clause. A containment-admitted pair then runs the EXISTING depth measure,
+unchanged, against the existing `eps`.
+
+    candidate(a, b)  ⟺  surfaces(a) ∩ surfaces(b) ≠ ∅
+                        ∨  (box(a) ∩ box(b) ≠ ∅ ∧ (a ⋔ solid(b) ∨ b ⋔ solid(a)))
+
+where `x ⋔ S` reads "some vertex of some island of `x` is inside `S`", through
+the ray parity walk `realize.py::bvh_parity_inside` / `review.rs::inside` —
+the same predicate `_probe_depth` already gates each probe on. The world-AABB
+test guards the clause, and a vertex outside the other's box is skipped before
+it costs a ray.
+
+**Why the one-clause filter was wrong.** "The two surfaces intersect" is not
+what "the volumes interpenetrate" means. A part wholly inside another crosses no
+surface at all, so step 1 refused a pair whose depth the rule's own measure
+reports. Whichever kernel's tessellation happened to poke one triangle through
+decided the verdict. That is a defect in the RULE, and it is the same shape as
+the four reference fixes above it: the reference read an artifact of a
+representation, and the exit is to fix the rule rather than to pin the
+disagreement.
+
+**The evidence.** `softened_console` is two parts and one bevel:
+
+```
+part cabinet = cube((1.2, 0.5, 0.9))
+part console = cabinet |> bevel(lip_edge, radius: 0.06)
+```
+
+`console` is `cabinet` with one edge rounded away, so the two solids differ by
+the bevel and coincide on five faces. `BVHTree.overlap` answers FALSE. The
+reference's own probe depth is **0.027836** against `eps = 0.000791`, thirty-five
+times the threshold. With the second clause the reference now reports the pair at
+that depth, and the port reports it at 0.022918 — the two probe sets are
+different by construction, which is why the depth is logged and the PAIR is
+graded. Same shape, `nested_finish_probe`: `arm__rib`+`wings__1__rib`, reference
+0.019737 against port 0.019970.
+
+**ONE VERTEX DOES NOT DECIDE AN ISLAND, and the measurement is why.** The
+clause was first written to test the island's FIRST vertex, on the argument that
+with no surface crossing an island is wholly inside or wholly outside. That
+argument holds only where the two surfaces are DISJOINT. The pairs this clause
+exists to catch are the opposite case — two solids that share faces and differ
+in the volume between them — and a vertex ON the other's surface has no defined
+parity. Measured on `softened_console`: of `cabinet`'s 8 vertices the parity walk
+calls 2 inside, and the first of those is index 6; of `console`'s 10 vertices it
+calls 6 inside, the first at index 4. Both kernels therefore SCAN the island and
+stop at the first vertex the walk calls inside.
+
+**A false admission is free; a false refusal is not.** The clause only widens
+the CANDIDATE set. The depth measure and `depth > eps` are unchanged, so a pair
+the clause admits fires only on measured interpenetration. That asymmetry is
+what makes a scan safe where a single-vertex test is not.
+
+**The edge semantics the rule keeps.**
+
+* **Flush-fit containment stays silent.** A part seated exactly in a cavity
+  measures depth ~0 and falls below `eps`. This is the docstring's own law:
+  `attach` is the composition primitive, and counting contact would make it
+  lint-dirty by construction.
+* **A buried part fires `B-OVERLAP` and `B-HIDDEN` together.** That is correct
+  and intended. `B-OVERLAP`'s docstring claims buried parts ("a part buried
+  inside another"), and the two codes name different remedies: `B-HIDDEN` says
+  the part is not visible, `B-OVERLAP` says the volumes are not physical.
+
+**What moved.** The reference gained **46 `B-OVERLAP` pair rows across 19
+assets** on the animation golden tree, and lost none. Every one is a part
+embedded in another — studs in a plate, dials in a panel, a lens in a housing, a
+chip in a body. The `standard` tree did not move at all: `B-OVERLAP` does not
+run below the animation rung. The animation grading went 20 FAIL to 19 FAIL.
+
+**What this does NOT close.** The animation rung still carries no baseline. Its
+survivors are a DIFFERENT question, and the measurement that describes them is
+RESEARCH.md, "Every surviving `B-OVERLAP` row is ONE class".
+
+**Where the contract lives.** `spec/` does not state `B-OVERLAP`'s predicate. It
+names the code twice as an observable consequence — `aitna_operational_semantics.md`
+§5 "Seat inset" and `aitna_cheatsheet.md`'s seating note both say a rim buried in
+a bore makes `B-OVERLAP` report the depth. Both sentences stay true: the second
+clause only WIDENS what fires, and it never removes a pair the first clause
+admits. **This entry owns the predicate**; the two `spec/` sentences own the
+consequence.

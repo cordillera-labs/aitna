@@ -25,11 +25,14 @@
 //! ignored on BOTH sides rather than counted as failures. Grow the tuple in the
 //! commit that ports a code.
 //!
-//! THIS TEST GRADES THE `standard` RUNG. The `animation` rung has its own golden
-//! tree (`aitna/golden/geo_review_animation/`, `--tier animation`) and its own
-//! four codes. It carries NO baseline yet, so it is deliberately not gated here:
-//! its first grading found five open divergence classes, and a baseline would
-//! pin them. See the launch plan's "ROUND 3 SHIPPED" note.
+//! BOTH RUNGS ARE GATED, one test each. The `animation` rung has its own golden
+//! tree (`aitna/golden/geo_review_animation/`), its own baseline
+//! (`grammar_freeze/geo_review_baseline_animation.json`), its own pin table and
+//! four more codes — `B-LOOSE`, `B-SEAM`, `B-HIDDEN`, `B-OVERLAP`. It is a
+//! different QUESTION, not a superset of the standard verdicts: `B-SEAT` asks
+//! only the animated hinges at `standard`, so one baseline could not hold both.
+//! Each test runs the same instrument with its own `--tier`, and the two
+//! baselines ratchet independently.
 //!
 //! RUN THIS SUITE IN RELEASE: `cargo test -p aitna-cli --release --test
 //! geo_review_equiv_gate`. The test grades the binary cargo built for ITS OWN
@@ -52,11 +55,12 @@ fn repo_root() -> PathBuf {
         .expect("resolve repo root")
 }
 
-#[test]
-fn geo_review_differential_holds_its_baseline() {
+/// Run `geo_review_equiv --gate` at one rung and assert its exit code. `tier` is
+/// the rung's name; it also names the baseline file the ratchet reads.
+fn gate_at(tier: &str) {
     let root = repo_root();
     let mut cmd = Command::new("python3");
-    cmd.args(["grammar_freeze/geo_review_equiv.py", "--gate"])
+    cmd.args(["grammar_freeze/geo_review_equiv.py", "--gate", "--tier", tier])
         .current_dir(&root)
         .env("PYTHONPATH", &root)
         // The binary cargo just built for THIS test run — so the differential
@@ -66,29 +70,44 @@ fn geo_review_differential_holds_its_baseline() {
     let out = match cmd.output() {
         Ok(o) => o,
         Err(e) => {
-            eprintln!("skipping geo_review_equiv gate — python3 unavailable ({e})");
+            eprintln!("skipping geo_review_equiv gate ({tier}) — python3 unavailable ({e})");
             return;
         }
     };
     let stderr = String::from_utf8_lossy(&out.stderr);
     if stderr.contains("ModuleNotFoundError") || stderr.contains("No module named") {
-        eprintln!("skipping geo_review_equiv gate — grammar_freeze not importable:\n{stderr}");
+        eprintln!(
+            "skipping geo_review_equiv gate ({tier}) — grammar_freeze not importable:\n{stderr}"
+        );
         return;
     }
     if stderr.contains("no baseline") {
-        eprintln!("skipping geo_review_equiv gate — no committed baseline yet:\n{stderr}");
+        eprintln!("skipping geo_review_equiv gate ({tier}) — no committed baseline yet:\n{stderr}");
         return;
     }
+    let suffix = if tier == "standard" { "" } else { "_animation" };
     assert!(
         out.status.success(),
-        "geo_review_equiv --gate moved off its committed baseline. Read the \
-         BASELINE RATCHET block above: a WRONG-way move is a port regression (fix \
-         the review, do not re-pin, and never drop a code from PORTED_CODES to go \
-         green); a RIGHT-way move just needs recording with\n    PYTHONPATH=. \
-         python3 grammar_freeze/geo_review_equiv.py --update-baseline\nand the \
-         resulting grammar_freeze/geo_review_baseline.json committed with your \
+        "geo_review_equiv --gate --tier {tier} moved off its committed baseline. \
+         Read the BASELINE RATCHET block above: a WRONG-way move is a port \
+         regression (fix the review, do not re-pin, and never drop a code from \
+         PORTED_CODES to go green); a RIGHT-way move just needs recording \
+         with\n    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py \
+         --tier {tier} --update-baseline\nand the resulting \
+         grammar_freeze/geo_review_baseline{suffix}.json committed with your \
          change.\n{}\n{}",
         String::from_utf8_lossy(&out.stdout),
         stderr,
     );
+}
+
+#[test]
+fn geo_review_differential_holds_its_baseline() {
+    gate_at("standard");
+}
+
+/// The ANIMATION rung — the same instrument, its own tree, baseline and pins.
+#[test]
+fn geo_review_animation_differential_holds_its_baseline() {
+    gate_at("animation");
 }

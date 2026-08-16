@@ -78,6 +78,28 @@
         "vhalf"
       ],
       "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "band__4__stud",
+          "vhalf",
+          0.0064934492111206055
+        ],
+        [
+          "band__0__stud",
+          "v0",
+          0.0064504146575927734
+        ]
+      ],
+      "parts": [
+        "band__0__stud",
+        "band__4__stud",
+        "v0",
+        "vhalf"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],

@@ -19,6 +19,11 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
+          "rotary_collar",
+          "rigid_head",
+          0.07399999350309372
+        ],
+        [
           "rigid_head",
           "sensor_dish",
           0.04400002583861351

@@ -61,8 +61,10 @@ Per asset the verdict is one of:
                could not realize a part, or realized a DIFFERENT part set. A
                missing advisory on a part the port never built is not evidence.
   * KNOWN    — every divergence the asset shows is in `KNOWN_DIVERGENCES`,
-               each with the measured reason it carries. Three of the four
-               reasons name a defect in the REFERENCE rule; read the table.
+               each with the measured reason it carries; read the table.
+               The pin table is PER RUNG (`_KNOWN_AT`) — a code the current
+               rung does not grade has no golden row, so a pin on it could
+               never fire, and a pin that never fires is a gate failure.
                `known` counts ADVISORIES, `known_asset` counts assets.
   * ref-fail — Blender could not build the asset. Recorded by name, never
                silently dropped (the `ir_equiv` rule).
@@ -199,7 +201,7 @@ def configure_tier(tier: str) -> None:
     """Point every path and every graded code set at one rung's tree. The
     `standard` tree keeps its original names, so no committed golden moves."""
     global TIER, GOLDEN_DIR, INDEX_PATH, BASELINE_PATH, PORTED_CODES
-    global UNGRADED_CODES
+    global UNGRADED_CODES, KNOWN_DIVERGENCES
     if tier not in TIERS:
         raise SystemExit(f"unknown tier {tier!r} — one of {', '.join(TIERS)}")
     TIER = tier
@@ -211,6 +213,7 @@ def configure_tier(tier: str) -> None:
     PORTED_CODES = STANDARD_CODES + (ANIMATION_CODES if tier != "standard"
                                      else ())
     UNGRADED_CODES = dict(_UNGRADED_AT[tier])
+    KNOWN_DIVERGENCES = dict(_KNOWN_AT[tier])
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
@@ -232,10 +235,10 @@ _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s re
 
 # ================================================== the known divergences ==
 # Each entry is one advisory the two implementations DISAGREE about, with the
-# measured reason. It is EVIDENCE, not an excuse: four reasons hold the whole
-# table, and three of them name a defect in the REFERENCE rule that the port
-# does not reproduce. Delete an entry the day its reason is fixed — a pin that
-# no longer fires is itself a gate failure (`stale_known`).
+# measured reason. It is EVIDENCE, not an excuse: each reason states what was
+# measured and on which asset, and several name a defect in the REFERENCE rule
+# that the port does not reproduce. Delete an entry the day its reason is fixed
+# — a pin that no longer fires is itself a gate failure (`stale_known`).
 DIVERGENCE_REASONS = {
     "tangency":
         "a ZERO-CLEARANCE contact, which the two kernels resolve differently. "
@@ -247,6 +250,32 @@ DIVERGENCE_REASONS = {
         "identical vertex counts, identical vertex-face distance to 6 "
         "decimals, 0 overlapping pairs against 6. An advisory that flips on "
         "1e-7 of geometry is a fragile RULE, not a port defect.",
+    # NOTHING IS PINNED UNDER THIS REASON YET. It records a measured class the
+    # animation rung's `B-OVERLAP` rows all fall into, and it waits on a
+    # ruling — see RESEARCH.md, "Every surviving B-OVERLAP row is one class".
+    "probe-resolution":
+        "`B-OVERLAP`'s DEPTH is a maximum over a finite probe set, and the two "
+        "kernels cannot hold the same set. Both candidate filters admit the "
+        "pair — measured, they agree on EVERY surviving row — and then one "
+        "side's probes land in the intersection volume and the other side's do "
+        "not, so one depth is a real number and the other is EXACTLY 0. The "
+        "pair then falls either side of `eps`. Measured on the 2026-08-15 "
+        "animation tree, reference against port: `orbital_dock` "
+        "`dock_pylon__boom`+`dock_pylon__collar` 0.086693 against 0.000000 "
+        "(eps 0.000191); `gondola_line` `footing_left`+`pylon_left` 0.077725 "
+        "against 0.000000 (eps 0.000381); `mining_crawler` "
+        "`drill_head__boss`+`drill_head__shaft` 0.076109 against 0.000000 (eps "
+        "0.000232); and the other way, `harbor_crane` `tie_back`+`tie_front` "
+        "0.000000 against 0.053471 (eps 0.002077); `pile_driver` "
+        "`rungs_back`+`rungs_left` 0.000000 against 0.007082 (eps 0.001554); "
+        "`truss_probe` `c_unknown`+`h_ulp` 0.000000 against 0.005068 (eps "
+        "0.001047). The probe sets cannot be made identical — Blender hands "
+        "the reference welded POLYGONS and this realizer emits TRIANGLES — so "
+        "no probe budget makes the two kernels sample one intersection volume "
+        "alike. This is NOT `tangency`: the parts genuinely interpenetrate and "
+        "the filters AGREE, where `tangency` is two filters disagreeing about "
+        "parts that only touch. The exit is an exact intersection-volume test, "
+        "not a bigger probe budget.",
     "realizer":
         "the two REALIZERS build this part differently, so the review is "
         "reading two different solids. This is `mesh_equiv`'s question, not "
@@ -320,7 +349,7 @@ DIVERGENCE_REASONS = {
         "not.",
 }
 
-KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
+_KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'b_cyl')):
         'f64-exactness',
     ('aitna/eval/programs/truss_probe.aitna', 'B-ZFIGHT', ('a_default', 'c_unknown')):
@@ -384,6 +413,31 @@ KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/eval/programs/tower_crane.aitna', 'B-FLOAT', ('base_static',)):
         'partial',
 }
+
+# The rows the ANIMATION rung adds. A pin table is per RUNG, because a pin that
+# cannot be observed is a STALE pin and a stale pin reddens the gate: the four
+# animation codes have no golden row in the `standard` tree, so an animation
+# `B-OVERLAP` pin listed once for both rungs would fail the standard gate the
+# day it was written. `configure_tier` therefore hands each rung its own table.
+_KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
+}
+
+# Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a
+# different question, not a superset of verdicts: `B-FLOAT` reads the intensive
+# relation pass from `animation` up, so a pin fitted at `standard` need not
+# reproduce there.
+_NOT_AT_ANIMATION: set[tuple[str, str, tuple[str, ...]]] = set()
+
+_KNOWN_AT = {
+    "standard": _KNOWN_STANDARD,
+    "animation": {k: v for k, v in
+                  {**_KNOWN_STANDARD, **_KNOWN_ANIMATION_ONLY}.items()
+                  if k not in _NOT_AT_ANIMATION},
+}
+
+# Set by `configure_tier` — the module default is the standard rung.
+KNOWN_DIVERGENCES: dict[tuple[str, str, tuple[str, ...]], str] = \
+    dict(_KNOWN_AT["standard"])
 
 
 def target_files() -> list[str]:

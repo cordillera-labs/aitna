@@ -148,6 +148,8 @@ Landed this run, newest first (each with its gates):
    **NO ANIMATION BASELINE IS WRITTEN, and the reason changed**: the
    survivors are THREE classes, and only one is `tangency`. See
    RESEARCH, "What SURVIVES on the animation rung after the four fixes".
+   **Item 9 supersedes both bullets below**: the first is FIXED, and the
+   second is measured to be much larger than it reads here.
    The two that are NOT tangency:
    * **the candidate filter misses FULL CONTAINMENT** — a part wholly
      inside another has no surface crossing, so step 1 of the rule
@@ -161,11 +163,52 @@ Landed this run, newest first (each with its gates):
      0.005 to 0.053). A RESOLUTION limit of the probe measure; the probe
      sets cannot be made identical across kernels.
 
-**Rulings queued for Alex:** the TWO animation-rung classes above (a
-containment term in the candidate filter; what to do about a shallow
-crossing the probe measure cannot see) — the animation baseline waits on
-them, and the `tangency` class alone covers the rest. The four classes
-this list carried before are CLOSED (item 8). Also queued: uniform f32
+9. **Ruling A LANDED 2026-08-15 — the `B-OVERLAP` candidate filter has
+   TWO clauses.** A pair is a candidate when the surfaces cross OR when an
+   island of one part lies inside the other's solid, on BOTH kernels, with
+   the depth measure and `eps` unchanged (DECISIONS, "The `B-OVERLAP`
+   candidate filter has two clauses"). The reference gained **46 pair rows
+   across 19 assets** and lost none; `softened_console` (0.027836) and
+   `nested_finish_probe` `arm__rib`+`wings__1__rib` (0.019737) now fire on
+   both sides. The `standard` tree did not move (`new 0 changed 0`,
+   `GATE: on baseline`, 281 pass / 0 fail). The animation grading went
+   **20 FAIL to 19 FAIL**. One correction the measurement forced: the
+   clause SCANS an island's vertices instead of trusting its first, because
+   a vertex on the other's surface has no defined parity and the pairs this
+   clause catches are exactly the surface-sharing ones (`softened_console`:
+   the deciding vertex of `cabinet` is index 6 of 8).
+
+   **Ruling B IS NOT EXECUTED, and the measurement is why — the animation
+   baseline is STILL NOT WRITTEN.** Ruling B assumed the survivors split
+   into `tangency` plus a narrow "shallow corner" class. With BOTH kernels
+   instrumented (the port's own filter and depth traced per pair, which no
+   earlier round did) the split is not that:
+   * `tangency` covers **ZERO** `B-OVERLAP` rows. Both candidate filters
+     agree on all 43 — `orbital_dock`'s boom-and-collar and
+     `carousel_lamp`'s bulb-in-housing included, which ruling B assigned to
+     `tangency`.
+   * the probe-resolution class covers **all 43**, in BOTH directions and
+     at depths to 0.0867 (`orbital_dock` 0.086693 against 0.000000,
+     `gondola_line` 0.077725 against 0.000000). It is not a corner effect.
+   * `cooling_towers`'s two `B-HIDDEN` rows are a **FOURTH mechanism** no
+     named class describes: the lens is 0.0495 inside the housing at every
+     vertex, and the port's `+Z` parity ray grazes the UV sphere's seam
+     (both vertices at `y = -1.3e-17`) and miscounts.
+   The rung stays out of the gate. See RESEARCH, "Every surviving
+   `B-OVERLAP` row is ONE class". The `geo_review_equiv_gate.rs` animation
+   test IS wired (`gate_at("animation")`) and SKIPS on the missing
+   baseline, so the day a revised ruling lands the rung is gated by writing
+   one file.
+
+**Rulings queued for Alex:** a REVISED ruling B, against the measured
+evidence above — the probe-resolution class as it really is (43 rows, both
+directions, not corners), and a name for the grazing-parity-ray mechanism.
+`tangency` still covers `carousel_lamp`'s two `B-HIDDEN` rows (a vertex
+8.33e-09 from the host's surface) and `cargo_crane`'s `B-LOOSE` row; the
+`realizer` class already covers `conveyor_curved` (6 rows) and
+`tower_crane` (3 rows, on a mesh divergence `mesh_equiv` pins); and
+`spaceship_patrol`'s `B-CARRY` row is the `f64-exactness` class.
+Also queued: uniform f32
 quantization; the
 B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
@@ -174,8 +217,8 @@ both candidates share).
 **Next work:** the B-code ports, round 5 — `B-CLASH`, which reuses
 `B-OVERLAP`'s probe depth over posed transforms, then `B-DETACH`;
 `B-DECAL-DIST-CYL` waits on the Rust
-decal bake; the two remaining animation-rung
-rulings that gate the animation baseline;
+decal bake; the REVISED ruling B that gates
+the animation baseline (the evidence is measured and filed);
 the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
 (a fresh periscope-class author against the improved E-PORT steering);

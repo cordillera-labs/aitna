@@ -520,6 +520,55 @@ exact tie; the port keeps f64, and only the rotor carries the f32 value (it is a
 by `8.3e-9`. RESEARCH carries the measurement. Nothing is pinned — the animation
 rung stays ungated while its two overlap rulings are open.
 
+**ROUND 5 (2026-08-15): the containment clause LANDED; the animation baseline
+still is not written, and the reason is measured now instead of inferred.**
+
+*Ruling A — the candidate filter learns containment.* Both kernels now admit a
+pair when the surfaces CROSS **or** when an island of one part lies inside the
+other's solid, guarded by a world-AABB test and answered by the parity walk both
+already carry (`render.py::overlap_pairs`, `review.rs::overlap_pairs`;
+DECISIONS, "The `B-OVERLAP` candidate filter has two clauses"). The depth
+measure and `eps` do not change, so a false admission costs compute and never an
+advisory. The reference gained **46 pair rows across 19 assets** and lost none —
+every one a part embedded in another (studs in a plate, dials in a panel, a lens
+in a housing, a chip in a body). `softened_console` fires at 0.027836 and
+`nested_finish_probe` `arm__rib`+`wings__1__rib` at 0.019737, on both sides.
+The `standard` tree did not move (`new 0 changed 0`; `GATE: on baseline`, 281
+pass / 0 fail). The animation grading went 20 FAIL to **19 FAIL**.
+
+One correction the corpus forced on the ruling's own mechanism: the clause SCANS
+an island's vertices rather than trusting its first. "No crossing, therefore
+every island is wholly in or wholly out" holds only for DISJOINT surfaces, and
+the pairs the clause exists to catch share faces — `console` is
+`cabinet |> bevel(...)`. A vertex on the other's surface has no defined parity;
+measured, `cabinet`'s deciding vertex is index 6 of 8.
+
+*Ruling B — NOT executed.* The rung's survivors were instrumented on BOTH sides
+for the first time (a temporary per-pair trace of the port's `crossing`,
+`contained`, `depth` and `eps`), and the split ruling B assumed is not the split
+the corpus has:
+
+| class | ruling B expected | measured |
+|---|---|---|
+| `tangency` (the filters disagree) | `orbital_dock` boom+collar, `carousel_lamp` bulb+housing, `cargo_crane`'s contact row, the `B-HIDDEN` residue | **0 `B-OVERLAP` rows.** Both filters agree on all 43. It keeps `carousel_lamp`'s 2 `B-HIDDEN` rows (one vertex 8.33e-09 from the host's surface) and `cargo_crane`'s 1 `B-LOOSE` row |
+| probe resolution | a shallow CORNER clip: `pile_driver` rungs, `harbor_crane` ties, `truss_probe` | **all 43**, both directions, to 0.0867 deep (`orbital_dock` 0.086693 vs 0.000000; `gondola_line` 0.077725 vs 0.000000; `mining_crawler` 0.076109 vs 0.000000). Not a corner effect |
+| `f64-exactness` | `spaceship_patrol`'s `B-CARRY` | holds, 1 row |
+| — | — | `realizer` takes 6 rows (`conveyor_curved`, whose cleats the reference builds empty) and 3 (`tower_crane`, on the `yellow_super` mesh divergence `mesh_equiv` already pins) — 9 in all |
+| — | — | **a fourth mechanism, unnamed**: `cooling_towers`'s 2 `B-HIDDEN` rows. The lens is 0.0495 inside the housing at every vertex; the port's `+Z` parity ray grazes the UV sphere's seam (`y = -1.3e-17`) and miscounts |
+
+Pinning that state would file a fourth mechanism under a name that does not
+describe it, so **nothing is pinned**. RESEARCH carries the full table ("Every
+surviving `B-OVERLAP` row is ONE class"), and the superseded three-class entry
+now says which of its calls were guesses.
+
+*The gate is wired ahead of the baseline.* `geo_review_equiv_gate.rs` now runs
+`gate_at("standard")` and `gate_at("animation")`, one test each, and the
+animation test SKIPS on the missing baseline exactly as the harness's
+`no baseline` path intends. `geo_review_equiv.py` also gives each rung its OWN
+pin table (`_KNOWN_AT`): an animation-only pin listed once for both rungs would
+be a STALE pin at `standard`, where the four animation codes have no golden row,
+and a stale pin reddens the gate.
+
 ## Part B — the client-side agent loop
 
 **IMPLEMENTED 2026-08-15**, with Part C connectors 1 and 2 and Part C

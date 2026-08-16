@@ -659,6 +659,16 @@
       "pairs": [
         [
           "base_slab",
+          "left_cleats__5__cleat",
+          0.029528982937335968
+        ],
+        [
+          "base_slab",
+          "right_cleats__3__cleat",
+          0.029528982937335968
+        ],
+        [
+          "base_slab",
           "out_cleats__3__cleat",
           0.029442358762025833
         ],
@@ -778,6 +788,7 @@
         "junction_cap",
         "left_cleats__1__cleat",
         "left_cleats__2__cleat",
+        "left_cleats__5__cleat",
         "left_rail_b",
         "out_cleats__0__cleat",
         "out_cleats__1__cleat",
@@ -789,6 +800,7 @@
         "out_cleats__7__cleat",
         "out_rail_a",
         "out_rail_b",
+        "right_cleats__3__cleat",
         "right_cleats__6__cleat",
         "right_cleats__7__cleat",
         "right_rail_a"

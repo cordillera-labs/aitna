@@ -2592,11 +2592,42 @@ def overlap_pairs(objs, sub=220):
     response: a 2 mm recess overshoot and a part buried inside another are the same
     advisory otherwise. Flush contact is depth 0 and does NOT count: an attach seat /
     a sliding running fit is the correct authored relation, and counting contact
-    would make `attach` (the composition primitive) lint-dirty by construction."""
+    would make `attach` (the composition primitive) lint-dirty by construction.
+
+    THE CANDIDATE FILTER HAS TWO CLAUSES, and containment is the second one. A
+    surface crossing is not what "the volumes interpenetrate" means: a part
+    wholly INSIDE another crosses no surface at all, and the one-clause filter
+    refused a pair whose depth this function itself measures (`softened_console`:
+    `BVHTree.overlap` false, depth 0.0278, eps 0.0008). The second clause asks
+    the containment question directly — a vertex of an ISLAND of each part
+    against the other's solid, through the same parity walk `_probe_depth`
+    gates on.
+
+    THE CLAUSE SCANS THE ISLAND'S VERTICES, IT DOES NOT TRUST THE FIRST ONE.
+    "No crossing, therefore every island is wholly in or wholly out" holds only
+    where the two surfaces are DISJOINT. The pairs this clause exists to catch
+    are the opposite case: `console` is `cabinet |> bevel(...)`, so five of the
+    six faces COINCIDE and the crossing test answers false while the solids
+    differ by the bevel. A vertex on the other's surface has no defined parity,
+    and measured on `softened_console` the first six vertices of `cabinet` are
+    exactly that — the deciding vertex is index 6 of 8 (`console`: index 4 of
+    10). The scan stops at the first vertex the parity walk calls inside.
+
+    The clause is SYMMETRIC (either part may be the contained one) and guarded
+    twice — the two world boxes must meet, and a vertex outside the other's box
+    is skipped before it costs a ray. A contained pair then runs the same probe
+    depth as a crossing pair — flush-fit containment measures ~0 and stays silent,
+    which keeps `attach` lint-clean. A buried part co-firing `B-HIDDEN` is
+    correct and intended: this rule claims buried parts too, and the two
+    advisories name different remedies. See DECISIONS.md, "The `B-OVERLAP`
+    candidate filter has two clauses"; the Rust port is
+    `review.rs::overlap_pairs`, clause for clause."""
     meshes = [o for o in objs if getattr(o, "data", None) is not None
               and hasattr(o.data, "vertices") and len(o.data.vertices)]
     world = {o.name: R._bvh_world(o) for o in meshes}
     probes = {}
+    isles = {}
+    boxes = {}
     ident = Matrix.Identity(4)
 
     def prep(o):
@@ -2608,11 +2639,49 @@ def overlap_pairs(objs, sub=220):
             mw = o.matrix_world
             probes[o.name] = [mw @ v for v in _surface_probes(o, sub)]
 
+    def box(o):
+        """The part's WORLD axis-aligned box, from the object's own bound box."""
+        if o.name not in boxes:
+            mw = o.matrix_world
+            cs = [mw @ Vector(c) for c in o.bound_box]
+            boxes[o.name] = (
+                Vector((min(c.x for c in cs), min(c.y for c in cs), min(c.z for c in cs))),
+                Vector((max(c.x for c in cs), max(c.y for c in cs), max(c.z for c in cs))))
+        return boxes[o.name]
+
+    def boxes_meet(a, b):
+        amn, amx = box(a)
+        bmn, bmx = box(b)
+        return all(amn[d] <= bmx[d] and bmn[d] <= amx[d] for d in range(3))
+
+    def islands_inside(a, b):
+        """Does any ISLAND of `a` reach inside `b`'s solid? The same parity
+        predicate `_probe_depth` gates on, over the island's vertices, stopping
+        at the first one inside. A vertex outside `b`'s box cannot be inside
+        `b`, so the box test carries most of the cost."""
+        if a.name not in isles:
+            isles[a.name] = _mesh_islands(a)
+        bmn, bmx = box(b)
+        for verts, _tris, _bmin, _bmax, _bvh in isles[a.name]:
+            for v in verts:
+                if any(v[d] < bmn[d] or v[d] > bmx[d] for d in range(3)):
+                    continue
+                if R.bvh_parity_inside(world[b.name], v):
+                    return True
+        return False
+
+    def candidate(a, b):
+        if world[a.name].overlap(world[b.name]):    # clause 1 — surfaces cross
+            return True
+        if not boxes_meet(a, b):                    # clause 2 — containment
+            return False
+        return islands_inside(a, b) or islands_inside(b, a)
+
     out = []
     for i in range(len(meshes)):
         for k in range(i + 1, len(meshes)):
             a, b = meshes[i], meshes[k]
-            if not world[a.name].overlap(world[b.name]):
+            if not candidate(a, b):
                 continue
             prep(a)
             prep(b)

@@ -9,6 +9,21 @@
       "suppressed": false
     },
     {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "cabinet",
+          "console",
+          0.027835920453071594
+        ]
+      ],
+      "parts": [
+        "cabinet",
+        "console"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "B-ZFIGHT",
       "parts": [
         "cabinet",

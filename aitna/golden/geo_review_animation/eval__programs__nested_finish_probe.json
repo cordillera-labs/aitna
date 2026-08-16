@@ -139,6 +139,11 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
+          "arm__rib",
+          "wings__1__rib",
+          0.019736886024475098
+        ],
+        [
           "wings__1__plate",
           "wings__1__stud__shaft",
           0.015431986539624631
@@ -176,11 +181,13 @@
       ],
       "parts": [
         "arm__plate",
+        "arm__rib",
         "arm__stud__dome",
         "arm__stud__shaft",
         "wings__0__plate",
         "wings__0__stud__shaft",
         "wings__1__plate",
+        "wings__1__rib",
         "wings__1__stud__dome",
         "wings__1__stud__shaft"
       ],

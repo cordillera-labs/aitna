@@ -22,6 +22,21 @@
         "rivets"
       ],
       "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "dome_shell",
+          "rivets",
+          0.006990705689531751
+        ]
+      ],
+      "parts": [
+        "dome_shell",
+        "rivets"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],

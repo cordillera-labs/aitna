@@ -4490,7 +4490,16 @@ difference moves two shipped codes in opposite directions:
 `B-CARRY` reads the same list and is not ported yet, so it inherits the question
 before it is written.
 
-## What SURVIVES on the animation rung after the four fixes — three classes, and only one of them is `tangency`
+## What SURVIVES on the animation rung after the four fixes — three classes, and only one of them is `tangency` (SUPERSEDED 2026-08-15 — read the next entry)
+
+**Class 2 below (the containment gap) is FIXED**: the candidate filter now has a
+containment clause on both kernels (DECISIONS, "The `B-OVERLAP` candidate filter
+has two clauses"). **The other two class calls are WRONG, and the measurement
+that corrects them is the entry immediately below** — the port's own filter and
+depth were not measured when this table was written, and the `— ` column stood
+for "the port is silent", not for "the port refuses the pair". With both sides
+instrumented, every surviving `B-OVERLAP` row is ONE class and `tangency` covers
+none of them.
 
 Measured 2026-08-15, on the re-baked `animation` golden tree (298 assets) against
 the port at the same commit. The four ruled fixes closed `B-SEAT` (9 rows) and
@@ -4539,6 +4548,70 @@ Three mechanisms, and they need different rulings:
 `tangency` pin would record two different open questions under a reason that
 does not describe them. The `standard` tree stays green on its own baseline
 (281 pass, 0 fail, `GATE: on baseline`).
+
+## Every surviving `B-OVERLAP` row is ONE class, and it is the PROBE SET — the two candidate filters agree on all 43
+
+Measured 2026-08-15, on the animation golden tree re-baked after the containment
+clause landed (DECISIONS, "The `B-OVERLAP` candidate filter has two clauses").
+This entry exists because the entry above it guessed. It read only the
+REFERENCE's filter and depth, and inferred the port's reason from the port's
+SILENCE. Both sides are now instrumented — the port's `overlap_pairs` was run
+with a temporary per-pair trace of `crossing`, `contained`, `depth` and `eps` —
+and the inference was wrong.
+
+**The finding.** On EVERY one of the 43 surviving `B-OVERLAP` rows both kernels'
+candidate filters return the SAME answer. The disagreement is entirely in the
+DEPTH: one side's probe set lands in the intersection volume and the other's does
+not, so one depth is a real number and the other is EXACTLY 0.
+
+| asset | pair | ref filter | port filter | ref depth | port depth | eps |
+|---|---|---|---|---|---|---|
+| `orbital_dock` | `dock_pylon__boom`+`dock_pylon__collar` | cross | cross | 0.086693 | **0.000000** | 0.000191 |
+| `gondola_line` | `footing_left`+`pylon_left` | cross | cross | 0.077725 | **0.000000** | 0.000381 |
+| `mining_crawler` | `drill_head__boss`+`drill_head__shaft` | cross | cross | 0.076109 | **0.000000** | 0.000232 |
+| `orbital_dock` | `spoke_y`+`wings__0__sail` | cross | cross | 0.046793 | **0.000000** | 0.000808 |
+| `pan_tilt_sentry` | `mast__base`+`mast__pole` | cross | cross | 0.022864 | **0.000000** | 0.000228 |
+| `nested_finish_probe` | `arm__stud__dome`+`wings__1__stud__dome` | cross | cross | 0.011459 | **0.000000** | 0.000072 |
+| `block_and_tackle` | `hook`+`lower_block` | cross | cross | 0.003592 | **0.000000** | 0.000192 |
+| `harbor_crane` | `tie_back`+`tie_front` | cross | cross | **0.000000** | 0.053471 | 0.002077 |
+| `orbital_dock` | `spoke_y`+`wings__1__sail` | cross | cross | **0.000000** | 0.032443 | 0.000808 |
+| `pile_driver` | `rungs_back`+`rungs_left` | cross | cross | **0.000000** | 0.007082 | 0.001554 |
+| `truss_probe` | `c_unknown`+`h_ulp` | cross | cross | **0.000000** | 0.005068 | 0.001047 |
+| `nested_finish_probe` | `arm__stud__shaft`+`deck` | cross | cross | **0.000000** | 0.005000 | 0.000085 |
+
+The class runs in BOTH directions and it is not confined to a shallow corner. A
+boom through a collar's bore (0.0867), a pylon buried in its footing (0.0777) and
+a drill boss on its shaft (0.0761) are deep, ordinary interpenetrations that the
+port's probe set misses completely, and the rung's own probe cap is not the
+reason: the missed volume carries no VERTEX of either part, so it is reachable
+only through a face-interior top-up point, and the reference tops up over
+Blender's welded POLYGONS while the port tops up over TRIANGLES. Two different
+partitions of one surface place their low-discrepancy points in different places,
+and the deep cases are exactly the ones where the intersection region is a thin
+slab between two faces rather than a corner.
+
+**What this changes.** The `tangency` class covers ZERO of the surviving
+`B-OVERLAP` rows. `orbital_dock`'s boom-and-collar and `carousel_lamp`'s
+bulb-in-housing were both read as tangency by the entry above; the port's filter
+says `cross=true` for both, so neither is a filter disagreement.
+
+**The remaining 15 rows, each measured.**
+
+| rows | asset(s) | mechanism | class |
+|---|---|---|---|
+| 3 `B-OVERLAP`, 3 `B-HIDDEN` | `conveyor_curved` | the reference builds `cleat_0…7` EMPTY and the port builds them (the asset's own `B-EMPTY` pins already say so) | `realizer` |
+| 2 `B-OVERLAP`, 1 `B-HIDDEN` | `tower_crane` | `yellow_super` is a PINNED mesh divergence in `mesh_equiv` — the golden stops at z = 15.6066 and the port carries the apex cube's top at 15.72, so only the port's solid reaches `beacon_housing` / `beacon_lens` | `realizer` |
+| 2 `B-HIDDEN` | `carousel_lamp` | ONE vertex of the bulb sits **8.33e-09** from the housing's surface, and the two parity walks disagree about it. The reference calls it outside on shades 1 and 2; the port calls it outside on shades 0 and 3. `_all_inside` is an ALL quantifier, so one vertex decides the advisory | `tangency` (zero clearance) |
+| 1 `B-LOOSE` | `cargo_crane` | the reference's `part_touch` does not join `boom` and `trolley` at all; the port's contact graph does | `tangency` (zero clearance) |
+| 1 `B-CARRY` | `spaceship_patrol` | `gun::traverse` — `_wraps_footprint`'s exact `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-9 in the port (its own entry below) | `f64-exactness` |
+| 2 `B-HIDDEN` | `cooling_towers` | **a fourth mechanism.** The lens sits 0.0495 inside the housing at EVERY vertex — the reference calls all 482 inside — and the port calls 2 of them outside. Both are at `y = -1.2989e-17`, on the UV sphere's SEAM plane, which is also the housing's seam plane. The `+Z` parity ray from such a vertex travels IN that plane and meets the housing's seam edge exactly, where an exact ray-triangle test may count 0 or 2 crossings. `review.rs::inside` warns about this in its own docstring ("the two agree except where a ray grazes an edge") | **unnamed** |
+
+**No animation baseline is written for this state, and the reason is the last
+row.** A grazing parity ray is not zero clearance and it is not a probe budget:
+the two vertices are 0.0495 deep inside the host, and the walk still answers
+differently. Pinning it under any existing reason would file a fourth mechanism
+under a name that does not describe it. The `standard` tree stays green on its
+own baseline (281 pass, 0 fail, `GATE: on baseline`).
 
 ## An attach on a GROUP leaves only per-part rows in the IR — the component map needs the group's own edge back (FIXED)
 

@@ -27,12 +27,18 @@
       "pairs": [
         [
           "body",
+          "chip",
+          0.3999999463558197
+        ],
+        [
+          "body",
           "end_cap",
           0.19999998807907104
         ]
       ],
       "parts": [
         "body",
+        "chip",
         "end_cap"
       ],
       "suppressed": false

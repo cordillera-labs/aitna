@@ -406,6 +406,31 @@
       "pairs": [
         [
           "panel_body",
+          "indicators",
+          0.029999997466802597
+        ],
+        [
+          "panel_body",
+          "ticks_alt_minor",
+          0.029500000178813934
+        ],
+        [
+          "panel_body",
+          "ticks_airspeed",
+          0.029500000178813934
+        ],
+        [
+          "panel_body",
+          "ticks_horizon",
+          0.02800000086426735
+        ],
+        [
+          "panel_body",
+          "switches",
+          0.023000001907348633
+        ],
+        [
+          "panel_body",
           "ticks_alt_major",
           0.022999998182058334
         ],
@@ -418,6 +443,51 @@
           "panel_body",
           "bezel_ticks_center",
           0.020999997854232788
+        ],
+        [
+          "panel_body",
+          "needle_alt",
+          0.019999999552965164
+        ],
+        [
+          "panel_body",
+          "horizon_bar",
+          0.019999999552965164
+        ],
+        [
+          "panel_body",
+          "needle_speed",
+          0.019999999552965164
+        ],
+        [
+          "panel_body",
+          "dial_left",
+          0.014999999664723873
+        ],
+        [
+          "panel_body",
+          "dial_center",
+          0.014999999664723873
+        ],
+        [
+          "panel_body",
+          "dial_right",
+          0.014999999664723873
+        ],
+        [
+          "panel_body",
+          "glass_alt",
+          0.011999998241662979
+        ],
+        [
+          "panel_body",
+          "glass_center",
+          0.011999998241662979
+        ],
+        [
+          "panel_body",
+          "glass_right",
+          0.011999998241662979
         ],
         [
           "bezel_center",
@@ -470,6 +540,11 @@
           0.009999997913837433
         ],
         [
+          "ticks_alt_minor",
+          "ticks_alt_major",
+          0.004989340714018908
+        ],
+        [
           "dial_center",
           "ticks_horizon",
           0.0032039058714872226
@@ -506,14 +581,18 @@
         "bolt_tr",
         "dial_center",
         "dial_left",
+        "dial_right",
         "glass_alt",
         "glass_center",
         "glass_right",
         "horizon_bar",
+        "indicators",
         "needle_alt",
         "needle_speed",
         "panel_body",
         "switch_panel",
+        "switches",
+        "ticks_airspeed",
         "ticks_alt_major",
         "ticks_alt_minor",
         "ticks_horizon"

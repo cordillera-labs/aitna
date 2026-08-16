@@ -247,6 +247,16 @@
           0.04999923333525658
         ],
         [
+          "tower_a__beacon_top__housing",
+          "tower_a__beacon_top__lens",
+          0.049757543703890406
+        ],
+        [
+          "tower_b__beacon_top__housing",
+          "tower_b__beacon_top__lens",
+          0.04975664603989571
+        ],
+        [
           "tower_a__chimney",
           "tower_a__beacon_top__stalk",
           0.030000686645507812
@@ -300,6 +310,7 @@
       "parts": [
         "tower_a__base_ring",
         "tower_a__beacon_top__housing",
+        "tower_a__beacon_top__lens",
         "tower_a__beacon_top__stalk",
         "tower_a__chimney",
         "tower_a__crown_lip",
@@ -309,6 +320,7 @@
         "tower_a__pipe_band_c",
         "tower_b__base_ring",
         "tower_b__beacon_top__housing",
+        "tower_b__beacon_top__lens",
         "tower_b__beacon_top__stalk",
         "tower_b__chimney",
         "tower_b__crown_lip",

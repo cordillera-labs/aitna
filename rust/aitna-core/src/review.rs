@@ -1677,9 +1677,16 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
 //
 // The predicate, exactly as the reference states it:
 //
-//   1. CANDIDATE FILTER — the two world surfaces intersect. The reference asks
-//      `BVHTree.overlap`, which is a triangle-triangle test; the port asks
-//      [`Bvh::overlaps`], the same test.
+//   1. CANDIDATE FILTER, TWO CLAUSES. A pair is a candidate when the two world
+//      surfaces INTERSECT, or when any ISLAND of one part lies INSIDE the
+//      other's solid. The reference asks `BVHTree.overlap` for the first clause,
+//      which is a triangle-triangle test; the port asks [`Bvh::overlaps`], the
+//      same test. The second clause scans each island's vertices and asks
+//      [`inside`], guarded by a world-AABB overlap test. It is symmetric: either
+//      part may be the contained one. WHY IT IS NEEDED: a surface crossing is
+//      not what "the volumes interpenetrate" means — a part wholly inside
+//      another crosses nothing, and the one-clause filter refused pairs whose
+//      depth the measure itself reports.
 //   2. DEPTH — a surface probe `p` of one part counts only when it lies INSIDE
 //      the other part ([`inside`], the ray parity walk). For such a probe
 //      `nearest` gives the closest point `loc` of the other's surface and the
@@ -1847,8 +1854,52 @@ fn probe_depth(probes: &[Vec3], solid: &Island) -> f64 {
     worst
 }
 
+/// The vertices of each ISLAND of a part, the witnesses clause 2 of the
+/// candidate filter tests.
+///
+/// THE CLAUSE SCANS AN ISLAND, IT DOES NOT TRUST ITS FIRST VERTEX. "No
+/// crossing, therefore every island is wholly in or wholly out" holds only
+/// where the two surfaces are DISJOINT, and the pairs this clause exists to
+/// catch are the opposite case — two solids that share faces and differ in the
+/// volume between them. A vertex ON the other's surface has no defined parity.
+/// Measured in the reference on `softened_console` (`console` is
+/// `cabinet |> bevel(...)`, five faces coincident): the deciding vertex of
+/// `cabinet` is index 6 of 8. The reference scans the same way
+/// (`render.py::overlap_pairs`, `islands_inside`).
+fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
+    islands_of(mesh, 0).into_iter().map(|isl| isl.verts).collect()
+}
+
+/// Does any island of `verts` reach inside `solid`? Stops at the first vertex
+/// the parity walk calls inside. A vertex outside `solid`'s box cannot be
+/// inside it, so the box test carries most of the cost.
+fn islands_inside(verts: &[Vec<Vec3>], solid: &Island) -> bool {
+    verts.iter().flatten().any(|&v| {
+        (0..3).all(|d| v[d] >= solid.lo[d] && v[d] <= solid.hi[d]) && inside(solid, v)
+    })
+}
+
+/// Do the two parts' world boxes meet? The guard on clause 2, so a containment
+/// test costs a parity ray only where the boxes already overlap.
+fn boxes_meet(a: &Island, b: &Island) -> bool {
+    (0..3).all(|d| a.lo[d] <= b.hi[d] && b.lo[d] <= a.hi[d])
+}
+
 /// The reference's `overlap_pairs`: `(a, b, depth)` per interpenetrating pair,
 /// in the enumeration order of `parts`.
+///
+/// THE CANDIDATE FILTER HAS TWO CLAUSES. Clause 1 is the surface crossing
+/// ([`Bvh::overlaps`]). Clause 2 is CONTAINMENT: a part wholly inside another
+/// crosses no surface, so clause 1 alone refuses a pair whose depth the measure
+/// itself reports (`softened_console`: no crossing, depth 0.0278, eps 0.0008).
+/// Clause 2 scans each ISLAND's vertices of each part against the other's solid
+/// ([`islands_inside`], and see it for why one vertex does not decide an
+/// island), through the same [`inside`] parity walk [`probe_depth`] gates on,
+/// and it is
+/// symmetric — either part may be the contained one. A containment-admitted pair
+/// then runs the SAME depth measure, so flush-fit containment measures ~0 and
+/// stays silent. See DECISIONS.md, "The `B-OVERLAP` candidate filter has two
+/// clauses".
 fn overlap_pairs(
     parts: &[(String, Mesh)],
     diags: &[f64],
@@ -1859,6 +1910,8 @@ fn overlap_pairs(
     solids.resize_with(n, || None);
     let mut probes: Vec<Option<Vec<Vec3>>> = Vec::new();
     probes.resize_with(n, || None);
+    let mut reps: Vec<Option<Vec<Vec<Vec3>>>> = Vec::new();
+    reps.resize_with(n, || None);
     let mut out = Vec::new();
     for (ii, &i) in live.iter().enumerate() {
         for &k in &live[ii + 1..] {
@@ -1877,7 +1930,24 @@ fn overlap_pairs(
                 _ => false,
             };
             if !crossing {
-                continue;
+                if !boxes_meet(si, sk) {
+                    continue;
+                }
+                if reps[i].is_none() {
+                    reps[i] = Some(island_verts(&parts[i].1));
+                }
+                if reps[k].is_none() {
+                    reps[k] = Some(island_verts(&parts[k].1));
+                }
+                let (si, sk) = (
+                    solids[i].as_ref().expect("just built"),
+                    solids[k].as_ref().expect("just built"),
+                );
+                let a_in_b = islands_inside(reps[i].as_ref().expect("just built"), sk);
+                let b_in_a = islands_inside(reps[k].as_ref().expect("just built"), si);
+                if !a_in_b && !b_in_a {
+                    continue;
+                }
             }
             if probes[i].is_none() {
                 probes[i] = Some(surface_probes(&parts[i].1, OVERLAP_PROBES));
@@ -3450,6 +3520,45 @@ mod tests {
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 0.104]); 2];
         let pairs = overlap_pairs(&parts, &diags);
         assert!(pairs.is_empty(), "flush contact over a rim is depth 0: {pairs:?}");
+    }
+
+    /// Clause 2 of the candidate filter, the `softened_console` shape: a part
+    /// wholly INSIDE another. The two surfaces never cross, so clause 1 alone
+    /// refuses the pair; the island-containment clause admits it and the
+    /// unchanged depth measure reports the burial depth.
+    #[test]
+    fn a_box_wholly_inside_another_is_b_overlap() {
+        let outer = bm_box([0.0; 3], [2.0, 2.0, 2.0]);
+        let inner = bm_box([0.5, 0.5, 0.5], [1.5, 1.5, 1.5]);
+        let so = solid_of(&outer);
+        let si = solid_of(&inner);
+        let crossing = so
+            .bvh
+            .as_ref()
+            .expect("outer has triangles")
+            .overlaps(&so, si.bvh.as_ref().expect("inner has triangles"), &si);
+        assert!(!crossing, "clause 1 sees no surface crossing here");
+
+        let diags = vec![dist([0.0; 3], [2.0, 2.0, 2.0]), dist([0.5; 3], [1.5; 3])];
+        let parts = vec![
+            ("outer".to_string(), outer.clone()),
+            ("inner".to_string(), inner.clone()),
+        ];
+        let pairs = overlap_pairs(&parts, &diags);
+        assert_eq!(pairs.len(), 1, "containment is a candidate: {pairs:?}");
+        assert_eq!((pairs[0].0.as_str(), pairs[0].1.as_str()), ("outer", "inner"));
+        assert!(
+            (pairs[0].2 - 0.5).abs() < 1e-6,
+            "the depth is the 0.5 burial, measured {}",
+            pairs[0].2
+        );
+
+        // SYMMETRIC: the contained part may be either side of the pair.
+        let swapped = vec![("inner".to_string(), inner), ("outer".to_string(), outer)];
+        let diags = vec![diags[1], diags[0]];
+        let pairs2 = overlap_pairs(&swapped, &diags);
+        assert_eq!(pairs2.len(), 1);
+        assert!((pairs2[0].2 - 0.5).abs() < 1e-6);
     }
 
     #[test]

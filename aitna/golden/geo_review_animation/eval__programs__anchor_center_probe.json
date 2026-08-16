@@ -20,6 +20,21 @@
         "slab"
       ],
       "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "drum",
+          "slab",
+          0.2500000000000011
+        ]
+      ],
+      "parts": [
+        "drum",
+        "slab"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],
