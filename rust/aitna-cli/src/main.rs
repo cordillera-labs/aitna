@@ -463,6 +463,9 @@ fn review_file_envelope(path: &Path, rel: &str, tier: aitna_core::review::Tier) 
             .collect::<Vec<_>>(),
         "islands": out.islands,
         "islands_capped": out.islands_capped,
+        "overlap_pairs": out.overlap_pairs.iter()
+            .map(|(a, b, d)| serde_json::json!([a, b, d]))
+            .collect::<Vec<_>>(),
         "advisories": out.advisories.iter().map(|a| serde_json::json!({
             "code": a.code,
             "parts": a.parts,

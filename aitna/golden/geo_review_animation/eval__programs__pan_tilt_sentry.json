@@ -1,0 +1,72 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "head__yoke",
+        "mast__pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "head__yoke",
+        "mast__pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "mast__base",
+        "mast__pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "mast__pole",
+          "mast__base",
+          0.02286392217501998
+        ],
+        [
+          "head__housing",
+          "head__barrel",
+          0.009999990463256836
+        ]
+      ],
+      "parts": [
+        "head__barrel",
+        "head__housing",
+        "mast__base",
+        "mast__pole"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "mast__base",
+        "mast__pole"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "head__barrel",
+    "head__housing",
+    "head__yoke",
+    "mast__base",
+    "mast__pole"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/pan_tilt_sentry.aitna",
+  "shape": "pan_tilt_sentry",
+  "tier": "animation"
+}

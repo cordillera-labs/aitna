@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pods",
+        "ring_body"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 17,
+  "ok": true,
+  "parts": [
+    "pods",
+    "ring_body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/orbital_ring.aitna",
+  "shape": "orbital_ring",
+  "tier": "animation"
+}

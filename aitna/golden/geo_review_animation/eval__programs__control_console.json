@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "button_bank",
+        "desk"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 25,
+  "ok": true,
+  "parts": [
+    "button_bank",
+    "desk"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/control_console.aitna",
+  "shape": "control_console",
+  "tier": "animation"
+}

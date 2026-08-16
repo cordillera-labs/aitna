@@ -1,0 +1,133 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "cradle_bumpers"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "cradle_latch"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm_base_block",
+        "cradle_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm_base_seated",
+        "cradle_saddle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradle_base",
+        "cradle_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradle_base",
+        "cradle_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradle_left",
+        "cradle_saddle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cradle_right",
+        "cradle_saddle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "cradle_base",
+          "arm_base_block",
+          0.056877954411902465
+        ],
+        [
+          "cradle_saddle",
+          "arm_base_seated",
+          0.05283385515213013
+        ],
+        [
+          "arm_upper",
+          "arm_base_seated",
+          0.04999999701976776
+        ],
+        [
+          "cradle_saddle",
+          "arm_upper",
+          0.0246250182390213
+        ],
+        [
+          "arm_fore",
+          "arm_tool_head",
+          0.02225483488291502
+        ]
+      ],
+      "parts": [
+        "arm_base_block",
+        "arm_base_seated",
+        "arm_fore",
+        "arm_tool_head",
+        "arm_upper",
+        "cradle_base",
+        "cradle_saddle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "arm_tool_head"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "arm_base_block",
+    "arm_base_seated",
+    "arm_fore",
+    "arm_tool_head",
+    "arm_upper",
+    "cradle_base",
+    "cradle_bumpers",
+    "cradle_latch",
+    "cradle_left",
+    "cradle_right",
+    "cradle_saddle"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/parked_tool_arm.aitna",
+  "shape": "parked_tool_arm",
+  "tier": "animation"
+}

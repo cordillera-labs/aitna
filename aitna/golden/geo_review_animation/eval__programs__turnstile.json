@@ -1,0 +1,39 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plate",
+        "post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "post",
+          "rotor",
+          0.019999980926513672
+        ]
+      ],
+      "parts": [
+        "post",
+        "rotor"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "post",
+    "rotor"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/turnstile.aitna",
+  "shape": "turnstile",
+  "tier": "animation"
+}

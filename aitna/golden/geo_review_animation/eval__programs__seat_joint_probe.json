@@ -1,0 +1,37 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "rail",
+          "arm",
+          0.03910218831151724
+        ],
+        [
+          "rail",
+          "boss",
+          0.035288665210828185
+        ]
+      ],
+      "parts": [
+        "arm",
+        "boss",
+        "rail"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "arm",
+    "boss",
+    "rail"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/seat_joint_probe.aitna",
+  "shape": "seat_joint_probe",
+  "tier": "animation"
+}

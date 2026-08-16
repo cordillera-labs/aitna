@@ -1,0 +1,123 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "ram_slide",
+      "parts": [
+        "connecting_rod"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "crosshead",
+        "ram"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "columns",
+        "crosshead"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "columns",
+        "lower_tie"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "connecting_rod",
+        "crosshead"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "connecting_rod",
+        "flywheel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "ram",
+          "connecting_rod",
+          0.08999999612569809
+        ],
+        [
+          "columns",
+          "crosshead",
+          0.050388216972351074
+        ],
+        [
+          "ram",
+          "flywheel",
+          0.04999999701976776
+        ],
+        [
+          "flywheel",
+          "connecting_rod",
+          0.019999995827674866
+        ],
+        [
+          "columns",
+          "lower_tie",
+          0.011093747802078724
+        ]
+      ],
+      "parts": [
+        "columns",
+        "connecting_rod",
+        "crosshead",
+        "flywheel",
+        "lower_tie",
+        "ram"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "columns",
+        "crosshead"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "columns",
+        "lower_tie"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "anvil",
+    "columns",
+    "connecting_rod",
+    "crosshead",
+    "flywheel",
+    "lower_tie",
+    "ram"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/stamp_press.aitna",
+  "shape": "stamp_press",
+  "tier": "animation"
+}

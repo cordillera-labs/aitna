@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "fin"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/mirror_geo_probe.aitna",
+  "shape": "mirror_geo_probe",
+  "tier": "animation"
+}

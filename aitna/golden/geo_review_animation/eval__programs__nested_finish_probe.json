@@ -1,0 +1,260 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "wings__0__stud__dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__plate",
+        "arm__rib"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__plate",
+        "arm__stud__shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__plate",
+        "wings__1__plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__plate",
+        "wings__1__rib"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__plate",
+        "wings__1__stud__shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__rib",
+        "wings__1__plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__rib",
+        "wings__1__rib"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__stud__dome",
+        "wings__1__stud__dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__stud__shaft",
+        "deck"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "arm__stud__shaft",
+        "wings__1__plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "deck",
+        "wings__0__stud__shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "deck",
+        "wings__1__stud__shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wings__0__plate",
+        "wings__0__rib"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wings__0__plate",
+        "wings__0__stud__shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wings__1__plate",
+        "wings__1__rib"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wings__1__plate",
+        "wings__1__stud__shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "wings__1__plate",
+          "wings__1__stud__shaft",
+          0.015431986539624631
+        ],
+        [
+          "arm__plate",
+          "wings__1__stud__shaft",
+          0.01510205352678895
+        ],
+        [
+          "arm__plate",
+          "wings__1__plate",
+          0.014802664518356323
+        ],
+        [
+          "wings__0__plate",
+          "wings__0__stud__shaft",
+          0.013563030570367118
+        ],
+        [
+          "arm__stud__dome",
+          "wings__1__stud__dome",
+          0.011458978056907654
+        ],
+        [
+          "arm__stud__shaft",
+          "wings__1__plate",
+          0.009922906399879139
+        ],
+        [
+          "arm__plate",
+          "arm__stud__shaft",
+          0.00014620960428146645
+        ]
+      ],
+      "parts": [
+        "arm__plate",
+        "arm__stud__dome",
+        "arm__stud__shaft",
+        "wings__0__plate",
+        "wings__0__stud__shaft",
+        "wings__1__plate",
+        "wings__1__stud__dome",
+        "wings__1__stud__shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "arm__plate",
+        "deck"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "deck",
+        "wings__0__plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "deck",
+        "wings__1__plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "arm__plate",
+        "wings__1__plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "arm__rib",
+        "wings__1__rib"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "arm__stud__dome",
+        "wings__1__stud__dome"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "arm__plate",
+    "arm__rib",
+    "arm__stud__dome",
+    "arm__stud__shaft",
+    "deck",
+    "wings__0__plate",
+    "wings__0__rib",
+    "wings__0__stud__dome",
+    "wings__0__stud__shaft",
+    "wings__1__plate",
+    "wings__1__rib",
+    "wings__1__stud__dome",
+    "wings__1__stud__shaft"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/nested_finish_probe.aitna",
+  "shape": "nested_finish_probe",
+  "tier": "animation"
+}

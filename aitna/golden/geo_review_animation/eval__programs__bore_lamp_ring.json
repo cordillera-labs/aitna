@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "collar",
+          "lamps",
+          0.00226955593097955
+        ]
+      ],
+      "parts": [
+        "collar",
+        "lamps"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "collar",
+    "lamps"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/bore_lamp_ring.aitna",
+  "shape": "bore_lamp_ring",
+  "tier": "animation"
+}

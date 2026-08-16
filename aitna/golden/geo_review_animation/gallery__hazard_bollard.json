@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body",
+        "dome"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "dome",
+          0.1445000171661377
+        ]
+      ],
+      "parts": [
+        "body",
+        "dome"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "body",
+    "dome"
+  ],
+  "pieces": 1,
+  "rel": "aitna/gallery/hazard_bollard.aitna",
+  "shape": "hazard_bollard",
+  "tier": "animation"
+}

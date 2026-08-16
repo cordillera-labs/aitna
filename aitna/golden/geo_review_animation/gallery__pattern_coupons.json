@@ -1,0 +1,113 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_brushed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_cast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_checker"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_dots"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_grad"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_grid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_machined"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_noise"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_peened"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_voro"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "board",
+        "c_wave"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 12,
+  "ok": true,
+  "parts": [
+    "board",
+    "c_brushed",
+    "c_cast",
+    "c_checker",
+    "c_dots",
+    "c_grad",
+    "c_grid",
+    "c_machined",
+    "c_noise",
+    "c_peened",
+    "c_voro",
+    "c_wave"
+  ],
+  "pieces": 1,
+  "rel": "aitna/gallery/pattern_coupons.aitna",
+  "shape": "pattern_coupons",
+  "tier": "animation"
+}

@@ -1,0 +1,297 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "antenna_mast",
+        "bus"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bell_instruments",
+        "thruster_bell"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bus",
+        "mast_rings"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bus",
+        "panel_neg"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bus",
+        "panel_pos"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bus",
+        "sensor_pod"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bus",
+        "sensor_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bus",
+        "strut_neg"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bus",
+        "strut_pos"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cone_vents",
+        "sensor_pod"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dish",
+        "sensor_pod"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dish",
+        "sensor_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "nose_cone",
+        "pod_eye"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "nose_cone",
+        "sensor_pod"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "nose_cone",
+        "sensor_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "panel_neg",
+        "strut_neg"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "panel_pos",
+        "strut_pos"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "sensor_pod",
+          "nose_cone",
+          0.1677584256976843
+        ],
+        [
+          "bus",
+          "strut_pos",
+          0.15000000596046448
+        ],
+        [
+          "bus",
+          "strut_neg",
+          0.15000000596046448
+        ],
+        [
+          "sensor_pod",
+          "dish",
+          0.08760216121754638
+        ],
+        [
+          "bus",
+          "sensor_pod",
+          0.06577274203300476
+        ],
+        [
+          "pod_eye",
+          "nose_cone",
+          0.04788604688656051
+        ],
+        [
+          "bus",
+          "mast_rings",
+          0.03584060072898865
+        ],
+        [
+          "bus",
+          "sensor_studs",
+          0.03066578507423401
+        ],
+        [
+          "sensor_pod",
+          "pod_eye",
+          0.02925793569738744
+        ],
+        [
+          "bus",
+          "antenna_mast",
+          0.025000005960464478
+        ],
+        [
+          "panel_pos",
+          "strut_pos",
+          0.019999999552965164
+        ],
+        [
+          "panel_neg",
+          "strut_neg",
+          0.019999999552965164
+        ],
+        [
+          "sensor_pod",
+          "sensor_studs",
+          0.017499967478215694
+        ],
+        [
+          "antenna_mast",
+          "mast_rings",
+          0.01246521036955528
+        ],
+        [
+          "thruster_bell",
+          "bell_instruments",
+          0.007943429052829742
+        ],
+        [
+          "nose_cone",
+          "cone_vents",
+          0.005925067587668309
+        ],
+        [
+          "panel_pos",
+          "solar_cells_pos",
+          0.004999998956918716
+        ],
+        [
+          "panel_neg",
+          "solar_cells_neg",
+          0.004999998956918716
+        ]
+      ],
+      "parts": [
+        "antenna_mast",
+        "bell_instruments",
+        "bus",
+        "cone_vents",
+        "dish",
+        "mast_rings",
+        "nose_cone",
+        "panel_neg",
+        "panel_pos",
+        "pod_eye",
+        "sensor_pod",
+        "sensor_studs",
+        "solar_cells_neg",
+        "solar_cells_pos",
+        "strut_neg",
+        "strut_pos",
+        "thruster_bell"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "bus",
+        "dish"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "antenna_mast",
+        "bus"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 119,
+  "ok": true,
+  "parts": [
+    "antenna_mast",
+    "bell_instruments",
+    "bus",
+    "cone_vents",
+    "dish",
+    "mast_rings",
+    "nose_cone",
+    "panel_neg",
+    "panel_pos",
+    "pod_eye",
+    "sensor_pod",
+    "sensor_studs",
+    "solar_cells_neg",
+    "solar_cells_pos",
+    "strut_neg",
+    "strut_pos",
+    "thruster_bell"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/probe.aitna",
+  "shape": "probe",
+  "tier": "animation"
+}

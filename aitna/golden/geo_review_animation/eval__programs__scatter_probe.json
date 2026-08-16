@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "deck",
+          "specks",
+          0.02500000037252903
+        ]
+      ],
+      "parts": [
+        "deck",
+        "specks"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "deck",
+    "specks"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/scatter_probe.aitna",
+  "shape": "scatter_probe",
+  "tier": "animation"
+}

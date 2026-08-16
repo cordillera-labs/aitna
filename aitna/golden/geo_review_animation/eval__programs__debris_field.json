@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base_slab",
+          "rocks",
+          0.06162015199515736
+        ]
+      ],
+      "parts": [
+        "base_slab",
+        "rocks"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 18,
+  "ok": true,
+  "parts": [
+    "base_slab",
+    "rocks"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/debris_field.aitna",
+  "shape": "debris_field",
+  "tier": "animation"
+}

@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "torus_body",
+          "guide_pads",
+          0.0074683225466287695
+        ]
+      ],
+      "parts": [
+        "guide_pads",
+        "torus_body"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 25,
+  "ok": true,
+  "parts": [
+    "guide_pads",
+    "torus_body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/inner_track_ring.aitna",
+  "shape": "inner_track_ring",
+  "tier": "animation"
+}

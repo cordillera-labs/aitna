@@ -1,0 +1,14 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 21,
+  "ok": true,
+  "parts": [
+    "cell_bank",
+    "hull_plate"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/solar_wing.aitna",
+  "shape": "solar_wing",
+  "tier": "animation"
+}

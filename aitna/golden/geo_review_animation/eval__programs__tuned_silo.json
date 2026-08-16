@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body",
+        "end_cap"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "end_cap",
+          0.15607988834381104
+        ]
+      ],
+      "parts": [
+        "body",
+        "end_cap"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "body",
+    "end_cap"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/tuned_silo.aitna",
+  "shape": "tuned_silo",
+  "tier": "animation"
+}

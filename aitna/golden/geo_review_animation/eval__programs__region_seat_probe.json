@@ -1,0 +1,54 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "plate",
+        "unit__drum"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "barrel",
+          "pads__1__body",
+          0.010040499619208276
+        ],
+        [
+          "barrel",
+          "pads__0__body",
+          0.01003184448927641
+        ],
+        [
+          "unit__drum",
+          "plate",
+          0.01001033280044794
+        ]
+      ],
+      "parts": [
+        "barrel",
+        "pads__0__body",
+        "pads__1__body",
+        "plate",
+        "unit__drum"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "barrel",
+    "pads__0__body",
+    "pads__1__body",
+    "plate",
+    "unit__drum"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/region_seat_probe.aitna",
+  "shape": "region_seat_probe",
+  "tier": "animation"
+}

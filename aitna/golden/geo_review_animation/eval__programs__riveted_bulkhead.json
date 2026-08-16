@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "bulkhead_panel",
+          "rivets",
+          0.015480788453714922
+        ]
+      ],
+      "parts": [
+        "bulkhead_panel",
+        "rivets"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 165,
+  "ok": true,
+  "parts": [
+    "bulkhead_panel",
+    "rivets"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/riveted_bulkhead.aitna",
+  "shape": "riveted_bulkhead",
+  "tier": "animation"
+}

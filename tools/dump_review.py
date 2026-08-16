@@ -96,6 +96,11 @@ def review(path):
                "suppressed": bool(is_suppressed(a))}
         if a.get("joint"):
             rec["joint"] = a["joint"]
+        if a.get("pairs") is not None:
+            # `B-OVERLAP`'s pair set with each pair's depth. The advisory names
+            # the UNION of the parts, and the claim is about the PAIRS, so the
+            # differential grades this column rather than the union.
+            rec["pairs"] = [[a1, b1, d] for a1, b1, d in a["pairs"]]
         if a.get("components") is not None:
             # `B-FINISH-AMBIGUOUS`'s disjoint-face count — the number the port
             # is graded on, beside the advisory itself.

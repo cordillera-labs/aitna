@@ -1,0 +1,63 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "base",
+        "head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "base",
+        "upper_arm"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "lower_arm",
+        "upper_arm"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base",
+          "lower_arm",
+          0.30010445648804307
+        ],
+        [
+          "upper_arm",
+          "head",
+          0.036010110983625054
+        ]
+      ],
+      "parts": [
+        "base",
+        "head",
+        "lower_arm",
+        "upper_arm"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "base",
+    "head",
+    "lower_arm",
+    "upper_arm"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/work_lamp.aitna",
+  "shape": "work_lamp",
+  "tier": "animation"
+}

@@ -1,0 +1,94 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "body",
+        "legs__0__thigh"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "body",
+        "legs__1__thigh"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "sensor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "legs__0__shin_bone",
+          "legs__0__shin",
+          0.04767391085624695
+        ],
+        [
+          "legs__1__shin_bone",
+          "legs__1__shin",
+          0.0446448028087616
+        ],
+        [
+          "legs__0__thigh",
+          "legs__0__shin",
+          0.03256122022867203
+        ],
+        [
+          "legs__1__thigh",
+          "legs__1__shin",
+          0.02184969186782837
+        ]
+      ],
+      "parts": [
+        "legs__0__shin",
+        "legs__0__shin_bone",
+        "legs__0__thigh",
+        "legs__1__shin",
+        "legs__1__shin_bone",
+        "legs__1__thigh"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "legs__0__shin",
+        "legs__0__shin_bone"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "legs__1__shin",
+        "legs__1__shin_bone"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "body",
+    "legs__0__shin",
+    "legs__0__shin_bone",
+    "legs__0__thigh",
+    "legs__1__shin",
+    "legs__1__shin_bone",
+    "legs__1__thigh",
+    "sensor"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/strider_mech.aitna",
+  "shape": "strider_mech",
+  "tier": "animation"
+}

@@ -94,7 +94,7 @@ keys (`exact2d`), and the reference's contact tolerance.
 | B-FINISH-EMPTY | standard | a finish region that matched no face | **PORTED 2026-08-15** | S–M | yes |
 | B-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | **PORTED 2026-08-15** | M | yes |
 | B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | PORTABLE, SEQUENCED | S | yes |
-| B-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | PORTABLE | M | yes |
+| B-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | **PORTED 2026-08-15** | M | yes |
 | B-CARRY | standard | a part seated on a rotor that the joint does not carry | PORTABLE | L | yes |
 | B-CLASH | animation + mechanism | parts that sweep through each other under motion | PORTABLE | L | yes, with a cost budget |
 | B-DETACH | animation (geom channels) | a pair that touches at rest and loses contact under a rebuild sweep | PORTABLE | L | yes, on request only |
@@ -200,7 +200,8 @@ code's PORTABILITY is uncertain. Two numeric agreements are:
 **Suggested order, cheapest first, standard tier first**: ~~B-DROP, B-SEAT,
 B-LOOSE, B-SEAM, B-HIDDEN~~ (**DONE 2026-08-15**) → ~~B-FINISH-EMPTY and
 B-FINISH-AMBIGUOUS~~ (**DONE 2026-08-15**) →
-B-OVERLAP (which mints the nearest-with-normal query) → B-CARRY (which
+~~B-OVERLAP (which mints the nearest-with-normal query)~~
+(**DONE 2026-08-15**) → B-CARRY (which
 mints the hull) → B-CLASH → B-DETACH. B-DECAL-DIST-CYL waits on the Rust
 decal bake. The coordinator sequences this; nothing here is filed in
 TODO or DECISIONS yet.
@@ -310,7 +311,98 @@ refusal fires on no corpus asset.
 set moved, so the baseline needs a deliberate re-pin. That re-pin belongs in the
 same commit as the `B-FINISH-AMBIGUOUS` ruling, not before it.
 
-**What the differential CANNOT grade, and what a bake would need.** B-LOOSE,
+**ROUND 3 SHIPPED 2026-08-15: B-OVERLAP, and the animation rung is baked.**
+
+The port is `review.rs::overlap_pairs` + `probe_depth` + `overlap_advisory`, at
+the reference's own rung (`animation` and above) and with its message bytes. It
+mints the one new query the triage named: `Bvh::nearest`, the nearest surface
+point with the winding normal of the triangle that carries it — the boolean
+`Bvh::near` widened into a measurement, standalone, and what B-CLASH will reuse.
+The predicate is the reference's: BVH surface overlap as the candidate filter,
+then for each surface probe the component ALONG the face normal of the offset to
+the nearest surface, maximized over both directions, against
+`eps = max(1e-6, 5e-4 · min(local diagonal))`.
+
+The differential now has a SECOND golden tree, `aitna/golden/geo_review_animation/`
+(298 assets, baked through the same `tools/dump_review.py`), with its own index
+and its own baseline path. `--tier animation` re-points those four constants;
+every existing path — bake, `--changed`, `--seed-cache`, `--gate` — works
+unchanged. A second tree beat one merged record because the bake, the index, the
+input-hash cache and the ratchet are per-record already, and because the
+`standard` tree keeps grading the standard rung's OWN verdicts (`B-SEAT` asks
+only the animated hinges there, so the two rungs are different questions).
+`B-OVERLAP`'s advisory names a UNION of parts and claims a set of PAIRS, so both
+sides now carry the pair set as evidence (`pairs` in the golden,
+`overlap_pairs` in the Rust envelope) and the harness grades ONE ROW PER PAIR.
+The depth is logged, not graded (`overlap_depth_logged`, plus the ratio band):
+over the 748 pairs both sides report, the median ratio is 1.000.
+
+**The animation rung's first grading (292 assets, 12 graded codes): 257 pass, 6
+known-asset, 31 FAIL. NOTHING IS PINNED.** The first sweep read 256/32; class 5
+below was a PORT defect, and fixing it closed 4 of its 5 rows and moved nothing
+else (the standard rung stayed exactly on its baseline, 281 pass / 0 fail). The
+remaining fails are four divergence classes, and every one of them is a defect
+in a rule or an implementation, not a tolerance:
+
+1. **`B-OVERLAP`'s verdict rides a 220-point SUBSAMPLE (34 EXTRA rows, and part
+   of the 40 MISSING).** `_surface_probes` DECIMATES the vertex list
+   (`pts[::step]`) once a mesh carries 220 vertices, so the pair set depends on
+   the mesh's vertex order. PROVEN on `carousel_lamp`: the reference reports 8
+   pairs at `sub=220` and 12 at `sub=20000`, and the four extra ones are exactly
+   the housing-to-housing pairs the port reports. Where both sides probe one
+   pair, the depths agree (0.053573650627425355 port against
+   0.05357367359101772 reference). RESEARCH carries the measurement. The port
+   cannot reproduce this pair set by construction; the RULE needs a ruling.
+2. **The candidate filter at a tangency (part of the MISSING rows).** Blender's
+   `BVHTree.overlap` counts a touching or coplanar triangle pair as an overlap;
+   `review.rs::tri_tri_intersect` answers `false` for a pair coplanar within f64
+   resolution, which is the same exact test `B-FLOAT`'s `tangency` pin already
+   records. Measured on `tuned_silo` (`body`+`end_cap`: the port computes the
+   depth 0.15608 and the reference 0.15608, and the port suppresses the pair
+   because it finds no crossing) and on `carousel_lamp`'s bulb-in-housing.
+3. **A phantom depth at a rim (the rest of the MISSING rows).** On
+   `hazard_pad_tile` the port measures depth EXACTLY 0 for `floor_plate` against
+   each `stripe_*` — a stripe laid flush on the plate's top plane, overhanging
+   its bevel — and the reference measures 0.104, which is the plate's own
+   thickness. `_probe_depth` reads the nearest face's normal, and for a point
+   beyond the rim the nearest face is not the face above it. Same shape:
+   `gondola_line` (0.0777 against 0), `conveyor_straight`'s two rollers (0.0026
+   against 3.6e-17), `pile_driver`. Flush contact is depth 0 by the rule's own
+   words, so the reference's positive number is the anomaly.
+4. **`geo_review` sees DIRECT joints only (9 EXTRA `B-SEAT`, 8 MISSING
+   `B-SEAM`).** `E.eval_joints` says it in its own docstring: an instanced
+   sub-shape's joints ride the `Group{rig}` value and are harvested elsewhere.
+   The port reads `AssetIR.joints`, which carries every joint at any depth. The
+   port therefore ASKS `B-SEAT` where the reference never asks (`chain_probe`,
+   `chain_tentacle`, `mirror_scan_rig`, `frigate`, `mining_crawler`) and EXEMPTS
+   `B-SEAM` where the reference grades (`hexapod`'s thighs). `B-CARRY` reads the
+   same list, so it inherits the question before it is written.
+5. **One PORT defect — FIXED 2026-08-15, 4 of its 5 `B-LOOSE` rows closed.** An
+   attach on a GROUP leaves only per-part rows in the IR
+   (`attach middle to:base.top` gives every part of `middle` the host `base`),
+   and the reference's assembly graph keeps the GROUP row as well, which is what
+   connects the parts into one component. `review.rs::group_attaches` recovers
+   it from the signature the flattening leaves: every part under one namespace
+   prefix carrying the SAME host. Two rejected repairs are recorded in RESEARCH,
+   both caught by the corpus — expanding the host to its parts costs two true
+   `B-FLOAT` rows at the standard rung, and gating on "the host names no part"
+   misses `orbital_dock`, whose groups attach to a part. The fifth row,
+   `cargo_crane`'s `boom`+`trolley`, is NOT this class: the reference's
+   `part_touch` does not join those two parts at all, so it belongs with the
+   tangency class above.
+
+`B-HIDDEN`'s 5 MISSING / 3 EXTRA rows sit inside classes 2 and 3: the
+`conveyor_curved` rows are the existing `realizer` divergence (the port builds
+cleats the reference builds empty), and the `carousel_lamp` rows are the same
+bulb-in-housing tangency as class 2, read from the other side.
+
+**No baseline is written for the animation tree, and the rung is deliberately
+NOT wired into the Rust gate yet.** A baseline recording `fail 32` would pin
+five open questions. The standard tree keeps its own baseline and stays green.
+
+**What the differential CANNOT grade, and what a bake would need.** *(This
+section states the position round 1 left, and the bake above answers it.)*
+B-LOOSE,
 B-SEAM and B-HIDDEN run at the `animation` rung and the committed goldens are
 baked at `standard`, so no golden row exists to compare against. The harness
 lists them in `UNGRADED_CODES` with that reason rather than counting an empty

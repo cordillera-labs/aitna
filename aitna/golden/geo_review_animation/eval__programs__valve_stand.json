@@ -1,0 +1,93 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "pipe"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pipe",
+        "stem"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "stem",
+        "wheel__hub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "stem",
+        "wheel__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel__hub",
+        "wheel__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "wheel__rim",
+        "wheel__spokes"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "stem",
+          "wheel__hub",
+          0.019199997186660767
+        ],
+        [
+          "wheel__hub",
+          "wheel__spokes",
+          0.013930816814536229
+        ],
+        [
+          "stem",
+          "wheel__spokes",
+          0.007483952391339699
+        ]
+      ],
+      "parts": [
+        "stem",
+        "wheel__hub",
+        "wheel__spokes"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "base",
+    "pipe",
+    "stem",
+    "wheel__hub",
+    "wheel__rim",
+    "wheel__spokes"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/valve_stand.aitna",
+  "shape": "valve_stand",
+  "tier": "animation"
+}

@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "cap_disc",
+    "center_mark",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/marker_bollard.aitna",
+  "shape": "marker_bollard",
+  "tier": "animation"
+}

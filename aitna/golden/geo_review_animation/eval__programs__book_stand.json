@@ -1,0 +1,47 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "foot",
+        "post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "post",
+        "reading_surface"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "post",
+          "reading_surface",
+          0.027283668518066406
+        ]
+      ],
+      "parts": [
+        "post",
+        "reading_surface"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "foot",
+    "post",
+    "reading_surface"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/book_stand.aitna",
+  "shape": "book_stand",
+  "tier": "animation"
+}

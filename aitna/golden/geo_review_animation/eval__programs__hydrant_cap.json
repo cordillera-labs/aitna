@@ -1,0 +1,32 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_flange",
+        "cap_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cap_body",
+        "drive_nut"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base_flange",
+    "cap_body",
+    "drive_nut"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hydrant_cap.aitna",
+  "shape": "hydrant_cap",
+  "tier": "animation"
+}

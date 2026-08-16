@@ -1,0 +1,55 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plate",
+        "border_recess"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plate",
+        "chevrons"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base_plate",
+          "border_recess",
+          0.029999997466802597
+        ]
+      ],
+      "parts": [
+        "base_plate",
+        "border_recess"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "border_recess"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "border_recess",
+    "chevrons"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/booster_tile.aitna",
+  "shape": "booster_tile",
+  "tier": "animation"
+}

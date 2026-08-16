@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "pod_lower__housing",
+    "pod_upper__housing",
+    "spar"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/sensor_boom.aitna",
+  "shape": "sensor_boom",
+  "tier": "animation"
+}

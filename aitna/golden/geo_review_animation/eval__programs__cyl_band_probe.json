@@ -1,0 +1,33 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 21,
+  "ok": true,
+  "parts": [
+    "band__0__stud",
+    "band__10__stud",
+    "band__11__stud",
+    "band__1__stud",
+    "band__2__stud",
+    "band__3__stud",
+    "band__4__stud",
+    "band__5__stud",
+    "band__6__stud",
+    "band__7__stud",
+    "band__8__stud",
+    "band__9__stud",
+    "drum",
+    "ring_band__0__stud",
+    "ring_band__1__stud",
+    "ring_band__2__stud",
+    "ring_band__3__stud",
+    "ring_band__4__stud",
+    "ring_band__5__stud",
+    "ring_band__6__stud",
+    "ring_band__7__stud"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/cyl_band_probe.aitna",
+  "shape": "cyl_band_probe",
+  "tier": "animation"
+}

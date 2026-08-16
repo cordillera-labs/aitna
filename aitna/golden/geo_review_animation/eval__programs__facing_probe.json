@@ -1,0 +1,133 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bore_pins",
+        "inner_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bore_pins",
+        "outer_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bore_pins",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "default_studs",
+        "inner_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "default_studs",
+        "outer_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "default_studs",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "inner_studs",
+        "outer_studs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "inner_studs",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "outer_studs",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "bore_pins",
+          0.009384795146615943
+        ],
+        [
+          "inner_studs",
+          "bore_pins",
+          0.006243188458029181
+        ],
+        [
+          "wall",
+          "default_studs",
+          0.0031713178323116153
+        ],
+        [
+          "wall",
+          "outer_studs",
+          0.0015612404768035049
+        ],
+        [
+          "wall",
+          "inner_studs",
+          0.0015612299557687948
+        ],
+        [
+          "inner_studs",
+          "default_studs",
+          0.0003141992906421365
+        ]
+      ],
+      "parts": [
+        "bore_pins",
+        "default_studs",
+        "inner_studs",
+        "outer_studs",
+        "wall"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 23,
+  "ok": true,
+  "parts": [
+    "bore_pins",
+    "default_studs",
+    "inner_studs",
+    "outer_studs",
+    "wall"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/facing_probe.aitna",
+  "shape": "facing_probe",
+  "tier": "animation"
+}

@@ -1,0 +1,59 @@
+{
+  "advisories": [
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "head__hub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "head__housing",
+          "head__blades",
+          0.025000004097819342
+        ],
+        [
+          "column",
+          "head__housing",
+          0.009659259871114066
+        ],
+        [
+          "head__housing",
+          "head__rotor",
+          0.007500009436626033
+        ],
+        [
+          "head__hub",
+          "head__blades",
+          0.007500000821892172
+        ]
+      ],
+      "parts": [
+        "column",
+        "head__blades",
+        "head__housing",
+        "head__hub",
+        "head__rotor"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "base",
+    "column",
+    "head__blades",
+    "head__housing",
+    "head__hub",
+    "head__rotor"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/desk_fan.aitna",
+  "shape": "desk_fan",
+  "tier": "animation"
+}

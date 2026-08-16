@@ -1,0 +1,44 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gantry__beam",
+        "gantry__leg_l"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gantry__beam",
+        "gantry__leg_r"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gantry__beam",
+        "pod__sled"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "gantry__beam",
+    "gantry__leg_l",
+    "gantry__leg_r",
+    "pod__cam",
+    "pod__neck",
+    "pod__sled",
+    "pod__snout"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gantry_dolly.aitna",
+  "shape": "gantry_dolly",
+  "tier": "animation"
+}

@@ -20,10 +20,16 @@
 //!     --update-baseline` and commit the JSON alongside the change that earned
 //!     it.
 //!
-//! `PORTED_CODES` in that instrument names what is graded. The port implements
-//! `B-EMPTY` and `B-FLOAT` today; the remaining codes of the ladder are Blender
-//! only, and are ignored on BOTH sides rather than counted as failures. Grow the
-//! tuple in the commit that ports a code.
+//! `PORTED_CODES` in that instrument names what is graded — read it there
+//! rather than here. The remaining codes of the ladder are Blender only, and are
+//! ignored on BOTH sides rather than counted as failures. Grow the tuple in the
+//! commit that ports a code.
+//!
+//! THIS TEST GRADES THE `standard` RUNG. The `animation` rung has its own golden
+//! tree (`aitna/golden/geo_review_animation/`, `--tier animation`) and its own
+//! four codes. It carries NO baseline yet, so it is deliberately not gated here:
+//! its first grading found five open divergence classes, and a baseline would
+//! pin them. See the launch plan's "ROUND 3 SHIPPED" note.
 //!
 //! RUN THIS SUITE IN RELEASE: `cargo test -p aitna-cli --release --test
 //! geo_review_equiv_gate`. The test grades the binary cargo built for ITS OWN

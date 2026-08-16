@@ -1,0 +1,180 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "deck",
+        "drill_head__shaft"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "rig_l__ram",
+        "rig_l__sleeve"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "rig_r__ram",
+        "rig_r__sleeve"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cab",
+        "chassis"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cab",
+        "strobe"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cab",
+        "visor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "chassis",
+        "deck"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "chassis",
+          "drill_head__shaft",
+          0.2806504834443331
+        ],
+        [
+          "drill_head__boss",
+          "drill_head__shaft",
+          0.07610929314978421
+        ],
+        [
+          "cab",
+          "visor",
+          0.0700000524520874
+        ],
+        [
+          "bogies__0__beam",
+          "bogies__0__wheel_r",
+          0.050000011920928955
+        ],
+        [
+          "bogies__1__beam",
+          "bogies__1__wheel_r",
+          0.04921066761016846
+        ],
+        [
+          "bogies__1__beam",
+          "bogies__1__wheel_f",
+          0.048196613788604736
+        ],
+        [
+          "bogies__1__beam",
+          "bogies__1__wheel_m",
+          0.048196613788604736
+        ],
+        [
+          "digger_arm__turret_base",
+          "digger_arm__boom",
+          0.04645568132400513
+        ],
+        [
+          "bogies__0__beam",
+          "bogies__0__wheel_m",
+          0.042339980602264404
+        ],
+        [
+          "bogies__0__beam",
+          "bogies__0__wheel_f",
+          0.03970685601234436
+        ],
+        [
+          "digger_arm__boom",
+          "digger_arm__stick",
+          0.020479798316955566
+        ],
+        [
+          "digger_arm__stick",
+          "digger_arm__bucket",
+          0.014091014862060547
+        ]
+      ],
+      "parts": [
+        "bogies__0__beam",
+        "bogies__0__wheel_f",
+        "bogies__0__wheel_m",
+        "bogies__0__wheel_r",
+        "bogies__1__beam",
+        "bogies__1__wheel_f",
+        "bogies__1__wheel_m",
+        "bogies__1__wheel_r",
+        "cab",
+        "chassis",
+        "digger_arm__boom",
+        "digger_arm__bucket",
+        "digger_arm__stick",
+        "digger_arm__turret_base",
+        "drill_head__boss",
+        "drill_head__shaft",
+        "visor"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 29,
+  "ok": true,
+  "parts": [
+    "bogies__0__beam",
+    "bogies__0__wheel_f",
+    "bogies__0__wheel_m",
+    "bogies__0__wheel_r",
+    "bogies__1__beam",
+    "bogies__1__wheel_f",
+    "bogies__1__wheel_m",
+    "bogies__1__wheel_r",
+    "cab",
+    "chassis",
+    "deck",
+    "digger_arm__boom",
+    "digger_arm__bucket",
+    "digger_arm__stick",
+    "digger_arm__turret_base",
+    "drill_head__boss",
+    "drill_head__shaft",
+    "drill_head__vanes",
+    "rig_l__pad",
+    "rig_l__ram",
+    "rig_l__sleeve",
+    "rig_r__pad",
+    "rig_r__ram",
+    "rig_r__sleeve",
+    "strobe",
+    "visor"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/mining_crawler.aitna",
+  "shape": "mining_crawler",
+  "tier": "animation"
+}

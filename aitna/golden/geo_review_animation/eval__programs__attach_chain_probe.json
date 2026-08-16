@@ -1,0 +1,44 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "deck",
+          "riser",
+          0.08889424800872803
+        ],
+        [
+          "riser",
+          "crown",
+          0.07999999076128006
+        ],
+        [
+          "crown",
+          "pip",
+          0.02000001072883606
+        ]
+      ],
+      "parts": [
+        "crown",
+        "deck",
+        "pip",
+        "riser"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "crown",
+    "deck",
+    "pip",
+    "riser"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/attach_chain_probe.aitna",
+  "shape": "attach_chain_probe",
+  "tier": "animation"
+}

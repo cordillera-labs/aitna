@@ -1,0 +1,29 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "arm"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "arm",
+    "base"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/where_probe.aitna",
+  "shape": "where_probe",
+  "tier": "animation"
+}

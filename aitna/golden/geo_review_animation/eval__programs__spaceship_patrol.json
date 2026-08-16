@@ -1,0 +1,112 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dish__pedestal",
+        "hull_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "gun__base",
+        "hull_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "hull_body",
+        "pods"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "gun__body",
+          "gun__guns",
+          0.05992215871810913
+        ],
+        [
+          "hull_body",
+          "dish__pedestal",
+          0.03464101161807781
+        ],
+        [
+          "dish__pedestal",
+          "dish__head",
+          0.029999971389770508
+        ],
+        [
+          "dish__pedestal",
+          "dish__dish",
+          0.026475735008716583
+        ],
+        [
+          "hull_body",
+          "gun__base",
+          0.023512572050094604
+        ],
+        [
+          "dish__head",
+          "dish__dish",
+          0.022544513747561723
+        ],
+        [
+          "hull_body",
+          "pods",
+          0.019338892307132483
+        ]
+      ],
+      "parts": [
+        "dish__dish",
+        "dish__head",
+        "dish__pedestal",
+        "gun__base",
+        "gun__body",
+        "gun__guns",
+        "hull_body",
+        "pods"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "gun__body",
+        "hull_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "dish__head",
+        "dish__pedestal"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 12,
+  "ok": true,
+  "parts": [
+    "dish__dish",
+    "dish__head",
+    "dish__pedestal",
+    "gun__base",
+    "gun__body",
+    "gun__guns",
+    "hull_body",
+    "pods"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/spaceship_patrol.aitna",
+  "shape": "spaceship_patrol",
+  "tier": "animation"
+}

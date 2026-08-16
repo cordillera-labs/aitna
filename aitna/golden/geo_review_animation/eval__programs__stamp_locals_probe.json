@@ -1,0 +1,69 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "b_fn"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "a_lets",
+        "c_map"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "a_lets",
+        "d_cycle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "c_map",
+        "d_cycle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "a_lets",
+          "c_map",
+          0.013044822961091995
+        ],
+        [
+          "a_lets",
+          "d_cycle",
+          0.009978589601814747
+        ]
+      ],
+      "parts": [
+        "a_lets",
+        "c_map",
+        "d_cycle"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 14,
+  "ok": true,
+  "parts": [
+    "a_lets",
+    "b_fn",
+    "c_map",
+    "d_cycle"
+  ],
+  "pieces": 12,
+  "rel": "aitna/eval/programs/stamp_locals_probe.aitna",
+  "shape": "stamp_locals_probe",
+  "tier": "animation"
+}

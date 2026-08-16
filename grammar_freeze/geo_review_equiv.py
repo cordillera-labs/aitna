@@ -12,6 +12,8 @@ rather than its triangles, and this file grades VERDICTS about the solid rather
 than the geometry they were read off.
 
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py            # the matrix
+    PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --tier animation
+    #   the SECOND rung: its own golden tree, its own baseline, four more codes
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --verbose  # + every divergence
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --gate     # ratchet, CI contract
     PYTHONPATH=. python3 grammar_freeze/geo_review_equiv.py --update-baseline
@@ -73,11 +75,12 @@ work order, and this instrument measures progress along it. Add a code to that
 tuple in the same commit that ports it.
 
 `UNGRADED_CODES` names the opposite case: a code the port DOES implement that
-this instrument cannot grade, with the reason. The goldens are baked at ONE
-tier, so a code the reference runs only higher up the ladder has no golden row
-to compare against, and an empty golden set is not evidence of agreement. Such a
-code stays out of `PORTED_CODES` and is listed there instead, so the report says
-what it is not measuring.
+the CURRENT tree cannot grade, with the reason. One tree holds ONE tier, so a
+code the reference runs only higher up the ladder has no golden row in the lower
+tree, and an empty golden set is not evidence of agreement. Such a code stays out
+of that tree's `PORTED_CODES` and is listed there instead, so the report says
+what it is not measuring. `--tier animation` bakes and grades the second tree,
+where those four codes ARE the added verdicts.
 
 `B-DROP` is graded through `golden_advisories`, not through the golden's
 `advisories` list. The reference emits it from `aitna/bpy/ide_worker.py` rather
@@ -91,6 +94,17 @@ WHAT IS COMPARED, AND WHAT IS NOT
 Compared: the set of `(code, sorted part names)` per asset, for the ported codes.
 That is the advisory's whole observable claim — which rule fired, about which
 parts.
+
+`B-OVERLAP` is the one code whose advisory is not one claim. The reference emits
+a SINGLE row whose part list is the union of every interpenetrating PAIR, so the
+union would call two implementations equal that name different pairs. Both sides
+therefore carry the pair set as evidence (`pairs` in the golden,
+`overlap_pairs` in the Rust envelope) and `adv_rows` expands it into ONE GRADED
+ROW PER PAIR. The DEPTH is not graded: the reference probes area-weighted
+Blender POLYGONS and the port welded TRIANGLES, so the two numbers agree in
+magnitude and not to the last digit. The run reports their spread
+(`overlap_depth_logged`, and the ratio band in the matrix) the way it reports the
+island count.
 
 NOT compared: the message text (prose for an author, not a verdict) and the
 advisory ORDER (a set has none).
@@ -134,19 +148,69 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 TARGET_GLOBS = ("aitna/eval/programs/**/*.aitna", "aitna/gallery/**/*.aitna")
 
+# ============================================================ the two rungs ==
+# One golden TREE per graded rung, and one baseline per tree. `standard` is
+# `render.py`'s default and the rung an IDE build runs; `animation` adds the four
+# codes the reference only runs from that rung up.
+#
+# WHY A SECOND TREE, not one record carrying every tier. The bake, the index, the
+# input-hash cache and the baseline ratchet are all per-record already, and a
+# tier is exactly a whole-corpus bake of one review. A second tree therefore
+# needs no new mechanism: `--tier animation` re-points four constants and every
+# path below — bake, `--changed`, `--seed-cache`, `--gate` — works unchanged, and
+# the `standard` tree keeps grading the standard rung's own verdicts (`B-SEAT`
+# asks only the ANIMATED hinges there, so the two rungs are different questions,
+# not a subset). One merged record would instead have made every consumer read a
+# tier key it does not have today.
+TIERS = ("standard", "animation")
+
+# The codes the port implements at the standard rung. Grow it in the commit that
+# ports the code — never to make a red run green.
+STANDARD_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
+                  "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS")
+
+# What the animation rung ADDS. The reference runs these four from `animation`
+# up, so only the animation tree can grade them.
+ANIMATION_CODES = ("B-LOOSE", "B-SEAM", "B-HIDDEN", "B-OVERLAP")
+
+# The codes the reference runs at a rung this port has NOT reached, per tier.
+# `B-CLASH` sweeps the declared animation path, and `B-CARRY` and
+# `B-DECAL-DIST-CYL` are standard-rung debts; all stay out of the graded set
+# through `PORTED_CODES` rather than being listed here. This map names the
+# opposite case: a code the port DOES implement that the tree cannot grade.
+_UNGRADED_AT = {
+    "standard": {c: "the reference runs it at the `animation` rung only; this "
+                    "tree is baked at `standard` — grade it with `--tier "
+                    "animation`"
+                 for c in ANIMATION_CODES},
+    "animation": {},
+}
+
+# Set by `configure_tier` — the module default is the standard rung.
+TIER = "standard"
 GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", "geo_review")
 INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
 BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "geo_review_baseline.json")
+PORTED_CODES = STANDARD_CODES
 
-# The tier the goldens are baked at. `standard` is `render.py`'s default and the
-# one an IDE build runs; the higher tiers add codes this port has not reached.
-TIER = "standard"
 
-# The codes this port implements, and therefore the codes this instrument grades.
-# Grow it in the commit that ports the code — never to make a red run green.
-PORTED_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
-                "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS")
+def configure_tier(tier: str) -> None:
+    """Point every path and every graded code set at one rung's tree. The
+    `standard` tree keeps its original names, so no committed golden moves."""
+    global TIER, GOLDEN_DIR, INDEX_PATH, BASELINE_PATH, PORTED_CODES
+    global UNGRADED_CODES
+    if tier not in TIERS:
+        raise SystemExit(f"unknown tier {tier!r} — one of {', '.join(TIERS)}")
+    TIER = tier
+    suffix = "" if tier == "standard" else f"_{tier}"
+    GOLDEN_DIR = os.path.join(REPO, "aitna", "golden", f"geo_review{suffix}")
+    INDEX_PATH = os.path.join(GOLDEN_DIR, "index.json")
+    BASELINE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 f"geo_review_baseline{suffix}.json")
+    PORTED_CODES = STANDARD_CODES + (ANIMATION_CODES if tier != "standard"
+                                     else ())
+    UNGRADED_CODES = dict(_UNGRADED_AT[tier])
 
 # The two finish codes, together. `finish_errors` on the Rust side excuses
 # exactly these and nothing else: the port declines a construct the reference
@@ -155,24 +219,9 @@ PORTED_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
 # code still grades on such an asset, because none of them reads a finish.
 FINISH_CODES = ("B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS")
 
-# Codes the port implements that this instrument CANNOT grade, and why. The
-# goldens are baked at ONE tier (`TIER`, above), and the reference runs these
-# three only at the `animation` rung — so the golden holds no row for them and
-# an empty golden set is not evidence of agreement.
-#
-# What a bake would need: a SECOND golden tree at `animation`
-# (`--bake-goldens` with `TIER = "animation"` and a second `GOLDEN_DIR`), or one
-# tree whose record carries the advisories of every tier. Both need Blender and
-# a whole-corpus sweep; neither is a change this instrument can make on its own,
-# because a re-bake of the committed reference goldens is a reviewed event.
-UNGRADED_CODES = {
-    "B-LOOSE": "the reference runs it at the `animation` rung only; the "
-               "goldens are baked at `standard`",
-    "B-SEAM": "the reference runs it at the `animation` rung only; the "
-              "goldens are baked at `standard`",
-    "B-HIDDEN": "the reference runs it at the `animation` rung only; the "
-                "goldens are baked at `standard`",
-}
+# Codes the port implements that the CURRENT tree cannot grade, and why —
+# `configure_tier` fills it per rung from `_UNGRADED_AT`.
+UNGRADED_CODES = dict(_UNGRADED_AT["standard"])
 
 NO_SHAPE = "no top-level shape (a library module)"
 
@@ -732,11 +781,55 @@ def _parse_review_ndjson(lines) -> dict:
 
 # ================================================================== grading ==
 
-def adv_set(advisories, codes=PORTED_CODES) -> set:
-    """The graded projection of an advisory list: `(code, sorted part names)` for
-    the PORTED codes only."""
-    return {(a["code"], tuple(sorted(a.get("parts", []))))
-            for a in advisories if a["code"] in codes}
+def adv_rows(advisories) -> list:
+    """One row per CLAIM: `(code, sorted part names)`.
+
+    Every code claims one thing about one part set, EXCEPT `B-OVERLAP`: its
+    single advisory names the union of every interpenetrating pair, and the pair
+    set is the claim. A row carrying `pairs` therefore expands into one row per
+    pair. An advisory with no `pairs` column (a golden baked before it existed)
+    falls back to the union, which grades the part set alone.
+    """
+    out = []
+    for a in advisories:
+        pairs = a.get("pairs")
+        if a["code"] == "B-OVERLAP" and pairs:
+            out.extend(("B-OVERLAP", tuple(sorted(pr[:2]))) for pr in pairs)
+        else:
+            out.append((a["code"], tuple(sorted(a.get("parts", [])))))
+    return out
+
+
+def adv_set(advisories, codes=None) -> set:
+    """The graded projection of an advisory list, for the PORTED codes only.
+    `codes` defaults to the CURRENT rung's set, read at call time — a default
+    argument would bind the standard rung's tuple at import."""
+    codes = PORTED_CODES if codes is None else codes
+    return {row for row in adv_rows(advisories) if row[0] in codes}
+
+
+def port_advisories(env: dict) -> list:
+    """The PORT's advisory list in the shape `adv_set` reads. `B-OVERLAP`'s pair
+    set rides the envelope's own `overlap_pairs` column rather than the advisory,
+    so it is folded back onto the advisory here — the mirror of
+    `golden_advisories`, which folds `eval_skips` into `B-DROP`."""
+    out = []
+    for a in env.get("advisories", []):
+        if a["code"] == "B-OVERLAP" and env.get("overlap_pairs") is not None:
+            a = dict(a, pairs=env["overlap_pairs"])
+        out.append(a)
+    return out
+
+
+def overlap_depths(advisories) -> dict:
+    """`{(part a, part b): depth}` from a side's `B-OVERLAP` pair rows."""
+    out: dict[tuple, float] = {}
+    for a in advisories:
+        if a["code"] != "B-OVERLAP":
+            continue
+        for pr in a.get("pairs") or []:
+            out[tuple(sorted(pr[:2]))] = float(pr[2])
+    return out
 
 
 def ref_components(advisories) -> dict:
@@ -803,9 +896,11 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
     counts = {"pass": 0, "known_asset": 0, "known": 0, "fail": 0, "skip": 0,
               "ref_fail": 0, "no_shape": 0, "no_golden": 0, "island_diff": 0,
               "stale_known": 0, "finish_excused": 0, "component_diff": 0,
-              "component_ungraded": 0}
+              "component_ungraded": 0, "overlap_depth_logged": 0}
     findings: list[str] = []
     seen_known: set = set()
+    # `(ratio, asset, pair, ref depth, port depth)` per pair both sides report.
+    depth_ratios: list[tuple] = []
 
     for rel in rels:
         g = goldens.get(rel)
@@ -873,8 +968,18 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
                     counts["component_diff"] += 1
                     findings.append(f"{rel}: components on '{k}' "
                                     f"{rc[k]} (ref) vs {pc[k]} (port)")
+        port_advs = port_advisories(env)
+        # The DEPTH envelope, logged and not graded — see the module docstring.
+        if "B-OVERLAP" in codes:
+            rd = overlap_depths(g.get("advisories", []))
+            pd = overlap_depths(port_advs)
+            for pair in sorted(set(rd) & set(pd)):
+                counts["overlap_depth_logged"] += 1
+                depth_ratios.append((max(rd[pair], pd[pair])
+                                     / max(min(rd[pair], pd[pair]), 1e-12),
+                                     rel, pair, rd[pair], pd[pair]))
         want = adv_set(golden_advisories(g), codes)
-        got = adv_set(env.get("advisories", []), codes)
+        got = adv_set(port_advs, codes)
         if want == got:
             counts["pass"] += 1
             continue
@@ -914,6 +1019,15 @@ def grade(only: str | None, verbose: bool) -> tuple[dict, list]:
             findings.append(f"{key[0]}: STALE PIN {key[1]} on {list(key[2])} — "
                             f"the divergence is gone; delete the "
                             f"KNOWN_DIVERGENCES entry")
+    if depth_ratios:
+        depth_ratios.sort()
+        band = depth_ratios[-1]
+        mid = depth_ratios[len(depth_ratios) // 2]
+        findings.append(
+            f"B-OVERLAP depth envelope over {len(depth_ratios)} shared pairs: "
+            f"ratio median {mid[0]:.3f}, worst {band[0]:.3f} on "
+            f"{band[1]} {list(band[2])} ({band[3]:.5f} ref vs {band[4]:.5f} port)"
+            f" — logged, not graded")
     return counts, findings
 
 
@@ -938,7 +1052,8 @@ def report(counts: dict, findings: list, verbose: bool) -> None:
         print(f"  (ungraded: {code} — {why})")
     for k in ("pass", "known_asset", "known", "fail", "skip", "ref_fail",
               "no_shape", "no_golden", "island_diff", "stale_known",
-              "finish_excused", "component_diff", "component_ungraded"):
+              "finish_excused", "component_diff", "component_ungraded",
+              "overlap_depth_logged"):
         print(f"  {k:<11} {counts.get(k, 0)}")
     if findings and (verbose or counts.get("fail") or counts.get("no_golden")
                      or counts.get("stale_known")
@@ -956,8 +1071,11 @@ def main() -> int:
     ap.add_argument("--gate", action="store_true")
     ap.add_argument("--update-baseline", action="store_true")
     ap.add_argument("--only", default=None)
+    ap.add_argument("--tier", default="standard", choices=list(TIERS),
+                    help="which rung's golden tree to bake or grade")
     ap.add_argument("--verbose", action="store_true")
     a = ap.parse_args()
+    configure_tier(a.tier)
 
     if a.selftest:
         from grammar_freeze import bake_cache as BC

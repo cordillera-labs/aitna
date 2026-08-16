@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base",
+          "face",
+          0.029999999329447746
+        ]
+      ],
+      "parts": [
+        "base",
+        "face"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base",
+        "face"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "base",
+    "face"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/tilted_mount.aitna",
+  "shape": "tilted_mount",
+  "tier": "animation"
+}

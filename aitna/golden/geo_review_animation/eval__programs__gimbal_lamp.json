@@ -1,0 +1,63 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "base__stem",
+        "pod__collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base__plinth",
+        "base__stem"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base__stem",
+        "pod__collar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "pod__body",
+          "pod__lens",
+          0.024999938905239105
+        ],
+        [
+          "pod__body",
+          "pod__collar",
+          0.010000020265579224
+        ]
+      ],
+      "parts": [
+        "pod__body",
+        "pod__collar",
+        "pod__lens"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "base__plinth",
+    "base__stem",
+    "pod__body",
+    "pod__collar",
+    "pod__lens"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gimbal_lamp.aitna",
+  "shape": "gimbal_lamp",
+  "tier": "animation"
+}

@@ -1,0 +1,45 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "mount"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "shoulder_pin",
+          "upper",
+          0.06502032908611
+        ],
+        [
+          "upper",
+          "fore",
+          0.05210611782968044
+        ]
+      ],
+      "parts": [
+        "fore",
+        "shoulder_pin",
+        "upper"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "fore",
+    "mount",
+    "shoulder_pin",
+    "upper"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/welder_arm.aitna",
+  "shape": "welder_arm",
+  "tier": "animation"
+}

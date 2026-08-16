@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bowl",
+        "sensors"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "bowl",
+          "sensors",
+          0.0353004754470021
+        ]
+      ],
+      "parts": [
+        "bowl",
+        "sensors"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "bowl",
+    "sensors"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/dish_sensor_bowl.aitna",
+  "shape": "dish_sensor_bowl",
+  "tier": "animation"
+}

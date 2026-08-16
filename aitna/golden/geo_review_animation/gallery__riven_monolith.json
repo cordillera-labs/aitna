@@ -1,0 +1,46 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cracks",
+        "shards"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "shards",
+          "cracks",
+          0.011880302568897605
+        ]
+      ],
+      "parts": [
+        "cracks",
+        "shards"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "cracks",
+        "shards"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 72,
+  "ok": true,
+  "parts": [
+    "cracks",
+    "shards"
+  ],
+  "pieces": 9,
+  "rel": "aitna/gallery/riven_monolith.aitna",
+  "shape": "riven_monolith",
+  "tier": "animation"
+}

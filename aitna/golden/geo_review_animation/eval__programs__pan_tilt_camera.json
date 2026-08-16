@@ -1,0 +1,45 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "wall_bracket",
+          "camera_body",
+          0.03999999910593033
+        ],
+        [
+          "yaw_base",
+          "camera_body",
+          0.03999999910593033
+        ]
+      ],
+      "parts": [
+        "camera_body",
+        "wall_bracket",
+        "yaw_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "tilt_knuckle"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "camera_body",
+    "tilt_knuckle",
+    "wall_bracket",
+    "yaw_base"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/pan_tilt_camera.aitna",
+  "shape": "pan_tilt_camera",
+  "tier": "animation"
+}

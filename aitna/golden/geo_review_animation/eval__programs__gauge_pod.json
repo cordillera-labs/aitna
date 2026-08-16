@@ -1,0 +1,47 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "boiler",
+          "gauge__housing_body",
+          0.005861822864972055
+        ],
+        [
+          "gauge__pivot_hub",
+          "gauge__needle",
+          0.003000020980834961
+        ]
+      ],
+      "parts": [
+        "boiler",
+        "gauge__housing_body",
+        "gauge__needle",
+        "gauge__pivot_hub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "gauge__needle",
+        "gauge__pivot_hub"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "boiler",
+    "gauge__housing_body",
+    "gauge__needle",
+    "gauge__pivot_hub"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/gauge_pod.aitna",
+  "shape": "gauge_pod",
+  "tier": "animation"
+}

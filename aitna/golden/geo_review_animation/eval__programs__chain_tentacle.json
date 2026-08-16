@@ -1,0 +1,58 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "root",
+          "arm__0__link",
+          0.03999999910593033
+        ],
+        [
+          "arm__2__link",
+          "arm__3__link",
+          0.01881156708986964
+        ],
+        [
+          "arm__1__link",
+          "arm__2__link",
+          0.01825932778592687
+        ],
+        [
+          "arm__3__link",
+          "arm__4__link",
+          0.015371069595857989
+        ],
+        [
+          "arm__0__link",
+          "arm__1__link",
+          0.013066580051599885
+        ]
+      ],
+      "parts": [
+        "arm__0__link",
+        "arm__1__link",
+        "arm__2__link",
+        "arm__3__link",
+        "arm__4__link",
+        "root"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "arm__0__link",
+    "arm__1__link",
+    "arm__2__link",
+    "arm__3__link",
+    "arm__4__link",
+    "root"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/chain_tentacle.aitna",
+  "shape": "tentacle",
+  "tier": "animation"
+}

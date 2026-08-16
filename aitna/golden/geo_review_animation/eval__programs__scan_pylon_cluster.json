@@ -1,0 +1,47 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pedestal",
+        "spindle"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "head_assembly",
+          "dish",
+          0.17053724935976788
+        ],
+        [
+          "collar",
+          "dish",
+          0.08126401901245117
+        ]
+      ],
+      "parts": [
+        "collar",
+        "dish",
+        "head_assembly"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "collar",
+    "dish",
+    "head_assembly",
+    "pedestal",
+    "spindle"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/scan_pylon_cluster.aitna",
+  "shape": "scan_pylon_cluster",
+  "tier": "animation"
+}

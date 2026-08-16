@@ -1,0 +1,64 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "cabinet",
+          "rotor",
+          0.15000000596046448
+        ],
+        [
+          "vane",
+          "rotor",
+          0.05636250227689743
+        ],
+        [
+          "cabinet",
+          "vane",
+          0.029999999329447746
+        ],
+        [
+          "cabinet",
+          "dish",
+          0.02499997615814209
+        ]
+      ],
+      "parts": [
+        "cabinet",
+        "dish",
+        "rotor",
+        "vane"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "rotor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "vane"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "cabinet",
+    "carriage",
+    "dish",
+    "rotor",
+    "vane"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/bare_seat_probe.aitna",
+  "shape": "bare_seat_probe",
+  "tier": "animation"
+}

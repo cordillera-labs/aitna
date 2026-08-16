@@ -1,0 +1,40 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bowl_wall",
+        "sensor_bumps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "bowl_wall",
+          "sensor_bumps",
+          0.01792436628602445
+        ]
+      ],
+      "parts": [
+        "bowl_wall",
+        "sensor_bumps"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [
+    ".radial: W-LAYOUT: 4/10 frame(s) land off the surface (past a face edge, outside the boundary, or in a hole) \u2014 tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range"
+  ],
+  "islands": 11,
+  "ok": true,
+  "parts": [
+    "bowl_wall",
+    "sensor_bumps"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/dish_sensor_bowl_v2.aitna",
+  "shape": "dish_sensor_bowl_v2",
+  "tier": "animation"
+}

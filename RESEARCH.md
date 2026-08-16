@@ -4445,28 +4445,50 @@ difference moves two shipped codes in opposite directions:
 `B-CARRY` reads the same list and is not ported yet, so it inherits the question
 before it is written.
 
-## An attach whose HOST is a group names the GROUP in `attach_parent` — the port's component map splits what the reference joined
+## An attach on a GROUP leaves only per-part rows in the IR — the component map needs the group's own edge back (FIXED)
 
-Measured 2026-08-15 on `stacked_silo_kit`, through the animation rung's first
-`B-LOOSE` grading.
+Measured 2026-08-15 on `stacked_silo_kit` and `orbital_dock`, through the
+animation rung's first `B-LOOSE` grading. **Fixed the same day** in
+`review.rs::logical_relations` + `group_attaches`.
 
-`attach middle to:base.top by:bottom` compiles to `parts["middle::body"]
-.attach_parent = "base"` — the GROUP name, not the part id `base::body`. The
-reference's `_logical_relations` walks the assembly graph, which resolves the
-group to its parts, so `base::body`, `middle::body` and `roof::body` land in ONE
-attach component. `review.rs::logical_relations` unions the raw names, so it
-creates a node called `base` that no part carries, and `middle__body` and
-`roof__body` end in different components. `B-LOOSE` then fires on a pair the
-reference calls related.
+`attach middle to:base.top by:bottom` attaches two GROUPS. The IR records it
+only on the parts underneath: `parts["middle::body"].attach_parent = "base"`,
+and no part carries the name `base`. The reference's assembly graph carries BOTH
+granularities — measured through `render.py::_logical_relations` on
+`stacked_silo_kit`, its edges give
+`comp = {base, middle, middle__body, roof, roof__body} → base`, so the GROUP
+nodes `base` and `middle` are what connect the three drums. The port unioned the
+per-part rows only, so `middle__body` and `roof__body` landed in different
+components and `B-LOOSE` fired on a pair the reference calls related.
 
-`B-FLOAT` hid this through round 1 and 2: it reads the `related` SET, and both
-endpoints of the edge enter that set whatever the host names. Only the
-COMPONENT map needs the host resolved. The same class explains the `B-LOOSE`
-rows on `cargo_crane` and `orbital_dock`, whose hosts are a group or a surface
-chart.
+The naive repair is wrong twice over, and the corpus said so:
 
-The exit is to expand a group host to the parts under it (the `name__` prefix
-walk `finish_advisories::owned` already makes) before the union-find runs.
+* **Expanding a group host to the parts under it** (the `name__` prefix walk)
+  puts the HOST's own part into `related`, and `B-FLOAT` reads that set. The
+  standard rung immediately lost two true advisories (`hydraulic_ram`'s
+  `body__body`, `parts_drawer_v2`'s `chest__carcass`). The reference's own
+  `related` on `stacked_silo_kit` proves the point: it holds `base` and NOT
+  `base__body`.
+* **Adding the group edge only when the host names no part** fixes
+  `stacked_silo_kit` and misses `orbital_dock`, whose group `mast_pylon`
+  attaches to the PART `spine`, and whose group `radar_head` attaches to
+  `mast_pylon`. The reference has both rows.
+
+What the flattening actually leaves is a signature: EVERY part under one
+namespace prefix carries the SAME host exactly when that host was named on the
+group. `attach_parent` gives a graph node ONE host, so two parts of a group
+attached to two different hosts cannot have been attached as a group. That test
+is the fix, and it relates the GROUP name, never the host's parts.
+
+`B-FLOAT` hid the whole class through rounds 1 and 2, because both endpoints of
+the per-part row enter `related` whatever the host names. Only the COMPONENT map
+needs the group node.
+
+One `B-LOOSE` divergence does NOT belong to this class and stays open:
+`cargo_crane`'s `boom`+`trolley`. The reference's `_logical_relations` returns
+EMPTY `related`, `artic` and `comp` for that asset, and its `part_touch` simply
+does not join the two parts (`boom -> [leg_columns, leg_truss]`). That is the
+contact-graph tangency class, not the relation map.
 
 ---
 

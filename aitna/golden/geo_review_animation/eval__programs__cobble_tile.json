@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base",
+          "cobbles",
+          0.022984690964221954
+        ]
+      ],
+      "parts": [
+        "base",
+        "cobbles"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 111,
+  "ok": true,
+  "parts": [
+    "base",
+    "cobbles"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/cobble_tile.aitna",
+  "shape": "cobble_tile",
+  "tier": "animation"
+}

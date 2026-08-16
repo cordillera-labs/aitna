@@ -1,0 +1,59 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "root"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "seg1",
+          "seg2",
+          0.012576282024383545
+        ],
+        [
+          "seg2",
+          "seg3",
+          0.011268079280853271
+        ],
+        [
+          "seg0",
+          "seg1",
+          0.009362280368804932
+        ]
+      ],
+      "parts": [
+        "seg0",
+        "seg1",
+        "seg2",
+        "seg3"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "seg3"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "root",
+    "seg0",
+    "seg1",
+    "seg2",
+    "seg3"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/tentacle_lash.aitna",
+  "shape": "tentacle_lash",
+  "tier": "animation"
+}

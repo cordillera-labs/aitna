@@ -82,18 +82,45 @@ Landed this run, newest first (each with its gates):
    one predicate both kernels compute alike, `2·A > 1e-9` (DECISIONS,
    "A zero-area polygon is invisible to plane selection"; RESEARCH
    carries the measurement). The geo_review goldens were re-baked and
-   the baseline re-pinned in the same change. Remaining unported:
-   `B-CARRY`, `B-DECAL-DIST-CYL`, `B-OVERLAP`, `B-CLASH`, `B-DETACH`.
+   the baseline re-pinned in the same change.
+   **Round 3 (2026-08-15)**: `B-OVERLAP` is in, at the reference's own
+   rung, with its message bytes and its `eps`. It mints `Bvh::nearest`
+   (the nearest surface point plus the winding normal of its triangle),
+   which `B-CLASH` reuses. The differential grew a SECOND golden tree,
+   `aitna/golden/geo_review_animation/` (298 assets, `--tier animation`,
+   its own index and baseline path), so the ANIMATION RUNG IS NOW BAKED
+   and all four of its codes are graded for the first time.
+   **That first grading is 257 pass / 31 FAIL, and NOTHING IS PINNED** —
+   five divergence classes, each with its measurement (the plan's
+   "ROUND 3 SHIPPED" note holds the evidence; RESEARCH carries three new
+   entries): `B-OVERLAP`'s pair set rides a 220-point vertex-order
+   SUBSAMPLE in the reference (proven by re-running it at `sub=20000`);
+   the tangency candidate filter; a phantom depth at a rim, where the
+   reference calls flush contact an overlap; `geo_review` reading DIRECT
+   joints only, which moves `B-SEAT` and `B-SEAM` in opposite
+   directions; and ONE port defect, **FIXED in the same change** — an
+   attach on a GROUP leaves only per-part rows in the IR, so
+   `logical_relations` lost the group node the reference's assembly graph
+   keeps, and `B-LOOSE` split what the reference joined
+   (`review.rs::group_attaches`; 4 of its 5 rows closed, the fifth is a
+   contact-graph tangency). The animation tree carries NO baseline and is
+   NOT in the Rust gate: classes 1 to 4 need rulings first. The `standard`
+   tree stays green on its own baseline. Remaining unported:
+   `B-CARRY`, `B-DECAL-DIST-CYL`, `B-CLASH`, `B-DETACH`.
 
-**Rulings queued for Alex:** uniform f32 quantization; the
+**Rulings queued for Alex:** the FOUR open animation-rung divergence
+classes above (the `B-OVERLAP` probe subsample is the load-bearing one: the
+reference's own pair set moves with the probe budget, so no port can
+reproduce it); uniform f32 quantization; the
 B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
 both candidates share).
 
-**Next work:** the B-code ports, round 3 (the launch plan's order after
-the two finish codes: `B-OVERLAP`, which mints the nearest-point-with-normal
-query, then `B-CARRY`, which mints the convex hull, then `B-CLASH` and
-`B-DETACH`; `B-DECAL-DIST-CYL` waits on the Rust decal bake);
+**Next work:** the B-code ports, round 4 (`B-CARRY`, which mints the
+convex hull, then `B-CLASH`, which reuses `B-OVERLAP`'s probe depth over
+posed transforms, then `B-DETACH`; `B-DECAL-DIST-CYL` waits on the Rust
+decal bake), and the five animation-rung rulings that gate the
+animation baseline;
 the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
 (a fresh periscope-class author against the improved E-PORT steering);

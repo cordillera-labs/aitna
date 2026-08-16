@@ -1,0 +1,56 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "legs__0__hip",
+        "torso"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "legs__1__hip",
+        "torso"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "legs__0__hip",
+          "legs__0__shin",
+          0.01371590793132782
+        ],
+        [
+          "legs__1__hip",
+          "legs__1__shin",
+          0.01371590793132782
+        ]
+      ],
+      "parts": [
+        "legs__0__hip",
+        "legs__0__shin",
+        "legs__1__hip",
+        "legs__1__shin"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "legs__0__hip",
+    "legs__0__shin",
+    "legs__1__hip",
+    "legs__1__shin",
+    "torso"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/kneeling_walker.aitna",
+  "shape": "kneeling_walker",
+  "tier": "animation"
+}

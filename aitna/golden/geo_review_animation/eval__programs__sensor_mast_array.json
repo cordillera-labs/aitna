@@ -1,0 +1,107 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "lower_pod__mount",
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "mast",
+        "upper_pod__mount"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "upper_pod__mount",
+          "upper_pod__pan_base",
+          0.0469210147857666
+        ],
+        [
+          "mast",
+          "lower_pod__mount",
+          0.03781750798225403
+        ],
+        [
+          "mast",
+          "upper_pod__mount",
+          0.03781750798225403
+        ],
+        [
+          "lower_pod__mount",
+          "lower_pod__pan_base",
+          0.029999971389770508
+        ],
+        [
+          "lower_pod__pan_base",
+          "lower_pod__head",
+          0.02677178382873535
+        ],
+        [
+          "upper_pod__pan_base",
+          "upper_pod__head",
+          0.02677178382873535
+        ],
+        [
+          "lower_pod__mount",
+          "lower_pod__head",
+          0.017191171646118164
+        ],
+        [
+          "upper_pod__mount",
+          "upper_pod__head",
+          0.017190933227539062
+        ]
+      ],
+      "parts": [
+        "lower_pod__head",
+        "lower_pod__mount",
+        "lower_pod__pan_base",
+        "mast",
+        "upper_pod__head",
+        "upper_pod__mount",
+        "upper_pod__pan_base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "lower_pod__mount",
+        "mast"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "mast",
+        "upper_pod__mount"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "lower_pod__head",
+    "lower_pod__mount",
+    "lower_pod__pan_base",
+    "mast",
+    "upper_pod__head",
+    "upper_pod__mount",
+    "upper_pod__pan_base"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sensor_mast_array.aitna",
+  "shape": "sensor_mast_array",
+  "tier": "animation"
+}

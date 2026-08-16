@@ -1,0 +1,108 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "legs__3__thigh",
+          "legs__3__shin",
+          0.01682389288180275
+        ],
+        [
+          "legs__0__thigh",
+          "legs__0__shin",
+          0.012876466560555855
+        ],
+        [
+          "legs__2__thigh",
+          "legs__2__shin",
+          0.010056268656626344
+        ],
+        [
+          "legs__4__thigh",
+          "legs__4__shin",
+          0.010056171100586653
+        ],
+        [
+          "legs__5__thigh",
+          "legs__5__shin",
+          0.009408206911757588
+        ],
+        [
+          "legs__1__thigh",
+          "legs__1__shin",
+          0.009408166748471558
+        ]
+      ],
+      "parts": [
+        "legs__0__shin",
+        "legs__0__thigh",
+        "legs__1__shin",
+        "legs__1__thigh",
+        "legs__2__shin",
+        "legs__2__thigh",
+        "legs__3__shin",
+        "legs__3__thigh",
+        "legs__4__shin",
+        "legs__4__thigh",
+        "legs__5__shin",
+        "legs__5__thigh"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body",
+        "legs__0__thigh"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body",
+        "legs__2__thigh"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body",
+        "legs__3__thigh"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "body",
+        "legs__4__thigh"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "body",
+    "legs__0__shin",
+    "legs__0__thigh",
+    "legs__1__shin",
+    "legs__1__thigh",
+    "legs__2__shin",
+    "legs__2__thigh",
+    "legs__3__shin",
+    "legs__3__thigh",
+    "legs__4__shin",
+    "legs__4__thigh",
+    "legs__5__shin",
+    "legs__5__thigh"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/hexapod.aitna",
+  "shape": "hexapod",
+  "tier": "animation"
+}

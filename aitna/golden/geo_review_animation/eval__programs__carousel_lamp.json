@@ -1,0 +1,112 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "post",
+          "head__shades__0__housing",
+          1.0129086161614396
+        ],
+        [
+          "post",
+          "head__shades__1__housing",
+          0.9561615305719897
+        ],
+        [
+          "head__shades__0__housing",
+          "head__shades__0__bulb",
+          0.05357367359101772
+        ],
+        [
+          "head__shades__1__housing",
+          "head__shades__1__bulb",
+          0.05357367359101772
+        ],
+        [
+          "head__shades__2__housing",
+          "head__shades__2__bulb",
+          0.05357367359101772
+        ],
+        [
+          "head__shades__3__housing",
+          "head__shades__3__bulb",
+          0.05357367359101772
+        ],
+        [
+          "post",
+          "head__shades__2__housing",
+          0.029935771468444727
+        ],
+        [
+          "post",
+          "head__shades__3__housing",
+          0.029935771468444727
+        ]
+      ],
+      "parts": [
+        "head__shades__0__bulb",
+        "head__shades__0__housing",
+        "head__shades__1__bulb",
+        "head__shades__1__housing",
+        "head__shades__2__bulb",
+        "head__shades__2__housing",
+        "head__shades__3__bulb",
+        "head__shades__3__housing",
+        "post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head__shades__0__housing",
+        "head__shades__1__housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head__shades__0__housing",
+        "head__shades__3__housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head__shades__1__housing",
+        "head__shades__2__housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head__shades__2__housing",
+        "head__shades__3__housing"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "head__hub",
+    "head__shades__0__bulb",
+    "head__shades__0__housing",
+    "head__shades__1__bulb",
+    "head__shades__1__housing",
+    "head__shades__2__bulb",
+    "head__shades__2__housing",
+    "head__shades__3__bulb",
+    "head__shades__3__housing",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/carousel_lamp.aitna",
+  "shape": "carousel_lamp",
+  "tier": "animation"
+}

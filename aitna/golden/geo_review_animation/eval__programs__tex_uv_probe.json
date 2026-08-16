@@ -1,0 +1,45 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "p_box"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "p_chart"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "p_generated"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "p_triplanar"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "p_box",
+    "p_chart",
+    "p_generated",
+    "p_triplanar"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/tex_uv_probe.aitna",
+  "shape": "tex_uv_probe",
+  "tier": "animation"
+}

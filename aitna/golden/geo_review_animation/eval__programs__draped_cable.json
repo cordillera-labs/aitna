@@ -1,0 +1,154 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_hose",
+        "cable_primary"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_hose",
+        "clamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_hose",
+        "post_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_hose",
+        "post_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_primary",
+        "clamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_primary",
+        "post_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_primary",
+        "post_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_secondary",
+        "clamps"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_secondary",
+        "post_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cable_secondary",
+        "post_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "clamps",
+        "post_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "clamps",
+        "post_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "cable_hose",
+          "clamps",
+          0.03744266231660731
+        ],
+        [
+          "cable_secondary",
+          "clamps",
+          0.02440611441852525
+        ],
+        [
+          "cable_primary",
+          "clamps",
+          0.023912210381240584
+        ],
+        [
+          "post_left",
+          "clamps",
+          0.004999995231628418
+        ],
+        [
+          "post_right",
+          "clamps",
+          0.004999995231628418
+        ]
+      ],
+      "parts": [
+        "cable_hose",
+        "cable_primary",
+        "cable_secondary",
+        "clamps",
+        "post_left",
+        "post_right"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 13,
+  "ok": true,
+  "parts": [
+    "cable_hose",
+    "cable_primary",
+    "cable_secondary",
+    "clamps",
+    "post_left",
+    "post_right"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/draped_cable.aitna",
+  "shape": "draped_cable",
+  "tier": "animation"
+}

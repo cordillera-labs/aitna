@@ -1,0 +1,89 @@
+{
+  "advisories": [
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "boom_section_b"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "boom_section_c"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "boom_section_a",
+        "pivot_housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "boom_section_a",
+          "boom_section_c",
+          0.11474668979644775
+        ],
+        [
+          "boom_section_a",
+          "boom_section_b",
+          0.10781250894069672
+        ],
+        [
+          "boom_section_b",
+          "boom_section_c",
+          0.08085936307907104
+        ]
+      ],
+      "parts": [
+        "boom_section_a",
+        "boom_section_b",
+        "boom_section_c"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "boom_section_a",
+        "boom_section_b"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "boom_section_a",
+        "boom_section_c"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "boom_section_b",
+        "boom_section_c"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "boom_section_a",
+    "boom_section_b",
+    "boom_section_c",
+    "pivot_housing"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/boom_crane.aitna",
+  "shape": "boom_crane",
+  "tier": "animation"
+}

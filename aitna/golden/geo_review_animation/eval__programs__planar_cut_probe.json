@@ -1,0 +1,150 @@
+{
+  "advisories": [
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "face_band__0__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "block",
+        "face_band__0__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "block",
+        "face_band__1__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "block",
+        "face_band__2__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "block",
+        "face_band__3__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "block",
+        "face_band__4__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "block",
+        "face_band__5__stud"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "block",
+        "face_c"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "block",
+        "face_edge"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "block",
+          "face_c",
+          0.02499999850988388
+        ],
+        [
+          "block",
+          "face_edge",
+          0.02499999850988388
+        ],
+        [
+          "block",
+          "face_band__0__stud",
+          0.019999999552965164
+        ],
+        [
+          "block",
+          "face_band__1__stud",
+          0.019999999552965164
+        ],
+        [
+          "block",
+          "face_band__2__stud",
+          0.019999999552965164
+        ],
+        [
+          "block",
+          "face_band__3__stud",
+          0.019999980926513672
+        ],
+        [
+          "block",
+          "face_band__4__stud",
+          0.019999980926513672
+        ],
+        [
+          "block",
+          "face_band__5__stud",
+          0.019999980926513672
+        ]
+      ],
+      "parts": [
+        "block",
+        "face_band__0__stud",
+        "face_band__1__stud",
+        "face_band__2__stud",
+        "face_band__3__stud",
+        "face_band__4__stud",
+        "face_band__5__stud",
+        "face_c",
+        "face_edge"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "block",
+    "face_band__0__stud",
+    "face_band__1__stud",
+    "face_band__2__stud",
+    "face_band__3__stud",
+    "face_band__4__stud",
+    "face_band__5__stud",
+    "face_c",
+    "face_edge"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/planar_cut_probe.aitna",
+  "shape": "planar_cut_probe",
+  "tier": "animation"
+}

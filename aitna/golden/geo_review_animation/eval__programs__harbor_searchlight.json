@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "searchlight_head__housing",
+          "searchlight_head__visor",
+          0.040000081062316895
+        ],
+        [
+          "searchlight_head__housing",
+          "searchlight_head__lamp",
+          0.009999990463256836
+        ]
+      ],
+      "parts": [
+        "searchlight_head__housing",
+        "searchlight_head__lamp",
+        "searchlight_head__visor"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "searchlight_head__housing",
+    "searchlight_head__lamp",
+    "searchlight_head__visor",
+    "wall"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/harbor_searchlight.aitna",
+  "shape": "harbor_searchlight",
+  "tier": "animation"
+}

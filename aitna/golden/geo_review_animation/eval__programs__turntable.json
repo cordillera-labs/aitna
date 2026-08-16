@@ -1,0 +1,39 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "bolt",
+          "platter",
+          0.01708204299211502
+        ]
+      ],
+      "parts": [
+        "bolt",
+        "platter"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "bolt",
+        "platter"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "base",
+    "bolt",
+    "platter"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/turntable.aitna",
+  "shape": "turntable",
+  "tier": "animation"
+}

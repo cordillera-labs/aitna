@@ -20,10 +20,11 @@
 //! | `B-LOOSE` | animation | `render.py::relation_advisories` (its `intensive` half) |
 //! | `B-SEAM` | animation | `realize.py::seam_advisories` |
 //! | `B-HIDDEN` | animation | `realize.py::hidden_advisories` |
+//! | `B-OVERLAP` | animation | `render.py::overlap_pairs` + `_probe_depth` |
 //! | `B-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
 //! | `B-FINISH-AMBIGUOUS` | all | `render.py::apply_finishes` + `_face_components` |
 //!
-//! The remaining 5 codes of the ladder stay in the Blender back end. The
+//! The remaining 4 codes of the ladder stay in the Blender back end. The
 //! differential instrument that grades this port is
 //! `grammar_freeze/geo_review_equiv.py`; its Blender side is
 //! `tools/dump_review.py`.
@@ -144,6 +145,12 @@ pub struct Review {
     /// POLYGONS and the port over welded triangles, so the number is reported
     /// for the differential to grade rather than left inside a verdict.
     pub finish_components: Vec<(String, usize)>,
+    /// `(part a, part b, depth)` for every pair `B-OVERLAP` reported, deepest
+    /// first — the reference's `render.py::overlap_pairs` list. The PAIR SET is
+    /// the verdict the differential grades. The DEPTH is evidence: the reference
+    /// probes area-weighted POLYGONS and the port welded TRIANGLES, so the two
+    /// numbers agree in magnitude and not to the last digit.
+    pub overlap_pairs: Vec<(String, String, f64)>,
     /// The island count the contact analysis measured.
     pub islands: usize,
     /// Whether the island count passed [`ISLAND_CAP`], which empties the contact
@@ -168,6 +175,10 @@ fn obj_name(id: &str) -> String {
 /// needs it: `render.py::apply_finishes` runs BEFORE the rig poses anything, so
 /// every finish selector resolves in the part's own frame. The clone is paid for
 /// only by an asset that carries a side or region finish.
+///
+/// The fifth return is the LOCAL box diagonal of each part, the reference's
+/// `render.py::_local_diag`. `B-OVERLAP` scales its depth floor by it, and that
+/// box is the part's OWN box, not the transformed box of the third return.
 #[allow(clippy::type_complexity)]
 fn realize_parts(
     ir: &AssetIR,
@@ -177,6 +188,7 @@ fn realize_parts(
     BTreeMap<String, String>,
     Vec<(Vec3, Vec3)>,
     Vec<(usize, Mesh)>,
+    Vec<f64>,
 ) {
     use crate::rigmath::{Joint, JointKind};
 
@@ -202,6 +214,7 @@ fn realize_parts(
 
     let mut out = Vec::with_capacity(ir.parts.len());
     let mut boxes = Vec::with_capacity(ir.parts.len());
+    let mut diags = Vec::with_capacity(ir.parts.len());
     let mut locals = Vec::new();
     let mut errs = BTreeMap::new();
     for (pi, p) in ir.parts.iter().enumerate() {
@@ -229,6 +242,7 @@ fn realize_parts(
         // The reference's `_world_bbox`: the LOCAL bound box, cornered, moved,
         // then boxed again.
         let (llo, lhi) = aabb(&mesh.pos);
+        diags.push(dist(llo, lhi));
         let mut corners = Vec::with_capacity(8);
         for i in 0..8 {
             corners.push([
@@ -246,7 +260,7 @@ fn realize_parts(
         boxes.push(aabb(&corners));
         out.push((name, mesh));
     }
-    (out, errs, boxes, locals)
+    (out, errs, boxes, locals, diags)
 }
 
 fn vec3_or_zero(v: &[f64]) -> Vec3 {
@@ -446,6 +460,29 @@ fn surfaces_touch(a: &Island, b: &Island, eps: f64) -> bool {
 /// one component are related through a common host, which is what makes
 /// `B-LOOSE` stay silent on them. A part in NO edge is absent from the map,
 /// exactly as it is absent from the reference's `parent` dict.
+///
+/// AN ATTACH ON A GROUP NEEDS THE GROUP'S OWN EDGE. `attach middle to:base.top`
+/// attaches two GROUPS, and the IR records it only on the parts underneath:
+/// every part of `middle` carries `attach_parent = "base"`. The reference's
+/// assembly graph carries BOTH rows — measured on `stacked_silo_kit`, its
+/// `attach_parent` holds `middle__body -> base` AND `middle -> base` — and the
+/// GROUP row is what connects the drums into one component, through the shared
+/// nodes `base` and `middle`. Measured again on `orbital_dock`: `mast_pylon ->
+/// spine` and `radar_head -> mast_pylon` put every part of both groups in one
+/// component, and without those rows `B-LOOSE` fires on three pairs the
+/// reference calls related (RESEARCH carries both measurements).
+///
+/// The port reconstructs the group row from the evidence the flattening leaves:
+/// when EVERY part under one namespace prefix carries the SAME host, that host
+/// was named on the group, and the prefix takes the edge. The "every part" test
+/// is what keeps it tight — `attach_parent` gives a graph node ONE host, so two
+/// parts of one group attached to two different hosts cannot have been attached
+/// as a group, and must not merge through it.
+///
+/// The group edge relates the GROUP name, never the host's own parts. On
+/// `stacked_silo_kit` this reproduces the reference's `related` set exactly:
+/// `base`, `middle`, `middle__body`, `roof`, `roof__body` — the host's part
+/// `base__body` is NOT in it, so `B-FLOAT` still asks about it.
 fn logical_relations(
     ir: &AssetIR,
     body: &[Stmt],
@@ -462,6 +499,9 @@ fn logical_relations(
         if let Some(host) = &p.attach_parent {
             relate(&p.id, host);
         }
+    }
+    for (group, host) in group_attaches(ir) {
+        relate(&group, &host);
     }
     let rel = crate::relations::analyze_shape_relations(body);
     for (part, _stmt, host) in &rel.opaque_attach_warnings {
@@ -494,6 +534,36 @@ fn logical_relations(
         comp.insert((*name).to_string(), uf.find(i));
     }
     (related, artic, comp)
+}
+
+/// `(group, host)` for every namespace prefix whose parts ALL carry the same
+/// attach host — the group-level attach the IR flattened onto its parts. See
+/// [`logical_relations`] for why the "all parts" test is the whole rule.
+///
+/// Every prefix is asked, not just the immediate owner, so a group attached
+/// through two levels of nesting still takes its edge.
+fn group_attaches(ir: &AssetIR) -> Vec<(String, String)> {
+    // prefix -> the shared host so far, or `None` once two parts disagree.
+    let mut shared: BTreeMap<&str, Option<Option<&str>>> = BTreeMap::new();
+    for p in &ir.parts {
+        let host = p.attach_parent.as_deref();
+        let mut at = 0usize;
+        while let Some(i) = p.id[at..].find("::") {
+            let cut = at + i;
+            let entry = shared.entry(&p.id[..cut]).or_insert(Some(host));
+            if *entry != Some(host) {
+                *entry = None;
+            }
+            at = cut + 2;
+        }
+    }
+    shared
+        .into_iter()
+        .filter_map(|(g, h)| match h {
+            Some(Some(host)) => Some((g.to_string(), host.to_string())),
+            _ => None,
+        })
+        .collect()
 }
 
 /// `B-FLOAT` — a part that touches no other part and carries no attach or joint.
@@ -1167,6 +1237,244 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
     out
 }
 
+// -------------------------------------------------------------- B-OVERLAP --
+//
+// `B-OVERLAP` (`render.py::overlap_pairs` + `_probe_depth`) names the part pairs
+// whose VOLUMES interpenetrate at the rest pose, each with the DEPTH of the
+// interpenetration. Flush contact is depth 0 and is not a finding: an attach
+// seat and a sliding running fit are correct authored relations.
+//
+// The predicate, exactly as the reference states it:
+//
+//   1. CANDIDATE FILTER — the two world surfaces intersect. The reference asks
+//      `BVHTree.overlap`, which is a triangle-triangle test; the port asks
+//      [`Bvh::overlaps`], the same test.
+//   2. DEPTH — for each surface probe `p` of one part, `nearest` gives the
+//      closest point `loc` of the other's surface and the WINDING NORMAL `n̂` of
+//      the triangle that carries it. The penetration is `pen = n̂ · (loc − p)`,
+//      which is POSITIVE when `p` lies under the face. The depth of the pair is
+//      the maximum of `pen` over both directions.
+//   3. THRESHOLD — the pair fires when the depth passes
+//      `eps = max(1e-6, 5e-4 · min(local diagonal))`.
+//
+// WHY THE NORMAL COMPONENT AND NOT THE RAW DISTANCE. A probe coplanar with a
+// face (two parts sharing a side plane, a flush seat) sits far from that face's
+// nearest EDGE, so the raw nearest distance reads as a deep penetration where
+// there is none. The component along the normal is ~0 there, and for a true
+// interior point — whose nearest face lies directly above it — the two measures
+// agree. The reference argues the same in `_probe_depth`.
+//
+// WHERE THE PORT MEASURES. The reference measures in the other part's LOCAL
+// frame, mapping each probe by `rel = W_b⁻¹ · W_a`. This port holds every part
+// in WORLD space already, so it measures there. A distance and the component of
+// an offset along a unit normal are both invariant under a rigid map, so the two
+// answers agree wherever the rest world matrix is rigid.
+//
+// WHAT CANNOT AGREE TO THE LAST DIGIT. The probe SET. The reference's probes are
+// Blender's welded vertices topped up with area-weighted points inside its
+// POLYGONS; this realizer emits triangles. The port therefore welds by position
+// first ([`WELD_REL`], the [`islands_of`] recipe) and tops up over TRIANGLES with
+// the reference's own low-discrepancy walk. The pair SET is the verdict and it is
+// robust — a real interpenetration is deeper than any probe-placement difference.
+// The DEPTH number is evidence, reported in [`Review::overlap_pairs`] for the
+// differential to log rather than to grade.
+
+/// The reference's probe budget per part (`overlap_pairs`, `sub=220`).
+const OVERLAP_PROBES: usize = 220;
+/// The depth floor and the scale of the reference's `eps`.
+const OVERLAP_EPS_FLOOR: f64 = 1e-6;
+const OVERLAP_EPS_REL: f64 = 5e-4;
+/// The golden ratio the probe top-up walks (`phi` in `_surface_probes`). A
+/// deterministic low-discrepancy sequence, not a random one.
+const OVERLAP_PHI: f64 = 0.618_033_988_749_894_9;
+
+/// The reference's `_surface_probes`: about `cap` deterministic points ON one
+/// mesh's surface — every vertex, topped up with area-weighted low-discrepancy
+/// points inside the faces. Vertices alone under-sample a low-poly solid, whose
+/// corners can all sit outside a post its faces pass through.
+///
+/// Two differences from the reference, both forced by the mesh representation:
+/// the vertex list is WELDED by position first (Blender hands the reference a
+/// welded mesh), and the top-up walks TRIANGLES where the reference walks
+/// polygons. See the section note.
+fn surface_probes(mesh: &Mesh, cap: usize) -> Vec<Vec3> {
+    let (lo, hi) = aabb(&mesh.pos);
+    let weld = WELD_REL * dist(lo, hi).max(1.0);
+    let cell = if weld > 0.0 { weld } else { 1.0 };
+    let key = |p: Vec3| {
+        [
+            (p[0] / cell).floor() as i64,
+            (p[1] / cell).floor() as i64,
+            (p[2] / cell).floor() as i64,
+        ]
+    };
+    // First appearance wins, so the order is the mesh's own — the reference's
+    // decimation below reads a vertex ORDER too.
+    let mut grid: HashMap<[i64; 3], Vec<Vec3>> = HashMap::new();
+    let mut pts: Vec<Vec3> = Vec::new();
+    for &p in &mesh.pos {
+        let k = key(p);
+        let mut dup = false;
+        'scan: for dx in -1..=1 {
+            for dy in -1..=1 {
+                for dz in -1..=1 {
+                    if let Some(bucket) = grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]) {
+                        if bucket.iter().any(|&q| dist(p, q) <= weld) {
+                            dup = true;
+                            break 'scan;
+                        }
+                    }
+                }
+            }
+        }
+        if !dup {
+            grid.entry(k).or_default().push(p);
+            pts.push(p);
+        }
+    }
+    if pts.len() >= cap {
+        let step = (pts.len() / cap).max(1);
+        return pts.into_iter().step_by(step).collect();
+    }
+    let areas: Vec<f64> = mesh
+        .tris
+        .iter()
+        .map(|t| {
+            let tri = tri_pos(mesh, t);
+            let n = cross(sub(tri[1], tri[0]), sub(tri[2], tri[0]));
+            dot(n, n).sqrt() * 0.5
+        })
+        .collect();
+    let total: f64 = areas.iter().sum();
+    if total <= 0.0 {
+        return pts;
+    }
+    let extra = (cap - pts.len()) as f64;
+    for (ti, t) in mesh.tris.iter().enumerate() {
+        let n = (extra * areas[ti] / total).round() as usize;
+        if n == 0 {
+            continue;
+        }
+        let [a, b, c] = tri_pos(mesh, t);
+        for t in 0..n {
+            let mut u = (t as f64 + 0.5) / n as f64;
+            let mut v = ((t + 1) as f64 * OVERLAP_PHI) % 1.0;
+            if u + v > 1.0 {
+                u = 1.0 - u;
+                v = 1.0 - v;
+            }
+            pts.push([
+                a[0] + (b[0] - a[0]) * u + (c[0] - a[0]) * v,
+                a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v,
+                a[2] + (b[2] - a[2]) * u + (c[2] - a[2]) * v,
+            ]);
+        }
+    }
+    pts
+}
+
+/// `render.py::_probe_depth` — how deep `probes` sink into `solid`. Zero when
+/// every probe sits on or outside the surface.
+fn probe_depth(probes: &[Vec3], solid: &Island) -> f64 {
+    let Some(bvh) = &solid.bvh else { return 0.0 };
+    let mut worst = 0.0f64;
+    for &p in probes {
+        let Some((loc, n)) = bvh.nearest(solid, p) else {
+            continue;
+        };
+        let pen = dot(n, sub(loc, p));
+        if pen > worst {
+            worst = pen;
+        }
+    }
+    worst
+}
+
+/// The reference's `overlap_pairs`: `(a, b, depth)` per interpenetrating pair,
+/// in the enumeration order of `parts`.
+fn overlap_pairs(
+    parts: &[(String, Mesh)],
+    diags: &[f64],
+) -> Vec<(String, String, f64)> {
+    let n = parts.len();
+    let live: Vec<usize> = (0..n).filter(|&i| !parts[i].1.pos.is_empty()).collect();
+    let mut solids: Vec<Option<Island>> = Vec::new();
+    solids.resize_with(n, || None);
+    let mut probes: Vec<Option<Vec<Vec3>>> = Vec::new();
+    probes.resize_with(n, || None);
+    let mut out = Vec::new();
+    for (ii, &i) in live.iter().enumerate() {
+        for &k in &live[ii + 1..] {
+            if solids[i].is_none() {
+                solids[i] = Some(solid_of(&parts[i].1));
+            }
+            if solids[k].is_none() {
+                solids[k] = Some(solid_of(&parts[k].1));
+            }
+            let (si, sk) = (
+                solids[i].as_ref().expect("just built"),
+                solids[k].as_ref().expect("just built"),
+            );
+            let crossing = match (&si.bvh, &sk.bvh) {
+                (Some(ba), Some(bb)) => ba.overlaps(si, bb, sk),
+                _ => false,
+            };
+            if !crossing {
+                continue;
+            }
+            if probes[i].is_none() {
+                probes[i] = Some(surface_probes(&parts[i].1, OVERLAP_PROBES));
+            }
+            if probes[k].is_none() {
+                probes[k] = Some(surface_probes(&parts[k].1, OVERLAP_PROBES));
+            }
+            let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[i].min(diags[k]));
+            let (si, sk) = (
+                solids[i].as_ref().expect("just built"),
+                solids[k].as_ref().expect("just built"),
+            );
+            let depth = probe_depth(probes[i].as_ref().expect("just built"), sk)
+                .max(probe_depth(probes[k].as_ref().expect("just built"), si));
+            if depth > eps {
+                out.push((parts[i].0.clone(), parts[k].0.clone(), depth));
+            }
+        }
+    }
+    out
+}
+
+/// `B-OVERLAP` — ONE advisory naming every interpenetrating pair, deepest first.
+/// The reference emits a single row whose part list is the union of the pairs and
+/// whose message names the four deepest, because a hair's overshoot on a recess
+/// and a part buried in another need different remedies.
+fn overlap_advisory(pairs: &[(String, String, f64)]) -> Option<Advisory> {
+    if pairs.is_empty() {
+        return None;
+    }
+    let named: Vec<String> = pairs
+        .iter()
+        .take(4)
+        .map(|(a, b, d)| format!("'{a}'+'{b}' (~{d:.4})"))
+        .collect();
+    let named = named.join(", ") + if pairs.len() > 4 { ", …" } else { "" };
+    let mut parts: Vec<String> = pairs
+        .iter()
+        .flat_map(|(a, b, _)| [a.clone(), b.clone()])
+        .collect();
+    parts.sort();
+    parts.dedup();
+    Some(Advisory {
+        code: "B-OVERLAP".into(),
+        parts,
+        msg: format!(
+            "{} interpenetrating part-pair(s) ({named}) — volumes overlap by the depth \
+             shown (flush contact doesn't count); trim with a boolean, bore a real \
+             clearance, or re-anchor.",
+            pairs.len()
+        ),
+    })
+}
+
 // ------------------------------------------------ B-FINISH-EMPTY / -AMBIGUOUS --
 //
 // Both codes read the FINISH MANIFEST against the resolved face sets, and the
@@ -1493,7 +1801,7 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
             Some("side") | Some("region")
         )
     });
-    let (parts, part_errors, boxes, locals) = realize_parts(ir, want_local);
+    let (parts, part_errors, boxes, locals, diags) = realize_parts(ir, want_local);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
 
@@ -1527,6 +1835,13 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
             }
         }
         advisories.extend(seam_advisories(&parts, &boxes, &artic, &attached));
+        // DEEPEST FIRST, and the sort is stable, so equal depths keep the pair
+        // enumeration order — `render.py::geo_review` sorts the same list the
+        // same way with Python's own stable sort.
+        let mut pairs = overlap_pairs(&parts, &diags);
+        pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
+        advisories.extend(overlap_advisory(&pairs));
+        out.overlap_pairs = pairs;
     }
 
     advisories.sort_by(|a, b| (&a.code, &a.parts).cmp(&(&b.code, &b.parts)));
@@ -1557,6 +1872,75 @@ impl UnionFind {
             self.par[ra] = rb;
         }
     }
+}
+
+/// The three world positions of one triangle of a mesh.
+fn tri_pos(mesh: &Mesh, t: &[u32; 3]) -> [Vec3; 3] {
+    [
+        mesh.pos[t[0] as usize],
+        mesh.pos[t[1] as usize],
+        mesh.pos[t[2] as usize],
+    ]
+}
+
+/// The unit winding normal of a triangle, or `None` when it has no area. A
+/// zero-area triangle carries no normal, so it takes no part in a nearest query
+/// — `world_faces` drops it from the plane rules for the same reason.
+fn tri_unit_normal(t: [Vec3; 3]) -> Option<Vec3> {
+    let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+    let len = dot(n, n).sqrt();
+    if len <= 0.0 {
+        return None;
+    }
+    Some([n[0] / len, n[1] / len, n[2] / len])
+}
+
+/// The point of one triangle closest to `p` (Ericson, *Real-Time Collision
+/// Detection*, the closest-point regions — the POINT that
+/// [`crate::synthesize::point_tri_dist2`] measures the distance to).
+fn point_tri_closest(p: Vec3, [a, b, c]: [Vec3; 3]) -> Vec3 {
+    let lerp = |x: Vec3, d: Vec3, t: f64| [x[0] + d[0] * t, x[1] + d[1] * t, x[2] + d[2] * t];
+    let ab = sub(b, a);
+    let ac = sub(c, a);
+    let ap = sub(p, a);
+    let d1 = dot(ab, ap);
+    let d2 = dot(ac, ap);
+    if d1 <= 0.0 && d2 <= 0.0 {
+        return a;
+    }
+    let bp = sub(p, b);
+    let d3 = dot(ab, bp);
+    let d4 = dot(ac, bp);
+    if d3 >= 0.0 && d4 <= d3 {
+        return b;
+    }
+    let vc = d1 * d4 - d3 * d2;
+    if vc <= 0.0 && d1 >= 0.0 && d3 <= 0.0 {
+        return lerp(a, ab, d1 / (d1 - d3));
+    }
+    let cp = sub(p, c);
+    let d5 = dot(ab, cp);
+    let d6 = dot(ac, cp);
+    if d6 >= 0.0 && d5 <= d6 {
+        return c;
+    }
+    let vb = d5 * d2 - d1 * d6;
+    if vb <= 0.0 && d2 >= 0.0 && d6 <= 0.0 {
+        return lerp(a, ac, d2 / (d2 - d6));
+    }
+    let va = d3 * d6 - d5 * d4;
+    if va <= 0.0 && (d4 - d3) >= 0.0 && (d5 - d6) >= 0.0 {
+        let w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return lerp(b, sub(c, b), w);
+    }
+    let denom = 1.0 / (va + vb + vc);
+    let v = vb * denom;
+    let w = vc * denom;
+    [
+        a[0] + ab[0] * v + ac[0] * w,
+        a[1] + ab[1] * v + ac[1] * w,
+        a[2] + ab[2] * v + ac[2] * w,
+    ]
 }
 
 fn dist(a: Vec3, b: Vec3) -> f64 {
@@ -1707,6 +2091,47 @@ impl Bvh {
         } else {
             None
         }
+    }
+
+    /// The point of the island's surface NEAREST to `p`, and the unit winding
+    /// normal of the triangle that carries it — `BVHTree.find_nearest(p)`'s first
+    /// two returns, which the reference reads in `_probe_depth`.
+    ///
+    /// This is the boolean [`Bvh::near`] widened into a measurement: `near` asks
+    /// whether a surface is inside a radius, and this answers WHERE the surface
+    /// is and WHICH WAY it faces. A triangle with no area carries no normal and
+    /// is skipped. The answer is `None` only for an island with no triangle.
+    ///
+    /// The traversal prunes a node whose box is strictly farther than the best
+    /// point so far, so the answer does not depend on the tree's shape except
+    /// where two triangles are exactly equidistant.
+    fn nearest(&self, island: &Island, p: Vec3) -> Option<(Vec3, Vec3)> {
+        let mut best = f64::INFINITY;
+        let mut out: Option<(Vec3, Vec3)> = None;
+        let mut stack = vec![0usize];
+        while let Some(i) = stack.pop() {
+            let n = &self.nodes[i];
+            if box_dist2(n.lo, n.hi, p) > best {
+                continue;
+            }
+            if n.count > 0 {
+                for &t in &self.order[n.start..n.start + n.count] {
+                    let tri = tri_of(island, t);
+                    let Some(nrm) = tri_unit_normal(tri) else { continue };
+                    let q = point_tri_closest(p, tri);
+                    let d = sub(q, p);
+                    let d2 = dot(d, d);
+                    if d2 < best {
+                        best = d2;
+                        out = Some((q, nrm));
+                    }
+                }
+            } else {
+                stack.push(n.left);
+                stack.push(n.right);
+            }
+        }
+        out
     }
 
     /// Is `p` within `eps` of the island's surface? (`BVHTree.find_nearest(v,
@@ -2347,6 +2772,229 @@ mod tests {
             ([0.5, 0.5, 1.0], [1.5, 1.5, 3.0]),
         ];
         assert!(hidden_advisories(&parts, &boxes).is_empty());
+    }
+
+    // ------------------------------------------- the attach-component map --
+
+    #[test]
+    fn a_group_hosted_attach_joins_one_component() {
+        // `stacked_silo_kit`, reduced: three sub-shapes stacked with
+        // `attach middle to:base.top` and `attach roof to:middle.top`. The wire
+        // names the GROUP in `attach_parent` (`base`, `middle`), and no part
+        // carries either name — the parts are `base::body`, `middle::body`,
+        // `roof::body`. All three belong to ONE attach component, so `B-LOOSE`
+        // must stay silent on every pair of them.
+        let ir = AssetIR::from_wire(
+            r#"{"aitna_ir": 3, "aitna_ir_minor": 0, "shape": "stacked_silo_kit",
+                "parts": [
+                  {"id": "base::body", "geo": {"$": "Box"}},
+                  {"id": "middle::body", "geo": {"$": "Box"}, "attach_parent": "base"},
+                  {"id": "roof::body", "geo": {"$": "Box"}, "attach_parent": "middle"}]}"#,
+        )
+        .expect("the test wire parses");
+        let (related, _artic, comp) = logical_relations(&ir, &[]);
+        // The reference's own answer, measured through `_logical_relations`:
+        // the host's part `base__body` is NOT related — only the group node
+        // `base` is.
+        let mut got: Vec<&str> = related.iter().map(String::as_str).collect();
+        got.sort_unstable();
+        assert_eq!(got, ["base", "middle", "middle__body", "roof", "roof__body"]);
+        assert_eq!(comp["middle__body"], comp["roof__body"]);
+        assert_eq!(comp["middle__body"], comp["base"]);
+
+        // And the rule that reads the map. `middle__body` and `roof__body` are
+        // one component, so `B-LOOSE` stays silent on that pair. The pair
+        // `base__body`+`middle__body` still fires: the host's own part is
+        // outside the component map on BOTH sides, and the golden agrees.
+        let parts = vec![
+            ("base__body".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0])),
+            (
+                "middle__body".to_string(),
+                moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [0.0, 0.0, 1.0]),
+            ),
+            (
+                "roof__body".to_string(),
+                moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [0.0, 0.0, 2.0]),
+            ),
+        ];
+        let (touch, _, _) = contact_analysis(&parts);
+        assert!(touch["base__body"].contains("middle__body"));
+        assert!(touch["middle__body"].contains("roof__body"));
+        let out = loose_advisories(&parts, &touch, &HashSet::new(), &comp);
+        let pairs: Vec<Vec<String>> = out.iter().map(|a| a.parts.clone()).collect();
+        assert_eq!(
+            pairs,
+            vec![vec!["base__body".to_string(), "middle__body".to_string()]]
+        );
+    }
+
+    #[test]
+    fn a_group_attached_to_a_part_host_takes_its_edge_too() {
+        // `orbital_dock`: every part of `mast_pylon` carries the host `spine`
+        // (a PART), and every part of `radar_head` carries `mast_pylon`. The
+        // reference's graph holds `mast_pylon -> spine` and
+        // `radar_head -> mast_pylon`, so all of it is one component and
+        // `B-LOOSE` stays silent across the two groups.
+        let ir = AssetIR::from_wire(
+            r#"{"aitna_ir": 3, "aitna_ir_minor": 0, "shape": "t",
+                "parts": [
+                  {"id": "spine", "geo": {"$": "Box"}},
+                  {"id": "mast_pylon::boom", "geo": {"$": "Box"}, "attach_parent": "spine"},
+                  {"id": "mast_pylon::tip_plate", "geo": {"$": "Box"}, "attach_parent": "spine"},
+                  {"id": "radar_head::hub", "geo": {"$": "Box"}, "attach_parent": "mast_pylon"},
+                  {"id": "radar_head::dish", "geo": {"$": "Box"}, "attach_parent": "mast_pylon"}]}"#,
+        )
+        .expect("the test wire parses");
+        let (_related, _artic, comp) = logical_relations(&ir, &[]);
+        assert_eq!(comp["mast_pylon__boom"], comp["radar_head__hub"]);
+        assert_eq!(comp["mast_pylon__tip_plate"], comp["radar_head__dish"]);
+        assert_eq!(comp["mast_pylon__boom"], comp["spine"]);
+    }
+
+    #[test]
+    fn a_part_attached_to_another_part_adds_no_group_edge() {
+        // Two parts of ONE group attached to two different PARTS must not merge
+        // through their group: `attach_parent` gives a node one host, so the
+        // reference cannot merge them either.
+        let ir = AssetIR::from_wire(
+            r#"{"aitna_ir": 3, "aitna_ir_minor": 0, "shape": "t",
+                "parts": [
+                  {"id": "h1", "geo": {"$": "Box"}},
+                  {"id": "h2", "geo": {"$": "Box"}},
+                  {"id": "g::x", "geo": {"$": "Box"}, "attach_parent": "h1"},
+                  {"id": "g::y", "geo": {"$": "Box"}, "attach_parent": "h2"}]}"#,
+        )
+        .expect("the test wire parses");
+        let (related, _artic, comp) = logical_relations(&ir, &[]);
+        assert!(!related.contains("g"), "no group edge on a part host");
+        assert_ne!(comp["g__x"], comp["g__y"]);
+    }
+
+    #[test]
+    fn every_namespace_prefix_is_asked_for_its_group_edge() {
+        // A group nested two deep still takes its edge: both `a` and `a::b`
+        // carry the same host, so both prefixes answer.
+        let ir = AssetIR::from_wire(
+            r#"{"aitna_ir": 3, "aitna_ir_minor": 0, "shape": "t",
+                "parts": [
+                  {"id": "deck", "geo": {"$": "Box"}},
+                  {"id": "a::b::x", "geo": {"$": "Box"}, "attach_parent": "deck"},
+                  {"id": "a::b::y", "geo": {"$": "Box"}, "attach_parent": "deck"}]}"#,
+        )
+        .expect("the test wire parses");
+        let mut got = group_attaches(&ir);
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ("a".to_string(), "deck".to_string()),
+                ("a::b".to_string(), "deck".to_string()),
+            ]
+        );
+        // A part of the shape itself has no prefix, so it mints no group edge.
+        let ir = AssetIR::from_wire(
+            r#"{"aitna_ir": 3, "aitna_ir_minor": 0, "shape": "t",
+                "parts": [
+                  {"id": "deck", "geo": {"$": "Box"}},
+                  {"id": "stud", "geo": {"$": "Box"}, "attach_parent": "deck"}]}"#,
+        )
+        .expect("the test wire parses");
+        assert!(group_attaches(&ir).is_empty());
+    }
+
+    // ---------------------------------------------------------- B-OVERLAP --
+
+    #[test]
+    fn two_boxes_that_interpenetrate_are_b_overlap() {
+        // A 0.3 bite: the upper box sinks 0.3 into the lower one.
+        let parts = vec![
+            ("lower".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0])),
+            ("upper".to_string(), bm_box([0.2, 0.2, 0.7], [0.8, 0.8, 1.7])),
+        ];
+        let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
+        let pairs = overlap_pairs(&parts, &diags);
+        assert_eq!(pairs.len(), 1);
+        assert_eq!(pairs[0].0, "lower");
+        assert_eq!(pairs[0].1, "upper");
+        assert!(
+            (pairs[0].2 - 0.3).abs() < 1e-6,
+            "the depth is the 0.3 bite, measured {}",
+            pairs[0].2
+        );
+        let adv = overlap_advisory(&pairs).expect("one pair fires");
+        assert_eq!(adv.code, "B-OVERLAP");
+        assert_eq!(adv.parts, vec!["lower".to_string(), "upper".to_string()]);
+        assert!(adv.msg.starts_with("1 interpenetrating part-pair(s) "));
+        assert!(adv.msg.contains("'lower'+'upper' (~0.3000)"));
+    }
+
+    #[test]
+    fn two_boxes_flush_on_one_face_are_not_b_overlap() {
+        // The whole point of the rule: an attach seat is contact, not
+        // interpenetration, and contact is the correct authored relation.
+        let parts = vec![
+            ("lower".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0])),
+            ("upper".to_string(), bm_box([0.2, 0.2, 1.0], [0.8, 0.8, 2.0])),
+        ];
+        let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
+        assert!(overlap_pairs(&parts, &diags).is_empty());
+    }
+
+    #[test]
+    fn two_boxes_a_long_way_apart_are_not_b_overlap() {
+        let parts = vec![
+            ("a".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0])),
+            (
+                "b".to_string(),
+                moved(bm_box([0.0; 3], [1.0, 1.0, 1.0]), [50.0, 0.0, 0.0]),
+            ),
+        ];
+        let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
+        assert!(overlap_pairs(&parts, &diags).is_empty());
+        assert!(overlap_advisory(&[]).is_none());
+    }
+
+    #[test]
+    fn a_bar_through_a_plate_is_b_overlap_by_the_plate_thickness() {
+        // Every vertex of the bar sits outside the plate and every vertex of the
+        // plate outside the bar — only the face-interior probes see this one,
+        // which is why the probe set tops up inside the faces.
+        let plate = bm_box([-4.0, -4.0, -0.5], [4.0, 4.0, 0.5]);
+        let bar = bm_box([-0.2, -0.2, -3.0], [0.2, 0.2, 3.0]);
+        let parts = vec![("plate".to_string(), plate), ("bar".to_string(), bar)];
+        let diags = vec![dist([-4.0, -4.0, -0.5], [4.0, 4.0, 0.5]), dist([-0.2, -0.2, -3.0], [0.2, 0.2, 3.0])];
+        let pairs = overlap_pairs(&parts, &diags);
+        assert_eq!(pairs.len(), 1);
+        assert!(pairs[0].2 > 0.1, "the bar sinks through the plate");
+    }
+
+    #[test]
+    fn the_nearest_query_answers_the_point_and_its_facing() {
+        let solid = solid_of(&bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+        let bvh = solid.bvh.as_ref().expect("a box has triangles");
+        // A point inside, just under the +Z face: the nearest surface is that
+        // face, and its outward normal points +Z.
+        let (loc, n) = bvh.nearest(&solid, [0.5, 0.5, 0.9]).expect("a hit");
+        assert!((loc[2] - 1.0).abs() < 1e-12);
+        assert!((n[2] - 1.0).abs() < 1e-12);
+        // So the penetration reads +0.1: the probe is 0.1 UNDER the face.
+        assert!((dot(n, sub(loc, [0.5, 0.5, 0.9])) - 0.1).abs() < 1e-12);
+        // A point outside reads a NEGATIVE penetration, which the depth ignores.
+        let (loc, n) = bvh.nearest(&solid, [0.5, 0.5, 1.1]).expect("a hit");
+        assert!(dot(n, sub(loc, [0.5, 0.5, 1.1])) < 0.0);
+    }
+
+    #[test]
+    fn the_probe_set_stays_inside_the_budget_and_on_the_surface() {
+        let m = bm_box([0.0; 3], [1.0, 1.0, 1.0]);
+        let probes = surface_probes(&m, OVERLAP_PROBES);
+        assert!(probes.len() >= 8, "every welded vertex is a probe");
+        assert!(probes.len() <= OVERLAP_PROBES + m.tris.len());
+        let solid = solid_of(&m);
+        let bvh = solid.bvh.as_ref().expect("a box has triangles");
+        for p in &probes {
+            assert!(bvh.near(&solid, *p, 1e-9), "every probe lies ON the surface");
+        }
     }
 
     /// Two meshes as one triangle soup — a stamp that dropped its copy in place.

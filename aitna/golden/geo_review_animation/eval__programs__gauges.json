@@ -1,0 +1,622 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "indicators"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "dial_center"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "dial_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "dial_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "glass_alt"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "glass_center"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "glass_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "horizon_bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "indicators"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "needle_alt"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "needle_speed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "switches"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "ticks_airspeed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "ticks_alt_minor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-HIDDEN",
+      "parts": [
+        "ticks_horizon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_center",
+        "bezel_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_center",
+        "bezel_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_center",
+        "bezel_ticks_center"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_left",
+        "bezel_ticks_center"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_left",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_right",
+        "bezel_ticks_center"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_right",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bezel_ticks_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bolt_bl",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bolt_br",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bolt_tl",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bolt_tr",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dial_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dial_center",
+        "ticks_horizon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dial_left",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dial_left",
+        "ticks_alt_major"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dial_left",
+        "ticks_alt_minor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dial_right",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "dial_right",
+        "ticks_airspeed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glass_alt",
+        "needle_alt"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glass_alt",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glass_center",
+        "horizon_bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glass_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glass_right",
+        "needle_speed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "glass_right",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "horizon_bar",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "needle_alt",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "needle_alt",
+        "ticks_alt_major"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "needle_speed",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "panel_body",
+        "switch_panel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "panel_body",
+        "ticks_airspeed"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "panel_body",
+        "ticks_alt_major"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "panel_body",
+        "ticks_alt_minor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "panel_body",
+        "ticks_horizon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "switch_panel",
+        "switches"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "ticks_alt_major",
+        "ticks_alt_minor"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "panel_body",
+          "ticks_alt_major",
+          0.022999998182058334
+        ],
+        [
+          "panel_body",
+          "switch_panel",
+          0.02199999988079071
+        ],
+        [
+          "panel_body",
+          "bezel_ticks_center",
+          0.020999997854232788
+        ],
+        [
+          "bezel_left",
+          "bezel_ticks_center",
+          0.010999999940395355
+        ],
+        [
+          "bezel_center",
+          "bezel_ticks_center",
+          0.010999999940395355
+        ],
+        [
+          "bezel_ticks_center",
+          "bezel_right",
+          0.010999999940395355
+        ],
+        [
+          "panel_body",
+          "bolt_tl",
+          0.010000001639127731
+        ],
+        [
+          "panel_body",
+          "bolt_tr",
+          0.010000001639127731
+        ],
+        [
+          "panel_body",
+          "bolt_bl",
+          0.010000001639127731
+        ],
+        [
+          "panel_body",
+          "bolt_br",
+          0.010000001639127731
+        ],
+        [
+          "panel_body",
+          "bezel_left",
+          0.009999997913837433
+        ],
+        [
+          "panel_body",
+          "bezel_center",
+          0.009999997913837433
+        ],
+        [
+          "panel_body",
+          "bezel_right",
+          0.009999997913837433
+        ],
+        [
+          "dial_center",
+          "ticks_horizon",
+          0.0032039044963312335
+        ],
+        [
+          "dial_left",
+          "ticks_alt_minor",
+          0.002505664248019457
+        ],
+        [
+          "needle_alt",
+          "glass_alt",
+          0.002462174743413925
+        ],
+        [
+          "needle_speed",
+          "glass_right",
+          0.002462174743413925
+        ],
+        [
+          "horizon_bar",
+          "glass_center",
+          0.002299513667821884
+        ]
+      ],
+      "parts": [
+        "bezel_center",
+        "bezel_left",
+        "bezel_right",
+        "bezel_ticks_center",
+        "bolt_bl",
+        "bolt_br",
+        "bolt_tl",
+        "bolt_tr",
+        "dial_center",
+        "dial_left",
+        "glass_alt",
+        "glass_center",
+        "glass_right",
+        "horizon_bar",
+        "needle_alt",
+        "needle_speed",
+        "panel_body",
+        "switch_panel",
+        "ticks_alt_major",
+        "ticks_alt_minor",
+        "ticks_horizon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "bezel_ticks_center",
+        "ticks_horizon"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "switch_panel",
+        "switches"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "bezel_center",
+        "bezel_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "bezel_center",
+        "bezel_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "bezel_center",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "bezel_left",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "bezel_right",
+        "panel_body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "panel_body",
+        "switch_panel"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 132,
+  "ok": true,
+  "parts": [
+    "bezel_center",
+    "bezel_left",
+    "bezel_right",
+    "bezel_ticks_center",
+    "bolt_bl",
+    "bolt_br",
+    "bolt_tl",
+    "bolt_tr",
+    "dial_center",
+    "dial_left",
+    "dial_right",
+    "glass_alt",
+    "glass_center",
+    "glass_right",
+    "horizon_bar",
+    "indicators",
+    "needle_alt",
+    "needle_speed",
+    "panel_body",
+    "switch_panel",
+    "switches",
+    "ticks_airspeed",
+    "ticks_alt_major",
+    "ticks_alt_minor",
+    "ticks_horizon"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/gauges.aitna",
+  "shape": "gauges",
+  "tier": "animation"
+}

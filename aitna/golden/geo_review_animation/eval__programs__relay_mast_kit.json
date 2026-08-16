@@ -1,0 +1,66 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "head__collar",
+        "pedestal__body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "head__mast_rod",
+          "head__beacon",
+          0.019957175944000483
+        ],
+        [
+          "head__mast_rod",
+          "head__high_crossbar",
+          0.01642400911077857
+        ],
+        [
+          "head__mast_rod",
+          "head__mid_crossbar",
+          0.015811655204743147
+        ],
+        [
+          "head__mast_rod",
+          "head__low_crossbar",
+          0.015540399355813861
+        ],
+        [
+          "head__high_crossbar",
+          "head__beacon",
+          0.010598389944789233
+        ]
+      ],
+      "parts": [
+        "head__beacon",
+        "head__high_crossbar",
+        "head__low_crossbar",
+        "head__mast_rod",
+        "head__mid_crossbar"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "head__beacon",
+    "head__collar",
+    "head__high_crossbar",
+    "head__low_crossbar",
+    "head__mast_rod",
+    "head__mid_crossbar",
+    "pedestal__body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/relay_mast_kit.aitna",
+  "shape": "relay_mast_kit",
+  "tier": "animation"
+}

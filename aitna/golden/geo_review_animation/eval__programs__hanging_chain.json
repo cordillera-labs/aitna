@@ -1,0 +1,32 @@
+{
+  "advisories": [
+    {
+      "code": "B-CARRY",
+      "joint": "chain_sway",
+      "parts": [
+        "hanger_eye"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "beam_stub",
+        "hanger_eye"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "beam_stub",
+    "chain_body",
+    "hanger_eye"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/hanging_chain.aitna",
+  "shape": "hanging_chain",
+  "tier": "animation"
+}

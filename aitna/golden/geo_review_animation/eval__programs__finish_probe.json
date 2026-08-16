@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "knob",
+        "plate"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "knob",
+    "plate"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/finish_probe.aitna",
+  "shape": "finish_probe",
+  "tier": "animation"
+}

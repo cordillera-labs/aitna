@@ -1,0 +1,70 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "chassis",
+        "pods__0__dish"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "chassis",
+        "pods__1__dish"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "pods__0__post",
+          "pods__0__dish",
+          0.03212695949514455
+        ],
+        [
+          "pods__0__fork",
+          "pods__0__dish",
+          0.019999997690320015
+        ],
+        [
+          "pods__1__fork",
+          "pods__1__dish",
+          0.019999997690320015
+        ],
+        [
+          "pods__1__post",
+          "pods__1__dish",
+          0.01071724206849467
+        ]
+      ],
+      "parts": [
+        "pods__0__dish",
+        "pods__0__fork",
+        "pods__0__post",
+        "pods__1__dish",
+        "pods__1__fork",
+        "pods__1__post"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "chassis",
+    "pods__0__dish",
+    "pods__0__fork",
+    "pods__0__post",
+    "pods__1__dish",
+    "pods__1__fork",
+    "pods__1__post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/mirror_scan_rig.aitna",
+  "shape": "mirror_scan_rig",
+  "tier": "animation"
+}

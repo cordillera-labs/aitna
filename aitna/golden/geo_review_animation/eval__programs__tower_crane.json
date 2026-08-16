@@ -1,0 +1,214 @@
+{
+  "advisories": [
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "cab_shell",
+        "trolley"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "pendants",
+        "trolley"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-CLASH",
+      "parts": [
+        "trolley",
+        "yellow_super"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "base_static"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "beacon_housing",
+        "beacon_lens"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "pendants",
+          "yellow_super",
+          1.9247237220406532
+        ],
+        [
+          "counterweight",
+          "pendants",
+          0.2801036834716797
+        ],
+        [
+          "cab_shell",
+          "dark_super",
+          0.23999999463558197
+        ],
+        [
+          "yellow_super",
+          "dark_super",
+          0.13137951493263245
+        ],
+        [
+          "counterweight",
+          "yellow_super",
+          0.10000014305114746
+        ],
+        [
+          "cab_shell",
+          "yellow_super",
+          0.06499999016523361
+        ],
+        [
+          "trolley",
+          "hook_cables",
+          0.06000041961669922
+        ],
+        [
+          "hook",
+          "hook_cables",
+          0.05000019073486328
+        ],
+        [
+          "cab_shell",
+          "cab_glass",
+          0.05000007152557373
+        ],
+        [
+          "pendants",
+          "beacon_housing",
+          0.04500000178813934
+        ],
+        [
+          "beacon_housing",
+          "beacon_lens",
+          0.04407385203421654
+        ],
+        [
+          "trolley",
+          "yellow_super",
+          0.01832866668701172
+        ]
+      ],
+      "parts": [
+        "beacon_housing",
+        "beacon_lens",
+        "cab_glass",
+        "cab_shell",
+        "counterweight",
+        "dark_super",
+        "hook",
+        "hook_cables",
+        "pendants",
+        "trolley",
+        "yellow_super"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "cab_glass"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "cab_shell"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "counterweight"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "dark_super"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "hook"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "hook_cables"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "pendants"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "trolley"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_static"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "dark_super",
+        "yellow_super"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 24,
+  "ok": true,
+  "parts": [
+    "base_static",
+    "beacon_housing",
+    "beacon_lens",
+    "cab_glass",
+    "cab_shell",
+    "counterweight",
+    "dark_super",
+    "hook",
+    "hook_cables",
+    "pendants",
+    "trolley",
+    "yellow_super"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/tower_crane.aitna",
+  "shape": "tower_crane",
+  "tier": "animation"
+}

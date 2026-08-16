@@ -1,0 +1,53 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bolts",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "column",
+        "plate"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "plate",
+          "column",
+          0.014999999664723873
+        ],
+        [
+          "plate",
+          "bolts",
+          0.0019957345066359267
+        ]
+      ],
+      "parts": [
+        "bolts",
+        "column",
+        "plate"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "bolts",
+    "column",
+    "plate"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/mounted_bracket.aitna",
+  "shape": "mounted_bracket",
+  "tier": "animation"
+}

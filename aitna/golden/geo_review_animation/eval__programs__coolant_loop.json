@@ -1,0 +1,50 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pipe_run",
+        "valve_housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "valve_housing",
+          "valve_wheel",
+          0.0774687454104424
+        ],
+        [
+          "pipe_run",
+          "valve_housing",
+          0.04992301948368557
+        ],
+        [
+          "pipe_run",
+          "valve_wheel",
+          0.02042301162146032
+        ]
+      ],
+      "parts": [
+        "pipe_run",
+        "valve_housing",
+        "valve_wheel"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "pipe_run",
+    "valve_housing",
+    "valve_wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/coolant_loop.aitna",
+  "shape": "coolant_loop",
+  "tier": "animation"
+}

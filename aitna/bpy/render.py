@@ -2444,6 +2444,11 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                 + (", …" if len(op) > 4 else "")
             out.append({"code": "B-OVERLAP",
                         "parts": sorted({p for pr in op for p in pr[:2]}),
+                        # EVIDENCE, like B-FINISH-AMBIGUOUS's `components`: the
+                        # advisory names a UNION of parts, but the claim is about
+                        # PAIRS. `grammar_freeze/geo_review_equiv.py` grades the
+                        # pair set and logs the depth.
+                        "pairs": [[a, b, d] for a, b, d in op],
                         "msg": (f"{len(op)} interpenetrating part-pair(s) ({named}) — "
                                 f"volumes overlap by the depth shown (flush contact "
                                 f"doesn't count); trim with a boolean, bore a real "

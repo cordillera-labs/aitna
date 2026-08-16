@@ -1,0 +1,39 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "rail_track"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "upper",
+          "fore",
+          0.010903775691986084
+        ]
+      ],
+      "parts": [
+        "fore",
+        "upper"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 4,
+  "ok": true,
+  "parts": [
+    "carriage",
+    "fore",
+    "rail_track",
+    "upper"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/gantry_arm.aitna",
+  "shape": "gantry_arm",
+  "tier": "animation"
+}

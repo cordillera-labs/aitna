@@ -1,0 +1,83 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "blade_ring",
+        "housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "blade_ring",
+        "hub"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "blade_ring",
+        "rim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "housing",
+        "rim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "housing",
+          "rim",
+          0.03999999910593033
+        ],
+        [
+          "blade_ring",
+          "housing",
+          0.03955352492630482
+        ],
+        [
+          "blade_ring",
+          "rim",
+          0.0009805305962800048
+        ]
+      ],
+      "parts": [
+        "blade_ring",
+        "housing",
+        "rim"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "housing",
+        "rim"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 9,
+  "ok": true,
+  "parts": [
+    "blade_ring",
+    "housing",
+    "hub",
+    "rim"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/iris_hatch.aitna",
+  "shape": "iris_hatch",
+  "tier": "animation"
+}

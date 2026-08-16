@@ -1,0 +1,23 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "housing",
+        "vanes"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "housing",
+    "vanes"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/weather_station.aitna",
+  "shape": "weather_station",
+  "tier": "animation"
+}

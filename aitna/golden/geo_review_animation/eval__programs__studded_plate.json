@@ -1,0 +1,54 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "base_plate",
+          "fitting_a",
+          0.034999996423721313
+        ],
+        [
+          "base_plate",
+          "fitting_b",
+          0.029999999329447746
+        ],
+        [
+          "studs",
+          "fitting_a",
+          0.0279999990016222
+        ],
+        [
+          "studs",
+          "fitting_b",
+          0.022999998182058334
+        ],
+        [
+          "base_plate",
+          "studs",
+          0.007000001147389412
+        ]
+      ],
+      "parts": [
+        "base_plate",
+        "fitting_a",
+        "fitting_b",
+        "studs"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 22,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "fitting_a",
+    "fitting_b",
+    "studs"
+  ],
+  "pieces": 3,
+  "rel": "aitna/eval/programs/studded_plate.aitna",
+  "shape": "studded_plate",
+  "tier": "animation"
+}

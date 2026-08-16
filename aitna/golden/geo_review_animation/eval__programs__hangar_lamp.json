@@ -1,0 +1,51 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base",
+        "post"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "post",
+          "arms__1__arm_assembly",
+          0.03133016545325518
+        ],
+        [
+          "post",
+          "arms__0__arm_assembly",
+          0.026095893008459825
+        ],
+        [
+          "arms__0__arm_assembly",
+          "arms__1__arm_assembly",
+          0.0013216649240348488
+        ]
+      ],
+      "parts": [
+        "arms__0__arm_assembly",
+        "arms__1__arm_assembly",
+        "post"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "arms__0__arm_assembly",
+    "arms__1__arm_assembly",
+    "base",
+    "post"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/hangar_lamp.aitna",
+  "shape": "hangar_lamp",
+  "tier": "animation"
+}

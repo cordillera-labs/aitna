@@ -1,0 +1,50 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "pedestal",
+          "head",
+          0.029999971389770508
+        ],
+        [
+          "pedestal",
+          "dish",
+          0.025779670104384422
+        ],
+        [
+          "head",
+          "dish",
+          0.024066472486083512
+        ]
+      ],
+      "parts": [
+        "dish",
+        "head",
+        "pedestal"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head",
+        "pedestal"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "dish",
+    "head",
+    "pedestal"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/lib/radar.aitna",
+  "shape": "scanner",
+  "tier": "animation"
+}

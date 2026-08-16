@@ -1,0 +1,121 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "base"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "mast_braces"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "collar_high_ring",
+        "lamp_cage"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "collar_high_ring",
+        "mast_posts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "collar_low_ring",
+        "mast_posts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "finial",
+        "lamp_core"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "lamp_cage",
+        "lamp_core"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "lamp_cage",
+        "mast_posts"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "lamp_cage",
+          "lamp_core",
+          0.13179314567241818
+        ],
+        [
+          "lamp_core",
+          "finial",
+          0.05000019073486328
+        ],
+        [
+          "mast_posts",
+          "lamp_cage",
+          0.04913508892059326
+        ],
+        [
+          "collar_high_ring",
+          "lamp_cage",
+          0.048527419567108154
+        ],
+        [
+          "mast_posts",
+          "collar_high_ring",
+          0.03183106705546379
+        ]
+      ],
+      "parts": [
+        "collar_high_ring",
+        "finial",
+        "lamp_cage",
+        "lamp_core",
+        "mast_posts"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 15,
+  "ok": true,
+  "parts": [
+    "base",
+    "collar_high_ring",
+    "collar_low_ring",
+    "finial",
+    "lamp_cage",
+    "lamp_core",
+    "mast_braces",
+    "mast_posts"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/beacon_tower.aitna",
+  "shape": "beacon_tower",
+  "tier": "animation"
+}

@@ -1,0 +1,37 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "bolt_ring"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "collar_band"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "fin_ring"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 37,
+  "ok": true,
+  "parts": [
+    "bolt_ring",
+    "collar_band",
+    "fin_ring"
+  ],
+  "pieces": 37,
+  "rel": "aitna/eval/programs/vent_collar_v2.aitna",
+  "shape": "vent_collar_v2",
+  "tier": "animation"
+}

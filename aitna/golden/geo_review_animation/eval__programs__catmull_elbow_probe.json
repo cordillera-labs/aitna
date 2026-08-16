@@ -1,0 +1,57 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "rounded_duct",
+          "fillet_car",
+          0.024202930508181453
+        ],
+        [
+          "duct",
+          "elbow_car",
+          0.019649334557470866
+        ],
+        [
+          "loop_tube",
+          "chain_link",
+          0.015931814908981323
+        ],
+        [
+          "rail_tube",
+          "carrier",
+          0.012034831233904697
+        ]
+      ],
+      "parts": [
+        "carrier",
+        "chain_link",
+        "duct",
+        "elbow_car",
+        "fillet_car",
+        "loop_tube",
+        "rail_tube",
+        "rounded_duct"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 8,
+  "ok": true,
+  "parts": [
+    "carrier",
+    "chain_link",
+    "duct",
+    "elbow_car",
+    "fillet_car",
+    "loop_tube",
+    "rail_tube",
+    "rounded_duct"
+  ],
+  "pieces": 4,
+  "rel": "aitna/eval/programs/catmull_elbow_probe.aitna",
+  "shape": "catmull_elbow_probe",
+  "tier": "animation"
+}

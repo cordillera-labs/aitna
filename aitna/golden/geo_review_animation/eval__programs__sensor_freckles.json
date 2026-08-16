@@ -1,0 +1,30 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "backdrop",
+          "bumps",
+          0.015000000596046448
+        ]
+      ],
+      "parts": [
+        "backdrop",
+        "bumps"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 43,
+  "ok": true,
+  "parts": [
+    "backdrop",
+    "bumps"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/sensor_freckles.aitna",
+  "shape": "sensor_freckles",
+  "tier": "animation"
+}

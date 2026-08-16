@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "pipe"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/galvanized_pipe.aitna",
+  "shape": "galvanized_pipe",
+  "tier": "animation"
+}

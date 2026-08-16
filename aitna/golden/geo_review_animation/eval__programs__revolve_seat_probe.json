@@ -1,0 +1,113 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bore_pads__0__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bore_pads__1__body",
+        "bore_pads__2__body"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bore_pads__1__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "bore_pads__2__body",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "cone_pad",
+        "frustum_wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "vase_pad",
+        "wall"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "wall",
+          "bore_pads__0__body",
+          0.00994970270403428
+        ],
+        [
+          "wall",
+          "bore_pads__1__body",
+          0.00991871760925278
+        ],
+        [
+          "wall",
+          "bore_pads__2__body",
+          0.009851561364484951
+        ],
+        [
+          "wall",
+          "vase_pad",
+          0.0073673247134138364
+        ],
+        [
+          "bore_pads__1__body",
+          "bore_pads__2__body",
+          0.007117794960322499
+        ],
+        [
+          "frustum_wall",
+          "cone_pad",
+          0.00289097658242099
+        ]
+      ],
+      "parts": [
+        "bore_pads__0__body",
+        "bore_pads__1__body",
+        "bore_pads__2__body",
+        "cone_pad",
+        "frustum_wall",
+        "vase_pad",
+        "wall"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "bore_pads__0__body",
+    "bore_pads__1__body",
+    "bore_pads__2__body",
+    "cone_pad",
+    "frustum_wall",
+    "vase_pad",
+    "wall"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/revolve_seat_probe.aitna",
+  "shape": "revolve_seat_probe",
+  "tier": "animation"
+}

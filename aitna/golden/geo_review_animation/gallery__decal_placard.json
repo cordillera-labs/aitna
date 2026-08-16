@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "board"
+  ],
+  "pieces": 1,
+  "rel": "aitna/gallery/decal_placard.aitna",
+  "shape": "decal_placard",
+  "tier": "animation"
+}

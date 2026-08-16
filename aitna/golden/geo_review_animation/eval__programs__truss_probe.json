@@ -1,0 +1,229 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "a_default",
+        "b_cyl"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "a_default",
+        "c_unknown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "a_default",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "a_default",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "a_default",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "b_cyl",
+        "c_unknown"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "b_cyl",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "b_cyl",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "b_cyl",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "c_unknown",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "c_unknown",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "c_unknown",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "d_bare",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "d_bare",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "e_short",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "f_down",
+        "g_up"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "f_down",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "g_up",
+        "h_ulp"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "a_default",
+          "e_short",
+          0.03138792887330055
+        ],
+        [
+          "d_bare",
+          "e_short",
+          0.03138792887330055
+        ],
+        [
+          "b_cyl",
+          "e_short",
+          0.021051689556770725
+        ],
+        [
+          "c_unknown",
+          "e_short",
+          0.0163879357278347
+        ],
+        [
+          "a_default",
+          "c_unknown",
+          0.015000035986304283
+        ],
+        [
+          "c_unknown",
+          "d_bare",
+          0.015000035986304283
+        ],
+        [
+          "b_cyl",
+          "c_unknown",
+          0.004875398222793592
+        ]
+      ],
+      "parts": [
+        "a_default",
+        "b_cyl",
+        "c_unknown",
+        "d_bare",
+        "e_short"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "a_default",
+        "d_bare"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "f_down",
+        "g_up"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 26,
+  "ok": true,
+  "parts": [
+    "a_default",
+    "b_cyl",
+    "c_unknown",
+    "d_bare",
+    "e_short",
+    "f_down",
+    "g_up",
+    "h_ulp"
+  ],
+  "pieces": 5,
+  "rel": "aitna/eval/programs/truss_probe.aitna",
+  "shape": "truss_probe",
+  "tier": "animation"
+}

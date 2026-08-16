@@ -1,0 +1,46 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "pipe",
+        "stem"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "pipe",
+          "wheel",
+          0.007133506238460541
+        ]
+      ],
+      "parts": [
+        "pipe",
+        "wheel"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "wheel"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "pipe",
+    "stem",
+    "wheel"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/pipe_gate_valve.aitna",
+  "shape": "pipe_gate_valve",
+  "tier": "animation"
+}

@@ -1,0 +1,70 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "tanks"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "collar",
+        "manifold"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "manifold",
+        "manifold_cap"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "manifold",
+        "skid"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "manifold",
+          "manifold_cap",
+          0.13970024301670492
+        ],
+        [
+          "manifold",
+          "collar",
+          0.0022813735995441675
+        ]
+      ],
+      "parts": [
+        "collar",
+        "manifold",
+        "manifold_cap"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 10,
+  "ok": true,
+  "parts": [
+    "collar",
+    "manifold",
+    "manifold_cap",
+    "skid",
+    "tanks"
+  ],
+  "pieces": 7,
+  "rel": "aitna/eval/programs/coolant_cluster.aitna",
+  "shape": "coolant_cluster",
+  "tier": "animation"
+}

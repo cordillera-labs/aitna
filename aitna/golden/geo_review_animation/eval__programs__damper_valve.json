@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "housing",
+          "gate",
+          0.007275283336639404
+        ]
+      ],
+      "parts": [
+        "gate",
+        "housing"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "gate",
+        "housing"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 2,
+  "ok": true,
+  "parts": [
+    "gate",
+    "housing"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/damper_valve.aitna",
+  "shape": "damper_valve",
+  "tier": "animation"
+}

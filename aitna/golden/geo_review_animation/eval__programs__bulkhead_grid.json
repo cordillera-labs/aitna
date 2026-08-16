@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 25,
+  "ok": true,
+  "parts": [
+    "body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/bulkhead_grid.aitna",
+  "shape": "bulkhead_grid",
+  "tier": "animation"
+}

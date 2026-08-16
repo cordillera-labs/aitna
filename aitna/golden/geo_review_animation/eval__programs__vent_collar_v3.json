@@ -1,0 +1,37 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "collar_band",
+          "bolt_ring",
+          0.010976451161695877
+        ],
+        [
+          "bolt_ring",
+          "fin_ring",
+          0.0025999918580055237
+        ]
+      ],
+      "parts": [
+        "bolt_ring",
+        "collar_band",
+        "fin_ring"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 31,
+  "ok": true,
+  "parts": [
+    "bolt_ring",
+    "collar_band",
+    "fin_ring"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/vent_collar_v3.aitna",
+  "shape": "vent_collar_v3",
+  "tier": "animation"
+}

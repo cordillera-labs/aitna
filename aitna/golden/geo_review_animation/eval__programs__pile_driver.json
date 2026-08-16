@@ -1,0 +1,348 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plate",
+        "leg_back_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plate",
+        "leg_back_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plate",
+        "leg_front_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "base_plate",
+        "leg_front_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "head_housing",
+        "leg_back_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "head_housing",
+        "leg_back_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "head_housing",
+        "leg_front_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "head_housing",
+        "leg_front_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_back_left",
+        "rungs_back"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_back_left",
+        "rungs_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_back_right",
+        "rungs_back"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_back_right",
+        "rungs_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_front_left",
+        "rungs_front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_front_left",
+        "rungs_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_front_right",
+        "rungs_front"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "leg_front_right",
+        "rungs_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rungs_back",
+        "rungs_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rungs_back",
+        "rungs_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rungs_front",
+        "rungs_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "rungs_front",
+        "rungs_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "leg_front_left",
+          "rungs_front",
+          0.0273119043558836
+        ],
+        [
+          "leg_back_left",
+          "rungs_back",
+          0.0273119043558836
+        ],
+        [
+          "base_plate",
+          "leg_front_right",
+          0.02614820294547826
+        ],
+        [
+          "base_plate",
+          "leg_back_right",
+          0.02065908070653677
+        ],
+        [
+          "leg_back_right",
+          "head_housing",
+          0.01491063367575407
+        ],
+        [
+          "leg_back_left",
+          "rungs_left",
+          0.012431874172762036
+        ],
+        [
+          "leg_back_right",
+          "rungs_right",
+          0.012431874172762036
+        ],
+        [
+          "leg_front_left",
+          "rungs_left",
+          0.012332614278420806
+        ],
+        [
+          "leg_front_right",
+          "rungs_right",
+          0.012332614278420806
+        ],
+        [
+          "base_plate",
+          "leg_back_left",
+          0.002626109286211431
+        ]
+      ],
+      "parts": [
+        "base_plate",
+        "head_housing",
+        "leg_back_left",
+        "leg_back_right",
+        "leg_front_left",
+        "leg_front_right",
+        "rungs_back",
+        "rungs_front",
+        "rungs_left",
+        "rungs_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "leg_back_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "leg_back_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "leg_front_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "base_plate",
+        "leg_front_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head_housing",
+        "leg_back_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head_housing",
+        "leg_back_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head_housing",
+        "leg_front_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "head_housing",
+        "leg_front_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "rungs_back",
+        "rungs_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "rungs_back",
+        "rungs_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "rungs_front",
+        "rungs_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "rungs_front",
+        "rungs_right"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 31,
+  "ok": true,
+  "parts": [
+    "base_plate",
+    "head_housing",
+    "leg_back_left",
+    "leg_back_right",
+    "leg_front_left",
+    "leg_front_right",
+    "ram",
+    "rungs_back",
+    "rungs_front",
+    "rungs_left",
+    "rungs_right"
+  ],
+  "pieces": 2,
+  "rel": "aitna/eval/programs/pile_driver.aitna",
+  "shape": "pile_driver",
+  "tier": "animation"
+}

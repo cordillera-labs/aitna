@@ -1,0 +1,61 @@
+{
+  "advisories": [
+    {
+      "code": "B-FLOAT",
+      "parts": [
+        "head"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "legs",
+        "spine"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "spine",
+          "legs",
+          0.007547499728389084
+        ]
+      ],
+      "parts": [
+        "legs",
+        "spine"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAM",
+      "parts": [
+        "head",
+        "legs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "legs"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 51,
+  "ok": true,
+  "parts": [
+    "head",
+    "legs",
+    "spine"
+  ],
+  "pieces": 31,
+  "rel": "aitna/eval/programs/millipede_drone.aitna",
+  "shape": "millipede_drone",
+  "tier": "animation"
+}

@@ -1,0 +1,53 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "spine__1__bar",
+          "spine__2__bar",
+          0.014448463916778564
+        ],
+        [
+          "spine__0__bar",
+          "spine__1__bar",
+          0.007946789264678955
+        ]
+      ],
+      "parts": [
+        "spine__0__bar",
+        "spine__1__bar",
+        "spine__2__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "spine__0__bar",
+        "spine__1__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "spine__1__bar",
+        "spine__2__bar"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 3,
+  "ok": true,
+  "parts": [
+    "spine__0__bar",
+    "spine__1__bar",
+    "spine__2__bar"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/chain_probe.aitna",
+  "shape": "chain_probe",
+  "tier": "animation"
+}

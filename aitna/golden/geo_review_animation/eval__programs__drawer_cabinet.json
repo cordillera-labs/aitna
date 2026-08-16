@@ -1,0 +1,32 @@
+{
+  "advisories": [
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "drawer_bottom",
+          "carcass",
+          0.019999999552965164
+        ]
+      ],
+      "parts": [
+        "carcass",
+        "drawer_bottom"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 7,
+  "ok": true,
+  "parts": [
+    "carcass",
+    "drawer_bottom",
+    "drawer_middle",
+    "drawer_top"
+  ],
+  "pieces": 6,
+  "rel": "aitna/eval/programs/drawer_cabinet.aitna",
+  "shape": "drawer_cabinet",
+  "tier": "animation"
+}

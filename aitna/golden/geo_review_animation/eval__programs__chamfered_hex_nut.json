@@ -1,0 +1,13 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 1,
+  "ok": true,
+  "parts": [
+    "body"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/chamfered_hex_nut.aitna",
+  "shape": "chamfered_hex_nut",
+  "tier": "animation"
+}
