@@ -4387,3 +4387,159 @@ away, and a degenerate input is where that costs a verdict.** When a predicate
 needs "does this thing exist", read the quantity that still carries the
 magnitude — `p.area` here — not the normalized direction that always has
 length 1.
+
+## `B-OVERLAP`'s verdict rides a 220-point SUBSAMPLE — the reference misses pairs its own rule fires on
+
+Measured 2026-08-15 while porting `B-OVERLAP` to `rust/aitna-core/src/review.rs`.
+
+`render.py::overlap_pairs` confirms each candidate pair with `_probe_depth` over
+`_surface_probes(o, sub=220)`. When a mesh already carries 220 or more vertices,
+that function does not sample the surface — it DECIMATES the vertex list,
+`pts[::step]` with `step = len(pts) // 220`. The kept points therefore depend on
+the mesh's VERTEX ORDER, which no two kernels share.
+
+The depth is a MAXIMUM over the probes, so a subsample can only lose depth. On
+`carousel_lamp` the reference reports 8 pairs at `sub=220` and 12 at
+`sub=20000`: the four housing-to-housing pairs (depth 0.061 to 0.062) are
+invisible to the smaller probe set, and the port reports all four at 0.060. The
+`post`-to-housing depths grow with the budget as well (1.0129 at 220, 1.0177 at
+20000), which is the same effect on a pair that fires either way.
+
+So the PAIR SET, not only the depth, is a function of the probe budget and the
+vertex order. Two consequences. First, the port cannot reproduce the reference's
+pair set exactly by construction, whatever probe set it builds — the difference
+is not a port defect. Second, the rule is fragile in the reference too: an asset
+edit that renumbers vertices can move the advisory with no change to the solid.
+
+Where the two kernels probe the SAME pair, the depth agrees closely: measured
+0.053573650627425355 (port) against 0.05357367359101772 (reference) on
+`carousel_lamp`'s bulb-in-housing, and a median ratio of 1.000 over the 748
+pairs both sides report corpus-wide.
+
+## `geo_review` sees DIRECT joints only — an instanced sub-shape's hinge is invisible to `B-SEAT`, `B-SEAM` and `B-CARRY`
+
+Measured 2026-08-15 when the animation-rung differential first graded `B-SEAT`
+over every hinge.
+
+`render.py::geo_review` builds its joint list with
+`E.eval_joints(sd, {}, PROGRAM, BASE_DIR)`, and that function says so in its own
+docstring: "Instanced sub-shape joints are NOT here — they ride the Group{rig}
+value and are harvested in eval_assembly." The rig BUILDS from the full set (the
+parts pose correctly), and the REVIEW reads the direct set.
+
+The port reads `AssetIR.joints`, which carries every joint at any nesting depth.
+The two sets differ on any asset whose rig lives in an instanced shape, and the
+difference moves two shipped codes in opposite directions:
+
+* `B-SEAT` — the port asks a question the reference never asks. On
+  `chain_probe` the reference emits no advisory at all (its joint list is
+  empty); the port reads `spine::N__flex`, whose pivot is the anchor segment's
+  midpoint `(0.5, 0, 0)`, and fires on all three bars. Same class:
+  `chain_tentacle`, `mirror_scan_rig`, `frigate`, `mining_crawler`.
+* `B-SEAM` — the port EXEMPTS parts the reference grades, because an
+  articulated part is excluded on both sides and the port's articulated set is
+  the larger one. On `hexapod` the `thigh` hinge lives in the instanced `leg`
+  shape, so the reference grades `body` against `legs__N__thigh` and fires; the
+  port stays silent.
+
+`B-CARRY` reads the same list and is not ported yet, so it inherits the question
+before it is written.
+
+## An attach whose HOST is a group names the GROUP in `attach_parent` — the port's component map splits what the reference joined
+
+Measured 2026-08-15 on `stacked_silo_kit`, through the animation rung's first
+`B-LOOSE` grading.
+
+`attach middle to:base.top by:bottom` compiles to `parts["middle::body"]
+.attach_parent = "base"` — the GROUP name, not the part id `base::body`. The
+reference's `_logical_relations` walks the assembly graph, which resolves the
+group to its parts, so `base::body`, `middle::body` and `roof::body` land in ONE
+attach component. `review.rs::logical_relations` unions the raw names, so it
+creates a node called `base` that no part carries, and `middle__body` and
+`roof__body` end in different components. `B-LOOSE` then fires on a pair the
+reference calls related.
+
+`B-FLOAT` hid this through round 1 and 2: it reads the `related` SET, and both
+endpoints of the edge enter that set whatever the host names. Only the
+COMPONENT map needs the host resolved. The same class explains the `B-LOOSE`
+rows on `cargo_crane` and `orbital_dock`, whose hosts are a group or a surface
+chart.
+
+The exit is to expand a group host to the parts under it (the `name__` prefix
+walk `finish_advisories::owned` already makes) before the union-find runs.
+
+---
+
+## `_in_hull`'s 1e-4 re-launch reads the whole COLUMN under a thin part as inside — the halfspace port disagrees, and B-CARRY flips
+
+Measured 2026-08-15 by an adversarial differential between
+`realize.py::_hull_bvh` + `_in_hull` (a +Z parity ray) and
+`hull.rs::Hull::contains` (a halfspace intersection), on the SAME world points,
+through the real pipeline on both sides.
+
+The reference answers point-in-hull with a parity ray along +Z. After each hit
+it re-launches the ray at `loc + d * 1e-4`. The re-launch is what makes the walk
+terminate on a coincident face, but it also SKIPS every surface within `1e-4`
+of the previous hit. A convex body gives at most two crossings, so the skip
+turns an even count into an odd one:
+
+```
+thickness of the hull along the ray at the query point = t
+t <  1e-4   →   the exit face is skipped   →   1 hit  →  ODD  →  "inside"
+t >= 1e-4   →   both faces are counted     →   2 hits →  EVEN →  "outside"
+```
+
+So the reference calls EVERY point in the +Z column below a part thinner than
+`1e-4` a point inside that part. The column is unbounded, so the error is not a
+tolerance-scale error at all — it is a wrong answer at any distance. The port is
+correct here: `Hull::contains` reads the face halfspaces and answers `false`.
+
+`hull.rs`'s header says the two "differ only within `eps` of the surface". That
+claim holds for a part thicker than `1e-4` and fails for a thinner one.
+
+**The measured flip, end to end.** A `0.05 mm` shim seated on a turntable
+(`p1_shim`: `box((-0.2,-0.2,0.05), (0.2,0.2,0.05005))` on `cyl(0.3, 0.1)` under a
+hinge) is checker-VALID. `_lies_inside` reads `0.6410` of the rotor's solid
+inside the shim's hull, which is above `CARRY_INSIDE_FRAC = 0.1`, so the
+reference SILENCES `B-CARRY`. The port reads `0.0000` and FIRES it. A thickness
+sweep puts the flip exactly on the nudge: `t <= 9e-5` gives `0.6410`, `t = 1e-4`
+gives `0.5009` (float32 puts half the columns each side of the knife edge), and
+`t >= 1.1e-4` gives `0.0000` and agrees.
+
+**A TAPERED part reaches the same flip at ordinary dimensions.** The rule is
+per-column, so a part only needs a thin SKIRT, not a thin body. A conical cover
+that rises `0.5 mm` over a `0.28 m` radius (`p4_taper`) puts `25.64%` of the
+rotor's solid under a sub-`1e-4` column. The reference silences `B-CARRY`; the
+port fires it. A dished lid at that ratio is ordinary authored geometry, so this
+is not a pathological-input finding.
+
+**An exactly FLAT part is a third route to it.** `hull.rs` states that a
+degenerate hull answers `false` everywhere, and reads that off `_hull_bvh`
+returning `None`. `_hull_bvh` returns `None` only when `bmesh.ops.convex_hull`
+emits NO face. A coplanar cloud still emits a two-triangle SHEET, so the tree
+exists and the parity ray counts one hit for the whole half-space below it. A
+`quad(0.4, 0.4)` part on the same turntable (`p6_flat`) reads `0.6410` in the
+reference and `0.0000` in the port, which calls the cloud `HullKind::Planar`.
+
+**What is NOT exposed.** Three neighbouring classes were measured and closed:
+
+* The exact-boundary bands are `~1e-8` wide, not `1e-12` (the port's `eps`) and
+  not `1e-4`. Blender's BVH is float32, so it reads a point up to `1e-8` above a
+  bottom face as outside, and a point up to `1e-8` outside a vertical side face
+  as inside. At meter scale that is 10 nm; neither side's answer is meaningful
+  there.
+* A +Z ray that grazes a VERTICAL hull face, or the column under a hull EDGE or
+  VERTEX, flips only on the candidate's BOTTOM-face plane. A rotor grid holds
+  `n` z-levels, so one coincident plane can move at most `1/n` of the sample —
+  `7.1%` at `_CARRY_GRID = 14`, below the `0.1` threshold on its own.
+* The `64`-hit cap is unreachable. The re-launch moves strictly forward along
+  +Z, and a convex body meets a line in ONE interval, so the walk takes at most
+  2 hits. The measured maximum over every probe is 2.
+
+**The fix direction.** Do not port the nudge. The port's halfspace answer is the
+correct one, so the exit is to state the divergence as a KNOWN one and let the
+port lead — the same shape as the `B-FINISH-AMBIGUOUS` zero-area-polygon entry
+above, where the reference's Blender artefact was fixed rather than reproduced.
+The alternative, making the reference cast from `loc` with a per-hit "same face"
+test instead of a fixed step, changes reference verdicts on any asset that
+carries a thin part, so it needs its own regold.

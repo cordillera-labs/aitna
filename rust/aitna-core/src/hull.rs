@@ -18,9 +18,19 @@
 //!   never its faces (`_hull_bvh`, `use_existing_faces=False`; the same call in
 //!   `realize.py::_hull` documents why). So does this port: [`convex_hull`]
 //!   takes a point slice, and a hull is a function of the point set alone.
-//! * When the hull has no faces, `_hull_bvh` returns `None` and `_lies_inside`
-//!   answers `false`, so the advisory is NOT silenced. This port keeps that:
-//!   a degenerate hull answers [`Hull::contains`] `false` at every point.
+//! * A degenerate hull answers [`Hull::contains`] `false` at every point.
+//!   NOTE this is NOT the reference's behavior: `bmesh.ops.convex_hull`
+//!   emits a two-triangle sheet for a coplanar cloud, `_hull_bvh` therefore
+//!   returns a tree (it answers `None` only on zero faces), and the parity
+//!   ray then reads the whole +Z column under the sheet as inside. That is
+//!   one instance of the measured `_in_hull` defect — its `1e-4` re-launch
+//!   skips the exit surface of any hull thinner than `1e-4` along the ray,
+//!   so the column under a THIN OR FLAT part reads as inside at any
+//!   distance. This port's halfspace answer is the correct one; see the
+//!   RESEARCH.md entry "`_in_hull`'s 1e-4 re-launch reads the whole COLUMN
+//!   under a thin part as inside". The two sides agree only on hulls
+//!   thicker than `1e-4` along +Z, outside a ~`1e-8` float32-BVH band at
+//!   the faces.
 //!
 //! # Orientation convention
 //!

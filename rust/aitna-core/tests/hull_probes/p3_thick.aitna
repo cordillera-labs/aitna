@@ -1,0 +1,9 @@
+# P3 — the CONTROL for P1: the same shim, 1 mm thick. The parity ray crosses
+# both faces, so the two implementations must agree.
+p3_thick = shape {
+  part turntable = cyl(0.3, 0.1)
+  part shim = box((-0.2, -0.2, 0.05), (0.2, 0.2, 0.051))
+  anchor ax = axis(segment((0, 0, -0.05), (0, 0, 0.05)))
+  joint spin = hinge turntable to:ax -> angle: angle in 0..tau rest: 0
+  animate spin loop
+}

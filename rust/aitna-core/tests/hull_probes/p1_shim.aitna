@@ -1,0 +1,9 @@
+# P1 — a thin SHIM seated on a turntable. The shim is 0.05 mm thick, which is
+# below the reference parity ray's 1e-4 re-launch nudge.
+p1_shim = shape {
+  part turntable = cyl(0.3, 0.1)
+  part shim = box((-0.2, -0.2, 0.05), (0.2, 0.2, 0.05005))
+  anchor ax = axis(segment((0, 0, -0.05), (0, 0, 0.05)))
+  joint spin = hinge turntable to:ax -> angle: angle in 0..tau rest: 0
+  animate spin loop
+}
