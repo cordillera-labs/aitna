@@ -17,6 +17,7 @@
 //! | `B-SEAT-APPROX` | all | `render.py::seat_approx_advisories` |
 //! | `B-DROP` | all | `ide_worker.py` (the `EVAL_SKIPS` loop) |
 //! | `B-SEAT` | standard | `realize.py::seat_advisories` |
+//! | `B-CARRY` | standard | `realize.py::carry_advisories` |
 //! | `B-LOOSE` | animation | `render.py::relation_advisories` (its `intensive` half) |
 //! | `B-SEAM` | animation | `realize.py::seam_advisories` |
 //! | `B-HIDDEN` | animation | `realize.py::hidden_advisories` |
@@ -179,16 +180,24 @@ fn obj_name(id: &str) -> String {
 /// The fifth return is the LOCAL box diagonal of each part, the reference's
 /// `render.py::_local_diag`. `B-OVERLAP` scales its depth floor by it, and that
 /// box is the part's OWN box, not the transformed box of the third return.
+///
+/// The sixth return is the LOCAL mesh of each part named in `rotor_names`, keyed
+/// by object name. `B-CARRY` reads a rotor at ZERO DOF, and `realize` bakes each
+/// part's transform into its vertices, so the zero-DOF pose IS the local mesh —
+/// the mesh this function holds before it applies the rest world matrix. Only a
+/// joint's own subject is kept, so the clone is paid for by the rig alone.
 #[allow(clippy::type_complexity)]
 fn realize_parts(
     ir: &AssetIR,
     want_local: bool,
+    rotor_names: &HashSet<String>,
 ) -> (
     Vec<(String, Mesh)>,
     BTreeMap<String, String>,
     Vec<(Vec3, Vec3)>,
     Vec<(usize, Mesh)>,
     Vec<f64>,
+    HashMap<String, Mesh>,
 ) {
     use crate::rigmath::{Joint, JointKind};
 
@@ -216,6 +225,7 @@ fn realize_parts(
     let mut boxes = Vec::with_capacity(ir.parts.len());
     let mut diags = Vec::with_capacity(ir.parts.len());
     let mut locals = Vec::new();
+    let mut rotors: HashMap<String, Mesh> = HashMap::new();
     let mut errs = BTreeMap::new();
     for (pi, p) in ir.parts.iter().enumerate() {
         let name = obj_name(&p.id);
@@ -239,6 +249,9 @@ fn realize_parts(
         if want_local {
             locals.push((pi, mesh.clone()));
         }
+        if rotor_names.contains(&name) {
+            rotors.insert(name.clone(), mesh.clone());
+        }
         // The reference's `_world_bbox`: the LOCAL bound box, cornered, moved,
         // then boxed again.
         let (llo, lhi) = aabb(&mesh.pos);
@@ -260,7 +273,7 @@ fn realize_parts(
         boxes.push(aabb(&corners));
         out.push((name, mesh));
     }
-    (out, errs, boxes, locals, diags)
+    (out, errs, boxes, locals, diags, rotors)
 }
 
 fn vec3_or_zero(v: &[f64]) -> Vec3 {
@@ -1018,6 +1031,424 @@ fn seat_advisories(
                     j.kind
                 ),
             });
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- B-CARRY --
+
+// `B-CARRY` (`realize.py::carry_advisories`) names a part that SITS ON a rotor
+// the joint does not carry: it stays where the author drew it while the rotor
+// turns out from under it. The rule is a chain of exact predicates with five
+// exemptions, and every one of them is the reference's:
+//
+//   * the author already named a host for the candidate (`mounted`);
+//   * the candidate SURROUNDS the rotor ([`wraps_footprint`]) — the pair is the
+//     other way round;
+//   * the rotor turns INSIDE the candidate ([`lies_inside`]) — at least
+//     [`CARRY_INSIDE_FRAC`] of the rotor's solid sample falls in the candidate's
+//     convex hull;
+//   * the candidate is a BEARING — a hinge's axis crosses it ([`line_hits_box`]),
+//     it is a body of revolution about that axis ([`axisymmetric`]), and it
+//     carries no further joint ([`carries_a_chain`]);
+//   * the candidate is parented by the rig, or is the rotor itself.
+//
+// The pose the rule reads is the reference's: a rotor on an unbroken chain of
+// hinges ([`hinge_chain`]) is read at ZERO DOF, which is the part's own basis —
+// `realize` bakes each part's transform into its vertices, so the zero-DOF pose
+// is exactly the LOCAL mesh this port holds before it applies the rest world
+// matrix. Every other rotor, and every candidate, is read in world space.
+
+/// The fraction of the rotor's solid that must fall in the candidate's hull for
+/// the rotor to read as INSIDE it (`realize.py::CARRY_INSIDE_FRAC`).
+const CARRY_INSIDE_FRAC: f64 = 0.1;
+/// The rotor's solid sample is the cell centres of an `n³` lattice over its own
+/// box (`realize.py::_CARRY_GRID`).
+const CARRY_GRID: usize = 14;
+/// A part reads as a body of revolution when a generic rotation about the axis
+/// moves every surface point by less than this fraction of its radius
+/// (`realize.py::AXISYM_TOL_FRAC` — `0.03` ⇔ a 13-gon reads as round).
+const AXISYM_TOL_FRAC: f64 = 0.03;
+/// The two GENERIC test angles, in radians — deliberately not a facet multiple.
+const AXISYM_ANGLES: [f64; 2] = [0.7, 1.9];
+/// At most this many vertices are sampled, by STRIDE and not by prefix.
+const AXISYM_SAMPLES: usize = 600;
+
+/// The reference's axis normalization: a degenerate axis falls back to `+Z`.
+fn unit_axis(a: Vec3) -> Vec3 {
+    let l = norm3(a);
+    if l > 1e-9 {
+        [a[0] / l, a[1] / l, a[2] / l]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
+}
+
+fn norm3(a: Vec3) -> f64 {
+    dot(a, a).sqrt()
+}
+
+/// `realize.py::_line_hits_box` — does the INFINITE line `p0 + t·d` cross the
+/// axis-aligned box? The slab method; an axis the line runs parallel to
+/// contributes a containment test instead.
+fn line_hits_box(p0: Vec3, d: Vec3, lo: Vec3, hi: Vec3) -> bool {
+    let (mut t0, mut t1) = (-1e30f64, 1e30f64);
+    for i in 0..3 {
+        if d[i].abs() < 1e-9 {
+            if p0[i] < lo[i] || p0[i] > hi[i] {
+                return false;
+            }
+            continue;
+        }
+        let (a, b) = ((lo[i] - p0[i]) / d[i], (hi[i] - p0[i]) / d[i]);
+        let (l, h) = if a <= b { (a, b) } else { (b, a) };
+        t0 = t0.max(l);
+        t1 = t1.min(h);
+        if t0 > t1 {
+            return false;
+        }
+    }
+    true
+}
+
+/// Rotate `v` about the UNIT axis `a` by `th` — Rodrigues' rotation, which is
+/// `mathutils.Matrix.Rotation(th, 4, a)` applied to a vector.
+fn rotate_about(v: Vec3, a: Vec3, th: f64) -> Vec3 {
+    let (c, s) = (th.cos(), th.sin());
+    let k = cross(a, v);
+    let d = dot(a, v) * (1.0 - c);
+    [
+        v[0] * c + k[0] * s + a[0] * d,
+        v[1] * c + k[1] * s + a[1] * d,
+        v[2] * c + k[2] * s + a[2] * d,
+    ]
+}
+
+/// `realize.py::_axisymmetric` — is the part a BODY OF REVOLUTION about the line
+/// `(pivot, axis)`?
+///
+/// A solid `S` is a body of revolution about the axis when `R_θ S = S` for every
+/// angle `θ`. The mesh only approximates `S`, so the test asks the same law
+/// within a tolerance: rotate a sample of the part's own vertices by the two
+/// generic angles of [`AXISYM_ANGLES`], and ask whether each rotated point still
+/// lands on the part's surface, within `AXISYM_TOL_FRAC · R`. `R` is the largest
+/// distance from the axis, so the measure is scale-free. A part ON the axis with
+/// no radius is trivially invariant and answers `true`.
+///
+/// The reference reads `find_nearest(q)` and compares its distance against the
+/// limit; [`Bvh::near`] answers the same question with the same limit.
+fn axisymmetric(mesh: &Mesh, solid: &Island, pivot: Vec3, axis: Vec3) -> bool {
+    let Some(bvh) = &solid.bvh else { return false };
+    if mesh.pos.is_empty() {
+        return false;
+    }
+    let a = unit_axis(axis);
+    let rel: Vec<Vec3> = mesh.pos.iter().map(|&v| sub(v, pivot)).collect();
+    let radial: Vec<f64> = rel
+        .iter()
+        .map(|&d| norm3(sub(d, mul(a, dot(d, a)))))
+        .collect();
+    let r = radial.iter().copied().fold(0.0f64, f64::max);
+    if r < 1e-9 {
+        return true;
+    }
+    // A STRIDE over the whole list, not a prefix: a prefix reads one end of the
+    // part only.
+    let idx: Vec<usize> = if rel.len() > AXISYM_SAMPLES {
+        let step = rel.len() as f64 / AXISYM_SAMPLES as f64;
+        (0..AXISYM_SAMPLES)
+            .map(|k| (k as f64 * step) as usize)
+            .collect()
+    } else {
+        (0..rel.len()).collect()
+    };
+    let lim = AXISYM_TOL_FRAC * r;
+    for th in AXISYM_ANGLES {
+        for &i in &idx {
+            if radial[i] < 0.05 * r {
+                continue; // a near-axis point never moves
+            }
+            let q = add(pivot, rotate_about(rel[i], a, th));
+            if !bvh.near(solid, q, lim) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// `realize.py::_carries_a_chain` — does the candidate stand between the rotor
+/// and ANOTHER joint on the same axis? A bearing is the LAST part on the axis; a
+/// part with a further joint is a LINK, it holds that joint's whole sub-chain
+/// clear of the rotor, and the bearing exemption does not apply.
+///
+/// The test is in the rotor's axis frame: `â` is the joint axis, `h` the
+/// distance along it from the pivot, `r` the distance from the axis line.
+/// Another joint qualifies when its pivot lies inside the candidate's own radius
+/// (`r ≤ R`) and no nearer the rotor than the candidate's near end (`h ≥ h₀`).
+fn carries_a_chain(
+    lo: Vec3,
+    hi: Vec3,
+    j: &crate::ir::JointNode,
+    all: &[crate::ir::JointNode],
+) -> bool {
+    let a = unit_axis(vec3_or_zero(&j.axis));
+    let p0 = vec3_or_zero(&j.pivot);
+    let mut r = 0.0f64;
+    let mut h0 = f64::INFINITY;
+    for i in 0..8 {
+        let c = sub(
+            [
+                if i & 1 == 0 { lo[0] } else { hi[0] },
+                if i & 2 == 0 { lo[1] } else { hi[1] },
+                if i & 4 == 0 { lo[2] } else { hi[2] },
+            ],
+            p0,
+        );
+        let h = dot(c, a);
+        r = r.max(norm3(sub(c, mul(a, h))));
+        h0 = h0.min(h);
+    }
+    for jo in all {
+        if jo.id == j.id {
+            continue;
+        }
+        let d = sub(vec3_or_zero(&jo.pivot), p0);
+        let h = dot(d, a);
+        if norm3(sub(d, mul(a, h))) <= r + 1e-6 && h >= h0 - 1e-6 {
+            return true;
+        }
+    }
+    false
+}
+
+/// `realize.py::_hinge_chain` — is every joint from `j` up to the root a HINGE?
+///
+/// A hinge's rest DOF TURNS its part about a pivot, so the part stays where the
+/// author drew it. A `slide` or a `travel` rest DOF PLACES its part instead, and
+/// there the rest pose IS the authored placement. Only on a chain of hinges does
+/// `B-CARRY` read the rotor at zero DOF.
+fn hinge_chain(j: &crate::ir::JointNode, by: &HashMap<&str, &crate::ir::JointNode>) -> bool {
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut cur = Some(j);
+    while let Some(c) = cur {
+        if !seen.insert(c.id.as_str()) {
+            break;
+        }
+        if c.kind != "hinge" {
+            return false;
+        }
+        cur = c.parent.as_deref().and_then(|p| by.get(p).copied());
+    }
+    true
+}
+
+/// `realize.py::_carry_contact` — does the candidate TOUCH the rotor, or sink
+/// into it? Exact and constant-free: the candidate's underside does not clear
+/// the rotor's top.
+fn carry_contact(cand: (Vec3, Vec3), rotor: (Vec3, Vec3)) -> bool {
+    cand.0[2] <= rotor.1[2]
+}
+
+/// `realize.py::_wraps_footprint` — does the candidate SURROUND the rotor, so
+/// that the candidate is the HOST and the rotor the rider? PROPER containment of
+/// the rotor's footprint, and the candidate's underside STRICTLY below the
+/// rotor's top. Both conditions are exact.
+fn wraps_footprint(cand: (Vec3, Vec3), rotor: (Vec3, Vec3)) -> bool {
+    let (c0, c1) = cand;
+    let (t0, t1) = rotor;
+    (0..2).all(|i| c0[i] <= t0[i] && c1[i] >= t1[i])
+        && (0..2).any(|i| c0[i] < t0[i] || c1[i] > t1[i])
+        && c0[2] < t1[2]
+}
+
+/// `realize.py::_solid_points` — points of a regular grid inside the rotor's own
+/// SOLID, in the frame the rule reads it in.
+///
+/// This is the sample the "how much of the rotor lies inside the candidate"
+/// fraction must use. A surface sample answers a different question and a vertex
+/// sample answers the tessellation. The grid holds the cell centres of a
+/// [`CARRY_GRID`]³ lattice over the part's box, kept when the parity walk says
+/// the point is in the part.
+fn solid_points(pose: &Island, lo: Vec3, hi: Vec3) -> Vec<Vec3> {
+    let n = CARRY_GRID;
+    let mut out = Vec::new();
+    for i in 0..n {
+        for j in 0..n {
+            for k in 0..n {
+                let p = [
+                    lo[0] + (hi[0] - lo[0]) * (i as f64 + 0.5) / n as f64,
+                    lo[1] + (hi[1] - lo[1]) * (j as f64 + 0.5) / n as f64,
+                    lo[2] + (hi[2] - lo[2]) * (k as f64 + 0.5) / n as f64,
+                ];
+                if inside(pose, p) {
+                    out.push(p);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// `realize.py::_lies_inside` — does the rotor lie INSIDE the candidate?
+///
+/// The law: at least [`CARRY_INSIDE_FRAC`] of the rotor's SOLID falls in the
+/// candidate's convex hull, so the candidate encloses the rotor and is the HOST.
+/// The threshold is READ OFF the 661-pair table (`tools/measure_carry.py`), not
+/// fitted — see `DECISIONS.md` "B-CARRY reads the rotor's solid, not its box".
+///
+/// The hull is built from the candidate's world VERTICES ONLY, never its faces;
+/// `hull.rs`'s header states why, and a degenerate cloud contains nothing there
+/// exactly as a `None` hull contains nothing in the reference.
+fn lies_inside(rotor_solid: &[Vec3], cand_hull: &crate::hull::Hull) -> bool {
+    cand_hull.contained_fraction(rotor_solid) >= CARRY_INSIDE_FRAC
+}
+
+/// `B-CARRY` — a part seated on a rotor the joint does not carry.
+///
+/// The TIER GATE is the reference's, and it sits on the JOINT LIST, not on the
+/// rule: `render.py::geo_review` narrows the joints to the ANIMATED ones below
+/// the animation tier, so the standard rung asks the question only of a joint
+/// some `animate` channel drives. `all` stays the FULL joint set at every tier —
+/// [`hinge_chain`] and [`carries_a_chain`] must see a joint the tier filter hid.
+fn carry_advisories(
+    ir: &AssetIR,
+    parts: &[(String, Mesh)],
+    boxes: &[(Vec3, Vec3)],
+    rotor_locals: &HashMap<String, Mesh>,
+    parented: &HashSet<String>,
+    mounted: &HashSet<String>,
+    tier: Tier,
+) -> Vec<Advisory> {
+    let index: HashMap<&str, usize> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, (n, _))| (n.as_str(), i))
+        .collect();
+    let by: HashMap<&str, &crate::ir::JointNode> =
+        ir.joints.iter().map(|j| (j.id.as_str(), j)).collect();
+    let chan: HashSet<&str> = ir.channels.iter().map(|c| c.name.as_str()).collect();
+
+    // The candidate's world solid, its BVH and its hull, all built once.
+    let mut hulls: HashMap<usize, crate::hull::Hull> = HashMap::new();
+    let mut solids: HashMap<usize, Island> = HashMap::new();
+
+    let mut out = Vec::new();
+    for j in &ir.joints {
+        if tier < Tier::Animation {
+            let driven = chan.contains(j.id.as_str())
+                || j.dof.as_deref().is_some_and(|d| chan.contains(d));
+            if !driven {
+                continue;
+            }
+        }
+        let Some(target) = j.part.as_deref().map(obj_name) else {
+            continue;
+        };
+        let Some(&ti) = index.get(target.as_str()) else {
+            continue;
+        };
+        let zdof = hinge_chain(j, &by);
+        // At zero DOF the rotor is its own basis, which is this port's LOCAL
+        // mesh; otherwise it is the world mesh the realizer already posed.
+        let local = rotor_locals.get(&target);
+        let rotor_mesh = match (zdof, local) {
+            (true, Some(m)) => m,
+            _ => &parts[ti].1,
+        };
+        let (tlo, thi) = if zdof {
+            aabb(&rotor_mesh.pos)
+        } else {
+            boxes[ti]
+        };
+        let tcz = (tlo[2] + thi[2]) / 2.0;
+        let mut rotor_solid: Option<Vec<Vec3>> = None;
+
+        for (ci, (name, mesh)) in parts.iter().enumerate() {
+            if ci == ti || parented.contains(name) || mounted.contains(name) {
+                continue;
+            }
+            let (clo, chi) = boxes[ci];
+            let cx = (clo[0] + chi[0]) / 2.0;
+            let cy = (clo[1] + chi[1]) / 2.0;
+            let in_foot = tlo[0] - 1e-4 <= cx
+                && cx <= thi[0] + 1e-4
+                && tlo[1] - 1e-4 <= cy
+                && cy <= thi[1] + 1e-4;
+            // Stacked ON the rotor: centred above it, and touching it — not
+            // floating with a gap (a gimbal), not off to one side (a bracket).
+            let above = (clo[2] + chi[2]) / 2.0 > tcz;
+            if !(in_foot && above && carry_contact((clo, chi), (tlo, thi))) {
+                continue;
+            }
+            if wraps_footprint((clo, chi), (tlo, thi)) {
+                continue; // the candidate is the host
+            }
+            let sample = rotor_solid.get_or_insert_with(|| {
+                let pose = solid_of(rotor_mesh);
+                solid_points(&pose, tlo, thi)
+            });
+            let hull = hulls
+                .entry(ci)
+                .or_insert_with(|| crate::hull::convex_hull(&mesh.pos));
+            if lies_inside(sample, hull) {
+                continue; // the rotor turns INSIDE it
+            }
+            if j.kind == "hinge"
+                && !carries_a_chain(clo, chi, j, &ir.joints)
+                && line_hits_box(
+                    vec3_or_zero(&j.pivot),
+                    vec3_or_zero(&j.axis),
+                    clo,
+                    chi,
+                )
+            {
+                let solid = solids.entry(ci).or_insert_with(|| solid_of(mesh));
+                if axisymmetric(mesh, solid, vec3_or_zero(&j.pivot), vec3_or_zero(&j.axis)) {
+                    continue; // a bearing — it turns with nothing to show for it
+                }
+            }
+            let jn = &j.id;
+            out.push(Advisory {
+                code: "B-CARRY".into(),
+                parts: vec![name.clone()],
+                msg: format!(
+                    "part '{name}' is seated on '{target}' (moves under joint '{jn}') but \
+                     isn't carried by it — it stays put when the joint moves. `attach \
+                     {name} to:(… on {target} …)` so the rig carries it; a part with a \
+                     joint of its own chains instead with `on {jn}`."
+                ),
+            });
+        }
+    }
+    out
+}
+
+/// `render.py::_explicit_hosts` — the parts whose carrier the AUTHOR named: the
+/// assembly graph's `attach_parent`, widened by the same two "rides on" edges
+/// [`logical_relations`] adds (a `let`-hosted attach target, a surface-mounted
+/// stamping bank — AF-2). `B-CARRY` stays silent on such a part (AF-12).
+///
+/// A part that is only a HOST is absent: hosting somebody else does not say who
+/// carries you. The GROUP attach edges are absent too — the reference's map is
+/// keyed by the child the author named, and a group edge names no child.
+fn explicit_hosts(ir: &AssetIR, body: &[Stmt]) -> HashSet<String> {
+    let mut out: HashSet<String> = HashSet::new();
+    for p in &ir.parts {
+        if p.attach_parent.as_deref().is_some_and(|h| !h.is_empty()) {
+            out.insert(obj_name(&p.id));
+        }
+    }
+    let rel = crate::relations::analyze_shape_relations(body);
+    for (part, _stmt, host) in &rel.opaque_attach_warnings {
+        if !host.is_empty() {
+            out.insert(obj_name(part));
+        }
+    }
+    for (part, hosts) in crate::relations::stamped_host_parts(body) {
+        if hosts.iter().any(|h| !h.is_empty()) {
+            out.insert(obj_name(&part));
         }
     }
     out
@@ -1827,7 +2258,15 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
             Some("side") | Some("region")
         )
     });
-    let (parts, part_errors, boxes, locals, diags) = realize_parts(ir, want_local);
+    // `B-CARRY` reads a rotor on a hinge chain at ZERO DOF, which is its LOCAL
+    // mesh. Keep one per joint subject; nothing else needs it.
+    let rotor_names: HashSet<String> = ir
+        .joints
+        .iter()
+        .filter_map(|j| j.part.as_deref().map(obj_name))
+        .collect();
+    let (parts, part_errors, boxes, locals, diags, rotor_locals) =
+        realize_parts(ir, want_local, &rotor_names);
     out.parts = parts.iter().map(|(n, _)| n.clone()).collect();
     out.part_errors = part_errors;
 
@@ -1843,6 +2282,29 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
     out.islands_capped = capped;
     let (related, artic, comp) = logical_relations(ir, body);
     advisories.extend(float_advisories(&parts, &touch, &related, &artic));
+    // A candidate must be UNPARENTED — the reference's `o.parent is not None`.
+    // `render.build` parents a part under a joint empty exactly when the rig
+    // owns it, which is `PartNode::owner` naming a joint the IR carries.
+    let joint_ids: HashSet<&str> = ir.joints.iter().map(|j| j.id.as_str()).collect();
+    let parented: HashSet<String> = ir
+        .parts
+        .iter()
+        .filter(|p| {
+            p.owner
+                .as_deref()
+                .is_some_and(|o| joint_ids.contains(o))
+        })
+        .map(|p| obj_name(&p.id))
+        .collect();
+    advisories.extend(carry_advisories(
+        ir,
+        &parts,
+        &boxes,
+        &rotor_locals,
+        &parented,
+        &explicit_hosts(ir, body),
+        tier,
+    ));
     advisories.extend(seat_advisories(ir, &parts, &boxes, tier));
     advisories.extend(zfight_advisories(&parts));
     advisories.extend(seat_approx_advisories(declines));
@@ -2415,6 +2877,14 @@ fn cross(a: Vec3, b: Vec3) -> Vec3 {
 
 fn dot(a: Vec3, b: Vec3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn add(a: Vec3, b: Vec3) -> Vec3 {
+    [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+}
+
+fn mul(a: Vec3, s: f64) -> Vec3 {
+    [a[0] * s, a[1] * s, a[2] * s]
 }
 
 #[cfg(test)]

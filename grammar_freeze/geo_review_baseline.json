@@ -8,7 +8,8 @@
     "B-SEAT",
     "B-DROP",
     "B-FINISH-EMPTY",
-    "B-FINISH-AMBIGUOUS"
+    "B-FINISH-AMBIGUOUS",
+    "B-CARRY"
   ],
   "counts": {
     "component_diff": 0,
@@ -20,6 +21,7 @@
     "known_asset": 13,
     "no_golden": 0,
     "no_shape": 4,
+    "overlap_depth_logged": 0,
     "pass": 281,
     "ref_fail": 0,
     "skip": 0,

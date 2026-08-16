@@ -4667,3 +4667,44 @@ at `eps = 1e-12 · max(scale, 1)`. `_cloud_is_flat` reproduces the port's
 dimension walk, so a coplanar cloud answers `None` instead of a two-triangle
 sheet the ray could read a column under. `_solid_points` keeps the parity walk,
 because it samples the part's OWN mesh and that is not convex.
+
+---
+
+## `B-CARRY`'s host exemption turns on an f32 TIE the two realizers do not share
+
+Measured 2026-08-15 while the port landed (`review.rs::carry_advisories`).
+
+`realize.py::_wraps_footprint` asks whether the candidate SURROUNDS the rotor,
+and its third condition is exact and strict: `cmn.z < tmx.z`, the candidate's
+underside strictly below the rotor's top. At an exactly flush seat the two are
+EQUAL, the condition is false, and the advisory fires — which the docstring
+states is the intended side.
+
+`spaceship_patrol`'s `gun::traverse` pair sits on that knife edge, and the two
+kernels do not answer it the same way:
+
+| side | candidate `gun__base` z-min | rotor `gun__body` z-max | `cmn.z < tmx.z` |
+|---|---|---|---|
+| reference | `-0.28999999165534973` | `-0.28999999165534973` | false → FIRES |
+| port | `-0.29000000000000004` | `-0.28999999165534973` | true → SILENT |
+
+Both numbers name the same authored length. Blender stores every mesh vertex as
+FLOAT32, so the reference quantizes BOTH boxes to `f32(-0.29)` and the flush
+seat is an exact tie. The port keeps f64, and only ONE of the two boxes carries
+the f32 value — `gun__body` is `dome ∪ cheek |> bevel(0.008)`, and the port
+reproduces the reference's f32 bevel output to stay inside the ε mesh gate,
+while `gun__base` reaches its z-min by f64 arithmetic alone. The tie breaks by
+`8.3e-9`, and one exact predicate reads the break as a whole different verdict.
+
+This is the `f64-exactness` divergence class the differential already knows from
+`B-ZFIGHT`, reached through a new door: an EXACT comparison between two lengths
+that were computed by different routes. It is not a `B-CARRY` rule defect and
+the port is not wrong — a tolerance here would be a constant in a unitless
+language, which is exactly what `DECISIONS.md` "B-CARRY reads contact exactly,
+at zero DOF" refused. It stays a measured divergence on the ungated `animation`
+rung.
+
+The landmine for the next porter: when a reference predicate compares two
+lengths for equality, agreement depends on both sides quantizing the two lengths
+the SAME way, not on either side being accurate. Grade such a predicate on an
+asset whose seat is flush, or the agreement is untested.

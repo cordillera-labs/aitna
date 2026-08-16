@@ -167,15 +167,15 @@ TIERS = ("standard", "animation")
 # The codes the port implements at the standard rung. Grow it in the commit that
 # ports the code — never to make a red run green.
 STANDARD_CODES = ("B-EMPTY", "B-FLOAT", "B-ZFIGHT", "B-SEAT-APPROX", "B-SEAT",
-                  "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS")
+                  "B-DROP", "B-FINISH-EMPTY", "B-FINISH-AMBIGUOUS", "B-CARRY")
 
 # What the animation rung ADDS. The reference runs these four from `animation`
 # up, so only the animation tree can grade them.
 ANIMATION_CODES = ("B-LOOSE", "B-SEAM", "B-HIDDEN", "B-OVERLAP")
 
 # The codes the reference runs at a rung this port has NOT reached, per tier.
-# `B-CLASH` sweeps the declared animation path, and `B-CARRY` and
-# `B-DECAL-DIST-CYL` are standard-rung debts; all stay out of the graded set
+# `B-CLASH` sweeps the declared animation path; `B-DETACH` and
+# `B-DECAL-DIST-CYL` are the remaining debts. All stay out of the graded set
 # through `PORTED_CODES` rather than being listed here. This map names the
 # opposite case: a code the port DOES implement that the tree cannot grade.
 _UNGRADED_AT = {

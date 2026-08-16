@@ -31,8 +31,12 @@ and named:
 are in `review.rs`. **PORT ROUND 2 SHIPPED 2026-08-15**: B-FINISH-EMPTY and
 B-FINISH-AMBIGUOUS are in as well, so the standard rung now owes only B-CARRY
 and B-DECAL-DIST-CYL, and the `animation` rung owes B-OVERLAP, B-CLASH and
-B-DETACH. The tier selector's disabled options can be re-enabled per rung as the
-remaining codes land |
+B-DETACH. **PORT ROUND 3 SHIPPED 2026-08-15**: B-OVERLAP. **PORT ROUND 4
+SHIPPED 2026-08-15**: B-CARRY — the triage's heaviest code, and the last
+geometry hole in the DEFAULT rung. The standard rung now owes B-DECAL-DIST-CYL
+alone (it waits on the Rust decal bake), and the `animation` rung owes B-CLASH
+and B-DETACH. The tier selector's disabled options can be re-enabled per rung as
+the remaining codes land |
 | 3 | No image export at all in the IDE (the reference's headline artifact is `transpile.py` → studio-lit PNG / animated GIF via Blender) | **SHIP** a canvas-capture screenshot button (`canvas.toBlob`, no Rust work) and a client-side GIF capture of the animation loop; **DEFER** studio-render fidelity (structurally needs Blender) |
 | 4 | Docs bundle carries 2 of 8 spec files | **SHIP** — one-line additions to `sync-docs.mjs` |
 | 5 | Examples: 8 curated single-file assets vs the ~300-file corpus; `import`-based assets deferred with the bundle's `lib/` question | **DEFER** — deliberate curation, already tracked as the prior plan's Q4 |
@@ -95,7 +99,7 @@ keys (`exact2d`), and the reference's contact tolerance.
 | B-FINISH-AMBIGUOUS | standard | a `planar` finish that matched more than one disjoint face | **PORTED 2026-08-15** | M | yes |
 | B-DECAL-DIST-CYL | standard | a distributed texture decal on a cylinder wall | PORTABLE, SEQUENCED | S | yes |
 | B-OVERLAP | animation | volumes that interpenetrate at rest, with the depth | **PORTED 2026-08-15** | M | yes |
-| B-CARRY | standard | a part seated on a rotor that the joint does not carry | PORTABLE | L | yes |
+| B-CARRY | standard | a part seated on a rotor that the joint does not carry | **PORTED 2026-08-15** | L | yes |
 | B-CLASH | animation + mechanism | parts that sweep through each other under motion | PORTABLE | L | yes, with a cost budget |
 | B-DETACH | animation (geom channels) | a pair that touches at rest and loses contact under a rebuild sweep | PORTABLE | L | yes, on request only |
 
@@ -201,9 +205,9 @@ code's PORTABILITY is uncertain. Two numeric agreements are:
 B-LOOSE, B-SEAM, B-HIDDEN~~ (**DONE 2026-08-15**) → ~~B-FINISH-EMPTY and
 B-FINISH-AMBIGUOUS~~ (**DONE 2026-08-15**) →
 ~~B-OVERLAP (which mints the nearest-with-normal query)~~
-(**DONE 2026-08-15**) → B-CARRY (which
-mints the hull) → B-CLASH → B-DETACH. B-DECAL-DIST-CYL waits on the Rust
-decal bake. The coordinator sequences this; nothing here is filed in
+(**DONE 2026-08-15**) → ~~B-CARRY (which
+mints the hull)~~ (**DONE 2026-08-15**) → B-CLASH → B-DETACH.
+B-DECAL-DIST-CYL waits on the Rust decal bake. The coordinator sequences this; nothing here is filed in
 TODO or DECISIONS yet.
 
 **The five S-size codes SHIPPED 2026-08-15** in `rust/aitna-core/src/review.rs`,
@@ -464,6 +468,57 @@ limit of the probe measure (a shallow corner clip reads depth EXACTLY 0 on the
 side whose probes miss it: `pile_driver`, `harbor_crane`, `truss_probe`). Pinning
 those under `tangency` would file two open questions under a reason that does not
 describe them, so nothing is pinned and the rung stays out of the gate.
+
+**ROUND 4 SHIPPED 2026-08-15: B-CARRY, and the standard rung is complete.**
+
+The port is `review.rs::carry_advisories`, at the reference's own rung
+(`standard` and above, on the reference's animated-joint filter) and with its
+message bytes. It closes the triage's "heaviest code" row: the DEFAULT rung now
+owes only `B-DECAL-DIST-CYL`, which waits on the Rust decal bake.
+
+The predicate chain is the reference's, term for term. The pose it reads is the
+rotor at ZERO DOF on an unbroken chain of hinges (`_hinge_chain`), and the
+zero-DOF pose is exactly the port's LOCAL mesh — `realize` bakes each part's
+transform into its vertices, so the part's own basis is the identity and the rig
+reaches it only through the joint empty. `realize_parts` therefore keeps one
+local clone per joint subject, and nothing else. The five exemptions and their
+constants:
+
+| exemption | reference | port |
+|---|---|---|
+| the author named a host | `render.py::_explicit_hosts` | `review.rs::explicit_hosts` — `attach_parent` plus the two AF-2 "rides on" edges, WITHOUT the group edges `logical_relations` adds |
+| the rig parents the candidate | `o.parent is not None` | `PartNode::owner` naming a joint the IR carries |
+| the candidate SURROUNDS the rotor | `_wraps_footprint` | exact, no constant |
+| the rotor turns INSIDE the candidate | `_lies_inside`, `CARRY_INSIDE_FRAC = 0.1` over a `14³` grid sample | `hull::convex_hull` of the candidate's world VERTICES + `contained_fraction` |
+| a BEARING | `_line_hits_box` + `_axisymmetric` + `not _carries_a_chain` | the same three, with `AXISYM_TOL_FRAC = 0.03`, angles `(0.7, 1.9)`, a 600-vertex STRIDE sample, and the boolean `Bvh::near` at `tol_frac · R` |
+
+The triage's estimate held on both halves it named. `_axisymmetric` needed no new
+query — the existing boolean `Bvh::near` answers `find_nearest(q)[3] <= lim`
+exactly. `_lies_inside` needed the hull, and `hull.rs` landed ahead of it with
+the integrator notes it needed; nothing in those notes turned out wrong.
+
+**The grading.** The `standard` tree: 281 pass, 0 fail, 31 known, 0 stale. The
+four `B-CARRY` goldens — `hanging_chain` (`hanger_eye`), `gondola_line`
+(`cable`), `radar_sentry` (`arm`) and `stamp_press` (`connecting_rod`) — agree
+row for row, and no asset gains a row the reference does not have. The two rows
+`TECH_DEBT.md` calls false positives (`gondola_line`, `hanging_chain`) reproduce
+as they stand: the port grades the rule in the tree, not the rule we may want.
+The BASELINE was re-pinned, for the one reason `--gate` demands it: the graded
+code set grew by `B-CARRY`. Every count is unchanged.
+
+The three thin-part hull probes agree through the real pipeline, all three
+FIRING on both sides after the reference's halfspace repair: `p1_shim`,
+`p4_taper` and the `p3_thick` control.
+
+**One animation-rung row diverges, and it is a PRECISION class.**
+`spaceship_patrol`'s `gun::traverse` ← `gun__base` fires in the reference and is
+silent in the port. `_wraps_footprint`'s third condition, `cmn.z < tmx.z`, is an
+exact strict comparison, and the seat is flush. Blender stores every vertex as
+float32, so the reference quantizes BOTH boxes to `f32(-0.29)` and reads an
+exact tie; the port keeps f64, and only the rotor carries the f32 value (it is a
+`bevel` output the port matches to stay inside the ε mesh gate). The tie breaks
+by `8.3e-9`. RESEARCH carries the measurement. Nothing is pinned — the animation
+rung stays ungated while its two overlap rulings are open.
 
 ## Part B — the client-side agent loop
 

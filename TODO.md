@@ -105,8 +105,23 @@ Landed this run, newest first (each with its gates):
    (`review.rs::group_attaches`; 4 of its 5 rows closed, the fifth is a
    contact-graph tangency). The animation tree carries NO baseline and is
    NOT in the Rust gate: classes 1 to 4 need rulings first. The `standard`
-   tree stays green on its own baseline. Remaining unported:
-   `B-CARRY`, `B-DECAL-DIST-CYL`, `B-CLASH`, `B-DETACH`.
+   tree stays green on its own baseline.
+   **Round 4 (2026-08-15)**: `B-CARRY` is in — the triage's heaviest code
+   and the last geometry hole in the DEFAULT rung. The port is the
+   reference's whole predicate chain, exemption for exemption, on
+   `hull.rs::contained_fraction` for `_lies_inside` and the existing
+   `Bvh::near` for `_axisymmetric`. The standard tree grades it green:
+   281 pass / 0 fail, the four `B-CARRY` goldens (`hanging_chain`,
+   `gondola_line`, `radar_sentry`, `stamp_press`) agree row for row, and
+   no asset gains a spurious row. The BASELINE was re-pinned for the one
+   reason `--gate` demands it: the graded code set grew by `B-CARRY`.
+   Every count is unchanged. On the ungated `animation` rung the port
+   reproduces every `B-CARRY` row except `spaceship_patrol`
+   `gun::traverse`, which turns on an f32 TIE the two realizers do not
+   share (RESEARCH, "`B-CARRY`'s host exemption turns on an f32 TIE") —
+   a precision class, not a rule class. Remaining unported:
+   `B-DECAL-DIST-CYL` (waits on the Rust decal bake), `B-CLASH`,
+   `B-DETACH`.
 
 8. **The four ruled reference fixes LANDED 2026-08-15** (Alex ruled the
    REFERENCE moves on all four; the port is the measured-correct side in
@@ -156,11 +171,9 @@ B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
 both candidates share).
 
-**Next work:** the B-code ports, round 4 — `B-CARRY` FIRST, and the
-reference-side hull it needs is now ready (`_hull_planes` is
-`hull.rs::contains` predicate for predicate), then `B-CLASH`, which
-reuses `B-OVERLAP`'s probe depth over
-posed transforms, then `B-DETACH`; `B-DECAL-DIST-CYL` waits on the Rust
+**Next work:** the B-code ports, round 5 — `B-CLASH`, which reuses
+`B-OVERLAP`'s probe depth over posed transforms, then `B-DETACH`;
+`B-DECAL-DIST-CYL` waits on the Rust
 decal bake; the two remaining animation-rung
 rulings that gate the animation baseline;
 the joint-seat spelling design revision against the r48 datum;
