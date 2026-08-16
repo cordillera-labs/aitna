@@ -713,26 +713,61 @@ fn solid_of(mesh: &Mesh) -> Island {
     Island { verts, tris, lo, hi, owner: 0, bvh }
 }
 
-/// `render.py::_inside` — ray parity. Cast `+Z` from `p`, count the hits,
-/// restarting [`ZF_RAY_STEP`] past each one, at most [`ZF_RAY_HITS`] times.
+/// `render.py::_inside` — ray parity. Cast `+Z` from `p`, count the crossings,
+/// skipping [`ZF_RAY_STEP`] past each one, at most [`ZF_RAY_HITS`] of them.
 ///
-/// The restart step is normative. Two coincident faces sit closer together than
-/// the step, so the walk counts them as ONE crossing — without that, a doubled
-/// face would flip the parity and read as air.
+/// The skip is normative. Two coincident faces sit closer together than the
+/// step, so the walk counts them as ONE crossing — without that, a doubled face
+/// would flip the parity and read as air.
+///
+/// A CROSSING IS DECIDED EXACTLY. `p` is very often a mesh VERTEX, so the ray
+/// runs through the vertices and along the edges of the surface it measures.
+/// [`z_cross`] counts each such degenerate incidence exactly once or exactly
+/// zero times, under the symbolic perturbation the section note above it
+/// states. That note is the porter-facing law; do not replace it with a
+/// tolerance.
+///
+/// THE ORIGIN ON THE SURFACE is OPEN, and that is a change. A crossing at
+/// distance exactly zero still counts, so a point on a face the perturbed ray
+/// cuts reads as one crossing. But a point on a face the perturbed ray leaves —
+/// the minimum-`x` side of a solid — now reads OUTSIDE, where the old
+/// Möller–Trumbore kernel read it inside off the boundary of the sheet above.
+/// The old answer was not uniform either: a point on a box's TOP face read
+/// inside and one on its BOTTOM face read outside. Each caller and what it
+/// relies on:
+///
+/// * `B-ZFIGHT`'s exposure test offsets its probe [`ZF_PROBE`] off the face
+///   before it asks, so it never puts an origin on a surface. Unchanged, and
+///   the `standard` rung measures this: it did not move by one row.
+/// * `B-CARRY`'s rotor lattice asks about CELL CENTRES of a grid over the
+///   part's box. A centre on the surface is not a case the corpus reaches.
+/// * Ruling A's containment scan wants an origin it can trust, and says so:
+///   it reads the WHOLE island's vertices because a vertex on the other's
+///   surface has no defined parity. An open answer is what that scan assumes.
+/// * `B-HIDDEN` is the caller the change reaches. It asks the question of
+///   EVERY vertex under an ALL quantifier, and two parts that share a face put
+///   a vertex exactly on the host's surface (`boom_crane`, whose telescoping
+///   sections all start at `x = 0.0`). It means the CLOSED solid. RESEARCH,
+///   "An axis-aligned parity ray needs an EXACT tie-break", holds the measured
+///   case and the ruling it waits on.
 ///
 /// The reference casts along the object's LOCAL `+Z` and this port along the
-/// world `+Z`. Parity does not depend on the direction, so the two agree except
-/// where a ray grazes an edge; the direction is not part of the claim.
+/// world `+Z`. Parity does not depend on the direction, so the two agree.
 fn inside(solid: &Island, p: Vec3) -> bool {
     let Some(bvh) = &solid.bvh else { return false };
-    let d = [0.0, 0.0, 1.0];
-    let mut cur = p;
+    let mut ts = bvh.z_crossings(solid, p);
+    ts.sort_by(|a, b| a.partial_cmp(b).expect("z_cross returns finite distances"));
     let mut hits = 0usize;
-    for _ in 0..ZF_RAY_HITS {
-        let Some(t) = bvh.ray_hit(solid, cur, d) else { break };
+    let mut floor = f64::NEG_INFINITY;
+    for t in ts {
+        if t < floor {
+            continue;
+        }
         hits += 1;
-        cur = [cur[0] + d[0] * t, cur[1] + d[1] * t, cur[2] + d[2] * t];
-        cur[2] += ZF_RAY_STEP;
+        if hits == ZF_RAY_HITS {
+            break;
+        }
+        floor = t + ZF_RAY_STEP;
     }
     hits % 2 == 1
 }
@@ -2611,32 +2646,31 @@ impl Bvh {
         false
     }
 
-    /// The distance to the NEAREST triangle the ray `(o, d)` hits ahead of `o`,
-    /// or `None` — `BVHTree.ray_cast(o, d)[0]` reduced to its parameter.
+    /// EVERY crossing of the `+Z` ray from `o`, as a distance ahead of `o`, in
+    /// no particular order. The counting law is [`z_cross`]'s.
     ///
-    /// `d` must be a unit vector, so the parameter is a distance. A hit exactly
-    /// at `o` counts: the parity walk restarts a step PAST each hit, so it never
-    /// asks about a surface it is standing on.
-    fn ray_hit(&self, island: &Island, o: Vec3, d: Vec3) -> Option<f64> {
-        let inv = [
-            if d[0] != 0.0 { 1.0 / d[0] } else { f64::INFINITY },
-            if d[1] != 0.0 { 1.0 / d[1] } else { f64::INFINITY },
-            if d[2] != 0.0 { 1.0 / d[2] } else { f64::INFINITY },
-        ];
-        let mut best = f64::INFINITY;
+    /// The descent keeps a node whose box holds `o` in `x` and in `y` and
+    /// reaches at or above `o` in `z`. The box test is CLOSED on every face: a
+    /// box is a bound on its triangles, so a triangle the ray crosses always
+    /// lies in a box the closed test keeps. The test over-visits and never
+    /// misses, and [`z_cross`] decides.
+    fn z_crossings(&self, island: &Island, o: Vec3) -> Vec<f64> {
+        let mut out = Vec::new();
         let mut stack = vec![0usize];
         while let Some(i) = stack.pop() {
             let n = &self.nodes[i];
-            match ray_box(n.lo, n.hi, o, inv) {
-                Some(t) if t <= best => {}
-                _ => continue,
+            if o[0] < n.lo[0]
+                || o[0] > n.hi[0]
+                || o[1] < n.lo[1]
+                || o[1] > n.hi[1]
+                || o[2] > n.hi[2]
+            {
+                continue;
             }
             if n.count > 0 {
                 for &t in &self.order[n.start..n.start + n.count] {
-                    if let Some(hit) = ray_tri(o, d, tri_of(island, t)) {
-                        if hit < best {
-                            best = hit;
-                        }
+                    if let Some(d) = z_cross(o, tri_of(island, t)) {
+                        out.push(d);
                     }
                 }
             } else {
@@ -2644,11 +2678,7 @@ impl Bvh {
                 stack.push(n.right);
             }
         }
-        if best.is_finite() {
-            Some(best)
-        } else {
-            None
-        }
+        out
     }
 
     /// The point of the island's surface NEAREST to `p`, and the unit winding
@@ -2762,58 +2792,199 @@ fn boxes_touch(alo: Vec3, ahi: Vec3, blo: Vec3, bhi: Vec3, eps: f64) -> bool {
     (0..3).all(|d| alo[d] - eps <= bhi[d] && blo[d] - eps <= ahi[d])
 }
 
-/// The ray parameter at which `(o, 1/d)` enters the box, or 0 when `o` is
-/// already inside — `None` when the ray misses it. The slab test, with the
-/// `INFINITY` reciprocal of a zero component doing the parallel case.
-fn ray_box(lo: Vec3, hi: Vec3, o: Vec3, inv: Vec3) -> Option<f64> {
-    let mut t0 = 0.0f64;
-    let mut t1 = f64::INFINITY;
-    for k in 0..3 {
-        let a = (lo[k] - o[k]) * inv[k];
-        let b = (hi[k] - o[k]) * inv[k];
-        let (near, far) = if a <= b { (a, b) } else { (b, a) };
-        if near.is_nan() || far.is_nan() {
-            // The ray is parallel to this slab AND starts on its plane. It
-            // neither enters nor leaves, so the slab does not constrain it.
-            continue;
-        }
-        t0 = t0.max(near);
-        t1 = t1.min(far);
-        if t0 > t1 {
+// ------------------------------------- the +Z parity ray, exactly ----------
+//
+// THE TIE-BREAK LAW. THE PORTER READS THIS ONE.
+//
+// A `+Z` ray cast from a MESH VERTEX is degenerate by construction: it runs
+// through the vertices and along the edges of the very surface it measures. An
+// inexact ray-triangle test then answers a degenerate incidence twice or not at
+// all, and the parity — an ODD/EVEN count — flips. There is no tolerance that
+// repairs this: a shared edge is a shared edge at every scale.
+//
+// The rule here is a SYMBOLIC PERTURBATION (simulation of simplicity), not an
+// epsilon. Before it is cast, the ray is displaced in `xy` by the fixed
+// infinitesimal
+//
+//     u = (−η, −η²),   0 < η² ≪ η ≪ every real length in the scene.
+//
+// `η` is never computed. Every consequence of the displacement is decided
+// EXACTLY on the original coordinates, because the sign of an orientation
+// determinant at `o + u` is a finite case split on the determinant at `o`:
+//
+//     w(o + u) = w(o) + (E.x·u.y − E.y·u.x) = w(o) + η·E.y − η²·E.x
+//
+// so when `w(o) = 0` the sign is `E.y`'s, and `−E.x`'s when `E.y = 0` too. That
+// is the classic TOP-LEFT fill rule of a rasterizer, and it is exact.
+//
+// Three consequences, which together are the law:
+//
+//   1. A triangle whose `xy` projection has ZERO signed area contributes NO
+//      crossing. Its plane contains the `+Z` direction, the perturbed ray
+//      misses it, and the parity is carried by its non-degenerate neighbours.
+//   2. A crossing on a shared EDGE or at a shared VERTEX is counted by EXACTLY
+//      ONE of the triangles that meet there. The rule is antisymmetric in the
+//      edge direction — for `E` and `−E` exactly one of them is "left or top" —
+//      and two triangles that share an edge traverse it in opposite directions
+//      once both projections are read counter-clockwise.
+//   3. A SILHOUETTE edge, where one neighbour projects clockwise and the other
+//      counter-clockwise, is counted TWICE or not at all. That is correct: the
+//      perturbed ray either cuts the fold or misses it, and the parity is
+//      unchanged either way.
+//
+// The predicate that decides 1 and 2 is [`orient2d`], whose SIGN is exact — it
+// falls back to an exact expansion when the floating-point determinant is
+// smaller than its own error bound. This is what makes the law a law rather
+// than a hope. Measured on `cooling_towers`: a lens vertex at
+// `y = −1.2989e-17` sits `8.09e-34` (in determinant units) off the housing's
+// seam edge, which Möller–Trumbore's barycentric division reports as `u < 0`
+// on one neighbour AND `u + v > 1` on the other. Both refused the crossing, the
+// count came out even, and a vertex 0.0495 deep inside the housing read as air.
+//
+// The DISTANCE along the ray is not part of the law. It orders the crossings
+// for the [`ZF_RAY_STEP`] merge and nothing else, so it is computed in plain
+// floating point — with `orient2d`'s sign-exact determinant as the plane
+// normal's `z`, which cannot be zero once rule 1 has passed.
+
+/// The crossing distance of the `+Z` ray from `o` through the triangle, or
+/// `None` when the perturbed ray misses it. See the section note for the law.
+fn z_cross(o: Vec3, t: [Vec3; 3]) -> Option<f64> {
+    // Twice the signed area of the `xy` projection, which is also the `z`
+    // component of the triangle's winding normal. Zero means the plane holds
+    // the ray — rule 1.
+    let nz = orient2d(t[0], t[1], t[2]);
+    if nz == 0.0 {
+        return None;
+    }
+    // Read the projection counter-clockwise, so the edge rule reads one way.
+    let v = if nz > 0.0 {
+        [t[0], t[1], t[2]]
+    } else {
+        [t[0], t[2], t[1]]
+    };
+    for i in 0..3 {
+        let (a, b) = (v[i], v[(i + 1) % 3]);
+        let w = orient2d(a, b, o);
+        if w < 0.0 {
             return None;
         }
+        if w == 0.0 {
+            // On the edge's line. The perturbation keeps a LEFT or TOP edge.
+            // `b − a` and `a − b` are exact negatives in floating point, so the
+            // two triangles that share this edge answer opposite ways.
+            let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+            if !(ey > 0.0 || (ey == 0.0 && ex < 0.0)) {
+                return None;
+            }
+        }
     }
-    Some(t0)
-}
-
-/// Möller–Trumbore: the distance from `o` along the unit `d` to the triangle, or
-/// `None`. A ray in the triangle's own plane misses — a grazing hit is not a
-/// crossing, and counting it would flip the parity.
-fn ray_tri(o: Vec3, d: Vec3, t: [Vec3; 3]) -> Option<f64> {
     let e1 = sub(t[1], t[0]);
     let e2 = sub(t[2], t[0]);
-    let p = cross(d, e2);
-    let det = dot(e1, p);
-    if det == 0.0 {
-        return None;
-    }
-    let inv = 1.0 / det;
-    let s = sub(o, t[0]);
-    let u = dot(s, p) * inv;
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
-    let q = cross(s, e1);
-    let v = dot(d, q) * inv;
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
-    let dist = dot(e2, q) * inv;
-    if dist >= 0.0 {
-        Some(dist)
+    let n = cross(e1, e2);
+    let d = (n[0] * (t[0][0] - o[0]) + n[1] * (t[0][1] - o[1]) + nz * (t[0][2] - o[2])) / nz;
+    if d >= 0.0 && d.is_finite() {
+        Some(d)
     } else {
         None
     }
+}
+
+/// Shewchuk's `orient2d`: `> 0` when `c` lies LEFT of the directed line `a → b`,
+/// `< 0` right, and `0` EXACTLY when the three points are collinear.
+///
+/// The SIGN is exact. The fast path is the plain floating-point determinant,
+/// kept only when it is larger than the error bound its own inputs admit;
+/// otherwise [`orient2d_exact`] re-evaluates the determinant as an exact
+/// expansion of the raw coordinates. The MAGNITUDE is an approximation and the
+/// callers here read only the sign — except [`z_cross`], which reads it as the
+/// plane normal's `z`, where the relative error is immaterial.
+fn orient2d(a: Vec3, b: Vec3, c: Vec3) -> f64 {
+    let left = (a[0] - c[0]) * (b[1] - c[1]);
+    let right = (a[1] - c[1]) * (b[0] - c[0]);
+    let det = left - right;
+    // The two products must have the SAME sign for cancellation to be possible.
+    let sum = if left > 0.0 {
+        if right <= 0.0 {
+            return det;
+        }
+        left + right
+    } else if left < 0.0 {
+        if right >= 0.0 {
+            return det;
+        }
+        -left - right
+    } else {
+        return det;
+    };
+    let bound = CCW_ERRBOUND * sum;
+    if det >= bound || -det >= bound {
+        return det;
+    }
+    orient2d_exact(a, b, c)
+}
+
+/// `(3 + 16ε)·ε` with `ε = 2⁻⁵³` — Shewchuk's `ccwerrboundA`, the largest the
+/// floating-point determinant can be while its sign is still in doubt.
+const CCW_ERRBOUND: f64 = (3.0 + 16.0 * 1.1102230246251565e-16) * 1.1102230246251565e-16;
+
+/// The determinant of [`orient2d`] evaluated EXACTLY, returned as a float whose
+/// sign is the exact sign and whose value is zero only when the exact value is.
+///
+/// Expanded over the raw coordinates —
+/// `aₓb_y − aₓc_y − a_ybₓ + a_ycₓ + bₓc_y − b_ycₓ` — because a difference such
+/// as `aₓ − cₓ` is itself rounded, so no amount of care in the products alone
+/// recovers the exact sign. Each of the six products is split into an exact
+/// pair by [`two_product`], and the twelve parts are summed into a
+/// non-overlapping expansion whose LAST component carries the sign.
+fn orient2d_exact(a: Vec3, b: Vec3, c: Vec3) -> f64 {
+    let terms = [
+        two_product(a[0], b[1], 1.0),
+        two_product(a[0], c[1], -1.0),
+        two_product(a[1], b[0], -1.0),
+        two_product(a[1], c[0], 1.0),
+        two_product(b[0], c[1], 1.0),
+        two_product(b[1], c[0], -1.0),
+    ];
+    let mut e: Vec<f64> = Vec::with_capacity(13);
+    for (hi, lo) in terms {
+        expansion_add(&mut e, lo);
+        expansion_add(&mut e, hi);
+    }
+    e.last().copied().unwrap_or(0.0)
+}
+
+/// `sign · x · y` as an exact pair `(hi, lo)` with `hi + lo == sign·x·y`. The
+/// fused multiply-add is what makes the remainder exact.
+fn two_product(x: f64, y: f64, sign: f64) -> (f64, f64) {
+    let hi = x * y;
+    let lo = x.mul_add(y, -hi);
+    (sign * hi, sign * lo)
+}
+
+/// Grow a non-overlapping expansion by one float, EXACTLY — Shewchuk's
+/// `grow_expansion` with zero elimination. The components stay non-overlapping
+/// and increase in magnitude, so the last one carries the sum's sign.
+fn expansion_add(e: &mut Vec<f64>, b: f64) {
+    if b == 0.0 {
+        return;
+    }
+    let mut q = b;
+    let mut out: Vec<f64> = Vec::with_capacity(e.len() + 1);
+    for &ei in e.iter() {
+        // `two_sum`: `s + err == q + ei` exactly, for any two floats.
+        let s = q + ei;
+        let bv = s - q;
+        let av = s - bv;
+        let err = (q - av) + (ei - bv);
+        if err != 0.0 {
+            out.push(err);
+        }
+        q = s;
+    }
+    if q != 0.0 {
+        out.push(q);
+    }
+    *e = out;
 }
 
 fn box_dist2(lo: Vec3, hi: Vec3, p: Vec3) -> f64 {
@@ -2960,7 +3131,7 @@ fn mul(a: Vec3, s: f64) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::realize::bm_box;
+    use crate::realize::{bm_box, bm_sphere};
 
     fn moved(mut m: Mesh, d: Vec3) -> Mesh {
         m.transform(&crate::mat4::Mat4::translate(d));
@@ -3095,6 +3266,167 @@ mod tests {
         assert!(!inside(&solid, [0.5, 0.5, 1.5]));
         assert!(!inside(&solid, [0.5, 0.5, -0.5]));
         assert!(!inside(&solid, [5.0, 5.0, 0.5]));
+    }
+
+    // ---------------------------------- the exact +Z tie-break ------------
+
+    /// A mesh straight from vertices and triangles, for the crossing tests.
+    fn raw(pos: Vec<Vec3>, tris: Vec<[u32; 3]>) -> Mesh {
+        let mut m = Mesh::new();
+        m.pos = pos;
+        m.tris = tris;
+        m
+    }
+
+    /// How many crossings the `+Z` ray from `p` makes, before the
+    /// [`ZF_RAY_STEP`] merge — the raw parity count the law governs.
+    fn crossings(m: &Mesh, p: Vec3) -> usize {
+        let solid = solid_of(m);
+        solid
+            .bvh
+            .as_ref()
+            .expect("a mesh with triangles")
+            .z_crossings(&solid, p)
+            .len()
+    }
+
+    #[test]
+    fn a_ray_through_a_shared_edge_crosses_once() {
+        // Two triangles of one square in the z = 1 plane, sharing the diagonal
+        // from (0,0) to (1,1). The ray rises through a point exactly ON that
+        // diagonal, so both triangles claim the incidence and exactly one may
+        // count it.
+        let m = raw(
+            vec![
+                [0.0, 0.0, 1.0],
+                [1.0, 0.0, 1.0],
+                [1.0, 1.0, 1.0],
+                [0.0, 1.0, 1.0],
+            ],
+            vec![[0, 1, 2], [0, 2, 3]],
+        );
+        assert_eq!(crossings(&m, [0.5, 0.5, 0.0]), 1);
+        // Both endpoints of the shared edge are vertices of both triangles.
+        assert_eq!(crossings(&m, [0.25, 0.25, 0.0]), 1);
+    }
+
+    #[test]
+    fn a_ray_through_a_shared_vertex_crosses_once() {
+        // A closed fan of six triangles around the origin, all in z = 1. The
+        // ray rises exactly through the hub, which every triangle carries.
+        let mut pos = vec![[0.0, 0.0, 1.0]];
+        let mut tris = Vec::new();
+        for k in 0..6u32 {
+            let a = core::f64::consts::TAU * (k as f64) / 6.0;
+            pos.push([libm::cos(a), libm::sin(a), 1.0]);
+        }
+        for k in 0..6u32 {
+            tris.push([0, 1 + k, 1 + (k + 1) % 6]);
+        }
+        let m = raw(pos, tris);
+        assert_eq!(crossings(&m, [0.0, 0.0, 0.0]), 1);
+    }
+
+    #[test]
+    fn a_coplanar_fan_carries_the_ray_and_crosses_zero_times() {
+        // Four triangles whose common plane (x = 0) CONTAINS the +Z direction.
+        // The perturbed ray misses every one of them.
+        let m = raw(
+            vec![
+                [0.0, -1.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [0.0, 1.0, 2.0],
+                [0.0, -1.0, 2.0],
+            ],
+            vec![[0, 1, 2], [0, 2, 3]],
+        );
+        assert_eq!(crossings(&m, [0.0, 0.0, -1.0]), 0);
+        assert_eq!(crossings(&m, [0.0, 0.5, 1.0]), 0);
+    }
+
+    #[test]
+    fn a_seam_plane_vertex_reads_inside_its_host() {
+        // `cooling_towers`, reduced. A UV sphere's azimuth ring closes through
+        // `sin(π)`, so the meridian opposite the seam carries `y` values a few
+        // 1e-17 off zero rather than zero. A vertex of the INNER sphere at such
+        // a `y` casts a +Z ray that runs along the OUTER sphere's own seam
+        // edges. Every vertex of the inner sphere is 0.05 deep inside the
+        // outer, so every one of them must read inside.
+        let outer = solid_of(&moved(bm_sphere(0.2), [-3.0, 0.0, 8.76]));
+        let inner = moved(bm_sphere(0.15), [-3.0, 0.0, 8.76]);
+        let seam: Vec<Vec3> = inner
+            .pos
+            .iter()
+            .copied()
+            .filter(|v| v[1] != 0.0 && v[1].abs() < 1e-15)
+            .collect();
+        assert!(!seam.is_empty(), "the sphere carries a seam meridian");
+        for v in &inner.pos {
+            assert!(inside(&outer, *v), "vertex {v:?} is 0.05 inside the host");
+        }
+    }
+
+    #[test]
+    fn the_exact_orientation_outranks_the_floating_determinant() {
+        // The `cooling_towers` incidence itself, in raw coordinates: the query
+        // sits 8.09e-34 (in determinant units) off the housing's seam edge.
+        // `orient2d` must report that sign, not zero and not the other one.
+        let a = [-3.076536686473018, -9.373040810652597e-18, 8.944775906502256];
+        let b = [-3.1111140466039204, -1.36075461513801e-17, 8.92629392246051];
+        let q = [-3.106066017177982, -1.2989340843532398e-17, 8.866066017177982];
+        assert!(orient2d(a, b, q) > 0.0);
+        assert!(orient2d(b, a, q) < 0.0);
+        // Exactly collinear stays exactly zero, whatever the rounding.
+        let c = [1.0, 1.0, 0.0];
+        let d = [3.0, 3.0, 0.0];
+        let e = [1e-17, 1e-17, 0.0];
+        assert_eq!(orient2d(c, d, e), 0.0);
+    }
+
+    #[test]
+    fn the_parity_walk_agrees_with_the_solid_it_reads() {
+        // PROPERTY. A seeded walk over a closed welded mesh, with no clock in
+        // it. The oracle is the CONVEX solid's own containment: a point well
+        // inside the inscribed radius is inside, one well outside the
+        // circumscribed radius is not, and the band between them is the
+        // tessellation's business and is not asserted.
+        let mut rng = 0x2026_0815_u64;
+        let mut next = move || {
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((rng >> 11) as f64) / ((1u64 << 53) as f64)
+        };
+        let sphere = bm_sphere(1.0);
+        let solid = solid_of(&sphere);
+        for _ in 0..400 {
+            let p = [
+                next() * 6.0 - 3.0,
+                next() * 6.0 - 3.0,
+                next() * 6.0 - 3.0,
+            ];
+            let r = libm::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
+            if r < 0.9 {
+                assert!(inside(&solid, p), "{p:?} at r={r} is inside");
+            } else if r > 1.1 {
+                assert!(!inside(&solid, p), "{p:?} at r={r} is outside");
+            }
+        }
+        // The AXIS-ALIGNED degenerate family, which the random walk never
+        // reaches: the ray's `xy` is a mesh VERTEX's `xy`, so it runs through
+        // the surface's own vertices and edges. `cooling_towers` is this case.
+        for v in &sphere.pos {
+            let rho = libm::sqrt(v[0] * v[0] + v[1] * v[1]);
+            if rho > 0.85 {
+                continue; // the ray would graze the silhouette, not cross it
+            }
+            assert!(inside(&solid, [v[0], v[1], 0.0]), "the equator plane at {v:?}");
+            assert!(!inside(&solid, [v[0], v[1], 2.0]), "clear above at {v:?}");
+            assert!(!inside(&solid, [v[0], v[1], -2.0]), "clear below at {v:?}");
+        }
+        // A BOX reads the same way from its own vertices' columns, inset off
+        // the silhouette so the question has an answer.
+        let bx = solid_of(&bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+        assert!(inside(&bx, [0.5, 0.5, 0.5]));
+        assert!(!inside(&bx, [0.5, 0.5, 2.0]));
     }
 
     #[test]

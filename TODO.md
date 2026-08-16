@@ -190,10 +190,23 @@ Landed this run, newest first (each with its gates):
    * the probe-resolution class covers **all 43**, in BOTH directions and
      at depths to 0.0867 (`orbital_dock` 0.086693 against 0.000000,
      `gondola_line` 0.077725 against 0.000000). It is not a corner effect.
-   * `cooling_towers`'s two `B-HIDDEN` rows are a **FOURTH mechanism** no
-     named class describes: the lens is 0.0495 inside the housing at every
-     vertex, and the port's `+Z` parity ray grazes the UV sphere's seam
-     (both vertices at `y = -1.3e-17`) and miscounts.
+   * `cooling_towers`'s two `B-HIDDEN` rows were a **FOURTH mechanism** no
+     named class described. **CLOSED 2026-08-16** — `review.rs::inside` now
+     decides a crossing under an exact symbolic perturbation of the `+Z`
+     ray (a half-open top-left tie-break on a Shewchuk `orient2d`), so a
+     seam-plane vertex counts its crossings exactly. RESEARCH, "An
+     axis-aligned parity ray needs an EXACT tie-break". `standard` did not
+     move (281 pass, 0 fail, `GATE: on baseline`).
+   * that fix opened a **FIFTH mechanism** in its place, and the animation
+     rung stayed at **19 FAIL**: with the tie-break exact, a ray origin
+     lying EXACTLY on the host's surface has a definite answer, and it is
+     "outside" on the minimum side of the solid. `boom_crane` went PASS to
+     FAIL — its telescoping sections all start at `x = 0.0`, so four
+     vertices of each inner section sit on `boom_section_a`'s own face.
+     The ruling it needs is what `inside` means for a point on the
+     surface; the closed reading restores `boom_crane` and costs an exact
+     `orient3d`. `carousel_lamp` also moved, in the port's favour (all
+     four rotated copies of one solid now answer alike).
    The rung stays out of the gate. See RESEARCH, "Every surviving
    `B-OVERLAP` row is ONE class". The `geo_review_equiv_gate.rs` animation
    test IS wired (`gate_at("animation")`) and SKIPS on the missing
@@ -202,8 +215,10 @@ Landed this run, newest first (each with its gates):
 
 **Rulings queued for Alex:** a REVISED ruling B, against the measured
 evidence above — the probe-resolution class as it really is (43 rows, both
-directions, not corners), and a name for the grazing-parity-ray mechanism.
-`tangency` still covers `carousel_lamp`'s two `B-HIDDEN` rows (a vertex
+directions, not corners). The grazing-parity-ray mechanism no longer needs
+a name: it is fixed. What it needs instead is the ORIGIN-ON-SURFACE ruling
+above — does a point exactly on a solid's surface read inside?
+`tangency` still covers `carousel_lamp`'s four `B-HIDDEN` rows (a vertex
 8.33e-09 from the host's surface) and `cargo_crane`'s `B-LOOSE` row; the
 `realizer` class already covers `conveyor_curved` (6 rows) and
 `tower_crane` (3 rows, on a mesh divergence `mesh_equiv` pins); and

@@ -4604,14 +4604,96 @@ says `cross=true` for both, so neither is a filter disagreement.
 | 2 `B-HIDDEN` | `carousel_lamp` | ONE vertex of the bulb sits **8.33e-09** from the housing's surface, and the two parity walks disagree about it. The reference calls it outside on shades 1 and 2; the port calls it outside on shades 0 and 3. `_all_inside` is an ALL quantifier, so one vertex decides the advisory | `tangency` (zero clearance) |
 | 1 `B-LOOSE` | `cargo_crane` | the reference's `part_touch` does not join `boom` and `trolley` at all; the port's contact graph does | `tangency` (zero clearance) |
 | 1 `B-CARRY` | `spaceship_patrol` | `gun::traverse` — `_wraps_footprint`'s exact `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-9 in the port (its own entry below) | `f64-exactness` |
-| 2 `B-HIDDEN` | `cooling_towers` | **a fourth mechanism.** The lens sits 0.0495 inside the housing at EVERY vertex — the reference calls all 482 inside — and the port calls 2 of them outside. Both are at `y = -1.2989e-17`, on the UV sphere's SEAM plane, which is also the housing's seam plane. The `+Z` parity ray from such a vertex travels IN that plane and meets the housing's seam edge exactly, where an exact ray-triangle test may count 0 or 2 crossings. `review.rs::inside` warns about this in its own docstring ("the two agree except where a ray grazes an edge") | **unnamed** |
+| 2 `B-HIDDEN` | `cooling_towers` | **a fourth mechanism — FIXED 2026-08-16, see the entry below.** The lens sits 0.0495 inside the housing at EVERY vertex — the reference calls all 482 inside — and the port called 2 of them outside. Both are at `y = -1.2989e-17`, on the UV sphere's SEAM plane. Möller–Trumbore's barycentric division refused the crossing on BOTH triangles that share the housing's seam edge | `parity-tie-break` (closed) |
 
-**No animation baseline is written for this state, and the reason is the last
-row.** A grazing parity ray is not zero clearance and it is not a probe budget:
-the two vertices are 0.0495 deep inside the host, and the walk still answers
-differently. Pinning it under any existing reason would file a fourth mechanism
-under a name that does not describe it. The `standard` tree stays green on its
+**No animation baseline is written for this state.** The fourth mechanism is now
+fixed and named, but the fix opened a fifth question of its own — the contract
+for a ray origin that lies EXACTLY on the host's surface (`boom_crane`). Read the
+next entry before you write a baseline. The `standard` tree stays green on its
 own baseline (281 pass, 0 fail, `GATE: on baseline`).
+
+## An axis-aligned parity ray needs an EXACT tie-break, or a seam-plane vertex miscounts (FIXED — and it moved the boundary contract)
+
+**PORTER LANDMINE.** A `+Z` parity ray cast from a MESH VERTEX is degenerate by
+construction: it runs through the vertices and along the edges of the very
+surface it measures. An inexact ray-triangle test then answers such an incidence
+twice or not at all, and the parity — an ODD/EVEN count — flips. No tolerance
+repairs this. A shared edge is a shared edge at every scale.
+
+**What the old kernel did.** `review.rs::inside` cast Möller–Trumbore along `+Z`
+and accepted a hit on `0 ≤ u`, `0 ≤ v`, `u + v ≤ 1`. The barycentric coordinates
+come out of a DIVISION by the determinant, and near a shared edge that division
+cancels catastrophically. Measured on `cooling_towers`, the lens vertex
+`(-3.106066017177982, -1.2989340843532398e-17, 8.866066017177982)`:
+
+| housing triangle | `det` | `u` | `u + v` | verdict |
+|---|---|---|---|---|
+| 723 | -0.00075 | **-1.09e-30** | 0.854 | refused, `u < 0` |
+| 694 | -0.00052 | 0.146 | **1.0000000000000002** | refused, `u + v > 1` |
+
+The two triangles SHARE the edge the ray meets. Both refused it, the count came
+out even, and a vertex 0.0495 deep inside the housing read as air. The point is
+not even ON that edge: the exact orientation determinant is `8.09e-34`, so the
+correct answer was decided and the floating-point test lost it.
+
+**The rule, and it is the porter-facing law.** The `review.rs` section note above
+`z_cross` states it in full. In short, before it is cast the ray is displaced in
+`xy` by the fixed infinitesimal `u = (−η, −η²)` with `0 < η² ≪ η ≪ every real
+length` — a symbolic perturbation (simulation of simplicity), never a computed
+number. Three consequences: a triangle whose `xy` projection has zero signed
+area contributes NO crossing; a crossing on a shared edge or at a shared vertex
+is counted by EXACTLY ONE of the triangles that meet there (the rasterizer's
+top-left fill rule, which the perturbation derives rather than assumes); and a
+SILHOUETTE fold is counted twice or not at all, which leaves the parity alone.
+
+The rule is only as good as the sign it is built on, so `orient2d` is
+Shewchuk's: the plain determinant when it exceeds its own error bound, and an
+exact expansion over the RAW coordinates otherwise. Expanding over raw
+coordinates is not optional — a difference such as `aₓ − cₓ` is itself rounded,
+so no care in the products alone recovers the sign.
+
+**The two `cooling_towers` rows closed.** `standard` did not move by one
+character (281 pass, 0 fail, `GATE: on baseline`).
+
+**THE FIFTH MECHANISM, and it is the price of the fix: a ray origin exactly ON
+the host's surface now has a DEFINITE answer, and it is "outside" on one side of
+the solid.** `boom_crane` regressed from PASS to FAIL the same run. Its
+`boom_section_b` and `boom_section_c` are telescoping boxes nested inside
+`boom_section_a`, and all three start at `x = 0.0` exactly, so four vertices of
+each inner section lie exactly ON `boom_section_a`'s minimum-`x` face:
+
+```
+boom_section_a  x 0.0 … 1.6      boom_section_b  x 0.0 … 1.2
+```
+
+That face is vertical, so it carries the ray and contributes nothing (rule 1).
+The top face's `x = 0` edge is then a SILHOUETTE edge (rule 3), so the whole
+column crosses ZERO times and the vertex reads outside. The OLD kernel read it
+inside, because its closed `0 ≤ u ≤ 1` test counted the top face's boundary edge.
+
+The old contract was never uniform, and that is the trap: a point on a box's TOP
+face read inside, and one on the BOTTOM face read outside, because the walk
+counted the sheet it stood on. There is no fixed perturbation direction that
+reproduces it — a shared face is a minimum face for one asset and a maximum face
+for the next.
+
+**The ruling this needs** is what `inside` means for a point exactly on the
+surface. The closed reading — on the surface counts as inside — is what
+`B-HIDDEN` and ruling A's containment scan both mean when two parts share a
+face, and it restores `boom_crane`. It costs an exact `orient3d` (a point-on-
+triangle test over raw coordinates) and its blast radius across ruling A's
+candidate filter is unmeasured: `softened_console` has five coincident faces.
+Until that ruling lands, `boom_crane`'s two `B-HIDDEN` rows are open.
+
+`carousel_lamp` moved too, and in the port's favour. Its four shade bulbs are
+rotations of ONE solid whose deciding vertex sits `8.33e-09` from the housing,
+and the old kernel called two of them enclosed and two not. The exact predicate
+calls all four the same way. The port is now self-consistent across the four
+copies and further from the reference, which calls none of them enclosed. That
+is a near-tie at `8e-09`, not a rule disagreement.
+
+**Net on the animation rung: 19 FAIL before, 19 FAIL after** — `cooling_towers`
+closed, `boom_crane` opened.
 
 ## An attach on a GROUP leaves only per-part rows in the IR — the component map needs the group's own edge back (FIXED)
 
