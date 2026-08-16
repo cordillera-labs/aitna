@@ -4,44 +4,44 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "post",
-          "head__shades__0__housing",
-          1.0129086161614396
-        ],
-        [
-          "post",
-          "head__shades__1__housing",
-          0.9561615305719897
-        ],
-        [
-          "head__shades__0__housing",
-          "head__shades__0__bulb",
-          0.05357367359101772
+          "head__shades__3__housing",
+          "head__shades__3__bulb",
+          0.05357367797114421
         ],
         [
           "head__shades__1__housing",
           "head__shades__1__bulb",
-          0.05357367359101772
+          0.0535736745223403
+        ],
+        [
+          "head__shades__0__housing",
+          "head__shades__0__bulb",
+          0.05357367079705
         ],
         [
           "head__shades__2__housing",
           "head__shades__2__bulb",
-          0.05357367359101772
+          0.053573670593323186
         ],
         [
-          "head__shades__3__housing",
-          "head__shades__3__bulb",
-          0.05357367359101772
+          "post",
+          "head__shades__0__housing",
+          0.029935770522570238
+        ],
+        [
+          "post",
+          "head__shades__1__housing",
+          0.029935770522570238
         ],
         [
           "post",
           "head__shades__2__housing",
-          0.029935771468444727
+          0.029935770522570238
         ],
         [
           "post",
           "head__shades__3__housing",
-          0.029935771468444727
+          0.029935770522570238
         ]
       ],
       "parts": [

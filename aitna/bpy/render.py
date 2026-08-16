@@ -2416,7 +2416,16 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                 continue
             out.append(a)
 
-    all_joints = E.eval_joints(sd, {}, PROGRAM, BASE_DIR)
+    # THE FULL JOINT SET, at every nesting depth. `E.eval_joints` resolves the
+    # shape's DIRECT joints only — an instanced sub-shape's hinge rides the
+    # `Group{rig}` value and is harvested into the assembly — so the review
+    # used to grade the rig it did not build. `hexapod`'s thigh hinges live in
+    # the instanced `leg` shape; the rig poses them and B-SEAM graded `thigh`
+    # as a STATIC part, and B-SEAT never asked about their pivots at all. The
+    # assembly's `assembly_joints` is the list `aitna/ir.py` writes to
+    # `AssetIR.joints`, so the review now reads exactly what the IR publishes
+    # and what the Rust port reads.
+    all_joints = E._full_assembly_graph(sd, {}, PROGRAM, BASE_DIR).assembly_joints
     joints = all_joints
     if tier < 2:                                      # standard: animated joints
         chan = {a["name"] for a in E.shape_animations(sd, PROGRAM, BASE_DIR)}
@@ -2534,18 +2543,32 @@ def _local_diag(o):
 
 
 def _probe_depth(pts, bvh, rel):
-    """How deep `pts` (one part's surface probes, its local space) sink into
-    another solid under `rel` (that part's local → the other's local): map
-    each probe and take the nearest-surface offset's component ALONG the face
-    normal — NOT the raw nearest distance. A probe exactly coplanar with a
-    face (two parts sharing a side plane, a flush seat) has a large TANGENTIAL
-    nearest-distance to the face's edge, and the raw measure turned float
-    sign-noise into phantom deep penetrations; the normal component is ~0
-    there, while for a true interior point (nearest face directly above it)
-    the two measures agree. Cheap, and exact enough for thresholds (realized
-    parts are closed solids with outward normals). Shared by B-CLASH (swept
-    poses) and B-OVERLAP (the rest pose): both mean PENETRATION, never mere
-    contact."""
+    """How deep `pts` (one part's surface probes) sink into another solid under
+    `rel` (the probes' frame → the BVH's frame).
+
+    TWO STEPS, and the first one is what makes the second mean anything:
+
+    1. The probe must be INSIDE the other solid (`R.bvh_parity_inside`, the
+       one parity walk both kernels share). Penetration is a claim about an
+       interior point. Without this gate the measure reads a phantom depth at
+       a rim: on `hazard_pad_tile` the plate's bottom corner `(0.44, -0.44,
+       0)` sits 0.373 from `stripe_east`'s surface, the nearest point of that
+       surface carries the normal `(0, 0, 1)`, and the normal component of an
+       offset that long is `0.104` — the plate's own thickness, reported as
+       penetration between two parts that only TOUCH. Flush contact is depth
+       0 by this rule's own words, so the phantom was the anomaly.
+    2. For an interior probe, take the nearest-surface offset's component
+       ALONG the face normal — NOT the raw nearest distance. A probe exactly
+       coplanar with a face (two parts sharing a side plane, a flush seat) has
+       a large TANGENTIAL nearest-distance to the face's edge, and the raw
+       measure turned float sign-noise into phantom deep penetrations; the
+       normal component is ~0 there, while for a true interior point (nearest
+       face directly above it) the two measures agree.
+
+    Cheap, and exact enough for thresholds (realized parts are closed solids
+    with outward normals). Shared by B-CLASH (swept poses) and B-OVERLAP (the
+    rest pose): both mean PENETRATION, never mere contact. The Rust port is
+    `review.rs::probe_depth`, gate for gate."""
     worst = 0.0
     for v in pts:
         p = rel @ v
@@ -2553,7 +2576,11 @@ def _probe_depth(pts, bvh, rel):
         if loc is None:
             continue
         pen = nrm.dot(loc - p)          # +ve = p is under the face (inside)
-        if pen > worst:
+        # The parity walk runs only on a probe that would RAISE the maximum, so
+        # the gate costs a ray cast on the few probes that reach the answer
+        # rather than on every one. The result is the same number: `worst` only
+        # ever takes a value from a gated probe.
+        if pen > worst and R.bvh_parity_inside(bvh, p):
             worst = pen
     return worst
 
@@ -2569,12 +2596,17 @@ def overlap_pairs(objs, sub=220):
     meshes = [o for o in objs if getattr(o, "data", None) is not None
               and hasattr(o.data, "vertices") and len(o.data.vertices)]
     world = {o.name: R._bvh_world(o) for o in meshes}
-    local, probes = {}, {}
+    probes = {}
+    ident = Matrix.Identity(4)
 
     def prep(o):
-        if o.name not in local:
-            local[o.name] = R._bvh(o)
-            probes[o.name] = _surface_probes(o, sub)
+        # WORLD space on both sides, which is the frame the Rust port computes
+        # in (`review.rs`, the B-OVERLAP section note). The probe positions,
+        # the surface and the parity ray then share one frame, so the two
+        # kernels ask the same question of the same geometry.
+        if o.name not in probes:
+            mw = o.matrix_world
+            probes[o.name] = [mw @ v for v in _surface_probes(o, sub)]
 
     out = []
     for i in range(len(meshes)):
@@ -2585,25 +2617,38 @@ def overlap_pairs(objs, sub=220):
             prep(a)
             prep(b)
             eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
-            rel = b.matrix_world.inverted() @ a.matrix_world
-            depth = max(_probe_depth(probes[a.name], local[b.name], rel),
-                        _probe_depth(probes[b.name], local[a.name], rel.inverted()))
+            depth = max(_probe_depth(probes[a.name], world[b.name], ident),
+                        _probe_depth(probes[b.name], world[a.name], ident))
             if depth > eps:
                 out.append((a.name, b.name, depth))
     return out
 
 
 def _surface_probes(o, cap):
-    """~`cap` deterministic sample points ON a mesh's surface (local space):
-    every vertex, topped up with area-weighted low-discrepancy points inside the
-    faces. Vertices alone under-sample low-poly solids — a long cube arm has 8
+    """Deterministic sample points ON a mesh's surface (local space): EVERY
+    vertex, topped up to about `cap` with area-weighted low-discrepancy points
+    inside the faces when the vertices alone do not reach it.
+
+    Vertices alone under-sample low-poly solids — a long cube arm has 8
     corners, all of which can lie OUTSIDE a post its faces pass through — so
-    penetration probing needs points on the face interiors too."""
+    penetration probing needs points on the face interiors too.
+
+    THE SET IS A FUNCTION OF THE SURFACE, NOT OF THE VERTEX ORDER. This
+    function used to DECIMATE the vertex list (`pts[::step]`) once a mesh
+    carried `cap` vertices, so the probe set — and through it the B-OVERLAP
+    pair set — rode Blender's vertex numbering, which no second kernel shares.
+    Measured on `carousel_lamp`: 8 pairs at `sub=220` against 12 at
+    `sub=20000`, the four housing-to-housing pairs invisible to the smaller
+    set. The depth is a MAXIMUM over the probes, so a subsample can only lose
+    depth, and losing depth loses pairs. Keeping every vertex makes the probe
+    set order-free: the same surface gives the same set, whatever order the
+    kernel holds its vertices in. See DECISIONS.md, "The B-OVERLAP probe set
+    is a function of the surface". The Rust port keeps every welded vertex for
+    the same reason (`review.rs::surface_probes`)."""
     vs = o.data.vertices
     pts = [v.co.copy() for v in vs]
     if len(pts) >= cap:
-        step = max(1, len(pts) // cap)
-        return pts[::step]
+        return pts
     polys = o.data.polygons
     total = sum(p.area for p in polys)
     if total <= 0:

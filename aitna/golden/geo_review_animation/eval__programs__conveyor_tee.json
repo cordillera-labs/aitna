@@ -693,6 +693,11 @@
           0.019736886024475098
         ],
         [
+          "right_rail_a",
+          "left_cleats__2__cleat",
+          0.01750000193715108
+        ],
+        [
           "base_slab",
           "left_cleats__2__cleat",
           0.017500001937150955
@@ -701,36 +706,31 @@
           "base_slab",
           "right_cleats__6__cleat",
           0.017500001937150955
-        ],
-        [
-          "right_rail_a",
-          "left_cleats__2__cleat",
-          0.017500000074505806
         ],
         [
           "out_rail_b",
           "out_cleats__1__cleat",
-          0.01739003323018551
+          0.01739004161208789
         ],
         [
           "out_cleats__0__cleat",
           "out_cleats__4__cleat",
-          0.016710663214325905
+          0.016710668802261353
         ],
         [
           "out_cleats__5__cleat",
           "right_cleats__7__cleat",
-          0.01589250937104225
+          0.015892513096335704
         ],
         [
           "out_cleats__7__cleat",
           "left_cleats__1__cleat",
-          0.014823384582996368
+          0.014823362231254578
         ],
         [
           "out_cleats__1__cleat",
           "junction_cap",
-          0.01451011560857296
+          0.014510106761008501
         ],
         [
           "left_rail_b",
@@ -750,27 +750,27 @@
         [
           "right_rail_a",
           "out_cleats__5__cleat",
-          0.010649386793375015
+          0.010649379342794418
         ],
         [
           "out_cleats__5__cleat",
           "left_cleats__2__cleat",
-          0.00765612069517374
+          0.007656119763851166
         ],
         [
           "out_rail_a",
           "out_cleats__3__cleat",
-          0.004035577178001404
+          0.004035569727420807
         ],
         [
           "out_cleats__6__cleat",
           "left_cleats__1__cleat",
-          0.002500006929039955
+          0.002499997615814209
         ],
         [
           "right_rail_a",
           "out_cleats__1__cleat",
-          0.0006866713229101151
+          0.0006866763724246994
         ]
       ],
       "parts": [
@@ -792,22 +792,6 @@
         "right_cleats__6__cleat",
         "right_cleats__7__cleat",
         "right_rail_a"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "base_slab",
-        "out_cleats__5__cleat"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "base_slab",
-        "out_cleats__7__cleat"
       ],
       "suppressed": false
     },

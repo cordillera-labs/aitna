@@ -1249,11 +1249,12 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
 //   1. CANDIDATE FILTER — the two world surfaces intersect. The reference asks
 //      `BVHTree.overlap`, which is a triangle-triangle test; the port asks
 //      [`Bvh::overlaps`], the same test.
-//   2. DEPTH — for each surface probe `p` of one part, `nearest` gives the
-//      closest point `loc` of the other's surface and the WINDING NORMAL `n̂` of
-//      the triangle that carries it. The penetration is `pen = n̂ · (loc − p)`,
-//      which is POSITIVE when `p` lies under the face. The depth of the pair is
-//      the maximum of `pen` over both directions.
+//   2. DEPTH — a surface probe `p` of one part counts only when it lies INSIDE
+//      the other part ([`inside`], the ray parity walk). For such a probe
+//      `nearest` gives the closest point `loc` of the other's surface and the
+//      WINDING NORMAL `n̂` of the triangle that carries it. The penetration is
+//      `pen = n̂ · (loc − p)`, which is POSITIVE when `p` lies under the face.
+//      The depth of the pair is the maximum of `pen` over both directions.
 //   3. THRESHOLD — the pair fires when the depth passes
 //      `eps = max(1e-6, 5e-4 · min(local diagonal))`.
 //
@@ -1274,8 +1275,11 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
 // Blender's welded vertices topped up with area-weighted points inside its
 // POLYGONS; this realizer emits triangles. The port therefore welds by position
 // first ([`WELD_REL`], the [`islands_of`] recipe) and tops up over TRIANGLES with
-// the reference's own low-discrepancy walk. The pair SET is the verdict and it is
-// robust — a real interpenetration is deeper than any probe-placement difference.
+// the reference's own low-discrepancy walk. What both kernels now guarantee is
+// that the set is a function of the SURFACE and not of the vertex order: every
+// vertex is a probe, and neither side decimates the list. The pair SET is the
+// verdict and it is robust — a real interpenetration is deeper than any
+// probe-placement difference.
 // The DEPTH number is evidence, reported in [`Review::overlap_pairs`] for the
 // differential to log rather than to grade.
 
@@ -1288,10 +1292,15 @@ const OVERLAP_EPS_REL: f64 = 5e-4;
 /// deterministic low-discrepancy sequence, not a random one.
 const OVERLAP_PHI: f64 = 0.618_033_988_749_894_9;
 
-/// The reference's `_surface_probes`: about `cap` deterministic points ON one
-/// mesh's surface — every vertex, topped up with area-weighted low-discrepancy
-/// points inside the faces. Vertices alone under-sample a low-poly solid, whose
-/// corners can all sit outside a post its faces pass through.
+/// The reference's `_surface_probes`: deterministic points ON one mesh's
+/// surface — EVERY vertex, topped up to about `cap` with area-weighted
+/// low-discrepancy points inside the faces. Vertices alone under-sample a
+/// low-poly solid, whose corners can all sit outside a post its faces pass
+/// through.
+///
+/// The probe SET is a function of the surface. Neither kernel decimates the
+/// vertex list any more: a `step_by` subsample reads the vertex order, and the
+/// pair set then rides a numbering no port can reproduce.
 ///
 /// Two differences from the reference, both forced by the mesh representation:
 /// the vertex list is WELDED by position first (Blender hands the reference a
@@ -1333,8 +1342,12 @@ fn surface_probes(mesh: &Mesh, cap: usize) -> Vec<Vec3> {
         }
     }
     if pts.len() >= cap {
-        let step = (pts.len() / cap).max(1);
-        return pts.into_iter().step_by(step).collect();
+        // EVERY welded vertex, never a decimation. A `step_by` subsample reads
+        // the vertex ORDER, which no two kernels share, and the depth is a
+        // maximum over the probes — so a subsample loses depth and, through
+        // `depth > eps`, loses PAIRS. The reference dropped its own decimation
+        // in the same change (`render.py::_surface_probes`).
+        return pts;
     }
     let areas: Vec<f64> = mesh
         .tris
@@ -1375,6 +1388,15 @@ fn surface_probes(mesh: &Mesh, cap: usize) -> Vec<Vec3> {
 
 /// `render.py::_probe_depth` — how deep `probes` sink into `solid`. Zero when
 /// every probe sits on or outside the surface.
+///
+/// TWO STEPS. The probe must first be INSIDE the solid ([`inside`], the ray
+/// parity walk both kernels share): penetration is a claim about an interior
+/// point, and the normal component of a LONG offset is a phantom depth at a
+/// rim. Measured on `hazard_pad_tile`: the plate's bottom corner sits 0.373
+/// from `stripe_east`'s surface, the nearest point of that surface carries the
+/// normal `(0, 0, 1)`, and the component along it is 0.104 — the plate's own
+/// thickness, between two parts that only touch. Then, for an interior probe,
+/// the depth is the nearest-surface offset's component along the face normal.
 fn probe_depth(probes: &[Vec3], solid: &Island) -> f64 {
     let Some(bvh) = &solid.bvh else { return 0.0 };
     let mut worst = 0.0f64;
@@ -1383,7 +1405,11 @@ fn probe_depth(probes: &[Vec3], solid: &Island) -> f64 {
             continue;
         };
         let pen = dot(n, sub(loc, p));
-        if pen > worst {
+        // The parity walk runs only on a probe that would RAISE the maximum,
+        // so the gate costs a ray cast on the few probes that reach the answer
+        // rather than on every one. The number is the same: `worst` only ever
+        // takes a value from a gated probe.
+        if pen > worst && inside(solid, p) {
             worst = pen;
         }
     }
@@ -2938,6 +2964,22 @@ mod tests {
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
         assert!(overlap_pairs(&parts, &diags).is_empty());
+    }
+
+    /// `hazard_pad_tile`, reduced: a thin bar laid FLUSH on a plate's top face
+    /// and OVERHANGING its rim. The two solids only touch, so the depth is 0.
+    /// Without the inside gate the plate's own bottom corner reads the bar's
+    /// top-face normal across a long lateral offset and reports the plate's
+    /// thickness as penetration.
+    #[test]
+    fn a_bar_flush_on_a_plate_and_over_its_rim_is_not_b_overlap() {
+        let parts = vec![
+            ("plate".to_string(), bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 0.104])),
+            ("bar".to_string(), bm_box([0.9, 0.4, 0.104], [1.3, 0.6, 0.112])),
+        ];
+        let diags = vec![dist([0.0; 3], [1.0, 1.0, 0.104]); 2];
+        let pairs = overlap_pairs(&parts, &diags);
+        assert!(pairs.is_empty(), "flush contact over a rim is depth 0: {pairs:?}");
     }
 
     #[test]

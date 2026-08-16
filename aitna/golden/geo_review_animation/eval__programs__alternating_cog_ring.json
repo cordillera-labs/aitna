@@ -7,21 +7,6 @@
         "teeth"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "disc_base",
-          "teeth",
-          0.01385241749449051
-        ]
-      ],
-      "parts": [
-        "disc_base",
-        "teeth"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

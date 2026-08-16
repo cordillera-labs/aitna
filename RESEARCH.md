@@ -4388,9 +4388,14 @@ needs "does this thing exist", read the quantity that still carries the
 magnitude — `p.area` here — not the normalized direction that always has
 length 1.
 
-## `B-OVERLAP`'s verdict rides a 220-point SUBSAMPLE — the reference misses pairs its own rule fires on
+## `B-OVERLAP`'s verdict rides a 220-point SUBSAMPLE — the reference misses pairs its own rule fires on (FIXED)
 
 Measured 2026-08-15 while porting `B-OVERLAP` to `rust/aitna-core/src/review.rs`.
+**FIXED the same day**: neither kernel decimates the vertex list any more —
+`render.py::_surface_probes` and `review.rs::surface_probes` keep EVERY vertex
+and top up to the budget only when the vertices do not reach it. See
+DECISIONS.md, "The B-OVERLAP probe set is a function of the surface, not of the
+vertex order". The measurement below is what ruled the decimation out.
 
 `render.py::overlap_pairs` confirms each candidate pair with `_probe_depth` over
 `_surface_probes(o, sub=220)`. When a mesh already carries 220 or more vertices,
@@ -4416,10 +4421,50 @@ Where the two kernels probe the SAME pair, the depth agrees closely: measured
 `carousel_lamp`'s bulb-in-housing, and a median ratio of 1.000 over the 748
 pairs both sides report corpus-wide.
 
-## `geo_review` sees DIRECT joints only — an instanced sub-shape's hinge is invisible to `B-SEAT`, `B-SEAM` and `B-CARRY`
+## `_probe_depth` read a PHANTOM depth at a rim — the normal component of a long offset (FIXED)
+
+Measured 2026-08-15 on `hazard_pad_tile`, through the animation rung's first
+`B-OVERLAP` grading. **Fixed the same day** in `render.py::_probe_depth` and
+`review.rs::probe_depth` (DECISIONS.md, "A probe measures penetration only from
+INSIDE the other solid").
+
+`_probe_depth` measured `pen = n̂ · (loc − p)`, with `loc` the nearest point of
+the other part's surface and `n̂` the winding normal of the triangle that
+carries it. That number is a penetration depth only when `loc` is the
+PERPENDICULAR FOOT of `p`. For a point outside the solid and past a rim, the
+nearest surface point is an edge or a corner a long way off, and the normal
+component of a long offset is an arbitrary positive number.
+
+The worst probe on `hazard_pad_tile`, in full:
+
+```
+p    = (0.44, -0.44, 0.0)          the plate's own bottom corner
+loc  = (0.43986, -0.08201, 0.104)  its nearest point on stripe_east
+dist = 0.3728                      how far away that point is
+n̂    = (0, 0, 1)                   the winding normal there
+pen  = n̂ · (loc − p) = 0.104       the PLATE's own thickness
+```
+
+The plate spans `z ∈ [0, 0.1]` and each stripe spans `z ∈ [0.1, 0.108]`, so the
+two solids touch and do not overlap. The reference reported four pairs at 0.104
+and 0.064; with the inside gate the asset reports NONE. Same shape:
+`gondola_line` (0.0777 against 0), `conveyor_straight`'s two rollers,
+`pile_driver`.
+
+The trap to keep in mind: `pen ≤ dist` always, because `n̂` is a unit vector, so
+"the depth is smaller than the distance" proves nothing. What separates a true
+interior probe is that `pen == dist` — the nearest point IS the foot. The exit
+is not a tolerance on that gap but the question the rule already asks: is the
+probe inside? Both kernels compute a ray parity walk already, so "inside" costs
+one cast and no new constant.
+
+## `geo_review` sees DIRECT joints only — an instanced sub-shape's hinge is invisible to `B-SEAT`, `B-SEAM` and `B-CARRY` (FIXED)
 
 Measured 2026-08-15 when the animation-rung differential first graded `B-SEAT`
-over every hinge.
+over every hinge. **FIXED the same day**: `render.py::geo_review` reads
+`E._full_assembly_graph(sd, …).assembly_joints`, the list `aitna/ir.py` writes
+to `AssetIR.joints` and the list the port reads. See DECISIONS.md, "The review
+grades the FULL joint set, at every nesting depth".
 
 `render.py::geo_review` builds its joint list with
 `E.eval_joints(sd, {}, PROGRAM, BASE_DIR)`, and that function says so in its own
@@ -4444,6 +4489,56 @@ difference moves two shipped codes in opposite directions:
 
 `B-CARRY` reads the same list and is not ported yet, so it inherits the question
 before it is written.
+
+## What SURVIVES on the animation rung after the four fixes — three classes, and only one of them is `tangency`
+
+Measured 2026-08-15, on the re-baked `animation` golden tree (298 assets) against
+the port at the same commit. The four ruled fixes closed `B-SEAT` (9 rows) and
+`B-SEAM` (8 rows) completely and cut `B-OVERLAP` from 74 divergent rows to 54;
+the asset verdict moved from 31 FAIL to 20 FAIL. `B-HIDDEN` (8 rows) and
+`B-LOOSE` (1 row) did not move.
+
+The 54 surviving `B-OVERLAP` rows are NOT one class. Measured per pair with the
+reference's own filter and depth reported separately (`filter` is
+`BVHTree.overlap`, `depth` is the gated `_probe_depth`, `eps` is the rule's
+threshold):
+
+| asset | pair | side | ref filter | ref depth | ref eps | port depth |
+|---|---|---|---|---|---|---|
+| `orbital_dock` | `dock_pylon__boom`+`collar` | MISSING | true | 0.086693 | 0.000191 | — |
+| `carousel_lamp` | `shades__0__bulb`+`housing` | MISSING | true | 0.053574 | 0.000052 | — |
+| `softened_console` | `cabinet`+`console` | EXTRA | **false** | 0.027836 | 0.000791 | 0.022918 |
+| `nested_finish_probe` | `arm__rib`+`wings__1__rib` | EXTRA | **false** | 0.019737 | 0.000070 | 0.019970 |
+| `pile_driver` | `rungs_back`+`rungs_left` | EXTRA | true | **0.000000** | 0.001554 | 0.007082 |
+| `harbor_crane` | `tie_back`+`tie_front` | EXTRA | true | **0.000000** | 0.002077 | 0.053471 |
+| `truss_probe` | `c_unknown`+`h_ulp` | EXTRA | true | **0.000000** | 0.001047 | 0.005068 |
+
+Three mechanisms, and they need different rulings:
+
+* **The candidate filter disagrees at zero clearance** (the MISSING rows). Both
+  kernels measure the same depth; the port's exact `tri_tri_intersect` answers
+  "no crossing" for a pair that touches within f64 resolution, and Blender's
+  f32 `BVHTree.overlap` answers "crossing". This IS the existing `tangency`
+  class, and it is the only survivor that class covers.
+* **The candidate filter MISSES FULL CONTAINMENT** (`filter = false` with a real
+  depth). A part wholly inside another has NO surface crossing, so the filter
+  refuses a pair whose interpenetration the reference itself measures at 0.0278.
+  The rule's step 1 is "the two world surfaces intersect", and that is not what
+  "the volumes interpenetrate" means. Whichever kernel's tessellation happens to
+  poke one triangle through decides the verdict. This is a defect in the RULE,
+  in the reference, and it is not a port question at all.
+* **A shallow crossing is invisible to a probe** (`filter = true` with depth
+  EXACTLY 0). Two bars that clip at a corner cross surfaces without either
+  solid's probe set placing a point inside the other. The depth is then 0 on the
+  side whose probes miss and a few millimetres on the side whose probes land.
+  The probe sets cannot be made identical across kernels (Blender welded
+  polygons against this realizer's triangles), so this is a RESOLUTION limit of
+  the probe measure, not a tolerance and not a port defect.
+
+**No animation baseline was written for this state.** Joining these rows to the
+`tangency` pin would record two different open questions under a reason that
+does not describe them. The `standard` tree stays green on its own baseline
+(281 pass, 0 fail, `GATE: on baseline`).
 
 ## An attach on a GROUP leaves only per-part rows in the IR — the component map needs the group's own edge back (FIXED)
 
@@ -4492,7 +4587,14 @@ contact-graph tangency class, not the relation map.
 
 ---
 
-## `_in_hull`'s 1e-4 re-launch reads the whole COLUMN under a thin part as inside — the halfspace port disagrees, and B-CARRY flips
+## `_in_hull`'s 1e-4 re-launch reads the whole COLUMN under a thin part as inside — the halfspace port disagrees, and B-CARRY flips (FIXED)
+
+**FIXED 2026-08-15**: `realize.py::_hull_planes` + `_in_hull` answer a halfspace
+test over the hull's face planes, at the port's own `eps` and with the port's
+degeneracy rule. The three probes now read 0.0000 on both sides. See
+DECISIONS.md, "The hull answers a halfspace test, not a parity ray". The
+measurement below is the evidence that ruled the ray out; the names
+`_hull_bvh`/`_pose_bvh` in it are the pre-fix ones.
 
 Measured 2026-08-15 by an adversarial differential between
 `realize.py::_hull_bvh` + `_in_hull` (a +Z parity ray) and
@@ -4558,10 +4660,10 @@ reference and `0.0000` in the port, which calls the cloud `HullKind::Planar`.
   +Z, and a convex body meets a line in ONE interval, so the walk takes at most
   2 hits. The measured maximum over every probe is 2.
 
-**The fix direction.** Do not port the nudge. The port's halfspace answer is the
-correct one, so the exit is to state the divergence as a KNOWN one and let the
-port lead — the same shape as the `B-FINISH-AMBIGUOUS` zero-area-polygon entry
-above, where the reference's Blender artefact was fixed rather than reproduced.
-The alternative, making the reference cast from `loc` with a per-hit "same face"
-test instead of a fixed step, changes reference verdicts on any asset that
-carries a thin part, so it needs its own regold.
+**The fix, as landed.** Alex ruled the REFERENCE moves, so no pin was written.
+`_hull_bvh` became `_hull_planes`, which returns the hull's face planes turned
+outward by the hull's own vertex centroid, and `_in_hull` tests every halfspace
+at `eps = 1e-12 · max(scale, 1)`. `_cloud_is_flat` reproduces the port's
+dimension walk, so a coplanar cloud answers `None` instead of a two-triangle
+sheet the ray could read a column under. `_solid_points` keeps the parity walk,
+because it samples the part's OWN mesh and that is not convex.

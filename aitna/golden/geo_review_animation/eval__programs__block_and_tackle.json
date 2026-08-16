@@ -1060,49 +1060,49 @@
           0.02199999988079071
         ],
         [
+          "upper_sheave",
+          "chain_falls__27__link_body",
+          0.02199999988079071
+        ],
+        [
           "lower_sheave",
           "chain_falls__11__link_body",
           0.02199999988079071
         ],
         [
-          "upper_sheave",
-          "chain_falls__27__link_body",
-          0.02199999801814556
-        ],
-        [
           "lower_sheave",
           "chain_falls__15__link_body",
-          0.02184062345622806
+          0.021840595138201024
         ],
         [
           "upper_block",
           "upper_sheave",
-          0.02167251764331013
+          0.021672517410479486
         ],
         [
           "lower_sheave",
           "chain_falls__14__link_body",
-          0.01245999988168478
+          0.012460078578442335
         ],
         [
           "upper_sheave",
           "chain_falls__26__link_body",
-          0.012265988974832075
+          0.012265990138985217
         ],
         [
           "lower_sheave",
           "chain_falls__12__link_body",
-          0.012149196583777666
+          0.01214914582669735
         ],
         [
           "hook",
           "chain_falls__13__link_body",
-          0.010955139896395849
+          0.010955141766316956
         ],
         [
           "upper_block",
           "chain_falls__27__link_body",
-          0.01001809537410736
+          0.010018087923526764
         ],
         [
           "lower_sheave",
@@ -1122,7 +1122,7 @@
         [
           "hook",
           "lower_block",
-          0.0035916216438636184
+          0.0035916215274482965
         ]
       ],
       "parts": [

@@ -7,21 +7,6 @@
         "pipe_body"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "pipe_body",
-          "bore_ribs",
-          0.08937067142687738
-        ]
-      ],
-      "parts": [
-        "bore_ribs",
-        "pipe_body"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

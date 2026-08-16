@@ -2520,13 +2520,40 @@ def _pose_bvh(o, zero_dof):
     return BVHTree.FromPolygons(verts, polys)
 
 
-def _hull_bvh(o):
-    """A world-space BVH of the part's CONVEX HULL.
+# The hull test's ONE tolerance, and the Rust port's (`hull.rs::EPS_REL`): the
+# halfspace test admits a point up to `EPS_REL · max(scale, 1)` outside a face
+# plane, where `scale` is the largest absolute coordinate of the cloud. About
+# 4500 machine epsilons — above the rounding of a plane fitted from f64
+# coordinates, and far below any authored length.
+_HULL_EPS_REL = 1e-12
+
+
+def _hull_planes(o):
+    """The world-space FACE PLANES of the part's CONVEX HULL, as
+    `(points, planes, eps)`, or `None` when the cloud encloses no volume.
 
     `bmesh.ops.convex_hull` builds the hull from the evaluated mesh's world
-    vertices; the interior and unused geometry it reports is deleted, so the
-    tree holds the hull surface alone."""
-    from mathutils.bvhtree import BVHTree
+    vertices; the interior and unused geometry it reports is deleted, so only
+    the hull surface remains. Each surviving face gives one plane
+    `(a, n̂)` — a point on it and its unit normal, turned OUTWARD by the hull's
+    own vertex centroid (a convex body's centroid is strictly interior, so the
+    sign is exact and does not rely on the winding `bmesh` chose).
+
+    WHY PLANES AND NOT A BVH. `_in_hull` used to answer the point test with a
+    +Z parity ray, and that ray re-launched `1e-4` past each hit — which SKIPS
+    the exit face of any hull thinner than `1e-4` along the ray and reads the
+    whole column below a thin or flat part as inside, at any distance. See
+    DECISIONS.md, "The hull answers a halfspace test, not a parity ray". A
+    convex body IS the intersection of its faces' halfspaces, so the halfspace
+    test needs no ray, no nudge and no tolerance beyond the plane fit; it is
+    total, boundary-inclusive, and definitionally identical to the port's
+    `hull.rs::Hull::contains`.
+
+    DEGENERACY. The port classifies the CLOUD by dimension and answers `false`
+    everywhere for anything below a volume. This function applies the same
+    test to the same cloud (farthest point, farthest from that line, farthest
+    from that plane) and returns `None` for a point, a segment or a coplanar
+    sheet — `_lies_inside` reads `None` exactly as it read a `None` tree."""
     dg = bpy.context.evaluated_depsgraph_get()
     ev = o.evaluated_get(dg)
     me = ev.to_mesh()
@@ -2547,28 +2574,67 @@ def _hull_bvh(o):
     for i, v in enumerate(bm.verts):
         v.index = i
     verts = [v.co.copy() for v in bm.verts]
-    polys = [tuple(v.index for v in f.verts) for f in bm.faces]
+    faces = [[v.co.copy() for v in f.verts] for f in bm.faces]
     bm.free()
-    if not polys:
+    if not faces or len(verts) < 4:
         return None
-    return BVHTree.FromPolygons(verts, polys)
+    scale = max((max(abs(c) for c in v) for v in verts), default=0.0)
+    eps = _HULL_EPS_REL * max(scale, 1.0)
+    if _cloud_is_flat(verts, eps):
+        return None
+    mid = Vector((sum(v.x for v in verts) / len(verts),
+                  sum(v.y for v in verts) / len(verts),
+                  sum(v.z for v in verts) / len(verts)))
+    planes = []
+    for f in faces:
+        a = f[0]
+        n = (f[1] - a).cross(f[2] - a)
+        if n.length <= 0.0:
+            # A sliver face carries no usable plane. Its halfspace is a
+            # neighbour's, to within its own vanishing area, so dropping it
+            # cannot open the body. (`hull.rs::contains` skips it the same way.)
+            continue
+        n.normalize()
+        if n.dot(mid - a) > 0.0:                  # turn it OUTWARD
+            n = -n
+        planes.append((a, n))
+    if not planes:
+        return None
+    return (verts, planes, eps)
 
 
-def _in_hull(bvh, p):
-    """Is the world point inside the closed surface the BVH holds? A parity
-    ray test — the pattern `_inside` uses, cast along +Z and counting the
-    crossings."""
-    if bvh is None:
+def _cloud_is_flat(pts, eps):
+    """Does the cloud enclose NO volume — a point, a segment, or a coplanar
+    sheet? The port's dimension walk (`hull.rs::convex_hull`): the farthest
+    point from the first, the farthest from that line, the farthest from that
+    plane, each compared against `eps`."""
+    p0 = pts[0]
+    p1 = max(pts, key=lambda p: (p - p0).length)
+    if (p1 - p0).length <= eps:
+        return True
+    e = (p1 - p0).normalized()
+    p2 = max(pts, key=lambda p: ((p - p0) - e * (p - p0).dot(e)).length)
+    if ((p2 - p0) - e * (p2 - p0).dot(e)).length <= eps:
+        return True
+    n = (p1 - p0).cross(p2 - p0).normalized()
+    return max(abs(n.dot(p - p0)) for p in pts) <= eps
+
+
+def _in_hull(hull, p):
+    """Is the point inside the convex hull `_hull_planes` returned, or on its
+    surface to within the hull's own `eps`?
+
+    A convex body is the intersection of the halfspaces of its faces, so this
+    tests every face plane. The answer is total and boundary-inclusive: the
+    same point gives the same answer every time, at any distance. This is
+    `hull.rs::Hull::contains`, predicate for predicate."""
+    if hull is None:
         return False
-    d = Vector((0, 0, 1))
-    hits, cur = 0, p.copy()
-    for _ in range(64):
-        loc = bvh.ray_cast(cur, d)[0]
-        if loc is None:
-            break
-        hits += 1
-        cur = loc + d * 1e-4
-    return hits % 2 == 1
+    _verts, planes, eps = hull
+    for a, n in planes:
+        if n.dot(p - a) > eps:
+            return False
+    return True
 
 
 def _solid_points(o, zero_dof, n=_CARRY_GRID):
@@ -2589,15 +2655,15 @@ def _solid_points(o, zero_dof, n=_CARRY_GRID):
                 p = Vector((mn.x + (mx.x - mn.x) * (i + 0.5) / n,
                             mn.y + (mx.y - mn.y) * (jj + 0.5) / n,
                             mn.z + (mx.z - mn.z) * (k + 0.5) / n))
-                if _in_hull(bvh, p):
+                if bvh_parity_inside(bvh, p):
                     out.append(p)
     return out
 
 
 def _lies_inside(rotor_solid, cand_hull, frac=CARRY_INSIDE_FRAC):
     """Does the rotor lie INSIDE the candidate? `rotor_solid` is the rotor's
-    grid sample from `_solid_points`; `cand_hull` is the candidate's hull tree
-    from `_hull_bvh`. The law: the fraction of the rotor's SOLID that falls in
+    grid sample from `_solid_points`; `cand_hull` is the candidate's hull
+    planes from `_hull_planes`. The law: the fraction of the rotor's SOLID that falls in
     the candidate's convex hull is at least `frac`, so the candidate encloses
     the rotor and is the HOST, not the rider.
 
@@ -2667,7 +2733,7 @@ def carry_advisories(objs, joints, mounted=None, all_joints=None):
     def hull(o):
         if o.name not in hulls:
             try:
-                hulls[o.name] = _hull_bvh(o)
+                hulls[o.name] = _hull_planes(o)
             except Exception:
                 hulls[o.name] = None
         return hulls[o.name]
@@ -2799,13 +2865,24 @@ def _bvh_world(o):
     return BVHTree.FromPolygons(verts, polys)
 
 
-def _inside(o, wpt, cache):
-    bvh = cache.get(o.name)
+def bvh_parity_inside(bvh, p):
+    """Is the point inside the closed surface the BVH holds? A +Z parity ray,
+    counting the crossings and restarting `1e-4` past each hit.
+
+    THE ONE parity walk of this module: `_inside` (a part's own mesh, in the
+    part's local frame) and `render.py::_probe_depth` (a probe against another
+    part's world mesh) both call it, so "inside" is one predicate with one
+    behavior. The Rust port is `review.rs::inside`.
+
+    The point and the BVH must share a frame; the ray direction is that frame's
+    +Z. Parity does not depend on the direction for a closed surface, so any
+    direction answers the same question — the two kernels agree only when they
+    pick the SAME one, which is why the world-space callers on both sides cast
+    world +Z."""
     if bvh is None:
-        bvh = cache[o.name] = _bvh(o)
-    p = o.matrix_world.inverted() @ wpt
+        return False
     d = Vector((0, 0, 1))
-    hits, cur = 0, p.copy()
+    hits, cur = 0, Vector(p)
     for _ in range(64):
         loc = bvh.ray_cast(cur, d)[0]
         if loc is None:
@@ -2813,6 +2890,13 @@ def _inside(o, wpt, cache):
         hits += 1
         cur = loc + d * 1e-4
     return hits % 2 == 1
+
+
+def _inside(o, wpt, cache):
+    bvh = cache.get(o.name)
+    if bvh is None:
+        bvh = cache[o.name] = _bvh(o)
+    return bvh_parity_inside(bvh, o.matrix_world.inverted() @ wpt)
 
 
 def _doubled_face_advisories(objs, faces=None):

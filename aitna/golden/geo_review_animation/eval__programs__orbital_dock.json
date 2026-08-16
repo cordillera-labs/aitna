@@ -132,7 +132,7 @@
         [
           "spine",
           "spoke_x",
-          0.48605744913220406
+          0.4860574211925268
         ],
         [
           "spine",
@@ -141,13 +141,13 @@
         ],
         [
           "spine",
-          "band_a",
-          0.4286884638713673
+          "band_b",
+          0.42868845036718994
         ],
         [
           "spine",
-          "band_b",
-          0.4286884628236294
+          "band_a",
+          0.4286884501343593
         ],
         [
           "spine",
@@ -157,232 +157,227 @@
         [
           "habitat",
           "spoke_x",
-          0.1560539520578459
+          0.1560538398916833
         ],
         [
           "habitat",
           "spoke_y",
-          0.156053846469149
+          0.15605383727233857
         ],
         [
           "habitat",
           "dock_pylon_2__boom",
-          0.15445792954415083
+          0.1544579714536667
         ],
         [
           "habitat",
           "dock_pylon_2__tip_plate",
-          0.10855194460600615
+          0.10855191433802247
         ],
         [
           "spine",
           "wings__1__sail",
-          0.10110137239098549
+          0.1011014636605978
         ],
         [
           "spine",
           "wings__0__sail",
-          0.10073269344866276
-        ],
-        [
-          "dock_pylon_3__boom",
-          "dock_pylon_3__collar",
-          0.0866927420720458
-        ],
-        [
-          "mast_pylon__boom",
-          "mast_pylon__collar",
-          0.0866927020251751
+          0.10073273628950119
         ],
         [
           "dock_pylon_2__boom",
           "dock_pylon_2__collar",
-          0.0866926982998848
+          0.08669272996485233
+        ],
+        [
+          "mast_pylon__boom",
+          "mast_pylon__collar",
+          0.08669272623956203
         ],
         [
           "dock_pylon__boom",
           "dock_pylon__collar",
-          0.0866926945745945
+          0.08669272251427174
+        ],
+        [
+          "dock_pylon_3__boom",
+          "dock_pylon_3__collar",
+          0.08669270109385252
         ],
         [
           "spine",
           "wings__1__spar",
-          0.08219475112855434
-        ],
-        [
-          "dock_pylon_3__boom",
-          "dock_pylon_3__tip_plate",
-          0.08184454683214426
-        ],
-        [
-          "dock_pylon_2__boom",
-          "dock_pylon_2__tip_plate",
-          0.08184454124420881
-        ],
-        [
-          "mast_pylon__boom",
-          "mast_pylon__tip_plate",
-          0.0818445049226284
+          0.08219477627426386
         ],
         [
           "dock_pylon__boom",
           "dock_pylon__tip_plate",
-          0.0818444611504674
+          0.0818445598706603
         ],
         [
-          "dock_pylon__boom",
-          "dock_pylon__stripe",
-          0.08044923827401362
+          "dock_pylon_2__boom",
+          "dock_pylon_2__tip_plate",
+          0.08184453751891851
+        ],
+        [
+          "mast_pylon__boom",
+          "mast_pylon__tip_plate",
+          0.08184450305998325
+        ],
+        [
+          "dock_pylon_3__boom",
+          "dock_pylon_3__tip_plate",
+          0.08184447162784636
         ],
         [
           "dock_pylon_3__boom",
           "dock_pylon_3__stripe",
-          0.08044922346016392
+          0.08044923091074452
+        ],
+        [
+          "dock_pylon__boom",
+          "dock_pylon__stripe",
+          0.08044921886175871
         ],
         [
           "mast_pylon__boom",
           "mast_pylon__stripe",
-          0.0804491750895977
+          0.08044917252846062
         ],
         [
           "dock_pylon_2__boom",
           "dock_pylon_2__stripe",
-          0.08044914569472894
-        ],
-        [
-          "radar_head__hub",
-          "radar_head__dish",
-          0.07854192271770444
+          0.08044914522906765
         ],
         [
           "mast_pylon__boom",
           "mast_pylon__brace_a",
-          0.0696666139701847
+          0.06966662564082071
         ],
         [
           "mast_pylon__boom",
           "mast_pylon__brace_b",
-          0.0696666139701847
+          0.06966662564082071
         ],
         [
           "spoke_x",
           "spoke_y",
-          0.04817412748525385
+          0.048174128954997286
         ],
         [
           "spoke_y",
           "wings__0__sail",
-          0.04679272882640362
+          0.04679269343614578
         ],
         [
           "wings__0__sail",
           "wings__1__sail",
-          0.026274263858795166
+          0.026274225674569607
         ],
         [
           "wings__0__yoke",
           "wings__0__spar",
-          0.02499628413352184
+          0.024996236294100527
         ],
         [
           "wings__1__yoke",
           "wings__1__spar",
-          0.02407822199165821
+          0.02407818427309394
         ],
         [
           "dock_pylon_2__collar",
           "dock_pylon_2__brace_b",
-          0.023654744513564196
+          0.023654745604964944
         ],
         [
           "mast_pylon__collar",
           "mast_pylon__brace_b",
-          0.023321726825088263
+          0.023321755696088076
         ],
         [
           "mast_pylon__collar",
           "mast_pylon__brace_a",
-          0.020959250861778855
-        ],
-        [
-          "dock_pylon_2__collar",
-          "dock_pylon_2__brace_a",
-          0.019735827925615013
-        ],
-        [
-          "pad_ring__1__drum",
-          "pad_ring__1__ring_lens",
-          0.019500017166137695
-        ],
-        [
-          "pad_ring__3__drum",
-          "pad_ring__3__ring_lens",
-          0.019500017166137695
-        ],
-        [
-          "pad_ring__5__drum",
-          "pad_ring__5__ring_lens",
-          0.019500017166137695
-        ],
-        [
-          "dock_pylon_3__collar",
-          "dock_pylon_3__brace_b",
-          0.01827229505397554
-        ],
-        [
-          "pad_ring__4__stem",
-          "pad_ring__4__bulb",
-          0.018230385845527053
+          0.020959239453077316
         ],
         [
           "pad_ring__0__stem",
           "pad_ring__0__bulb",
-          0.01823036978021264
+          0.01999974250793457
         ],
         [
           "pad_ring__2__stem",
           "pad_ring__2__bulb",
-          0.018230368848890066
+          0.01999974250793457
+        ],
+        [
+          "pad_ring__4__stem",
+          "pad_ring__4__bulb",
+          0.01999974250793457
+        ],
+        [
+          "dock_pylon_2__collar",
+          "dock_pylon_2__brace_a",
+          0.01973580033518374
+        ],
+        [
+          "pad_ring__3__drum",
+          "pad_ring__3__ring_lens",
+          0.01950001530353323
+        ],
+        [
+          "pad_ring__5__drum",
+          "pad_ring__5__ring_lens",
+          0.01950001530352238
+        ],
+        [
+          "pad_ring__1__drum",
+          "pad_ring__1__ring_lens",
+          0.019500015303492546
+        ],
+        [
+          "dock_pylon_3__collar",
+          "dock_pylon_3__brace_b",
+          0.018272295290444163
         ],
         [
           "dock_pylon_3__collar",
           "dock_pylon_3__brace_a",
-          0.01792614543153448
+          0.017926147250449276
         ],
         [
           "dock_pylon__collar",
           "dock_pylon__brace_a",
-          0.017404531652573496
+          0.017404517449904233
         ],
         [
           "spine",
           "dock_pylon__brace_a",
-          0.016906659897358622
+          0.016906697179365437
         ],
         [
           "spine",
           "dock_pylon__brace_b",
-          0.016906659868254792
+          0.01690666761714965
         ],
         [
           "wings__1__yoke",
           "wings__1__sail",
-          0.016592150554060936
-        ],
-        [
-          "spine",
-          "mast_pylon__brace_b",
-          0.016446356166852638
+          0.01659214310348034
         ],
         [
           "spine",
           "mast_pylon__brace_a",
+          0.016446339002868626
+        ],
+        [
+          "spine",
+          "mast_pylon__brace_b",
           0.016446338762762025
         ],
         [
           "spine",
           "dock_pylon_2__brace_a",
-          0.016416138969361782
+          0.016416139900684357
         ],
         [
           "spine",
@@ -392,27 +387,32 @@
         [
           "wings__0__yoke",
           "wings__0__sail",
-          0.013958334922790527
+          0.013958432711660862
         ],
         [
           "spine",
           "dock_pylon_3__brace_a",
-          0.013132909312844276
+          0.01313290954567492
         ],
         [
           "spine",
           "dock_pylon_3__brace_b",
-          0.013092788867652416
+          0.01309278979897499
+        ],
+        [
+          "radar_head__hub",
+          "radar_head__dish",
+          0.012000024318695068
+        ],
+        [
+          "spine",
+          "wings__0__yoke",
+          0.01199999451637268
         ],
         [
           "spine",
           "wings__1__yoke",
           0.01199999451637268
-        ],
-        [
-          "spine",
-          "wings__0__yoke",
-          0.011721643881173804
         ],
         [
           "dock_pylon_3__boom",
@@ -422,22 +422,27 @@
         [
           "dock_pylon_3__boom",
           "dock_pylon_3__brace_a",
-          0.008122495841229647
+          0.008122495841241487
         ],
         [
           "dock_pylon_2__boom",
           "dock_pylon_2__brace_a",
-          0.00683487590868026
+          0.006834874977357138
         ],
         [
           "dock_pylon_2__boom",
           "dock_pylon_2__brace_b",
-          0.006834868574514985
+          0.006834867526777089
         ],
         [
           "dock_pylon__collar",
           "dock_pylon__brace_b",
-          0.006320329152003978
+          0.006320334703559638
+        ],
+        [
+          "dock_pylon__boom",
+          "dock_pylon__brace_a",
+          0.0051179528236407965
         ],
         [
           "dock_pylon__boom",
@@ -445,24 +450,19 @@
           0.005117952823638916
         ],
         [
-          "dock_pylon__boom",
-          "dock_pylon__brace_a",
-          0.005117952357977629
-        ],
-        [
           "band_a",
           "mast_pylon__boom",
-          0.004989339236999513
+          0.004989339813619154
         ],
         [
           "dock_pylon_3__brace_a",
           "dock_pylon_3__brace_b",
-          0.0024460548798970194
+          0.002446054926394936
         ],
         [
           "wings__0__spar",
           "wings__1__spar",
-          0.0014053536510800768
+          0.0014054138991923537
         ]
       ],
       "parts": [

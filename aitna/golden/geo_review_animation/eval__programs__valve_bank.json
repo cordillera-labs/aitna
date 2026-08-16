@@ -10,13 +10,13 @@
         ],
         [
           "pipe",
-          "valve_second__boss",
-          0.01088951010387973
+          "valve_first__boss",
+          0.010889502682402963
         ],
         [
           "pipe",
-          "valve_first__boss",
-          0.010889507611864246
+          "valve_second__boss",
+          0.010889502624195302
         ]
       ],
       "parts": [

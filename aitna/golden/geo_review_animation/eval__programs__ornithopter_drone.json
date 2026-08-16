@@ -35,19 +35,13 @@
         [
           "nose",
           "sensor",
-          0.02260236606525723
-        ],
-        [
-          "hull_body",
-          "tail_fin",
-          0.008701260201632977
+          0.02260237606242299
         ]
       ],
       "parts": [
         "hull_body",
         "nose",
-        "sensor",
-        "tail_fin"
+        "sensor"
       ],
       "suppressed": false
     }

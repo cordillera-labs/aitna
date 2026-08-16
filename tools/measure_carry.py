@@ -212,11 +212,11 @@ def _pose_tris(o, zero_dof):
     return out
 
 
-# `_pose_bvh`, `_hull_bvh`, `_in_hull` and `_solid_points` now SHIP in
+# `_pose_bvh`, `_hull_planes`, `_in_hull` and `_solid_points` now SHIP in
 # `realize.py` — the new exemption reads them. The instrument uses the shipped
 # helpers, so the table and the rule compute the same number by construction.
 _pose_bvh = R._pose_bvh
-_hull_bvh = R._hull_bvh
+_hull_bvh = R._hull_planes
 _in_hull = R._in_hull
 
 
@@ -224,14 +224,17 @@ def _solid_points(o, zero_dof, n=_GRID):
     return R._solid_points(o, zero_dof, n)
 
 
-def _signed_clearance(bvh, p):
-    """The distance from the point to the hull surface, POSITIVE inside."""
-    if bvh is None:
+def _signed_clearance(hull, p):
+    """The distance from the point to the hull surface, POSITIVE inside.
+
+    The hull is convex, so the most POSITIVE signed distance to a face plane is
+    the distance to the surface for a point near it, and its sign already says
+    inside or out. This is the Rust harness's `max_signed`
+    (`rust/aitna-core/tests/hull_diff_harness.rs`), negated."""
+    if hull is None:
         return None
-    hit = bvh.find_nearest(p)
-    if hit is None or hit[3] is None:
-        return None
-    return hit[3] if _in_hull(bvh, p) else -hit[3]
+    _verts, planes, _eps = hull
+    return -max(n.dot(p - a) for a, n in planes)
 
 
 def measure(path, sink):

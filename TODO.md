@@ -108,19 +108,61 @@ Landed this run, newest first (each with its gates):
    tree stays green on its own baseline. Remaining unported:
    `B-CARRY`, `B-DECAL-DIST-CYL`, `B-CLASH`, `B-DETACH`.
 
-**Rulings queued for Alex:** the FOUR open animation-rung divergence
-classes above (the `B-OVERLAP` probe subsample is the load-bearing one: the
-reference's own pair set moves with the probe budget, so no port can
-reproduce it); uniform f32 quantization; the
+8. **The four ruled reference fixes LANDED 2026-08-15** (Alex ruled the
+   REFERENCE moves on all four; the port is the measured-correct side in
+   each). DECISIONS carries one entry per fix, RESEARCH marks each
+   measurement FIXED:
+   (1) the B-OVERLAP probe set is a function of the SURFACE — neither
+   kernel decimates the vertex list; (2) a probe measures penetration
+   only from INSIDE the other solid, and both kernels measure in WORLD
+   space so the parity ray is the same ray (`hazard_pad_tile`'s four
+   phantom pairs go to zero); (3) `geo_review` grades the FULL joint
+   set (`_full_assembly_graph(...).assembly_joints`, the list
+   `AssetIR.joints` publishes); (4) the hull answers a HALFSPACE test,
+   not a parity ray (`_hull_planes` + `_in_hull` = `hull.rs::contains`).
+   **Both golden trees re-baked whole-corpus.** The `standard` tree did
+   not move at all (`new 0 changed 0`, `GATE: on baseline`, 281 pass /
+   0 fail) — the standard rung filters the joint list to the ANIMATED
+   channels, `B-OVERLAP` does not run there, and no corpus part is thin
+   enough to reach the hull defect. The `animation` tree moved 116
+   assets and EVERY moved row traces to one of the four fixes (the
+   plan's round-3 table lists them).
+   **The animation grading went 31 FAIL to 20 FAIL** — `B-SEAT` (9 rows)
+   and `B-SEAM` (8 rows) are CLOSED corpus-wide, `B-OVERLAP` fell from 74
+   divergent rows to 54, `B-HIDDEN` (8) and `B-LOOSE` (1) did not move.
+   **NO ANIMATION BASELINE IS WRITTEN, and the reason changed**: the
+   survivors are THREE classes, and only one is `tangency`. See
+   RESEARCH, "What SURVIVES on the animation rung after the four fixes".
+   The two that are NOT tangency:
+   * **the candidate filter misses FULL CONTAINMENT** — a part wholly
+     inside another has no surface crossing, so step 1 of the rule
+     refuses a pair whose depth the reference itself measures
+     (`softened_console`: `BVHTree.overlap` false, depth 0.0278, eps
+     0.0008). A defect in the REFERENCE RULE, not a port question.
+   * **a shallow crossing is invisible to a probe** — two bars that clip
+     at a corner cross surfaces with no probe of either solid inside the
+     other, so the depth reads EXACTLY 0 on the side whose probes miss
+     (`pile_driver`, `harbor_crane`, `truss_probe`; the port measures
+     0.005 to 0.053). A RESOLUTION limit of the probe measure; the probe
+     sets cannot be made identical across kernels.
+
+**Rulings queued for Alex:** the TWO animation-rung classes above (a
+containment term in the candidate filter; what to do about a shallow
+crossing the probe measure cannot see) — the animation baseline waits on
+them, and the `tangency` class alone covers the rest. The four classes
+this list carried before are CLOSED (item 8). Also queued: uniform f32
+quantization; the
 B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
 both candidates share).
 
-**Next work:** the B-code ports, round 4 (`B-CARRY`, which mints the
-convex hull, then `B-CLASH`, which reuses `B-OVERLAP`'s probe depth over
+**Next work:** the B-code ports, round 4 — `B-CARRY` FIRST, and the
+reference-side hull it needs is now ready (`_hull_planes` is
+`hull.rs::contains` predicate for predicate), then `B-CLASH`, which
+reuses `B-OVERLAP`'s probe depth over
 posed transforms, then `B-DETACH`; `B-DECAL-DIST-CYL` waits on the Rust
-decal bake), and the five animation-rung rulings that gate the
-animation baseline;
+decal bake; the two remaining animation-rung
+rulings that gate the animation baseline;
 the joint-seat spelling design revision against the r48 datum;
 the Codex OAuth spike; Part F staged preview; the r48 re-run probes
 (a fresh periscope-class author against the improved E-PORT steering);

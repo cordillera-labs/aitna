@@ -3478,3 +3478,193 @@ not a rider on this one.
 **The asset stays as authored.** `bevel(0.018)` on a 0.035 plate is legal — the
 bevel is large relative to the thickness, and that is the author's call. Only the
 selector rule changed.
+
+---
+
+## The B-OVERLAP probe set is a function of the surface, not of the vertex order (RATIFIED 2026-08-15)
+
+**The ruling.** `render.py::_surface_probes` keeps EVERY vertex of the mesh and
+tops the set up to the budget with area-weighted low-discrepancy points inside
+the faces. It no longer DECIMATES the vertex list. `review.rs::surface_probes`
+drops its own decimation in the same change. The rule `depth > eps` is
+unchanged; only its input becomes well defined.
+
+**What the decimation did.** The function used to answer `pts[::step]` with
+`step = len(pts) // 220` as soon as a mesh carried 220 vertices. The kept points
+were therefore a function of Blender's vertex NUMBERING, which no second kernel
+shares. `_probe_depth` takes a MAXIMUM over the probes, so a subsample can only
+lose depth, and a lost depth below `eps` is a lost PAIR.
+
+**The evidence.** Measured on `carousel_lamp`: the reference reported 8 pairs at
+`sub=220` and 12 at `sub=20000`. The four housing-to-housing pairs (depth 0.061
+to 0.062) were invisible to the smaller probe set alone. The `post`-to-housing
+depths moved with the budget as well, 1.0129 at 220 against 1.0177 at 20000.
+RESEARCH.md holds the measurement.
+
+**Why the REFERENCE moves.** The advisory claims two solids interpenetrate. That
+claim is about the solids, and a verdict that moves when an asset edit renumbers
+vertices — with no change to the solid — is a defect in the rule, not a
+tolerance to chase. The port cannot reproduce the reference's pair set by
+construction, whatever probe set it builds, so no pin could ever retire. This is
+the same shape as "A zero-area polygon is invisible to plane selection" above:
+the reference read a Blender artifact, and the exit is to fix the rule.
+
+**The cost is bounded.** The budget still governs the TOP-UP, which is what a
+low-poly solid needs; a mesh that already carries 220 vertices needs no
+synthetic interior points. The probe list grows only for dense meshes, and
+`_probe_depth` runs its parity gate on the few probes that would raise the
+maximum (below), so the sweep does not grow with it.
+
+**What still cannot agree to the last digit.** The probe SET, across kernels.
+Blender hands the reference a welded mesh and the reference tops up over
+POLYGONS; the Rust realizer emits triangles, so the port welds by position and
+tops up over TRIANGLES. Both sides now guarantee the same property — the set is
+a function of the surface — without the sets being identical. The DEPTH stays
+logged rather than graded for that reason.
+
+---
+
+## A probe measures penetration only from INSIDE the other solid (RATIFIED 2026-08-15)
+
+**The predicate.** `render.py::_probe_depth` and `review.rs::probe_depth` count a
+probe `p` only when the ray parity walk says `p` lies inside the solid it is
+measured against. For such a probe the depth is unchanged: the component along
+the winding normal of the offset to the nearest surface point,
+`pen = n̂ · (loc − p)`, maximized over the probes and over both directions.
+
+    depth = max { n̂(p) · (loc(p) − p) : p a probe, p inside the solid }
+
+The parity walk is ONE predicate on each side — `realize.py::bvh_parity_inside`,
+which `_inside` now calls as well, and `review.rs::inside`.
+
+**What the missing gate did.** `n̂ · (loc − p)` is a penetration depth only when
+`loc` is the perpendicular foot of `p` on the surface. For a point OUTSIDE the
+solid and past a rim, the nearest surface point is an edge or a corner a long
+way off, and the normal component of that long offset is an arbitrary positive
+number.
+
+**The evidence.** `hazard_pad_tile`. The plate spans `z ∈ [0, 0.1]` and each
+stripe spans `z ∈ [0.1, 0.108]`, so the two solids TOUCH and do not overlap. The
+reference reported four pairs at depth 0.104 and 0.064. The worst probe is the
+plate's own bottom corner `(0.44, −0.44, 0)`: its nearest point on `stripe_east`
+is `(0.4399, −0.0820, 0.104)`, a distance of 0.3728 away, carrying the normal
+`(0, 0, 1)` — and `n̂ · (loc − p) = 0.104`, the plate's own thickness. With the
+gate the asset reports NO pair, which is what "flush contact is depth 0" says in
+the rule's own words. Same class: `gondola_line`, `conveyor_straight`,
+`pile_driver`.
+
+**Where both kernels measure.** WORLD space. `overlap_pairs` used to map each
+probe into the other part's LOCAL frame and probe a local BVH; it now uses the
+world BVH it already built for the candidate filter. A distance and the
+component of an offset along a unit normal are invariant under a rigid map, so
+the depth is the same number — but the parity ray is NOT direction-invariant at
+a grazing face, so the two kernels must cast the same one. World `+Z` on both
+sides is that ray. `B-CLASH` keeps its per-pair rest frame, because its parts
+move per sample; the walk then casts that frame's `+Z`.
+
+**Why the gate and not a tolerance on the offset.** "The offset must be nearly
+along the normal" would need a new angle or a new ratio, and would still answer
+by degrees at a bevel. "Inside" is the word the rule already uses, both kernels
+already compute it, and it is exact.
+
+**Cost.** The parity walk runs only on a probe whose `pen` would RAISE the
+running maximum. The answer is identical — the maximum only ever takes a value
+from a gated probe — and the ray cast lands on the few probes that reach the
+answer.
+
+---
+
+## The review grades the FULL joint set, at every nesting depth (RATIFIED 2026-08-15)
+
+**The ruling.** `render.py::geo_review` builds its joint list from
+`E._full_assembly_graph(sd, …).assembly_joints`, not from `E.eval_joints`.
+
+**What the direct list left out.** `eval_joints` says so in its own docstring:
+"Instanced sub-shape joints are NOT here — they ride the `Group{rig}` value and
+are harvested in `eval_assembly`." The rig BUILDS from the full set, so the
+parts pose correctly; the REVIEW read the direct set, so it graded a rig it had
+not built. The two lists differ on any asset whose rig lives in an instanced
+shape, and they moved two shipped codes in opposite directions:
+
+* `B-SEAT` never asked about an instanced pivot. On `chain_probe` the reference
+  emitted no advisory at all, because its direct joint list is empty, while the
+  hinge `spine::N__flex` seats at the anchor segment's midpoint `(0.5, 0, 0)`.
+  Same class: `chain_tentacle`, `mirror_scan_rig`, `frigate`, `mining_crawler`.
+* `B-SEAM` graded parts the rig articulates. `B-SEAM` exempts an articulated
+  part, because the rig governs its pose and `B-CARRY`/`B-DETACH` cover it. On
+  `hexapod` the `thigh` hinge lives in the instanced `leg` shape, so the
+  reference graded `body` against `legs__N__thigh` and fired on a part its own
+  rig moves.
+
+**Why `assembly_joints` and not a second harvest.** `aitna/ir.py` writes exactly
+that list to `AssetIR.joints`, which is what the Rust port reads. The review, the
+IR and the port therefore name one joint set, and a joint that poses a part is a
+joint the review can see. Nothing new is computed: `geo_review` already builds
+the same graph for `B-SEAM`'s `attach_parent`.
+
+**Scope.** The standard rung still filters that list to the ANIMATED channels
+before `B-SEAT` and `B-CARRY` read it. Widening the source widens what the
+filter can select from; it does not change the filter.
+
+---
+
+## The hull answers a halfspace test, not a parity ray (RATIFIED 2026-08-15)
+
+**The predicate.** `realize.py::_hull_planes` returns the convex hull's face
+planes, each as a point and its OUTWARD unit normal, and `_in_hull` answers
+
+    p ∈ H  ⟺  n̂ᵢ · (p − aᵢ) ≤ ε   for every face i,    ε = 1e-12 · max(scale, 1)
+
+with `scale` the largest absolute coordinate of the cloud. A convex body IS the
+intersection of the halfspaces of its faces, so the test needs no ray and no
+nudge. It is total and boundary-inclusive, and it is `hull.rs::Hull::contains`
+predicate for predicate, tolerance for tolerance.
+
+**What the parity ray did.** `_in_hull` cast `+Z` and re-launched at
+`loc + d · 1e-4` after each hit. The re-launch is what made the walk terminate
+on a coincident face, and it SKIPS every surface within `1e-4` of the previous
+hit. A convex body gives at most two crossings, so the skip turns an even count
+into an odd one:
+
+    thickness along the ray  t <  1e-4  →  the exit face is skipped  →  1 hit → "inside"
+                             t >= 1e-4  →  both faces counted        →  2 hits → "outside"
+
+The reference therefore called every point in the `+Z` column below a part
+thinner than `1e-4` a point INSIDE that part. The column is unbounded, so this
+is a wrong answer at any distance, not a tolerance-scale error.
+
+**The evidence**, through the real pipeline, on the three probes in
+`rust/aitna-core/tests/hull_probes/`. `_lies_inside` reads the fraction of the
+rotor's solid sample inside the candidate's hull; `CARRY_INSIDE_FRAC` is 0.1.
+
+| probe | what it is | fraction, ray | fraction, halfspace | port |
+|---|---|---|---|---|
+| `p1_shim` | a 0.05 mm shim on a turntable | 0.6410 | 0.0000 | 0.0000 |
+| `p3_thick` | the same shim at 1.1e-4 | 0.0000 | 0.0000 | 0.0000 |
+| `p4_taper` | a cover rising 0.5 mm over 0.28 m | 0.2564 | 0.0000 | 0.0000 |
+
+`B-CARRY` was SILENCED on `p1_shim` and `p4_taper` and now fires on both, which
+is the port's answer. A dished lid that rises half a millimetre over a quarter
+metre is ordinary authored geometry, so the defect is not reachable only by a
+pathological input.
+
+**Degeneracy.** The port answers `false` everywhere for a cloud that encloses no
+volume. `bmesh.ops.convex_hull` emits a two-triangle SHEET for a coplanar cloud,
+so `_hull_bvh` returned a tree and the ray read the whole half-space below the
+sheet as inside. `_hull_planes` now classifies the CLOUD by the port's own
+dimension walk (`_cloud_is_flat`: the farthest point, the farthest from that
+line, the farthest from that plane) and returns `None` for a point, a segment or
+a sheet. `_lies_inside` reads `None` exactly as it read a missing tree.
+
+**Orientation.** Each plane is turned outward by the hull's own vertex centroid,
+which is strictly interior for a convex body. The sign is therefore exact and
+does not depend on the winding `bmesh` chose.
+
+**Why the REFERENCE moves.** The port is the measured-correct side: the
+halfspace answer is what "inside a convex hull" means, and the ray's answer is
+an artifact of a step size. This is the same call as the zero-area entry above.
+
+**What is NOT changed.** `_solid_points` still asks the parity walk, because it
+samples the part's OWN mesh, which is not convex. That walk carries the same
+`1e-4` step and the same thin-body caveat; no consumer reaches it today, and the
+exit is the same halfspace treatment applied per convex piece, not here.

@@ -6,7 +6,7 @@
         [
           "spine__1__bar",
           "spine__2__bar",
-          0.014448463916778564
+          0.014448484405875206
         ],
         [
           "spine__0__bar",
@@ -17,6 +17,27 @@
       "parts": [
         "spine__0__bar",
         "spine__1__bar",
+        "spine__2__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "spine__0__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
+        "spine__1__bar"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-SEAT",
+      "parts": [
         "spine__2__bar"
       ],
       "suppressed": false

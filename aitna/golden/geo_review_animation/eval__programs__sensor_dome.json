@@ -21,23 +21,11 @@
       "pairs": [
         [
           "dome_body",
-          "access_panel",
-          0.1309026051312685
-        ],
-        [
-          "dome_body",
           "base_plate",
           0.10000000149011612
-        ],
-        [
-          "dome_body",
-          "antenna_puck",
-          0.046484104823321104
         ]
       ],
       "parts": [
-        "access_panel",
-        "antenna_puck",
         "base_plate",
         "dome_body"
       ],

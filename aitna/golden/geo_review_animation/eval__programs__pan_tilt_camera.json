@@ -4,14 +4,14 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "wall_bracket",
-          "camera_body",
-          0.03999999910593033
-        ],
-        [
           "yaw_base",
           "camera_body",
-          0.03999999910593033
+          0.039999999105930405
+        ],
+        [
+          "wall_bracket",
+          "camera_body",
+          0.039999999105930176
         ]
       ],
       "parts": [

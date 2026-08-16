@@ -217,34 +217,34 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
+          "tower_b__base_ring",
+          "tower_b__hazard_collar",
+          0.12000003457079797
+        ],
+        [
           "tower_a__base_ring",
           "tower_a__hazard_collar",
           0.12000003457069397
         ],
         [
-          "tower_b__base_ring",
-          "tower_b__hazard_collar",
-          0.12000003457069397
-        ],
-        [
           "tower_b__chimney",
           "tower_b__crown_lip",
-          0.05987178906798363
+          0.05987178534269333
         ],
         [
           "tower_a__chimney",
           "tower_a__crown_lip",
-          0.05987171921879053
+          0.05987172946333885
         ],
         [
           "tower_b__beacon_top__stalk",
           "tower_b__beacon_top__housing",
-          0.041478917410131544
+          0.05000018700957298
         ],
         [
           "tower_a__beacon_top__stalk",
           "tower_a__beacon_top__housing",
-          0.04147799656493589
+          0.04999923333525658
         ],
         [
           "tower_a__chimney",
@@ -254,47 +254,47 @@
         [
           "tower_b__chimney",
           "tower_b__beacon_top__stalk",
-          0.029999731108546257
+          0.029999732971235295
         ],
         [
           "tower_a__chimney",
           "tower_a__pipe_band_c",
-          0.016689347357896622
+          0.016689404681528686
         ],
         [
           "tower_b__chimney",
           "tower_b__pipe_band_c",
-          0.01661145175967249
+          0.016611425802693702
         ],
         [
           "tower_a__chimney",
           "tower_a__pipe_band_b",
-          0.010464281796885189
+          0.01046427227993263
         ],
         [
           "tower_a__chimney",
           "tower_a__pipe_band_a",
-          0.010460077552124858
+          0.010459952070959844
         ],
         [
           "tower_b__chimney",
           "tower_b__pipe_band_b",
-          0.010456861804414075
+          0.01045694007189013
         ],
         [
           "tower_b__chimney",
           "tower_b__pipe_band_a",
-          0.010452858929056674
+          0.010452789756527636
         ],
         [
           "tower_a__chimney",
           "tower_a__hazard_collar",
-          0.006680380334728397
+          0.0066803858790080994
         ],
         [
           "tower_b__chimney",
           "tower_b__hazard_collar",
-          0.006148144922917709
+          0.006148146349005401
         ]
       ],
       "parts": [

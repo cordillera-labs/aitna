@@ -413,6 +413,58 @@ whole-corpus sweep. The port's own numbers at that rung, for whoever bakes it:
 over 292 corpus assets it emits 710 B-LOOSE (126 assets), 46 B-HIDDEN (20
 assets) and 13 B-SEAM (6 assets).
 
+**ROUND 3, THE FOUR RULINGS — LANDED 2026-08-15. The reference moves on all
+four; nothing is pinned for them.** Alex ruled each of the four open animation
+divergence classes a defect in the REFERENCE rule, with the port as the
+measured-correct side. DECISIONS.md carries one entry per fix; RESEARCH.md marks
+each measurement FIXED.
+
+1. **The probe set is a function of the surface** (class 1). Neither kernel
+   decimates the vertex list. `render.py::_surface_probes` and
+   `review.rs::surface_probes` keep every vertex and top up only when the
+   vertices fall short of the budget.
+2. **A probe measures penetration only from INSIDE the other solid** (class 3).
+   `_probe_depth` / `probe_depth` gate each probe on the ray parity walk both
+   kernels already carry, and `overlap_pairs` measures in WORLD space on both
+   sides so the parity ray is the same ray. `hazard_pad_tile`'s four phantom
+   pairs go to zero.
+3. **The review grades the FULL joint set** (class 4). `geo_review` reads
+   `_full_assembly_graph(...).assembly_joints` — the list `AssetIR.joints`
+   publishes and the port reads — instead of `eval_joints`' direct set.
+4. **The hull answers a halfspace test** (the `_in_hull` class, which gates
+   `B-CARRY`). `realize.py::_hull_planes` + `_in_hull` are
+   `hull.rs::Hull::contains`, predicate for predicate.
+
+**Both golden trees were re-baked whole-corpus.** The `standard` tree did not
+move at all (`new 0 changed 0`): the standard rung filters the joint list to the
+ANIMATED channels before `B-SEAT` and `B-CARRY` read it, `B-OVERLAP` does not run
+there, and no corpus part is thin enough to reach the hull defect. `--gate`
+answers `GATE: on baseline` unchanged (281 pass, 0 fail), so no re-pin is due.
+The `animation` tree moved 116 assets, and every moved row traces to one of the
+four fixes:
+
+| moved | rows | fix |
+|---|---|---|
+| `B-SEAT` added | 9 (`chain_probe` 3, `chain_tentacle` 2, `frigate` 1, `mining_crawler` 1, `mirror_scan_rig` 2) | 3 |
+| `B-SEAM` removed | 8 (`hexapod` 4, `conveyor_tee` 2, `conveyor_straight` 1, `spaceship_patrol` 1) | 3 |
+| `B-CARRY` added | 3 (`kneeling_walker` 2 on `legs::N__knee`, `spaceship_patrol` 1 on `gun::traverse`) | 3 |
+| `B-OVERLAP` pairs removed | 14 (`hazard_pad_tile` 4, `sensor_dome` 2, `conveyor_curved` 2, `banked_racetrack` 1, `tuned_silo` 1, `dive_helmet` 1, `alternating_cog_ring` 1, `inner_rib_pipe` 1, `ornithopter_drone` 1) | 2 |
+| `B-OVERLAP` pairs added | 7 (`draped_cable` 6, `facing_probe` 1) | 1 |
+| `B-CLASH` removed | 3 (`mirror_scan_rig` 2, `mining_crawler` 1) | 2 |
+| `B-CLASH` added | 1 (`hangar_lamp`) | 1 |
+
+**THE ANIMATION BASELINE IS STILL NOT WRITTEN, and the reason changed.** The
+grading went 31 FAIL to 20 FAIL: `B-SEAT` and `B-SEAM` are now clean corpus-wide,
+and `B-OVERLAP` fell from 74 divergent rows to 54. But the survivors are THREE
+classes, and only one of them is `tangency` — see RESEARCH.md, "What SURVIVES on
+the animation rung after the four fixes". The other two are a RULE gap in the
+reference (the candidate filter misses full containment: `softened_console`
+measures depth 0.0278 with `BVHTree.overlap` answering false) and a resolution
+limit of the probe measure (a shallow corner clip reads depth EXACTLY 0 on the
+side whose probes miss it: `pile_driver`, `harbor_crane`, `truss_probe`). Pinning
+those under `tangency` would file two open questions under a reason that does not
+describe them, so nothing is pinned and the rung stays out of the gate.
+
 ## Part B — the client-side agent loop
 
 **IMPLEMENTED 2026-08-15**, with Part C connectors 1 and 2 and Part C

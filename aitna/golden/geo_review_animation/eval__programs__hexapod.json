@@ -6,32 +6,32 @@
         [
           "legs__3__thigh",
           "legs__3__shin",
-          0.01682389288180275
+          0.016823884805489797
         ],
         [
           "legs__0__thigh",
           "legs__0__shin",
-          0.012876466560555855
+          0.012876466571469791
         ],
         [
           "legs__2__thigh",
           "legs__2__shin",
-          0.010056268656626344
+          0.010056221974082291
         ],
         [
           "legs__4__thigh",
           "legs__4__shin",
-          0.010056171100586653
+          0.010056204861029983
         ],
         [
           "legs__5__thigh",
           "legs__5__shin",
-          0.009408206911757588
+          0.009408198995515704
         ],
         [
           "legs__1__thigh",
           "legs__1__shin",
-          0.009408166748471558
+          0.009408148936927319
         ]
       ],
       "parts": [
@@ -47,38 +47,6 @@
         "legs__4__thigh",
         "legs__5__shin",
         "legs__5__thigh"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "body",
-        "legs__0__thigh"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "body",
-        "legs__2__thigh"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "body",
-        "legs__3__thigh"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-SEAM",
-      "parts": [
-        "body",
-        "legs__4__thigh"
       ],
       "suppressed": false
     }

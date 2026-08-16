@@ -166,52 +166,52 @@
         [
           "leg_front_left",
           "rungs_front",
-          0.0273119043558836
+          0.027311908081173897
         ],
         [
           "leg_back_left",
           "rungs_back",
-          0.0273119043558836
+          0.027311908081173897
         ],
         [
           "base_plate",
           "leg_front_right",
-          0.02614820294547826
+          0.026148205739445984
         ],
         [
           "base_plate",
           "leg_back_right",
-          0.02065908070653677
+          0.020659081637859344
         ],
         [
           "leg_back_right",
           "head_housing",
-          0.01491063367575407
-        ],
-        [
-          "leg_back_left",
-          "rungs_left",
-          0.012431874172762036
-        ],
-        [
-          "leg_back_right",
-          "rungs_right",
-          0.012431874172762036
-        ],
-        [
-          "leg_front_left",
-          "rungs_left",
-          0.012332614278420806
+          0.014910608064383268
         ],
         [
           "leg_front_right",
           "rungs_right",
-          0.012332614278420806
+          0.01233261520974338
+        ],
+        [
+          "leg_back_right",
+          "rungs_right",
+          0.01233261520974338
+        ],
+        [
+          "leg_front_left",
+          "rungs_left",
+          0.012332614744082093
+        ],
+        [
+          "leg_back_left",
+          "rungs_left",
+          0.012332614744082093
         ],
         [
           "base_plate",
           "leg_back_left",
-          0.002626109286211431
+          0.0026261229650117457
         ]
       ],
       "parts": [

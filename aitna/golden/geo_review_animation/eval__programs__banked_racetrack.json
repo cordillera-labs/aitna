@@ -223,11 +223,6 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "track_surface",
-          "kerb_body_solid",
-          0.04500000178813934
-        ],
-        [
           "lights__0__end_cap",
           "lights__0__lens",
           0.0074999332427978516
@@ -244,13 +239,11 @@
         ]
       ],
       "parts": [
-        "kerb_body_solid",
         "lights__0__end_cap",
         "lights__0__lens",
         "lights__1__end_cap",
         "lights__6__end_cap",
-        "lights__6__lens",
-        "track_surface"
+        "lights__6__lens"
       ],
       "suppressed": false
     },

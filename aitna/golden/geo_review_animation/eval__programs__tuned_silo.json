@@ -7,21 +7,6 @@
         "end_cap"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "body",
-          "end_cap",
-          0.15607988834381104
-        ]
-      ],
-      "parts": [
-        "body",
-        "end_cap"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

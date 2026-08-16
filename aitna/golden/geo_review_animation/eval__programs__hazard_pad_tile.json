@@ -55,39 +55,6 @@
         "stripe_west"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "floor_plate",
-          "stripe_north",
-          0.10400000214576721
-        ],
-        [
-          "floor_plate",
-          "stripe_east",
-          0.10400000214576721
-        ],
-        [
-          "floor_plate",
-          "stripe_west",
-          0.10400000214576721
-        ],
-        [
-          "floor_plate",
-          "stripe_south",
-          0.06400000303983688
-        ]
-      ],
-      "parts": [
-        "floor_plate",
-        "stripe_east",
-        "stripe_north",
-        "stripe_south",
-        "stripe_west"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],
