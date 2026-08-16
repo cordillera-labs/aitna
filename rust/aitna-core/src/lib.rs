@@ -50,6 +50,8 @@ pub mod geo;
 pub mod geom;
 /// SHA-256, for the IDE cache keys the Python service also computes.
 pub mod hash;
+/// The 3-D convex hull and its point-in-hull test — `B-CARRY`'s `_lies_inside`.
+pub mod hull;
 /// The web IDE's server envelopes (`/api/ir`, the geometry rebuild key).
 pub mod ide;
 /// Instance-context records — the OPT-IN authoring overlay of AF-14, collected
