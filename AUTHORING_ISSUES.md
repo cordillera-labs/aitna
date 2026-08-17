@@ -1231,3 +1231,221 @@ recipe; the lint punishing that recipe compounds the gap. Proposed fix:
 when the OUTER operand's pipe chain contains `shell`, the lint is silent —
 a shelled outer cannot be a hand-rolled hollow. Cheap syntactic check, both
 kernels, plus the missing cheatsheet recipe next to the I-HOLLOW note.
+
+---
+
+## AF-24 — `W-ANIM-DEAD` does not look inside a `fn` body
+
+**Kind:** lint false positive · found while porting a generative-art sketch
+(2026-08-16) · BOTH kernels (Python `aitna.cli` and `rust` release `aitna check`)
+
+**STATUS — UNTRIAGED (2026-08-16).**
+
+An animated `param` that reaches its transform THROUGH a `fn` call is reported
+as dead. Minimal repro:
+
+```
+c = shape {
+  param phase: angle in 0..tau = 0
+  fn dx(): distance = cos(phase)
+  part p = sphere(0.2) |> move((dx(), 0, 0))
+  animate phase loop
+}
+```
+
+Both kernels say `W-ANIM-DEAD: animate 'phase' drives nothing`. The same
+program with the body inlined (`move((cos(phase), 0, 0))`) is clean, and
+reports `W-ANIM-PERIOD` instead. So the reachability walk for `W-ANIM-DEAD`
+scans part/anchor/joint/transform expressions but does not descend into the
+body of a `fn` those expressions call.
+
+This punishes the `fn` factoring the cheatsheet asks for (§"REACH FOR IT ON
+REPEATED STAGES", and AF-9 on the docs routing authors away from `fn`). An
+author who obeys the advice gets a lint that says the animation has no effect,
+which is false — the rig does animate.
+
+Proposed fix: make the `W-ANIM-DEAD` reachability walk transitive over `fn`
+calls. Collect the free names of each `fn` body once, then treat a call site as
+referencing that set. A `fn` graph is acyclic (no recursion), so a single
+fixpoint pass over the file's `fn`s is enough, and it costs nothing at check
+time. Add the repro above to the diagnostics suite in both kernels.
+
+---
+
+## AF-25 — `catmull`/`polyline` refuse a bound list, but `polygon`/`group` accept one
+
+**Kind:** first-classness gap · found while porting a generative-art sketch
+(2026-08-16) · BOTH kernels (Python `aitna.cli` and `rust` release `aitna check`)
+
+**STATUS — UNTRIAGED (2026-08-16).**
+
+The cheatsheet calls `[…]` a "list — variable ordered collection", which reads as
+a first-class value. For two path constructors it is not one. A `let`-bound list
+of the SAME literal points is refused:
+
+```
+e = shape {
+  let r = 0.4
+  let pts = [(r,0,0), (0,r,0.2), (-r,0,0.4)]
+  part rail = sweep(disc(0.02)) along (catmull(pts))   # E-ARG
+}
+```
+
+`polygon(pts)` and `group(items)` accept the identical binding and are VALID.
+`polyline` fails the same way as `catmull`.
+
+Mechanism: `checker.py:5962` gates on `isinstance(e.pos[0], A.ListLit)` — a
+SYNTACTIC test on the AST node, not a sort test. The useful checks it guards
+(at least 2 points; each point a `VEC`/`POINT`) sit inside the `else` branch,
+so they are reachable only through a literal.
+
+Cost to an author: a point list a `fn` or a `let` computes cannot reach a rail.
+That blocks the ordinary parametric-path idiom the cheatsheet itself teaches
+("Points may be COMPUTED, not just literals"), the moment the author factors the
+list out of the call site.
+
+Proposed fix: gate on the SORT, not the node. Accept any expression whose type is
+a list of `VEC`/`POINT`, and move the arity and element checks to that type
+(a literal keeps its exact per-item spans for the diagnostic). Both kernels.
+This is separable from, and a prerequisite of, the collections work in
+`agent-plans/2026-07-11-collections-and-zip.md`.
+
+---
+
+## AF-26 — `map` is a one-way valve: values go in, only geometry comes out
+
+**Kind:** language-surface gap, and a checked-clean-died-at-eval hole ·
+found while porting a generative-art sketch (2026-08-16) · both kernels
+
+**STATUS — UNTRIAGED (2026-08-16).** A design thread now carries the fix:
+`agent-plans/2026-08-16-value-returning-map.md`.
+
+The cheatsheet documents three `map` modes, and the third is the value functor:
+"`map(coll) of { x -> f(x) }` = element-wise over a COLLECTION (closure gets
+each VALUE)". `checker.py:6588` states the same law — "`map` is the value
+functor; `place` poses". An author reads that and expects a `map` to return a
+list of whatever the body makes. It does not. A `map` can only make geometry.
+
+### What an author cannot write
+
+No expression in the language builds a list of VALUES:
+
+```
+let pts = map(count: 10000) of { i: index -> point(px(i), py(i), 0) }
+part rail = sweep(disc(0.02)) along (catmull(pts))
+```
+
+So every constructor that eats a list of values — `catmull`, `polyline`,
+`polygon` — takes only a list a person typed out by hand. The cheatsheet
+teaches the opposite ("Points may be COMPUTED, not just literals"), and it is
+right about one point at a time and wrong about the list. This is what blocks
+an ordinary parametric rail: a helix of 40 points, a computed profile, a
+sampled curve. (`AF-25` blocks the same idiom one step earlier, at the call.)
+
+### Three layers disagree, and nothing catches it
+
+| Layer | Behaviour | Evidence |
+|---|---|---|
+| Cheatsheet | promises the value functor | "closure gets each VALUE" |
+| Checker (both kernels) | ACCEPTS a value body, types it `Group(τ)` | `checker.py:6623` returns `group_of(elem, UNIFORM)`; `elem` is whatever `_block_elem` infers |
+| Rust realizer | refuses or crashes | `eval.rs:2295` refuses the collection form; `eval.rs:308` dies "expected geometry, got Num(0.1)"; `eval.rs:1223` cannot evaluate a bare list of numbers |
+| Python realizer | half works | `_map_over` (`bpy/evaluator.py:3913`) is sort-agnostic — it collects `self.eval(closure.body)` at any sort — but only the collection form reaches it; the count form goes to `_stamp`, which builds geometry |
+
+Reproductions, all VALID in BOTH checkers today:
+
+```
+m6 = shape { part x = map(count: 3) of { i: index -> i * 0.1 } }
+```
+A `part` whose body is a list of NUMBERS. `python3 -m aitna.cli` and
+`aitna check` both report no diagnostics. `aitna realize` reports
+`expected geometry, got Num(0.1)`.
+
+```
+m3 = shape {
+  let base = [0.05, 0.09]
+  let big  = map(base) of { r -> r * 2 }
+  part x = map(big) of { r -> cyl(r, 0.4) |> move((r*8, 0, 0)) }
+}
+```
+VALID; `aitna realize` reports `cannot evaluate List([...])`.
+
+The corpus never exercises the mode (`grep "map(\["` over `aitna/eval`,
+`aitna/assets`, `aitna/gallery` finds nothing), which is why the hole survived:
+a documented construct with no user and no gate.
+
+### Two defects, one small and one large
+
+1. **The E-SORT hole is a bug, and it is separable.** A `part` must hold a
+   `Shape`. A `Group` of numbers is not one. Both checkers must refuse it. That
+   change needs no new capability and turns today's silent realizer crash into a
+   diagnostic.
+2. **The missing capability is the value codomain.** `Group(τ)` is already
+   generic in `τ` in the type layer (`types.py:109`), so the type system is
+   ready. The realizers are not: Rust `Val` (`eval.rs:242`) has no list variant
+   at all, and a value list has no representation to be carried in.
+
+The plan file owns the second one, including which consumers demand
+`τ <: Shape` and which take any homogeneous `τ`.
+
+---
+
+## AF-27 — the rotation gate refuses `rotz(f * tau)`, the fix its own message prescribes
+
+**Kind:** self-contradicting diagnostic · found by a kind-arithmetic trial
+(2026-08-17) · BOTH kernels · PRE-EXISTING, not caused by the 2026-08-17
+ordinal-erasure change
+
+**STATUS — FIXED (2026-08-17).** Alex ruled that the constants must carry the
+correct kind. Both kernels now read `units.CONST_KINDS` / `units::const_kind`
+from general inference, so `tau`/`pi`/`π`/`τ` infer `Angle` and the growth
+constants stay `Scalar`. See `DECISIONS.md`, "A named constant carries its
+numeric KIND". The proposed fix below is what shipped, measurements included.
+The `Index / Count → Ratio` rule this entry blocked is now unblocked.
+
+```
+t5 = shape {
+  param f: ratio in 0..1 = 0.25
+  part p = cube(0.1) |> rotz(f * tau)
+}
+```
+
+```
+E-SORT 'rotz' rotates — its argument is an angle (radians), not a Ratio;
+       a fraction needs an explicit turn: `rotz (frac * tau)`
+```
+
+The author wrote `frac * tau`. The message asks for `frac * tau`. There is no
+edit that satisfies it except abandoning the `ratio` kind on `f`.
+
+Mechanism: the named circle constants have no numeric kind in general
+inference. `_inf_Name` (`checker.py:4646`) returns `T(SCALAR)` for every member
+of `CONSTS`, so `tau` is a `Scalar`, `Ratio × Scalar = Ratio` holds the kind,
+and the gate at `checker.py:6074` (which refuses `DISTANCE`/`LENGTH`/`RATIO`)
+fires on the corrected program.
+
+`units.py::CONST_KINDS` ALREADY records the right answer — `pi`/`π`/`tau`/`τ`
+are `"angle"`, the growth constants are unitless — and its own comment states
+the consequence it wants ("`phase / tau` is angle/angle → a ratio — the
+block_and_tackle idiom"). Only `dof_expr_kind` reads that table. General
+inference does not. So the two deciders disagree, which is the exact failure
+mode rule 4 of the 2026-07-29 numeric-sort decision exists to prevent.
+
+**Proposed fix.** `_inf_Name` reads `units.CONST_KINDS` for a `CONSTS` member
+and mints `Angle` for the circle constants, `Scalar` for the rest. The Rust
+`sem.rs` arm takes the same change off `units.rs`. One table, one decision
+point — rule 4 applied to a site that predates it.
+
+**Measured (2026-08-17, trial patch, Python kernel):**
+- corpus and conformance diagnostics over 634 sources: ZERO moved.
+- `python3 -m aitna.run_tests`: one row moves — `0..(tau/2)` infers its Range
+  element as `Angle` instead of `Scalar`, with no new diagnostic. That reads as
+  a correction, not a regression: `0..(tau/2)` is an angle range, and it is the
+  domain spelling `param x: angle in 0..tau` already uses. The test pins the
+  weaker answer and would be re-pinned deliberately.
+- `rotz(f * tau)` and `rotz(i / n * tau)` both go clean; `rotz(i / n)` still
+  fires, which is the case the gate is for.
+
+**Blocks:** the `Index / Count → Ratio` proposal left open in `DECISIONS.md`
+("An ORDINAL under arithmetic is a MEASURE", 2026-08-17). Until the constants
+carry their kind, that rule turns `rotz(i / n * tau)` — a correct program —
+into an E-SORT.
