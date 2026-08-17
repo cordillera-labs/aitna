@@ -50,6 +50,13 @@ N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-d
 
 ### Sorts — and what produces each (`Shape` = any of these; subtyping = capability-subset)
 
+`Shape` is a real, CHECKED annotation: `let x: Shape = …` accepts any GEOMETRIC
+value (`Solid`, `Surface`, `Path`, `Point`, `Frame`, `FrameSet`, `Group`, `∅`)
+and refuses a number, a `Material`, a `Texture`, an `Ease`, a `String` or a
+`Bool` with `E-SORT`. Use it when a `let` or a `fn` accepts several sorts and
+you still want the non-geometric ones refused. It is a family, not a sort — you
+never see `Shape` in a diagnostic's "got …" position, only the concrete sort.
+
 ```
 Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) · cyl(radius, height)
               ⚠ `box` takes two CORNER POINTS, not W/D/H — `box(0.6, 0.4, 1.2)` is WRONG (a scalar in a

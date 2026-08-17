@@ -4044,6 +4044,24 @@ impl Sem {
                 "E-SORT",
                 format!("'{name}' annotated {ann} but RHS is {}", ty.sort),
             );
+        } else if want == "Shape" {
+            // `Shape` is the UNION of the geometric sorts (`types::SHAPE_SORTS`),
+            // not a sort. The annotation ASSERTS the family; membership is tested
+            // here, the one site where the RHS's own sort is known. Before
+            // 2026-08-17 the row resolved to `Any` and constrained nothing.
+            if !crate::types::is_shape(&ty.sort) {
+                self.err(
+                    "E-SORT",
+                    format!(
+                        "'{name}' annotated Shape but RHS is {} — `Shape` is any \
+                         GEOMETRIC value (Solid, Surface, Path, Point, Frame, \
+                         FrameSet, Group, ∅). For a number use a numeric kind \
+                         (`distance`/`angle`/`ratio`/…); for a \
+                         Material/Texture/Ease/String annotate that sort.",
+                        ty.sort
+                    ),
+                );
+            }
         } else if is_numeric(want)
             && !is_numeric(&ty.sort)
             && ty.sort != crate::types::EMPTY
@@ -6596,7 +6614,14 @@ impl Sem {
             return Type::new(crate::types::BOOL);
         }
         if CONSTS.contains(&id) {
-            return Type::new(SCALAR);
+            // A named constant carries its numeric KIND (see
+            // `units::const_kind`): the circle constants are ANGLES, the
+            // proportion/growth constants unitless.
+            return Type::new(if crate::units::const_kind(id) == Some("angle") {
+                crate::types::ANGLE
+            } else {
+                SCALAR
+            });
         }
         if EASING_FAMILIES.contains(&id) {
             return Type::new(EASE);
@@ -14447,6 +14472,91 @@ mod tests {
             "s = shape {{\n  param len: distance in 0..2 = 1\n  param ang: angle in 0..6.28 = 1\n  let d = len + ang\n  {flat_host}part b = grid(rows:2, cols:2, at:(d, 0.3)) on top of {{ cube(0.05) }}\n}}"
         ))
         .is_empty());
+    }
+
+    /// `Index / Count = Ratio` (RATIFIED by Alex, 2026-08-17) reaching general
+    /// inference, not just the pure `kind_join` table: the ratio kind travels
+    /// out of the closure body and into the rotation gate. This is the
+    /// DISCRIMINATION the rule buys — a bare `i / n` fed to `rotz` is a
+    /// fraction used as radians (refused), while `i / n * tau` is an explicit
+    /// turn (clean). The second half only works because the circle constants
+    /// carry the Angle kind (`circle_constants_carry_the_angle_kind` above);
+    /// before that fix this rule turned the correct spelling into an E-SORT.
+    #[test]
+    fn index_over_count_is_a_ratio_at_the_rotation_gate() {
+        let src = |ang: &str| {
+            format!(
+                "s = shape {{\n  param n: count in <4,6,8> = 6\n  part p = map(count: n) of {{ i: index -> cube(0.1) |> rotz({ang}) }}\n}}"
+            )
+        };
+        assert_eq!(codes(&src("i / n")), vec!["E-SORT"]);
+        assert!(codes(&src("i / n * tau")).is_empty());
+        // the corpus idiom — a travel phase — stays clean: a Ratio added to a
+        // Ratio driver is a Ratio, which is what the DOF wants.
+        assert!(codes(
+            "s = shape {\n  param drive: ratio in 0..1 = 0\n  param n: count in <4,6,8> = 6\n  part p = map(count: n) of { i: index -> cube(0.1) |> move((drive + i / n, 0, 0)) }\n}"
+        )
+        .is_empty());
+    }
+
+    /// `Shape` = the UNION of the geometric sorts (RATIFIED by Alex,
+    /// 2026-08-17). It is NOT a sort — the op-sem §2 grammar has no `Shape`
+    /// production — so the annotation asserts a FAMILY and `check_let_ann`
+    /// tests membership (`types::is_shape`). Before this, `ann_sort` mapped
+    /// "Shape" to a string no branch read and `let v: Shape = 0.5` checked
+    /// clean. Mirrors `run_tests.py`'s `_shape_cases` table.
+    #[test]
+    fn shape_annotation_is_the_geometric_union() {
+        let src = |rhs: &str| {
+            format!("t = shape {{\n  let v: Shape = {rhs}\n  part x = cube(0.1)\n}}")
+        };
+        for rhs in [
+            "cube(0.2)",
+            "disc(0.2)",
+            "circle(0.2)",
+            "point(0,0,0)",
+            "frame(origin:(0,0,1), normal:(0,0,1), up:(0,1,0))",
+            "ring(count:3, radius:0.2)",
+            "group([cube(0.1), cube(0.1)])",
+        ] {
+            assert!(
+                codes(&src(rhs)).is_empty(),
+                "a geometric RHS must satisfy `: Shape` — {rhs}"
+            );
+        }
+        for rhs in ["0.5", "material(base_color:(1,0,0))", "true"] {
+            assert_eq!(codes(&src(rhs)), vec!["E-SORT"], "non-geometric RHS: {rhs}");
+        }
+    }
+
+    /// AF-27 (RATIFIED by Alex, 2026-08-17): a named constant carries its
+    /// numeric KIND from `units::const_kind` — the circle constants are
+    /// ANGLES. Before this, `tau` inferred `Scalar`, so `f * tau` on a `ratio`
+    /// f stayed a `Ratio` and the rotation gate refused the exact fix its own
+    /// message prescribes ("a fraction needs an explicit turn: `rotz (frac *
+    /// tau)`"). Pins the fix AND the case the gate is genuinely for.
+    #[test]
+    fn circle_constants_carry_the_angle_kind() {
+        // the prescribed fix now passes the gate it used to fail.
+        assert!(codes(
+            "s = shape {\n  param f: ratio in 0..1 = 0.25\n  part p = cube(0.1) |> rotz(f * tau)\n}"
+        )
+        .is_empty());
+        assert!(codes(
+            "s = shape {\n  param f: ratio in 0..1 = 0.25\n  part p = cube(0.1) |> rotz(f * pi)\n}"
+        )
+        .is_empty());
+        // a BARE fraction as radians still fires — the case the gate is for.
+        assert_eq!(
+            codes("s = shape {\n  param f: ratio in 0..1 = 0.25\n  part p = cube(0.1) |> rotz(f)\n}"),
+            vec!["E-SORT"]
+        );
+        // a growth constant stays unitless — `f * phi` is still a Ratio, so the
+        // gate still refuses it (phi does not make a fraction into an angle).
+        assert_eq!(
+            codes("s = shape {\n  param f: ratio in 0..1 = 0.25\n  part p = cube(0.1) |> rotz(f * phi)\n}"),
+            vec!["E-SORT"]
+        );
     }
 
     /// agent-plans/2026-07-29-numeric-sorts.md Phase C1 (numeric-sort enforcement slice,

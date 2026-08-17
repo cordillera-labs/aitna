@@ -42,6 +42,23 @@ COUNT, INDEX, SCALE, RATIO = "Count", "Index", "Scale", "Ratio"
 # for arithmetic; the kind is carried for readability + domain/lint semantics).
 NUMERIC = {SCALAR, ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO}
 
+# `Shape` = the UNION of the geometric sorts — the family the cheatsheet's Sorts
+# table enumerates and calls "`Shape` = any of these". It is NOT a sort: the
+# op-sem §2 sort grammar has no `Shape` production, and making one would need
+# cross-sort subtyping, which §2 refuses ("a `Surface` is not a `Solid`"). It is
+# a PREDICATE over sorts, so the annotation `let x: Shape` states a family and
+# the checker tests membership. `Empty` belongs because `∅` inhabits every
+# geometric type (§2, it is ⊥). `Axis` does NOT: a rotation line is a joint
+# handle, split from `Path` by OPERATION and not by geometry (DECISIONS, D7), and
+# the Sorts table the union is read off does not list it.
+SHAPE_SORTS = {POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY}
+SHAPE = "Shape"          # the annotation spelling, never a `Type.sort`
+
+
+def is_shape(sort: str) -> bool:
+    """True when `sort` is a geometric sort (a member of `SHAPE_SORTS`)."""
+    return sort in SHAPE_SORTS
+
 DIM = {POINT: 0, FRAME: 0, PATH: 1, AXIS: 1, SURFACE: 2, SOLID: 3}
 
 # Capability facets.

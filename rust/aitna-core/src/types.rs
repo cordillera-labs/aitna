@@ -83,6 +83,20 @@ pub fn is_numeric(sort: &str) -> bool {
     NUMERIC.contains(&sort)
 }
 
+/// `Shape` = the UNION of the geometric sorts — the family the cheatsheet's
+/// Sorts table enumerates and calls "`Shape` = any of these". It is NOT a sort:
+/// the op-sem §2 sort grammar has no `Shape` production, and adding one would
+/// need cross-sort subtyping, which §2 refuses. It is a PREDICATE over sorts.
+/// `Empty` belongs (`∅` inhabits every geometric type, §2). `Axis` does not — a
+/// rotation line is a joint handle, split from `Path` by OPERATION (DECISIONS
+/// D7). Mirrors `types.SHAPE_SORTS`.
+pub const SHAPE_SORTS: &[&str] = &[POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY];
+
+/// True iff `sort` is a geometric sort (a member of [`SHAPE_SORTS`]).
+pub fn is_shape(sort: &str) -> bool {
+    SHAPE_SORTS.contains(&sort)
+}
+
 /// The topological dimension of a geometric sort, or `None` for value sorts.
 /// Mirrors `types.DIM` (`Point`/`Frame`→0, `Path`/`Axis`→1, `Surface`→2,
 /// `Solid`→3).

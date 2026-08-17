@@ -8,7 +8,7 @@
 //! (slide: absolute, travel: fraction) and the checker warns W-DOF-UNITS.
 
 use crate::ast::{Dof, Expr, ExprKind, Stmt, StmtKind};
-use crate::types::{is_numeric, RATIO, SCALAR};
+use crate::types::{is_numeric, COUNT, INDEX, RATIO, SCALAR};
 
 /// Numeric kinds that mean "fraction of the extent".
 pub const RATIO_KINDS: &[&str] = &["ratio"];
@@ -27,7 +27,11 @@ pub const ABS_KINDS: &[&str] = &["distance", "length"];
 /// arithmetic ERASES SILENTLY, it never guesses and never raises a
 /// diagnostic on its own.
 ///
-/// The algebra, exactly as opsem's DOF-units paragraph states it: unitless
+/// The algebra, exactly as opsem's DOF-units paragraph states it: an `Index`
+/// operand ERASES the result to `Scalar` for every op (an ordinal under
+/// arithmetic is a MEASURE, not an ordinal — ratified 2026-08-17; `Count`
+/// does NOT erase, and `Index / Count = Ratio` is the one surviving
+/// quotient); unitless
 /// `Scalar` COERCES to the other operand's kind for every op; `+`/`-`:
 /// same-kind preserves; `*`: `ratio × K = K` for any `K` (incl. `ratio ×
 /// ratio = ratio`); `/`: `K / K = Ratio` (same metric kind), a `Scalar`
@@ -42,6 +46,19 @@ pub const ABS_KINDS: &[&str] = &["distance", "length"];
 /// inference always has a CONCRETE `Type.sort` for both operands already).
 pub fn kind_join(op: &str, a: &str, b: &str) -> &'static str {
     if !is_numeric(a) || !is_numeric(b) {
+        return SCALAR;
+    }
+    // An ORDINAL under arithmetic is a MEASURE, not an ordinal (RATIFIED by
+    // Alex, 2026-08-17; `aitna/units.py::kind_join` carries the same arm and the
+    // same comment). `i` names a position in a run; `i * 0.18` is a distance.
+    // `Count` is deliberately NOT included — a cardinal stays a cardinal.
+    if a == INDEX || b == INDEX {
+        // ONE quotient survives the erasure: a POSITION over a CARDINALITY is a
+        // fraction of the run (ratified by Alex 2026-08-17) — the `ramp`
+        // quotient. `aitna/units.py::kind_join` carries the same arm.
+        if op == "/" && a == INDEX && b == COUNT {
+            return RATIO;
+        }
         return SCALAR;
     }
     match op {
@@ -97,7 +114,12 @@ fn sort_static(s: &str) -> &'static str {
 /// The numeric KIND of a built-in constant: the circle constants are angles
 /// (`phase / tau` is angle/angle → ratio — the block_and_tackle idiom); the
 /// proportion/growth constants are unitless multipliers.
-fn const_kind(name: &str) -> Option<&'static str> {
+///
+/// `pub(crate)` because general inference reads it too (`sem.rs`'s `Name` arm,
+/// RATIFIED by Alex 2026-08-17, AUTHORING_ISSUES AF-27): one table for the DOF
+/// decider AND for inference, so the two cannot disagree — the 2026-07-29
+/// single-sourcing rule 4, applied to a site that predates it.
+pub(crate) fn const_kind(name: &str) -> Option<&'static str> {
     match name {
         "pi" | "π" | "tau" | "τ" => Some("angle"),
         "euler" | "ℯ" | "phi" | "φ" | "plastic" | "supergolden" | "varpi" | "ϖ" => {
@@ -341,7 +363,7 @@ mod tests {
     /// just at `same_source_equiv`/`fuzz_sem` runtime.
     #[test]
     fn kind_join_algebra_table() {
-        use crate::types::{ANGLE, DISTANCE, RATIO, SCALE};
+        use crate::types::{ANGLE, COUNT, DISTANCE, INDEX, RATIO, SCALE};
         // same-kind +/- preserves.
         assert_eq!(kind_join("+", DISTANCE, DISTANCE), DISTANCE);
         assert_eq!(kind_join("-", DISTANCE, DISTANCE), DISTANCE);
@@ -373,6 +395,25 @@ mod tests {
         assert_eq!(kind_join("*", DISTANCE, DISTANCE), SCALAR); // K*K, K non-ratio
         assert_eq!(kind_join("*", DISTANCE, SCALE), SCALAR);
         assert_eq!(kind_join("/", DISTANCE, ANGLE), SCALAR);
+        // An ORDINAL under arithmetic is a MEASURE, not an ordinal (ratified by
+        // Alex 2026-08-17): an `Index` operand erases for EVERY op, on either
+        // side, including Index+Index and Index/Count.
+        assert_eq!(kind_join("*", INDEX, SCALAR), SCALAR);
+        assert_eq!(kind_join("*", SCALAR, INDEX), SCALAR);
+        assert_eq!(kind_join("*", INDEX, ANGLE), SCALAR);
+        assert_eq!(kind_join("+", INDEX, SCALAR), SCALAR);
+        assert_eq!(kind_join("-", INDEX, INDEX), SCALAR);
+        assert_eq!(kind_join("/", INDEX, INDEX), SCALAR);
+        // …with ONE exception: a position over a cardinality is a fraction of
+        // the run (the `ramp` quotient). Only in that order, only for `/`.
+        assert_eq!(kind_join("/", INDEX, COUNT), RATIO);
+        assert_eq!(kind_join("/", COUNT, INDEX), SCALAR);
+        assert_eq!(kind_join("*", INDEX, COUNT), SCALAR);
+        assert_eq!(kind_join("*", INDEX, RATIO), SCALAR);
+        // `Count` is the sibling that does NOT erase — a cardinal stays a
+        // cardinal under arithmetic.
+        assert_eq!(kind_join("-", COUNT, SCALAR), COUNT);
+        assert_eq!(kind_join("*", COUNT, SCALAR), COUNT);
         // a non-numeric sort on either side is always undecidable — the
         // caller (`infer_bin`) is only supposed to call this when both sides
         // are numeric, but the function itself stays defensive.

@@ -5659,7 +5659,12 @@ h = shape {
         # (expr, want_sort, want_elem_sort|None, want_E_SORT)
         _range_cases = [
             ("0..1",             _TYR.RANGE, _TYR.SCALAR,   False),
-            ("0..(tau/2)",       _TYR.RANGE, _TYR.SCALAR,   False),
+            # `tau` is an ANGLE (units.CONST_KINDS, read by inference as of
+            # 2026-08-17, AF-27) — so `tau/2` is an Angle (a Scalar divisor
+            # coerces) and the range's element kind is Angle, not Scalar. This
+            # row pinned Scalar before that fix; re-pinned deliberately, and it
+            # is the domain spelling `param x: angle in 0..tau` already uses.
+            ("0..(tau/2)",       _TYR.RANGE, _TYR.ANGLE,    False),
             ("d1..(d1+1)",       _TYR.RANGE, _TYR.DISTANCE, False),
             ("(0..1) + (2..3)",  _TYR.RANGE, _TYR.SCALAR,   False),
             ("(0..1) - (2..3)",  _TYR.RANGE, _TYR.SCALAR,   False),
@@ -5690,6 +5695,44 @@ h = shape {
         nfail += 1
         fails.append(("RANGE infer import/eval", repr(_e)))
 
+    # `Shape` = the UNION of the geometric sorts (RATIFIED by Alex, 2026-08-17).
+    # It is NOT a sort — there is no `Shape` production in the op-sem §2 grammar —
+    # so the annotation asserts a FAMILY and `check_let_ann` tests membership.
+    # Before this, ANN_SORT resolved "Shape" to a string no branch read, `ann_type`
+    # returned `Any`, and `let a: Shape = 0.5` checked clean in both kernels.
+    try:
+        from .checker import check_text as _ct_shape
+
+        def _shape_codes(rhs):
+            src = ("t = shape {\n  let v: Shape = " + rhs + "\n  part x = cube(0.1)\n}")
+            return [d.code for d in _ct_shape(src, "t").diagnostics
+                    if d.code.startswith("E-")]
+
+        _shape_cases = [
+            # every geometric sort passes
+            ("cube(0.2)", []),                                    # Solid
+            ("disc(0.2)", []),                                    # Surface
+            ("circle(0.2)", []),                                  # Path
+            ("point(0,0,0)", []),                                 # Point
+            ("frame(origin:(0,0,1), normal:(0,0,1), up:(0,1,0))", []),   # Frame
+            ("ring(count:3, radius:0.2)", []),                    # FrameSet
+            ("group([cube(0.1), cube(0.1)])", []),                # Group
+            # a non-geometric value does not
+            ("0.5", ["E-SORT"]),                                  # Scalar
+            ("material(base_color:(1,0,0))", ["E-SORT"]),         # Material
+            ("true", ["E-SORT"]),                                 # Bool
+        ]
+        for rhs, want in _shape_cases:
+            got = _shape_codes(rhs)
+            if got == want:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"SHAPE ann {rhs}", f"got {got}; want {want}"))
+    except Exception as _e:
+        nfail += 1
+        fails.append(("SHAPE annotation union", repr(_e)))
+
     # agent-plans/2026-07-29-numeric-sorts.md Phase B (numeric-sort enforcement slice, ratified
     # DECISIONS.md 2026-07-29): ordinary binary arithmetic (`+ - * /`) over two
     # numeric operands now PROPAGATES a kind via `aitna.units.kind_join`
@@ -5713,7 +5756,8 @@ h = shape {
             return t.sort, errs
 
         _KJD = {"d1": _TYKJ.DISTANCE, "d2": _TYKJ.DISTANCE, "r1": _TYKJ.RATIO,
-                "a1": _TYKJ.ANGLE, "sc1": _TYKJ.SCALE}
+                "a1": _TYKJ.ANGLE, "sc1": _TYKJ.SCALE, "i1": _TYKJ.INDEX,
+                "i2": _TYKJ.INDEX, "n1": _TYKJ.COUNT}
         # (expr, want_sort, want_errs) — errs must stay EMPTY: kind arithmetic
         # never raises its own diagnostic (rule 3), even when it erases.
         _kj_cases = [
@@ -5753,6 +5797,42 @@ h = shape {
             ("d1 * d2",   _TYKJ.SCALAR,   []),  # K*K, K non-ratio: undecidable
             ("d1 * sc1",  _TYKJ.SCALAR,   []),
             ("d1 / a1",   _TYKJ.SCALAR,   []),
+            # An ORDINAL under arithmetic is a MEASURE, not an ordinal (ratified
+            # by Alex 2026-08-17): an `Index` operand erases for EVERY op, on
+            # either side, including Index+Index and Index/Index. The author's
+            # reason: the typical use is computing a position off the copy index
+            # (`i * 0.18` is a distance, `i * pi` an angle), so keeping the
+            # ordinal kind would claim a whole-number property of a measure.
+            ("i1 * 0.1",  _TYKJ.SCALAR,   []),
+            ("0.1 * i1",  _TYKJ.SCALAR,   []),
+            ("i1 * pi",   _TYKJ.SCALAR,   []),
+            ("i1 + 1",    _TYKJ.SCALAR,   []),
+            ("i1 - i2",   _TYKJ.SCALAR,   []),
+            ("i1 / i2",   _TYKJ.SCALAR,   []),
+            # ONE quotient survives the erasure (ratified 2026-08-17): a
+            # POSITION over a CARDINALITY is a fraction of the run — the `ramp`
+            # quotient, and the corpus's `belt_speed + i / cleat_count` travel
+            # phase. Only in that order, and only for `/`.
+            ("i1 / n1",   _TYKJ.RATIO,    []),
+            ("n1 / i1",   _TYKJ.SCALAR,   []),
+            ("i1 * n1",   _TYKJ.SCALAR,   []),
+            ("i1 * r1",   _TYKJ.SCALAR,   []),
+            # `Count` is the sibling that does NOT erase — a cardinal stays a
+            # cardinal under arithmetic.
+            ("n1 - 1",    _TYKJ.COUNT,    []),
+            ("n1 * 2",    _TYKJ.COUNT,    []),
+            # A named constant carries its KIND (AF-27, ratified 2026-08-17):
+            # the circle constants are Angles, the growth constants unitless.
+            # `f * tau` on a `ratio` f is therefore an ANGLE — which is what
+            # lets `rotz(f * tau)` through the rotation gate, the fix that
+            # gate's own message prescribes.
+            ("tau",       _TYKJ.ANGLE,    []),
+            ("pi",        _TYKJ.ANGLE,    []),
+            ("phi",       _TYKJ.SCALAR,   []),
+            ("euler",     _TYKJ.SCALAR,   []),
+            ("r1 * tau",  _TYKJ.ANGLE,    []),
+            ("tau / 2",   _TYKJ.ANGLE,    []),
+            ("a1 / tau",  _TYKJ.RATIO,    []),   # the block_and_tackle idiom
         ]
         for expr, wsort, werrs in _kj_cases:
             got_sort, got_errs = _bin_infer(expr, _KJD)

@@ -24,7 +24,7 @@ from .types import (Type, T, group_of, range_of, subtype, accepts, DIM, AXIS,
                     RANGE, SCALAR, VEC, BOOL, NUMERIC, EASE, MATERIAL, TEXTURE, STRING,
                     ANGLE, DISTANCE, LENGTH, COUNT, INDEX, SCALE, RATIO,
                     FIELD, FACES, EDGES, PLANAR, CLOSED, ONESIDED, TWOSIDED,
-                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED)
+                    FRAMED, UNIFORM, INCIDENT, RIGGED, SPINE, CHARTED, is_shape)
 import math as _math
 from . import fmath as _fmath
 from . import units as _units
@@ -817,6 +817,19 @@ class Checker:
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}"
                      f"{self._sibling_hint(st.expr, st.ann)}", st)
+        elif want == "Shape":
+            # `Shape` is the UNION of the geometric sorts (types.SHAPE_SORTS), not
+            # a sort — see that table's comment. The annotation ASSERTS the family
+            # and the checker tests membership here, at the one site where the
+            # RHS's own sort is known. Before 2026-08-17 the row resolved to `Any`
+            # and constrained nothing, so `let a: Shape = 0.5` checked clean.
+            if not is_shape(ty.sort):
+                self.err("E-SORT",
+                         f"'{st.name}' annotated Shape but RHS is {ty.sort} — "
+                         f"`Shape` is any GEOMETRIC value (Solid, Surface, Path, "
+                         f"Point, Frame, FrameSet, Group, ∅). For a number use a "
+                         f"numeric kind (`distance`/`angle`/`ratio`/…); for a "
+                         f"Material/Texture/Ease/String annotate that sort.", st)
         elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
@@ -4645,7 +4658,17 @@ class Checker:
         if b is not None:      # a DECLARED name shadows built-in constants —
             return b[1]        # same order as Env.lookup (W-NAME-CONST warns)
         if e.id in CONSTS or e.id in vocab.BOOLS:
-            return T(BOOL) if e.id in vocab.BOOLS else T(SCALAR)
+            if e.id in vocab.BOOLS:
+                return T(BOOL)
+            # A named constant carries its numeric KIND (RATIFIED by Alex,
+            # 2026-08-17; AUTHORING_ISSUES AF-27): the circle constants are
+            # ANGLES, the proportion/growth constants are unitless. The table is
+            # `units.CONST_KINDS` — the SAME one `dof_expr_kind` reads, so the
+            # two deciders cannot disagree (the 2026-07-29 single-sourcing rule
+            # 4, applied to a site that predates it). Without this, `tau` was a
+            # Scalar, `f * tau` on a `ratio` f stayed a Ratio, and the rotation
+            # gate refused the very fix its own message prescribes.
+            return T(ANGLE) if _units.CONST_KINDS.get(e.id) == "angle" else T(SCALAR)
         # a bare easing-family name (sine, back, …) is an Ease value == its .inOut
         # view (§9); a user binding of the same name would have won above.
         if e.id in _easing.FAMILIES:

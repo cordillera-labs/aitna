@@ -657,6 +657,171 @@ polices via the SORT gate (a ratio component reading like a chart fraction in a 
 slot). Zero corpus usage either way (measured both times). See "Strict vector arity" for
 the mechanism and the full accounting.
 
+## `Shape` is the UNION of the geometric sorts, and the annotation is CHECKED (RATIFIED by Alex, 2026-08-17)
+
+`Shape` was a word the docs used and the checker did not. `ANN_SORT` mapped
+`"Shape"` to a string no branch read, so `ann_type("Shape")` fell through to
+`Any` and `let a: Shape = 0.5` checked clean in both kernels. An annotation that
+constrains nothing is worse than a missing one: the author believes a check
+happened.
+
+**The union, as already defined.** `types.SHAPE_SORTS` /
+`types::SHAPE_SORTS`:
+
+```
+Shape ≙ { Point, Path, Surface, Solid, Frame, FrameSet, Group, Empty }
+```
+
+This is the set the cheatsheet's Sorts table enumerates under the words "`Shape`
+= any of these". `Empty` belongs because `∅` inhabits every geometric type
+(op-sem §2, it is ⊥). `Axis` does NOT: a rotation line is a joint handle, split
+from `Path` by OPERATION and not by geometry (D7), and the Sorts table the union
+is read off does not list it.
+
+**`Shape` is a PREDICATE over sorts, not a sort.** No `Shape` production joins
+the op-sem §2 grammar. A `Shape` sort would need cross-sort subtyping, and §2
+refuses that outright ("a `Surface` is not a `Solid`"). So the annotation is an
+ASSERTION, tested at the one site where the right-hand side's own sort is known:
+`check_let_ann` (`checker.py:801`, `sem.rs:4019`) reports `E-SORT` when
+`is_shape` is false. The binding keeps the right-hand side's precise type, so no
+capability row is erased — `let a: Shape = cube(0.2)` still unions and bevels
+like the `Solid` it is.
+
+**What it does NOT do.** A `fn` parameter or return annotated `Shape` stays
+permissive, because `ann_type` has no concrete sort to bind and the language has
+no union type to bind instead. Return-annotation conformance does not exist for
+any sort yet (`agent-plans/2026-07-29-numeric-sorts.md` Part 4 parks it), so
+`Shape` inherits that gap rather than inventing an exception to it.
+
+**Measured.** Corpus and conformance diagnostics over 634 sources: ZERO moved —
+no asset writes `: Shape` today. `python3 -m aitna.tests --no-geo` (675 checker
+assertions), `cargo test -p aitna-core`, `cargo clippy -D warnings`,
+`grammar_freeze/oracle.py` (310/310) and `same_source_equiv --strict` (688, 0
+novel classes) all pass. Both kernels emit the identical message, pinned by
+`run_tests.py`'s `_shape_cases` and `sem.rs`'s
+`shape_annotation_is_the_geometric_union` (the same ten right-hand sides).
+
+**Why now.** `agent-plans/2026-08-16-value-returning-map.md` §3.2 states its
+central law as "a `part` requires a `Shape`". That law was unstatable while
+`Shape` meant nothing. It is statable now.
+
+## A named constant carries its numeric KIND — `tau` and `pi` are Angles (RATIFIED by Alex, 2026-08-17)
+
+Closes `AUTHORING_ISSUES.md` AF-27. General inference read every member of
+`CONSTS` as a bare `Scalar` (`checker.py::_inf_Name`, `sem.rs`'s `Name` arm).
+It now reads the kind out of `units.CONST_KINDS` (Python) /
+`units::const_kind` (Rust): `pi`/`π`/`tau`/`τ` mint `Angle`, and the
+proportion/growth constants (`phi`, `euler`, `plastic`, `supergolden`,
+`varpi`) stay `Scalar`.
+
+**Why.** The old reading produced a diagnostic that refused its own remedy:
+
+```
+param f: ratio in 0..1 = 0.25
+part p = cube(0.1) |> rotz(f * tau)
+E-SORT 'rotz' rotates — its argument is an angle (radians), not a Ratio;
+       a fraction needs an explicit turn: `rotz (frac * tau)`
+```
+
+With `tau` a `Scalar`, `Ratio × Scalar = Ratio` held the kind, so the rotation
+gate (`checker.py:6074`, which refuses `Distance`/`Length`/`Ratio`) fired on the
+corrected program. No edit satisfied the message except dropping the `ratio`
+kind. With `tau` an `Angle`, `ratio × angle = angle` and the fix works.
+
+**This is rule 4 of the 2026-07-29 decision, applied to a site that predates
+it.** `units.py::CONST_KINDS` already held the right answer, and its own comment
+already stated the consequence it wanted ("`phase / tau` is angle/angle → a
+ratio — the block_and_tackle idiom"). Only `dof_expr_kind` read it. Two
+deciders disagreeing about one fact is exactly what single-sourcing exists to
+prevent, so the fix is to READ the existing table, not to add a second one.
+
+**Measured.** Corpus and conformance diagnostics over 634 sources, Python
+kernel, before vs after: ZERO moved. `python3 -m aitna.tests --no-geo`,
+`cargo test -p aitna-core` (659), `cargo clippy -D warnings`,
+`grammar_freeze/oracle.py` (310/310) and `same_source_equiv --strict` (688
+total, 0 novel classes) all pass. One test row was re-pinned deliberately:
+`0..(tau/2)` now infers its Range element as `Angle` instead of `Scalar`, with
+no new diagnostic. That is a correction — it is an angle range, and it is the
+domain spelling `param x: angle in 0..tau` already uses.
+
+**What still fires, on purpose.** `rotz(f)` on a bare `ratio` and `rotz(f * phi)`
+both stay `E-SORT`: a growth constant does not turn a fraction into an angle.
+The gate keeps the case it exists for and loses the false positive.
+
+**Unblocks** the `Index / Count → Ratio` rule left open in the entry below.
+
+## An ORDINAL under arithmetic is a MEASURE — `Index` erases its kind (RATIFIED by Alex, 2026-08-17)
+
+Amends the kind-arithmetic algebra ratified 2026-07-29 (the entry below). In
+`kind_join` (`aitna/units.py`, `rust/aitna-core/src/units.rs`), an `Index`
+operand now erases the result to `Scalar` for EVERY op, on either side. The
+arm sits above the `+ - * /` cases, so it also covers `Index + Index` and
+`Index / Index`.
+
+**Why.** An ordinal names a POSITION in a run. The typical use of a copy index
+is to compute a measure from it, and the measure is what the expression
+denotes: `i * 0.18` is a distance, `i * pi` an angle, `i / n` a fraction of the
+run. The old algebra read `i * 0.1` as an `Index` (the `Scalar` operand coerced
+to the other side's kind), which claims the result is an ordinal. It is not.
+The claim also carries a whole-number property the author never stated —
+`i * 0.1` is `0.1` at `i = 1` — so the parked integrality rule (`DEFERRED.md`,
+"Integrality on an authored `let x: index` / `let n: count`") would refuse a
+correct program the moment it ships. The erasure removes that landmine before
+the gate that would trip on it exists.
+
+**`Count` is deliberately NOT included.** A cardinal stays a cardinal under
+arithmetic: `n - 1` counts things and `n * 2` counts things. Only the ORDINAL
+erases, and the asymmetry is the point — a position and a quantity are
+different, which is why they are separate kinds.
+
+**Behaviour today is unchanged; the value is preventive.** Nothing in either
+kernel reads `Index`-ness to gate anything. The only `INDEX` sites are the
+annotation tables and the ordinal binder's mint (`checker.py:4894`,
+`sem.rs:7223`); `units.py` never names the kind at all. Measured: diagnostics
+over 634 corpus and conformance sources, both front ends, before vs after —
+byte-identical. `python3 -m aitna.tests --no-geo`, `cargo test -p aitna-core`,
+`cargo clippy -D warnings`, `grammar_freeze/oracle.py` and
+`same_source_equiv --strict` all pass. The algebra table is pinned pairwise in
+both kernels (`run_tests.py`'s `_kj_cases`, `units.rs`'s
+`kind_join_algebra_table`), including the `Count` non-erasure rows.
+
+**The one surviving quotient: `Index / Count` → `Ratio` (RATIFIED by Alex,
+2026-08-17, the same day).** A position over a cardinality is a fraction of the
+run — the `ramp` quotient, and what a distribution's `fraction` means. It sits
+inside the erasure arm, so it holds only in that order and only for `/`:
+`Count / Index`, `Index * Count` and `Index / Index` all erase.
+
+**Why it is worth an exception to the erasure it lives inside.** The erasure
+removes a false claim; this rule adds a true one. `i / n` is a fraction, and
+saying so lets the language DISCRIMINATE at the rotation gate: `rotz(i / n)` is
+a fraction used as radians and now fires E-SORT, while `rotz(i / n * tau)` is an
+explicit turn and stays clean. Without the rule both read `Scalar` and the gate
+sees nothing.
+
+**Ordering, and why the first sweep was not enough.** The rule was trialled
+before it shipped. It fires on real code — 8 sites across 4 corpus sources
+(`conveyor_straight`, `conveyor_tee` and their two flat twins), all
+`belt_speed + i / cleat_count`, a travel fraction — and moved ZERO diagnostics
+across 634 sources. A hand probe outside the corpus regressed anyway:
+`rotz(i / n * tau)`, a correct program, became an E-SORT. The cause was not this
+rule but AF-27 (the entry above) — the circle constants carried no kind, so
+`Ratio × tau` stayed a `Ratio`. `rotz(f * tau)` on a plain `param f: ratio`
+failed the same way with no index involved. AF-27 shipped first; this rule
+shipped on top of it, and its own fresh sweep — 634 sources, before vs after the
+AF-27 state — moved ZERO again. Keep the order in mind if either is ever
+reverted: this rule is only safe with the constants kinded.
+
+The lesson is worth carrying: a clean corpus sweep proved the rule harmless on
+634 files and still missed a breaking case, because the corpus writes `i / n`
+into a phase and never into a rotation. The hand probes found it. A sweep bounds
+the regression risk on code we HAVE; it says nothing about code an author will
+write tomorrow.
+
+The discrimination is pinned in both kernels
+(`sem.rs::index_over_count_is_a_ratio_at_the_rotation_gate`, and the
+`_kj_cases` / `kind_join_algebra_table` rows including the non-firing
+`Count / Index` and `Index * Count` orders).
+
 ## Numeric-sort enforcement — kind arithmetic single-sourced, two new §3.8 slot gates, fn-param lowercase mint (RATIFIED by Alex, 2026-07-29)
 
 Closes `agent-plans/2026-07-29-numeric-sorts.md`'s survey question ("now that a `let`'s declared kind

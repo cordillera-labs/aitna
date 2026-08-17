@@ -67,6 +67,21 @@ Type   τ  ::= S{φ…}                                  (a sort + a capability 
 `Empty(S)` (`∅`/`empty S`) inhabits every type at sort `S` (it is `⊥`): it
 typechecks anywhere an `S{…}` is wanted and is the identity for `∪`.
 
+**`Shape` is the UNION of the geometric sorts, and is NOT itself a sort:**
+
+```
+Shape  ≙  { Point, Path, Surface, Solid, Frame, FrameSet, Group, Empty }
+```
+
+There is no `Shape` production in the grammar above, and there must not be one:
+a `Shape` sort would need cross-sort subtyping, which this section refuses. So
+`Shape` is a PREDICATE over sorts. It has one use — the annotation `let x: Shape
+= e`, which asserts that `e`'s sort is a member, and which the checker refuses
+when it is not (`types.is_shape` / `types::is_shape`; `E-SORT`). The annotation
+binds `e`'s own precise type, so no capability is erased. `Axis` is excluded: a
+rotation line is a joint handle, split from `Path` by OPERATION and not by
+geometry.
+
 ### 2.1 Collections: list `[…]` vs product `(…)` — the ROLE principle
 
 Aitna has two bracketed aggregates, and the choice between them is **not** decided

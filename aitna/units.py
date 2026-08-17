@@ -10,7 +10,7 @@ FRACTION of its anchor rail/path (0→1 = the whole extent); `distance`/`length`
 is ABSOLUTE units along it. Undecidable keeps the historic default (slide:
 absolute, travel: fraction) and the checker warns W-DOF-UNITS."""
 from . import ast as A
-from .types import SCALAR, RATIO, NUMERIC
+from .types import SCALAR, RATIO, INDEX, COUNT, NUMERIC
 
 RATIO_KINDS = ("ratio",)
 ABS_KINDS = ("distance", "length")
@@ -31,6 +31,11 @@ def kind_join(op: str, a: str, b: str) -> str:
     existing charted at:/spread: and Range-kind-compat gates do).
 
     The algebra, exactly as opsem's DOF-units paragraph states it:
+    - an `Index` operand ERASES the result to `Scalar`, for every op — an
+      ordinal under arithmetic is a MEASURE, not an ordinal (`i * 0.18` is a
+      distance, `i * pi` an angle). `Count` does NOT erase. ONE exception:
+      `Index / Count = Ratio`, a position over a cardinality being a fraction
+      of the run (the `ramp` quotient).
     - unitless `Scalar` COERCES to the other operand's kind (`drive + 0.02`
       stays `ratio`) — for every op.
     - `+`/`-`: same-kind preserves (`distance + distance` → `distance`).
@@ -59,6 +64,21 @@ def kind_join(op: str, a: str, b: str) -> str:
     invent a `None` case this function's actual callers never produce;
     agent-plans/2026-07-29-numeric-sorts.md's Phase B note covers this call."""
     if a not in NUMERIC or b not in NUMERIC:
+        return SCALAR
+    # An ORDINAL under arithmetic is a MEASURE, not an ordinal (RATIFIED by Alex,
+    # 2026-08-17). `i` names a position in a run; `i * 0.18` is a distance and
+    # `i * pi` is an angle. Nothing downstream wants the Index kind, and carrying
+    # it would let a later integrality gate (DEFERRED, "Integrality on an authored
+    # `let x: index`") refuse `i * 0.1` for a whole-number property the author
+    # never claimed. `Count` is deliberately NOT included: a cardinal stays a
+    # cardinal under arithmetic (`n - 1` counts things), so only `Index` erases.
+    if a == INDEX or b == INDEX:
+        # ONE quotient survives the erasure: a POSITION over a CARDINALITY is a
+        # fraction of the run (RATIFIED by Alex, 2026-08-17). This is the `ramp`
+        # quotient — `i / n` is what a distribution's `fraction` means, and the
+        # corpus writes it as a travel phase (`belt_speed + i / cleat_count`).
+        if op == "/" and a == INDEX and b == COUNT:
+            return RATIO
         return SCALAR
     if op in ("+", "-"):
         if a == b:
