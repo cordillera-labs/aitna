@@ -4794,12 +4794,74 @@ triangle test over raw coordinates) and its blast radius across ruling A's
 candidate filter is unmeasured: `softened_console` has five coincident faces.
 Until that ruling lands, `boom_crane`'s two `B-HIDDEN` rows are open.
 
+**THE CLOSED READING IS MEASURED, AND THE CORPUS REFUSES IT (2026-08-18).** Read
+this before you implement it. The paragraph above proposes the closed reading on
+`boom_crane` alone. Built and graded, it closes `boom_crane`'s two rows and
+opens **28 new ones across 14 assets** — the animation rung goes 19 FAIL to 31
+FAIL. The mechanism is one class, and the numbers are the per-part vertex
+classification (`IN` / `ON` / `OUT` against the host):
+
+| asset | part | in | on | reference |
+|---|---|---|---|---|
+| `boom_crane` | `boom_section_b` | 4 | 4 | `B-HIDDEN` |
+| `tilted_mount` | `face` | 4 | 4 | NO `B-HIDDEN` |
+| `gauges` | `switch_panel` | 4 | 4 | NO `B-HIDDEN` |
+| `gauges` | `bezel_left` | 96 | 96 | NO `B-HIDDEN` |
+| `solar_tracker` | `front_frame` | 96 | 448 | NO `B-HIDDEN` |
+| `map_probe` | `stack__0__bar` | 0 | 8 | NO `B-HIDDEN` |
+| `softened_console` | `console` | 0 | 10 | NO `B-HIDDEN` |
+
+`boom_crane`'s section and `tilted_mount`'s face are THE SAME SHAPE — a box
+sunk into a bigger box, flush on one face, four vertices on that face and four
+strictly inside. No count separates them, so no per-vertex rule can give them
+different verdicts. The reference gives them different verdicts.
+
+**What separates them in the reference is the RAY DIRECTION, which is not a
+contract.** `_all_inside` casts the object's local `+Z`. `boom_crane`'s shared
+face is VERTICAL, parallel to that ray, so the ray does not cross the sheet it
+starts on and the count comes out odd — inside. `tilted_mount`'s shared face is
+HORIZONTAL, so the ray crosses it at distance zero, the count comes out even,
+and the same geometry reads outside. The reference's boundary answer is a
+by-product of the face's orientation.
+
+**The reference contradicts itself on `boom_crane`, and its own `B-ZFIGHT` is
+the witness.** Measured through `tools/dump_review.py` at the `animation` tier:
+
+```
+boom_crane    B-HIDDEN [boom_section_b]  B-HIDDEN [boom_section_c]
+              B-ZFIGHT [boom_section_a, boom_section_b]   (+2 more)
+tilted_mount  B-ZFIGHT [base, face]
+map_probe     B-ZFIGHT [stack__0__bar, stack__1__bar]
+```
+
+`B-ZFIGHT` fires only when the shared region's outward side is AIR — it tests
+exposure explicitly. So the reference says of the same pair that the part is
+invisible (`B-HIDDEN`) and that it is visible enough to shimmer (`B-ZFIGHT`).
+Both cannot hold. `tilted_mount` and `map_probe` show what the consistent answer
+looks like: `B-ZFIGHT` alone.
+
+**The reading this leaves.** A part flush against an EXPOSED face of its host is
+not hidden — it is coincident, and `B-ZFIGHT` is the code that describes it. The
+open reading the port ships today agrees with the reference on every one of
+these cases except `boom_crane`, so `boom_crane`'s two rows are a REFERENCE
+defect and not a port gap. The ruling this now needs is which of the two the
+reference gives up. The measurement patch (the three-valued `IN`/`ON`/`OUT`
+classification on an exact `orient3d`, with `B-HIDDEN` reading the closed side)
+is not committed: it is a measurement, and it measured a refusal.
+
 `carousel_lamp` moved too, and in the port's favour. Its four shade bulbs are
 rotations of ONE solid whose deciding vertex sits `8.33e-09` from the housing,
 and the old kernel called two of them enclosed and two not. The exact predicate
 calls all four the same way. The port is now self-consistent across the four
 copies and further from the reference, which calls none of them enclosed. That
 is a near-tie at `8e-09`, not a rule disagreement.
+
+**Re-measured 2026-08-18 under the exact three-valued classification: no vertex
+of any of the four bulbs is ON the housing.** All 482 vertices of each bulb are
+STRICTLY inside (`in=482 on=0 out=0`, all four copies). So the boundary ruling
+does not reach these rows at all, whichever way it goes. The divergence is the
+reference's inexact parity at a clearance of `8.33e-09`, and the row belongs to
+the near-tie class, not to the boundary class.
 
 **Net on the animation rung: 19 FAIL before, 19 FAIL after** — `cooling_towers`
 closed, `boom_crane` opened.

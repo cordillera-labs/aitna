@@ -10,7 +10,93 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-17 (read this first)
+## STATE OF PLAY — 2026-08-18 (read this first)
+
+### Ruling C did NOT land — the corpus refused it, and the tree is at baseline
+
+Ruling C ("a point exactly on a solid's surface reads as inside, and `B-HIDDEN`
+counts it hidden") was approved to close `boom_crane`'s two `B-HIDDEN` rows. It
+was built and graded on 2026-08-18. **It closes those two rows and opens 28 new
+ones across 14 assets: the animation rung goes 19 FAIL to 31 FAIL.** Nothing is
+committed — `rust/aitna-core/src/review.rs` is untouched, both rungs are back on
+their measured numbers (`standard` byte-identical, `GATE: on baseline`, 281 pass
+/ 0 fail; `animation` 19 FAIL), no baseline was written and no pin was added.
+
+The measurement is in RESEARCH, under "An axis-aligned parity ray needs an EXACT
+tie-break", in the paragraph headed "THE CLOSED READING IS MEASURED". Its two
+findings:
+
+1. **No per-vertex rule can reproduce the reference.** `boom_crane`'s
+   `boom_section_b` (4 vertices IN, 4 ON) and `tilted_mount`'s `face` (4 IN,
+   4 ON) are the same shape — a box sunk flush into a bigger box. The reference
+   fires `B-HIDDEN` on the first and not on the second. What separates them is
+   the SHARED FACE'S ORIENTATION against the local `+Z` parity ray, which is not
+   a contract.
+2. **The reference contradicts itself on `boom_crane`.** It emits `B-HIDDEN` on
+   `boom_section_b` AND `B-ZFIGHT` on `[boom_section_a, boom_section_b]`, and
+   `B-ZFIGHT` fires only when the shared region's outward side is AIR. The part
+   cannot be both invisible and shimmering. `tilted_mount` and `map_probe` show
+   the consistent answer for this shape: `B-ZFIGHT` alone.
+
+`carousel_lamp` was re-measured at the same time and is NOT a boundary case: all
+482 vertices of each of the four bulbs are STRICTLY inside the housing
+(`in=482 on=0 out=0`). Those rows stay in the near-tie class at `8.33e-09`.
+
+**THE RULING THIS NOW NEEDS (Alex's).** The port's open reading agrees with the
+reference on every asset of this shape except `boom_crane`, so `boom_crane`'s
+two rows read as a REFERENCE defect rather than a port gap. The choice is which
+of its two answers the reference gives up. The recommendation is to KEEP the
+open reading, fix the reference's `_all_inside` so a vertex on the host's
+surface is not counted inside, and let `B-ZFIGHT` describe the pair — it already
+does, on all three assets. That is a reference change, so it needs a re-bake of
+the animation goldens and it must be measured before it is believed.
+
+### The revised ruling B, still queued
+
+The revised ruling B replaces ruling A's vertex-containment admission
+(`review.rs::islands_inside`) with an INTERIOR-INTERSECTION predicate: a pair is
+admitted when the two solids share INTERIOR volume, not when a vertex of one
+lands on or inside the other's boundary. Ruling C was its prerequisite, because
+the admission's boundary law is exactly what ruling C was to have fixed. With
+ruling C refused, the revised ruling B must state its own boundary law rather
+than inherit one.
+
+**The 2026-08-18 guard measurement** (from the coordinator's session; the
+instrumentation was reverted after the run): under verdict-as-surface-predicate,
+**391 pairs across 118 assets** newly fire — candidate filter true, BOTH
+kernels sub-eps. **260 of the 391 measure depth EXACTLY 0.0 on both sides.**
+388 of 391 are admitted by the crossing clause, 3 by containment. Candidate
+pairs corpus-wide: reference 1285 (458 sub-eps), port 1330 (511 sub-eps).
+Worst assets: solar_concentrator 39, panel_probe 26, harbor_crane 25,
+banked_racetrack 17, orbital_dock 17, sphere_grid_probe 17. The zero-depth
+sample reads as authored seats and studs (`ground`+`foundation`,
+`pipe`+`stem`, `dome_shell`+`faceplate`, `pivot_housing`+`boom_section_a`) —
+the composition primitive doing its job, which is why the surface predicate
+was withdrawn: surface intersection is true for mere contact, and `depth >
+eps` was the rule's only interior term.
+
+**Two additions queued WITH the revised ruling B (coordinator + Alex,
+2026-08-18, direction discussed, not yet ruled):**
+1. **The relation exemption**: B-OVERLAP asks UNRELATED pairs only (the
+   attach/joint map B-SEAM and B-LOOSE already read). The seat-inset law
+   (opsem §5) PRESCRIBES cross-part penetration — a flat bottom on a
+   cylinder wall sinks by the sagitta, ~0.0101 on seat_inset_probe's own
+   numbers, 20× eps — so an interior predicate with no relation filter
+   fires on lawful seating. A related pair's contact discipline belongs to
+   the seating law (a future B-OVERSEAT can compare measured penetration to
+   the PRESCRIBED inset, which the IR knows exactly). Consequence: ruling
+   A's related-pair containment rows (a dial seated in its panel) move out
+   of B-OVERLAP; the unrelated-embedding rows stay.
+2. **B-HIDDEN's law inverts from ruling C** (see the refusal above): every
+   vertex strictly IN; fix the reference's `_all_inside` so an on-surface
+   vertex does not count; boom_crane's two golden rows were reference
+   defects (its own B-ZFIGHT on the same pair is the witness) and leave at
+   the re-bake.
+
+Until the ruling lands, `islands_inside` keeps the parity-only behavior its
+own measurement was taken against.
+
+## STATE OF PLAY — 2026-08-17
 
 ### Branch `kind-and-sort-rulings` — landed, every gate green
 
@@ -324,7 +410,9 @@ Landed this run, newest first (each with its gates):
 evidence above — the probe-resolution class as it really is (43 rows, both
 directions, not corners). The grazing-parity-ray mechanism no longer needs
 a name: it is fixed. What it needs instead is the ORIGIN-ON-SURFACE ruling
-above — does a point exactly on a solid's surface read inside?
+above — does a point exactly on a solid's surface read inside? **That ruling
+was made, built and REFUSED by the corpus on 2026-08-18 — read the state of
+play at the top of this file before you re-open it.**
 `tangency` still covers `carousel_lamp`'s four `B-HIDDEN` rows (a vertex
 8.33e-09 from the host's surface) and `cargo_crane`'s `B-LOOSE` row; the
 `realizer` class already covers `conveyor_curved` (6 rows) and
