@@ -5,6 +5,10 @@
     python -m aitna.tests --lib-geo  # also Blender-build the library compat fixtures
 
 Three layers:
+  0. NOTHING IS OPTIONAL. Every suite below runs in one exit code. Do not run a
+     subset for sign-off — a suite left out of a session's habit is exactly how
+     `test_ir` broke once (RESEARCH.md, the `_INLINE_MOUNT` entry) and how the
+     post-freeze wire goldens went unguarded until 2026-08-17.
   1. checker/parser  — aitna.run_tests        (type checker, diagnostics, parse)
   2. eval/parser/sup — aitna.bpy.test_eval     (AST→Geo IR, parse edges, ignores)
   3. library compat  — aitna.library_compat    (real library files + curated importers)
@@ -38,6 +42,15 @@ def main(argv):
 
     from aitna import test_ir_wire
     results.append(("IR wire contract (golden)", test_ir_wire.main([])))
+
+    # The POST-FREEZE wire goldens (91 assets, ~3 s) — added to the gate
+    # 2026-08-17. It was a hand-run suite until then, and a corpus rename passed
+    # this gate while failing it: the goldens carry `source_ref` line numbers, so
+    # editing an asset's COMMENTS moves them. That is the failure mode this
+    # module's own docstring warns about, in a suite the docstring did not list.
+    from aitna import test_ir_wire_postfreeze
+    results.append(("IR wire contract, post-freeze (golden)",
+                    test_ir_wire_postfreeze.main([])))
 
     from aitna import test_import_guard
     results.append(("import choke-point guard", test_import_guard.main([])))

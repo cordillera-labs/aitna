@@ -61,8 +61,9 @@ are verbatim (`gen_conformance.py` keeps them in sync). See the README's
 # Python reference (stdlib-only, nothing to install)
 python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_eval, test_ir, test_ir_wire,
-                                  # import_guard, test_arrange, rigmath,
-                                  # library_compat in one exit code.
+                                  # test_ir_wire_postfreeze, import_guard,
+                                  # test_arrange, fmath, rigmath, coplanar,
+                                  # library_compat in one exit code (~58 s).
                                   # Do not substitute a subset: a suite left
                                   # out of a session's habit is how test_ir
                                   # silently broke (RESEARCH, the _INLINE_MOUNT
@@ -71,6 +72,12 @@ python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
 python3 -m aitna.run_tests        # checker + diagnostics only
 python3 -m aitna.test_rigmath     # rig math + golden pose vectors only
 python3 -m aitna.test_ir_wire     # IR wire-format golden conformance only
+python3 -m aitna.test_ir_wire_postfreeze   # the POST-FREEZE wire goldens (91
+                                  # assets). In the gate since 2026-08-17 — it
+                                  # was hand-run before, and a corpus rename
+                                  # passed the gate while failing this: the
+                                  # goldens carry `source_ref` line numbers, so
+                                  # editing an asset's COMMENTS moves them.
 python3 -m aitna.test_ir          # canonical IR laws + IDE edit/rewrite only
 
 # Grammar conformance (run from repo root, root on the path)

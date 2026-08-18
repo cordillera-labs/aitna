@@ -1735,8 +1735,12 @@ string plus `source_ref` line numbers shifted by the two comment lines the renam
 added — no geometry and no rig moved. The corpus is back to ZERO diagnostic
 movement against the pre-session baseline.
 
-Worth carrying forward: `test_ir_wire_postfreeze` is NOT in `python3 -m
-aitna.tests` — only `test_ir_wire` is. The rename passed the standard gate and
-failed the post-freeze wire suite, which had to be run by hand. That is the
-hazard `CLAUDE.md` already names ("a suite left out of a session's habit is how
-`test_ir` silently broke"), still live in a second suite.
+`test_ir_wire_postfreeze` was NOT in `python3 -m aitna.tests` — only
+`test_ir_wire` was — so the rename passed the standard gate and failed the
+post-freeze wire suite, which had to be run by hand. That is the hazard
+`CLAUDE.md` already names ("a suite left out of a session's habit is how
+`test_ir` silently broke"), and it was live in a second suite. **FIXED
+2026-08-17**: the suite is in the gate (91 assets, ~3 s of a ~58 s run), the
+`CLAUDE.md` command table lists it, and `tests.py`'s docstring now opens with
+"NOTHING IS OPTIONAL". Verified by corrupting a golden and confirming the gate
+exits 1.
