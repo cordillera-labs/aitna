@@ -5695,6 +5695,38 @@ h = shape {
         nfail += 1
         fails.append(("RANGE infer import/eval", repr(_e)))
 
+    # AF-28 (2026-08-17): `kind_name ::= IDENT | SORT` — sort names are
+    # CASE-INSENSITIVE, so `param r: Distance` reads the same kind as
+    # `param r: distance` (GRAMMAR_SPEC.md:429, which gives this exact example).
+    # The RD parser refused it and the Rust checker bound `Scalar` for it, so a
+    # kind-aware gate stayed silent. Pinned through a REAL gate (the charted
+    # `at:` slot refuses a Distance) so the test proves the KIND binds, not just
+    # that the parse succeeds.
+    try:
+        from .checker import check_text as _ct_pk
+        _host = ("  part b = box((-0.5,-0.5,-0.1),(0.5,0.5,0.1))\n"
+                 "  surface top = planar(normal:(0,0,1)) on b\n"
+                 "  part g = grid(rows:2, cols:2, at:(r, 0.3)) on top of { cube(0.05) }\n")
+
+        def _pk_codes(kind):
+            src = ("t = shape {\n  param r: " + kind + " in 0.1..1 = 0.3\n" + _host + "}")
+            return [d.code for d in _ct_pk(src, "t").diagnostics if d.code.startswith("E-")]
+
+        for kind, want in [("distance", ["E-SORT"]),   # the gate fires
+                           ("Distance", ["E-SORT"]),   # …and the capital spelling is the SAME kind
+                           ("ratio",    []),           # a ratio is what the slot wants
+                           ("Ratio",    []),
+                           ("Solid",    ["E-SORT"])]:  # still not a kind_name
+            got = _pk_codes(kind)
+            if got == want:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"PARAM kind case `{kind}`", f"got {got}; want {want}"))
+    except Exception as _e:
+        nfail += 1
+        fails.append(("PARAM kind case-insensitivity", repr(_e)))
+
     # `Shape` = the UNION of the geometric sorts (RATIFIED by Alex, 2026-08-17).
     # It is NOT a sort — there is no `Shape` production in the op-sem §2 grammar —
     # so the annotation asserts a FAMILY and `check_let_ann` tests membership.
@@ -5721,6 +5753,9 @@ h = shape {
             ("0.5", ["E-SORT"]),                                  # Scalar
             ("material(base_color:(1,0,0))", ["E-SORT"]),         # Material
             ("true", ["E-SORT"]),                                 # Bool
+            # the recursion: a Group is geometric only when its ELEMENT is.
+            ("map(count: 2) of { i: index -> cube(0.1) |> move((i*0.3,0,0)) }", []),
+            ("map(count: 2) of { i: index -> i * 0.1 }", ["E-SORT"]),
         ]
         for rhs, want in _shape_cases:
             got = _shape_codes(rhs)

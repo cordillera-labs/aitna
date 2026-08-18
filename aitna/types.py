@@ -55,9 +55,19 @@ SHAPE_SORTS = {POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY}
 SHAPE = "Shape"          # the annotation spelling, never a `Type.sort`
 
 
-def is_shape(sort: str) -> bool:
-    """True when `sort` is a geometric sort (a member of `SHAPE_SORTS`)."""
-    return sort in SHAPE_SORTS
+def is_shape(t: "Type") -> bool:
+    """True when `t` is a GEOMETRIC value — its sort is in `SHAPE_SORTS`, and a
+    `Group` also carries a geometric element.
+
+    The recursion is the point. `Group` is a geometric sort only when what it
+    holds is geometry: a group of solids is a form, a group of numbers is not.
+    An UNKNOWN element (`elem is None`, or an `Any` element) passes — the checker
+    never guesses, and `ann_type("Group")` mints exactly that unknown."""
+    if t.sort not in SHAPE_SORTS:
+        return False
+    if t.sort == GROUP and t.elem is not None and t.elem.sort != "Any":
+        return is_shape(t.elem)
+    return True
 
 DIM = {POINT: 0, FRAME: 0, PATH: 1, AXIS: 1, SURFACE: 2, SOLID: 3}
 

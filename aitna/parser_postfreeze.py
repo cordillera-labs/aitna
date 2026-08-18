@@ -262,7 +262,17 @@ class Parser:
     def parse_param(self) -> A.Node:
         t = self.next()  # param
         nm = self.name_colon()
-        kind = self.expect_kind("IDENT").val
+        # `kind_name ::= IDENT | SORT` (GRAMMAR_SPEC.md:429) — sort names are
+        # CASE-INSENSITIVE here, so `param r: Distance` is legal and reads the
+        # same kind as `param r: distance`. This parser read `IDENT` alone until
+        # 2026-08-17 and refused the capitalized spelling the spec blesses, while
+        # the PEG and the Rust parser accepted it (AUTHORING_ISSUES AF-28). No
+        # corpus asset writes the form, so `same_source_equiv` never saw it.
+        kt = self.peek()
+        if kt.kind not in ("IDENT", "SORT"):
+            raise ParseError(f"expected IDENT, got '{kt.val or kt.kind}'",
+                             kt.line, kt.col)
+        kind = self.next().val
         # `in <domain>` is optional: an omitted domain means the full math domain
         # for the kind (brief §12 / cheatsheet) — e.g. a continuously-spinning
         # `param spin: angle = 0`. Membership/W-RANGE checks simply don't fire.

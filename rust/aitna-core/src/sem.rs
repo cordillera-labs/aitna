@@ -4049,16 +4049,19 @@ impl Sem {
             // not a sort. The annotation ASSERTS the family; membership is tested
             // here, the one site where the RHS's own sort is known. Before
             // 2026-08-17 the row resolved to `Any` and constrained nothing.
-            if !crate::types::is_shape(&ty.sort) {
+            if !crate::types::is_shape(ty) {
+                let got = match (ty.sort.as_str(), &ty.elem) {
+                    (GROUP, Some(e)) => format!("a Group of {}", e.sort),
+                    _ => ty.sort.clone(),
+                };
                 self.err(
                     "E-SORT",
                     format!(
-                        "'{name}' annotated Shape but RHS is {} — `Shape` is any \
+                        "'{name}' annotated Shape but RHS is {got} — `Shape` is any \
                          GEOMETRIC value (Solid, Surface, Path, Point, Frame, \
-                         FrameSet, Group, ∅). For a number use a numeric kind \
-                         (`distance`/`angle`/`ratio`/…); for a \
-                         Material/Texture/Ease/String annotate that sort.",
-                        ty.sort
+                         FrameSet, a Group of those, ∅). For a number use a numeric \
+                         kind (`distance`/`angle`/`ratio`/…); for a \
+                         Material/Texture/Ease/String annotate that sort."
                     ),
                 );
             }
@@ -10145,6 +10148,12 @@ fn shape_ref(node: &Expr) -> Option<(Option<String>, String)> {
 /// read it) rather than worked around locally, matching the reference
 /// exactly; `choice` resolves to its set's elem, SCALAR here (the reference's
 /// own fallback) since Rust's Dof/Param nodes don't carry a choice set.
+/// The `kind_name` words, exactly as `checker.PARAM_KINDS` holds them (all
+/// lowercase). Used to decide whether a spelling needs case normalization.
+const PARAM_KIND_WORDS: &[&str] = &[
+    "angle", "distance", "length", "count", "index", "scale", "ratio", "bool", "choice",
+];
+
 fn param_kind_sort(kind: &str) -> &'static str {
     param_kind_sort_opt(kind).unwrap_or(SCALAR)
 }
@@ -10156,6 +10165,15 @@ fn param_kind_sort(kind: &str) -> &'static str {
 /// annotation must mint NOTHING, not silently coerce to Scalar.
 fn param_kind_sort_opt(kind: &str) -> Option<&'static str> {
     use crate::types::*;
+    // `kind_name ::= IDENT | SORT` (GRAMMAR_SPEC.md:429) — sort names are
+    // CASE-INSENSITIVE here, so `param r: Distance` reads the same kind as
+    // `param r: distance`. Until 2026-08-17 this matched the lowercase word only,
+    // so the capitalized spelling PARSED and then bound `Scalar` through
+    // `param_kind_sort`'s fallback: a kind-aware gate that should fire stayed
+    // silent (AUTHORING_ISSUES AF-28). The reference does the same normalization
+    // in `Checker._param_kind_key`.
+    let lowered = kind.to_ascii_lowercase();
+    let kind: &str = if PARAM_KIND_WORDS.contains(&kind) { kind } else { &lowered };
     Some(match kind {
         "angle" => ANGLE,
         "distance" => DISTANCE,
@@ -14499,6 +14517,25 @@ mod tests {
         .is_empty());
     }
 
+    /// AF-28 (2026-08-17): `kind_name ::= IDENT | SORT` — sort names are
+    /// CASE-INSENSITIVE (`GRAMMAR_SPEC.md:429` gives `param r: Distance` as its
+    /// example). This parser accepted the capitalized spelling and then bound
+    /// `Scalar` through `param_kind_sort`'s fallback, so the kind silently
+    /// vanished. Pinned through a REAL kind-aware gate (the charted `at:` slot
+    /// refuses a Distance) so the test proves the KIND binds, not just that the
+    /// parse succeeds. Mirrors `run_tests.py`'s `_pk_codes` table.
+    #[test]
+    fn param_kind_names_are_case_insensitive() {
+        let host = "  part b = box((-0.5,-0.5,-0.1),(0.5,0.5,0.1))\n  \
+                    surface top = planar(normal:(0,0,1)) on b\n  \
+                    part g = grid(rows:2, cols:2, at:(r, 0.3)) on top of { cube(0.05) }\n";
+        let src = |kind: &str| format!("t = shape {{\n  param r: {kind} in 0.1..1 = 0.3\n{host}}}");
+        assert_eq!(codes(&src("distance")), vec!["E-SORT"]);
+        assert_eq!(codes(&src("Distance")), vec!["E-SORT"]);
+        assert!(codes(&src("ratio")).is_empty());
+        assert!(codes(&src("Ratio")).is_empty());
+    }
+
     /// `Shape` = the UNION of the geometric sorts (RATIFIED by Alex,
     /// 2026-08-17). It is NOT a sort — the op-sem §2 grammar has no `Shape`
     /// production — so the annotation asserts a FAMILY and `check_let_ann`
@@ -14527,6 +14564,13 @@ mod tests {
         for rhs in ["0.5", "material(base_color:(1,0,0))", "true"] {
             assert_eq!(codes(&src(rhs)), vec!["E-SORT"], "non-geometric RHS: {rhs}");
         }
+        // The recursion: a `Group` is geometric only when its ELEMENT is. Both
+        // bodies read `i`, so neither trips `I-UNIFORM` and `codes` stays clean.
+        assert!(codes(&src("map(count: 2) of { i: index -> cube(0.1) |> move((i*0.3,0,0)) }")).is_empty());
+        assert_eq!(
+            codes(&src("map(count: 2) of { i: index -> i * 0.1 }")),
+            vec!["E-SORT"]
+        );
     }
 
     /// AF-27 (RATIFIED by Alex, 2026-08-17): a named constant carries its

@@ -92,9 +92,20 @@ pub fn is_numeric(sort: &str) -> bool {
 /// D7). Mirrors `types.SHAPE_SORTS`.
 pub const SHAPE_SORTS: &[&str] = &[POINT, PATH, SURFACE, SOLID, FRAME, FRAMESET, GROUP, EMPTY];
 
-/// True iff `sort` is a geometric sort (a member of [`SHAPE_SORTS`]).
-pub fn is_shape(sort: &str) -> bool {
-    SHAPE_SORTS.contains(&sort)
+/// True iff `t` is a GEOMETRIC value — its sort is in [`SHAPE_SORTS`], and a
+/// `Group` also carries a geometric element.
+///
+/// The recursion is the point: a group of solids is a form, a group of numbers
+/// is not. An UNKNOWN element (`None`, or an `Any` element) passes — the checker
+/// never guesses. Mirrors `types.is_shape`.
+pub fn is_shape(t: &Type) -> bool {
+    if !SHAPE_SORTS.contains(&t.sort.as_str()) {
+        return false;
+    }
+    match (t.sort.as_str(), &t.elem) {
+        (GROUP, Some(e)) if e.sort != ANY => is_shape(e),
+        _ => true,
+    }
 }
 
 /// The topological dimension of a geometric sort, or `None` for value sorts.

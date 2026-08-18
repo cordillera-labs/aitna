@@ -823,13 +823,15 @@ class Checker:
             # and the checker tests membership here, at the one site where the
             # RHS's own sort is known. Before 2026-08-17 the row resolved to `Any`
             # and constrained nothing, so `let a: Shape = 0.5` checked clean.
-            if not is_shape(ty.sort):
+            if not is_shape(ty):
+                got = (f"a Group of {ty.elem.sort}"
+                       if ty.sort == GROUP and ty.elem is not None else ty.sort)
                 self.err("E-SORT",
-                         f"'{st.name}' annotated Shape but RHS is {ty.sort} — "
+                         f"'{st.name}' annotated Shape but RHS is {got} — "
                          f"`Shape` is any GEOMETRIC value (Solid, Surface, Path, "
-                         f"Point, Frame, FrameSet, Group, ∅). For a number use a "
-                         f"numeric kind (`distance`/`angle`/`ratio`/…); for a "
-                         f"Material/Texture/Ease/String annotate that sort.", st)
+                         f"Point, Frame, FrameSet, a Group of those, ∅). For a "
+                         f"number use a numeric kind (`distance`/`angle`/`ratio`/…); "
+                         f"for a Material/Texture/Ease/String annotate that sort.", st)
         elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
@@ -3450,10 +3452,23 @@ class Checker:
                      f"through a stamp. Model the seat INSIDE the stamped sub-shape "
                      f"(attach within the `of {{…}}` body), then stamp.", st)
 
+    @staticmethod
+    def _param_kind_key(kind: str) -> str:
+        """The canonical (lowercase) `kind_name`. `GRAMMAR_SPEC.md:429` makes sort
+        names CASE-INSENSITIVE here — `param r: Distance` reads the same kind as
+        `param r: distance` — the same law the `let`/`fn` two-table lookup already
+        honours (`_mint_let_sort`, `ann_type`). Until 2026-08-17 the capitalized
+        spelling reached neither: the RD parser refused it outright and the Rust
+        checker parsed it but bound a weaker kind, so a kind-aware gate stayed
+        silent (AUTHORING_ISSUES AF-28)."""
+        return kind if kind in PARAM_KINDS else kind.lower()
+
     def check_param(self, st: A.ParamStmt):
+        _written = st.kind                      # echo the author's spelling
+        st.kind = self._param_kind_key(st.kind)
         if st.kind not in PARAM_KINDS:
             self.err("E-SORT",
-                     f"param '{st.name}': unknown kind '{st.kind}' "
+                     f"param '{st.name}': unknown kind '{_written}' "
                      f"(count/index/angle/distance/scale/ratio/length/bool/choice) (§6)", st)
         # domain shape: choice => ChoiceSet, continuous => a Range VALUE (a literal
         # `lo..hi`, a bound range name, or range arithmetic — all sort Range) (§3.6)

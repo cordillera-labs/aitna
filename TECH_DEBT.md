@@ -1028,6 +1028,25 @@ Related, smaller: `sem_parity.rs` still carries hardcoded corpus footprints for
 two info rows (`OVER_EXPECTED`, the 7 `I-ANIM-OVER` assets; the `iris_hatch`-only
 `I-RIG` arm) that `I_EXPECT` now also pins. Two sources of truth for one fact —
 delete the hardcoded halves when the E-tier widening rewrites those guards.
+
+**A live divergence this filter hides, found 2026-08-17.** `emit` naming a
+`let` instead of a `part` is `E-BIND` in the Python checker and SILENT in Rust:
+
+```
+t = shape {
+  let k = 0.5
+  part x = cube(0.1)
+  emit [k]
+}
+```
+`python3 -m aitna.cli` → `E-BIND: emit 'k' is a let, not a part (§4)`.
+`aitna check` → `OK — no diagnostics`.
+
+`E-BIND` is not one of the four `SEM_CODES`, so `corpus_matches_sem_expect`
+cannot see it, and no corpus asset writes the mistake. The divergence is
+unrelated to whatever the `let` holds — it is the `emit` target-binding check
+that the port never carried. Fold the fix into the E-tier widening: the widening
+is what would have caught this, which is the argument for doing it.
 ## FIXED — signed zero in the IR wire (`hanging_chain`) was a Rust bug
 
 **Status: fixed.** Root-caused to a Rust formula bug (below) and fixed by routing

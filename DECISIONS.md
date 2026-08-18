@@ -678,6 +678,16 @@ This is the set the cheatsheet's Sorts table enumerates under the words "`Shape`
 from `Path` by OPERATION and not by geometry (D7), and the Sorts table the union
 is read off does not list it.
 
+**The predicate RECURSES into a `Group` (2026-08-17, same day).** `Group` is a
+geometric sort only when what it holds is geometry: a group of solids is a form,
+a group of numbers is not. The first implementation tested the outer sort alone,
+so `let s: Shape = map(count:3) of { i: index -> i * 0.1 }` passed. It now
+reports `E-SORT: … RHS is a Group of Scalar`. An UNKNOWN element passes —
+`elem is None` or an `Any` element — because the checker never guesses, and
+`ann_type("Group")` mints exactly that unknown. This makes `is_shape` the same
+predicate `agent-plans/2026-08-16-value-returning-map.md` needs for its `part`
+gate, which is why it is worth stating once here rather than twice later.
+
 **`Shape` is a PREDICATE over sorts, not a sort.** No `Shape` production joins
 the op-sem §2 grammar. A `Shape` sort would need cross-sort subtyping, and §2
 refuses that outright ("a `Surface` is not a `Solid`"). So the annotation is an

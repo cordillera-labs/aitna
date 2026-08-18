@@ -1449,3 +1449,75 @@ point — rule 4 applied to a site that predates it.
 ("An ORDINAL under arithmetic is a MEASURE", 2026-08-17). Until the constants
 carry their kind, that rule turns `rotz(i / n * tau)` — a correct program —
 into an E-SORT.
+
+---
+
+## AF-28 — `param r: Distance` is legal per the grammar spec and the reference parser refuses it
+
+**Kind:** three-way parser divergence, against the spec · found by a grammar
+review of the `Group<τ>` proposal (2026-08-17) · PRE-EXISTING, unrelated to that
+proposal
+
+**STATUS — FIXED for the case-insensitivity half (2026-08-17); a second,
+narrower divergence found on the way stays OPEN (below).**
+
+`spec/GRAMMAR_SPEC.md:429` states the rule and gives this exact example:
+
+```
+kind_name ::= IDENT | SORT   (* … sort names are case-insensitive, so
+                                `param r: Distance` is legal *)
+```
+
+Measured:
+
+```
+q = shape {
+  param r: Distance in 0.1..1 = 0.3
+  part x = cyl(r, 0.4)
+}
+```
+
+| Front end | Verdict |
+|---|---|
+| RD (`aitna/parser_postfreeze.py`, the reference) | `E-PARSE 2:12 expected IDENT, got 'Distance'` |
+| PEG (`grammar_freeze/grammar_peg.py`) | accepts |
+| Rust (`rust/aitna-core/src/parser.rs`) | accepts |
+
+So the reference implementation refuses what the normative grammar blesses, and
+two of the three front ends disagree with it. The lowercase `param r: distance`
+works everywhere.
+
+Why the harness is green: no corpus asset writes a capitalized `param` kind
+(measured — `grep "param [a-z_]*: [A-Z]"` over `aitna/eval`, `aitna/assets` and
+`aitna/gallery` finds nothing), and `same_source_equiv` grades the three front
+ends over the corpus. A divergence the corpus never writes is invisible to it.
+This is the same blind spot `TECH_DEBT.md` records for the E-tier diagnostic
+filter, in a different layer.
+
+Cost to an author: the spec says one thing and `python3 -m aitna.cli` says
+another, with a parse error that names no fix. An agent author who reads the
+grammar spec — which the repo asks porters to treat as normative — writes the
+form the reference rejects.
+
+**The Rust side was worse than "accepts".** It parsed the capitalized spelling
+and then bound the WRONG kind: `param_kind_sort` matched the lowercase word only
+and fell back to `Scalar`. Measured through a kind-aware gate — the charted `at:`
+slot — `param r: distance` fired `E-SORT` and `param r: Distance` was silent. So
+the spec-blessed spelling silently lost its kind, which is the failure mode this
+repo likes least.
+
+**FIXED (2026-08-17), all three layers.** The RD parser reads `kind_name ::=
+IDENT | SORT` (`parser_postfreeze.py::parse_param`), and both checkers normalize
+the case before the lookup (`Checker._param_kind_key`,
+`sem.rs::param_kind_sort_opt`). `param r: Distance` and `param r: distance` now
+bind the same kind and fire the same gate in both kernels. The "unknown kind"
+message echoes the author's own spelling rather than the normalized one.
+
+**STILL OPEN — the Rust checker has no unknown-kind gate at all.** `param r:
+blorp` is `E-SORT: unknown kind 'blorp'` in Python and SILENT in Rust
+(`grep -c "unknown kind" sem.rs` → 0), because `param_kind_sort` falls back to
+`Scalar` for any unrecognized word. That predates this entry and is independent
+of case: a typo'd kind binds `Scalar` and the param survives with no diagnostic.
+It belongs with the E-tier diagnostic-parity filter in `TECH_DEBT.md`, which is
+why the harness never saw it — `E-SORT` IS one of the four `SEM_CODES`, but no
+corpus asset writes a bad kind, so the multiset guard has nothing to compare.
