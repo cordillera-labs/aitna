@@ -687,6 +687,40 @@ from the old probe.
    the usual way, plus the three §1 probes as diagnostic pins in both kernels.
    Without a corpus user this construct is unexercised a second time.
 
+### What an implementer would most likely get wrong (third review, 2026-08-18)
+
+The review's most useful deliverable. Three of its items are now defused in the
+text above (the wrong gate, the `map` head guard, line-number citations). These
+stay LIVE:
+
+1. **Build against a stale `rust/target/debug/aitna`.** It was stale in the
+   working tree during the review and reported the OPPOSITE verdict on
+   `mapfaces_p2` — zero `E-SORT`s instead of two. `cargo build` first, and set
+   `AITNA_RUST_BIN` explicitly for `diag_surface.py`.
+2. **Name a probe binder `x`, `y` or `z`.** It types `Scalar` regardless of what
+   it binds, in both kernels, with no lint (`RESEARCH.md`). A measured `Scalar`
+   where a real type was expected is this rule, not a defect in your change.
+3. **Reintroduce the false `E-CAP` in Rust** by wiring `ann_type` into
+   `infer_closure` without settling OPEN RULING 2.
+4. **Implement the annotation law as strict sort equality** and break every
+   kinded literal list, plus `{ s: Shape -> }` — see OPEN RULING 1.
+5. **Get the precedence backwards in Rust.** The element override must be tested
+   BEFORE the ordinal branch, matching the reference. Rust has no override map
+   today, so appending the new branch after the ordinal one is the easy mistake.
+6. **Try to run `mapfaces_p3`.** It does not exist. Write it.
+7. **Promote `mapfaces_p2` verbatim** and freeze two `W-SHADOW-HEAD` and one
+   `I-LABEL-NAME` into the manifests; or follow `CONTRIBUTING.md`'s asset
+   checklist to its `ir_wire` step, which is blocked until step 4; or forget the
+   `ir_equiv_baseline.json` re-pin the new asset forces.
+8. **Assume the annotated `f: Frame` closure params are untouched.** They are the
+   only annotated non-`index` closure params in the corpus (6 sites), Rust binds
+   them `ANY` today, and porting `ann_type` moves them to `Frame`. They are safe
+   only because no body reads the binder.
+9. **Read only the first test target's verdict.** `cargo test -p aitna-core`
+   has 23 targets. `cargo test -p aitna-core 2>&1 | grep -E "^test result|FAILED"`
+   prints all 23 on 23 lines. This session shipped a commit claiming green gates
+   on a `head -2` of that output, twice.
+
 **Spec obligations, gathered.** Two op-sem edits fall out and belong in the
 build, not in a follow-up. §3.5's producer enumeration lists
 `radial`/`grid`/`linear`/`place`/`chain`/`connect` and NOT `map`, and the live

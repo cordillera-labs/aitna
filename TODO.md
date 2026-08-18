@@ -68,14 +68,34 @@ sweep fails SILENTLY (`check_text` returns a `CheckResult`, not a list).
 
 ### Next work, in order
 
-1. **`agent-plans/2026-08-16-value-returning-map.md` build step 1 — thread the
-   domain element type into the closure binder, in BOTH kernels.** This is the
-   recommended next piece of real work. It is the keystone: it unblocks that
-   plan's steps 2 to 6, it discharges `TECH_DEBT.md`'s closure-binding entry
-   (Python has `_closure_elem_override`, Rust binds `ANY` and drops the
-   annotation), and `agent-plans/2026-07-11-collections-and-zip.md` names the
-   same step as its own foundation. The plan is DESIGN, not started, and has
-   been reviewed three times — two plan red-teams and a grammar red-team.
+0. **TWO OPEN RULINGS BLOCK THE BUILD — read them before writing any code.**
+   Both are in `agent-plans/2026-08-16-value-returning-map.md` §4 step 1, marked
+   `OPEN RULING`, and both are Alex's to make. (a) What a binder ANNOTATION means
+   on the element path — the earlier "take the ordinal path's law" ruling is
+   WITHDRAWN, because it would refuse `map(base) of { r: distance -> r * 2 }`,
+   which is valid today and the only way to give a literal list a numeric kind.
+   (b) What `CLOSED` means for a closure parameter whose domain supplies no
+   element — wiring `ann_type` into Rust's `infer_closure` would otherwise ship a
+   NEW false `E-CAP` in Rust. Neither is a big decision; both change what step 1
+   writes.
+
+1. **`agent-plans/2026-08-16-value-returning-map.md` build step 1 — the
+   `TECH_DEBT.md` closure-binding change, in full, plus the generalization.**
+   The recommended next piece of real work once the rulings land. It is the
+   keystone: it unblocks that plan's steps 2 to 6, it discharges `TECH_DEBT.md`'s
+   closure-binding entry, and `agent-plans/2026-07-11-collections-and-zip.md`
+   names the same step as its own foundation. The plan is DESIGN, not started,
+   and has been reviewed THREE times — two plan red-teams and a grammar red-team
+   — plus a third plan review (2026-08-18) that asked only "could an implementer
+   build step 1 from this without rediscovering anything the hard way".
+
+   Its answers, worth knowing before you start: the plan does NOT define step 1's
+   scope — `TECH_DEBT.md` owns it and wins any disagreement. **Step 1 has no
+   automatic gate** (`same_source_equiv` is a parser differ; the diagnostic gates
+   are corpus-scoped and this step is unreachable from the corpus), so probes
+   pinned in BOTH kernels in the same commit are the only protection. And the
+   plan's §4 carries a "what an implementer would most likely get wrong" list
+   from that review — read it, not just the build steps.
 2. **§3.4 of that plan proposes `Group<τ>` — UNRATIFIED, and it changes a FROZEN
    grammar.** The grammar review asks for an `aitna-eval` blind-author probe on
    the cheatsheet edit before it lands. Do not implement it from the plan.
