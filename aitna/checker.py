@@ -3846,6 +3846,9 @@ class Checker:
         subj_label = (st.of.id if isinstance(st.of, A.Name)
                       else (st.of.head if isinstance(st.of, A.Call) and st.of.head
                             else "the subject"))
+        if self._check_seat_subject(st.of, f"joint '{st.name}'",
+                                    st.by is not None, st):
+            return
         if self._check_port_spellings(st.of, subj_label, st.to, st.by, st):
             return
         self._lint_by_face_projection(st.to, st.by, st)
@@ -4445,6 +4448,41 @@ class Checker:
                  "`by:(planar(normal:…) on cover)` (--no-improve to silence.)",
                  st)
 
+    # A seating subject (`attach <s> …`, `joint … <s> …`) must name a PART.
+    # Until 2026-08-17 both sites tested the AST NODE KIND alone — `isinstance(st,
+    # (A.Name, A.Call))` — so any bare name passed whatever it was bound to, and
+    # `attach n …` / `hinge n …` on a `let n = 0.1` checked clean. `attach` then
+    # SKIPPED at build ("attach must name an already-declared part",
+    # compile.rs / bpy/evaluator.py) while its relation edge stayed on the wire;
+    # `joint` had no guard at all and put a hinge over a number into the rig.
+    # The role table is pre-bound for the whole shape body, so a FORWARD
+    # reference (`attach lid …` above `part lid = …`) still resolves (§12).
+    _SEAT_SUBJECT_ROLES = ("part",)
+
+    def _check_seat_subject(self, node, label: str, has_by: bool, st) -> bool:
+        """True when `node` may not be seated — the caller returns immediately."""
+        if not isinstance(node, A.Name):
+            return False                      # a Call is handled by the caller
+        b = self.lookup(node.id)
+        role = None if b is None else b[0]
+        if role in self._SEAT_SUBJECT_ROLES:
+            return False
+        if role == "shape":
+            # a sub-shape name is an INSTANCE seat — legal, but only with `by:`,
+            # the same law the instance-call arm already states.
+            if has_by:
+                return False
+            self.err("E-REL-SUBJECT",
+                     f"{label}: '{node.id}' is a sub-shape — seat an instance "
+                     f"with a mount port (`… {node.id}(…) … by:foot`), or declare "
+                     f"a part from it first", st)
+            return True
+        self.err("E-REL-SUBJECT",
+                 f"{label}: '{node.id}' is a {role or 'name'}, not a part — "
+                 f"a seat moves a PART. Declare one (`part {node.id}_p = …`) and "
+                 f"seat that, or use an instance call", st)
+        return True
+
     def check_attach(self, st: A.AttachStmt):
         sh = self.infer(st.shape)
         if sh.has(CHARTED):
@@ -4463,6 +4501,9 @@ class Checker:
             return
         subj_label = (st.shape.id if isinstance(st.shape, A.Name)
                       else (st.shape.head or "the subject"))
+        if self._check_seat_subject(st.shape, f"attach '{subj_label}'",
+                                    st.by is not None, st):
+            return
         if st.to is None:
             self.err("E-DOF", "attach needs a `to:` target anchor (§10)", st)
             return

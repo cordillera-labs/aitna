@@ -210,8 +210,8 @@ So the bound needs TWO gate sets, and the second is the one that does the work.
 | `part` | accepts | the IR wire |
 | `surface` | accepts | `finish`/`emboss` |
 | `finish`'s target | accepts (tests `.sort`, never `.elem`) | the wire, the materials layer |
-| `attach`'s subject | accepts (`check_attach` infers only to test `CHARTED`) | the wire, an `attach` edge |
-| `joint`'s actuated part | accepts (no sort test at all) | the wire AND THE RIG |
+| `attach`'s subject | FIXED 2026-08-17 (AF-29) | the wire, an `attach` edge |
+| `joint`'s actuated part | FIXED 2026-08-17 (AF-29) | the wire AND THE RIG |
 
 `joint` is the one that must not be skipped. Measured — this is VALID in both
 kernels and compiles to a fully formed joint with **zero skips**:
@@ -228,9 +228,10 @@ edges : [{"child":"sw","kind":"joint-parent","part":"ns"}, …]
 skips : []
 ```
 
-`attach` and `joint` are pre-existing holes for ANY non-geometric name, not just
-a value list: `attach n to:…` and `hinge n to:…` on `let n = 0.1` are equally
-VALID. Fixing them is a correctness fix this plan inherits.
+`attach` and `joint` were pre-existing holes for ANY non-geometric name, not just
+a value list. They are CLOSED as of 2026-08-17 (AF-29), in their own slice — and
+note their law is STRICTER than the other three gates: a seat subject must name a
+PART, not merely be a `Shape`. Gates 1 to 3 remain this plan's work.
 
 **Set B — the argument gates.** Every head that types geometrically over a
 `Group` without reading its element must read it: `hull`, `sweep … along`, and
@@ -566,8 +567,9 @@ radial/grid/linear/place) maps element-wise". Both the list and that message nee
 ## 7. How this file retires
 
 Step 2 retires into `DECISIONS.md` as one law over the gate set of §3.3 ("a
-`part`, a `surface`, a `finish` target, an `attach` subject and a `joint`'s
-actuated part must be a `Shape`"), now statable because `Shape` means something
+`part`, a `surface` and a `finish` target must be a `Shape`" — the `attach` and
+`joint` halves shipped separately as AF-29, under the stricter "must name a
+part"), now statable because `Shape` means something
 (`DECISIONS.md`, 2026-08-17). Steps 3 to 5, once shipped, move this file to
 `agent-plans/completed/`. If the codomain change is refused, the reason goes to
 `DEFERRED.md` with its trigger, and steps 1, 2 and 6 ship anyway — each is a

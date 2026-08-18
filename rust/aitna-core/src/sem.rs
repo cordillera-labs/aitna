@@ -731,6 +731,45 @@ impl Sem {
             .expect("scope stack never empty")
             .insert(name.to_string(), (form, ty));
     }
+    /// A seating subject (`attach <s> …`, `joint … <s> …`) must name a PART.
+    /// Until 2026-08-17 both sites tested the AST NODE KIND alone, so any bare
+    /// name passed whatever it was bound to: `attach n …` / `hinge n …` on a
+    /// `let n = 0.1` checked clean, `attach` then SKIPPED at build while its
+    /// relation edge stayed on the wire, and `joint` had no guard at all and put
+    /// a hinge over a number into the rig. Mirrors
+    /// `checker.py::_check_seat_subject`. Returns true when the caller must stop.
+    fn check_seat_subject(&mut self, node: &Expr, label: &str, has_by: bool) -> bool {
+        let ExprKind::Name(id) = &node.kind else {
+            return false; // a Call is handled by the caller's own gates
+        };
+        let role = self.lookup(id).map(|(f, _)| f);
+        match role {
+            Some("part") => false,
+            Some("shape") if has_by => false,
+            Some("shape") => {
+                self.err(
+                    "E-REL-SUBJECT",
+                    format!(
+                        "{label}: '{id}' is a sub-shape — seat an instance with a mount port \
+                         (`… {id}(…) … by:foot`), or declare a part from it first"
+                    ),
+                );
+                true
+            }
+            other => {
+                let what = other.unwrap_or("name");
+                self.err(
+                    "E-REL-SUBJECT",
+                    format!(
+                        "{label}: '{id}' is a {what}, not a part — a seat moves a PART. \
+                         Declare one (`part {id}_p = …`) and seat that, or use an instance call"
+                    ),
+                );
+                true
+            }
+        }
+    }
+
     fn lookup(&self, name: &str) -> Option<(Form, Type)> {
         for sc in self.scopes.iter().rev() {
             if let Some(b) = sc.get(name) {
@@ -4706,6 +4745,13 @@ impl Sem {
                         ExprKind::Name(id) => id.clone(),
                         _ => ref_call_head(subject).unwrap_or("the subject").to_string(),
                     };
+                    if self.check_seat_subject(
+                        subject,
+                        &format!("attach '{subj_label}'"),
+                        by.is_some(),
+                    ) {
+                        return;
+                    }
                     match to {
                         None => self.err("E-DOF", "attach needs a `to:` target anchor (§10)".into()),
                         Some(toe) => {
@@ -4762,6 +4808,8 @@ impl Sem {
                              annotates an already-placed part"
                         ),
                     );
+                } else if self.check_seat_subject(of, &format!("joint '{name}'"), by.is_some()) {
+                    // gate 2b: the subject names something that is not a part.
                 } else {
                     let subj_label = match &of.kind {
                         ExprKind::Name(id) => id.clone(),
@@ -14514,6 +14562,45 @@ mod tests {
         assert!(codes(
             "s = shape {\n  param drive: ratio in 0..1 = 0\n  param n: count in <4,6,8> = 6\n  part p = map(count: n) of { i: index -> cube(0.1) |> move((drive + i / n, 0, 0)) }\n}"
         )
+        .is_empty());
+    }
+
+    /// AF-29 (2026-08-17): a SEAT subject must name a PART. Both sites tested
+    /// the AST node kind alone, so a bare name passed whatever it was bound to:
+    /// `attach` then SKIPPED at build with its relation edge still on the wire,
+    /// and `joint` had no guard at all and put a hinge over a number into the
+    /// rig. Mirrors `run_tests.py`'s `_seat_cases` table.
+    #[test]
+    fn a_seat_subject_must_name_a_part() {
+        let host = "  part b = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  \
+                    surface top = planar(normal:(0,0,1)) on b\n  \
+                    anchor piv = b @ center\n";
+        let src = |decl: &str, head: &str| format!("t = shape {{\n{decl}{host}  {head}\n}}");
+        // a `let` subject — geometric or not — is not a part.
+        for decl in ["  let n = 0.1\n", "  let n = cube(0.2)\n"] {
+            assert_eq!(
+                codes(&src(decl, "attach n to:(top) at:(0.5,0.5)")),
+                vec!["E-REL-SUBJECT"]
+            );
+        }
+        assert_eq!(
+            codes(&src(
+                "  let n = 0.1\n",
+                "joint sw = hinge n to:(piv) -> a: angle in -1..1 rest: 0"
+            )),
+            vec!["E-REL-SUBJECT"]
+        );
+        // a real part is fine …
+        assert!(codes(&src("  part lid = cube(0.2)\n", "attach lid to:(top) at:(0.5,0.5)")).is_empty());
+        assert!(codes(&src(
+            "  part lid = cube(0.2)\n",
+            "joint sw = hinge lid to:(piv) -> a: angle in -1..1 rest: 0"
+        ))
+        .is_empty());
+        // … and a FORWARD reference still resolves (the role table is pre-bound).
+        assert!(codes(&format!(
+            "t = shape {{\n{host}  attach lid to:(top) at:(0.5,0.5)\n  part lid = cube(0.2)\n}}"
+        ))
         .is_empty());
     }
 

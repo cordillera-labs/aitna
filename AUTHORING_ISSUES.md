@@ -1521,3 +1521,86 @@ of case: a typo'd kind binds `Scalar` and the param survives with no diagnostic.
 It belongs with the E-tier diagnostic-parity filter in `TECH_DEBT.md`, which is
 why the harness never saw it — `E-SORT` IS one of the four `SEM_CODES`, but no
 corpus asset writes a bad kind, so the multiset guard has nothing to compare.
+
+---
+
+## AF-29 — a seat subject is checked by its AST NODE, not by what it names
+
+**Kind:** two defects, one root · found while reviewing the value-map plan
+(2026-08-17) · BOTH kernels
+
+**STATUS — FIXED (2026-08-17).** Both sites now test the binding role. The
+proposed fix below is what shipped.
+
+`attach` and `joint` both SEAT a subject. Both gated that subject on the AST node
+kind and neither asked what the name resolves to.
+
+```
+checker.py  if not isinstance(st.shape, (A.Name, A.Call)):  → E-REL-SUBJECT
+sem.rs      } else if !matches!(&subject.kind, ExprKind::Name(_) | ExprKind::Call{..}) {
+```
+
+A bare `n` IS an `A.Name`, so it passed whatever it was bound to. This is the
+same defect class as `AF-25`, where `catmull` tests `isinstance(e.pos[0],
+A.ListLit)` instead of the sort: a syntactic test where a semantic one belongs.
+
+### The two defects differ in severity
+
+**`attach` — the law existed, at the wrong layer.**
+
+```
+mt1 = shape {
+  let n = 0.1
+  part b = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))
+  surface top = planar(normal:(0,0,1)) on b
+  attach n to:(top) at:(0.5,0.5)
+}
+```
+
+VALID in both checkers. The real rule lived in the evaluators — `compile.rs:2570`
+and `bpy/evaluator.py:5385`, both "attach must name an already-declared part" —
+so an author got a build-time SKIP instead of a check-time error. And the wire
+came out inconsistent: the relation graph is built from the AST, so the edge was
+emitted for the statement the evaluator declined.
+
+```
+edges: [{"child": "n", "kind": "attach", "parent": "b"}]
+skips: ["mt1:attach@5: EvalError: attach must name an already-declared part"]
+```
+
+A `Shape` was not enough either: `let lid = cube(0.2)` — a good Solid — skipped
+with the identical error. The law is about the relation graph, not the sort.
+
+**`joint` — no law anywhere, and it reached the rig.** `check_joint` gated the
+`by:` branch and the instance-call branch and left a plain `A.Name` subject
+unchecked, and no evaluator guard existed:
+
+```
+joint sw = hinge n to:(piv) -> a: angle in -1..1 rest: 0
+```
+
+VALID in both kernels, and it compiled to a fully formed rig node with
+`skips: []` — a hinge actuating a number, in the IR wire and the GLB skeleton.
+
+### The fix
+
+One predicate, `_check_seat_subject` / `check_seat_subject`, at both sites. A
+`Name` subject must resolve to a binding whose ROLE is `part`; a `shape` role is
+an instance seat and is legal only with `by:`, the law the instance-call arm
+already stated. Everything else is `E-REL-SUBJECT`, naming what the subject
+actually is.
+
+The role table is pre-bound for the whole shape body (`checker.py`'s prebind
+loop), so a FORWARD reference still resolves — `attach lid …` above
+`part lid = …` stays VALID, which the tests pin in both kernels.
+
+`is_shape` is deliberately NOT the predicate. These constructs need a PART, which
+is stricter than a geometric value.
+
+### Measured
+
+Every seat subject in the corpus, by role: `joint` 242 `part` without `by:`, 10
+`part` with `by:`, 2 `shape` with `by:` (the sub-shape instance seats in
+`crane_cab_pillar` and `harbor_searchlight`); `attach` 35 `part` without `by:`,
+24 `part` with `by:`. No other role appears, and the sweep over 634 corpus and
+conformance sources moved ZERO diagnostics.

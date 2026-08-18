@@ -5695,6 +5695,52 @@ h = shape {
         nfail += 1
         fails.append(("RANGE infer import/eval", repr(_e)))
 
+    # AF-29 (2026-08-17): a SEAT subject must name a PART. Both sites used to
+    # test the AST node kind alone, so `attach n …` / `hinge n …` on a `let`
+    # checked clean; `attach` then skipped at build with its relation edge still
+    # on the wire, and `joint` put a hinge over a number into the rig.
+    try:
+        from .checker import check_text as _ct_seat
+        _b = ("  part b = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n"
+              "  surface top = planar(normal:(0,0,1)) on b\n"
+              "  anchor piv = b @ center\n")
+
+        def _seat_codes(head, decl):
+            src = "t = shape {\n" + decl + _b + "  " + head + "\n}"
+            return [d.code for d in _ct_seat(src, "t").diagnostics if d.code.startswith("E-")]
+
+        _seat_cases = [
+            # a `let` subject — geometric or not — is not a part.
+            ("attach n to:(top) at:(0.5,0.5)", "  let n = 0.1\n", ["E-REL-SUBJECT"]),
+            ("attach n to:(top) at:(0.5,0.5)", "  let n = cube(0.2)\n", ["E-REL-SUBJECT"]),
+            ("joint sw = hinge n to:(piv) -> a: angle in -1..1 rest: 0",
+             "  let n = 0.1\n", ["E-REL-SUBJECT"]),
+            # a real part is fine, and a FORWARD reference still resolves (§12):
+            # the role table is pre-bound for the whole body.
+            ("attach lid to:(top) at:(0.5,0.5)", "  part lid = cube(0.2)\n", []),
+            ("joint sw = hinge lid to:(piv) -> a: angle in -1..1 rest: 0",
+             "  part lid = cube(0.2)\n", []),
+        ]
+        for head, decl, want in _seat_cases:
+            got = _seat_codes(head, decl)
+            if got == want:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"SEAT subject `{head[:28]}`", f"got {got}; want {want}"))
+        # the forward-reference case, spelled the way an author hits it
+        _fwd = _ct_seat("t = shape {\n" + _b +
+                        "  attach lid to:(top) at:(0.5,0.5)\n  part lid = cube(0.2)\n}", "t")
+        if not [d for d in _fwd.diagnostics if d.code.startswith("E-")]:
+            npass += 1
+        else:
+            nfail += 1
+            fails.append(("SEAT subject forward reference",
+                          str([d.code for d in _fwd.diagnostics])))
+    except Exception as _e:
+        nfail += 1
+        fails.append(("SEAT subject must be a part", repr(_e)))
+
     # AF-28 (2026-08-17): `kind_name ::= IDENT | SORT` — sort names are
     # CASE-INSENSITIVE, so `param r: Distance` reads the same kind as
     # `param r: distance` (GRAMMAR_SPEC.md:429, which gives this exact example).
