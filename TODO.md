@@ -10,7 +10,66 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-15 (read this first)
+## STATE OF PLAY — 2026-08-17 (read this first)
+
+### Branch `kind-and-sort-rulings` — landed, every gate green
+
+Seven commits — four behaviour, three documentation. Each behaviour change swept
+the corpus (634 `.aitna` files under `aitna/eval`, `aitna/assets`,
+`aitna/gallery`, `rust/aitna-core/tests/corpus`) at ZERO diagnostic movement, in
+both kernels.
+
+1. **Four rulings on the kind and sort layer** (`3e82b1b`; DECISIONS carries one
+   entry each, 2026-08-17): an `Index` under arithmetic ERASES its kind — an
+   ordinal is not a measure; the circle constants `pi` and `tau` carry `Angle`;
+   `Index / Count = Ratio`; and `Shape` is the CHECKED union of the geometric
+   sorts, not a name that resolved to `Any`.
+2. **`Shape` recurses into a `Group`'s element, and a `param` kind name is
+   CASE-INSENSITIVE** (`2660f99`, AF-28). `param r: Distance` and
+   `param r: distance` are the same kind, per `GRAMMAR_SPEC.md:429`.
+3. **A seat subject must name a PART** (`e710134`, AF-29), in both `attach` and
+   `joint`. Both sites tested the AST node kind, so a bare name passed whatever
+   it was bound to.
+4. **The `W-ANIM-DEAD` reachability walk descends into a `fn` body**
+   (`dfe43e2`, AF-24). A call head is not a reference node in either kernel, so
+   an animated `param` that reached its transform through a `fn` was reported as
+   driving nothing — the lint punished the factoring the cheatsheet asks for.
+5. Three documentation commits ride with them: four authoring findings plus the
+   first draft of the value-map plan (`662492c`), that plan rewritten across
+   three reviews (`e173086`), and AF-25 re-scoped (`a8492c0`).
+
+### Next work, in order
+
+1. **`agent-plans/2026-08-16-value-returning-map.md` build step 1 — thread the
+   domain element type into the closure binder, in BOTH kernels.** This is the
+   recommended next piece of real work. It is the keystone: it unblocks that
+   plan's steps 2 to 6, it discharges `TECH_DEBT.md`'s closure-binding entry
+   (Python has `_closure_elem_override`, Rust binds `ANY` and drops the
+   annotation), and `agent-plans/2026-07-11-collections-and-zip.md` names the
+   same step as its own foundation. The plan is DESIGN, not started, and has
+   been reviewed three times — two plan red-teams and a grammar red-team.
+2. **§3.4 of that plan proposes `Group<τ>` — UNRATIFIED, and it changes a FROZEN
+   grammar.** The grammar review asks for an `aitna-eval` blind-author probe on
+   the cheatsheet edit before it lands. Do not implement it from the plan.
+3. **AF-25 must NOT ship early.** It waits on that plan's evaluator steps (3 to
+   5). Landing the `catmull`/`polyline` half first converts a clean `E-ARG` into
+   a second silent build crash — the entry states why.
+
+### Two residual kernel divergences, filed and not fixed
+
+- The Rust checker has no unknown-kind gate for a `param`: `param r: blorp` is
+  `E-SORT: unknown kind 'blorp'` in Python and SILENT in Rust (AUTHORING_ISSUES
+  AF-28, the residual under its FIXED half).
+- `emit` naming a `let` is `E-BIND` in Python and silent in Rust. `E-BIND` is
+  not one of the four `SEM_CODES`, so the parity filter never sees it
+  (`TECH_DEBT.md`, the E-tier parity filter entry).
+
+The 2026-08-15 material below is HISTORY. It holds the B-code port rounds, the
+animation-rung rulings and the queued-for-Alex list, which are still live.
+
+---
+
+## STATE OF PLAY — 2026-08-15 (superseded detail below)
 
 ### Overnight 2026-08-15: the autonomous run — landed, gates green
 
