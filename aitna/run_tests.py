@@ -5695,6 +5695,38 @@ h = shape {
         nfail += 1
         fails.append(("RANGE infer import/eval", repr(_e)))
 
+    # AF-30 (2026-08-17): a FILE-SCOPE binder runs the same shadow battery a
+    # shape-body member runs. Top-level `let`/`fn`/`shape` ran the hard
+    # reserved-word check alone and the import ALIAS ran nothing, so the same
+    # name warned inside a shape body and was silent at file scope.
+    try:
+        from .checker import check_text as _ct_sh
+        def _sh_codes(src):
+            return sorted({d.code for d in _ct_sh(src, "t").diagnostics
+                           if d.code.startswith(("W-", "E-"))})
+        _tail = "s = shape {\n  part p = sphere(0.1)\n}"
+        _sh_cases = [
+            ("let cube = 0.2\n" + _tail,            ["W-SHADOW-HEAD"]),
+            ("fn cube(r: distance): Solid = sphere(r)\n" + _tail, ["W-SHADOW-HEAD"]),
+            ("cube = shape {\n  part p = sphere(0.1)\n}", ["W-SHADOW-HEAD"]),
+            ("let tau = 0.2\n" + _tail,             ["W-NAME-CONST"]),
+            # the same names inside a shape body already warned — parity, not drift
+            ("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}", ["W-SHADOW-HEAD"]),
+            # a name that shadows nothing stays clean at BOTH scopes
+            ("let wall = 0.2\n" + _tail,            []),
+        ]
+        for src, want in _sh_cases:
+            got = _sh_codes(src)
+            if got == want:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"FILE-SCOPE shadow `{src.splitlines()[0][:26]}`",
+                              f"got {got}; want {want}"))
+    except Exception as _e:
+        nfail += 1
+        fails.append(("file-scope shadow battery", repr(_e)))
+
     # AF-29 (2026-08-17): a SEAT subject must name a PART. Both sites used to
     # test the AST node kind alone, so `attach n …` / `hinge n …` on a `let`
     # checked clean; `attach` then skipped at build with its relation edge still

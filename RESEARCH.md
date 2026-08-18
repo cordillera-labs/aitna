@@ -517,10 +517,20 @@ every new `E-*` there when you add it.
 ### Binding-shadow lints run at EVERY binding site and stop at the import boundary
 
 `_flag_binding_shadows(name, node, kind)` (W-NAME-CONST / W-SHADOW-HEAD /
-W-RESULT-NAME / I-LABEL-NAME) runs recursively at top-level statements, fn &
-closure PARAMS, and block-local let/fn (recursion rides `_inf_Block`/
-`_inf_Closure`). It is gated on `self.library` so it **does not warn on imported
-code you didn't write**. Maintenance coupling: a new operator/combinator/selector
+W-RESULT-NAME / I-LABEL-NAME) runs recursively at top-level statements (including
+the IMPORT ALIAS), fn & closure PARAMS, and block-local let/fn (recursion rides
+`_inf_Block`/`_inf_Closure`). It is gated on `self.library` so it **does not warn
+on imported code you didn't write**.
+
+**This sentence was FALSE until 2026-08-17** (AUTHORING_ISSUES AF-30): no
+file-scope binder ran the battery — `run` called the hard `_reserved_bind` alone
+and the import alias called nothing — so `let cube = 0.2` was silent at file
+scope while the same name warned inside a shape body. The port reproduced the
+drift and pinned it in a test called `toplevel_binding_is_exempt_from_shadow`,
+whose own comment gave the reason as "matching the reference". Both kernels now
+route every file-scope binder through the one helper. The lesson generalizes: a
+stated invariant with no probe behind it is a claim, not a law — this one was
+written in two documents and held in neither. Maintenance coupling: a new operator/combinator/selector
 head must ALSO be added to `_OPERATOR_HEADS`, or W-SHADOW-HEAD won't recognize it.
 
 ### Imported-port sort resolution: use `module_defs`, not `self.modules`

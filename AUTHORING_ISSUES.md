@@ -1657,3 +1657,72 @@ Every seat subject in the corpus, by role: `joint` 242 `part` without `by:`, 10
 `crane_cab_pillar` and `harbor_searchlight`); `attach` 35 `part` without `by:`,
 24 `part` with `by:`. No other role appears, and the sweep over 634 corpus and
 conformance sources moved ZERO diagnostics.
+
+---
+
+## AF-30 — the binding-shadow battery skipped every FILE-SCOPE binder, including the import alias
+
+**Kind:** a documented invariant the code never held · found 2026-08-17 while
+checking whether an import alias can shadow a primitive · BOTH kernels
+
+**STATUS — FIXED (2026-08-17).**
+
+An import alias could take the name of a builtin, silently:
+
+```
+import "lib/kit" as cube
+w = shape { part p = cube(0.2) }     # VALID — `cube` now means the module
+```
+
+Investigating that showed the gap is not about imports. **No file-scope binder
+ran the shadow battery.** `let cube = 0.2`, `fn cube(…)`, `cube = shape { … }`
+and the import alias were all silent at file scope, while the identical name
+inside a shape body warned `W-SHADOW-HEAD`. `run` called `_reserved_bind` — the
+hard reserved-word check — and stopped there; the import called neither.
+
+### Two documents already claimed the invariant
+
+`RESEARCH.md:516`, under the heading "Binding-shadow lints run at EVERY binding
+site": "runs recursively at **top-level statements**, fn & closure PARAMS, and
+block-local let/fn". `checker.py`'s comment above `_shadow_head` says the same:
+"All applied at EVERY binding site through `_flag_binding_shadows` — **top-level
+statements**, …". Neither was true.
+
+A Rust test pinned the real behaviour as `toplevel_binding_is_exempt_from_shadow`
+— but its own comment gives the reason as "matching the reference's `run`", so it
+was a PORT-FIDELITY pin, not a ruling. No `DECISIONS.md` or `DEFERRED.md` entry
+ever argued for an exemption. The port faithfully reproduced a drift and then
+pinned it, which is how a stated law stays false for as long as nobody writes the
+one-line probe.
+
+### The fix
+
+Every file-scope binder — import alias, top-level `let`, `fn`, `shape` — now
+calls `_flag_binding_shadows` / `flag_binding_shadows`, the SAME helper a
+shape-body member calls. Not a new check: one call site per binder, no per-site
+subset, which is the only arrangement that cannot drift again. The helper's
+existing `self.library` gate still stops the nudges at the import boundary, so a
+library's own names are not warned about — that boundary was already right.
+
+Severity matches a shape-body member exactly: `W-SHADOW-HEAD` for an operator
+name, `W-NAME-CONST` for a constant, `W-RESULT-NAME` for `result`,
+`I-LABEL-NAME` for a conventional argument label, and the hard reserved-word
+error unchanged. Raising any of those to `E-` would be a separate ruling that
+moves every binding site, not only file scope.
+
+The Rust test is reversed and renamed `toplevel_binding_runs_the_shadow_battery`,
+carrying the reason above so the next reader does not restore the exemption.
+
+### Measured
+
+Corpus and conformance sweep, 634 sources, against the pre-session baseline:
+**2 rows move, and they are the same asset twice** —
+`aitna/eval/programs/chain_tentacle.aitna:10` and its flat conformance twin,
+where `segment = shape { … }` shadows the `segment(a, b)` primitive. That is a
+genuine collision the lint is built for: line 24 calls `segment(bend: …)`, which
+resolves to the shape by declared-wins, and a reader has no way to tell from the
+call site. The corpus already carried two `W-SHADOW-HEAD` rows before this
+change, so a third is consistent rather than novel.
+
+Renaming that shape is NOT part of this fix — it would move its conformance and
+IR goldens, and a rename is an authoring decision, not a lint's side effect.

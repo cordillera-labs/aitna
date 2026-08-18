@@ -813,10 +813,18 @@ impl Sem {
     /// pass 2 checks each statement, re-binding lets with their inferred type.
     fn run(&mut self, stmts: &[Stmt]) {
         // pass 1 — pre-bind top-level names
+        //
+        // Every FILE-SCOPE binder runs the SAME shadow battery a shape-body member
+        // runs (`flag_binding_shadows`). Until 2026-08-17 these four sites ran the
+        // hard reserved-word check alone — and the import alias ran nothing — so
+        // `let cube = 0.2` and `import "lib/kit" as cube` at file scope were SILENT
+        // while the identical name inside a shape body warned. Mirrors
+        // `checker.py::run`.
         for st in stmts {
             match &st.kind {
                 StmtKind::Import { alias, path } => {
                     let a = import_alias(alias.as_deref(), path);
+                    self.flag_binding_shadows(&a, "import alias");
                     self.imports.insert(a.clone());
                     self.bind(&a, "import", Type::new(ANY));
                     // With a filesystem root, resolve + check the module now so
@@ -830,12 +838,15 @@ impl Sem {
                     }
                 }
                 StmtKind::Fn { name, ret, .. } => {
+                    self.flag_binding_shadows(name, "fn");
                     self.bind(name, "fn", ann_type(ret.as_deref()))
                 }
                 StmtKind::Let { name, .. } | StmtKind::Def { name, .. } => {
+                    self.flag_binding_shadows(name, "let");
                     self.bind(name, "let", Type::new(ANY))
                 }
                 StmtKind::Shape { name, body } => {
+                    self.flag_binding_shadows(name, "shape");
                     self.shape_sigs.insert(name.clone(), shape_drivable(body));
                     self.shape_defs.insert(name.clone(), body.clone());
                     self.bind(name, "shape", group_of(Type::new(ANY), &[]));
@@ -13414,12 +13425,20 @@ mod tests {
     }
 
     #[test]
-    fn toplevel_binding_is_exempt_from_shadow() {
-        // top-level names get only the hard reserved-word check (another row) —
-        // no shadow nudge, matching the reference's `run` (it never calls the
-        // shadow lints for top-level bindings).
-        assert!(codes("hull = cube(1)").is_empty());
-        assert!(codes("phi = cube(1)").is_empty());
+    fn toplevel_binding_runs_the_shadow_battery() {
+        // REVERSED 2026-08-17 (AF-30). This test used to assert the opposite —
+        // "top-level names get only the hard reserved-word check … matching the
+        // reference's `run`". That was a FIDELITY pin, not a ruling: it recorded
+        // what the reference did, and the reference disagreed with its own stated
+        // law. `RESEARCH.md`'s "Binding-shadow lints run at EVERY binding site"
+        // and `checker.py`'s comment above `_shadow_head` BOTH say the battery
+        // runs at "top-level statements", and neither kernel did it. No
+        // DECISIONS/DEFERRED entry ever argued for an exemption. Both kernels now
+        // run it, so the code matches the documented invariant.
+        assert_eq!(codes("hull = cube(1)"), vec!["W-SHADOW-HEAD"]);
+        assert_eq!(codes("phi = cube(1)"), vec!["W-NAME-CONST"]);
+        // a name that shadows nothing is still clean
+        assert!(codes("chassis = cube(1)").is_empty());
     }
 
     #[test]
@@ -14655,6 +14674,33 @@ mod tests {
             "s = shape {\n  param drive: ratio in 0..1 = 0\n  param n: count in <4,6,8> = 6\n  part p = map(count: n) of { i: index -> cube(0.1) |> move((drive + i / n, 0, 0)) }\n}"
         )
         .is_empty());
+    }
+
+    /// AF-30 (2026-08-17): a FILE-SCOPE binder runs the same shadow battery a
+    /// shape-body member runs. Top-level `let`/`fn`/`shape` ran the hard
+    /// reserved-word check alone and the import ALIAS ran nothing, so a name
+    /// warned inside a shape body and was silent at file scope. Mirrors
+    /// `run_tests.py`'s `_sh_cases` table.
+    #[test]
+    fn a_file_scope_binder_runs_the_shadow_battery() {
+        let tail = "s = shape {\n  part p = sphere(0.1)\n}";
+        assert_eq!(codes(&format!("let cube = 0.2\n{tail}")), vec!["W-SHADOW-HEAD"]);
+        assert_eq!(
+            codes(&format!("fn cube(r: distance): Solid = sphere(r)\n{tail}")),
+            vec!["W-SHADOW-HEAD"]
+        );
+        assert_eq!(
+            codes("cube = shape {\n  part p = sphere(0.1)\n}"),
+            vec!["W-SHADOW-HEAD"]
+        );
+        assert_eq!(codes(&format!("let tau = 0.2\n{tail}")), vec!["W-NAME-CONST"]);
+        // the same name inside a shape body already warned — parity, not drift
+        assert_eq!(
+            codes("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}"),
+            vec!["W-SHADOW-HEAD"]
+        );
+        // a name that shadows nothing stays clean at BOTH scopes
+        assert!(codes(&format!("let wall = 0.2\n{tail}")).is_empty());
     }
 
     /// AF-29 (2026-08-17): a SEAT subject must name a PART. Both sites tested

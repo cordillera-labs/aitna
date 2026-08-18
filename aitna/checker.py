@@ -666,20 +666,31 @@ class Checker:
             self._walk_range_chains(st)
         # pre-bind top-level fns/lets/imports so order doesn't matter
         for st in stmts:
+            # Every FILE-SCOPE binding runs the SAME shadow battery a shape-body
+            # member runs (`_flag_binding_shadows`, which starts with the hard
+            # `_reserved_bind`). Until 2026-08-17 these four sites called
+            # `_reserved_bind` alone — and the import alias called nothing — so
+            # `let cube = 0.2` / `import "lib/kit" as cube` at file scope were
+            # SILENT while the identical name inside a shape body warned. The
+            # comment above `_shadow_head` claimed the battery ran at "EVERY
+            # binding site — top-level statements, …", which is exactly the drift
+            # a shared helper is meant to stop: one call site per binder, no
+            # per-site subset.
             if isinstance(st, A.ImportStmt):
                 alias = _modules.alias_of(st)
+                self._flag_binding_shadows(alias, st, "import alias")
                 self.imports.add(alias)
                 self.bind(alias, "import", ANY)
                 self.modules[alias] = self._resolve_import(st)
             elif isinstance(st, A.FnStmt):
-                self._reserved_bind(st.name, st, "fn")
+                self._flag_binding_shadows(st.name, st, "fn")
                 self.bind(st.name, "fn", self.ann_type(st.ret))
             elif isinstance(st, A.LetStmt):
-                self._reserved_bind(st.name, st, "let")
+                self._flag_binding_shadows(st.name, st, "let")
                 self.bind(st.name, "let", ANY)
                 self._top_lets[st.name] = st.expr
             elif isinstance(st, A.ShapeDef):
-                self._reserved_bind(st.name, st, "shape")
+                self._flag_binding_shadows(st.name, st, "shape")
                 # bind the shape name (so it is instanceable cross-shape) and record
                 # its drivable signature: params + independent joint DOF names (§10)
                 rel = relation_resolution.analyze_shape_relations(st)
@@ -880,8 +891,10 @@ class Checker:
 
     # --- binding-name shadow lints -------------------------------------------
     # All applied at EVERY binding site through `_flag_binding_shadows` — top-level
-    # statements, fn & closure PARAMS, and block-local `let`/`fn` — so a shadow is
-    # caught however deeply nested. The recursion rides the inference of fn/closure
+    # statements INCLUDING the import alias, fn & closure PARAMS, and block-local
+    # `let`/`fn` — so a shadow is caught however deeply nested. (True only since
+    # 2026-08-17: file scope ran the hard `_reserved_bind` alone until then —
+    # AUTHORING_ISSUES AF-30.) The recursion rides the inference of fn/closure
     # bodies (`_inf_Block`/`_inf_Closure`), and stops at the import boundary.
     # ---- DECLARED-WINS (GRAMMAR_SPEC §3.6) — ONE definition, every head test ----
     # "A user binding shadows any unreserved word within its scope." The evaluator
