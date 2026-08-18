@@ -1272,12 +1272,25 @@ time. Add the repro above to the diagnostics suite in both kernels.
 
 ---
 
-## AF-25 — `catmull`/`polyline` refuse a bound list, but `polygon`/`group` accept one
+## AF-25 — a bound point list reaches no constructor: two refuse it loudly, two accept it and crash
 
 **Kind:** first-classness gap · found while porting a generative-art sketch
 (2026-08-16) · BOTH kernels (Python `aitna.cli` and `rust` release `aitna check`)
 
-**STATUS — UNTRIAGED (2026-08-16).**
+**STATUS — UNTRIAGED (2026-08-16); RE-SCOPED 2026-08-17.** Two corrections from
+a red-team of `agent-plans/2026-08-16-value-returning-map.md`, which carries the
+fix as its build step 6:
+
+1. **The original title had the `polygon`/`group` half backwards.** They do not
+   demonstrate the correct behaviour. They accept a bound list at CHECK time and
+   die at BUILD time, which is the worse failure — see the measurements below.
+   All four constructors are broken; two are broken loudly and two silently.
+2. **The fix is NOT separable, and the ordering is the opposite of what this
+   entry first said.** Moving `catmull`/`polyline` to a sort test BEFORE the
+   evaluators can build and consume a value list would convert their clean
+   `E-ARG` into a second silent build crash — exactly the state `polygon` is in
+   now. It lands AFTER the value-list evaluator work (that plan's steps 3 to 5)
+   and TOGETHER with the reverse fix on `polygon`/`group`.
 
 The cheatsheet calls `[…]` a "list — variable ordered collection", which reads as
 a first-class value. For two path constructors it is not one. A `let`-bound list
@@ -1291,10 +1304,24 @@ e = shape {
 }
 ```
 
-`polygon(pts)` and `group(items)` accept the identical binding and are VALID.
-`polyline` fails the same way as `catmull`.
+`polyline` fails the same way as `catmull`. `polygon(pts)` and `group(items)`
+accept the identical binding and are VALID — and then fail at build (measured
+2026-08-17):
 
-Mechanism: `checker.py:5962` gates on `isinstance(e.pos[0], A.ListLit)` — a
+```
+part face = polygon(pts) |> extrude(0.02)
+  aitna check   → OK, both kernels
+  aitna realize → polygon needs a point list: polygon [p0, p1, …]
+
+part x = group(items)
+  aitna check   → OK, both kernels
+  aitna realize → cannot evaluate List([...])
+```
+
+So no constructor in the language reads a computed point list. Two say so at
+check time and two do not.
+
+Mechanism: `checker.py:6004` gates on `isinstance(e.pos[0], A.ListLit)` — a
 SYNTACTIC test on the AST node, not a sort test. The useful checks it guards
 (at least 2 points; each point a `VEC`/`POINT`) sit inside the `else` branch,
 so they are reachable only through a literal.
@@ -1306,9 +1333,14 @@ list out of the call site.
 
 Proposed fix: gate on the SORT, not the node. Accept any expression whose type is
 a list of `VEC`/`POINT`, and move the arity and element checks to that type
-(a literal keeps its exact per-item spans for the diagnostic). Both kernels.
-This is separable from, and a prerequisite of, the collections work in
-`agent-plans/2026-07-11-collections-and-zip.md`.
+(a literal keeps its exact per-item spans for the diagnostic). Both kernels, all
+FOUR constructors, and only once the evaluators can consume a value list.
+
+This is the same defect class as `AF-29` (a seat subject tested by its AST node
+rather than its binding) and it is the third and last known site: a syntactic
+test standing where a semantic one belongs. `AF-29` shipped its two sites in
+2026-08-17; this one waits on the evaluator work because, unlike a seat subject,
+there is no correct answer for the checker to accept yet.
 
 ---
 
