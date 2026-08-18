@@ -2,7 +2,9 @@
 
 **Date:** 2026-08-16
 **Status:** DESIGN, not started. Nothing here is ratified.
-**Revision:** rewritten 2026-08-17 across THREE reviews — two plan red-teams and
+**Revision:** rewritten 2026-08-17 across THREE reviews, and §4 step 1 re-scoped
+2026-08-18 to defer to `TECH_DEBT.md` rather than describe the same change in its
+own words — two plan red-teams and
 a grammar red-team on §3.4. All findings are folded in. §3.4 remains UNRATIFIED
 because it changes a frozen grammar; the rest of the file is design ready for a
 build decision.
@@ -425,19 +427,39 @@ part p : Group{Uniform}(elem=Scalar)      ← wrong, and VALID today
 Gate on that and a program whose realizer produces geometry is refused. The
 element type comes FIRST.
 
-1. **Thread the domain element type into the closure binder — ONE change across
-   BOTH kernels.** Replace the syntactic `faces`/`edges` test with a type test:
-   when the domain infers `Group`, bind its `elem`. The `defmap` hop and the head
-   test both disappear.
+1. **The `TECH_DEBT.md` closure-binding change, in full.** This step does not
+   define its own scope. `TECH_DEBT.md`, "The port binds `Any` to every closure
+   parameter, so an ANNOTATED closure param loses its sort" (2026-08-07), is the
+   SINGLE SOURCE OF TRUTH for what this change is, and its stated exit is:
 
-   This step discharges `TECH_DEBT.md`'s closure-binding entry and must, because
-   Python has machinery to generalize (`_closure_elem_override`, read at
-   `checker.py:4894`) and **Rust has none** — `sem.rs::infer_closure`
-   (`sem.rs:7200`) binds `ANY` and drops the annotation. Thread Python alone and
-   the two checkers infer different body types, which reddens
-   `same_source_equiv --strict` the moment any diagnostic differs. That debt's
-   own stated exit names this same change and adds an obligation: promote
-   `mapfaces_p2` from a probe to a corpus asset.
+   > port `ann_type` for closure parameters, `_closure_elem_override` and
+   > `_map_faces_edges_elem` as ONE change, with `mapfaces_p2` promoted from a
+   > probe to a corpus asset at the same time.
+
+   Read that entry before writing any code. Three things in it are not obvious
+   from this plan and would each be rediscovered the hard way:
+
+   - **Porting the annotation binding ALONE makes things worse.** `ann_type`
+     mints an OPTIMISTIC full capability row, and that row includes `Closed`.
+     `Closed` gates the OTHER way — its presence is the refusal — so `… on f`
+     inside `map(faces s) of { f: Surface -> … }` raises a false `E-CAP` ("a
+     closed shell has no single chart"). `_closure_elem_override` exists to
+     replace parameter 0 with the true single-face type, which is never `Closed`.
+     That is why the three pieces are one change.
+   - **Porting the override alone is INERT.** The port cannot raise that false
+     `E-CAP` today, because `ANY` carries no `Closed`. Probe `mapfaces_p3`
+     confirms it.
+   - **`mapfaces_p2` cannot enter the corpus before the fix.**
+     `corpus_matches_sem_expect` grades the port against the REFERENCE verdict,
+     so the asset would fail the suite on the day it landed.
+
+   **What this plan adds to that entry** — the generalization it needs, which the
+   entry does not cover because it predates this thread. Replace the syntactic
+   `faces`/`edges` test in `_map_faces_edges_elem` (`checker.py:4959`, which
+   resolves the source through one `refgraph.defmap` hop and returns an element
+   type only for a `faces`/`edges` CALL) with a TYPE test: when the domain infers
+   `Group`, bind its `elem`. The `defmap` hop and the head test both disappear,
+   and both of the entry's stated exclusions become no-ops.
 
    Where the element type is genuinely UNKNOWABLE the binder binds `ANY`, which
    is what `ann_type(None)` returns today, so those cases are a no-op and the
@@ -453,12 +475,22 @@ element type comes FIRST.
    `map(ls) of { r: distance -> … }` over a `Group(Scalar)` silently discards the
    annotation. The ordinal path already errors on a mismatched annotation ("a
    closure binder's sort comes from the provider, and an annotation only checks
-   it"). The element path takes the same law.
+   it"). The element path takes the same law. Note this interacts with the entry's
+   first bullet: an annotation that the override replaces is exactly the case the
+   optimistic-row trap lives in.
+
+   **Why it must be ONE change across BOTH kernels.** Python has machinery to
+   generalize (`_closure_elem_override`, read at `checker.py:4894`); Rust has
+   none — `sem.rs::infer_closure` (`sem.rs:7200`) binds `ANY` and drops the
+   annotation. Thread Python alone and the two checkers infer different body
+   types, which reddens `same_source_equiv --strict` the moment any diagnostic
+   differs.
 
    No corpus program can break: 9 `map(` occurrences across 310 sources, all
    `count:`, and zero `map([`, `map(faces` or `map(edges`. The threading is
-   unreachable from the corpus, so the same-source gate and hand probes are the
-   only test. The direction of risk is one-way — the binder moves from `ANY`
+   unreachable from the corpus, so the gates and hand probes are the only test —
+   and `corpus_matches_sem_expect` is the one that governs when `mapfaces_p2` may
+   land. The direction of risk is one-way: the binder moves from `ANY`
    (permissive) to a concrete row, so this step can only ADD diagnostics.
 
 2. **Close the gates** (§3.3): five output gates, the argument gates for the
@@ -545,6 +577,9 @@ radial/grid/linear/place) maps element-wise". Both the list and that message nee
 
 ## 6. Relation to the other threads
 
+- **`TECH_DEBT.md`, the closure-binding entry — it OWNS step 1's scope.** This
+  plan does not restate it; §4 step 1 quotes its exit and adds only the
+  generalization. If the two ever disagree, the entry wins.
 - **`2026-07-11-collections-and-zip.md` — NOT orderable in either direction, and
   this plan must go first.** Its §7 item 2(a) names this plan's step 1
   ("verifying `{(a,b) -> }` positions needs the scrutinee's element type threaded
