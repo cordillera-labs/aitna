@@ -297,6 +297,36 @@ changes and the CSG kernel is chosen.
 
 ---
 
+## Phase 5 — budget-aware export lowering (static-merge pass)  ·  ε + render-golden  ·  post-payoff
+
+**Status: DESIGN STAGE (2026-08-18) — sequenced after Phase 4; design work may
+proceed earlier. Plan: `agent-plans/2026-08-18-static-merge-and-scene-budget-export.md`.**
+
+**Goal:** a profile-gated export pass that makes compiled assets scene-budget
+viable for real-time consumers, without touching the authored representation.
+- Part-per-mesh GLBs blow a game scene's draw-call budget after a handful of
+  assets — the acknowledged wall for code-native export generally, and unsolved
+  by any system in the space. The fix belongs in the exporter because only the
+  program still knows what moves.
+- Merge by **rigid-motion group**, not by part: bucket geometry by (nearest
+  animated ancestor node, material, render-state flags) and fuse within
+  buckets. Liveness is DERIVED from joints/DOF/anim bindings (E-ANIM makes
+  "nearest animated ancestor" well-defined at export), never hand-listed.
+  Parts animated together still fuse: a wheel's spokes + hub sharing one
+  material become one mesh under the wheel's spin node.
+- Pass order is load-bearing: per-part UVs → atlas per bucket → fuse. Never
+  unwrap a fused mesh (measured ~6× island penalty).
+- Rides the ratified per-target-consumer-profile seam
+  (`agent-plans/2026-08-06-target-consumer-profiles.md`); opt-in, never the
+  default — single-asset export keeps the kit-of-parts structure.
+- **Gate:** fused vs unfused render-golden equality in rest pose and across a
+  pose sweep of every joint/DOF; per-fixture draw-call assertions; UV-island
+  counts as a regression metric.
+- **Exit:** a scene of compiled assets renders within a stated draw-call
+  budget with all authored animation intact.
+
+---
+
 ## Cross-cutting invariants (hold in every phase)
 
 - **Normative-first.** Any behavior/shape change lands in the Python reference +
