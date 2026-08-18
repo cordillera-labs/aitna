@@ -54,6 +54,38 @@ The CLI/wasm surface could be one function.
   with k sampled variants of a program, then budget-merge — procedural
   variety at scene-build time with a bounded runtime cost.
 
+## Demo / IDE surface (Alex, 2026-08-18: strong early-showcase candidate)
+
+The capability implies an interface, and the interface is a thin layer over
+shipped machinery: the static IDE already compiles, realizes, and poses
+every joint DOF client-side in wasm, exports GLB, and shares by URL
+(`2026-08-08-static-serverless-ide.md`, Parts 1–13). A **procedural
+generator panel** over an open `.aitna` file:
+
+- one control per declared `param`, ranged by its declared domain (the
+  posing panel already does exactly this for joint DOF — same pattern,
+  different binding target),
+- **randomize** (seed field + dice button; seed → vector via the Q1 fixed
+  PRNG so a seed is shareable), **lock/pin** per param (Q3 partial
+  vectors: pin the style, roll the sizes),
+- a **variant gallery**: k thumbnails realized from k vectors, click to
+  adopt one into the editor — the "family, not asset" moment made visible
+  in one screen,
+- share-by-URL carries program + vector (or seed), so a specific variant
+  is a link — the identity story demonstrated, not explained.
+
+Why it's the right early showcase: it demonstrates the algebra's central
+claim (one program denotes a family; capabilities are interpreters) with
+zero new language surface, it's interactive within seconds of opening an
+example, and no neighboring system can copy it cheaply — their assets
+don't carry declared domains. Cost is dominated by UI, not core: realize
+of k variants reuses the existing compile/realize worker; a coarse
+LOD/res cap keeps the gallery responsive.
+
+Sequencing: needs nothing from Phase 3–5. It can ship against today's
+mesh path as soon as the Q1/Q2 vector conventions are fixed — worth
+fixing those two answers early for this reason.
+
 ## Open questions
 
 - Q1 — surface: CLI (`aitna sample prog.aitna --vec …` / `--seed …` /

@@ -347,7 +347,11 @@ assets, the vector (+ program hash) is the variant's reproducible identity.
 Constraint assertions (above) act as the validity oracle via rejection
 sampling; composes with the Phase-5 merge pass for scene population.
 Near-free: bounds-from-declared-types already exists; the sampler is that
-expansion plus a vector→value map.
+expansion plus a vector→value map. Its IDE surface — a generator panel
+(per-param controls, seed/randomize, pin, variant gallery, variant-as-URL) —
+is flagged as a **strong early-showcase candidate** (Alex 2026-08-18): thin
+UI over the shipped static-IDE machinery, needs nothing from Phases 3–5,
+gated only on fixing the plan's Q1/Q2 vector conventions.
 
 ---
 
