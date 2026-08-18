@@ -1724,5 +1724,19 @@ resolves to the shape by declared-wins, and a reader has no way to tell from the
 call site. The corpus already carried two `W-SHADOW-HEAD` rows before this
 change, so a third is consistent rather than novel.
 
-Renaming that shape is NOT part of this fix — it would move its conformance and
-IR goldens, and a rename is an authoring decision, not a lint's side effect.
+**The corpus asset is RENAMED (2026-08-17, a separate commit).** `segment` →
+`tentacle_segment`, because "allowed" is not the same as "clear": the call site
+`segment(bend: …)` reads exactly like the primitive and only the declaration
+tells a reader otherwise. The rename moved four things, all reviewed: the source
+and its flat conformance twin (`gen_conformance.py --update`), the registration
+in `test_ir_wire_postfreeze.py`, and the golden `ir_wire_postfreeze/segment.ir.json`
+→ `tentacle_segment.ir.json`. That golden's content diff is the shape identity
+string plus `source_ref` line numbers shifted by the two comment lines the rename
+added — no geometry and no rig moved. The corpus is back to ZERO diagnostic
+movement against the pre-session baseline.
+
+Worth carrying forward: `test_ir_wire_postfreeze` is NOT in `python3 -m
+aitna.tests` — only `test_ir_wire` is. The rename passed the standard gate and
+failed the post-freeze wire suite, which had to be run by hand. That is the
+hazard `CLAUDE.md` already names ("a suite left out of a session's habit is how
+`test_ir` silently broke"), still live in a second suite.

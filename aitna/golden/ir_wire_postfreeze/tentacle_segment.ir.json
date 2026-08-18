@@ -61,9 +61,9 @@
       "mount_source_ref": {
         "col": 3,
         "end_col": 53,
-        "end_line": 12,
+        "end_line": 14,
         "kind": "let",
-        "line": 12,
+        "line": 14,
         "name": "pf",
         "path": "aitna/eval/programs/chain_tentacle.aitna"
       },
@@ -83,9 +83,9 @@
       "source_ref": {
         "col": 3,
         "end_col": 51,
-        "end_line": 15,
+        "end_line": 17,
         "kind": "joint",
-        "line": 15,
+        "line": 17,
         "name": "flex",
         "path": "aitna/eval/programs/chain_tentacle.aitna"
       }
@@ -176,15 +176,15 @@
       "source_ref": {
         "col": 3,
         "end_col": 35,
-        "end_line": 14,
+        "end_line": 16,
         "kind": "part",
-        "line": 14,
+        "line": 16,
         "name": "link",
         "path": "aitna/eval/programs/chain_tentacle.aitna"
       }
     }
   ],
-  "shape": "segment",
+  "shape": "tentacle_segment",
   "skips": [],
   "source": "aitna/eval/programs/chain_tentacle.aitna"
 }

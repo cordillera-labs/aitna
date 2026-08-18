@@ -449,14 +449,17 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__glowing_bore_bushing.aitna",
     ),
     # RC5 regression gate — a joint axis read from a `let`-bound Frame MEMBER.
-    # `chain_tentacle::segment`: `joint flex = hinge link to:pf.normal` where
-    # `let pf: Frame = pivot (0,0,0) about:(1,0,0)`. The `.normal` selector must
-    # resolve to the frame's axis `(1,0,0)` (not the default `(0,0,1)`). Gated at
-    # the `segment` sub-shape — the file's last shape (`tentacle`) uses `fn`/`chain`.
+    # `chain_tentacle::tentacle_segment`: `joint flex = hinge link to:pf.normal`
+    # where `let pf: Frame = pivot (0,0,0) about:(1,0,0)`. The `.normal` selector
+    # must resolve to the frame's axis `(1,0,0)` (not the default `(0,0,1)`).
+    # Gated at the `tentacle_segment` sub-shape — the file's last shape
+    # (`tentacle`) uses `fn`/`chain`. (The sub-shape was named `segment` until
+    # 2026-08-17; it shadowed the `segment(a, b)` primitive — AUTHORING_ISSUES
+    # AF-30 measured it, and the golden moved with the rename.)
     (
         "aitna/eval/programs/chain_tentacle.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__chain_tentacle.aitna",
-        "segment",
+        "tentacle_segment",
     ),
     # RC6 regression gate — a joint mounted on a DERIVED axis `part @ axis`.
     # `semaphore_signal`: `joint pivot = hinge arm to:(pin @ axis)` attributes the
