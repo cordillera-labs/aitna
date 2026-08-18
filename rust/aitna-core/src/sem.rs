@@ -10593,6 +10593,48 @@ pub(crate) fn double_sided_names(e: &Expr, out: &mut Vec<String>) {
     }
 }
 
+/// `refgraph.called_names` — every call HEAD named anywhere in `e`.
+/// [`expr_children`] deliberately omits a `Call`'s head (trap 1 above), so a `fn`
+/// call is invisible to [`refd_names`]. A caller that must be transitive over
+/// `fn` bodies uses this to find the call sites (AF-24).
+pub(crate) fn called_names(e: &Expr, out: &mut HashSet<String>) {
+    if let ExprKind::Call { head, .. } = &e.kind {
+        if let ExprKind::Name(h) = &head.kind {
+            out.insert(h.clone());
+        }
+        called_names(head, out);
+    }
+    let mut kids = Vec::new();
+    expr_children(e, &mut kids);
+    for c in kids {
+        called_names(c, out);
+    }
+}
+
+/// `name → (formals, body)` for the `fn`s in scope for a [`ref_closure_thru_fns`]
+/// walk — what [`fnmap`] builds and that walk reads.
+pub(crate) type FnMap<'a> = HashMap<&'a str, (&'a [(String, Option<String>)], &'a Expr)>;
+
+/// `refgraph.fnmap` — `name → (formals, body)` for the `fn`s the shape BODY
+/// declares.
+///
+/// A file-scope `fn` is deliberately absent. Its body resolves its free names in
+/// FILE scope, so a shape `param` can never be one of them; the only way a
+/// file-scope `fn` moves a param is through an argument, and the argument
+/// expression sits at the call site, where [`refd_names`] already reads it.
+/// Adding file-scope bodies here could therefore only mask a genuinely dead param
+/// through a name collision. A `fn` local to a `Closure` is absent for the
+/// opposite reason: [`expr_children`] already pushes its body (AF-24).
+pub(crate) fn fnmap(body: &[Stmt]) -> FnMap<'_> {
+    let mut m = HashMap::new();
+    for s in body {
+        if let StmtKind::Fn { name, params, body: fb, .. } = &s.kind {
+            m.insert(name.as_str(), (params.as_slice(), fb));
+        }
+    }
+    m
+}
+
 /// `refgraph.defmap` — `name → defining expression` for the shape-body bindings
 /// whose coordinates thread a dependency: `let` / `part` / `anchor` / `surface`
 /// (matching the reference's `LetStmt`/`PartStmt`/`AnchorStmt`/`SurfaceStmt`).
@@ -10615,6 +10657,23 @@ pub(crate) fn defmap(body: &[Stmt]) -> HashMap<&str, &Expr> {
 /// `refgraph.ref_closure` — all names transitively referenced by `e`, following
 /// `let`/`part`/`anchor`/`surface` definitions (the symbolic dependency closure).
 pub(crate) fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
+    ref_closure_thru_fns(body, e, &FnMap::new())
+}
+
+/// `refgraph.ref_closure` with its `fns=` argument — the closure, made ALSO
+/// transitive over `fn` calls: a call site `dx()` contributes the free names of
+/// `dx`'s body, and a `fn` that calls a `fn` chains. The `fn` graph is acyclic
+/// (the language has no recursion), so the `done_fns` guard makes one pass over
+/// each body. An empty `fns` reproduces the plain closure exactly.
+///
+/// A `fn`'s own formals are NOT free names of its body — they are bound at the
+/// call site — so the walk subtracts them. A formal that shadows a shape `param`
+/// therefore cannot make the outer `param` look referenced (AF-24).
+pub(crate) fn ref_closure_thru_fns(
+    body: &[Stmt],
+    e: &Expr,
+    fns: &FnMap<'_>,
+) -> HashSet<String> {
     let dm = defmap(body);
     let mut seen: HashSet<String> = HashSet::new();
     let mut frontier: Vec<String> = {
@@ -10622,7 +10681,30 @@ pub(crate) fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
         refd_names(e, &mut s);
         s.into_iter().collect()
     };
-    while let Some(n) = frontier.pop() {
+    let mut pending: Vec<String> = Vec::new();
+    let mut done_fns: HashSet<String> = HashSet::new();
+    if !fns.is_empty() {
+        let mut s = HashSet::new();
+        called_names(e, &mut s);
+        pending.extend(s);
+    }
+    loop {
+        while let Some(f) = pending.pop() {
+            let Some((formals, fb)) = fns.get(f.as_str()) else { continue };
+            if !done_fns.insert(f) {
+                continue;
+            }
+            let mut names = HashSet::new();
+            refd_names(fb, &mut names);
+            for (p, _) in formals.iter() {
+                names.remove(p);
+            }
+            frontier.extend(names);
+            let mut calls = HashSet::new();
+            called_names(fb, &mut calls);
+            pending.extend(calls);
+        }
+        let Some(n) = frontier.pop() else { break };
         if !seen.insert(n.clone()) {
             continue;
         }
@@ -10630,6 +10712,11 @@ pub(crate) fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
             let mut s = HashSet::new();
             refd_names(def, &mut s);
             frontier.extend(s);
+            if !fns.is_empty() {
+                let mut c = HashSet::new();
+                called_names(def, &mut c);
+                pending.extend(c);
+            }
         }
     }
     seen
@@ -11614,33 +11701,38 @@ fn node_taints_repl(e: &Expr, tainted: &HashSet<String>) -> bool {
 /// count — the channel that only feeds them animates nothing (W-ANIM-DEAD).
 fn anim_reaches_output(body: &[Stmt], name: &str) -> bool {
     let rel = relations::analyze_shape_relations(body);
+    // the walk is transitive over `fn` calls: a param that reaches its transform
+    // only THROUGH a `fn` body — the factoring the cheatsheet asks for — is live,
+    // and reporting it dead punished that factoring (AF-24).
+    let fns = fnmap(body);
+    let cl = |e: &Expr| ref_closure_thru_fns(body, e, &fns);
     let mut used: HashSet<String> = HashSet::new();
     for (idx, s) in body.iter().enumerate() {
         match &s.kind {
             StmtKind::Named { value, .. } => {
-                used.extend(ref_closure(body, value));
+                used.extend(cl(value));
             }
             StmtKind::Joint { name: jn, of, on, to, dof, .. }
                 if rel.surviving_joint_names.contains(jn) =>
             {
                 if let Some(Dof::Coupled { expr, .. }) = dof {
-                    used.extend(ref_closure(body, expr));
+                    used.extend(cl(expr));
                 }
-                used.extend(ref_closure(body, of));
+                used.extend(cl(of));
                 for e in [to, on].into_iter().flatten() {
-                    used.extend(ref_closure(body, e));
+                    used.extend(cl(e));
                 }
             }
             StmtKind::Attach { subject, to, by, at, roll, .. }
                 if !rel.dead_attach.contains(&idx) =>
             {
-                used.extend(ref_closure(body, subject));
+                used.extend(cl(subject));
                 for e in [to, by, at, roll].into_iter().flatten() {
-                    used.extend(ref_closure(body, e));
+                    used.extend(cl(e));
                 }
             }
             StmtKind::Finish { material: Some(m), .. } => {
-                used.extend(ref_closure(body, m));
+                used.extend(cl(m));
             }
             _ => {}
         }
@@ -14602,6 +14694,51 @@ mod tests {
             "t = shape {{\n{host}  attach lid to:(top) at:(0.5,0.5)\n  part lid = cube(0.2)\n}}"
         ))
         .is_empty());
+    }
+
+    /// AF-24 (2026-08-17): the `W-ANIM-DEAD` reachability walk descends into a
+    /// `fn` body. `Call`'s head is not visited by `expr_children`, so the plain
+    /// reference closure never saw a call site; an animated param that reached
+    /// its transform only THROUGH a `fn` was reported as driving nothing, which
+    /// punished the very factoring the cheatsheet asks for. Mirrors
+    /// `run_tests.py`'s `_anim_cases` table.
+    #[test]
+    fn anim_dead_descends_into_a_fn_body() {
+        // only the E-/W- tier — the advisory lints are not what this pins.
+        let loud = |decl: &str, arg: &str| -> Vec<&'static str> {
+            let src = format!(
+                "c = shape {{\n  param phase: angle in 0..tau = 0\n{decl}  \
+                 part p = sphere(0.2) |> move(({arg}, 0, 0))\n  \
+                 animate phase loop period: 2\n}}"
+            );
+            codes(&src)
+                .into_iter()
+                .filter(|c| c.starts_with("E-") || c.starts_with("W-"))
+                .collect()
+        };
+        // direct — the param reaches the transform with no `fn` in the way.
+        assert!(loud("", "cos(phase)").is_empty());
+        // one hop — the AF-24 repro itself.
+        assert!(loud("  fn dx(): distance = cos(phase)\n", "dx()").is_empty());
+        // two hops — a `fn` that calls a `fn`.
+        assert!(loud(
+            "  fn wobble(): distance = cos(phase)\n  fn dx(): distance = wobble() * 2\n",
+            "dx()"
+        )
+        .is_empty());
+        // a `fn` reached through a `let`, not called from the part directly.
+        assert!(loud("  fn dx(): distance = cos(phase)\n  let d = dx()\n", "d").is_empty());
+        // STILL DEAD: the `fn` body never names the param.
+        assert_eq!(
+            loud("  fn dx(k: distance): distance = k * 2\n", "dx(0.5)"),
+            vec!["W-ANIM-DEAD"]
+        );
+        // STILL DEAD: a formal SHADOWS the param, so the body's `phase` is the
+        // formal, not the channel. The walk subtracts the formals.
+        assert_eq!(
+            loud("  fn dx(phase: angle): distance = cos(phase)\n", "dx(0.5)"),
+            vec!["W-ANIM-DEAD"]
+        );
     }
 
     /// AF-28 (2026-08-17): `kind_name ::= IDENT | SORT` — sort names are

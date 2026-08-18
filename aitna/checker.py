@@ -2533,18 +2533,23 @@ class Checker:
         it is referenced (transitively) by any part/anchor/surface expression, by
         a joint's coupled DOF expr / target / anchor, or by a `finish` material (an
         appearance channel — an animated emission/colour/alpha, § materials). False
-        ⇒ the channel is a silent no-op (W-ANIM-DEAD)."""
+        ⇒ the channel is a silent no-op (W-ANIM-DEAD).
+
+        The walk is transitive over `fn` calls (`fns=`): a param that reaches its
+        transform only THROUGH a `fn` body — the factoring the cheatsheet asks
+        for — is live, and reporting it dead punished that factoring (AF-24)."""
         sd = self._sd
         rel = relation_resolution.analyze_shape_relations(sd)
         dm = refgraph.defmap(sd)
+        fns = refgraph.fnmap(sd)
         used: set = set()
         for s in sd.body:
             if isinstance(s, (A.PartStmt, A.AnchorStmt, A.SurfaceStmt)):
-                used |= refgraph.ref_closure(sd, s.expr, dm)
+                used |= refgraph.ref_closure(sd, s.expr, dm, fns)
             elif isinstance(s, A.JointStmt) and s.name in rel.surviving_joint_names:
                 for nd in (s.dof_expr, s.of, s.to, s.on):
                     if nd is not None:
-                        used |= refgraph.ref_closure(sd, nd, dm)
+                        used |= refgraph.ref_closure(sd, nd, dm, fns)
             elif isinstance(s, A.AttachStmt) and id(s) not in rel.dead_attach_ids:
                 # an attach is an output too: a param feeding its subject's
                 # instance args (`attach clamp(grip: cycle) …`) or its target
@@ -2553,9 +2558,9 @@ class Checker:
                 # orbital-dock production asset).
                 for nd in (s.shape, s.to, s.by, s.at, s.roll):
                     if nd is not None:
-                        used |= refgraph.ref_closure(sd, nd, dm)
+                        used |= refgraph.ref_closure(sd, nd, dm, fns)
             elif isinstance(s, A.FinishStmt) and s.material is not None:
-                used |= refgraph.ref_closure(sd, s.material, dm)
+                used |= refgraph.ref_closure(sd, s.material, dm, fns)
         return name in used
 
     def _check_over_domain(self, st: A.AnimateStmt):

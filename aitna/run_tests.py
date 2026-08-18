@@ -5773,6 +5773,49 @@ h = shape {
         nfail += 1
         fails.append(("PARAM kind case-insensitivity", repr(_e)))
 
+    # AF-24 (2026-08-17): the W-ANIM-DEAD reachability walk descends into a `fn`
+    # body. `Call.head` is a plain string, not a `Name` node, so the plain
+    # reference closure never saw a call site; an animated param that reached its
+    # transform only THROUGH a `fn` was reported as driving nothing, which
+    # punished the very factoring the cheatsheet asks for.
+    try:
+        from .checker import check_text as _ct_anim
+
+        def _anim_codes(decl, arg):
+            src = ("c = shape {\n  param phase: angle in 0..tau = 0\n" + decl +
+                   "  part p = sphere(0.2) |> move((" + arg + ", 0, 0))\n"
+                   "  animate phase loop period: 2\n}")
+            return [d.code for d in _ct_anim(src, "c").diagnostics
+                    if d.code.startswith(("E-", "W-"))]
+
+        _anim_cases = [
+            # direct — the param reaches the transform with no `fn` in the way.
+            ("", "cos(phase)", []),
+            # one hop — the AF-24 repro itself.
+            ("  fn dx(): distance = cos(phase)\n", "dx()", []),
+            # two hops — a `fn` that calls a `fn`.
+            ("  fn wobble(): distance = cos(phase)\n"
+             "  fn dx(): distance = wobble() * 2\n", "dx()", []),
+            # a `fn` reached through a `let`, not called from the part directly.
+            ("  fn dx(): distance = cos(phase)\n  let d = dx()\n", "d", []),
+            # STILL DEAD: the `fn` body never names the param.
+            ("  fn dx(k: distance): distance = k * 2\n", "dx(0.5)", ["W-ANIM-DEAD"]),
+            # STILL DEAD: a formal SHADOWS the param, so the body's `phase` is the
+            # formal, not the channel. The walk subtracts the formals.
+            ("  fn dx(phase: angle): distance = cos(phase)\n", "dx(0.5)",
+             ["W-ANIM-DEAD"]),
+        ]
+        for decl, arg, want in _anim_cases:
+            got = _anim_codes(decl, arg)
+            if got == want:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"ANIM-DEAD through fn `{arg}`", f"got {got}; want {want}"))
+    except Exception as _e:
+        nfail += 1
+        fails.append(("W-ANIM-DEAD descends into a fn body", repr(_e)))
+
     # `Shape` = the UNION of the geometric sorts (RATIFIED by Alex, 2026-08-17).
     # It is NOT a sort — there is no `Shape` production in the op-sem §2 grammar —
     # so the annotation asserts a FAMILY and `check_let_ann` tests membership.

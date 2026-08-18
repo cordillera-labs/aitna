@@ -1239,7 +1239,28 @@ kernels, plus the missing cheatsheet recipe next to the I-HOLLOW note.
 **Kind:** lint false positive · found while porting a generative-art sketch
 (2026-08-16) · BOTH kernels (Python `aitna.cli` and `rust` release `aitna check`)
 
-**STATUS — UNTRIAGED (2026-08-16).**
+**STATUS — FIXED (2026-08-17).** The reachability walk is now transitive over
+`fn` calls, in both kernels. A call head is a plain string (Python `A.Call.head`)
+and Rust's `expr_children` omits it (its "trap 1"), so the reference closure never
+saw a call site at all. `refgraph.called_names` / `sem.rs::called_names` collect
+the heads, `refgraph.fnmap` / `sem.rs::fnmap` map each shape-body `fn` to its
+formals and body, and `ref_closure(…, fns=…)` /
+`sem.rs::ref_closure_thru_fns` expand a call site into the free names of that
+body. The `fn` graph is acyclic, so a `done_fns` guard walks each body once. A
+`fn`'s own formals are subtracted: a formal that shadows the animated `param`
+leaves the channel dead, which is correct.
+
+A file-scope `fn` is deliberately out of the map. Its body resolves its free
+names in FILE scope, so a shape `param` can never be one of them; the only way it
+moves a param is through an argument, and the argument sits at the call site,
+where the plain walk already reads it. Including file-scope bodies could
+therefore only mask a genuinely dead param through a name collision.
+
+Six cases are pinned in each kernel (`run_tests.py` `_anim_cases`, `sem.rs`
+`anim_dead_descends_into_a_fn_body`): direct, one hop, two hops, a hop through a
+`let`, a `fn` that never names the param, and the shadowing formal — the last two
+must STILL report `W-ANIM-DEAD`. Corpus sweep over 634 files: zero movement in
+both kernels.
 
 An animated `param` that reaches its transform THROUGH a `fn` call is reported
 as dead. Minimal repro:
