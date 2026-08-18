@@ -6,26 +6,27 @@ surface ships, or into DEFERRED.md if rejected.**
 
 ## The observation (Alex, 2026-08-18)
 
-An `.aitna` file with declared geometry ranges for an optimizer is ALREADY a
-procedural generator: sample every declared domain with a vector and realize.
-One program denotes a **family** of assets; a point in the unit hypercube
-picks a member. The declared typed domains — which exist so a numeric
-optimizer owns bounded DOF — double as the sampling measure, for free.
+An `.aitna` file with declared geometry domains is ALREADY a procedural
+generator: sample every declared domain with a vector and realize. One
+program denotes a **family** of assets; a point in the unit hypercube picks
+a member. The declared typed domains — the animation contract and the
+validity bounds on every DOF — double as the sampling measure, for free.
 
-Two consumers of one surface:
+One more interpreter of one surface: the domains already serve posing
+(the IDE ranges every joint DOF by its declared domain), checking (values
+outside a domain are refused), and physical-plausibility lint (the
+reachable configuration space IS the domain product). The **sampler** reads
+the same domains as a distribution and explores them for variety.
 
-- the **optimizer** searches the space toward a reference (fit),
-- the **sampler** explores the space for variety (generate).
-
-Nothing new needs declaring. A program that is optimizable is sampleable.
+Nothing new needs declaring. A program with declared domains is sampleable.
 
 ## Why this is cheap
 
-Bounds-from-declared-types derivation already exists on the consumer side
-(the optimize loop expands a part's params to ranges from their declared
-domains, never from ad-hoc bounds). A sampler is the same expansion plus a
-vector→value map and a build call: `sample(program, v: [0,1]^n) → asset`.
-The CLI/wasm surface could be one function.
+Domain expansion already exists on the consumer side (the checker and the
+IDE posing panel both range values by declared domain, never by ad-hoc
+bounds). A sampler is the same expansion plus a vector→value map and a
+build call: `sample(program, v: [0,1]^n) → asset`. The CLI/wasm surface
+could be one function.
 
 ## What makes it more than a toy
 
@@ -46,9 +47,9 @@ The CLI/wasm surface could be one function.
   caller's job.
 - **Correlated variation** falls out of the language, not the sampler: if
   two dimensions must covary, the program authors one param and derives the
-  other — which is exactly how the optimizer wants it too. The
-  sampler-vs-optimizer duality is a design pressure toward well-factored
-  DOF.
+  other. Sampling is thus a design pressure toward well-factored DOF —
+  a family whose members all look right is a program whose params are the
+  RIGHT params.
 - **Scene population** composes with the Phase 5 merge pass
   (`2026-08-18-static-merge-and-scene-budget-export.md`): populate a scene
   with k sampled variants of a program, then budget-merge — procedural
