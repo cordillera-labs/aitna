@@ -1389,6 +1389,54 @@ change verified only by `run_tests`/goldens can still break `aitna/bpy`.
 When a change re-shapes a module-level list another module consumes BY
 ORDINAL, grep for every consumer of that global before landing it.
 
+## Do NOT hand-roll a corpus diagnostic sweep — the guard exists, and a hand-rolled one fails silently
+
+Found 2026-08-17, over a session that shipped seven behaviour changes. Each one
+asked the same question — "did any corpus diagnostic move?" — and each answer was
+produced by an ad-hoc script that was BROKEN for the whole session.
+
+**The trap.** `aitna.checker.check_text` returns a `CheckResult`, not a list of
+diagnostics. A sweep that writes `for d in check_text(src, name)` raises
+`TypeError` per file, and a `try/except` around it — which any careful sweep has,
+because some corpus files legitimately raise — records an exception row instead.
+Two runs then produce two identical lists of exception rows, and the diff is
+empty. **An empty diff between two broken runs is indistinguishable from an empty
+diff between two clean ones.** The tell is the diagnostic COUNT: print it, and a
+sweep reporting 0 diagnostics over 634 files is obviously wrong.
+
+The correct spelling is `check_text(src, name).diagnostics`.
+
+**But the deeper finding is that the sweep should not have been written at all.**
+The repo already answers the movement question, in two places that are already in
+the standard gates:
+
+- `rust/aitna-core/tests/corpus/{SEM_EXPECT,W_EXPECT,I_EXPECT}` — per-asset
+  diagnostic manifests compared by `tests/sem_parity.rs`
+  (`corpus_matches_sem_expect` / `_w_` / `_i_`), inside `cargo test -p
+  aitna-core`. The W and I tiers are UNFILTERED both ways; that file's own
+  comment explains why (an `IMPLEMENTED_W` projection once hid both a Rust
+  over-emission and a stale-but-correct manifest row).
+- `grammar_freeze/diag_surface.py` — every diagnostic code, counted, across BOTH
+  kernels over 310 assets.
+
+Measured proof that the guard works: at commit `b4cdfa2` (the AF-30 shadow
+battery, before the corpus rename that resolved its one hit),
+`corpus_matches_w_expect` FAILS — the new `W-SHADOW-HEAD` on `chain_tentacle` is
+not in `W_EXPECT`. The repo caught the movement without any hand-rolled sweep.
+
+**Why it was missed, which is the more useful half.** The guard DID fire during
+that session, in the same `cargo test` output that was being read. The reader
+grepped the summary lines for `failed;`, saw the lib target's one unit-test
+failure, fixed that, and never looked at the integration target. The tooling was
+correct and the reading of it was not. When a gate is green-or-red per TARGET,
+read every target's verdict, not the first mismatch.
+
+**The one real gap** is the E tier: `SEM_EXPECT` compares only four codes
+(`E-SORT`/`E-DOF`/`E-CAP`/`E-ARG`), so an over-emission of any other `E-` code is
+invisible to it. `TECH_DEBT.md` ("Corpus diagnostic parity still FILTERS the E
+tier") owns that and proposes the widening. That is a manifest change, not a new
+script.
+
 ## The corpus-fallout sweep for a spelling change must include TEST FIXTURES, not just `.aitna` files
 
 Found 2026-08-01, same triage. `b7fd150` (decision 2) changed what a plain

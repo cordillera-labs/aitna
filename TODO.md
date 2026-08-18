@@ -38,6 +38,34 @@ both kernels.
    first draft of the value-map plan (`662492c`), that plan rewritten across
    three reviews (`e173086`), and AF-25 re-scoped (`a8492c0`).
 
+### Branch `shadow-battery-file-scope` — landed 2026-08-17, every gate green
+
+Three commits, opened by asking whether an import alias can shadow a primitive.
+It can — and the gap was not imports.
+
+4. **Every FILE-SCOPE binder now runs the shadow battery** (`b4cdfa2`,
+   AUTHORING_ISSUES AF-30). No file-scope binder ran it: `let cube = 0.2`,
+   `fn cube(…)`, `cube = shape { … }` and the import alias were silent while the
+   same name inside a shape body warned `W-SHADOW-HEAD`. TWO documents already
+   claimed the invariant (`RESEARCH.md`'s "Binding-shadow lints run at EVERY
+   binding site", `checker.py`'s comment above `_shadow_head`) and a Rust test
+   pinned the real behaviour as an "exemption" whose own comment gave the reason
+   as "matching the reference". Both kernels now route every binder through the
+   one helper; the test is reversed and renamed.
+5. **`chain_tentacle`'s sub-shape is `tentacle_segment`** (`7794bd0`) — it was
+   `segment`, shadowing the `segment(a, b)` primitive, and the call site read
+   exactly like the primitive. The one real corpus hit of rule 4.
+6. **`test_ir_wire_postfreeze` joined the standard gate** (`617d51a`). It guarded
+   91 assets and was hand-run only; the rename above passed
+   `python3 -m aitna.tests` and failed it, because its goldens carry `source_ref`
+   line numbers and editing an asset's COMMENTS moves them. 3 s of a ~58 s run,
+   and verified wired in by corrupting a golden and confirming exit 1.
+
+Also recorded: `RESEARCH.md`, "Do NOT hand-roll a corpus diagnostic sweep" — the
+movement question is already answered by `sem_parity`'s three `*_EXPECT`
+manifests and `diag_surface.py`, both already in the gates, and a hand-rolled
+sweep fails SILENTLY (`check_text` returns a `CheckResult`, not a list).
+
 ### Next work, in order
 
 1. **`agent-plans/2026-08-16-value-returning-map.md` build step 1 — thread the
