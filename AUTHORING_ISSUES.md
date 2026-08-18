@@ -1346,7 +1346,7 @@ sampled curve. (`AF-25` blocks the same idiom one step earlier, at the call.)
 
 | Layer | Behaviour | Evidence |
 |---|---|---|
-| Cheatsheet | promises the value functor | "closure gets each VALUE" |
+| Cheatsheet | ~~promises the value functor~~ — SUPERSEDED 2026-08-17: it describes the DOMAIN, not the codomain, and its worked example is geometry. The case rests on the checker's behaviour alone. | "closure gets each VALUE" |
 | Checker (both kernels) | ACCEPTS a value body, types it `Group(τ)` | `checker.py:6623` returns `group_of(elem, UNIFORM)`; `elem` is whatever `_block_elem` infers |
 | Rust realizer | refuses or crashes | `eval.rs:2295` refuses the collection form; `eval.rs:308` dies "expected geometry, got Num(0.1)"; `eval.rs:1223` cannot evaluate a bare list of numbers |
 | Python realizer | half works | `_map_over` (`bpy/evaluator.py:3913`) is sort-agnostic — it collects `self.eval(closure.body)` at any sort — but only the collection form reaches it; the count form goes to `_stamp`, which builds geometry |

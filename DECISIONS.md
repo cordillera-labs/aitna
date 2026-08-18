@@ -711,9 +711,13 @@ novel classes) all pass. Both kernels emit the identical message, pinned by
 `run_tests.py`'s `_shape_cases` and `sem.rs`'s
 `shape_annotation_is_the_geometric_union` (the same ten right-hand sides).
 
-**Why now.** `agent-plans/2026-08-16-value-returning-map.md` §3.2 states its
-central law as "a `part` requires a `Shape`". That law was unstatable while
-`Shape` meant nothing. It is statable now.
+**Why now.** `agent-plans/2026-08-16-value-returning-map.md` needs this predicate
+for its gate set (§3.3 after the 2026-08-17 rewrite; §3.2 in the first draft).
+Its law — a `part`, a `surface`, a `finish` target, an `attach` subject and a
+`joint`'s actuated part must each be a `Shape` — was unstatable while `Shape`
+meant nothing. It is statable now. Note the gate that plan writes needs one
+carve-out this entry does not: `is_shape` passes an unknown ELEMENT but refuses a
+top-level `Any`, and 5 corpus parts type bare `Any`.
 
 ## A named constant carries its numeric KIND — `tau` and `pi` are Angles (RATIFIED by Alex, 2026-08-17)
 

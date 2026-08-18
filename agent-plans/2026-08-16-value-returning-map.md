@@ -1,70 +1,53 @@
-# Value-returning `map` — a generic homogeneous codomain
+# Value-returning `map` — a uniform codomain
 
 **Date:** 2026-08-16
-**Status:** DESIGN, not started. Nothing here is ratified. **RED-TEAMED
-2026-08-17, verdict NOT SAFE TO BUILD FROM AS WRITTEN — a rewrite is pending.**
+**Status:** DESIGN, not started. Nothing here is ratified.
+**Revision:** rewritten 2026-08-17 across THREE reviews — two plan red-teams and
+a grammar red-team on §3.4. All findings are folded in. §3.4 remains UNRATIFIED
+because it changes a frozen grammar; the rest of the file is design ready for a
+build decision.
 
-> **Read this before acting on any section.** A subagent red-team on 2026-08-17
-> verified every file:line citation and probe here and returned 14 findings. Two
-> change the conclusions:
->
-> 1. **§4 steps 1 and 2 are in the wrong order.** Step 1 (an `E-SORT` on a
->    non-geometric `part`) is NOT separable. `_map_faces_edges_elem` returns an
->    element type only for a `faces`/`edges` source, so a legitimate geometry map
->    over a bound solid group (`map(g) of { x -> x |> move(…) }`) types its
->    element as `Scalar`. Shipping step 1 first would refuse a program whose
->    realizer produces geometry. Step 2 is a prerequisite and grows from "add
->    tests" to "thread the domain element type into the binder".
-> 2. **§3.3's invariant is already violated.** `finish` gates on `.sort` and never
->    `.elem`, and `surface` has no gate at all; a `Finish` node whose target is a
->    list of numbers reaches the IR wire in both kernels. The bounding property
->    needs THREE gates — `part`, `surface`, and `finish`'s target — each
->    recursing into `Type.elem` and each treating `Any` as passing.
->
-> Also open: §3.1's "sort JOIN" describes machinery that does not exist and
-> duplicates the spec's `Group{Uniform}` law (op-sem §3.5); §2's `ramp` example
-> declares `: scalar` where the value is a `Ratio` (`DECISIONS.md`, "An ORDINAL
-> under arithmetic is a MEASURE"); §6 understates the `_map_over` collision with
-> the collections plan; `map(count: 0)` breaks §4 step 6's dispatch; §3.2's
-> consumer table omits `surface`, `emit`, the stamping `of`-bodies and the module
-> export surface; `I-UNIFORM` misfires on the collection form; §1 overstates two
-> of its four rows; and the `checker.py` citations have drifted ~23 lines behind
-> three 2026-08-17 commits to that file. §3.4 is also filed out of order, before
-> §3.3.
->
-> The corrections are NOT folded in yet. Treat every section below as evidence,
-> not as a build order.
+> **What the second red-team changed**, so a future reader knows which claims
+> were tested and which were merely written. §3.3 asserted three OUTPUT gates and
+> claimed they bounded the change. They do not: `attach` and `joint` are gates 4
+> and 5 (and `joint` reaches the RIG), and any head that types geometrically over
+> a `Group` without reading its element launders a value list past every output
+> gate. §3.3 also mis-stated `is_shape`, which refuses a top-level `Any` — five
+> corpus parts would have broken. §4 step 1 was silent on the Rust half, which
+> does not exist. And AF-25 was ordered BEFORE the evaluator could consume a
+> value list, which would have turned a clean `E-ARG` into a second silent
+> realize crash.
 
-> Trigger: `AUTHORING_ISSUES.md` AF-26. A port of a generative-art sketch wanted
-> a computed list of points for a `catmull` rail. No expression in the language
-> builds one. The survey below shows why: `map` is a one-way valve — it accepts
-> values and returns only geometry — and the checker does not say so.
+> **What this plan owns.** One question: what may a `map` return? It proposes
+> that a `map` returns `Group{Uniform}(τ)` for whatever τ its closure body
+> yields, not geometry alone.
 >
-> This plan owns ONE question: what may a `map` return? It does not own tuples,
-> `zip`, `enumerate`, or destructuring binders. Those are
-> `agent-plans/2026-07-11-collections-and-zip.md`, and §6 states how the two meet.
+> **What it does not own.** Tuples, `zip`, `enumerate` and destructuring binders
+> belong to `agent-plans/2026-07-11-collections-and-zip.md`. §6 states where the
+> two meet, and it is closer than the first draft claimed.
+>
+> **What the red-team changed.** The first draft put the `part` gate first and
+> called it separable; it is neither, and §4 now leads with the prerequisite it
+> missed. The first draft claimed one gate bounded the change; §3.3 now names
+> three, because `finish` and `surface` reach the IR without passing a `part`.
+> The first draft invented a "homogeneous / sort JOIN" rule for a law the spec
+> already states as `Group{Uniform}`; §3.1 now cites the spec. Trigger:
+> `AUTHORING_ISSUES.md` AF-26.
 
 ---
 
-## 1. The measured state (2026-08-16)
+## 1. The measured state (probes re-run 2026-08-17)
 
-Four layers disagree about what a `map` denotes. Every row is a probe run on
-this commit, against both kernels.
-
-| Layer | What it says | Evidence |
-|---|---|---|
-| Cheatsheet | `map(coll) of { x -> f(x) }` is the value functor — "closure gets each VALUE" | `spec/aitna_cheatsheet.md`, combinator table |
-| Checker comment | "`map` is the value functor; `place` poses" | `checker.py:6588` |
-| Checker behaviour | ACCEPTS a value body and types the result `Group(τ)` | `checker.py:6623` returns `group_of(elem, UNIFORM)` where `elem = _block_elem(e)` |
-| Python realizer | sort-agnostic, but only on one of the two paths | `_map_over` (`bpy/evaluator.py:3913`) collects `self.eval(closure.body)` at any sort; the count form never reaches it, it goes to `_stamp` |
-| Rust realizer | refuses the collection form, crashes on the count form | `eval.rs:2295` ("not ported"); `eval.rs:308` "expected geometry, got Num(0.1)"; `eval.rs:1223` cannot evaluate a bare list of numbers |
+An author can feed values INTO a `map`. Nothing lets a `map` return them. The
+construct type-checks anyway, in both kernels, and dies in the realizer.
 
 Three probes, all VALID in BOTH checkers, none of which realizes:
 
 ```aitna
 m6 = shape { part x = map(count: 3) of { i: index -> i * 0.1 } }
 ```
-A `part` holding a list of numbers. `aitna realize` → `expected geometry, got Num(0.1)`.
+A `part` holding a list of numbers. `aitna realize` → `expected geometry, got
+Num(0.0)`.
 
 ```aitna
 m3 = shape {
@@ -81,18 +64,25 @@ m2 = shape {
   part x = map(rs) of { r -> cyl(r, 0.4) |> move((r*8, 0, 0)) }
 }
 ```
-`aitna realize` → `expected geometry, got Num(0.1)`.
+`aitna realize` → `expected geometry, got Num(0.0)`.
 
-The corpus never exercises the mode. `grep "map(\["` over `aitna/eval`,
-`aitna/assets` and `aitna/gallery` finds nothing. A documented construct with no
-user and no gate is how a hole this wide stays open.
+### 1.1 Where each layer stands
 
-**One check already works.** A boolean operator refuses the group:
-`ns ∪ cube(0.2)` reports `E-SORT: '∪' needs Solid operands, got Scalar`. So the
-element sort does travel; the failure is that `part` never looks at it. (That
-probe read `Index` when this file was written, on 2026-08-16. It reads `Scalar`
-from 2026-08-17 — see `DECISIONS.md`, "An ORDINAL under arithmetic is a
-MEASURE". The finding is unchanged: the boolean gate sees the element sort.)
+| Layer | Behaviour | Evidence |
+|---|---|---|
+| Checker, both kernels | ACCEPTS a value body; types the result `Group(τ)` | `checker.py:6661` returns `group_of(elem, UNIFORM)`, `elem` from `_block_elem` |
+| Python realizer | `_map_over` is sort-agnostic — it collects `self.eval(closure.body)` at any sort — but only the COLLECTION form reaches it; the count form goes to `_stamp`, which builds geometry | `bpy/evaluator.py:3913` |
+| Rust realizer | refuses the collection form; crashes on the count form | `eval.rs:2300` ("not ported"), `eval.rs:308`, `eval.rs:1225` |
+| Corpus | never exercises the mode | 9 `map(` uses across 310 sources, all `count:`; no `map([` anywhere |
+
+The first draft also claimed the cheatsheet and a checker comment PROMISED a
+value codomain. They do not, and the plan does not need them to. The cheatsheet's
+"closure gets each VALUE" describes the DOMAIN, and its worked example is
+`map(group([…])) of { s -> … }` — geometry. The comment "`map` is the value
+functor; `place` poses" (`checker.py:6626`) sits inside the `E-SORT` arm that
+fires on a `FrameSet` argument, and contrasts what each head TAKES. The case
+rests on the checker's behaviour alone: it mints a type for a value body and no
+layer refuses it.
 
 ---
 
@@ -103,202 +93,482 @@ let pts = map(count: 40) of { i: index -> point(r*cos(i*tau/40), r*sin(i*tau/40)
 part rail = sweep(disc(0.02)) along (catmull(pts))
 ```
 
-A parametric helix. The cheatsheet teaches exactly this ("Points may be
-COMPUTED, not just literals") and is correct about ONE point and wrong about the
-list. Every constructor that reads a list of values — `catmull`, `polyline`,
-`polygon` — can only read a list a person typed. `AF-25` blocks the same idiom
-one step earlier, at the call site, by testing the AST node instead of the sort.
+A parametric helix. The cheatsheet teaches the point ("Points may be COMPUTED,
+not just literals") and the list is unreachable. Every constructor that reads a
+list of values — `catmull`, `polyline`, `polygon` — can only read a list a person
+typed. `AF-25` blocks the same idiom one step earlier, at the call site, by
+testing the AST node instead of the sort.
 
-Second payoff. `2026-08-11-closure-context-and-derived-bindings.md` §9 J chose
-(Alex, 2026-08-12) that `fraction` is a producer and not a binder role, and
-named `ramp` as the producer. With a value codomain, `ramp` needs no builtin:
+Second payoff, and it removes a builtin rather than adding one.
+`2026-08-11-closure-context-and-derived-bindings.md` §9 J chose (Alex,
+2026-08-12) that `fraction` is a producer, not a binder role, and named `ramp` as
+the producer. With a value codomain `ramp` needs no builtin:
 
 ```aitna
-fn ramp(n: count): scalar = map(count: n) of { i: index -> i / n }
+fn ramp(n: count): Group<ratio> = map(count: n) of { i: index -> i / n }
 ```
 
-A language law becomes an ordinary function an author can read and replace. That
-is the strongest argument for this change: it removes a builtin from the
-language surface rather than adding one.
+Two corrections the red-team forced on that signature, both worth stating because
+they are the kind of error a plan hands to an implementer. The element kind is
+`ratio`, not `scalar` — `Index / Count = Ratio` was ratified on 2026-08-17
+(`DECISIONS.md`, "An ORDINAL under arithmetic is a MEASURE"), and a probe
+confirms `E-SORT: '∪' needs Solid operands, got Ratio`. And the return is a
+GROUP, which the language could not spell at all until §3.4. A language law
+becomes an ordinary function an author can read and replace — but only once both
+of those hold.
 
 ---
 
 ## 3. The design
 
-**The codomain of a `map` is `Group(τ)` for the homogeneous sort `τ` its closure
-body yields.** Nothing else changes. `Group(τ)` is already generic in `τ`
-(`types.py:109`, the `elem` field), so this plan adds no sort and no syntax.
+**A `map` returns `Group{Uniform}(τ)` for the sort τ its closure body yields.**
+Nothing else changes. `Group(τ)` is already generic in τ — `Type.elem`
+(`types.py:102`, `types.rs:173`) — so this plan adds no sort.
 
-### 3.1 Homogeneous, and only homogeneous
+### 3.1 Uniform, and only uniform — the spec already owns this law
 
-Every element of one `map` must share one sort. A body that yields a `Solid` at
-one index and a `Distance` at another is `E-SORT`. Two reasons:
+Do not invent a word. op-sem §2 and §3.5 already define `Group{Uniform}(T)` as
+the group where "every element is the same `T`", and already rule that a group
+with an unknown element type does not auto-distribute a per-element shape op. A
+`map` produces exactly that group: one closure, one body expression, one inferred
+type. There is no conditional expression in the language, so a body cannot yield
+two sorts and there is nothing to join.
 
-- A heterogeneous product is the tuple, and the tuple belongs to the collections
-  plan. Two spellings for one idea is the thing to avoid.
-- The shipped `of [disc, quad]` cycle is a LIST LITERAL consumed per copy, a
-  different construct with its own rules. It is not a `map` codomain and this
-  plan does not touch it.
+Heterogeneity enters through the DOMAIN, not the body, and the first draft missed
+it. `_inf_ListLit` (`checker.py:4709`) takes the FIRST element's type and never
+refuses the rest:
 
-Homogeneity is checked as a sort JOIN over the body, not per element: the
-checker infers one body type already, so the check costs nothing.
+```python
+ts = [self.infer(it) for it in e.items]
+elem = ts[0] if ts else ANY
+return group_of(elem)
+```
 
-### 3.2 Consumers split into two families
+So `let g = [cube(0.1), 0.5]` types `Group(Solid)` and both kernels accept it
+silently. That is a defect this plan inherits rather than creates. Fixing it is
+step 2's business, because a wrong element type is worse than none once a gate
+reads it.
 
-| Family | Demands | Members |
+### 3.2 Who demands geometry, and who does not — MEASURED
+
+The first draft's table was aspirational. This one is a measurement: each row is
+`let ns = map(count: 3) of { i: index -> i * 0.1 }` fed to that consumer, checked
+in both kernels on 2026-08-17.
+
+| Consumer | Today | Should |
 |---|---|---|
-| Geometry | `τ <: Shape` | `part`, `finish`, `∪ ∩ ∖`, every per-element shape op, `weld`, `hull` |
-| Value | its own sort | `catmull`/`polyline`/`polygon` (points), `group`, a `map` domain, `connect` |
+| `∪` `∖`, `weld`, `extrude`, `anchor`, `let: <a geometric sort>` | `E-SORT` | unchanged |
+| `mirror … of` | `E-CONSTR` | unchanged (a different rule catches it) |
+| `part` | **accepts** | refuse |
+| `surface` | **accepts** | refuse |
+| `finish` | **accepts** | refuse |
+| `hull`, `group` | **accepts** | refuse |
+| a piped shape op (`bevel`), a transform (`move`) | **accepts** | refuse |
+| `sweep … along` | **accepts** | refuse |
+| the `of`-body of `place` / `ring` / `chain` | **accepts** | refuse |
+| `map`'s DOMAIN | accepts | KEEP — this is the feature |
+| `emit` | `E-BIND` in Python, **silent in Rust** | fix the port (`TECH_DEBT.md`) |
 
-The one new law is in the first family, and it is the AF-26 bug: **a `part`
-requires a `Shape`**. Today `part x = map(count:3) of { i: index -> i*0.1 }`
-passes both checkers. It must not.
+Two readings of that table matter. First, the geometry family is much larger than
+"`part`", and the plan cannot enumerate it one consumer at a time — the gate has
+to live where a value list is CONSUMED as geometry, which is §3.3. Second, the
+`emit` row is a kernel divergence unrelated to this plan; it is filed against the
+E-tier parity filter that hides it.
+
+### 3.3 What actually keeps a value list off the wire
+
+**No value list crosses the IR boundary.** That is the bound, and two earlier
+drafts of this section got the mechanism wrong. The first named one gate. The
+second named three OUTPUT gates and claimed they were sufficient. They are not,
+for a structural reason: a gate on a statement tests that statement's RESULT
+type, and an operator can turn a value list into a geometry-typed result before
+any statement sees it.
+
+**The laundering, measured.** `bevel` types geometrically over a `Group` without
+reading its element:
+
+```aitna
+let ns = map(count: 3) of { i: index -> i * 0.1 }
+part c = ns |> bevel(0.01)
+```
+
+VALID in both kernels. `ns |> bevel(0.01)` infers `Group(Solid{Faces}){Uniform}`,
+so `is_shape` is true and any output gate waves it through. `hull(ns)` infers
+`Solid{Edges,Faces,Field}` and does the same. By contrast `weld(ns)` is refused
+today (`E-SORT: weld ∪-folds solids or coplanar planar surfaces, not Scalar`) and
+`group(ns)` is safe because it types `Group(Group(Scalar))`, which the recursion
+catches. So argument-side gates exist for SOME heads already, and the hole is
+confined to the heads that discard their argument's element type: `hull`, the
+functorial-map rule of op-sem §3.5, and `sweep … along`.
+
+So the bound needs TWO gate sets, and the second is the one that does the work.
+
+**Set A — the output gates (five, not three).**
+
+| Gate | State today | Reaches |
+|---|---|---|
+| `part` | accepts | the IR wire |
+| `surface` | accepts | `finish`/`emboss` |
+| `finish`'s target | accepts (tests `.sort`, never `.elem`) | the wire, the materials layer |
+| `attach`'s subject | accepts (`check_attach` infers only to test `CHARTED`) | the wire, an `attach` edge |
+| `joint`'s actuated part | accepts (no sort test at all) | the wire AND THE RIG |
+
+`joint` is the one that must not be skipped. Measured — this is VALID in both
+kernels and compiles to a fully formed joint with **zero skips**:
+
+```aitna
+let ns = map(count: 3) of { i: index -> i * 0.1 }
+part b = cube(0.3)
+anchor piv = b @ center
+joint sw = hinge ns to:(piv) -> a: angle in -1..1 rest: 0
+```
+```
+joints: [{"id":"sw","kind":"hinge","dof":"a","mount":"piv", …}]
+edges : [{"child":"sw","kind":"joint-parent","part":"ns"}, …]
+skips : []
+```
+
+`attach` and `joint` are pre-existing holes for ANY non-geometric name, not just
+a value list: `attach n to:…` and `hinge n to:…` on `let n = 0.1` are equally
+VALID. Fixing them is a correctness fix this plan inherits.
+
+**Set B — the argument gates.** Every head that types geometrically over a
+`Group` without reading its element must read it: `hull`, `sweep … along`, and
+the per-element shape ops that op-sem §3.5 distributes. Set B is what actually
+keeps a value list off the wire; set A catches what set B lets past.
+
+**The predicate, and the carve-out the earlier draft got wrong.**
+`types.is_shape` (`DECISIONS.md`, "`Shape` is the UNION of the geometric sorts")
+recurses into a `Group`'s element and passes an UNKNOWN ELEMENT. It does NOT
+pass a top-level `Any` — measured, `is_shape(Type("Any"))` is `False`, because
+`Any ∉ SHAPE_SORTS`. The ratified entry describes the recursion, not the top
+level, so the carve-out is this plan's to add:
+
+```
+if ty.sort not in ("Any", Empty) and not is_shape(ty): E-SORT
+```
+
+Without it, five corpus parts break — `mounted_bracket.aitna:13`,
+`sensor_tower.aitna:37` and `:38`, `spaceship_patrol.aitna:24` and `:29`, all
+typing bare `Any`. (`check_let_ann` already early-returns on `Any`, which is why
+the shipped `Shape` ANNOTATION has no such false positive. A new gate has no
+such early return and must state one.)
+
+**Corpus census for the new gates.** `surface`: 152 type `Surface`, 2 type
+`Group(Surface)`, nothing else — corpus-clean. `part`: 1064 `Solid`, 263
+`Group` (of which 103 carry an unknown element, plus 4 `Group(Group(Group(Any)))`
+and 1 `Group(Group(None))`), 33 `Surface`, 5 bare `Any`. Every one must keep
+passing.
+
+**One boundary beyond the statements.** `aitna module-info --json` serializes an
+export's TYPE, and the cross-language `import_equiv` gate compares that surface.
+Measured: a module exporting `ns` reports `"ns":"Group(Scalar){Uniform}"`, and an
+importer consuming it through `surface` checks clean in both kernels and compiles
+with no skip. Step 5 carries that path.
+
+With both gate sets and the module path closed, no value list reaches the IR, the
+rig, the materials layer or the GLB, and `aitna/golden/ir_wire/*.json` needs no
+re-bake.
 
 ### 3.4 Stating the element sort: `Group<τ>` (Alex, 2026-08-17)
 
-The language cannot state a parameterized sort. `sort_ann ::= SORT | IDENT`
-(`spec/GRAMMAR_SPEC.md:446`) admits one token, and `ann_type` maps that token
-through `ANN_SORT` (`checker.py:285`). So `Group` resolves to `sort=Group,
-elem=None`: an author can say a value IS a group and cannot say what it holds.
-`fn ramp(n: count)` in §2 has no statable return type for that reason.
+Reviewed 2026-08-17 by a grammar red-team. Verdict: parseable in all three front
+ends with no ambiguity, and the right spelling — but the first draft's
+justification was wrong and its motivating example was the weaker one. Rewritten
+here against that review. Still UNRATIFIED: it changes a frozen grammar.
 
-**The spelling is `Group<τ>`, and `Group<τ₁, τ₂, …>` for a heterogeneous
-group.** Alex chose the angle bracket, and the heterogeneous form is what makes
-the choice correct rather than borrowed.
+**The problem.** `sort_ann ::= SORT | IDENT` (`GRAMMAR_SPEC.md:446`) admits one
+token, so `Group` resolves with `elem=None`. An author cannot say what a
+collection holds.
 
-**It does not give `<…>` a second meaning.** The delimiter law (cheatsheet,
-"one bracket, one meaning") assigns `<a, b, c>` to the enumerated param domain:
-`count in <3,4,6>` is a count that is ONE OF three values. `Group<Solid,
-Surface>` is a group whose element is ONE OF two sorts. That is the same law at
-the type level — an enumerated set of alternatives — not a new one.
-`Group<Solid>` is then the one-alternative case, which is exactly what
-`Group{Uniform}(Solid)` means in the op-sem (§3.5). Parentheses would have
-taken a second meaning; the angle bracket takes none.
+**The motivating case is a `fn`, not `ramp`.** `check_fn` (`checker.py:3657`)
+binds each parameter from `ann_type` and infers the body AT THE DECLARATION SITE,
+and `E-BIND` requires every `fn` parameter to be annotated. So a function over a
+group of solids must write `Group`, and its body cannot type:
 
-**Measured lexing (2026-08-17, `lexer_postfreeze.lex`).** `Group` and `Solid`
-already lex as `SORT`, so the pieces exist:
-
+```aitna
+fn f(g: Group): Solid = g |> bevel(0.01)
+part p = f(radial(count:3) of { cube(0.1) })
 ```
-x: Group<Solid> = y          SORT(Group) < SORT(Solid) > = IDENT(y)     OK
-x: Group<Solid, Surface> = y SORT(Group) < SORT(Solid) , SORT(Surface) > =  OK
-x: Group<Group<Solid>> = y   … > > =                                    OK (no `>>` token)
-x: Group<Solid>= y           … SYM(>=) …                                HAZARD
+```
+E-SORT 'bevel' over a heterogeneous Group isn't automatic — only a
+       Group{Uniform} maps element-wise
 ```
 
-**The one hazard is maximal munch, and it is not new.** A glued `>=` closes
-nothing: `Group<Solid>= y` lexes `>=`. `GRAMMAR_SPEC.md:214` already documents
-the identical case for choice sets (`<3,4,6>= 4`), requires the space, and
-states that the parse error steers. The cost of this section is that the hazard
-moves from the rare `param … in <…> = default` position to the common
-`let x: Group<τ> = expr` position. The corpus writes `let r: Solid = …` with
-spaces already, so no asset changes; the parse error must name the missing
-space, and the cheatsheet must carry the rule next to the delimiter table.
+Both kernels, measured. Every call site passes a `Group{Uniform}(Solid)` and the
+declaration cannot say so. This is why inference alone cannot solve the problem:
+inference already mints `group_of(elem, UNIFORM)`, but it cannot reach across the
+annotation boundary the checker itself erects.
 
-Second interaction: `GRAMMAR_SPEC.md:334` carves out a trailing bare `<` or `>`
-from line continuation. An annotation cannot be split across lines at the
-bracket. Annotations are short, so this stays a documentation point.
+**The spelling is `Group<τ>`, and the argument is author familiarity.** The first
+draft argued that `<…>` keeps one meaning because `count in <3,4,6>` is "one of
+these values" and `Group<Solid, Surface>` is "one of these sorts". That is a
+re-description nobody reads off the syntax — arity 1 does not read as "one of
+one" — and it is what made the heterogeneous form look free. The honest argument
+is familiarity: `<τ>` is the generic-parameter spelling (TypeScript, Rust,
+C++, Java, C#) and an agent author reaches for it unprompted. This repo is
+agent-forward, so that is the deciding axis. The two positions are disjoint —
+an annotation slot versus an `in`-domain — so no author confuses them.
 
-**Open, and out of this plan's scope.** A heterogeneous `Group<τ₁, τ₂>` needs
-the checker to REFUSE auto-distribution over it, which op-sem §3.5 already
-rules for a `Group` with an unknown element type. Whether the enumerated form
-also lets a per-element op distribute when EVERY listed alternative supports it
-is a new question. This plan needs only the one-alternative form, so it builds
-`Group<τ>` and leaves the arity-2-and-up form declared but unimplemented — an
-`E-ARG` until somebody designs the distribution law.
+**The rule that makes it work, and that must be normative.** A stated single
+element sort IMPLIES the `Uniform` facet. Without that line the syntax lands and
+the probe above still fails, because `elem` and the `Uniform` facet are
+independent axes today and the blocker is the facet. It belongs in op-sem §3.5,
+not in this plan.
 
-**A related defect this section uncovered — now FIXED (2026-08-17).**
-`ANN_SORT` mapped `"Shape"` to a string no branch read, so `ann_type("Shape")`
-returned `sort=Any` and `let a: Shape = 0.5` checked clean in both kernels.
-`Shape` is now the checked UNION of the geometric sorts (`DECISIONS.md`,
-"`Shape` is the UNION of the geometric sorts"; `types.SHAPE_SORTS`). §3.2's law
-("a `part` requires a `Shape`") is therefore statable, and §4 step 1 can be
-written against it.
+**Parseability — measured, all three front ends.** The follow set of `sort_ann`
+at its four sites (`GRAMMAR_SPEC.md:435, 436, 438, 805`) is `{ '=', ',', ')',
+'->' }` and never `<`. Annotations never occupy expression position, so a
+comparison cannot appear there:
 
-### 3.3 The invariant that bounds the whole change
+```
+let a = Solid < 2         RD OK   PEG OK   RUST OK   (a comparison; SORT is an expr primary)
+let x: Group<Solid> = y   RD/PEG/RUST all REJECT today — the position is unused
+where n < 3               RD OK   PEG OK   RUST OK
+```
 
-**No value list crosses the IR boundary.** A value list is a build-time
-intermediate. Some constructor consumes it before anything becomes a part, and
-§3.2's `part` gate makes that a checked property, not a hope. So:
+**The production must live in `sort_ann` ONLY.** `SORT` is a legal expression
+primary, so hanging it on the SORT primary would make `Solid < 2` ambiguous. And
+the PEG and Rust share one `binding_ann` rule with `kind_name` while the RD
+parser does not — grow the shared rule and `param n: count<3,4,6>` silently
+becomes a parameterized kind in two front ends and stays a parse error in the
+third. `same_source_equiv` would NOT catch it, because no corpus asset writes it.
+The negative case is mandatory, and it goes in before the positive one.
 
-- the IR wire is unchanged, and `aitna/golden/ir_wire/*.json` needs no re-bake;
-- the GLB, the rig and the materials layer see nothing new;
-- the change is confined to the checker and the two evaluators.
+**Lexical hazards — four, not one.** All measured through
+`aitna.lexer_postfreeze.lex`:
 
-If a later step wants a value list to survive into the IR, that is a different
-plan and it must argue for itself.
+```
+let x: Group<Solid>= y          SYM(>=)     the hazard GRAMMAR_SPEC.md:213 already owns
+let x: Group<=Solid> = y        SYM(<=)     the OPENER fuses too
+let x: Group<Group<Solid>>= y   SYM(>) SYM(>=)   one `>` closes, the LAST one fuses
+let x: Group<> = y              lexes       the grammar must reject the empty list
+```
+
+Clean: `>` before `->`, `!=`, `==`, a comma list, a unicode IDENT argument, and
+`<-`. The `>=` law is already written for choice sets, so no new rule enters the
+grammar's budget — but the error text must name WHICH `>` fused in the nested
+case. `emit_postfreeze.py:386` always emits a spaced `=`, so the round-trip is
+safe; `edit.py:222` and `bpy/synth.py:372` inject annotation strings and need
+review if `ann` ever carries `<…>`.
+
+**Line continuation.** The `GRAMMAR_SPEC.md:334` carve-out must stay — without
+it a trailing `>` on a `where n > 3` line would swallow the next line. It leaves
+an asymmetry worth documenting properly rather than in passing: an author may
+break the line after the COMMA but not after the opening bracket.
+`Group<Solid,\n Surface>` is legal; `Group<\n Solid, Surface>` is not.
+
+**Freeze cost — moderate, and one decision dominates it.** `ann` is a bare `str`
+in all three parsers, and **262 of 314 `corpus_ast` goldens carry at least one
+annotation across 2224 sites**. If the golden's tuple slot changes shape, all 262
+re-bake — an unreviewable diff in a file class `CONTRIBUTING.md:163` calls a
+contract. So the encoding must be ADDITIVE: keep slot 2 as the head string and
+append an args slot only when non-empty. The rest of the obligation list is
+ordinary: the spec production and its two lexical notes, three parsers,
+`same_source_equiv`'s `_ann` and three encoders, `canon_completeness`'s IGNORED
+reason for `LetStmt.ann`, corpus positives through `gen_conformance`/`gen_ast`,
+`oracle.py` negatives, and a fuzzer arm — `fuzz.py` and `fuzz_sem.py` both mint
+annotations and neither would ever generate the new form.
+
+**The heterogeneous form stays declared and refused.** Accept the comma list in
+the grammar, refuse arity 2 and up in the checker with `E-ARG`. That split is the
+house rule (`GRAMMAR_SPEC.md:1195`, a permissive grammar with a shared checker),
+and it commits nothing type-theoretically: `Type.elem` is a single
+`Optional[Type]` with nowhere to store a set, so the enumerated form must lower
+to `Any` anyway. Two conditions. The AST encoding carries a LIST from day one, or
+arity 2 becomes a breaking wire change later. And the cheatsheet does NOT
+document the heterogeneous spelling — an agent author who reads it will write it
+and get an `E-ARG`. It is reserved in `GRAMMAR_SPEC.md` and `DEFERRED.md` only.
+
+**Correction to an earlier claim.** The first draft said op-sem §3.5 "already
+rules" that a heterogeneous group does not auto-distribute. §3.5 keys on `Any` —
+UNKNOWN — and a `Group<Solid, Surface>` is a third state it does not cover: a
+known plural element. That sentence needs rewriting when anyone stores the
+alternatives.
+
+**Alternatives, given a fair hearing.** `Group[τ]` is mechanically better —
+`]=` never fuses, and a bracket continues lines for free — but it looks exactly
+like the subscript the language refuses with a paragraph of teaching (`x[k]` →
+`E-ARG`, "an ordinal names whatever happens to be third"). Pedagogically
+self-defeating. A bare `[τ]` loses the head and invites list/Group conflation,
+which §3.1 exists to prevent. `Group of τ` touches no bracket and parses, but
+gives `of` a second meaning in a language where it is the combinator body clause
+at 300+ corpus sites — the house rule refuses that. Doing nothing is not viable,
+for the `check_fn` reason above.
+
+**Before it ships**, run the `aitna-eval` blind-author probe on the cheatsheet
+edit. The claim is that an agent author reaches for `<τ>` unprompted; that is a
+measurable claim and the repo has the skill that measures it.
 
 ---
 
 ## 4. Build order
 
-Each step stands on its own and is separately shippable.
+The first draft led with the `part` gate and called it separable. It is not, and
+that is the first red-team's central finding. The checker does not type a `map`'s
+element from its DOMAIN: `_map_faces_edges_elem` (`checker.py:4959`) resolves the
+source through one `refgraph.defmap` hop and returns an element type ONLY when
+the resolved node is a `faces`/`edges` call. Every other collection falls through
+to `ann_type(pann)`. Measured — a legitimate geometry map types as a group of
+scalars:
 
-1. **Close the `part` hole.** `E-SORT` when a `part` body is not a `Shape`, in
-   both kernels, with the corpus probe `m6` above as the pin. No new capability.
-   This alone converts a silent realizer crash into a diagnostic, and it is the
-   step to take even if the rest of the plan is never built.
-2. **Verify the element sort the checker infers.** `_block_elem` produces
-   something today (`ns ∪ cube` reports `Index`), but nothing tests it for a
-   value body. Add the tests before relying on it. (The reported sort came
-   through `i * 0.1` as `Index`. That was a separate kind-propagation question,
-   and it is now SETTLED: an `Index` operand erases to `Scalar` under every
-   arithmetic op — `DECISIONS.md`, "An ORDINAL under arithmetic is a MEASURE",
-   2026-08-17. The same probe now reports `Scalar`.)
-3. **AF-25 — gate the point-list arguments on the SORT, not the AST node.**
-   `checker.py:5962` tests `isinstance(e.pos[0], A.ListLit)`. Until that moves,
-   a computed list cannot reach a rail even after this plan lands. Prerequisite.
-4. **Give the Rust evaluator a value list.** `Val` (`eval.rs:242`) has eight
-   variants and none of them is a list; geometry groups ride `Geo::Group`
-   instead. A `Val::List(Vec<Val>)` is the concrete port cost, plus the arms
-   that consume it. This is the largest step, and `eval.rs:1223` ("cannot
-   evaluate List") is its smallest first test.
-5. **Port `_map_over`.** `eval.rs:2295` refuses the collection form outright.
-   The reference (`bpy/evaluator.py:3913`) is already sort-agnostic, so the port
-   is a transcription once step 4 exists.
-6. **Dispatch the count form on the BODY, not the argument.** `_call_map`
+```aitna
+let g = [cube(0.1), cube(0.2)]
+part p = map(g) of { x -> x |> move((0.3, 0, 0)) }
+```
+```
+let  g : Group(elem=Solid{Edges,Faces,Field})
+part p : Group{Uniform}(elem=Scalar)      ← wrong, and VALID today
+```
+
+Gate on that and a program whose realizer produces geometry is refused. The
+element type comes FIRST.
+
+1. **Thread the domain element type into the closure binder — ONE change across
+   BOTH kernels.** Replace the syntactic `faces`/`edges` test with a type test:
+   when the domain infers `Group`, bind its `elem`. The `defmap` hop and the head
+   test both disappear.
+
+   This step discharges `TECH_DEBT.md`'s closure-binding entry and must, because
+   Python has machinery to generalize (`_closure_elem_override`, read at
+   `checker.py:4894`) and **Rust has none** — `sem.rs::infer_closure`
+   (`sem.rs:7200`) binds `ANY` and drops the annotation. Thread Python alone and
+   the two checkers infer different body types, which reddens
+   `same_source_equiv --strict` the moment any diagnostic differs. That debt's
+   own stated exit names this same change and adds an obligation: promote
+   `mapfaces_p2` from a probe to a corpus asset.
+
+   Where the element type is genuinely UNKNOWABLE the binder binds `ANY`, which
+   is what `ann_type(None)` returns today, so those cases are a no-op and the
+   change is monotone. Four such cases, all measured:
+   - an empty list literal (`let mt = []`) → `Group(Any)`;
+   - `map(∅)` → sort `Empty` with `elem` of `None` and no element slot at all,
+     which `_supplies_ordinal` still routes to the collection form;
+   - an annotated `Group` (`let x: Group`, `fn f(g: Group)`) → `elem` of `None`;
+   - any `Group(Any)` from a `fn` return or an inferred join.
+
+   **One thing this step must DECIDE, not just name.** Today the override wins
+   over an annotation unconditionally (`checker.py:4931`). Generalized,
+   `map(ls) of { r: distance -> … }` over a `Group(Scalar)` silently discards the
+   annotation. The ordinal path already errors on a mismatched annotation ("a
+   closure binder's sort comes from the provider, and an annotation only checks
+   it"). The element path takes the same law.
+
+   No corpus program can break: 9 `map(` occurrences across 310 sources, all
+   `count:`, and zero `map([`, `map(faces` or `map(edges`. The threading is
+   unreachable from the corpus, so the same-source gate and hand probes are the
+   only test. The direction of risk is one-way — the binder moves from `ANY`
+   (permissive) to a concrete row, so this step can only ADD diagnostics.
+
+2. **Close the gates** (§3.3): five output gates, the argument gates for the
+   laundering heads, and the `Any`/`Empty` carve-out. All on `types.is_shape`.
+   This converts today's silent realizer crash into a diagnostic and is the last
+   step that adds no capability. `attach` and `joint` are corrected here for any
+   non-geometric name, not only for a value list.
+
+3. **Give the Rust evaluator a value list.** `Val` (`eval.rs:242`) has eight
+   variants and none is a list; geometry groups ride `Geo::Group`. A
+   `Val::List(Vec<Val>)` plus its consuming arms is the concrete port cost, and
+   `eval.rs:1225` ("cannot evaluate") is its smallest first test.
+
+4. **Port `_map_over`, and carry the module boundary.** `eval.rs:2300` refuses
+   the collection form outright. The reference (`bpy/evaluator.py:3913`) is
+   already sort-agnostic, so the port is a transcription once step 3 exists. Add
+   the cross-module path (§3.3) and its `import_equiv` case with it.
+
+5. **Dispatch the count form on the BODY, not the argument.** `_call_map`
    dispatches on its first argument: a number selects `_stamp`, which builds
-   geometry. A value body must route to the collecting path instead. The
-   evaluator learns the body sort from the first element it evaluates; the
-   checker knows it earlier and must agree.
-7. **Corpus and conformance.** One asset that uses a computed rail, registered
-   the usual way, plus the three probes above as diagnostic pins in both
-   kernels. Without a corpus user this construct rots again.
+   geometry. A value body must route to the collecting path instead. One
+   sub-problem to settle first: **`map(count: 0)` has no first element** to learn
+   the body sort from, and `aitna realize` does not run the checker, so the
+   evaluator cannot borrow the checker's verdict. Decide what an empty `map`
+   denotes before building this.
 
----
+6. **AF-25 — gate the point-list arguments on the SORT, not the AST node.**
+   `checker.py:6004` tests `isinstance(e.pos[0], A.ListLit)`. **This lands here,
+   after the evaluator can build and consume a value list — not before.** The
+   AST test is today the only thing stopping a checked-clean-dies-at-realize
+   hole, and the sibling head proves it: `polygon` already lost its literal-only
+   gate, so
+
+   ```aitna
+   let pts = [(r,0,0), (0,r,0.2), (-r,0,0.4)]
+   part face = polygon(pts) |> extrude(0.02)
+   ```
+
+   checks clean in both kernels and dies at `aitna realize` with `polygon needs a
+   point list`. Moving `catmull`/`polyline` to the sort before their evaluators
+   can consume one would turn a clean `E-ARG` into a second silent crash. This
+   step therefore lands TOGETHER with the reverse fix on `polygon`/`group`, which
+   carry the same hole in the other direction.
+
+7. **`I-UNIFORM`.** The lint tells a collection-form `map` that "the copies are
+   identical" — there is no index and there are no copies. Either fix the text
+   for the collection form or hand it to the collections plan, which flags the
+   same lint.
+
+8. **Corpus and conformance.** One asset that uses a computed rail, registered
+   the usual way, plus the three §1 probes as diagnostic pins in both kernels.
+   Without a corpus user this construct is unexercised a second time.
+
+**Spec obligations, gathered.** Two op-sem edits fall out and belong in the
+build, not in a follow-up. §3.5's producer enumeration lists
+`radial`/`grid`/`linear`/`place`/`chain`/`connect` and NOT `map`, and the live
+diagnostic says so in words — "only a `Group{Uniform}` (from
+radial/grid/linear/place) maps element-wise". Both the list and that message need
+`map` added. §3.4 adds a second: a stated single element sort implies `Uniform`.
 
 ## 5. Risks
 
-- **Step 6 is the one with a real design question.** Two dispatch sites (checker
-  and evaluator) must reach the same verdict about a body they inspect
-  differently. A disagreement is exactly the divergence class the same-source
-  gate exists to catch, so the gate is the test.
-- **Step 1 may break a corpus asset that leans on the hole.** The grep says no
-  asset uses a value `map`, but nothing yet says no asset has a non-`Shape`
-  `part` by another route. Measure before landing.
-- **Scope creep toward laziness.** `map(count: 10000)` of values is cheap;
-  `map(count: 10000)` of solids is not. This plan changes neither. Any
-  streaming or lazy evaluation is out of scope.
+- **Step 1 is a type-inference change with no corpus signal.** No asset writes a
+  value `map`, and none writes `map(faces …)`/`map(edges …)` either — so the
+  EXISTING override has no corpus user, and neither will its replacement. The
+  test is hand-written probes and the same-source gate, not the sweep.
+- **Step 2's reach is narrower than the gate list suggests.** It can only refuse
+  a value whose sort or element sort is KNOWN and non-geometric. Anything typing
+  `Any` passes by the carve-out §3.3 states, and the laundering heads pass unless
+  their argument gates land with it.
+- **`part` already carries three partial laws at three severities** — `E-CAP` on
+  `CHARTED` (`checker.py:2398`), `W-FRAMESET-PART` (`:2404`) and `W-PATH-PART`
+  (`:2419`, `:2425`). Seven corpus parts type `Group(Path{Framed})`. A new `part`
+  law must say how it composes with those, or it will duplicate or contradict
+  them.
+- **Step 5 is the one with a genuine design question** — what an empty `map`
+  denotes. Do not start it before that is answered.
+- **Corpus figures quoted here are measurements and will drift.** As of
+  2026-08-17, over 310 sources: 1064 `Solid` parts, 263 `Group`, 33 `Surface`, 5
+  bare `Any`; 152 `Surface` surfaces and 2 `Group(Surface)`; 9 `map(`
+  occurrences, all `count:`. Re-measure before relying on any of them.
 
 ---
 
 ## 6. Relation to the other threads
 
-- **`2026-07-11-collections-and-zip.md`** owns tuples, `zip`, `enumerate` and
-  destructuring binders. That plan needs a `Tuple` sort merge; this one needs no
-  new sort. So this plan is the SMALLER and independent half, and it can land
-  first. `zip` then reads two collections, which this plan lets an author build.
-- **`2026-08-11-closure-context-and-derived-bindings.md`** §9 J chose the
-  producer direction for `fraction`/`count`. §2 above shows the payoff: `ramp`
-  becomes an ordinary `fn`. The ordinal binder is untouched — it stays on every
-  head, as that file measured (27 of 28 declared ordinals are referenced, always
-  by arithmetic).
-- **`2026-08-01-resolution-invariant-denotation.md`** is NOT this plan. A
-  computed list of points is still a sampled curve. An exact parametric curve in
-  the value layer is that plan's question, and this one makes no claim on it.
+- **`2026-07-11-collections-and-zip.md` — NOT orderable in either direction, and
+  this plan must go first.** Its §7 item 2(a) names this plan's step 1
+  ("verifying `{(a,b) -> }` positions needs the scrutinee's element type threaded
+  into the binder"), so step 1 is the shared FOUNDATION. But it is only half the
+  threading: that plan extends it to TUPLE positions after its own step 1, which
+  needs the `Type.comps` sort merge. And the two collide on one function — this
+  plan's step 4 PORTS `_map_over` to Rust while that plan's §8 step 3 REPLACES
+  it in Python. Whichever ships second invalidates the other's work. **This plan
+  lands before that plan's step 3, or step 4 is written against the new
+  collection core instead of the old function.**
+- **`2026-08-11-closure-context-and-derived-bindings.md`** — §9 J chose the
+  producer direction for `fraction`/`count`. §2 shows the payoff: `ramp` becomes
+  an ordinary `fn`. The ordinal binder is untouched.
+- **`2026-08-01-resolution-invariant-denotation.md`** — NOT this plan. A computed
+  list of points is a sampled curve. An exact parametric curve in the value layer
+  is that plan's question and this one makes no claim on it.
+
+---
 
 ## 7. How this file retires
 
-Step 1 retires into `DECISIONS.md` as a one-line law ("a `part` requires a
-`Shape`"). Steps 4 to 6, once shipped, move this file to
+Step 2 retires into `DECISIONS.md` as one law over the gate set of §3.3 ("a
+`part`, a `surface`, a `finish` target, an `attach` subject and a `joint`'s
+actuated part must be a `Shape`"), now statable because `Shape` means something
+(`DECISIONS.md`, 2026-08-17). Steps 3 to 5, once shipped, move this file to
 `agent-plans/completed/`. If the codomain change is refused, the reason goes to
-`DEFERRED.md` with the trigger that would re-open it, and step 1 ships anyway.
+`DEFERRED.md` with its trigger, and steps 1, 2 and 6 ship anyway — each is a
+correctness fix that stands without the feature.
