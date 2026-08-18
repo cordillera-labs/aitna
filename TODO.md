@@ -515,6 +515,16 @@ the Codex OAuth spike; Part F staged preview; the r48 re-run probes
 housekeeping: `texture_equiv --gate` is red on a stale baseline
 (pinned 2026-08-06 at pass 50; HEAD is PASS 201 / FAIL 0) — a
 deliberate ratchet by whoever next touches the texture path;
+housekeeping: the 2026-08-18 ordering audit ran CLEAN — 7 suite
+permutations + 2 isolated runs + 10 case-seeds in each of `run_tests`
+(700 cases) and `test_eval` (1004), + 952 Rust tests one-per-process
+(`cargo nextest`): no shared-state defect in the tree. Both shuffles
+are ON BY DEFAULT since the same day (suite order + case order; every
+header prints its seed, `--order=shuffle:SEED` /
+`AITNA_TEST_SHUFFLE=SEED` replay a red run); `--isolate` is the
+periodic check, run it after changes to imports/globals/cwd and per
+release. Gate-time note: `test_arrange` is 35 s of the 58 s gate on 10
+cases — the place any gate-speed work goes;
 housekeeping: two `test_geo.py` B-ZFIGHT fixtures fail in the GPU-less
 sandbox (`degenerate instancing … no-zfight`, `zfight fires on flush
 exposed coincidence [standard]`) — PROVEN independent of the 2026-08-15

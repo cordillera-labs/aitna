@@ -5149,3 +5149,15 @@ The landmine for the next porter: when a reference predicate compares two
 lengths for equality, agreement depends on both sides quantizing the two lengths
 the SAME way, not on either side being accurate. Grade such a predicate on an
 asset whose seat is flush, or the agreement is untested.
+
+## A runner header printed to a pipe lands AFTER an isolated child's output
+
+Found 2026-08-18, building the ordering-independence harness. The gate
+runner prints a header (isolation mode, suite order, the shuffle seed)
+and then spawns each suite. The parent's stdout is a PIPE when an agent
+or CI captures it, so the header sits in a block buffer; an isolated
+child writes straight to the inherited fd. The log then shows the seed
+AFTER the output it seeds — exactly the record that must replay itself.
+The fix is `flush=True` on every header print (`aitna/tests.py`). The
+law: a reproduction token is worthless unless it is FLUSHED before the
+work it reproduces.

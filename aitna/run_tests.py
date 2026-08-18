@@ -8,6 +8,7 @@ import sys
 import os
 import tempfile
 from .checker import check_text, check_file
+from . import test_order as _order
 
 # ---------------- POSITIVE (must be valid) ----------------
 POS = {}
@@ -5371,6 +5372,7 @@ carrier = shape {
 
 
 def main():
+    _order.header()
     npass = nfail = 0
     fails = []
     ip, ifl, ifails = _import_tests()
@@ -6369,14 +6371,14 @@ bad = shape {
     except Exception as ex:
         geo_want("cone metric gap rejects at build", "E-CAP" in str(ex), str(ex))
 
-    for name, src in POS.items():
+    for name, src in _order.cases(POS.items(), "run_tests POS"):
         r = check_text(src, name)
         if r.valid:
             npass += 1
         else:
             nfail += 1
             fails.append(("POS " + name, r.report()))
-    for name, (code, src) in NEG.items():
+    for name, (code, src) in _order.cases(NEG.items(), "run_tests NEG"):
         r = check_text(src, name)
         codes = {d.code for d in r.errors}
         if code in codes:
@@ -6384,7 +6386,7 @@ bad = shape {
         else:
             nfail += 1
             fails.append(("NEG " + name + f" (want {code})", r.report()))
-    for name, (code, src) in LINT.items():
+    for name, (code, src) in _order.cases(LINT.items(), "run_tests LINT"):
         r = check_text(src, name)
         codes = {d.code for d in r.lints}
         if r.valid and code in codes:   # must stay VALID and warn
@@ -6392,7 +6394,7 @@ bad = shape {
         else:
             nfail += 1
             fails.append(("LINT " + name + f" (want valid + {code})", r.report()))
-    for name, (code, src) in IMPROVE.items():
+    for name, (code, src) in _order.cases(IMPROVE.items(), "run_tests IMPROVE"):
         r = check_text(src, name)                       # improvements on
         rs = check_text(src, name, improvements=False)  # suppressed
         on = code in {d.code for d in r.improvements}
@@ -6402,21 +6404,21 @@ bad = shape {
         else:
             nfail += 1
             fails.append(("IMPROVE " + name + f" (want valid + {code} + suppressible)", r.report()))
-    for name, (code, src) in NO_IMPROVE.items():
+    for name, (code, src) in _order.cases(NO_IMPROVE.items(), "run_tests NO_IMPROVE"):
         r = check_text(src, name)
         if code not in {d.code for d in r.improvements}:
             npass += 1
         else:
             nfail += 1
             fails.append(("NO_IMPROVE " + name + f" (must NOT raise {code})", r.report()))
-    for name, (code, src) in NO_LINT.items():
+    for name, (code, src) in _order.cases(NO_LINT.items(), "run_tests NO_LINT"):
         r = check_text(src, name)
         if code not in {d.code for d in r.lints}:
             npass += 1
         else:
             nfail += 1
             fails.append(("NO_LINT " + name + f" (must NOT raise {code})", r.report()))
-    for name, (code, src) in NOTICE.items():
+    for name, (code, src) in _order.cases(NOTICE.items(), "run_tests NOTICE"):
         r = check_text(src, name)                       # notices on (default)
         rs = check_text(src, name, notices=False)       # suppressed
         on = code in {d.code for d in r.notices}
@@ -6426,7 +6428,7 @@ bad = shape {
         else:
             nfail += 1
             fails.append(("NOTICE " + name + f" (want valid + {code} + suppressible)", r.report()))
-    for name, (rule, code, src) in STYLE.items():
+    for name, (rule, code, src) in _order.cases(STYLE.items(), "run_tests STYLE"):
         on = check_text(src, name, styles={rule})
         off = check_text(src, name)
         if on.valid and code in {d.code for d in on.styles} \

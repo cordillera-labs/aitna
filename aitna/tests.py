@@ -4,6 +4,24 @@
     python -m aitna.tests --no-geo   # skip the Blender geometry suite
     python -m aitna.tests --lib-geo  # also Blender-build the library compat fixtures
 
+Isolation and order (the shared-state machinery):
+
+    --isolate                 run each suite in a FRESH interpreter
+    --order=reverse           run the suites back to front
+    --order=shuffle           permute the suites, print the seed
+    --order=shuffle:SEED      replay a permutation
+
+The default is the historical order, in one interpreter — `DEFAULT_ORDER` below
+holds it, and moving that constant to `shuffle` permutes every run. The header
+line prints the order and the seed in EVERY mode, so a red log replays itself
+from its own output. The within-suite equivalent is `aitna/test_order.py`.
+
+The other modes exist
+to EXPOSE cross-suite coupling — an import that a previous suite already did, a
+module global a previous suite already set, a working directory a previous suite
+changed. A suite that passes in the default order and fails in another order
+holds shared state; that is a defect in the suite, not in the runner.
+
 Three layers:
   0. NOTHING IS OPTIONAL. Every suite below runs in one exit code. Do not run a
      subset for sign-off — a suite left out of a session's habit is exactly how
@@ -19,7 +37,10 @@ Three layers:
   4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
 Exit code is nonzero if any layer fails.
 """
+import importlib
+import json
 import os
+import random
 import subprocess
 import sys
 
@@ -27,49 +48,119 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SKILL = os.path.dirname(HERE)
 BLENDER = os.environ.get("BLENDER", "blender")
 
-
-def main(argv):
-    results = []
-
-    from aitna import run_tests
-    results.append(("checker/parser", run_tests.main()))
-
-    from aitna.bpy import test_eval
-    results.append(("eval/parser/suppression", test_eval.main()))
-
-    from aitna import test_ir
-    results.append(("canonical asset IR", test_ir.main()))
-
-    from aitna import test_ir_wire
-    results.append(("IR wire contract (golden)", test_ir_wire.main([])))
-
+# THE suite table. One row per suite, in the historical order. Both the
+# in-process runner and the isolated runner read this table, so a new suite is
+# one row and it enters every mode at once.
+#   module  — the import path of the suite
+#   label   — the name in the verdict block
+#   argv    — None if `main()` takes no argument, else the argument list.
+#             A string element is a literal; the callable form takes the
+#             runner's own argv and returns the list.
+SUITES = (
+    ("aitna.run_tests", "checker/parser", None),
+    ("aitna.bpy.test_eval", "eval/parser/suppression", None),
+    ("aitna.test_ir", "canonical asset IR", None),
+    ("aitna.test_ir_wire", "IR wire contract (golden)", []),
     # The POST-FREEZE wire goldens (91 assets, ~3 s) — added to the gate
     # 2026-08-17. It was a hand-run suite until then, and a corpus rename passed
     # this gate while failing it: the goldens carry `source_ref` line numbers, so
     # editing an asset's COMMENTS moves them. That is the failure mode this
     # module's own docstring warns about, in a suite the docstring did not list.
-    from aitna import test_ir_wire_postfreeze
-    results.append(("IR wire contract, post-freeze (golden)",
-                    test_ir_wire_postfreeze.main([])))
+    ("aitna.test_ir_wire_postfreeze",
+     "IR wire contract, post-freeze (golden)", []),
+    ("aitna.test_import_guard", "import choke-point guard", []),
+    ("aitna.bpy.test_arrange", "region arrangement (§3.9)", None),
+    ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
+    ("aitna.test_rigmath", "rigmath (pure pose core)", None),
+    ("aitna.test_coplanar", "B-ZFIGHT exact kernel (differential)", []),
+    ("aitna.library_compat", "library compatibility",
+     lambda argv: ["--with-blender"] if "--lib-geo" in argv else []),
+)
 
-    from aitna import test_import_guard
-    results.append(("import choke-point guard", test_import_guard.main([])))
+# The child program of `--isolate`. It imports ONE suite into a fresh
+# interpreter and returns that suite's exit code.
+_CHILD = (
+    "import importlib, json, sys\n"
+    "mod = importlib.import_module(sys.argv[1])\n"
+    "a = json.loads(sys.argv[2])\n"
+    "sys.exit(mod.main() if a is None else mod.main(a))\n"
+)
 
-    from aitna.bpy import test_arrange
-    results.append(("region arrangement (§3.9)", test_arrange.main()))
 
-    from aitna import test_fmath
-    results.append(("fmath (byte-exact transcendentals)", test_fmath.main([])))
+# The suite order when `--order=` is absent. `default` is the historical order.
+# Move it to `shuffle` to permute every run; the header then prints the seed, so
+# a red log replays itself with `--order=shuffle:SEED`.
+DEFAULT_ORDER = "shuffle"
 
-    from aitna import test_rigmath
-    results.append(("rigmath (pure pose core)", test_rigmath.main()))
 
-    from aitna import test_coplanar
-    results.append(("B-ZFIGHT exact kernel (differential)", test_coplanar.main([])))
+def _permute(names, spec):
+    """Permute the suite table. Returns (table, header).
 
-    from aitna import library_compat
-    lib_args = ["--with-blender"] if "--lib-geo" in argv else []
-    results.append(("library compatibility", library_compat.main(lib_args)))
+    The header line is NOT optional: it prints in every mode, so a failing run
+    carries the order it ran in, and its seed, in its own output.
+    """
+    rows = list(names)
+    spec = spec or DEFAULT_ORDER
+    if spec == "default":
+        return rows, "SUITE ORDER: default (the historical order)"
+    if spec == "reverse":
+        rows.reverse()
+        return rows, "SUITE ORDER: reverse"
+    if spec == "shuffle" or spec.startswith("shuffle:"):
+        _, _, raw = spec.partition(":")
+        # No seed given: take one from the entropy pool and PRINT it, so any
+        # failure this permutation finds replays with --order=shuffle:SEED.
+        seed = int(raw) if raw else random.SystemRandom().randrange(2 ** 32)
+        random.Random(seed).shuffle(rows)
+        return rows, f"SUITE ORDER: shuffle, seed {seed} " \
+                     f"(replay with --order=shuffle:{seed})"
+    raise SystemExit(f"aitna.tests: unknown --order={spec} (expected "
+                     "default, reverse, shuffle, or shuffle:SEED)")
+
+
+def _run_in_process(module, args):
+    mod = importlib.import_module(module)
+    return mod.main() if args is None else mod.main(args)
+
+
+def _run_isolated(module, args):
+    env = dict(os.environ)
+    env["PYTHONPATH"] = SKILL + os.pathsep + env.get("PYTHONPATH", "")
+    # PIN the within-suite case seed for the children. Each child resolves
+    # `aitna.test_order` on its own, so a `fresh` mode would otherwise give
+    # every suite a different seed and the run would need one number per suite
+    # to replay.
+    from aitna import test_order
+    s = test_order.seed()
+    env[test_order.MODE_ENV] = "off" if s is None else str(s)
+    r = subprocess.run([sys.executable, "-c", _CHILD, module, json.dumps(args)],
+                       env=env)
+    return r.returncode
+
+
+def main(argv):
+    results = []
+
+    spec = next((a.split("=", 1)[1] for a in argv if a.startswith("--order=")),
+                None)
+    isolate = "--isolate" in argv
+    table, header = _permute(SUITES, spec)
+    # `flush=True` throughout: this header goes to a possibly block-buffered
+    # pipe, while a suite's own output (an isolated child writes straight to the
+    # inherited fd) does not wait for that buffer. Without the flush the header
+    # lands AFTER the output it describes, which is how a reader loses the seed.
+    print("=" * 60, flush=True)
+    print("SUITE ISOLATION: " + ("one fresh interpreter per suite (--isolate)"
+                                 if isolate else "off (one interpreter)"),
+          flush=True)
+    print(header, flush=True)
+    print("=" * 60, flush=True)
+
+    run = _run_isolated if isolate else _run_in_process
+    for module, label, args in table:
+        if callable(args):
+            args = args(argv)
+        results.append((label, run(module, args)))
 
     skipped = []
     not_run = []

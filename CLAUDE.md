@@ -80,6 +80,27 @@ python3 -m aitna.test_ir_wire_postfreeze   # the POST-FREEZE wire goldens (91
                                   # editing an asset's COMMENTS moves them.
 python3 -m aitna.test_ir          # canonical IR laws + IDE edit/rewrite only
 
+# Shared-state audit — periodic, NOT part of a gate. Each mode below must be
+# green. A suite that passes in the default order and fails in one of these
+# holds shared state; that is a defect in the suite, not in the runner.
+python3 -m aitna.tests --no-geo --isolate          # one fresh interpreter per
+                                  # suite. This is the DIAGNOSTIC mode: run it
+                                  # after a change to imports, module globals or
+                                  # the working directory, not every session.
+python3 -m aitna.tests --no-geo --order=reverse    # the suites back to front
+python3 -m aitna.tests --no-geo --order=shuffle    # permute the suites. The
+                                  # header prints the order and the seed in
+                                  # EVERY mode, so a red log replays itself with
+                                  # --order=shuffle:SEED.
+AITNA_TEST_SHUFFLE=fresh python3 -m aitna.run_tests   # permute the CASES INSIDE
+AITNA_TEST_SHUFFLE=fresh python3 -m aitna.bpy.test_eval  # a suite — the two
+                                  # largest case tables (700 and 1004 cases).
+                                  # `fresh` takes a new seed and prints it;
+                                  # AITNA_TEST_SHUFFLE=SEED replays that run;
+                                  # `off` is the source order. The mode when the
+                                  # variable is absent is `aitna/test_order.py`'s
+                                  # DEFAULT_MODE.
+
 # Grammar conformance (run from repo root, root on the path)
 PYTHONPATH=. python3 grammar_freeze/oracle.py                      # corpus acceptance
 PYTHONPATH=. python3 -m grammar_freeze.same_source_equiv --strict  # three-way RD/PEG/Rust equivalence
@@ -91,6 +112,13 @@ cd rust && cargo test -p aitna-cli --release --test mesh_equiv_gate
                                   # it grades the binary built for its own
                                   # profile, and the SDF-heavy corpus sweep is
                                   # ~4 min release vs ~22 min debug.
+cargo nextest run -p aitna-core   # the periodic Rust isolation check, NOT a
+                                  # gate. `cargo test` runs the tests in threads
+                                  # in ONE process, so they share the statics,
+                                  # the environment and the working directory;
+                                  # nextest gives each test its own process
+                                  # (952 tests, ~70 s). Install it once with
+                                  # `cargo install cargo-nextest --locked`.
 
 # Geometry backend (needs Blender 5.x, headless)
 python3 -m aitna.tests            # the full matrix: the Python gate PLUS the
