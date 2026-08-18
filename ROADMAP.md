@@ -340,6 +340,15 @@ residual). Neither gates the spine: the lint needs the Phase-3 mesh kernel,
 the assertion checker needs Phase-4 export naming. Both are open-toolchain —
 they verify programs and carry no data pipeline.
 
+**`agent-plans/2026-08-18-parameter-space-sampling.md`**: a program with
+declared optimizer domains is already a procedural generator — sample the
+declared ranges with a vector and realize; one program denotes a family of
+assets, the vector (+ program hash) is the variant's reproducible identity.
+Constraint assertions (above) act as the validity oracle via rejection
+sampling; composes with the Phase-5 merge pass for scene population.
+Near-free: bounds-from-declared-types already exists; the sampler is that
+expansion plus a vector→value map.
+
 ---
 
 ## Cross-cutting invariants (hold in every phase)
