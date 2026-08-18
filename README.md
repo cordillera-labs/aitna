@@ -66,6 +66,24 @@ house rules (golden files are contracts; the spec is normative).
 
 ## Design notes
 
+**The language is an algebra of optimizable geometry — capabilities are
+interpreters, not features.** The foundation was built as a principled
+algebra: typed sorts, denotational programs, named structure, and bounded
+numeric domains on every degree of freedom. The recurring consequence is
+that new capabilities keep falling out without new syntax, because they are
+new *interpreters* of structure the algebra already carries. A numeric
+optimizer reads the declared domains as a search space; a sampler reads the
+same domains as a distribution — so every program is also a procedural
+generator of an asset family, and a parameter vector names a variant
+reproducibly. Rig semantics declared for animation double as liveness
+analysis for budget-aware export (what may be fused is derivable from what
+moves). Named parts and anchors declared for editing double as measurement
+recipes for machine-checkable constraints. The physical-claims lint reads
+the motion algebra as reachable configuration space. None of these were
+design goals of the constructs they reuse; they were latent in the
+denotation. That is the test the language is held to: a proposed construct
+earns its place by what it *denotes*, not by the feature that motivated it.
+
 **The IR is the contract.** `aitna_ir` is a versioned wire format (`MAJOR.minor`)
 pinned by golden files: same major = readable, minor = additive. Anything
 downstream — the editor, other backends, the planned wasm core — depends on that
