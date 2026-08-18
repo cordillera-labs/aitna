@@ -327,6 +327,21 @@ viable for real-time consumers, without touching the authored representation.
 
 ---
 
+## Beyond the spine — verification surface (design threads, unsequenced)
+
+**`agent-plans/2026-08-18-constraint-assertions-and-output-verification.md`**:
+(1) constraint assertions — machine-checkable dimensional/structural specs
+(anchor path + measure recipe + comparator + tolerance) authored in or beside
+the program and checked against compiled output, with a four-way outcome per
+constraint (passed / measured-fail / unaddressable anchor / missing artifact);
+(2) a reference-free integrity lint for compiled output (watertight/manifold
+census, joint axis-on-moving-part + collision-free sweep validity, primitive
+residual). Neither gates the spine: the lint needs the Phase-3 mesh kernel,
+the assertion checker needs Phase-4 export naming. Both are open-toolchain —
+they verify programs and carry no data pipeline.
+
+---
+
 ## Cross-cutting invariants (hold in every phase)
 
 - **Normative-first.** Any behavior/shape change lands in the Python reference +
