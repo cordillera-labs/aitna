@@ -1,20 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-HIDDEN",
-      "parts": [
-        "boom_section_b"
-      ],
-      "suppressed": false
-    },
-    {
-      "code": "B-HIDDEN",
-      "parts": [
-        "boom_section_c"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-LOOSE",
       "parts": [
         "boom_section_a",

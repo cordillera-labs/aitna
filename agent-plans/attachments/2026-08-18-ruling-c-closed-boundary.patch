@@ -1,0 +1,427 @@
+diff --git a/rust/aitna-core/src/review.rs b/rust/aitna-core/src/review.rs
+index e7310af..384e565 100644
+--- a/rust/aitna-core/src/review.rs
++++ b/rust/aitna-core/src/review.rs
+@@ -727,13 +727,14 @@ fn solid_of(mesh: &Mesh) -> Island {
+ /// states. That note is the porter-facing law; do not replace it with a
+ /// tolerance.
+ ///
+-/// THE ORIGIN ON THE SURFACE is OPEN, and that is a change. A crossing at
+-/// distance exactly zero still counts, so a point on a face the perturbed ray
+-/// cuts reads as one crossing. But a point on a face the perturbed ray leaves —
+-/// the minimum-`x` side of a solid — now reads OUTSIDE, where the old
+-/// Möller–Trumbore kernel read it inside off the boundary of the sheet above.
+-/// The old answer was not uniform either: a point on a box's TOP face read
+-/// inside and one on its BOTTOM face read outside. Each caller and what it
++/// THE ORIGIN ON THE SURFACE HAS NO HONEST PARITY, so this function does not
++/// answer for one. A crossing at distance exactly zero still counts, so a point
++/// on a face the perturbed ray cuts reads as one crossing, while a point on a
++/// face the perturbed ray leaves — the minimum-`x` side of a solid — reads
++/// outside. The answer is definite but it depends on which way the sheet the
++/// origin sits on faces, and no consumer can rely on that. [`classify`] is
++/// where the boundary is decided; read its section note for the three-valued
++/// law and the per-consumer table. Each caller of THIS function and what it
+ /// relies on:
+ ///
+ /// * `B-ZFIGHT`'s exposure test offsets its probe [`ZF_PROBE`] off the face
+@@ -741,15 +742,10 @@ fn solid_of(mesh: &Mesh) -> Island {
+ ///   the `standard` rung measures this: it did not move by one row.
+ /// * `B-CARRY`'s rotor lattice asks about CELL CENTRES of a grid over the
+ ///   part's box. A centre on the surface is not a case the corpus reaches.
+-/// * Ruling A's containment scan wants an origin it can trust, and says so:
+-///   it reads the WHOLE island's vertices because a vertex on the other's
+-///   surface has no defined parity. An open answer is what that scan assumes.
+-/// * `B-HIDDEN` is the caller the change reaches. It asks the question of
+-///   EVERY vertex under an ALL quantifier, and two parts that share a face put
+-///   a vertex exactly on the host's surface (`boom_crane`, whose telescoping
+-///   sections all start at `x = 0.0`). It means the CLOSED solid. RESEARCH,
+-///   "An axis-aligned parity ray needs an EXACT tie-break", holds the measured
+-///   case and the ruling it waits on.
++/// * Ruling A's containment scan reads the parity walk alone, PENDING the
++///   revised ruling B — see [`islands_inside`].
++/// * `B-HIDDEN` does NOT call this function. It means the CLOSED solid and
++///   reads [`classify`].
+ ///
+ /// The reference casts along the object's LOCAL `+Z` and this port along the
+ /// world `+Z`. Parity does not depend on the direction, so the two agree.
+@@ -1664,9 +1660,19 @@ fn seam_advisories(
+ /// (`realize.py::hidden_advisories`): invisible, wasted geometry.
+ ///
+ /// The reference's two steps, unchanged: a bounding-box containment pre-filter,
+-/// then the ray-parity test [`inside`] on every vertex. Both pieces already
+-/// exist here — the box from the module docstring, the parity walk from
++/// then a vertex-containment test on every vertex. Both pieces already exist
++/// here — the box from the module docstring, the containment test from
+ /// `B-ZFIGHT`'s exposure test.
++///
++/// THE BOUNDARY IS CLOSED, and it says so. A vertex exactly ON the host's
++/// surface is BURIED, so this code reads [`Side::In`] and [`Side::On`] alike.
++/// Two parts that share a face put a vertex exactly on the host's surface, and
++/// the parity walk alone answers such a vertex by which way the shared sheet
++/// faces — `boom_crane`'s telescoping sections all start at `x = 0.0`, the
++/// minimum-`x` face of the section they nest in, and read OUT. The reference
++/// counts them hidden and states the same law in `realize.py::_all_inside`.
++/// See the [`classify`] section note and DECISIONS, "A point on a solid's
++/// surface is classified exactly".
+ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Advisory> {
+     let n = parts.len();
+     let mut solids: Vec<Option<Island>> = Vec::new();
+@@ -1686,7 +1692,10 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
+                 solids[y] = Some(solid_of(&parts[y].1));
+             }
+             let sy = solids[y].as_ref().expect("just built");
+-            if parts[x].1.pos.iter().all(|&v| inside(sy, v)) {
++            if parts[x].1.pos
++                .iter()
++                .all(|&v| matches!(classify(sy, v), Side::In | Side::On))
++            {
+                 let (xn, yn) = (&parts[x].0, &parts[y].0);
+                 out.push(Advisory {
+                     code: "B-HIDDEN".into(),
+@@ -1908,6 +1917,14 @@ fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
+ /// Does any island of `verts` reach inside `solid`? Stops at the first vertex
+ /// the parity walk calls inside. A vertex outside `solid`'s box cannot be
+ /// inside it, so the box test carries most of the cost.
++///
++/// THIS ADMISSION READS THE PARITY WALK ALONE, and that is deliberate. The
++/// three-valued [`classify`] states the boundary exactly, and `B-HIDDEN` reads
++/// it, but what an admission of `Side::On` would do to ruling A's candidate
++/// filter is UNMEASURED — `softened_console` has five coincident faces. The
++/// boundary law for this clause is PENDING the revised ruling B, which owns
++/// the candidate filter. Until it lands the clause keeps the behavior its own
++/// measurement was taken against.
+ fn islands_inside(verts: &[Vec<Vec3>], solid: &Island) -> bool {
+     verts.iter().flatten().any(|&v| {
+         (0..3).all(|d| v[d] >= solid.lo[d] && v[d] <= solid.hi[d]) && inside(solid, v)
+@@ -2987,6 +3004,201 @@ fn expansion_add(e: &mut Vec<f64>, b: f64) {
+     *e = out;
+ }
+ 
++// ------------------------------------- the boundary, decided exactly -------
++//
++// THE THREE-VALUED BOUNDARY. THE PORTER READS THIS ONE TOO.
++//
++// [`inside`] answers a PARITY question, and a parity is two-valued. A point
++// that lies exactly ON the surface has no honest parity: the ray starts on the
++// sheet it is meant to count. The perturbed ray of the section above gives such
++// a point a DEFINITE answer, but the answer depends on which side of the solid
++// the sheet faces — a point on a box's minimum-`x` face reads OUT and one on
++// its top face reads IN. That is not a contract a consumer can rely on.
++//
++// So the boundary is classified rather than counted. [`classify`] answers
++// [`Side::In`], [`Side::On`] or [`Side::Out`], and `On` is decided FIRST and
++// EXACTLY, before any parity is read:
++//
++//     p is ON the solid  ⟺  some triangle of the solid CARRIES p,
++//     and a triangle (a, b, c) carries p  ⟺
++//         orient3d(a, b, c, p) = 0                        (p is in its plane)
++//       ∧ p projects inside the triangle's edges          (p is in its span)
++//
++// Both tests are EXACT over the RAW coordinates, on the same Shewchuk
++// expansion machinery [`orient2d_exact`] uses: [`orient3d`] filters the
++// floating-point determinant against its own error bound and falls back to
++// [`orient3d_exact`], and the edge test is three [`orient2d`] signs in the
++// projection the triangle has area in. Zero is a legal answer to the edge test
++// — a point on an edge or at a vertex is on the triangle — so a degenerate
++// incidence is decided rather than lost.
++//
++// PER-CONSUMER LAW. `Side` is a classification, not a policy: each consumer
++// says what it does with `On`.
++//
++//   * `B-HIDDEN` counts `On` as HIDDEN — the CLOSED solid. Two parts that
++//     share a face put a vertex exactly on the host's surface, and the vertex
++//     is buried, not exposed. Measured on `boom_crane`, whose telescoping
++//     `boom_section_b` and `boom_section_c` start at `x = 0.0` exactly, the
++//     same `x` as the `boom_section_a` they nest in. DECISIONS, "A point on a
++//     solid's surface is classified exactly".
++//   * Ruling A's containment admission ([`islands_inside`]) is UNCHANGED: it
++//     reads the parity walk alone and its boundary law is deliberately PENDING
++//     the revised ruling B. See the note on that function.
++//   * `B-ZFIGHT` and `B-CARRY` never put an origin on a surface (the first
++//     offsets its probe by [`ZF_PROBE`], the second asks about cell centres),
++//     so they read [`inside`] unchanged.
++
++/// Which side of a solid's boundary a point lies on. See the section note.
++#[derive(Clone, Copy, PartialEq, Eq, Debug)]
++enum Side {
++    In,
++    On,
++    Out,
++}
++
++/// The three-valued boundary classification. `On` is decided first and exactly,
++/// so `In` means STRICTLY inside and `Out` STRICTLY outside.
++fn classify(solid: &Island, p: Vec3) -> Side {
++    if on_surface(solid, p) {
++        Side::On
++    } else if inside(solid, p) {
++        Side::In
++    } else {
++        Side::Out
++    }
++}
++
++/// Does any triangle of the solid CARRY `p`? The BVH descent keeps a node whose
++/// CLOSED box holds `p` in all three axes. A box is a bound on its triangles
++/// built from their own coordinates, so a triangle that carries `p` always lies
++/// in a box the closed test keeps: the test over-visits and never misses.
++fn on_surface(solid: &Island, p: Vec3) -> bool {
++    let Some(bvh) = &solid.bvh else { return false };
++    let mut stack = vec![0usize];
++    while let Some(i) = stack.pop() {
++        let n = &bvh.nodes[i];
++        if (0..3).any(|d| p[d] < n.lo[d] || p[d] > n.hi[d]) {
++            continue;
++        }
++        if n.count > 0 {
++            for &t in &bvh.order[n.start..n.start + n.count] {
++                if tri_carries(tri_of(solid, t), p) {
++                    return true;
++                }
++            }
++        } else {
++            stack.push(n.left);
++            stack.push(n.right);
++        }
++    }
++    false
++}
++
++/// Does the triangle carry `p`? Exactly: `p` lies in its plane by [`orient3d`],
++/// and inside its edges by three [`orient2d`] signs in a projection the
++/// triangle has area in. A triangle with NO area carries no surface and is
++/// skipped, the same rule [`Bvh::nearest`] applies to a normal.
++fn tri_carries(t: [Vec3; 3], p: Vec3) -> bool {
++    if orient3d(t[0], t[1], t[2], p) != 0.0 {
++        return false;
++    }
++    // The projection to read the edges in. A triangle with area has a non-zero
++    // signed area in at least one of the three axis pairs, and the choice is
++    // made on the EXACT sign, so it does not depend on the rounding.
++    for (i, j) in [(0usize, 1usize), (1, 2), (2, 0)] {
++        let (a, b, c) = (proj(t[0], i, j), proj(t[1], i, j), proj(t[2], i, j));
++        let area = orient2d(a, b, c);
++        if area == 0.0 {
++            continue;
++        }
++        let s = if area > 0.0 { 1.0 } else { -1.0 };
++        let q = proj(p, i, j);
++        return s * orient2d(a, b, q) >= 0.0
++            && s * orient2d(b, c, q) >= 0.0
++            && s * orient2d(c, a, q) >= 0.0;
++    }
++    false
++}
++
++/// Two of a point's coordinates, as a point of the `xy` plane [`orient2d`]
++/// reads. The coordinates are COPIED, never combined, so the exactness holds.
++fn proj(p: Vec3, i: usize, j: usize) -> Vec3 {
++    [p[i], p[j], 0.0]
++}
++
++/// Shewchuk's `orient3d`: `> 0`, `< 0` or EXACTLY `0` when `d` lies in the
++/// plane of `a`, `b`, `c`. The SIGN is exact — the floating-point determinant
++/// is kept only when it beats the error bound its own inputs admit, and
++/// [`orient3d_exact`] decides otherwise.
++fn orient3d(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> f64 {
++    let (adx, ady, adz) = (a[0] - d[0], a[1] - d[1], a[2] - d[2]);
++    let (bdx, bdy, bdz) = (b[0] - d[0], b[1] - d[1], b[2] - d[2]);
++    let (cdx, cdy, cdz) = (c[0] - d[0], c[1] - d[1], c[2] - d[2]);
++    let (bdxcdy, cdxbdy) = (bdx * cdy, cdx * bdy);
++    let (cdxady, adxcdy) = (cdx * ady, adx * cdy);
++    let (adxbdy, bdxady) = (adx * bdy, bdx * ady);
++    let det = adz * (bdxcdy - cdxbdy) + bdz * (cdxady - adxcdy) + cdz * (adxbdy - bdxady);
++    let permanent = libm::fabs(adz) * (libm::fabs(bdxcdy) + libm::fabs(cdxbdy))
++        + libm::fabs(bdz) * (libm::fabs(cdxady) + libm::fabs(adxcdy))
++        + libm::fabs(cdz) * (libm::fabs(adxbdy) + libm::fabs(bdxady));
++    let bound = O3D_ERRBOUND * permanent;
++    if det > bound || -det > bound {
++        return det;
++    }
++    orient3d_exact(a, b, c, d)
++}
++
++/// `(7 + 56ε)·ε` with `ε = 2⁻⁵³` — Shewchuk's `o3derrboundA`, the largest the
++/// filtered determinant can be while its sign is still in doubt.
++const O3D_ERRBOUND: f64 = (7.0 + 56.0 * 1.1102230246251565e-16) * 1.1102230246251565e-16;
++
++/// The determinant of [`orient3d`] evaluated EXACTLY, returned as a float whose
++/// sign is the exact sign and which is zero only when the exact value is.
++///
++/// Expanded over the RAW coordinates, through the 4×4 form whose last column is
++/// all ones —
++///
++///     orient3d(a,b,c,d) = det3(a,b,c) − det3(b,c,d) + det3(a,c,d) − det3(a,b,d)
++///
++/// — because a difference such as `aₓ − dₓ` is itself rounded, so no care in
++/// the products alone recovers the exact sign. This is [`orient2d_exact`]'s
++/// argument one degree up.
++fn orient3d_exact(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> f64 {
++    let mut e: Vec<f64> = Vec::with_capacity(97);
++    det3_into(&mut e, b, c, d, -1.0);
++    det3_into(&mut e, a, c, d, 1.0);
++    det3_into(&mut e, a, b, d, -1.0);
++    det3_into(&mut e, a, b, c, 1.0);
++    e.last().copied().unwrap_or(0.0)
++}
++
++/// Add `sign · det3(p, q, r)` to the expansion, exactly. Six triple products of
++/// raw coordinates.
++fn det3_into(e: &mut Vec<f64>, p: Vec3, q: Vec3, r: Vec3, sign: f64) {
++    for (i, j, k, s) in [
++        (0usize, 1usize, 2usize, 1.0),
++        (0, 2, 1, -1.0),
++        (1, 0, 2, -1.0),
++        (1, 2, 0, 1.0),
++        (2, 0, 1, 1.0),
++        (2, 1, 0, -1.0),
++    ] {
++        triple_into(e, p[i], q[j], r[k], sign * s);
++    }
++}
++
++/// Add `sign · x · y · z` to the expansion, exactly. `x · y` splits into an
++/// exact pair, and each half times `z` splits again, so the four parts sum to
++/// the product with no rounding anywhere.
++fn triple_into(e: &mut Vec<f64>, x: f64, y: f64, z: f64, sign: f64) {
++    let (hi, lo) = two_product(x, y, 1.0);
++    for v in [hi, lo] {
++        let (h2, l2) = two_product(v, z, sign);
++        expansion_add(e, l2);
++        expansion_add(e, h2);
++    }
++}
++
+ fn box_dist2(lo: Vec3, hi: Vec3, p: Vec3) -> f64 {
+     let mut s = 0.0;
+     for d in 0..3 {
+@@ -3383,6 +3595,94 @@ mod tests {
+         assert_eq!(orient2d(c, d, e), 0.0);
+     }
+ 
++    #[test]
++    fn a_vertex_on_a_shared_face_reads_on_and_counts_as_hidden() {
++        // `boom_crane`, reduced. `boom_section_b` nests inside `boom_section_a`
++        // and both start at `x = 0.0`, so four vertices of the inner box lie
++        // EXACTLY on the outer box's minimum-`x` face. That face is vertical,
++        // so it carries the parity ray and contributes nothing, and the ray
++        // leaves through a silhouette edge: the parity walk alone reads those
++        // vertices OUT. The exact classification reads them ON.
++        let outer = bm_box([0.0, 0.0, 0.0], [1.6, 1.0, 1.0]);
++        let inner = bm_box([0.0, 0.2, 0.2], [1.2, 0.8, 0.8]);
++        let so = solid_of(&outer);
++        let shared: Vec<Vec3> = inner.pos.iter().copied().filter(|v| v[0] == 0.0).collect();
++        assert_eq!(shared.len(), 4, "the inner box shares four vertices' plane");
++        for v in &shared {
++            assert!(!inside(&so, *v), "the parity walk alone reads {v:?} out");
++            assert_eq!(classify(&so, *v), Side::On, "{v:?} is on the shared face");
++        }
++        for v in inner.pos.iter().filter(|v| v[0] != 0.0) {
++            assert_eq!(classify(&so, *v), Side::In, "{v:?} is strictly inside");
++        }
++        // And the advisory the closed contract exists for.
++        let parts = vec![
++            ("boom_section_a".to_string(), outer.clone()),
++            ("boom_section_b".to_string(), inner.clone()),
++        ];
++        let boxes = vec![aabb(&outer.pos), aabb(&inner.pos)];
++        let out = hidden_advisories(&parts, &boxes);
++        assert_eq!(out.len(), 1);
++        assert_eq!(out[0].code, "B-HIDDEN");
++        assert_eq!(out[0].parts, vec!["boom_section_b".to_string()]);
++    }
++
++    #[test]
++    fn a_vertex_eight_nanometres_off_the_surface_reads_out() {
++        // `carousel_lamp`'s deciding vertex sits 8.33e-09 from its host. The
++        // classification is exact, not tolerant: that is OUT, not ON.
++        let so = solid_of(&bm_box([0.0, 0.0, 0.0], [1.6, 1.0, 1.0]));
++        assert_eq!(classify(&so, [-8.33e-9, 0.5, 0.5]), Side::Out);
++        // The same distance on the INSIDE is strictly in, not on.
++        assert_eq!(classify(&so, [8.33e-9, 0.5, 0.5]), Side::In);
++    }
++
++    #[test]
++    fn the_on_test_decides_an_edge_and_a_vertex_incidence() {
++        // One triangle, tilted so no coordinate of its plane is trivial. A
++        // point ON an edge and a point AT a vertex are both on the triangle;
++        // a point in the plane but past the edge is not.
++        let t = [[0.0, 0.0, 0.0], [2.0, 0.0, 1.0], [0.0, 2.0, 1.0]];
++        assert!(tri_carries(t, t[0]), "a vertex");
++        assert!(tri_carries(t, t[1]), "a vertex");
++        assert!(tri_carries(t, [1.0, 0.0, 0.5]), "the midpoint of an edge");
++        assert!(tri_carries(t, [1.0, 1.0, 1.0]), "the midpoint of the far edge");
++        assert!(tri_carries(t, [0.5, 0.5, 0.5]), "the interior");
++        assert!(!tri_carries(t, [3.0, 0.0, 1.5]), "in the plane, past the edge");
++        assert!(!tri_carries(t, [-1.0, 0.0, -0.5]), "in the plane, behind a vertex");
++        // One ULP off the plane is off the plane. `1e-300` would not be: it
++        // rounds away in the addition itself, which is the reason the test is
++        // on the coordinates and not on a distance.
++        let ulp = f64::from_bits((0.5f64).to_bits() + 1);
++        assert!(!tri_carries(t, [0.5, 0.5, ulp]), "one ULP off the plane");
++        // A triangle with NO area carries no surface, even for a point on it.
++        let flat = [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0], [2.0, 2.0, 2.0]];
++        assert!(!tri_carries(flat, [1.0, 1.0, 1.0]));
++    }
++
++    #[test]
++    fn the_exact_orient3d_outranks_the_floating_determinant() {
++        // Three points of the `z = 1` plane and a query ONE ULP above it. The
++        // filtered determinant of so small an offset falls inside its own
++        // error bound; the exact expansion decides it.
++        let (a, b, c) = ([0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]);
++        assert_eq!(orient3d(a, b, c, [0.25, 0.25, 1.0]), 0.0);
++        let up = f64::from_bits((1.0f64).to_bits() + 1);
++        let down = f64::from_bits((1.0f64).to_bits() - 1);
++        assert!(orient3d(a, b, c, [0.25, 0.25, up]) != 0.0);
++        assert!(orient3d(a, b, c, [0.25, 0.25, down]) != 0.0);
++        // The sign is antisymmetric in a swap of two rows, exactly.
++        let d = [0.25, 0.25, 2.0];
++        assert!(orient3d(a, b, c, d) * orient3d(b, a, c, d) < 0.0);
++        // Raw coordinates whose DIFFERENCES round: the four points are exactly
++        // coplanar and the filtered determinant must not invent a sign.
++        let s = 1e-17;
++        assert_eq!(
++            orient3d([1.0, 1.0, 0.0], [1.0 + s, 1.0, 0.0], [1.0, 1.0 + s, 0.0], [3.0, 4.0, 0.0]),
++            0.0
++        );
++    }
++
+     #[test]
+     fn the_parity_walk_agrees_with_the_solid_it_reads() {
+         // PROPERTY. A seeded walk over a closed welded mesh, with no clock in
+@@ -3427,6 +3727,34 @@ mod tests {
+         let bx = solid_of(&bm_box([0.0; 3], [1.0, 1.0, 1.0]));
+         assert!(inside(&bx, [0.5, 0.5, 0.5]));
+         assert!(!inside(&bx, [0.5, 0.5, 2.0]));
++
++        // THE BOUNDARY, on the same walk. Every mesh VERTEX of either solid is
++        // exactly on its own surface, whatever the parity walk makes of it.
++        for v in &sphere.pos {
++            assert_eq!(classify(&solid, *v), Side::On, "the sphere's own {v:?}");
++        }
++        let unit = bm_box([0.0; 3], [1.0, 1.0, 1.0]);
++        for v in &unit.pos {
++            assert_eq!(classify(&bx, *v), Side::On, "the box's own {v:?}");
++        }
++        // A point on a FACE of the box: one coordinate pinned to the face's own
++        // plane value, the other two drawn strictly inside it. The pinned
++        // coordinate is copied, not computed, so the point is exactly on.
++        for _ in 0..200 {
++            let (u, w) = (next() * 0.98 + 0.01, next() * 0.98 + 0.01);
++            for d in 0..3 {
++                for face in [0.0, 1.0] {
++                    let mut p = [0.0; 3];
++                    p[d] = face;
++                    p[(d + 1) % 3] = u;
++                    p[(d + 2) % 3] = w;
++                    assert_eq!(classify(&bx, p), Side::On, "on the box's face {d}");
++                }
++            }
++            // Strictly inside and strictly outside, on the same draw.
++            assert_eq!(classify(&bx, [u, w, 0.5]), Side::In);
++            assert_eq!(classify(&bx, [u, w, 1.5]), Side::Out);
++        }
+     }
+ 
+     #[test]

@@ -3937,3 +3937,73 @@ a bore makes `B-OVERLAP` report the depth. Both sentences stay true: the second
 clause only WIDENS what fires, and it never removes a pair the first clause
 admits. **This entry owns the predicate**; the two `spec/` sentences own the
 consequence.
+
+---
+
+## `B-HIDDEN` reads the OPEN interior — every vertex STRICTLY in (RATIFIED by Alex 2026-08-18)
+
+**The ruling.** A part is hidden when EVERY vertex of it lies STRICTLY inside
+another solid. A vertex exactly ON the host's surface does NOT count as inside.
+
+    hidden(x, y)  ⟺  box(x) ⊆ box(y)  ∧  ∀ v ∈ verts(x) . classify(y, v) = In
+
+`classify` is three-valued and decides `On` FIRST, exactly, before any parity is
+read: `y` carries `v` when some triangle of `y` has `v` in its plane
+(`orient3d = 0`) and inside its edges. Both kernels compute it —
+`review.rs::classify` on Shewchuk expansions, `realize.py::tri_carries` on exact
+rationals — so `On` is one answer, not two.
+
+**Why a boundary vertex is not a burial.** Two parts that share a face put every
+vertex of that face exactly on the host's surface. The part is not invisible:
+one of its faces is the host's face, and whatever is outside that face sees it.
+`B-ZFIGHT` is the code that describes exactly this arrangement, and it tests
+exposure explicitly — it fires only when the shared region's outward side is
+AIR.
+
+**The witness is the reference contradicting itself.** `boom_crane`'s
+telescoping `boom_section_b` and `boom_section_c` nest inside `boom_section_a`
+and all three start at `x = 0.0`, so four vertices of each inner section lie
+exactly on the outer section's minimum-`x` face. The reference emitted BOTH:
+
+```
+boom_crane    B-HIDDEN [boom_section_b]  B-HIDDEN [boom_section_c]
+              B-ZFIGHT [boom_section_a, boom_section_b]   (+2 more)
+```
+
+The part cannot be both invisible and shimmering. `tilted_mount` and `map_probe`
+carry the SAME shape — a box sunk flush into a bigger box — and the reference
+gives them `B-ZFIGHT` alone. What separated `boom_crane` from them was not a
+rule: `_all_inside` cast the object's local `+Z`, `boom_crane`'s shared face is
+VERTICAL so the ray never crossed the sheet it started on, and the count came
+out odd. The reference's boundary answer was a by-product of the shared face's
+orientation against a ray direction that is not a contract.
+
+**The closed reading was tried first and the corpus refused it.** Ruling C
+("a point on a solid's surface reads as inside") was approved, built and graded
+on 2026-08-18. It closes `boom_crane`'s two rows and opens 28 new ones across 14
+assets — 19 FAIL to 31 FAIL. No per-vertex rule can reproduce the reference,
+because `boom_crane`'s `boom_section_b` (4 in, 4 on) and `tilted_mount`'s `face`
+(4 in, 4 on) are the same numbers with different reference verdicts. RESEARCH,
+"An axis-aligned parity ray needs an EXACT tie-break", holds that measurement.
+
+**What moved, measured on the re-baked animation tree (298 assets).** The
+reference lost `boom_crane`'s two `B-HIDDEN` rows and NOTHING else: `new 0,
+changed 2`, and the second changed asset (`raw_stamp_probe`) moved only in
+`B-OVERLAP`'s ungraded depth EVIDENCE, by one part in 1e9, with its row set and
+its pair set identical. `B-ZFIGHT` still names all three `boom_crane` pairs
+(`boom_section_a`+`b`, `a`+`c`, `b`+`c`), which is the advisory the arrangement
+earns. The animation rung went **19 FAIL to 18 FAIL** and the `standard` tree is
+BYTE-IDENTICAL (`new 0, changed 0`; 281 pass, 0 fail, `GATE: on baseline`) —
+`B-HIDDEN` does not run below the animation rung.
+
+The port already read the open interior by accident of its exact parity walk;
+this ruling makes it the stated law on both kernels and makes it independent of
+the ray direction.
+
+**Cost, and where each kernel pays it.** The exact `on_surface` runs only on a
+vertex the parity walk already calls inside — a strictly interior point always
+has odd parity, so an even parity ends the question with no exact work, and that
+is the first vertex of most pairs. The reference builds its triangle index
+LAZILY for the same reason: `tri_soup` fills Blender's own triangulation cache,
+and a mesh triangulated at a different point in the pass moves `_probe_depth`'s
+evidence numbers by an ULP.

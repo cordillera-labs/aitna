@@ -891,3 +891,24 @@ an authoring act and let the note stay a warning.
 silence hid, or the animation-carry keyword lands
 (`agent-plans/2026-06-30-animation-carry-unification.md`) and gives the
 declaration a natural spelling.
+
+## `B-OVERSEAT` — measured penetration against the PRESCRIBED seat inset
+
+`B-OVERLAP` asks about parts the author never related. A related pair is a
+different question: the seat law (opsem §5) PRESCRIBES how deep a part sinks
+into its host — a flat bottom on a cylinder wall sinks by the sagitta, 0.0101
+on `seat_inset_probe`'s own numbers — so measured penetration on such a pair is
+not a defect by itself. What would be a defect is penetration that does not
+MATCH the prescribed inset, and the IR knows the prescribed number exactly.
+
+`B-OVERSEAT` is that rule: compare the measured penetration of an attached or
+jointed pair against the inset the seat computed, and report the difference.
+It needs no new geometry — the depth measure and the seat inset both exist.
+
+**The trigger.** It waits on `B-OVERLAP` gaining the relation exemption, which
+is what would leave related pairs unasked. That exemption was built and
+measured on 2026-08-18 and did NOT land (RESEARCH, "An EXACT interior predicate
+cannot converge across two kernels"): it rode with an interior predicate the
+corpus refused, and the exemption alone was never graded on its own. Until a
+ruling lands that makes `B-OVERLAP` ignore related pairs, nothing is unasked
+and this rule has no gap to fill.

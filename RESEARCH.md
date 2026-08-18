@@ -4715,6 +4715,14 @@ says `cross=true` for both, so neither is a filter disagreement.
 | 1 `B-CARRY` | `spaceship_patrol` | `gun::traverse` — `_wraps_footprint`'s exact `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-9 in the port (its own entry below) | `f64-exactness` |
 | 2 `B-HIDDEN` | `cooling_towers` | **a fourth mechanism — FIXED 2026-08-16, see the entry below.** The lens sits 0.0495 inside the housing at EVERY vertex — the reference calls all 482 inside — and the port called 2 of them outside. Both are at `y = -1.2989e-17`, on the UV sphere's SEAM plane. Möller–Trumbore's barycentric division refused the crossing on BOTH triangles that share the housing's seam edge | `parity-tie-break` (closed) |
 
+**THE NAMED EXIT IS MEASURED, AND IT IS NOT THE ANSWER (2026-08-18).** This
+entry ends "the exit is an exact intersection-volume test, not a bigger probe
+budget". An exact interior PREDICATE was built on both kernels and graded: it
+takes the rung from 19 FAIL to 34 FAIL and trades this class for a worse one.
+Read "An EXACT interior predicate cannot converge across two kernels" below
+before you build from this paragraph. The exit is an exact and order-free
+MEASURE with a scale, not a predicate without one.
+
 **No animation baseline is written for this state.** The fourth mechanism is now
 fixed and named, but the fix opened a fifth question of its own — the contract
 for a ray origin that lies EXACTLY on the host's surface (`boom_crane`). Read the
@@ -4865,6 +4873,113 @@ the near-tie class, not to the boundary class.
 
 **Net on the animation rung: 19 FAIL before, 19 FAIL after** — `cooling_towers`
 closed, `boom_crane` opened.
+
+**CLOSED 2026-08-18: the OPEN reading is the law, on both kernels.** DECISIONS,
+"`B-HIDDEN` reads the OPEN interior — every vertex STRICTLY in". The boundary is
+no longer read off a parity at all: `classify` decides `On` first and exactly,
+and `B-HIDDEN` admits `In` alone. The reference's `_all_inside` was the side
+that changed, and `boom_crane`'s two rows left its goldens at the re-bake, which
+is what its own `B-ZFIGHT` on the same pairs already said.
+
+## An EXACT interior predicate cannot converge across two kernels — the corpus refuses the revised ruling B (MEASURED 2026-08-18)
+
+**PORTER LANDMINE, and it generalizes past `B-OVERLAP`.** A review verdict that
+turns on a knife-edge geometric predicate cannot be reproduced by a second
+kernel, however exact both kernels are. Exactness is a property of a predicate
+over ONE set of coordinates. Two kernels that hold DIFFERENT coordinates for
+"the same" solid give two exact and different answers, and no care in the
+arithmetic closes the gap.
+
+**What was built.** The revised ruling B, in full, on both kernels:
+
+* `B-OVERLAP`'s verdict became `unrelated(a, b) ∧ (a ⋔ b ∨ a ⋐ b ∨ b ⋐ a)`.
+  `a ⋔ b` is a PROPER crossing — an edge of one part's surface through the
+  interior of a triangle of the other's, decided by four `orient3d` signs, so
+  coplanar contact, an edge on a face and a vertex on a face are all excluded
+  exactly. `a ⋐ b` is a vertex STRICTLY inside, through the three-valued
+  `IN`/`ON`/`OUT` classification.
+* `unrelated` is `B-LOOSE`'s own exemption set: neither part articulated, and no
+  shared attach component.
+* The sampled probe depth was demoted to evidence — reported, never read back.
+
+Both kernels got the same predicate: Shewchuk's filtered `orient3d` with an
+exact expansion fallback in Rust, the same filter with an exact `Fraction`
+fallback in the reference. Both were unit-tested against every degenerate
+incidence (a vertex on a face, an edge on a face, one ULP off a plane).
+
+**The measurement.** The animation goldens were re-baked with the reference's
+half of the change (298 assets) and graded against the port at the same commit.
+
+| | before | after |
+|---|---|---|
+| asset verdict | 19 FAIL | **34 FAIL** |
+| unpinned divergent rows | 43 `B-OVERLAP` | **62** (42 MISSING, 20 EXTRA) |
+| reference `B-OVERLAP` pairs corpus-wide | — | 497 |
+| port `B-OVERLAP` pairs corpus-wide | — | 476 |
+
+**The mechanism, and every divergent row is one class. `61 of the 62 divergent
+rows measure a penetration depth of ZERO on the side that fires.`** The parts
+only TOUCH. A flush seat that has been rotated onto a curved host lands one f32
+ULP through the host in the reference and exactly flush in the port, or the
+other way round, and an exact predicate reports the ULP as a crossing.
+
+`banked_racetrack` is the cleanest witness. `marker_light`'s `post` spans
+`z ∈ [0, 0.14]` and its `end_cap` spans `z ∈ [0.14, 0.18]` — flush by
+construction — and the pair is stamped along a banked ribbon, so a rotation
+carries both. The reference reports 14 such pairs at depth
+**1.1921050198739937e-07**, which is `2⁻²³`: the f32 mantissa's own step. The
+port, whose realizer works in f64, reports none of them.
+
+The same class runs the other way: `beacon_tower` `collar_low_ring`+`mast_posts`,
+`capstan_bollard` `collar`+`post`, `turnstile` `base_plate`+`post` and 16 more
+fire in the PORT at depth exactly `0.0` and are silent in the reference. Only
+ONE of the 62 rows is a real interpenetration — `align_probe`
+`stud_centred`+`stud_flat` at 0.009423, and `align_probe` is already the named
+witness of the `f64-exactness` class.
+
+**The rule now contradicts its own docstring.** "Flush contact is depth 0 and
+does NOT count: an attach seat and a sliding running fit are correct authored
+relations." Under the interior predicate the reference reports **99 pairs of
+497** (47 at depth exactly 0, 52 more under 1e-5) and the port **75 of 476**.
+One fifth of every `B-OVERLAP` row corpus-wide is contact reported as
+interpenetration. The relation exemption removes the ones an author declared;
+it cannot remove a stamped bank's own internal seats, which no `attach` names.
+
+**Why no amount of exactness fixes it.** The two realizers do not build the same
+solid — `mesh_equiv` grades them against an ε envelope and has its own baseline
+— and the reference then rounds its world coordinates to f32 through
+`mathutils`. So the port asks an exact question of one solid and the reference
+asks the same exact question of a DIFFERENT solid a few ULP away. Where the
+answer is continuous in the coordinates (a depth, a distance, an area) the two
+answers stay close and a threshold absorbs the difference. Where the answer is a
+knife edge (does this edge cross this triangle?) the two answers differ
+outright. `depth > eps` was not a tolerance covering for a weak predicate — it
+was the term that made the verdict CONTINUOUS in the geometry, and that is what
+made it portable.
+
+**What this leaves.** The probe-resolution class (RESEARCH, "Every surviving
+`B-OVERLAP` row is ONE class") is real and unfixed: a MAXIMUM over a finite
+probe set is a function of the probe placement. The exit it names — "an exact
+intersection-volume test" — is now measured, and a bare exact PREDICATE is not
+it. What the rule needs is an exact and order-free MEASURE with a scale: a
+penetration number that is a function of the two surfaces alone, not of a
+sampled point set, compared against `eps` as today. Two candidates, neither
+surveyed:
+
+1. **A vertex-set depth.** `max` over the vertices of one part STRICTLY inside
+   the other of the distance to that other's surface, both directions. Every
+   vertex is read, so there is no placement to disagree about, and both kernels
+   already have the classification. It reports 0 for a bar through a plate with
+   no vertex inside — the case the face-interior probes exist for — so the
+   crossing clause would have to admit such a pair some other way.
+2. **The intersection polyhedron's deepest vertex.** Exactly computable from the
+   vertex classifications plus the edge-face crossing points, and a true
+   function of the two surfaces. It is the right answer and it is the expensive
+   one; `B-CLASH` would inherit the cost per swept sample.
+
+**Nothing of the `B-OVERLAP` half is committed.** The patch is measured and kept
+out of the tree, as ruling C's was. `review.rs::overlap_pairs`,
+`render.py::overlap_pairs` and `islands_inside` are at their ruling-A behavior.
 
 ## An attach on a GROUP leaves only per-part rows in the IR — the component map needs the group's own edge back (FIXED)
 

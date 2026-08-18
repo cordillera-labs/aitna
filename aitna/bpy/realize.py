@@ -5,6 +5,7 @@ transform baked into the vertices, so boolean modifiers compose in shared space.
 import math
 from .. import fmath
 import contextlib
+from fractions import Fraction
 import bpy
 import bmesh
 import mathutils
@@ -2892,6 +2893,156 @@ def bvh_parity_inside(bvh, p):
     return hits % 2 == 1
 
 
+# ======================================================================== #
+#  THE BOUNDARY AND THE CROSSING, DECIDED EXACTLY                          #
+#                                                                          #
+#  `bvh_parity_inside` answers a PARITY question, and a parity is          #
+#  two-valued. A point that lies exactly ON the surface has no honest      #
+#  parity: the ray starts on the sheet it is meant to count, and the       #
+#  answer then depends on which way that sheet faces. `B-HIDDEN` and       #
+#  `B-OVERLAP` both mean the STRICT interior, so both ask these            #
+#  predicates instead.                                                     #
+#                                                                          #
+#      p is ON the solid  ⟺  some triangle CARRIES p,                      #
+#      and (a, b, c) carries p  ⟺  orient3d(a, b, c, p) = 0                #
+#                                  ∧ p is inside the triangle's edges      #
+#                                                                          #
+#      (p, q) properly CROSSES (u, v, w)  ⟺                                #
+#          orient3d(u, v, w, p), orient3d(u, v, w, q) non-zero, OPPOSITE   #
+#        ∧ orient3d(p, q, u, v), orient3d(p, q, v, w), orient3d(p, q, w, u)#
+#          non-zero and of ONE sign                                        #
+#                                                                          #
+#  Both are exact over the RAW coordinates. `orient3d` filters the         #
+#  floating-point determinant against its own error bound and falls back   #
+#  to exact RATIONAL arithmetic, which is the reference's answer to the    #
+#  Rust port's Shewchuk expansions (`review.rs`, "the boundary, decided    #
+#  exactly"): both are exact, so both give the same sign for the same      #
+#  coordinates. The bake can afford the rationals; the port cannot.        #
+# ======================================================================== #
+
+# `(7 + 56ε)·ε` with `ε = 2⁻⁵³` — Shewchuk's `o3derrboundA`, the largest the
+# filtered determinant can be while its sign is still in doubt.
+_O3D_ERRBOUND = (7.0 + 56.0 * 1.1102230246251565e-16) * 1.1102230246251565e-16
+
+
+def orient3d(a, b, c, d):
+    """`> 0`, `< 0`, or EXACTLY `0` when `d` lies in the plane of `a, b, c`.
+    The SIGN is exact: the floating-point determinant is kept only when it
+    beats the error bound its own inputs admit, and the rational fallback
+    decides otherwise. The Rust port is `review.rs::orient3d`."""
+    adx, ady, adz = a[0] - d[0], a[1] - d[1], a[2] - d[2]
+    bdx, bdy, bdz = b[0] - d[0], b[1] - d[1], b[2] - d[2]
+    cdx, cdy, cdz = c[0] - d[0], c[1] - d[1], c[2] - d[2]
+    bdxcdy, cdxbdy = bdx * cdy, cdx * bdy
+    cdxady, adxcdy = cdx * ady, adx * cdy
+    adxbdy, bdxady = adx * bdy, bdx * ady
+    det = adz * (bdxcdy - cdxbdy) + bdz * (cdxady - adxcdy) + cdz * (adxbdy - bdxady)
+    permanent = (abs(adz) * (abs(bdxcdy) + abs(cdxbdy))
+                 + abs(bdz) * (abs(cdxady) + abs(adxcdy))
+                 + abs(cdz) * (abs(adxbdy) + abs(bdxady)))
+    bound = _O3D_ERRBOUND * permanent
+    if det > bound or -det > bound:
+        return det
+    return float(_orient3d_exact(a, b, c, d))
+
+
+def _orient3d_exact(a, b, c, d):
+    """The determinant of `orient3d` over EXACT rationals. `Fraction(float)` is
+    exact, so every difference and product below is exact and the sign is the
+    true sign. Returns -1, 0 or 1."""
+    F = Fraction
+    ad = [F(a[i]) - F(d[i]) for i in range(3)]
+    bd = [F(b[i]) - F(d[i]) for i in range(3)]
+    cd = [F(c[i]) - F(d[i]) for i in range(3)]
+    det = (ad[2] * (bd[0] * cd[1] - cd[0] * bd[1])
+           + bd[2] * (cd[0] * ad[1] - ad[0] * cd[1])
+           + cd[2] * (ad[0] * bd[1] - bd[0] * ad[1]))
+    return (det > 0) - (det < 0)
+
+
+def _orient2d_exact(a, b, c, i, j):
+    """The exact sign of the signed area of `a, b, c` PROJECTED to the `(i, j)`
+    axis pair. The coordinates are copied, never combined, so the projection
+    costs no exactness."""
+    F = Fraction
+    det = ((F(a[i]) - F(c[i])) * (F(b[j]) - F(c[j]))
+           - (F(a[j]) - F(c[j])) * (F(b[i]) - F(c[i])))
+    return (det > 0) - (det < 0)
+
+
+def tri_carries(t, p):
+    """Does the triangle `t` carry the point `p`? Exactly: `p` lies in its
+    plane, and inside its edges in a projection the triangle has area in. A
+    point on an EDGE or at a VERTEX is on the triangle — zero is a legal answer
+    to the edge test. A triangle with no area carries no surface. The Rust port
+    is `review.rs::tri_carries`."""
+    if orient3d(t[0], t[1], t[2], p) != 0.0:
+        return False
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        area = _orient2d_exact(t[0], t[1], t[2], i, j)
+        if area == 0:
+            continue
+        return all(area * _orient2d_exact(t[u], t[v], p, i, j) >= 0
+                   for u, v in ((0, 1), (1, 2), (2, 0)))
+    return False
+
+
+def seg_crosses_tri(p, q, t):
+    """Does the segment `(p, q)` PROPERLY cross the triangle `t`? Touching is
+    not crossing: an endpoint on the plane, a passage through an edge or a
+    vertex all answer False. The Rust port is `review.rs::seg_crosses_tri`."""
+    sp = orient3d(t[0], t[1], t[2], p)
+    sq = orient3d(t[0], t[1], t[2], q)
+    if not ((sp > 0.0 and sq < 0.0) or (sp < 0.0 and sq > 0.0)):
+        return False
+    a = orient3d(p, q, t[0], t[1])
+    b = orient3d(p, q, t[1], t[2])
+    c = orient3d(p, q, t[2], t[0])
+    return (a > 0.0 and b > 0.0 and c > 0.0) or (a < 0.0 and b < 0.0 and c < 0.0)
+
+
+def tris_properly_cross(a, b):
+    """Do the two triangles properly cross — an edge of either through the
+    other's interior? Two COPLANAR triangles never cross, however much area
+    they share: a shared face is contact. `review.rs::tris_properly_cross`."""
+    for x, y in ((0, 1), (1, 2), (2, 0)):
+        if seg_crosses_tri(a[x], a[y], b) or seg_crosses_tri(b[x], b[y], a):
+            return True
+    return False
+
+
+def tri_soup(o, world=True):
+    """`(verts, tris, BVHTree)` of one object's TRIANGLES — the mesh Blender's
+    own `loop_triangles` gives, in world space (or the object's own frame when
+    `world` is False), with a BVH built over exactly those triangles so a tree
+    index names a triangle.
+
+    `_bvh_world` builds its tree from POLYGONS, so its indices name n-gons; the
+    exact tests below need the triangle. The two trees hold one surface."""
+    from mathutils.bvhtree import BVHTree
+    me = o.data
+    _calc_tris(me)
+    mw = o.matrix_world if world else None
+    verts = [tuple(mw @ v.co) if mw else tuple(v.co) for v in me.vertices]
+    tris = [tuple(lt.vertices) for lt in me.loop_triangles]
+    bvh = BVHTree.FromPolygons([Vector(v) for v in verts], tris) if tris else None
+    return verts, tris, bvh
+
+
+def on_surface(soup, p, rad):
+    """Is `p` exactly ON the surface the triangle soup holds? The BVH radius is
+    a conservative PRE-FILTER — a triangle that carries `p` is at distance 0, so
+    it is always in the range — and `tri_carries` decides exactly."""
+    verts, tris, bvh = soup
+    if bvh is None:
+        return False
+    for _loc, _n, idx, _d in bvh.find_nearest_range(Vector(p), rad):
+        t = tris[idx]
+        if tri_carries((verts[t[0]], verts[t[1]], verts[t[2]]), p):
+            return True
+    return False
+
+
 def _inside(o, wpt, cache):
     bvh = cache.get(o.name)
     if bvh is None:
@@ -3034,9 +3185,10 @@ def zfight_advisories(objs):
 def hidden_advisories(objs):
     """B-HIDDEN — an emitted part whose every vertex lies inside another solid:
     invisible, wasted geometry (should be a boolean operand, or removed).
-    Bbox containment pre-filter, then a vertex-inside test via ray parity."""
+    Bbox containment pre-filter, then a STRICT vertex-inside test."""
     out = []
     boxes = {o.name: _world_bbox(o) for o in objs}
+    cache = {}
     for x in objs:
         xmn, xmx = boxes[x.name]
         for y in objs:
@@ -3046,7 +3198,7 @@ def hidden_advisories(objs):
             if not (ymn.x <= xmn.x and ymn.y <= xmn.y and ymn.z <= xmn.z and
                     ymx.x >= xmx.x and ymx.y >= xmx.y and ymx.z >= xmx.z):
                 continue                               # x bbox not inside y bbox
-            if _all_inside(x, y):
+            if _all_inside(x, y, cache):
                 out.append({
                     "code": "B-HIDDEN", "parts": [x.name],
                     "msg": (f"part '{x.name}' is fully enclosed inside "
@@ -3056,22 +3208,53 @@ def hidden_advisories(objs):
     return out
 
 
-def _all_inside(x, y):
+def _all_inside(x, y, cache=None):
+    """B-HIDDEN's law: is EVERY vertex of `x` STRICTLY inside `y`?
+
+    STRICTLY. A vertex exactly ON `y`'s surface is a shared face, not a burial,
+    so it does NOT count as inside. The parity walk alone answers such a vertex
+    by which way the shared sheet faces, which is not a contract: measured on
+    `boom_crane`, whose telescoping sections all start at `x = 0.0`, this rule
+    called a section hidden AND `B-ZFIGHT` called the same pair's shared face
+    exposed. A part cannot be both invisible and shimmering. See DECISIONS.md,
+    "`B-HIDDEN` reads the OPEN interior"; the Rust port is
+    `review.rs::hidden_advisories`.
+
+    THE TWO TESTS RUN IN THE CHEAP ORDER. A strictly interior point always has
+    ODD parity, so an EVEN parity ends the question with no exact work at all —
+    and that is the first vertex of most pairs. Only a vertex the walk calls
+    inside can still be ON the surface, and only that vertex pays for the exact
+    `on_surface`. The verdict is the same as asking `on_surface` first: both
+    orders answer "strictly in"."""
+    if cache is None:
+        cache = {}
+    if y.name not in cache:
+        span = _local_bbox_span(y)[1]
+        cache[y.name] = [_bvh(y), None, max(span, 1.0) * 1e-6]
+    entry = cache[y.name]
     ywi = y.matrix_world.inverted()
-    bvh = _bvh(y)
-    direction = Vector((0, 0, 1))
     for v in x.data.vertices:
         p = ywi @ (x.matrix_world @ v.co)              # x vertex in y local space
-        hits, cur = 0, p.copy()                        # +Z ray parity ⇒ inside if odd
-        for _ in range(64):
-            loc = bvh.ray_cast(cur, direction)[0]
-            if loc is None:
-                break
-            hits += 1
-            cur = loc + direction * 1e-4
-        if hits % 2 == 0:
+        if not bvh_parity_inside(entry[0], p):
+            return False
+        if entry[1] is None:
+            # LAZY, and that matters beyond the cost. `tri_soup` fills Blender's
+            # own triangulation cache, and a mesh triangulated at a different
+            # point in the pass moves `_probe_depth`'s evidence numbers by an
+            # ULP. Only a pair that reaches this line — the parity walk already
+            # calls the vertex inside — needs the exact surface at all.
+            entry[1] = tri_soup(y, world=False)        # y's OWN frame, as above
+        if on_surface(entry[1], tuple(p), entry[2]):   # ON is not IN
             return False
     return True
+
+
+def _local_bbox_span(o):
+    """`(min, max)` extent of the object's own bound box — the scale the
+    `on_surface` pre-filter radius is measured against."""
+    cs = [Vector(c) for c in o.bound_box]
+    d = [max(c[i] for c in cs) - min(c[i] for c in cs) for i in range(3)]
+    return min(d), max(d)
 
 
 def empty_advisories(objs):

@@ -10,7 +10,87 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-18 (read this first)
+## STATE OF PLAY — 2026-08-18 (evening; read this first)
+
+### The revised ruling B was built, measured, and the corpus refused it
+
+The approved package had three pieces. **One landed, one is refused, one never
+got its own measurement.**
+
+| piece | outcome |
+|---|---|
+| `B-HIDDEN` reads the OPEN interior — every vertex STRICTLY in | **LANDED**, both kernels, animation goldens re-baked |
+| `B-OVERLAP`'s verdict is the exact interior predicate, depth demoted to evidence | **REFUSED by the corpus** — 19 FAIL to 34 FAIL |
+| the relation exemption (`B-OVERLAP` asks UNRELATED pairs only) | rode with the predicate, never graded alone |
+
+**Why the interior predicate fails, and it is a PORTER-LEVEL law.** A verdict
+that turns on a knife-edge geometric predicate cannot be reproduced by a second
+kernel, however exact both kernels are. Exactness is a property of a predicate
+over ONE set of coordinates. The reference holds f32 world coordinates through
+`mathutils`; the port holds f64 from its own realizer, and `mesh_equiv` already
+grades the two solids against an ε envelope. So the two kernels ask the same
+exact question of two DIFFERENT solids a few ULP apart.
+
+**61 of the 62 divergent rows measure a penetration depth of ZERO on the side
+that fires.** The parts only touch. `banked_racetrack`'s marker lights are the
+witness: `post` ends at `z = 0.14` and `end_cap` starts at `z = 0.14`, flush by
+construction, and the pair is stamped along a banked ribbon. The reference
+reports 14 such pairs at depth `1.1921050198739937e-07` — exactly `2⁻²³`, the
+f32 mantissa step. The port reports none of them. The class runs both ways.
+
+The rule also broke its own docstring: "flush contact is depth 0 and does NOT
+count". Under the interior predicate the reference reported 99 contact-only
+pairs of 497 corpus-wide and the port 75 of 476.
+
+`depth > eps` was never a tolerance covering for a weak predicate. It was the
+term that made the verdict CONTINUOUS in the geometry, and continuity is what
+makes a verdict portable. RESEARCH, "An EXACT interior predicate cannot converge
+across two kernels", carries the full measurement. The patch is saved and NOT
+committed.
+
+**What `B-OVERLAP` needs next (a ruling, not an implementation).** An exact and
+order-free MEASURE with a scale — a penetration number that is a function of the
+two surfaces alone rather than of a sampled probe set — compared against `eps`
+as today. Two candidates are written up in that RESEARCH entry: the vertex-set
+depth (cheap, blind to a bar through a plate with no vertex inside) and the
+intersection polyhedron's deepest vertex (right, and `B-CLASH` inherits its
+cost). Until such a ruling lands, `overlap_pairs` keeps its ruling-A behavior on
+both kernels and the probe-resolution rows stay open.
+
+**`B-OVERSEAT` is filed in DEFERRED** with its trigger restated: it waits on a
+ruling that makes `B-OVERLAP` ignore related pairs, which has not happened.
+
+### The `B-HIDDEN` piece LANDED, and it closed one asset
+
+`B-HIDDEN` now means every vertex STRICTLY in, on both kernels, through the
+exact three-valued `IN`/`ON`/`OUT` classification (`review.rs::classify`,
+`realize.py::tri_carries`). DECISIONS, "`B-HIDDEN` reads the OPEN interior".
+
+The animation re-bake moved `new 0, changed 2`: `boom_crane` lost its two
+`B-HIDDEN` rows, and `raw_stamp_probe` moved only in `B-OVERLAP`'s UNGRADED
+depth evidence, by one part in 1e9, with its row set and pair set identical.
+`B-ZFIGHT` still names all three `boom_crane` pairs. **Animation: 19 FAIL to 18
+FAIL.** The `standard` tree is BYTE-IDENTICAL — `bake-check` reports
+`new 0, changed 0`, and the gate reads 281 pass, 0 fail, `GATE: on baseline`.
+
+### Still no animation baseline
+
+The rung is at 18 FAIL. A baseline needs `fail 0`, and the 57 surviving unpinned
+rows are the probe-resolution `B-OVERLAP` class the ruling above owns, plus the
+named joins: realizer (`conveyor_curved`, `tower_crane`), near-tie
+(`carousel_lamp`'s 4 `B-HIDDEN` at 8.33e-09, `cargo_crane`'s `B-LOOSE`) and
+f64-exactness (`spaceship_patrol`'s `B-CARRY`). No pin was added and no baseline
+was written.
+
+### Next work
+
+1. The `B-OVERLAP` measure ruling above — it gates the animation baseline, and
+   `B-CLASH` inherits whatever it decides (cost is `B-CLASH`'s open item).
+2. `B-DETACH`.
+
+---
+
+## STATE OF PLAY — 2026-08-18 (morning; SUPERSEDED by the section above)
 
 ### Ruling C did NOT land — the corpus refused it, and the tree is at baseline
 
