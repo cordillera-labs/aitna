@@ -1389,6 +1389,57 @@ change verified only by `run_tests`/goldens can still break `aitna/bpy`.
 When a change re-shapes a module-level list another module consumes BY
 ORDINAL, grep for every consumer of that global before landing it.
 
+## A binding named `x`, `y` or `z` type-checks as `Scalar` — the axis specifier wins before the scope lookup
+
+Found 2026-08-18, by a plan review that used `x` as a closure binder in a probe
+and measured a type nobody could explain.
+
+`_inf_Name` (`checker.py`) opens with the axis rule, BEFORE it consults the
+scope:
+
+```python
+def _inf_Name(self, e: A.Name) -> Type:
+    if e.id in ("x", "y", "z"):
+        return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
+    b = self.lookup(e.id)
+```
+
+`sem.rs::infer_name` is identical, so this is PARITY, not a divergence.
+
+The consequence is narrow and sharp: a binding named `x`, `y` or `z` EVALUATES
+correctly and TYPES as `Scalar`. Measured:
+
+```
+xy = shape {
+  let x: distance = 0.5
+  part p = cyl(x, 0.2)
+}
+```
+Both checkers: no diagnostics. `aitna realize`: `parts=p` — the evaluator
+resolves `x` to 0.5 and builds the cylinder. But the checker never saw the
+`distance` kind, because the name never reached `lookup`.
+
+It bites hardest in a closure binder, where the author does not choose the name
+from a table of constants and `x` is the obvious placeholder:
+
+```
+map(g) of { x -> x |> move((0.3,0,0)) }   element type Scalar
+map(g) of { s -> s |> move((0.3,0,0)) }   element type Any
+```
+
+Same program, same geometry, different inferred element type. Any kind-aware or
+sort-aware rule downstream reads the wrong answer, and NO lint fires — the shadow
+battery does not cover the three axis words, because they are not bindings in
+`_OPERATOR_HEADS` or `_CONST_NAMES`.
+
+**When probing type inference, never name a binder `x`, `y` or `z`.** A measured
+`Scalar` where you expected a real type is this rule, not a checker defect.
+
+Whether the axis words should be lexed as an axis TOKEN in the `axis:` slot
+rather than shadowing three identifiers everywhere is an open language question,
+not recorded anywhere as a decision. The current behaviour is a one-line rule
+with no entry arguing for it.
+
 ## Do NOT hand-roll a corpus diagnostic sweep — the guard exists, and a hand-rolled one fails silently
 
 Found 2026-08-17, over a session that shipped seven behaviour changes. Each one

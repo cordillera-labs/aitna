@@ -2,12 +2,21 @@
 
 **Date:** 2026-08-16
 **Status:** DESIGN, not started. Nothing here is ratified.
-**Revision:** rewritten 2026-08-17 across THREE reviews, and §4 step 1 re-scoped
-2026-08-18 to defer to `TECH_DEBT.md` rather than describe the same change in its
-own words — two plan red-teams and
-a grammar red-team on §3.4. All findings are folded in. §3.4 remains UNRATIFIED
-because it changes a frozen grammar; the rest of the file is design ready for a
-build decision.
+**Revision:** rewritten 2026-08-17 across two plan red-teams and a grammar
+red-team on §3.4. Re-scoped 2026-08-18 so §4 step 1 defers to `TECH_DEBT.md`
+instead of restating it, then corrected against a THIRD plan review whose
+question was "could an implementer build step 1 from this without rediscovering
+anything the hard way". All findings are folded in. Two DECISIONS are marked
+OPEN RULING in §4 step 1 and are Alex's to make before the build starts. §3.4
+remains UNRATIFIED because it changes a frozen grammar; the rest of the file is
+design ready for a build decision.
+
+> **Citations here name SYMBOLS, not line numbers** (policy set 2026-08-18).
+> The third review found every `checker.py:NNNN` in this file 50 to 90 lines
+> stale, with several landing on plausible unrelated code — this session alone
+> moved that file three times. `TECH_DEBT.md`'s closure-binding entry and
+> `DECISIONS.md`'s `Shape` entry carry the same drift; re-pin them by symbol when
+> you next touch either.
 
 > **What the second red-team changed**, so a future reader knows which claims
 > were tested and which were merely written. §3.3 asserted three OUTPUT gates and
@@ -72,7 +81,7 @@ m2 = shape {
 
 | Layer | Behaviour | Evidence |
 |---|---|---|
-| Checker, both kernels | ACCEPTS a value body; types the result `Group(τ)` | `checker.py:6661` returns `group_of(elem, UNIFORM)`, `elem` from `_block_elem` |
+| Checker, both kernels | ACCEPTS a value body; types the result `Group(τ)` | `checker.py::infer`'s `map` arm returns `group_of(elem, UNIFORM)`, `elem` from `_block_elem` |
 | Python realizer | `_map_over` is sort-agnostic — it collects `self.eval(closure.body)` at any sort — but only the COLLECTION form reaches it; the count form goes to `_stamp`, which builds geometry | `bpy/evaluator.py:3913` |
 | Rust realizer | refuses the collection form; crashes on the count form | `eval.rs:2300` ("not ported"), `eval.rs:308`, `eval.rs:1225` |
 | Corpus | never exercises the mode | 9 `map(` uses across 310 sources, all `count:`; no `map([` anywhere |
@@ -81,7 +90,7 @@ The first draft also claimed the cheatsheet and a checker comment PROMISED a
 value codomain. They do not, and the plan does not need them to. The cheatsheet's
 "closure gets each VALUE" describes the DOMAIN, and its worked example is
 `map(group([…])) of { s -> … }` — geometry. The comment "`map` is the value
-functor; `place` poses" (`checker.py:6626`) sits inside the `E-SORT` arm that
+functor; `place` poses" (`checker.py`, the `map`-takes-a-FrameSet arm) sits inside the `E-SORT` arm that
 fires on a `FrameSet` argument, and contrasts what each head TAKES. The case
 rests on the checker's behaviour alone: it mints a type for a value body and no
 layer refuses it.
@@ -125,7 +134,7 @@ of those hold.
 
 **A `map` returns `Group{Uniform}(τ)` for the sort τ its closure body yields.**
 Nothing else changes. `Group(τ)` is already generic in τ — `Type.elem`
-(`types.py:102`, `types.rs:173`) — so this plan adds no sort.
+(`aitna/types.py`, `rust/aitna-core/src/types.rs`) — so this plan adds no sort.
 
 ### 3.1 Uniform, and only uniform — the spec already owns this law
 
@@ -137,7 +146,7 @@ type. There is no conditional expression in the language, so a body cannot yield
 two sorts and there is nothing to join.
 
 Heterogeneity enters through the DOMAIN, not the body, and the first draft missed
-it. `_inf_ListLit` (`checker.py:4709`) takes the FIRST element's type and never
+it. `checker.py::_inf_ListLit` takes the FIRST element's type and never
 refuses the rest:
 
 ```python
@@ -248,8 +257,11 @@ pass a top-level `Any` — measured, `is_shape(Type("Any"))` is `False`, because
 level, so the carve-out is this plan's to add:
 
 ```
-if ty.sort not in ("Any", Empty) and not is_shape(ty): E-SORT
+if ty.sort != "Any" and not is_shape(ty): E-SORT
 ```
+
+(`Empty` needs no exclusion — it is a member of `SHAPE_SORTS`, so `is_shape`
+already passes it. Only the top-level `Any` is a hole.)
 
 Without it, five corpus parts break — `mounted_bracket.aitna:13`,
 `sensor_tower.aitna:37` and `:38`, `spaceship_patrol.aitna:24` and `:29`, all
@@ -284,7 +296,7 @@ here against that review. Still UNRATIFIED: it changes a frozen grammar.
 token, so `Group` resolves with `elem=None`. An author cannot say what a
 collection holds.
 
-**The motivating case is a `fn`, not `ramp`.** `check_fn` (`checker.py:3657`)
+**The motivating case is a `fn`, not `ramp`.** `checker.py::check_fn`
 binds each parameter from `ann_type` and infers the body AT THE DECLARATION SITE,
 and `E-BIND` requires every `fn` parameter to be annotated. So a function over a
 group of solids must write `Group`, and its body cannot type:
@@ -408,24 +420,36 @@ measurable claim and the repo has the skill that measures it.
 ## 4. Build order
 
 The first draft led with the `part` gate and called it separable. It is not, and
-that is the first red-team's central finding. The checker does not type a `map`'s
-element from its DOMAIN: `_map_faces_edges_elem` (`checker.py:4959`) resolves the
-source through one `refgraph.defmap` hop and returns an element type ONLY when
-the resolved node is a `faces`/`edges` call. Every other collection falls through
-to `ann_type(pann)`. Measured — a legitimate geometry map types as a group of
-scalars:
+that is the first red-team's central finding: the checker does not type a `map`'s
+element from its DOMAIN, so gating before threading refuses programs whose
+realizer produces geometry. The element type comes FIRST.
+
+**A correction to how that was evidenced (2026-08-18).** Two earlier drafts
+argued it with this probe:
 
 ```aitna
 let g = [cube(0.1), cube(0.2)]
-part p = map(g) of { x -> x |> move((0.3, 0, 0)) }
-```
-```
-let  g : Group(elem=Solid{Edges,Faces,Field})
-part p : Group{Uniform}(elem=Scalar)      ← wrong, and VALID today
+part p = map(g) of { x -> x |> move((0.3, 0, 0)) }   → elem = Scalar
 ```
 
-Gate on that and a program whose realizer produces geometry is refused. The
-element type comes FIRST.
+The `Scalar` is real and the probe is worthless. `_inf_Name` returns `Scalar` for
+any name spelled `x`, `y` or `z` BEFORE it consults the scope, so the binder was
+never reachable (`RESEARCH.md`, "A binding named `x`, `y` or `z` type-checks as
+`Scalar`"). Rename the binder and the artifact goes:
+
+| body over `let g = [cube(0.1), cube(0.2)]` | element type TODAY |
+|---|---|
+| `{ s -> s \|> move((0.3,0,0)) }` | `Any` |
+| `{ s -> s \|> bevel(0.01) }` | `Solid{Faces}` |
+| `{ s -> s ∪ cube(0.05) }` | `Solid{Edges,Faces}` |
+| `{ s -> hull(s) }` | `Solid{Edges,Faces,Field}` |
+
+So the ordering does NOT rest on "step 2 would refuse a working program" — with a
+realistic body the element type is already geometric or `Any`, and `Any` passes
+§3.3's carve-out. **Step 1 still goes first, on two other grounds**: the
+annotation law and the `CLOSED` question (§4 step 1's open rulings) both belong to
+the binder, and both change what step 2's gates see. Do not re-argue the order
+from the old probe.
 
 1. **The `TECH_DEBT.md` closure-binding change, in full.** This step does not
    define its own scope. `TECH_DEBT.md`, "The port binds `Any` to every closure
@@ -453,13 +477,38 @@ element type comes FIRST.
      `corpus_matches_sem_expect` grades the port against the REFERENCE verdict,
      so the asset would fail the suite on the day it landed.
 
+   Two corrections to that entry's own text, measured 2026-08-18. Rust ALREADY
+   HAS `ann_type` (`sem.rs::ann_type`) and uses it in the ordinal-mismatch
+   message; the work is to CALL it from `infer_closure`'s `else` branch, which
+   binds `ANY` today. And `mapfaces_p3` — which the entry cites as confirming the
+   override would be inert in Rust — **has no source in the repo**. It exists as
+   a nine-word description. Write it and commit it beside `mapfaces_p2` before
+   relying on it.
+
    **What this plan adds to that entry** — the generalization it needs, which the
-   entry does not cover because it predates this thread. Replace the syntactic
-   `faces`/`edges` test in `_map_faces_edges_elem` (`checker.py:4959`, which
-   resolves the source through one `refgraph.defmap` hop and returns an element
-   type only for a `faces`/`edges` CALL) with a TYPE test: when the domain infers
-   `Group`, bind its `elem`. The `defmap` hop and the head test both disappear,
-   and both of the entry's stated exclusions become no-ops.
+   entry does not cover because it predates this thread. In
+   `checker.py::_map_faces_edges_elem`, replace the test on the RESOLVED SOURCE —
+   `hcall.head not in ("faces", "edges")` — and the `refgraph.defmap` hop that
+   reaches it, with a TYPE test: when the domain infers `Group`, bind its `elem`.
+   Both of the entry's stated exclusions then become no-ops.
+
+   **The other head test in that function STAYS.** `if e.head != "map"` is
+   load-bearing: `_block_elem` is the shared chokepoint for `scatter`, `radial`,
+   `grid`, `linear`, `ring`, `place`, `chain`, `connect` and `mirror`, and for
+   those heads `_supplies_ordinal` returns `True` unconditionally while the
+   element override is consulted FIRST. Drop the guard and
+   `aitna/gallery/spectrum_ring.aitna:19` retypes: `place(radial(count:18,
+   radius:2)) of { i: index -> … }` passes a `Group(Any)` positional — `radial`
+   types `Group`, not `FrameSet` — so `i` would bind `Any` instead of `Index`,
+   turning `i / 18` from the ratified `Index / Count → Ratio` into a `Scalar`.
+
+   **`_closure_elem_override` SURVIVES; only `_map_faces_edges_elem`'s body is
+   replaced.** The override dict, its set/clear in `_block_elem`, and the
+   `i == 0 and ov is not None` branch in `_inf_Closure` are the mechanism, now
+   fed from the domain type instead of a syntactic head match. Rust needs the
+   mirror: a `closure_elem` map beside the existing `closure_ordinal`, set in
+   `block_elem`, read in `infer_closure` — with the element branch tested BEFORE
+   the ordinal one, matching the reference.
 
    Where the element type is genuinely UNKNOWABLE the binder binds `ANY`, which
    is what `ann_type(None)` returns today, so those cases are a no-op and the
@@ -467,31 +516,125 @@ element type comes FIRST.
    - an empty list literal (`let mt = []`) → `Group(Any)`;
    - `map(∅)` → sort `Empty` with `elem` of `None` and no element slot at all,
      which `_supplies_ordinal` still routes to the collection form;
-   - an annotated `Group` (`let x: Group`, `fn f(g: Group)`) → `elem` of `None`;
-   - any `Group(Any)` from a `fn` return or an inferred join.
+   - an annotated `Group` PARAMETER or RETURN (`fn f(g: Group)`, `fn mk(): Group`)
+     → `elem` of `None`;
+   - any `Group(Any)` from an inferred join.
 
-   **One thing this step must DECIDE, not just name.** Today the override wins
-   over an annotation unconditionally (`checker.py:4931`). Generalized,
-   `map(ls) of { r: distance -> … }` over a `Group(Scalar)` silently discards the
-   annotation. The ordinal path already errors on a mismatched annotation ("a
-   closure binder's sort comes from the provider, and an annotation only checks
-   it"). The element path takes the same law. Note this interacts with the entry's
-   first bullet: an annotation that the override replaces is exactly the case the
-   optimistic-row trap lives in.
+   NOT in that list, though an earlier draft put it there: `let gk: Group = …`.
+   `_mint_let_sort` mints only for NUMERIC annotations, so a `Group`-annotated
+   `let` keeps the RHS's inferred type and its element stays KNOWN. The direction
+   is benign — a better type, not a worse one — but it is not a no-op.
 
-   **Why it must be ONE change across BOTH kernels.** Python has machinery to
-   generalize (`_closure_elem_override`, read at `checker.py:4894`); Rust has
-   none — `sem.rs::infer_closure` (`sem.rs:7200`) binds `ANY` and drops the
-   annotation. Thread Python alone and the two checkers infer different body
-   types, which reddens `same_source_equiv --strict` the moment any diagnostic
-   differs.
+   ### OPEN RULING 1 — what a binder ANNOTATION means on the element path
 
-   No corpus program can break: 9 `map(` occurrences across 310 sources, all
-   `count:`, and zero `map([`, `map(faces` or `map(edges`. The threading is
-   unreachable from the corpus, so the gates and hand probes are the only test —
-   and `corpus_matches_sem_expect` is the one that governs when `mapfaces_p2` may
-   land. The direction of risk is one-way: the binder moves from `ANY`
+   Today the override wins over an annotation unconditionally (`_inf_Closure`,
+   the `i == 0 and ov is not None` branch). Generalized, `map(ls) of { r:
+   distance -> … }` over a `Group(Scalar)` silently discards the annotation.
+
+   An earlier draft ruled that the element path takes the ordinal path's law,
+   whose diagnostic reads:
+
+   > `i` is this provider's copy INDEX, not a Distance — a closure binder's sort
+   > comes from the provider, and an annotation only checks it. Write `i: index`,
+   > or drop the annotation
+
+   **That ruling is WITHDRAWN pending a decision (2026-08-18).** Applied to the
+   element path it refuses this, which is VALID in both kernels today:
+
+   ```aitna
+   let base = [0.05, 0.09]
+   let big = map(base) of { r: distance -> r * 2 }
+   ```
+
+   An untagged literal list infers `Group(Scalar)`, so annotating the binder is
+   the ONLY way to give a literal list a numeric kind — and kinded element lists
+   are this plan's own §2 payoff (`ramp` returning `Group<ratio>`). The strict law
+   also contradicts the sibling precedent in the same file: `_mint_let_sort`
+   documents "Declared wins, unconditionally" for `let`.
+
+   The narrower law to weigh: the annotation ERRORS only when it names a
+   different VALUE SORT (a `Solid` binder over a `Group(Surface)`), and REFINES
+   when it names a numeric kind over a `Scalar` element. Whichever is chosen,
+   three things must be settled with it — the comparison is SORT-ONLY (a domain
+   element carries a capability row, an annotation does not); `ann_type("Shape")`
+   returns `Any`, so `{ s: Shape -> }` over a `Group(Solid)` needs an `Any`
+   carve-out; and the new diagnostic needs TEXT, byte-identical in both kernels,
+   because the ordinal message is index-specific and cannot be reused.
+
+   ### OPEN RULING 2 — `CLOSED` on a closure parameter with no element
+
+   The entry's first bullet frames the optimistic-row `E-CAP` as a `map(faces …)`
+   problem that `_closure_elem_override` solves. It is not bounded that way.
+   Measured 2026-08-18, it fires today in Python on a domain the override never
+   touches, because `gs: Group` carries `elem = None` and there is nothing to
+   override with:
+
+   ```aitna
+   fn g(gs: Group): Group = map(gs) of { f: Surface -> ring(count: 3, radius: 0.2) on f of { cyl(0.02, 0.05) } }
+   ```
+   ```
+   py: E-CAP  a closed shell (`∂ solid`) has no single chart — select one face to mount on
+   rs: OK — no diagnostics
+   ```
+
+   `ann_type("Surface")` returns a row carrying `CLOSED`, and `CLOSED` gates the
+   OTHER way — its presence is the refusal. So the generalization subsumes
+   `_map_faces_edges_elem` but NOT this trap, and wiring `ann_type` into Rust's
+   `infer_closure` would introduce that false `E-CAP` to Rust for the FIRST time
+   — a new false positive shipped by the fix.
+
+   Decide: strip `CLOSED` from the optimistic row for a closure parameter, or
+   ship the false positive and file it. Either is defensible. Silence is not.
+
+   **Why it must be ONE change across BOTH kernels — and NO GATE ENFORCES THAT.**
+   Python has the override machinery to generalize; `sem.rs::infer_closure` binds
+   `ANY` and drops the annotation, so threading Python alone makes the two
+   checkers infer different body types.
+
+   An earlier draft said that reddens `same_source_equiv --strict`. **It does
+   not.** That tool is a three-way PARSER differ — it runs `aitna parse --json`
+   and never calls either checker, so it cannot see a closure-binder type change.
+   The gates that do compare diagnostics — `corpus_matches_sem_expect` and
+   `diag_surface.py` — are CORPUS-scoped, and this step is unreachable from the
+   corpus: 9 `map(` occurrences across 310 sources, all `count:`, and zero
+   `map([`, `map(faces` or `map(edges`.
+
+   So **step 1 has no automatic gate.** Its only protection is hand probes pinned
+   as assertions in `aitna/run_tests.py` AND as a `#[test]` in `sem.rs`, in the
+   same commit, with byte-identical messages — plus `mapfaces_p2` promoted to the
+   corpus, which is what makes `corpus_matches_sem_expect` able to grade it at
+   all. Write the probes first.
+
+   One corpus population IS reached, and the "unreachable" claim above was
+   measured on `map(` alone: the six annotated non-`index` closure params
+   (`f: Frame` in `raw_stamp_probe`, `dish_sensor_bowl`, `chain_tentacle`). Rust
+   binds them `ANY` today; porting `ann_type` moves them to `Frame`. They are
+   safe only because no body reads the binder. Re-measure rather than assume.
+
+   The direction of risk is otherwise one-way: the binder moves from `ANY`
    (permissive) to a concrete row, so this step can only ADD diagnostics.
+
+   **The landing sequence for step 1** (no gate red between commits):
+
+   - **Commit 1 — both kernels, one commit, probes included.** `checker.py`
+     (`_map_faces_edges_elem` → the type test, the `_inf_Closure` annotation law,
+     the `CLOSED` decision) and `sem.rs` (`ann_type` in `infer_closure`, the
+     `closure_elem` map, the same law). Every hand probe becomes an assertion in
+     `run_tests.py` and a `#[test]` in `sem.rs` in this same commit — they are the
+     only protection (above). Splitting this commit by kernel reddens NOTHING,
+     which is exactly why it must not be split.
+   - **Commit 2 — the corpus asset.** `mapfaces_p2` into
+     `aitna/eval/programs/`, RENAMED first: as written in the entry it carries
+     two `W-SHADOW-HEAD` (`shell`, `skin`) and one `I-LABEL-NAME` (`sides`), and
+     `CONTRIBUTING.md` says to prefer renaming a local over freezing an avoidable
+     diagnostic. Then `gen_conformance.py --update`, `gen_ast.py --update`,
+     `gen_sem.py`, and re-pin `grammar_freeze/ir_equiv_baseline.json` — the new
+     asset moves its counts.
+
+   Note the `ir_wire` half of `CONTRIBUTING.md`'s asset-promotion checklist is
+   BLOCKED until this plan's step 4: Rust cannot realize `mapfaces_p2` today
+   (`aitna compile` reports `EvalError: unsupported head 'faces'`, and `realize`
+   returns no parts).
 
 2. **Close the gates** (§3.3): five output gates, the argument gates for the
    laundering heads, and the `Any`/`Empty` carve-out. All on `types.is_shape`.
@@ -518,7 +661,7 @@ element type comes FIRST.
    denotes before building this.
 
 6. **AF-25 — gate the point-list arguments on the SORT, not the AST node.**
-   `checker.py:6004` tests `isinstance(e.pos[0], A.ListLit)`. **This lands here,
+   `checker.py`'s `polyline`/`catmull` arm tests `isinstance(e.pos[0], A.ListLit)`. **This lands here,
    after the evaluator can build and consume a value list — not before.** The
    AST test is today the only thing stopping a checked-clean-dies-at-realize
    hole, and the sibling head proves it: `polygon` already lost its literal-only
@@ -562,8 +705,7 @@ radial/grid/linear/place) maps element-wise". Both the list and that message nee
   `Any` passes by the carve-out §3.3 states, and the laundering heads pass unless
   their argument gates land with it.
 - **`part` already carries three partial laws at three severities** — `E-CAP` on
-  `CHARTED` (`checker.py:2398`), `W-FRAMESET-PART` (`:2404`) and `W-PATH-PART`
-  (`:2419`, `:2425`). Seven corpus parts type `Group(Path{Framed})`. A new `part`
+  `CHARTED`, `W-FRAMESET-PART` and `W-PATH-PART` (all in `checker.py::check_part`). Seven corpus parts type `Group(Path{Framed})`. A new `part`
   law must say how it composes with those, or it will duplicate or contradict
   them.
 - **Step 5 is the one with a genuine design question** — what an empty `map`
