@@ -1561,20 +1561,23 @@ fn chain_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// RC5 — a joint axis read from a `let`-bound Frame MEMBER. `chain_tentacle::segment`:
-/// `joint flex = hinge link to:pf.normal` where `let pf: Frame = pivot (0,0,0)
-/// about:(1,0,0)`. `pf.normal` must resolve to the frame axis `(1,0,0)`, not the
-/// default `(0,0,1)`. Gated at the `segment` sub-shape (the file's last shape,
-/// `tentacle`, uses unported `fn`/`chain`). Linear (no trig) → byte-exact prov gate.
+/// RC5 — a joint axis read from a `let`-bound Frame MEMBER.
+/// `chain_tentacle::tentacle_segment`: `joint flex = hinge link to:pf.normal`
+/// where `let pf: Frame = pivot (0,0,0) about:(1,0,0)`. `pf.normal` must resolve
+/// to the frame axis `(1,0,0)`, not the default `(0,0,1)`. Gated at the
+/// `tentacle_segment` sub-shape (the file's last shape, `tentacle`, uses unported
+/// `fn`/`chain`). Linear (no trig) → byte-exact prov gate. (The sub-shape was
+/// named `segment` until 2026-08-17, where it shadowed the `segment(a, b)`
+/// primitive — AUTHORING_ISSUES AF-30.)
 #[test]
 fn segment_frame_member_axis_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__chain_tentacle.aitna", "segment");
+    joint_struct_gate("eval__programs__chain_tentacle.aitna", "tentacle_segment");
 }
 #[test]
 fn segment_frame_member_axis_provenance_matches_postfreeze_golden_byte_exact() {
     joint_prov_gate(
         "eval__programs__chain_tentacle.aitna",
-        "segment",
+        "tentacle_segment",
         "aitna/eval/programs/chain_tentacle.aitna",
     );
 }
