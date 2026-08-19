@@ -4193,3 +4193,40 @@ reach and hold, or the advisories carry no information.
 - A budget skip is not a pass. When a refusal ceiling skips a measurement,
   the skip is announced on the command line and carried as a structured field
   in the JSON return, so "not measured" never reads as "clean".
+
+## A diagnostic code names a DEFECT CLASS, and its prefix is the SEVERITY (RATIFIED by Alex 2026-08-19)
+
+The `B-` prefix is deleted. It named the stage that produces a finding — the
+geometry review, after realization — while every sibling prefix (`E-`, `W-`,
+`I-`) names a severity. Two axes shared one prefix position, and `B-` held the
+wrong axis. The author who fixes a model cares what the finding ASSERTS, not
+which stage computed it.
+
+**The rule.** A code names a defect class. Its prefix is the severity: `E-`
+(the model is refused), `W-` (the model has a defect), `I-` (a suggestion —
+info, improvement, style). The stage that produced the finding, and the tier
+that enables it, are METADATA on the advisory record and in the JSON return —
+not part of the name.
+
+**The witness that forced it.** `W-DETACH` and `B-DETACH` are ONE defect — a
+mount that slides off its body — caught twice: the checker proves it
+symbolically, the review measures it geometrically. They merge into one code
+with a stage field. The defect is the invariant; the detector is
+implementation detail — the same portability law the `B-OVERLAP` arc
+established across kernels ("the verdict must be continuous in the geometry"),
+applied across stages.
+
+**What follows.**
+
+- Every `B-*` code is renamed under its true severity. The per-code severity
+  assignment IS the audit that "Zero errors and warnings is an achievable
+  state" (above) demands; the rename is its forcing function. The severity
+  FIELD that entry named as follow-on work is superseded by this — the
+  severity lives in the prefix, as it always did for `E-`/`W-`/`I-`.
+- What `B-` genuinely encoded — "this finding needs realization, so a lower
+  tier never computes it" — moves to the tier and skip metadata in the JSON
+  return, where the refusal-ceiling ruling already put it.
+- The rename lands BEFORE the clash rule is built, so that rule is born
+  `W-CLASH`. It lands pre-launch, while the names are pinned only in private
+  goldens, the differential, the two kernels and the IDE — a deliberate
+  re-bake now, a breaking contract change forever after.

@@ -51,7 +51,15 @@ all until `B-OVERSEAT` is built.
 
 ### Next work
 
-1. **`B-CLASH`** — it inherits the measure per swept sample. The measure is
+0. **The code rename** — `B-` is deleted; every geometry-review code takes its
+   severity prefix (`W-CLASH`, `W-OVERLAP`, `I-SEAT-APPROX`, …) and the stage
+   becomes metadata. `W-DETACH` + `B-DETACH` merge into one code with a stage
+   field. The per-code severity assignment is the zero-errors audit, proposed
+   by the implementer and ratified before the sweep. One mechanical sweep
+   across both kernels, the differential, the goldens (a deliberate re-bake)
+   and the IDE review surface. DECISIONS, "A diagnostic code names a DEFECT
+   CLASS". Lands BEFORE the clash rule so it is born `W-CLASH`.
+1. **`B-CLASH` → born `W-CLASH`** — it inherits the measure per swept sample. The measure is
    best-first and band-scoped, so a pair costs about what its contact region
    costs; a sweep multiplies that by the sample count. Read `review.rs`'s
    `B-OVERLAP` section note before designing it. Alex ruled on the three open
