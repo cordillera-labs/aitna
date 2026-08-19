@@ -1,32 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "pedestal",
-          "head",
-          0.029999969527122975
-        ],
-        [
-          "pedestal",
-          "dish",
-          0.02577969338744915
-        ],
-        [
-          "head",
-          "dish",
-          0.02406646102281229
-        ]
-      ],
-      "parts": [
-        "dish",
-        "head",
-        "pedestal"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-ZFIGHT",
       "parts": [
         "head",

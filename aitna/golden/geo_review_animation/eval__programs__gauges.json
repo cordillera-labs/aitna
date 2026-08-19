@@ -407,167 +407,187 @@
         [
           "panel_body",
           "indicators",
-          0.029999997466802597
+          0.029999997803514533
         ],
         [
           "panel_body",
           "ticks_alt_minor",
-          0.029500000178813934
+          0.02949999984687889
         ],
         [
           "panel_body",
           "ticks_airspeed",
-          0.029500000178813934
+          0.02949999984630308
         ],
         [
           "panel_body",
           "ticks_horizon",
-          0.02800000086426735
+          0.02800000058345032
+        ],
+        [
+          "panel_body",
+          "bezel_center",
+          0.025000000886692658
+        ],
+        [
+          "panel_body",
+          "bezel_left",
+          0.025000000886533896
+        ],
+        [
+          "panel_body",
+          "bezel_right",
+          0.025000000886533896
+        ],
+        [
+          "bezel_left",
+          "bezel_center",
+          0.025000000884774193
+        ],
+        [
+          "bezel_center",
+          "bezel_right",
+          0.025000000884774193
         ],
         [
           "panel_body",
           "switches",
-          0.023000001907348633
+          0.02300000152249709
         ],
         [
           "panel_body",
           "ticks_alt_major",
-          0.022999998182058334
+          0.022999997725804598
         ],
         [
           "panel_body",
           "switch_panel",
-          0.02199999988079071
+          0.0219999997565618
         ],
         [
           "panel_body",
           "bezel_ticks_center",
-          0.020999997854232788
-        ],
-        [
-          "panel_body",
-          "needle_alt",
-          0.019999999552965164
+          0.020999998186416836
         ],
         [
           "panel_body",
           "horizon_bar",
-          0.019999999552965164
+          0.019999999747674368
+        ],
+        [
+          "panel_body",
+          "needle_alt",
+          0.01999999974761695
         ],
         [
           "panel_body",
           "needle_speed",
-          0.019999999552965164
+          0.019999999747523967
         ],
         [
           "panel_body",
           "dial_left",
-          0.014999999664723873
-        ],
-        [
-          "panel_body",
-          "dial_center",
-          0.014999999664723873
+          0.01499999987353552
         ],
         [
           "panel_body",
           "dial_right",
-          0.014999999664723873
+          0.01499999987353552
         ],
         [
           "panel_body",
-          "glass_alt",
-          0.011999998241662979
+          "dial_center",
+          0.014999999872780568
         ],
         [
           "panel_body",
           "glass_center",
-          0.011999998241662979
+          0.011999998394715918
+        ],
+        [
+          "panel_body",
+          "glass_alt",
+          0.01199999839397577
         ],
         [
           "panel_body",
           "glass_right",
-          0.011999998241662979
+          0.01199999839397577
         ],
         [
           "bezel_center",
           "bezel_ticks_center",
-          0.010999999940396622
+          0.010999999877645045
         ],
         [
           "bezel_left",
           "bezel_ticks_center",
-          0.010999999940395355
+          0.010999999877635664
         ],
         [
           "bezel_ticks_center",
           "bezel_right",
-          0.010999999940395355
+          0.010999999877635664
         ],
         [
           "panel_body",
           "bolt_tl",
-          0.010000001639127731
-        ],
-        [
-          "panel_body",
-          "bolt_tr",
-          0.010000001639127731
-        ],
-        [
-          "panel_body",
-          "bolt_bl",
-          0.010000001639127731
+          0.010000001697119527
         ],
         [
           "panel_body",
           "bolt_br",
-          0.010000001639127731
+          0.010000001697119527
         ],
         [
           "panel_body",
-          "bezel_left",
-          0.009999997913837433
+          "bolt_tr",
+          0.010000001694277358
         ],
         [
           "panel_body",
-          "bezel_center",
-          0.009999997913837433
-        ],
-        [
-          "panel_body",
-          "bezel_right",
-          0.009999997913837433
-        ],
-        [
-          "ticks_alt_minor",
-          "ticks_alt_major",
-          0.004989340714018908
-        ],
-        [
-          "dial_center",
-          "ticks_horizon",
-          0.0032039058714872226
-        ],
-        [
-          "dial_left",
-          "ticks_alt_minor",
-          0.002505673677660525
-        ],
-        [
-          "needle_alt",
-          "glass_alt",
-          0.002462174743414002
-        ],
-        [
-          "needle_speed",
-          "glass_right",
-          0.002462174743413925
+          "bolt_bl",
+          0.010000001694277358
         ],
         [
           "horizon_bar",
           "glass_center",
-          0.0022995136678219228
+          0.005999997377882603
+        ],
+        [
+          "dial_center",
+          "ticks_horizon",
+          0.0058575797559370256
+        ],
+        [
+          "dial_right",
+          "ticks_airspeed",
+          0.005043635129632624
+        ],
+        [
+          "dial_left",
+          "ticks_alt_minor",
+          0.004999999938265773
+        ],
+        [
+          "dial_left",
+          "ticks_alt_major",
+          0.004999999937491739
+        ],
+        [
+          "ticks_alt_minor",
+          "ticks_alt_major",
+          0.004989340417685319
+        ],
+        [
+          "needle_alt",
+          "glass_alt",
+          0.0040000006788597645
+        ],
+        [
+          "needle_speed",
+          "glass_right",
+          0.0040000006772861535
         ]
       ],
       "parts": [

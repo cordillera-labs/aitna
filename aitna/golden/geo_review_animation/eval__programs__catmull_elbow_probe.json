@@ -1,42 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "rounded_duct",
-          "fillet_car",
-          0.02420234272722155
-        ],
-        [
-          "duct",
-          "elbow_car",
-          0.019642351762740873
-        ],
-        [
-          "loop_tube",
-          "chain_link",
-          0.015931856352839065
-        ],
-        [
-          "rail_tube",
-          "carrier",
-          0.012034875762765296
-        ]
-      ],
-      "parts": [
-        "carrier",
-        "chain_link",
-        "duct",
-        "elbow_car",
-        "fillet_car",
-        "loop_tube",
-        "rail_tube",
-        "rounded_duct"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 8,
   "ok": true,

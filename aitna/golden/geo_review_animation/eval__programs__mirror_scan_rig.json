@@ -1,40 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "pods__0__fork",
-          "pods__0__dish",
-          0.019999997690320015
-        ],
-        [
-          "pods__1__fork",
-          "pods__1__dish",
-          0.019999997690320015
-        ],
-        [
-          "pods__0__post",
-          "pods__0__dish",
-          0.009978587033401709
-        ],
-        [
-          "pods__1__post",
-          "pods__1__dish",
-          0.009978587033401709
-        ]
-      ],
-      "parts": [
-        "pods__0__dish",
-        "pods__0__fork",
-        "pods__0__post",
-        "pods__1__dish",
-        "pods__1__fork",
-        "pods__1__post"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "pods__0__fork"

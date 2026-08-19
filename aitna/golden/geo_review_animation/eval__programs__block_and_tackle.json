@@ -1050,97 +1050,27 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "lower_sheave",
-          "chain_falls__13__link_body",
-          0.02200000174343586
-        ],
-        [
-          "upper_sheave",
-          "chain_falls__0__link_body",
-          0.02199999988079071
-        ],
-        [
-          "upper_sheave",
-          "chain_falls__27__link_body",
-          0.02199999988079071
-        ],
-        [
-          "lower_sheave",
-          "chain_falls__11__link_body",
-          0.02199999988079071
-        ],
-        [
-          "lower_sheave",
-          "chain_falls__15__link_body",
-          0.021840595138201024
-        ],
-        [
-          "upper_block",
-          "upper_sheave",
-          0.021672517410479486
-        ],
-        [
-          "lower_sheave",
-          "chain_falls__14__link_body",
-          0.012460078578442335
-        ],
-        [
-          "upper_sheave",
-          "chain_falls__26__link_body",
-          0.012265990138985217
-        ],
-        [
-          "lower_sheave",
-          "chain_falls__12__link_body",
-          0.01214914582669735
-        ],
-        [
           "hook",
-          "chain_falls__13__link_body",
-          0.010955141766316956
-        ],
-        [
-          "upper_block",
-          "chain_falls__27__link_body",
-          0.010018087923526764
-        ],
-        [
-          "lower_sheave",
           "lower_block",
-          0.008500002324581146
+          0.016000032721577802
         ],
         [
           "upper_block",
           "upper_axle",
-          0.007999993860721588
+          0.009999998054699956
         ],
         [
           "lower_axle",
           "lower_block",
-          0.00600000424310565
-        ],
-        [
-          "hook",
-          "lower_block",
-          0.0035916215274482965
+          0.009999998054699826
         ]
       ],
       "parts": [
-        "chain_falls__0__link_body",
-        "chain_falls__11__link_body",
-        "chain_falls__12__link_body",
-        "chain_falls__13__link_body",
-        "chain_falls__14__link_body",
-        "chain_falls__15__link_body",
-        "chain_falls__26__link_body",
-        "chain_falls__27__link_body",
         "hook",
         "lower_axle",
         "lower_block",
-        "lower_sheave",
         "upper_axle",
-        "upper_block",
-        "upper_sheave"
+        "upper_block"
       ],
       "suppressed": false
     },

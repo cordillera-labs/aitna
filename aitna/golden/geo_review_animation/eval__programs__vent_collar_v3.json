@@ -1,27 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "collar_band",
-          "bolt_ring",
-          0.010976451256283326
-        ],
-        [
-          "bolt_ring",
-          "fin_ring",
-          0.0025999918580055237
-        ]
-      ],
-      "parts": [
-        "bolt_ring",
-        "collar_band",
-        "fin_ring"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 31,
   "ok": true,

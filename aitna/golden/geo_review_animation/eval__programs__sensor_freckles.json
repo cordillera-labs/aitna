@@ -1,21 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "backdrop",
-          "bumps",
-          0.015000000596046448
-        ]
-      ],
-      "parts": [
-        "backdrop",
-        "bumps"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 43,
   "ok": true,

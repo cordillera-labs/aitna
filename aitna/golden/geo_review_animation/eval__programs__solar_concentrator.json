@@ -974,894 +974,503 @@
         [
           "molten_salt_core",
           "salt_pipes",
-          0.2249994277954249
+          0.22499942911923604
+        ],
+        [
+          "receiver_housing",
+          "salt_pipes",
+          0.09479685070217936
         ],
         [
           "receiver_housing",
           "receiver_crown",
-          0.05987415835261345
+          0.06000246695371156
         ],
         [
           "tower",
           "molten_salt_core",
-          0.04999971389774094
-        ],
-        [
-          "heliostat_field__2__3__pedestal",
-          "heliostat_field__2__3__fork",
-          0.04000002145767258
-        ],
-        [
-          "heliostat_field__2__9__pedestal",
-          "heliostat_field__2__9__fork",
-          0.04000002145767258
+          0.049999713058726934
         ],
         [
           "heliostat_field__0__0__pedestal",
           "heliostat_field__0__0__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__2__pedestal",
-          "heliostat_field__0__2__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__3__pedestal",
-          "heliostat_field__0__3__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__4__pedestal",
-          "heliostat_field__0__4__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__5__pedestal",
-          "heliostat_field__0__5__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__6__pedestal",
-          "heliostat_field__0__6__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__8__pedestal",
-          "heliostat_field__0__8__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__9__pedestal",
-          "heliostat_field__0__9__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__10__pedestal",
-          "heliostat_field__0__10__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__0__11__pedestal",
-          "heliostat_field__0__11__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__0__pedestal",
-          "heliostat_field__1__0__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__1__pedestal",
-          "heliostat_field__1__1__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__2__pedestal",
-          "heliostat_field__1__2__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__3__pedestal",
-          "heliostat_field__1__3__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__4__pedestal",
-          "heliostat_field__1__4__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__5__pedestal",
-          "heliostat_field__1__5__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__6__pedestal",
-          "heliostat_field__1__6__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__7__pedestal",
-          "heliostat_field__1__7__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__8__pedestal",
-          "heliostat_field__1__8__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__9__pedestal",
-          "heliostat_field__1__9__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__10__pedestal",
-          "heliostat_field__1__10__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__1__11__pedestal",
-          "heliostat_field__1__11__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__2__1__pedestal",
-          "heliostat_field__2__1__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__2__4__pedestal",
-          "heliostat_field__2__4__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__2__5__pedestal",
-          "heliostat_field__2__5__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__2__7__pedestal",
-          "heliostat_field__2__7__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__2__10__pedestal",
-          "heliostat_field__2__10__fork",
-          0.04000002145767212
-        ],
-        [
-          "heliostat_field__2__11__pedestal",
-          "heliostat_field__2__11__fork",
-          0.04000002145767212
+          0.04000002132262466
         ],
         [
           "heliostat_field__0__1__pedestal",
           "heliostat_field__0__1__fork",
-          0.04000001773238182
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__2__pedestal",
+          "heliostat_field__0__2__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__3__pedestal",
+          "heliostat_field__0__3__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__4__pedestal",
+          "heliostat_field__0__4__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__5__pedestal",
+          "heliostat_field__0__5__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__6__pedestal",
+          "heliostat_field__0__6__fork",
+          0.04000002132262466
         ],
         [
           "heliostat_field__0__7__pedestal",
           "heliostat_field__0__7__fork",
-          0.04000001773238182
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__8__pedestal",
+          "heliostat_field__0__8__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__9__pedestal",
+          "heliostat_field__0__9__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__10__pedestal",
+          "heliostat_field__0__10__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__0__11__pedestal",
+          "heliostat_field__0__11__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__0__pedestal",
+          "heliostat_field__1__0__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__1__pedestal",
+          "heliostat_field__1__1__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__2__pedestal",
+          "heliostat_field__1__2__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__3__pedestal",
+          "heliostat_field__1__3__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__4__pedestal",
+          "heliostat_field__1__4__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__5__pedestal",
+          "heliostat_field__1__5__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__6__pedestal",
+          "heliostat_field__1__6__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__7__pedestal",
+          "heliostat_field__1__7__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__8__pedestal",
+          "heliostat_field__1__8__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__9__pedestal",
+          "heliostat_field__1__9__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__10__pedestal",
+          "heliostat_field__1__10__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__1__11__pedestal",
+          "heliostat_field__1__11__fork",
+          0.04000002132262466
         ],
         [
           "heliostat_field__2__0__pedestal",
           "heliostat_field__2__0__fork",
-          0.04000001773238182
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__2__1__pedestal",
+          "heliostat_field__2__1__fork",
+          0.04000002132262466
         ],
         [
           "heliostat_field__2__2__pedestal",
           "heliostat_field__2__2__fork",
-          0.04000001773238182
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__2__3__pedestal",
+          "heliostat_field__2__3__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__2__4__pedestal",
+          "heliostat_field__2__4__fork",
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__2__5__pedestal",
+          "heliostat_field__2__5__fork",
+          0.04000002132262466
         ],
         [
           "heliostat_field__2__6__pedestal",
           "heliostat_field__2__6__fork",
-          0.04000001773238182
+          0.04000002132262466
+        ],
+        [
+          "heliostat_field__2__7__pedestal",
+          "heliostat_field__2__7__fork",
+          0.04000002132262466
         ],
         [
           "heliostat_field__2__8__pedestal",
           "heliostat_field__2__8__fork",
-          0.04000001773238182
+          0.04000002132262466
         ],
         [
-          "heliostat_field__1__9__fork",
-          "heliostat_field__1__9__reflector",
-          0.037400901317596436
-        ],
-        [
-          "heliostat_field__1__11__fork",
-          "heliostat_field__1__11__reflector",
-          0.035456836223602295
-        ],
-        [
-          "heliostat_field__1__5__fork",
-          "heliostat_field__1__5__reflector",
-          0.03519010543823242
-        ],
-        [
-          "heliostat_field__0__3__fork",
-          "heliostat_field__0__3__reflector",
-          0.03518706560134888
-        ],
-        [
-          "heliostat_field__1__3__fork",
-          "heliostat_field__1__3__reflector",
-          0.03495478630065918
-        ],
-        [
-          "heliostat_field__0__1__fork",
-          "heliostat_field__0__1__reflector",
-          0.03481227159500122
-        ],
-        [
-          "heliostat_field__0__10__fork",
-          "heliostat_field__0__10__reflector",
-          0.034620702266693115
-        ],
-        [
-          "heliostat_field__0__5__fork",
-          "heliostat_field__0__5__reflector",
-          0.03461455553770065
-        ],
-        [
-          "heliostat_field__2__3__fork",
-          "heliostat_field__2__3__reflector",
-          0.03301382064819336
-        ],
-        [
-          "heliostat_field__2__5__fork",
-          "heliostat_field__2__5__reflector",
-          0.03294593095779419
-        ],
-        [
-          "heliostat_field__2__0__fork",
-          "heliostat_field__2__0__reflector",
-          0.0327378511428833
-        ],
-        [
-          "heliostat_field__1__4__fork",
-          "heliostat_field__1__4__reflector",
-          0.032684714533388615
-        ],
-        [
-          "heliostat_field__2__2__fork",
-          "heliostat_field__2__2__reflector",
-          0.032439145259559155
-        ],
-        [
-          "heliostat_field__2__11__fork",
-          "heliostat_field__2__11__reflector",
-          0.03213232755661011
-        ],
-        [
-          "heliostat_field__0__4__fork",
-          "heliostat_field__0__4__reflector",
-          0.03207463026046753
-        ],
-        [
-          "heliostat_field__1__0__fork",
-          "heliostat_field__1__0__reflector",
-          0.03165996074676514
-        ],
-        [
-          "heliostat_field__0__0__fork",
-          "heliostat_field__0__0__reflector",
-          0.0313267707824707
-        ],
-        [
-          "heliostat_field__2__4__fork",
-          "heliostat_field__2__4__reflector",
-          0.031271534971892834
-        ],
-        [
-          "heliostat_field__0__8__fork",
-          "heliostat_field__0__8__reflector",
-          0.031037557870149612
-        ],
-        [
-          "heliostat_field__0__9__fork",
-          "heliostat_field__0__9__reflector",
-          0.030520975589752197
-        ],
-        [
-          "heliostat_field__1__1__fork",
-          "heliostat_field__1__1__reflector",
-          0.03009597212076187
-        ],
-        [
-          "heliostat_field__2__10__fork",
-          "heliostat_field__2__10__reflector",
-          0.030085980892181396
-        ],
-        [
-          "heliostat_field__2__9__fork",
-          "heliostat_field__2__9__reflector",
-          0.029376983642578125
-        ],
-        [
-          "heliostat_field__1__2__fork",
-          "heliostat_field__1__2__reflector",
-          0.02887917961925268
-        ],
-        [
-          "heliostat_field__1__10__fork",
-          "heliostat_field__1__10__reflector",
-          0.027966678142547607
-        ],
-        [
-          "heliostat_field__0__6__fork",
-          "heliostat_field__0__6__reflector",
-          0.027296721935272217
-        ],
-        [
-          "heliostat_field__2__1__fork",
-          "heliostat_field__2__1__reflector",
-          0.026523143984377384
-        ],
-        [
-          "heliostat_field__0__11__fork",
-          "heliostat_field__0__11__reflector",
-          0.02476257411763072
-        ],
-        [
-          "heliostat_field__2__4__pedestal",
-          "heliostat_field__2__4__reflector",
-          0.023454168811440468
-        ],
-        [
-          "heliostat_field__0__2__fork",
-          "heliostat_field__0__2__reflector",
-          0.02340155839920044
-        ],
-        [
-          "heliostat_field__2__5__pedestal",
-          "heliostat_field__2__5__reflector",
-          0.023354498203843832
-        ],
-        [
-          "heliostat_field__1__6__fork",
-          "heliostat_field__1__6__reflector",
-          0.02332484722137451
-        ],
-        [
-          "heliostat_field__2__3__pedestal",
-          "heliostat_field__2__3__reflector",
-          0.022027346305549145
-        ],
-        [
-          "heliostat_field__2__6__pedestal",
-          "heliostat_field__2__6__reflector",
-          0.02172297946526669
-        ],
-        [
-          "heliostat_field__1__8__fork",
-          "heliostat_field__1__8__reflector",
-          0.02158092986792326
-        ],
-        [
-          "heliostat_field__2__6__fork",
-          "heliostat_field__2__6__reflector",
-          0.021022319793701172
-        ],
-        [
-          "heliostat_field__1__4__pedestal",
-          "heliostat_field__1__4__reflector",
-          0.020701431669294834
-        ],
-        [
-          "heliostat_field__1__5__pedestal",
-          "heliostat_field__1__5__reflector",
-          0.0206161648966372
-        ],
-        [
-          "heliostat_field__2__2__foundation",
-          "heliostat_field__2__2__pedestal",
-          0.019999995827683654
-        ],
-        [
-          "heliostat_field__2__8__foundation",
-          "heliostat_field__2__8__pedestal",
-          0.019999995827683654
-        ],
-        [
-          "heliostat_field__2__5__foundation",
-          "heliostat_field__2__5__pedestal",
-          0.019999995827682134
-        ],
-        [
-          "heliostat_field__2__11__foundation",
-          "heliostat_field__2__11__pedestal",
-          0.019999995827682134
-        ],
-        [
-          "heliostat_field__0__2__foundation",
-          "heliostat_field__0__2__pedestal",
-          0.019999995827678498
-        ],
-        [
-          "heliostat_field__0__8__foundation",
-          "heliostat_field__0__8__pedestal",
-          0.019999995827678498
-        ],
-        [
-          "heliostat_field__1__1__foundation",
-          "heliostat_field__1__1__pedestal",
-          0.01999999582767798
-        ],
-        [
-          "heliostat_field__1__7__foundation",
-          "heliostat_field__1__7__pedestal",
-          0.01999999582767798
-        ],
-        [
-          "heliostat_field__2__4__foundation",
-          "heliostat_field__2__4__pedestal",
-          0.019999995827677062
-        ],
-        [
-          "heliostat_field__2__10__foundation",
-          "heliostat_field__2__10__pedestal",
-          0.019999995827677062
-        ],
-        [
-          "heliostat_field__0__5__foundation",
-          "heliostat_field__0__5__pedestal",
-          0.01999999582767556
-        ],
-        [
-          "heliostat_field__0__11__foundation",
-          "heliostat_field__0__11__pedestal",
-          0.01999999582767556
-        ],
-        [
-          "heliostat_field__1__5__foundation",
-          "heliostat_field__1__5__pedestal",
-          0.01999999582767556
-        ],
-        [
-          "heliostat_field__1__11__foundation",
-          "heliostat_field__1__11__pedestal",
-          0.01999999582767556
-        ],
-        [
-          "heliostat_field__2__3__foundation",
-          "heliostat_field__2__3__pedestal",
-          0.019999995827675043
-        ],
-        [
-          "heliostat_field__2__9__foundation",
           "heliostat_field__2__9__pedestal",
-          0.019999995827675043
+          "heliostat_field__2__9__fork",
+          0.04000002132262466
         ],
         [
-          "heliostat_field__1__3__foundation",
-          "heliostat_field__1__3__pedestal",
-          0.019999995827674946
+          "heliostat_field__2__10__pedestal",
+          "heliostat_field__2__10__fork",
+          0.04000002132262466
         ],
         [
-          "heliostat_field__1__9__foundation",
-          "heliostat_field__1__9__pedestal",
-          0.019999995827674946
-        ],
-        [
-          "heliostat_field__0__0__foundation",
-          "heliostat_field__0__0__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__0__1__foundation",
-          "heliostat_field__0__1__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__0__3__foundation",
-          "heliostat_field__0__3__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__0__4__foundation",
-          "heliostat_field__0__4__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__0__6__foundation",
-          "heliostat_field__0__6__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__0__7__foundation",
-          "heliostat_field__0__7__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__0__9__foundation",
-          "heliostat_field__0__9__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__0__10__foundation",
-          "heliostat_field__0__10__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__1__0__foundation",
-          "heliostat_field__1__0__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__1__2__foundation",
-          "heliostat_field__1__2__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__1__4__foundation",
-          "heliostat_field__1__4__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__1__6__foundation",
-          "heliostat_field__1__6__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__1__8__foundation",
-          "heliostat_field__1__8__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__1__10__foundation",
-          "heliostat_field__1__10__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__2__0__foundation",
-          "heliostat_field__2__0__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__2__1__foundation",
-          "heliostat_field__2__1__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__2__6__foundation",
-          "heliostat_field__2__6__pedestal",
-          0.019999995827674866
-        ],
-        [
-          "heliostat_field__2__7__foundation",
-          "heliostat_field__2__7__pedestal",
-          0.019999995827674866
+          "heliostat_field__2__11__pedestal",
+          "heliostat_field__2__11__fork",
+          0.04000002132262466
         ],
         [
           "receiver_housing",
           "thermal_bands",
-          0.01995904208160937
+          0.02000173535178147
+        ],
+        [
+          "heliostat_field__2__0__foundation",
+          "heliostat_field__2__0__pedestal",
+          0.01999999611508391
+        ],
+        [
+          "heliostat_field__2__3__foundation",
+          "heliostat_field__2__3__pedestal",
+          0.01999999611508391
+        ],
+        [
+          "heliostat_field__2__6__foundation",
+          "heliostat_field__2__6__pedestal",
+          0.01999999611508391
+        ],
+        [
+          "heliostat_field__2__9__foundation",
+          "heliostat_field__2__9__pedestal",
+          0.01999999611508391
+        ],
+        [
+          "heliostat_field__2__2__foundation",
+          "heliostat_field__2__2__pedestal",
+          0.01999999611224174
+        ],
+        [
+          "heliostat_field__2__5__foundation",
+          "heliostat_field__2__5__pedestal",
+          0.01999999611224174
+        ],
+        [
+          "heliostat_field__2__8__foundation",
+          "heliostat_field__2__8__pedestal",
+          0.01999999611224174
+        ],
+        [
+          "heliostat_field__2__11__foundation",
+          "heliostat_field__2__11__pedestal",
+          0.01999999611224174
+        ],
+        [
+          "heliostat_field__0__0__foundation",
+          "heliostat_field__0__0__pedestal",
+          0.019999996110823773
+        ],
+        [
+          "heliostat_field__0__3__foundation",
+          "heliostat_field__0__3__pedestal",
+          0.019999996110823773
+        ],
+        [
+          "heliostat_field__0__6__foundation",
+          "heliostat_field__0__6__pedestal",
+          0.019999996110823773
+        ],
+        [
+          "heliostat_field__0__9__foundation",
+          "heliostat_field__0__9__pedestal",
+          0.019999996110823773
+        ],
+        [
+          "heliostat_field__1__0__foundation",
+          "heliostat_field__1__0__pedestal",
+          0.019999996110823773
+        ],
+        [
+          "heliostat_field__1__3__foundation",
+          "heliostat_field__1__3__pedestal",
+          0.019999996110823773
+        ],
+        [
+          "heliostat_field__1__6__foundation",
+          "heliostat_field__1__6__pedestal",
+          0.019999996110823773
+        ],
+        [
+          "heliostat_field__1__9__foundation",
+          "heliostat_field__1__9__pedestal",
+          0.019999996110823773
+        ],
+        [
+          "heliostat_field__0__1__foundation",
+          "heliostat_field__0__1__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__0__2__foundation",
+          "heliostat_field__0__2__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__0__4__foundation",
+          "heliostat_field__0__4__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__0__5__foundation",
+          "heliostat_field__0__5__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__0__7__foundation",
+          "heliostat_field__0__7__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__0__8__foundation",
+          "heliostat_field__0__8__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__0__10__foundation",
+          "heliostat_field__0__10__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__0__11__foundation",
+          "heliostat_field__0__11__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__1__1__foundation",
+          "heliostat_field__1__1__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__1__2__foundation",
+          "heliostat_field__1__2__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__1__4__foundation",
+          "heliostat_field__1__4__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__1__5__foundation",
+          "heliostat_field__1__5__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__1__7__foundation",
+          "heliostat_field__1__7__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__1__8__foundation",
+          "heliostat_field__1__8__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__1__10__foundation",
+          "heliostat_field__1__10__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__1__11__foundation",
+          "heliostat_field__1__11__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__2__1__foundation",
+          "heliostat_field__2__1__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__2__4__foundation",
+          "heliostat_field__2__4__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__2__7__foundation",
+          "heliostat_field__2__7__pedestal",
+          0.01999999611082065
+        ],
+        [
+          "heliostat_field__2__10__foundation",
+          "heliostat_field__2__10__pedestal",
+          0.01999999611082065
         ],
         [
           "thermal_bands",
           "salt_pipes",
-          0.01995728970359778
-        ],
-        [
-          "heliostat_field__1__3__pedestal",
-          "heliostat_field__1__3__reflector",
-          0.01938208006322384
-        ],
-        [
-          "heliostat_field__2__7__fork",
-          "heliostat_field__2__7__reflector",
-          0.019227406941354275
-        ],
-        [
-          "heliostat_field__1__6__pedestal",
-          "heliostat_field__1__6__reflector",
-          0.01916269334469689
-        ],
-        [
-          "heliostat_field__2__2__pedestal",
-          "heliostat_field__2__2__reflector",
-          0.019045899622142315
-        ],
-        [
-          "heliostat_field__2__7__pedestal",
-          "heliostat_field__2__7__reflector",
-          0.018528320593759418
-        ],
-        [
-          "heliostat_field__0__4__pedestal",
-          "heliostat_field__0__4__reflector",
-          0.017551314551383257
-        ],
-        [
-          "heliostat_field__0__5__pedestal",
-          "heliostat_field__0__5__reflector",
-          0.0175343188457191
-        ],
-        [
-          "heliostat_field__1__7__fork",
-          "heliostat_field__1__7__reflector",
-          0.017493347302661277
-        ],
-        [
-          "heliostat_field__2__10__pedestal",
-          "heliostat_field__2__10__reflector",
-          0.017400142409314867
-        ],
-        [
-          "heliostat_field__2__9__pedestal",
-          "heliostat_field__2__9__reflector",
-          0.01738896968890913
-        ],
-        [
-          "heliostat_field__1__8__pedestal",
-          "heliostat_field__1__8__reflector",
-          0.017356812523964038
-        ],
-        [
-          "heliostat_field__0__9__pedestal",
-          "heliostat_field__0__9__reflector",
-          0.017352220145767205
-        ],
-        [
-          "heliostat_field__1__10__pedestal",
-          "heliostat_field__1__10__reflector",
-          0.01734395835876512
-        ],
-        [
-          "heliostat_field__0__2__pedestal",
-          "heliostat_field__0__2__reflector",
-          0.017291329917497933
-        ],
-        [
-          "heliostat_field__0__11__pedestal",
-          "heliostat_field__0__11__reflector",
-          0.01726828480968834
-        ],
-        [
-          "heliostat_field__2__8__pedestal",
-          "heliostat_field__2__8__reflector",
-          0.017210138557857135
-        ],
-        [
-          "heliostat_field__2__11__pedestal",
-          "heliostat_field__2__11__reflector",
-          0.017192525207065046
-        ],
-        [
-          "heliostat_field__1__11__pedestal",
-          "heliostat_field__1__11__reflector",
-          0.017154562168798293
-        ],
-        [
-          "heliostat_field__0__1__pedestal",
-          "heliostat_field__0__1__reflector",
-          0.017141752567113144
-        ],
-        [
-          "heliostat_field__0__10__pedestal",
-          "heliostat_field__0__10__reflector",
-          0.017090785418986343
-        ],
-        [
-          "heliostat_field__2__0__pedestal",
-          "heliostat_field__2__0__reflector",
-          0.017028001428116113
-        ],
-        [
-          "heliostat_field__1__0__pedestal",
-          "heliostat_field__1__0__reflector",
-          0.016974595819192473
-        ],
-        [
-          "heliostat_field__2__1__pedestal",
-          "heliostat_field__2__1__reflector",
-          0.016922587376029696
-        ],
-        [
-          "heliostat_field__0__6__pedestal",
-          "heliostat_field__0__6__reflector",
-          0.016911246231757104
-        ],
-        [
-          "heliostat_field__0__3__pedestal",
-          "heliostat_field__0__3__reflector",
-          0.016850481741130352
-        ],
-        [
-          "heliostat_field__1__9__pedestal",
-          "heliostat_field__1__9__reflector",
-          0.016834979331179056
-        ],
-        [
-          "heliostat_field__0__0__pedestal",
-          "heliostat_field__0__0__reflector",
-          0.016815642156871036
-        ],
-        [
-          "heliostat_field__0__8__pedestal",
-          "heliostat_field__0__8__reflector",
-          0.01677918908535503
-        ],
-        [
-          "heliostat_field__1__2__pedestal",
-          "heliostat_field__1__2__reflector",
-          0.01664959336631
-        ],
-        [
-          "heliostat_field__1__1__pedestal",
-          "heliostat_field__1__1__reflector",
-          0.016376779642541806
-        ],
-        [
-          "heliostat_field__1__7__pedestal",
-          "heliostat_field__1__7__reflector",
-          0.01618825350305997
-        ],
-        [
-          "heliostat_field__0__7__pedestal",
-          "heliostat_field__0__7__reflector",
-          0.016157868056325242
-        ],
-        [
-          "heliostat_field__2__8__fork",
-          "heliostat_field__2__8__reflector",
-          0.01615170488730655
-        ],
-        [
-          "heliostat_field__0__7__fork",
-          "heliostat_field__0__7__reflector",
-          0.016099701897474006
+          0.019999980829880113
         ]
       ],
       "parts": [
         "heliostat_field__0__0__fork",
         "heliostat_field__0__0__foundation",
         "heliostat_field__0__0__pedestal",
-        "heliostat_field__0__0__reflector",
         "heliostat_field__0__10__fork",
         "heliostat_field__0__10__foundation",
         "heliostat_field__0__10__pedestal",
-        "heliostat_field__0__10__reflector",
         "heliostat_field__0__11__fork",
         "heliostat_field__0__11__foundation",
         "heliostat_field__0__11__pedestal",
-        "heliostat_field__0__11__reflector",
         "heliostat_field__0__1__fork",
         "heliostat_field__0__1__foundation",
         "heliostat_field__0__1__pedestal",
-        "heliostat_field__0__1__reflector",
         "heliostat_field__0__2__fork",
         "heliostat_field__0__2__foundation",
         "heliostat_field__0__2__pedestal",
-        "heliostat_field__0__2__reflector",
         "heliostat_field__0__3__fork",
         "heliostat_field__0__3__foundation",
         "heliostat_field__0__3__pedestal",
-        "heliostat_field__0__3__reflector",
         "heliostat_field__0__4__fork",
         "heliostat_field__0__4__foundation",
         "heliostat_field__0__4__pedestal",
-        "heliostat_field__0__4__reflector",
         "heliostat_field__0__5__fork",
         "heliostat_field__0__5__foundation",
         "heliostat_field__0__5__pedestal",
-        "heliostat_field__0__5__reflector",
         "heliostat_field__0__6__fork",
         "heliostat_field__0__6__foundation",
         "heliostat_field__0__6__pedestal",
-        "heliostat_field__0__6__reflector",
         "heliostat_field__0__7__fork",
         "heliostat_field__0__7__foundation",
         "heliostat_field__0__7__pedestal",
-        "heliostat_field__0__7__reflector",
         "heliostat_field__0__8__fork",
         "heliostat_field__0__8__foundation",
         "heliostat_field__0__8__pedestal",
-        "heliostat_field__0__8__reflector",
         "heliostat_field__0__9__fork",
         "heliostat_field__0__9__foundation",
         "heliostat_field__0__9__pedestal",
-        "heliostat_field__0__9__reflector",
         "heliostat_field__1__0__fork",
         "heliostat_field__1__0__foundation",
         "heliostat_field__1__0__pedestal",
-        "heliostat_field__1__0__reflector",
         "heliostat_field__1__10__fork",
         "heliostat_field__1__10__foundation",
         "heliostat_field__1__10__pedestal",
-        "heliostat_field__1__10__reflector",
         "heliostat_field__1__11__fork",
         "heliostat_field__1__11__foundation",
         "heliostat_field__1__11__pedestal",
-        "heliostat_field__1__11__reflector",
         "heliostat_field__1__1__fork",
         "heliostat_field__1__1__foundation",
         "heliostat_field__1__1__pedestal",
-        "heliostat_field__1__1__reflector",
         "heliostat_field__1__2__fork",
         "heliostat_field__1__2__foundation",
         "heliostat_field__1__2__pedestal",
-        "heliostat_field__1__2__reflector",
         "heliostat_field__1__3__fork",
         "heliostat_field__1__3__foundation",
         "heliostat_field__1__3__pedestal",
-        "heliostat_field__1__3__reflector",
         "heliostat_field__1__4__fork",
         "heliostat_field__1__4__foundation",
         "heliostat_field__1__4__pedestal",
-        "heliostat_field__1__4__reflector",
         "heliostat_field__1__5__fork",
         "heliostat_field__1__5__foundation",
         "heliostat_field__1__5__pedestal",
-        "heliostat_field__1__5__reflector",
         "heliostat_field__1__6__fork",
         "heliostat_field__1__6__foundation",
         "heliostat_field__1__6__pedestal",
-        "heliostat_field__1__6__reflector",
         "heliostat_field__1__7__fork",
         "heliostat_field__1__7__foundation",
         "heliostat_field__1__7__pedestal",
-        "heliostat_field__1__7__reflector",
         "heliostat_field__1__8__fork",
         "heliostat_field__1__8__foundation",
         "heliostat_field__1__8__pedestal",
-        "heliostat_field__1__8__reflector",
         "heliostat_field__1__9__fork",
         "heliostat_field__1__9__foundation",
         "heliostat_field__1__9__pedestal",
-        "heliostat_field__1__9__reflector",
         "heliostat_field__2__0__fork",
         "heliostat_field__2__0__foundation",
         "heliostat_field__2__0__pedestal",
-        "heliostat_field__2__0__reflector",
         "heliostat_field__2__10__fork",
         "heliostat_field__2__10__foundation",
         "heliostat_field__2__10__pedestal",
-        "heliostat_field__2__10__reflector",
         "heliostat_field__2__11__fork",
         "heliostat_field__2__11__foundation",
         "heliostat_field__2__11__pedestal",
-        "heliostat_field__2__11__reflector",
         "heliostat_field__2__1__fork",
         "heliostat_field__2__1__foundation",
         "heliostat_field__2__1__pedestal",
-        "heliostat_field__2__1__reflector",
         "heliostat_field__2__2__fork",
         "heliostat_field__2__2__foundation",
         "heliostat_field__2__2__pedestal",
-        "heliostat_field__2__2__reflector",
         "heliostat_field__2__3__fork",
         "heliostat_field__2__3__foundation",
         "heliostat_field__2__3__pedestal",
-        "heliostat_field__2__3__reflector",
         "heliostat_field__2__4__fork",
         "heliostat_field__2__4__foundation",
         "heliostat_field__2__4__pedestal",
-        "heliostat_field__2__4__reflector",
         "heliostat_field__2__5__fork",
         "heliostat_field__2__5__foundation",
         "heliostat_field__2__5__pedestal",
-        "heliostat_field__2__5__reflector",
         "heliostat_field__2__6__fork",
         "heliostat_field__2__6__foundation",
         "heliostat_field__2__6__pedestal",
-        "heliostat_field__2__6__reflector",
         "heliostat_field__2__7__fork",
         "heliostat_field__2__7__foundation",
         "heliostat_field__2__7__pedestal",
-        "heliostat_field__2__7__reflector",
         "heliostat_field__2__8__fork",
         "heliostat_field__2__8__foundation",
         "heliostat_field__2__8__pedestal",
-        "heliostat_field__2__8__reflector",
         "heliostat_field__2__9__fork",
         "heliostat_field__2__9__foundation",
         "heliostat_field__2__9__pedestal",
-        "heliostat_field__2__9__reflector",
         "molten_salt_core",
         "receiver_crown",
         "receiver_housing",

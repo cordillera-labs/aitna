@@ -52,83 +52,13 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "chassis",
-          "drill_head__shaft",
-          0.17999999225139618
-        ],
-        [
-          "drill_head__boss",
-          "drill_head__shaft",
-          0.07610931876115501
-        ],
-        [
           "cab",
           "visor",
-          0.0700000524520874
-        ],
-        [
-          "bogies__0__beam",
-          "bogies__0__wheel_r",
-          0.05000001192092882
-        ],
-        [
-          "bogies__1__beam",
-          "bogies__1__wheel_r",
-          0.04921066761016898
-        ],
-        [
-          "bogies__1__beam",
-          "bogies__1__wheel_f",
-          0.048196613788604736
-        ],
-        [
-          "bogies__1__beam",
-          "bogies__1__wheel_m",
-          0.048196613788604736
-        ],
-        [
-          "digger_arm__turret_base",
-          "digger_arm__boom",
-          0.04645568132400513
-        ],
-        [
-          "bogies__0__beam",
-          "bogies__0__wheel_m",
-          0.04233998060226462
-        ],
-        [
-          "bogies__0__beam",
-          "bogies__0__wheel_f",
-          0.03970685601234419
-        ],
-        [
-          "digger_arm__boom",
-          "digger_arm__stick",
-          0.020479805069044232
-        ],
-        [
-          "digger_arm__stick",
-          "digger_arm__bucket",
-          0.014090978940657806
+          0.07000005363354143
         ]
       ],
       "parts": [
-        "bogies__0__beam",
-        "bogies__0__wheel_f",
-        "bogies__0__wheel_m",
-        "bogies__0__wheel_r",
-        "bogies__1__beam",
-        "bogies__1__wheel_f",
-        "bogies__1__wheel_m",
-        "bogies__1__wheel_r",
         "cab",
-        "chassis",
-        "digger_arm__boom",
-        "digger_arm__bucket",
-        "digger_arm__stick",
-        "digger_arm__turret_base",
-        "drill_head__boss",
-        "drill_head__shaft",
         "visor"
       ],
       "suppressed": false

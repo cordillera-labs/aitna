@@ -1,27 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "yaw_base",
-          "camera_body",
-          0.039999999105930405
-        ],
-        [
-          "wall_bracket",
-          "camera_body",
-          0.039999999105930176
-        ]
-      ],
-      "parts": [
-        "camera_body",
-        "wall_bracket",
-        "yaw_base"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "tilt_knuckle"

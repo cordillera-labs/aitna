@@ -6,28 +6,6 @@
         "chassis"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "wheel_assemblies__0__arm_bar",
-          "wheel_assemblies__0__wheel_hub",
-          0.02500000596046509
-        ],
-        [
-          "wheel_assemblies__1__arm_bar",
-          "wheel_assemblies__1__wheel_hub",
-          0.02500000596046475
-        ]
-      ],
-      "parts": [
-        "wheel_assemblies__0__arm_bar",
-        "wheel_assemblies__0__wheel_hub",
-        "wheel_assemblies__1__arm_bar",
-        "wheel_assemblies__1__wheel_hub"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

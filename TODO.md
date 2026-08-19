@@ -10,7 +10,59 @@ backlog, oldest entries last.
 
 ---
 
-## STATE OF PLAY — 2026-08-18 (evening; read this first)
+## STATE OF PLAY — 2026-08-18 (night; read this first)
+
+### THE ANIMATION RUNG IS GATED — the first `animation` baseline is written
+
+`geo_review_equiv --tier animation` reads **278 pass, 16 known assets, 41 known
+advisories, 0 fail, 0 skip, 0 ref-fail, 0 stale_known**, and `--gate` exits 0 on
+`GATE: on baseline`. `cargo test -p aitna-cli --release --test
+geo_review_equiv_gate` now runs BOTH rungs and both PASS (224 s); the animation
+test is no longer a skip. The `standard` rung is unmoved: its goldens re-baked
+BYTE-IDENTICAL (`new 0, changed 0`), 281 pass, 0 fail, `GATE: on baseline`.
+
+Three changes got it there, each graded on its own re-bake.
+
+| step | rung |
+|---|---|
+| the exact order-free `B-OVERLAP` DEPTH measure (verdict stays `depth > eps`) | 18 FAIL → 12 FAIL |
+| the relation exemption — `B-OVERLAP` asks UNRELATED pairs only | 12 FAIL → 7 FAIL |
+| the interior test's BOX guard (a theorem both kernels' rays needed) | 7 FAIL → 5 FAIL |
+| the five named class joins pinned | 5 FAIL → **0 FAIL** |
+
+**The probe-resolution class is retired: not one `B-OVERLAP` row diverges.** The
+depth is now an exact function of the two welded meshes — the vertices of one
+strictly inside the other, plus the midpoint of each edge's interior
+sub-segments, measured to the other's surface. DECISIONS, "The `B-OVERLAP` depth
+is an EXACT, ORDER-FREE measure" and "`B-OVERLAP` asks UNRELATED pairs only",
+carry the definition, the four properties with their witnesses, and the isolated
+row movement. RESEARCH's two refusal entries are closed with pointers.
+
+**The ten pinned rows are the named joins**, each on a measurement already in
+RESEARCH: `realizer` (`conveyor_curved`'s three `B-HIDDEN`, `tower_crane`'s
+`beacon_housing`), `near-tie` (`carousel_lamp`'s four `B-HIDDEN` at 8.33e-09,
+`cargo_crane`'s `B-LOOSE`) and `f64-exactness` (`spaceship_patrol`'s `B-CARRY`).
+`near-tie` is a NEW class in `geo_review_equiv.py`; `tangency` keeps its own
+meaning (two candidate filters disagreeing), which these rows are not.
+
+**`B-OVERSEAT` stays in DEFERRED, and its trigger has now fired**: the exemption
+it waited on has landed, so a related pair's contact discipline has no rule at
+all until `B-OVERSEAT` is built.
+
+### Next work
+
+1. **`B-CLASH`** — it inherits the measure per swept sample, and the COST budget
+   is its open item. The measure is best-first and band-scoped, so a pair costs
+   about what its contact region costs; a sweep multiplies that by the sample
+   count. Read `review.rs`'s `B-OVERLAP` section note before designing it.
+2. **`B-DETACH`.**
+3. The B-code ports' round-5 note below is now stale in one respect: `B-CLASH`
+   no longer reuses "`B-OVERLAP`'s probe depth" — there is no probe depth. It
+   reuses `overlap_depth`.
+
+---
+
+## STATE OF PLAY — 2026-08-18 (evening; SUPERSEDED by the section above)
 
 ### The revised ruling B was built, measured, and the corpus refused it
 
@@ -505,7 +557,9 @@ decision now has its A/B evidence (seat-position control is the gap
 both candidates share).
 
 **Next work:** the B-code ports, round 5 — `B-CLASH`, which reuses
-`B-OVERLAP`'s probe depth over posed transforms, then `B-DETACH`;
+`B-OVERLAP`'s depth over posed transforms (as of 2026-08-18 that is
+`overlap_depth`, the exact order-free measure, NOT a probe depth — the state of
+play at the top of this file has the ruling), then `B-DETACH`;
 `B-DECAL-DIST-CYL` waits on the Rust
 decal bake; the REVISED ruling B that gates
 the animation baseline (the evidence is measured and filed);

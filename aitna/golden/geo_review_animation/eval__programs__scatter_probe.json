@@ -1,21 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "deck",
-          "specks",
-          0.02500000037252903
-        ]
-      ],
-      "parts": [
-        "deck",
-        "specks"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 5,
   "ok": true,

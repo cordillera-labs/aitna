@@ -12,25 +12,12 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "barrel",
-          "pads__1__body",
-          0.01004052406642586
-        ],
-        [
-          "barrel",
-          "pads__0__body",
-          0.010031793732196093
-        ],
-        [
           "unit__drum",
           "plate",
-          0.010010327212512493
+          0.010102006760572277
         ]
       ],
       "parts": [
-        "barrel",
-        "pads__0__body",
-        "pads__1__body",
         "plate",
         "unit__drum"
       ],

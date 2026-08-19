@@ -7,21 +7,6 @@
         "post"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "post",
-          "head__housing",
-          0.004086046999873361
-        ]
-      ],
-      "parts": [
-        "head__housing",
-        "post"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

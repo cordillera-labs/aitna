@@ -7,27 +7,6 @@
         "spindle"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "head_assembly",
-          "dish",
-          0.17138897671247832
-        ],
-        [
-          "collar",
-          "dish",
-          0.08153033256530762
-        ]
-      ],
-      "parts": [
-        "collar",
-        "dish",
-        "head_assembly"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

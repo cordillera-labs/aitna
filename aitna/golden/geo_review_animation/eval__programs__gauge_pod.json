@@ -1,28 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "boiler",
-          "gauge__housing_body",
-          0.005861822864972055
-        ],
-        [
-          "gauge__pivot_hub",
-          "gauge__needle",
-          0.0030000209808350624
-        ]
-      ],
-      "parts": [
-        "boiler",
-        "gauge__housing_body",
-        "gauge__needle",
-        "gauge__pivot_hub"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-ZFIGHT",
       "parts": [
         "gauge__needle",

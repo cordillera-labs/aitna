@@ -52,18 +52,25 @@
         [
           "base",
           "shaft",
-          0.08301252181991003
+          0.18736441385654692
+        ],
+        [
+          "collar",
+          "spire",
+          0.032149806311262186
         ],
         [
           "shaft",
           "flutes",
-          0.02871608659188496
+          0.02871608640698583
         ]
       ],
       "parts": [
         "base",
+        "collar",
         "flutes",
-        "shaft"
+        "shaft",
+        "spire"
       ],
       "suppressed": false
     }

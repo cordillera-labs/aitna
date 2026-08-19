@@ -8,33 +8,6 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "seg1",
-          "seg2",
-          0.01257631042972207
-        ],
-        [
-          "seg2",
-          "seg3",
-          0.01126805692911148
-        ],
-        [
-          "seg0",
-          "seg1",
-          0.009362280368804932
-        ]
-      ],
-      "parts": [
-        "seg0",
-        "seg1",
-        "seg2",
-        "seg3"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "seg3"

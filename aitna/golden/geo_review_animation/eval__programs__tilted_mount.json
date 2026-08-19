@@ -1,21 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "base",
-          "face",
-          0.029999999329447746
-        ]
-      ],
-      "parts": [
-        "base",
-        "face"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-ZFIGHT",
       "parts": [
         "base",

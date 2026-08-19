@@ -57,14 +57,14 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "shaft",
-          "sensor_low",
-          0.2371656708419323
-        ],
-        [
           "foundation",
           "shaft",
-          0.21470771729946136
+          0.25868626838231024
+        ],
+        [
+          "shaft",
+          "sensor_low",
+          0.2371656772063327
         ]
       ],
       "parts": [

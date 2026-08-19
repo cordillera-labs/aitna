@@ -28,26 +28,20 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "base_plinth",
-          "pole",
-          0.07999997586011895
-        ],
-        [
           "lamp_globe",
           "pole",
-          0.0698501181032043
+          0.14856573586141164
         ],
         [
+          "base_plinth",
           "pole",
-          "topper",
-          0.03997481784608681
+          0.07999998443762898
         ]
       ],
       "parts": [
         "base_plinth",
         "lamp_globe",
-        "pole",
-        "topper"
+        "pole"
       ],
       "suppressed": false
     }

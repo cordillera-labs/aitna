@@ -204,134 +204,31 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "tower_column",
-          "machine_room",
-          0.3499999940395355
-        ],
-        [
-          "tower_column",
-          "jib_boom",
-          0.14999960362911224
-        ],
-        [
-          "tower_column",
-          "counter_jib",
-          0.14999960362911224
-        ],
-        [
-          "machine_room",
-          "jib_boom",
-          0.14999866485595703
-        ],
-        [
-          "machine_room",
-          "counter_jib",
-          0.14999866485595703
-        ],
-        [
-          "mast_arm",
-          "counter_jib",
-          0.14000000059604645
-        ],
-        [
-          "counter_jib",
-          "tie_back",
-          0.13788461685180664
-        ],
-        [
-          "trolley_car",
-          "trolley_wheels",
-          0.12480449676513672
-        ],
-        [
-          "jib_boom",
-          "tie_front",
-          0.124542236328125
-        ],
-        [
-          "mast_arm",
-          "tie_back",
-          0.10923194885253906
-        ],
-        [
-          "mast_arm",
-          "jib_boom",
-          0.07549762725830078
-        ],
-        [
-          "spreader_side_a",
-          "spreader_side_b",
-          0.0695328414440155
-        ],
-        [
-          "spreader_body",
-          "spreader_side_a",
-          0.06785368919372559
-        ],
-        [
-          "spreader_side_a",
-          "spreader_side_c",
-          0.06749999523162842
-        ],
-        [
-          "spreader_body",
-          "spreader_side_c",
-          0.06733965873718262
-        ],
-        [
-          "spreader_body",
-          "spreader_side_b",
-          0.06405496597290039
-        ],
-        [
-          "mast_arm",
-          "tie_front",
-          0.06119060516357422
-        ],
-        [
           "leg_fl",
           "wheel_fl",
-          0.053399497643113136
+          0.025200009093089015
         ],
         [
           "leg_fr",
           "wheel_fr",
-          0.053399497643113136
+          0.025200009093089015
         ],
         [
           "leg_bl",
           "wheel_bl",
-          0.053399497643113136
+          0.025200009093089015
         ],
         [
           "leg_br",
           "wheel_br",
-          0.053399497643113136
-        ],
-        [
-          "jib_boom",
-          "trolley_wheels",
-          0.029998779296875
+          0.025200009093089015
         ]
       ],
       "parts": [
-        "counter_jib",
-        "jib_boom",
         "leg_bl",
         "leg_br",
         "leg_fl",
         "leg_fr",
-        "machine_room",
-        "mast_arm",
-        "spreader_body",
-        "spreader_side_a",
-        "spreader_side_b",
-        "spreader_side_c",
-        "tie_back",
-        "tie_front",
-        "tower_column",
-        "trolley_car",
-        "trolley_wheels",
         "wheel_bl",
         "wheel_br",
         "wheel_fl",

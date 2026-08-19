@@ -7,44 +7,6 @@
         "pedestal__body"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "head__mast_rod",
-          "head__beacon",
-          0.01995717454701662
-        ],
-        [
-          "head__mast_rod",
-          "head__high_crossbar",
-          0.016424008179455996
-        ],
-        [
-          "head__mast_rod",
-          "head__mid_crossbar",
-          0.01581165532115847
-        ],
-        [
-          "head__mast_rod",
-          "head__low_crossbar",
-          0.015540399122983217
-        ],
-        [
-          "head__high_crossbar",
-          "head__beacon",
-          0.010598389944789233
-        ]
-      ],
-      "parts": [
-        "head__beacon",
-        "head__high_crossbar",
-        "head__low_crossbar",
-        "head__mast_rod",
-        "head__mid_crossbar"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

@@ -140,101 +140,70 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "sensor_pod",
-          "nose_cone",
-          0.16775841265916824
-        ],
-        [
           "bus",
           "strut_pos",
-          0.15000000596046448
+          0.15000000298025365
         ],
         [
           "bus",
           "strut_neg",
-          0.15000000596046448
+          0.15000000298025365
+        ],
+        [
+          "sensor_pod",
+          "nose_cone",
+          0.09452975058647212
         ],
         [
           "sensor_pod",
           "dish",
-          0.0876021603035042
+          0.08760215628014897
         ],
         [
           "bus",
           "sensor_pod",
-          0.06999999284744263
+          0.06999999376279939
         ],
         [
           "pod_eye",
           "nose_cone",
-          0.04788604688656051
+          0.04788604988111618
         ],
         [
           "bus",
           "mast_rings",
-          0.03587758541107178
+          0.03587758613182618
         ],
         [
           "bus",
           "sensor_studs",
-          0.03066578507423401
-        ],
-        [
-          "sensor_pod",
-          "pod_eye",
-          0.02983036264777121
+          0.030665785443465578
         ],
         [
           "bus",
           "antenna_mast",
-          0.025000005960464478
-        ],
-        [
-          "panel_pos",
-          "strut_pos",
-          0.019999999552965164
+          0.025000005541408674
         ],
         [
           "panel_neg",
           "strut_neg",
-          0.019999999552965164
+          0.019999999747413445
         ],
         [
-          "sensor_pod",
-          "sensor_studs",
-          0.017499967478215694
-        ],
-        [
-          "antenna_mast",
-          "mast_rings",
-          0.012465212232200429
+          "panel_pos",
+          "strut_pos",
+          0.019999999747402342
         ],
         [
           "thruster_bell",
           "bell_instruments",
-          0.007943423348478973
-        ],
-        [
-          "nose_cone",
-          "cone_vents",
-          0.005925067587668309
-        ],
-        [
-          "panel_pos",
-          "solar_cells_pos",
-          0.004999998956918716
-        ],
-        [
-          "panel_neg",
-          "solar_cells_neg",
-          0.004999998956918716
+          0.0081194053641196
         ]
       ],
       "parts": [
         "antenna_mast",
         "bell_instruments",
         "bus",
-        "cone_vents",
         "dish",
         "mast_rings",
         "nose_cone",
@@ -243,8 +212,6 @@
         "pod_eye",
         "sensor_pod",
         "sensor_studs",
-        "solar_cells_neg",
-        "solar_cells_pos",
         "strut_neg",
         "strut_pos",
         "thruster_bell"

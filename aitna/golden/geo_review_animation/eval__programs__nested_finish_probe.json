@@ -139,44 +139,59 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
+          "deck",
+          "arm__stud__shaft",
+          0.01999999974759108
+        ],
+        [
+          "deck",
+          "wings__0__stud__shaft",
+          0.01999999974754667
+        ],
+        [
+          "deck",
+          "wings__1__stud__shaft",
+          0.01999999974752308
+        ],
+        [
           "arm__rib",
           "wings__1__rib",
-          0.019736886024475098
-        ],
-        [
-          "wings__1__plate",
-          "wings__1__stud__shaft",
-          0.015431986539624631
+          0.01999999610939965
         ],
         [
           "arm__plate",
           "wings__1__stud__shaft",
-          0.015102053992450237
+          0.015580177766863245
         ],
         [
           "arm__plate",
           "wings__1__plate",
-          0.014802664518356323
-        ],
-        [
-          "wings__0__plate",
-          "wings__0__stud__shaft",
-          0.013563031676312676
+          0.015000000356283153
         ],
         [
           "arm__stud__dome",
           "wings__1__stud__dome",
-          0.011458978056909814
-        ],
-        [
-          "arm__stud__shaft",
-          "wings__1__plate",
-          0.009922916997311404
+          0.015000000356238281
         ],
         [
           "arm__plate",
           "arm__stud__shaft",
-          0.00014620961155742407
+          0.01499999308034569
+        ],
+        [
+          "wings__0__plate",
+          "wings__0__stud__shaft",
+          0.014999993080308681
+        ],
+        [
+          "wings__1__plate",
+          "wings__1__stud__shaft",
+          0.014999993080280926
+        ],
+        [
+          "arm__stud__shaft",
+          "wings__1__plate",
+          0.010000005330659634
         ]
       ],
       "parts": [
@@ -184,6 +199,7 @@
         "arm__rib",
         "arm__stud__dome",
         "arm__stud__shaft",
+        "deck",
         "wings__0__plate",
         "wings__0__stud__shaft",
         "wings__1__plate",

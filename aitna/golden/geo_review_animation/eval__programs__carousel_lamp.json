@@ -1,63 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "head__shades__3__housing",
-          "head__shades__3__bulb",
-          0.05357367797114421
-        ],
-        [
-          "head__shades__1__housing",
-          "head__shades__1__bulb",
-          0.0535736745223403
-        ],
-        [
-          "head__shades__0__housing",
-          "head__shades__0__bulb",
-          0.05357367079705
-        ],
-        [
-          "head__shades__2__housing",
-          "head__shades__2__bulb",
-          0.053573670593323186
-        ],
-        [
-          "post",
-          "head__shades__0__housing",
-          0.029935770522570238
-        ],
-        [
-          "post",
-          "head__shades__1__housing",
-          0.029935770522570238
-        ],
-        [
-          "post",
-          "head__shades__2__housing",
-          0.029935770522570238
-        ],
-        [
-          "post",
-          "head__shades__3__housing",
-          0.029935770522570238
-        ]
-      ],
-      "parts": [
-        "head__shades__0__bulb",
-        "head__shades__0__housing",
-        "head__shades__1__bulb",
-        "head__shades__1__housing",
-        "head__shades__2__bulb",
-        "head__shades__2__housing",
-        "head__shades__3__bulb",
-        "head__shades__3__housing",
-        "post"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-ZFIGHT",
       "parts": [
         "head__shades__0__housing",

@@ -1,21 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "body",
-          "guns",
-          0.059922274202108335
-        ]
-      ],
-      "parts": [
-        "body",
-        "guns"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 4,
   "ok": true,

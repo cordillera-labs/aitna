@@ -1,21 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "manipulator_arm__upper",
-          "manipulator_arm__fore",
-          0.02192148147150874
-        ]
-      ],
-      "parts": [
-        "manipulator_arm__fore",
-        "manipulator_arm__upper"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "manipulator_arm__hand"

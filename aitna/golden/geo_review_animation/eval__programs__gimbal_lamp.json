@@ -23,27 +23,6 @@
         "pod__collar"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "pod__body",
-          "pod__lens",
-          0.024999938905239362
-        ],
-        [
-          "pod__body",
-          "pod__collar",
-          0.01000002026557939
-        ]
-      ],
-      "parts": [
-        "pod__body",
-        "pod__collar",
-        "pod__lens"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

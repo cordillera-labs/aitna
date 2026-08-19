@@ -1,44 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "base",
-          "voronoi_sized",
-          0.01014644093811512
-        ],
-        [
-          "base",
-          "poisson_dense",
-          0.009999999776482601
-        ],
-        [
-          "base",
-          "poisson_thin",
-          0.009999999776482582
-        ],
-        [
-          "base",
-          "voronoi_even",
-          0.009999999776482582
-        ],
-        [
-          "poisson_dense",
-          "voronoi_sized",
-          0.0011108312755823135
-        ]
-      ],
-      "parts": [
-        "base",
-        "poisson_dense",
-        "poisson_thin",
-        "voronoi_even",
-        "voronoi_sized"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-ZFIGHT",
       "parts": [
         "poisson_dense",

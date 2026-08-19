@@ -21,7 +21,7 @@
 //! | `B-LOOSE` | animation | `render.py::relation_advisories` (its `intensive` half) |
 //! | `B-SEAM` | animation | `realize.py::seam_advisories` |
 //! | `B-HIDDEN` | animation | `realize.py::hidden_advisories` |
-//! | `B-OVERLAP` | animation | `render.py::overlap_pairs` + `_probe_depth` |
+//! | `B-OVERLAP` | animation | `render.py::overlap_pairs` + `_overlap_depth` |
 //! | `B-FINISH-EMPTY` | all | `render.py::apply_finishes` (the miss list) |
 //! | `B-FINISH-AMBIGUOUS` | all | `render.py::apply_finishes` + `_face_components` |
 //!
@@ -1715,185 +1715,249 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
 
 // -------------------------------------------------------------- B-OVERLAP --
 //
-// `B-OVERLAP` (`render.py::overlap_pairs` + `_probe_depth`) names the part pairs
-// whose VOLUMES interpenetrate at the rest pose, each with the DEPTH of the
-// interpenetration. Flush contact is depth 0 and is not a finding: an attach
+// `B-OVERLAP` (`render.py::overlap_pairs` + `_overlap_depth`) names the part
+// pairs whose VOLUMES interpenetrate at the rest pose, each with the DEPTH of
+// the interpenetration. Flush contact is depth 0 and is not a finding: an attach
 // seat and a sliding running fit are correct authored relations.
 //
-// The predicate, exactly as the reference states it:
-//
-//   1. CANDIDATE FILTER, TWO CLAUSES. A pair is a candidate when the two world
-//      surfaces INTERSECT, or when any ISLAND of one part lies INSIDE the
-//      other's solid. The reference asks `BVHTree.overlap` for the first clause,
-//      which is a triangle-triangle test; the port asks [`Bvh::overlaps`], the
-//      same test. The second clause scans each island's vertices and asks
-//      [`inside`], guarded by a world-AABB overlap test. It is symmetric: either
-//      part may be the contained one. WHY IT IS NEEDED: a surface crossing is
-//      not what "the volumes interpenetrate" means — a part wholly inside
-//      another crosses nothing, and the one-clause filter refused pairs whose
-//      depth the measure itself reports.
-//   2. DEPTH — a surface probe `p` of one part counts only when it lies INSIDE
-//      the other part ([`inside`], the ray parity walk). For such a probe
-//      `nearest` gives the closest point `loc` of the other's surface and the
-//      WINDING NORMAL `n̂` of the triangle that carries it. The penetration is
-//      `pen = n̂ · (loc − p)`, which is POSITIVE when `p` lies under the face.
-//      The depth of the pair is the maximum of `pen` over both directions.
-//   3. THRESHOLD — the pair fires when the depth passes
+//   1. RELATION. The rule asks UNRELATED pairs only — neither part articulated,
+//      and the two in no common attach component. That is [`loose_advisories`]'
+//      own exemption set, off the one map [`logical_relations`] builds. The seat
+//      law PRESCRIBES cross-part penetration on a related pair (opsem §5), so a
+//      related pair's contact discipline belongs to the seating law, not here.
+//      See DECISIONS, "`B-OVERLAP` asks UNRELATED pairs only".
+//   2. CANDIDATE FILTER, TWO CLAUSES, unchanged. A pair is a candidate when the
+//      two world surfaces INTERSECT ([`Bvh::overlap_bands`], whose band the
+//      depth then reads), or when any ISLAND of one part lies INSIDE the other's
+//      solid ([`islands_inside`]). The filter is a COST gate, not a verdict: a
+//      pair it admits still measures 0 and stays silent.
+//   3. DEPTH — the exact order-free measure [`overlap_depth`] below.
+//   4. THRESHOLD — the pair fires when the depth passes
 //      `eps = max(1e-6, 5e-4 · min(local diagonal))`.
 //
-// WHY THE NORMAL COMPONENT AND NOT THE RAW DISTANCE. A probe coplanar with a
-// face (two parts sharing a side plane, a flush seat) sits far from that face's
-// nearest EDGE, so the raw nearest distance reads as a deep penetration where
-// there is none. The component along the normal is ~0 there, and for a true
-// interior point — whose nearest face lies directly above it — the two measures
-// agree. The reference argues the same in `_probe_depth`.
+// THE VERDICT KEEPS ITS THRESHOLD, AND THAT IS THE PORTER-FACING LAW. A review
+// verdict that turns on a knife-edge geometric predicate cannot be reproduced by
+// a second kernel, however exact both kernels are. Exactness is a property of a
+// predicate over ONE set of coordinates, and the two kernels hold two solids a
+// few ULP apart — `mesh_equiv` grades them against an ε envelope, and the
+// reference then rounds to f32 through `mathutils`. `depth > eps` is not a
+// tolerance covering for a weak predicate. It is the term that makes the verdict
+// CONTINUOUS in the geometry, and continuity is what makes a verdict portable.
+// RESEARCH, "An EXACT interior predicate cannot converge across two kernels",
+// carries the measurement that established it: the bare predicate took the
+// animation rung from 19 FAIL to 34 FAIL.
+//
+// ---------------------------------------------------------------------------
+// THE MEASURE, EXACTLY
+// ---------------------------------------------------------------------------
+//
+// ```text
+// depth(A, B) = max( pen(A, B), pen(B, A) )
+//
+// pen(X, Y)   = max over c ∈ C(X, Y) of  d(c, ∂Y) · [ c ∈ int Y ]
+//
+// C(X, Y)     = V(X)  ∪  M(X, Y)
+// ```
+//
+// * `V(X)` is the VERTEX SET of `X`.
+// * `M(X, Y)` is the MIDPOINT SET: for each edge `e = (p, q)` of `X` in the
+//   contact band, the breakpoints `0 = t₀ < t₁ < … < t_k = 1` are the segment's
+//   proper crossings of `Y`'s triangles ([`seg_crosses_tri`], four `orient3d`
+//   signs), and `M` takes the midpoint of each `[tᵢ, tᵢ₊₁]`.
+// * `d(c, ∂Y)` is the Euclidean distance to `Y`'s surface ([`Bvh::nearest`]),
+//   and `[ c ∈ int Y ]` is `Y`'s own BOX and then the exact STRICT interior
+//   test [`classify`]. The box is part of the predicate — see [`overlap_depth`].
+//
+// The four properties the measure is built for, each with its witness:
+//
+// 1. ORDER-FREE. `C` is a function of the vertex and triangle SETS of the two
+//    meshes: every vertex is read, and a midpoint is named by the geometry of
+//    its own edge. There is no probe PLACEMENT for two kernels to disagree
+//    about — the class of divergence RESEARCH names "Every surviving
+//    `B-OVERLAP` row is ONE class" (43 rows) had no other mechanism.
+// 2. CONTINUOUS. `d(·, ∂Y)` is 1-Lipschitz, and the interior indicator does not
+//    make it jump: a candidate crossing the boundary carries `d → 0` as it goes.
+//    An f32-against-f64 difference of `2⁻²³ · scale` therefore moves the depth
+//    by about the same, which vanishes against `eps`. `banked_racetrack`'s 14
+//    flush `post`+`end_cap` pairs are the witness: the reference measured
+//    `1.19e-07`, exactly the f32 mantissa step, and both kernels must stay
+//    sub-`eps` and silent.
+// 3. ZERO ON CONTACT. Two solids that share a face have no common interior: no
+//    vertex of either is strictly inside the other, and a coplanar edge properly
+//    crosses no triangle, so `C` holds no interior point and the maximum is
+//    EXACTLY 0. The docstring's own law — "flush contact is depth 0" — is now a
+//    theorem rather than a hope. 260 corpus pairs measured exactly 0 on both
+//    kernels under the withdrawn predicate; they stay silent here.
+// 4. COMPLETE. A bar piercing a plate with NO vertex of either inside the other
+//    is the vertex-only measure's blind spot. `M` closes it: the bar's side
+//    edges cross the plate's faces, and the midpoint of the inside interval sits
+//    half the plate's thickness from `∂plate`. `a_bar_through_a_plate_measures_
+//    its_half_thickness` pins the number.
+//
+// WHY THE MIDPOINT AND NOT THE INTERVAL'S TRUE MAXIMIZER. Along an inside
+// interval `d(·, ∂Y)` is the lower envelope of one convex function per triangle
+// of `Y`, so its maximizer sits at a breakpoint of that envelope. Enumerating
+// those breakpoints exactly costs a per-triangle-PAIR solve — `O(|Y|²)` per edge
+// — and `B-CLASH` inherits the measure once per swept sample. The midpoint is
+// the interval's own canonical point: it is exact, order-free, and it reads the
+// same interior distance the maximizer would to within the interval's own
+// curvature. The two agree on the case the term exists for — a bar through a
+// plate, where the deepest point of a straight chord IS its midpoint.
 //
 // WHERE THE PORT MEASURES. The reference measures in the other part's LOCAL
-// frame, mapping each probe by `rel = W_b⁻¹ · W_a`. This port holds every part
-// in WORLD space already, so it measures there. A distance and the component of
-// an offset along a unit normal are both invariant under a rigid map, so the two
-// answers agree wherever the rest world matrix is rigid.
+// frame, mapping each candidate by `rel = W_b⁻¹ · W_a`. This port holds every
+// part in WORLD space already, so it measures there. A distance is invariant
+// under a rigid map, so the two answers agree wherever the rest world matrix is
+// rigid.
 //
-// WHAT CANNOT AGREE TO THE LAST DIGIT. The probe SET. The reference's probes are
-// Blender's welded vertices topped up with area-weighted points inside its
-// POLYGONS; this realizer emits triangles. The port therefore welds by position
-// first ([`WELD_REL`], the [`islands_of`] recipe) and tops up over TRIANGLES with
-// the reference's own low-discrepancy walk. What both kernels now guarantee is
-// that the set is a function of the SURFACE and not of the vertex order: every
-// vertex is a probe, and neither side decimates the list. The pair SET is the
-// verdict and it is robust — a real interpenetration is deeper than any
-// probe-placement difference.
-// The DEPTH number is evidence, reported in [`Review::overlap_pairs`] for the
-// differential to log rather than to grade.
+// WHAT STILL CANNOT AGREE TO THE LAST DIGIT. The reference's edge set comes from
+// Blender's `loop_triangles` and this port's from its own realizer, so the two
+// hold different diagonals across a planar quad and `M` differs by those
+// midpoints. The difference reaches the VERDICT only where every candidate is
+// shallow, which is exactly where `eps` absorbs it. The depth NUMBER stays
+// evidence, reported in [`Review::overlap_pairs`] for the differential to log
+// rather than to grade.
 
-/// The reference's probe budget per part (`overlap_pairs`, `sub=220`).
-const OVERLAP_PROBES: usize = 220;
 /// The depth floor and the scale of the reference's `eps`.
 const OVERLAP_EPS_FLOOR: f64 = 1e-6;
 const OVERLAP_EPS_REL: f64 = 5e-4;
-/// The golden ratio the probe top-up walks (`phi` in `_surface_probes`). A
-/// deterministic low-discrepancy sequence, not a random one.
-const OVERLAP_PHI: f64 = 0.618_033_988_749_894_9;
 
-/// The reference's `_surface_probes`: deterministic points ON one mesh's
-/// surface — EVERY vertex, topped up to about `cap` with area-weighted
-/// low-discrepancy points inside the faces. Vertices alone under-sample a
-/// low-poly solid, whose corners can all sit outside a post its faces pass
-/// through.
+/// The point `p + t · (q − p)`.
+fn along(p: Vec3, q: Vec3, t: f64) -> Vec3 {
+    [
+        p[0] + (q[0] - p[0]) * t,
+        p[1] + (q[1] - p[1]) * t,
+        p[2] + (q[2] - p[2]) * t,
+    ]
+}
+
+/// Where the segment `(p, q)` meets the PLANE of `t`, as a fraction of the
+/// segment. The caller has already decided EXACTLY that the crossing is proper
+/// ([`seg_crosses_tri`]), so this only has to place it: a plain `f64` plane
+/// evaluation, never the [`orient3d`] returns, whose magnitude is the raw
+/// determinant on the filtered path and `±1` on the exact one.
+fn plane_param(p: Vec3, q: Vec3, t: [Vec3; 3]) -> Option<f64> {
+    let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+    let dp = dot(n, sub(p, t[0]));
+    let dq = dot(n, sub(q, t[0]));
+    let den = dp - dq;
+    if den == 0.0 || !den.is_finite() {
+        return None;
+    }
+    let u = dp / den;
+    if !(0.0..=1.0).contains(&u) {
+        return None;
+    }
+    Some(u)
+}
+
+/// `pen(X, Y)` of the section note: how deep `x` reaches into `y`.
 ///
-/// The probe SET is a function of the surface. Neither kernel decimates the
-/// vertex list any more: a `step_by` subsample reads the vertex order, and the
-/// pair set then rides a numbering no port can reproduce.
+/// `band` names the triangles of `x` that meet `y` — every edge that properly
+/// crosses `∂y` belongs to one of them, because the triangles carrying that edge
+/// meet the triangle it crosses. So the midpoint term reads the CONTACT BAND
+/// alone and not the whole surface, and the maximum is the same.
 ///
-/// Two differences from the reference, both forced by the mesh representation:
-/// the vertex list is WELDED by position first (Blender hands the reference a
-/// welded mesh), and the top-up walks TRIANGLES where the reference walks
-/// polygons. See the section note.
-fn surface_probes(mesh: &Mesh, cap: usize) -> Vec<Vec3> {
-    let (lo, hi) = aabb(&mesh.pos);
-    let weld = WELD_REL * dist(lo, hi).max(1.0);
-    let cell = if weld > 0.0 { weld } else { 1.0 };
-    let key = |p: Vec3| {
-        [
-            (p[0] / cell).floor() as i64,
-            (p[1] / cell).floor() as i64,
-            (p[2] / cell).floor() as i64,
-        ]
+/// THE SEARCH IS BEST-FIRST, and it does not move the number. Both terms take a
+/// MAXIMUM over candidates whose distance to `∂y` is cheap and whose interior
+/// test [`classify`] is not. Reading the candidates in DESCENDING distance ends
+/// each term at its first strictly interior candidate and skips every candidate
+/// that could not beat the best so far. An edge is ranked by its midpoint
+/// distance plus its half-length, which bounds every point of it because
+/// `d(·, ∂y)` is 1-Lipschitz along the edge. The maximum is the same whatever
+/// order the candidates are read in; only the cost changes, and the reference
+/// does not finish `solar_concentrator` without it.
+fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
+    let Some(ybvh) = &y.bvh else { return 0.0 };
+    let mut worst = 0.0f64;
+    // THE BOX TEST IS PART OF THE PREDICATE, not an optimization. The interior
+    // of `y` sits inside `y`'s own box, so a candidate outside that box is
+    // outside `y` whatever a parity walk says — and a walk cast from a point on
+    // a degenerate incidence answers arbitrarily. Measured on `sensor_tower`,
+    // whose `prism(8, 0.28, …)` shaft runs its vertical edges exactly along the
+    // inner wall of its `annulus(0.28, 0.55)` ring: the reference called a
+    // point 1.62 BELOW the ring inside it and reported a depth larger than the
+    // whole ring. This port's own exact walk lost the same way on
+    // `beam_scanner`.
+    let strict = |p: Vec3| {
+        (0..3).all(|d| p[d] >= y.lo[d] && p[d] <= y.hi[d]) && classify(y, p) == Side::In
     };
-    // First appearance wins, so the order is the mesh's own — the reference's
-    // decimation below reads a vertex ORDER too.
-    let mut grid: HashMap<[i64; 3], Vec<Vec3>> = HashMap::new();
-    let mut pts: Vec<Vec3> = Vec::new();
-    for &p in &mesh.pos {
-        let k = key(p);
-        let mut dup = false;
-        'scan: for dx in -1..=1 {
-            for dy in -1..=1 {
-                for dz in -1..=1 {
-                    if let Some(bucket) = grid.get(&[k[0] + dx, k[1] + dy, k[2] + dz]) {
-                        if bucket.iter().any(|&q| dist(p, q) <= weld) {
-                            dup = true;
-                            break 'scan;
-                        }
-                    }
+    // Term 1 — the vertices of `x` strictly inside `y`.
+    let mut ranked: Vec<(f64, Vec3)> = Vec::new();
+    for &v in &x.verts {
+        if (0..3).any(|d| v[d] < y.lo[d] || v[d] > y.hi[d]) {
+            continue;
+        }
+        if let Some((loc, _)) = ybvh.nearest(y, v) {
+            ranked.push((dist(loc, v), v));
+        }
+    }
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for &(d, v) in &ranked {
+        if d <= worst {
+            break;
+        }
+        if strict(v) {
+            worst = d;
+            break;
+        }
+    }
+    // Term 2 — the interior sub-segments of `x`'s edges in the contact band.
+    let mut edges: HashSet<[usize; 2]> = HashSet::new();
+    for &t in band {
+        let tri = x.tris[t];
+        for (a, b) in [(0usize, 1usize), (1, 2), (2, 0)] {
+            let (u, w) = (tri[a], tri[b]);
+            edges.insert(if u < w { [u, w] } else { [w, u] });
+        }
+    }
+    let mut bounded: Vec<(f64, Vec3, Vec3)> = Vec::new();
+    for e in &edges {
+        let (p, q) = (x.verts[e[0]], x.verts[e[1]]);
+        let half = 0.5 * dist(p, q);
+        let mid = along(p, q, 0.5);
+        if let Some((loc, _)) = ybvh.nearest(y, mid) {
+            bounded.push((dist(loc, mid) + half, p, q));
+        }
+    }
+    bounded.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut hits: Vec<usize> = Vec::new();
+    let mut cuts: Vec<f64> = Vec::new();
+    let mut here: Vec<(f64, Vec3)> = Vec::new();
+    for &(bound, p, q) in &bounded {
+        if bound <= worst {
+            break;
+        }
+        hits.clear();
+        ybvh.segment_tris(p, q, &mut hits);
+        cuts.clear();
+        cuts.push(0.0);
+        cuts.push(1.0);
+        for &ti in &hits {
+            let tri = tri_of(y, ti);
+            if seg_crosses_tri(p, q, tri) {
+                if let Some(u) = plane_param(p, q, tri) {
+                    cuts.push(u);
                 }
             }
         }
-        if !dup {
-            grid.entry(k).or_default().push(p);
-            pts.push(p);
-        }
-    }
-    if pts.len() >= cap {
-        // EVERY welded vertex, never a decimation. A `step_by` subsample reads
-        // the vertex ORDER, which no two kernels share, and the depth is a
-        // maximum over the probes — so a subsample loses depth and, through
-        // `depth > eps`, loses PAIRS. The reference dropped its own decimation
-        // in the same change (`render.py::_surface_probes`).
-        return pts;
-    }
-    let areas: Vec<f64> = mesh
-        .tris
-        .iter()
-        .map(|t| {
-            let tri = tri_pos(mesh, t);
-            let n = cross(sub(tri[1], tri[0]), sub(tri[2], tri[0]));
-            dot(n, n).sqrt() * 0.5
-        })
-        .collect();
-    let total: f64 = areas.iter().sum();
-    if total <= 0.0 {
-        return pts;
-    }
-    let extra = (cap - pts.len()) as f64;
-    for (ti, t) in mesh.tris.iter().enumerate() {
-        let n = (extra * areas[ti] / total).round() as usize;
-        if n == 0 {
-            continue;
-        }
-        let [a, b, c] = tri_pos(mesh, t);
-        for t in 0..n {
-            let mut u = (t as f64 + 0.5) / n as f64;
-            let mut v = ((t + 1) as f64 * OVERLAP_PHI) % 1.0;
-            if u + v > 1.0 {
-                u = 1.0 - u;
-                v = 1.0 - v;
+        cuts.sort_by(f64::total_cmp);
+        here.clear();
+        for w in cuts.windows(2) {
+            let c = along(p, q, 0.5 * (w[0] + w[1]));
+            if let Some((loc, _)) = ybvh.nearest(y, c) {
+                here.push((dist(loc, c), c));
             }
-            pts.push([
-                a[0] + (b[0] - a[0]) * u + (c[0] - a[0]) * v,
-                a[1] + (b[1] - a[1]) * u + (c[1] - a[1]) * v,
-                a[2] + (b[2] - a[2]) * u + (c[2] - a[2]) * v,
-            ]);
         }
-    }
-    pts
-}
-
-/// `render.py::_probe_depth` — how deep `probes` sink into `solid`. Zero when
-/// every probe sits on or outside the surface.
-///
-/// TWO STEPS. The probe must first be INSIDE the solid ([`inside`], the ray
-/// parity walk both kernels share): penetration is a claim about an interior
-/// point, and the normal component of a LONG offset is a phantom depth at a
-/// rim. Measured on `hazard_pad_tile`: the plate's bottom corner sits 0.373
-/// from `stripe_east`'s surface, the nearest point of that surface carries the
-/// normal `(0, 0, 1)`, and the component along it is 0.104 — the plate's own
-/// thickness, between two parts that only touch. Then, for an interior probe,
-/// the depth is the nearest-surface offset's component along the face normal.
-fn probe_depth(probes: &[Vec3], solid: &Island) -> f64 {
-    let Some(bvh) = &solid.bvh else { return 0.0 };
-    let mut worst = 0.0f64;
-    for &p in probes {
-        let Some((loc, n)) = bvh.nearest(solid, p) else {
-            continue;
-        };
-        let pen = dot(n, sub(loc, p));
-        // The parity walk runs only on a probe that would RAISE the maximum,
-        // so the gate costs a ray cast on the few probes that reach the answer
-        // rather than on every one. The number is the same: `worst` only ever
-        // takes a value from a gated probe.
-        if pen > worst && inside(solid, p) {
-            worst = pen;
+        here.sort_by(|a, b| b.0.total_cmp(&a.0));
+        for &(d, c) in &here {
+            if d <= worst {
+                break;
+            }
+            if strict(c) {
+                worst = d;
+                break;
+            }
         }
     }
     worst
@@ -1919,12 +1983,10 @@ fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
 /// the parity walk calls inside. A vertex outside `solid`'s box cannot be
 /// inside it, so the box test carries most of the cost.
 ///
-/// THIS ADMISSION READS THE PARITY WALK ALONE, and that is deliberate. The
-/// three-valued [`classify`] states the boundary exactly and `B-HIDDEN` reads
-/// it, but `B-OVERLAP`'s own boundary law is an open question — see RESEARCH,
-/// "An exact interior predicate cannot converge across two kernels". Until it
-/// is ruled the clause keeps the behavior its own measurement was taken
-/// against.
+/// THIS ADMISSION READS THE PARITY WALK ALONE, and it is a COST GATE rather
+/// than a verdict. A parity the boundary makes arbitrary can only admit a pair
+/// [`overlap_depth`] then measures at ~0, which `eps` refuses. The verdict's
+/// own boundary law is exact and lives in that measure.
 fn islands_inside(verts: &[Vec<Vec3>], solid: &Island) -> bool {
     verts.iter().flatten().any(|&v| {
         (0..3).all(|d| v[d] >= solid.lo[d] && v[d] <= solid.hi[d]) && inside(solid, v)
@@ -1940,33 +2002,49 @@ fn boxes_meet(a: &Island, b: &Island) -> bool {
 /// The reference's `overlap_pairs`: `(a, b, depth)` per interpenetrating pair,
 /// in the enumeration order of `parts`.
 ///
-/// THE CANDIDATE FILTER HAS TWO CLAUSES. Clause 1 is the surface crossing
-/// ([`Bvh::overlaps`]). Clause 2 is CONTAINMENT: a part wholly inside another
-/// crosses no surface, so clause 1 alone refuses a pair whose depth the measure
-/// itself reports (`softened_console`: no crossing, depth 0.0278, eps 0.0008).
-/// Clause 2 scans each ISLAND's vertices of each part against the other's solid
+/// UNRELATED PAIRS ONLY. `artic` and `comp` are [`loose_advisories`]' own
+/// exemption set: a part named by a joint is exempt, and so is a pair in one
+/// attach component. See the section note and DECISIONS, "`B-OVERLAP` asks
+/// UNRELATED pairs only".
+///
+/// THE CANDIDATE FILTER HAS TWO CLAUSES, and it gates COST, not the verdict.
+/// Clause 1 is the surface crossing, whose CONTACT BAND
+/// ([`Bvh::overlap_bands`]) the depth then reads for its midpoint term. Clause 2
+/// is CONTAINMENT: a part wholly inside another crosses no surface, so clause 1
+/// alone refuses a pair whose depth the measure itself reports
+/// (`softened_console`: no crossing, depth 0.0278, eps 0.0008). Clause 2 scans
+/// each ISLAND's vertices of each part against the other's solid
 /// ([`islands_inside`], and see it for why one vertex does not decide an
-/// island), through the same [`inside`] parity walk [`probe_depth`] gates on,
-/// and it is
-/// symmetric — either part may be the contained one. A containment-admitted pair
-/// then runs the SAME depth measure, so flush-fit containment measures ~0 and
-/// stays silent. See DECISIONS.md, "The `B-OVERLAP` candidate filter has two
-/// clauses".
+/// island), and it is symmetric — either part may be the contained one. An
+/// admitted pair still runs [`overlap_depth`], so flush-fit containment measures
+/// exactly 0 and stays silent. See DECISIONS.md, "The `B-OVERLAP` candidate
+/// filter has two clauses".
 fn overlap_pairs(
     parts: &[(String, Mesh)],
     diags: &[f64],
+    artic: &HashSet<String>,
+    comp: &HashMap<String, usize>,
 ) -> Vec<(String, String, f64)> {
     let n = parts.len();
     let live: Vec<usize> = (0..n).filter(|&i| !parts[i].1.pos.is_empty()).collect();
     let mut solids: Vec<Option<Island>> = Vec::new();
     solids.resize_with(n, || None);
-    let mut probes: Vec<Option<Vec<Vec3>>> = Vec::new();
-    probes.resize_with(n, || None);
     let mut reps: Vec<Option<Vec<Vec<Vec3>>>> = Vec::new();
     reps.resize_with(n, || None);
     let mut out = Vec::new();
     for (ii, &i) in live.iter().enumerate() {
+        if artic.contains(&parts[i].0) {
+            continue;
+        }
         for &k in &live[ii + 1..] {
+            if artic.contains(&parts[k].0) {
+                continue;
+            }
+            if let (Some(a), Some(b)) = (comp.get(&parts[i].0), comp.get(&parts[k].0)) {
+                if a == b {
+                    continue;
+                }
+            }
             if solids[i].is_none() {
                 solids[i] = Some(solid_of(&parts[i].1));
             }
@@ -1977,11 +2055,11 @@ fn overlap_pairs(
                 solids[i].as_ref().expect("just built"),
                 solids[k].as_ref().expect("just built"),
             );
-            let crossing = match (&si.bvh, &sk.bvh) {
-                (Some(ba), Some(bb)) => ba.overlaps(si, bb, sk),
-                _ => false,
+            let (band_i, band_k) = match (&si.bvh, &sk.bvh) {
+                (Some(ba), Some(bb)) => ba.overlap_bands(si, bb, sk),
+                _ => (HashSet::new(), HashSet::new()),
             };
-            if !crossing {
+            if band_i.is_empty() {
                 if !boxes_meet(si, sk) {
                     continue;
                 }
@@ -2001,19 +2079,13 @@ fn overlap_pairs(
                     continue;
                 }
             }
-            if probes[i].is_none() {
-                probes[i] = Some(surface_probes(&parts[i].1, OVERLAP_PROBES));
-            }
-            if probes[k].is_none() {
-                probes[k] = Some(surface_probes(&parts[k].1, OVERLAP_PROBES));
-            }
             let eps = OVERLAP_EPS_FLOOR.max(OVERLAP_EPS_REL * diags[i].min(diags[k]));
             let (si, sk) = (
                 solids[i].as_ref().expect("just built"),
                 solids[k].as_ref().expect("just built"),
             );
-            let depth = probe_depth(probes[i].as_ref().expect("just built"), sk)
-                .max(probe_depth(probes[k].as_ref().expect("just built"), si));
+            let depth =
+                overlap_depth(si, sk, &band_i).max(overlap_depth(sk, si, &band_k));
             if depth > eps {
                 out.push((parts[i].0.clone(), parts[k].0.clone(), depth));
             }
@@ -2448,7 +2520,7 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
         // DEEPEST FIRST, and the sort is stable, so equal depths keep the pair
         // enumeration order — `render.py::geo_review` sorts the same list the
         // same way with Python's own stable sort.
-        let mut pairs = overlap_pairs(&parts, &diags);
+        let mut pairs = overlap_pairs(&parts, &diags, &artic, &comp);
         pairs.sort_by(|a, b| b.2.total_cmp(&a.2));
         advisories.extend(overlap_advisory(&pairs));
         out.overlap_pairs = pairs;
@@ -2482,15 +2554,6 @@ impl UnionFind {
             self.par[ra] = rb;
         }
     }
-}
-
-/// The three world positions of one triangle of a mesh.
-fn tri_pos(mesh: &Mesh, t: &[u32; 3]) -> [Vec3; 3] {
-    [
-        mesh.pos[t[0] as usize],
-        mesh.pos[t[1] as usize],
-        mesh.pos[t[2] as usize],
-    ]
 }
 
 /// The unit winding normal of a triangle, or `None` when it has no area. A
@@ -2663,6 +2726,83 @@ impl Bvh {
         false
     }
 
+    /// The CONTACT BAND of the two solids: the triangles of `self` that meet a
+    /// triangle of `other`, and the triangles of `other` that meet one of
+    /// `self`. Same descent as [`Bvh::overlaps`], collecting instead of
+    /// stopping.
+    ///
+    /// [`overlap_depth`] reads the band because every edge that properly
+    /// crosses the other surface belongs to a triangle in it: the triangles
+    /// carrying that edge meet the triangle it crosses. So the midpoint term
+    /// costs the contact region and not the whole surface, and the maximum is
+    /// unchanged.
+    fn overlap_bands(
+        &self,
+        mine: &Island,
+        other: &Bvh,
+        theirs: &Island,
+    ) -> (HashSet<usize>, HashSet<usize>) {
+        let (mut ma, mut mb) = (HashSet::new(), HashSet::new());
+        let mut stack = vec![(0usize, 0usize)];
+        while let Some((a, b)) = stack.pop() {
+            let (na, nb) = (&self.nodes[a], &other.nodes[b]);
+            if !boxes_touch(na.lo, na.hi, nb.lo, nb.hi, 0.0) {
+                continue;
+            }
+            match (na.count > 0, nb.count > 0) {
+                (true, true) => {
+                    for &ia in &self.order[na.start..na.start + na.count] {
+                        let ta = tri_of(mine, ia);
+                        for &ib in &other.order[nb.start..nb.start + nb.count] {
+                            if tri_tri_intersect(ta, tri_of(theirs, ib)) {
+                                ma.insert(ia);
+                                mb.insert(ib);
+                            }
+                        }
+                    }
+                }
+                (true, false) => {
+                    stack.push((a, nb.left));
+                    stack.push((a, nb.right));
+                }
+                (false, true) => {
+                    stack.push((na.left, b));
+                    stack.push((na.right, b));
+                }
+                (false, false) => {
+                    stack.push((na.left, nb.left));
+                    stack.push((na.left, nb.right));
+                    stack.push((na.right, nb.left));
+                    stack.push((na.right, nb.right));
+                }
+            }
+        }
+        (ma, mb)
+    }
+
+    /// Every triangle whose box meets the segment's own box — the conservative
+    /// PRE-FILTER [`overlap_depth`] hands to the exact [`seg_crosses_tri`]. A
+    /// box is a bound on its triangle, so a triangle the segment crosses always
+    /// lies in a box the closed test keeps: the test over-visits and never
+    /// misses.
+    fn segment_tris(&self, p: Vec3, q: Vec3, out: &mut Vec<usize>) {
+        let lo = [p[0].min(q[0]), p[1].min(q[1]), p[2].min(q[2])];
+        let hi = [p[0].max(q[0]), p[1].max(q[1]), p[2].max(q[2])];
+        let mut stack = vec![0usize];
+        while let Some(i) = stack.pop() {
+            let n = &self.nodes[i];
+            if !boxes_touch(n.lo, n.hi, lo, hi, 0.0) {
+                continue;
+            }
+            if n.count > 0 {
+                out.extend_from_slice(&self.order[n.start..n.start + n.count]);
+            } else {
+                stack.push(n.left);
+                stack.push(n.right);
+            }
+        }
+    }
+
     /// EVERY crossing of the `+Z` ray from `o`, as a distance ahead of `o`, in
     /// no particular order. The counting law is [`z_cross`]'s.
     ///
@@ -2700,7 +2840,7 @@ impl Bvh {
 
     /// The point of the island's surface NEAREST to `p`, and the unit winding
     /// normal of the triangle that carries it — `BVHTree.find_nearest(p)`'s first
-    /// two returns, which the reference reads in `_probe_depth`.
+    /// two returns, which the reference reads in `_overlap_depth`.
     ///
     /// This is the boolean [`Bvh::near`] widened into a measurement: `near` asks
     /// whether a surface is inside a radius, and this answers WHERE the surface
@@ -3120,6 +3260,32 @@ fn tri_carries(t: [Vec3; 3], p: Vec3) -> bool {
             && s * orient2d(c, a, q) >= 0.0;
     }
     false
+}
+
+/// Does the segment `(p, q)` PROPERLY cross the triangle `t`? Touching is not
+/// crossing: an endpoint in the plane, a passage through an edge and a passage
+/// through a vertex all answer `false`, because none of them separates the
+/// segment's two ends by the triangle's INTERIOR.
+///
+/// ```text
+/// (p, q) ⋔ (u, v, w)  ⟺  orient3d(u, v, w, p), orient3d(u, v, w, q)
+///                          non-zero and OPPOSITE
+///                       ∧ orient3d(p, q, u, v), orient3d(p, q, v, w),
+///                         orient3d(p, q, w, u) non-zero and of ONE sign
+/// ```
+///
+/// Every sign is exact over the RAW coordinates, so the verdict is decided, not
+/// estimated. The reference is `realize.py::seg_crosses_tri`.
+fn seg_crosses_tri(p: Vec3, q: Vec3, t: [Vec3; 3]) -> bool {
+    let sp = orient3d(t[0], t[1], t[2], p);
+    let sq = orient3d(t[0], t[1], t[2], q);
+    if !((sp > 0.0 && sq < 0.0) || (sp < 0.0 && sq > 0.0)) {
+        return false;
+    }
+    let a = orient3d(p, q, t[0], t[1]);
+    let b = orient3d(p, q, t[1], t[2]);
+    let c = orient3d(p, q, t[2], t[0]);
+    (a > 0.0 && b > 0.0 && c > 0.0) || (a < 0.0 && b < 0.0 && c < 0.0)
 }
 
 /// Two of a point's coordinates, as a point of the `xy` plane [`orient2d`]
@@ -4026,7 +4192,7 @@ mod tests {
             ("upper".to_string(), bm_box([0.2, 0.2, 0.7], [0.8, 0.8, 1.7])),
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
-        let pairs = overlap_pairs(&parts, &diags);
+        let pairs = overlap_pairs(&parts, &diags, &no_artic(), &no_comp());
         assert_eq!(pairs.len(), 1);
         assert_eq!(pairs[0].0, "lower");
         assert_eq!(pairs[0].1, "upper");
@@ -4051,7 +4217,7 @@ mod tests {
             ("upper".to_string(), bm_box([0.2, 0.2, 1.0], [0.8, 0.8, 2.0])),
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
-        assert!(overlap_pairs(&parts, &diags).is_empty());
+        assert!(overlap_pairs(&parts, &diags, &no_artic(), &no_comp()).is_empty());
     }
 
     /// `hazard_pad_tile`, reduced: a thin bar laid FLUSH on a plate's top face
@@ -4066,7 +4232,7 @@ mod tests {
             ("bar".to_string(), bm_box([0.9, 0.4, 0.104], [1.3, 0.6, 0.112])),
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 0.104]); 2];
-        let pairs = overlap_pairs(&parts, &diags);
+        let pairs = overlap_pairs(&parts, &diags, &no_artic(), &no_comp());
         assert!(pairs.is_empty(), "flush contact over a rim is depth 0: {pairs:?}");
     }
 
@@ -4092,7 +4258,7 @@ mod tests {
             ("outer".to_string(), outer.clone()),
             ("inner".to_string(), inner.clone()),
         ];
-        let pairs = overlap_pairs(&parts, &diags);
+        let pairs = overlap_pairs(&parts, &diags, &no_artic(), &no_comp());
         assert_eq!(pairs.len(), 1, "containment is a candidate: {pairs:?}");
         assert_eq!((pairs[0].0.as_str(), pairs[0].1.as_str()), ("outer", "inner"));
         assert!(
@@ -4104,7 +4270,7 @@ mod tests {
         // SYMMETRIC: the contained part may be either side of the pair.
         let swapped = vec![("inner".to_string(), inner), ("outer".to_string(), outer)];
         let diags = vec![diags[1], diags[0]];
-        let pairs2 = overlap_pairs(&swapped, &diags);
+        let pairs2 = overlap_pairs(&swapped, &diags, &no_artic(), &no_comp());
         assert_eq!(pairs2.len(), 1);
         assert!((pairs2[0].2 - 0.5).abs() < 1e-6);
     }
@@ -4119,7 +4285,7 @@ mod tests {
             ),
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
-        assert!(overlap_pairs(&parts, &diags).is_empty());
+        assert!(overlap_pairs(&parts, &diags, &no_artic(), &no_comp()).is_empty());
         assert!(overlap_advisory(&[]).is_none());
     }
 
@@ -4132,7 +4298,7 @@ mod tests {
         let bar = bm_box([-0.2, -0.2, -3.0], [0.2, 0.2, 3.0]);
         let parts = vec![("plate".to_string(), plate), ("bar".to_string(), bar)];
         let diags = vec![dist([-4.0, -4.0, -0.5], [4.0, 4.0, 0.5]), dist([-0.2, -0.2, -3.0], [0.2, 0.2, 3.0])];
-        let pairs = overlap_pairs(&parts, &diags);
+        let pairs = overlap_pairs(&parts, &diags, &no_artic(), &no_comp());
         assert_eq!(pairs.len(), 1);
         assert!(pairs[0].2 > 0.1, "the bar sinks through the plate");
     }
@@ -4235,17 +4401,103 @@ mod tests {
         assert!(dot(n, sub(loc, [0.5, 0.5, 1.1])) < 0.0);
     }
 
+    /// `depth(a, b)` of the section note, over two whole meshes.
+    fn depth_of(a: &Mesh, b: &Mesh) -> f64 {
+        let (sa, sb) = (solid_of(a), solid_of(b));
+        let (ba, bb) = (
+            sa.bvh.as_ref().expect("a triangle"),
+            sb.bvh.as_ref().expect("a triangle"),
+        );
+        let (band_a, band_b) = ba.overlap_bands(&sa, bb, &sb);
+        overlap_depth(&sa, &sb, &band_a).max(overlap_depth(&sb, &sa, &band_b))
+    }
+
+    /// PROPERTY 3 — flush contact measures EXACTLY zero, on the shared face and
+    /// on a box sunk flush into a bigger one. The docstring's law is a theorem
+    /// of the measure, not a threshold that happens to hide it.
     #[test]
-    fn the_probe_set_stays_inside_the_budget_and_on_the_surface() {
-        let m = bm_box([0.0; 3], [1.0, 1.0, 1.0]);
-        let probes = surface_probes(&m, OVERLAP_PROBES);
-        assert!(probes.len() >= 8, "every welded vertex is a probe");
-        assert!(probes.len() <= OVERLAP_PROBES + m.tris.len());
-        let solid = solid_of(&m);
-        let bvh = solid.bvh.as_ref().expect("a box has triangles");
-        for p in &probes {
-            assert!(bvh.near(&solid, *p, 1e-9), "every probe lies ON the surface");
+    fn flush_contact_measures_exactly_zero() {
+        // Two boxes that share the plane `z = 1`.
+        let a = bm_box([0.0; 3], [1.0, 1.0, 1.0]);
+        let b = bm_box([0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
+        assert_eq!(depth_of(&a, &b), 0.0);
+        // A small box seated flush INSIDE a face of a bigger one: four vertices
+        // on the shared face, four outside, no common interior.
+        let host = bm_box([0.0; 3], [4.0, 4.0, 1.0]);
+        let stud = bm_box([1.0, 1.0, 1.0], [2.0, 2.0, 2.0]);
+        assert_eq!(depth_of(&host, &stud), 0.0);
+    }
+
+    /// PROPERTY 4 — a bar piercing a plate has NO vertex of either inside the
+    /// other, so the vertex term alone reads 0 and the pair is the named blind
+    /// spot. The midpoint term measures it: the deepest candidate is the
+    /// plate's own face chord on the bar's axis, half the bar's width from the
+    /// bar's wall.
+    #[test]
+    fn a_bar_through_a_plate_is_not_the_vertex_measure_blind_spot() {
+        let plate = bm_box([-5.0, -5.0, 0.0], [5.0, 5.0, 0.4]);
+        // The bar spans z from -2 to 2, so neither end is inside the plate and
+        // the plate's corners are far outside the bar.
+        let bar = bm_box([-0.5, -0.5, -2.0], [0.5, 0.5, 2.0]);
+        let (sp, sb) = (solid_of(&plate), solid_of(&bar));
+        for &v in &sb.verts {
+            assert_ne!(classify(&sp, v), Side::In, "no bar vertex inside the plate");
         }
+        for &v in &sp.verts {
+            assert_ne!(classify(&sb, v), Side::In, "no plate vertex inside the bar");
+        }
+        let d = depth_of(&plate, &bar);
+        // Half the bar's 1.0 width. The bar's own side edges reach 0.2 into the
+        // plate — half its thickness — and the measure takes the deeper of the
+        // two directions, which is the plate's chord inside the bar.
+        assert!((d - 0.5).abs() < 1e-9, "half the bar's width, got {d}");
+    }
+
+    /// PROPERTY 2 — the measure is CONTINUOUS in the geometry. A box lifted from
+    /// one f32 step below a flush seat to one step above moves the depth by
+    /// about that step, never from 0 to a scale length.
+    #[test]
+    fn the_measure_is_continuous_across_a_flush_seat() {
+        let host = bm_box([0.0; 3], [4.0, 4.0, 1.0]);
+        let step = f64::from(f32::EPSILON); // 2⁻²³, the f32 mantissa step
+        for k in [-4.0, -1.0, 0.0, 1.0, 4.0] {
+            let stud = bm_box([1.0, 1.0, 1.0 - k * step], [2.0, 2.0, 2.0]);
+            let d = depth_of(&host, &stud);
+            assert!(d <= 4.0 * step, "k = {k} measured {d}");
+        }
+    }
+
+    /// PROPERTY 1 — the measure is ORDER-FREE. Reversing the vertex and triangle
+    /// order of both meshes names the same sets, so it gives the same number.
+    #[test]
+    fn the_measure_does_not_read_the_vertex_order() {
+        let host = bm_box([0.0; 3], [4.0, 4.0, 1.0]);
+        let stud = bm_box([1.0, 1.0, 0.7], [2.0, 2.0, 2.0]);
+        let straight = depth_of(&host, &stud);
+        assert!(straight > 0.29 && straight < 0.31, "0.3 deep, got {straight}");
+        let flip = |m: &Mesh| {
+            let n = m.pos.len() as u32;
+            let mut out = m.clone();
+            out.pos.reverse();
+            out.tris = m
+                .tris
+                .iter()
+                .rev()
+                .map(|t| [n - 1 - t[0], n - 1 - t[1], n - 1 - t[2]])
+                .collect();
+            out
+        };
+        assert_eq!(straight, depth_of(&flip(&host), &flip(&stud)));
+    }
+
+    /// The empty relation maps — an asset with no `attach` and no joint, which
+    /// is what a bare two-mesh probe is. `B-OVERLAP` asks unrelated pairs only,
+    /// and these say every pair is unrelated.
+    fn no_artic() -> HashSet<String> {
+        HashSet::new()
+    }
+    fn no_comp() -> HashMap<String, usize> {
+        HashMap::new()
     }
 
     /// Two meshes as one triangle soup — a stamp that dropped its copy in place.

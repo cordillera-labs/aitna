@@ -43,78 +43,14 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "counterweight",
-          "pendants",
-          0.2801036834716797
-        ],
-        [
-          "cab_shell",
-          "dark_super",
-          0.24000000953674316
-        ],
-        [
-          "yellow_super",
-          "dark_super",
-          0.13897235319018364
-        ],
-        [
-          "counterweight",
-          "yellow_super",
-          0.10000014305114746
-        ],
-        [
-          "cab_shell",
-          "yellow_super",
-          0.07499998807907104
-        ],
-        [
-          "trolley",
-          "hook_cables",
-          0.06000041961669922
-        ],
-        [
-          "hook",
-          "hook_cables",
-          0.05000018700957298
-        ],
-        [
-          "cab_shell",
-          "cab_glass",
-          0.05000007152557373
-        ],
-        [
           "beacon_housing",
           "beacon_lens",
-          0.045000076293939845
-        ],
-        [
-          "pendants",
-          "beacon_housing",
-          0.044999998062849045
-        ],
-        [
-          "pendants",
-          "yellow_super",
-          0.029374998062342807
-        ],
-        [
-          "trolley",
-          "yellow_super",
-          0.018328666687061082
+          0.04500007560677301
         ]
       ],
       "parts": [
         "beacon_housing",
-        "beacon_lens",
-        "cab_glass",
-        "cab_shell",
-        "counterweight",
-        "dark_super",
-        "hook",
-        "hook_cables",
-        "pendants",
-        "trolley",
-        "yellow_super"
+        "beacon_lens"
       ],
       "suppressed": false
     },

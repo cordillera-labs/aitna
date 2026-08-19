@@ -1,38 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "cabinet",
-          "rotor",
-          0.15000000596046448
-        ],
-        [
-          "vane",
-          "rotor",
-          0.05636250041425228
-        ],
-        [
-          "cabinet",
-          "vane",
-          0.029999999329447746
-        ],
-        [
-          "cabinet",
-          "dish",
-          0.024999976158143006
-        ]
-      ],
-      "parts": [
-        "cabinet",
-        "dish",
-        "rotor",
-        "vane"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "rotor"

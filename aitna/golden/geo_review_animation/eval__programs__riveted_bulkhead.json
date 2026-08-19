@@ -1,21 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "bulkhead_panel",
-          "rivets",
-          0.01600000262260437
-        ]
-      ],
-      "parts": [
-        "bulkhead_panel",
-        "rivets"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 165,
   "ok": true,

@@ -52,29 +52,19 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "ram",
-          "connecting_rod",
-          0.08999998867511749
-        ],
-        [
           "columns",
           "crosshead",
-          0.050388216972351074
-        ],
-        [
-          "ram",
-          "flywheel",
-          0.04999999329447746
-        ],
-        [
-          "flywheel",
-          "connecting_rod",
-          0.019999993965029716
+          0.06999993389213503
         ],
         [
           "columns",
           "lower_tie",
-          0.011093748733401299
+          0.05999999560427805
+        ],
+        [
+          "flywheel",
+          "connecting_rod",
+          0.019999996109405116
         ]
       ],
       "parts": [
@@ -82,8 +72,7 @@
         "connecting_rod",
         "crosshead",
         "flywheel",
-        "lower_tie",
-        "ram"
+        "lower_tie"
       ],
       "suppressed": false
     },

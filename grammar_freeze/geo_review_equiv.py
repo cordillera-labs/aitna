@@ -253,6 +253,9 @@ DIVERGENCE_REASONS = {
     # NOTHING IS PINNED UNDER THIS REASON YET. It records a measured class the
     # animation rung's `B-OVERLAP` rows all fall into, and it waits on a
     # ruling — see RESEARCH.md, "Every surviving B-OVERLAP row is one class".
+    # CLOSED 2026-08-18 and kept for the record: the exact order-free depth
+    # measure retired every row of this class. No pin carries it. See
+    # DECISIONS, "The `B-OVERLAP` depth is an exact order-free measure".
     "probe-resolution":
         "`B-OVERLAP`'s DEPTH is a maximum over a finite probe set, and the two "
         "kernels cannot hold the same set. Both candidate filters admit the "
@@ -276,6 +279,16 @@ DIVERGENCE_REASONS = {
         "the filters AGREE, where `tangency` is two filters disagreeing about "
         "parts that only touch. The exit is an exact intersection-volume test, "
         "not a bigger probe budget.",
+    "near-tie":
+        "the two kernels place one deciding feature within a few parts in 1e9 "
+        "of a threshold, and the rule is an ALL or an ANY quantifier over "
+        "features, so one feature decides the verdict. Measured: "
+        "`carousel_lamp`'s bulb vertex sits 8.33e-09 from the housing's "
+        "surface and `B-HIDDEN` asks whether EVERY vertex is inside; "
+        "`cargo_crane`'s `boom` and `trolley` are a running fit at zero "
+        "clearance and `B-LOOSE` asks whether they touch at all. Neither "
+        "answer is wrong at its own precision, and no tolerance separates "
+        "them: the clearance the author wrote IS zero.",
     "realizer":
         "the two REALIZERS build this part differently, so the review is "
         "reading two different solids. This is `mesh_equiv`'s question, not "
@@ -420,6 +433,43 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
 # `B-OVERLAP` pin listed once for both rungs would fail the standard gate the
 # day it was written. `configure_tier` therefore hands each rung its own table.
 _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
+    # `conveyor_curved`'s cleats: the reference builds them EMPTY and the port
+    # builds them, which the asset's own eight `B-EMPTY` pins above already
+    # record. A part the reference never built cannot be buried in another.
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_0',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_1',)):
+        'realizer',
+    ('aitna/eval/programs/conveyor_curved.aitna', 'B-HIDDEN', ('cleat_2',)):
+        'realizer',
+    # `tower_crane`'s `yellow_super` is a PINNED mesh divergence in
+    # `mesh_equiv`: the golden's solid stops at z = 15.6066 and the port carries
+    # the apex cube's top to 15.72, so only the port's solid reaches the beacon.
+    ('aitna/eval/programs/tower_crane.aitna', 'B-HIDDEN', ('beacon_housing',)):
+        'realizer',
+    # `carousel_lamp`'s four shade bulbs are rotations of ONE solid whose
+    # deciding vertex sits 8.33e-09 from the housing's surface. Re-measured
+    # 2026-08-18 under the exact classification: all 482 vertices of each bulb
+    # are STRICTLY inside (`in=482 on=0 out=0`), all four copies, so the port is
+    # self-consistent and the reference's inexact parity is what differs.
+    ('aitna/eval/programs/carousel_lamp.aitna', 'B-HIDDEN', ('head__shades__0__bulb',)):
+        'near-tie',
+    ('aitna/eval/programs/carousel_lamp.aitna', 'B-HIDDEN', ('head__shades__1__bulb',)):
+        'near-tie',
+    ('aitna/eval/programs/carousel_lamp.aitna', 'B-HIDDEN', ('head__shades__2__bulb',)):
+        'near-tie',
+    ('aitna/eval/programs/carousel_lamp.aitna', 'B-HIDDEN', ('head__shades__3__bulb',)):
+        'near-tie',
+    # `cargo_crane`: the reference's `part_touch` does not join `boom` and
+    # `trolley` at all and the port's contact graph does — a zero-clearance
+    # running fit either side of the contact tolerance.
+    ('aitna/eval/programs/cargo_crane.aitna', 'B-LOOSE', ('boom', 'trolley')):
+        'near-tie',
+    # `spaceship_patrol` `gun::traverse`: `_wraps_footprint`'s exact
+    # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
+    # the port. RESEARCH carries the measurement.
+    ('aitna/eval/programs/spaceship_patrol.aitna', 'B-CARRY', ('gun__base',)):
+        'f64-exactness',
 }
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a

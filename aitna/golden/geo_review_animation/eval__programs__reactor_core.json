@@ -35,19 +35,19 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
+          "cage_band",
+          "cage_struts",
+          0.029871938805034637
+        ],
+        [
           "cage_struts",
           "pole_bot",
-          0.029801163473166525
+          0.02987102985409445
         ],
         [
           "cage_struts",
           "pole_top",
-          0.029801162134390324
-        ],
-        [
-          "cage_band",
-          "cage_struts",
-          0.02824039054394234
+          0.029871029557232455
         ]
       ],
       "parts": [

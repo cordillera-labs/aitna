@@ -199,83 +199,83 @@
       "pairs": [
         [
           "console_riser",
-          "instrument_drum",
-          0.17380450665950775
-        ],
-        [
-          "console_riser",
           "dial_ring",
-          0.17000001668930054
+          0.17000001448226618
         ],
         [
           "console_riser",
           "anim_indicator",
-          0.13599997758865356
+          0.1359999767975477
+        ],
+        [
+          "console_riser",
+          "instrument_drum",
+          0.1349999905450548
         ],
         [
           "instrument_drum",
           "warning_dome",
-          0.051574584096670775
+          0.051574587398604786
         ],
         [
           "console_body",
           "warning_dome",
-          0.04500001668930054
+          0.04500001610576753
         ],
         [
           "console_riser",
           "warning_dome",
-          0.04500001668930054
+          0.045000016105757656
         ],
         [
           "console_riser",
           "display_bezel",
-          0.029999999329447746
-        ],
-        [
-          "warning_dome",
-          "warning_base",
-          0.02975991118728416
+          0.0300000007126542
         ],
         [
           "console_riser",
           "display_screen",
-          0.024999989196658134
+          0.024999991571813495
         ],
         [
           "instrument_drum",
           "warning_base",
-          0.024999974295497617
+          0.02499997643754996
         ],
         [
           "display_bezel",
           "display_screen",
-          0.015000000596046448
-        ],
-        [
-          "console_body",
-          "warning_base",
-          0.014999985694885254
+          0.015000000356260486
         ],
         [
           "console_riser",
           "warning_base",
-          0.014999985694885254
+          0.01499998583810601
+        ],
+        [
+          "console_body",
+          "warning_base",
+          0.014999985808995935
         ],
         [
           "instrument_drum",
           "dial_ring",
-          0.014967882867495064
+          0.014967883556005807
         ],
         [
           "console_body",
           "button_bank",
-          0.012499988079071045
+          0.012499988224634745
         ],
         [
           "console_body",
           "instrument_drum",
-          0.009999990463256836
+          0.00999999042178164
+        ],
+        [
+          "warning_dome",
+          "warning_base",
+          0.0021419418861001473
         ]
       ],
       "parts": [

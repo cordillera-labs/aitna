@@ -4723,11 +4723,24 @@ Read "An EXACT interior predicate cannot converge across two kernels" below
 before you build from this paragraph. The exit is an exact and order-free
 MEASURE with a scale, not a predicate without one.
 
+**CLOSED 2026-08-18. The class is retired and NO row of it survives.** The exact
+order-free measure landed on both kernels and `B-OVERLAP` kept `depth > eps`.
+Every row of this entry left the animation tree, and so did every other
+`B-OVERLAP` divergence in the corpus. DECISIONS, "The `B-OVERLAP` depth is an
+EXACT, ORDER-FREE measure". The rung is at **0 FAIL** and carries its first
+BASELINE. The rows below stay as the record of what the probe set cost.
+
 **No animation baseline is written for this state.** The fourth mechanism is now
 fixed and named, but the fix opened a fifth question of its own — the contract
 for a ray origin that lies EXACTLY on the host's surface (`boom_crane`). Read the
 next entry before you write a baseline. The `standard` tree stays green on its
 own baseline (281 pass, 0 fail, `GATE: on baseline`).
+
+**SUPERSEDED 2026-08-18: the animation baseline IS written** (278 pass, 16 known
+assets, 41 known advisories, 0 fail, 0 stale, `GATE: on baseline`). The ten rows
+it pins are the named class joins — `realizer` (`conveyor_curved` ×3,
+`tower_crane` ×1), `near-tie` (`carousel_lamp` ×4, `cargo_crane` ×1) and
+`f64-exactness` (`spaceship_patrol` ×1) — each with the measurement above.
 
 ## An axis-aligned parity ray needs an EXACT tie-break, or a seam-plane vertex miscounts (FIXED — and it moved the boundary contract)
 
@@ -4980,6 +4993,28 @@ surveyed:
 **Nothing of the `B-OVERLAP` half is committed.** The patch is measured and kept
 out of the tree, as ruling C's was. `review.rs::overlap_pairs`,
 `render.py::overlap_pairs` and `islands_inside` are at their ruling-A behavior.
+
+**CLOSED 2026-08-18, and candidate 2 above is what shipped in a cheaper form.**
+The verdict keeps `depth > eps` and the DEPTH became exact and order-free:
+`max` over the vertices of one part strictly inside the other, UNION the
+midpoints of each edge's interior sub-segments, of the distance to the other's
+surface. The midpoint term is what closes candidate 1's blind spot (a bar through
+a plate) without paying candidate 2's intersection-polyhedron cost. `B-OVERLAP`
+also gained the relation exemption, so it asks UNRELATED pairs only. Every row of
+this entry's class left the tree and the animation rung reached **0 FAIL** with
+its first baseline. DECISIONS carries both rulings with their measurements. The
+predicate patch stays in `agent-plans/attachments/` — its exact machinery
+(`orient3d`, `tri_carries`, `seg_crosses_tri`) is what the measure is built on;
+only its VERDICT was refused.
+
+**One trap the measure found that the predicate had hidden.** An interior test
+must be guarded by the target's own BOX. Neither kernel's parity walk is
+trustworthy for a point far outside the solid: the reference's Blender `ray_cast`
+walk called a point 1.62 below `sensor_tower`'s `mid_ring` inside it, because
+`shaft`'s vertical edges run exactly along the `annulus(0.28, 0.55)` inner wall,
+and this port's own EXACT walk lost the same way on `beam_scanner`. The box is a
+theorem — the interior of a solid lies inside its box — so the guard costs
+nothing and it is part of the predicate, not an optimization.
 
 ## An attach on a GROUP leaves only per-part rows in the IR — the component map needs the group's own edge back (FIXED)
 

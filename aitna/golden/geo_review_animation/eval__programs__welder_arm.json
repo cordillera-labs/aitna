@@ -6,27 +6,6 @@
         "mount"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "shoulder_pin",
-          "upper",
-          0.0650203456170857
-        ],
-        [
-          "upper",
-          "fore",
-          0.05210615508258343
-        ]
-      ],
-      "parts": [
-        "fore",
-        "shoulder_pin",
-        "upper"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

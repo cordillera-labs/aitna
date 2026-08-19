@@ -6,21 +6,6 @@
         "rail_track"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "upper",
-          "fore",
-          0.010903775691986084
-        ]
-      ],
-      "parts": [
-        "fore",
-        "upper"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

@@ -1,21 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "drawer_bottom",
-          "carcass",
-          0.019999999552965164
-        ]
-      ],
-      "parts": [
-        "carcass",
-        "drawer_bottom"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 7,
   "ok": true,

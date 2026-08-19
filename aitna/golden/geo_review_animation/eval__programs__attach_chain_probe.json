@@ -1,33 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "deck",
-          "riser",
-          0.08889425173401833
-        ],
-        [
-          "riser",
-          "crown",
-          0.0799999982118625
-        ],
-        [
-          "crown",
-          "pip",
-          0.02000001072883606
-        ]
-      ],
-      "parts": [
-        "crown",
-        "deck",
-        "pip",
-        "riser"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 4,
   "ok": true,

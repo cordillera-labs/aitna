@@ -2444,7 +2444,10 @@ def geo_review(sd, src, objs, mode, anim_target=None, analysis=None):
                              analysis=analysis))
     if tier >= 2:
         keep(R.hidden_advisories(objs))
-        op = overlap_pairs(objs)
+        # `B-OVERLAP` asks UNRELATED pairs only, off the ONE relation map
+        # `B-LOOSE` and `B-SEAM` already read. See `overlap_pairs`.
+        _rel, _artic, _comp = _logical_relations(sd)
+        op = overlap_pairs(objs, _artic, _comp)
         if op:
             # deepest first, and each pair NAMES ITS DEPTH: a hair's overshoot on a
             # recess reads nothing like a part buried in another, and the remedy differs.
@@ -2566,9 +2569,15 @@ def _probe_depth(pts, bvh, rel):
        face directly above it) the two measures agree.
 
     Cheap, and exact enough for thresholds (realized parts are closed solids
-    with outward normals). Shared by B-CLASH (swept poses) and B-OVERLAP (the
-    rest pose): both mean PENETRATION, never mere contact. The Rust port is
-    `review.rs::probe_depth`, gate for gate."""
+    with outward normals).
+
+    B-CLASH IS ITS ONLY CALLER NOW. `B-OVERLAP` moved to `_overlap_depth`, the
+    exact order-free measure, on 2026-08-18: a maximum over a finite PROBE SET
+    is a function of the probe placement, which no two kernels share, and the
+    class of divergence that opened is measured in RESEARCH ("Every surviving
+    `B-OVERLAP` row is ONE class"). `B-CLASH` inherits the same measure when it
+    is ported; see DECISIONS, "The `B-OVERLAP` depth is an EXACT, ORDER-FREE
+    measure"."""
     worst = 0.0
     for v in pts:
         p = rel @ v
@@ -2585,59 +2594,206 @@ def _probe_depth(pts, bvh, rel):
     return worst
 
 
-def overlap_pairs(objs, sub=220):
-    """Part-pairs whose VOLUMES interpenetrate at the (posed) rest, as
-    `(name_a, name_b, depth)` — BVH surface overlap as the candidate filter,
-    confirmed by probe depth. The DEPTH rides along because it decides the author's
-    response: a 2 mm recess overshoot and a part buried inside another are the same
-    advisory otherwise. Flush contact is depth 0 and does NOT count: an attach seat /
-    a sliding running fit is the correct authored relation, and counting contact
-    would make `attach` (the composition primitive) lint-dirty by construction.
+def _plane_param(p, q, t):
+    """Where the segment `(p, q)` meets the PLANE of the triangle `t`, as a
+    fraction of the segment, or `None`. The caller has already decided EXACTLY
+    that the crossing is proper (`R.seg_crosses_tri`), so this only has to place
+    it: a plain float plane evaluation, never `R.orient3d`'s returns, whose
+    magnitude is the raw determinant on the filtered path and `±1` on the exact
+    one. The Rust port is `review.rs::plane_param`."""
+    n = (Vector(t[1]) - Vector(t[0])).cross(Vector(t[2]) - Vector(t[0]))
+    dp = n.dot(p - Vector(t[0]))
+    dq = n.dot(q - Vector(t[0]))
+    den = dp - dq
+    if den == 0.0:
+        return None
+    u = dp / den
+    return u if 0.0 <= u <= 1.0 else None
 
-    THE CANDIDATE FILTER HAS TWO CLAUSES, and containment is the second one. A
-    surface crossing is not what "the volumes interpenetrate" means: a part
-    wholly INSIDE another crosses no surface at all, and the one-clause filter
-    refused a pair whose depth this function itself measures (`softened_console`:
-    `BVHTree.overlap` false, depth 0.0278, eps 0.0008). The second clause asks
-    the containment question directly — a vertex of an ISLAND of each part
-    against the other's solid, through the same parity walk `_probe_depth`
-    gates on.
+
+def _overlap_depth(xsoup, ybvh, ysoup, ybox, band):
+    """`pen(X, Y)` — how deep the part `X` reaches into the part `Y`.
+
+        pen(X, Y) = max over c in C(X, Y) of  d(c, dY) * [ c strictly in Y ]
+        C(X, Y)   = V(X) union M(X, Y)
+
+    `V(X)` is `X`'s VERTEX SET. `M(X, Y)` is the MIDPOINT SET: for each edge
+    `(p, q)` of `X` in the contact `band`, the breakpoints `0 = t0 < t1 < ... <
+    tk = 1` are the segment's PROPER crossings of `Y`'s triangles
+    (`R.seg_crosses_tri`, four exact `orient3d` signs), and `M` takes the
+    midpoint of each `[ti, ti+1]`. `d(c, dY)` is the Euclidean distance to `Y`'s
+    surface. The interior test is `strictly_in` below: `Y`'s own BOX first, then
+    `R.on_surface` for the boundary and the parity walk for the rest.
+
+    THE MEASURE IS ORDER-FREE, CONTINUOUS, ZERO ON CONTACT AND COMPLETE, and
+    `review.rs`'s `B-OVERLAP` section note argues each property with its
+    witness. Read it before you change one line here: the measure is what makes
+    the verdict portable between two kernels that hold two solids a few ULP
+    apart. The Rust port is `review.rs::overlap_depth`.
+
+    `band` names the triangles of `X` that meet `Y` — every edge that properly
+    crosses `Y`'s surface belongs to one of them — so the midpoint term costs
+    the contact region and not the whole surface.
+
+    THE SEARCH IS BEST-FIRST, and that does not move the number. See the
+    comment in the body."""
+    xv, xt, _xbvh = xsoup
+    yv, yt, ytree = ysoup
+    if ybvh is None or ytree is None:
+        return 0.0
+    ymn, ymx = ybox
+    rad = max(max(ymx[d] - ymn[d] for d in range(3)), 1.0) * 1e-6
+
+    def strictly_in(c):
+        """Is `c` STRICTLY inside `Y`? THE BOX TEST IS PART OF THE PREDICATE,
+        not an optimization. The interior of `Y` sits inside `Y`'s own box, so a
+        candidate outside that box is outside `Y` whatever a parity walk says —
+        and a parity walk cast from a point on a degenerate incidence answers
+        arbitrarily. Measured on `sensor_tower`: `mid_ring` is
+        `annulus(0.28, 0.55)` and `shaft` is `prism(8, 0.28, ...)`, so the
+        shaft's vertical edges run exactly along the annulus's INNER wall. The
+        ray grazes that wall, the walk called a point 1.62 BELOW the ring inside
+        it, and this rule reported a depth larger than the whole ring. The
+        port's own EXACT walk lost the same way on `beam_scanner`, so the guard
+        belongs to the measure and not to one kernel's ray."""
+        if any(c[k] < ymn[k] or c[k] > ymx[k] for k in range(3)):
+            return False
+        return (R.bvh_parity_inside(ybvh, c)
+                and not R.on_surface(ysoup, tuple(c), rad))
+
+    # BEST-FIRST, and it does not move the number. Both terms take a MAXIMUM
+    # over candidates whose distance to `Y` is cheap and whose interior test is
+    # not. Reading the candidates in descending distance therefore ends each
+    # term at its FIRST strictly interior candidate, and skips every candidate
+    # that could not beat the best so far. Measured on `solar_concentrator`
+    # (39 pairs), the straight-line order does not finish the asset.
+    worst = 0.0
+    ranked = []                                     # term 1 — the vertices
+    for v in xv:
+        if any(v[d] < ymn[d] or v[d] > ymx[d] for d in range(3)):
+            continue
+        c = Vector(v)
+        loc = ybvh.find_nearest(c)[0]
+        if loc is not None:
+            ranked.append(((loc - c).length, c))
+    ranked.sort(key=lambda r: -r[0])
+    for d, c in ranked:
+        if d <= worst:
+            break
+        if strictly_in(c):
+            worst = d
+            break
+
+    edges = set()                                   # term 2 — the edge chords
+    for ti in band:
+        t = xt[ti]
+        for u, w in ((0, 1), (1, 2), (2, 0)):
+            edges.add((min(t[u], t[w]), max(t[u], t[w])))
+    bounded = []
+    for i, j in edges:
+        p, q = Vector(xv[i]), Vector(xv[j])
+        half = (q - p).length * 0.5
+        mid = (p + q) * 0.5
+        loc = ybvh.find_nearest(mid)[0]
+        if loc is None:
+            continue
+        # `d(., dY)` is 1-Lipschitz along the edge, so no point of it can be
+        # deeper than the midpoint's own distance plus the half length.
+        bounded.append(((loc - mid).length + half, half, mid, p, q))
+    bounded.sort(key=lambda r: -r[0])
+    for bound, half, mid, p, q in bounded:
+        if bound <= worst:
+            break
+        cuts = [0.0, 1.0]
+        for _l, _n, idx, _d in ytree.find_nearest_range(mid, half * (1.0 + 1e-9) + 1e-12):
+            t = yt[idx]
+            tri = (yv[t[0]], yv[t[1]], yv[t[2]])
+            if R.seg_crosses_tri(tuple(p), tuple(q), tri):
+                u = _plane_param(p, q, tri)
+                if u is not None:
+                    cuts.append(u)
+        cuts.sort()
+        here = []
+        for k in range(len(cuts) - 1):
+            c = p + (q - p) * ((cuts[k] + cuts[k + 1]) * 0.5)
+            loc = ybvh.find_nearest(c)[0]
+            if loc is not None:
+                here.append(((loc - c).length, c))
+        here.sort(key=lambda r: -r[0])
+        for d, c in here:
+            if d <= worst:
+                break
+            if strictly_in(c):
+                worst = d
+                break
+    return worst
+
+
+def overlap_pairs(objs, artic=(), comp=None):
+    """Part-pairs whose VOLUMES interpenetrate at the (posed) rest, as
+    `(name_a, name_b, depth)`. Flush contact is depth 0 and does NOT count: an
+    attach seat / a sliding running fit is the correct authored relation, and
+    counting contact would make `attach` (the composition primitive) lint-dirty
+    by construction.
+
+    THE RULE ASKS UNRELATED PAIRS ONLY. `artic` and `comp` are
+    `relation_advisories`' own `B-LOOSE` exemption set, off the one map
+    `_logical_relations` builds: neither part articulated, and the two in no
+    common attach component. The seat law PRESCRIBES cross-part penetration on a
+    related pair (opsem section 5: a flat bottom on a curved host sinks by the
+    sagitta, ~0.0101 on `seat_inset_probe`, twenty times `eps`), so a related
+    pair's contact discipline belongs to the seating law, not here. `attach` is
+    the composition primitive and this rule must not make it lint-dirty by
+    construction. See DECISIONS.md, "`B-OVERLAP` asks UNRELATED pairs only".
+
+    THE VERDICT IS `depth > eps`, AND THE DEPTH IS AN EXACT ORDER-FREE MEASURE.
+    `_overlap_depth` states it; `review.rs`'s `B-OVERLAP` section note argues
+    its four properties, each with the corpus witness that demanded it. The
+    threshold is not a tolerance covering for a weak predicate — it is the term
+    that makes the verdict CONTINUOUS in the geometry, and continuity is what
+    lets a second kernel reproduce it from a solid a few ULP away. RESEARCH,
+    "An EXACT interior predicate cannot converge across two kernels", holds the
+    measurement that established the law.
+
+    THE CANDIDATE FILTER HAS TWO CLAUSES, and it gates COST, not the verdict. A
+    pair it admits still measures 0 and stays silent. Clause 1 is the surface
+    crossing (`BVHTree.overlap`), and the CONTACT BAND it names is what the
+    depth's midpoint term reads. Clause 2 is CONTAINMENT: a part wholly INSIDE
+    another crosses no surface, and the one-clause filter refused a pair whose
+    depth this function itself measures (`softened_console`: `BVHTree.overlap`
+    false, depth 0.0278, eps 0.0008).
 
     THE CLAUSE SCANS THE ISLAND'S VERTICES, IT DOES NOT TRUST THE FIRST ONE.
     "No crossing, therefore every island is wholly in or wholly out" holds only
     where the two surfaces are DISJOINT. The pairs this clause exists to catch
     are the opposite case: `console` is `cabinet |> bevel(...)`, so five of the
     six faces COINCIDE and the crossing test answers false while the solids
-    differ by the bevel. A vertex on the other's surface has no defined parity,
-    and measured on `softened_console` the first six vertices of `cabinet` are
-    exactly that — the deciding vertex is index 6 of 8 (`console`: index 4 of
-    10). The scan stops at the first vertex the parity walk calls inside.
+    differ by the bevel. Measured on `softened_console`, the deciding vertex of
+    `cabinet` is index 6 of 8 (`console`: index 4 of 10). The scan stops at the
+    first vertex the parity walk calls inside. It is SYMMETRIC (either part may
+    be the contained one) and guarded twice — the two world boxes must meet, and
+    a vertex outside the other's box is skipped before it costs a ray.
 
-    The clause is SYMMETRIC (either part may be the contained one) and guarded
-    twice — the two world boxes must meet, and a vertex outside the other's box
-    is skipped before it costs a ray. A contained pair then runs the same probe
-    depth as a crossing pair — flush-fit containment measures ~0 and stays silent,
-    which keeps `attach` lint-clean. A buried part co-firing `B-HIDDEN` is
-    correct and intended: this rule claims buried parts too, and the two
-    advisories name different remedies. See DECISIONS.md, "The `B-OVERLAP`
-    candidate filter has two clauses"; the Rust port is
+    A buried part co-firing `B-HIDDEN` is correct and intended: this rule claims
+    buried parts too, and the two advisories name different remedies. See
+    DECISIONS.md, "The `B-OVERLAP` candidate filter has two clauses" and "The
+    `B-OVERLAP` depth is an exact order-free measure"; the Rust port is
     `review.rs::overlap_pairs`, clause for clause."""
     meshes = [o for o in objs if getattr(o, "data", None) is not None
               and hasattr(o.data, "vertices") and len(o.data.vertices)]
     world = {o.name: R._bvh_world(o) for o in meshes}
-    probes = {}
+    comp = comp or {}
+    artic = set(artic)
+    soups = {}
     isles = {}
     boxes = {}
-    ident = Matrix.Identity(4)
 
-    def prep(o):
-        # WORLD space on both sides, which is the frame the Rust port computes
-        # in (`review.rs`, the B-OVERLAP section note). The probe positions,
-        # the surface and the parity ray then share one frame, so the two
-        # kernels ask the same question of the same geometry.
-        if o.name not in probes:
-            mw = o.matrix_world
-            probes[o.name] = [mw @ v for v in _surface_probes(o, sub)]
+    def soup(o):
+        """The part's WORLD triangles + a BVH over exactly those triangles, so
+        an overlap index names a triangle the exact tests can read."""
+        if o.name not in soups:
+            soups[o.name] = R.tri_soup(o)
+        return soups[o.name]
 
     def box(o):
         """The part's WORLD axis-aligned box, from the object's own bound box."""
@@ -2656,9 +2812,9 @@ def overlap_pairs(objs, sub=220):
 
     def islands_inside(a, b):
         """Does any ISLAND of `a` reach inside `b`'s solid? The same parity
-        predicate `_probe_depth` gates on, over the island's vertices, stopping
-        at the first one inside. A vertex outside `b`'s box cannot be inside
-        `b`, so the box test carries most of the cost."""
+        predicate the depth's interior test reads, over the island's vertices,
+        stopping at the first one inside. A vertex outside `b`'s box cannot be
+        inside `b`, so the box test carries most of the cost."""
         if a.name not in isles:
             isles[a.name] = _mesh_islands(a)
         bmn, bmx = box(b)
@@ -2670,24 +2826,41 @@ def overlap_pairs(objs, sub=220):
                     return True
         return False
 
-    def candidate(a, b):
-        if world[a.name].overlap(world[b.name]):    # clause 1 — surfaces cross
-            return True
-        if not boxes_meet(a, b):                    # clause 2 — containment
+    def bands(a, b):
+        """The CONTACT BAND of the two parts: the triangles of each that meet a
+        triangle of the other, over the triangle soups the exact tests read."""
+        _av, _at, abvh = soup(a)
+        _bv, _bt, bbvh = soup(b)
+        if abvh is None or bbvh is None:
+            return set(), set()
+        pa, pb = set(), set()
+        for ia, ib in abvh.overlap(bbvh):
+            pa.add(ia)
+            pb.add(ib)
+        return pa, pb
+
+    def unrelated(a, b):
+        if a.name in artic or b.name in artic:
             return False
-        return islands_inside(a, b) or islands_inside(b, a)
+        ca, cb = comp.get(a.name), comp.get(b.name)
+        return ca is None or cb is None or ca != cb
 
     out = []
     for i in range(len(meshes)):
         for k in range(i + 1, len(meshes)):
             a, b = meshes[i], meshes[k]
-            if not candidate(a, b):
+            if not unrelated(a, b):
                 continue
-            prep(a)
-            prep(b)
+            if not boxes_meet(a, b):
+                continue
+            band_a, band_b = bands(a, b)
+            if not band_a:                          # clause 2 — containment
+                if not (islands_inside(a, b) or islands_inside(b, a)):
+                    continue
             eps = max(1e-6, 5e-4 * min(_local_diag(a), _local_diag(b)))
-            depth = max(_probe_depth(probes[a.name], world[b.name], ident),
-                        _probe_depth(probes[b.name], world[a.name], ident))
+            depth = max(
+                _overlap_depth(soup(a), world[b.name], soup(b), box(b), band_a),
+                _overlap_depth(soup(b), world[a.name], soup(a), box(a), band_b))
             if depth > eps:
                 out.append((a.name, b.name, depth))
     return out

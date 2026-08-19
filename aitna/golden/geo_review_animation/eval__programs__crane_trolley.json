@@ -23,21 +23,6 @@
         "post_b"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "girder",
-          "hoist_unit",
-          0.019999995827674866
-        ]
-      ],
-      "parts": [
-        "girder",
-        "hoist_unit"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

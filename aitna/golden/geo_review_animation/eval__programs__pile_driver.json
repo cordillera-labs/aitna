@@ -164,54 +164,104 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "leg_front_left",
-          "rungs_front",
-          0.027311908081173897
+          "leg_front_right",
+          "head_housing",
+          0.12500000000002842
         ],
         [
           "leg_back_left",
-          "rungs_back",
-          0.027311908081173897
+          "head_housing",
+          0.12500000000002842
         ],
         [
-          "base_plate",
-          "leg_front_right",
-          0.026148205739445984
-        ],
-        [
-          "base_plate",
-          "leg_back_right",
-          0.020659081637859344
+          "leg_front_left",
+          "head_housing",
+          0.12500000000001776
         ],
         [
           "leg_back_right",
           "head_housing",
-          0.014910608064383268
+          0.1250000000000142
         ],
         [
+          "base_plate",
           "leg_front_right",
-          "rungs_right",
-          0.01233261520974338
-        ],
-        [
-          "leg_back_right",
-          "rungs_right",
-          0.01233261520974338
-        ],
-        [
-          "leg_front_left",
-          "rungs_left",
-          0.012332614744082093
-        ],
-        [
-          "leg_back_left",
-          "rungs_left",
-          0.012332614744082093
+          0.03999999512938248
         ],
         [
           "base_plate",
           "leg_back_left",
-          0.0026261229650117457
+          0.03999999512938248
+        ],
+        [
+          "base_plate",
+          "leg_front_left",
+          0.03999999512929366
+        ],
+        [
+          "base_plate",
+          "leg_back_right",
+          0.03999999512929366
+        ],
+        [
+          "leg_front_left",
+          "rungs_front",
+          0.01500010512980015
+        ],
+        [
+          "leg_front_right",
+          "rungs_front",
+          0.01500010512980015
+        ],
+        [
+          "leg_back_left",
+          "rungs_back",
+          0.01500010512980015
+        ],
+        [
+          "leg_back_right",
+          "rungs_back",
+          0.01500010512980015
+        ],
+        [
+          "leg_front_left",
+          "rungs_left",
+          0.015000105129711332
+        ],
+        [
+          "leg_front_right",
+          "rungs_right",
+          0.015000105129711332
+        ],
+        [
+          "leg_back_left",
+          "rungs_left",
+          0.015000105129711332
+        ],
+        [
+          "leg_back_right",
+          "rungs_right",
+          0.015000105129711332
+        ],
+        [
+          "rungs_front",
+          "rungs_right",
+          0.001956522421399237
+        ],
+        [
+          "rungs_back",
+          "rungs_left",
+          0.001956522421399237
+        ],
+        [
+          "rungs_front",
+          "rungs_left",
+          0.001956522420718301
+        ],
+        [
+          "rungs_back",
+          "rungs_right",
+          0.001956522420718301
         ]
       ],
       "parts": [

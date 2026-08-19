@@ -1,21 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "torus_body",
-          "guide_pads",
-          0.007468300071195699
-        ]
-      ],
-      "parts": [
-        "guide_pads",
-        "torus_body"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 25,
   "ok": true,

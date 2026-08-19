@@ -1,21 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "sleeve",
-          "rollers",
-          0.0621606726199398
-        ]
-      ],
-      "parts": [
-        "rollers",
-        "sleeve"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 13,
   "ok": true,

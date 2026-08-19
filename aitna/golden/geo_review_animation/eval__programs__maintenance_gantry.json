@@ -238,112 +238,112 @@
         [
           "upper__arm__boom",
           "upper__arm__service__floor",
-          0.11576351523399353
+          0.09519430941678232
         ],
         [
           "upper__slewing_head",
           "upper__arm__root_collar",
-          0.08855652809143066
+          0.08861434515487254
         ],
         [
           "upper__arm__boom",
           "upper__arm__root_collar",
-          0.06255626678466797
+          0.06985011477116626
         ],
         [
           "upper__slewing_head",
           "upper__arm__boom",
-          0.06047534942626953
+          0.06047534947891005
         ],
         [
           "column",
           "upper__arm__root_collar",
-          0.04723039755481295
+          0.03528264458100978
         ],
         [
           "upper__arm__service__bracket_stem",
           "upper__arm__service__bracket_pad",
-          0.020000049844384193
-        ],
-        [
-          "upper__arm__service__back_post_l",
-          "upper__arm__service__side_rail_l",
-          0.015453393803909421
-        ],
-        [
-          "upper__arm__service__back_post_r",
-          "upper__arm__service__side_rail_r",
-          0.015453393803909421
-        ],
-        [
-          "upper__arm__service__front_post_l",
-          "upper__arm__service__front_rail",
-          0.015453285071998835
-        ],
-        [
-          "upper__arm__service__front_post_r",
-          "upper__arm__service__front_rail",
-          0.015453235246241093
+          0.02000005067902339
         ],
         [
           "upper__arm__service__back_post_l",
           "upper__arm__service__mid_rail_l",
-          0.015226975083359299
+          0.01764704270764687
         ],
         [
           "upper__arm__service__back_post_r",
           "upper__arm__service__mid_rail_r",
-          0.015226975083355217
+          0.01764704270764687
+        ],
+        [
+          "upper__arm__service__back_post_r",
+          "upper__arm__service__back_rail",
+          0.014706022849299583
         ],
         [
           "upper__arm__service__back_post_l",
           "upper__arm__service__back_rail",
-          0.013599560828879476
-        ],
-        [
-          "upper__arm__service__side_rail_l",
-          "upper__arm__service__back_rail",
-          0.013597987592220306
-        ],
-        [
-          "upper__arm__service__side_rail_r",
-          "upper__arm__service__back_rail",
-          0.01327437162399292
-        ],
-        [
-          "upper__arm__service__back_post_r",
-          "upper__arm__service__back_rail",
-          0.012058824300768031
+          0.01195105347476246
         ],
         [
           "upper__arm__service__front_post_l",
           "upper__arm__service__mid_rail_l",
-          0.010000132722780108
+          0.010000106739024728
         ],
         [
           "upper__arm__service__front_post_r",
           "upper__arm__service__mid_rail_r",
-          0.010000132722780108
+          0.010000106739024728
+        ],
+        [
+          "upper__arm__service__back_post_l",
+          "upper__arm__service__side_rail_l",
+          0.010000106738747176
+        ],
+        [
+          "upper__arm__service__back_post_r",
+          "upper__arm__service__side_rail_r",
+          0.010000106738747176
         ],
         [
           "upper__arm__service__front_post_l",
           "upper__arm__service__side_rail_l",
-          0.010000132024288177
+          0.010000106738747176
         ],
         [
           "upper__arm__service__front_post_r",
           "upper__arm__service__side_rail_r",
-          0.010000132024288177
+          0.010000106738747176
         ],
         [
           "upper__arm__service__side_rail_r",
           "upper__arm__service__front_rail",
-          0.010000106180086732
+          0.010000106738747176
         ],
         [
           "upper__arm__service__side_rail_l",
           "upper__arm__service__front_rail",
-          0.010000080219469965
+          0.009999892097985073
+        ],
+        [
+          "upper__arm__service__front_post_r",
+          "upper__arm__service__front_rail",
+          0.0047061307988464285
+        ],
+        [
+          "upper__arm__service__front_post_l",
+          "upper__arm__service__front_rail",
+          0.004705675462334411
+        ],
+        [
+          "upper__arm__service__side_rail_l",
+          "upper__arm__service__back_rail",
+          0.0019512945008652173
+        ],
+        [
+          "upper__arm__service__side_rail_r",
+          "upper__arm__service__back_rail",
+          0.001951187120726541
         ]
       ],
       "parts": [

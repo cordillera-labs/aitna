@@ -1,28 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "ball",
-          "domed",
-          0.05133189290063456
-        ],
-        [
-          "barrel",
-          "curved",
-          0.0100103668992233
-        ]
-      ],
-      "parts": [
-        "ball",
-        "barrel",
-        "curved",
-        "domed"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT-APPROX",
       "parts": [
         "perch"

@@ -7,6 +7,21 @@
         "ring_body"
       ],
       "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "ring_body",
+          "pods",
+          0.0015284820961037192
+        ]
+      ],
+      "parts": [
+        "pods",
+        "ring_body"
+      ],
+      "suppressed": false
     }
   ],
   "eval_skips": [],

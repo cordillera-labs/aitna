@@ -30,19 +30,12 @@
         [
           "base",
           "collar",
-          0.025000005960464783
-        ],
-        [
-          "shoulder_boom",
-          "forearm",
-          0.01298063900321722
+          0.02500000554148417
         ]
       ],
       "parts": [
         "base",
-        "collar",
-        "forearm",
-        "shoulder_boom"
+        "collar"
       ],
       "suppressed": false
     }

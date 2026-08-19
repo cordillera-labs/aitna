@@ -1,21 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "bolt",
-          "platter",
-          0.01708204112947013
-        ]
-      ],
-      "parts": [
-        "bolt",
-        "platter"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-ZFIGHT",
       "parts": [
         "bolt",

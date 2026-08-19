@@ -905,10 +905,10 @@ MATCH the prescribed inset, and the IR knows the prescribed number exactly.
 jointed pair against the inset the seat computed, and report the difference.
 It needs no new geometry — the depth measure and the seat inset both exist.
 
-**The trigger.** It waits on `B-OVERLAP` gaining the relation exemption, which
-is what would leave related pairs unasked. That exemption was built and
-measured on 2026-08-18 and did NOT land (RESEARCH, "An EXACT interior predicate
-cannot converge across two kernels"): it rode with an interior predicate the
-corpus refused, and the exemption alone was never graded on its own. Until a
-ruling lands that makes `B-OVERLAP` ignore related pairs, nothing is unasked
-and this rule has no gap to fill.
+**The trigger HAS FIRED (2026-08-18).** It waited on `B-OVERLAP` gaining the
+relation exemption, which is what leaves related pairs unasked. That exemption
+landed on both kernels the same day, graded on its own re-bake: DECISIONS,
+"`B-OVERLAP` asks UNRELATED pairs only". It removed 13 rows from the animation
+tree and halved the rule's traffic corpus-wide, 903 shared pairs to 451. So a
+related pair's contact discipline now has NO rule at all, and this entry names
+the gap rather than waiting on one. It is unscheduled work, not a parked idea.

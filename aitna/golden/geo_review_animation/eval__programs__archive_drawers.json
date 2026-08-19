@@ -15,51 +15,6 @@
         "divider_upper"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "carcass",
-          "drawer_bottom",
-          0.02000001072883606
-        ],
-        [
-          "drawer_bottom",
-          "handle_bottom",
-          0.01199999451637268
-        ],
-        [
-          "drawer_middle",
-          "handle_middle",
-          0.01199999451637268
-        ],
-        [
-          "drawer_top",
-          "handle_top",
-          0.01199999451637268
-        ],
-        [
-          "carcass",
-          "drawer_middle",
-          0.009999990463256836
-        ],
-        [
-          "carcass",
-          "drawer_top",
-          0.009999990463256836
-        ]
-      ],
-      "parts": [
-        "carcass",
-        "drawer_bottom",
-        "drawer_middle",
-        "drawer_top",
-        "handle_bottom",
-        "handle_middle",
-        "handle_top"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],

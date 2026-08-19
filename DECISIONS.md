@@ -4007,3 +4007,160 @@ is the first vertex of most pairs. The reference builds its triangle index
 LAZILY for the same reason: `tri_soup` fills Blender's own triangulation cache,
 and a mesh triangulated at a different point in the pass moves `_probe_depth`'s
 evidence numbers by an ULP.
+
+## The `B-OVERLAP` depth is an EXACT, ORDER-FREE measure — the verdict keeps `depth > eps` (RATIFIED by Alex 2026-08-18)
+
+**The ruling.** `B-OVERLAP` still fires on `depth > eps`. What changes is how the
+depth is computed: it becomes an exact function of the two welded meshes, with no
+probe set and no sampling. `render.py::_overlap_depth` and
+`review.rs::overlap_depth` are the one definition, on both kernels.
+
+```text
+depth(A, B) = max( pen(A, B), pen(B, A) )
+
+pen(X, Y)   = max over c ∈ C(X, Y) of  d(c, ∂Y) · [ c ∈ int Y ]
+
+C(X, Y)     = V(X)  ∪  M(X, Y)
+```
+
+* `V(X)` is the VERTEX SET of `X`.
+* `M(X, Y)` is the MIDPOINT SET. For each edge `e = (p, q)` of `X` in the CONTACT
+  BAND, the breakpoints `0 = t₀ < t₁ < … < t_k = 1` are the segment's PROPER
+  crossings of `Y`'s triangles (`seg_crosses_tri`, four exact `orient3d` signs),
+  and `M` takes the midpoint of each `[tᵢ, tᵢ₊₁]`.
+* `d(c, ∂Y)` is the Euclidean distance to `Y`'s surface (`Bvh::nearest`,
+  `BVHTree.find_nearest`).
+* `[ c ∈ int Y ]` is `Y`'s own BOX and then the exact three-valued `classify`,
+  admitting `Side::In` alone.
+
+**Why the verdict keeps its threshold, and this is the PORTER-LEVEL law.** A
+review verdict that turns on a knife-edge geometric predicate cannot be
+reproduced by a second kernel, however exact both kernels are. Exactness is a
+property of a predicate over ONE set of coordinates, and the two kernels hold two
+solids a few ULP apart: `mesh_equiv` grades them against an ε envelope, and the
+reference then rounds its world coordinates to f32 through `mathutils`. The
+predicate was built in full and graded on 2026-08-18: it took the animation rung
+from 19 FAIL to 34 FAIL, and 61 of its 62 divergent rows measured a penetration
+depth of ZERO on the side that fired. RESEARCH, "An EXACT interior predicate
+cannot converge across two kernels", carries that measurement. `depth > eps` is
+not a tolerance covering for a weak predicate — it is the term that makes the
+verdict CONTINUOUS in the geometry, and continuity is what makes it portable.
+
+**The four properties the measure was built for, each with its witness.**
+
+1. **ORDER-FREE.** `C` is a function of the vertex and triangle SETS of the two
+   meshes: every vertex is read, and a midpoint is named by the geometry of its
+   own edge. There is no probe PLACEMENT for two kernels to disagree about. The
+   witness is the class this retires — RESEARCH, "Every surviving `B-OVERLAP` row
+   is ONE class": 43 rows of the 2026-08-15 tree where one kernel's probes landed
+   in the intersection volume and the other's did not, so one depth was a real
+   number and the other exactly 0. **Every row of that class is now closed.**
+2. **CONTINUOUS.** `d(·, ∂Y)` is 1-Lipschitz, and the interior indicator adds no
+   jump: a candidate crossing the boundary carries `d → 0` as it goes. An
+   f32-against-f64 difference of `2⁻²³·scale` therefore moves the depth by about
+   the same, which vanishes against `eps`. The witness is `banked_racetrack`,
+   whose `marker_light` `post` spans `z ∈ [0, 0.14]` and `end_cap` spans
+   `z ∈ [0.14, 0.18]`, flush by construction and stamped along a banked ribbon:
+   the refused predicate made the reference report 14 such pairs at
+   `1.1921050198739937e-07`, exactly the f32 mantissa step, and the port none.
+   Under the measure both kernels report 0 and both stay silent.
+   `the_measure_is_continuous_across_a_flush_seat` pins the property.
+3. **ZERO ON CONTACT.** Two solids that share a face have no common interior: no
+   vertex of either is strictly inside the other, and a coplanar edge properly
+   crosses no triangle, so `C` holds no interior point and the maximum is EXACTLY
+   0. The docstring's own law — "flush contact is depth 0 and does not count" —
+   is now a theorem of the measure rather than a hope about a threshold. The 260
+   corpus pairs that measured depth exactly 0 on both kernels under the refused
+   predicate stay silent. `flush_contact_measures_exactly_zero` pins it.
+4. **COMPLETE.** A bar piercing a plate with NO vertex of either inside the other
+   is the vertex-only measure's named blind spot, and `M` closes it. Measured on
+   the synthetic case (`a_bar_through_a_plate_is_not_the_vertex_measure_blind_
+   spot`): a 1.0-wide bar through a 0.4-thick plate reports 0.5 — half the bar's
+   width, at the plate's own face chord on the bar's axis — where the vertex term
+   alone reports 0.
+
+**THE BOX TEST IS PART OF THE INTERIOR PREDICATE, not an optimization.** The
+interior of `Y` sits inside `Y`'s own box, so a candidate outside that box is
+outside `Y` whatever a parity walk says. A walk cast from a point that lies on a
+degenerate incidence answers arbitrarily, and both kernels were bitten by it.
+Measured on `sensor_tower`: `mid_ring` is `annulus(0.28, 0.55)` and `shaft` is
+`prism(8, 0.28, 4.2)`, so the shaft's vertical edges run EXACTLY along the
+annulus's inner wall. The `+Z` ray grazes that wall, Blender's `ray_cast` walk
+called a point 1.62 BELOW the ring inside it, and the reference reported a depth
+larger than the whole ring. This port's own EXACT walk lost the same way on
+`beam_scanner`, reporting 0.2967 between `post_right` and
+`scanner__sensor_head`, two parts whose boxes are 1.2e-07 apart. The guard
+belongs to the measure and not to one kernel's ray, and it closed both rows.
+
+**Why the interval MIDPOINT and not the interval's true maximizer.** Along an
+inside interval `d(·, ∂Y)` is the lower envelope of one convex function per
+triangle of `Y`, so its maximizer sits at a breakpoint of that envelope.
+Enumerating those breakpoints exactly costs a per-triangle-PAIR solve — `O(|Y|²)`
+per edge — and `B-CLASH` inherits the measure once per swept sample. The midpoint
+is the interval's own canonical point: exact, order-free, and it reads the same
+interior distance the maximizer would to within the interval's own curvature. On
+the case the term exists for — a bar through a plate — the deepest point of a
+straight chord IS its midpoint.
+
+**The search is BEST-FIRST, and that does not move the number.** Both terms take
+a maximum over candidates whose distance to `Y` is cheap and whose interior test
+is not, so both read the candidates in DESCENDING distance and stop at the first
+strictly interior one. An edge is ranked by its midpoint distance plus its half
+length, which bounds every point of it because `d(·, ∂Y)` is 1-Lipschitz along
+the edge. Without it the reference does not finish `solar_concentrator`.
+
+**What moved, measured on the re-baked animation tree (298 assets).** With the
+measure alone, before the relation exemption: the rung went **18 FAIL to 12
+FAIL** and the unpinned divergent rows went **57 to 25**. Every `B-OVERLAP` row
+of the `gauges`, `gondola_line`, `harbor_crane`, `mining_crawler`,
+`nested_finish_probe`, `orbital_dock`, `pan_tilt_sentry`, `pile_driver` and
+`truss_probe` group left. The `standard` tree is BYTE-IDENTICAL: `B-OVERLAP` does
+not run below the animation rung, and the re-bake reports `new 0, changed 0`.
+
+**What still cannot agree to the last digit.** The reference's edge set comes
+from Blender's `loop_triangles` and this port's from its own realizer, so the two
+hold different diagonals across a planar quad and `M` differs by those midpoints.
+The difference reaches the VERDICT only where every candidate is shallow, which
+is exactly where `eps` absorbs it. The depth NUMBER stays evidence: the
+differential logs it and never grades it.
+
+**Cost.** The reference's whole-corpus animation bake carries the measure at
+about twice its former wall time, which the ruling accepts: the bake is offline
+and committed. The port pays it inside `review`, where the release gate
+(`geo_review_equiv_gate`) runs both rungs in 224 s.
+
+## `B-OVERLAP` asks UNRELATED pairs only (RATIFIED by Alex 2026-08-18)
+
+**The ruling.** `B-OVERLAP` skips a pair when either part is articulated, or when
+the two share an attach component. That is `B-LOOSE`'s own exemption set, read
+off the ONE relation map `logical_relations` / `_logical_relations` builds — the
+map that already carries the group-level attach edge.
+
+**Why.** The seat law PRESCRIBES cross-part penetration on a related pair. A flat
+bottom seated on a curved host sinks by the sagitta (opsem §5), which is ~0.0101
+on `seat_inset_probe`'s own numbers — twenty times that pair's `eps`. So a
+related pair's contact discipline belongs to the seating law, not to this rule.
+`attach` is the composition primitive, and `B-OVERLAP` must not make it
+lint-dirty by construction. A future `B-OVERSEAT` can compare the MEASURED
+penetration against the PRESCRIBED inset, which the IR knows exactly; DEFERRED
+carries it.
+
+**What moved, measured in isolation.** The exemption was built and graded as its
+own step, on top of the measure and before the box guard, so the row movement is
+its alone. The rung went **12 FAIL to 7 FAIL** and the unpinned divergent rows
+went **25 to 12**. Thirteen rows left and NONE arrived, and every one of them is
+a declared relation:
+
+| rows | asset | pair |
+|---|---|---|
+| 4 | `sphere_grid_probe` | `grid_studs__{4,5,6,7}__stud` + `orb` |
+| 3 | `conveyor_curved` | `cleat_{0,4,7}` + `entry_lip` / `tile_base` |
+| 2 | `tower_crane` | `beacon_housing` / `beacon_lens` + `yellow_super` |
+| 1 | `conveyor_straight` | `cleats__1__bar` + `cleats__5__bar` |
+| 1 | `conveyor_tee` | `out_cleats__3__cleat` + `out_cleats__7__cleat` |
+| 1 | `desk_fan` | `head__blades` + `head__rotor` |
+| 1 | `sensor_mast_array` | `lower_pod__pan_base` + `mast` |
+
+Corpus-wide the exemption halves the rule's traffic: the shared pair count the
+differential logs went from **903 to 451**. The unrelated embeddings stay — no
+row was added anywhere in the corpus.

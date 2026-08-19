@@ -1,27 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "rail",
-          "arm",
-          0.039102192502468824
-        ],
-        [
-          "rail",
-          "boss",
-          0.035288665210828185
-        ]
-      ],
-      "parts": [
-        "arm",
-        "boss",
-        "rail"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 3,
   "ok": true,

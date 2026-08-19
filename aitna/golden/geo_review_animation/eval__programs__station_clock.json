@@ -54,29 +54,22 @@
         [
           "pillar_post",
           "clock_head__drum",
-          0.03143256175098941
+          0.03143255914927591
         ],
         [
           "pillar_post",
           "clock_head__rim",
-          0.027441125799668953
+          0.02744112379353101
         ],
         [
           "pillar_post",
           "clock_head__dial",
-          0.02544540591770783
-        ],
-        [
-          "clock_head__hub",
-          "clock_head__hand",
-          0.0038616741076111794
+          0.025445404268292386
         ]
       ],
       "parts": [
         "clock_head__dial",
         "clock_head__drum",
-        "clock_head__hand",
-        "clock_head__hub",
         "clock_head__rim",
         "pillar_post"
       ],

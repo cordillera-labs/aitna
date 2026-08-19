@@ -1,33 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "pipe",
-          "valve_third__boss",
-          0.010898575186729431
-        ],
-        [
-          "pipe",
-          "valve_first__boss",
-          0.010889502682402963
-        ],
-        [
-          "pipe",
-          "valve_second__boss",
-          0.010889502624195302
-        ]
-      ],
-      "parts": [
-        "pipe",
-        "valve_first__boss",
-        "valve_second__boss",
-        "valve_third__boss"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 13,
   "ok": true,

@@ -102,57 +102,57 @@
         [
           "cable_hose",
           "clamps",
-          0.03744273338816129
+          0.03744273492513256
         ],
         [
           "cable_secondary",
           "clamps",
-          0.02440609230689006
+          0.02440609197409478
         ],
         [
           "cable_primary",
           "clamps",
-          0.02391221033030888
+          0.023912210331110625
         ],
         [
-          "cable_primary",
           "post_left",
-          0.004999995231628418
+          "clamps",
+          0.019999980829879766
         ],
         [
-          "cable_primary",
           "post_right",
-          0.004999995231628418
-        ],
-        [
-          "cable_secondary",
-          "post_left",
-          0.004999995231628418
-        ],
-        [
-          "cable_secondary",
-          "post_right",
-          0.004999995231628418
+          "clamps",
+          0.019999980829879766
         ],
         [
           "cable_hose",
           "post_left",
-          0.004999995231628418
+          0.01568600709333767
         ],
         [
           "cable_hose",
           "post_right",
-          0.004999995231628418
+          0.015685874663546737
         ],
         [
+          "cable_primary",
           "post_left",
-          "clamps",
-          0.004999995231628418
+          0.004999995207830765
         ],
         [
+          "cable_primary",
           "post_right",
-          "clamps",
-          0.004999995231628418
+          0.004999995207830765
+        ],
+        [
+          "cable_secondary",
+          "post_left",
+          0.0049999952078266015
+        ],
+        [
+          "cable_secondary",
+          "post_right",
+          0.004999995207475493
         ]
       ],
       "parts": [

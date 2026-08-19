@@ -8,21 +8,6 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "lamp",
-          "cowl",
-          0.06533830193802714
-        ]
-      ],
-      "parts": [
-        "cowl",
-        "lamp"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "cowl"

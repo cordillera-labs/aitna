@@ -9,21 +9,6 @@
       "suppressed": false
     },
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "pipe",
-          "wheel",
-          0.007133502658689395
-        ]
-      ],
-      "parts": [
-        "pipe",
-        "wheel"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "wheel"

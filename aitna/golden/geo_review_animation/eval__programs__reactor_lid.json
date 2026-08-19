@@ -1,21 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "vessel",
-          "handwheel",
-          0.029999999329447746
-        ]
-      ],
-      "parts": [
-        "handwheel",
-        "vessel"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "handwheel"

@@ -68,35 +68,17 @@
         [
           "cradle_base",
           "arm_base_block",
-          0.056877954324590974
+          0.06486082634936693
         ],
         [
           "cradle_saddle",
           "arm_base_seated",
-          0.052833855152130155
-        ],
-        [
-          "arm_upper",
-          "arm_base_seated",
-          0.04999999701976779
-        ],
-        [
-          "cradle_saddle",
-          "arm_upper",
-          0.0246250182390213
-        ],
-        [
-          "arm_fore",
-          "arm_tool_head",
-          0.02225483488291502
+          0.05787582369300397
         ]
       ],
       "parts": [
         "arm_base_block",
         "arm_base_seated",
-        "arm_fore",
-        "arm_tool_head",
-        "arm_upper",
         "cradle_base",
         "cradle_saddle"
       ],

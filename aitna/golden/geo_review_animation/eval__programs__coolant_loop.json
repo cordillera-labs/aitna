@@ -12,25 +12,14 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "valve_housing",
-          "valve_wheel",
-          0.07746873982250693
-        ],
-        [
           "pipe_run",
           "valve_housing",
-          0.04992301389575008
-        ],
-        [
-          "pipe_run",
-          "valve_wheel",
-          0.021599942445391207
+          0.07800000816569372
         ]
       ],
       "parts": [
         "pipe_run",
-        "valve_housing",
-        "valve_wheel"
+        "valve_housing"
       ],
       "suppressed": false
     }

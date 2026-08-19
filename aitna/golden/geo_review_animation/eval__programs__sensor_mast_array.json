@@ -20,54 +20,20 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
+          "mast",
           "upper_pod__mount",
-          "upper_pod__pan_base",
-          0.0469210147857666
+          0.039999961659759706
         ],
         [
           "mast",
           "lower_pod__mount",
-          0.03781750798225403
-        ],
-        [
-          "mast",
-          "upper_pod__mount",
-          0.03781750798225403
-        ],
-        [
-          "lower_pod__mount",
-          "lower_pod__pan_base",
-          0.029999971389770508
-        ],
-        [
-          "lower_pod__pan_base",
-          "lower_pod__head",
-          0.026771666918648407
-        ],
-        [
-          "upper_pod__pan_base",
-          "upper_pod__head",
-          0.022316183050861582
-        ],
-        [
-          "lower_pod__mount",
-          "lower_pod__head",
-          0.0171910623612348
-        ],
-        [
-          "upper_pod__mount",
-          "upper_pod__head",
-          0.017191061633639038
+          0.03999996165975958
         ]
       ],
       "parts": [
-        "lower_pod__head",
         "lower_pod__mount",
-        "lower_pod__pan_base",
         "mast",
-        "upper_pod__head",
-        "upper_pod__mount",
-        "upper_pod__pan_base"
+        "upper_pod__mount"
       ],
       "suppressed": false
     },

@@ -110,54 +110,48 @@
         [
           "pylon_left",
           "sheave_left",
-          0.08999991416931152
+          0.08999991320897265
         ],
         [
           "pylon_right",
           "sheave_right",
-          0.08999991416931152
+          0.08999991320897265
         ],
         [
           "pylon_left",
           "footing_left",
-          0.07772461904096417
+          0.0750000014904996
         ],
         [
           "pylon_right",
           "footing_right",
-          0.07772461904096417
+          0.0750000014904996
         ],
         [
           "pylon_left",
           "cable",
-          0.04143451368145179
+          0.0414345113191289
         ],
         [
           "pylon_right",
           "cable",
-          0.041432841346249916
+          0.041432838040098466
         ],
         [
           "sheave_left",
           "cable",
-          0.02500000037252903
+          0.02500000088475643
         ],
         [
           "sheave_right",
           "cable",
-          0.02500000037252903
-        ],
-        [
-          "cable",
-          "gondola",
-          0.015565425863684007
+          0.02500000088475643
         ]
       ],
       "parts": [
         "cable",
         "footing_left",
         "footing_right",
-        "gondola",
         "pylon_left",
         "pylon_right",
         "sheave_left",

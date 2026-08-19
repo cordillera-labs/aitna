@@ -1,38 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "hull_panel",
-          "boxes",
-          0.01600000075995922
-        ],
-        [
-          "vents",
-          "boxes",
-          0.014583594165742397
-        ],
-        [
-          "hull_panel",
-          "ports",
-          0.014000000432133675
-        ],
-        [
-          "hull_panel",
-          "vents",
-          0.010999999940395355
-        ]
-      ],
-      "parts": [
-        "boxes",
-        "hull_panel",
-        "ports",
-        "vents"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 13,
   "ok": true,

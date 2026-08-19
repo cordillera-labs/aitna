@@ -36,48 +36,24 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "gun__body",
-          "gun__guns",
-          0.05992215871810979
-        ],
-        [
           "hull_body",
           "dish__pedestal",
-          0.03464102279394865
-        ],
-        [
-          "dish__pedestal",
-          "dish__head",
-          0.02999996952712709
-        ],
-        [
-          "dish__pedestal",
-          "dish__dish",
-          0.026475741062313318
+          0.03464101949455187
         ],
         [
           "hull_body",
           "gun__base",
-          0.023512572050094604
-        ],
-        [
-          "dish__head",
-          "dish__dish",
-          0.02254452113993466
+          0.023512572269772894
         ],
         [
           "hull_body",
           "pods",
-          0.019338892539963126
+          0.019744382243854306
         ]
       ],
       "parts": [
-        "dish__dish",
-        "dish__head",
         "dish__pedestal",
         "gun__base",
-        "gun__body",
-        "gun__guns",
         "hull_body",
         "pods"
       ],

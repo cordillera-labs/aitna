@@ -1,21 +1,5 @@
 {
-  "advisories": [
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "collar",
-          "lamps",
-          0.002289113588631153
-        ]
-      ],
-      "parts": [
-        "collar",
-        "lamps"
-      ],
-      "suppressed": false
-    }
-  ],
+  "advisories": [],
   "eval_skips": [],
   "islands": 9,
   "ok": true,

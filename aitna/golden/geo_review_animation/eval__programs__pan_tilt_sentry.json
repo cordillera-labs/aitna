@@ -30,17 +30,10 @@
         [
           "mast__pole",
           "mast__base",
-          0.022863922407850623
-        ],
-        [
-          "head__housing",
-          "head__barrel",
-          0.009999990463256836
+          0.0299999978020905
         ]
       ],
       "parts": [
-        "head__barrel",
-        "head__housing",
         "mast__base",
         "mast__pole"
       ],

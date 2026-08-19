@@ -1,45 +1,6 @@
 {
   "advisories": [
     {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "root",
-          "arm__0__link",
-          0.03999999910593055
-        ],
-        [
-          "arm__2__link",
-          "arm__3__link",
-          0.018811560010362882
-        ],
-        [
-          "arm__1__link",
-          "arm__2__link",
-          0.018259399374073837
-        ],
-        [
-          "arm__3__link",
-          "arm__4__link",
-          0.015370898525816301
-        ],
-        [
-          "arm__0__link",
-          "arm__1__link",
-          0.013066568075373652
-        ]
-      ],
-      "parts": [
-        "arm__0__link",
-        "arm__1__link",
-        "arm__2__link",
-        "arm__3__link",
-        "arm__4__link",
-        "root"
-      ],
-      "suppressed": false
-    },
-    {
       "code": "B-SEAT",
       "parts": [
         "arm__3__link"

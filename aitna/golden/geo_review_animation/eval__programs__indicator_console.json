@@ -28,14 +28,14 @@
       "code": "B-OVERLAP",
       "pairs": [
         [
-          "face_panel",
-          "light_bank",
-          0.020000005373731256
-        ],
-        [
           "bezel",
           "light_bank",
-          0.019900789484381676
+          0.02009639695276709
+        ],
+        [
+          "face_panel",
+          "light_bank",
+          0.020000005386245176
         ]
       ],
       "parts": [

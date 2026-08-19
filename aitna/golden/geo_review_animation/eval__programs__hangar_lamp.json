@@ -15,32 +15,6 @@
         "post"
       ],
       "suppressed": false
-    },
-    {
-      "code": "B-OVERLAP",
-      "pairs": [
-        [
-          "post",
-          "arms__0__arm_assembly",
-          0.03869755171763245
-        ],
-        [
-          "post",
-          "arms__1__arm_assembly",
-          0.03869755171763245
-        ],
-        [
-          "arms__0__arm_assembly",
-          "arms__1__arm_assembly",
-          0.0018548545895100688
-        ]
-      ],
-      "parts": [
-        "arms__0__arm_assembly",
-        "arms__1__arm_assembly",
-        "post"
-      ],
-      "suppressed": false
     }
   ],
   "eval_skips": [],
