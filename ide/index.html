@@ -138,6 +138,15 @@
     <div class="lay-gutter" id="gutter-editor" title="drag to resize · double-click to hide"></div>
     <section id="view-pane">
       <canvas id="gl"></canvas>
+      <!-- The staged preview's own status (plan Part F). It names the consumer
+           profile the pixels actually are, and reports the channels the
+           exported clip does not carry. Both facts stop the beauty view from
+           implying a fidelity or a motion the file does not hold. -->
+      <div id="staged-bar" hidden aria-live="polite">
+        <span id="staged-note"></span>
+        <span id="staged-coverage" class="staged-warn" hidden></span>
+        <button id="staged-exit-btn" type="button">exit staged</button>
+      </div>
       <div id="viewport-context" aria-live="polite">no selection · select</div>
       <div id="viewport-feedback" aria-live="polite"></div>
       <div id="vtoolbar"></div>

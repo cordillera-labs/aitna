@@ -75,6 +75,21 @@ function realize(mod, { source, path, params, overlays, target }) {
   const advisories = review.parts.filter((p) => p.error).map((p) => ({
     code: "B-SKIP", msg: p.error, parts: [p.name],
   }));
+  // The realizer's OWN advisories — the `W-ANIM-*` set (`aitna-wasm/src/realize.rs`)
+  // that says which declared channels the exported clip does not carry. This
+  // worker rebuilt the envelope from the per-part errors alone and dropped
+  // them, so the IDE could not tell a visitor that a design animates on screen
+  // and is silent in the file. Two shapes meet here: a part error uses `msg` +
+  // `parts`, the realizer uses `message` + `channel`. Normalize to `msg` (the
+  // key `main.js` reads) and keep `channel`, which only the realizer sets.
+  for (const a of review.advisories || []) {
+    advisories.push({
+      code: a.code,
+      msg: a.message || a.msg || "",
+      parts: Array.isArray(a.parts) ? a.parts : [],
+      channel: a.channel || "",
+    });
+  }
   return {
     ok: true,
     buf: glb.buffer,
@@ -82,7 +97,17 @@ function realize(mod, { source, path, params, overlays, target }) {
     // (`aitna_core::profile`) — the IDE's export path states which profile
     // built the file from THIS, not from the dropdown's live value, so the
     // stated profile is what the bytes actually are.
-    review: { parts: review.parts.length, advisories, target: review.target || null },
+    //
+    // `animation` is the exported node clip: its duration, key count and the
+    // joints it drives. A design whose only channels are material or geometry
+    // channels has NO node clip, so this field is absent — that absence is the
+    // fact the staged preview reports.
+    review: {
+      parts: review.parts.length,
+      advisories,
+      target: review.target || null,
+      animation: review.animation || null,
+    },
     transfer: [glb.buffer],
   };
 }

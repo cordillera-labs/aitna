@@ -299,3 +299,149 @@ test("multi-material reflector primitives retain correct culling bounds while po
       `heliostat animation jumped ${maxOrientationStep} radians between adjacent frames`);
     t.diagnostic(`maximum adjacent heliostat orientation step: ${maxOrientationStep.toFixed(4)} rad`);
   });
+
+// ------------------------------------------------- staged preview (Part F) --
+// The staged preview loads the REAL export bytes back and lights them. Three
+// claims it must never overstate, and this suite pins each one:
+//   - the profile is `three`, whatever `#target-select` holds;
+//   - the motion is the exported clip's, replayed by an `AnimationMixer`;
+//   - a channel the exporter could not carry is NAMED, not silently still.
+test("the staged preview replays the exported clip and names the omitted channels",
+  { timeout: 300_000 }, async (t) => {
+    const page = await harness.newPage(t);
+
+    // A joint clip: the exported file drives its own nodes, so the staged scene
+    // MOVES. Its material channel is not in the file, so the mode says so.
+    await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+    // Pick a profile the preview must OVERRIDE. Staged fidelity is three.js.
+    await page.evaluate(() => {
+      const sel = document.getElementById("target-select");
+      sel.value = "unreal";
+      sel.dispatchEvent(new Event("change"));
+    });
+    const spinner = await page.evaluate(async () => {
+      const cap = await window.__ideTest.captureStagedScreenshotBytesTest({ keepOpen: true });
+      const rest = window.__ideTest.stagedStateTest();
+      window.__ideTest.stepStagedTest(0.4);
+      const moved = window.__ideTest.stagedStateTest();
+      const barVisible = !document.getElementById("staged-bar").hidden;
+      const barText = document.getElementById("staged-bar").textContent;
+      window.__ideTest.toggleStagedTest();
+      return {
+        cap,
+        barVisible,
+        barText,
+        clips: rest.clips,
+        moved: JSON.stringify(rest.nodeSignature) !== JSON.stringify(moved.nodeSignature),
+        offAfterToggle: window.__ideTest.stagedStateTest().on,
+      };
+    });
+    assert.equal(spinner.cap.ok, true, spinner.cap.reason);
+    assert.equal(spinner.cap.profile, "three",
+      "the staged preview must pin the three.js profile, not the export dropdown");
+    assert.ok(spinner.cap.byteLength > 0, "the staged capture produced no image");
+    assert.ok(spinner.clips.length >= 1, "the exported file carried no clip to replay");
+    assert.equal(spinner.moved, true,
+      "the AnimationMixer did not move the exported scene");
+    assert.equal(spinner.barVisible, true, "the staged status strip stayed hidden");
+    assert.ok(spinner.barText.includes("profile three"),
+      `the staged strip did not name its profile: ${spinner.barText}`);
+    assert.equal(spinner.cap.silentChannels.join(","), "beam",
+      `unexpected omitted-channel set: ${JSON.stringify(spinner.cap.silentChannels)}`);
+    assert.match(spinner.cap.coverage, /^1 channel is not in the exported clip: beam$/);
+    assert.equal(spinner.offAfterToggle, false, "the staged mode did not exit");
+    t.diagnostic(`gear_spinner_beacon staged: ${spinner.cap.byteLength} B, `
+      + `${spinner.cap.clipTracks} tracks, coverage "${spinner.cap.coverage}"`);
+
+    // A geometry channel and a material channel: both are absent from the
+    // exported clip, so the staged scene is STILL and must say why.
+    for (const [file, shape, channel] of [
+      ["gyro_gimbal.aitna", "gyro_gimbal", "spin"],
+      ["iris_hatch.aitna", "iris_hatch", "aperture"],
+      ["spectrum_ring.aitna", "spectrum_ring", "drive"],
+    ]) {
+      await openExample(page, file, shape);
+      const r = await page.evaluate(async () => {
+        const cap = await window.__ideTest.captureStagedScreenshotBytesTest();
+        return cap;
+      });
+      assert.equal(r.ok, true, `${file}: ${r.reason}`);
+      assert.equal(r.clips, 0, `${file} unexpectedly exported a node clip`);
+      assert.deepEqual(r.silentChannels, [channel],
+        `${file} named the wrong omitted channels: ${JSON.stringify(r.silentChannels)}`);
+      assert.equal(r.coverage, `1 channel is not in the exported clip: ${channel}`);
+      t.diagnostic(`${file} staged: ${r.byteLength} B, coverage "${r.coverage}"`);
+    }
+
+    // A design with no channel at all: the mode stages it and claims nothing.
+    await openExample(page, "faceted_gem.aitna", "faceted_gem");
+    const gem = await page.evaluate(() => window.__ideTest.captureStagedScreenshotBytesTest());
+    assert.equal(gem.ok, true, gem.reason);
+    assert.ok(gem.byteLength > 0, "the static staged capture produced no image");
+    assert.deepEqual(gem.silentChannels, []);
+    assert.equal(gem.coverage, "");
+    t.diagnostic(`faceted_gem staged: ${gem.byteLength} B, no coverage note`);
+  });
+
+// The phone layout shares the one renderer and the one canvas, so the mode
+// costs nothing extra there — but the viewport toolbar it is reached from is
+// laid out differently, and the status strip has to fit.
+test("the staged preview works in the phone layout", { timeout: 240_000 }, async (t) => {
+  const page = await harness.newPage(t, { viewport: { width: 390, height: 780 } });
+  await openExample(page, "gear_spinner_beacon.aitna", "gear_spinner_beacon");
+  const r = await page.evaluate(async () => {
+    const cap = await window.__ideTest.captureStagedScreenshotBytesTest({ keepOpen: true });
+    const bar = document.getElementById("staged-bar");
+    const pane = document.getElementById("view-pane");
+    const btn = [...document.querySelectorAll("#vtoolbar button")]
+      .find((b) => b.textContent.includes("staged"));
+    const box = bar.getBoundingClientRect();
+    const out = {
+      cap,
+      barVisible: !bar.hidden,
+      barFits: box.width <= pane.getBoundingClientRect().width,
+      toolbarButton: !!btn && btn.getAttribute("aria-pressed") === "true",
+      contextHidden: getComputedStyle(document.getElementById("viewport-context"))
+        .display === "none",
+    };
+    window.__ideTest.toggleStagedTest();
+    out.exited = !window.__ideTest.stagedStateTest().on;
+    return out;
+  });
+  assert.equal(r.cap.ok, true, r.cap.reason);
+  assert.equal(r.cap.profile, "three");
+  assert.equal(r.barVisible, true, "the staged strip is hidden on a phone viewport");
+  assert.equal(r.barFits, true, "the staged strip overflows the phone viewport");
+  assert.equal(r.toolbarButton, true, "the staged toolbar button is missing or unpressed");
+  assert.equal(r.contextHidden, true,
+    "the selection context stayed on top of the staged strip");
+  assert.equal(r.exited, true, "the staged mode did not exit on a phone viewport");
+  t.diagnostic(`phone staged capture: ${r.cap.byteLength} B`);
+});
+
+// A geometry channel changes the MESH, not a pose matrix, so a GIF of one needs
+// the realizer per frame. The capture used to skip that and wrote one image 24
+// times over. `distinctFrames` is the decisive count.
+test("a geometry-channel gif records real motion, not one repeated frame",
+  { timeout: 300_000 }, async (t) => {
+    const page = await harness.newPage(t);
+    await openExample(page, "spectrum_ring.aitna", "spectrum_ring");
+    const gif = await page.evaluate(() => window.__ideTest.captureGifBytesTest());
+    assert.equal(gif.ok, true, gif.reason);
+    assert.equal(gif.signature, "GIF89a");
+    assert.ok(gif.distinctFrames > 1,
+      `the geometry-channel gif recorded ${gif.distinctFrames} distinct frame(s)`);
+    t.diagnostic(`spectrum_ring gif: ${gif.byteLength} B, `
+      + `${gif.distinctFrames} distinct frames`);
+
+    // The capture is sized by a named constant, not by the device pixel ratio,
+    // and it restores the viewport it borrowed.
+    const shot = await page.evaluate(async () => {
+      const before = window.__ideTest.rendererSizeTest();
+      const cap = await window.__ideTest.captureScreenshotBytesTest();
+      const after = window.__ideTest.rendererSizeTest();
+      return { cap, before, after, restored: JSON.stringify(before) === JSON.stringify(after) };
+    });
+    assert.equal(shot.cap.ok, true, shot.cap.reason);
+    assert.equal(shot.restored, true, "the capture left the viewport resized");
+  });

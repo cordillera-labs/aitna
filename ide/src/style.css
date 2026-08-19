@@ -236,6 +236,22 @@ body.resizing #gl { pointer-events: none; }
 #viewport-feedback.warn { color: var(--warn); border-color: var(--warn); }
 #viewport-feedback.err { color: var(--err); border-color: var(--err); }
 
+/* The staged preview's status strip. It takes the top-left slot the selection
+   context normally holds, because nothing in the staged scene is selectable. */
+#staged-bar {
+  position: absolute; z-index: 8; top: 10px; left: 10px;
+  max-width: calc(100% - 120px);
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding: 5px 10px; font-size: 12px; color: var(--text);
+  border: 1px solid var(--accent); border-radius: 16px;
+  background: color-mix(in srgb, var(--panel) 94%, transparent);
+  box-shadow: 0 3px 12px #0007;
+}
+#staged-bar[hidden] { display: none; }
+#staged-bar .staged-warn { color: var(--warn); }
+#staged-bar button { font-size: 11px; padding: 2px 8px; }
+body.staged #viewport-context { display: none; }
+
 #vtoolbar {
   position: absolute; top: 10px; right: 10px;
   display: flex; flex-direction: column; gap: 6px;
@@ -684,6 +700,7 @@ summary { cursor: pointer; color: var(--dim); font-size: 11px; letter-spacing: 0
   .side-doc { padding: 12px; }
 
   #viewport-context { top: 8px; left: 8px; max-width: calc(100% - 132px); }
+  #staged-bar { top: 8px; left: 8px; max-width: calc(100% - 60px); font-size: 11px; }
   #viewport-feedback { bottom: 8px; left: 8px; max-width: calc(100% - 16px); }
   #vtoolbar { top: 8px; right: 8px; gap: 5px; }
   #vtoolbar button { min-width: 46px; height: 44px; line-height: 42px; padding: 0 8px; }

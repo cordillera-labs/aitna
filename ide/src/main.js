@@ -35,6 +35,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { marked } from "marked";
 import { aitnaLanguage } from "./lang.js";
 import { partWorlds, sweepValue, trackDofs } from "./pose.mjs";
@@ -1285,8 +1286,22 @@ async function exportGlb() {
 // `preserveDrawingBuffer` is off (`renderer` above), so a canvas read must
 // follow a `renderer.render` call in the SAME synchronous task — the browser
 // clears the drawing buffer once it composites, after the task returns.
-function renderCaptureFrame(phaseOverride) {
-  if (asset) {
+//
+// `view` names WHICH renderer, scene and camera the frame is drawn with, so
+// the same encoder serves the work viewport and the staged preview. It does
+// not read a module-global scene: a capture that silently drew the work scene
+// while the staged one was on screen produced a file the visitor did not ask
+// for. `view.poses` says whether this scene's meshes take their pose from the
+// pose engine — the staged scene's motion comes from its own mixer, so it does
+// not.
+function captureView() {
+  return stagedOn && staged
+    ? { renderer, scene: staged.scene, camera: staged.camera, poses: false }
+    : { renderer, scene, camera, poses: true };
+}
+
+function renderCaptureFrame(phaseOverride, view = captureView()) {
+  if (view.poses && asset) {
     const dofs = {};
     for (const st of channels.values()) {
       const phase = phaseOverride ? (phaseOverride.get(st.name) ?? st.phase) : st.phase;
@@ -1308,9 +1323,46 @@ function renderCaptureFrame(phaseOverride) {
   const selWas = selBoxHelper.visible;
   gizmoHelper.visible = false;
   selBoxHelper.visible = false;
-  renderer.render(scene, camera);
+  view.renderer.render(view.scene, view.camera);
   gizmoHelper.visible = gizmoWas;
   selBoxHelper.visible = selWas;
+}
+
+// The captured image is a DELIVERABLE, so its size must not depend on the
+// machine that took it. Reading the live canvas made the output size the
+// viewport size times the device pixel ratio: the same design captured on a
+// laptop and on a phone produced two different files, and neither size was
+// stated anywhere. A capture instead resizes the renderer to a fixed long edge
+// at pixel ratio 1, renders, reads back, and restores. The aspect ratio still
+// follows the viewport, which is what keeps the visitor's framing honest.
+const CAPTURE_LONG_EDGE = 1280;
+
+function captureSize() {
+  const size = renderer.getSize(new THREE.Vector2());
+  const w = Math.max(1, size.x), h = Math.max(1, size.y);
+  const s = CAPTURE_LONG_EDGE / Math.max(w, h);
+  return { w: Math.max(1, Math.round(w * s)), h: Math.max(1, Math.round(h * s)) };
+}
+
+// Run `fn(width, height)` with the renderer sized for a capture, then restore
+// the viewport exactly. `camera` takes the capture aspect for the duration.
+function withCaptureSize(cam, fn) {
+  const prevRatio = renderer.getPixelRatio();
+  const prev = renderer.getSize(new THREE.Vector2());
+  const prevAspect = cam.aspect;
+  const { w, h } = captureSize();
+  renderer.setPixelRatio(1);
+  renderer.setSize(w, h, false);
+  cam.aspect = w / h;
+  cam.updateProjectionMatrix();
+  try {
+    return fn(w, h);
+  } finally {
+    renderer.setPixelRatio(prevRatio);
+    renderer.setSize(prev.x, prev.y, false);
+    cam.aspect = prevAspect;
+    cam.updateProjectionMatrix();
+  }
 }
 
 function downloadBlob(blob, filename) {
@@ -1322,12 +1374,39 @@ function downloadBlob(blob, filename) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+// Read the just-rendered frame back off the drawing buffer. `preserveDrawing\
+// Buffer` is off, so this must run in the SAME synchronous task as the
+// `render` call. The readback is bottom-up; every consumer here wants top-down,
+// so the flip happens once, at the boundary.
+function readFrameRgba(w, h) {
+  const gl = renderer.getContext();
+  const raw = new Uint8Array(w * h * 4);
+  gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, raw);
+  const out = new Uint8ClampedArray(w * h * 4);
+  const stride = w * 4;
+  for (let y = 0; y < h; y++) {
+    out.set(raw.subarray((h - 1 - y) * stride, (h - y) * stride), y * stride);
+  }
+  return out;
+}
+
 // Render + encode a PNG blob, but do NOT trigger a browser download — the
 // shared body behind both the click handler and the headless test hook
 // (`__ideTest.captureScreenshotBytesTest`, mirroring `exportGlbBytesTest`).
-function screenshotBlob() {
-  renderCaptureFrame(null);
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+//
+// The pixels go through a 2D canvas rather than `canvas.toBlob` on the WebGL
+// canvas. `toBlob` resolves later, while `withCaptureSize` restores the
+// viewport size in the same task — and a resize clears the drawing buffer. The
+// readback closes that race: the bytes leave WebGL before anything is restored.
+function screenshotBlob(view = captureView()) {
+  const pixels = withCaptureSize(view.camera, (w, h) => {
+    renderCaptureFrame(null, view);
+    return { data: readFrameRgba(w, h), w, h };
+  });
+  const c = document.createElement("canvas");
+  c.width = pixels.w; c.height = pixels.h;
+  c.getContext("2d").putImageData(new ImageData(pixels.data, pixels.w, pixels.h), 0, 0);
+  return new Promise((resolve) => c.toBlob(resolve, "image/png"));
 }
 
 async function captureScreenshot() {
@@ -1439,62 +1518,135 @@ function buildGif(frames, width, height, delayCentis) {
 const GIF_MAX_DIM = 480;    // cap the capture so a big viewport still ships a small file
 const GIF_FRAMES = 24;      // one full cycle, sampled evenly
 
+// A GIF of a GEOMETRY channel needs a rebuild per frame, not just a re-pose.
+// A joint channel moves a matrix the pose engine owns, so a frame costs
+// nothing; a geometry channel changes the MESH, and the mesh comes back from
+// the realizer in the worker. The capture used to skip that step and wrote a
+// cycle of identical frames — a file that claimed motion the design has.
+//
+// Measured on the bundled examples (one full `recompile`, headless Chromium,
+// swiftshader): gyro_gimbal 24 ms, spectrum_ring 56 ms, iris_hatch 146 ms,
+// gear_spinner_beacon 333 ms. At 24 frames that is 0.6 s to 8 s. A capture is
+// an explicit, one-shot action with a progress pill, so the honest option is
+// to AWAIT the rebuild — a wrong file is worse than a slow one. The budget
+// below is the refusal boundary for a design far heavier than any of these.
+const GIF_GEOMETRY_BUDGET_MS = 45_000;
+
 // Render the whole GIF as bytes, with no browser download — the shared body
 // behind the click handler and the headless test hook (mirrors `screenshotBlob`
-// / `exportGlbBytesTest`).
-function gifBytes() {
-  if (!channels.size) return null;
-  const gl = renderer.getContext();
-  const fullW = canvas.width, fullH = canvas.height;
-  const scale = Math.min(1, GIF_MAX_DIM / Math.max(fullW, fullH));
-  const w = Math.max(1, Math.round(fullW * scale));
-  const h = Math.max(1, Math.round(fullH * scale));
-  const raw = new Uint8Array(fullW * fullH * 4);
+// / `exportGlbBytesTest`). `view` names the renderer/scene/camera to draw with,
+// so the caller decides which viewport the file shows.
+//
+// Returns `{ ok: true, bytes }`, or `{ ok: false, reason }` with text fit to
+// show the visitor unchanged.
+async function gifBytes(view = captureView()) {
+  if (!channels.size) return { ok: false, reason: "no animation channel" };
   const names = [...channels.keys()];
   const saved = names.map((n) => {
     const st = channels.get(n);
     return { name: n, phase: st.phase, playing: st.playing };
   });
-  const frames = [];
-  for (let f = 0; f < GIF_FRAMES; f++) {
-    const phase = f / GIF_FRAMES;
-    const override = new Map(names.map((n) => [n, phase]));
-    renderCaptureFrame(override);
-    gl.readPixels(0, 0, fullW, fullH, gl.RGBA, gl.UNSIGNED_BYTE, raw);
-    // WebGL's readback is bottom-up; a GIF frame is top-down. Downsample
-    // (nearest-neighbour) and quantize to the fixed palette in the same pass.
-    const indices = new Uint8Array(w * h);
-    for (let y = 0; y < h; y++) {
-      const srcY = fullH - 1 - Math.min(fullH - 1, Math.round((y / h) * fullH));
-      for (let x = 0; x < w; x++) {
-        const srcX = Math.min(fullW - 1, Math.round((x / w) * fullW));
-        const o = (srcY * fullW + srcX) * 4;
-        indices[y * w + x] = quantizePixel(raw[o], raw[o + 1], raw[o + 2]);
-      }
+  // Which channels rebuild geometry, and so need the worker per frame.
+  const geomNames = view.poses
+    ? names.filter((n) => isGeometryChannel(channels.get(n)))
+    : [];
+  const savedParams = { ...paramVals };
+  const restore = async () => {
+    for (const { name, phase, playing } of saved) {
+      const st = channels.get(name);
+      if (!st) continue;
+      st.phase = phase; st.playing = playing;
+      if (st.input) st.input.value = phase;
+      if (st.val) st.val.textContent = `${(phase * 100).toFixed(0)}%`;
     }
-    frames.push(indices);
-  }
-  // Restore the live channel state exactly — the capture must not leave the
-  // viewport mid-cycle relative to what the visitor had set.
-  for (const { name, phase, playing } of saved) {
-    const st = channels.get(name);
-    if (!st) continue;
-    st.phase = phase; st.playing = playing;
-    if (st.input) st.input.value = phase;
-    if (st.val) st.val.textContent = `${(phase * 100).toFixed(0)}%`;
+    if (!geomNames.length) return;
+    paramVals = savedParams;
+    await recompile({ background: true });
+  };
+
+  const started = performance.now();
+  const frames = [];
+  let size = null;
+  try {
+    for (let f = 0; f < GIF_FRAMES; f++) {
+      const phase = f / GIF_FRAMES;
+      const override = new Map(names.map((n) => [n, phase]));
+      if (geomNames.length) {
+        for (const n of geomNames) {
+          paramVals[n] = sweepValue(channels.get(n).meta, phase);
+        }
+        if (performance.now() - started > GIF_GEOMETRY_BUDGET_MS) {
+          await restore();
+          return { ok: false, reason: "gif capture refused: this design rebuilds its "
+            + "geometry every frame and the rebuild is too slow to record a cycle" };
+        }
+        pill("pill-build", `capturing gif… frame ${f + 1}/${GIF_FRAMES}`, "busy");
+        await recompile({ background: true });
+      }
+      // Every frame is rendered AND read in one synchronous block: the drawing
+      // buffer does not survive the task boundary an `await` crosses.
+      const frame = withCaptureSize(view.camera, (fullW, fullH) => {
+        renderCaptureFrame(override, view);
+        const rgba = readFrameRgba(fullW, fullH);
+        const scale = Math.min(1, GIF_MAX_DIM / Math.max(fullW, fullH));
+        const w = Math.max(1, Math.round(fullW * scale));
+        const h = Math.max(1, Math.round(fullH * scale));
+        // Downsample (nearest-neighbour) and quantize to the fixed palette.
+        const indices = new Uint8Array(w * h);
+        for (let y = 0; y < h; y++) {
+          const srcY = Math.min(fullH - 1, Math.round((y / h) * fullH));
+          for (let x = 0; x < w; x++) {
+            const srcX = Math.min(fullW - 1, Math.round((x / w) * fullW));
+            const o = (srcY * fullW + srcX) * 4;
+            indices[y * w + x] = quantizePixel(rgba[o], rgba[o + 1], rgba[o + 2]);
+          }
+        }
+        return { indices, w, h };
+      });
+      size = { w: frame.w, h: frame.h };
+      frames.push(frame.indices);
+    }
+  } finally {
+    // Restore the live channel state exactly — the capture must not leave the
+    // viewport mid-cycle relative to what the visitor had set.
+    await restore();
   }
   const totalPeriod = Math.max(...names.map((n) => channels.get(n)?.period || 1.6));
   const delayCentis = Math.max(2, Math.round((totalPeriod * 100) / GIF_FRAMES));
-  return buildGif(frames, w, h, delayCentis);
+  return {
+    ok: true,
+    bytes: buildGif(frames, size.w, size.h, delayCentis),
+    // How many of the captured frames DIFFER. A cycle that records one image
+    // 24 times is the defect this path used to ship for a geometry channel, and
+    // the count is the decisive test for it.
+    distinctFrames: new Set(frames.map(frameHash)).size,
+  };
 }
 
-function captureGif() {
-  if (!curPath || !channels.size) return;
-  const gif = gifBytes();
-  if (!gif) { pill("pill-build", "gif capture failed: no animation channel", "err"); return; }
-  const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
-  downloadBlob(new Blob([gif], { type: "image/gif" }), `${stem}.gif`);
-  pill("pill-build", `saved ${stem}.gif`, "ok");
+// FNV-1a over one frame's palette indices — a cheap identity, not a checksum.
+function frameHash(indices) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < indices.length; i++) {
+    hash ^= indices[i];
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return hash >>> 0;
+}
+
+let gifCapturing = false;
+
+async function captureGif() {
+  if (!curPath || !channels.size || gifCapturing) return;
+  gifCapturing = true;
+  try {
+    const r = await gifBytes();
+    if (!r.ok) { pill("pill-build", r.reason.slice(0, 90), "err"); return; }
+    const stem = displayName(curPath).replace(/\.aitna$/i, "") || "design";
+    downloadBlob(new Blob([r.bytes], { type: "image/gif" }), `${stem}.gif`);
+    pill("pill-build", `saved ${stem}.gif`, "ok");
+  } finally {
+    gifCapturing = false;
+  }
 }
 
 function updateSaveButton() {
@@ -1625,7 +1777,7 @@ function advisoryToCM(adv) {
   const line = editor.state.doc.lineAt(r.from);      // whole-line underline (like dropToCM)
   const severity = adv.code === "B-DROP" ? "error" : "warning";  // a dropped part is an error
   return { from: line.from, to: line.to, severity,
-           message: `${adv.code}: ${adv.msg}` };
+           message: `${adv.code}: ${advMsg(adv)}` };
 }
 // an IR drop {line, part, message} → a CodeMirror error marker
 function dropToCM(d) {
@@ -2224,10 +2376,21 @@ function sizeViewport() {
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
+  if (staged) {
+    staged.camera.aspect = w / h;
+    staged.camera.updateProjectionMatrix();
+  }
 }
 new ResizeObserver(sizeViewport).observe($("view-pane"));
 
 const loader = new GLTFLoader();
+// The glTF exporter bakes its +Y-up conversion into the file. Aitna, the pose
+// engine, the camera and the ground plane are all Z-up. ONE matrix undoes the
+// conversion for both consumers of the export bytes: the work viewport bakes it
+// into each geometry (it owns the pose matrices), while the staged preview
+// applies it to a root Group so the loaded scene graph — and the node-local
+// animation clips that drive it — stay exactly as the file wrote them.
+const YUP_TO_ZUP = new THREE.Matrix4().makeRotationX(Math.PI / 2);
 let fitted = false;
 const raycaster = new THREE.Raycaster();
 // default Line pick threshold is 1 WORLD UNIT — half the scene for these
@@ -2258,6 +2421,9 @@ function targetGizmoCaps(t) {
 }
 
 function applyGizmo() {
+  // The staged preview shows exported bytes, not editable state. No gizmo can
+  // act on it, so the transform controls stay off for the whole mode.
+  if (stagedOn) { transform.enabled = false; gizmoAnchor.visible = false; updateToolbar(); return; }
   const caps = targetGizmoCaps(selectedTarget);
   const supported = gizmoMode === "translate" ? caps.move
     : gizmoMode === "rotate" ? caps.rotate
@@ -2351,6 +2517,17 @@ function buildToolbar() {
     updateControlsVisibility();
   };
   bar.appendChild(controlsBtn);
+  // The staged preview (plan Part F). It lives on the viewport toolbar, which
+  // the phone layout also shows, so the mode is reachable on every viewport.
+  stagedBtn = document.createElement("button");
+  stagedBtn.innerHTML = '<span class="tool-icon" aria-hidden="true">◐</span><span class="tool-label">staged</span>';
+  stagedBtn.title = "staged preview: load the exported glb back and light it (three.js replay)";
+  stagedBtn.setAttribute("aria-label", stagedBtn.title);
+  stagedBtn.setAttribute("aria-pressed", "false");
+  stagedBtn.onclick = () => toggleStaged();
+  bar.appendChild(stagedBtn);
+  const exitBtn = $("staged-exit-btn");
+  if (exitBtn) exitBtn.onclick = () => exitStaged();
   updateControlsVisibility();
   updateToolbar();
 }
@@ -2930,12 +3107,23 @@ function openNameModal(cand, mat) {
 // report the physical-review advisories without forcing a second build.
 let lastReview = null;
 
+// An advisory reaches this file from two writers with two spellings of the same
+// field: a per-part build error uses `msg`, the realizer's own `W-ANIM-*` set
+// uses `message` (`aitna-wasm/src/realize.rs`). Read either, so a forwarded
+// realizer advisory never renders as `undefined`.
+const advMsg = (a) => a?.msg ?? a?.message ?? "";
+
 function applyReview(src) {
   let rev = null;
   try { rev = typeof src === "string" ? (src ? JSON.parse(src) : null) : (src || null); }
   catch { rev = null; }
   lastReview = rev;
-  const advs = (rev && rev.advisories) || [];
+  const all = (rev && rev.advisories) || [];
+  // The B-* tier grades the MESH; the W-ANIM-* tier grades what the exported
+  // CLIP carries. The header pills and the inline markers speak about parts, so
+  // they take the B-* tier alone. The staged preview reports the W-ANIM-* tier,
+  // where a channel — not a part — is the subject.
+  const advs = all.filter((a) => !a.code.startsWith("W-"));
   const finishAdvs = advs.filter((a) => a.code.startsWith("B-FINISH"));
   const otherAdvs = advs.filter((a) => !a.code.startsWith("B-FINISH"));
 
@@ -2959,7 +3147,7 @@ function applyReview(src) {
       const n = finishAdvs.length;
       fe.hidden = false;
       fe.textContent = `⚠ ${n} finish miss${n > 1 ? "es" : ""}`;
-      fe.title = finishAdvs.map((a) => `${a.code}: ${a.msg}`).join("\n\n");
+      fe.title = finishAdvs.map((a) => `${a.code}: ${advMsg(a)}`).join("\n\n");
     }
   }
 
@@ -2978,7 +3166,7 @@ function applyReview(src) {
       re.hidden = false;
       re.textContent = `⚠ ${bits.join(", ")}`;
       re.className = `pill ${drops ? "err" : "warn"}`;
-      re.title = otherAdvs.map((a) => `${a.code}: ${a.msg}`).join("\n\n");
+      re.title = otherAdvs.map((a) => `${a.code}: ${advMsg(a)}`).join("\n\n");
     }
   }
 
@@ -3483,10 +3671,13 @@ async function loadCore() {
 // `reason` carries the refusal text. With no service there is no fallback, so
 // the caller must SHOW it: a build that quietly does not happen is worse than
 // one that says why.
-async function wasmRealize(source, path, overlays) {
+// `target` names the consumer profile to lower for. It defaults to the
+// visitor's export selection; the staged preview passes `three` explicitly,
+// because that is the profile the browser can honestly replay (STAGED_PROFILE).
+async function wasmRealize(source, path, overlays, target = exportTarget) {
   if (wasmDisabled) return null;
   const r = await callWorker(buildClient, {
-    op: "realize", source, path, params: paramVals, overlays, target: exportTarget,
+    op: "realize", source, path, params: paramVals, overlays, target,
   });
   if (!r.ok) return { failed: true, reason: r.error || "the realizer refused this build" };
   return { buf: r.buf, review: r.review };
@@ -3554,7 +3745,7 @@ async function rebuildMeshes(source, overlays, expectedPath = scenePath || curPa
     // the glTF exporter bakes its +Y-up conversion into the VERTEX data;
     // the pose engine (and aitna) are Z-up — rotate each geometry back once,
     // then geometry is dof-0 world coords and pose matrices apply directly.
-    const yupToZup = new THREE.Matrix4().makeRotationX(Math.PI / 2);
+    const yupToZup = YUP_TO_ZUP;
     // GLTFLoader may create one BufferGeometry per material primitive while
     // sharing the same POSITION/NORMAL attribute buffers between them. Keying
     // this guard by the geometry object then rotates a multi-finish part once
@@ -3664,6 +3855,326 @@ function applyCameraView(cam) {
   if (!cam) return;
   if (Array.isArray(cam.pos) && cam.pos.length === 3) camera.position.set(...cam.pos);
   if (Array.isArray(cam.target) && cam.target.length === 3) controls3d.target.set(...cam.target);
+}
+
+// ==================================================== staged preview ========
+// Plan Part F. The work viewport is fast and simply shaded. This second mode
+// answers a different question: what does the ARTIFACT look like. It realizes
+// the design to GLB, loads those exact bytes back with `GLTFLoader`, and stages
+// them under image-based light. What the visitor sees is what a consumer engine
+// receives, so the mode is a beauty view AND an end-to-end export test.
+//
+// THREE FACTS THE MODE MUST NOT OVERSTATE:
+//
+// 1. It is `three` fidelity, not "consumer fidelity". The preview pins the
+//    profile to `three` whatever `#target-select` holds, and names the profile
+//    on screen. A profile this browser cannot replay (a pointer-animation
+//    target, say — `GLTFLoader` r169 reads no `KHR_animation_pointer`) would
+//    render a claim the pixels do not support.
+// 2. Motion comes from the GLB's OWN clips through an `AnimationMixer`, never
+//    from the live channel loop. A channel the exporter could not carry is
+//    therefore STILL, which is the truth about the file.
+// 3. A still channel needs saying, not just showing. `updateStagedCoverage`
+//    counts the channels the exported clip omits and states the count.
+//
+// ONE renderer and ONE canvas serve both modes. The mode swaps the scene and
+// the camera, and saves and restores the renderer settings it changes.
+const STAGED_PROFILE = "three";           // the profile this browser can replay
+const STAGED_KEY_INTENSITY = 2.6;
+const STAGED_SHADOW_MAP = 2048;
+
+let stagedOn = false;
+let staged = null;      // { scene, camera, controls, mixer, root, clips, pmremTarget }
+let stagedBusy = false;
+let stagedBtn = null;
+let stagedRendererState = null;
+let stagedProfileNote = "";
+
+// Save every renderer setting the staged mode changes, then set it. The work
+// viewport shares this renderer, so an unrestored setting would silently
+// re-grade the editor's own shading.
+function pushStagedRendererState() {
+  stagedRendererState = {
+    toneMapping: renderer.toneMapping,
+    toneMappingExposure: renderer.toneMappingExposure,
+    shadowsEnabled: renderer.shadowMap.enabled,
+    shadowType: renderer.shadowMap.type,
+    outputColorSpace: renderer.outputColorSpace,
+  };
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.0;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+}
+
+function popStagedRendererState() {
+  if (!stagedRendererState) return;
+  renderer.toneMapping = stagedRendererState.toneMapping;
+  renderer.toneMappingExposure = stagedRendererState.toneMappingExposure;
+  renderer.shadowMap.enabled = stagedRendererState.shadowsEnabled;
+  renderer.shadowMap.type = stagedRendererState.shadowType;
+  renderer.outputColorSpace = stagedRendererState.outputColorSpace;
+  stagedRendererState = null;
+}
+
+// Build the lit stage around an already-wrapped model root. Everything is stock
+// three.js and procedural, so the page stays self-contained under the CSP: no
+// HDR file, no external texture.
+function buildStagedScene(root) {
+  const sc = new THREE.Scene();
+  sc.background = new THREE.Color(0x14171c);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const pmremTarget = pmrem.fromScene(new RoomEnvironment(), 0.04);
+  sc.environment = pmremTarget.texture;
+  pmrem.dispose();                       // the render target outlives the generator
+  sc.add(root);
+
+  const box = new THREE.Box3().setFromObject(root);
+  const center = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+  const radius = box.isEmpty() ? 1 : Math.max(1e-3, box.getSize(new THREE.Vector3()).length() / 2);
+  const floorZ = box.isEmpty() ? 0 : box.min.z;
+
+  // One shadow-mapped key light. Its ORTHOGRAPHIC shadow camera is fitted to
+  // the model's bounding sphere: a fixed frustum either wastes almost all of
+  // the shadow map on empty space for a small asset, or clips the shadow of a
+  // large one. Both failures look like a rendering bug to an author.
+  const keyLight = new THREE.DirectionalLight(0xffffff, STAGED_KEY_INTENSITY);
+  keyLight.position.copy(center).add(new THREE.Vector3(1.1, -1.6, 2.0)
+    .normalize().multiplyScalar(radius * 4));
+  keyLight.target.position.copy(center);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(STAGED_SHADOW_MAP, STAGED_SHADOW_MAP);
+  const sc0 = keyLight.shadow.camera;
+  sc0.left = -radius * 1.6; sc0.right = radius * 1.6;
+  sc0.top = radius * 1.6; sc0.bottom = -radius * 1.6;
+  sc0.near = radius * 0.5; sc0.far = radius * 9;
+  sc0.updateProjectionMatrix();
+  keyLight.shadow.bias = -0.0009;
+  keyLight.shadow.normalBias = radius * 0.01;
+  sc.add(keyLight, keyLight.target);
+  sc.add(new THREE.DirectionalLight(0x9fc4ff, 0.35).translateX(-radius * 3)
+    .translateY(radius * 3).translateZ(radius * 2));
+
+  // The ground: a plane in the XY floor (three's PlaneGeometry already faces
+  // +Z, which IS up here) sitting on the model's lowest point, so the contact
+  // shadow reads as contact and not as a hovering blob.
+  const ground = new THREE.Mesh(
+    new THREE.PlaneGeometry(radius * 40, radius * 40),
+    new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.95, metalness: 0 }),
+  );
+  ground.position.set(center.x, center.y, floorZ - radius * 0.002);
+  ground.receiveShadow = true;
+  sc.add(ground);
+
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    o.castShadow = true;
+    o.receiveShadow = true;
+  });
+
+  const cam = new THREE.PerspectiveCamera(35, 1, 0.01, Math.max(100, radius * 60));
+  cam.up.set(0, 0, 1);                   // aitna is Z-up, and so is the wrapped model
+  return { scene: sc, camera: cam, pmremTarget, center, radius };
+}
+
+function fitStagedCamera() {
+  if (!staged) return;
+  const box = new THREE.Box3().setFromObject(staged.root);
+  if (box.isEmpty()) return;
+  const c = box.getCenter(new THREE.Vector3());
+  const s = box.getSize(new THREE.Vector3()).length();
+  staged.controls.target.copy(c);
+  staged.camera.position.copy(c).add(new THREE.Vector3(0.95, -1.15, 0.55).multiplyScalar(s));
+  staged.camera.updateProjectionMatrix();
+  staged.controls.update();
+}
+
+// A `GLTFLoader.parse` of the export bytes allocates fresh GPU resources every
+// time the mode opens, including the baked PNG textures a finish carries.
+// Entering and leaving repeatedly must not grow the context, so this releases
+// geometry, materials AND their textures, plus the environment target.
+function disposeStagedMaterial(m) {
+  if (!m) return;
+  for (const value of Object.values(m)) {
+    if (value && value.isTexture) value.dispose();
+  }
+  m.dispose();
+}
+
+function disposeStaged() {
+  if (!staged) return;
+  staged.mixer?.stopAllAction();
+  staged.controls.dispose();
+  staged.scene.remove(staged.root);
+  for (const root of [staged.root, staged.scene]) {
+    root.traverse((o) => {
+      if (!o.isMesh) return;
+      o.geometry?.dispose();
+      (Array.isArray(o.material) ? o.material : [o.material]).forEach(disposeStagedMaterial);
+    });
+  }
+  staged.scene.environment = null;
+  staged.pmremTarget?.dispose();
+  staged = null;
+}
+
+// Load the export bytes a SECOND time, keeping the loaded scene graph whole.
+// `rebuildMeshes` re-roots every mesh flat and bakes the Y-up undo into the
+// vertices, because the work viewport owns the pose matrices. The staged view
+// must not: the exported clips address the file's OWN node hierarchy, so
+// flattening it would leave the mixer driving nodes nothing renders. Wrapping
+// the intact `gltf.scene` in a rotated Group buys the Z-up frame — which the
+// camera, ground and framing constants all assume — without touching one
+// vertex or one node-local track.
+async function loadStagedGlb(buf) {
+  const gltf = await new Promise((res, rej) => loader.parse(buf, "", res, rej));
+  const root = new THREE.Group();
+  root.applyMatrix4(YUP_TO_ZUP);
+  root.add(gltf.scene);
+  return { root, clips: gltf.animations || [] };
+}
+
+// How many declared channels the exported clip does NOT carry, read from the
+// realizer's own `W-ANIM-*` advisories. `W-ANIM-MATERIAL` and `W-ANIM-GEOM`
+// each name the channels of a kind glTF core cannot express — a material
+// channel needs a pointer-reading consumer, a geometry channel rebuilds the
+// mesh and so has no clip at all. Both are the honest reason a design that
+// moves in the work viewport is still in the staged one.
+function stagedSilentChannels() {
+  const out = [];
+  for (const a of staged?.review?.advisories || []) {
+    if (a.code !== "W-ANIM-MATERIAL" && a.code !== "W-ANIM-GEOM") continue;
+    for (const name of String(a.channel || "").split(",")) {
+      const n = name.trim();
+      if (n && !out.includes(n)) out.push(n);
+    }
+  }
+  return out;
+}
+
+function stagedCoverageText() {
+  const silent = stagedSilentChannels();
+  if (!silent.length) return "";
+  return `${silent.length} channel${silent.length === 1 ? " is" : "s are"} `
+    + `not in the exported clip: ${silent.join(", ")}`;
+}
+
+function updateStagedCoverage() {
+  const bar = $("staged-bar");
+  if (!bar) return;
+  bar.hidden = !stagedOn;
+  document.body.classList.toggle("staged", stagedOn);
+  if (!stagedOn) return;
+  const note = $("staged-note");
+  const cov = $("staged-coverage");
+  if (note) note.textContent = stagedProfileNote;
+  const text = stagedCoverageText();
+  if (cov) {
+    cov.hidden = !text;
+    cov.textContent = text;
+    cov.title = (staged?.review?.advisories || [])
+      .filter((a) => a.code.startsWith("W-ANIM"))
+      .map((a) => `${a.code}: ${advMsg(a)}`).join("\n\n");
+  }
+}
+
+async function enterStaged() {
+  if (stagedBusy || stagedOn) return;
+  if (!curPath) { pill("pill-build", "staged preview needs an open design", "warn"); return; }
+  if (wasmDisabled) {
+    pill("pill-build", "staged preview refused: the browser realizer is disabled", "err");
+    return;
+  }
+  if (!lastCheck?.parsed || lastCheck.diagnostics.some((d) => d.severity === "error")) {
+    pill("pill-build", "staged preview refused: fix the checker errors first", "err");
+    return;
+  }
+  stagedBusy = true;
+  pill("pill-build", "staging the export…", "busy");
+  try {
+    const source = getSourceForPath(scenePath || curPath);
+    const r = await wasmRealize(source, corePath(scenePath || curPath), getOverlays(),
+      STAGED_PROFILE);
+    if (!r || r.failed) {
+      pill("pill-build", `staged preview refused: ${r?.reason || "the realizer refused"}`.slice(0, 90), "err");
+      return;
+    }
+    // The staged envelope is the STAGED build's, and it stays with the mode.
+    // It must not become `lastReview`: that holds the work viewport's build at
+    // the visitor's own export profile, and it drives the header pills and the
+    // inline part markers. A background rebuild also overwrites `lastReview`
+    // while the mode is open, which would silently re-attribute the coverage
+    // note to a profile the pixels are not.
+    const { root, clips } = await loadStagedGlb(r.buf);
+    pushStagedRendererState();
+    const built = buildStagedScene(root);
+    staged = { ...built, root, clips, review: r.review, controls: null, mixer: null };
+    staged.controls = new OrbitControls(staged.camera, canvas);
+    staged.controls.enableDamping = true;
+    // Motion is the FILE's, replayed from the file's own clips. Nothing here
+    // reads the live channel sliders.
+    if (clips.length) {
+      staged.mixer = new THREE.AnimationMixer(root);
+      for (const clip of clips) staged.mixer.clipAction(clip).play();
+    }
+    stagedProfileNote = `staged preview · profile ${r.review?.target?.profile || STAGED_PROFILE}`
+      + ` · three.js replay · ${clips.length ? "clip from the exported file" : "no exported clip"}`;
+    stagedOn = true;
+    controls3d.enabled = false;
+    applyGizmo();
+    sizeViewport();
+    fitStagedCamera();
+    updateStagedCoverage();
+    stagedBtn?.classList.add("on");
+    stagedBtn?.setAttribute("aria-pressed", "true");
+    pill("pill-build", `staged: ${(r.buf.byteLength / 1024) | 0} KB of exported glb`, "ok");
+  } catch (e) {
+    popStagedRendererState();
+    disposeStaged();
+    stagedOn = false;
+    pill("pill-build", `staged preview failed: ${e.message}`.slice(0, 90), "err");
+  } finally {
+    stagedBusy = false;
+  }
+}
+
+function exitStaged() {
+  if (!stagedOn) return;
+  stagedOn = false;
+  disposeStaged();
+  popStagedRendererState();
+  controls3d.enabled = true;
+  applyGizmo();
+  sizeViewport();
+  updateStagedCoverage();
+  stagedBtn?.classList.remove("on");
+  stagedBtn?.setAttribute("aria-pressed", "false");
+}
+
+function toggleStaged() {
+  if (stagedOn) exitStaged(); else enterStaged();
+}
+
+// A rounded fingerprint of where the exported scene's nodes ARE. A regression
+// compares it across two mixer times: a clip that actually drives the file's
+// own nodes changes it, and a design the exporter left silent does not.
+function stagedNodeSignature() {
+  if (!staged) return [];
+  staged.root.updateMatrixWorld(true);
+  const out = [];
+  const p = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  const s = new THREE.Vector3();
+  const r5 = (n) => Math.round(n * 1e5) / 1e5;
+  staged.root.traverse((o) => {
+    if (!o.name) return;
+    o.matrixWorld.decompose(p, q, s);
+    // Position AND orientation: a joint that spins about its own origin leaves
+    // its own position alone, so position by itself would call that clip still.
+    out.push([o.name, r5(p.x), r5(p.y), r5(p.z), r5(q.x), r5(q.y), r5(q.z), r5(q.w)]);
+  });
+  return out.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
 }
 
 // ------------------------------------------------------------ controls -----
@@ -4168,6 +4679,10 @@ function isGeometryChannel(st) {
 
 function queueGeometryChannel(st, value, immediate = false) {
   if (!isGeometryChannel(st)) return;
+  // The staged preview shows exported bytes and takes its motion from the
+  // exported clip. Rebuilding the hidden work mesh behind it costs a worker
+  // round trip per tick and changes nothing the visitor can see.
+  if (stagedOn) return;
   paramVals[st.name] = value;
   geometryChannelPending = true;
   if (geometryChannelBuilding) return;
@@ -4210,6 +4725,15 @@ function tick(now) {
   requestAnimationFrame(tick);
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  // The staged preview owns the frame while it is on: its own scene, its own
+  // camera, and motion from the exported clips through the mixer. The work
+  // scene stays resident and untouched, so leaving the mode costs no rebuild.
+  if (stagedOn && staged) {
+    staged.controls.update();
+    staged.mixer?.update(dt);
+    renderer.render(staged.scene, staged.camera);
+    return;
+  }
   controls3d.update();
 
   if (asset) {
@@ -4862,13 +5386,72 @@ window.__ideTest = {
     if (!blob) return { ok: false, reason: "canvas produced no image" };
     return { ok: true, byteLength: blob.size, mime: blob.type };
   },
-  captureGifBytesTest() {
+  async captureGifBytesTest() {
     if (!curPath) return { ok: false, reason: "no design open" };
-    const gif = gifBytes();
-    if (!gif) return { ok: false, reason: "no animation channel" };
+    const r = await gifBytes();
+    if (!r.ok) return r;
     // GIF89a signature check up front, cheap and decisive for a smoke test.
-    const sig = String.fromCharCode(...gif.slice(0, 6));
-    return { ok: true, byteLength: gif.byteLength, signature: sig };
+    const sig = String.fromCharCode(...r.bytes.slice(0, 6));
+    return { ok: true, byteLength: r.bytes.byteLength, signature: sig,
+             distinctFrames: r.distinctFrames };
+  },
+  // The staged preview (plan Part F), driven headlessly: enter the mode, frame
+  // the model, capture, and report the facts the mode states on screen — the
+  // profile the pixels are, the clips the exported file carries, and how many
+  // declared channels that file leaves out.
+  //
+  // This is the GALLERY path, so it refits the camera immediately before the
+  // capture. A gallery still must not inherit whatever orbit the visitor left
+  // the viewport in; the interactive button deliberately keeps their framing.
+  async captureStagedScreenshotBytesTest({ keepOpen = false } = {}) {
+    if (!curPath) return { ok: false, reason: "no design open" };
+    const wasOn = stagedOn;
+    if (!wasOn) await enterStaged();
+    if (!stagedOn) return { ok: false, reason: "the staged preview did not open" };
+    try {
+      fitStagedCamera();
+      const blob = await screenshotBlob(captureView());
+      if (!blob) return { ok: false, reason: "canvas produced no image" };
+      return {
+        ok: true,
+        byteLength: blob.size,
+        mime: blob.type,
+        profile: staged?.review?.target?.profile || STAGED_PROFILE,
+        clips: staged?.clips?.length || 0,
+        clipTracks: (staged?.clips || []).reduce((n, c) => n + c.tracks.length, 0),
+        silentChannels: stagedSilentChannels(),
+        coverage: stagedCoverageText(),
+        note: stagedProfileNote,
+      };
+    } finally {
+      if (!wasOn && !keepOpen) exitStaged();
+    }
+  },
+  toggleStagedTest: () => { toggleStaged(); return stagedOn; },
+  // The renderer's live size and the size a capture is fixed at. A capture
+  // must borrow the renderer and give it back unchanged.
+  rendererSizeTest() {
+    const s = renderer.getSize(new THREE.Vector2());
+    const c = captureSize();
+    return { width: s.x, height: s.y, pixelRatio: renderer.getPixelRatio(),
+             captureWidth: c.w, captureHeight: c.h };
+  },
+  stagedStateTest: () => ({
+    on: stagedOn,
+    clips: staged?.clips?.map((c) => ({ name: c.name, duration: c.duration,
+      tracks: c.tracks.length })) || [],
+    silentChannels: stagedSilentChannels(),
+    coverage: stagedCoverageText(),
+    // The observable proof the mixer MOVES the exported scene: the world
+    // position of every animated node, sampled at the current mixer time.
+    nodeSignature: stagedNodeSignature(),
+  }),
+  // Advance the staged mixer deterministically, without waiting on real time.
+  stepStagedTest(seconds) {
+    if (!stagedOn || !staged?.mixer) return false;
+    staged.mixer.update(Number(seconds) || 0);
+    staged.root.updateMatrixWorld(true);
+    return true;
   },
   // How many parts the pose engine currently places away from the identity —
   // the observable proof that driving a DOF moved geometry.
@@ -5701,6 +6284,7 @@ canvas.addEventListener("pointerup", (e) => {
   const dy = e.clientY - clickStart.y;
   clickStart = null;
   if ((dx * dx + dy * dy) > 25) return;   // orbit drag, not a pick
+  if (stagedOn) return;                   // the staged scene is not selectable
   if (gizmoMode === "paint") { paintPick(e.clientX, e.clientY); return; }
   // pointer on (or just released from) the gizmo — not a scene pick
   if (transform.dragging || (transform.enabled && transform.axis)) return;

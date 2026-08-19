@@ -2129,14 +2129,25 @@ geo_review_equiv.py` pins this as `bevel-no-flat`, which is the wrong reason.
 own storage does, rather than only on the kernel boundary. The blast radius is
 every mesh metric in the corpus, so it is a deliberate regold, not a patch.
 
-## The GIF capture emits identical frames for a geometry-channel design
+## ~~The GIF capture emits identical frames for a geometry-channel design~~ FIXED
 
 Found 2026-08-18 by the Part F design review (the full review:
 `agent-plans/attachments/2026-08-18-part-f-design-review.md`, F4).
-`gifBytes` (`ide/src/main.js`) varies channel phase synchronously, but a
+`gifBytes` (`ide/src/main.js`) varied channel phase synchronously, but a
 `geom` channel only moves through the async recompile path
 (`queueGeometryChannel` → worker), which `renderCaptureFrame` never
-triggers. A GIF of `spectrum_ring` or `iris_hatch` is therefore 24
-identical frames, with the button enabled and a success pill. Exit: the
-Part F slice parameterizes the capture path; make the geom case either
-await its recompile per frame or refuse with an honest message.
+triggered. A GIF of `spectrum_ring` or `iris_hatch` was therefore 24
+identical frames, with the button enabled and a success pill.
+
+**Fixed 2026-08-18** in the Part F slice 1 capture rework. `gifBytes` is
+async and AWAITS one `recompile` per frame for a geometry channel. The
+choice came from measurement, not preference — one full recompile in
+headless Chromium (swiftshader) costs 24 ms for `gyro_gimbal`, 56 ms for
+`spectrum_ring`, 146 ms for `iris_hatch` and 333 ms for
+`gear_spinner_beacon`, so a 24-frame cycle costs 0.6 s to 8 s. A capture
+is an explicit one-shot action and it shows a per-frame progress pill, so
+awaiting is honest where refusing would be needless. `GIF_GEOMETRY_BUDGET_MS`
+(45 s) refuses in plain words for a design far heavier than any of these.
+`captureGifBytesTest` reports `distinctFrames`, and the browser regression
+"a geometry-channel gif records real motion, not one repeated frame" pins
+`spectrum_ring` at 24 distinct frames.
