@@ -832,14 +832,40 @@ Honesty corrections the review forced, now shipped as stated:
   FIXED: one awaited recompile per frame, measured 24–333 ms/frame on
   the bundled examples, a 45 s budget refusal above that.
 
-**Deferred, each with its reason (no UI stubs shipped):** turntable
-orbit capture (its own capture item, gated on a model not on
-channels; needs a compressing GIF writer or WebM before
-"presentation-quality" is honest); alpha/marketing composites (the
-`alpha` context flag is a CREATION-time parameter — OPEN, Alex's
-call); pointer-profile replay (GLTFLoader cannot read the channels);
+**Deferred, each with its reason (no UI stubs shipped):**
+pointer-profile replay (GLTFLoader cannot read the channels);
 geometry-channel motion in staged mode (needs re-realize + GLB reload
-per frame — a work-view-only capability, said plainly).
+per frame — a work-view-only capability, said plainly); and the
+**presentation-export tier**, one work item (ruled 2026-08-19, closes
+the review's F8 OPEN):
+
+- **Scope:** turntable orbit capture, plus **alpha (transparent
+  background) export** for stills AND GIFs. They ship together
+  because they share the writer work and the same "presentation
+  quality" bar. The GIF case is a named motivation: an author must
+  not have to mask a background out of a finished GIF by hand.
+- **The context-flag ruling:** the interactive canvas KEEPS
+  `alpha:false` (`ide/src/main.js:2162`). Alpha capture creates a
+  short-lived OFFSCREEN `alpha:true` renderer for the capture frames
+  only, then disposes it. Capture is already parameterized over
+  (renderer, scene, camera), so the seam exists; the interactive
+  path never pays the per-frame compositing cost and never re-opens
+  the reviewed render path.
+- **Translucent materials are live today**, not hypothetical: the
+  material model ships `alpha`/`transmission` and the exporter writes
+  `alphaMode: BLEND` (`rust/aitna-wasm/src/realize.rs:793`). The
+  offscreen path must therefore accumulate real destination-alpha
+  coverage with the premultiplied convention correct — glass over a
+  transparent background is the acceptance case, validated in this
+  one path only.
+- **Writers:** GIF transparency is 1-bit per pixel. That is exactly
+  right for background masking and wrong for partial coverage (soft
+  glass edges). The in-house GIF89a writer already emits the Graphic
+  Control Extension with the transparent-index byte, currently
+  flagged off (`ide/src/main.js:1500`) — the binary case is a small
+  change to a writer we own. Partial-coverage capture (and the
+  turntable's "presentation-quality" bar) needs APNG or WebM — the
+  same writer upgrade, which is why the two items are one tier.
 
 Composes: the capture buttons pointed at this scene are the
 gallery/launch render path; the soft-tissue tier later uses this mode
