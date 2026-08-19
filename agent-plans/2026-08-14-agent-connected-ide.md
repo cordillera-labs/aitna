@@ -789,25 +789,61 @@ artifact; the installer is the follow-on.
 
 ## Part F — the staged preview (preview-export / high-quality mode)
 
-The work viewport stays fast and simply shaded. A second mode answers
-"what does the ARTIFACT look like": it takes the REAL export bytes —
-`realize_glb` for the selected consumer profile — loads them back with
-`GLTFLoader`, and stages them in a lit scene. What the user sees is
-byte-for-byte what a consumer engine receives, so the mode is a beauty
-view AND an end-to-end export test in one. Animation plays from the
-GLB's OWN exported clips (`AnimationMixer`), not the live channel loop
-— a second live-vs-artifact comparison view.
+**Status: SLICE 1 SHIPPED 2026-08-18** (commit c5f175b), built from the
+design review at
+[attachments/2026-08-18-part-f-design-review.md](attachments/2026-08-18-part-f-design-review.md)
+— the review CORRECTS this section's original draft; where they
+disagree, the review is the record. Part F is NOT launch-gating (the
+parity definition is rows 1, 3, 4); the launch gallery can fall back to
+the shipped simple-shaded capture if needed.
 
-Staging, all stock three.js, self-contained under the CSP: procedural
-`RoomEnvironment` → `PMREMGenerator` for IBL (no external HDR), a
-shadow-mapped key light, a ground plane with soft contact shadow, ACES
-filmic tone mapping. No new dependencies, no infra.
+The work viewport stays fast and simply shaded. The staged mode answers
+"what does the ARTIFACT look like": a second `loader.parse` of the SAME
+export buffer keeps `gltf.scene` + `gltf.animations`, wrapped in a root
+Group rotated by `yupToZup` (the exporter is Y-up; every IDE framing
+constant is Z-up — the review's F2 blocker), staged with stock
+three.js: RoomEnvironment → PMREM IBL, ACES filmic, one shadow-mapped
+key fitted to the model bbox, a contact-shadow ground. One renderer,
+one canvas; the mode swaps scene+camera and saves/restores renderer
+state; the staged scene is disposed on exit.
 
-Composes: the screenshot/GIF capture buttons pointed at this scene
-produce presentation-quality stills and turntables (the gallery/launch
-render path); the target-consumer-profiles plan supplies the profile
-selector; the soft-tissue tier later uses this mode to judge the LBS
-export skin against the raymarched work view.
+Honesty corrections the review forced, now shipped as stated:
+
+- **Fidelity is a three.js claim, not a consumer claim.** The staged
+  view is PINNED to the `three` profile and says so; pointer-profile
+  channels (babylon/unity/godot) are unreadable by GLTFLoader (F1).
+- **The GLB's clips are a measured SUBSET of the live view** (F3): 20
+  of 100 animating corpus assets export no node clip (geom channels;
+  material channels below a pointer profile). The staged strip states
+  "N channels are not in the exported clip", wired through
+  core-worker, which previously DISCARDED review.animation and the
+  W-ANIM-* advisories. Note: those advisories now also reach the
+  in-page agent's build summary — a deliberate widening of what the
+  agent sees per build.
+- **The export round-trip property was already true of the work view**
+  (F9): `wasmRealize` realizes at `exportTarget` and loads through
+  GLTFLoader. Part F's new content is the staging and the clip replay.
+- Capture is DPR-independent at `CAPTURE_LONG_EDGE = 1280`,
+  parameterized over (renderer, scene, camera); the gallery path calls
+  `fitCamera` immediately before capture (F5/F6). A travel part
+  differs from the work view by ~8e-4 at rest BY DESIGN (the two
+  travel-rest laws; RESEARCH).
+- The shipped geom-GIF defect (24 identical frames, success pill) is
+  FIXED: one awaited recompile per frame, measured 24–333 ms/frame on
+  the bundled examples, a 45 s budget refusal above that.
+
+**Deferred, each with its reason (no UI stubs shipped):** turntable
+orbit capture (its own capture item, gated on a model not on
+channels; needs a compressing GIF writer or WebM before
+"presentation-quality" is honest); alpha/marketing composites (the
+`alpha` context flag is a CREATION-time parameter — OPEN, Alex's
+call); pointer-profile replay (GLTFLoader cannot read the channels);
+geometry-channel motion in staged mode (needs re-realize + GLB reload
+per frame — a work-view-only capability, said plainly).
+
+Composes: the capture buttons pointed at this scene are the
+gallery/launch render path; the soft-tissue tier later uses this mode
+to judge the LBS export skin against the raymarched work view.
 
 ## Open questions
 
