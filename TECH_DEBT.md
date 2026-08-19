@@ -2128,3 +2128,15 @@ geo_review_equiv.py` pins this as `bevel-no-flat`, which is the wrong reason.
 **The exit:** quantize the realized mesh to f32 uniformly, as the reference's
 own storage does, rather than only on the kernel boundary. The blast radius is
 every mesh metric in the corpus, so it is a deliberate regold, not a patch.
+
+## The GIF capture emits identical frames for a geometry-channel design
+
+Found 2026-08-18 by the Part F design review (the full review:
+`agent-plans/attachments/2026-08-18-part-f-design-review.md`, F4).
+`gifBytes` (`ide/src/main.js`) varies channel phase synchronously, but a
+`geom` channel only moves through the async recompile path
+(`queueGeometryChannel` → worker), which `renderCaptureFrame` never
+triggers. A GIF of `spectrum_ring` or `iris_hatch` is therefore 24
+identical frames, with the button enabled and a success pill. Exit: the
+Part F slice parameterizes the capture path; make the geom case either
+await its recompile per frame or refuse with an honest message.
