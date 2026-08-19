@@ -51,10 +51,26 @@ all until `B-OVERSEAT` is built.
 
 ### Next work
 
-1. **`B-CLASH`** — it inherits the measure per swept sample, and the COST budget
-   is its open item. The measure is best-first and band-scoped, so a pair costs
-   about what its contact region costs; a sweep multiplies that by the sample
-   count. Read `review.rs`'s `B-OVERLAP` section note before designing it.
+1. **`B-CLASH`** — it inherits the measure per swept sample. The measure is
+   best-first and band-scoped, so a pair costs about what its contact region
+   costs; a sweep multiplies that by the sample count. Read `review.rs`'s
+   `B-OVERLAP` section note before designing it. Alex ruled on the three open
+   items (2026-08-19):
+   - **The sample count is a PARAMETER of the contract, not a constant.** The
+     reference's 12 has no principled basis. The two kernels must agree at ANY
+     count; the differential grades them at the same count. A change to the
+     default is then a tuning choice, never a semantic change.
+   - **The refusal ceiling attaches to the intensity tier system**
+     (`GEO_TIERS`: `off`/`standard`/`animation`/`mechanism`). When the budget
+     forces a skip, the skip is ANNOUNCED twice: a human-facing line on the
+     command line, and a structured field in the JSON return, so an automation
+     never mistakes "not measured" for "clean".
+   - **A correct model reaches zero errors and warnings.** `B-CLASH` must not
+     fire on a correctly seated travelling carriage. The delta-over-rest
+     baseline serves this: only motion that CREATES penetration fires; the
+     constant seat-inset depth belongs to `B-OVERSEAT`. The governing
+     principle is now a DECISIONS entry ("Zero errors and warnings is an
+     achievable state").
 2. **`B-DETACH`.**
 3. The B-code ports' round-5 note below is now stale in one respect: `B-CLASH`
    no longer reuses "`B-OVERLAP`'s probe depth" — there is no probe depth. It

@@ -4164,3 +4164,32 @@ a declared relation:
 Corpus-wide the exemption halves the rule's traffic: the shared pair count the
 differential logs went from **903 to 451**. The unrelated embeddings stay — no
 row was added anywhere in the corpus.
+
+## Zero errors and warnings is an achievable state (RATIFIED by Alex 2026-08-19)
+
+A correctly authored, high-quality model reaches ZERO errors and warnings.
+An error or a warning asserts a defect. A finding that a correct model can
+still receive is not a defect report — it is a suggestion, and it must rank
+below the warning bar: info, improvement, or style.
+
+**Why.** A rule that fires on correct work trains the author to ignore the
+channel, and an ignored channel hides the real defect. The review's value is
+the silence of a clean run: "zero advisories" must be a state an author can
+reach and hold, or the advisories carry no information.
+
+**What follows from it.**
+
+- A severity axis is now part of an advisory's contract. Today an advisory is
+  `{code, parts, msg}` with no severity field; the field is work that follows,
+  on both kernels and the wire. Tiers (`GEO_TIERS`) stay what they are — a
+  gate on which rules RUN — and do not become a severity.
+- Every B-code must be auditable against the bar: for each rule, name the
+  correct model that could trigger it, and either exempt that model
+  structurally (as `B-OVERLAP`'s relation exemption does) or demote the rule
+  below the warning bar. `B-CLASH` is the first rule designed under this test:
+  a correctly seated travelling carriage must stay silent, so its baseline is
+  the depth CHANGE over rest, and the constant seat-inset depth belongs to
+  `B-OVERSEAT` (TODO, "Next work").
+- A budget skip is not a pass. When a refusal ceiling skips a measurement,
+  the skip is announced on the command line and carried as a structured field
+  in the JSON return, so "not measured" never reads as "clean".
