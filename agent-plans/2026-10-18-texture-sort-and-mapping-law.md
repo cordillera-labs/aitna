@@ -1,8 +1,9 @@
 # `Texture` as a sort — the field algebra and the mapping law
 
 **Date:** 2026-10-18
-**Status:** DESIGN, not started. One ruling is received (§0). Everything else
-here is UNRATIFIED and waits on the rulings listed in §11.
+**Status:** DESIGN, not started. Nine rulings are received (§0). The sort
+itself (R2: the denotation, the mapping law, the domain and the slot law) is
+UNRATIFIED. §11 lists what is open.
 **Parent thread:** PR #8,
 `agent-plans/2026-10-18-composable-texture-and-material-layer-expressions.md`
 on branch `plan/composable-texture-material-expressions`. That plan asks for
@@ -25,6 +26,8 @@ the PR #8 plan, and §10 maps each of its open questions to an answer here.
 | 2026-10-18 | R10: the source keys take the `colour` spelling too: `base_color:` becomes `base_colour:`, and `colors:` becomes `colours:`. The language is still experimental, so a hard rename is acceptable. §2.8 holds the rename law. Until step R10 ships, this file writes the CURRENT key spellings when it quotes existing source. | Alex |
 | 2026-10-18 | R3: a colour on a scalar slot reduces by LUMINANCE. The law must stay open to other colour spaces, HDR among them (§2.9). | Alex |
 | 2026-10-18 | R8, direction: material absence is the existing bottom value `∅`, not a new sort (§6). | Alex |
+| 2026-10-18 | The domain is ONE 2-D surface coordinate. `pitch:` is a unit on a leaf's frequency (repeats per metre), not a second domain. The first draft's `Chart`/`Metric` join is withdrawn (§2.4). | Alex |
+| 2026-10-18 | R11: the slot law converts in both directions — colour to scalar by luminance, scalar to colour by the grey embedding. `E-SORT` is only for a value with no conversion (§2.5). Accepted with the §2.4 revision. | Alex |
 
 ---
 
@@ -45,6 +48,38 @@ most of the holes close as consequences instead of as separate rules.
 
 ## 2. The object
 
+### 2.0 The sort at a glance
+
+This table is the whole sort. The sections after it give the reasons.
+
+| Part | Definition |
+|---|---|
+| Sort | `Texture{D, P}`. `D` and `P` are internal facets, like `Surface{Planar}`; the only source annotation is `Texture` |
+| Denotation | a function `t : D → P` (§2.1) |
+| Domain `D` | `UV`: the 2-D surface coordinate that the finish's mapping supplies. `Const`: no coordinate. Join: `Const ⊔ UV = UV` (§2.4) |
+| Payload `P` | `Scalar` or `Colour`. A node may also be UNRESOLVED: an image leaf, a bare tuple, or an operation over unresolved arguments. The consuming slot resolves it (§2.5) |
+| Constructors | `texture(image: …)` and `texture(pattern: …)`, with `scale:` (repeats per region) or `pitch:` (repeats per metre), `colors:`, `range:`. In an operation argument, a number lifts to `Texture{Const, Scalar}` and a tuple to an unresolved `Texture{Const, ·}` |
+| Operations | the table below |
+| Consumers | the material slots that take a texture today: `base_color:` and `emission:` read `Colour`; `metallic:`, `roughness:` and `normal:` read `Scalar` (`_call_material`). Also `finish p with:<Texture>`, which is sugar for a material with that texture on `base_color:` (`_as_material`) |
+| Slot law | an unresolved payload takes the slot's payload. A resolved payload converts: `Colour → Scalar` by luminance `L`, `Scalar → Colour` by the grey embedding `g`. Both are linear (§2.5) |
+| Mapping law | the finish's mapping applies once, to the root of each channel's expression (§2.2) |
+| Units | a `pitch:` leaf needs a METRIC mapping. The checker refuses a `pitch:` leaf at a finish whose mapping is not metric (§2.4) |
+
+**Operations.** The names come from the PR #8 plan and are provisional
+spellings. The signatures are the content of this plan.
+
+| Operation | Signature | Step |
+|---|---|---|
+| `mix(a, b, mask: m)` | `Texture{D₁, P} × Texture{D₂, P} × Texture{D₃, Scalar} → Texture{D₁ ⊔ D₂ ⊔ D₃, P}` | 1 |
+| `a * b` | `Scalar × Scalar → Scalar`; `Scalar × Colour → Colour` (the module action); `Colour × Colour → Colour` only after §4 | 2 |
+| `a + b`, `a - b` | `P × P → P` | 2 |
+| `remap(t, lo, hi)` | `Texture{D, P} × ℝ × ℝ → Texture{D, P}`, `lo + (hi − lo)·t` | 2 |
+| `smoothstep(lo, hi, t)` | `ℝ × ℝ × Texture{D, Scalar} → Texture{D, Scalar}` | 2 |
+| `clamp(t, lo, hi)` | `Texture{D, Scalar} × ℝ × ℝ → Texture{D, Scalar}` | 2 |
+
+Each binary operation lifts point by point, and its result domain is the join
+of its argument domains.
+
 ### 2.1 Definition
 
 A texture is a function from a coordinate space to a payload:
@@ -53,8 +88,9 @@ A texture is a function from a coordinate space to a payload:
 t : C → P
 ```
 
-- `C` is the texture's **domain**: the space its coordinate lives in. §2.4 lists
-  the domain kinds.
+- `C` is the texture's **domain**: the space its coordinate lives in. It is
+  the 2-D surface coordinate (`UV`, the value the planned `UV` sort names), or
+  nothing for a constant (`Const`). §2.4 gives the reasons.
 - `P` is the texture's **payload**: the value at each coordinate. §2.5 lists the
   payload kinds.
 
@@ -102,8 +138,10 @@ face per point), the mapping commutes with every point-by-point operation:
 So for these mappings the order does not matter, and composing before or after
 the mapping gives the same result. A **blended** mapping does not have this
 property. Triplanar projection is a sum of three pullbacks weighted by the
-normal, `Σᵢ wᵢ(n)·t(πᵢ(x))`. It commutes with affine operations only:
-`smoothstep` of a triplanar blend is not the triplanar blend of `smoothstep`.
+normal, `Σᵢ wᵢ(n)·t(πᵢ(x))`. That sum is linear in `t`, so it commutes only
+with operations that are affine with CONSTANT coefficients. `smoothstep` of a
+blend is not the blend of `smoothstep`. `mix` with a texture mask is not either:
+the blend of a product is not the product of the blends.
 If combinators were allowed to see mapped values, the meaning of
 `smoothstep(mask)` would depend on the `uv:` mode. The law removes that
 dependency by giving the mapping one place in the pipeline.
@@ -153,43 +191,83 @@ texture position denotes the constant function `p ↦ c`. This is the inclusion
 `mix(0.05, 0.95, m)` means the same thing whether we read `0.05` as a number or
 as a constant field. The lift is therefore safe to make implicit.
 
-### 2.4 Domain kinds and the domain join
+### 2.4 One domain, and frequency units
 
-| Kind | Coordinate | What mints it today |
-|---|---|---|
-| `Chart` | the region coordinate, `(u, v)`, one unit across the region | `texture(image: …)`; `texture(pattern: …, scale: s)` |
-| `Metric` | object-space position, in metres | `texture(pattern: …, pitch: p)` |
-| `Const` | none — the function ignores its coordinate | a number, or a colour tuple, in a texture position |
+**Revised 2026-10-18.** The first draft had two domain kinds, `Chart` and
+`Metric`, and a join that refused to mix them. Alex's review pointed out that
+`pitch:` is a 2-D mapping definition. That is correct. The first draft
+confused the UNIT of a coordinate with the SPACE the coordinate lives in.
 
-The checker computes the domain of an expression with a join:
+**One domain.** Every non-constant texture is a function of the 2-D surface
+coordinate `u` that the finish's mapping supplies. The domain facet is `UV` or
+`Const`, and the join is trivial: `Const ⊔ UV = UV`. This agrees with the
+planned `UV` sort and the closure block (§5), which abstract over exactly this
+coordinate.
+
+**A unit on each leaf.** A leaf states its repeat frequency in one of two
+units. `texbake.rs` already computes it so: one coordinate `(x, y)` and one
+frequency `s`, where `s = scale` or `s = 1 / pitch`.
 
 ```
-Const ⊔ X = X         X ⊔ X = X         Chart ⊔ Metric = ⊤  (refused, E-SORT)
+texture(pattern: P, scale: s)  ↦  u ↦ p_P(s · u_region)      repeats per region
+texture(pattern: P, pitch: d)  ↦  u ↦ p_P(u_metre / d)       one repeat every d metres
 ```
 
-`⊤` is a refusal, not a value. An expression that joins `Chart` with `Metric`
-samples two coordinate systems in one tree. The review's blocker B7 is this
-case: `mix(texture(pattern: noise, pitch: 0.01), texture(image: "a.png"), mask: m)`.
-The join refuses it with a source-located diagnostic, and the message names the
-leaf to change.
+`u_region` runs one unit across the region. `u_metre` is the same coordinate
+in metres. An image leaf takes the same two units: `texture(image: …, pitch: d)`
+is the image repeated every `d` metres. That closes a case the first draft left
+undefined.
 
-Two channels of one material may have different domains. The corpus does this
-today (an image `base_color` with a `pitch:` grain on `roughness`). Only the
-inside of ONE channel's tree must join.
+**The mapping supplies the conversion.** A mapping is METRIC when it gives a
+constant factor per region from region units to metres:
 
-A `Metric` texture ignores the finish's `uv:` mode. RESEARCH records that
-"`pitch:` overrides `uv:` modes" silently. Under the law this becomes a fact the
-checker can see: a `uv:` mode on a finish whose channels are all `Metric` has no
-effect. That is a `W-` lint, and it names its silence: remove the `uv:` (the
-"Zero-lint" decision in DECISIONS).
+```
+u_metre = E ⊙ u_region       E = the region's extent along each coordinate axis, in metres
+```
 
-**Realizer debt, not denotation.** The `Metric` denotation is object space in
-metres, which is the cheatsheet's promise ("every part sharing the material
-gets the SAME physical grain whatever its size") and Blender's reading (Object
-coordinates). The Rust bake divides the same 2-D coordinate by `pitch`, and the
-box unwrap normalizes by the bounding box. TECH_DEBT already records this
-("the grain is right per bounding box and not per metre"). The sort does not
-change it. The sort makes the target explicit.
+`⊙` is the per-axis product on a `UV` pair, the channel-vector product that
+the DEFERRED entry ("Channel-vector sorts") calls legitimate. Because `E` is
+known at the finish, one tree may hold `scale:` leaves and `pitch:` leaves.
+Both sample one coordinate, in two units. The case the review called blocker
+B7 (`mix` of a `pitch:` noise with an image) is well-defined.
+
+- `uv:box` is metric. Both units come from the same projection, so the
+  conversion is exact. On a face that is not axis-aligned, the projection
+  foreshortens, and it foreshortens every leaf in the same way.
+- `uv:chart` is metric when the chart is metric: a constant per-axis factor
+  from chart units to arc length, as for an unrolled cylinder. The completed
+  charted-markings plan distinguishes metric charts from non-metric ones. A
+  non-metric chart (for example latitude–longitude on a sphere) has no
+  constant factor.
+
+**The one refusal is at the finish.** A `pitch:` leaf under a finish whose
+mapping is not metric has no meaning, so the checker refuses it. The refusal
+depends on the mapping, not on the expression, so the checker raises it at the
+`finish` statement and names the `pitch:` leaf. Its code follows the decision
+"A diagnostic code names a DEFECT CLASS"; step 1 chooses it.
+
+**What RESEARCH says about `pitch:`.** RESEARCH records that "`pitch:`
+overrides `uv:` modes". That describes the Blender realizer, which feeds Object
+coordinates to the pattern node. It is not the meaning. Under this section, a
+`pitch:` leaf uses the finish's mapping like every other leaf.
+
+**Realizer debt, not denotation.** Two realizers deviate from the metric
+meaning, in different ways. TECH_DEBT records both.
+- The Rust bake normalizes the box unwrap by the bounding box, so its grain is
+  right per bounding box and not per metre.
+- The Blender reference samples a 3-D Object-space field. On a flat face this
+  equals the 2-D metric reading, up to which slice of the field it shows. On a
+  curved face it is a different object: a solid texture.
+
+**Solid textures are a separate domain, parked.** A solid texture is a
+function `t : ℝ³ → P` of object-space position. Its mapping is the embedding of
+the surface in space, a pure pullback, so the mapping law holds for it
+unchanged. It has no seams and no stretch on a curved surface. Its sampled leaf
+is a VOXEL GRID with a fixed 3-D reconstruction filter, in exactly the way an
+image is the sampled leaf of `UV`. A procedural 3-D pattern, such as Blender's
+noise, is the exact function and not a voxel grid. glTF has no 3-D textures, so
+a realizer bakes a solid texture to a 2-D raster per surface. `DEFERRED.md`
+holds the entry and its trigger.
 
 ### 2.5 Payload kinds and payload inference
 
@@ -197,8 +275,14 @@ change it. The sort makes the target explicit.
 |---|---|---|
 | `Scalar` | ℝ, with the numeric kinds of DECISIONS "Numeric sorts are LOAD-BEARING" (`Ratio` for a mask) | the ring operations |
 | `Colour` | a colour in the WORKING SPACE (§2.9): linear, unbounded, three channels, ℝ³ | module operations now; Hadamard after §4 |
-| `Raster` | an image leaf before a slot reads it (§2.6) | none until resolved |
-| untagged triple | a bare `(r, g, b)` tuple in a texture position | resolved by the slot |
+
+A node can also be **unresolved**: its payload is not decided yet. This is a
+state of the checker's inference, not a third payload. Three things start
+unresolved:
+
+- an image leaf, because its decode depends on the slot (§2.6);
+- a bare `(r, g, b)` tuple in an operation argument;
+- an operation whose arguments are all unresolved.
 
 Payload inference follows the ratified numeric-sorts precedent, not a new rule.
 That decision says: "an untagged `Scalar` is interpreted by the SLOT … a TAGGED
@@ -206,12 +290,30 @@ kind that contradicts the slot is `E-SORT`". For textures:
 
 1. A node fixes its payload only when its operation demands one. `smoothstep`
    demands `Scalar`. A `mask:` argument demands `Scalar`. A procedural pattern
-   without `colors:` is a grey field, so it reads as `Scalar` (§2.7).
-2. Every other node passes an untagged payload up to its parent.
-3. The consuming slot resolves what is still untagged. `base_color:` and
+   without `colors:` is a grey field, so it reads as `Scalar` (§2.7). An
+   unresolved argument takes the demanded payload. A resolved argument with the
+   other payload is `E-SORT`: an operation argument never converts.
+2. Every other node passes an unresolved payload up to its parent.
+3. The consuming slot resolves what is still unresolved. `base_color:` and
    `emission:` read `Colour`. `roughness:`, `metallic:` and `normal:` read
    `Scalar`.
-4. A tagged payload that contradicts its slot is `E-SORT`.
+4. **The slot law (R11).** A resolved payload converts at the slot. `Colour`
+   at a `Scalar` slot reduces by luminance `L` (§2.9). `Scalar` at a `Colour`
+   slot embeds as grey, `g(c) = (c, c, c)`. A slot never refuses a texture
+   because of its payload. Both conversions occur in the corpus today: a
+   two-tone `colors:` pattern on `roughness:` (which `texbake.rs::bake_mr`
+   exists to serve), and a grey `noise` pattern on `base_color:`
+   (`galvanized_pipe`).
+
+`E-SORT` stays for values with no conversion: a geometry value in a texture
+position, a texture in a geometry position, and a bare number at a colour slot.
+A bare number is refused there today ("must be a colour (r,g,b) or a Texture,
+got Scalar"), and that does not change. The number lift happens at operation
+arguments, not at slots, so `base_color: 0.5` is still a missing tuple and not
+a grey texture.
+
+`L ∘ g` is the identity, because the luminance weights sum to 1. So a scalar
+that goes to a colour slot and back is unchanged.
 
 **Why late resolution is safe here.** The PR #8 plan asks that the first
 consuming socket must not choose the interpretation differently per backend
@@ -224,7 +326,8 @@ L(mix(a, b, m)) = mix(L a, L b, m)
 ```
 
 So it does not matter whether a backend reduces before or after mixing. The
-result is the same. A non-linear operation (`smoothstep`) fixes `Scalar` at its
+result is the same. The grey embedding `g` is linear too, so the same argument
+covers the other direction. A non-linear operation (`smoothstep`) fixes `Scalar` at its
 own node (rule 1), so no non-linear operation ever sits above an unresolved
 payload. That is the condition that makes late resolution well-defined, and the
 checker enforces it by rule 1.
@@ -300,7 +403,7 @@ texture(pattern: P, scale: s, colors: [a, b],
 remap(t, lo, hi)                                     = lo + (hi − lo)·t
 ```
 
-`p_P,s : Chart → [0,1]` is the pattern's scalar field: the `f` in each arm of
+`p_P,s : UV → [0,1]` is the pattern's scalar field: the `f` in each arm of
 `texbake.rs::sample`, which ends in `mix3(spec.base, spec.accent, f)`. The code
 already computes the right-hand side. With no `colors:`, the leaf is
 `p_P,s` itself for `noise` and `gradient` (`two_tone: false`, output
@@ -408,7 +511,10 @@ so neither extension changes them.
 |---|---|---|
 | `0.5 * t` with `t: Texture` | today: types as `Scalar` with no diagnostic (`_inf_Bin` fall-through; `sem.rs` around line 6894) | a pre-existing hole; under the sort it is the ring product, or `E-SORT` until phase 1 ships it (§11 R5) |
 | `let w: Texture = 3` | today: accepted (`check_let_ann` does not check `Texture`) | under the sort, `3` lifts to `Texture{Const, Scalar}`, which IS a texture. The annotation check must still run, and refuse `let w: Texture = cube(1)` |
-| a `Chart` leaf and a `Metric` leaf in one tree | `E-SORT` | §2.4 domain join |
+| a `pitch:` leaf and a `scale:` or image leaf in one tree | accepted | one coordinate in two units (§2.4) |
+| a `pitch:` leaf under a finish whose mapping is not metric | refused at the `finish` | no constant factor to metres (§2.4) |
+| `base_color: 0.5` | `E-SORT`, as today | the number lift happens at operation arguments, not at slots (§2.5) |
+| a `Colour` texture on `roughness:` | accepted, reduced by `L` | the slot law (§2.5) |
 | `smoothstep` over a `Colour` payload | `E-SORT` | `smoothstep` demands `Scalar` (§2.5 rule 1) |
 | `Colour × Colour` before the `Colour` sort | `E-SORT` | §2.3 consequence 2 |
 | a `Texture` in a spatial slot (`move by:`, a primitive size) | `E-SORT` | a texture is a function of a surface coordinate; a geometry argument is a value |
@@ -469,7 +575,7 @@ ratification.
 
 What this plan fixes now:
 
-1. The block produces a `Texture{Chart, P}`. Its body is ordinary language
+1. The block produces a `Texture{UV, P}`. Its body is ordinary language
    restricted to the payload sorts. A geometry value in the body is `E-SORT`.
 2. The combinators and the block compile to the SAME wire node family (§8). A
    block body is an expression tree over one free coordinate. There is no
@@ -479,7 +585,7 @@ What this plan fixes now:
    sorts.
 
 The marks-as-heightmaps consumer (path-layout-and-frieze plan, Part F, open
-question F-g) reads a `Texture{Chart, Scalar}`. This plan gives it that sort
+question F-g) reads a `Texture{UV, Scalar}`. This plan gives it that sort
 without the block.
 
 ---
@@ -487,11 +593,9 @@ without the block.
 ## 6. `Material` under the sort
 
 A `Material` is a record of channels. Under §2 each channel is a texture (a
-constant is a `Const` texture), so a material is an element of a **product**:
-
-```
-Material ≅ Texture{·, Colour} (base_color) × Texture{·, Scalar} (metallic) × … × Texture{·, Scalar} (alpha)
-```
+constant is a `Const` texture), so a material is an element of a **product**
+of one texture sort per channel. The exact form, with `∅` for an unstated
+channel, is below under "Absence is a value".
 
 **Full material `mix`.** A product of modules is a module, componentwise. So
 `mix(A, B, m)` on two materials is `mix` on each channel with the same `m`.
@@ -616,9 +720,9 @@ Ruled in §0: a new node tag under a major bump.
   so a shared mask bakes once. The bake cache key is that hash. It is never the
   `mid` (the material-identity decision: "a property of the SLOT, not of the
   material").
-- The root of each channel tree carries its domain kind (`"dom": "chart"` or
-  `"metric"`). The IR must be self-contained ("Materials/finishes belong IN the
-  asset IR"), so a backend reads the domain and does not re-derive it.
+- No domain field. Under §2.4 there is one domain, and the only unit question
+  — whether a tree holds a `pitch:` leaf — is a fact the IR already holds in its
+  leaves. The finish record carries the mapping (`uv`), as it does today.
 - `IR_MAJOR` becomes 4 in `aitna/ir.py` and `rust/aitna-core/src/ir.rs`. A 3.x
   reader refuses the file at the header, which is the loud refusal the PR #8
   plan asks for. Every wire golden re-golds for the header only. That is a
@@ -660,8 +764,8 @@ Ruled in §0: a new node tag under a major bump.
 | T4 physical mixing law | §6; a look question, R7 |
 | T5 colour space | §2.6: decode at the leaf by slot; all arithmetic in linear RGB; encode at realizer output only |
 | T6 opacity | not in phase 1 (R4) |
-| T7 bounds | §3; the domain join and the payload rules give each failure a source location |
-| U1 coordinate information | §2.2 and §2.4: a `TextureDef` carries no domain except through `pitch:`. The finish binds the mapping. The root `dom` field records the kind |
+| T7 bounds | §3; the payload rules and the metric check at the finish give each failure a source location |
+| U1 coordinate information | §2.2 and §2.4: a texture is a function of one 2-D coordinate, which the finish's mapping supplies. A `pitch:` leaf asks for that coordinate in metres, so it needs a metric mapping. For the U1 example: a shared mask under `uv:box` and under a metric cylinder `uv:chart` is well-defined in both; under a non-metric chart, a `pitch:` leaf is refused at the finish |
 | I1 presence | answered NO on both frontends; §6 makes absence the value `∅` per channel |
 | I2 DAG names | §8: canonical subtree hash; no pointers, no allocation order |
 | W1 wire | ruled (§0) |
@@ -675,7 +779,7 @@ Ruled in §0: a new node tag under a major bump.
 | ID | Question | Recommendation |
 |---|---|---|
 | **R1** | Amend the DEFERRED direction: `UV` only in the block; `Colour` an ordinary contextually minted sort | RATIFIED 2026-10-18 (§0) |
-| **R2** | Ratify `Texture{C, P}` as the denotation (§2.1), the mapping law (§2.2) and the domain join (§2.4) | yes |
+| **R2** | Ratify the sort as §2.0 states it: the denotation (§2.1), the mapping law (§2.2), the one domain with frequency units (§2.4), and the payload and slot law (§2.5) | yes |
 | **R3** | The reduction law for a colour image on a scalar slot | RATIFIED 2026-10-18: luminance of the working space (§2.9). The DECODE half was never a choice (§2.6) |
 | **R4** | Image alpha in texture expressions | not in phase 1; a later explicit channel selector |
 | **R5** | Spell the ring product as `*` (lifted) or as a named head | RATIFIED 2026-10-18: `*`. Until step 2 ships it, `*` on a `Texture` is `E-SORT`, which closes the present hole |
@@ -683,6 +787,8 @@ Ruled in §0: a new node tag under a major bump.
 | **R7** | Whether material `mix` ships, given `ior`/`transmission` | not until an asset needs it |
 | **R8** | Material absence | direction RATIFIED 2026-10-18: `∅` per channel (§6). Open: whether an author may write `∅` in a channel position, or only omit the channel. Recommendation: omit only, until a consumer needs the explicit form |
 | **R9** | A decal mapping that samples in the host's frame | DEFERRED; trigger: the first asset that wants wear across a decal |
+| **R11** | The slot law: convert or refuse | RATIFIED 2026-10-18: convert both ways (`L`, `g`); `E-SORT` only where no conversion exists (§2.5) |
+| **R12** | Solid textures (`ℝ³ → P`), procedural or voxel-sampled | DEFERRED (§2.4); `DEFERRED.md` holds the trigger |
 | **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:` | RATIFIED 2026-10-18: rename the keys to `base_colour:` and `colours:`, hard switch, with a did-you-mean refusal (§2.8) |
 
 ---
@@ -707,15 +813,16 @@ lands before step 1. The op-sem, the asset IR spec and the cheatsheet change in
 the same commit.
 
 **Step 1 — the sort, with `mix` only.**
-- The `Texture{C, P}` facets, the domain join and the payload rules in both
-  checkers.
+- The `Texture{D, P}` facets, the payload rules, the slot law, and the
+  metric-mapping check at the finish, in both checkers.
 - `mix(a, b, mask: m)` in both evaluators. The slots are `base_color`,
   `roughness` and `metallic`.
 - `normal:` and `emission:` refuse a composed tree until their realizers exist:
   Blender ignores a textured `emission`, and GLB writes no `normal` on main.
 - The IR 4.0 `TexOp` node, a Python and Rust round trip, and the header re-gold.
 - `texture_equiv.py` evaluates trees and image leaves.
-- The cheatsheet section "Materials & textures" gains `mix` and the domain rule.
+- The cheatsheet section "Materials & textures" gains `mix`, the slot law and
+  the `pitch:` rule.
 
 **Step 2 — the ring operations.** Lifted `*` and `+` (R5), `smoothstep`,
 `remap`, `clamp`. Each one is a line in the per-sample evaluator and a row in
@@ -738,7 +845,11 @@ Material `mix` and `layer` are not scheduled (R7, R8).
 | `texture(pattern: wave, scale: 8, colors: [a, b])` vs `mix(a, b, mask: texture(pattern: wave, scale: 8))` | identical bake (§2.7, the coherence test) |
 | `range:` on a leaf vs `remap` of that leaf | identical bake |
 | One mask on `base_color`, `roughness`, `metallic` | aligned transitions; correct G/B packing |
-| A `pitch:` leaf mixed with an image leaf | `E-SORT` at the `mix`, naming the leaf |
+| A `pitch:` leaf mixed with an image leaf under `uv:box` | accepted; each leaf repeats in its own unit |
+| A `pitch:` leaf under a non-metric `uv:chart` | refused at the `finish`, naming the leaf |
+| `texture(image: …, pitch: 0.5)` on a 1 m and a 2 m part | the image repeats every 0.5 m on both |
+| A two-tone `colors:` pattern on `roughness:`; a grey `noise` on `base_color:` | accepted; reduced by `L`, embedded by `g` |
+| `base_color: 0.5` | `E-SORT`, as today |
 | `smoothstep` over a colour payload | `E-SORT` |
 | `0.5 * t` before step 2 | `E-SORT` |
 | `let w: Texture = cube(1)` | `E-SORT` |

@@ -4298,3 +4298,27 @@ Two more rulings on the texture-sort plan
   an output transform, so HDR and wide-gamut inputs are extensions at the two
   ends, not changes to the algebra. Only an output transform to a bounded
   encoding clamps.
+
+## A texture has ONE 2-D domain, `pitch:` is a frequency unit, and a slot converts both ways (RATIFIED by Alex 2026-10-18)
+
+Two rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md),
+§2.4 and §2.5).
+
+- **One domain.** Every non-constant texture is a function of the 2-D surface
+  coordinate that the finish's mapping supplies. `pitch:` states a leaf's
+  repeat frequency per metre and `scale:` per region; they are two units on
+  one coordinate, as `texbake.rs` already computes them (`s = scale` or
+  `1 / pitch`). The plan's first draft treated them as two domains and refused
+  to mix them. That refusal is withdrawn. The one refusal left is at the
+  finish: a `pitch:` leaf needs a mapping with a constant factor from region
+  units to metres, which `uv:box` and a metric chart have and a non-metric
+  chart does not. A solid (3-D) texture is a different domain and is parked in
+  `DEFERRED.md`.
+- **The slot converts; an operation argument does not.** At a material slot, a
+  colour on a scalar slot reduces by luminance, and a scalar on a colour slot
+  embeds as grey. Both are linear, so the order of reduction and mixing does
+  not change the result. Both occur in the corpus today. `E-SORT` stays for a
+  value with no conversion. An operation argument with the wrong resolved
+  payload is `E-SORT`, because a non-linear operation over a converted value
+  would make the order matter.

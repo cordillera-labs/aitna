@@ -857,6 +857,25 @@ changes a source meaning, and grey masks read the same under any D65 space.
 **Trigger:** the first asset that needs an HDR or wide-gamut image, or an
 export target that stores float colour.
 
+## Solid textures (`ℝ³ → P`): procedural 3-D patterns and voxel grids
+
+The texture-sort plan (§2.4) defines one texture domain: the 2-D surface
+coordinate that a finish's mapping supplies. A SOLID texture is a function of
+object-space position instead. Its mapping is the embedding of the surface in
+space, so the plan's mapping law holds for it, and it has no seams or stretch on
+a curved surface. Its sampled leaf is a voxel grid with a fixed 3-D
+reconstruction filter, as an image is the sampled leaf of the 2-D domain. A
+procedural 3-D pattern is the exact function, not a voxel grid.
+
+It is parked because nothing needs it yet, and because glTF has no 3-D
+textures: every realizer would bake it to a 2-D raster per surface. The Blender
+reference already samples `pitch:` patterns as 3-D Object-space fields. That is
+realizer debt under the plan, not this feature.
+
+**Trigger:** a curved-surface asset whose grain shows seams or stretch under
+every 2-D mapping, or a consumer that reads a field over space (an SDF backend,
+a volume renderer).
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that
