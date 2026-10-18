@@ -20,9 +20,12 @@ the tree before you act on them.
 the design that PR #8 (texture composition and masked material layers) needs.
 DECISIONS holds the rulings received on 2026-10-18.
 
-- **Ratified 2026-10-18:** R2 (the sort as the plan's §2.0 states it) and R6
-  (reconstruction per image leaf; minification at export). No ruling blocks
-  step 1.
+- **Ratified 2026-10-18:** R2 (the sort as the plan's §2.0 states it), R6
+  (reconstruction per image leaf; minification at export) and R13 (a texture
+  follows the part's object space). No ruling blocks step 1.
+- **PR #8's plan is retired** to `agent-plans/completed/` as SUPERSEDED; the
+  new plan holds everything live from it. PR #8 itself is still open on
+  GitHub.
 - **Ready, needs no ruling:** step 0 (close four existing holes, and set
   Non-Color on data images in `render.py`) and step R10 (the `colour` key
   rename, which carries the IR 4.0 bump if it lands first).

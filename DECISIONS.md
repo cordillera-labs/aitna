@@ -4364,3 +4364,21 @@ the question "can the filter be an export setting":
   decide how well a realizer approximates that function. They are export
   settings with the target profiles. A filter the target cannot store (glTF has
   no cubic magnification) lowers by a higher-resolution bake and is reported.
+
+## A texture follows the part's object space (RATIFIED by Alex 2026-10-18)
+
+Ruling R13 on the texture-sort plan (§2.4). The mapping, and the metres a
+`pitch:` leaf counts in, are measured in the part's object space: the frame the
+part is defined in.
+
+- A PLACEMENT transform (an instance, a stamper copy, a joint pose) moves that
+  frame, so it carries the grain with the geometry. A copy at twice the scale
+  shows twice the grain; a `mirror` copy shows mirrored grain.
+- A MODELLING operation inside the part's definition (`|> scale`, a boolean)
+  makes new geometry in the same frame and leaves the grain alone, as a longer
+  cut from the same stock would.
+
+The alternative, measuring in scene space, was rejected: an instance's
+appearance would then depend on where it sits, and an animated joint would make
+its part's texture move across the surface, which would also force a bake per
+pose against E-ANIM.

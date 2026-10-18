@@ -3,9 +3,11 @@
 **Date:** 2026-10-18
 **Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. No ruling blocks step 1. §11 lists what is open.
-**Parent thread:** PR #8,
-`agent-plans/2026-10-18-composable-texture-and-material-layer-expressions.md`
-on branch `plan/composable-texture-material-expressions`. That plan asks for
+**Parent thread:** PR #8. Its plan is retired, SUPERSEDED, to
+[completed/2026-10-18-composable-texture-and-material-layer-expressions.md](completed/2026-10-18-composable-texture-and-material-layer-expressions.md)
+as the record of the request. This file is the whole thread: §1.1, §2.4
+(placement), §8.1–§8.4 and §13 fold in the parts of that plan that are not
+questions of meaning. That plan asks for
 texture composition and masked material layers. Its review (2026-10-18, in the
 PR #8 session) found that the request cannot be settled without the sorts and
 closure design that `DEFERRED.md` parks under "Channel-vector sorts (`Color`,
@@ -28,6 +30,7 @@ the PR #8 plan, and §10 maps each of its open questions to an answer here.
 | 2026-10-18 | The domain is ONE 2-D surface coordinate. `pitch:` is a unit on a leaf's frequency (repeats per metre), not a second domain. The first draft's `Chart`/`Metric` join is withdrawn (§2.4). | Alex |
 | 2026-10-18 | R2: the sort is RATIFIED as §2.0 states it — the denotation, the mapping law, the one domain with frequency units, and the payload and slot law. | Alex |
 | 2026-10-18 | R6: an image leaf's reconstruction filter is part of the denotation, a per-leaf property with default `linear` (and `nearest` for discrete data). Minification filtering and bake resolution are export settings (§2.6). | Alex |
+| 2026-10-18 | R13: a texture follows the part's OBJECT SPACE. A placement transform (an instance, a stamper copy, a joint pose) carries the grain with the geometry, so a copy at twice the scale has twice the grain. A modelling operation inside the part's definition (`|> scale`, a boolean) changes the geometry and not the grain (§2.4). | Alex |
 | 2026-10-18 | R11: the slot law converts in both directions — colour to scalar by luminance, scalar to colour by the grey embedding. `E-SORT` is only for a value with no conversion (§2.5). Accepted with the §2.4 revision. | Alex |
 
 ---
@@ -44,6 +47,60 @@ reads it, and whether it is legal outside the closure block that `DEFERRED.md`
 plans. The review found seven such holes (B1–B7 in the PR #8 review). This file
 defines the object first. The combinators then follow from the definition, and
 most of the holes close as consequences instead of as separate rules.
+
+### 1.1 The motivating case
+
+The PR #8 plan opens with one surface: painted metal worn through to bare
+metal, with corrosion along the scratches, and every channel driven by the
+same mask. Here it is in the ratified algebra. It uses the post-rename key
+`base_colour:` (R10), and it needs steps 1 and 2: `mix` is step 1; `*`, `+`
+and `smoothstep` are step 2; a composed tree on `normal:` waits for the normal
+realizer (step 1 refuses it until then).
+
+~~~aitna
+let paint: Texture = texture(image: "textures/paint.png")
+let metal: Texture = texture(image: "textures/exposed_titanium.png")
+let rust: Texture = texture(image: "textures/rust.png")
+let scratches: Texture = texture(image: "textures/scratches.png")
+let blotch: Texture = texture(pattern: noise, pitch: 0.08)
+
+let wear: Texture = smoothstep(0.35, 0.7, scratches * blotch)
+let corrosion: Texture = wear * texture(image: "textures/corrosion_mask.png")
+
+let worn_steel: Material = material(
+  base_colour: mix(mix(paint, metal, mask: wear), rust, mask: corrosion),
+  metallic: mix(mix(0.05, 0.95, mask: wear), 0.1, mask: corrosion),
+  roughness: mix(mix(0.55, 0.25, mask: wear), 0.85, mask: corrosion),
+  normal: texture(image: "textures/paint_bump.png") + 0.2 * texture(image: "textures/scratch_bump.png"))
+
+asset = shape {
+  part body = cube((1.2, 0.7, 0.3))
+  finish body with:worn_steel uv:box
+}
+~~~
+
+How the rules of §2 read it:
+
+- `scratches * blotch` multiplies two unresolved leaves. `smoothstep` demands
+  `Scalar`, so both leaves resolve to `Scalar`: the image decodes as linear
+  data and reduces by `L`. `wear` is a `Scalar` texture.
+- `blotch` repeats every 8 cm (`pitch:`) and the images repeat once per region
+  (no `scale:`). One tree holds both units; `uv:box` is metric, so the finish
+  converts them (§2.4).
+- In `base_colour:`, `paint`, `metal` and `rust` are unresolved, so the slot
+  resolves them to `Colour` and each decodes from sRGB. The masks stay
+  `Scalar`.
+- In `metallic:` and `roughness:`, the numbers lift to constant textures,
+  because they are arguments of `mix`.
+- `normal:` is a sum of two heights; `0.2 *` sets the second one's amplitude,
+  the same job `range:` does on one leaf today.
+- Parse check, 2026-10-18: the example parses under the post-freeze grammar.
+  Today's checker reports only the expected gaps: `mix` and `smoothstep` are
+  unknown heads, `base_colour` is not yet a key, and `Texture + Texture` on
+  `normal:` types as `Scalar` (the hole step 0 closes).
+- `wear` is one value used in five places. The finish maps each channel's root
+  once (§2.2), so every channel samples `wear` at the same coordinate, and the
+  transitions line up.
 
 ---
 
@@ -259,6 +316,25 @@ meaning, in different ways. TECH_DEBT records both.
 - The Blender reference samples a 3-D Object-space field. On a flat face this
   equals the 2-D metric reading, up to which slice of the field it shows. On a
   curved face it is a different object: a solid texture.
+
+**Object space and placement (R13, ratified).** "Metres" and the mapping are
+measured in the part's OBJECT SPACE: the frame the part is defined in.
+
+- A PLACEMENT transform moves that frame: an instance at a composition site, a
+  stamper copy (`linear`, `radial`, `mirror`, …), a joint pose. It carries the
+  grain with the geometry. A copy at twice the scale shows twice the grain,
+  like a scale model. A `mirror` copy shows mirrored grain.
+- A MODELLING operation inside the part's definition (`|> scale`, a boolean,
+  `bevel`) makes new geometry in the same frame. It does not move the grain.
+  A part defined as a block scaled to twice its length shows the same grain
+  size along a longer face, as a longer cut from the same stock would.
+- So an animated joint never makes its part's texture move across the
+  surface, and an instance's appearance never depends on where it sits in the
+  scene. Both follow from computing the mapping before placement. This also
+  keeps E-ANIM: a pose changes no bake.
+
+Whether each realizer computes the box projection before placement is a
+conformance question for step 1: the test table in §13 has the cases.
 
 **Solid textures are a separate domain, parked.** A solid texture is a
 function `t : ℝ³ → P` of object-space position. Its mapping is the embedding of
@@ -740,6 +816,100 @@ Ruled in §0: a new node tag under a major bump.
   reviewed, deliberate re-gold (CLAUDE.md: "Golden files are contracts").
 - The structured wire hash keeps the material sub-tree separate, so a texture
   edit still invalidates only the appearance bake.
+- Each `TexOp` carries its `source_ref`, as other IR nodes do, so a tool can
+  map a node back to its source span (§8.4).
+
+### 8.1 GLB lowering
+
+A realizer evaluates each channel's tree after the mapping (§2.2) and writes
+the glTF slots as follows. This is the lowering for the `generic` profile;
+other profiles may keep more (the target-profile decision).
+
+| Channel | glTF slot | Encoding |
+|---|---|---|
+| `base_colour` | `baseColorTexture` × `baseColorFactor` | sRGB 8-bit (the output transform of §2.9) |
+| `metallic`, `roughness` | ONE `metallicRoughnessTexture`: G = roughness, B = metallic | linear 8-bit. Both channels bake on one texel grid of one mapping, so a shared mask lines up in G and B |
+| `normal` | `normalTexture` | the composed `Scalar` height tree, baked, then converted to a tangent-space normal by finite differences. Heights add before the conversion; two normal maps never add |
+| `emission`, `emission_strength` | `emissiveTexture`, `KHR_materials_emissive_strength` | sRGB 8-bit, strength as the extension's factor |
+
+- A channel whose tree is `Const` writes a factor and no texture. A factorable
+  tree (`c · s`, §7) writes the static `s` as the texture and `c` as the
+  factor.
+- **The normal conversion must not depend on the bake resolution.** A finite
+  difference divided by the texel size in the mapping's units gives the same
+  slope at 256 px and at 2048 px. PR #7's `normal_from_height_image` divides by
+  nothing, so its slope changes with the resolution. That is a defect for step
+  1 to fix if PR #7 lands first.
+- **Leaves at different resolutions.** The baker samples every leaf through
+  its reconstruction filter (R6) at the bake grid's coordinates. It never pairs
+  pixels by index. A 1024 px PNG mixed with a procedural baked at 2048 px is
+  therefore well-defined.
+- **The semantic record always ships.** Each channel's tree goes into
+  `extras.aitna_texture.<channel>`, which extends today's record of a
+  procedural leaf there (TECH_DEBT, "The GLB writes SCALAR PBR only"). A
+  consumer that reads the extras can rebuild the expression.
+- Image alpha is not read in phase 1 (R4), so the writer does not derive
+  `alphaMode` from a texture.
+
+### 8.2 Scene budget and atlases
+
+The static-merge and scene-budget plan
+(`agent-plans/2026-08-18-static-merge-and-scene-budget-export.md`) packs many
+parts into one material and one atlas. The texture expression fixes where its
+bake falls in that pipeline:
+
+1. resolve each part's mapping (its UVs);
+2. bake each channel's tree to a raster per material slot, keyed as in §8.3;
+3. pack the atlas and choose the mip levels under the budget;
+4. merge the meshes.
+
+The atlas groups by material identity (`mid`) and render flags, never by
+equal pixels, so two authored materials stay two even when their bakes match.
+No step bakes per triangle. A merge keeps each member's material identity in
+its record.
+
+### 8.3 Bounds, performance and security
+
+Every bound below is a refusal with a source location, or an export report. A
+bound is never a worker out of memory or a silent downgrade.
+
+- **Expression size.** The checker refuses a tree deeper than a spec constant
+  or with more nodes than a spec constant. Step 1 sets both from the corpus
+  maximum with a margin. A recursive tree cannot occur: `let` bindings do not
+  recurse.
+- **Image decode.** A leaf image has a pixel-count cap and a byte cap (PR #7
+  caps the size at 4K). An inline `data:` URI counts toward the byte cap. A
+  decode failure is the existing loud magenta marker plus a diagnostic, never a
+  flat colour.
+- **Image paths.** A path resolves relative to the source file, the rule
+  library imports already use ("Resolution is relative to the importing
+  file", cheatsheet). PR #7 adds the same rule to the native exporter.
+- **Bake cost.** One bake costs about (texels) × (nodes after sharing). Bakers
+  hash-cons subtrees, so a shared mask costs once per slot. The bake cache key
+  is `(canonical subtree hash, uv mode, region extent E if a pitch: leaf is
+  present, resolution, reconstruction filters)`. It never includes the `mid`.
+- **Budget.** An export has a total bake budget in texels. When the budget
+  forces a lower resolution, the export report says which slots and by how
+  much. No bake escalates without bound.
+- **WebAssembly.** The browser build bakes in the same single-threaded wasm
+  module as the rest of the realizer. The caps above are what keep it inside
+  the module's memory, so the caps are the same in the browser and the native
+  CLI.
+
+### 8.4 Editor integration
+
+The IDE edits source, not a shader. The face-paint and material tools write
+ordinary Aitna.
+
+- A structured edit that builds a `mix` writes the expression in source. When
+  the same mask is used twice, the edit binds it with `let` and references it
+  by name, so the source states the sharing that §1.1 depends on.
+- An edit keeps every `let` the expression references, and it never serializes
+  a texture tree into an opaque string.
+- The IDE maps a selected node back to source through its `source_ref`
+  (§8). No identity depends on a Python object or a Rust allocation.
+- Checker-gated structured edits (the static IDE plan) gate a texture edit by
+  the same payload and slot rules as typed source.
 
 ---
 
@@ -761,6 +931,8 @@ Ruled in §0: a new node tag under a major bump.
 | Named `derive` | reference SHIPPED, port pending | that plan excludes `Texture` "until each has a portable value law". §2 is that law; admitting `Texture` to `derive` is a later step in that plan |
 | Library imports, `fn` | EXISTING | a texture is an ordinary value. Add each new head to `_OPERATOR_HEADS`, so a library `fn mix` earns `W-SHADOW-HEAD` |
 | PR #7 (texture bake, PBR export) | UNDER PR | its RGB-mean reduction conflicts with R3; its bump-to-normal bake is the realizer for a `Scalar` tree on `normal:` |
+| Instances, stamper copies, joint poses | EXISTING | the texture rides the part's object space (R13, §2.4); a placement moves and scales the grain with the geometry; a pose changes no bake |
+| Static merge and scene budget | PLANNED | bakes fall after UV resolution and before the atlas (§8.2) |
 | `normal:` as bump height | EXISTING | a `Scalar` texture at a `Scalar` slot; no `Height` payload and no `add_height` head are needed. A sum of heights is the ring `+` |
 
 ---
@@ -884,7 +1056,18 @@ design notes and the trigger.
 | An animated param inside a mask | `W-ANIM-MATERIAL`; snapshot plus `extras` in the GLB |
 | `c(τ) · s` with a static `s` | an animated factor on a pointer-reading profile |
 | A mask shared by a host finish and a flush decal | the decal samples in its own frame; decal order unchanged |
-| Recursive or very deep trees, a missing image | a source-located refusal, not a worker out-of-memory |
+| A very deep or very large tree, an oversized image, a missing image | a source-located refusal, not a worker out of memory (§8.3) |
+| The §1.1 worn-steel asset | aligned wear transitions in base colour, G (roughness) and B (metallic) |
+| A 1024 px PNG mixed with a procedural baked at 2048 px | sampled at bake coordinates through the reconstruction filter; no index pairing (§8.1) |
+| The normal of one height tree baked at 256 px and at 1024 px | the same slope within the SSIM/MAE gate (§8.1) |
+| Raw GLB bytes for an sRGB base colour and a linear roughness | the sRGB curve on the base colour only; roughness bytes equal the value × 255 |
+| A sub-shape instanced at scale 1 and at scale 2 | the scale-2 copy shows twice the grain (R13) |
+| A part defined as `cube(1) |> scale((2, 1, 1))` with a `pitch:` grain | the grain keeps its size along the longer face (R13) |
+| A `mirror` copy of a part with a directional grain | the copy's grain is mirrored |
+| A jointed part with an animated pose | the texture stays fixed to the part across the pose range; no bake per frame |
+| An image path in a library file, imported from another directory | resolved relative to the library file |
+| One asset exported to `generic` and to a pointer-reading profile | the same source intent; each export reports what it lost |
+| A nested sub-shape whose material channel is animated | reported as not driven (TECH_DEBT: "DISCOVERED but not DRIVEN"); never a silent drop |
 
 Image comparisons follow the DECISIONS rule (SSIM with an MAE guard), with
 per-channel value assertions beside them, so similarity cannot hide a dropped
@@ -893,6 +1076,9 @@ roughness or metallic value.
 ---
 
 ## How this file retires
+
+The PR #8 plan is already retired to `agent-plans/completed/` as SUPERSEDED.
+This file holds everything from it that is still live.
 
 Each ruling in §11 goes to `DECISIONS.md` when made, or to `DEFERRED.md` when
 parked, and this file gains a dated amendment. R1 also rewrites the
