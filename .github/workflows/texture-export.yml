@@ -23,9 +23,9 @@ jobs:
         working-directory: rust
         run: |
           rustfmt --edition 2021 --check \
-            rust/aitna-core/src/texbake.rs \
-            rust/aitna-wasm/src/realize.rs \
-            rust/aitna-cli/tests/export_glb_cmd.rs
+            aitna-core/src/texbake.rs \
+            aitna-wasm/src/realize.rs \
+            aitna-cli/tests/export_glb_cmd.rs
       - name: 'Unit tests: rasterization, GLB PBR packing, and CLI'
         working-directory: rust
         run: |
