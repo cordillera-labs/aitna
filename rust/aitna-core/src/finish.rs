@@ -198,7 +198,10 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
     };
     let two_tone = json!([base, accent]);
 
-    let mut out = if let Some(img) = t.get("image").and_then(Value::as_str).filter(|s| !s.is_empty())
+    let mut out = if let Some(img) = t
+        .get("image")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
     {
         if image_loads(img, base_dir) {
             json!({"kind": "image", "image": basename(img), "scale": Value::Null,
@@ -364,13 +367,14 @@ impl Table {
         // `normal:` as Bump HEIGHT, not a ready tangent-space normal image.
         // The GLB writer now converts that height field into a tangent-space
         // normal map, retaining the authored texture record as metadata.
-        let tex: Vec<(String, Value)> = ["base_color", "metallic", "roughness", "emission", "normal"]
-            .iter()
-            .filter_map(|k| {
-                let v = mdef.get(*k)?;
-                is_texture(v).then(|| ((*k).to_string(), v.clone()))
-            })
-            .collect();
+        let tex: Vec<(String, Value)> =
+            ["base_color", "metallic", "roughness", "emission", "normal"]
+                .iter()
+                .filter_map(|k| {
+                    let v = mdef.get(*k)?;
+                    is_texture(v).then(|| ((*k).to_string(), v.clone()))
+                })
+                .collect();
         let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
             (
                 f,
@@ -481,7 +485,6 @@ pub(crate) fn is_group_part(geo: &Value) -> bool {
 pub(crate) fn export_name(id: &str) -> String {
     id.replace("::", "__")
 }
-
 
 fn as_vec3(v: Option<&Value>) -> [f64; 3] {
     v.and_then(vec3).unwrap_or([0.0, 0.0, 0.0])
@@ -664,7 +667,11 @@ impl Decal {
         let rep = d.get("marks")?.as_array()?.first()?;
         let bc = mdef.get("base_color");
         Some(Decal {
-            kind: rep.get("kind").and_then(Value::as_str).unwrap_or("quad").to_string(),
+            kind: rep
+                .get("kind")
+                .and_then(Value::as_str)
+                .unwrap_or("quad")
+                .to_string(),
             hw: rep.get("hw").and_then(Value::as_f64).unwrap_or(0.1),
             hh: rep.get("hh").and_then(Value::as_f64).unwrap_or(0.1),
             color: bc.and_then(vec3).unwrap_or([0.8, 0.8, 0.8]),
@@ -759,7 +766,9 @@ impl Decal {
             }
             // ---- flat face: project on the mark's tangent frame.
             None => {
-                let Some(m0) = self.marks.first() else { return uv };
+                let Some(m0) = self.marks.first() else {
+                    return uv;
+                };
                 for &t in idxs {
                     let tri = m.tris[t];
                     let (pa, pb, pc) = (
@@ -835,7 +844,9 @@ pub(crate) fn resolve(
             mesh,
             as_vec3(sel.get("axis")),
             sel.get("shape").and_then(Value::as_str).unwrap_or(""),
-            sel.get("facing").and_then(Value::as_str).unwrap_or("outward"),
+            sel.get("facing")
+                .and_then(Value::as_str)
+                .unwrap_or("outward"),
         )),
         "provenance" => {
             let g = sel.get("geo").cloned().unwrap_or(Value::Null);
@@ -907,9 +918,11 @@ pub(crate) fn resolve(
             }
             Ok(narrow(hit))
         }
-        "tubular" => Err("a `tubular` selector needs the rail centreline clustering — \
+        "tubular" => Err(
+            "a `tubular` selector needs the rail centreline clustering — \
                           not ported"
-            .into()),
+                .into(),
+        ),
         // "whole"/unknown → the whole part, as the reference's final `return`.
         _ => Ok((0..mesh.tris.len()).collect()),
     }
@@ -991,8 +1004,7 @@ pub(crate) fn lateral(m: &Mesh, axis: [f64; 3], shape: &str, facing: &str) -> Ve
             }
             continue;
         }
-        let outward =
-            (n[0] * rad[0] + n[1] * rad[1] + n[2] * rad[2]) / rl > 0.0;
+        let outward = (n[0] * rad[0] + n[1] * rad[1] + n[2] * rad[2]) / rl > 0.0;
         if outward != inward {
             keep.push(i);
         }
@@ -1005,7 +1017,12 @@ pub(crate) fn lateral(m: &Mesh, axis: [f64; 3], shape: &str, facing: &str) -> Ve
 /// Returns `None` exactly where the reference returns False and the caller falls
 /// back to box projection: a tube host, too few coordinates, or a degenerate fit.
 /// Both axes divide by ONE metric length, so a checker reads square.
-fn bake_chart_uv(m: &Mesh, idxs: &[usize], sel: &Value, kind: &str) -> Option<Vec<(usize, [[f64; 2]; 3])>> {
+fn bake_chart_uv(
+    m: &Mesh,
+    idxs: &[usize],
+    sel: &Value,
+    kind: &str,
+) -> Option<Vec<(usize, [[f64; 2]; 3])>> {
     if idxs.is_empty() {
         return None;
     }
@@ -1096,10 +1113,7 @@ fn bake_chart_uv(m: &Mesh, idxs: &[usize], sel: &Value, kind: &str) -> Option<Ve
                 let h = dotv(w, a);
                 let rad = [w[0] - a[0] * h, w[1] - a[1] * h, w[2] - a[2] * h];
                 let ang = libm::atan2(dotv(rad, e2), dotv(rad, e1));
-                uvs[k] = [
-                    ang / (2.0 * std::f64::consts::PI) + 0.5,
-                    (h - hmin) / circ,
-                ];
+                uvs[k] = [ang / (2.0 * std::f64::consts::PI) + 0.5, (h - hmin) / circ];
             }
             let umn = uvs.iter().map(|u| u[0]).fold(f64::INFINITY, f64::min);
             let umx = uvs.iter().map(|u| u[0]).fold(f64::NEG_INFINITY, f64::max);
@@ -1261,11 +1275,7 @@ pub fn apply_finishes(
         })
         .collect();
 
-    let index: HashMap<&str, usize> = parts
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.name, i))
-        .collect();
+    let index: HashMap<&str, usize> = parts.iter().enumerate().map(|(i, p)| (p.name, i)).collect();
     // `owned`: the named object, or every namespaced copy under it, or — for a
     // target with no owner — every part.
     let owned = |name: Option<&str>| -> Vec<usize> {
@@ -1385,7 +1395,9 @@ pub fn apply_finishes(
             // composites onto each one, and mints one datablock per group named
             // after the decal material.
             if let Some(d) = sel.get("decal").filter(|d| !d.is_null()) {
-                let Some(dec) = Decal::read(d, mdef) else { continue };
+                let Some(dec) = Decal::read(d, mdef) else {
+                    continue;
+                };
                 // The reference REFUSES a DISTRIBUTED decal on a cylinder wall
                 // (`B-DECAL-DIST-CYL`) and paints nothing, so the port must
                 // paint nothing too. A single mark on a wall is supported; many
@@ -1621,7 +1633,6 @@ mod tests {
             got[0].2[2]
         );
     }
-
 
     #[test]
     fn a_normal_narrows_a_provenance_region() {
