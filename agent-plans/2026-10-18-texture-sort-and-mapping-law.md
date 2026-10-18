@@ -22,6 +22,8 @@ the PR #8 plan, and §10 maps each of its open questions to an answer here.
 | 2026-10-18 | Direction: one consistent **texture mapping law**, and `Texture` as a full sort if it can be defined as a coherent mathematical object. §2 and §3 are the attempt. | Alex |
 | 2026-10-18 | R1: `Colour` is an ordinary sort, minted by context. `UV` enters scope only in the closure block. The sort name is spelled `Colour` (R10 asks about the source keys). | Alex |
 | 2026-10-18 | R5: the lifted ring product is spelled `*`. Operators that dispatch on sort are a purpose of a sorted algebra. | Alex |
+| 2026-10-18 | R10: the source keys take the `colour` spelling too: `base_color:` becomes `base_colour:`, and `colors:` becomes `colours:`. The language is still experimental, so a hard rename is acceptable. §2.8 holds the rename law. Until step R10 ships, this file writes the CURRENT key spellings when it quotes existing source. | Alex |
+| 2026-10-18 | R3: a colour on a scalar slot reduces by LUMINANCE. The law must stay open to other colour spaces, HDR among them (§2.9). | Alex |
 | 2026-10-18 | R8, direction: material absence is the existing bottom value `∅`, not a new sort (§6). | Alex |
 
 ---
@@ -194,7 +196,7 @@ change it. The sort makes the target explicit.
 | Payload | Values | Arithmetic |
 |---|---|---|
 | `Scalar` | ℝ, with the numeric kinds of DECISIONS "Numeric sorts are LOAD-BEARING" (`Ratio` for a mask) | the ring operations |
-| `Colour` | linear RGB, ℝ³ | module operations now; Hadamard after §4 |
+| `Colour` | a colour in the WORKING SPACE (§2.9): linear, unbounded, three channels, ℝ³ | module operations now; Hadamard after §4 |
 | `Raster` | an image leaf before a slot reads it (§2.6) | none until resolved |
 | untagged triple | a bare `(r, g, b)` tuple in a texture position | resolved by the slot |
 
@@ -238,10 +240,12 @@ samples" (the resolution-invariant plan) is not defined for an image leaf.
   repeat wrap is the proposal, because the glTF sampler and Blender's default
   image node both use it.
 - **Decoding:** the slot decides, as glTF does. At a `Colour` position, the
-  bytes decode from sRGB to linear RGB. At a `Scalar` position, the bytes read
+  bytes decode from the image's colour space (sRGB for every 8-bit image
+  today) into the working space (§2.9). At a `Scalar` position, the bytes read
   as linear data.
-- **Reduction to a scalar:** ONE linear law, `L(r, g, b)`. §11 R3 asks for the
-  ruling. Today three implementations disagree:
+- **Reduction to a scalar:** ONE linear law, `L`, the luminance of the
+  working space (R3, ratified; §2.9 defines `L`). Today three implementations
+  disagree:
 
   | Where | Law |
   |---|---|
@@ -316,7 +320,85 @@ This is the coherence test the sort must pass. The sort adds no new idea to the
 existing texture vocabulary. It names the structure the vocabulary already has,
 and it lets an author reach that structure with values instead of with keyword
 arguments. The leaf record stays the canonical form of a leaf, so every
-existing asset keeps its wire bytes except the version header (§8).
+existing asset keeps its wire bytes except the version header (§8) and the
+key rename (§2.8).
+
+### 2.8 The `colour` key rename (R10)
+
+The rename is one word with one spelling across the whole language: the sort
+`Colour`, the material key `base_colour:`, and the texture key `colours:`.
+
+- **Hard switch, no alias.** Accepting both spellings would make two words for
+  one meaning. The old keys become unknown keys.
+- **The refusal names its fix.** The checker already has did-you-mean
+  machinery (`Checker._ALIASES`, `_BUILTIN_HEADS`). An old key gets `E-ARG`
+  with the exact replacement: "`base_color` is spelled `base_colour`". This
+  matters more than for a typical rename. An authoring agent's prior favours
+  the American spelling, so it will write the old key often, and the message
+  must turn that into a one-edit repair. The authoring eval
+  (`aitna-eval` skill) measures how often it happens after the rename.
+- **The wire renames too.** `MaterialDef.base_color` and `TextureDef.colors`
+  are wire field names. The IR 4.0 bump (§0) covers the rename, so the source
+  word and the wire word stay the same word.
+- **Prose follows.** The spec, the cheatsheet and the diagnostics already write
+  "colour" in prose. Identifiers in code (`two_tone`, `base`, `accent`) do not
+  name the key and need no change. Code identifiers that DO name the key
+  (`base_color` fields in `geo.py`, `geo.rs`) follow the wire.
+- **Blast radius, measured 2026-10-18:** 329 `.aitna` files hold
+  `base_color` or `colors:` (155 of them are the verbatim corpus copies that
+  `gen_conformance.py` regenerates), 28 Python/Rust/JS/TS source files, and 21
+  post-freeze wire goldens. The rename is mechanical, so one scripted commit
+  does it, and the goldens re-gold in the same commit as the 4.0 header.
+
+### 2.9 Colour spaces, luminance, and HDR
+
+R3 chose luminance, and asked that the law stay open to other colour spaces,
+HDR among them. The way to do that is to separate three things that today's
+code merges.
+
+1. **The working space** is the one space where all `Colour` arithmetic
+   happens. It is a spec constant: scene-linear, with stated primaries and
+   white point, and UNBOUNDED. Today it is linear Rec. 709 primaries with a
+   D65 white, which is the space `texbake.rs` computes in and the space Blender
+   calls scene-linear by default.
+2. **An input transform** at each leaf takes the leaf's own colour space into
+   the working space. An 8-bit image is sRGB today. A literal tuple is already
+   in the working space.
+3. **An output transform** in each realizer takes the working space to what
+   the target stores: sRGB 8-bit for a glTF `baseColorTexture` (`texbake.rs`,
+   `srgb`), floats for an HDR target.
+
+**Luminance is defined by the working space, not by three constants.** For a
+working space with primaries matrix `M` (linear RGB → CIE XYZ), luminance is
+`Y`, the second row of `M`:
+
+```
+L(c) = M₂ · c          for Rec. 709 / D65:  L(r, g, b) = 0.2126 r + 0.7152 g + 0.0722 b
+```
+
+The spec states `L` as "the `Y` of the working space", and the three weights
+as the value of that rule for today's working space. A change of working space
+(for example to ACEScg or Rec. 2020 primaries) changes the weights, and the
+source meaning — luminance — stays the same. This is also what Blender's
+`RGBToBW` does: it reads the luminance coefficients from the scene-linear
+space of its colour configuration. `L` stays linear under any working space,
+so the linearity condition of §2.5 still holds.
+
+**HDR needs no change to the algebra.** The `Colour` payload is unbounded, and
+none of the operations in §2.3 clamps. Only an output transform to a bounded
+encoding clamps, and it is the realizer's step (`texbake.rs::srgb` clamps to
+[0, 1] today). A value above 1 already exists in source: `emission` with
+`emission_strength`. An HDR target keeps it.
+
+**What is deferred.** Two extension points are named here and not built:
+
+- an input colour-space key on an image leaf, for linear EXR, HDR or wide-gamut
+  images (spelling open; `DEFERRED.md` holds the trigger);
+- a change of the working space itself.
+
+A grey value reads the same under every working space with a D65 white,
+because the luminance weights of any such space sum to 1. Most masks are grey,
+so neither extension changes them.
 
 ---
 
@@ -594,14 +676,14 @@ Ruled in §0: a new node tag under a major bump.
 |---|---|---|
 | **R1** | Amend the DEFERRED direction: `UV` only in the block; `Colour` an ordinary contextually minted sort | RATIFIED 2026-10-18 (§0) |
 | **R2** | Ratify `Texture{C, P}` as the denotation (§2.1), the mapping law (§2.2) and the domain join (§2.4) | yes |
-| **R3** | The reduction law for a colour image on a scalar slot: luminance, mean, or a named channel | luminance, as the op-sem already states. The DECODE half is not a choice (§2.6): data reads linear, and the Blender reference is fixed to set Non-Color on an image it wires into a scalar slot, independently of this ruling |
+| **R3** | The reduction law for a colour image on a scalar slot | RATIFIED 2026-10-18: luminance of the working space (§2.9). The DECODE half was never a choice (§2.6) |
 | **R4** | Image alpha in texture expressions | not in phase 1; a later explicit channel selector |
 | **R5** | Spell the ring product as `*` (lifted) or as a named head | RATIFIED 2026-10-18: `*`. Until step 2 ships it, `*` on a `Texture` is `E-SORT`, which closes the present hole |
 | **R6** | The reconstruction filter for an image leaf | bilinear, repeat wrap |
 | **R7** | Whether material `mix` ships, given `ior`/`transmission` | not until an asset needs it |
 | **R8** | Material absence | direction RATIFIED 2026-10-18: `∅` per channel (§6). Open: whether an author may write `∅` in a channel position, or only omit the channel. Recommendation: omit only, until a consumer needs the explicit form |
 | **R9** | A decal mapping that samples in the host's frame | DEFERRED; trigger: the first asset that wants wear across a decal |
-| **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:`. One word then has two spellings in source | keep the keys as they are and accept `Colour` as the sort name only; renaming keys breaks every corpus asset with a material. Alternatively accept both key spellings — but that is two words for one meaning, which CLAUDE.md forbids |
+| **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:` | RATIFIED 2026-10-18: rename the keys to `base_colour:` and `colours:`, hard switch, with a did-you-mean refusal (§2.8) |
 
 ---
 
@@ -612,10 +694,17 @@ Ruled in §0: a new node tag under a major bump.
   `sem.rs`.
 - `check_let_ann` (both frontends) checks `Texture` and `Material` annotations.
 - An animated param that reaches a texture leaf → `W-ANIM-MATERIAL`.
-- Rule R3, then make `render.py`, `texbake.rs` and `texture_equiv.py` agree.
+- Make `render.py`, `texbake.rs` and `texture_equiv.py` agree on R3: luminance
+  of the working space. `texbake.rs::bake_mr` changes from the mean, and its
+  comment about Blender is corrected (RESEARCH, the image-scalar entry).
 - Rust reads a bound `colors:` list (today it reads only a literal `[…]`).
 - `render.py` sets the Non-Color colorspace on an image it wires into a scalar
   slot (§2.6, the decode defect). This needs no ruling.
+
+**Step R10 — the `colour` rename (§2.8).** Independent of every other step,
+so it may land first. It needs the IR 4.0 bump, so it carries that bump if it
+lands before step 1. The op-sem, the asset IR spec and the cheatsheet change in
+the same commit.
 
 **Step 1 — the sort, with `mix` only.**
 - The `Texture{C, P}` facets, the domain join and the payload rules in both

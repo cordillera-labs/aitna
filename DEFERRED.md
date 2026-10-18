@@ -843,6 +843,20 @@ alone keeps the Hadamard product off spatial `Vec`.
 ordinary sort minted by context. DECISIONS holds the ruling. The direction
 above stands except for that one change.
 
+## Input colour spaces on an image leaf, and a change of working space (HDR, wide gamut)
+
+The texture-sort plan (§2.9) separates the working space, the input transform
+at each leaf, and the output transform in each realizer. It builds only the
+cases that exist today: 8-bit sRGB images in, linear Rec. 709 / D65 as the
+working space, sRGB 8-bit or linear data out. Two extension points are named
+and not built: an input colour-space key on an image leaf (linear EXR, HDR,
+Display P3), and a change of the working space itself (ACEScg, Rec. 2020).
+Luminance stays "the `Y` of the working space" under either, so neither
+changes a source meaning, and grey masks read the same under any D65 space.
+
+**Trigger:** the first asset that needs an HDR or wide-gamut image, or an
+export target that stores float colour.
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that

@@ -4275,3 +4275,26 @@ They set direction for its design. They do not ratify the plan.
   in for it: the default for realization and full `mix`, the base channel for
   `layer`. `∅` is already the identity of `∪` and absorbs under `∩`, so an
   operation-specific law for `∅` has precedent. The plan's §6 holds the laws.
+
+## The `colour` spelling is the language's one spelling; luminance is the `Y` of the working space (RATIFIED by Alex 2026-10-18)
+
+Two more rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md),
+§2.8 and §2.9).
+
+- **The keys take the `colour` spelling.** `base_color:` becomes
+  `base_colour:`, and `colors:` becomes `colours:`, so the keys agree with the
+  `Colour` sort. The language is experimental, so a hard rename is acceptable.
+  Accepting both spellings is rejected, because it makes two words for one
+  meaning. An old key is `E-ARG` with the exact replacement, because an
+  authoring agent's prior favours the American spelling and the refusal must
+  make the repair one edit. The wire field names rename under IR 4.0 too.
+- **A colour on a scalar slot reduces by luminance, and luminance is defined by
+  the working space.** All `Colour` arithmetic happens in one scene-linear,
+  unbounded working space, a spec constant (today linear Rec. 709 / D65).
+  Luminance is the `Y` row of that space's RGB → XYZ matrix; for today's space
+  that is `0.2126 r + 0.7152 g + 0.0722 b`. A future working space changes the
+  weights and keeps the meaning. Leaves carry an input transform and realizers
+  an output transform, so HDR and wide-gamut inputs are extensions at the two
+  ends, not changes to the algebra. Only an output transform to a bounded
+  encoding clamps.
