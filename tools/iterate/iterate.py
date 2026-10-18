@@ -150,7 +150,7 @@ def render_one(source: Path, args, cli_fingerprint: str, renderer_fingerprint: s
     source_hash = inputs[str(source)]
     # A changed label/decal raster must invalidate both GLB and render caches.
     export_key=hashlib.sha256(
-        (json.dumps(inputs, sort_keys=True) + cli_fingerprint + str(args.target)).encode()
+        (json.dumps(inputs, sort_keys=True) + cli_fingerprint + str(args.target) + str(args.texture_size)).encode()
     ).hexdigest()
     old={}
     if cache_file.exists():
@@ -167,6 +167,8 @@ def render_one(source: Path, args, cli_fingerprint: str, renderer_fingerprint: s
         command=[args.cli,"export","glb",source.name,"-o",str(glb),"--json"]
         if args.target:
             command.extend(["--target",args.target])
+        if args.texture_size is not None:
+            command.extend(["--texture-size",args.texture_size])
         review_json=run(command,timeout=180,cwd=source.parent)
         review=json.loads(review_json)
         if review.get("error") or not review.get("parts"):
@@ -241,6 +243,8 @@ def main(argv=None):
     parser.add_argument("--views",default="iso,front,right,top")
     parser.add_argument("--size",type=int,default=512,help="Pixels per rendered view (128..4096)")
     parser.add_argument("--target",default=None,help="Optional Aitna GLB target profile")
+    parser.add_argument("--texture-size",choices=["auto","256","512","1024","2048"],default=None,
+                        help="Procedural GLB bake resolution (requires Aitna CLI with --texture-size)")
     parser.add_argument("--force",action="store_true",help="Disable export/render caches")
     parser.add_argument("--watch",action="store_true",help="Re-render when a source file changes; Ctrl-C to stop")
     args=parser.parse_args(argv)
