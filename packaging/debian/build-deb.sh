@@ -21,8 +21,8 @@ Version: $version
 Section: graphics
 Priority: optional
 Architecture: $arch
-Maintainer: Cordillera Labs
-Depends: libc6 (>= 2.35)
+Maintainer: Cordillera Labs <alexf@cordilleralabs.ca>
+Depends: libc6 (>= 2.35), libgcc-s1
 Description: Typed declarative geometry language CLI
  Native Aitna checker, compiler, geometry realizer and glTF/GLB exporter.
  The command-line tool requires no Blender, Python, Node, or display server.
