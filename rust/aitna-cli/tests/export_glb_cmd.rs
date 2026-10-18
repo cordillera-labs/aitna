@@ -38,7 +38,10 @@ fn glb_export_produces_real_binary_meshes() {
     assert!(bytes.len() > 28);
     assert_eq!(&bytes[..4], b"glTF");
     assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2);
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize, bytes.len());
+    assert_eq!(
+        u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize,
+        bytes.len()
+    );
     std::fs::remove_file(out).unwrap();
 }
 
@@ -47,14 +50,18 @@ fn failed_export_does_not_write_a_glb() {
     let out = output("bad-input");
     let _ = std::fs::remove_file(&out);
     let result = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .args(["export", "glb", "/nonexistent/aitna/source.aitna", "--output"])
+        .args([
+            "export",
+            "glb",
+            "/nonexistent/aitna/source.aitna",
+            "--output",
+        ])
         .arg(&out)
         .output()
         .expect("launch aitna");
     assert!(!result.status.success());
     assert!(!out.exists());
 }
-
 
 fn glb_json(bytes: &[u8]) -> (serde_json::Value, usize) {
     assert_eq!(&bytes[0..4], b"glTF");
@@ -68,21 +75,29 @@ fn glb_json(bytes: &[u8]) -> (serde_json::Value, usize) {
 #[test]
 fn native_export_handles_source_relative_pbr_images_from_another_directory() {
     let dir = std::env::temp_dir().join(format!(
-        "aitna-native-textures-{}-{}", std::process::id(),
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
-            .unwrap().as_nanos()
+        "aitna-native-textures-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
     ));
     let assets = dir.join("asset");
     std::fs::create_dir_all(assets.join("maps")).unwrap();
     let png = |filename: &str, rgb: [u8; 3]| {
-        std::fs::write(assets.join("maps").join(filename),
-            aitna_core::png::encode_rgb8(4, 4, &rgb.repeat(16))).unwrap()
+        std::fs::write(
+            assets.join("maps").join(filename),
+            aitna_core::png::encode_rgb8(4, 4, &rgb.repeat(16)),
+        )
+        .unwrap()
     };
     png("rough.png", [48, 48, 48]);
     png("metal.png", [218, 218, 218]);
     png("normal.png", [128, 128, 255]);
     let source = assets.join("textured.aitna");
-    std::fs::write(&source, r#"textured = shape {
+    std::fs::write(
+        &source,
+        r#"textured = shape {
   let finish_pbr: Material = material(
     base_color: texture(pattern: checker, scale: 24,
       colors: [(0.2,0.25,0.3),(0.8,0.8,0.8)]),
@@ -92,20 +107,33 @@ fn native_export_handles_source_relative_pbr_images_from_another_directory() {
   part hull = cube((1, 1, 0.20))
   finish hull with:finish_pbr uv:box
 }
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     let output = dir.join("test.glb");
     // The process CWD is the parent of the source directory, NOT the source's
     // parent. Paths relative to that CWD must NOT determine material bytes.
     let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
-        .current_dir(&dir).args(["export","glb"])
-        .arg(&source).args(["--output"]).arg(&output)
+        .current_dir(&dir)
+        .args(["export", "glb"])
+        .arg(&source)
+        .args(["--output"])
+        .arg(&output)
         .args(["--texture-size", "512", "--json"])
-        .output().unwrap();
-    assert!(proc.status.success(), "{}", String::from_utf8_lossy(&proc.stderr));
+        .output()
+        .unwrap();
+    assert!(
+        proc.status.success(),
+        "{}",
+        String::from_utf8_lossy(&proc.stderr)
+    );
     let buf = std::fs::read(&output).unwrap();
     let (doc, bin_start) = glb_json(&buf);
     let mats = doc["materials"].as_array().unwrap();
-    let pbr = mats.iter().find(|m| m.get("normalTexture").is_some()).unwrap();
+    let pbr = mats
+        .iter()
+        .find(|m| m.get("normalTexture").is_some())
+        .unwrap();
     assert!(pbr["pbrMetallicRoughness"]["baseColorTexture"].is_object());
     assert!(pbr["pbrMetallicRoughness"]["metallicRoughnessTexture"].is_object());
     assert!(pbr["normalTexture"].is_object());
@@ -117,17 +145,20 @@ fn native_export_handles_source_relative_pbr_images_from_another_directory() {
         let view = doc["images"][image]["bufferView"].as_u64().unwrap() as usize;
         let start = doc["bufferViews"][view]["byteOffset"].as_u64().unwrap() as usize;
         let size = doc["bufferViews"][view]["byteLength"].as_u64().unwrap() as usize;
-        buf[bin_start+start..bin_start+start+size].to_vec()
+        buf[bin_start + start..bin_start + start + size].to_vec()
     };
     let mr = get_png(&pbr["pbrMetallicRoughness"]["metallicRoughnessTexture"]);
-    assert_eq!(&mr[..8], &[137,80,78,71,13,10,26,10]);
+    assert_eq!(&mr[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
     // Image-backed MR retains source resolution; explicitly sized procedure
     // rasters do NOT upsample a low-res 4x4 source without a paired pattern.
     assert_eq!(u32::from_be_bytes(mr[16..20].try_into().unwrap()), 4);
     let color = get_png(&pbr["pbrMetallicRoughness"]["baseColorTexture"]);
     assert_eq!(u32::from_be_bytes(color[16..20].try_into().unwrap()), 512);
     let normal = get_png(&pbr["normalTexture"]);
-    assert_eq!(normal, std::fs::read(assets.join("maps/normal.png")).unwrap());
+    assert_eq!(
+        normal,
+        std::fs::read(assets.join("maps/normal.png")).unwrap()
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 
@@ -138,9 +169,11 @@ fn invalid_texture_size_is_rejected_before_any_output() {
     let proc = Command::new(env!("CARGO_BIN_EXE_aitna"))
         .args(["export", "glb"])
         .arg(asset("beacon_plinth.aitna"))
-        .args(["-o"]).arg(&out)
-        .args(["--texture-size","8192"])
-        .output().unwrap();
+        .args(["-o"])
+        .arg(&out)
+        .args(["--texture-size", "8192"])
+        .output()
+        .unwrap();
     assert!(!proc.status.success());
     assert!(String::from_utf8_lossy(&proc.stderr).contains("--texture-size"));
     assert!(!out.exists());

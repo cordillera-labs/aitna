@@ -11,9 +11,9 @@
 
 mod realize;
 
-pub use realize::{realize_glb, realize_glb_with_overlays, RealizeOut};
 #[cfg(not(target_arch = "wasm32"))]
 pub use realize::realize_glb_native;
+pub use realize::{realize_glb, realize_glb_with_overlays, RealizeOut};
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -287,8 +287,10 @@ fn worlds(
         serde_json::from_str(joints_json).map_err(|e| JsError::new(&e.to_string()))?;
     let dofs: HashMap<String, f64> =
         serde_json::from_str(dofs_json).map_err(|e| JsError::new(&e.to_string()))?;
-    let out: HashMap<String, [f64; 16]> =
-        f(&joints, &dofs).into_iter().map(|(k, m)| (k, m.m)).collect();
+    let out: HashMap<String, [f64; 16]> = f(&joints, &dofs)
+        .into_iter()
+        .map(|(k, m)| (k, m.m))
+        .collect();
     serde_json::to_string(&out).map_err(|e| JsError::new(&e.to_string()))
 }
 
@@ -473,23 +475,33 @@ pub fn edit(
 ) -> Result<String, JsError> {
     let body: serde_json::Value = serde_json::from_str(body_json)
         .map_err(|error| JsError::new(&format!("bad edit request: {error}")))?;
-    let value = aitna_core::edit::edit_request(src, op, &body)
-        .map_err(|error| JsError::new(&error))?;
+    let value =
+        aitna_core::edit::edit_request(src, op, &body).map_err(|error| JsError::new(&error))?;
     if !path.is_empty() {
         let errors = |source: &str| -> Result<std::collections::BTreeMap<String, usize>, JsError> {
-            let env: serde_json::Value = serde_json::from_str(&check_module(source, path, overlays_json, "")?)
-                .map_err(|error| JsError::new(&error.to_string()))?;
+            let env: serde_json::Value =
+                serde_json::from_str(&check_module(source, path, overlays_json, "")?)
+                    .map_err(|error| JsError::new(&error.to_string()))?;
             let mut counts = std::collections::BTreeMap::new();
             for diagnostic in env["diagnostics"].as_array().into_iter().flatten() {
                 if diagnostic["severity"].as_str() == Some("error") {
-                    if let Some(code) = diagnostic["code"].as_str() { *counts.entry(code.to_string()).or_default() += 1; }
+                    if let Some(code) = diagnostic["code"].as_str() {
+                        *counts.entry(code.to_string()).or_default() += 1;
+                    }
                 }
             }
             Ok(counts)
         };
         let before = errors(src)?;
-        let after = errors(value["source"].as_str().ok_or_else(|| JsError::new("edit returned no source"))?)?;
-        if let Some((code, _)) = after.iter().find(|(code, count)| **count > *before.get(*code).unwrap_or(&0)) {
+        let after = errors(
+            value["source"]
+                .as_str()
+                .ok_or_else(|| JsError::new("edit returned no source"))?,
+        )?;
+        if let Some((code, _)) = after
+            .iter()
+            .find(|(code, count)| **count > *before.get(*code).unwrap_or(&0))
+        {
             return Err(JsError::new(&format!("{op} rejected by checker: {code}")));
         }
     }
@@ -515,14 +527,30 @@ pub fn synthesize(
         .map_err(|error| JsError::new(&format!("point must be [x, y, z]: {error}")))?;
     let normal: Option<[f64; 3]> = if normal_json.trim().is_empty() || normal_json == "null" {
         None
-    } else { Some(serde_json::from_str(normal_json).map_err(|error| JsError::new(&format!("normal must be [x, y, z]: {error}")) )?) };
-    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() { Default::default() }
-        else { serde_json::from_str(params_json).map_err(|error| JsError::new(&error.to_string()))? };
+    } else {
+        Some(
+            serde_json::from_str(normal_json)
+                .map_err(|error| JsError::new(&format!("normal must be [x, y, z]: {error}")))?,
+        )
+    };
+    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
+        Default::default()
+    } else {
+        serde_json::from_str(params_json).map_err(|error| JsError::new(&error.to_string()))?
+    };
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let (candidates, picked_shape) = aitna_core::synthesize::synthesize_source(
-        src, path, part, point, normal, (!shape.is_empty()).then_some(shape), &params,
-        Some(base_dir.as_path()), &resolver,
-    ).map_err(|error| JsError::new(&error))?;
+        src,
+        path,
+        part,
+        point,
+        normal,
+        (!shape.is_empty()).then_some(shape),
+        &params,
+        Some(base_dir.as_path()),
+        &resolver,
+    )
+    .map_err(|error| JsError::new(&error))?;
     serde_json::to_string(&serde_json::json!({ "candidates": candidates, "shape": picked_shape }))
         .map_err(|error| JsError::new(&error.to_string()))
 }
@@ -546,25 +574,23 @@ pub fn channel_tracks(
     let n = if samples == 0 { 24 } else { samples };
     let env = match aitna_core::parse(src) {
         Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
-        Ok(prog) => {
-            match aitna_core::ide::pick_shape(&prog, path, None) {
+        Ok(prog) => match aitna_core::ide::pick_shape(&prog, path, None) {
+            Err(msg) => serde_json::json!({ "error": msg }),
+            Ok((name, body)) => match aitna_core::anim::channel_tracks(
+                name,
+                body,
+                src,
+                Some(path),
+                path,
+                &prog,
+                Some(base_dir.as_path()),
+                &resolver,
+                n,
+            ) {
+                Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
                 Err(msg) => serde_json::json!({ "error": msg }),
-                Ok((name, body)) => match aitna_core::anim::channel_tracks(
-                    name,
-                    body,
-                    src,
-                    Some(path),
-                    path,
-                    &prog,
-                    Some(base_dir.as_path()),
-                    &resolver,
-                    n,
-                ) {
-                    Ok(t) => serde_json::to_value(&t).map_err(|e| JsError::new(&e.to_string()))?,
-                    Err(msg) => serde_json::json!({ "error": msg }),
-                },
-            }
-        }
+            },
+        },
     };
     serde_json::to_string(&env).map_err(|e| JsError::new(&e.to_string()))
 }

@@ -118,7 +118,11 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
         Some(p) => 1.0 / p.max(1e-6),
-        None => t.get("scale").and_then(Value::as_f64).unwrap_or(1.0).max(1e-4),
+        None => t
+            .get("scale")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0)
+            .max(1e-4),
     };
     let colors: Vec<[f64; 3]> = t
         .get("colors")
@@ -163,7 +167,11 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
             range,
         });
     }
-    let kind = match t.get("pattern").and_then(Value::as_str).unwrap_or("checker") {
+    let kind = match t
+        .get("pattern")
+        .and_then(Value::as_str)
+        .unwrap_or("checker")
+    {
         "checker" | "" => Kind::Checker,
         "grid" => Kind::Grid,
         "dots" => Kind::Dots,
@@ -174,7 +182,14 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
         // final `else` branch does the same.
         _ => Kind::Gradient,
     };
-    Some(TexSpec { kind, scale, base, accent, two_tone, range })
+    Some(TexSpec {
+        kind,
+        scale,
+        base,
+        accent,
+        two_tone,
+        range,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -185,16 +200,17 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
 /// arithmetic, so the two noise fields agree bit for bit and the gate grades
 /// the pattern, not the pseudo-random source.
 fn hash2(x: i32, y: i32) -> u32 {
-    let mut h = (x as u32)
-        .wrapping_mul(374_761_393)
-        ^ (y as u32).wrapping_mul(668_265_263);
+    let mut h = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263);
     h ^= h >> 13;
     h = h.wrapping_mul(1_274_126_177);
     h ^ (h >> 16)
 }
 
 fn rand01(x: i32, y: i32, salt: i32) -> f64 {
-    hash2(x.wrapping_add(salt.wrapping_mul(7919)), y.wrapping_sub(salt.wrapping_mul(104_729))) as f64
+    hash2(
+        x.wrapping_add(salt.wrapping_mul(7919)),
+        y.wrapping_sub(salt.wrapping_mul(104_729)),
+    ) as f64
         / 4_294_967_296.0
 }
 
@@ -370,7 +386,9 @@ pub fn auto_resolution(spec: &TexSpec) -> u32 {
         Kind::Checker | Kind::Gradient | Kind::MissingTexture => 28.0,
     };
     let need = (spec.scale * per_repeat).ceil().max(PX as f64);
-    (need.min(AUTO_MAX_PX as f64) as u32).next_power_of_two().clamp(PX, AUTO_MAX_PX)
+    (need.min(AUTO_MAX_PX as f64) as u32)
+        .next_power_of_two()
+        .clamp(PX, AUTO_MAX_PX)
 }
 
 /// Supersampling factor. 2×2 removes the stair-step a hard checker edge shows
@@ -458,7 +476,9 @@ pub const DECAL_UV_OFF: [f64; 2] = [1.0e4, 1.0e4];
 /// and the UV writer (`aitna-wasm::realize::gltf_material`'s TEXCOORD_0 pass)
 /// read, so a texel and the vertex that samples it always agree on where it is.
 pub fn decal_stack_frame(layers: &[DecalLayer], margin: f64) -> DecalFrame {
-    let r = layers.first().expect("decal_stack_frame: empty layer stack");
+    let r = layers
+        .first()
+        .expect("decal_stack_frame: empty layer stack");
     let (o, tu, tv) = (r.o, r.tu, r.tv);
     let (mut min_u, mut max_u) = (f64::INFINITY, f64::NEG_INFINITY);
     let (mut min_v, mut max_v) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -472,7 +492,15 @@ pub fn decal_stack_frame(layers: &[DecalLayer], margin: f64) -> DecalFrame {
         min_v = min_v.min(cv - ev);
         max_v = max_v.max(cv + ev);
     }
-    DecalFrame { o, tu, tv, min_u, max_u, min_v, max_v }
+    DecalFrame {
+        o,
+        tu,
+        tv,
+        min_u,
+        max_u,
+        min_v,
+        max_v,
+    }
 }
 
 /// See [`decal_stack_frame`].
@@ -497,7 +525,11 @@ pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) 
     if raw[0] >= 1.0e3 {
         return DECAL_UV_OFF;
     }
-    let d = [last.o[0] - frame.o[0], last.o[1] - frame.o[1], last.o[2] - frame.o[2]];
+    let d = [
+        last.o[0] - frame.o[0],
+        last.o[1] - frame.o[1],
+        last.o[2] - frame.o[2],
+    ];
     let shift_u = d[0] * frame.tu[0] + d[1] * frame.tu[1] + d[2] * frame.tu[2];
     let shift_v = d[0] * frame.tv[0] + d[1] * frame.tv[1] + d[2] * frame.tv[2];
     let u = raw[0] + shift_u;
@@ -620,10 +652,16 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 /// format returns `None` and the material keeps its factor. The reference
 /// accepts an external path OR an inline `data:` URI; a browser build resolves
 /// only the second, because it has no file system.
-pub fn embedded_image(spec: &str, base_dir: Option<&std::path::Path>) -> Option<(Vec<u8>, &'static str)> {
+pub fn embedded_image(
+    spec: &str,
+    base_dir: Option<&std::path::Path>,
+) -> Option<(Vec<u8>, &'static str)> {
     let (bytes, hint) = if let Some(rest) = spec.strip_prefix("data:") {
         let (header, b64) = rest.split_once(',')?;
-        (b64_decode(b64)?, header.split(';').next().unwrap_or("").to_string())
+        (
+            b64_decode(b64)?,
+            header.split(';').next().unwrap_or("").to_string(),
+        )
     } else {
         let p = std::path::PathBuf::from(spec);
         let full = match (p.is_absolute(), base_dir) {
@@ -693,11 +731,7 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
     };
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
-        let (a, b, c) = (
-            pos[t[0] as usize],
-            pos[t[1] as usize],
-            pos[t[2] as usize],
-        );
+        let (a, b, c) = (pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
         let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         let n = [
@@ -851,7 +885,11 @@ mod tests {
     use serde_json::json;
 
     fn spec(pat: &str, scale: f64) -> TexSpec {
-        spec_from_def(&json!({"pattern": pat, "scale": scale, "colors": []}), false).unwrap()
+        spec_from_def(
+            &json!({"pattern": pat, "scale": scale, "colors": []}),
+            false,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -867,7 +905,11 @@ mod tests {
     fn grid_paints_the_mortar_and_leaves_the_tile() {
         let s = spec("grid", 4.0);
         assert_eq!(sample(&s, 0.125, 0.125), s.base, "tile centre");
-        assert_eq!(sample(&s, 0.001, 0.125), s.accent, "mortar at the cell edge");
+        assert_eq!(
+            sample(&s, 0.001, 0.125),
+            s.accent,
+            "mortar at the cell edge"
+        );
     }
 
     #[test]
@@ -899,7 +941,10 @@ mod tests {
         )
         .unwrap();
         for c in sample(&s, 0.1, 0.1) {
-            assert!((0.3..=0.6).contains(&c), "every component sits inside range");
+            assert!(
+                (0.3..=0.6).contains(&c),
+                "every component sits inside range"
+            );
         }
     }
 
@@ -970,7 +1015,10 @@ mod tests {
     fn the_flow_band_peaks_where_the_author_put_it() {
         let img = bake_flow(0.25, 0.2, 64);
         let at = |u: f64| img.rgb[3 * ((u * 64.0) as usize)] as u32;
-        assert!(at(0.25) > at(0.75), "the pulse sits at flow, not opposite it");
+        assert!(
+            at(0.25) > at(0.75),
+            "the pulse sits at flow, not opposite it"
+        );
         assert!(at(0.75) > 0, "the ambient wire never goes fully dark");
     }
 
@@ -1015,10 +1063,24 @@ mod tests {
                           // that made the pre-fix bug invisible at the centre
                           // and visible only in the annulus.
         let outer = DecalLayer {
-            is_disc: true, hw: 0.2, hh: 0.2, o, tu, tv, color: hazard, pattern: None,
+            is_disc: true,
+            hw: 0.2,
+            hh: 0.2,
+            o,
+            tu,
+            tv,
+            color: hazard,
+            pattern: None,
         };
         let inner = DecalLayer {
-            is_disc: true, hw: 0.11, hh: 0.11, o, tu, tv, color: steel, pattern: None,
+            is_disc: true,
+            hw: 0.11,
+            hh: 0.11,
+            o,
+            tu,
+            tv,
+            color: steel,
+            pattern: None,
         };
         let margin = 1.25;
         let layers = [outer, inner];
@@ -1075,12 +1137,24 @@ mod tests {
         let host = [0.3, 0.33, 0.38];
         // Two marks half a metre apart — far outside either one's own margin.
         let near = DecalLayer {
-            is_disc: true, hw: 0.1, hh: 0.1, o: [0.0, 0.0, 0.0], tu, tv,
-            color: red, pattern: None,
+            is_disc: true,
+            hw: 0.1,
+            hh: 0.1,
+            o: [0.0, 0.0, 0.0],
+            tu,
+            tv,
+            color: red,
+            pattern: None,
         };
         let far = DecalLayer {
-            is_disc: true, hw: 0.05, hh: 0.05, o: [0.5, 0.0, 0.0], tu, tv,
-            color: dark, pattern: None,
+            is_disc: true,
+            hw: 0.05,
+            hh: 0.05,
+            o: [0.5, 0.0, 0.0],
+            tu,
+            tv,
+            color: dark,
+            pattern: None,
         };
         let margin = 1.25;
         let layers = [near, far];
@@ -1088,8 +1162,20 @@ mod tests {
         let img = bake_decal_stack(&layers, host, margin, 256);
 
         let at_model = |u: f64, v: f64| px_at(&img, fx_of_u(&frame, u), fy_of_v(&frame, v));
-        assert_eq!(at_model(0.0, 0.0), [srgb(red[0]), srgb(red[1]), srgb(red[2])], "the FIRST layer's own disc still bakes at its own spot");
-        assert_eq!(at_model(0.5, 0.0), [srgb(dark[0]), srgb(dark[1]), srgb(dark[2])], "the LAST layer's own disc bakes at ITS spot too");
-        assert_eq!(at_model(0.25, 0.0), [srgb(host[0]), srgb(host[1]), srgb(host[2])], "the gap between them is the host, not either disc");
+        assert_eq!(
+            at_model(0.0, 0.0),
+            [srgb(red[0]), srgb(red[1]), srgb(red[2])],
+            "the FIRST layer's own disc still bakes at its own spot"
+        );
+        assert_eq!(
+            at_model(0.5, 0.0),
+            [srgb(dark[0]), srgb(dark[1]), srgb(dark[2])],
+            "the LAST layer's own disc bakes at ITS spot too"
+        );
+        assert_eq!(
+            at_model(0.25, 0.0),
+            [srgb(host[0]), srgb(host[1]), srgb(host[2])],
+            "the gap between them is the host, not either disc"
+        );
     }
 }
