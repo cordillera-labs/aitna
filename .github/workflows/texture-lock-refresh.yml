@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           cargo generate-lockfile --manifest-path rust/Cargo.toml
           cargo fmt --manifest-path rust/Cargo.toml --all
-          git add rust/Cargo.lock rust/aitna-core/src/texbake.rs rust/aitna-wasm/src/{lib.rs,realize.rs} rust/aitna-cli/src/main.rs rust/aitna-cli/tests/export_glb_cmd.rs
+          git add rust/Cargo.lock rust/aitna-core/src/{texbake.rs,finish.rs} rust/aitna-wasm/src/{lib.rs,realize.rs} rust/aitna-cli/src/main.rs rust/aitna-cli/tests/export_glb_cmd.rs
           if git diff --cached --quiet; then echo 'Cargo.lock and Rust formatting already current'; exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
