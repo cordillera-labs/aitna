@@ -833,6 +833,14 @@ silently) — a channel-sort design should settle both in one motion.
 the procedural-texture closure block is drafted), or a second real request for
 component-wise vector math.
 
+**Triggered 2026-10-18.** The PR #8 texture-composition request started the
+design work. The design is in
+[agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md).
+Its §4 proposes one amendment to the direction above, for ruling R1: `UV`
+enters scope only in the closure block, but `Color` is an ordinary sort minted
+by context, because the sort alone keeps the Hadamard product off spatial `Vec`.
+This entry stays as written until R1 is ruled.
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that

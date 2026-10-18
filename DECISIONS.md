@@ -4230,3 +4230,24 @@ applied across stages.
   `W-CLASH`. It lands pre-launch, while the names are pinned only in private
   goldens, the differential, the two kernels and the IDE — a deliberate
   re-bake now, a breaking contract change forever after.
+
+## A texture expression rides the IR wire as a NEW node tag, under a MAJOR bump (RATIFIED by Alex 2026-10-18)
+
+A composed texture needs a wire node that a `TextureDef` leaf cannot hold. Two
+encodings were open. The first adds optional fields to the existing
+`TextureDef` tag under a minor bump. The second adds a new tag under a major
+bump.
+
+The first is rejected because of how the readers treat unknown data. Both
+`geo_from_json` (`aitna/ir.py`) and the Rust serde codec ignore an unknown
+FIELD on a known tag and refuse an unknown TAG. So a 3.x reader given the
+optional-field form would render the first leaf and drop the composition with
+no diagnostic. That is a misleading fallback that reports success.
+
+A new tag under a minor bump is also rejected, because it breaks the minor
+contract that a reader accepts any minor. So the texture-expression node is a
+new tag, and the IR goes from 3.x to 4.0. A 3.x reader then refuses the file at
+the header. Every wire golden re-golds for the header, as a reviewed change.
+
+This ruling covers the encoding only. The texture sort itself is unratified:
+[agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md).
