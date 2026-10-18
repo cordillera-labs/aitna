@@ -12,4 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 aitna-core = { path = "../aitna-core" }
+# Shared native/wasm GLB exporter; the CLI links its host-target rlib.
+aitna-wasm = { path = "../aitna-wasm" }
 serde_json = "1"
