@@ -32,6 +32,11 @@ jobs:
           cargo test --locked -p aitna-core --lib -- texbake::tests
           cargo test --locked -p aitna-wasm --lib -- texture_export_tests
           cargo test --locked -p aitna-cli --test export_glb_cmd
+      - name: Compile browser WASM target with image decoder enabled
+        working-directory: rust
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --locked -p aitna-wasm --target wasm32-unknown-unknown
       - name: 'Real GLB smoke: automatic + high resolution'
         run: |
           set -euo pipefail
