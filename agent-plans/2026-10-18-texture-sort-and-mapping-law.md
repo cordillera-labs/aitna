@@ -4,7 +4,7 @@
 **Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. No ruling blocks step 1. §11 lists what is open.
 **Parent thread:** PR #8. Its plan is retired, SUPERSEDED, to
-[completed/2026-10-18-composable-texture-and-material-layer-expressions.md](completed/2026-10-18-composable-texture-and-material-layer-expressions.md)
+[superseded/2026-10-18-composable-texture-and-material-layer-expressions.md](superseded/2026-10-18-composable-texture-and-material-layer-expressions.md)
 as the record of the request. This file is the whole thread: §1.1, §2.4
 (placement), §8.1–§8.4 and §13 fold in the parts of that plan that are not
 questions of meaning. That plan asks for
@@ -1078,7 +1078,7 @@ roughness or metallic value.
 
 ## How this file retires
 
-The PR #8 plan is already retired to `agent-plans/completed/` as SUPERSEDED.
+The PR #8 plan is already retired to `agent-plans/superseded/`.
 This file holds everything from it that is still live.
 
 Each ruling in §11 goes to `DECISIONS.md` when made, or to `DEFERRED.md` when
