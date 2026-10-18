@@ -351,6 +351,28 @@ fn linear8(c: f64) -> u8 {
 /// maximum on a decal) at 7 px a cell, and compresses to under 3 KiB.
 pub const PX: u32 = 256;
 
+/// The automatic procedural bake budget. Keep the default cheap for broad
+/// surfaces, but allocate pixels for repeated high-frequency motifs.
+pub const AUTO_MAX_PX: u32 = 1024;
+
+/// Choose a power-of-two raster resolution from the *effective* procedural
+/// frequency (including `pitch:`). Each repeat needs enough independent
+/// texels that its thin features survive bilinear filtering; noise and waves
+/// need more than checkerboards. No image-backed texture is downscaled here.
+///
+/// Callers may override this with a validated fixed size. The 1024 auto cap is
+/// deliberate: a single asset can contain dozens of materials, and rasterizer
+/// supersampling multiplies CPU work by four. 2048 remains available explicitly.
+pub fn auto_resolution(spec: &TexSpec) -> u32 {
+    let per_repeat = match spec.kind {
+        Kind::Noise | Kind::Wave => 48.0,
+        Kind::Grid | Kind::Dots | Kind::Voronoi => 40.0,
+        Kind::Checker | Kind::Gradient | Kind::MissingTexture => 28.0,
+    };
+    let need = (spec.scale * per_repeat).ceil().max(PX as f64);
+    (need.min(AUTO_MAX_PX as f64) as u32).next_power_of_two().clamp(PX, AUTO_MAX_PX)
+}
+
 /// Supersampling factor. 2×2 removes the stair-step a hard checker edge shows
 /// at 7 px a cell, at 4× the sample count and no size cost.
 const SS: u32 = 2;
@@ -775,6 +797,20 @@ pub fn bake_flow(flow: f64, width: f64, px: u32) -> Image {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn resolution_tracks_pattern_frequency_without_exploding() {
+        use super::*;
+        let mut s = spec("noise", 1.0);
+        assert_eq!(auto_resolution(&s), 256);
+        s.scale = 12.0;
+        assert_eq!(auto_resolution(&s), 1024);
+        s.scale = 1000.0;
+        assert_eq!(auto_resolution(&s), 1024);
+        s.kind = Kind::Checker;
+        s.scale = 5.0;
+        assert_eq!(auto_resolution(&s), 256);
+    }
+
     use super::*;
     use serde_json::json;
 
