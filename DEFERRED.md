@@ -872,9 +872,32 @@ textures: every realizer would bake it to a 2-D raster per surface. The Blender
 reference already samples `pitch:` patterns as 3-D Object-space fields. That is
 realizer debt under the plan, not this feature.
 
-**Trigger:** a curved-surface asset whose grain shows seams or stretch under
-every 2-D mapping, or a consumer that reads a field over space (an SDF backend,
-a volume renderer).
+**The motivating case is wood grain (Alex, 2026-10-18).** Growth rings are
+concentric cylinders about the trunk axis, plus noise, so wood is a field over
+space with a closed form, and no voxel grid is needed. A curved or carved
+surface cuts through the rings and shows the correct figure: arches on a
+flat-sawn face, rings on an end. Two faces that meet at an edge agree along it,
+because both sample one field. No 2-D mapping gives that agreement. Stone and
+marble are the same case.
+
+Two consequences for the design, recorded so the work does not re-derive them:
+
+- **Solid textures agree with CSG.** A `difference` exposes interior faces. A
+  2-D texture on a cut face has no relation to the outer faces; a solid texture
+  shows the interior of the same field. Appearance then denotes what the part
+  is MADE of, not paint on its faces.
+- **The field needs a placement.** The grain axis is a frame relative to the
+  part, and the field rides the part's object space, so a moved or instanced
+  part keeps its grain. The existing `Frame` sort is the candidate for the
+  placement; no spelling is proposed.
+
+The 2-D bake for glTF still needs a mapping, but each texel samples the field
+at its true surface position, so the field, not the mapping, keeps the grain
+continuous.
+
+**Trigger:** the first wood, stone or marble asset on a curved or carved
+surface, or a consumer that reads a field over space (an SDF backend, a volume
+renderer).
 
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
