@@ -872,6 +872,13 @@ textures: every realizer would bake it to a 2-D raster per surface. The Blender
 reference already samples `pitch:` patterns as 3-D Object-space fields. That is
 realizer debt under the plan, not this feature.
 
+**On the roadmap (Alex, 2026-10-18).** Deferred for now, but kept on the
+roadmap (the texture-sort plan §12 and `TODO.md`) as a primary example of
+composition. An author declares the stock — one block of wood with an origin,
+an orientation and a scale — and carves the geometry from it. Every face,
+along any curve, then shows grain that agrees with every other face, with no
+per-face authoring.
+
 **The motivating case is wood grain (Alex, 2026-10-18).** Growth rings are
 concentric cylinders about the trunk axis, plus noise, so wood is a field over
 space with a closed form, and no voxel grid is needed. A curved or carved

@@ -10,6 +10,25 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-10-18 — the texture-sort thread (a partial update)
+
+This section covers ONE thread. It does not re-survey the rest of the work: the
+2026-08-18 state of play below is not re-verified, so check its claims against
+the tree before you act on them.
+
+**Thread:** [agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md),
+the design that PR #8 (texture composition and masked material layers) needs.
+DECISIONS holds the rulings received on 2026-10-18.
+
+- **Waits on a ruling:** R2 (ratify the sort as the plan's §2.0 states it) and
+  R6 (the reconstruction filter for an image leaf). Step 1 waits on both.
+- **Ready, needs no ruling:** step 0 (close four existing holes, and set
+  Non-Color on data images in `render.py`) and step R10 (the `colour` key
+  rename, which carries the IR 4.0 bump if it lands first).
+- **Roadmap, deferred:** solid textures (plan §12, `DEFERRED.md`). Declare a
+  block of wood once, carve the geometry from it, and every face shows
+  consistent grain. Keep this visible as a primary example of composition.
+
 ## STATE OF PLAY — 2026-08-18 (night; read this first)
 
 ### THE ANIMATION RUNG IS GATED — the first `animation` baseline is written

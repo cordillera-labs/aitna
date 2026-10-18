@@ -835,6 +835,17 @@ ratification for the spelling.
 
 Material `mix` and `layer` are not scheduled (R7, R8).
 
+**Roadmap, after step 4 — solid textures (R12, DEFERRED).** This is the
+strongest composition case the sort enables, so it stays on the roadmap and
+not only in `DEFERRED.md`. An author declares the STOCK once: one block of
+wood, with an origin, an orientation and a scale. The geometry is then carved
+from it by any operations. Every face — flat, curved, or exposed by a
+`difference` — shows the grain the block holds at that point, with no
+per-face authoring. That is the denotative claim at full strength: the source
+states what the part is made of, and the appearance of every face follows from
+it. The domain is defined in §2.4, and the entry in `DEFERRED.md` holds the
+design notes and the trigger.
+
 ---
 
 ## 13. Tests
