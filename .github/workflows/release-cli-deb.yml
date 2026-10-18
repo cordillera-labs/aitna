@@ -18,16 +18,18 @@ jobs:
   build-deb:
     name: Build, test and package native CLI
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      - name: Test native CLI and shared GLB exporter
+      # Differential geometry baselines consume the entire corpus. These tests
+      # explicitly require optimized binaries and must not run simultaneously.
+      - name: Test native CLI and shared GLB exporter (optimized, serialized)
         working-directory: rust
-        run: cargo test --locked -p aitna-cli -p aitna-wasm
+        run: cargo test --release --locked -p aitna-cli -p aitna-wasm -- --test-threads=1
       - name: Build optimized installable binary
         working-directory: rust
         run: cargo build --release --locked -p aitna-cli
