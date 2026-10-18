@@ -35,8 +35,11 @@ in `models/<name>-<pathhash>/`: `model.glb`, `views/*.png`,
 geometry counts, source diagnostics, scene bounds and timing.
 
 The views are parallel-projection and share model-relative scale. GLB is Y-up:
-`front` is +Z, `right` is +X, `top` is +Y. The VTK preview retains base
-colors and uses predictable Phong lighting, not full glTF PBR lighting.
+`front` is +Z, `right` is +X, `top` is +Y. Untextured parts use
+predictable Phong preview lighting. **Textured parts retain their imported
+glTF PBR texture bindings**; switching them to Phong turns baked textures
+white. The preview adjusts metallic/roughness for visibility without an
+environment cubemap, so it is not photometric PBR reference output.
 
 ## Performance and reliability
 
@@ -45,8 +48,14 @@ GLB cache key hashes source bytes, CLI binary and target; render key hashes
 GLB, renderer source, dimensions and views. Unchanged reruns skip those steps.
 Failures (E-* diagnostics, invalid/empty GLB, empty PNG) abort the run.
 
-Note: caching and `--watch` currently only track explicitly listed source
-files, not transitive `.aitna` imports. Use `--force` after editing shared modules.
+The driver resolves directly referenced `texture(image: "file.png")`
+rasters relative to their owning .aitna source, executes the native CLI
+from that source directory, and includes image bytes in cache keys and
+`--watch` file monitoring. Missing directly referenced images fail closed
+instead of baking the fallback magenta marker.
+
+Note: caching and `--watch` still do **not** track transitive `.aitna`
+imports. Use `--force` after editing shared modules.
 
 ## Tests
 
