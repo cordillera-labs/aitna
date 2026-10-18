@@ -4345,4 +4345,22 @@ The plan's §2.0 table is the ratified statement. In summary:
 
 The earlier rulings of the same day (IR 4.0, the `Colour` sort, lifted `*`,
 `∅` channels, working-space luminance, the `colour` keys, one domain, the slot
-law) are parts of this sort. R6, the image reconstruction filter, is open.
+law) are parts of this sort.
+
+## An image's reconstruction filter is denotation; minification is export (RATIFIED by Alex 2026-10-18)
+
+Ruling R6 on the texture-sort plan (§2.6). An image leaf is a grid of samples,
+so it needs a rule for the value between samples. Two filters were confused in
+the question "can the filter be an export setting":
+
+- **Reconstruction** (nearest, linear, cubic) defines the function between the
+  pixels. It is a per-leaf property with default `linear`. It cannot be an
+  export setting, because it changes the meaning. A discrete mask under
+  `linear` gains values the data does not hold, and a non-linear operation
+  such as `smoothstep` turns a filter difference into a shape difference. An
+  export setting would then give one source different shapes per export, which
+  the rule "a quality profile is never a source semantic change" forbids.
+- **Minification** (mipmaps, trilinear, anisotropic) and the bake resolution
+  decide how well a realizer approximates that function. They are export
+  settings with the target profiles. A filter the target cannot store (glTF has
+  no cubic magnification) lowers by a higher-resolution bake and is reported.

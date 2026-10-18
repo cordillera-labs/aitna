@@ -20,9 +20,9 @@ the tree before you act on them.
 the design that PR #8 (texture composition and masked material layers) needs.
 DECISIONS holds the rulings received on 2026-10-18.
 
-- **Ratified 2026-10-18:** R2, the sort as the plan's §2.0 states it.
-- **Waits on a ruling:** R6 (the image reconstruction filter: a per-leaf
-  property, or an export setting). Step 1 waits on it.
+- **Ratified 2026-10-18:** R2 (the sort as the plan's §2.0 states it) and R6
+  (reconstruction per image leaf; minification at export). No ruling blocks
+  step 1.
 - **Ready, needs no ruling:** step 0 (close four existing holes, and set
   Non-Color on data images in `render.py`) and step R10 (the `colour` key
   rename, which carries the IR 4.0 bump if it lands first).
