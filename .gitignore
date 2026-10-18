@@ -39,3 +39,6 @@ grammar_freeze/.incremental_cache/
 
 # grammar_freeze/shared_dump.py's default scratch tempdir lands under the OS
 # tmp dir, not here — nothing to ignore for it.
+
+# generated local Aitna GLB / multi-view iteration output
+aitna-renders/
