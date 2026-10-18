@@ -69,6 +69,15 @@ jobs:
           assert set(fixed)=={1024},fixed
           print('Auto:',auto,'Fixed:',fixed)
           PY
+      - name: Build optimized CLI for real local material comparison
+        working-directory: rust
+        run: cargo build --release --locked -p aitna-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aitna-texture-cli-linux-amd64
+          path: rust/target/release/aitna
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         if: always()
         with:
