@@ -12,7 +12,8 @@ permissions:
 
 concurrency:
   group: aitna-cli-release-${{ github.ref }}
-  cancel-in-progress: false
+  # Replace outdated PR runs, but never cancel an active promotion release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build-deb:
