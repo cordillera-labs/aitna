@@ -1821,12 +1821,13 @@ mod tests {
 /// launch Blender, Node, a web browser, or a wasm runtime.
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--params JSON] [--json]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json]");
         return ExitCode::from(2);
     }
     let mut source: Option<&str> = None;
     let mut output: Option<String> = None;
     let mut target: Option<String> = None;
+    let mut texture_size: Option<u32> = None;
     let mut clips = Vec::<serde_json::Value>::new();
     let mut params = String::new();
     let mut json = false;
@@ -1834,10 +1835,10 @@ fn cmd_export(args: &[String]) -> ExitCode {
     while i < args.len() {
         let a = args[i].as_str();
         if matches!(a, "-h" | "--help") {
-            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--params JSON] [--json]");
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json]");
             return ExitCode::SUCCESS;
         }
-        if matches!(a, "-o" | "--output" | "--target" | "--clip" | "--params") {
+        if matches!(a, "-o" | "--output" | "--target" | "--clip" | "--params" | "--texture-size") {
             let Some(value) = args.get(i + 1) else {
                 eprintln!("aitna export glb: missing value for {a}");
                 return ExitCode::from(2);
@@ -1846,6 +1847,17 @@ fn cmd_export(args: &[String]) -> ExitCode {
                 "-o" | "--output" => output = Some(value.clone()),
                 "--target" => target = Some(value.clone()),
                 "--params" => params = value.clone(),
+                "--texture-size" => {
+                    texture_size = if value == "auto" { None } else {
+                        match value.parse::<u32>() {
+                            Ok(n @ (256 | 512 | 1024 | 2048)) => Some(n),
+                            _ => {
+                                eprintln!("aitna export glb: --texture-size must be auto, 256, 512, 1024, or 2048");
+                                return ExitCode::from(2);
+                            }
+                        }
+                    };
+                },
                 "--clip" => {
                     let Some((name, channels)) = value.split_once('=') else {
                         eprintln!("aitna export glb: --clip must be NAME=channel1,channel2");
@@ -1895,7 +1907,7 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
     };
     let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
-    let built = aitna_wasm::realize_glb(&text, source, &params, clips_json, target);
+    let built = aitna_wasm::realize_glb_native(&text, source, &params, clips_json, target, texture_size);
     let report_text = built.review();
     let report: serde_json::Value = match serde_json::from_str(&report_text) {
         Ok(r) => r,
