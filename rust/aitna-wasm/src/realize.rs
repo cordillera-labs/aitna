@@ -829,6 +829,33 @@ fn bake_metallic_roughness(
     })
 }
 
+/// The Aitna \`normal:\` channel is a *height/bump* image in the Blender
+/// reference, not an already encoded tangent-space normal map. Convert that
+/// height to a glTF normalTexture instead of attaching its RGB bytes directly.
+fn normal_from_height_image(img: &image::RgbImage) -> aitna_core::texbake::Image {
+    let (w, h) = img.dimensions();
+    let height = |x: u32, y: u32| {
+        let p = img.get_pixel(x.min(w-1), y.min(h-1));
+        (p[0] as f64 + p[1] as f64 + p[2] as f64) / (3.0 * 255.0)
+    };
+    let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let l = height(x.saturating_sub(1), y);
+            let r = height((x+1).min(w-1), y);
+            let b = height(x, y.saturating_sub(1));
+            let t = height(x, (y+1).min(h-1));
+            let dx = (r-l) * 2.0;
+            let dy = (t-b) * 2.0;
+            let norm = (dx*dx + dy*dy + 1.0).sqrt();
+            for v in [-dx/norm, -dy/norm, 1.0/norm] {
+                rgb.push(((v*0.5+0.5).clamp(0.0,1.0)*255.0+0.5) as u8);
+            }
+        }
+    }
+    aitna_core::texbake::Image { w, h, rgb }
+}
+
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
     bank: &mut TexBank,
@@ -996,7 +1023,9 @@ fn gltf_material(
             .filter(|s| !s.is_empty())
         {
             texbake::embedded_image(image_spec, base_dir)
-                .map(|(bytes, mime)| bank.add(bytes, mime, false, bin, views))
+                .and_then(|(bytes, _)| image::load_from_memory(&bytes).ok())
+                .map(|img| normal_from_height_image(&img.to_rgb8()))
+                .map(|bumped| bank.add(bumped.png(), "image/png", false, bin, views))
         } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
             let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
             let img = texbake::bake_normal(&spec, px);
