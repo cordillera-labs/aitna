@@ -12,6 +12,8 @@
 mod realize;
 
 pub use realize::{realize_glb, realize_glb_with_overlays, RealizeOut};
+#[cfg(not(target_arch = "wasm32"))]
+pub use realize::realize_glb_native;
 
 use std::collections::HashMap;
 use std::path::Path;
