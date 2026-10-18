@@ -1883,3 +1883,58 @@ fn write_material_animation(
     report.materials_animated.dedup();
     report
 }
+
+#[cfg(test)]
+mod texture_export_tests {
+    use super::*;
+
+    fn test_image(rgb: [u8; 3]) -> Vec<u8> {
+        aitna_core::png::encode_rgb8(4, 4, &rgb.repeat(16))
+    }
+
+    #[test]
+    fn packs_image_backed_scalar_maps_into_g_and_b_without_gamma() {
+        let path = std::env::temp_dir().join(format!(
+            "aitna-mr-pack-{}-{:?}", std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("rough.png"), test_image([15, 90, 165])).unwrap();
+        std::fs::write(path.join("metal.png"), test_image([220, 190, 160])).unwrap();
+        let rough = serde_json::json!({"image": "rough.png"});
+        let metal = serde_json::json!({"image": "metal.png"});
+        let packed = bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None).unwrap();
+        assert_eq!((packed.w, packed.h), (4, 4));
+        assert_eq!(&packed.rgb[..3], &[0, 90, 190]);
+        let img = image::load_from_memory(&packed.png()).unwrap().to_rgb8();
+        assert_eq!(img.get_pixel(3, 2).0, [0, 90, 190]);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn missing_channel_is_one_and_procedural_channel_is_packed() {
+        let rough = serde_json::json!({
+            "pattern": "checker", "scale": 4.0,
+            "colors": [[0.2,0.2,0.2], [0.8,0.8,0.8]]
+        });
+        let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256)).unwrap();
+        assert_eq!((packed.w, packed.h), (256, 256));
+        assert_eq!(packed.rgb[2], 255);
+        assert!(packed.rgb.chunks_exact(3).any(|c| c[1] < 100));
+        assert!(packed.rgb.chunks_exact(3).any(|c| c[1] > 150));
+    }
+
+    #[test]
+    fn mixed_image_and_procedural_maps_preserve_image_resolution() {
+        let path = std::env::temp_dir().join(format!("aitna-mr-mixed-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("rough.png"),
+            aitna_core::png::encode_rgb8(128, 8, &[64u8,64,64].repeat(128*8))).unwrap();
+        let rough = serde_json::json!({"image":"rough.png"});
+        let metal = serde_json::json!({"pattern":"noise","scale":12});
+        let packed = bake_metallic_roughness(Some(&rough),Some(&metal),Some(&path),None).unwrap();
+        assert_eq!((packed.w, packed.h), (1024, 1024));
+        assert_eq!(packed.rgb[1], 64);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+}
