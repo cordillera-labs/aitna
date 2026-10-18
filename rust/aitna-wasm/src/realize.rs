@@ -659,6 +659,76 @@ impl TexBank {
 /// The full analytic texture record still rides in `extras.aitna_texture`. A
 /// consumer that wants to re-create the pattern procedurally — at its own
 /// resolution, or on its own shader — reads that instead of the raster.
+/// Pack arbitrary author PNG/JPEG roughness and metallic source images into
+/// glTF's one linear data texture: roughness=G, metallic=B (R unused). Aitna
+/// treats a colour image plugged into a scalar channel as its RGB mean, as the
+/// Blender reference does. The source images are NOT sRGB-decoded here: the
+/// stored bytes represent numeric scalar values, not reflected light.
+fn bake_metallic_roughness(
+    rough: Option<&serde_json::Value>,
+    metal: Option<&serde_json::Value>,
+    base_dir: Option<&Path>,
+    procedural_size: Option<u32>,
+) -> Option<aitna_core::texbake::Image> {
+    use aitna_core::texbake::{self, TexSpec};
+    use image::imageops::FilterType;
+
+    if rough.is_none() && metal.is_none() { return None; }
+    let bitmap = |def: Option<&serde_json::Value>| -> Option<image::RgbImage> {
+        let spec = def?.get("image")?.as_str().filter(|s| !s.is_empty())?;
+        let (bytes, _) = texbake::embedded_image(spec, base_dir)?;
+        image::load_from_memory(&bytes).ok().map(|img| img.to_rgb8())
+    };
+    let (rough_img, metal_img) = (bitmap(rough), bitmap(metal));
+    let pattern = |def: Option<&serde_json::Value>, image_loaded: bool| -> Option<TexSpec> {
+        if image_loaded { return None; }
+        def.and_then(|d| texbake::spec_from_def(d, false))
+    };
+    let (rpat, mpat) = (pattern(rough, rough_img.is_some()), pattern(metal, metal_img.is_some()));
+    let proc_size = [rpat.as_ref(), mpat.as_ref()].into_iter().flatten()
+        .map(|s| procedural_size.unwrap_or_else(|| texbake::auto_resolution(s)))
+        .max()
+        .unwrap_or(1);
+    // Keep image-backed maps at native resolution, rather than reducing them
+    // to the procedural resolution. A 4K cap prevents pathological expansions
+    // when two mismatched rasters need to share a single packed map.
+    let width = [proc_size, rough_img.as_ref().map_or(1, |i| i.width()),
+                 metal_img.as_ref().map_or(1, |i| i.width())].into_iter().max().unwrap_or(1).min(4096);
+    let height = [proc_size, rough_img.as_ref().map_or(1, |i| i.height()),
+                  metal_img.as_ref().map_or(1, |i| i.height())].into_iter().max().unwrap_or(1).min(4096);
+    let scaled = |img: image::RgbImage| -> image::RgbImage {
+        if img.width() == width && img.height() == height { img }
+        else { image::imageops::resize(&img, width, height, FilterType::Triangle) }
+    };
+    let rbuf = rough_img.map(scaled);
+    let mbuf = metal_img.map(scaled);
+    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+    for y in 0..height {
+        for x in 0..width {
+            let scalar = |map: Option<&image::RgbImage>, pat: Option<&TexSpec>| -> u8 {
+                if let Some(map) = map {
+                    let p = map.get_pixel(x, y);
+                    return ((p[0] as u32 + p[1] as u32 + p[2] as u32 + 1) / 3) as u8;
+                }
+                if let Some(pat) = pat {
+                    let c = texbake::sample(pat,
+                        (x as f64 + 0.5) / width as f64,
+                        (y as f64 + 0.5) / height as f64);
+                    return ((c[0] + c[1] + c[2]) / 3.0 * 255.0 + 0.5)
+                        .clamp(0.0, 255.0) as u8;
+                }
+                255 // the authored scalar factor carries the other channel
+            };
+            rgb.extend_from_slice(&[
+                0,
+                scalar(rbuf.as_ref(), rpat.as_ref()),
+                scalar(mbuf.as_ref(), mpat.as_ref())
+            ]);
+        }
+    }
+    Some(texbake::Image { w: width, h: height, rgb })
+}
+
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
     bank: &mut TexBank,
@@ -698,7 +768,8 @@ fn gltf_material(
         }
         let spec = texbake::spec_from_def(def, false)?;
         let clamp = spec.kind == texbake::Kind::Gradient;
-        let img = texbake::bake(&spec, texbake::PX, color);
+        let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
+        let img = texbake::bake(&spec, px, color);
         Some(bank.add(img.png(), "image/png", clamp, bin, views))
     };
 
@@ -741,11 +812,13 @@ fn gltf_material(
                 }
             })
             .collect();
+        let px = texture_size.unwrap_or_else(|| specs.iter().flatten()
+            .map(texbake::auto_resolution).max().unwrap_or(texbake::PX));
         let img = texbake::bake_decal_stack(
             &layers,
             host,
             aitna_core::finish::DECAL_MARGIN,
-            texbake::PX,
+            px,
         );
         // A decal must NOT tile: the footprint is one place on the host.
         Some(bank.add(img.png(), "image/png", true, bin, views))
@@ -775,33 +848,20 @@ fn gltf_material(
     let scalar = |key: &str, dflt: f64| -> f64 {
         pbr.get(key).and_then(serde_json::Value::as_f64).unwrap_or(dflt)
     };
-    // Roughness and metallic share ONE glTF texture (G and B of the same
-    // image), so they bake together or not at all.
-    let mr_specs = |key: &str| {
-        has_tex(key)
-            .filter(|d| {
-                d.get("image")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|s| s.is_empty())
-                    .unwrap_or(true)
-            })
-            .and_then(|d| texbake::spec_from_def(d, false))
-    };
-    let (rs, ms) = (mr_specs("roughness"), mr_specs("metallic"));
-    let mr_tex = if rs.is_some() || ms.is_some() {
-        let img = texbake::bake_mr(rs.as_ref(), ms.as_ref(), texbake::PX);
-        Some(bank.add(img.png(), "image/png", false, bin, views))
-    } else {
-        None
-    };
+    // glTF's combined data texture is linear: R unused, roughness in G,
+    // metallic in B. Decode/pack *image-backed* and procedural maps together.
+    let rs = has_tex("roughness");
+    let ms = has_tex("metallic");
+    let mr_tex = bake_metallic_roughness(rs, ms, base_dir, texture_size)
+        .map(|img| bank.add(img.png(), "image/png", false, bin, views));
     let metallic = match texture_of("metallic") {
         // The texture's B channel carries the pattern; the factor multiplies it.
-        Some(_) if ms.is_some() => 1.0,
+        Some(_) if mr_tex.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("metallic", 0.0),
     };
     let roughness = match texture_of("roughness") {
-        Some(_) if rs.is_some() => 1.0,
+        Some(_) if mr_tex.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("roughness", 0.5),
     };
@@ -822,6 +882,20 @@ fn gltf_material(
     if let Some(t) = mr_tex {
         mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] =
             serde_json::json!({ "index": t });
+    }
+    if let Some(normal_def) = has_tex("normal") {
+        let t = if let Some(image_spec) = normal_def.get("image").and_then(|v| v.as_str()).filter(|s| !s.is_empty()) {
+            texbake::embedded_image(image_spec, base_dir)
+                .map(|(bytes, mime)| bank.add(bytes, mime, false, bin, views))
+        } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
+            let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
+            let img = texbake::bake_normal(&spec, px);
+            Some(bank.add(img.png(), "image/png", false, bin, views))
+        } else { None };
+        if let Some(t) = t {
+            mat["normalTexture"] = serde_json::json!({ "index": t });
+            extras.insert("normal".into(), normal_def.clone());
+        }
     }
     if alpha < 1.0 || transmission > 0.0 {
         mat["alphaMode"] = serde_json::json!("BLEND");
@@ -857,7 +931,7 @@ fn gltf_material(
             Some(serde_json::Value::String(s)) => {
                 extras.insert("emission_strength".into(), serde_json::json!(s));
                 if let Some((f, w, peak)) = slot.flow {
-                    let img = texbake::bake_flow(f, w, texbake::PX);
+                    let img = texbake::bake_flow(f, w, texture_size.unwrap_or(texbake::PX));
                     // The band profile WRAPS at U = 1 (`texbake::bake_flow`), so
                     // the raster tiles seamlessly. A target that replays the
                     // travelling band as an animated UV offset therefore takes
