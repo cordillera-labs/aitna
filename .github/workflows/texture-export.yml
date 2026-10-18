@@ -22,13 +22,13 @@ jobs:
       - name: Enforce Rust formatting
         working-directory: rust
         run: cargo fmt --all --check
-      - name: Unit tests: rasterization, GLB PBR packing, and CLI
+      - name: 'Unit tests: rasterization, GLB PBR packing, and CLI'
         working-directory: rust
         run: |
           cargo test --locked -p aitna-core --lib -- texbake::tests
           cargo test --locked -p aitna-wasm --lib -- texture_export_tests
           cargo test --locked -p aitna-cli --test export_glb_cmd
-      - name: Real GLB smoke: automatic + high resolution
+      - name: 'Real GLB smoke: automatic + high resolution'
         run: |
           set -euo pipefail
           mkdir -p evidence
