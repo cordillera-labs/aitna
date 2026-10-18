@@ -20,6 +20,9 @@ the PR #8 plan, and §10 maps each of its open questions to an answer here.
 |---|---|---|
 | 2026-10-18 | A texture expression on the IR wire is a NEW node tag under an IR **major** bump (3.x → 4.0). The additive-field route is rejected: an old reader ignores an unknown field on a known tag, so it would render the first leaf and drop the composition silently. | Alex |
 | 2026-10-18 | Direction: one consistent **texture mapping law**, and `Texture` as a full sort if it can be defined as a coherent mathematical object. §2 and §3 are the attempt. | Alex |
+| 2026-10-18 | R1: `Colour` is an ordinary sort, minted by context. `UV` enters scope only in the closure block. The sort name is spelled `Colour` (R10 asks about the source keys). | Alex |
+| 2026-10-18 | R5: the lifted ring product is spelled `*`. Operators that dispatch on sort are a purpose of a sorted algebra. | Alex |
+| 2026-10-18 | R8, direction: material absence is the existing bottom value `∅`, not a new sort (§6). | Alex |
 
 ---
 
@@ -115,10 +118,10 @@ where.
 
 - `Texture{C, Scalar}` is a **commutative ring** under point-by-point `+` and
   `·`. The constant textures form a copy of ℝ inside it.
-- `Texture{C, Color}` is a **module** over that ring: a scalar field scales a
+- `Texture{C, Colour}` is a **module** over that ring: a scalar field scales a
   colour field point by point.
-- Once the `Color` sort exists (§4), `Color` is the algebra ℝ×ℝ×ℝ with the
-  componentwise (Hadamard) product. `Texture{C, Color}` then has the
+- Once the `Colour` sort exists (§4), `Colour` is the algebra ℝ×ℝ×ℝ with the
+  componentwise (Hadamard) product. `Texture{C, Colour}` then has the
   point-by-point Hadamard product too.
 
 The interpreter realizes this structure directly. Each operation is one line in
@@ -137,8 +140,8 @@ So it does not depend on a basis, and it does not touch the Hadamard refusal in
 DECISIONS ("Vector arithmetic: the documented table is the language"). That
 refusal is about `Vec × Vec`.
 
-**Consequence 2 — a colour-by-colour product needs the `Color` sort.** A
-colour tint (`Color × Color`) is exactly the Hadamard product. It is legal on a
+**Consequence 2 — a colour-by-colour product needs the `Colour` sort.** A
+colour tint (`Colour × Colour`) is exactly the Hadamard product. It is legal on a
 channel vector and refused on a spatial `Vec`. So it waits for §4, and nothing
 in phase 1 offers it.
 
@@ -191,7 +194,7 @@ change it. The sort makes the target explicit.
 | Payload | Values | Arithmetic |
 |---|---|---|
 | `Scalar` | ℝ, with the numeric kinds of DECISIONS "Numeric sorts are LOAD-BEARING" (`Ratio` for a mask) | the ring operations |
-| `Color` | linear RGB, ℝ³ | module operations now; Hadamard after §4 |
+| `Colour` | linear RGB, ℝ³ | module operations now; Hadamard after §4 |
 | `Raster` | an image leaf before a slot reads it (§2.6) | none until resolved |
 | untagged triple | a bare `(r, g, b)` tuple in a texture position | resolved by the slot |
 
@@ -204,14 +207,14 @@ kind that contradicts the slot is `E-SORT`". For textures:
    without `colors:` is a grey field, so it reads as `Scalar` (§2.7).
 2. Every other node passes an untagged payload up to its parent.
 3. The consuming slot resolves what is still untagged. `base_color:` and
-   `emission:` read `Color`. `roughness:`, `metallic:` and `normal:` read
+   `emission:` read `Colour`. `roughness:`, `metallic:` and `normal:` read
    `Scalar`.
 4. A tagged payload that contradicts its slot is `E-SORT`.
 
 **Why late resolution is safe here.** The PR #8 plan asks that the first
 consuming socket must not choose the interpretation differently per backend
 (its T1). Late resolution is safe because the only implicit conversion,
-`Color → Scalar` (§2.6), is a LINEAR map `L`. A linear map commutes with every
+`Colour → Scalar` (§2.6), is a LINEAR map `L`. A linear map commutes with every
 module operation:
 
 ```
@@ -234,7 +237,7 @@ samples" (the resolution-invariant plan) is not defined for an image leaf.
 - **Reconstruction:** one fixed filter for both frontends. Bilinear with
   repeat wrap is the proposal, because the glTF sampler and Blender's default
   image node both use it.
-- **Decoding:** the slot decides, as glTF does. At a `Color` position, the
+- **Decoding:** the slot decides, as glTF does. At a `Colour` position, the
   bytes decode from sRGB to linear RGB. At a `Scalar` position, the bytes read
   as linear data.
 - **Reduction to a scalar:** ONE linear law, `L(r, g, b)`. §11 R3 asks for the
@@ -250,6 +253,31 @@ samples" (the resolution-invariant plan) is not defined for an image leaf.
   For a mid-grey byte (128), the Blender reference reads ≈ 0.216 and PR #7
   reads ≈ 0.502. This disagreement exists today, before any composition. A
   mask is a scalar read of an image, so masks cannot ship until R3 is ruled.
+
+  **Diagnosis: one defect and one convention choice.** The table mixes two
+  separate questions.
+
+  1. *Decode — a defect in the reference.* An 8-bit image file stores colour
+     sRGB-encoded, and stores data (roughness, height, a mask) as plain linear
+     values. Blender decodes every image as sRGB unless its colorspace is set
+     to Non-Color, and `render.py` never sets it (it calls
+     `bpy.data.images.load` and nothing else). So the reference reads a data
+     image as if it were colour: byte 128 is 0.502 as data and
+     `((0.502 + 0.055) / 1.055)^2.4 ≈ 0.216` after the sRGB curve. The glTF
+     specification, Blender's own documentation and every PBR tool agree that
+     data maps are linear. This is not a convention dispute. The reference is
+     wrong, and it is wrong for every image on `roughness:`, `metallic:` and
+     `normal:` today. The four corpus assets with `image:` textures do not use
+     one on a scalar channel, which is why no gate saw it.
+  2. *Reduction — a real choice between conventions.* Once the bytes are
+     linear, a colour image on a scalar slot still needs one number per
+     texel. Luminance (`0.2126 R + 0.7152 G + 0.0722 B`), the mean, and a
+     single named channel (glTF's own choice: G for roughness, B for metallic)
+     are all in use. They agree on a grey image and differ on a coloured one.
+     The op-sem chose luminance. `texbake.rs::bake_mr` chose the mean, and its
+     comment says Blender takes the mean. That describes an implicit
+     colour-to-float socket conversion, which this code path does not use:
+     `render.py` wires an explicit `RGBToBW` node, which is luminance.
 
 - **Alpha** is a fourth channel of the image. It is not the mask of a layer and
   not material `alpha`. Phase 1 does not read it (§11 R4).
@@ -299,8 +327,8 @@ existing asset keeps its wire bytes except the version header (§8).
 | `0.5 * t` with `t: Texture` | today: types as `Scalar` with no diagnostic (`_inf_Bin` fall-through; `sem.rs` around line 6894) | a pre-existing hole; under the sort it is the ring product, or `E-SORT` until phase 1 ships it (§11 R5) |
 | `let w: Texture = 3` | today: accepted (`check_let_ann` does not check `Texture`) | under the sort, `3` lifts to `Texture{Const, Scalar}`, which IS a texture. The annotation check must still run, and refuse `let w: Texture = cube(1)` |
 | a `Chart` leaf and a `Metric` leaf in one tree | `E-SORT` | §2.4 domain join |
-| `smoothstep` over a `Color` payload | `E-SORT` | `smoothstep` demands `Scalar` (§2.5 rule 1) |
-| `Color × Color` before the `Color` sort | `E-SORT` | §2.3 consequence 2 |
+| `smoothstep` over a `Colour` payload | `E-SORT` | `smoothstep` demands `Scalar` (§2.5 rule 1) |
+| `Colour × Colour` before the `Colour` sort | `E-SORT` | §2.3 consequence 2 |
 | a `Texture` in a spatial slot (`move by:`, a primitive size) | `E-SORT` | a texture is a function of a surface coordinate; a geometry argument is a value |
 | an animated param inside a texture leaf | today: checks clean and is dropped by every realizer (probe: `param k: scale`, `texture(pattern: noise, scale: k)`, `animate k …`) | §7 classifies it |
 
@@ -320,16 +348,16 @@ directions once `Texture` is a sort:
 - **`UV` belongs only inside the block, by necessity.** A coordinate variable
   exists only where something abstracts over the coordinate. Outside the block
   there is no point to sample at. This half of the direction holds unchanged.
-- **`Color` does not need the block.** The reason to keep `Color` in the block
-  was to keep the Hadamard product away from spatial `Vec`. A `Color` sort does
-  that by itself: a `Color` is not a `Vec`, so `Color × Color` cannot reach a
-  position. And `Color` values already exist outside any block, in every
+- **`Colour` does not need the block.** The reason to keep `Colour` in the block
+  was to keep the Hadamard product away from spatial `Vec`. A `Colour` sort does
+  that by itself: a `Colour` is not a `Vec`, so `Colour × Colour` cannot reach a
+  position. And `Colour` values already exist outside any block, in every
   `base_color:` slot, as untagged tuples the slot reads.
 
-**Proposed amendment (§11 R1):** `UV` enters scope only in the closure block.
-`Color` is an ordinary sort, minted by context the way the numeric kinds are:
-an untagged triple becomes `Color` at a colour slot (`base_color:`,
-`emission:`, `colors:`) or under a `Color`-demanding operation. The
+**Amendment (§11 R1, RATIFIED 2026-10-18):** `UV` enters scope only in the closure block.
+`Colour` is an ordinary sort, minted by context the way the numeric kinds are:
+an untagged triple becomes `Colour` at a colour slot (`base_color:`,
+`emission:`, `colors:`) or under a `Colour`-demanding operation. The
 spatial-`Vec` refusal stays exactly as DECISIONS records it ("Do not re-open the
 spatial-`Vec` refusal when this lands").
 
@@ -380,7 +408,7 @@ A `Material` is a record of channels. Under §2 each channel is a texture (a
 constant is a `Const` texture), so a material is an element of a **product**:
 
 ```
-Material ≅ Texture{·, Color} (base_color) × Texture{·, Scalar} (metallic) × … × Texture{·, Scalar} (alpha)
+Material ≅ Texture{·, Colour} (base_color) × Texture{·, Scalar} (metallic) × … × Texture{·, Scalar} (alpha)
 ```
 
 **Full material `mix`.** A product of modules is a module, componentwise. So
@@ -396,24 +424,63 @@ at its call site, under the existing per-span ordinal rule
 `Texture`, never a `Material`, so it mints nothing and cannot disturb the
 `mid` partition. This is why phase 1 is texture-only.
 
-**Sparse layering (`layer`).** The PR #8 plan's `layer` patches only the channels
-the overlay author wrote. Today both frontends fill defaults at evaluation
-(`_call_material`, the `eval.rs` `"material"` arm), so `material(metallic: 0)`
-and `material()` are the same value. A `layer` that read "which channels were
-written" would treat two equal values differently. That breaks referential
-transparency.
+**Absence is a value: `∅` in a channel (amended 2026-10-18).** The first draft
+of this section said sparse layering needs a new sort. Alex's review pointed
+out that the language already has the value: `∅`, the bottom of the sort order
+(op-sem §2; `aitna/types.py`, `EMPTY`). This is correct, and it is simpler.
 
-The sound form is a value whose denotation IS partial: an element of
-`Π (Pᵢ ⊎ {absent})`, with
+Today both frontends fill defaults at evaluation (`_call_material`, the
+`eval.rs` `"material"` arm), so `material(metallic: 0)` and `material()` are
+the same value. Only `emission`, `normal` and `flow` keep `None`. The change is
+to stop filling defaults there. Each channel then holds `Pᵢ ⊎ {∅}`, and an
+omitted channel holds `∅`:
 
 ```
-layer(base, patch, m)ᵢ = mix(baseᵢ, patchᵢ, m)    if patchᵢ is present
-                       = baseᵢ                     if patchᵢ is absent
+Material ≅ Π (Texture{·, Pᵢ} ⊎ {∅})
 ```
 
-Absence is then part of the value, not a trace of the syntax. This needs a new
-sort. Its name and constructor are §11 R8. It is DEFERRED until a motivating
-asset shows that per-channel `mix` with a shared mask is not enough.
+`material(metallic: 0)` and `material()` become two different values. That is
+correct: one says "metallic is 0" and the other says "metallic is not stated".
+Absence is part of the value, not a trace of the syntax, so referential
+transparency holds. The two values still realize the same, because the
+realizer completes each `∅` with the channel default.
+
+**Does `∅` act as null or as identity?** Both, and that is not a conflict.
+`∅` already behaves differently under different operations: it is the identity
+for `∪` and it absorbs under `∩`. Each operation's own law states what it does
+with `∅`. For materials, `∅` always means "not stated", and each operation
+names the value that stands in for it:
+
+```
+complete(M)ᵢ           = Mᵢ if Mᵢ ≠ ∅, else defaultᵢ             (realization)
+mix(A, B, m)ᵢ          = mix(complete(A)ᵢ, complete(B)ᵢ, m)       (full mix)
+layer(base, patch, m)ᵢ = baseᵢ                     if patchᵢ = ∅
+                       = mix(complete(base)ᵢ, patchᵢ, m)  otherwise
+```
+
+So `layer` is `mix` after one substitution: an unstated patch channel takes the
+BASE channel, and `mix(b, b, m) = b` for every `m`. Full `mix` and realization
+substitute the DEFAULT instead. `∅` is the identity of `layer` on its patch
+side (`layer(base, ∅-everywhere, m) = base`), which is the law the PR #8 plan
+asks for ("unspecified channels are inherited without blending with
+defaults").
+
+**Where `∅` may appear.** Today `∅` inhabits the geometric sorts only
+(`SHAPE_SORTS`). This change lets it stand as a whole material channel, and
+nowhere inside a texture expression. `∅ + 1`, or a `∅` argument to `mix`, is
+`E-SORT`. Without that limit `∅` would need arithmetic laws on every payload
+sort, and no consumer needs them. An author omits a channel to get `∅`.
+Whether an author may also WRITE `∅` in a channel position
+(`material(normal: ∅)`) is §11 R8.
+
+**Wire.** A `MaterialDef` writes every field today. Under the change an
+unstated channel writes `null`. The defaults move from the evaluators to the
+spec, and each backend applies `complete`. The IR 4.0 bump in §0 covers this
+change too, so it needs no second bump. The `mid` rules do not change: `layer`
+and material `mix` mint a `mid` at their call site.
+
+`layer` is still not in phase 1. It needs the `∅` channel change and a
+motivating asset that a per-channel `mix` with one shared mask does not cover.
 
 ---
 
@@ -491,7 +558,7 @@ Ruled in §0: a new node tag under a major bump.
 | Target consumer profiles | RATIFIED | §7 is a per-profile lowering; the semantic record always ships |
 | Resolution-invariant denotation | RATIFIED (north star) | holds: the wire carries the function; §2.6 adds the reconstruction rule an image leaf needs |
 | Numeric sorts | RATIFIED, Part 4 open | the payload law reuses its slot-reading rule; a mask is `Ratio`. `Ratio` is not range-checked as a value, so the mask range is a documented clamp-free fact: `mix` extrapolates outside [0, 1] |
-| `Color` / `UV` channel sorts | DEFERRED | §4 designs them, with one amendment to the direction (R1) |
+| `Colour` / `UV` channel sorts | DEFERRED | §4 designs them, with one amendment to the direction (R1) |
 | Closure block | DEFERRED | §5 fixes its denotation and its equivalence with the combinators; its spelling stays open |
 | Value-returning `map` | PLANNED, unratified | no special case. A `map` that returns a `Texture` becomes legal when that plan ships its codomain law |
 | Named `derive` | reference SHIPPED, port pending | that plan excludes `Texture` "until each has a portable value law". §2 is that law; admitting `Texture` to `derive` is a later step in that plan |
@@ -513,10 +580,10 @@ Ruled in §0: a new node tag under a major bump.
 | T6 opacity | not in phase 1 (R4) |
 | T7 bounds | §3; the domain join and the payload rules give each failure a source location |
 | U1 coordinate information | §2.2 and §2.4: a `TextureDef` carries no domain except through `pitch:`. The finish binds the mapping. The root `dom` field records the kind |
-| I1 presence | answered NO on both frontends; §6 moves presence into a partial sort |
+| I1 presence | answered NO on both frontends; §6 makes absence the value `∅` per channel |
 | I2 DAG names | §8: canonical subtree hash; no pointers, no allocation order |
 | W1 wire | ruled (§0) |
-| M1 `layer` | §6: a partial sort, DEFERRED |
+| M1 `layer` | §6: `∅` channels; `layer` is `mix` with the base substituted for an unstated patch channel. Not in phase 1 |
 | M2 material `mix` | §6: defined by the product structure; not in phase 1 |
 
 ---
@@ -525,15 +592,16 @@ Ruled in §0: a new node tag under a major bump.
 
 | ID | Question | Recommendation |
 |---|---|---|
-| **R1** | Amend the DEFERRED direction: `UV` only in the block; `Color` an ordinary contextually minted sort | yes (§4) |
+| **R1** | Amend the DEFERRED direction: `UV` only in the block; `Colour` an ordinary contextually minted sort | RATIFIED 2026-10-18 (§0) |
 | **R2** | Ratify `Texture{C, P}` as the denotation (§2.1), the mapping law (§2.2) and the domain join (§2.4) | yes |
-| **R3** | The image-to-scalar law: luminance or mean; data decoded as linear | luminance with Rec. 709 weights, as the op-sem already states, on bytes read as LINEAR data (the glTF convention). This changes the Blender reference: data images must set a non-colour colorspace. Grey images, which are most masks, then read the same in every realizer |
+| **R3** | The reduction law for a colour image on a scalar slot: luminance, mean, or a named channel | luminance, as the op-sem already states. The DECODE half is not a choice (§2.6): data reads linear, and the Blender reference is fixed to set Non-Color on an image it wires into a scalar slot, independently of this ruling |
 | **R4** | Image alpha in texture expressions | not in phase 1; a later explicit channel selector |
-| **R5** | Spell the ring product as `*` (lifted) or as a named head | `*`: lifting keeps its meaning, so it is not the pun the vector decision refused. Until it ships, `*` on a `Texture` is `E-SORT`, which closes the present hole |
+| **R5** | Spell the ring product as `*` (lifted) or as a named head | RATIFIED 2026-10-18: `*`. Until step 2 ships it, `*` on a `Texture` is `E-SORT`, which closes the present hole |
 | **R6** | The reconstruction filter for an image leaf | bilinear, repeat wrap |
 | **R7** | Whether material `mix` ships, given `ior`/`transmission` | not until an asset needs it |
-| **R8** | The partial-material sort for `layer` | DEFERRED |
+| **R8** | Material absence | direction RATIFIED 2026-10-18: `∅` per channel (§6). Open: whether an author may write `∅` in a channel position, or only omit the channel. Recommendation: omit only, until a consumer needs the explicit form |
 | **R9** | A decal mapping that samples in the host's frame | DEFERRED; trigger: the first asset that wants wear across a decal |
+| **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:`. One word then has two spellings in source | keep the keys as they are and accept `Colour` as the sort name only; renaming keys breaks every corpus asset with a material. Alternatively accept both key spellings — but that is two words for one meaning, which CLAUDE.md forbids |
 
 ---
 
@@ -546,6 +614,8 @@ Ruled in §0: a new node tag under a major bump.
 - An animated param that reaches a texture leaf → `W-ANIM-MATERIAL`.
 - Rule R3, then make `render.py`, `texbake.rs` and `texture_equiv.py` agree.
 - Rust reads a bound `colors:` list (today it reads only a literal `[…]`).
+- `render.py` sets the Non-Color colorspace on an image it wires into a scalar
+  slot (§2.6, the decode defect). This needs no ruling.
 
 **Step 1 — the sort, with `mix` only.**
 - The `Texture{C, P}` facets, the domain join and the payload rules in both
@@ -562,7 +632,7 @@ Ruled in §0: a new node tag under a major bump.
 `remap`, `clamp`. Each one is a line in the per-sample evaluator and a row in
 the payload table.
 
-**Step 3 — `Color` sort and the closure block,** after R1. A separate
+**Step 3 — `Colour` sort and the closure block,** after R1. A separate
 ratification for the spelling.
 
 **Step 4 — time.** The factorable classification and its lowering (§7).

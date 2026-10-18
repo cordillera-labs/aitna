@@ -836,10 +836,12 @@ component-wise vector math.
 **Triggered 2026-10-18.** The PR #8 texture-composition request started the
 design work. The design is in
 [agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md).
-Its §4 proposes one amendment to the direction above, for ruling R1: `UV`
-enters scope only in the closure block, but `Color` is an ordinary sort minted
-by context, because the sort alone keeps the Hadamard product off spatial `Vec`.
-This entry stays as written until R1 is ruled.
+Its §4 amends the direction above: `UV` enters scope only in the closure
+block, but `Colour` is an ordinary sort minted by context, because the sort
+alone keeps the Hadamard product off spatial `Vec`.
+**Amended 2026-10-18 (R1, Alex):** `UV` stays block-only; `Colour` is an
+ordinary sort minted by context. DECISIONS holds the ruling. The direction
+above stands except for that one change.
 
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 

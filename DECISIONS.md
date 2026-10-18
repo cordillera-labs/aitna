@@ -4251,3 +4251,27 @@ the header. Every wire golden re-golds for the header, as a reviewed change.
 
 This ruling covers the encoding only. The texture sort itself is unratified:
 [agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md).
+
+## `Colour` is an ordinary sort; `*` lifts to textures; material absence is `∅` (RATIFIED by Alex 2026-10-18)
+
+Three rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md)).
+They set direction for its design. They do not ratify the plan.
+
+- **`Colour` is an ordinary sort, minted by context; `UV` stays in the closure
+  block.** This amends the 2026-08-02 direction in `DEFERRED.md` ("Channel-vector
+  sorts"), which kept both in the block. A `UV` coordinate exists only where
+  something abstracts over it, so the block is its only binding site. A
+  `Colour` needs no block: the sort itself keeps the Hadamard product off
+  spatial `Vec`, which was the reason for the restriction. The spatial-`Vec`
+  refusal ("Vector arithmetic: the documented table is the language") does not
+  change. The sort name is spelled `Colour`.
+- **The point-by-point ring product on textures is spelled `*`.** An operator
+  that dispatches on sort keeps one meaning across sorts, which is a purpose of
+  a sorted algebra. This is not the pun the vector decision refused: that pun
+  gave `*` two meanings (scale and Hadamard) on the SAME sort.
+- **Material absence is the existing bottom value `∅`, per channel, not a new
+  sort.** An omitted channel holds `∅`, and each operation states what stands
+  in for it: the default for realization and full `mix`, the base channel for
+  `layer`. `∅` is already the identity of `∪` and absorbs under `∩`, so an
+  operation-specific law for `∅` has precedent. The plan's §6 holds the laws.
