@@ -1,0 +1,32 @@
+name: Temporary texture dependency lock refresh
+on:
+  push:
+    branches: [feat/texture-bake-pbr-export]
+    paths:
+      - '.github/workflows/texture-lock-refresh.yml'
+      - 'rust/aitna-wasm/Cargo.toml'
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve and commit Cargo.lock
+        run: |
+          set -euo pipefail
+          cargo generate-lockfile --manifest-path rust/Cargo.toml
+          git add rust/Cargo.lock
+          if git diff --cached --quiet; then echo 'Cargo.lock already current'; exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'build: lock portable image decoder dependencies'
+          git push origin HEAD:feat/texture-bake-pbr-export
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: texture-lock-cargo
+          path: rust/Cargo.lock
