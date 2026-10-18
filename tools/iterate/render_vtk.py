@@ -50,13 +50,20 @@ def render(glb: Path, output: Path, views: list[str], size: int) -> dict:
             continue
         count += 1
         prop = actor.GetProperty()
-        # VTK's basic preview doesn't have an image-based lighting environment.
-        # Keep GLB material base color, but use predictable shading for metals.
-        prop.SetInterpolationToPhong()
-        prop.SetAmbient(0.23)
-        prop.SetDiffuse(0.83)
-        prop.SetSpecular(0.30)
-        prop.SetSpecularPower(32)
+        # VTK imports glTF rasters as PBR textures on the actor's property.
+        # Forcing Phong for EVERY actor silently drops those texture maps and
+        # renders textured parts white. Preserve PBR on textured materials;
+        # use a modest nonmetallic preview without an environment cubemap.
+        if prop.GetNumberOfTextures() > 0:
+            prop.SetInterpolationToPBR()
+            prop.SetMetallic(0.0)
+            prop.SetRoughness(0.80)
+        else:
+            prop.SetInterpolationToPhong()
+            prop.SetAmbient(0.23)
+            prop.SetDiffuse(0.83)
+            prop.SetSpecular(0.30)
+            prop.SetSpecularPower(32)
     if count < 1:
         raise ValueError("GLB importer produced no visible actors")
 
