@@ -402,14 +402,17 @@ const SS: u32 = 2;
 /// differently and a mislabelled channel is a silent gamma error.
 pub fn bake(spec: &TexSpec, px: u32, color: bool) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
-    let n = (SS * SS) as f64;
+    // High-resolution tiles need fewer subpixel samples, and a 2048-pixel
+    // procedural bake would otherwise quadruple the cost of every noise octave.
+    let ss = if px >= 1024 { 1 } else { SS };
+    let n = (ss * ss) as f64;
     for j in 0..px {
         for i in 0..px {
             let mut acc = [0.0f64; 3];
-            for sj in 0..SS {
-                for si in 0..SS {
-                    let x = (i as f64 + (si as f64 + 0.5) / SS as f64) / px as f64;
-                    let y = (j as f64 + (sj as f64 + 0.5) / SS as f64) / px as f64;
+            for sj in 0..ss {
+                for si in 0..ss {
+                    let x = (i as f64 + (si as f64 + 0.5) / ss as f64) / px as f64;
+                    let y = (j as f64 + (sj as f64 + 0.5) / ss as f64) / px as f64;
                     let c = sample(spec, x, y);
                     acc[0] += c[0];
                     acc[1] += c[1];
