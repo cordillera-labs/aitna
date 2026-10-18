@@ -92,6 +92,8 @@ fn usage() -> ExitCode {
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
+         aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...]\n  \
+                               export glTF 2.0 with geometry, materials, and animation\n  \
          aitna dump --json <file|dir>     realize + resolve finishes ONCE per part, emitting\n                                          the union `realize` and `materials` each need — the\n                                          shared-dump input for grammar_freeze's gates (a dir →\n                                          NDJSON)\n"
     );
     ExitCode::from(2)
@@ -116,6 +118,7 @@ fn main() -> ExitCode {
         "textures" => cmd_textures(rest),
         "anim" => cmd_anim(rest),
         "dump" => cmd_dump(rest),
+        "export" => cmd_export(rest),
         "-h" | "--help" | "help" => {
             usage();
             ExitCode::SUCCESS
@@ -1809,4 +1812,139 @@ mod tests {
         let li = LineIndex::new(src);
         assert_eq!(li.line_col(999), (1, 4)); // clamped to len, col = 3 chars + 1
     }
+}
+
+
+/// Export a native GLB through the SAME Rust realizer used by the browser.
+///
+/// The host-target aitna-wasm rlib contains the exporter. The CLI does not
+/// launch Blender, Node, a web browser, or a wasm runtime.
+fn cmd_export(args: &[String]) -> ExitCode {
+    if args.first().map(String::as_str) != Some("glb") {
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--params JSON] [--json]");
+        return ExitCode::from(2);
+    }
+    let mut source: Option<&str> = None;
+    let mut output: Option<String> = None;
+    let mut target: Option<String> = None;
+    let mut clips = Vec::<serde_json::Value>::new();
+    let mut params = String::new();
+    let mut json = false;
+    let mut i = 1;
+    while i < args.len() {
+        let a = args[i].as_str();
+        if matches!(a, "-h" | "--help") {
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--params JSON] [--json]");
+            return ExitCode::SUCCESS;
+        }
+        if matches!(a, "-o" | "--output" | "--target" | "--clip" | "--params") {
+            let Some(value) = args.get(i + 1) else {
+                eprintln!("aitna export glb: missing value for {a}");
+                return ExitCode::from(2);
+            };
+            match a {
+                "-o" | "--output" => output = Some(value.clone()),
+                "--target" => target = Some(value.clone()),
+                "--params" => params = value.clone(),
+                "--clip" => {
+                    let Some((name, channels)) = value.split_once('=') else {
+                        eprintln!("aitna export glb: --clip must be NAME=channel1,channel2");
+                        return ExitCode::from(2);
+                    };
+                    if name.is_empty() || channels.is_empty() {
+                        eprintln!("aitna export glb: --clip needs a name and at least one channel");
+                        return ExitCode::from(2);
+                    }
+                    clips.push(serde_json::json!({
+                        "name": name,
+                        "channels": channels.split(',').filter(|c| !c.is_empty()).collect::<Vec<_>>()
+                    }));
+                }
+                _ => unreachable!(),
+            }
+            i += 2;
+            continue;
+        }
+        if a == "--json" {
+            json = true;
+        } else if a.starts_with('-') {
+            eprintln!("aitna export glb: unknown option {a}");
+            return ExitCode::from(2);
+        } else if source.is_none() {
+            source = Some(a);
+        } else if output.is_none() {
+            output = Some(a.to_string());
+        } else {
+            eprintln!("aitna export glb: unexpected argument {a}");
+            return ExitCode::from(2);
+        }
+        i += 1;
+    }
+    let Some(source) = source else {
+        eprintln!("aitna export glb: source .aitna file required");
+        return ExitCode::from(2);
+    };
+    let output = output.unwrap_or_else(|| {
+        Path::new(source).with_extension("glb").to_string_lossy().into_owned()
+    });
+    let text = match std::fs::read_to_string(source) {
+        Ok(text) => text,
+        Err(e) => {
+            eprintln!("aitna export glb: {source}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
+    let built = aitna_wasm::realize_glb(&text, source, &params, clips_json, target);
+    let report_text = built.review();
+    let report: serde_json::Value = match serde_json::from_str(&report_text) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("aitna export glb: malformed exporter review: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if let Some(error) = report.get("error") {
+        eprintln!("aitna export glb: {error}");
+        return ExitCode::FAILURE;
+    }
+    let Some(parts) = report.get("parts").and_then(serde_json::Value::as_array) else {
+        eprintln!("aitna export glb: exporter returned no parts review");
+        return ExitCode::FAILURE;
+    };
+    let errors: Vec<_> = parts.iter()
+        .filter_map(|part| part.get("error").map(|e| {
+            format!("{}: {e}", part.get("name").and_then(serde_json::Value::as_str).unwrap_or("?"))
+        }))
+        .collect();
+    if !errors.is_empty() || parts.is_empty() {
+        for error in errors {
+            eprintln!("aitna export glb: part failed: {error}");
+        }
+        if parts.is_empty() {
+            eprintln!("aitna export glb: no parts to export");
+        }
+        // Fail CLOSED: do not write a successful-looking but incomplete GLB.
+        return ExitCode::FAILURE;
+    }
+    let glb = built.glb();
+    let valid = glb.len() >= 28
+        && &glb[0..4] == b"glTF"
+        && u32::from_le_bytes(glb[4..8].try_into().unwrap()) == 2
+        && u32::from_le_bytes(glb[8..12].try_into().unwrap()) as usize == glb.len();
+    if !valid {
+        eprintln!("aitna export glb: exporter returned an empty or malformed GLB");
+        return ExitCode::FAILURE;
+    }
+    if let Err(e) = std::fs::write(&output, &glb) {
+        eprintln!("aitna export glb: writing {output}: {e}");
+        return ExitCode::FAILURE;
+    }
+    if json {
+        println!("{report_text}");
+    } else {
+        let tris: u64 = parts.iter().filter_map(|p| p.get("tris").and_then(serde_json::Value::as_u64)).sum();
+        println!("exported {} ({} parts, {} triangles, {} bytes)", output, parts.len(), tris, glb.len());
+    }
+    ExitCode::SUCCESS
 }
