@@ -31,6 +31,36 @@ def fingerprint(path: Path) -> str:
     return h.hexdigest()
 
 
+def direct_texture_images(source: Path) -> list[Path]:
+    """Resolve image: paths declared directly in the authored source.
+
+    Relative image textures must be resolved against the .aitna file's parent,
+    not the harness invocation directory. The native CLI currently loads
+    relative images from its process CWD.
+    """
+    specs = re.findall(r'\bimage\s*:\s*"([^"]+)"', source.read_text())
+    paths = []
+    for spec in specs:
+        if spec.startswith("data:"):
+            continue
+        path = (source.parent / spec).resolve()
+        if not path.is_file():
+            raise FileNotFoundError(f"{source}: referenced texture image not found: {spec}")
+        if path not in paths:
+            paths.append(path)
+    return paths
+
+
+def tracked_inputs(sources: list[Path]) -> dict[str, str]:
+    """Hash explicit source files AND their directly referenced image rasters."""
+    watched = {}
+    for source in sources:
+        source = source.resolve()
+        for path in [source, *direct_texture_images(source)]:
+            watched[str(path)] = fingerprint(path)
+    return watched
+
+
 def run(cmd: list[str], *, timeout: int = 120, cwd: Path | None = None) -> str:
     try:
         result = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
@@ -116,8 +146,12 @@ def render_one(source: Path, args, cli_fingerprint: str, renderer_fingerprint: s
     views=[x.strip() for x in args.views.split(",") if x.strip()]
     if not views or len(views)!=len(set(views)) or any(x not in ALL_VIEWS for x in views):
         raise ValueError("--views must be distinct values from " + ",".join(ALL_VIEWS))
-    source_hash=fingerprint(source)
-    export_key=hashlib.sha256(f"{source_hash}:{cli_fingerprint}:{args.target}".encode()).hexdigest()
+    inputs = tracked_inputs([source])
+    source_hash = inputs[str(source)]
+    # A changed label/decal raster must invalidate both GLB and render caches.
+    export_key=hashlib.sha256(
+        (json.dumps(inputs, sort_keys=True) + cli_fingerprint + str(args.target)).encode()
+    ).hexdigest()
     old={}
     if cache_file.exists():
         try:
@@ -128,10 +162,12 @@ def render_one(source: Path, args, cli_fingerprint: str, renderer_fingerprint: s
     t0=time.monotonic()
     check=verify_source(source,args.cli) if not export_cached else old.get("check",{})
     if not export_cached:
-        command=[args.cli,"export","glb",str(source),"-o",str(glb),"--json"]
+        # The published native exporter currently reads relative image paths
+        # from CWD. Run from the source directory for correct, portable textures.
+        command=[args.cli,"export","glb",source.name,"-o",str(glb),"--json"]
         if args.target:
             command.extend(["--target",args.target])
-        review_json=run(command,timeout=180)
+        review_json=run(command,timeout=180,cwd=source.parent)
         review=json.loads(review_json)
         if review.get("error") or not review.get("parts"):
             raise RuntimeError(f"GLB exporter returned no parts: {review_json[:1000]}")
@@ -215,6 +251,7 @@ def main(argv=None):
     args.out=args.out.resolve()
     args.out.mkdir(parents=True,exist_ok=True)
     cli_path=Path(shutil.which(args.cli) or args.cli).resolve()
+    args.cli=str(cli_path)  # absolute path also works when export CWD changes
     cli_fingerprint=fingerprint(cli_path)
     renderer_fingerprint=fingerprint(HERE/"render_vtk.py")
 
@@ -233,11 +270,11 @@ def main(argv=None):
     build_once()
     if args.watch:
         print("Watching source files (Ctrl-C to stop)...",flush=True)
-        known={str(p.resolve()):fingerprint(p.resolve()) for p in args.sources}
+        known=tracked_inputs(args.sources)
         try:
             while True:
                 time.sleep(0.7)
-                current={str(p.resolve()):fingerprint(p.resolve()) for p in args.sources}
+                current=tracked_inputs(args.sources)
                 if current!=known:
                     known=current
                     try:
