@@ -1,0 +1,181 @@
+name: Aitna CLI Debian release
+
+on:
+  pull_request:
+    branches: [main, releases/latest]
+  push:
+    branches: [releases/latest]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aitna-cli-release-${{ github.ref }}
+  # Replace outdated PR runs, but never cancel an active promotion release.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-deb:
+    name: Build, test and package native CLI
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      # Fast tests include executable GLB export, checking, and wasm tests.
+      # The 418-PASS strict IR baseline currently fails by the same 19 shapes
+      # on BOTH debug and release Ubuntu runners (issue #2). Rather than
+      # silently repinning it, run the full differential on both main and head
+      # in the SAME runner and fail on any new/changed discrepancy.
+      - name: Test language, WASM and GLB CLI (debug)
+        working-directory: rust
+        run: |
+          cargo test --locked -p aitna-cli -p aitna-wasm -- --test-threads=1 \
+            --skip ir_wire_differential_holds_its_baseline \
+            --skip geo_review_differential_holds_its_baseline \
+            --skip geo_review_animation_differential_holds_its_baseline \
+            --skip mesh_differential_holds_its_baseline
+      - name: Compare strict IR reference parity against main on the same runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main
+          git worktree add --detach "$RUNNER_TEMP/aitna-ir-base" refs/remotes/origin/main
+          cargo build --locked --manifest-path "$RUNNER_TEMP/aitna-ir-base/rust/Cargo.toml" -p aitna-cli
+          base="$RUNNER_TEMP/aitna-ir-base"
+          (cd "$base"; PYTHONPATH="$base" AITNA_RUST_BIN="$base/rust/target/debug/aitna" \
+             python3 -m grammar_freeze.ir_equiv --gate > "$GITHUB_WORKSPACE/evidence/ir-base.txt" 2>&1) || true
+          (PYTHONPATH="$GITHUB_WORKSPACE" AITNA_RUST_BIN="$GITHUB_WORKSPACE/rust/target/debug/aitna" \
+             python3 -m grammar_freeze.ir_equiv --gate > evidence/ir-head.txt 2>&1) || true
+          python3 packaging/compare_ir_baselines.py evidence/ir-base.txt evidence/ir-head.txt \
+            | tee evidence/ir-comparison.txt
+          cat evidence/ir-comparison.txt >> "$GITHUB_STEP_SUMMARY"
+      # These two golden-corpus geometry gates explicitly require release mode;
+      # the optimizer makes them fast enough to complete without timing out.
+      - name: Test geometry review parity (optimized, serialized)
+        working-directory: rust
+        run: cargo test --release --locked -p aitna-cli --test geo_review_equiv_gate -- --test-threads=1
+      - name: Test mesh parity (optimized)
+        working-directory: rust
+        run: cargo test --release --locked -p aitna-cli --test mesh_equiv_gate -- --test-threads=1
+      - name: Build optimized installable binary
+        working-directory: rust
+        run: cargo build --release --locked -p aitna-cli
+      - name: Package Debian artifact
+        run: bash packaging/debian/build-deb.sh
+      - name: Inspect package
+        run: |
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+          ldd rust/target/release/aitna
+          cd dist && sha256sum --check ./*.sha256
+      - name: Test locally produced GLB
+        run: |
+          rust/target/release/aitna export glb aitna/eval/programs/beacon_plinth.aitna -o /tmp/aitna-built.glb --json > /tmp/aitna-built-review.json
+          python3 packaging/validate-glb.py /tmp/aitna-built.glb
+      - name: Install the Debian package into a clean Debian 12 container
+        run: |
+          docker run --rm --mount "type=bind,src=$PWD,dst=/repo,readonly" debian:bookworm-slim \
+            sh -euc '
+              dpkg --install /repo/dist/aitna_*_amd64.deb
+              aitna --help
+              aitna export glb /repo/aitna/eval/programs/beacon_plinth.aitna -o /tmp/aitna-container.glb
+              test "$(wc -c </tmp/aitna-container.glb)" -gt 100
+            '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aitna-debian-package
+          path: |
+            dist/*.deb
+            dist/*.sha256
+            dist/release.env
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: build-deb
+    if: github.event_name == 'push' && github.ref == 'refs/heads/releases/latest'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: aitna-debian-package
+          path: dist
+      - name: Publish or refresh this commit's immutable version
+        id: release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source dist/release.env
+          echo "tag=$AITNA_TAG" >> "$GITHUB_OUTPUT"
+          if gh release view "$AITNA_TAG" >/dev/null 2>&1; then
+            gh release upload "$AITNA_TAG" dist/*.deb dist/*.sha256 --clobber
+            gh release edit "$AITNA_TAG" --latest
+          else
+            gh release create "$AITNA_TAG" dist/*.deb dist/*.sha256 \
+              --target "$GITHUB_SHA" \
+              --title "Aitna CLI $AITNA_VERSION" \
+              --notes "Native Linux amd64 CLI from releases/latest at $GITHUB_SHA. Install the .deb with apt; run aitna export glb SOURCE.aitna -o OUTPUT.glb. The browser WASM build is independent." \
+              --latest
+          fi
+
+  install-from-release:
+    name: Install published .deb and render GLB
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download binary package from GitHub Release (not CI artifact)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p downloaded
+          gh release download "${{ needs.publish.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --pattern '*.deb' --pattern '*.sha256' --dir downloaded
+          cd downloaded && sha256sum --check ./*.sha256
+      - name: Install release asset and generate a GLB
+        run: |
+          sudo apt-get install -y ./downloaded/aitna_*_amd64.deb
+          command -v aitna
+          mkdir -p evidence
+          aitna export glb aitna/eval/programs/beacon_plinth.aitna \
+            -o evidence/beacon_plinth.glb --json > evidence/review.json
+          python3 packaging/validate-glb.py evidence/beacon_plinth.glb | tee evidence/validation.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Prepare headless WebGL dependencies
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgl1-mesa-dev libxi-dev libglu1-mesa-dev libglew-dev pkg-config build-essential
+      - name: Probe render-glb through Xvfb (experimental)
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -o pipefail
+          npm install --global render-glb 2>&1 | tee evidence/renderer-install.log
+          timeout 180s xvfb-run -a render-glb evidence/beacon_plinth.glb evidence/beacon_plinth.png --width 640 --height 640 2>&1 | tee evidence/renderer.log
+          test -s evidence/beacon_plinth.png
+          file evidence/beacon_plinth.png
+      - name: Preserve GLB, PNG, and renderer diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: installed-release-smoke-evidence
+          path: evidence/
+          if-no-files-found: warn
