@@ -124,7 +124,7 @@ pub fn realize_glb(
         Err(e) => return e,
     };
     let resolver = aitna_core::modules::Resolver::default();
-    realize_envelope(src, path, &params, &clips, None, &resolver, prof)
+    realize_envelope(src, path, &params, &clips, None, &resolver, prof, None)
 }
 
 /// Like [`realize_glb`], but resolving `import`s from an in-memory workspace
@@ -173,7 +173,39 @@ pub fn realize_glb_with_overlays(
     }
     let base_dir = root.join(path);
     let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
-    realize_envelope(src, path, &params, &clips, Some(base_dir.as_path()), &resolver, prof)
+    realize_envelope(src, path, &params, &clips, Some(base_dir.as_path()), &resolver, prof, None)
+}
+
+/// Native CLI entry: same compiler/GLB writer as the browser, with the
+/// source directory for local image paths and a bounded procedural bake size.
+/// Browser-facing APIs remain unchanged (and do not gain host filesystem I/O).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn realize_glb_native(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    clips_json: Option<String>,
+    profile: Option<String>,
+    texture_size: Option<u32>,
+) -> RealizeOut {
+    if texture_size.is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048)) {
+        return fail("texture-size: expected auto, 256, 512, 1024, or 2048".into());
+    }
+    let params = match parse_params(params_json) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    let clips = match parse_clips(clips_json.as_deref()) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    let prof = match parse_profile(profile.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    let base = Path::new(path).parent().filter(|p| !p.as_os_str().is_empty());
+    let resolver = aitna_core::modules::Resolver::default();
+    realize_envelope(src, path, &params, &clips, base, &resolver, prof, texture_size)
 }
 
 /// The `--target` word → its capability row. `None` or an empty string is
@@ -255,6 +287,7 @@ fn realize_envelope(
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
     prof: &'static Profile,
+    texture_size: Option<u32>,
 ) -> RealizeOut {
     let prog = match aitna_core::parse(src) {
         Ok(p) => p,
@@ -433,7 +466,7 @@ fn realize_envelope(
         None
     };
 
-    let (glb, report) = build_glb(&parts, &joints, &clips, base_dir, prof, mat_clip.as_ref());
+    let (glb, report) = build_glb(&parts, &joints, &clips, base_dir, prof, mat_clip.as_ref(), texture_size);
 
     let mut review = serde_json::json!({
         "aitna_realize": 1,
@@ -633,6 +666,7 @@ fn gltf_material(
     views: &mut Vec<serde_json::Value>,
     base_dir: Option<&Path>,
     prof: &Profile,
+    texture_size: Option<u32>,
 ) -> serde_json::Value {
     use aitna_core::texbake;
     let pbr = &slot.pbr;
@@ -954,6 +988,7 @@ fn build_glb(
     base_dir: Option<&Path>,
     prof: &Profile,
     mat_clip: Option<&MaterialClip>,
+    texture_size: Option<u32>,
 ) -> (Vec<u8>, ExportReport) {
     let mut bin: Vec<u8> = Vec::new();
     let mut bank = TexBank::default();
@@ -1050,6 +1085,7 @@ fn build_glb(
                             &mut buffer_views,
                             base_dir,
                             prof,
+                            texture_size,
                         );
                         emissive_strength_used |= mat.get("extensions").is_some();
                         mat_mid.push(MatRec {
