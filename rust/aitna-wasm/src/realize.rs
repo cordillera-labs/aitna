@@ -543,6 +543,11 @@ fn realize_envelope(
     // pointer-reading consumer replays; `materials_animated` names the slots
     // they drive. A consumer that reads none of it still sees the baked
     // snapshot and the semantic record, which ALWAYS ship.
+    review["texture_bake"] = serde_json::json!({
+        "mode": if texture_size.is_some() { "fixed" } else { "auto" },
+        "requested_size": texture_size,
+        "auto_max": aitna_core::texbake::AUTO_MAX_PX,
+    });
     review["target"] = serde_json::json!({
         "profile": prof.name,
         "note": prof.note,
@@ -1551,8 +1556,8 @@ fn build_glb(
         // trace. Both are emitted whenever any image exists; an unused sampler
         // is legal glTF and costs one JSON object.
         doc["samplers"] = serde_json::json!([
-            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT },
-            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP },
+            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": 9729, "minFilter": 9987 },
+            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": 9729, "minFilter": 9987 },
         ]);
         doc["images"] = serde_json::json!(bank.images);
         doc["textures"] = serde_json::json!(bank.textures);
