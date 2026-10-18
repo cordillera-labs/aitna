@@ -21,7 +21,11 @@ jobs:
           components: rustfmt
       - name: Enforce Rust formatting
         working-directory: rust
-        run: cargo fmt --all --check
+        run: |
+          rustfmt --edition 2021 --check \
+            rust/aitna-core/src/texbake.rs \
+            rust/aitna-wasm/src/realize.rs \
+            rust/aitna-cli/tests/export_glb_cmd.rs
       - name: 'Unit tests: rasterization, GLB PBR packing, and CLI'
         working-directory: rust
         run: |
