@@ -4322,3 +4322,27 @@ Two rulings on the texture-sort plan
   value with no conversion. An operation argument with the wrong resolved
   payload is `E-SORT`, because a non-linear operation over a converted value
   would make the order matter.
+
+## `Texture` is a sort: a field over one 2-D surface coordinate, mapped once at the finish (RATIFIED by Alex 2026-10-18)
+
+Ruling R2 on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md)).
+The plan's §2.0 table is the ratified statement. In summary:
+
+- A texture denotes a function `t : D → P`. `D` is the 2-D surface coordinate
+  that the finish's mapping supplies, or `Const`. `P` is `Scalar` or `Colour`.
+  The checker carries `D` and `P` as internal facets on `Texture`, so the
+  annotation grammar does not change.
+- The finish applies its mapping ONCE, to the root of each channel's
+  expression. A blended mapping (triplanar) commutes only with operations that
+  are affine with constant coefficients, so a mapping inside the expression
+  would make a mask's meaning depend on the `uv:` mode.
+- The operations lift point by point. `mix` uses only the module structure and
+  is basis-free, so it is legal on every payload; a colour-by-colour product
+  waits for the `Colour` sort.
+- `colors:` and `range:` are instances of the algebra (`mix` and `remap`), as
+  the `texbake.rs` pattern contract already computes them.
+
+The earlier rulings of the same day (IR 4.0, the `Colour` sort, lifted `*`,
+`∅` channels, working-space luminance, the `colour` keys, one domain, the slot
+law) are parts of this sort. R6, the image reconstruction filter, is open.

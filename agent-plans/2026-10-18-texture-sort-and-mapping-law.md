@@ -1,9 +1,8 @@
 # `Texture` as a sort — the field algebra and the mapping law
 
 **Date:** 2026-10-18
-**Status:** DESIGN, not started. Nine rulings are received (§0). The sort
-itself (R2: the denotation, the mapping law, the domain and the slot law) is
-UNRATIFIED. §11 lists what is open.
+**Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
+rulings listed in §0. R6 blocks step 1. §11 lists what is open.
 **Parent thread:** PR #8,
 `agent-plans/2026-10-18-composable-texture-and-material-layer-expressions.md`
 on branch `plan/composable-texture-material-expressions`. That plan asks for
@@ -27,6 +26,7 @@ the PR #8 plan, and §10 maps each of its open questions to an answer here.
 | 2026-10-18 | R3: a colour on a scalar slot reduces by LUMINANCE. The law must stay open to other colour spaces, HDR among them (§2.9). | Alex |
 | 2026-10-18 | R8, direction: material absence is the existing bottom value `∅`, not a new sort (§6). | Alex |
 | 2026-10-18 | The domain is ONE 2-D surface coordinate. `pitch:` is a unit on a leaf's frequency (repeats per metre), not a second domain. The first draft's `Chart`/`Metric` join is withdrawn (§2.4). | Alex |
+| 2026-10-18 | R2: the sort is RATIFIED as §2.0 states it — the denotation, the mapping law, the one domain with frequency units, and the payload and slot law. | Alex |
 | 2026-10-18 | R11: the slot law converts in both directions — colour to scalar by luminance, scalar to colour by the grey embedding. `E-SORT` is only for a value with no conversion (§2.5). Accepted with the §2.4 revision. | Alex |
 
 ---
@@ -779,11 +779,11 @@ Ruled in §0: a new node tag under a major bump.
 | ID | Question | Recommendation |
 |---|---|---|
 | **R1** | Amend the DEFERRED direction: `UV` only in the block; `Colour` an ordinary contextually minted sort | RATIFIED 2026-10-18 (§0) |
-| **R2** | Ratify the sort as §2.0 states it: the denotation (§2.1), the mapping law (§2.2), the one domain with frequency units (§2.4), and the payload and slot law (§2.5) | yes |
+| **R2** | Ratify the sort as §2.0 states it: the denotation (§2.1), the mapping law (§2.2), the one domain with frequency units (§2.4), and the payload and slot law (§2.5) | RATIFIED 2026-10-18 |
 | **R3** | The reduction law for a colour image on a scalar slot | RATIFIED 2026-10-18: luminance of the working space (§2.9). The DECODE half was never a choice (§2.6) |
 | **R4** | Image alpha in texture expressions | not in phase 1; a later explicit channel selector |
 | **R5** | Spell the ring product as `*` (lifted) or as a named head | RATIFIED 2026-10-18: `*`. Until step 2 ships it, `*` on a `Texture` is `E-SORT`, which closes the present hole |
-| **R6** | The reconstruction filter for an image leaf | bilinear, repeat wrap |
+| **R6** | The reconstruction filter for an image leaf, and whether it is an export setting | OPEN. Alex asked whether it can be export-time configuration. Proposed split: RECONSTRUCTION (the value between pixels: nearest, linear, cubic) changes the denotation, so it is a per-leaf property with default `linear`; MINIFICATION (mipmaps, anisotropic filtering) and bake resolution are realizer sampling, so they are export settings. Reasons: a discrete mask or label map needs `nearest`, and a non-linear operation such as `smoothstep` turns a filter difference into a shape difference. glTF offers only `NEAREST` and `LINEAR` magnification, so a `cubic` leaf lowers by a reported higher-resolution bake |
 | **R7** | Whether material `mix` ships, given `ior`/`transmission` | not until an asset needs it |
 | **R8** | Material absence | direction RATIFIED 2026-10-18: `∅` per channel (§6). Open: whether an author may write `∅` in a channel position, or only omit the channel. Recommendation: omit only, until a consumer needs the explicit form |
 | **R9** | A decal mapping that samples in the host's frame | DEFERRED; trigger: the first asset that wants wear across a decal |
