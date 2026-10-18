@@ -761,6 +761,32 @@ pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Ima
     Image { w: px, h: px, rgb }
 }
 
+/// Convert an authored procedural height field to a glTF tangent-space normal
+/// texture. glTF encodes a unit tangent vector into [0, 1] RGB. Flat areas
+/// produce (128,128,255); a finite-difference gradient gives readable relief
+/// without requiring a new DSL primitive.
+pub fn bake_normal(spec: &TexSpec, px: u32) -> Image {
+    let mut rgb = Vec::with_capacity((px * px * 3) as usize);
+    let eps = 0.5 / px as f64;
+    let height = |u: f64, v: f64| {
+        let c = sample(spec, u, v);
+        (c[0] + c[1] + c[2]) / 3.0
+    };
+    for y in 0..px {
+        for x in 0..px {
+            let u = (x as f64 + 0.5) / px as f64;
+            let v = (y as f64 + 0.5) / px as f64;
+            let dx = (height(u + eps, v) - height(u - eps, v)) * 2.0;
+            let dy = (height(u, v + eps) - height(u, v - eps)) * 2.0;
+            let length = (dx * dx + dy * dy + 1.0).sqrt();
+            for value in [-dx / length, -dy / length, 1.0 / length] {
+                rgb.push(linear8(value * 0.5 + 0.5));
+            }
+        }
+    }
+    Image { w: px, h: px, rgb }
+}
+
 // ---------------------------------------------------------------------------
 // the travelling emissive trace
 // ---------------------------------------------------------------------------
@@ -797,6 +823,16 @@ pub fn bake_flow(flow: f64, width: f64, px: u32) -> Image {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn flat_normal_is_encoded_as_gl_tf_tangent_up() {
+        let mut s = spec("gradient", 1.0);
+        s.base = [0.5; 3];
+        s.accent = [0.5; 3];
+        s.two_tone = true;
+        let map = super::bake_normal(&s, 8);
+        assert_eq!(&map.rgb[0..3], &[128, 128, 255]);
+    }
+
     #[test]
     fn resolution_tracks_pattern_frequency_without_exploding() {
         use super::*;
