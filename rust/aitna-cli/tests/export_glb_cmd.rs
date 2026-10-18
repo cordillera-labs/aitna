@@ -93,7 +93,14 @@ fn native_export_handles_source_relative_pbr_images_from_another_directory() {
     };
     png("rough.png", [48, 48, 48]);
     png("metal.png", [218, 218, 218]);
-    png("normal.png", [128, 128, 255]);
+    // A sloped HEIGHT image; direct attachment would be wrong because Aitna's
+    // normal input denotes bump height rather than encoded tangent normals.
+    let height: Vec<u8> = (0..16).flat_map(|i| {
+        let v = ((i % 4) * 64) as u8;
+        [v, v, v]
+    }).collect();
+    std::fs::write(assets.join("maps/normal.png"),
+        aitna_core::png::encode_rgb8(4, 4, &height)).unwrap();
     let source = assets.join("textured.aitna");
     std::fs::write(
         &source,
