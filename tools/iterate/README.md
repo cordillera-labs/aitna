@@ -27,6 +27,9 @@ python3 tools/iterate/iterate.py /tmp/design.aitna --watch
 
 # Force refresh after edits to imported libraries
 python3 tools/iterate/iterate.py /tmp/design.aitna --force
+
+# High-frequency procedural textures in a close-up preview (new native CLI)
+python3 tools/iterate/iterate.py /tmp/design.aitna --texture-size 2048 --size 1024
 ```
 
 Outputs include `contact-sheet.png`, `index.json`, and per-model cached assets
@@ -42,6 +45,12 @@ white. The preview adjusts metallic/roughness for visibility without an
 environment cubemap, so it is not photometric PBR reference output.
 
 ## Performance and reliability
+
+`--texture-size` selects procedural material bake resolution in the native
+exporter; `--size` sets the PNG camera-view resolution. They are independent,
+and the texture setting is part of the export cache key. This option requires
+a newer Aitna CLI supporting `--texture-size` (PR #7); existing CLI versions
+remain usable when the flag is omitted.
 
 Each GLB is imported **once**, with all requested views rendered in one process.
 GLB cache key hashes source bytes, CLI binary and target; render key hashes
