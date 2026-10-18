@@ -360,10 +360,11 @@ impl Table {
             .unwrap_or("aitna_finish");
         let name = self.names.claim(base);
         let pbr = material_pbr(mdef, self.base_dir.as_deref());
-        // The RAW texture records, for the rasterizer. `normal:` is left out on
-        // purpose: the reference wires it through a procedural Bump node, never
-        // a tangent-space normal map, and glTF has no bump node. TECH_DEBT.
-        let tex: Vec<(String, Value)> = ["base_color", "metallic", "roughness", "emission"]
+        // The RAW texture records, for the rasterizer. The reference treats
+        // `normal:` as Bump HEIGHT, not a ready tangent-space normal image.
+        // The GLB writer now converts that height field into a tangent-space
+        // normal map, retaining the authored texture record as metadata.
+        let tex: Vec<(String, Value)> = ["base_color", "metallic", "roughness", "emission", "normal"]
             .iter()
             .filter_map(|k| {
                 let v = mdef.get(*k)?;
