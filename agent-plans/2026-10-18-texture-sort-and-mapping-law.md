@@ -972,6 +972,7 @@ ordinary Aitna.
 | **R9** | A decal mapping that samples in the host's frame | DEFERRED; trigger: the first asset that wants wear across a decal |
 | **R11** | The slot law: convert or refuse | RATIFIED 2026-10-18: convert both ways (`L`, `g`); `E-SORT` only where no conversion exists (§2.5) |
 | **R12** | Solid textures (`ℝ³ → P`), procedural or voxel-sampled | DEFERRED (§2.4); `DEFERRED.md` holds the trigger |
+| **R13** | Scaled instances under `pitch:`: object space or scene space | RATIFIED 2026-10-18: object space; placement carries the grain, modelling operations do not (§2.4) |
 | **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:` | RATIFIED 2026-10-18: rename the keys to `base_colour:` and `colours:`, hard switch, with a did-you-mean refusal (§2.8) |
 
 ---
