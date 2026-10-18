@@ -19,11 +19,12 @@ jobs:
         run: |
           set -euo pipefail
           cargo generate-lockfile --manifest-path rust/Cargo.toml
-          git add rust/Cargo.lock
-          if git diff --cached --quiet; then echo 'Cargo.lock already current'; exit 0; fi
+          cargo fmt --manifest-path rust/Cargo.toml --all
+          git add rust/Cargo.lock rust/aitna-core/src/texbake.rs rust/aitna-wasm/src/{lib.rs,realize.rs} rust/aitna-cli/src/main.rs rust/aitna-cli/tests/export_glb_cmd.rs
+          if git diff --cached --quiet; then echo 'Cargo.lock and Rust formatting already current'; exit 0; fi
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m 'build: lock portable image decoder dependencies'
+          git commit -m 'style: rustfmt new texture export implementation'
           git push origin HEAD:feat/texture-bake-pbr-export
       - uses: actions/upload-artifact@v4
         if: always()
