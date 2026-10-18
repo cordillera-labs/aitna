@@ -155,10 +155,10 @@ fn native_export_handles_source_relative_pbr_images_from_another_directory() {
     let color = get_png(&pbr["pbrMetallicRoughness"]["baseColorTexture"]);
     assert_eq!(u32::from_be_bytes(color[16..20].try_into().unwrap()), 512);
     let normal = get_png(&pbr["normalTexture"]);
-    assert_eq!(
-        normal,
-        std::fs::read(assets.join("maps/normal.png")).unwrap()
-    );
+    // Aitna normal: image is a bump/height field, not a pre-encoded RGB
+    // tangent normal. The GLB contains a baked tangent-space normal map.
+    assert_eq!(&normal[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
+    assert_ne!(normal, std::fs::read(assets.join("maps/normal.png")).unwrap());
     std::fs::remove_dir_all(dir).unwrap();
 }
 
