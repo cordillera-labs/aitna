@@ -39,10 +39,17 @@ pub fn geo_hash(ir: &AssetIR) -> String {
     let geo: Vec<serde_json::Value> = ir
         .parts
         .iter()
-        .map(|p| serde_json::json!([p.id, p.geo]))
+        .map(|p| serde_json::json!([p.id, wire_or_raw(&p.geo)]))
         .collect();
-    let mats: Vec<serde_json::Value> = ir.finishes.clone();
+    let mats: Vec<serde_json::Value> = ir.finishes.iter().map(wire_or_raw).collect();
     format!("{}{}", h24(&serde_json::Value::Array(geo)), h24(&serde_json::Value::Array(mats)))
+}
+
+/// The wire form of `v` (`ir4::wire_value`), so the hash agrees with the
+/// Python service, which hashes `geo_to_json`. A value the 3.x wire cannot
+/// carry hashes raw; the compile has already refused it.
+fn wire_or_raw(v: &serde_json::Value) -> serde_json::Value {
+    crate::ir4::wire_value(v).unwrap_or_else(|_| v.clone())
 }
 
 fn h24(v: &serde_json::Value) -> String {
@@ -168,6 +175,7 @@ pub fn ir_envelope(
         name, body, src, Some(path), params, program, base_dir, resolver,
     )?;
     let asset = serde_json::to_value(&ir).map_err(|e| e.to_string())?;
+    let asset = crate::ir4::wire_value(&asset)?;
     let hash = geo_hash(&ir);
     let drops = structured_drops(&ir.skips, src);
     Ok(serde_json::json!({

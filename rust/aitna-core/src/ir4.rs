@@ -51,16 +51,52 @@ pub fn wire_version() -> (u32, u32) {
     }
 }
 
-/// Serde `skip_serializing_if` for a 4.0-only field that is always written
-/// on a 4.0 wire.
-pub fn skip_ir4_field<T>(_: &T) -> bool {
-    !enabled()
+/// The 4.0-only FIELDS of each geo tag: absent from a 3.x wire. The value
+/// layer always holds them, because the Rust realizers read the compiled IR's
+/// in-memory JSON (`PartNode.geo`, `AssetIR.finishes`); only the WIRE text and
+/// the hashes that must agree with the Python wire are lowered.
+const IR4_FIELDS: &[(&str, &[&str])] = &[];
+
+/// The JSON a 3.x wire carries for `v`, when the switch is OFF; `v` itself
+/// when it is ON. Apply it wherever a wire text or a wire-derived hash is
+/// written (`AssetIR::to_wire`, the IDE envelope and `ide::geo_hash`), never to
+/// the in-memory IR a realizer reads. The Python twin is the lowering inside
+/// `ir.geo_to_json`.
+pub fn wire_value(v: &serde_json::Value) -> Result<serde_json::Value, String> {
+    if enabled() {
+        return Ok(v.clone());
+    }
+    let mut out = v.clone();
+    lower(&mut out)?;
+    Ok(out)
 }
 
-/// Serde `skip_serializing_if` for a 4.0-only `bool` written only when true
-/// (`Xf.place`).
-pub fn skip_ir4_false(v: &bool) -> bool {
-    !enabled() || !*v
+fn lower(v: &mut serde_json::Value) -> Result<(), String> {
+    use serde_json::Value;
+    match v {
+        Value::Object(m) => {
+            if let Some(Value::String(tag)) = m.get("$") {
+                let tag = tag.clone();
+                for (t, fields) in IR4_FIELDS {
+                    if *t == tag {
+                        for f in *fields {
+                            m.remove(*f);
+                        }
+                    }
+                }
+            }
+            for (_, x) in m.iter_mut() {
+                lower(x)?;
+            }
+        }
+        Value::Array(a) => {
+            for x in a.iter_mut() {
+                lower(x)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 #[cfg(test)]
