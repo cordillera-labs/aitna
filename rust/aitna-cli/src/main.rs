@@ -1868,85 +1868,6 @@ fn cmd_parse(args: &[String]) -> ExitCode {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Byte offset helpers for the fixtures below (all-ASCII lines are 1 byte/char).
-    #[test]
-    fn zero_span_is_line1_col1() {
-        let li = LineIndex::new("part a = cube 1\n");
-        assert_eq!(li.line_col(0), (1, 1));
-        // A default Span maps its whole range to (1,1)..(1,1).
-        let s = li.span_json(Span::default());
-        assert_eq!(s["line"], 1);
-        assert_eq!(s["col"], 1);
-        assert_eq!(s["end_line"], 1);
-        assert_eq!(s["end_col"], 1);
-    }
-
-    #[test]
-    fn mid_line_token() {
-        // "part a = cube 1" — the `cube` head starts at byte 9 (0-based) → col 10.
-        let src = "part a = cube 1\n";
-        let li = LineIndex::new(src);
-        assert_eq!(&src[9..13], "cube");
-        assert_eq!(li.line_col(9), (1, 10)); // start
-        assert_eq!(li.line_col(13), (1, 14)); // exclusive end
-    }
-
-    #[test]
-    fn token_after_multibyte_char_uses_char_col_not_byte_col() {
-        // `√2` — U+221A is 3 UTF-8 bytes. `let r = √2` then a token on the SAME
-        // line after it must count as chars, not bytes.
-        // Bytes: l e t _ r _ = _ √(3 bytes) 2
-        //        0 1 2 3 4 5 6 7 8..10      11
-        let src = "let r = √2 + x\n";
-        let li = LineIndex::new(src);
-        // The `√` starts at byte 8; char col should be 9 (l,e,t,sp,r,sp,=,sp,√).
-        assert_eq!(src.as_bytes()[8], 0xE2); // first byte of √ (U+221A)
-        assert_eq!(li.line_col(8), (1, 9));
-        // The `2` is at byte 11 but char col 10 (√ is ONE char).
-        assert_eq!(&src[11..12], "2");
-        assert_eq!(li.line_col(11), (1, 10));
-        // The `x` is at byte 15 but char col 14 (byte-based would wrongly say 16).
-        assert_eq!(&src[15..16], "x");
-        assert_eq!(li.line_col(15), (1, 14));
-    }
-
-    #[test]
-    fn token_on_line_greater_than_one() {
-        // Line 3 starts after two newlines.
-        let src = "part a = cube 1\npart b = cube 2\npart c = cube 3\n";
-        let li = LineIndex::new(src);
-        // Byte offset of `c` on line 3: find it.
-        let off = src.find("part c").unwrap() as u32;
-        assert_eq!(li.line_col(off), (3, 1));
-        // The `cube` on line 3 is 9 chars in → col 10, line 3.
-        let cube3 = src[off as usize..].find("cube").unwrap() as u32 + off;
-        assert_eq!(li.line_col(cube3), (3, 10));
-    }
-
-    #[test]
-    fn offset_at_exact_line_start_is_col1() {
-        let src = "a\nbb\nccc\n";
-        let li = LineIndex::new(src);
-        // Byte 2 is the start of line 2 ("bb").
-        assert_eq!(&src[2..4], "bb");
-        assert_eq!(li.line_col(2), (2, 1));
-        // Byte 5 is the start of line 3 ("ccc").
-        assert_eq!(&src[5..8], "ccc");
-        assert_eq!(li.line_col(5), (3, 1));
-    }
-
-    #[test]
-    fn offset_past_eof_clamps() {
-        let src = "abc";
-        let li = LineIndex::new(src);
-        assert_eq!(li.line_col(999), (1, 4)); // clamped to len, col = 3 chars + 1
-    }
-}
-
 /// Export a native GLB through the SAME Rust realizer used by the browser.
 ///
 /// The host-target aitna-wasm rlib contains the exporter. The CLI does not
@@ -2117,4 +2038,83 @@ fn cmd_export(args: &[String]) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Byte offset helpers for the fixtures below (all-ASCII lines are 1 byte/char).
+    #[test]
+    fn zero_span_is_line1_col1() {
+        let li = LineIndex::new("part a = cube 1\n");
+        assert_eq!(li.line_col(0), (1, 1));
+        // A default Span maps its whole range to (1,1)..(1,1).
+        let s = li.span_json(Span::default());
+        assert_eq!(s["line"], 1);
+        assert_eq!(s["col"], 1);
+        assert_eq!(s["end_line"], 1);
+        assert_eq!(s["end_col"], 1);
+    }
+
+    #[test]
+    fn mid_line_token() {
+        // "part a = cube 1" — the `cube` head starts at byte 9 (0-based) → col 10.
+        let src = "part a = cube 1\n";
+        let li = LineIndex::new(src);
+        assert_eq!(&src[9..13], "cube");
+        assert_eq!(li.line_col(9), (1, 10)); // start
+        assert_eq!(li.line_col(13), (1, 14)); // exclusive end
+    }
+
+    #[test]
+    fn token_after_multibyte_char_uses_char_col_not_byte_col() {
+        // `√2` — U+221A is 3 UTF-8 bytes. `let r = √2` then a token on the SAME
+        // line after it must count as chars, not bytes.
+        // Bytes: l e t _ r _ = _ √(3 bytes) 2
+        //        0 1 2 3 4 5 6 7 8..10      11
+        let src = "let r = √2 + x\n";
+        let li = LineIndex::new(src);
+        // The `√` starts at byte 8; char col should be 9 (l,e,t,sp,r,sp,=,sp,√).
+        assert_eq!(src.as_bytes()[8], 0xE2); // first byte of √ (U+221A)
+        assert_eq!(li.line_col(8), (1, 9));
+        // The `2` is at byte 11 but char col 10 (√ is ONE char).
+        assert_eq!(&src[11..12], "2");
+        assert_eq!(li.line_col(11), (1, 10));
+        // The `x` is at byte 15 but char col 14 (byte-based would wrongly say 16).
+        assert_eq!(&src[15..16], "x");
+        assert_eq!(li.line_col(15), (1, 14));
+    }
+
+    #[test]
+    fn token_on_line_greater_than_one() {
+        // Line 3 starts after two newlines.
+        let src = "part a = cube 1\npart b = cube 2\npart c = cube 3\n";
+        let li = LineIndex::new(src);
+        // Byte offset of `c` on line 3: find it.
+        let off = src.find("part c").unwrap() as u32;
+        assert_eq!(li.line_col(off), (3, 1));
+        // The `cube` on line 3 is 9 chars in → col 10, line 3.
+        let cube3 = src[off as usize..].find("cube").unwrap() as u32 + off;
+        assert_eq!(li.line_col(cube3), (3, 10));
+    }
+
+    #[test]
+    fn offset_at_exact_line_start_is_col1() {
+        let src = "a\nbb\nccc\n";
+        let li = LineIndex::new(src);
+        // Byte 2 is the start of line 2 ("bb").
+        assert_eq!(&src[2..4], "bb");
+        assert_eq!(li.line_col(2), (2, 1));
+        // Byte 5 is the start of line 3 ("ccc").
+        assert_eq!(&src[5..8], "ccc");
+        assert_eq!(li.line_col(5), (3, 1));
+    }
+
+    #[test]
+    fn offset_past_eof_clamps() {
+        let src = "abc";
+        let li = LineIndex::new(src);
+        assert_eq!(li.line_col(999), (1, 4)); // clamped to len, col = 3 chars + 1
+    }
 }
