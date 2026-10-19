@@ -4409,7 +4409,10 @@ The decode (`srgb` or `linear`) is a property of the leaf. When the author does
 not state it, the checker infers it from the leaf's uses in its own file: all
 colour uses give `srgb`, all scalar uses give `linear`, and mixed uses are an
 error that names the setting. An image with no use in its own file defaults to
-`srgb`, and a scalar use in an importing file gets a `W-` that names the fix.
+`srgb`. A scalar use of such a DEFAULTED leaf in an importing file is an error
+that names the setting at the library (amended 2026-10-19, after the second PR
+#9 review round: as a warning, moving a working `linear` image into a library
+would change its pixels with only a `W-`).
 The inference is per file so that a library's value never changes meaning with
 its importer. The alternative, `srgb` everywhere plus a lint on every scalar
 use, was rejected because it forces a declaration on every roughness map.

@@ -33,9 +33,13 @@ DECISIONS holds the rulings received on 2026-10-18.
 - **PR #8's plan is retired** to `agent-plans/superseded/`; the
   new plan holds everything live from it. PR #8 itself is still open on
   GitHub.
-- **Ready, needs no ruling:** step 0 (close four existing holes, and set
-  Non-Color on data images in `render.py`) and step R10 (the `colour` key
-  rename, which carries the IR 4.0 bump if it lands first).
+- **Ready, needs no ruling:** step 0 (close four existing holes, fix
+  `range:` per R14, and decode data images as linear through a Blender image
+  cache keyed by file content and decode — plan §12).
+- **Waits on R16** (proposed in the second PR #9 review round): every
+  incompatible wire change — the `colour` key rename, `TexOp`, the image
+  `decode`/`filter` fields, nullable channels — ships in ONE first 4.0
+  emission. Until then both producers emit 3.x.
 - **Roadmap, deferred:** solid textures (plan §12, `DEFERRED.md`). Declare a
   block of wood once, carve the geometry from it, and every face shows
   consistent grain. Keep this visible as a primary example of composition.

@@ -24,7 +24,8 @@ No ruling blocks step 1; an implementation survey of both frontends does
 | 2026-10-18 | R6: an image leaf's reconstruction filter is part of the denotation, a per-leaf property with default `linear` (and `nearest` for discrete data). Minification filtering and bake resolution are export settings (§2.6). | Alex |
 | 2026-10-18 | R13: a texture follows the part's OBJECT SPACE. A placement transform (an instance, a stamper copy, a joint pose) carries the grain with the geometry, so a copy at twice the scale has twice the grain. A modelling operation inside the part's definition (`|> scale`, a boolean) changes the geometry and not the grain (§2.4). | Alex |
 | 2026-10-18 | R14: `range:` means what the cheatsheet says — it remaps the pattern's `[0,1]` value. For a pattern with no colours, the old grey defaults become a DEFAULT RANGE, so a leaf with no `range:` keeps its look exactly (§2.7). | Alex |
-| 2026-10-18 | R15: an image leaf owns its decode (`srgb` or `linear`). When the author does not state it, the checker infers it from the leaf's uses in its own file; mixed uses are an error that names the setting; an image with no use in its file defaults to `srgb` (§2.6). | Alex |
+| 2026-10-18 | R15: an image leaf owns its decode (`srgb` or `linear`). When the author does not state it, the checker infers it from the leaf's uses in its own file; mixed uses are an error that names the setting; an image with no use in its file defaults to `srgb`; a scalar use of such a defaulted leaf in an importing file is an error (amended 2026-10-19 after the second review round) (§2.6). | Alex |
+| 2026-10-19 | R16, proposed in the second PR #9 review round (see §15): ALL incompatible wire changes ship together as the FIRST 4.0 emission; nothing emits 4.0 before that commit. | pending Alex |
 | 2026-10-18 | R11: the slot law converts in both directions — colour to scalar by luminance, scalar to colour by the grey embedding. `E-SORT` is only for a value with no conversion (§2.5). Accepted with the §2.4 revision. | Alex |
 
 ---
@@ -444,8 +445,17 @@ samples" (the resolution-invariant plan) is not defined for an image leaf.
     of the leaf's value IN ITS OWN FILE. All uses at colour slots → `srgb`. All
     uses at scalar slots or in scalar-demanding operations → `linear`. Uses of
     both kinds → an error at the leaf that names the setting to add. No use in
-    its own file (a value a library exports) → `srgb`; a scalar use in the
-    importing file then gets a `W-` that names `linear` at the library.
+    its own file (a value a library exports) → `srgb` by DEFAULT.
+  - **The defaulted decode is guarded (amended 2026-10-19).** A use of an
+    imported image leaf whose decode was DEFAULTED — neither stated nor
+    inferred — at a scalar slot, or in a scalar-demanding operation, is an
+    ERROR in the importing file, not a warning. The error names the setting to
+    add at the library. Reason (the second PR #9 review): moving a working
+    `linear` roughness image out of an asset and into a library would
+    otherwise change its pixels with only a `W-`. With the guard, that
+    refactor fails loudly until the library states `linear`, and then the
+    pixels are the same as before the move. A colour use of a defaulted leaf
+    is not guarded, because `srgb` is what it reads.
   - The inference is per file so that a library's value never changes meaning
     with its importer.
   - A named image reused across sockets therefore has one meaning or an
@@ -795,8 +805,9 @@ Whether an author may also WRITE `∅` in a channel position
 
 **Wire.** A `MaterialDef` writes every field today. Under the change an
 unstated channel writes `null`. The defaults move from the evaluators to the
-spec, and each backend applies `complete`. The IR 4.0 bump in §0 covers this
-change too, so it needs no second bump. The `mid` rules do not change: `layer`
+spec, and each backend applies `complete`. This wire change is part of the
+ONE 4.0 release (§8, R16), even though `layer` ships later: nullable channels
+cost little to realize, and leaving them out would force a second major. The `mid` rules do not change: `layer`
 and material `mix` mint a `mid` at their call site.
 
 `layer` is still not in phase 1. It needs the `∅` channel change and a
@@ -868,8 +879,29 @@ Ruled in §0: a new node tag under a major bump.
   leaves. The finish record carries the mapping (`uv`), as it does today.
 - `IR_MAJOR` becomes 4 in `aitna/ir.py` and `rust/aitna-core/src/ir.rs`. A 3.x
   reader refuses the file at the header, which is the loud refusal the PR #8
-  plan asks for. Every wire golden re-golds for the header only. That is a
-  reviewed, deliberate re-gold (CLAUDE.md: "Golden files are contracts").
+  plan asks for.
+- **One release boundary (R16, revised 2026-10-19).** `spec/aitna_asset_ir.md`
+  says a reader "accepts any minor" of its own major. So once a 4.0 reader
+  exists, every later incompatible change needs a NEW major. The first draft
+  of this file let the R10 rename emit 4.0 first, and then added `TexOp`, the
+  image decode and filter fields, and nullable channels under the same major.
+  An early 4.0 reader would refuse `TexOp`, silently ignore a decode field, and
+  misread a `null` channel: the failure §0 rejected. The fix: every
+  incompatible wire change ships in ONE commit, the first 4.0 emission:
+  1. the R10 key rename (`base_colour`, `colours`);
+  2. the `TexOp` node;
+  3. the image leaf's `decode` and `filter` fields (R15, R6);
+  4. nullable material channels (§6).
+
+  Until that commit, both producers emit 3.x. Work on the four parts may land
+  earlier behind a development switch that is off by default, and no golden
+  records a 4.0 file before the release commit. The wire goldens re-gold ONCE,
+  in the release commit, as a reviewed change (CLAUDE.md: "Golden files are
+  contracts").
+- **After 4.0.** A later incompatible addition (for example a new `TexOp`
+  operation for the `Colour` sort) takes a new major, under the same contract.
+  A "must-understand" feature list in the header would let such additions ride
+  a minor; it is not part of this plan (§11 R17).
 - The structured wire hash keeps the material sub-tree separate, so a texture
   edit still invalidates only the appearance bake.
 - Each `TexOp` carries its `source_ref`, as other IR nodes do, so a tool can
@@ -907,8 +939,13 @@ other profiles may keep more (the target-profile decision).
   therefore well-defined.
 - **The semantic record always ships.** Each channel's tree goes into
   `extras.aitna_texture.<channel>`, which extends today's record of a
-  procedural leaf there (TECH_DEBT, "The GLB writes SCALAR PBR only"). A
-  consumer that reads the extras can rebuild the expression.
+  procedural leaf there (TECH_DEBT, "The GLB writes SCALAR PBR only"). The
+  record is a DESCRIPTION of the recipe and its provenance, not a
+  self-contained rebuild (revised 2026-10-19). The GLB embeds the baked
+  composite maps, not the leaf images, so a path leaf appears in the record as
+  its path plus the content digest of the bytes the bake read (§8.3). A
+  consumer can rebuild the expression only when it can fetch leaves that match
+  those digests. An inline `data:` leaf is already inside the record.
 - Image alpha is not read in phase 1 (R4), so the writer does not derive
   `alphaMode` from a texture.
 
@@ -1049,6 +1086,8 @@ ordinary Aitna.
 | **R11** | The slot law: convert or refuse | RATIFIED 2026-10-18: convert both ways (`L`, `g`); `E-SORT` only where no conversion exists (§2.5) |
 | **R12** | Solid textures (`ℝ³ → P`), procedural or voxel-sampled | DEFERRED (§2.4); `DEFERRED.md` holds the trigger |
 | **R13** | Scaled instances under `pitch:`: object space or scene space | RATIFIED 2026-10-18: object space; placement carries the grain, modelling operations do not (§2.4) |
+| **R16** | The 4.0 release boundary | PROPOSED: all incompatible wire changes in ONE first 4.0 emission; 3.x until then (§8). The reviewer's alternatives were separate majors per release, or unpublished intermediate revisions with a compatibility matrix |
+| **R17** | A must-understand feature list in the IR header, so later incompatible additions can ride a minor | OPEN; not needed for 4.0. Until it exists, a later incompatible addition takes a new major |
 | **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:` | RATIFIED 2026-10-18: rename the keys to `base_colour:` and `colours:`, hard switch, with a did-you-mean refusal (§2.8) |
 
 ---
@@ -1067,13 +1106,23 @@ ordinary Aitna.
   of the working space. `texbake.rs::bake_mr` changes from the mean, and its
   comment about Blender is corrected (RESEARCH, the image-scalar entry).
 - Rust reads a bound `colors:` list (today it reads only a literal `[…]`).
-- `render.py` sets the Non-Color colorspace on an image it wires into a scalar
-  slot (§2.6, the decode defect). This needs no ruling.
+- `render.py` decodes data images as linear (§2.6, the decode defect).
+  Setting Non-Color on the loaded image is NOT enough (the second PR #9
+  review): `render.py::_load_image` calls `bpy.data.images.load(path,
+  check_existing=True)`, so every leaf that names one file shares ONE image
+  datablock, and `colorspace_settings` belongs to that datablock. Setting it
+  for a scalar use would change a colour use of the same file, in an order
+  that depends on traversal. The fix: cache image datablocks by
+  `(resolved content, decode)`, so one file used both ways loads as two
+  datablocks, each with its own colorspace. In step 0 the decode still comes
+  from the slot; step 1 replaces that with the leaf's own decode (R15) and
+  keeps the same cache.
 
-**Step R10 — the `colour` rename (§2.8).** Independent of every other step,
-so it may land first. It needs the IR 4.0 bump, so it carries that bump if it
-lands before step 1. The op-sem, the asset IR spec and the cheatsheet change in
-the same commit.
+**Step R10 — the `colour` rename (§2.8).** The source codemod, the checker's
+did-you-mean refusal and the spec text may be prepared at any time, but the
+rename SHIPS in the 4.0 release commit (§8, R16), because the wire field names
+change with it. The op-sem, the asset IR spec and the cheatsheet change in
+that commit.
 
 **Step 1 — the sort, with `mix` only.**
 
@@ -1152,7 +1201,13 @@ design notes and the trigger.
 | Every colourless pattern with no `range:` | identical pixels before and after R14 |
 | One named image used at `base_colour:` and at `roughness:` with no decode setting | an error at the leaf that names the setting (R15) |
 | The same image with the decode setting stated | one function; the roughness value is `L` of the decoded triple |
-| A library image used only at a scalar slot in the importing file | `srgb` decode plus a `W-` that names `linear` at the library |
+| A library image with no stated decode, used only at a scalar slot in the importing file | an error in the importing file that names `linear` at the library (R15 amendment) |
+| A 3.x reader given the 4.0 release file | refusal at the header |
+| A 4.0 reader given a file with an unknown `TexOp` operation | a loud refusal naming the operation, never a fallback render |
+| Before the release commit: every producer, every corpus asset | emits 3.x; no golden holds a 4.0 file |
+| Two leaves naming ONE file, one `srgb` and one `linear`, in one material | two image datablocks in Blender; the colour leaf reads the sRGB curve and the data leaf reads linear bytes, in Python, Blender and Rust alike, in either traversal order |
+| A `linear`-inferred roughness image, then the same `let` moved into a library with no decode stated | before the move: inferred `linear`; after the move: an error in the importing file naming `linear` at the library; after the library states it: the same pixels as before the move |
+| The GLB `extras` record for a tree with a path leaf | holds the path and the content digest of the bytes the bake read |
 | The bake cache key | changing each input of §8.3 once (an image file's bytes, a decode, a param, the UVs, the profile) changes the key; moving the source to new lines does not |
 | `layer(base, material(roughness: 0.3), mask: m)` (milestone L) | base colour, alpha, normal and ior are unchanged; only roughness blends |
 | `range:` on a leaf vs `remap` of that leaf | identical bake |
@@ -1206,6 +1261,18 @@ it lands:
 | (b) factorable animation needs checks | per-channel capability and range checks (§7) |
 | (c) step 1 depends on both frontends | the survey prerequisite (§12) |
 | Scope: `layer` must not disappear | milestone L with entry criteria and its test (§12, `DEFERRED.md`) |
+
+## 15. Second review round on PR #9 (2026-10-19)
+
+Verdict: REVISE, on narrow compatibility points; the reviewer supports the
+direction and the first round's fixes.
+
+| Point | Fix |
+|---|---|
+| P0: staged 4.0 emissions break the same-major contract | R16: one 4.0 release commit holds all incompatible wire changes; 3.x until then; version tests (§8, §12, §13) |
+| P1: Blender image datablocks are shared by file name | datablock cache by `(resolved content, decode)`; the mixed-role same-file fixture (§12 step 0, §13) |
+| R15 refactor hazard across files | a defaulted decode at a scalar use in an importing file is an error, not a `W-`; the extract-into-library fixture (§2.6, §13) |
+| `extras` cannot rebuild the expression alone | the record is a description with content digests for path leaves (§8.1) |
 
 ## How this file retires
 
