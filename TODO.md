@@ -10,38 +10,58 @@ backlog, oldest entries last.
 
 ---
 
-## 2026-10-18 — the texture-sort thread (a partial update)
+## 2026-10-19 — the texture-sort thread (a partial update; read for this thread)
 
 This section covers ONE thread. It does not re-survey the rest of the work: the
 2026-08-18 state of play below is not re-verified, so check its claims against
 the tree before you act on them.
 
-**Thread:** [agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md),
-the design that PR #8 (texture composition and masked material layers) needs.
-DECISIONS holds the rulings received on 2026-10-18.
+**Thread:** [agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md)
+— `Texture` as a sort, the design that PR #8 asked for. Its §0 lists every
+ruling; DECISIONS holds each one with its reason. Plan §2.0 is the sort in one
+table.
 
-- **Ratified 2026-10-18:** R2 (the sort as the plan's §2.0 states it), R6
-  (reconstruction per image leaf; minification at export), R13 (a texture
-  follows the part's object space), R14 (`range:` remaps the raw pattern
-  value) and R15 (an image leaf owns its decode).
-- **PR #9 design review: REVISE, addressed** in the plan's §14. No ruling
-  blocks step 1; its prerequisite is an implementation survey of both
-  frontends (plan §12).
-- **Step 0 now includes** the R14 `range:` fix, with a reviewed re-baseline.
-- **Milestone L** (sparse `layer`) is tracked in `DEFERRED.md` with entry
-  criteria.
-- **PR #8's plan is retired** to `agent-plans/superseded/`; the
-  new plan holds everything live from it. PR #8 itself is still open on
-  GitHub.
-- **Ready, needs no ruling:** step 0 (close four existing holes, fix
-  `range:` per R14, and decode data images as linear through a Blender image
-  cache keyed by file content and decode — plan §12).
-- **R16 ratified 2026-10-19:** every incompatible wire change — the `colour`
-  key rename, `TexOp`, the image `decode`/`filter` fields, nullable channels —
-  ships in ONE first 4.0 emission. Until then both producers emit 3.x.
-- **Roadmap, deferred:** solid textures (plan §12, `DEFERRED.md`). Declare a
-  block of wood once, carve the geometry from it, and every face shows
-  consistent grain. Keep this visible as a primary example of composition.
+**Where it stands (2026-10-19):**
+- PR #9 (branch `ccr-b066933e-ni95f4`) holds the plan and the ruling records.
+  Its design review PASSED after two rounds (plan §14, §15). It is not merged.
+- PR #8 is open. Close it with a pointer to #9 once #9 merges. Its plan is
+  already retired to `agent-plans/superseded/`.
+- Ratified: R1–R3, R5, R6, R8 (direction), R10, R11, R13–R16. Open, and none
+  of them blocks step 0 or step 1: R4 (image alpha), R7 (full material `mix`),
+  R8's sub-question (writing `∅` explicitly), R17 (a must-understand header).
+
+**Next work, in order:**
+1. **Step 0 — no new syntax, no wire change** (plan §12). Code pointers found
+   during the design:
+   - `Texture` operands in `+ - * /` fall through to `Scalar` with no
+     diagnostic: `_inf_Bin` in `aitna/checker.py` (the numeric fall-through)
+     and the matching fall-through in `rust/aitna-core/src/sem.rs`. Make it
+     `E-SORT` until step 2 lifts `*`.
+   - `let w: Texture = 3` is accepted: `check_let_ann` in `aitna/checker.py`
+     and in `sem.rs` checks only geometry and numeric annotations.
+   - An animated param inside a texture leaf checks clean and every realizer
+     drops it. The checker needs `W-ANIM-MATERIAL` (plan §7).
+   - Rust reads `colors:` only as a literal `[…]` (the `"texture"` arm in
+     `rust/aitna-core/src/eval.rs`); a bound list becomes empty.
+   - R14 `range:` fix: `render.py::_tex_color_socket` and `_apply_tex_range`,
+     `texbake.rs::sample` and `spec_from_def`, and
+     `grammar_freeze/texture_equiv.py` (the grey defaults). The re-baseline is
+     one reviewed commit.
+   - R3: `texbake.rs::bake_mr` takes the RGB mean; it must take luminance.
+   - Data images: `render.py::_load_image` shares one datablock per file
+     (`check_existing=True`). Cache by `(resolved content, decode)` instead.
+   - **Blender is not installed in the cloud container** used on 2026-10-19,
+     so the Blender half of step 0 needs a machine with Blender 5.x.
+2. **Step 1 survey** (plan §12): where each realizer computes the box
+   projection, whether the IR tells placement apart from modelling, and where
+   the region extent `E` comes from. The findings go into the plan.
+3. **Step 1** (the sort with `mix`) and **step R10** (the `colour` rename).
+   Their wire parts ship only in the single 4.0 release commit (R16). Until
+   then both producers emit 3.x.
+
+**Tracked, deferred:** milestone L (sparse `layer`, entry criteria in
+`DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve
+it, and every face shows consistent grain).
 
 ## STATE OF PLAY — 2026-08-18 (night; read this first)
 
