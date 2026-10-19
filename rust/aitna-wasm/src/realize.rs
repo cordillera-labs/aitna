@@ -2264,8 +2264,9 @@ mod texture_export_tests {
         std::fs::write(path.join("metal.png"), test_image([220, 190, 160])).unwrap();
         let rough = serde_json::json!({"image": "rough.png"});
         let metal = serde_json::json!({"image": "metal.png"});
-        let packed =
-            bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None).unwrap();
+        let packed = bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None)
+            .unwrap()
+            .0;
         assert_eq!((packed.w, packed.h), (4, 4));
         // Luminance (ruling R3), not the RGB mean: 0.2126·15 + 0.7152·90 +
         // 0.0722·165 ≈ 79 and 0.2126·220 + 0.7152·190 + 0.0722·160 ≈ 194.
@@ -2323,7 +2324,9 @@ mod texture_export_tests {
             "pattern": "checker", "scale": 4.0,
             "colors": [[0.2,0.2,0.2], [0.8,0.8,0.8]]
         });
-        let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256)).unwrap();
+        let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256))
+            .unwrap()
+            .0;
         assert_eq!((packed.w, packed.h), (256, 256));
         assert_eq!(packed.rgb[2], 255);
         assert!(packed.rgb.chunks_exact(3).any(|c| c[1] < 100));
@@ -2341,8 +2344,9 @@ mod texture_export_tests {
         .unwrap();
         let rough = serde_json::json!({"image":"rough.png"});
         let metal = serde_json::json!({"pattern":"noise","scale":12});
-        let packed =
-            bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None).unwrap();
+        let packed = bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None)
+            .unwrap()
+            .0;
         assert_eq!((packed.w, packed.h), (1024, 1024));
         assert_eq!(packed.rgb[1], 64);
         std::fs::remove_dir_all(path).unwrap();
