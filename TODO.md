@@ -37,27 +37,18 @@ table.
   R8's sub-question (writing `∅` explicitly), R17 (a must-understand header).
 
 **Next work, in order:**
-1. **Step 0 — no new syntax, no wire change** (plan §12). Code pointers found
-   during the design:
-   - `Texture` operands in `+ - * /` fall through to `Scalar` with no
-     diagnostic: `_inf_Bin` in `aitna/checker.py` (the numeric fall-through)
-     and the matching fall-through in `rust/aitna-core/src/sem.rs`. Make it
-     `E-SORT` until step 2 lifts `*`.
-   - `let w: Texture = 3` is accepted: `check_let_ann` in `aitna/checker.py`
-     and in `sem.rs` checks only geometry and numeric annotations.
-   - An animated param inside a texture leaf checks clean and every realizer
-     drops it. The checker needs `W-ANIM-MATERIAL` (plan §7).
-   - Rust reads `colors:` only as a literal `[…]` (the `"texture"` arm in
-     `rust/aitna-core/src/eval.rs`); a bound list becomes empty.
-   - R14 `range:` fix: `render.py::_tex_color_socket` and `_apply_tex_range`,
-     `texbake.rs::sample` and `spec_from_def`, and
-     `grammar_freeze/texture_equiv.py` (the grey defaults). The re-baseline is
-     one reviewed commit.
-   - R3 luminance on the Rust side is DONE (PR #7, `texbake::luminance`).
-   - Data images: `render.py::_load_image` shares one datablock per file
-     (`check_existing=True`). Cache by `(resolved content, decode)` instead.
-   - **Blender is not installed in the cloud container** used on 2026-10-19,
-     so the Blender half of step 0 needs a machine with Blender 5.x.
+1. **Step 0 — DONE in code 2026-10-19** on branch `ccr-b066933e-ni95f4`
+   (commits a1577ba, 86779c9, 37cd001; no PR yet). Both checkers: arithmetic
+   on a Texture/Material is `E-SORT`, `Texture`/`Material` annotations are
+   checked, an animated param in a texture leaf is `W-ANIM-MATERIAL`. Rust
+   reads a bound `colors:` list. R14 `range:` fix in all three
+   implementations (six corpus leaves in three files; RESEARCH). Blender
+   image datablocks keyed by (content, decode) with `sRGB`/`Non-Color`.
+   Python gate and `texture_equiv --gate` green.
+   - **Still open:** run `blender --background --python aitna/bpy/test_geo.py`
+     on a machine with Blender 5.x (`test_one_image_two_decodes` is new and
+     unrun), and re-gold the Blender pixel baselines of the R14 assets and of
+     any image-on-scalar asset (the decode fix) as one reviewed change.
 2. **Step 1 survey** (plan §12): where each realizer computes the box
    projection, whether the IR tells placement apart from modelling, and where
    the region extent `E` comes from. The findings go into the plan.
