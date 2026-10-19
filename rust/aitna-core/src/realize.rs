@@ -51,6 +51,26 @@ pub struct Mesh {
     /// with [`PROV_UNSET`] at the next write. Because triangles are only ever
     /// APPENDED, the pad keeps every earlier entry on its own triangle.
     pub prov: Vec<u32>,
+    /// The TEXTURE-SPACE map of each triangle, as an index into
+    /// [`Mesh::tex_maps`] (R13, R18). Triangle `i` holds an affine map `T` from
+    /// its realized position `p` to its texture-space position `p_tex = T·p`:
+    /// the position with every PLACEMENT `Xf` (`Geo::Xf { place: true, .. }`)
+    /// left out. See [`Mesh::tex_of`] and [`Mesh::compose_tex`].
+    ///
+    /// INVARIANT: the same as for `prov`. `tex` is EMPTY (every triangle reads
+    /// the identity, the fast path), or it holds one index per triangle; a
+    /// short `tex` is transient, and the pad fills the tail with index 0.
+    ///
+    /// An op that copies a triangle carries its map with its provenance id
+    /// ([`Mesh::push_tri_from`]). An op that cannot trace a triangle to a source
+    /// (the SDF trio's marching-cubes extract) returns no layer: its triangles
+    /// read the identity at the level the op runs at, and a placement above
+    /// it still composes. [`Mesh::texture_space`] gives a consumer the
+    /// positions `p_tex`.
+    pub tex: Vec<u32>,
+    /// The table [`Mesh::tex`] indexes. It is empty when `tex` is empty;
+    /// otherwise entry 0 is the identity.
+    pub tex_maps: Vec<Mat4>,
 }
 
 /// The provenance id of a triangle no node has claimed — the reference's
@@ -136,9 +156,189 @@ impl Mesh {
                 self.prov.push(other.prov_of(i));
             }
         }
+        if !self.tex.is_empty() || !other.tex.is_empty() {
+            // this side may have no layer yet: its triangles read the identity,
+            // index 0, so the layer starts as zeros up to here
+            self.tex_intern(&Mat4::IDENT);
+            self.tex.resize(self.tris.len(), 0);
+            let remap: Vec<u32> = other.tex_maps.iter().map(|m| self.tex_intern(m)).collect();
+            self.tex.reserve(other.tris.len());
+            for i in 0..other.tris.len() {
+                let k = other.tex.get(i).copied().unwrap_or(0) as usize;
+                self.tex.push(remap.get(k).copied().unwrap_or(0));
+            }
+        }
         self.pos.extend_from_slice(&other.pos);
         self.tris
             .extend(other.tris.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
+    }
+
+    /// The TEXTURE-SPACE positions a texture mapping reads (R18): `(pos, tris)`
+    /// with `pos[k] = T·p`. A mesh with no layer returns `None`, and the caller
+    /// reads `self.pos` and `self.tris` unchanged. Otherwise each triangle gets
+    /// its own three corners (one vertex may sit on triangles with different
+    /// maps), so `tris[i] = [3i, 3i + 1, 3i + 2]`, and per-corner arrays keep
+    /// the triangle order of `self.tris`.
+    pub fn texture_space(&self) -> Option<(Vec<Vec3>, Vec<[u32; 3]>)> {
+        if self.tex.is_empty() {
+            return None;
+        }
+        let mut pos = Vec::with_capacity(3 * self.tris.len());
+        for (i, t) in self.tris.iter().enumerate() {
+            let m = self.tex_of(i);
+            for &v in t {
+                pos.push(m.xform_point(self.pos[v as usize]));
+            }
+        }
+        let tris = (0..self.tris.len() as u32)
+            .map(|i| [3 * i, 3 * i + 1, 3 * i + 2])
+            .collect();
+        Some((pos, tris))
+    }
+
+    /// The texture-space map `T` of triangle `i`: `p_tex = T·p` for every
+    /// point `p` of the triangle. The identity when the mesh carries no layer.
+    pub fn tex_of(&self, i: usize) -> Mat4 {
+        match self.tex.get(i) {
+            Some(&k) => self.tex_maps[k as usize],
+            None => Mat4::IDENT,
+        }
+    }
+
+    /// The index of `m` in [`Mesh::tex_maps`], appended when it is not there.
+    /// The identity is index 0. The table is short (one entry per placement),
+    /// so a linear search from the end, where the last entry added usually
+    /// matches, is enough.
+    fn tex_intern(&mut self, m: &Mat4) -> u32 {
+        if self.tex_maps.is_empty() {
+            self.tex_maps.push(Mat4::IDENT);
+        }
+        if *m == Mat4::IDENT {
+            return 0;
+        }
+        if let Some(k) = self.tex_maps.iter().rposition(|e| e == m) {
+            return k as u32;
+        }
+        self.tex_maps.push(*m);
+        (self.tex_maps.len() - 1) as u32
+    }
+
+    /// Extend a NON-EMPTY texture layer to one entry per triangle, with the
+    /// identity on the tail. A mesh with no layer keeps none.
+    fn tex_pad(&mut self) {
+        if !self.tex.is_empty() {
+            self.tex.resize(self.tris.len(), 0);
+        }
+    }
+
+    /// Give every triangle from index `start` to the end the texture map `m`.
+    /// Use this after an op appends triangles that belong to one source
+    /// triangle. An identity `m` on a mesh with no layer costs nothing.
+    pub fn set_tex_tail(&mut self, start: usize, m: &Mat4) {
+        if start >= self.tris.len() || (self.tex.is_empty() && *m == Mat4::IDENT) {
+            return;
+        }
+        let k = self.tex_intern(m);
+        self.tex.resize(start, 0);
+        self.tex.resize(self.tris.len(), k);
+    }
+
+    /// Append one triangle that COPIES triangle `i` of `src`: it carries that
+    /// triangle's provenance id and its texture map.
+    pub fn push_tri_from(&mut self, t: [u32; 3], src: &Mesh, i: usize) {
+        self.push_tri(t, src.prov_of(i));
+        if !src.tex.is_empty() {
+            let m = src.tex_of(i);
+            self.set_tex_tail(self.tris.len() - 1, &m);
+        }
+    }
+
+    /// Replace the whole texture layer: one map per triangle, or an empty
+    /// vector for no layer. A layer of identities only is stored as no layer.
+    pub fn set_tex_maps(&mut self, maps: &[Mat4]) {
+        assert!(
+            maps.is_empty() || maps.len() == self.tris.len(),
+            "the texture layer holds one map per triangle"
+        );
+        self.tex.clear();
+        self.tex_maps.clear();
+        if maps.iter().all(|m| *m == Mat4::IDENT) {
+            return;
+        }
+        for (i, m) in maps.iter().enumerate() {
+            let k = self.tex_intern(m);
+            self.tex.resize(i, 0);
+            self.tex.push(k);
+        }
+    }
+
+    /// LEFT-multiply every triangle's texture map by `c`: `T ← c·T`. The
+    /// realizer calls this at a placement `Xf` (see the `Geo::Xf` arm of
+    /// `realize_dispatch`, which derives `c`).
+    pub fn compose_tex(&mut self, c: &Mat4) {
+        if *c == Mat4::IDENT || self.tris.is_empty() {
+            return;
+        }
+        if self.tex.is_empty() {
+            self.tex_maps = vec![Mat4::IDENT, *c];
+            self.tex = vec![1; self.tris.len()];
+            return;
+        }
+        self.tex_pad();
+        // the new table is [I, c·E₀, c·E₁, …], so old index k becomes k + 1;
+        // a triangle at the old identity (k = 0) reads c·I = c.
+        let mut maps = Vec::with_capacity(self.tex_maps.len() + 1);
+        maps.push(Mat4::IDENT);
+        maps.extend(self.tex_maps.iter().map(|e| c.matmul(e)));
+        self.tex_maps = maps;
+        for k in self.tex.iter_mut() {
+            *k += 1;
+        }
+    }
+
+    /// Give each triangle that NO node has claimed yet (provenance
+    /// [`PROV_UNSET`]) the texture map of a claimed triangle it shares a vertex
+    /// with. These triangles are the op's OWN construction (a solidify rim, a
+    /// bevel's chamfer strip, a bridge's stitch), and the source face they
+    /// stand on is the face whose grain they continue. The walk is in triangle
+    /// index order and repeats until nothing changes, so it is deterministic.
+    /// A triangle that reaches no claimed triangle keeps its map. This runs
+    /// only when the mesh carries both layers, so a mesh with no placement
+    /// below it pays nothing.
+    pub fn tex_fill_unclaimed(&mut self) {
+        if self.tex.is_empty() || self.prov.is_empty() {
+            return;
+        }
+        self.prov_pad();
+        self.tex_pad();
+        let mut at_vert: Vec<Option<u32>> = vec![None; self.pos.len()];
+        let mut open: Vec<usize> = Vec::new();
+        for (i, t) in self.tris.iter().enumerate() {
+            if self.prov[i] == PROV_UNSET {
+                open.push(i);
+                continue;
+            }
+            for &v in t {
+                at_vert[v as usize].get_or_insert(self.tex[i]);
+            }
+        }
+        while !open.is_empty() {
+            let before = open.len();
+            open.retain(|&i| {
+                let t = self.tris[i];
+                let Some(k) = t.iter().find_map(|&v| at_vert[v as usize]) else {
+                    return true;
+                };
+                self.tex[i] = k;
+                for &v in &t {
+                    at_vert[v as usize].get_or_insert(k);
+                }
+                false
+            });
+            if open.len() == before {
+                break;
+            }
+        }
     }
 
     /// The provenance id of triangle `i` — [`PROV_UNSET`] when no node claimed
@@ -213,9 +413,20 @@ impl Mesh {
     /// Bake an affine transform into the positions. A REFLECTING transform
     /// (`det < 0`) turns every face inside-out, so the winding is reversed back
     /// — the port of `realize.py::_bake`.
+    ///
+    /// A mesh with a texture layer keeps `p_tex` through the transform, which
+    /// is a MODELLING transform here: `p' = M·p` and `p_tex' = M·p_tex`, so
+    /// each map becomes `T' = M·T·M⁻¹`. A singular `M` collapses the mesh, and
+    /// then the maps stay as they are.
     pub fn transform(&mut self, mat: &Mat4) {
         for p in self.pos.iter_mut() {
             *p = mat.xform_point(*p);
+        }
+        if !self.tex.is_empty() && mat.linear_det().abs() >= 1e-15 {
+            let inv = mat.inverse();
+            for e in self.tex_maps.iter_mut().skip(1) {
+                *e = mat.matmul(&e.matmul(&inv));
+            }
         }
         if mat.linear_det() < 0.0 {
             self.flip();
@@ -705,6 +916,11 @@ pub fn bm_prim(kind: &str, params: &Value) -> Result<Mesh, String> {
 
 /// Peel `Xf` wrappers off a node, accumulating their transform outer→inner
 /// (`realize.py::_unwrap_xf`).
+///
+/// This peeler ignores the placement mark (R18). Every caller reads POINTS
+/// from what it peels (a sweep profile or rail, an extrude wall's path, a
+/// revolve meridian, a loft ring) and builds a new mesh from them, and that new
+/// mesh has no texture layer: its texture space is the level it is built at.
 fn unwrap_xf(g: &Geo) -> (Option<&Geo>, Mat4) {
     let mut mat = Mat4::IDENT;
     let mut cur = g;
@@ -1618,6 +1834,7 @@ pub fn realize(g: &Geo) -> Result<Option<Mesh>, String> {
 fn realize_boolean_operand(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     let mut out = realize_boolean_operand_dispatch(g, mat)?;
     if let Some(m) = out.as_mut() {
+        m.tex_fill_unclaimed();
         m.stamp(crate::select::prov_id(g));
     }
     Ok(out)
@@ -1698,8 +1915,16 @@ fn signed_area2(m: &Mesh) -> f64 {
 ///   `+` (counter-clockwise from `+Z`) extrudes to `z0 + h`, `−` to `z0 − h`.
 fn slab_leaf<'g>(g: &'g Geo) -> Option<(SlabLeaf<'g>, Slab)> {
     let mut m = Mat4::IDENT;
+    // the texture-space correction of the chain's PLACEMENT matrices, composed
+    // exactly as the `Geo::Xf` arm composes it (see [`place_correction`])
+    let mut c = Mat4::IDENT;
     let mut cur = g;
-    while let Geo::Xf { mat: xm, child, .. } = cur {
+    while let Geo::Xf {
+        mat: xm,
+        child,
+        place,
+    } = cur
+    {
         let inner = match xm.as_ref() {
             Geo::Mat4 { m: mm } => {
                 let mut a = Mat4::IDENT.m;
@@ -1710,6 +1935,11 @@ fn slab_leaf<'g>(g: &'g Geo) -> Option<(SlabLeaf<'g>, Slab)> {
         };
         if !xf_is_in_plane(&inner) {
             return None;
+        }
+        if *place {
+            if let Some(k) = place_correction(&m, &inner) {
+                c = c.matmul(&k);
+            }
         }
         m = m.matmul(&inner);
         cur = child.as_deref()?;
@@ -1724,10 +1954,11 @@ fn slab_leaf<'g>(g: &'g Geo) -> Option<(SlabLeaf<'g>, Slab)> {
     if !height.is_finite() || *height == 0.0 {
         return None;
     }
-    let profile = realize_in(p, &m).ok()??;
+    let mut profile = realize_in(p, &m).ok()??;
     if profile.tris.is_empty() || profile.pos.is_empty() {
         return None;
     }
+    profile.compose_tex(&c);
     let z0 = profile.pos[0][2];
     if !z0.is_finite() || profile.pos.iter().any(|q| q[2] != z0) {
         return None;
@@ -1869,6 +2100,7 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
 
     // the cap provenance, which `solidify` carries onto BOTH shells
     let mut rprov = vec![PROV_UNSET; region.tris.len()];
+    let mut rtex = vec![Mat4::IDENT; region.tris.len()];
     for (i, t) in region.tris.iter().enumerate() {
         if area2(&region, *t) == 0.0 {
             continue;
@@ -1883,6 +2115,7 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
             for (j, lt) in l.profile.tris.iter().enumerate() {
                 if point_in_tri2(cen, &l.profile, *lt) {
                     rprov[i] = l.profile.prov_of(j);
+                    rtex[i] = l.profile.tex_of(j);
                     break 'leaf;
                 }
             }
@@ -1902,6 +2135,17 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
     for p in region.pos.iter_mut() {
         *p = mat.xform_point(*p);
     }
+    // the texture maps follow the positions into the caller's frame: a map `T`
+    // of the group's frame reads `mat·T·mat⁻¹` there (see `Mesh::transform`)
+    let into_caller = |t: &Mat4| -> Mat4 {
+        if *t == Mat4::IDENT || mat.linear_det().abs() < 1e-15 {
+            *t
+        } else {
+            mat.matmul(&t.matmul(&mat.inverse()))
+        }
+    };
+    let rtex: Vec<Mat4> = rtex.iter().map(into_caller).collect();
+    region.set_tex_maps(&rtex);
     let mut solid = crate::solidify::solidify(&region, h, false);
 
     // the rim provenance: the wall of the leaf whose profile boundary it stands on
@@ -1918,6 +2162,13 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
             (crate::select::prov_id(l.node), segs)
         })
         .collect();
+    // a leaf's WALL takes the map of its own profile, as the solidify of that
+    // profile does on the 3-D fold path
+    let wall_tex: Vec<Mat4> = leaves
+        .iter()
+        .map(|l| into_caller(&l.profile.tex_of(0)))
+        .collect();
+    let mut stex: Vec<Mat4> = (0..solid.tris.len()).map(|i| solid.tex_of(i)).collect();
     // `solidify` lays its two shells down first, two triangles per region
     // triangle, and the rim after them — so the rim is exactly the tail.
     let shells = 2 * region.tris.len();
@@ -1935,12 +2186,13 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
             cen[1] += q[1] / 3.0;
         }
         let mut best = f64::INFINITY;
-        for (id, segs) in &bounds {
+        for (li, (id, segs)) in bounds.iter().enumerate() {
             for (s0, s1) in segs {
                 let d = seg_dist2(cen, *s0, *s1);
                 if d < best {
                     best = d;
                     *slot = *id;
+                    stex[i] = wall_tex[li];
                 }
             }
         }
@@ -1948,12 +2200,17 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
     if sprov.iter().any(|&p| p != PROV_UNSET) {
         solid.set_prov(sprov);
     }
+    solid.set_tex_maps(&stex);
     Some(solid)
 }
 
 fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     match g {
-        Geo::Xf { mat: xm, child, .. } => {
+        Geo::Xf {
+            mat: xm,
+            child,
+            place,
+        } => {
             let inner = match xm.as_ref() {
                 Geo::Mat4 { m } => {
                     let mut a = Mat4::IDENT.m;
@@ -1963,7 +2220,10 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
                 _ => Mat4::IDENT,
             };
             match child {
-                Some(c) => realize_boolean_operand(c, &mat.matmul(&inner)),
+                Some(c) => {
+                    let out = realize_boolean_operand(c, &mat.matmul(&inner))?;
+                    Ok(place_tex(out, *place, mat, &inner))
+                }
                 None => Ok(None),
             }
         }
@@ -2050,6 +2310,43 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
     }
 }
 
+/// The texture-space correction at one PLACEMENT `Xf` (R18): the map `C` that
+/// takes the child's texture-space positions out of the placement `p`.
+///
+/// The child realizes under `mat·P`, where `mat` is the matrix accumulated
+/// above this `Xf` and `P` is its own matrix. Each triangle's map `T` holds the
+/// texture-space position RELATIVE to the realized level: `T·p = mat·P·X·q`,
+/// where `X` is the child's chain with its own placements left out. This node
+/// wants `T'·p = mat·X·q`, so `T' = C·T` with `C = mat·P⁻¹·mat⁻¹`.
+///
+/// Nested placements compose. Take `mat·P·Q·q` with `P` and `Q` both marked.
+/// At `Q` (realized under `mat·P`): `C_Q = (mat·P)·Q⁻¹·(mat·P)⁻¹`, and
+/// `C_Q·mat·P·Q·q = mat·P·q`. At `P` (under `mat`): `C_P = mat·P⁻¹·mat⁻¹`, and
+/// `C_P·mat·P·q = mat·q`. So `C_P·C_Q` removes both placements and keeps every
+/// modelling matrix, inside or outside, in its place. An unmarked `Xf` changes
+/// no map, because `T` is already relative to the realized level.
+///
+/// A singular `P` (a scale of 0) collapses the child, and a singular `mat`
+/// leaves no inverse; in both cases the maps stay as they are.
+fn place_correction(mat: &Mat4, p: &Mat4) -> Option<Mat4> {
+    if p.linear_det().abs() < 1e-15 || mat.linear_det().abs() < 1e-15 {
+        return None;
+    }
+    Some(mat.matmul(&p.inverse()).matmul(&mat.inverse()))
+}
+
+/// Apply [`place_correction`] to the realized child of an `Xf` when the `Xf`
+/// carries the placement mark; return the child unchanged otherwise.
+fn place_tex(out: Option<Mesh>, place: bool, mat: &Mat4, p: &Mat4) -> Option<Mesh> {
+    let mut out = out;
+    if place {
+        if let (Some(m), Some(c)) = (out.as_mut(), place_correction(mat, p)) {
+            m.compose_tex(&c);
+        }
+    }
+    out
+}
+
 /// Realize one node, then STAMP its provenance id onto every triangle the node
 /// left unclaimed — the port of `realize.py::realize`'s wrapper around
 /// `_realize_dispatch`.
@@ -2064,6 +2361,7 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
 pub(crate) fn realize_in(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     let mut out = realize_dispatch(g, mat)?;
     if let Some(m) = out.as_mut() {
+        m.tex_fill_unclaimed();
         m.stamp(crate::select::prov_id(g));
     }
     Ok(out)
@@ -2077,7 +2375,11 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
-        Geo::Xf { mat: xm, child, .. } => {
+        Geo::Xf {
+            mat: xm,
+            child,
+            place,
+        } => {
             let inner = match xm.as_ref() {
                 Geo::Mat4 { m } => {
                     let mut a = Mat4::IDENT.m;
@@ -2087,7 +2389,10 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 _ => Mat4::IDENT,
             };
             match child {
-                Some(c) => realize_in(c, &mat.matmul(&inner)),
+                Some(c) => {
+                    let out = realize_in(c, &mat.matmul(&inner))?;
+                    Ok(place_tex(out, *place, mat, &inner))
+                }
                 None => Ok(None),
             }
         }
@@ -2939,5 +3244,159 @@ mod tests {
         // a rigid frame moves no volume
         let v = m.signed_volume();
         assert!((v - 3.6246e-5).abs() < 1e-8, "volume under a rigid frame: {v}");
+    }
+
+    // ----------------------------------------------------------------------- //
+    //  the texture-space layer (R13, R18)                                      //
+    // ----------------------------------------------------------------------- //
+
+    /// One `Xf` over `child`, with the placement mark `place`.
+    fn xf_of(m: &Mat4, child: Geo, place: bool) -> Geo {
+        Geo::Xf {
+            mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
+            child: Some(Box::new(child)),
+            place,
+        }
+    }
+
+    fn close3(a: Vec3, b: Vec3) -> bool {
+        (0..3).all(|k| (a[k] - b[k]).abs() < 1e-9)
+    }
+
+    /// `M·P·N·Q·q` with `P` and `Q` marked: every vertex reads
+    /// `p_tex = M·N·q`. The modelling matrices stay, inside and outside the
+    /// placements, and both placements drop out.
+    #[test]
+    fn nested_placements_drop_out_of_the_texture_space() {
+        let m = Mat4::rot('z', 0.3).matmul(&Mat4::scale([2.0, 1.0, 1.0]));
+        let p = Mat4::translate([5.0, 1.0, 0.0]).matmul(&Mat4::scale_uniform(2.0));
+        let n = Mat4::rot('x', 0.7);
+        let q = Mat4::scale([-1.0, 1.0, 1.0]).matmul(&Mat4::translate([0.0, 3.0, 0.0]));
+        let leaf = box_geo([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]);
+        let g = xf_of(
+            &m,
+            xf_of(&p, xf_of(&n, xf_of(&q, leaf, true), false), true),
+            false,
+        );
+        let mesh = realize(&g).unwrap().unwrap();
+        let bare = bm_box([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]);
+        let want = m.matmul(&n);
+        assert_eq!(mesh.pos.len(), bare.pos.len());
+        for (i, t) in mesh.tris.iter().enumerate() {
+            let tm = mesh.tex_of(i);
+            for &v in t {
+                let got = tm.xform_point(mesh.pos[v as usize]);
+                // the box builder emits its vertices in one order, so vertex
+                // `v` of the placed box is vertex `v` of the bare box
+                assert!(
+                    close3(got, want.xform_point(bare.pos[v as usize])),
+                    "{got:?}"
+                );
+            }
+        }
+    }
+
+    /// No placement mark, no layer: the fast path every unplaced mesh keeps.
+    #[test]
+    fn an_unmarked_transform_adds_no_layer() {
+        let g = xf_of(
+            &Mat4::scale_uniform(2.0),
+            box_geo([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]),
+            false,
+        );
+        let m = realize(&g).unwrap().unwrap();
+        assert!(m.tex.is_empty() && m.tex_maps.is_empty());
+        assert!(m.texture_space().is_none());
+    }
+
+    /// A concatenation keeps each triangle on its own map, also when the first
+    /// mesh has no layer yet (a copy at the identity placement).
+    #[test]
+    fn a_concatenation_aligns_the_texture_layer() {
+        let mut a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let mut b = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+        let c = Mat4::translate([-2.0, 0.0, 0.0]);
+        b.compose_tex(&c);
+        let n = a.tris.len();
+        a.extend(&b);
+        assert_eq!(a.tex.len(), a.tris.len());
+        assert!((0..n).all(|i| a.tex_of(i) == Mat4::IDENT));
+        assert!((n..a.tris.len()).all(|i| a.tex_of(i) == c));
+    }
+
+    /// A stamped copy unioned into a host keeps the copy's own map on the
+    /// copy's faces through the kernel boolean, and the host keeps the
+    /// identity. The geometry is the geometry of the same union without the
+    /// mark, vertex for vertex.
+    #[test]
+    fn a_kernel_union_carries_each_operands_texture_map() {
+        let host = box_geo([0.0, 0.0, 0.0], [2.0, 1.0, 1.0]);
+        let shift = Mat4::translate([1.5, 0.25, 0.25]);
+        let cube = || box_geo([0.0, 0.0, 0.0], [1.0, 0.5, 0.5]);
+        let union = |place: bool| Geo::Op {
+            op: "union".into(),
+            a: Some(Box::new(host.clone())),
+            b: Some(Box::new(xf_of(&shift, cube(), place))),
+        };
+        let placed = realize(&union(true)).unwrap().unwrap();
+        let plain = realize(&union(false)).unwrap().unwrap();
+        assert_eq!(placed.pos, plain.pos, "the mark moves no vertex");
+        assert_eq!(placed.tris, plain.tris, "the mark changes no triangle");
+        assert_eq!(placed.prov, plain.prov, "the mark changes no provenance id");
+        assert!(plain.tex.is_empty());
+        assert_eq!(placed.tex.len(), placed.tris.len());
+        let inv = shift.inverse();
+        let (mut on_copy, mut on_host) = (0, 0);
+        for (i, t) in placed.tris.iter().enumerate() {
+            let c = t.iter().fold([0.0; 3], |a, &v| {
+                add(a, muls(placed.pos[v as usize], 1.0 / 3.0))
+            });
+            if c[0] > 2.0 + 1e-9 {
+                // outside the host: the copy's own faces
+                assert_eq!(placed.tex_of(i), inv, "a copy face reads the copy's frame");
+                on_copy += 1;
+            } else if c[0] < 1.5 - 1e-9 {
+                assert_eq!(
+                    placed.tex_of(i),
+                    Mat4::IDENT,
+                    "a host face reads the identity"
+                );
+                on_host += 1;
+            }
+        }
+        assert!(
+            on_copy > 0 && on_host > 0,
+            "{on_copy} copy, {on_host} host faces"
+        );
+    }
+
+    /// The same-slab route re-triangulates a weld of placed blades in 2-D. Each
+    /// cap and rim triangle still takes its own blade's map, so every blade's
+    /// texture-space positions lie on the UNROTATED blade.
+    #[test]
+    fn the_same_slab_route_carries_each_leafs_map() {
+        let placed = |deg: f64| -> String {
+            blade_leaf(deg).replacen(r#"{"$":"Xf","#, r#"{"$":"Xf","place":true,"#, 1)
+        };
+        let blades = weld_of(&[placed(0.0), placed(120.0), placed(240.0)]);
+        let m = match &blades {
+            Geo::Weld { items, .. } => compose_same_slab_group(items, &Mat4::IDENT),
+            _ => unreachable!(),
+        }
+        .expect("the blades share one slab");
+        let (tp, _) = m.texture_space().expect("placed blades carry a layer");
+        // the unrotated blade: an ellipse 0.07 × 0.02 round (0.055, 0). A hub
+        // triangle takes the map of the blade that holds its centroid, so its
+        // far corners may sit past the blade's inner end; the outer end and
+        // the width bound every corner. Without the marks, the blades at 120°
+        // and 240° reach |y| ≈ 0.108. The 2-D union works at f32.
+        for p in tp {
+            assert!(
+                p[1].abs() <= 0.02 + 1e-5,
+                "texture-space y {} off the blade",
+                p[1]
+            );
+            assert!(p[0] <= 0.055 + 0.07 + 1e-5, "texture-space x {}", p[0]);
+        }
     }
 }
