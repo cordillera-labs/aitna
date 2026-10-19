@@ -1663,7 +1663,7 @@ class Checker:
          "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
          "union", "intersect", "difference", "weld", "smoothmin",
          "mirror", "panel", "inset", "fracture", "connect", "scale",
-         "point", "segment", "axis", "pivot", "group", "material", "texture", "finish"}
+         "point", "segment", "axis", "pivot", "group", "material", "texture", "pattern", "finish"}
         | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
 
     @staticmethod
@@ -5488,25 +5488,53 @@ class Checker:
             else:
                 self.err("E-SORT", "texture pattern: must be a bare name "
                          f"({', '.join(sorted(TEXTURE_PATTERNS))})", pat)
-        if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
-            self.err("E-SORT", "texture scale: must be a number", e.named["scale"])
-        if "pitch" in e.named:
-            pv = e.named["pitch"]
-            if self.infer(pv).sort not in NUMERIC | {"Any"}:
-                self.err("E-SORT", "texture pitch: must be a length in meters "
-                         "(one band/cell/dot every `pitch` meters)", pv)
-            elif isinstance(pv, A.Num) and pv.val <= 0:
-                self.err("E-ARG", "texture pitch: must be positive — it is the metric "
-                         "repeat length (e.g. `pitch:0.01` = one repeat per cm)", pv)
-            if "scale" in e.named:
-                self.err("E-ARG", "texture: give scale: (repeats across the region) OR "
-                         "pitch: (metric repeat in meters — material grain), not both", e)
+        self._check_tex_scale_pitch(e, "texture")
         if "range" in e.named:
             rv = e.named["range"]
             if not (isinstance(rv, A.VecLit) and len(rv.items) == 2):
                 self.err("E-ARG", "texture range: must be a 2-tuple (lo,hi) remapping the "
                          "pattern's [0,1] output — e.g. `roughness:(texture pattern:noise "
                          "range:(0.35,0.6))`", rv)
+        return T(TEXTURE)
+
+    def _check_tex_scale_pitch(self, e: A.Call, head: str) -> None:
+        """The `scale:` / `pitch:` rules shared by `texture(...)` and `pattern(...)`."""
+        if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
+            self.err("E-SORT", f"{head} scale: must be a number", e.named["scale"])
+        if "pitch" in e.named:
+            pv = e.named["pitch"]
+            if self.infer(pv).sort not in NUMERIC | {"Any"}:
+                self.err("E-SORT", f"{head} pitch: must be a length in meters "
+                         "(one band/cell/dot every `pitch` meters)", pv)
+            elif isinstance(pv, A.Num) and pv.val <= 0:
+                self.err("E-ARG", f"{head} pitch: must be positive — it is the metric "
+                         "repeat length (e.g. `pitch:0.01` = one repeat per cm)", pv)
+            if "scale" in e.named:
+                self.err("E-ARG", f"{head}: give scale: (repeats across the region) OR "
+                         "pitch: (metric repeat in meters — material grain), not both", e)
+
+    def _inf_pattern(self, e: A.Call) -> Type:
+        """`pattern(wave, scale: 8)` — the RAW [0,1] value of a procedural pattern,
+        for use as a mask → Texture. One positional kind word; `scale:` OR `pitch:`
+        only. A coloured or ranged pattern is `texture(pattern: …, colors: …)`."""
+        for k in e.named:
+            if k not in ("scale", "pitch"):
+                self.err("E-ARG", f"pattern has no key '{k}': `pattern(...)` is the raw "
+                         "[0,1] field and takes only scale: or pitch:. For a coloured or "
+                         "ranged pattern write `texture(pattern: …, colors: …)`",
+                         e.named[k])
+        if len(e.pos) != 1:
+            self.err("E-ARG", "pattern takes exactly one positional kind, e.g. "
+                     f"`pattern(wave, scale: 8)` (one of {', '.join(sorted(TEXTURE_PATTERNS))})", e)
+        elif isinstance(e.pos[0], A.Name):
+            # the kind is an ENUM word, read literally — never resolved as a binding.
+            if e.pos[0].id not in TEXTURE_PATTERNS:
+                self.err("E-ARG", f"unknown pattern '{e.pos[0].id}' "
+                         f"(one of {', '.join(sorted(TEXTURE_PATTERNS))})", e.pos[0])
+        else:
+            self.err("E-SORT", "pattern kind must be a bare name "
+                     f"({', '.join(sorted(TEXTURE_PATTERNS))})", e.pos[0])
+        self._check_tex_scale_pitch(e, "pattern")
         return T(TEXTURE)
 
     def check_finish(self, st: A.FinishStmt):
@@ -6084,6 +6112,8 @@ class Checker:
             return self._inf_material(e)
         if h == "texture":
             return self._inf_texture(e)
+        if h == "pattern":
+            return self._inf_pattern(e)
 
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):

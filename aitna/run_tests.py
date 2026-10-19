@@ -432,6 +432,18 @@ asset = shape {
 }
 """
 
+POS["pattern_raw_field_head"] = """
+asset = shape {
+  part plate = box((-1, -1, -0.1), (1, 1, 0.1))
+  # `pattern(kind, scale:|pitch:)` is the raw [0,1] field, a Texture like `texture(...)`
+  let mask: Texture = pattern(wave, scale: 8)
+  let grain: Texture = pattern(noise, pitch: 0.01)
+  let bare: Texture = pattern(checker)
+  let worn: Material = material(base_color: (0.55, 0.58, 0.62), roughness: pattern(noise, scale: 9), normal: pattern(wave, pitch: 0.006))
+  finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
+}
+"""
+
 POS["pattern_vocabulary"] = """
 asset = shape {
   part plate = box((-1, -1, -0.1), (1, 1, 0.1))
@@ -1552,6 +1564,78 @@ asset = shape {
   part h = cube(1)
   let t: Texture = texture(scale: 4)
   let m: Material = material(base_color: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern takes no colors"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(wave, scale: 8, colors: [(1, 0, 0), (0, 0, 1)])
+  let m: Material = material(base_color: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern takes no range"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(wave, scale: 8, range: (0.2, 0.4))
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern needs a kind"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(scale: 8)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern takes one kind"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(wave, noise, scale: 8)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG unknown pattern kind"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(swirl, scale: 8)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-SORT pattern kind must be a name"] = ("E-SORT", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(8, scale: 8)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern scale and pitch together"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(noise, scale: 8, pitch: 0.01)
+  let m: Material = material(roughness: t)
+  finish h with:m
+}
+""")
+
+NEG["E-ARG pattern pitch must be positive"] = ("E-ARG", """
+asset = shape {
+  part h = cube(1)
+  let t: Texture = pattern(noise, pitch: 0)
+  let m: Material = material(roughness: t)
   finish h with:m
 }
 """)

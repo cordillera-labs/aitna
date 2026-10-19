@@ -860,7 +860,10 @@ one chart; a `faces …` family textures per-face.)
 **Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
 grayscale Texture (luminance drives the scalar over the chart — a worn/patchy PBR surface),
 with an optional `range:(lo,hi)` remapping the pattern's [0,1] output; `normal:<tex>` is a
-bump. The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
+bump. The head `pattern(kind, scale:|pitch:)` denotes the RAW `[0,1]` value of a procedural
+pattern: it evaluates to the `texture(pattern: kind, …, range: (0, 1))` leaf with no colours.
+It takes one positional kind word and only `scale:` or `pitch:`; any other key is `E-ARG`.
+The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
 colour channels already do; the realizer wires it through the same `uv:` coords as base_color.
 (Flush sub-face painted decals ride this substrate too — a `finish` on an un-raised
 mark, §3.9.)

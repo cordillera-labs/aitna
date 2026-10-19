@@ -8066,6 +8066,7 @@ impl Sem {
             // ---- appearance constructors ----
             "material" => self.infer_material(pos, named),
             "texture" => self.infer_texture(pos, named),
+            "pattern" => self.infer_pattern(pos, named),
             // ---- solid primitives ----
             "cube" | "box" | "cyl" | "cone" | "prism" => {
                 self.check_prim_args(h, pos, named, clauses);
@@ -9507,27 +9508,7 @@ impl Sem {
                 }
             }
         }
-        if let Some(sc) = get("scale") {
-            if !matches!(self.infer(sc).sort.as_str(), s if is_numeric(s) || s == ANY) {
-                self.err("E-SORT", "texture scale: must be a number".into());
-            }
-        }
-        if let Some(pv) = get("pitch") {
-            if !matches!(self.infer(pv).sort.as_str(), s if is_numeric(s) || s == ANY) {
-                self.err("E-SORT", "texture pitch: must be a length in meters".into());
-            } else if matches!(&pv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
-                self.err(
-                    "E-ARG",
-                    "texture pitch: must be positive — it is the metric repeat length (e.g. `pitch:0.01` = one repeat per cm)".into(),
-                );
-            }
-            if get("scale").is_some() {
-                self.err(
-                    "E-ARG",
-                    "texture: give scale: (repeats across the region) OR pitch: (metric repeat in meters), not both".into(),
-                );
-            }
-        }
+        self.check_tex_scale_pitch("texture", named);
         if let Some(rv) = get("range") {
             if !matches!(&rv.kind, ExprKind::Vec(items) if items.len() == 2) {
                 self.err(
@@ -9536,6 +9517,72 @@ impl Sem {
                 );
             }
         }
+        Type::new(TEXTURE)
+    }
+
+    /// `_check_tex_scale_pitch`: the `scale:` / `pitch:` rules shared by
+    /// `texture(...)` and `pattern(...)`.
+    fn check_tex_scale_pitch(&mut self, head: &str, named: &[(String, Expr)]) {
+        let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        if let Some(sc) = get("scale") {
+            if !matches!(self.infer(sc).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err("E-SORT", format!("{head} scale: must be a number"));
+            }
+        }
+        if let Some(pv) = get("pitch") {
+            if !matches!(self.infer(pv).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err("E-SORT", format!("{head} pitch: must be a length in meters"));
+            } else if matches!(&pv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
+                self.err(
+                    "E-ARG",
+                    format!("{head} pitch: must be positive — it is the metric repeat length (e.g. `pitch:0.01` = one repeat per cm)"),
+                );
+            }
+            if get("scale").is_some() {
+                self.err(
+                    "E-ARG",
+                    format!("{head}: give scale: (repeats across the region) OR pitch: (metric repeat in meters), not both"),
+                );
+            }
+        }
+    }
+
+    /// `_inf_pattern`: `pattern(wave, scale: 8)` — the RAW `[0,1]` value of a
+    /// procedural pattern. One positional kind word; `scale:` OR `pitch:` only.
+    fn infer_pattern(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
+        for (k, _) in named {
+            if k != "scale" && k != "pitch" {
+                self.err(
+                    "E-ARG",
+                    format!("pattern has no key '{k}': `pattern(...)` is the raw [0,1] field and takes only scale: or pitch:. For a coloured or ranged pattern write `texture(pattern: …, colors: …)`"),
+                );
+            }
+        }
+        if pos.len() != 1 {
+            self.err(
+                "E-ARG",
+                "pattern takes exactly one positional kind, e.g. `pattern(wave, scale: 8)` (one of checker, dots, gradient, grid, noise, voronoi, wave)".into(),
+            );
+        } else {
+            // the kind is an ENUM word, read literally — never resolved as a binding.
+            match &pos[0].kind {
+                ExprKind::Name(id) => {
+                    if !TEXTURE_PATTERNS.contains(&id.as_str()) {
+                        self.err(
+                            "E-ARG",
+                            format!("unknown pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                        );
+                    }
+                }
+                _ => {
+                    self.err(
+                        "E-SORT",
+                        "pattern kind must be a bare name (checker, dots, gradient, grid, noise, voronoi, wave)".into(),
+                    );
+                }
+            }
+        }
+        self.check_tex_scale_pitch("pattern", named);
         Type::new(TEXTURE)
     }
 
@@ -14447,6 +14494,18 @@ mod tests {
         // valid channels — clean.
         assert!(codes("d = material(base_color:(0.6,0.6,0.65), roughness:0.4)").is_empty());
         assert!(codes("d = texture(pattern:checker, scale:8)").is_empty());
+        // `pattern(kind, scale:|pitch:)` — the raw field; every other key is E-ARG
+        assert!(codes("d = pattern(wave, scale:8)").is_empty());
+        assert!(codes("d = pattern(noise, pitch:0.01)").is_empty());
+        assert!(codes("d = pattern(checker)").is_empty());
+        assert_eq!(codes("d = pattern(wave, scale:8, colors:[(1,0,0),(0,0,1)])"), vec!["E-ARG"]);
+        assert_eq!(codes("d = pattern(wave, scale:8, range:(0.2,0.4))"), vec!["E-ARG"]);
+        assert_eq!(codes("d = pattern(scale:8)"), vec!["E-ARG"]); // no kind
+        assert_eq!(codes("d = pattern(wave, noise)"), vec!["E-ARG"]); // two kinds
+        assert_eq!(codes("d = pattern(swirl)"), vec!["E-ARG"]); // unknown kind
+        assert_eq!(codes("d = pattern(8)"), vec!["E-SORT"]); // kind not a name
+        assert_eq!(codes("d = pattern(noise, scale:2, pitch:0.5)"), vec!["E-ARG"]);
+        assert_eq!(codes("d = pattern(noise, pitch:0)"), vec!["E-ARG"]);
     }
 
     #[test]

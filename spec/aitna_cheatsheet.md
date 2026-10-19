@@ -1480,6 +1480,13 @@ let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), e
 # bump amplitude on normal:). `text` is not a texture. A texture is not a number:
 # `0.5 * t`, `a + b`, `-t` on a Texture (or a Material) is E-SORT — narrow a scalar
 # texture with `range:`, not arithmetic.
+# `pattern(kind, scale:8)` / `pattern(kind, pitch:0.01)` = the RAW [0,1] value of a
+# pattern, for a MASK. One positional kind word (same set as `pattern:` above); only
+# `scale:` OR `pitch:` after it (no `colors:`, no `range:` — those are `E-ARG`). It is
+# `texture(pattern:kind, …, range:(0,1))`. Use it when you want the field itself.
+# `texture(pattern:wave, scale:8)` with no range is NOT the raw field: a colourless
+# checker/grid/dots/voronoi/wave defaults to the grey range (0.75, 0.18).
+let mask: Texture = pattern(wave, scale:8)
 let rust: Texture = texture(image:"textures/rust.png")
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so

@@ -6490,6 +6490,26 @@ asm = shape {
            seat == want, f"{seat!r} want {want!r}")
 
 
+def test_pattern_head():
+    """`pattern(kind, scale:|pitch:)` is the RAW pattern field: the same value as
+    `texture(pattern: kind, …, range: (0, 1))`, with no colours (plan §2.7)."""
+    def leaf(expr):
+        return E.eval_shape(_shape(f"t = shape {{\n  part p = {expr}\n}}"), {})[0][1]
+
+    short = leaf("pattern(wave, scale: 8)")
+    long = leaf("texture(pattern: wave, scale: 8, range: (0, 1))")
+    ok("pattern head: same value as texture range (0, 1)", short == long,
+       f"{short!r} vs {long!r}")
+    ok("pattern head: raw leaf fields",
+       short.pattern == "wave" and short.scale == 8.0 and short.colors == []
+       and short.range == (0.0, 1.0) and short.pitch is None and short.image is None)
+    metric = leaf("pattern(noise, pitch: 0.01)")
+    ok("pattern head: pitch rides the leaf",
+       metric == leaf("texture(pattern: noise, pitch: 0.01, range: (0, 1))")
+       and metric.pitch == 0.01)
+    ok("pattern head: no scale gives scale 1", leaf("pattern(grid)").scale == 1.0)
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -6666,6 +6686,7 @@ CASES = (
     test_mirror_oblique_rig,
     test_chart_coord_nonfinite,
     test_rotation_pivot_about,
+    test_pattern_head,
 )
 
 
