@@ -8,6 +8,11 @@ image against a reference image this file bakes in pure Python.
     PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --only tex_patterns --verbose
     PYTHONPATH=. python3 grammar_freeze/texture_equiv.py --update-baseline
 
+The gate also grades TEXTURE TREES and IMAGE leaves (texture-sort plan §2.3 to
+§2.6): the Rust per-sample tree evaluator (`aitna textures --tree`) against
+`sample_tree` below, on a case table (`tree_cases`). Each case compares exact
+point samples and a baked raster. The tree cases count in the same PASS total.
+
 WHY THIS IS A SEPARATE INSTRUMENT FROM `material_equiv`
 --------------------------------------------------------------------------------
 `material_equiv` grades a VECTOR — slot names in `material_index` order, per-slot
@@ -215,10 +220,12 @@ _METRIC_TILE = {"checker": (2.0, 0), "grid": (1.0, 0), "dots": (8.0, 8),
                 "wave": (math.pi * math.pi / 10.0, 0)}
 
 
-def spec_of(tdef: dict) -> dict:
+def spec_of(tdef: dict, metric: bool = True) -> dict:
     """A `TextureDef` wire record reduced to what the rasterizer reads —
     `texbake::spec_from_def`. Returns None for an image-backed texture (the
-    raster is the file's, not this rasterizer's)."""
+    raster is the file's, not this rasterizer's). `metric=False` is
+    `region_spec_from_def`: a `pitch:` leaf is `1 / pitch` repeats over the
+    region, with no seamless tile."""
     pitch = tdef.get("pitch")
     if pitch:
         scale = 1.0 / max(float(pitch), 1e-6)
@@ -248,7 +255,7 @@ def spec_of(tdef: dict) -> dict:
         base, accent, rng = [lo, lo, lo], [hi, hi, hi], None
     # A `pitch:` leaf bakes a seamless METRIC tile — `texbake::metric_tile`.
     period, tile_m = 0, None
-    if pitch and pat in _METRIC_TILE:
+    if pitch and metric and pat in _METRIC_TILE:
         scale, period = _METRIC_TILE[pat]
         tile_m = scale * max(float(pitch), 1e-6)
     return {"kind": pat, "scale": scale, "base": base, "accent": accent,
@@ -404,6 +411,494 @@ def decode_png(data: bytes) -> tuple[int, int, bytes]:
     return w, h, bytes(px)
 
 
+# ====================================================== the texture TREE ==
+# The per-sample evaluator of a texture EXPRESSION (texture-sort plan §2.1 to
+# §2.6), a statement-for-statement twin of the "texture tree" section of
+# `rust/aitna-core/src/texbake.rs`. A channel value is a JSON value:
+#
+#   * a number `c`                       -> the grey constant (c, c, c)
+#   * a 3-array [r, g, b]                -> that constant colour
+#   * {"$": "TextureDef", ...}           -> a pattern leaf or an image leaf
+#   * {"$": "TexOp", "op": "mix", "args": [a, b, m]}
+#
+# `mix(a, b, m)(x, y) = a + L(m) * (b - a)`, per component, with `L` the
+# luminance. Nothing clamps. Every leaf reads the REGION coordinate and its own
+# REGION spec (`spec_of(.., metric=False)`): the metric unit of `pitch:` inside
+# a tree is the realizer's job, not this evaluator's. This file reads the JSON
+# form of a tree. The in-memory dataclass form (`G.TexOp`) is not read here: the
+# reference harvest already goes through `geo_to_json`.
+
+MAX_DIM = 4096             # must match `png::MAX_DIM`
+MAX_TREE_DEPTH = 64        # must match `texbake::MAX_TREE_DEPTH`
+
+_JPEG_MSG = "a JPEG image inside a composed texture is not supported yet; use a PNG"
+
+
+def luminance(c) -> float:
+    """`texbake::luminance`: the Rec. 709 luminance of a linear triple."""
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+
+def _paeth(a: int, b: int, c: int) -> int:
+    p = a + b - c
+    pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+    if pa <= pb and pa <= pc:
+        return a
+    return b if pb <= pc else c
+
+
+def decode_png_rgb8(data: bytes) -> tuple[int, int, bytes]:
+    """`png::decode_rgb8`: (w, h, RGB8) of a PNG of colour type 0, 2, 3, 4 or 6
+    at depth 8 or 16 (the high byte). Stdlib `zlib` and the five scanline
+    filters. Alpha is dropped. Raises ValueError on anything else."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("not a PNG file (bad signature)")
+    off, ihdr, palette, idat, ended = 8, None, [], bytearray(), False
+    while off + 12 <= len(data):
+        ln = int.from_bytes(data[off:off + 4], "big")
+        kind = data[off + 4:off + 8]
+        end = off + 12 + ln
+        if end > len(data):
+            raise ValueError("a PNG chunk passes the end of the file")
+        body = data[off + 8:end - 4]
+        if kind in (b"IHDR", b"PLTE", b"IDAT"):
+            if zlib.crc32(data[off + 4:end - 4]) != int.from_bytes(data[end - 4:end], "big"):
+                raise ValueError(f"the {kind.decode()} chunk fails its CRC check")
+        if kind == b"IHDR":
+            if ihdr is not None or len(body) != 13:
+                raise ValueError("the IHDR chunk is not valid")
+            w = int.from_bytes(body[0:4], "big")
+            h = int.from_bytes(body[4:8], "big")
+            depth, ctype, comp, filt, interlace = body[8:13]
+            if w == 0 or h == 0:
+                raise ValueError("the image has a zero width or height")
+            if w > MAX_DIM or h > MAX_DIM:
+                raise ValueError(f"the image is {w}x{h} pixels, over the limit")
+            if comp or filt:
+                raise ValueError("the PNG compression or filter method is not 0")
+            if interlace:
+                raise ValueError("an interlaced (Adam7) PNG is not supported")
+            ok = {0: (1, 2, 4, 8, 16), 3: (1, 2, 4, 8), 2: (8, 16), 4: (8, 16),
+                  6: (8, 16)}.get(ctype)
+            if ok is None or depth not in ok:
+                raise ValueError("the PNG colour type or bit depth is not valid")
+            if depth < 8:
+                raise ValueError(f"a PNG of bit depth {depth} is not supported (use 8)")
+            ihdr = (w, h, depth, ctype)
+        elif kind == b"PLTE":
+            palette = [tuple(body[i:i + 3]) for i in range(0, len(body), 3)]
+        elif kind == b"IDAT":
+            if ihdr is None:
+                raise ValueError("an IDAT chunk comes before IHDR")
+            idat += body
+        elif kind == b"IEND":
+            ended = True
+            break
+        off = end
+    if ihdr is None or not ended:
+        raise ValueError("the PNG has no IHDR or no IEND chunk")
+    w, h, depth, ctype = ihdr
+    if ctype == 3 and not palette:
+        raise ValueError("a palette PNG has no PLTE chunk")
+    channels = {0: 1, 3: 1, 4: 2, 2: 3, 6: 4}[ctype]
+    step = depth // 8
+    bpp = channels * step
+    stride = w * bpp
+    want = h * (stride + 1)
+    d = zlib.decompressobj()
+    raw = d.decompress(bytes(idat), want + 1)
+    if len(raw) != want:
+        raise ValueError("the image data is not the length its header says")
+    out = bytearray()
+    prev = bytearray(stride)
+    for y in range(h):
+        k = raw[y * (stride + 1)]
+        row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = row[i - bpp] if i >= bpp else 0
+            b = prev[i]
+            c = prev[i - bpp] if i >= bpp else 0
+            if k == 1:
+                row[i] = (row[i] + a) & 255
+            elif k == 2:
+                row[i] = (row[i] + b) & 255
+            elif k == 3:
+                row[i] = (row[i] + (a + b) // 2) & 255
+            elif k == 4:
+                row[i] = (row[i] + _paeth(a, b, c)) & 255
+            elif k != 0:
+                raise ValueError(f"a scanline has the unknown filter type {k}")
+        for px in range(w):
+            s = [row[px * bpp + j * step] for j in range(channels)]
+            if ctype in (0, 4):
+                out += bytes((s[0], s[0], s[0]))
+            elif ctype in (2, 6):
+                out += bytes(s[:3])
+            else:
+                if s[0] >= len(palette):
+                    raise ValueError("a palette index is outside the PLTE chunk")
+                out += bytes(palette[s[0]])
+        prev = row
+    return w, h, bytes(out)
+
+
+class ImageGrid:
+    """`texbake::ImageGrid`: the 8-bit samples and the decode table."""
+
+    def __init__(self, png_bytes: bytes, decode: str):
+        self.w, self.h, self.rgb = decode_png_rgb8(png_bytes)
+        self.lut = []
+        for i in range(256):
+            c = i / 255.0
+            if decode == "linear":
+                self.lut.append(c)
+            elif c <= 0.04045:
+                self.lut.append(c / 12.92)
+            else:
+                self.lut.append(((c + 0.055) / 1.055) ** 2.4)
+
+    def _texel(self, i: int, j: int):
+        i %= self.w
+        j %= self.h
+        o = (j * self.w + i) * 3
+        return [self.lut[self.rgb[o]], self.lut[self.rgb[o + 1]], self.lut[self.rgb[o + 2]]]
+
+    def sample(self, filt: str, x: float, y: float):
+        """Column `x * W`, row `y * H`; row 0 is the first row in the file."""
+        x = x if math.isfinite(x) else 0.0
+        y = y if math.isfinite(y) else 0.0
+        u, v = x * self.w, y * self.h
+        if filt == "nearest":
+            return self._texel(math.floor(u), math.floor(v))
+        fu, fv = u - 0.5, v - 0.5              # texel i has its centre at i + 0.5
+        u0, v0 = math.floor(fu), math.floor(fv)
+        tx, ty = fu - u0, fv - v0
+
+        def row(j):
+            return _mix3(self._texel(u0, j), self._texel(u0 + 1, j), tx)
+        return _mix3(row(v0), row(v0 + 1), ty)
+
+
+def _embedded_image(spec: str, base_dir):
+    """`texbake::embedded_image`: (bytes, mime) or None."""
+    try:
+        if spec.startswith("data:"):
+            _, b64 = spec[5:].split(",", 1)
+            data = base64.b64decode(b64 + "=" * (-len(b64) % 4))
+        else:
+            path = spec if (os.path.isabs(spec) or base_dir is None) else os.path.join(base_dir, spec)
+            with open(path, "rb") as fh:
+                data = fh.read()
+    except (OSError, ValueError):
+        return None
+    if data.startswith(b"\x89PNG"):
+        return data, "image/png"
+    if data.startswith(b"\xff\xd8\xff"):
+        return data, "image/jpeg"
+    return None
+
+
+def build_tree(v, base_dir=None, notes=None, cache=None, depth=0):
+    """`texbake::node_from_value_noted`. A node is a tuple: ("const", rgb),
+    ("leaf", spec), ("image", grid, filter) or ("mix", a, b, m). Raises
+    ValueError with the text the Rust builder returns."""
+    notes = notes if notes is not None else []
+    cache = cache if cache is not None else {}
+    if depth > MAX_TREE_DEPTH:
+        raise ValueError(f"a texture expression is deeper than {MAX_TREE_DEPTH} levels")
+    if isinstance(v, bool):
+        raise ValueError("a texture expression must be a number, a 3-array or a node")
+    if isinstance(v, (int, float)):
+        return ("const", [float(v)] * 3)
+    if isinstance(v, list):
+        if len(v) == 3 and all(isinstance(c, (int, float)) and not isinstance(c, bool) for c in v):
+            return ("const", [float(c) for c in v])
+        raise ValueError("a texture constant array must hold exactly 3 numbers")
+    if not isinstance(v, dict):
+        raise ValueError("a texture expression must be a number, a 3-array or a node")
+    tag = v.get("$")
+    if tag == "TexOp":
+        op, args = v.get("op") or "", v.get("args")
+        if op == "mix":
+            if isinstance(args, list) and len(args) == 3:
+                return ("mix",) + tuple(build_tree(a, base_dir, notes, cache, depth + 1)
+                                        for a in args)
+            raise ValueError("the texture operation `mix` takes 3 arguments")
+        raise ValueError(f"unknown texture operation `{op}`")
+    if tag != "TextureDef":
+        raise ValueError(f"a texture expression node has the unknown tag `{tag or ''}`")
+    image = v.get("image")
+    if not image:
+        return ("leaf", spec_of(v, metric=False))
+    decode = v.get("decode")
+    if decode not in (None, "srgb", "linear"):
+        raise ValueError(f"an image decode must be srgb or linear, not `{decode}`")
+    filt = v.get("filter")
+    if filt not in (None, "linear", "nearest"):
+        raise ValueError(f"an image filter must be linear or nearest, not `{filt}`")
+    decode, filt = decode or "srgb", filt or "linear"
+    key = (image, decode)
+    if key not in cache:
+        got = _embedded_image(image, base_dir)
+        if got is None:
+            cache[key] = "the file is missing or is not a PNG"
+        elif got[1] == "image/jpeg":
+            cache[key] = "JPEG"
+        else:
+            try:
+                cache[key] = ImageGrid(got[0], decode)
+            except (ValueError, zlib.error) as e:
+                cache[key] = str(e)
+    got = cache[key]
+    if isinstance(got, ImageGrid):
+        return ("image", got, filt)
+    if got == "JPEG":
+        raise ValueError(_JPEG_MSG)
+    notes.append(f"the image `{image[:60]}` did not load: {got}")
+    return ("leaf", spec_of(v, metric=False))
+
+
+def sample_tree(node, x: float, y: float):
+    """`texbake::sample_node`: linear RGB at the region coordinate (x, y)."""
+    k = node[0]
+    if k == "const":
+        return list(node[1])
+    if k == "leaf":
+        return _sample(node[1], x, y)
+    if k == "image":
+        return node[1].sample(node[2], x, y)
+    a, b = sample_tree(node[1], x, y), sample_tree(node[2], x, y)
+    return _mix3(a, b, luminance(sample_tree(node[3], x, y)))
+
+
+def bake_tree(node, px: int = PX, color: bool = True) -> bytes:
+    """`texbake::bake_node`: the same grid, supersampling and transfer as `bake`."""
+    ss = 1 if px >= 1024 else SS
+    n = float(ss * ss)
+    enc = _srgb if color else _linear8
+    out = bytearray()
+    for j in range(px):
+        for i in range(px):
+            acc = [0.0, 0.0, 0.0]
+            for sj in range(ss):
+                for si in range(ss):
+                    c = sample_tree(node, (i + (si + 0.5) / ss) / px, (j + (sj + 0.5) / ss) / px)
+                    acc[0] += c[0]
+                    acc[1] += c[1]
+                    acc[2] += c[2]
+            out += bytes(enc(v / n) for v in acc)
+    return bytes(out)
+
+
+# ------------------------------------------------------------ tree cases ----
+
+FIXTURE_DIR = os.path.join(REPO, "rust", "aitna-core", "tests", "png_fixtures")
+VALUE_TOL = 1e-9           # a point sample: the two sides run the same arithmetic
+TREE_PX = 48               # the bake grid of a tree case
+COHERENCE_TOL = 1e-12      # plan §2.7 / §13
+
+
+def _png_rgb8(w: int, h: int, rgb: bytes) -> bytes:
+    """A filter-0 8-bit RGB PNG, for the cases that carry their image inline."""
+    def chunk(kind, body):
+        return (len(body).to_bytes(4, "big") + kind + body
+                + (zlib.crc32(kind + body) & 0xFFFFFFFF).to_bytes(4, "big"))
+    raw = b"".join(b"\x00" + rgb[y * w * 3:(y + 1) * w * 3] for y in range(h))
+    ihdr = w.to_bytes(4, "big") + h.to_bytes(4, "big") + bytes((8, 2, 0, 0, 0))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def _tiny_uri() -> str:
+    """The 2 x 2 image: black, white / grey 128, (64, 0, 255), row 0 first."""
+    rgb = bytes((0, 0, 0, 255, 255, 255, 128, 128, 128, 64, 0, 255))
+    return "data:image/png;base64," + base64.b64encode(_png_rgb8(2, 2, rgb)).decode()
+
+
+def _tree_points() -> list[list[float]]:
+    pts = [[0.0137 + i * 0.0931, 0.0291 + j * 0.1377] for i in range(11) for j in range(7)]
+    # Texel centres and midpoints of the 2 x 2 image, and points that wrap.
+    pts += [[0.25, 0.25], [0.75, 0.25], [0.25, 0.75], [0.75, 0.75], [0.5, 0.25],
+            [0.5, 0.5], [0.25, 0.5], [1.25, 0.25], [-0.75, 0.25], [2.6, -1.3],
+            [0.01, 0.99], [0.99, 0.01]]
+    return pts
+
+
+def _leaf(pat, scale, colors=None, **kw):
+    d = {"$": "TextureDef", "pattern": pat, "scale": scale, "colors": colors or []}
+    d.update(kw)
+    return d
+
+
+def _img(path, decode=None, filt=None):
+    d = {"$": "TextureDef", "image": path}
+    if decode is not None:
+        d["decode"] = decode
+    if filt is not None:
+        d["filter"] = filt
+    return d
+
+
+def _mix(a, b, m):
+    return {"$": "TexOp", "op": "mix", "args": [a, b, m]}
+
+
+def tree_cases() -> list[dict]:
+    """The case table. Each case is `name`, `tree`, and `expect_error` (the exact
+    text both sides must give) or nothing. Cases that name a file read it from
+    `FIXTURE_DIR`."""
+    ca, cb = [0.9, 0.2, 0.1], [0.05, 0.4, 0.7]
+    tiny = _tiny_uri()
+    cases = [
+        {"name": "const_grey", "tree": 0.25},
+        {"name": "const_rgb", "tree": [0.1, 0.5, 0.9]},
+        {"name": "mix_const_grey_mask", "tree": _mix(ca, cb, 0.25)},
+        {"name": "mix_no_clamp", "tree": _mix(ca, cb, 2.0)},
+        {"name": "mix_coloured_mask", "tree": _mix(0, 1, [1.0, 0.0, 0.0])},
+        {"name": "mix_pattern_mask", "tree": _mix(
+            _leaf("checker", 4, [ca, cb]), _leaf("voronoi", 3, [cb, ca]), _leaf("noise", 5))},
+        {"name": "mix_two_frequencies", "tree": _mix(
+            _leaf("checker", 2, [[1, 1, 1], [0, 0, 0]]),
+            _leaf("checker", 8, [[1, 1, 1], [0, 0, 0]]), 0.5)},
+        {"name": "mix_nested", "tree": _mix(
+            _mix(ca, cb, _leaf("wave", 6)), _leaf("dots", 5, [cb, ca]),
+            _mix(0.0, 1.0, _leaf("noise", 3)))},
+        {"name": "mix_pitch_leaf", "tree": _mix(
+            ca, cb, {"$": "TextureDef", "pattern": "noise", "pitch": 0.25, "colors": []})},
+        {"name": "coherence_leaf", "tree": _leaf("wave", 8, [ca, cb])},
+        {"name": "coherence_mix", "tree": _mix(
+            ca, cb, {"$": "TextureDef", "pattern": "wave", "scale": 8, "range": [0, 1],
+                     "colors": []})},
+    ]
+    for dec in ("srgb", "linear"):
+        for filt in ("linear", "nearest"):
+            cases.append({"name": f"image_tiny_{dec}_{filt}", "tree": _img(tiny, dec, filt)})
+    cases += [
+        {"name": "image_tiny_defaults", "tree": _img(tiny)},
+        {"name": "image_tiny_null_settings", "tree": {**_img(tiny), "decode": None, "filter": None}},
+        {"name": "image_as_mask", "tree": _mix(ca, cb, _img(tiny, "linear", "nearest"))},
+        {"name": "image_as_colour", "tree": _mix(_img(tiny, "srgb", "linear"), cb, 0.5)},
+    ]
+    for fx in ("dynamic.png", "filter_mixed.png", "filter_paeth.png", "gray8.png",
+               "graya8.png", "rgba8.png", "rgb16.png", "palette8.png"):
+        for dec, filt in (("srgb", "linear"), ("linear", "nearest")):
+            cases.append({"name": f"image_{fx[:-4]}_{dec}_{filt}", "tree": _img(fx, dec, filt)})
+    cases += [
+        {"name": "image_dynamic_mixed_with_pattern", "tree": _mix(
+            _img("dynamic.png", "srgb", "linear"), _leaf("checker", 4, [ca, cb]),
+            _img("filter_sub.png", "linear", "linear"))},
+        {"name": "image_missing_marker", "tree": _img("no/such/file.png"), "notes": 1},
+        {"name": "image_corrupt_marker", "tree": _img("interlaced.png"), "notes": 1},
+        {"name": "image_depth4_marker", "tree": _img("palette4.png"), "notes": 1},
+        {"name": "error_unknown_op",
+         "tree": {"$": "TexOp", "op": "smoothstep", "args": [0, 1, 0.5]},
+         "expect_error": "unknown texture operation `smoothstep`"},
+        {"name": "error_mix_arity", "tree": {"$": "TexOp", "op": "mix", "args": [0, 1]},
+         "expect_error": "the texture operation `mix` takes 3 arguments"},
+        {"name": "error_jpeg",
+         "tree": _mix(0, 1, _img("data:image/jpeg;base64," + base64.b64encode(
+             b"\xff\xd8\xff\xe0\x00\x00").decode())),
+         "expect_error": _JPEG_MSG},
+        {"name": "error_bad_decode", "tree": _img(tiny, "gamma"),
+         "expect_error": "an image decode must be srgb or linear, not `gamma`"},
+        {"name": "error_bad_filter", "tree": _img(tiny, "srgb", "cubic"),
+         "expect_error": "an image filter must be linear or nearest, not `cubic`"},
+    ]
+    return cases
+
+
+def grade_tree_case(case: dict, rec: dict | None, py_node, py_err: str | None):
+    """(verdict, why) for one case. `rec` is the Rust record for it."""
+    want_err = case.get("expect_error")
+    if rec is None:
+        return "FAIL", "the Rust side returned no record"
+    if want_err is not None:
+        if py_err != want_err:
+            return "FAIL", f"Python error {py_err!r}, wanted {want_err!r}"
+        if rec.get("error") != want_err:
+            return "FAIL", f"Rust error {rec.get('error')!r}, wanted {want_err!r}"
+        return "PASS", ""
+    if py_err is not None:
+        return "FAIL", f"the Python builder refused a good tree: {py_err}"
+    if "error" in rec:
+        return "FAIL", f"the Rust builder refused a good tree: {rec['error']}"
+    pts = case["points"]
+    vals = rec["values"]
+    if len(vals) != len(pts):
+        return "FAIL", f"{len(vals)} values for {len(pts)} points"
+    worst = 0.0
+    for (x, y), got in zip(pts, vals):
+        ref = sample_tree(py_node, x, y)
+        worst = max(worst, max(abs(a - b) for a, b in zip(ref, got)))
+    if worst > VALUE_TOL:
+        return "FAIL", f"a point sample differs by {worst:.3g} (limit {VALUE_TOL})"
+    if "notes" in case and len(rec.get("notes", [])) != case["notes"]:
+        return "FAIL", f"{len(rec.get('notes', []))} note(s) from Rust, wanted {case['notes']}"
+    raster = base64.b64decode(rec["rgb"])
+    ref = bake_tree(py_node, rec["w"], True)
+    s, m = ssim(ref, raster, rec["w"], rec["h"]), mae(ref, raster)
+    if s < SSIM_MIN:
+        return "FAIL", f"SSIM {s:.5f} < {SSIM_MIN}"
+    if m > MAE_MAX:
+        return "FAIL", f"MAE {m:.3f} > {MAE_MAX} code values"
+    return "PASS", ""
+
+
+def run_trees(binary: str) -> list[tuple[str, str, str]]:
+    """Grade the tree table: [(name, verdict, why)]. One Rust process runs
+    every case."""
+    import tempfile
+    cases = tree_cases()
+    pts = _tree_points()
+    for c in cases:
+        c["points"] = pts
+        c["px"] = TREE_PX
+        c["color"] = True
+    with tempfile.TemporaryDirectory() as td:
+        path = os.path.join(td, "cases.json")
+        with open(path, "w") as fh:
+            json.dump({"base_dir": FIXTURE_DIR,
+                       "cases": [{k: c[k] for k in ("name", "tree", "points", "px", "color")}
+                                 for c in cases]}, fh)
+        proc = subprocess.run([binary, "textures", "--tree", path], cwd=REPO,
+                              capture_output=True, text=True, timeout=600)
+    try:
+        recs = {r["name"]: r for r in json.loads(proc.stdout.strip())["cases"]}
+    except (json.JSONDecodeError, KeyError, ValueError):
+        return [(c["name"], "FAIL", f"no usable Rust output: {(proc.stderr or proc.stdout)[:200]}")
+                for c in cases]
+    out = []
+    by_name = {}
+    for c in cases:
+        py_node = py_err = None
+        notes: list[str] = []
+        try:
+            py_node = build_tree(c["tree"], FIXTURE_DIR, notes)
+            if "notes" in c and len(notes) != c["notes"]:
+                py_err = f"{len(notes)} note(s) from Python, wanted {c['notes']}"
+        except ValueError as e:
+            py_err = str(e)
+        verdict, why = grade_tree_case(c, recs.get(c["name"]), py_node, py_err)
+        by_name[c["name"]] = (py_node, recs.get(c["name"]))
+        out.append((c["name"], verdict, why))
+    # The coherence law (plan §2.7): the leaf and the mix of its colours by the
+    # raw field are equal on EACH side, not only across the two.
+    why = ""
+    try:
+        (pl, rl), (pm, rm) = by_name["coherence_leaf"], by_name["coherence_mix"]
+        for (x, y), a, b in zip(pts, rl["values"], rm["values"]):
+            if max(abs(u - v) for u, v in zip(a, b)) > COHERENCE_TOL:
+                why = f"Rust: leaf and mix differ at ({x}, {y})"
+                break
+            if max(abs(u - v) for u, v in zip(sample_tree(pl, x, y), sample_tree(pm, x, y))) > COHERENCE_TOL:
+                why = f"Python: leaf and mix differ at ({x}, {y})"
+                break
+    except (KeyError, TypeError):
+        why = "a coherence case returned no values"
+    out.append(("coherence_law", "FAIL" if why else "PASS", why))
+    return out
+
+
 # ============================================================ the harvest ==
 
 def target_files() -> list[str]:
@@ -550,6 +1045,16 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
     # corpus) — the opt-in path `grammar_freeze/shared_dump.py` drives so a
     # four-gate sweep spawns the rasterizer once instead of once per asset.
     # The default path below (no env var) is UNCHANGED: one subprocess per file.
+    binary = rust_bin.resolve()
+    if binary is None:
+        print("texture_equiv: no `aitna` binary — build it first:\n"
+              "    cd rust && cargo build -p aitna-cli", file=sys.stderr)
+        sys.exit(2)
+    try:
+        rust_bin.assert_fresh(binary, "texture_equiv")
+    except rust_bin.StaleBinary as e:
+        print(f"texture_equiv: {e}", file=sys.stderr)
+        sys.exit(2)
     from_file = os.environ.get("AITNA_TEXTURE_EQUIV_RUST_JSON")
     if from_file:
         with open(from_file) as fh:
@@ -557,16 +1062,6 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
         print(f"candidate textures from {from_file} "
               f"(AITNA_TEXTURE_EQUIV_RUST_JSON), not from the Rust CLI")
     else:
-        binary = rust_bin.resolve()
-        if binary is None:
-            print("texture_equiv: no `aitna` binary — build it first:\n"
-                  "    cd rust && cargo build -p aitna-cli", file=sys.stderr)
-            sys.exit(2)
-        try:
-            rust_bin.assert_fresh(binary, "texture_equiv")
-        except rust_bin.StaleBinary as e:
-            print(f"texture_equiv: {e}", file=sys.stderr)
-            sys.exit(2)
         envs = rust_textures(binary, files)
 
     if timing is not None:
@@ -611,6 +1106,13 @@ def run(only: str | None, verbose: bool, timing: gate_timing.Table | None = None
                     rows.append((rel, name, verdict, why, s, m))
                 if verdict == "PASS" and s < worst[0]:
                     worst = (s, rel, name)
+
+    # The texture trees and the image leaves: one Rust process, one table.
+    if only is None or "tree" in only:
+        for name, verdict, why in run_trees(binary):
+            counts[verdict] += 1
+            if verdict != "PASS" or verbose:
+                rows.append(("<texture trees>", name, verdict, why, 1.0, 0.0))
 
     return {"counts": counts, "asset_errors": asset_errors,
             "coverage_fail": coverage_fail, "rows": rows, "worst": worst,
@@ -691,6 +1193,42 @@ def selftest() -> list[str]:
     # 8. the sRGB transfer is not optional: a linear-encoded colour raster is a
     #    visible gamma error.
     case("sRGB vs linear encoding", ref, bake(ck, w, color=False), w, True)
+
+    # The tree grader must tell a wrong evaluator from a right one. Each pair
+    # below differs in ONE law of plan §2.3 to §2.6; the point samples must
+    # separate them by far more than `VALUE_TOL`, or a port could drop the law
+    # and the gate would stay green.
+    pts = _tree_points()
+    tiny = _tiny_uri()
+
+    def tree_gap(a, b) -> float:
+        na, nb = build_tree(a, FIXTURE_DIR, []), build_tree(b, FIXTURE_DIR, [])
+        return max(max(abs(u - v) for u, v in zip(sample_tree(na, x, y), sample_tree(nb, x, y)))
+                   for x, y in pts)
+
+    for name, a, b, want_apart in (
+        ("the same tree twice", _mix(0, 1, _leaf("noise", 5)), _mix(0, 1, _leaf("noise", 5)), False),
+        ("luminance vs mean of a coloured mask",
+         _mix(0, 1, [1.0, 0.0, 0.0]), _mix(0, 1, 1.0 / 3.0), True),
+        ("srgb vs linear decode", _img(tiny, "srgb", "nearest"), _img(tiny, "linear", "nearest"), True),
+        ("linear vs nearest filter", _img(tiny, "linear", "linear"), _img(tiny, "linear", "nearest"), True),
+        ("mask 0.25 vs 0.5", _mix(0, 1, 0.25), _mix(0, 1, 0.5), True),
+        ("one leaf frequency vs another", _leaf("checker", 4), _leaf("checker", 5), True),
+    ):
+        gap = tree_gap(a, b)
+        if (gap > VALUE_TOL) != want_apart:
+            fails.append(f"tree sampler, {name}: gap {gap:.3g} — "
+                         f"{'expected them apart' if want_apart else 'expected them equal'}")
+    case = {"name": "sabotage", "tree": _mix(0, 1, _leaf("noise", 5)), "points": pts}
+    node = build_tree(case["tree"], FIXTURE_DIR, [])
+    good = {"values": [sample_tree(node, x, y) for x, y in pts], "notes": [], "w": 16, "h": 16,
+            "rgb": base64.b64encode(bake_tree(node, 16)).decode()}
+    if grade_tree_case(case, good, node, None)[0] != "PASS":
+        fails.append("the tree grader refuses a Rust record equal to the reference")
+    bad = dict(good, values=[list(v) for v in good["values"]])
+    bad["values"][3][1] += 1e-6
+    if grade_tree_case(case, bad, node, None)[0] != "FAIL":
+        fails.append("the tree grader accepts a point sample that is off by 1e-6")
 
     # The PNG decoder must reject what it cannot read, rather than return
     # plausible pixels.

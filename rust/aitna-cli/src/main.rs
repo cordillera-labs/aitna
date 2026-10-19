@@ -90,6 +90,7 @@ fn usage() -> ExitCode {
          aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n\
          aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
+         aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
          aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...]\n  \
@@ -619,6 +620,12 @@ fn cmd_materials(args: &[String]) -> ExitCode {
 /// is already gated byte-exact between the two implementations, so a mismatched
 /// echo is a structural failure and not a raster failure.
 fn cmd_textures(args: &[String]) -> ExitCode {
+    if let Some(i) = args.iter().position(|a| a == "--tree") {
+        return match args.get(i + 1) {
+            Some(file) => cmd_texture_trees(Path::new(file)),
+            None => usage(),
+        };
+    }
     let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if paths.is_empty() {
         return usage();
@@ -647,6 +654,82 @@ fn cmd_textures(args: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// `aitna textures --tree <cases.json>` — grade the TEXTURE TREE evaluator.
+///
+/// The input is `{"base_dir": "…", "cases": [{"name", "tree", "px", "color",
+/// "points": [[x, y], …]}]}`. The output is ONE JSON line,
+/// `{"aitna_texture_trees": 1, "cases": [{"name", "values", "w", "h", "rgb",
+/// "notes"}]}`. `values` holds `sample_node` at each point, as exact `f64`s.
+/// `rgb` is `bake_node` at `px`, base64. A tree the builder refuses carries
+/// `"error"` and no values. `grammar_freeze/texture_equiv.py` is the reader.
+fn cmd_texture_trees(file: &Path) -> ExitCode {
+    use aitna_core::texbake;
+    let doc: serde_json::Value = match std::fs::read_to_string(file)
+        .map_err(|e| e.to_string())
+        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
+    {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("aitna: {}: {e}", file.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let base_dir = doc
+        .get("base_dir")
+        .and_then(serde_json::Value::as_str)
+        .map(std::path::PathBuf::from);
+    let mut out = Vec::new();
+    for case in doc
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let name = case.get("name").cloned().unwrap_or(serde_json::Value::Null);
+        let tree = case.get("tree").unwrap_or(&serde_json::Value::Null);
+        let (node, notes) = match texbake::node_from_value_noted(tree, base_dir.as_deref()) {
+            Ok(r) => r,
+            Err(e) => {
+                out.push(serde_json::json!({"name": name, "error": e}));
+                continue;
+            }
+        };
+        let values: Vec<[f64; 3]> = case
+            .get("points")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|p| {
+                let x = p.get(0).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let y = p.get(1).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                texbake::sample_node(&node, x, y)
+            })
+            .collect();
+        let px = case
+            .get("px")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0) as u32;
+        let color = case
+            .get("color")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let mut rec = serde_json::json!({"name": name, "values": values, "notes": notes});
+        if px > 0 {
+            let img = texbake::bake_node(&node, px.min(1024), color);
+            rec["w"] = serde_json::json!(img.w);
+            rec["h"] = serde_json::json!(img.h);
+            rec["rgb"] = serde_json::json!(b64(&img.rgb));
+        }
+        out.push(rec);
+    }
+    println!(
+        "{}",
+        serde_json::json!({"aitna_texture_trees": 1, "cases": out})
+    );
+    ExitCode::SUCCESS
 }
 
 /// RFC 4648 base64, standard alphabet with padding. The PNG is binary and the
