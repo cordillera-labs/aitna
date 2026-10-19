@@ -1506,7 +1506,7 @@ asset = shape {
   finish canopy with:glass uv:box          # uv: box | triplanar | generated | chart
                                            #   For an IMAGE: box = each face projects along its
                                            #   main axis; triplanar = box with the seams blended
-                                           #   (a GLB cannot blend: W-UV-TRIPLANAR); generated =
+                                           #   (glTF/GLB cannot blend: W-UV-TRIPLANAR); generated =
                                            #   one flat (x, y) projection on every face. A
                                            #   procedural pattern looks the same in all three.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:

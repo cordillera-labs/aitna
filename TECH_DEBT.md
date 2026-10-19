@@ -1650,9 +1650,11 @@ exit:
   procedural samples one 3-D field in every mode), so only an image material
   splits by mode (`render.py::_projection_mode`, `finish.rs::projection_mode`).
   `generated` samples the image FLAT over the bbox-normalized `(x, y)`;
-  `triplanar` samples BOX with `TRIPLANAR_BLEND` in Blender. One glTF UV set
-  cannot blend, so the GLB writes triplanar as the box unwrap and reports
-  `W-UV-TRIPLANAR`. The Blender half (`test_geo.py::test_uv_projection_modes`)
+  `triplanar` samples BOX with `TRIPLANAR_BLEND` in Blender. glTF (and so
+  GLB, its binary container) samples through one UV set and cannot blend, so
+  the writer emits triplanar as the box unwrap and reports `W-UV-TRIPLANAR`.
+  This stays debt until the bake to unique UVs exists (DEFERRED, "A bake to
+  unique UVs"): every profile without a triplanar shader needs the bake. The Blender half (`test_geo.py::test_uv_projection_modes`)
   has not run: the cloud container has no Blender.
 
 ## A DISTRIBUTED decal on a cylinder wall paints nothing

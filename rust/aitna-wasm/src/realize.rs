@@ -634,8 +634,9 @@ fn realize_envelope(
             "code": "W-UV-TRIPLANAR",
             "channel": triplanar.join(", "),
             "message": "uv:triplanar image material(s) export as the box unwrap — \
-                        one glTF UV set holds one projection, so the blend between \
-                        the three axis projections is lost",
+                        glTF samples through one UV set, so the blend between the \
+                        three axis projections is lost until a bake to unique UVs \
+                        exists (DEFERRED)",
         }));
     }
     let mut mixed = report.mixed_space_slots.clone();
