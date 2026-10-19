@@ -2192,3 +2192,24 @@ awaiting is honest where refusing would be needless. `GIF_GEOMETRY_BUDGET_MS`
 Plan section 8.3 asks the checker to refuse a composed texture deeper than a spec constant or with more nodes than a spec constant. Step 1 of the texture sort checks the bound in both evaluators (`TEXTURE_TREE_MAX_DEPTH = 16`, `TEXTURE_TREE_MAX_NODES = 256`, `mix` raises an evaluation error that names both limits), because the evaluator is where the tree exists. A tree through a `fn` or a `map` is only known after evaluation, so a static bound would be partial.
 
 **The exit:** a static check on the tree that a literal `mix` nest forms, once step 2 adds more operations and the corpus maximum is measured. The evaluator bound stays as the backstop.
+
+## A JPEG image inside a composed texture is refused, because the core has no JPEG decoder (2026-10-19)
+
+Step 1 of the texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
+§2.6) samples an image leaf inside a texture tree. `texbake::node_from_value`
+decodes a PNG with the decoder in `rust/aitna-core/src/png.rs`. The crate has
+no JPEG decoder. `texbake::node_from_value` returns the error "a JPEG image
+inside a composed texture is not supported yet; use a PNG" for a JPEG leaf, and
+`grammar_freeze/texture_equiv.py` twins the text. The realizer task must turn
+that error into an advisory.
+
+A single-leaf texture is not affected. `embedded_image` still returns JPEG bytes
+and the GLB writer still embeds them unchanged. Only a leaf that a tree must
+SAMPLE needs the pixels.
+
+**Exit:** a ruling on a JPEG decoder. Either a hand-written baseline decoder in
+`png.rs`'s style (a Huffman decoder, an inverse DCT and the YCbCr conversion), or
+a dependency. The repo keeps its dependencies minimal (`rust/aitna-core/Cargo.toml`),
+so the dependency route needs its own entry in `DECISIONS.md`. The Python
+reference has no JPEG decoder in the standard library either, so the reference
+needs the same ruling.
