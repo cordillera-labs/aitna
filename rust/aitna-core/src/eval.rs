@@ -5170,7 +5170,11 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
     let mut cur = &prof;
     loop {
         match cur {
-            Geo::Xf { mat, child: Some(c), place } => {
+            Geo::Xf {
+                mat,
+                child: Some(c),
+                place,
+            } => {
                 mats.push((**mat).clone());
                 marks.push(*place);
                 cur = c;

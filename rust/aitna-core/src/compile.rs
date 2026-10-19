@@ -2614,7 +2614,7 @@ fn attach_seat_pass(
                         }
                         let child: Geo = serde_json::from_value(parts[ix].geo.clone())
                             .map_err(|e| e.to_string())?;
-                        parts[ix].geo = serde_json::to_value(xf_geo(ti, child))
+                        parts[ix].geo = serde_json::to_value(xf_geo(ti, child, true))
                             .map_err(|e| e.to_string())?;
                     }
                     let prefix = format!("{name}::");
@@ -3020,17 +3020,19 @@ fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
         // more `Geo::Xf` and let the consumer's `Chart::transformed` apply the
         // surface transport laws over the whole accumulated matrix. This is
         // `_pose_anchor_value`'s `G.Xf(mat, v)` arm, transcribed.
-        AnchorGeom::Region(ref g) => AnchorGeom::Region(Box::new(xf_geo(m, (**g).clone()))),
+        AnchorGeom::Region(ref g) => AnchorGeom::Region(Box::new(xf_geo(m, (**g).clone(), false))),
     }
 }
 
 /// `_apply_mat` on a Geo (`evaluator.py:1713`): wrap it in `Xf(mat, geo)`. The
-/// matrix rides as the `Geo::Mat4` node `chart::peel_xf` reads back.
-fn xf_geo(m: &Mat4, child: Geo) -> Geo {
+/// matrix rides as the `Geo::Mat4` node `chart::peel_xf` reads back. `place` is
+/// true for a distributed `attach` seat (R18) and false for a surface port, which
+/// is charted and never textured.
+fn xf_geo(m: &Mat4, child: Geo, place: bool) -> Geo {
     Geo::Xf {
         mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
         child: Some(Box::new(child)),
-        place: false, // a surface port is charted, never textured (R18)
+        place,
     }
 }
 
@@ -5742,14 +5744,15 @@ fn pose_dir(mats: &[Mat4], v: [f64; 3], law: DirLaw) -> [f64; 3] {
 /// outermost transform is the outer `Xf` — matching the reference's per-pipe
 /// `_apply_mat` nesting exactly, NOT a single composed matrix). Every `Xf` is a
 /// placement (R18): the pose of an instance, a stamper copy or a seat. The mark
-/// is written only on a 4.0 wire, as the serde field of `Geo::Xf` is.
+/// stays in the in-memory IR; `ir4::wire_value` strips it from a 3.x wire.
 fn pose_geo(mats: &[Mat4], geo: Value) -> Value {
     mats.iter().fold(geo, |child, m| {
-        let mut xf = json!({ "$": "Xf", "mat": { "$": "Mat4", "m": m.m.to_vec() }, "child": child });
-        if crate::ir4::enabled() {
-            xf["place"] = Value::Bool(true);
-        }
-        xf
+        json!({
+            "$": "Xf",
+            "mat": { "$": "Mat4", "m": m.m.to_vec() },
+            "child": child,
+            "place": true,
+        })
     })
 }
 fn norm(v: &[f64]) -> f64 {
