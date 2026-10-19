@@ -3,9 +3,9 @@
 **Date:** 2026-10-18
 **Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
-Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1):
-neither frontend can tell placement from modelling, so R13 needs new work;
-ruling R18 (OPEN) proposes it and is the one ruling step 1 waits on.
+Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1).
+R18 and the step 1 spellings are RATIFIED (2026-10-19, §0), so step 1 is in
+progress.
 
 ---
 
@@ -27,6 +27,10 @@ ruling R18 (OPEN) proposes it and is the one ruling step 1 waits on.
 | 2026-10-18 | R14: `range:` means what the cheatsheet says — it remaps the pattern's `[0,1]` value. For a pattern with no colours, the old grey defaults become a DEFAULT RANGE, so a leaf with no `range:` keeps its look exactly (§2.7). | Alex |
 | 2026-10-18 | R15: an image leaf owns its decode (`srgb` or `linear`). When the author does not state it, the checker infers it from the leaf's uses in its own file; mixed uses are an error that names the setting; an image with no use in its file defaults to `srgb`; a scalar use of such a defaulted leaf in an importing file is an error (amended 2026-10-19 after the second review round) (§2.6). | Alex |
 | 2026-10-19 | R16: ALL incompatible wire changes ship together as the FIRST 4.0 emission; nothing emits 4.0 before that commit (§8; from the second PR #9 review round, §15). | Alex |
+| 2026-10-19 | R18: RATIFIED as proposed in §12.1. The evaluators mark each placement `Xf` (instance pose, attach seat, stamp copy) with `"place": true`; a realizer computes `p_tex = M_tex·p`, where `M_tex` skips the marked transforms, and every mapping reads `p_tex`. | Alex |
+| 2026-10-19 | Step 1 spellings: the image decode is `decode: srgb \| linear`; the reconstruction filter is `filter: linear \| nearest` (default `linear`); the raw pattern field is `pattern(<kind>, scale: …)` (or `pitch: …`); a `pitch:` leaf under a finish whose mapping is not metric gets a code chosen by the DECISIONS defect-class rule. Each spelling may change in review. | Alex |
+| 2026-10-19 | R8 sub-question: an author OMITS a channel to get `∅`; there is no source spelling for `∅` until a consumer needs one. | Alex |
+| 2026-10-19 | 4.0 build order: the five 4.0 wire changes (R10 rename, `TexOp`, `decode`/`filter`, nullable channels, the `place` mark) land behind a development switch that is off by default; the release commit that turns it on and re-golds the wire goldens is a separate, named commit for review. A new design question found during the build goes into §11 as OPEN with a recommendation, and the build continues on work that does not depend on it. | Alex |
 | 2026-10-18 | R11: the slot law converts in both directions — colour to scalar by luminance, scalar to colour by the grey embedding. `E-SORT` is only for a value with no conversion (§2.5). Accepted with the §2.4 revision. | Alex |
 
 ---
@@ -1084,14 +1088,14 @@ ordinary Aitna.
 | **R5** | Spell the ring product as `*` (lifted) or as a named head | RATIFIED 2026-10-18: `*`. Until step 2 ships it, `*` on a `Texture` is `E-SORT`, which closes the present hole |
 | **R6** | The reconstruction filter for an image leaf, and whether it is an export setting | RATIFIED 2026-10-18: reconstruction is per leaf, default `linear`, `nearest` next, `cubic` later; minification and bake resolution are export settings (§2.6) |
 | **R7** | Whether material `mix` ships, given `ior`/`transmission` | not until an asset needs it |
-| **R8** | Material absence | direction RATIFIED 2026-10-18: `∅` per channel (§6). Open: whether an author may write `∅` in a channel position, or only omit the channel. Recommendation: omit only, until a consumer needs the explicit form |
+| **R8** | Material absence | RATIFIED: `∅` per channel (§6, 2026-10-18); an author omits the channel, with no source spelling for `∅` (2026-10-19) |
 | **R9** | A decal mapping that samples in the host's frame | DEFERRED; trigger: the first asset that wants wear across a decal |
 | **R11** | The slot law: convert or refuse | RATIFIED 2026-10-18: convert both ways (`L`, `g`); `E-SORT` only where no conversion exists (§2.5) |
 | **R12** | Solid textures (`ℝ³ → P`), procedural or voxel-sampled | DEFERRED (§2.4); `DEFERRED.md` holds the trigger |
 | **R13** | Scaled instances under `pitch:`: object space or scene space | RATIFIED 2026-10-18: object space; placement carries the grain, modelling operations do not (§2.4) |
 | **R16** | The 4.0 release boundary | RATIFIED 2026-10-19: all incompatible wire changes in ONE first 4.0 emission; 3.x until then (§8) |
 | **R17** | A must-understand feature list in the IR header, so later incompatible additions can ride a minor | OPEN; not needed for 4.0. Until it exists, a later incompatible addition takes a new major |
-| **R18** | How a realizer tells placement from modelling (R13 needs it; §12.1 found neither frontend can) | OPEN: proposed a `"place": true` mark on `Xf` and a texture-space position per vertex, shipped in the 4.0 release commit (§12.1) |
+| **R18** | How a realizer tells placement from modelling (R13 needs it; §12.1 found neither frontend can) | RATIFIED 2026-10-19: a `"place": true` mark on `Xf` and a texture-space position per vertex, shipped in the 4.0 release commit (§12.1) |
 | **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:` | RATIFIED 2026-10-18: rename the keys to `base_colour:` and `colours:`, hard switch, with a did-you-mean refusal (§2.8) |
 
 ---
@@ -1252,7 +1256,7 @@ by the `Xf`, so today a `|> scale` changes `E`, as R13 wants, and so does a
 placement, which R13 does not want. Neither `render.py` nor `finish.rs` calls
 `surface_chart`; both re-derive a span from the baked mesh.
 
-**Proposal (R18, OPEN): a placement tag on `Xf`, and a texture-space position
+**R18 (RATIFIED 2026-10-19): a placement tag on `Xf`, and a texture-space position
 per vertex.**
 - The evaluators mark each `Xf` they make for a placement: the instance pose
   (`pose_geo`), the attach seat, and the stamper copy map (`_apply_mat(val, m)`

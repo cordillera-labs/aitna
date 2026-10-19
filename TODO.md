@@ -32,9 +32,9 @@ table.
   `texbake::luminance` (R3), and the generic-GLB byte pins moved for the new
   trilinear samplers. TECH_DEBT holds its two open gaps (the per-UV-unit bump
   amplitude, the unchecked green-channel sign).
-- Ratified: R1–R3, R5, R6, R8 (direction), R10, R11, R13–R16. Open, and none
-  of them blocks step 0 or step 1: R4 (image alpha), R7 (full material `mix`),
-  R8's sub-question (writing `∅` explicitly), R17 (a must-understand header).
+- Ratified: R1–R3, R5, R6, R8, R10, R11, R13–R16, R18. Open, and none of
+  them blocks step 1: R4 (image alpha), R7 (full material `mix`), R17 (a
+  must-understand header).
 
 **Next work, in order:**
 1. **Step 0 — DONE in code 2026-10-19** on branch `ccr-b066933e-ni95f4`
@@ -52,11 +52,17 @@ table.
 2. **Step 1 survey — DONE 2026-10-19** (plan §12.1). Both realizers bake
    instances, seats and stamp copies before the mapping; the IR cannot tell
    placement from modelling; `E` exists (`surface_chart`) but the finish path
-   does not call it. R18 (OPEN) proposes a `"place"` mark on `Xf` and a
-   texture-space position per vertex. Step 1 waits on that ruling.
-3. **Step 1** (the sort with `mix`) and **step R10** (the `colour` rename).
-   Their wire parts ship only in the single 4.0 release commit (R16). Until
-   then both producers emit 3.x.
+   does not call it. R18 RATIFIED 2026-10-19: a `"place"` mark on `Xf` and a
+   texture-space position per vertex.
+   - **Also DONE 2026-10-19 (commit cc01482):** metric `pitch:` in the GLB
+     (seamless tiles, `TEXCOORD_k` sets), and `uv:generated`/`uv:triplanar`
+     for image materials in both realizers. TECH_DEBT has the closed entries
+     and what remains (the triplanar bake, DEFERRED).
+3. **Step 1** (the sort with `mix`) and **step R10** (the `colour` rename) —
+   IN PROGRESS from 2026-10-19 night. The step 1 spellings and the build
+   order are ruled (plan §0): each 4.0 wire change lands behind a
+   development switch that is off by default, and the release commit that
+   turns it on and re-golds is separate. Until then both producers emit 3.x.
 
 **Tracked, deferred:** milestone L (sparse `layer`, entry criteria in
 `DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve
