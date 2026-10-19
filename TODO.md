@@ -47,7 +47,7 @@ table.
      `texbake.rs::sample` and `spec_from_def`, and
      `grammar_freeze/texture_equiv.py` (the grey defaults). The re-baseline is
      one reviewed commit.
-   - R3: `texbake.rs::bake_mr` takes the RGB mean; it must take luminance.
+   - R3 luminance on the Rust side is DONE (PR #7, `texbake::luminance`).
    - Data images: `render.py::_load_image` shares one datablock per file
      (`check_existing=True`). Cache by `(resolved content, decode)` instead.
    - **Blender is not installed in the cloud container** used on 2026-10-19,

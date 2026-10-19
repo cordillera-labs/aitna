@@ -732,10 +732,10 @@ impl TexBank {
 /// consumer that wants to re-create the pattern procedurally — at its own
 /// resolution, or on its own shader — reads that instead of the raster.
 /// Pack arbitrary author PNG/JPEG roughness and metallic source images into
-/// glTF's one linear data texture: roughness=G, metallic=B (R unused). Aitna
-/// treats a colour image plugged into a scalar channel as its RGB mean, as the
-/// Blender reference does. The source images are NOT sRGB-decoded here: the
-/// stored bytes represent numeric scalar values, not reflected light.
+/// glTF's one linear data texture: roughness=G, metallic=B (R unused). A colour
+/// image on a scalar channel reduces by `texbake::luminance` (DECISIONS, ruling
+/// R3). The source images are NOT sRGB-decoded here: the stored bytes represent
+/// numeric scalar values, not reflected light.
 fn bake_metallic_roughness(
     rough: Option<&serde_json::Value>,
     metal: Option<&serde_json::Value>,
@@ -807,8 +807,8 @@ fn bake_metallic_roughness(
         for x in 0..width {
             let scalar = |map: Option<&image::RgbImage>, pat: Option<&TexSpec>| -> u8 {
                 if let Some(map) = map {
-                    let p = map.get_pixel(x, y);
-                    return ((p[0] as u32 + p[1] as u32 + p[2] as u32 + 1) / 3) as u8;
+                    let p = map.get_pixel(x, y).0.map(f64::from);
+                    return (texbake::luminance(p) + 0.5).clamp(0.0, 255.0) as u8;
                 }
                 if let Some(pat) = pat {
                     let c = texbake::sample(
@@ -816,7 +816,7 @@ fn bake_metallic_roughness(
                         (x as f64 + 0.5) / width as f64,
                         (y as f64 + 0.5) / height as f64,
                     );
-                    return ((c[0] + c[1] + c[2]) / 3.0 * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+                    return (texbake::luminance(c) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
                 }
                 255 // the authored scalar factor carries the other channel
             };
@@ -837,28 +837,29 @@ fn bake_metallic_roughness(
 /// The Aitna \`normal:\` channel is a *height/bump* image in the Blender
 /// reference, not an already encoded tangent-space normal map. Convert that
 /// height to a glTF normalTexture instead of attaching its RGB bytes directly.
+///
+/// The height is the `texbake::luminance` of the linear bytes. The gradient is
+/// a central difference per UV unit, wrapped at the edges because the sampler
+/// repeats, so the slope matches `texbake::bake_normal` and does not depend on
+/// the image size.
 fn normal_from_height_image(img: &image::RgbImage) -> aitna_core::texbake::Image {
+    use aitna_core::texbake;
     let (w, h) = img.dimensions();
-    let height = |x: u32, y: u32| {
-        let p = img.get_pixel(x.min(w - 1), y.min(h - 1));
-        (p[0] as f64 + p[1] as f64 + p[2] as f64) / (3.0 * 255.0)
-    };
+    let height = |x: u32, y: u32| texbake::luminance(img.get_pixel(x, y).0.map(f64::from)) / 255.0;
     let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
     for y in 0..h {
         for x in 0..w {
-            let l = height(x.saturating_sub(1), y);
-            let r = height((x + 1).min(w - 1), y);
-            let b = height(x, y.saturating_sub(1));
-            let t = height(x, (y + 1).min(h - 1));
-            let dx = (r - l) * 2.0;
-            let dy = (t - b) * 2.0;
-            let norm = (dx * dx + dy * dy + 1.0).sqrt();
-            for v in [-dx / norm, -dy / norm, 1.0 / norm] {
-                rgb.push(((v * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0 + 0.5) as u8);
-            }
+            let l = height((x + w - 1) % w, y);
+            let r = height((x + 1) % w, y);
+            let b = height(x, (y + h - 1) % h);
+            let t = height(x, (y + 1) % h);
+            // two texels apart: 2/w UV units across, 2/h down
+            let dh_du = (r - l) * w as f64 / 2.0;
+            let dh_dv = (t - b) * h as f64 / 2.0;
+            rgb.extend_from_slice(&texbake::normal_rgb(dh_du, dh_dv));
         }
     }
-    aitna_core::texbake::Image { w, h, rgb }
+    texbake::Image { w, h, rgb }
 }
 
 fn gltf_material(
@@ -2072,10 +2073,54 @@ mod texture_export_tests {
         let packed =
             bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None).unwrap();
         assert_eq!((packed.w, packed.h), (4, 4));
-        assert_eq!(&packed.rgb[..3], &[0, 90, 190]);
+        // Luminance (ruling R3), not the RGB mean: 0.2126·15 + 0.7152·90 +
+        // 0.0722·165 ≈ 79 and 0.2126·220 + 0.7152·190 + 0.0722·160 ≈ 194.
+        assert_eq!(&packed.rgb[..3], &[0, 79, 194]);
         let img = image::load_from_memory(&packed.png()).unwrap().to_rgb8();
-        assert_eq!(img.get_pixel(3, 2).0, [0, 90, 190]);
+        assert_eq!(img.get_pixel(3, 2).0, [0, 79, 194]);
         std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn an_image_height_ramp_gives_one_slope_at_every_image_size() {
+        // One full ramp across the image: the same height field at two sizes.
+        let ramp = |w: u32| {
+            image::RgbImage::from_fn(w, 4, |x, _| {
+                let v = (x as f64 / w as f64 * 255.0).round() as u8;
+                image::Rgb([v, v, v])
+            })
+        };
+        let at = |w: u32| {
+            let n = normal_from_height_image(&ramp(w));
+            let i = (w / 2) as usize * 3; // row 0, middle column, away from the wrap
+            [n.rgb[i], n.rgb[i + 1], n.rgb[i + 2]]
+        };
+        let small = at(64);
+        let large = at(256);
+        assert_ne!(small, [128, 128, 255], "the ramp must tilt the normal");
+        for k in 0..3 {
+            assert!(
+                (small[k] as i32 - large[k] as i32).abs() <= 1,
+                "{small:?} vs {large:?}"
+            );
+        }
+        // and it agrees with the procedural bake of the same ramp
+        let procedural = {
+            let s = aitna_core::texbake::spec_from_def(
+                &serde_json::json!({"pattern": "gradient", "scale": 1.0, "colors": []}),
+                false,
+            )
+            .unwrap();
+            let map = aitna_core::texbake::bake_normal(&s, 256);
+            let i = (128 * 256 + 128) as usize * 3;
+            [map.rgb[i], map.rgb[i + 1], map.rgb[i + 2]]
+        };
+        for k in 0..3 {
+            assert!(
+                (procedural[k] as i32 - large[k] as i32).abs() <= 1,
+                "{procedural:?} vs {large:?}"
+            );
+        }
     }
 
     #[test]

@@ -768,9 +768,8 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
 /// scalar and the product is right either way. Both channels are data, not
 /// colour, so the image stays linear.
 ///
-/// Blender reads a Colour into a scalar socket as the mean of its components.
-/// That mean is what a two-tone pattern means on `roughness:`, so the bake
-/// takes it here too.
+/// A colour on a scalar channel reduces by [`luminance`] (DECISIONS, ruling
+/// R3), which is also what the Blender reference wires (`RGBToBW`).
 pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Image {
     let n = (SS * SS) as f64;
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
@@ -782,12 +781,9 @@ pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Ima
                 for si in 0..SS {
                     let x = (i as f64 + (si as f64 + 0.5) / SS as f64) / px as f64;
                     let y = (j as f64 + (sj as f64 + 0.5) / SS as f64) / px as f64;
-                    let mean = |s: &TexSpec| {
-                        let c = sample(s, x, y);
-                        (c[0] + c[1] + c[2]) / 3.0
-                    };
-                    g += rough.map(mean).unwrap_or(1.0);
-                    b += metal.map(mean).unwrap_or(1.0);
+                    let scalar = |s: &TexSpec| luminance(sample(s, x, y));
+                    g += rough.map(scalar).unwrap_or(1.0);
+                    b += metal.map(scalar).unwrap_or(1.0);
                 }
             }
             rgb.push(0);
@@ -798,27 +794,46 @@ pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Ima
     Image { w: px, h: px, rgb }
 }
 
+/// The scalar a colour reads as on a scalar channel: the luminance `Y` of the
+/// working space, linear Rec. 709 primaries with a D65 white (DECISIONS,
+/// ruling R3). The weights sum to 1, so a grey reads as its own value.
+pub fn luminance(c: [f64; 3]) -> f64 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// The normal-map slope per unit of height gradient, where the gradient is
+/// measured per UV unit (one unit = one repeat of the baked cell).
+///
+/// The slope must not depend on the bake resolution: the same height field
+/// gives the same normal at 256 px and at 2048 px. The value `2 / 256`
+/// reproduces, at 256 px, the slope the first version of this bake produced,
+/// which differenced across one texel and doubled. The amplitude is therefore
+/// per UV unit, not per metre as Blender's Bump node reads it; TECH_DEBT
+/// records that gap.
+pub const BUMP_GAIN: f64 = 2.0 / 256.0;
+
+/// One glTF tangent-space normal from a height gradient per UV unit. glTF
+/// encodes the unit normal into [0, 1] RGB; a flat point is (128, 128, 255).
+pub fn normal_rgb(dh_du: f64, dh_dv: f64) -> [u8; 3] {
+    let (dx, dy) = (BUMP_GAIN * dh_du, BUMP_GAIN * dh_dv);
+    let length = (dx * dx + dy * dy + 1.0).sqrt();
+    [-dx / length, -dy / length, 1.0 / length].map(|value| linear8(value * 0.5 + 0.5))
+}
+
 /// Convert an authored procedural height field to a glTF tangent-space normal
-/// texture. glTF encodes a unit tangent vector into [0, 1] RGB. Flat areas
-/// produce (128,128,255); a finite-difference gradient gives readable relief
-/// without requiring a new DSL primitive.
+/// texture. The height is the [`luminance`] of the pattern, and the gradient is
+/// a central difference per UV unit, so the result does not depend on `px`.
 pub fn bake_normal(spec: &TexSpec, px: u32) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     let eps = 0.5 / px as f64;
-    let height = |u: f64, v: f64| {
-        let c = sample(spec, u, v);
-        (c[0] + c[1] + c[2]) / 3.0
-    };
+    let height = |u: f64, v: f64| luminance(sample(spec, u, v));
     for y in 0..px {
         for x in 0..px {
             let u = (x as f64 + 0.5) / px as f64;
             let v = (y as f64 + 0.5) / px as f64;
-            let dx = (height(u + eps, v) - height(u - eps, v)) * 2.0;
-            let dy = (height(u, v + eps) - height(u, v - eps)) * 2.0;
-            let length = (dx * dx + dy * dy + 1.0).sqrt();
-            for value in [-dx / length, -dy / length, 1.0 / length] {
-                rgb.push(linear8(value * 0.5 + 0.5));
-            }
+            let dh_du = (height(u + eps, v) - height(u - eps, v)) / (2.0 * eps);
+            let dh_dv = (height(u, v + eps) - height(u, v - eps)) / (2.0 * eps);
+            rgb.extend_from_slice(&normal_rgb(dh_du, dh_dv));
         }
     }
     Image { w: px, h: px, rgb }
@@ -868,6 +883,35 @@ mod tests {
         s.two_tone = true;
         let map = super::bake_normal(&s, 8);
         assert_eq!(&map.rgb[0..3], &[128, 128, 255]);
+    }
+
+    #[test]
+    fn the_normal_slope_does_not_depend_on_the_bake_resolution() {
+        // A linear ramp has one slope everywhere. Away from the clamp at the
+        // ramp's ends, every resolution must encode the same normal.
+        let s = spec("gradient", 1.0);
+        let centre = |px: u32| {
+            let map = super::bake_normal(&s, px);
+            let i = ((px / 2) * px + px / 4) as usize * 3;
+            [map.rgb[i], map.rgb[i + 1], map.rgb[i + 2]]
+        };
+        let at_256 = centre(256);
+        assert_ne!(at_256, [128, 128, 255], "the ramp must tilt the normal");
+        for px in [64, 512, 1024] {
+            let at = centre(px);
+            for k in 0..3 {
+                assert!(
+                    (at[k] as i32 - at_256[k] as i32).abs() <= 1,
+                    "{px} px: {at:?} vs 256 px: {at_256:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn luminance_reads_grey_as_itself() {
+        assert!((super::luminance([0.3; 3]) - 0.3).abs() < 1e-12);
+        assert!(super::luminance([0.0, 1.0, 0.0]) > super::luminance([0.0, 0.0, 1.0]));
     }
 
     #[test]

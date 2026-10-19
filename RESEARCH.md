@@ -1046,10 +1046,13 @@ bake of PR #7.
   none of the four corpus assets with `image:` puts one on a scalar channel.
 - REDUCTION (a convention). A colour image on a scalar slot needs one number
   per texel. The op-sem says luminance, and `render.py` wires an explicit
-  `RGBToBW` node, which is luminance. `texbake.rs::bake_mr` takes the mean, and
-  its comment says Blender takes the mean. That is true of Blender's IMPLICIT
+  `RGBToBW` node, which is luminance. `texbake.rs::bake_mr` took the mean, and
+  its comment said Blender takes the mean. That is true of Blender's IMPLICIT
   colour-to-float socket conversion, which this code path does not use. Grey
-  images agree under both; coloured images do not.
+  images agree under both; coloured images do not. PR #7 moved every Rust
+  scalar read (`bake_mr`, `bake_metallic_roughness`, both normal bakes) to
+  `texbake::luminance`, so the Rust side now matches R3; the Blender decode
+  defect above remains for step 0.
 
 The texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
 §2.6, ruling R3) owns the fix.

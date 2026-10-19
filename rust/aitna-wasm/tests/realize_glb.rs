@@ -723,13 +723,19 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 /// Two calls must produce them: no profile argument at all (every call site
 /// written before the parameter existed, the IDE smoke test included) and an
 /// explicit `generic`.
+///
+/// Re-pinned once, deliberately: the texture-bake export work (PR #7) declares
+/// `magFilter: LINEAR` and `minFilter: LINEAR_MIPMAP_LINEAR` on every sampler.
+/// For the two textured assets below that adds 68 bytes of sampler JSON and
+/// nothing else — the binary chunk is byte-identical to the previous pin.
+/// `weld_probe` has no texture and keeps its pin.
 #[test]
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
         ("eval__programs__weld_probe.aitna", 1_518_688, 0xc387_addd_d8f5_063b),
-        ("eval__programs__hologram_conduit_cube.aitna", 113_112, 0x403c_79ae_c13b_a437),
-        ("eval__programs__tex_flow_probe.aitna", 5_168, 0xc956_91a4_ceaf_bda0),
+        ("eval__programs__hologram_conduit_cube.aitna", 113_180, 0xc66a_68a4_9dbe_b7aa),
+        ("eval__programs__tex_flow_probe.aitna", 5_236, 0x3a69_7348_76e1_7693),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
