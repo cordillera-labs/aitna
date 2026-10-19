@@ -118,7 +118,11 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
         Some(p) => 1.0 / p.max(1e-6),
-        None => t.get("scale").and_then(Value::as_f64).unwrap_or(1.0).max(1e-4),
+        None => t
+            .get("scale")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0)
+            .max(1e-4),
     };
     let colors: Vec<[f64; 3]> = t
         .get("colors")
@@ -163,7 +167,11 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
             range,
         });
     }
-    let kind = match t.get("pattern").and_then(Value::as_str).unwrap_or("checker") {
+    let kind = match t
+        .get("pattern")
+        .and_then(Value::as_str)
+        .unwrap_or("checker")
+    {
         "checker" | "" => Kind::Checker,
         "grid" => Kind::Grid,
         "dots" => Kind::Dots,
@@ -174,7 +182,14 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
         // final `else` branch does the same.
         _ => Kind::Gradient,
     };
-    Some(TexSpec { kind, scale, base, accent, two_tone, range })
+    Some(TexSpec {
+        kind,
+        scale,
+        base,
+        accent,
+        two_tone,
+        range,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -185,16 +200,17 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
 /// arithmetic, so the two noise fields agree bit for bit and the gate grades
 /// the pattern, not the pseudo-random source.
 fn hash2(x: i32, y: i32) -> u32 {
-    let mut h = (x as u32)
-        .wrapping_mul(374_761_393)
-        ^ (y as u32).wrapping_mul(668_265_263);
+    let mut h = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263);
     h ^= h >> 13;
     h = h.wrapping_mul(1_274_126_177);
     h ^ (h >> 16)
 }
 
 fn rand01(x: i32, y: i32, salt: i32) -> f64 {
-    hash2(x.wrapping_add(salt.wrapping_mul(7919)), y.wrapping_sub(salt.wrapping_mul(104_729))) as f64
+    hash2(
+        x.wrapping_add(salt.wrapping_mul(7919)),
+        y.wrapping_sub(salt.wrapping_mul(104_729)),
+    ) as f64
         / 4_294_967_296.0
 }
 
@@ -351,6 +367,30 @@ fn linear8(c: f64) -> u8 {
 /// maximum on a decal) at 7 px a cell, and compresses to under 3 KiB.
 pub const PX: u32 = 256;
 
+/// The automatic procedural bake budget. Keep the default cheap for broad
+/// surfaces, but allocate pixels for repeated high-frequency motifs.
+pub const AUTO_MAX_PX: u32 = 1024;
+
+/// Choose a power-of-two raster resolution from the *effective* procedural
+/// frequency (including `pitch:`). Each repeat needs enough independent
+/// texels that its thin features survive bilinear filtering; noise and waves
+/// need more than checkerboards. No image-backed texture is downscaled here.
+///
+/// Callers may override this with a validated fixed size. The 1024 auto cap is
+/// deliberate: a single asset can contain dozens of materials, and rasterizer
+/// supersampling multiplies CPU work by four. 2048 remains available explicitly.
+pub fn auto_resolution(spec: &TexSpec) -> u32 {
+    let per_repeat = match spec.kind {
+        Kind::Noise | Kind::Wave => 48.0,
+        Kind::Grid | Kind::Dots | Kind::Voronoi => 40.0,
+        Kind::Checker | Kind::Gradient | Kind::MissingTexture => 28.0,
+    };
+    let need = (spec.scale * per_repeat).ceil().max(PX as f64);
+    (need.min(AUTO_MAX_PX as f64) as u32)
+        .next_power_of_two()
+        .clamp(PX, AUTO_MAX_PX)
+}
+
 /// Supersampling factor. 2×2 removes the stair-step a hard checker edge shows
 /// at 7 px a cell, at 4× the sample count and no size cost.
 const SS: u32 = 2;
@@ -362,14 +402,17 @@ const SS: u32 = 2;
 /// differently and a mislabelled channel is a silent gamma error.
 pub fn bake(spec: &TexSpec, px: u32, color: bool) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
-    let n = (SS * SS) as f64;
+    // High-resolution tiles need fewer subpixel samples, and a 2048-pixel
+    // procedural bake would otherwise quadruple the cost of every noise octave.
+    let ss = if px >= 1024 { 1 } else { SS };
+    let n = (ss * ss) as f64;
     for j in 0..px {
         for i in 0..px {
             let mut acc = [0.0f64; 3];
-            for sj in 0..SS {
-                for si in 0..SS {
-                    let x = (i as f64 + (si as f64 + 0.5) / SS as f64) / px as f64;
-                    let y = (j as f64 + (sj as f64 + 0.5) / SS as f64) / px as f64;
+            for sj in 0..ss {
+                for si in 0..ss {
+                    let x = (i as f64 + (si as f64 + 0.5) / ss as f64) / px as f64;
+                    let y = (j as f64 + (sj as f64 + 0.5) / ss as f64) / px as f64;
                     let c = sample(spec, x, y);
                     acc[0] += c[0];
                     acc[1] += c[1];
@@ -436,7 +479,9 @@ pub const DECAL_UV_OFF: [f64; 2] = [1.0e4, 1.0e4];
 /// and the UV writer (`aitna-wasm::realize::gltf_material`'s TEXCOORD_0 pass)
 /// read, so a texel and the vertex that samples it always agree on where it is.
 pub fn decal_stack_frame(layers: &[DecalLayer], margin: f64) -> DecalFrame {
-    let r = layers.first().expect("decal_stack_frame: empty layer stack");
+    let r = layers
+        .first()
+        .expect("decal_stack_frame: empty layer stack");
     let (o, tu, tv) = (r.o, r.tu, r.tv);
     let (mut min_u, mut max_u) = (f64::INFINITY, f64::NEG_INFINITY);
     let (mut min_v, mut max_v) = (f64::INFINITY, f64::NEG_INFINITY);
@@ -450,7 +495,15 @@ pub fn decal_stack_frame(layers: &[DecalLayer], margin: f64) -> DecalFrame {
         min_v = min_v.min(cv - ev);
         max_v = max_v.max(cv + ev);
     }
-    DecalFrame { o, tu, tv, min_u, max_u, min_v, max_v }
+    DecalFrame {
+        o,
+        tu,
+        tv,
+        min_u,
+        max_u,
+        min_v,
+        max_v,
+    }
 }
 
 /// See [`decal_stack_frame`].
@@ -475,7 +528,11 @@ pub fn normalize_decal_uv(raw: [f64; 2], last: &DecalLayer, frame: &DecalFrame) 
     if raw[0] >= 1.0e3 {
         return DECAL_UV_OFF;
     }
-    let d = [last.o[0] - frame.o[0], last.o[1] - frame.o[1], last.o[2] - frame.o[2]];
+    let d = [
+        last.o[0] - frame.o[0],
+        last.o[1] - frame.o[1],
+        last.o[2] - frame.o[2],
+    ];
     let shift_u = d[0] * frame.tu[0] + d[1] * frame.tu[1] + d[2] * frame.tu[2];
     let shift_v = d[0] * frame.tv[0] + d[1] * frame.tv[1] + d[2] * frame.tv[2];
     let u = raw[0] + shift_u;
@@ -598,10 +655,16 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 /// format returns `None` and the material keeps its factor. The reference
 /// accepts an external path OR an inline `data:` URI; a browser build resolves
 /// only the second, because it has no file system.
-pub fn embedded_image(spec: &str, base_dir: Option<&std::path::Path>) -> Option<(Vec<u8>, &'static str)> {
+pub fn embedded_image(
+    spec: &str,
+    base_dir: Option<&std::path::Path>,
+) -> Option<(Vec<u8>, &'static str)> {
     let (bytes, hint) = if let Some(rest) = spec.strip_prefix("data:") {
         let (header, b64) = rest.split_once(',')?;
-        (b64_decode(b64)?, header.split(';').next().unwrap_or("").to_string())
+        (
+            b64_decode(b64)?,
+            header.split(';').next().unwrap_or("").to_string(),
+        )
     } else {
         let p = std::path::PathBuf::from(spec);
         let full = match (p.is_absolute(), base_dir) {
@@ -671,11 +734,7 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
     };
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
-        let (a, b, c) = (
-            pos[t[0] as usize],
-            pos[t[1] as usize],
-            pos[t[2] as usize],
-        );
+        let (a, b, c) = (pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
         let e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
         let n = [
@@ -709,9 +768,8 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
 /// scalar and the product is right either way. Both channels are data, not
 /// colour, so the image stays linear.
 ///
-/// Blender reads a Colour into a scalar socket as the mean of its components.
-/// That mean is what a two-tone pattern means on `roughness:`, so the bake
-/// takes it here too.
+/// A colour on a scalar channel reduces by [`luminance`] (DECISIONS, ruling
+/// R3), which is also what the Blender reference wires (`RGBToBW`).
 pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Image {
     let n = (SS * SS) as f64;
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
@@ -723,17 +781,59 @@ pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Ima
                 for si in 0..SS {
                     let x = (i as f64 + (si as f64 + 0.5) / SS as f64) / px as f64;
                     let y = (j as f64 + (sj as f64 + 0.5) / SS as f64) / px as f64;
-                    let mean = |s: &TexSpec| {
-                        let c = sample(s, x, y);
-                        (c[0] + c[1] + c[2]) / 3.0
-                    };
-                    g += rough.map(mean).unwrap_or(1.0);
-                    b += metal.map(mean).unwrap_or(1.0);
+                    let scalar = |s: &TexSpec| luminance(sample(s, x, y));
+                    g += rough.map(scalar).unwrap_or(1.0);
+                    b += metal.map(scalar).unwrap_or(1.0);
                 }
             }
             rgb.push(0);
             rgb.push(linear8(g / n));
             rgb.push(linear8(b / n));
+        }
+    }
+    Image { w: px, h: px, rgb }
+}
+
+/// The scalar a colour reads as on a scalar channel: the luminance `Y` of the
+/// working space, linear Rec. 709 primaries with a D65 white (DECISIONS,
+/// ruling R3). The weights sum to 1, so a grey reads as its own value.
+pub fn luminance(c: [f64; 3]) -> f64 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+/// The normal-map slope per unit of height gradient, where the gradient is
+/// measured per UV unit (one unit = one repeat of the baked cell).
+///
+/// The slope must not depend on the bake resolution: the same height field
+/// gives the same normal at 256 px and at 2048 px. The value `2 / 256`
+/// reproduces, at 256 px, the slope the first version of this bake produced,
+/// which differenced across one texel and doubled. The amplitude is therefore
+/// per UV unit, not per metre as Blender's Bump node reads it; TECH_DEBT
+/// records that gap.
+pub const BUMP_GAIN: f64 = 2.0 / 256.0;
+
+/// One glTF tangent-space normal from a height gradient per UV unit. glTF
+/// encodes the unit normal into [0, 1] RGB; a flat point is (128, 128, 255).
+pub fn normal_rgb(dh_du: f64, dh_dv: f64) -> [u8; 3] {
+    let (dx, dy) = (BUMP_GAIN * dh_du, BUMP_GAIN * dh_dv);
+    let length = (dx * dx + dy * dy + 1.0).sqrt();
+    [-dx / length, -dy / length, 1.0 / length].map(|value| linear8(value * 0.5 + 0.5))
+}
+
+/// Convert an authored procedural height field to a glTF tangent-space normal
+/// texture. The height is the [`luminance`] of the pattern, and the gradient is
+/// a central difference per UV unit, so the result does not depend on `px`.
+pub fn bake_normal(spec: &TexSpec, px: u32) -> Image {
+    let mut rgb = Vec::with_capacity((px * px * 3) as usize);
+    let eps = 0.5 / px as f64;
+    let height = |u: f64, v: f64| luminance(sample(spec, u, v));
+    for y in 0..px {
+        for x in 0..px {
+            let u = (x as f64 + 0.5) / px as f64;
+            let v = (y as f64 + 0.5) / px as f64;
+            let dh_du = (height(u + eps, v) - height(u - eps, v)) / (2.0 * eps);
+            let dh_dv = (height(u, v + eps) - height(u, v - eps)) / (2.0 * eps);
+            rgb.extend_from_slice(&normal_rgb(dh_du, dh_dv));
         }
     }
     Image { w: px, h: px, rgb }
@@ -775,11 +875,68 @@ pub fn bake_flow(flow: f64, width: f64, px: u32) -> Image {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn flat_normal_is_encoded_as_gl_tf_tangent_up() {
+        let mut s = spec("gradient", 1.0);
+        s.base = [0.5; 3];
+        s.accent = [0.5; 3];
+        s.two_tone = true;
+        let map = super::bake_normal(&s, 8);
+        assert_eq!(&map.rgb[0..3], &[128, 128, 255]);
+    }
+
+    #[test]
+    fn the_normal_slope_does_not_depend_on_the_bake_resolution() {
+        // A linear ramp has one slope everywhere. Away from the clamp at the
+        // ramp's ends, every resolution must encode the same normal.
+        let s = spec("gradient", 1.0);
+        let centre = |px: u32| {
+            let map = super::bake_normal(&s, px);
+            let i = ((px / 2) * px + px / 4) as usize * 3;
+            [map.rgb[i], map.rgb[i + 1], map.rgb[i + 2]]
+        };
+        let at_256 = centre(256);
+        assert_ne!(at_256, [128, 128, 255], "the ramp must tilt the normal");
+        for px in [64, 512, 1024] {
+            let at = centre(px);
+            for k in 0..3 {
+                assert!(
+                    (at[k] as i32 - at_256[k] as i32).abs() <= 1,
+                    "{px} px: {at:?} vs 256 px: {at_256:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn luminance_reads_grey_as_itself() {
+        assert!((super::luminance([0.3; 3]) - 0.3).abs() < 1e-12);
+        assert!(super::luminance([0.0, 1.0, 0.0]) > super::luminance([0.0, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn resolution_tracks_pattern_frequency_without_exploding() {
+        use super::*;
+        let mut s = spec("noise", 1.0);
+        assert_eq!(auto_resolution(&s), 256);
+        s.scale = 12.0;
+        assert_eq!(auto_resolution(&s), 1024);
+        s.scale = 1000.0;
+        assert_eq!(auto_resolution(&s), 1024);
+        s.kind = Kind::Checker;
+        s.scale = 5.0;
+        assert_eq!(auto_resolution(&s), 256);
+    }
+
     use super::*;
     use serde_json::json;
 
     fn spec(pat: &str, scale: f64) -> TexSpec {
-        spec_from_def(&json!({"pattern": pat, "scale": scale, "colors": []}), false).unwrap()
+        spec_from_def(
+            &json!({"pattern": pat, "scale": scale, "colors": []}),
+            false,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -795,7 +952,11 @@ mod tests {
     fn grid_paints_the_mortar_and_leaves_the_tile() {
         let s = spec("grid", 4.0);
         assert_eq!(sample(&s, 0.125, 0.125), s.base, "tile centre");
-        assert_eq!(sample(&s, 0.001, 0.125), s.accent, "mortar at the cell edge");
+        assert_eq!(
+            sample(&s, 0.001, 0.125),
+            s.accent,
+            "mortar at the cell edge"
+        );
     }
 
     #[test]
@@ -827,7 +988,10 @@ mod tests {
         )
         .unwrap();
         for c in sample(&s, 0.1, 0.1) {
-            assert!((0.3..=0.6).contains(&c), "every component sits inside range");
+            assert!(
+                (0.3..=0.6).contains(&c),
+                "every component sits inside range"
+            );
         }
     }
 
@@ -898,7 +1062,10 @@ mod tests {
     fn the_flow_band_peaks_where_the_author_put_it() {
         let img = bake_flow(0.25, 0.2, 64);
         let at = |u: f64| img.rgb[3 * ((u * 64.0) as usize)] as u32;
-        assert!(at(0.25) > at(0.75), "the pulse sits at flow, not opposite it");
+        assert!(
+            at(0.25) > at(0.75),
+            "the pulse sits at flow, not opposite it"
+        );
         assert!(at(0.75) > 0, "the ambient wire never goes fully dark");
     }
 
@@ -943,10 +1110,24 @@ mod tests {
                           // that made the pre-fix bug invisible at the centre
                           // and visible only in the annulus.
         let outer = DecalLayer {
-            is_disc: true, hw: 0.2, hh: 0.2, o, tu, tv, color: hazard, pattern: None,
+            is_disc: true,
+            hw: 0.2,
+            hh: 0.2,
+            o,
+            tu,
+            tv,
+            color: hazard,
+            pattern: None,
         };
         let inner = DecalLayer {
-            is_disc: true, hw: 0.11, hh: 0.11, o, tu, tv, color: steel, pattern: None,
+            is_disc: true,
+            hw: 0.11,
+            hh: 0.11,
+            o,
+            tu,
+            tv,
+            color: steel,
+            pattern: None,
         };
         let margin = 1.25;
         let layers = [outer, inner];
@@ -1003,12 +1184,24 @@ mod tests {
         let host = [0.3, 0.33, 0.38];
         // Two marks half a metre apart — far outside either one's own margin.
         let near = DecalLayer {
-            is_disc: true, hw: 0.1, hh: 0.1, o: [0.0, 0.0, 0.0], tu, tv,
-            color: red, pattern: None,
+            is_disc: true,
+            hw: 0.1,
+            hh: 0.1,
+            o: [0.0, 0.0, 0.0],
+            tu,
+            tv,
+            color: red,
+            pattern: None,
         };
         let far = DecalLayer {
-            is_disc: true, hw: 0.05, hh: 0.05, o: [0.5, 0.0, 0.0], tu, tv,
-            color: dark, pattern: None,
+            is_disc: true,
+            hw: 0.05,
+            hh: 0.05,
+            o: [0.5, 0.0, 0.0],
+            tu,
+            tv,
+            color: dark,
+            pattern: None,
         };
         let margin = 1.25;
         let layers = [near, far];
@@ -1016,8 +1209,20 @@ mod tests {
         let img = bake_decal_stack(&layers, host, margin, 256);
 
         let at_model = |u: f64, v: f64| px_at(&img, fx_of_u(&frame, u), fy_of_v(&frame, v));
-        assert_eq!(at_model(0.0, 0.0), [srgb(red[0]), srgb(red[1]), srgb(red[2])], "the FIRST layer's own disc still bakes at its own spot");
-        assert_eq!(at_model(0.5, 0.0), [srgb(dark[0]), srgb(dark[1]), srgb(dark[2])], "the LAST layer's own disc bakes at ITS spot too");
-        assert_eq!(at_model(0.25, 0.0), [srgb(host[0]), srgb(host[1]), srgb(host[2])], "the gap between them is the host, not either disc");
+        assert_eq!(
+            at_model(0.0, 0.0),
+            [srgb(red[0]), srgb(red[1]), srgb(red[2])],
+            "the FIRST layer's own disc still bakes at its own spot"
+        );
+        assert_eq!(
+            at_model(0.5, 0.0),
+            [srgb(dark[0]), srgb(dark[1]), srgb(dark[2])],
+            "the LAST layer's own disc bakes at ITS spot too"
+        );
+        assert_eq!(
+            at_model(0.25, 0.0),
+            [srgb(host[0]), srgb(host[1]), srgb(host[2])],
+            "the gap between them is the host, not either disc"
+        );
     }
 }

@@ -1613,9 +1613,20 @@ exit:
   3-D one in Blender (Blender samples the `z = 0` slice). Both are cell fields
   of the same grain; the cells do not correspond one to one.
 * **`normal:` textures.** The reference wires a normal texture through a
-  procedural Bump node, never a tangent-space normal map, so there is no raster
-  to bake and no `normalTexture` to emit. Exit: a real normal-map bake, which
-  needs a height field the language does not yet name.
+  procedural Bump node, never a tangent-space normal map. The GLB writer now
+  bakes the height to a `normalTexture` (`texbake::bake_normal` for a pattern,
+  `realize.rs::normal_from_height_image` for an image), with two gaps:
+  - **Amplitude basis.** The slope is `texbake::BUMP_GAIN · dh/du`, a gradient
+    per UV unit at a fixed gain, so it does not depend on the bake resolution.
+    Blender's Bump node reads the gradient per METRE, so the GLB relief and the
+    reference relief agree only for one region size. Exit: a metric bake that
+    divides by the region extent `E` (texture-sort plan §2.4, §8.1).
+  - **Green-channel sign.** The writer encodes `(-dh/du, -dh/dv, 1)` with `v`
+    increasing down the image. Nobody has checked that against glTF's +Y-up
+    tangent convention in a viewer, so the relief may read inverted along `v`.
+    Exit: render a one-direction ramp in a glTF viewer (the iterate harness,
+    `tools/iterate/`, can do it) and fix the sign if the light falls the wrong
+    way.
 * **`pitch:` on a box projection.** `pitch:` is a METRIC repeat, and the box
   unwrap normalizes by the part's bounding box. The bake writes `1 / pitch`
   repeats into the unit cell, so the grain is right per bounding box and not

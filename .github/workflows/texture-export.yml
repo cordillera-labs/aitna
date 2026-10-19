@@ -1,0 +1,86 @@
+name: Aitna texture exporter
+on:
+  pull_request:
+    paths:
+      - 'rust/aitna-core/src/texbake.rs'
+      - 'rust/aitna-wasm/**'
+      - 'rust/aitna-cli/**'
+      - 'rust/Cargo.lock'
+      - '.github/workflows/texture-export.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exporter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - name: Enforce Rust formatting
+        working-directory: rust
+        run: |
+          rustfmt --edition 2021 --check \
+            aitna-core/src/texbake.rs \
+            aitna-wasm/src/realize.rs \
+            aitna-cli/tests/export_glb_cmd.rs
+      - name: 'Unit tests: rasterization, GLB PBR packing, and CLI'
+        working-directory: rust
+        run: |
+          cargo test --locked -p aitna-core --lib -- texbake::tests
+          cargo test --locked -p aitna-wasm --lib -- texture_export_tests
+          cargo test --locked -p aitna-cli --test export_glb_cmd
+      - name: Compile browser WASM target with image decoder enabled
+        working-directory: rust
+        run: |
+          rustup target add wasm32-unknown-unknown
+          cargo check --locked -p aitna-wasm --target wasm32-unknown-unknown
+      - name: 'Real GLB smoke: automatic + high resolution'
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          rust/target/debug/aitna export glb aitna/eval/programs/tex_patterns_probe.aitna \
+            --texture-size auto -o evidence/auto.glb --json > evidence/auto.json
+          rust/target/debug/aitna export glb aitna/eval/programs/tex_patterns_probe.aitna \
+            --texture-size 1024 -o evidence/1024.glb --json > evidence/1024.json
+          python3 packaging/validate-glb.py evidence/auto.glb evidence/1024.glb
+          python3 - <<'PY'
+          import json, struct
+          from pathlib import Path
+          def widths(path):
+              data=Path(path).read_bytes()
+              json_len=struct.unpack_from('<I',data,12)[0]
+              doc=json.loads(data[20:20+json_len])
+              binary=20+json_len+8
+              result=[]
+              for item in doc.get('images',[]):
+                  view=doc['bufferViews'][item['bufferView']]
+                  p=binary+view.get('byteOffset',0)
+                  if data[p:p+8]==b'\x89PNG\r\n\x1a\n':
+                      result.append(struct.unpack_from('>I',data,p+16)[0])
+              return result
+          auto=widths('evidence/auto.glb')
+          fixed=widths('evidence/1024.glb')
+          assert auto and fixed, (auto,fixed)
+          assert 256 in auto, auto
+          assert any(px>256 for px in auto), auto
+          assert set(fixed)=={1024},fixed
+          print('Auto:',auto,'Fixed:',fixed)
+          PY
+      - name: Build optimized CLI for real local material comparison
+        working-directory: rust
+        run: cargo build --release --locked -p aitna-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aitna-texture-cli-linux-amd64
+          path: rust/target/release/aitna
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: aitna-texture-export-evidence
+          path: evidence/
+          if-no-files-found: warn

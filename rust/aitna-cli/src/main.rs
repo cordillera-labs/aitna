@@ -373,7 +373,10 @@ fn cmd_review(args: &[String]) -> ExitCode {
             files.sort();
             for file in files {
                 let rel = file.strip_prefix(p).unwrap_or(&file);
-                println!("{}", review_file_envelope(&file, &rel.to_string_lossy(), tier));
+                println!(
+                    "{}",
+                    review_file_envelope(&file, &rel.to_string_lossy(), tier)
+                );
             }
         } else {
             println!("{}", review_file_envelope(p, path, tier));
@@ -396,7 +399,11 @@ fn cmd_review(args: &[String]) -> ExitCode {
 /// no geometry code reads a finish. `finish_components` carries the per-region
 /// disjoint-face count `B-FINISH-AMBIGUOUS` decides on, so the differential
 /// grades the NUMBER and not only the `> 1` predicate.
-fn review_file_envelope(path: &Path, rel: &str, tier: aitna_core::review::Tier) -> serde_json::Value {
+fn review_file_envelope(
+    path: &Path,
+    rel: &str,
+    tier: aitna_core::review::Tier,
+) -> serde_json::Value {
     use aitna_core::ast::StmtKind;
 
     let fail = |msg: String| serde_json::json!({"aitna_review": 1, "path": rel, "error": msg});
@@ -489,7 +496,10 @@ fn realize_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
     let t0 = std::time::Instant::now();
     let mut v = realize_file_envelope_impl(path, rel);
     if let Some(obj) = v.as_object_mut() {
-        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+        obj.insert(
+            "ms".into(),
+            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
+        );
     }
     v
 }
@@ -644,8 +654,16 @@ fn b64(data: &[u8]) -> String {
         let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
         out.push(A[(n >> 18) as usize & 63] as char);
         out.push(A[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { A[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { A[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            A[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            A[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -654,7 +672,10 @@ fn textures_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
     let t0 = std::time::Instant::now();
     let mut v = textures_file_envelope_impl(path, rel);
     if let Some(obj) = v.as_object_mut() {
-        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+        obj.insert(
+            "ms".into(),
+            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
+        );
     }
     v
 }
@@ -730,9 +751,8 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
                     .get("image")
                     .and_then(serde_json::Value::as_str)
                     .filter(|s| !s.is_empty());
-                let loads = img_spec.is_some_and(|s| {
-                    aitna_core::finish::image_loads(s, Some(base_dir))
-                });
+                let loads =
+                    img_spec.is_some_and(|s| aitna_core::finish::image_loads(s, Some(base_dir)));
                 let mut rec = serde_json::json!({
                     "finish": fi, "material": mi, "channel": ch, "def": d, "color": color,
                 });
@@ -784,7 +804,10 @@ fn materials_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
     let t0 = std::time::Instant::now();
     let mut v = materials_file_envelope_impl(path, rel);
     if let Some(obj) = v.as_object_mut() {
-        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+        obj.insert(
+            "ms".into(),
+            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
+        );
     }
     v
 }
@@ -1005,7 +1028,10 @@ fn dump_file_envelope(path: &Path, rel: &str) -> serde_json::Value {
     let t0 = std::time::Instant::now();
     let mut v = dump_file_envelope_impl(path, rel);
     if let Some(obj) = v.as_object_mut() {
-        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+        obj.insert(
+            "ms".into(),
+            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
+        );
     }
     v
 }
@@ -1142,8 +1168,16 @@ fn dump_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
         if let Some(w) = worlds.get(&ids[i]) {
             world_mesh.transform(w);
         }
-        let positions: Vec<f64> = world_mesh.pos.iter().flat_map(|v| v.iter().copied()).collect();
-        let triangles: Vec<u32> = world_mesh.tris.iter().flat_map(|t| t.iter().copied()).collect();
+        let positions: Vec<f64> = world_mesh
+            .pos
+            .iter()
+            .flat_map(|v| v.iter().copied())
+            .collect();
+        let triangles: Vec<u32> = world_mesh
+            .tris
+            .iter()
+            .flat_map(|t| t.iter().copied())
+            .collect();
         mesh_parts.push(serde_json::json!({
             "name": names[i], "positions": positions, "triangles": triangles,
         }));
@@ -1410,7 +1444,10 @@ fn anim_file_envelope(path: &Path, rel: &str) -> Option<serde_json::Value> {
     let t0 = std::time::Instant::now();
     let mut v = anim_file_envelope_impl(path, rel)?;
     if let Some(obj) = v.as_object_mut() {
-        obj.insert("ms".into(), serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0));
+        obj.insert(
+            "ms".into(),
+            serde_json::json!(t0.elapsed().as_secs_f64() * 1000.0),
+        );
     }
     Some(v)
 }
@@ -1446,7 +1483,15 @@ fn anim_file_envelope_impl(path: &Path, rel: &str) -> Option<serde_json::Value> 
     let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
     let resolver = aitna_core::modules::Resolver::default();
     let baked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::anim::bake(name, body, &src, Some(rel), &prog, Some(base_dir), &resolver)
+        aitna_core::anim::bake(
+            name,
+            body,
+            &src,
+            Some(rel),
+            &prog,
+            Some(base_dir),
+            &resolver,
+        )
     }));
     let bake = match baked {
         Ok(Ok(b)) => b,
@@ -1629,8 +1674,7 @@ fn cmd_check(args: &[String]) -> ExitCode {
                     println!("{env}");
                 } else {
                     let n = shape.len() + sem.len();
-                    let mut codes: Vec<&str> =
-                        shape.iter().map(|d| d.code.label()).collect();
+                    let mut codes: Vec<&str> = shape.iter().map(|d| d.code.label()).collect();
                     codes.extend(sem.iter().map(|d| d.code));
                     if n == 0 {
                         println!("{path}: OK — no diagnostics");
@@ -1814,19 +1858,19 @@ mod tests {
     }
 }
 
-
 /// Export a native GLB through the SAME Rust realizer used by the browser.
 ///
 /// The host-target aitna-wasm rlib contains the exporter. The CLI does not
 /// launch Blender, Node, a web browser, or a wasm runtime.
 fn cmd_export(args: &[String]) -> ExitCode {
     if args.first().map(String::as_str) != Some("glb") {
-        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--params JSON] [--json]");
+        eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json]");
         return ExitCode::from(2);
     }
     let mut source: Option<&str> = None;
     let mut output: Option<String> = None;
     let mut target: Option<String> = None;
+    let mut texture_size: Option<u32> = None;
     let mut clips = Vec::<serde_json::Value>::new();
     let mut params = String::new();
     let mut json = false;
@@ -1834,10 +1878,13 @@ fn cmd_export(args: &[String]) -> ExitCode {
     while i < args.len() {
         let a = args[i].as_str();
         if matches!(a, "-h" | "--help") {
-            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...] [--params JSON] [--json]");
+            eprintln!("usage: aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--texture-size auto|256|512|1024|2048] [--clip NAME=chan,...] [--params JSON] [--json]");
             return ExitCode::SUCCESS;
         }
-        if matches!(a, "-o" | "--output" | "--target" | "--clip" | "--params") {
+        if matches!(
+            a,
+            "-o" | "--output" | "--target" | "--clip" | "--params" | "--texture-size"
+        ) {
             let Some(value) = args.get(i + 1) else {
                 eprintln!("aitna export glb: missing value for {a}");
                 return ExitCode::from(2);
@@ -1846,6 +1893,19 @@ fn cmd_export(args: &[String]) -> ExitCode {
                 "-o" | "--output" => output = Some(value.clone()),
                 "--target" => target = Some(value.clone()),
                 "--params" => params = value.clone(),
+                "--texture-size" => {
+                    texture_size = if value == "auto" {
+                        None
+                    } else {
+                        match value.parse::<u32>() {
+                            Ok(n @ (256 | 512 | 1024 | 2048)) => Some(n),
+                            _ => {
+                                eprintln!("aitna export glb: --texture-size must be auto, 256, 512, 1024, or 2048");
+                                return ExitCode::from(2);
+                            }
+                        }
+                    };
+                }
                 "--clip" => {
                     let Some((name, channels)) = value.split_once('=') else {
                         eprintln!("aitna export glb: --clip must be NAME=channel1,channel2");
@@ -1885,7 +1945,10 @@ fn cmd_export(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let output = output.unwrap_or_else(|| {
-        Path::new(source).with_extension("glb").to_string_lossy().into_owned()
+        Path::new(source)
+            .with_extension("glb")
+            .to_string_lossy()
+            .into_owned()
     });
     let text = match std::fs::read_to_string(source) {
         Ok(text) => text,
@@ -1895,7 +1958,8 @@ fn cmd_export(args: &[String]) -> ExitCode {
         }
     };
     let clips_json = (!clips.is_empty()).then(|| serde_json::Value::Array(clips).to_string());
-    let built = aitna_wasm::realize_glb(&text, source, &params, clips_json, target);
+    let built =
+        aitna_wasm::realize_glb_native(&text, source, &params, clips_json, target, texture_size);
     let report_text = built.review();
     let report: serde_json::Value = match serde_json::from_str(&report_text) {
         Ok(r) => r,
@@ -1912,10 +1976,18 @@ fn cmd_export(args: &[String]) -> ExitCode {
         eprintln!("aitna export glb: exporter returned no parts review");
         return ExitCode::FAILURE;
     };
-    let errors: Vec<_> = parts.iter()
-        .filter_map(|part| part.get("error").map(|e| {
-            format!("{}: {e}", part.get("name").and_then(serde_json::Value::as_str).unwrap_or("?"))
-        }))
+    let errors: Vec<_> = parts
+        .iter()
+        .filter_map(|part| {
+            part.get("error").map(|e| {
+                format!(
+                    "{}: {e}",
+                    part.get("name")
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or("?")
+                )
+            })
+        })
         .collect();
     if !errors.is_empty() || parts.is_empty() {
         for error in errors {
@@ -1943,8 +2015,17 @@ fn cmd_export(args: &[String]) -> ExitCode {
     if json {
         println!("{report_text}");
     } else {
-        let tris: u64 = parts.iter().filter_map(|p| p.get("tris").and_then(serde_json::Value::as_u64)).sum();
-        println!("exported {} ({} parts, {} triangles, {} bytes)", output, parts.len(), tris, glb.len());
+        let tris: u64 = parts
+            .iter()
+            .filter_map(|p| p.get("tris").and_then(serde_json::Value::as_u64))
+            .sum();
+        println!(
+            "exported {} ({} parts, {} triangles, {} bytes)",
+            output,
+            parts.len(),
+            tris,
+            glb.len()
+        );
     }
     ExitCode::SUCCESS
 }

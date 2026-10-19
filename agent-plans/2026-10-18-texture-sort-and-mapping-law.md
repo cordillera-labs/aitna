@@ -930,9 +930,10 @@ other profiles may keep more (the target-profile decision).
   factor.
 - **The normal conversion must not depend on the bake resolution.** A finite
   difference divided by the texel size in the mapping's units gives the same
-  slope at 256 px and at 2048 px. PR #7's `normal_from_height_image` divides by
-  nothing, so its slope changes with the resolution. That is a defect for step
-  1 to fix if PR #7 lands first.
+  slope at 256 px and at 2048 px. PR #7 shipped with that defect, and it is
+  fixed in PR #7 before merge: both bakes now compute `BUMP_GAIN · dh/du` per
+  UV unit (`texbake::normal_rgb`). The gain is per UV unit, not per metre; the
+  metric version waits for `E` (TECH_DEBT, the `normal:` entry).
 - **Leaves at different resolutions.** The baker samples every leaf through
   its reconstruction filter (R6) at the bake grid's coordinates. It never pairs
   pixels by index. A 1024 px PNG mixed with a procedural baked at 2048 px is
@@ -1102,9 +1103,9 @@ ordinary Aitna.
   `sem.rs`.
 - `check_let_ann` (both frontends) checks `Texture` and `Material` annotations.
 - An animated param that reaches a texture leaf → `W-ANIM-MATERIAL`.
-- Make `render.py`, `texbake.rs` and `texture_equiv.py` agree on R3: luminance
-  of the working space. `texbake.rs::bake_mr` changes from the mean, and its
-  comment about Blender is corrected (RESEARCH, the image-scalar entry).
+- R3 luminance on the Rust side LANDED with PR #7 (`texbake::luminance`, used
+  by every scalar read and both normal bakes). `render.py` already reduces by
+  luminance; only its decode remains (the item below).
 - Rust reads a bound `colors:` list (today it reads only a literal `[…]`).
 - `render.py` decodes data images as linear (§2.6, the decode defect).
   Setting Non-Color on the loaded image is NOT enough (the second PR #9

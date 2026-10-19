@@ -35,11 +35,11 @@
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
-use aitna_core::ast::StmtKind;
-use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::anim::{
     bake_clip, bake_material_clip, bake_named_clips, GltfClip, MaterialClip, DEFAULT_KEYS,
 };
+use aitna_core::ast::StmtKind;
+use aitna_core::finish::{apply_finishes, PartIn, PartMaterials};
 use aitna_core::profile::{self, Profile};
 use aitna_core::realize::Mesh;
 use aitna_core::rigmath::{Joint, JointKind};
@@ -124,7 +124,7 @@ pub fn realize_glb(
         Err(e) => return e,
     };
     let resolver = aitna_core::modules::Resolver::default();
-    realize_envelope(src, path, &params, &clips, None, &resolver, prof)
+    realize_envelope(src, path, &params, &clips, None, &resolver, prof, None)
 }
 
 /// Like [`realize_glb`], but resolving `import`s from an in-memory workspace
@@ -173,7 +173,59 @@ pub fn realize_glb_with_overlays(
     }
     let base_dir = root.join(path);
     let base_dir = base_dir.parent().unwrap_or(root).to_path_buf();
-    realize_envelope(src, path, &params, &clips, Some(base_dir.as_path()), &resolver, prof)
+    realize_envelope(
+        src,
+        path,
+        &params,
+        &clips,
+        Some(base_dir.as_path()),
+        &resolver,
+        prof,
+        None,
+    )
+}
+
+/// Native CLI entry: same compiler/GLB writer as the browser, with the
+/// source directory for local image paths and a bounded procedural bake size.
+/// Browser-facing APIs remain unchanged (and do not gain host filesystem I/O).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn realize_glb_native(
+    src: &str,
+    path: &str,
+    params_json: &str,
+    clips_json: Option<String>,
+    profile: Option<String>,
+    texture_size: Option<u32>,
+) -> RealizeOut {
+    if texture_size.is_some_and(|v| !matches!(v, 256 | 512 | 1024 | 2048)) {
+        return fail("texture-size: expected auto, 256, 512, 1024, or 2048".into());
+    }
+    let params = match parse_params(params_json) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    let clips = match parse_clips(clips_json.as_deref()) {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    let prof = match parse_profile(profile.as_deref()) {
+        Ok(p) => p,
+        Err(e) => return e,
+    };
+    let base = Path::new(path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty());
+    let resolver = aitna_core::modules::Resolver::default();
+    realize_envelope(
+        src,
+        path,
+        &params,
+        &clips,
+        base,
+        &resolver,
+        prof,
+        texture_size,
+    )
 }
 
 /// The `--target` word → its capability row. `None` or an empty string is
@@ -209,7 +261,9 @@ fn parse_params(params_json: &str) -> Result<BTreeMap<String, f64>, RealizeOut> 
 /// no clip — the writer then bakes the ONE whole-asset loop, which is what
 /// every caller before this parameter existed asked for.
 fn parse_clips(clips_json: Option<&str>) -> Result<Vec<(String, Vec<String>)>, RealizeOut> {
-    let Some(text) = clips_json else { return Ok(Vec::new()) };
+    let Some(text) = clips_json else {
+        return Ok(Vec::new());
+    };
     if text.trim().is_empty() {
         return Ok(Vec::new());
     }
@@ -225,7 +279,11 @@ fn parse_clips(clips_json: Option<&str>) -> Result<Vec<(String, Vec<String>)>, R
         };
         let chans: Vec<String> = item["channels"]
             .as_array()
-            .map(|a| a.iter().filter_map(|c| c.as_str().map(str::to_string)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|c| c.as_str().map(str::to_string))
+                    .collect()
+            })
             .unwrap_or_default();
         out.push((name.to_string(), chans));
     }
@@ -255,6 +313,7 @@ fn realize_envelope(
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
     prof: &'static Profile,
+    texture_size: Option<u32>,
 ) -> RealizeOut {
     let prog = match aitna_core::parse(src) {
         Ok(p) => p,
@@ -283,7 +342,14 @@ fn realize_envelope(
     // IDE's try/catch around the call is the containment there.
     let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         aitna_core::compile::compile_static_in_with_resolver(
-            name, body, src, Some(path), params, &prog, base_dir, resolver,
+            name,
+            body,
+            src,
+            Some(path),
+            params,
+            &prog,
+            base_dir,
+            resolver,
         )
     }));
     let ir = match compiled {
@@ -343,7 +409,9 @@ fn realize_envelope(
     }
 
     // Materials, then the rest pose.
-    let live: Vec<usize> = (0..parts.len()).filter(|&i| parts[i].mesh.is_some()).collect();
+    let live: Vec<usize> = (0..parts.len())
+        .filter(|&i| parts[i].mesh.is_some())
+        .collect();
     let geo_by_id: HashMap<&str, &serde_json::Value> =
         ir.parts.iter().map(|p| (p.id.as_str(), &p.geo)).collect();
     let null = serde_json::Value::Null;
@@ -351,7 +419,10 @@ fn realize_envelope(
         .iter()
         .map(|&i| PartIn {
             name: &parts[i].name,
-            geo: geo_by_id.get(parts[i].part_id.as_str()).copied().unwrap_or(&null),
+            geo: geo_by_id
+                .get(parts[i].part_id.as_str())
+                .copied()
+                .unwrap_or(&null),
             mesh: parts[i].mesh.as_ref().expect("a live part carries a mesh"),
         })
         .collect();
@@ -386,8 +457,18 @@ fn realize_envelope(
     let mut clip_notes: Vec<String> = Vec::new();
     let clips = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         if clip_specs.is_empty() {
-            bake_clip(name, body, src, Some(path), &prog, base_dir, resolver, &ir, DEFAULT_KEYS)
-                .map(|c| (vec![c], Vec::new()))
+            bake_clip(
+                name,
+                body,
+                src,
+                Some(path),
+                &prog,
+                base_dir,
+                resolver,
+                &ir,
+                DEFAULT_KEYS,
+            )
+            .map(|c| (vec![c], Vec::new()))
         } else {
             bake_named_clips(
                 name,
@@ -423,7 +504,15 @@ fn realize_envelope(
     let mat_clip: Option<MaterialClip> = if prof.takes_pointer() {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             bake_material_clip(
-                name, body, src, Some(path), &prog, base_dir, resolver, &ir, DEFAULT_KEYS,
+                name,
+                body,
+                src,
+                Some(path),
+                &prog,
+                base_dir,
+                resolver,
+                &ir,
+                DEFAULT_KEYS,
             )
         }))
         .ok()
@@ -433,7 +522,15 @@ fn realize_envelope(
         None
     };
 
-    let (glb, report) = build_glb(&parts, &joints, &clips, base_dir, prof, mat_clip.as_ref());
+    let (glb, report) = build_glb(
+        &parts,
+        &joints,
+        &clips,
+        base_dir,
+        prof,
+        mat_clip.as_ref(),
+        texture_size,
+    );
 
     let mut review = serde_json::json!({
         "aitna_realize": 1,
@@ -446,6 +543,11 @@ fn realize_envelope(
     // pointer-reading consumer replays; `materials_animated` names the slots
     // they drive. A consumer that reads none of it still sees the baked
     // snapshot and the semantic record, which ALWAYS ship.
+    review["texture_bake"] = serde_json::json!({
+        "mode": if texture_size.is_some() { "fixed" } else { "auto" },
+        "requested_size": texture_size,
+        "auto_max": aitna_core::texbake::AUTO_MAX_PX,
+    });
     review["target"] = serde_json::json!({
         "profile": prof.name,
         "note": prof.note,
@@ -498,9 +600,9 @@ fn realize_envelope(
         // Advisories a consumer should see: a declared channel that never moves,
         // and the two channel kinds glTF core cannot carry at all. They are
         // ASSET-level, so the first clip carries them for the whole bake.
-        notes.extend(c.advisories.iter().map(|a| {
-            serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message})
-        }));
+        notes.extend(c.advisories.iter().map(
+            |a| serde_json::json!({"code": a.code, "channel": a.channel, "message": a.message}),
+        ));
         // A material channel the POINTER lowering carried is exported, so the
         // "not exported" note would be false for that target. The note stays
         // exactly as it was wherever the writer emitted no pointer channel —
@@ -528,7 +630,10 @@ fn realize_envelope(
     if let Some(e) = anim_error {
         review["animation_error"] = serde_json::json!(e);
     }
-    RealizeOut { glb, review: review.to_string() }
+    RealizeOut {
+        glb,
+        review: review.to_string(),
+    }
 }
 
 fn panic_message(panic: &Box<dyn std::any::Any + Send>) -> String {
@@ -626,6 +731,137 @@ impl TexBank {
 /// The full analytic texture record still rides in `extras.aitna_texture`. A
 /// consumer that wants to re-create the pattern procedurally — at its own
 /// resolution, or on its own shader — reads that instead of the raster.
+/// Pack arbitrary author PNG/JPEG roughness and metallic source images into
+/// glTF's one linear data texture: roughness=G, metallic=B (R unused). A colour
+/// image on a scalar channel reduces by `texbake::luminance` (DECISIONS, ruling
+/// R3). The source images are NOT sRGB-decoded here: the stored bytes represent
+/// numeric scalar values, not reflected light.
+fn bake_metallic_roughness(
+    rough: Option<&serde_json::Value>,
+    metal: Option<&serde_json::Value>,
+    base_dir: Option<&Path>,
+    procedural_size: Option<u32>,
+) -> Option<aitna_core::texbake::Image> {
+    use aitna_core::texbake::{self, TexSpec};
+    use image::imageops::FilterType;
+
+    if rough.is_none() && metal.is_none() {
+        return None;
+    }
+    let bitmap = |def: Option<&serde_json::Value>| -> Option<image::RgbImage> {
+        let spec = def?.get("image")?.as_str().filter(|s| !s.is_empty())?;
+        let (bytes, _) = texbake::embedded_image(spec, base_dir)?;
+        image::load_from_memory(&bytes)
+            .ok()
+            .map(|img| img.to_rgb8())
+    };
+    let (rough_img, metal_img) = (bitmap(rough), bitmap(metal));
+    let pattern = |def: Option<&serde_json::Value>, image_loaded: bool| -> Option<TexSpec> {
+        if image_loaded {
+            return None;
+        }
+        def.and_then(|d| texbake::spec_from_def(d, false))
+    };
+    let (rpat, mpat) = (
+        pattern(rough, rough_img.is_some()),
+        pattern(metal, metal_img.is_some()),
+    );
+    let proc_size = [rpat.as_ref(), mpat.as_ref()]
+        .into_iter()
+        .flatten()
+        .map(|s| procedural_size.unwrap_or_else(|| texbake::auto_resolution(s)))
+        .max()
+        .unwrap_or(1);
+    // Keep image-backed maps at native resolution, rather than reducing them
+    // to the procedural resolution. A 4K cap prevents pathological expansions
+    // when two mismatched rasters need to share a single packed map.
+    let width = [
+        proc_size,
+        rough_img.as_ref().map_or(1, |i| i.width()),
+        metal_img.as_ref().map_or(1, |i| i.width()),
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(1)
+    .min(4096);
+    let height = [
+        proc_size,
+        rough_img.as_ref().map_or(1, |i| i.height()),
+        metal_img.as_ref().map_or(1, |i| i.height()),
+    ]
+    .into_iter()
+    .max()
+    .unwrap_or(1)
+    .min(4096);
+    let scaled = |img: image::RgbImage| -> image::RgbImage {
+        if img.width() == width && img.height() == height {
+            img
+        } else {
+            image::imageops::resize(&img, width, height, FilterType::Triangle)
+        }
+    };
+    let rbuf = rough_img.map(scaled);
+    let mbuf = metal_img.map(scaled);
+    let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+    for y in 0..height {
+        for x in 0..width {
+            let scalar = |map: Option<&image::RgbImage>, pat: Option<&TexSpec>| -> u8 {
+                if let Some(map) = map {
+                    let p = map.get_pixel(x, y).0.map(f64::from);
+                    return (texbake::luminance(p) + 0.5).clamp(0.0, 255.0) as u8;
+                }
+                if let Some(pat) = pat {
+                    let c = texbake::sample(
+                        pat,
+                        (x as f64 + 0.5) / width as f64,
+                        (y as f64 + 0.5) / height as f64,
+                    );
+                    return (texbake::luminance(c) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+                }
+                255 // the authored scalar factor carries the other channel
+            };
+            rgb.extend_from_slice(&[
+                0,
+                scalar(rbuf.as_ref(), rpat.as_ref()),
+                scalar(mbuf.as_ref(), mpat.as_ref()),
+            ]);
+        }
+    }
+    Some(texbake::Image {
+        w: width,
+        h: height,
+        rgb,
+    })
+}
+
+/// The Aitna \`normal:\` channel is a *height/bump* image in the Blender
+/// reference, not an already encoded tangent-space normal map. Convert that
+/// height to a glTF normalTexture instead of attaching its RGB bytes directly.
+///
+/// The height is the `texbake::luminance` of the linear bytes. The gradient is
+/// a central difference per UV unit, wrapped at the edges because the sampler
+/// repeats, so the slope matches `texbake::bake_normal` and does not depend on
+/// the image size.
+fn normal_from_height_image(img: &image::RgbImage) -> aitna_core::texbake::Image {
+    use aitna_core::texbake;
+    let (w, h) = img.dimensions();
+    let height = |x: u32, y: u32| texbake::luminance(img.get_pixel(x, y).0.map(f64::from)) / 255.0;
+    let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
+    for y in 0..h {
+        for x in 0..w {
+            let l = height((x + w - 1) % w, y);
+            let r = height((x + 1) % w, y);
+            let b = height(x, (y + h - 1) % h);
+            let t = height(x, (y + 1) % h);
+            // two texels apart: 2/w UV units across, 2/h down
+            let dh_du = (r - l) * w as f64 / 2.0;
+            let dh_dv = (t - b) * h as f64 / 2.0;
+            rgb.extend_from_slice(&texbake::normal_rgb(dh_du, dh_dv));
+        }
+    }
+    texbake::Image { w, h, rgb }
+}
+
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
     bank: &mut TexBank,
@@ -633,6 +869,7 @@ fn gltf_material(
     views: &mut Vec<serde_json::Value>,
     base_dir: Option<&Path>,
     prof: &Profile,
+    texture_size: Option<u32>,
 ) -> serde_json::Value {
     use aitna_core::texbake;
     let pbr = &slot.pbr;
@@ -664,7 +901,8 @@ fn gltf_material(
         }
         let spec = texbake::spec_from_def(def, false)?;
         let clamp = spec.kind == texbake::Kind::Gradient;
-        let img = texbake::bake(&spec, texbake::PX, color);
+        let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
+        let img = texbake::bake(&spec, px, color);
         Some(bank.add(img.png(), "image/png", clamp, bin, views))
     };
 
@@ -687,7 +925,11 @@ fn gltf_material(
         let specs: Vec<Option<texbake::TexSpec>> = slot
             .decal
             .iter()
-            .map(|d| d.tex.as_ref().and_then(|t| texbake::spec_from_def(t, false)))
+            .map(|d| {
+                d.tex
+                    .as_ref()
+                    .and_then(|t| texbake::spec_from_def(t, false))
+            })
             .collect();
         let layers: Vec<texbake::DecalLayer> = slot
             .decal
@@ -707,12 +949,15 @@ fn gltf_material(
                 }
             })
             .collect();
-        let img = texbake::bake_decal_stack(
-            &layers,
-            host,
-            aitna_core::finish::DECAL_MARGIN,
-            texbake::PX,
-        );
+        let px = texture_size.unwrap_or_else(|| {
+            specs
+                .iter()
+                .flatten()
+                .map(texbake::auto_resolution)
+                .max()
+                .unwrap_or(texbake::PX)
+        });
+        let img = texbake::bake_decal_stack(&layers, host, aitna_core::finish::DECAL_MARGIN, px);
         // A decal must NOT tile: the footprint is one place on the host.
         Some(bank.add(img.png(), "image/png", true, bin, views))
     };
@@ -739,35 +984,24 @@ fn gltf_material(
             .unwrap_or_else(|| serde_json::json!([0.8, 0.8, 0.8, 1.0])),
     };
     let scalar = |key: &str, dflt: f64| -> f64 {
-        pbr.get(key).and_then(serde_json::Value::as_f64).unwrap_or(dflt)
+        pbr.get(key)
+            .and_then(serde_json::Value::as_f64)
+            .unwrap_or(dflt)
     };
-    // Roughness and metallic share ONE glTF texture (G and B of the same
-    // image), so they bake together or not at all.
-    let mr_specs = |key: &str| {
-        has_tex(key)
-            .filter(|d| {
-                d.get("image")
-                    .and_then(serde_json::Value::as_str)
-                    .map(|s| s.is_empty())
-                    .unwrap_or(true)
-            })
-            .and_then(|d| texbake::spec_from_def(d, false))
-    };
-    let (rs, ms) = (mr_specs("roughness"), mr_specs("metallic"));
-    let mr_tex = if rs.is_some() || ms.is_some() {
-        let img = texbake::bake_mr(rs.as_ref(), ms.as_ref(), texbake::PX);
-        Some(bank.add(img.png(), "image/png", false, bin, views))
-    } else {
-        None
-    };
+    // glTF's combined data texture is linear: R unused, roughness in G,
+    // metallic in B. Decode/pack *image-backed* and procedural maps together.
+    let rs = has_tex("roughness");
+    let ms = has_tex("metallic");
+    let mr_tex = bake_metallic_roughness(rs, ms, base_dir, texture_size)
+        .map(|img| bank.add(img.png(), "image/png", false, bin, views));
     let metallic = match texture_of("metallic") {
         // The texture's B channel carries the pattern; the factor multiplies it.
-        Some(_) if ms.is_some() => 1.0,
+        Some(_) if mr_tex.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("metallic", 0.0),
     };
     let roughness = match texture_of("roughness") {
-        Some(_) if rs.is_some() => 1.0,
+        Some(_) if mr_tex.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("roughness", 0.5),
     };
@@ -786,8 +1020,29 @@ fn gltf_material(
         mat["pbrMetallicRoughness"]["baseColorTexture"] = serde_json::json!({ "index": t });
     }
     if let Some(t) = mr_tex {
-        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] =
-            serde_json::json!({ "index": t });
+        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = serde_json::json!({ "index": t });
+    }
+    if let Some(normal_def) = has_tex("normal") {
+        let t = if let Some(image_spec) = normal_def
+            .get("image")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+        {
+            texbake::embedded_image(image_spec, base_dir)
+                .and_then(|(bytes, _)| image::load_from_memory(&bytes).ok())
+                .map(|img| normal_from_height_image(&img.to_rgb8()))
+                .map(|bumped| bank.add(bumped.png(), "image/png", false, bin, views))
+        } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
+            let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
+            let img = texbake::bake_normal(&spec, px);
+            Some(bank.add(img.png(), "image/png", false, bin, views))
+        } else {
+            None
+        };
+        if let Some(t) = t {
+            mat["normalTexture"] = serde_json::json!({ "index": t });
+            extras.insert("normal".into(), normal_def.clone());
+        }
     }
     if alpha < 1.0 || transmission > 0.0 {
         mat["alphaMode"] = serde_json::json!("BLEND");
@@ -805,7 +1060,10 @@ fn gltf_material(
             }
         }
     }
-    if let Some(em) = pbr.get("emission_color").and_then(serde_json::Value::as_array) {
+    if let Some(em) = pbr
+        .get("emission_color")
+        .and_then(serde_json::Value::as_array)
+    {
         // glTF's emissiveFactor is [0,1]; the reference's STRENGTH is a separate
         // multiplier, carried by KHR_materials_emissive_strength.
         mat["emissiveFactor"] = serde_json::json!(em
@@ -823,7 +1081,7 @@ fn gltf_material(
             Some(serde_json::Value::String(s)) => {
                 extras.insert("emission_strength".into(), serde_json::json!(s));
                 if let Some((f, w, peak)) = slot.flow {
-                    let img = texbake::bake_flow(f, w, texbake::PX);
+                    let img = texbake::bake_flow(f, w, texture_size.unwrap_or(texbake::PX));
                     // The band profile WRAPS at U = 1 (`texbake::bake_flow`), so
                     // the raster tiles seamlessly. A target that replays the
                     // travelling band as an animated UV offset therefore takes
@@ -954,6 +1212,7 @@ fn build_glb(
     base_dir: Option<&Path>,
     prof: &Profile,
     mat_clip: Option<&MaterialClip>,
+    texture_size: Option<u32>,
 ) -> (Vec<u8>, ExportReport) {
     let mut bin: Vec<u8> = Vec::new();
     let mut bank = TexBank::default();
@@ -977,15 +1236,21 @@ fn build_glb(
     // came from (by identity token) and whether it carries a flow raster whose
     // UV offset a channel can drive. Index 0 is the neutral default, which no
     // MaterialDef minted.
-    let mut mat_mid: Vec<MatRec> =
-        vec![MatRec { mid: String::new(), name: "aitna_default".into(), flow_tex: false }];
+    let mut mat_mid: Vec<MatRec> = vec![MatRec {
+        mid: String::new(),
+        name: "aitna_default".into(),
+        flow_tex: false,
+    }];
 
     // ---- the joint tree: one node per joint, RAW id as the name (the rig
     // manifest's by-name contract), rest TRS on the node.
     let rest = aitna_core::anim::rest_node_transforms(joints);
     let mut joint_node: HashMap<&str, usize> = HashMap::new();
     for j in joints {
-        let (t, q) = rest.get(&j.id).copied().unwrap_or(([0.0; 3], [1.0, 0.0, 0.0, 0.0]));
+        let (t, q) = rest
+            .get(&j.id)
+            .copied()
+            .unwrap_or(([0.0; 3], [1.0, 0.0, 0.0, 0.0]));
         joint_node.insert(j.id.as_str(), nodes.len());
         nodes.push(serde_json::json!({
             "name": j.id,
@@ -1050,13 +1315,13 @@ fn build_glb(
                             &mut buffer_views,
                             base_dir,
                             prof,
+                            texture_size,
                         );
                         emissive_strength_used |= mat.get("extensions").is_some();
                         mat_mid.push(MatRec {
                             mid: slot.mid.clone(),
                             name: slot.name.clone(),
-                            flow_tex: slot.flow.is_some()
-                                && mat.get("emissiveTexture").is_some(),
+                            flow_tex: slot.flow.is_some() && mat.get("emissiveTexture").is_some(),
                         });
                         materials.push(mat);
                         materials.len() - 1
@@ -1168,7 +1433,9 @@ fn build_glb(
                         let uv = match (dec, &frame, charted, chart) {
                             (Some(d), Some(fr), _, _) => texbake::normalize_decal_uv(
                                 d[3 * t + k],
-                                layers.last().expect("frame implies a non-empty layer stack"),
+                                layers
+                                    .last()
+                                    .expect("frame implies a non-empty layer stack"),
                                 fr,
                             ),
                             (None, _, true, Some(c)) => c[3 * t + k],
@@ -1243,7 +1510,10 @@ fn build_glb(
         // The part's own frame sits at the owning joint's pivot-inverse; an
         // unowned part is static at the scene root.
         let owner = p.owner.as_deref().and_then(|o| {
-            joints.iter().find(|j| j.id == o).map(|j| (j, joint_node[j.id.as_str()]))
+            joints
+                .iter()
+                .find(|j| j.id == o)
+                .map(|j| (j, joint_node[j.id.as_str()]))
         });
         let translation = match owner {
             Some((j, _)) if j.kind != JointKind::Travel => {
@@ -1287,8 +1557,8 @@ fn build_glb(
         // trace. Both are emitted whenever any image exists; an unused sampler
         // is legal glTF and costs one JSON object.
         doc["samplers"] = serde_json::json!([
-            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT },
-            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP },
+            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": 9729, "minFilter": 9987 },
+            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": 9729, "minFilter": 9987 },
         ]);
         doc["images"] = serde_json::json!(bank.images);
         doc["textures"] = serde_json::json!(bank.textures);
@@ -1308,7 +1578,9 @@ fn build_glb(
     if emissive_strength_used || report.emissive_strength {
         // Declared USED, not required: a viewer that ignores it still shows the
         // emissive colour, only unscaled.
-        report.extensions.push("KHR_materials_emissive_strength".into());
+        report
+            .extensions
+            .push("KHR_materials_emissive_strength".into());
     }
     // `extensionsUsed` lists what the document actually contains, in a fixed
     // order, and nothing else — an extension declared and never used sends a
@@ -1454,12 +1726,14 @@ fn write_animation(
         let mut hold_acc: Option<usize> = None;
 
         let emit = |buf: &mut AnimBuf,
-                        bin: &mut Vec<u8>,
-                        samplers: &mut Vec<serde_json::Value>,
-                        channels: &mut Vec<serde_json::Value>,
-                        input: usize,
-                        tr: &aitna_core::anim::JointTrack| {
-            let Some(&node) = joint_node.get(tr.joint.as_str()) else { return };
+                    bin: &mut Vec<u8>,
+                    samplers: &mut Vec<serde_json::Value>,
+                    channels: &mut Vec<serde_json::Value>,
+                    input: usize,
+                    tr: &aitna_core::anim::JointTrack| {
+            let Some(&node) = joint_node.get(tr.joint.as_str()) else {
+                return;
+            };
             if let Some(ts) = &tr.translation {
                 let flat: Vec<f32> = ts
                     .iter()
@@ -1716,8 +1990,10 @@ fn write_material_animation(
         if prof.pointer_uv && rec.flow_tex {
             let fl: Vec<f64> = keys.iter().filter_map(|k| k.flow).collect();
             if fl.len() == keys.len() && fl.iter().any(|x| (x - fl[0]).abs() > 1e-12) {
-                let flat: Vec<f32> =
-                    unwrapped_offsets(&fl).iter().flat_map(|o| [*o as f32, 0.0f32]).collect();
+                let flat: Vec<f32> = unwrapped_offsets(&fl)
+                    .iter()
+                    .flat_map(|o| [*o as f32, 0.0f32])
+                    .collect();
                 push(
                     &mut buf,
                     bin,
@@ -1772,4 +2048,109 @@ fn write_material_animation(
     report.materials_animated.sort();
     report.materials_animated.dedup();
     report
+}
+
+#[cfg(test)]
+mod texture_export_tests {
+    use super::*;
+
+    fn test_image(rgb: [u8; 3]) -> Vec<u8> {
+        aitna_core::png::encode_rgb8(4, 4, &rgb.repeat(16))
+    }
+
+    #[test]
+    fn packs_image_backed_scalar_maps_into_g_and_b_without_gamma() {
+        let path = std::env::temp_dir().join(format!(
+            "aitna-mr-pack-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("rough.png"), test_image([15, 90, 165])).unwrap();
+        std::fs::write(path.join("metal.png"), test_image([220, 190, 160])).unwrap();
+        let rough = serde_json::json!({"image": "rough.png"});
+        let metal = serde_json::json!({"image": "metal.png"});
+        let packed =
+            bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None).unwrap();
+        assert_eq!((packed.w, packed.h), (4, 4));
+        // Luminance (ruling R3), not the RGB mean: 0.2126·15 + 0.7152·90 +
+        // 0.0722·165 ≈ 79 and 0.2126·220 + 0.7152·190 + 0.0722·160 ≈ 194.
+        assert_eq!(&packed.rgb[..3], &[0, 79, 194]);
+        let img = image::load_from_memory(&packed.png()).unwrap().to_rgb8();
+        assert_eq!(img.get_pixel(3, 2).0, [0, 79, 194]);
+        std::fs::remove_dir_all(path).unwrap();
+    }
+
+    #[test]
+    fn an_image_height_ramp_gives_one_slope_at_every_image_size() {
+        // One full ramp across the image: the same height field at two sizes.
+        let ramp = |w: u32| {
+            image::RgbImage::from_fn(w, 4, |x, _| {
+                let v = (x as f64 / w as f64 * 255.0).round() as u8;
+                image::Rgb([v, v, v])
+            })
+        };
+        let at = |w: u32| {
+            let n = normal_from_height_image(&ramp(w));
+            let i = (w / 2) as usize * 3; // row 0, middle column, away from the wrap
+            [n.rgb[i], n.rgb[i + 1], n.rgb[i + 2]]
+        };
+        let small = at(64);
+        let large = at(256);
+        assert_ne!(small, [128, 128, 255], "the ramp must tilt the normal");
+        for k in 0..3 {
+            assert!(
+                (small[k] as i32 - large[k] as i32).abs() <= 1,
+                "{small:?} vs {large:?}"
+            );
+        }
+        // and it agrees with the procedural bake of the same ramp
+        let procedural = {
+            let s = aitna_core::texbake::spec_from_def(
+                &serde_json::json!({"pattern": "gradient", "scale": 1.0, "colors": []}),
+                false,
+            )
+            .unwrap();
+            let map = aitna_core::texbake::bake_normal(&s, 256);
+            let i = (128 * 256 + 128) as usize * 3;
+            [map.rgb[i], map.rgb[i + 1], map.rgb[i + 2]]
+        };
+        for k in 0..3 {
+            assert!(
+                (procedural[k] as i32 - large[k] as i32).abs() <= 1,
+                "{procedural:?} vs {large:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn missing_channel_is_one_and_procedural_channel_is_packed() {
+        let rough = serde_json::json!({
+            "pattern": "checker", "scale": 4.0,
+            "colors": [[0.2,0.2,0.2], [0.8,0.8,0.8]]
+        });
+        let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256)).unwrap();
+        assert_eq!((packed.w, packed.h), (256, 256));
+        assert_eq!(packed.rgb[2], 255);
+        assert!(packed.rgb.chunks_exact(3).any(|c| c[1] < 100));
+        assert!(packed.rgb.chunks_exact(3).any(|c| c[1] > 150));
+    }
+
+    #[test]
+    fn mixed_image_and_procedural_maps_preserve_image_resolution() {
+        let path = std::env::temp_dir().join(format!("aitna-mr-mixed-{}", std::process::id()));
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(
+            path.join("rough.png"),
+            aitna_core::png::encode_rgb8(128, 8, &[64u8, 64, 64].repeat(128 * 8)),
+        )
+        .unwrap();
+        let rough = serde_json::json!({"image":"rough.png"});
+        let metal = serde_json::json!({"pattern":"noise","scale":12});
+        let packed =
+            bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None).unwrap();
+        assert_eq!((packed.w, packed.h), (1024, 1024));
+        assert_eq!(packed.rgb[1], 64);
+        std::fs::remove_dir_all(path).unwrap();
+    }
 }
