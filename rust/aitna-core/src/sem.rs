@@ -3394,6 +3394,18 @@ impl Sem {
             );
             return;
         }
+        // 7b. W-ANIM-MATERIAL — the channel reaches a `texture(...)` leaf.
+        if anim_reaches_texture(body, &tainted) {
+            self.err(
+                "W-ANIM-MATERIAL",
+                format!(
+                    "animate '{st_name}' reaches a `texture(...)` leaf — no realizer \
+                     animates a texture, so every export freezes it at the param's \
+                     default. Drive an animatable channel (emission, emission_strength, \
+                     flow) or a transform instead, or leave the texture static."
+                ),
+            );
+        }
         // 8. a PARAM hand-driving rigid transforms on a REPLICATED assembly wants the
         //    rig: a `move` slides the mount off the body (W-DETACH); a rotation leaves
         //    the attachment unverifiable (I-RIG).
@@ -4122,6 +4134,11 @@ impl Sem {
             self.err(
                 "E-SORT",
                 format!("'{name}' annotated {ann} (numeric) but RHS is {}", ty.sort),
+            );
+        } else if (want == TEXTURE || want == MATERIAL) && !appearance_ann_ok(want, ty) {
+            self.err(
+                "E-SORT",
+                format!("'{name}' annotated {ann} but RHS is {}", ty.sort),
             );
         }
     }
@@ -6707,13 +6724,45 @@ impl Sem {
         Type::new(ANY)
     }
 
+    /// `checker.py::_appearance_arith` — `+ - * /` (and unary `-`) with a
+    /// Texture or Material operand. The language defines no arithmetic on
+    /// these sorts yet, so the checker refuses it. Before this gate the
+    /// operator fell through to the numeric case: `0.5 * t` checked as a
+    /// Scalar, and the evaluator dropped the texture (the texture-sort plan,
+    /// step 0). The return is the appearance operand's own type, so a channel
+    /// that reads the result does not cascade a second diagnostic.
+    fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type) -> Option<Type> {
+        let appearance = |t: &Type| t.sort == TEXTURE || t.sort == MATERIAL;
+        let sort = if appearance(lt) {
+            lt.sort.clone()
+        } else if appearance(rt) {
+            rt.sort.clone()
+        } else {
+            return None;
+        };
+        let msg = if sort == TEXTURE {
+            format!(
+                "'{op}' isn't defined on a Texture — the language has no texture \
+                 arithmetic yet; give the channel one `texture(...)`, and use \
+                 `range:` to set the values a colourless pattern spans"
+            )
+        } else {
+            format!(
+                "'{op}' isn't defined on a Material — a material is a record of \
+                 channels, not a number; set each channel in one `material(...)`"
+            )
+        };
+        self.err("E-SORT", msg);
+        Some(Type::new(&sort))
+    }
+
     /// `_inf_Unary` (4067): `neg` keeps the operand's numeric type; `∂`
     /// (boundary) lowers dimension by sort — a Solid's boundary is a closed
     /// Surface, a surface's rim a Path, a path's ends a Point. `√`/other → coarse.
     fn infer_unary(&mut self, op: &str, x: &Expr) -> Type {
         let t = self.infer(x);
         match op {
-            "neg" | "-" => t,
+            "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY)).unwrap_or(t),
             "∂" | "boundary" => match t.sort.as_str() {
                 s if s == SOLID => Type::new(SURFACE).with_facets([CLOSED, INCIDENT]),
                 s if s == SURFACE => {
@@ -6784,6 +6833,9 @@ impl Sem {
             let (lr, rr) = (lt.sort == RANGE, rt.sort == RANGE);
             if lr || rr {
                 return self.infer_range_arith(op, &lt, &rt, lr, rr);
+            }
+            if let Some(appearance) = self.appearance_arith(op, &lt, &rt) {
+                return appearance;
             }
             // arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
             // by sort", generalized to every numeric-kind binary op —
@@ -10247,6 +10299,19 @@ fn param_kind_sort_opt(kind: &str) -> Option<&'static str> {
     })
 }
 
+/// `checker.py::_appearance_ann_ok` — the values a `Texture` or `Material`
+/// annotation admits (the texture-sort plan, step 0; before it the checker
+/// did not test these two rows, so `let w: Texture = cube(1)` checked clean).
+/// A Texture row also admits a number and a Vec: the plan lifts a constant to
+/// `Texture{Const, P}`, so a refusal here would only be withdrawn at step 2.
+/// A Material row admits only a Material.
+fn appearance_ann_ok(want: &str, ty: &Type) -> bool {
+    if ty.sort == ANY || ty.sort == EMPTY || ty.sort == want {
+        return true;
+    }
+    want == TEXTURE && (is_numeric(&ty.sort) || ty.sort == VEC)
+}
+
 /// `ANN_SORT` (checker.py 251): a `let`/`fn` sort-annotation NAME → the internal
 /// sort it asserts. Most are identity; the aliases (`Float`/`Int`→Scalar,
 /// `Vec3`/`Vec2`→Vec) and the non-geometry entries mirror the reference table.
@@ -11569,6 +11634,35 @@ fn common_prefix(names: &[&str]) -> String {
 fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
     body.iter()
         .any(|s| matches!(&s.kind, StmtKind::Fn { name: n, .. } if n == name))
+}
+
+/// `checker.py::_check_anim_texture` — true if a tainted name reaches an
+/// argument of a `texture(...)` leaf in a `let`, a `finish … with:` or a relief
+/// `with:`. No realizer animates a texture leaf (Blender does not keyframe one;
+/// the GLB writer animates only emission, emission strength and the flow
+/// offset), so before this lint the channel checked clean and every export
+/// froze the leaf (the texture-sort plan, step 0 and §7).
+fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> bool {
+    let mut roots: Vec<&Expr> = Vec::new();
+    for s in body {
+        match &s.kind {
+            StmtKind::Let { value, .. } => roots.push(value),
+            StmtKind::Finish { material: Some(m), .. }
+            | StmtKind::Relief { material: Some(m), .. } => roots.push(m),
+            _ => {}
+        }
+    }
+    roots.into_iter().any(|root| {
+        let mut calls = Vec::new();
+        walk_calls(root, &mut calls);
+        calls.into_iter().any(|call| {
+            let ExprKind::Call { head, pos, named } = &call.kind else {
+                return false;
+            };
+            matches!(&head.kind, ExprKind::Name(h) if h == "texture")
+                && pos.iter().chain(named.iter().map(|(_, v)| v)).any(|a| refs_any(a, tainted))
+        })
+    })
 }
 
 fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a str> {
@@ -15230,6 +15324,56 @@ mod tests {
                    part drum = cyl(0.5, 0.5)\n  \
                    joint twirl = spin drum to:empty\n}\n";
         assert_eq!(codes(src), vec!["E-DOF", "W-ANIM-PERIOD"]);
+    }
+
+    // The texture-sort plan, step 0 — the holes the checker closes with no new
+    // syntax. Each mirrors a `run_tests.py` case of the same name.
+    #[test]
+    fn texture_arithmetic_is_a_sort_error() {
+        let scaled = "s = shape {\n  \
+                      let t: Texture = texture(pattern: noise, scale: 8)\n  \
+                      part body = box((0, 0, 0), (1, 1, 1))\n  \
+                      finish body with:material(roughness: 0.5 * t)\n}\n";
+        assert_eq!(codes(scaled), vec!["E-SORT"]);
+        let negated = "s = shape {\n  \
+                       part body = box((0, 0, 0), (1, 1, 1))\n  \
+                       finish body with:material(roughness: -texture(pattern: noise, scale: 8))\n}\n";
+        assert_eq!(codes(negated), vec!["E-SORT"]);
+    }
+
+    #[test]
+    fn texture_and_material_annotations_are_checked() {
+        let solid = "s = shape {\n  let w: Texture = cube(1)\n  part body = cube(1)\n}\n";
+        assert_eq!(codes(solid), vec!["E-SORT"]);
+        let texture = "s = shape {\n  \
+                       let m: Material = texture(pattern: noise, scale: 8)\n  \
+                       part body = cube(1)\n}\n";
+        assert_eq!(codes(texture), vec!["E-SORT"]);
+        // a constant lifts to a Texture at step 2, so the annotation admits it now
+        let constant = "s = shape {\n  \
+                        let k: Texture = 0.5\n  \
+                        let c: Texture = (0.8, 0.2, 0.1)\n  \
+                        part body = box((0, 0, 0), (1, 1, 1))\n  \
+                        finish body with:material(base_color: c, roughness: k)\n}\n";
+        assert!(codes(constant).is_empty(), "{:?}", codes(constant));
+    }
+
+    #[test]
+    fn animated_param_in_a_texture_leaf_warns() {
+        let src = "s = shape {\n  \
+                   param grain: scale in 2..12 = 4\n  \
+                   animate grain period: 2\n  \
+                   let worn = texture(pattern: noise, scale: grain)\n  \
+                   part body = box((0, 0, 0), (1, 1, 1))\n  \
+                   finish body with:material(roughness: worn)\n}\n";
+        assert_eq!(codes(src), vec!["W-ANIM-MATERIAL"]);
+        // emission_strength is an animatable channel, so it is not this lint
+        let glow = "s = shape {\n  \
+                    param glow: scale in 0..4 = 1\n  \
+                    animate glow period: 1\n  \
+                    part lamp = sphere(0.1)\n  \
+                    finish lamp with:material(emission: (1, 0.2, 0.1), emission_strength: glow)\n}\n";
+        assert!(!codes(glow).contains(&"W-ANIM-MATERIAL"), "{:?}", codes(glow));
     }
 
     #[test]

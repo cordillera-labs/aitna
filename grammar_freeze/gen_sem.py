@@ -105,6 +105,17 @@ BOUNDARY = [
     ("extrude_solid", "d = extrude(cube(1))\n", "E-SORT"),
     ("prim_arg_vec_radius", "d = cyl((1,2,3), 2)\n", "E-SORT"),
     ("arith_solid_plus", "d = cube(1) + cube(2)\n", "E-SORT"),
+    # no arithmetic on a Texture or a Material yet (the texture-sort plan,
+    # step 0); before it `0.5 * t` checked as a Scalar
+    ("arith_texture_scale", "d = 0.5 * texture(pattern: noise, scale: 8)\n", "E-SORT"),
+    ("arith_texture_neg", "d = -texture(pattern: noise, scale: 8)\n", "E-SORT"),
+    ("arith_material_plus",
+     "d = material(roughness: 0.3) + material(roughness: 0.5)\n", "E-SORT"),
+    ("let_ann_texture_solid",
+     "d = shape {\n  let w: Texture = cube(1)\n  part p = cube(1)\n}\n", "E-SORT"),
+    ("let_ann_material_texture",
+     "d = shape {\n  let m: Material = texture(pattern: noise, scale: 8)\n"
+     "  part p = cube(1)\n}\n", "E-SORT"),
     ("boolean_surface_solid", "d = disc(1) ∪ cube(1)\n", "E-SORT"),
     ("thicken_solid", "d = thicken(cube(1))\n", "E-SORT"),
     ("shell_surface", "d = shell(disc(1))\n", "E-SORT"),

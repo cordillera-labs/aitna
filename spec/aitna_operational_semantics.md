@@ -2292,6 +2292,10 @@ W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              Declare `period:` (or `rate:`) to state the real speed and
              silence this. A `once` channel plays its domain exactly once
              regardless of period, so it never fires this.
+W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
+             leaf. No realizer animates a texture leaf, so every export
+             freezes it at the param's default. The realize review uses the
+             same code for a material channel that an export does not carry.
 ```
 A param that is an `animate` target is a displacement CHANNEL, so the
 degenerate-zero `W-RANGE` (a length resting at 0) is suppressed for it — 0 is the

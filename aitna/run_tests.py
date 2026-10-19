@@ -3663,6 +3663,28 @@ drawer = shape {
   animate open once
 }
 """)
+# An animated param that reaches a `texture(...)` leaf: no realizer animates a
+# texture, so before this lint the channel checked clean and every export froze
+# the leaf at the param's default (the texture-sort plan, step 0 and §7).
+LINT["animated param inside a texture leaf (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+plate = shape {
+  param grain: scale in 2..12 = 4
+  animate grain period: 2
+  let worn = texture(pattern: noise, scale: grain)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: worn)
+}
+""")
+# emission_strength IS an animatable channel (the GLB pointer lowering, the
+# rig manifest), so an animated param there is not this lint.
+NO_LINT["animated emission strength is not a texture leaf (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+beacon = shape {
+  param glow: scale in 0..4 = 1
+  animate glow period: 1
+  part lamp = sphere(0.1)
+  finish lamp with:material(emission: (1, 0.2, 0.1), emission_strength: glow, roughness: texture(pattern: noise, scale: 8))
+}
+""")
 # a declared period silences the advisory — the whole point is to steer an
 # author to state one.
 NO_LINT["a declared period silences the advisory (W-ANIM-PERIOD)"] = ("W-ANIM-PERIOD", """
@@ -4695,6 +4717,53 @@ bad = shape {
   part tip = sphere(0.03) |> move(1.0 / a)
 }
 """)
+
+# The texture-sort plan, step 0: no arithmetic on a Texture or a Material yet.
+# Before the gate `0.5 * t` fell through to the numeric case and checked as a
+# Scalar, so `roughness: 0.5 * t` checked clean and the evaluator dropped `t`.
+NEG["E-SORT a scalar times a Texture (no texture arithmetic yet)"] = ("E-SORT", """
+bad = shape {
+  let t: Texture = texture(pattern: noise, scale: 8)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: 0.5 * t)
+}
+""")
+NEG["E-SORT Texture + Texture (no texture arithmetic yet)"] = ("E-SORT", """
+bad = shape {
+  let a = texture(pattern: noise, scale: 8)
+  let b = texture(pattern: wave, scale: 3)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(normal: a + b)
+}
+""")
+NEG["E-SORT a negated Texture (no texture arithmetic yet)"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: -texture(pattern: noise, scale: 8))
+}
+""")
+NEG["E-SORT a Texture annotation over a Solid"] = ("E-SORT", """
+bad = shape {
+  let w: Texture = cube(1)
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
+NEG["E-SORT a Material annotation over a Texture"] = ("E-SORT", """
+bad = shape {
+  let m: Material = texture(pattern: noise, scale: 8)
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
+# A Texture annotation admits a number and a Vec: the plan lifts a constant to
+# `Texture{Const, P}` at step 2, so refusing it now would be withdrawn then.
+POS["Texture annotation over a constant (the later constant lift)"] = """
+ok = shape {
+  let k: Texture = 0.5
+  let c: Texture = (0.8, 0.2, 0.1)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_color: c, roughness: k)
+}
+"""
 
 # A region port carries extent but no motion axis (ratified 2026-08-01,
 # DECISIONS.md) — `@ center` MINTS the pivot frame explicitly, the recommended

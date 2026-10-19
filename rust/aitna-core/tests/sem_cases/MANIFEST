@@ -9,7 +9,10 @@ anim_over_nonrange_vec.aitna E-SORT
 anim_period_and_rate.aitna E-ANIM
 anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
+arith_material_plus.aitna E-SORT
 arith_solid_plus.aitna E-SORT
+arith_texture_neg.aitna E-SORT
+arith_texture_scale.aitna E-SORT
 attach_1d_anchor.aitna E-DOF
 attach_by_face_projected_tangent_seat.aitna I-SEAT-TANGENT
 attach_to_frameset.aitna E-SORT
@@ -47,6 +50,8 @@ frameset_part_ring.aitna W-FRAMESET-PART
 hinge_distance_dof.aitna E-DOF
 inset_size_3tuple.aitna E-ARG
 joint_to_region_port.aitna E-SORT
+let_ann_material_texture.aitna E-SORT
+let_ann_texture_solid.aitna E-SORT
 loft_topology_mismatch.aitna E-CAP
 map_on_s.aitna E-ARG
 map_over_frameset.aitna E-SORT

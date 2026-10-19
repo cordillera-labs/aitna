@@ -1467,6 +1467,8 @@ let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), e
 # call's args live inside its own parens, so an arithmetic channel expression is unambiguous
 # there — `emission_strength:k * 2` and `emission_strength:(k * 2)` both name the same
 # value; parenthesize when it helps a human reader, not because the parser needs it.
+# A TEXTURE leaf does not animate: an `animate`d param inside `texture(...)` freezes at
+# its default in every export, and the checker says so (W-ANIM-MATERIAL).
 # Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 # Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
 # gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
@@ -1475,7 +1477,9 @@ let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), e
 # colors:[base, accent] two-tones ANY pattern (base tone first; accent = the
 # line/dot/cell-edge/crest); range:(lo,hi) remaps the pattern's [0,1] output (ANY
 # channel — a grey-banded speckle on base_color, a narrowed roughness swing, the
-# bump amplitude on normal:). `text` is not a texture.
+# bump amplitude on normal:). `text` is not a texture. A texture is not a number:
+# `0.5 * t`, `a + b`, `-t` on a Texture (or a Material) is E-SORT — narrow a scalar
+# texture with `range:`, not arithmetic.
 let rust: Texture = texture(image:"textures/rust.png")
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so

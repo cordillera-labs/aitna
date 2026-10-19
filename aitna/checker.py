@@ -846,6 +846,21 @@ class Checker:
         elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
+        elif want in (TEXTURE, MATERIAL) and not self._appearance_ann_ok(want, ty):
+            self.err("E-SORT",
+                     f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}", st)
+
+    @staticmethod
+    def _appearance_ann_ok(want: str, ty: Type) -> bool:
+        """The values a `Texture` or `Material` annotation admits (the texture-sort
+        plan, step 0; before it the checker did not test these two rows, so
+        `let w: Texture = cube(1)` checked clean). A Texture row also admits a
+        number and a Vec: the plan lifts a constant to `Texture{Const, P}`, so a
+        refusal here would only be withdrawn at step 2. A Material row admits
+        only a Material."""
+        if ty.sort in ("Any", EMPTY, want):
+            return True
+        return want == TEXTURE and (ty.sort in NUMERIC or ty.sort == VEC)
 
     def _mint_let_sort(self, st: A.LetStmt, ty: Type) -> Type:
         """A `let x: <numeric-kind> = …` annotation MINTS the declared numeric sort
@@ -2664,6 +2679,7 @@ class Checker:
                      f"argument. Drive a transform with it, or leave it an "
                      f"un-animated build `param` (set at build only).", st)
             return
+        self._check_anim_texture(sd, st, tainted)
         # Past E-ANIM the channel only drives rigid transforms — but it's a PARAM,
         # so NO joint carries it: it's HAND-ROLLED articulation, animated by
         # rebuilding the mesh per frame. When the param drives transforms on a
@@ -3207,6 +3223,35 @@ class Checker:
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
         return None
+
+    def _check_anim_texture(self, sd: A.ShapeDef, st: A.AnimateStmt, tainted: set):
+        """W-ANIM-MATERIAL — the animated param reaches an argument of a
+        `texture(...)` leaf. No realizer animates a texture leaf: Blender does not
+        keyframe one, and the GLB writer animates only emission, emission strength
+        and the flow offset. Before this lint the channel checked clean and every
+        realizer froze the leaf at the param's default (the texture-sort plan,
+        step 0 and §7). The code is the one the realize review already uses for a
+        material channel it does not export, so one name covers one fact."""
+        roots = []
+        for s in sd.body:
+            if isinstance(s, A.LetStmt):
+                roots.append(s.expr)
+            elif isinstance(s, (A.FinishStmt, A.ReliefStmt)) and s.material is not None:
+                roots.append(s.material)
+        for root in roots:
+            for call in self._walk_calls(root):
+                if call.head != "texture":
+                    continue
+                args = list(call.pos) + list(call.named.values())
+                if any(self._refs_any(a, tainted) for a in args):
+                    self.err("W-ANIM-MATERIAL",
+                             f"animate '{st.name}' reaches a `texture(...)` leaf — "
+                             f"no realizer animates a texture, so every export "
+                             f"freezes it at the param's default. Drive an "
+                             f"animatable channel (emission, emission_strength, "
+                             f"flow) or a transform instead, or leave the texture "
+                             f"static.", st)
+                    return
 
     def _stmts_taint(self, stmts, seed: set) -> set:
         """Closure of `seed` over the `let`s of one block/body (like _taint_set,
@@ -4806,7 +4851,9 @@ class Checker:
 
     def _inf_Unary(self, e: A.Unary) -> Type:
         if e.op == "neg":
-            return self.infer(e.operand)
+            t = self.infer(e.operand)
+            appearance = self._appearance_arith("-", t, ANY, e)
+            return t if appearance is None else appearance
         if e.op == "∂":
             t = self.infer(e.operand)
             if t.sort == SOLID:
@@ -5134,6 +5181,9 @@ class Checker:
             lr, rr = lt.sort == RANGE, rt.sort == RANGE
             if lr or rr:
                 return self._inf_range_arith(e, lt, rt, lr, rr)
+            appearance = self._appearance_arith(e.op, lt, rt, e)
+            if appearance is not None:
+                return appearance
             # arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
             # by sort", generalized to every numeric-kind binary op —
             # DECISIONS.md 2026-07-29, single-sourced through
@@ -5221,6 +5271,32 @@ class Checker:
                 return T(_units.kind_join(e.op, lt.sort, rt.sort))
             return T(SCALAR)
         return ANY
+
+    def _appearance_arith(self, op: str, lt: Type, rt: Type, node) -> Type | None:
+        """`+ - * /` (and unary `-`) with a Texture or Material operand. The
+        language defines no arithmetic on these sorts yet, so the checker refuses
+        it here. Before this gate the operator fell through to the numeric case:
+        `0.5 * t` checked as a Scalar, and the evaluator dropped the texture
+        (the texture-sort plan, step 0). The plan's step 2 defines the lifted
+        Texture algebra; until then every operator is an E-SORT. The return is
+        the appearance operand's own type, so a channel that reads the result
+        does not cascade a second diagnostic."""
+        lx, rx = lt.sort in (TEXTURE, MATERIAL), rt.sort in (TEXTURE, MATERIAL)
+        if not (lx or rx):
+            return None
+        sort = lt.sort if lx else rt.sort
+        if sort == TEXTURE:
+            self.err("E-SORT",
+                     f"'{op}' isn't defined on a Texture — the language has no "
+                     f"texture arithmetic yet; give the channel one `texture(...)`, "
+                     f"and use `range:` to set the values a colourless pattern spans",
+                     node)
+        else:
+            self.err("E-SORT",
+                     f"'{op}' isn't defined on a Material — a material is a record "
+                     f"of channels, not a number; set each channel in one `material(...)`",
+                     node)
+        return T(sort)
 
     def _inf_range_arith(self, e: A.Bin, lt: Type, rt: Type, lr: bool, rr: bool) -> Type:
         """`+ - * /` where at least one operand is a Range (§3.6). Endpoint-wise:
