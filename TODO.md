@@ -58,30 +58,51 @@ table.
      (seamless tiles, `TEXCOORD_k` sets), and `uv:generated`/`uv:triplanar`
      for image materials in both realizers. TECH_DEBT has the closed entries
      and what remains (the triplanar bake, DEFERRED).
-3. **Step 1** (the sort with `mix`) and **step R10** (the `colour` rename) —
-   IN PROGRESS from 2026-10-19 night. The step 1 spellings and the build
-   order are ruled (plan §0): each 4.0 wire change lands behind a
-   development switch that is off by default, and the release commit that
-   turns it on and re-golds is separate. Until then both producers emit 3.x.
-   - **DONE in code 2026-10-19:** the image leaf's `decode:` and `filter:`
-     keys and the R15 elaboration (`aitna/texdecode.py`, `texdecode.rs`;
-     `E-DECODE`; GLB `W-TEX-DECODE` and the NEAREST sampler). A 3.x wire
-     refuses a leaf it cannot carry. **Still open:** the Blender branch of
-     `render.py` (`_leaf_decode`, `_set_filter`) is unrun, and the Rust
-     evaluator cannot yet evaluate an imported texture value (`lib.tex`), so
-     the cross-file guard is checker-only there.
-   - **R10 source rename DONE 2026-10-19:** the corpus, the tests and the
-     docs write `base_colour:` and `colours:`. Both checkers refuse an old
-     key with `E-ARG` and name the new key.
-   - **IR 4.0 RELEASED 2026-10-19:** the development switch is deleted and
-     both producers emit 4.0 (the five changes; `spec/aitna_asset_ir.md`,
-     "Texture and material values"). The wire goldens re-golded once.
-     `ir.migrate_wire` / `AssetIR::migrate_from_3` upgrade a 3.x wire; the
-     fixtures are `aitna/golden/ir_wire_3x_fixtures/`.
-   - **Follow-up, needs the user:** run the authoring eval (`aitna-eval`
-     skill) to measure how often a cold agent writes the old key
-     (`base_color:`, `colors:`) and whether the `E-ARG` message repairs it in
-     one edit (plan §2.8). Not run.
+3. **Step 1 and step R10 — BUILT 2026-10-19 (overnight), and IR 4.0 is
+   RELEASED on branch `ccr-b066933e-ni95f4` (draft PR #10).** Plan §12.2 has
+   the item table, the diagnostic codes chosen and the judgement calls a
+   reviewer should check. In code, both frontends:
+   - `pattern(<kind>, scale:/pitch:)` (the raw field); `mix(a, b, mask: m)`
+     with the payload facets and the slot law; `E-TEX-CHANNEL` for a tree on
+     `normal:`/`emission:`; `E-TEX-METRIC` for `pitch:` under `uv:chart` on a
+     conical or spherical surface; the tree size bound (evaluator only).
+   - `decode:`/`filter:` on an image leaf and the R15 elaboration
+     (`texdecode.py`, `texdecode.rs`, `E-DECODE`, the cross-file guard).
+   - `∅` material channels and `complete`.
+   - R18: `Xf.place` in both evaluators; `p_tex` in the Rust realizer (a
+     per-triangle map layer through every mesh op and the kernel boolean)
+     and the GLB UV sources.
+   - The tree sampler (`texbake::TexNode`, a PNG decoder; JPEG via the wasm
+     crate's decoder) and `mix` in the GLB writer (`W-TEX-UNITS`,
+     `W-TEX-TREE`, the `extras` record with content digests).
+   - R10: the corpus and docs write `base_colour:`/`colours:`; an old key is
+     `E-ARG` naming the new key.
+   - IR 4.0: the development switch is deleted; the wire goldens re-golded
+     once; `ir.migrate_wire` / `AssetIR::migrate_from_3` upgrade a 3.x wire.
+   **Still open on this thread:**
+   - **Blender (needs a machine with Blender 5.x):** run
+     `blender --background --python aitna/bpy/test_geo.py`. These tests are
+     new and unrun: `test_one_image_two_decodes`, `test_uv_projection_modes`,
+     `test_texture_space_follows_placement`, `test_mix_tree_nodes`. Every
+     `render.py`/`realize.py` change of this thread is unrun (the decode and
+     filter nodes, the `aitna_tex` attribute and its bbox properties, the
+     `mix` node graph, the field rename). Then re-gold the Blender pixel
+     baselines (R14 assets, image-on-scalar decode, placed textured copies
+     such as `solar_concentrator`, `reactor_lid`) as one reviewed change.
+   - **The authoring eval (needs the user):** run the `aitna-eval` skill to
+     measure how often a cold agent writes the old key and whether the
+     `E-ARG` message repairs it in one edit (plan §2.8); also a first look at
+     `mix` and `pattern(...)` in the cheatsheet.
+   - The Rust evaluator cannot evaluate an imported texture value
+     (`lib.tex`), so its cross-file decode guard is checker-only.
+   - The `material_equiv` PBR record and the GLB `extras.aitna_texture` keys
+     keep the `base_color` spelling (they name glTF/Blender slots; a rename
+     needs a Blender re-bake). RESEARCH has the entry.
+   - TECH_DEBT: the static tree-size bound; `pitch:` inside a tree bakes per
+     region in the GLB; the chart fit and decals read placed positions, not
+     `p_tex`; JPEG in the Python reference and the CLI tree path.
+   - Step 2 (the ring operations `*`, `+`, `smoothstep`, `remap`, `clamp`) is
+     next in the plan; nothing in it is started.
 
 **Tracked, deferred:** milestone L (sparse `layer`, entry criteria in
 `DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve

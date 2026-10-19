@@ -1,11 +1,11 @@
 # `Texture` as a sort — the field algebra and the mapping law
 
 **Date:** 2026-10-18
-**Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
+**Status:** Step 0 and step 1 BUILT, IR 4.0 RELEASED on PR #10 (2026-10-19,
+§12.2); step 2 not started. The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
 Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1).
-R18 and the step 1 spellings are RATIFIED (2026-10-19, §0). Step 1 is
-mostly built behind the IR 4.0 switch (§12.2).
+R18 and the step 1 spellings are RATIFIED (2026-10-19, §0).
 
 ---
 
@@ -1284,9 +1284,9 @@ per vertex.**
 
 ### 12.2 Step 1 progress (2026-10-19, overnight build)
 
-Each item below is on branch `ccr-b066933e-ni95f4` (PR #10), behind the IR 4.0
-development switch where it touches the wire (`aitna/ir4.py`,
-`aitna_core::ir4`; off by default, so both producers still emit 3.x).
+Each item below is on branch `ccr-b066933e-ni95f4` (PR #10). The wire items
+were built behind a development switch (`aitna/ir4.py`, `aitna_core::ir4`)
+and then RELEASED together as IR 4.0, which deleted the switch (R16).
 
 | Item | State |
 |---|---|
@@ -1300,8 +1300,8 @@ development switch where it touches the wire (`aitna/ir4.py`,
 | The expression size bound | DONE in both evaluators (depth 16, 256 nodes); the static bound is TECH_DEBT |
 | The metric refusal at the finish | DONE, both checkers: `uv:chart` on a `conical` or `spherical` surface |
 | The per-sample tree sampler, image leaves with both filters and both decodes, a PNG decoder | DONE (`texbake::TexNode`, `png::decode_rgb8`, the `texture_equiv` tree cases). JPEG inside a tree: TECH_DEBT |
-| `mix` in the GLB writer and in Blender | IN PROGRESS |
-| The 4.0 release: the R10 rename, the switch flip, the re-gold, the 3.x→4.0 migration | PREPARED (the codemod `grammar_freeze/r10_colour_rename.py`); runs last |
+| `mix` in the GLB writer and in Blender | DONE in the GLB (one packed G/B grid for a shared mask; the `extras` record with content digests; `W-TEX-UNITS`, `W-TEX-TREE`). Blender node graph UNRUN |
+| The 4.0 release: the R10 rename, the switch flip, the re-gold, the 3.x→4.0 migration | DONE in three commits (bd50564 source rename, 5272b69 release, 8260968 docs). Every changed wire golden satisfies `migrate_wire(old) == new` minus the `place` marks and the nulls |
 
 **Codes chosen under the defect-class rule** (DECISIONS, "A diagnostic code
 names a DEFECT CLASS"): `E-DECODE` (the decode of an image is not determined
