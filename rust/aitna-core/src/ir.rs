@@ -383,9 +383,19 @@ impl AssetIR {
     ///   CPython goes exponential at `exp10 < -4` (serde_json holds positional
     ///   one decade longer: `1e-05` vs `0.00001`) and pads the exponent to two
     ///   digits (`1e-06` vs `1e-6`). See `pyjson` for the rule and its gate.
+    ///
+    /// Panics on an IR the 3.x wire cannot carry; [`AssetIR::try_to_wire`]
+    /// returns that refusal instead.
     pub fn to_wire(&self) -> String {
-        let v = serde_json::to_value(self).expect("AssetIR is serializable");
-        crate::pyjson::dumps_pretty(&v) + "\n"
+        self.try_to_wire().expect("a wire-representable IR")
+    }
+
+    /// [`AssetIR::to_wire`], or the refusal of `ir4::wire_value` when the IR
+    /// 4.0 switch is OFF and the IR holds a value only 4.0 can carry.
+    pub fn try_to_wire(&self) -> Result<String, String> {
+        let v = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        let v = crate::ir4::wire_value(&v)?;
+        Ok(crate::pyjson::dumps_pretty(&v) + "\n")
     }
 
     /// Look up a part by id.
