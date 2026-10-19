@@ -3,6 +3,12 @@ name: Aitna CLI Debian release
 on:
   pull_request:
     branches: [main, releases/latest]
+    # A docs-only PR cannot change the package: no Rust source, gate or
+    # packaging script reads these files. Pushes to releases/latest stay
+    # unfiltered, so a promotion always builds.
+    paths-ignore:
+      - '**.md'
+      - 'agent-plans/**'
   push:
     branches: [releases/latest]
   workflow_dispatch:
