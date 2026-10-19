@@ -1635,9 +1635,9 @@ exit:
   the GLB writer adds a metric UV set per tile length (`TEXCOORD_k` =
   box-projected metres ÷ the tile; the texture names `texCoord: k`). Core glTF
   only, so `generic` reads it. What remains:
-  - The metres are measured in the PLACED mesh, so a merged stamp's copies
-    show different windows of one grain, as Blender's `Object` coordinate
-    does. R18 (plan §12.1) owns the object-space fix.
+  - ~~The metres are measured in the PLACED mesh~~ — FIXED 2026-10-19 (R18):
+    the box, generated and metric UV sources read the texture-space position
+    `p_tex` in both realizers (see the chart entry below for what does not).
   - A packed metallic-roughness texture holds both channels in one UV set.
     When they name different spaces (a tile and the region, or two tile
     lengths), both bake over the region and the review says `W-TEX-SPACE`.
@@ -1656,6 +1656,33 @@ exit:
   This stays debt until the bake to unique UVs exists (DEFERRED, "A bake to
   unique UVs"): every profile without a triplanar shader needs the bake. The Blender half (`test_geo.py::test_uv_projection_modes`)
   has not run: the cloud container has no Blender.
+
+## The chart fit and the decal footprint read the placed positions, not `p_tex` (2026-10-19)
+
+R18 (texture-sort plan §12.1) makes every texture mapping read the
+texture-space position `p_tex`, the position with each placement `Xf` left
+out. The box projection, the generated projection and the metric UV sets
+read it in both realizers: the Rust GLB writer through `Mesh::texture_space`
+(`aitna-core/src/realize.rs`), Blender through the `aitna_tex` point
+attribute (`realize.py`, `render.py::_tex_space_coord`).
+
+Two mappings still read the PLACED mesh:
+- `uv:chart`. `finish::bake_chart_uv` (Rust) and the `aitna_chart` UV layer
+  (Blender) fit the chart to the placed positions, and the chart span `E`
+  comes from the placed mesh. So a stamped or scaled copy of a charted part
+  shows the chart grain of its placed size, not of its object space.
+- Decals. The footprint UVs (`finish::Decal::footprint_uv`,
+  `render.py::_decal_flat_multimask`) are measured in the placed mesh.
+
+Exit: the chart fit reads `Mesh::texture_space` positions (one corner array
+per triangle, as the box path does), and `E` comes from `Chart.E_u`/`E_v` on
+the unplaced geo (plan §12.1, R18). Two smaller gaps go with it. The Blender
+2-D route of a planar boolean (`_planar_boolean`) rebuilds its mesh and takes
+the identity texture space at its own level, where the Rust route gives each
+output triangle the map of the operand triangle under its centroid. And an
+SDF op (`weld` with a fillet, `smoothmin`, a solid `offset`) gives every
+triangle the identity at its own level in both realizers, so stamped copies
+inside a filleted weld lose their own maps.
 
 ## A DISTRIBUTED decal on a cylinder wall paints nothing
 
@@ -2239,5 +2266,6 @@ coordinate in a tree too, so the reference grain stays metric.
 its pack partner) is metric: one tile length that is a whole multiple of each
 leaf's period, the `MetricSets` machinery as it is. For a tree that mixes a
 metric leaf and a region leaf, bake per part, with the region extent `E` of
-that part (plan §2.4), so each leaf gets its own unit. R18 moves the metres to
-the texture-space position `p_tex` in both cases.
+that part (plan §2.4), so each leaf gets its own unit. In both cases the metres
+and `E` come from the texture-space position `p_tex` (R18), as the metric sets
+already do.

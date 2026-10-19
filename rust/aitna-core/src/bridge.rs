@@ -60,7 +60,7 @@ fn copy_without(out: &mut Mesh, r: &Regions, src: &Mesh, skip: usize) -> Vec<u32
         if r.of_tri[i] as usize == skip {
             continue;
         }
-        out.push_tri([t[0] + base, t[1] + base, t[2] + base], r.prov_of(src, i));
+        out.push_tri_from([t[0] + base, t[1] + base, t[2] + base], src, r.src[i] as usize);
     }
     r.regions[skip].loops.first().map_or(Vec::new(), |lp| {
         lp.iter().map(|&v| v + base).collect()

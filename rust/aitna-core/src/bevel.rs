@@ -431,6 +431,13 @@ pub fn bevel(
     // the corpus would cost the whole realize sweep for no known case.
     for (rid, reg) in r.regions.iter().enumerate() {
         let dom = r.dominant_prov(m, rid);
+        // the source triangle a rebuilt face copies its id and its texture map
+        // from; `None` only for an empty region, which emits nothing
+        let dom_src = r.dominant_src(m, rid);
+        let push_dom = |out: &mut Mesh, t: [u32; 3]| match dom_src {
+            Some(s) => out.push_tri_from(t, m, s),
+            None => out.push_tri(t, dom),
+        };
         let rid = rid as u32;
         let n = reg.normal;
         let sub_pt = |v: u32| match chain.get(&(rid, v)) {
@@ -486,7 +493,7 @@ pub fn bevel(
                 // takes the region's dominant provenance id — the id the face
                 // itself carries.
                 for t in ts {
-                    out.push_tri(t, dom);
+                    push_dom(&mut out, t);
                 }
                 continue;
             }
@@ -499,7 +506,7 @@ pub fn bevel(
             if a != b && b != c && c != a {
                 // the inset copy of an input triangle keeps that triangle's
                 // provenance: the bevel MOVES a face, it does not mint one.
-                out.push_tri([a, b, c], r.prov_of(m, ti as usize));
+                out.push_tri_from([a, b, c], m, r.src[ti as usize] as usize);
             }
         }
         for lp in &reg.loops {
@@ -512,7 +519,7 @@ pub fn bevel(
                     let t2 = at!(rid, nx);
                     if t0 != t1 && t1 != t2 && t0 != t2 {
                         // the ear the chord cut belongs to the same face.
-                        out.push_tri([t0, t1, t2], dom);
+                        push_dom(&mut out, [t0, t1, t2]);
                     }
                 }
             }

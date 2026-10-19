@@ -129,10 +129,123 @@ def _bake(bm, mat: G.Mat4):
 
 def _xform_mesh(obj, mat: G.Mat4):
     """Bake `mat` into a mesh datablock; a reflection (det < 0) flips the
-    winding back so faces stay outward (see _bake)."""
+    winding back so faces stay outward (see _bake). This is a MODELLING
+    transform, so the texture-space attribute moves with the positions (R18)."""
     obj.data.transform(_m4(mat))
+    _xform_tex(obj, mat)
     if mat.linear_det() < 0:
         obj.data.flip_normals()
+
+
+# --------------------------------------------------------------------------- #
+#  the texture-space position (R13, R18)                                      #
+# --------------------------------------------------------------------------- #
+# Every vertex carries `aitna_tex`, its TEXTURE-SPACE position `p_tex`: the
+# position with each PLACEMENT `Xf` (`G.Xf.place`) left out. Every texture
+# mapping in render.py reads it in place of the Object / Generated coordinate,
+# so a placement carries the grain with the geometry and a modelling transform
+# does not. The attribute holds `p_tex` RELATIVE to the level the mesh is
+# realized at: a leaf sets it to its baked position, and the `Xf` arm of
+# `_realize_dispatch` removes a placement when it returns (`_place_tex`). This
+# is the same walk as the Rust realizer's per-triangle map (`realize.rs`,
+# `place_correction`), stored per vertex because Blender interpolates a POINT
+# attribute through the EXACT boolean, the bevel and the solidify modifiers.
+TEX_ATTR = "aitna_tex"
+
+
+def _tex_attr(obj):
+    """The `aitna_tex` attribute of `obj`, or None. A layer of that name with
+    another domain or type belongs to someone else and reads as None."""
+    me = getattr(obj, "data", None)
+    a = me.attributes.get(TEX_ATTR) if me is not None else None
+    if a is None or a.domain != "POINT" or a.data_type != "FLOAT_VECTOR":
+        return None
+    return a
+
+
+def _ensure_tex(obj):
+    """Give `obj` the `aitna_tex` attribute when it has none, set to each vertex
+    position: the identity at the level the mesh is realized at. A leaf takes
+    this path, and so does an op that rebuilds its mesh and cannot know the
+    texture-space position of a new vertex (a remesh, a hull, the 2-D route of
+    a planar boolean)."""
+    me = getattr(obj, "data", None)
+    if me is None or not hasattr(me, "vertices") or me.attributes.get(TEX_ATTR) is not None:
+        return
+    a = me.attributes.new(TEX_ATTR, "FLOAT_VECTOR", "POINT")
+    co = [0.0] * (3 * len(me.vertices))
+    me.vertices.foreach_get("co", co)
+    a.data.foreach_set("vector", co)
+
+
+def _xform_tex(obj, mat: G.Mat4):
+    """Apply `mat` to every `aitna_tex` value of `obj` (no attribute: nothing)."""
+    a = _tex_attr(obj)
+    if a is None:
+        return
+    n = len(a.data)
+    v = [0.0] * (3 * n)
+    a.data.foreach_get("vector", v)
+    out = []
+    for i in range(n):
+        out.extend(mat.xform_point((v[3 * i], v[3 * i + 1], v[3 * i + 2])))
+    a.data.foreach_set("vector", out)
+
+
+def _place_correction(mat: G.Mat4, p: G.Mat4):
+    """`C = mat·P⁻¹·mat⁻¹`, the map that removes the placement `P` from a child
+    realized under `mat·P` (realize.rs, `place_correction`, has the derivation
+    and the nested case). None when `P` or `mat` is singular."""
+    if abs(p.linear_det()) < 1e-15 or abs(mat.linear_det()) < 1e-15:
+        return None
+    return mat @ p.inverse() @ mat.inverse()
+
+
+def _place_tex(obj, mat: G.Mat4, p: G.Mat4):
+    """At a PLACEMENT `Xf`: move the child's texture-space positions out of the
+    placement `p`; the vertex positions keep it."""
+    c = _place_correction(mat, p)
+    if obj is not None and c is not None:
+        _ensure_tex(obj)
+        _xform_tex(obj, c)
+
+
+def _xf_chain_tex(g):
+    """The texture-space correction of the `Xf` chain `unwrap_group` peels off
+    `g`, composed outer→inner exactly as the `Xf` arm composes it. The identity
+    when the chain holds no placement."""
+    acc, c = G.Mat4(), G.Mat4()
+    while type(g).__name__ == "Xf":
+        if getattr(g, "place", False):
+            k = _place_correction(acc, g.mat)
+            if k is not None:
+                c = c @ k
+        acc = acc @ g.mat
+        g = g.child
+    return c
+
+
+def tex_frame(obj):
+    """Write the per-object custom properties the shader's bbox-normalized
+    (Generated) texture coordinate reads: `aitna_tex_s` and `aitna_tex_o`, with
+    `gen = aitna_tex · s + o` per axis, the bbox of `aitna_tex` mapped to
+    [0, 1]. A flat axis reads 0.5, as `texbake::generated_uv` does. Also
+    `aitna_tex_ok = 1`, which the shader uses to fall back to the Object and
+    Generated coordinates on an object without the attribute."""
+    a = _tex_attr(obj)
+    if a is None or not len(a.data):
+        return
+    n = len(a.data)
+    v = [0.0] * (3 * n)
+    a.data.foreach_get("vector", v)
+    s, o = [0.0, 0.0, 0.0], [0.5, 0.5, 0.5]
+    for k in range(3):
+        lo, hi = min(v[k::3]), max(v[k::3])
+        if hi - lo > 1e-12:
+            s[k], o[k] = 1.0 / (hi - lo), -lo / (hi - lo)
+    obj["aitna_tex_s"] = s
+    obj["aitna_tex_o"] = o
+    obj["aitna_tex_ok"] = 1.0
 
 
 def _obj_from_bm(bm, name="geo"):
@@ -371,7 +484,10 @@ def _extrude_wall(prof_geo, height, mat):
 
 def _unwrap_xf(g):
     """Peel Xf wrappers off a geo node, accumulating their transform (outer→inner,
-    matching realize's `mat @ g.mat` descent). Returns (base_node, baked Mat4)."""
+    matching realize's `mat @ g.mat` descent). Returns (base_node, baked Mat4).
+    It ignores the placement mark (R18): every caller reads POINTS off what it
+    peels (a profile, a rail, a meridian) and builds a new mesh from them, whose
+    texture space is the level it is built at."""
     mat = G.Mat4()
     while type(g).__name__ == "Xf":
         mat = mat @ g.mat
@@ -942,6 +1058,11 @@ def _clean_coincident(o):
 
 
 def _boolean(a, b, op):
+    # an operand built here and not by `realize` (a fracture cell) takes the
+    # identity at this level, so the EXACT boolean finds the texture-space
+    # attribute on both sides and interpolates it onto the cut faces
+    _ensure_tex(a)
+    _ensure_tex(b)
     mod = a.modifiers.new("bool", "BOOLEAN")
     mod.operation = {"union": "UNION", "diff": "DIFFERENCE",
                      "intersect": "INTERSECT"}[op]
@@ -1221,6 +1342,12 @@ def _append_bm(dst, src_obj):
     src = bmesh.new()
     src.from_mesh(src_obj.data)
     vmap = {v: dst.verts.new(v.co) for v in src.verts}
+    # the texture-space position rides along when both sides carry the layer
+    dl = dst.verts.layers.float_vector.get(TEX_ATTR)
+    sl = src.verts.layers.float_vector.get(TEX_ATTR)
+    if dl is not None and sl is not None:
+        for v, nv in vmap.items():
+            nv[dl] = v[sl]
     dst.verts.index_update()
     added = []
     for f in src.faces:
@@ -1252,6 +1379,7 @@ def _bridge(obj_a, obj_b):
     if obj_a is None or obj_b is None:
         return obj_a or obj_b
     bm = bmesh.new()
+    bm.verts.layers.float_vector.new(TEX_ATTR)   # carried by `_append_bm` (R18)
     fa = _usable_in(_append_bm(bm, obj_a))
     fb = _usable_in(_append_bm(bm, obj_b))
     bpy.data.objects.remove(obj_a, do_unlink=True)
@@ -1799,6 +1927,8 @@ def _join(objs):
         return None
     if len(objs) == 1:
         return objs[0]
+    for o in objs:
+        _ensure_tex(o)      # `join` fills a missing attribute with zeros
     target = objs[0]
     with bpy.context.temp_override(active_object=target, selected_objects=objs,
                                    selected_editable_objects=objs):
@@ -1836,6 +1966,7 @@ def realize(g, mat: G.Mat4 = None):
     STAMP source provenance onto the faces this node introduces (see geo.prov_id)."""
     obj = _realize_dispatch(g, mat)
     if obj is not None:
+        _ensure_tex(obj)
         pid = G.prov_id(getattr(g, "_prov", None))
         if pid:
             _stamp_prov(obj, pid)
@@ -1878,7 +2009,10 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
         return obj
 
     if t == "Xf":
-        return realize(g.child, mat @ g.mat)
+        obj = realize(g.child, mat @ g.mat)
+        if getattr(g, "place", False):
+            _place_tex(obj, mat, g.mat)         # a placement carries the grain (R18)
+        return obj
 
     if t == "Bevel":
         obj = realize(g.child, mat)
@@ -2137,6 +2271,12 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
             obj = _open_profile_obj(g.profile)
         if obj is None:
             return None
+        # the lathe makes its vertices in the profile's own frame; its texture
+        # space is that frame (the profile's own placements do not survive a
+        # revolve), so drop the attribute and let `realize` rebuild it
+        a = _tex_attr(obj)
+        if a is not None:
+            obj.data.attributes.remove(a)
         mod = obj.modifiers.new("screw", "SCREW")
         mod.angle = g.angle
         mod.axis = "Z"
@@ -3545,7 +3685,7 @@ def unwrap_group(g):
     return (g, mat) if type(g).__name__ == "Group" else (None, None)
 
 
-def _realize_group_cycled(group, mats, mat_for, base=None):
+def _realize_group_cycled(group, mats, mat_for, base=None, tex_c=None):
     """Realize an array Group's items SEPARATELY, assign a cycled material to each
     (item i → mats[i % len]), then join. Blender's join keeps per-face material_index
     and merges the slot lists, so the result is one mesh with the cycle baked in — the
@@ -3561,6 +3701,8 @@ def _realize_group_cycled(group, mats, mat_for, base=None):
         oi = realize(it, base)
         if oi is None:
             continue
+        if tex_c is not None:
+            _xform_tex(oi, tex_c)     # the peeled chain's placements (R18)
         m = bmats[i % len(bmats)]
         if m is not None:
             oi.data.materials.clear()
@@ -3583,7 +3725,8 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
         try:
             grp, base = unwrap_group(g) if (cycles and name in cycles and mat_for) else (None, None)
             if grp is not None:
-                o, bmats = _realize_group_cycled(grp, cycles[name], mat_for, base=base)
+                o, bmats = _realize_group_cycled(grp, cycles[name], mat_for, base=base,
+                                                 tex_c=_xf_chain_tex(g))
                 if out_cycle_mats is not None:
                     out_cycle_mats[name] = bmats
             else:
@@ -3593,5 +3736,6 @@ def realize_parts(parts, cycles=None, mat_for=None, out_cycle_mats=None):
             continue
         if o is not None:
             o.name = name
+            tex_frame(o)
             objs.append(o)
     return objs

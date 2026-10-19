@@ -1509,4 +1509,160 @@ fn a_pitch_leaf_in_a_tree_reports_w_tex_units() {
         !advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
         "{review}"
     );
+//  The texture-space position (texture-sort plan §2.4, §12.1, R13, R18)        //
+// --------------------------------------------------------------------------- //
+
+/// One part's accessor `attr` (`TEXCOORD_0`, `POSITION`, …), found by the part
+/// node's name. An instance part carries a namespaced name, so the match also
+/// takes the name's first segment.
+fn part_attr(glb: &Glb, part: &str, attr: &str) -> Vec<f32> {
+    let node = glb.doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| {
+            n["mesh"].is_u64()
+                && n["name"].as_str().is_some_and(|s| {
+                    s == part
+                        || s.starts_with(&format!("{part}::"))
+                        || s.starts_with(&format!("{part}__"))
+                })
+        })
+        .unwrap_or_else(|| panic!("no part node {part}: {}", glb.doc["nodes"]));
+    let mesh = &glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize];
+    let acc = mesh["primitives"][0]["attributes"][attr]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{part}: no {attr}")) as usize;
+    read_f32(glb, acc)
+}
+
+/// The span of every `stride`-th value from `offset`.
+fn span(v: &[f32], stride: usize, offset: usize) -> f32 {
+    let it = || v.iter().skip(offset).step_by(stride).copied();
+    it().fold(f32::MIN, f32::max) - it().fold(f32::MAX, f32::min)
+}
+
+fn assert_close(a: &[f32], b: &[f32], what: &str) {
+    assert_eq!(a.len(), b.len(), "{what}: lengths");
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        assert!((x - y).abs() < 1e-5, "{what}: value {i}: {x} vs {y}");
+    }
+}
+
+/// One sub-shape instanced at scale 1 and at scale 2. The instance pose is a
+/// placement, so both copies read the same texture-space positions: the same
+/// box UVs and the same metric UVs. On the scale-2 copy the same UV range
+/// covers twice the surface, so its grain is twice the size (R13).
+#[test]
+fn a_scale_two_instance_shows_twice_the_grain() {
+    let src = "blk = shape {\n  \
+               part body = box((0, 0, 0), (1, 1, 1))\n}\n\n\
+               sc = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               part one = blk()\n  \
+               part two = blk() |> scale(2) |> move((3, 0, 0))\n  \
+               finish one with:grain\n  \
+               finish two with:grain\n}\n";
+    let (glb, _) = realize_src(src, "sc", None);
+    let uv1 = part_attr(&glb, "one", "TEXCOORD_0");
+    let uv2 = part_attr(&glb, "two", "TEXCOORD_0");
+    assert_close(&uv1, &uv2, "TEXCOORD_0");
+    let m1 = part_attr(&glb, "one", "TEXCOORD_1");
+    let m2 = part_attr(&glb, "two", "TEXCOORD_1");
+    assert_close(&m1, &m2, "TEXCOORD_1");
+    // checker: 2 cells per tile, so the tile is 0.2 m. The 1 m box spans 5
+    // tiles in texture space on both copies, while the scale-2 copy is 2 m wide.
+    assert!((span(&m2, 2, 0) - 5.0).abs() < 1e-4, "{}", span(&m2, 2, 0));
+    let p2 = part_attr(&glb, "two", "POSITION");
+    assert!(
+        (span(&p2, 3, 0) - 2.0).abs() < 1e-5,
+        "the copy is placed at scale 2"
+    );
+}
+
+/// A MODELLING scale inside the part's definition makes new geometry in the
+/// same frame: the grain keeps its size along the longer face, so the metric
+/// set spans (size ÷ tile) there (R13).
+#[test]
+fn a_modelling_scale_keeps_the_grain_size() {
+    let src = "ms = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               part long = cube(1) |> scale((2, 1, 1))\n  \
+               finish long with:grain\n}\n";
+    let (glb, _) = realize_src(src, "ms", None);
+    let m = part_attr(&glb, "long", "TEXCOORD_1");
+    // the tile is 0.2 m: 2 m along x is 10 tiles
+    assert!(
+        (span(&m, 2, 0) - 10.0).abs() < 1e-4,
+        "u spans {}",
+        span(&m, 2, 0)
+    );
+}
+
+/// A stamped `linear` row is one mesh, but each copy reads its own texture
+/// space, so all three copies get the same UVs: identical grain, not three
+/// windows of one grain stretched across the row.
+#[test]
+fn every_copy_of_a_stamped_row_gets_the_same_uvs() {
+    let src = "rw = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, scale: 4))\n  \
+               part row = linear(count:3, offset:(2, 0, 0)) of { box((0, 0, 0), (1, 0.5, 0.25)) }\n  \
+               finish row with:grain\n}\n";
+    let (glb, _) = realize_src(src, "rw", None);
+    let uv = part_attr(&glb, "row", "TEXCOORD_0");
+    assert_eq!(uv.len() % 3, 0);
+    let n = uv.len() / 3;
+    assert_close(&uv[..n], &uv[n..2 * n], "copy 0 vs copy 1");
+    assert_close(&uv[..n], &uv[2 * n..], "copy 0 vs copy 2");
+    // each copy fills the whole box span on its own
+    assert!((span(&uv[..n], 2, 0) - 1.0).abs() < 1e-5);
+}
+
+/// A `mirror` copy shows the mirror image of the original's grain: the copy's
+/// corner at the reflected position carries the original corner's UV.
+#[test]
+fn a_mirror_copy_gets_the_mirror_image_uvs() {
+    let src = "mr = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, scale: 4))\n  \
+               part pair = mirror(axis:x) of { box((0.5, 0, 0), (1.5, 0.3, 0.2)) }\n  \
+               finish pair with:grain\n}\n";
+    let (glb, _) = realize_src(src, "mr", None);
+    let uv = part_attr(&glb, "pair", "TEXCOORD_0");
+    let pos = part_attr(&glb, "pair", "POSITION");
+    let corners = pos.len() / 3;
+    assert_eq!(uv.len(), 2 * corners);
+    let p = |c: usize| [pos[3 * c], pos[3 * c + 1], pos[3 * c + 2]];
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    // the reflection about the YZ plane; glTF Y-up keeps the x axis
+    let refl = |c: usize| {
+        let q = p(c);
+        [-q[0], q[1], q[2]]
+    };
+    let tris = corners / 3;
+    let mut mirrored = 0;
+    for t in 0..tris {
+        // the reflected copy is the half at x < 0
+        if (0..3).any(|k| p(3 * t + k)[0] > 0.0) {
+            continue;
+        }
+        mirrored += 1;
+        let s = (0..tris)
+            .find(|&s| (0..3).all(|k| (0..3).any(|j| near(refl(3 * t + k), p(3 * s + j)))))
+            .expect("every mirrored triangle has an original");
+        for k in 0..3 {
+            let c = 3 * t + k;
+            let j = (0..3).find(|&j| near(refl(c), p(3 * s + j))).unwrap();
+            let o = 3 * s + j;
+            assert!(
+                (uv[2 * c] - uv[2 * o]).abs() < 1e-5
+                    && (uv[2 * c + 1] - uv[2 * o + 1]).abs() < 1e-5,
+                "corner {c}: ({}, {}) vs the original's ({}, {})",
+                uv[2 * c],
+                uv[2 * c + 1],
+                uv[2 * o],
+                uv[2 * o + 1]
+            );
+        }
+    }
+    assert_eq!(mirrored, 12, "the reflected box has 12 triangles");
 }

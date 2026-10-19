@@ -5365,7 +5365,62 @@ def test_revolve_offaxis_and_angled():
         FAIL.append(f"revolve-offaxis/angled: raised {type(exc).__name__}: {exc}")
 
 
+def test_texture_space_follows_placement():
+    # R13/R18: an instance pose is a PLACEMENT, so the `aitna_tex` attribute
+    # (the texture-space position every texture mapping reads) leaves it out.
+    # A scale-1 and a scale-2 instance of one sub-shape then carry the SAME
+    # texture-space positions on meshes of two sizes: twice the grain on the
+    # scale-2 copy. UNRUN where this was written (no Blender in that container).
+    from aitna.parser_postfreeze import parse as _parse
+    try:
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "sc"
+        objs, _ = Rnd.build(_parse("""
+blk = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+
+sc = shape {
+  part one = blk()
+  part two = blk() |> scale(2) |> move((3, 0, 0))
+}
+"""), {})
+
+        def pick(name):
+            return [o for o in objs if o.name == name or o.name.startswith(name + "__")
+                    or o.name.startswith(name + "::")]
+
+        def tex_and_pos(o):
+            a = o.data.attributes.get(Rz.TEX_ATTR)
+            if a is None:
+                return None, None
+            tex = sorted(tuple(round(c, 5) for c in d.vector) for d in a.data)
+            pos = [tuple(v.co) for v in o.data.vertices]
+            return tex, pos
+
+        one, two = pick("one"), pick("two")
+        if len(one) != 1 or len(two) != 1:
+            FAIL.append(f"tex-space: expected one `one` and one `two`, got {[o.name for o in objs]}")
+            return
+        t1, p1 = tex_and_pos(one[0])
+        t2, p2 = tex_and_pos(two[0])
+        if t1 is None or t2 is None:
+            FAIL.append("tex-space: a part carries no `aitna_tex` attribute")
+            return
+        span = lambda pts, k: max(p[k] for p in pts) - min(p[k] for p in pts)
+        if t1 != t2:
+            FAIL.append("tex-space: the scale-2 instance's texture-space positions differ "
+                        "from the scale-1 instance's — the placement leaked into the grain")
+        elif not (abs(span(p2, 0) - 2.0) < 1e-4 and abs(span(t2, 0) - 1.0) < 1e-4):
+            FAIL.append(f"tex-space: copy spans {span(p2, 0):.4f} with texture span "
+                        f"{span(t2, 0):.4f}; want 2 and 1")
+        else:
+            PASS.append("texture space: a scale-2 instance shows twice the grain (R13)")
+    except Exception as exc:
+        FAIL.append(f"tex-space raised {type(exc).__name__}: {exc}")
+
+
 def main():
+    test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()
     test_boolean_coplanar()
