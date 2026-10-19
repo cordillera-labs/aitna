@@ -4230,3 +4230,210 @@ applied across stages.
   `W-CLASH`. It lands pre-launch, while the names are pinned only in private
   goldens, the differential, the two kernels and the IDE — a deliberate
   re-bake now, a breaking contract change forever after.
+
+## A texture expression rides the IR wire as a NEW node tag, under a MAJOR bump (RATIFIED by Alex 2026-10-18)
+
+A composed texture needs a wire node that a `TextureDef` leaf cannot hold. Two
+encodings were open. The first adds optional fields to the existing
+`TextureDef` tag under a minor bump. The second adds a new tag under a major
+bump.
+
+The first is rejected because of how the readers treat unknown data. Both
+`geo_from_json` (`aitna/ir.py`) and the Rust serde codec ignore an unknown
+FIELD on a known tag and refuse an unknown TAG. So a 3.x reader given the
+optional-field form would render the first leaf and drop the composition with
+no diagnostic. That is a misleading fallback that reports success.
+
+A new tag under a minor bump is also rejected, because it breaks the minor
+contract that a reader accepts any minor. So the texture-expression node is a
+new tag, and the IR goes from 3.x to 4.0. A 3.x reader then refuses the file at
+the header. Every wire golden re-golds for the header, as a reviewed change.
+
+This ruling covers the encoding only. The texture sort itself is unratified:
+[agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md).
+
+## `Colour` is an ordinary sort; `*` lifts to textures; material absence is `∅` (RATIFIED by Alex 2026-10-18)
+
+Three rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md)).
+They set direction for its design. They do not ratify the plan.
+
+- **`Colour` is an ordinary sort, minted by context; `UV` stays in the closure
+  block.** This amends the 2026-08-02 direction in `DEFERRED.md` ("Channel-vector
+  sorts"), which kept both in the block. A `UV` coordinate exists only where
+  something abstracts over it, so the block is its only binding site. A
+  `Colour` needs no block: the sort itself keeps the Hadamard product off
+  spatial `Vec`, which was the reason for the restriction. The spatial-`Vec`
+  refusal ("Vector arithmetic: the documented table is the language") does not
+  change. The sort name is spelled `Colour`.
+- **The point-by-point ring product on textures is spelled `*`.** An operator
+  that dispatches on sort keeps one meaning across sorts, which is a purpose of
+  a sorted algebra. This is not the pun the vector decision refused: that pun
+  gave `*` two meanings (scale and Hadamard) on the SAME sort.
+- **Material absence is the existing bottom value `∅`, per channel, not a new
+  sort.** An omitted channel holds `∅`, and each operation states what stands
+  in for it: the default for realization and full `mix`, the base channel for
+  `layer`. `∅` is already the identity of `∪` and absorbs under `∩`, so an
+  operation-specific law for `∅` has precedent. The plan's §6 holds the laws.
+
+## The `colour` spelling is the language's one spelling; luminance is the `Y` of the working space (RATIFIED by Alex 2026-10-18)
+
+Two more rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md),
+§2.8 and §2.9).
+
+- **The keys take the `colour` spelling.** `base_color:` becomes
+  `base_colour:`, and `colors:` becomes `colours:`, so the keys agree with the
+  `Colour` sort. The language is experimental, so a hard rename is acceptable.
+  Accepting both spellings is rejected, because it makes two words for one
+  meaning. An old key is `E-ARG` with the exact replacement, because an
+  authoring agent's prior favours the American spelling and the refusal must
+  make the repair one edit. The wire field names rename under IR 4.0 too.
+- **A colour on a scalar slot reduces by luminance, and luminance is defined by
+  the working space.** All `Colour` arithmetic happens in one scene-linear,
+  unbounded working space, a spec constant (today linear Rec. 709 / D65).
+  Luminance is the `Y` row of that space's RGB → XYZ matrix; for today's space
+  that is `0.2126 r + 0.7152 g + 0.0722 b`. A future working space changes the
+  weights and keeps the meaning. Leaves carry an input transform and realizers
+  an output transform, so HDR and wide-gamut inputs are extensions at the two
+  ends, not changes to the algebra. Only an output transform to a bounded
+  encoding clamps.
+
+## A texture has ONE 2-D domain, `pitch:` is a frequency unit, and a slot converts both ways (RATIFIED by Alex 2026-10-18)
+
+Two rulings on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md),
+§2.4 and §2.5).
+
+- **One domain.** Every non-constant texture is a function of the 2-D surface
+  coordinate that the finish's mapping supplies. `pitch:` states a leaf's
+  repeat frequency per metre and `scale:` per region; they are two units on
+  one coordinate, as `texbake.rs` already computes them (`s = scale` or
+  `1 / pitch`). The plan's first draft treated them as two domains and refused
+  to mix them. That refusal is withdrawn. The one refusal left is at the
+  finish: a `pitch:` leaf needs a mapping with a constant factor from region
+  units to metres, which `uv:box` and a metric chart have and a non-metric
+  chart does not. A solid (3-D) texture is a different domain and is parked in
+  `DEFERRED.md`.
+- **The slot converts; an operation argument does not.** At a material slot, a
+  colour on a scalar slot reduces by luminance, and a scalar on a colour slot
+  embeds as grey. Both are linear, so the order of reduction and mixing does
+  not change the result. Both occur in the corpus today. `E-SORT` stays for a
+  value with no conversion. An operation argument with the wrong resolved
+  payload is `E-SORT`, because a non-linear operation over a converted value
+  would make the order matter.
+
+## `Texture` is a sort: a field over one 2-D surface coordinate, mapped once at the finish (RATIFIED by Alex 2026-10-18)
+
+Ruling R2 on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md)).
+The plan's §2.0 table is the ratified statement. In summary:
+
+- A texture denotes a function `t : D → P`. `D` is the 2-D surface coordinate
+  that the finish's mapping supplies, or `Const`. `P` is `Scalar` or `Colour`.
+  The checker carries `D` and `P` as internal facets on `Texture`, so the
+  annotation grammar does not change.
+- The finish applies its mapping ONCE, to the root of each channel's
+  expression. A blended mapping (triplanar) commutes only with operations that
+  are affine with constant coefficients, so a mapping inside the expression
+  would make a mask's meaning depend on the `uv:` mode.
+- The operations lift point by point. `mix` uses only the module structure and
+  is basis-free, so it is legal on every payload; a colour-by-colour product
+  waits for the `Colour` sort.
+- `colors:` and `range:` are instances of the algebra (`mix` and `remap`), as
+  the `texbake.rs` pattern contract already computes them.
+
+The earlier rulings of the same day (IR 4.0, the `Colour` sort, lifted `*`,
+`∅` channels, working-space luminance, the `colour` keys, one domain, the slot
+law) are parts of this sort.
+
+## An image's reconstruction filter is denotation; minification is export (RATIFIED by Alex 2026-10-18)
+
+Ruling R6 on the texture-sort plan (§2.6). An image leaf is a grid of samples,
+so it needs a rule for the value between samples. Two filters were confused in
+the question "can the filter be an export setting":
+
+- **Reconstruction** (nearest, linear, cubic) defines the function between the
+  pixels. It is a per-leaf property with default `linear`. It cannot be an
+  export setting, because it changes the meaning. A discrete mask under
+  `linear` gains values the data does not hold, and a non-linear operation
+  such as `smoothstep` turns a filter difference into a shape difference. An
+  export setting would then give one source different shapes per export, which
+  the rule "a quality profile is never a source semantic change" forbids.
+- **Minification** (mipmaps, trilinear, anisotropic) and the bake resolution
+  decide how well a realizer approximates that function. They are export
+  settings with the target profiles. A filter the target cannot store (glTF has
+  no cubic magnification) lowers by a higher-resolution bake and is reported.
+
+## A texture follows the part's object space (RATIFIED by Alex 2026-10-18)
+
+Ruling R13 on the texture-sort plan (§2.4). The mapping, and the metres a
+`pitch:` leaf counts in, are measured in the part's object space: the frame the
+part is defined in.
+
+- A PLACEMENT transform (an instance, a stamper copy, a joint pose) moves that
+  frame, so it carries the grain with the geometry. A copy at twice the scale
+  shows twice the grain; a `mirror` copy shows mirrored grain.
+- A MODELLING operation inside the part's definition (`|> scale`, a boolean)
+  makes new geometry in the same frame and leaves the grain alone, as a longer
+  cut from the same stock would.
+
+The alternative, measuring in scene space, was rejected: an instance's
+appearance would then depend on where it sits, and an animated joint would make
+its part's texture move across the surface, which would also force a bake per
+pose against E-ANIM.
+
+## `range:` remaps the pattern's [0,1] value; the grey defaults are a default range (RATIFIED by Alex 2026-10-18)
+
+Ruling R14 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.7). The cheatsheet says
+`range:(lo,hi)` remaps the pattern's [0,1] output. All three implementations
+apply it after the grey defaults instead, for `checker`, `grid`, `dots`,
+`voronoi` and `wave` with no colours, so an authored `(0.22, 0.4)` gives about
+0.25 to 0.36, inverted. The cheatsheet's meaning wins, because authors wrote
+their ranges against it.
+
+The grey defaults become a DEFAULT RANGE: `(0.75, 0.18)` for those five
+patterns and `(0, 1)` for `noise` and `gradient`. `mix(0.75, 0.18, p)` equals
+`remap(p, 0.75, 0.18)`, so a colourless leaf with no `range:` keeps its exact
+look, and only leaves that state a `range:` change. Step 0 of the plan fixes
+the code and re-baselines those assets as one reviewed change.
+
+## An image leaf owns its decode; the checker infers it per file (RATIFIED by Alex 2026-10-18)
+
+Ruling R15 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.6). The plan's first draft let
+the slot choose the decode, so one named image denoted two functions (byte 128
+reads ≈ 0.216 through sRGB and ≈ 0.502 as data). Decoding is not linear, so no
+later law could repair that. The PR #9 design review found it.
+
+The decode (`srgb` or `linear`) is a property of the leaf. When the author does
+not state it, the checker infers it from the leaf's uses in its own file: all
+colour uses give `srgb`, all scalar uses give `linear`, and mixed uses are an
+error that names the setting. An image with no use in its own file defaults to
+`srgb`. A scalar use of such a DEFAULTED leaf in an importing file is an error
+that names the setting at the library (amended 2026-10-19, after the second PR
+#9 review round: as a warning, moving a working `linear` image into a library
+would change its pixels with only a `W-`).
+The inference is per file so that a library's value never changes meaning with
+its importer. The alternative, `srgb` everywhere plus a lint on every scalar
+use, was rejected because it forces a declaration on every roughness map.
+
+## IR 4.0 is ONE release commit (RATIFIED by Alex 2026-10-19)
+
+Ruling R16 on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §8).
+`spec/aitna_asset_ir.md` says a reader accepts any minor of its own major. So
+once a 4.0 reader exists, a later incompatible change under 4.x would be
+misread silently: an unknown `TexOp` refused, a new `decode` field ignored, a
+`null` channel misread. That is the failure the major bump exists to prevent.
+
+So every incompatible wire change of the texture thread ships in one commit,
+the first 4.0 emission: the `colour` key rename, the `TexOp` node, the image
+leaf's `decode` and `filter` fields, and nullable material channels. Both
+producers emit 3.x until that commit; earlier work stays behind a development
+switch that is off by default, and the wire goldens re-gold once, in that
+commit. After 4.0, a later incompatible addition takes a new major, unless a
+must-understand header list (plan R17, open) is ratified first.
+
+The alternatives were separate majors per release, or unpublished intermediate
+revisions with a compatibility matrix. One boundary is simpler, and it gives a
+porter one contract to implement.

@@ -10,6 +10,59 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-10-19 — the texture-sort thread (a partial update; read for this thread)
+
+This section covers ONE thread. It does not re-survey the rest of the work: the
+2026-08-18 state of play below is not re-verified, so check its claims against
+the tree before you act on them.
+
+**Thread:** [agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md)
+— `Texture` as a sort, the design that PR #8 asked for. Its §0 lists every
+ruling; DECISIONS holds each one with its reason. Plan §2.0 is the sort in one
+table.
+
+**Where it stands (2026-10-19):**
+- PR #9 (branch `ccr-b066933e-ni95f4`) holds the plan and the ruling records.
+  Its design review PASSED after two rounds (plan §14, §15). It is not merged.
+- PR #8 is open. Close it with a pointer to #9 once #9 merges. Its plan is
+  already retired to `agent-plans/superseded/`.
+- Ratified: R1–R3, R5, R6, R8 (direction), R10, R11, R13–R16. Open, and none
+  of them blocks step 0 or step 1: R4 (image alpha), R7 (full material `mix`),
+  R8's sub-question (writing `∅` explicitly), R17 (a must-understand header).
+
+**Next work, in order:**
+1. **Step 0 — no new syntax, no wire change** (plan §12). Code pointers found
+   during the design:
+   - `Texture` operands in `+ - * /` fall through to `Scalar` with no
+     diagnostic: `_inf_Bin` in `aitna/checker.py` (the numeric fall-through)
+     and the matching fall-through in `rust/aitna-core/src/sem.rs`. Make it
+     `E-SORT` until step 2 lifts `*`.
+   - `let w: Texture = 3` is accepted: `check_let_ann` in `aitna/checker.py`
+     and in `sem.rs` checks only geometry and numeric annotations.
+   - An animated param inside a texture leaf checks clean and every realizer
+     drops it. The checker needs `W-ANIM-MATERIAL` (plan §7).
+   - Rust reads `colors:` only as a literal `[…]` (the `"texture"` arm in
+     `rust/aitna-core/src/eval.rs`); a bound list becomes empty.
+   - R14 `range:` fix: `render.py::_tex_color_socket` and `_apply_tex_range`,
+     `texbake.rs::sample` and `spec_from_def`, and
+     `grammar_freeze/texture_equiv.py` (the grey defaults). The re-baseline is
+     one reviewed commit.
+   - R3: `texbake.rs::bake_mr` takes the RGB mean; it must take luminance.
+   - Data images: `render.py::_load_image` shares one datablock per file
+     (`check_existing=True`). Cache by `(resolved content, decode)` instead.
+   - **Blender is not installed in the cloud container** used on 2026-10-19,
+     so the Blender half of step 0 needs a machine with Blender 5.x.
+2. **Step 1 survey** (plan §12): where each realizer computes the box
+   projection, whether the IR tells placement apart from modelling, and where
+   the region extent `E` comes from. The findings go into the plan.
+3. **Step 1** (the sort with `mix`) and **step R10** (the `colour` rename).
+   Their wire parts ship only in the single 4.0 release commit (R16). Until
+   then both producers emit 3.x.
+
+**Tracked, deferred:** milestone L (sparse `layer`, entry criteria in
+`DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve
+it, and every face shows consistent grain).
+
 ## STATE OF PLAY — 2026-08-18 (night; read this first)
 
 ### THE ANIMATION RUNG IS GATED — the first `animation` baseline is written

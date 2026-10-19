@@ -1032,6 +1032,44 @@ texture path is loud.
   (wave/voronoi/noise) need a much larger swing than stepped ones
   (dots/grid/checker) — bump is a gradient, and steps get steep gradients for free.
 
+### An image on a scalar channel: Blender decodes it as sRGB, and the reduction differs per realizer
+
+Two separate facts hide in one symptom. The symptom: a mid-grey image byte (128)
+on `roughness:` reads ≈ 0.216 in the Blender reference and ≈ 0.502 in the Rust
+bake of PR #7.
+
+- DECODE (a defect). Blender decodes every image as sRGB unless its colorspace
+  is set to Non-Color. `render.py` loads an image with `bpy.data.images.load`
+  and never sets the colorspace, so a roughness, metallic, height or mask image
+  goes through the sRGB curve: `((0.502 + 0.055) / 1.055)^2.4 ≈ 0.216`. Data
+  maps are linear in glTF and in every PBR tool. No gate caught it, because
+  none of the four corpus assets with `image:` puts one on a scalar channel.
+- REDUCTION (a convention). A colour image on a scalar slot needs one number
+  per texel. The op-sem says luminance, and `render.py` wires an explicit
+  `RGBToBW` node, which is luminance. `texbake.rs::bake_mr` takes the mean, and
+  its comment says Blender takes the mean. That is true of Blender's IMPLICIT
+  colour-to-float socket conversion, which this code path does not use. Grey
+  images agree under both; coloured images do not.
+
+The texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
+§2.6, ruling R3) owns the fix.
+
+### `range:` on a colourless pattern is applied AFTER the grey defaults (all three implementations)
+
+The cheatsheet says `range:(lo,hi)` remaps the pattern's [0,1] output. For
+`checker`, `grid`, `dots`, `voronoi` and `wave` with no `colors:`, every
+implementation first maps the pattern value `f` to the grey defaults
+(0.75 → 0.18), then applies the range: `render.py` (`_tex_color_socket`, the
+default pair at the two-tone branch, then `_apply_tex_range`),
+`texbake.rs::sample` (`mix3(spec.base, spec.accent, f)`, then the range), and
+`grammar_freeze/texture_equiv.py`. So `range: (0.22, 0.4)` on `roughness:`
+spans about 0.25 to 0.36, and runs the wrong way. The cheatsheet's own
+"brushed" and "cast" recipes are in this case. The three implementations agree
+with each other, so no equivalence gate could see it.
+
+Ruling R14 (DECISIONS) keeps the cheatsheet's meaning. The texture-sort plan's
+step 0 owns the fix.
+
 ### Studio-render gotchas: EEVEE Next ignores legacy world.color; a featureless dome hides bump
 
 EEVEE Next reads the node Background, NOT the legacy `world.color`, and a
