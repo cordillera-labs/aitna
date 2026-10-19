@@ -4437,3 +4437,39 @@ must-understand header list (plan R17, open) is ratified first.
 The alternatives were separate majors per release, or unpublished intermediate
 revisions with a compatibility matrix. One boundary is simpler, and it gives a
 porter one contract to implement.
+
+## A placement transform carries a mark; the mapping reads the texture-space position (RATIFIED by Alex 2026-10-19)
+
+Ruling R18 on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §12.1).
+R13 needs a realizer to tell a placement transform from a modelling
+transform. The step 1 survey found that the IR writes both as the same `Xf`,
+and both realizers bake both into the vertices before the mapping reads them.
+
+The evaluators mark each `Xf` they make for a placement (the instance pose,
+the attach seat, the stamper copy) with `"place": true` on the wire. A
+realizer walks the geometry with two matrices: `M`, the full transform, and
+`M_tex`, which skips every marked `Xf`. Each vertex gets its position `M·p`
+and a texture-space position `p_tex = M_tex·p`. Every mapping (the box
+projection, the chart fit, the metric extent `E`) reads `p_tex`. The mark
+ships in the 4.0 release commit (R16), so the wire goldens re-gold once.
+
+The alternative, a separate placement node, was rejected: it changes the
+geometry tree that every consumer walks, and the mark is a one-field addition
+that a reader which ignores it renders as before.
+
+## The step 1 spellings, the explicit `∅`, and the 4.0 build order (RATIFIED by Alex 2026-10-19)
+
+From the texture-sort plan, §0:
+- An image leaf states its decode as `decode: srgb` or `decode: linear`, and
+  its reconstruction filter as `filter: linear` (the default) or
+  `filter: nearest`.
+- The raw pattern field is `pattern(<kind>, scale: …)` or
+  `pattern(<kind>, pitch: …)`. It denotes the pattern's raw `[0,1]` value.
+- An author omits a material channel to get `∅`. No source spelling for `∅`
+  exists until a consumer needs one (R8).
+- The five 4.0 wire changes land behind a development switch that is off by
+  default. The release commit turns it on and re-golds the wire goldens, as a
+  separate commit for review.
+
+Each spelling may change in review; the rename then is a codemod.
