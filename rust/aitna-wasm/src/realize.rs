@@ -305,6 +305,7 @@ fn fail(msg: String) -> RealizeOut {
 /// drive import resolution ([`realize_glb`] passes `None` + the disk-only
 /// default so imports stay unbound; [`realize_glb_with_overlays`] passes the
 /// virtual workspace root + its overlay-serving resolver).
+#[allow(clippy::too_many_arguments)]
 fn realize_envelope(
     src: &str,
     path: &str,
@@ -970,6 +971,7 @@ fn max_tex_coord(mat: &serde_json::Value) -> usize {
     .unwrap_or(0) as usize
 }
 
+#[allow(clippy::too_many_arguments)]
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
     bank: &mut TexBank,
