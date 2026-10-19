@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -11,10 +11,10 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [
+          "colours": [
             [
               0.95,
               0.75,
@@ -26,6 +26,8 @@
               0.06
             ]
           ],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "grid",
           "pitch": null,
@@ -33,16 +35,16 @@
           "scale": 8.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m0",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -56,10 +58,12 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "grid",
           "pitch": 0.05,
@@ -70,16 +74,16 @@
           "scale": 1.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m1",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [

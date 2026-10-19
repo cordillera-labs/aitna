@@ -336,17 +336,17 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
         return _apply_tex_range(nt, node.outputs["Color"], tex)
     pat = tex.pattern or "checker"
     vec = mapping.outputs["Vector"]
-    # colors:[base, accent] — base tone first, accent (line/dot/cell-edge/crest)
+    # colours:[base, accent] — base tone first, accent (line/dot/cell-edge/crest)
     # second; checker's two squares are the symmetric case. Grayscale defaults
-    # keep every pattern usable as a roughness/normal driver with no colors:.
-    base, accent = ((tex.colors[0], tex.colors[1]) if len(tex.colors) >= 2
+    # keep every pattern usable as a roughness/normal driver with no colours:.
+    base, accent = ((tex.colours[0], tex.colours[1]) if len(tex.colours) >= 2
                     else ((0.75, 0.75, 0.75), (0.18, 0.18, 0.18)))
     # R14: `range:` remaps the RAW pattern field, as the cheatsheet says. With no
-    # colors: the grey ends above ARE the default range (0.75, 0.18) of the five
+    # colours: the grey ends above ARE the default range (0.75, 0.18) of the five
     # two-tone patterns; a stated range replaces them, and `_apply_tex_range`
     # must not remap a second time: remap(p, lo, hi) = mix(lo, hi, p). noise and
-    # gradient output p itself with no colors:, so they keep the output remap.
-    if len(tex.colors) < 2 and getattr(tex, "range", None) is not None \
+    # gradient output p itself with no colours:, so they keep the output remap.
+    if len(tex.colours) < 2 and getattr(tex, "range", None) is not None \
             and pat in ("checker", "grid", "dots", "voronoi", "wave"):
         lo, hi = float(tex.range[0]), float(tex.range[1])
         base, accent = (lo, lo, lo), (hi, hi, hi)
@@ -424,7 +424,7 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
         node.inputs["Scale"].default_value = s
     nt.links.new(vec, node.inputs["Vector"])
     fac = node.outputs.get("Fac") or node.outputs[0]
-    if len(tex.colors) >= 2:
+    if len(tex.colours) >= 2:
         return _apply_tex_range(nt, _mix_two_tone(nt, fac, base, accent), tex)
     return _apply_tex_range(nt, node.outputs.get("Color") or node.outputs[0], tex)
 
@@ -588,7 +588,7 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF") or next(
         (n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
-    is_tex = _is_tex(mdef.base_color)
+    is_tex = _is_tex(mdef.base_colour)
     keyed = _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame) if bsdf else []
     _write_workbench_fields(mat, mdef, is_tex)
     if frame is not None:
@@ -611,7 +611,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
     (which needs two BSDFs — base + decal — in one tree). `uv_name` overrides the
     footprint UV layer for a decal-mode texture (one per stacked mark)."""
     mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
-    is_tex = _is_tex(mdef.base_color)
+    is_tex = _is_tex(mdef.base_colour)
     # The checker refuses a composed texture on `normal:` and `emission:`
     # (E-TEX-CHANNEL); a tree that reaches them anyway is refused here, loudly.
     for chan in ("normal", "emission"):
@@ -622,16 +622,16 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
     if bsdf is not None:
         if is_tex:
             if frame is None:                      # image maps: wired once, not per frame
-                sock = (_tex_tree_color_socket(nt, mdef.base_color, bdir, uv_mode, uv_name)
-                        if isinstance(mdef.base_color, G.TexOp)
-                        else _tex_color_socket(nt, mdef.base_color, bdir, uv_mode, uv_name))
+                sock = (_tex_tree_color_socket(nt, mdef.base_colour, bdir, uv_mode, uv_name)
+                        if isinstance(mdef.base_colour, G.TexOp)
+                        else _tex_color_socket(nt, mdef.base_colour, bdir, uv_mode, uv_name))
                 if sock is not None:
                     nt.links.new(sock, bsdf.inputs["Base Color"])
         else:
-            bc = mdef.base_color
+            bc = mdef.base_colour
             keyed.append(_set_input(bsdf, ("Base Color",), (bc[0], bc[1], bc[2], 1.0)))
         # roughness/metallic may be a grayscale Texture (worn/patchy PBR over the chart);
-        # wired once (like base_color), else a plain scalar that can keyframe.
+        # wired once (like base_colour), else a plain scalar that can keyframe.
         for chan, sock_names in (("metallic", ("Metallic",)), ("roughness", ("Roughness",))):
             val = getattr(mdef, chan)
             if _is_tex(val):
@@ -674,7 +674,7 @@ def _write_workbench_fields(mat, mdef, is_tex):
     """The flat viewport/diffuse fields (Workbench) — one flat base colour + scalar
     metallic/roughness, so a material still reads without the node graph."""
     mdef = G.complete(mdef)
-    bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
+    bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_colour
     # AITNA_EMISSIVE_PREVIEW: blend emission into the FLAT diffuse so an emissive
     # animation (which only EEVEE truly shades) is visible in the fast Workbench
     # preview — the GPU-less VM here can't run EEVEE, so this is the only way to SEE
@@ -768,7 +768,7 @@ def _projection_mode(mdef, uv):
     splits by mode. An image leaf inside a composed texture (a `TexOp`) counts.
     `finish.rs::projection_mode` is the Rust twin."""
     reads_image = any(isinstance(t, G.TextureDef) and t.image
-                      for k in ("base_color", "metallic", "roughness", "emission", "normal")
+                      for k in ("base_colour", "metallic", "roughness", "emission", "normal")
                       for t in _tex_leaves(getattr(mdef, k, None)))
     return uv if uv in ("generated", "triplanar") and reads_image else "box"
 
@@ -956,7 +956,7 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
         return mr.outputs[0]
 
     img = None
-    bc = getattr(decal_mdef, "base_color", None)
+    bc = getattr(decal_mdef, "base_colour", None)
     if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
         img = _load_image(bc.image, bdir, _leaf_decode(bc, "srgb"))
     mask_acc = uv_acc = None
@@ -1046,7 +1046,7 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         fp = dict(rep); fp["axis"] = axis
         _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv_name)
         mask = _decal_mask_socket(nt, fp, uv_name)
-        bc = getattr(decal_mdef, "base_color", None)
+        bc = getattr(decal_mdef, "base_colour", None)
         if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
             col, alpha = _decal_image_nodes(nt, bc, fp, uv_name, bdir)
             if col is not None:

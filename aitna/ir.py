@@ -55,8 +55,22 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # silently sits at the shape origin instead of on its rail. That is exactly the
 # "must reject, not mis-render" case the v2 note below records, so the reader
 # must reject on the major.
-IR_MAJOR = 3
-IR_MINOR = 2   # 3.2: additive — a SOLITARY relief's `MeshData` carries per-face
+# v4 (texture-sort plan §8, R16; DECISIONS "IR 4.0 is ONE release commit"): five
+# incompatible changes ship together as the first 4.0 emission. (1) R10: the
+# MaterialDef key `base_color` is `base_colour` and the TextureDef key `colors` is
+# `colours`, the same words as the source keys. (2) A new node `TexOp`
+# (`{"$": "TexOp", "op": "mix", "args": [a, b, m]}`) carries a composed texture.
+# (3) An image TextureDef carries `decode` (`srgb` | `linear`, R15) and `filter`
+# (`linear` | `nearest`, R6). (4) A MaterialDef channel the author did not state
+# is `null` (`∅`, plan §6); a consumer fills it with `geo.complete`. (5) An `Xf`
+# that PLACES its child (an instance pose, an attach seat, a stamper copy)
+# carries `"place": true` (R13, R18). MAJOR because a 3.x reader would read none
+# of them correctly: it would drop a `TexOp` channel, ignore a decode, misread a
+# `null` channel, and texture a placed copy in the wrong space. It must reject,
+# not mis-render. `migrate_wire` upgrades a 3.x wire to 4.0 on request.
+IR_MAJOR = 4
+IR_MINOR = 0   # 4.0: BREAKING — the five changes above.
+#              3.2: additive — a SOLITARY relief's `MeshData` carries per-face
 #              `spans`, and a relief-sugar finish TARGET carries the relief
 #              statement's span in the same field. The identity the opsem §3.9
 #              names now rides the wire (`spec/aitna_asset_ir.md` § "Relief
@@ -377,17 +391,8 @@ def geo_to_json(v: Any) -> Any:
         return v
     if isinstance(v, G.Mat4):
         return {"$": "Mat4", "m": [float(x) for x in v.m]}
-    if isinstance(v, G.MaterialDef):
-        # an unstated channel holds `None` (`∅`). A 4.0 wire writes the `null`; a
-        # 3.x wire carries the COMPLETED material (`ir4.py`, texture-sort plan §6).
-        from . import ir4
-        if not ir4.enabled():
-            v = G.complete(v)
-    if isinstance(v, G.TexOp):
-        from . import ir4
-        if not ir4.enabled():
-            raise ir4.Ir3Unrepresentable(
-                "a composed texture (`mix`) needs IR 4.0; set AITNA_IR4=1")
+    # An unstated MaterialDef channel holds `None` (`∅`), and the wire writes the
+    # `null` (texture-sort plan §6). A consumer reads it through `G.complete`.
     if dataclasses.is_dataclass(v) and type(v).__name__ in _GEO_TYPES:
         out = {"$": type(v).__name__}
         for f in dataclasses.fields(v):
@@ -397,16 +402,11 @@ def geo_to_json(v: Any) -> Any:
             # carries the piece dataclasses through this same tagged encoder).
             if f.metadata.get("wire") is False:
                 continue
-            # a 4.0-only field (`ir4.py`): absent from a 3.x wire; on a 4.0 wire
-            # written always, or only when it differs from its default
-            # (`ir4: "nondefault"`, the `Xf.place` mark).
-            mode = f.metadata.get("ir4")
-            if mode is not None:
-                from . import ir4
-                if not ir4.enabled():
-                    continue
-                if mode == "nondefault" and getattr(v, f.name) == f.default:
-                    continue
+            # a field marked `wire: "nondefault"` is written only when it differs
+            # from its default (the `Xf.place` mark: a modelling transform writes
+            # no mark).
+            if f.metadata.get("wire") == "nondefault" and getattr(v, f.name) == f.default:
+                continue
             out[f.name] = geo_to_json(getattr(v, f.name))
         return out
     if isinstance(v, dict):
@@ -420,8 +420,10 @@ def geo_to_json(v: Any) -> Any:
 
 def geo_from_json(v: Any) -> Any:
     """Decode geo_to_json output. Numeric arrays become tuples (Vec and friends);
-    other arrays stay lists. Unknown "$" tags raise; unknown FIELDS on a known tag
-    are ignored (forward compatibility within a wire version)."""
+    other arrays stay lists. Unknown "$" tags raise, and so does a `TexOp` whose
+    `op` is not in `G.TEX_OPS` (texture-sort plan §13: a loud refusal that names
+    the operation, never a fallback render). Unknown FIELDS on a known tag are
+    ignored (forward compatibility within a wire version)."""
     if v is None or isinstance(v, (bool, int, float, str)):
         return v
     if isinstance(v, dict):
@@ -432,6 +434,10 @@ def geo_from_json(v: Any) -> Any:
             cls = _GEO_TYPES.get(tag)
             if cls is None:
                 raise ValueError(f"geo_from_json: unknown node tag {tag!r}")
+            if tag == "TexOp" and v.get("op") not in G.TEX_OPS:
+                raise ValueError(
+                    f"geo_from_json: unknown texture operation {v.get('op')!r} "
+                    f"(this reader knows {', '.join(G.TEX_OPS)})")
             names = {f.name for f in dataclasses.fields(cls)}
             kw = {k: geo_from_json(x) for k, x in v.items() if k in names}
             obj = cls(**kw)
@@ -1509,40 +1515,69 @@ def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
 # ---------------------------------------------------------------------------
 #  Wire format
 # ---------------------------------------------------------------------------
-# The decode a 3.x wire implies for an image on each material channel: a colour
-# slot reads sRGB, a scalar slot reads linear. 3.x has no `decode` field, so it
-# can carry an image leaf only when its decode matches its slot.
-_SLOT_DECODE = {"base_color": "srgb", "emission": "srgb",
+# The 3.x → 4.0 migration (texture-sort plan §13). A 3.x wire names the R10 keys
+# with their old spelling, and its image leaves carry no decode: the 3.x wire
+# could carry an image only when its decode was the one its slot implies. The
+# Rust twin is `AssetIR::migrate_from_3`.
+_RENAMED_WIRE_KEYS = {"MaterialDef": ("base_color", "base_colour"),
+                      "TextureDef": ("colors", "colours")}
+# The decode each MaterialDef channel implies for an image leaf: a colour slot
+# reads sRGB, a scalar slot reads linear.
+_SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
                 "metallic": "linear", "roughness": "linear", "normal": "linear"}
 
 
-def _require_3x_textures(ir: "AssetIR") -> None:
-    """A 3.x wire cannot carry a stated `filter: nearest`, or a decode that the
-    slot does not imply (texture-sort plan §2.6). Dropping either silently would
-    change the render, so the compile fails (`ir4.py`)."""
-    from . import ir4
-    for f in ir.finishes:
-        for m in [f.material] + list(f.cycle or []):
-            for chan, implied in _SLOT_DECODE.items():
-                t = getattr(m, chan, None)
-                if not isinstance(t, G.TextureDef) or t.image is None:
-                    continue
-                if t.filter != "linear" or (t.decode is not None and t.decode != implied):
-                    why = (f"filter: {t.filter}" if t.filter != "linear"
-                           else f"decode: {t.decode}")
-                    raise ir4.Ir3Unrepresentable(
-                        f"the image on material channel '{chan}' needs `{why}`, which "
-                        f"the 3.x wire cannot carry (a '{chan}' image reads "
-                        f"{implied} there). It needs IR 4.0: set AITNA_IR4=1")
+def migrate_wire(data: dict) -> dict:
+    """A 3.x wire `data`, upgraded to a 4.0 wire. A new dict; `data` is not changed.
+
+    - The header becomes 4.0.
+    - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
+      `TextureDef.colors` becomes `colours`.
+    - Each `TextureDef` gets `filter: "linear"` (the only filter 3.x could carry)
+      and `decode`: for an image leaf, the decode its MaterialDef channel implies
+      (`base_colour`/`emission` → `srgb`, a scalar channel → `linear`; an image
+      outside a channel takes the R15 default `srgb`); for a pattern leaf, `null`.
+    - The material channels stay COMPLETED: a 3.x wire wrote every channel, and a
+      completed material is a valid 4.0 material. The migration cannot know
+      which channels the author left unstated, so it writes no `null`.
+    - No `Xf` gets a `place` mark. 3.x did not record placement, so the migration
+      cannot recover it: a migrated file reads every transform as modelling, as
+      the 3.x reader did (the grain of a placed copy follows the world, not the
+      copy; R13).
+
+    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x wire at the header
+    (R16); migration is an explicit call. A wire that is not 3.x raises."""
+    if data.get("aitna_ir") != 3:
+        raise ValueError(f"migrate_wire: wire major {data.get('aitna_ir')!r}; "
+                         f"this migration reads 3.x only")
+
+    def walk(v, chan=None):
+        if isinstance(v, list):
+            return [walk(x, chan) for x in v]
+        if not isinstance(v, dict):
+            return v
+        tag = v.get("$")
+        out = {}
+        for k, x in v.items():
+            if tag in _RENAMED_WIRE_KEYS and k == _RENAMED_WIRE_KEYS[tag][0]:
+                k = _RENAMED_WIRE_KEYS[tag][1]
+            out[k] = walk(x, k if tag == "MaterialDef" else None)
+        if tag == "TextureDef":
+            image = out.get("image")
+            out["decode"] = (_SLOT_DECODE.get(chan, "srgb")
+                             if isinstance(image, str) and image else None)
+            out["filter"] = "linear"
+        return out
+
+    out = walk(data)
+    out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
+    return out
 
 
 def asset_to_json(ir: AssetIR) -> dict:
     """The versioned JSON wire form. Everything geo_to_json can carry, plus the
     asset envelope. Deterministic for a given compile (no timestamps, no ids
     invented at serialization time)."""
-    from . import ir4
-    if not ir4.enabled():
-        _require_3x_textures(ir)
     def wire(v):
         if isinstance(v, SourceRef):
             return {f.name: getattr(v, f.name) for f in dataclasses.fields(v)}
@@ -1554,11 +1589,9 @@ def asset_to_json(ir: AssetIR) -> dict:
             d[f.name] = wire(getattr(x, f.name))
         return d
 
-    from . import ir4
-    major, minor = ir4.wire_version()
     out = {
-        "aitna_ir": major,
-        "aitna_ir_minor": minor,
+        "aitna_ir": IR_MAJOR,
+        "aitna_ir_minor": IR_MINOR,
         "shape": ir.shape,
         "source": ir.source,
         "param_values": {k: float(v) for k, v in ir.param_values.items()},
@@ -1685,13 +1718,13 @@ def _rec_from(cls, d: dict):
 
 
 def asset_from_json(data: dict) -> AssetIR:
-    from . import ir4
     major = data.get("aitna_ir")
-    speaks = ir4.wire_version()[0]
-    if major != speaks:
+    if major != IR_MAJOR:
+        hint = (" — `migrate_wire` upgrades a 3.x wire"
+                if major == 3 else "")
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
-            f"{speaks}.x (a different major is a breaking change)")
+            f"{IR_MAJOR}.x (a different major is a breaking change){hint}")
     # MINOR is forward-compatible: a higher wire minor just carries additive
     # optional fields this reader may not use — accepted, unknown keys ignored by
     # the decoders below. (No check needed; documented for the contract.)

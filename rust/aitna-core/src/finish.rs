@@ -46,7 +46,7 @@ use crate::select;
 /// only an image material splits by mode. An image leaf inside a composed
 /// texture (a `TexOp` tree) counts as an image the material reads.
 pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
-    let reads_image = ["base_color", "metallic", "roughness", "emission", "normal"]
+    let reads_image = ["base_colour", "metallic", "roughness", "emission", "normal"]
         .iter()
         .filter_map(|k| mdef.get(*k))
         .flat_map(crate::texbake::tree_leaves)
@@ -208,7 +208,7 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
         None => f64_at(t, "scale", 1.0).max(1e-4),
     };
     let colors: Vec<[f64; 3]> = t
-        .get("colors")
+        .get("colours")
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(vec3).collect())
         .unwrap_or_default();
@@ -339,7 +339,7 @@ fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
         _ => (Value::Null, Value::Null),
     };
     json!({
-        "base_color": channel(m.get("base_color").unwrap_or(&Value::Null), base_dir, true),
+        "base_color": channel(m.get("base_colour").unwrap_or(&Value::Null), base_dir, true),
         "metallic": channel(m.get("metallic").unwrap_or(&Value::Null), base_dir, false),
         "roughness": channel(m.get("roughness").unwrap_or(&Value::Null), base_dir, false),
         "emission_color": ecolor,
@@ -397,7 +397,7 @@ impl Table {
         // The GLB writer now converts that height field into a tangent-space
         // normal map, retaining the authored texture record as metadata.
         let tex: Vec<(String, Value)> =
-            ["base_color", "metallic", "roughness", "emission", "normal"]
+            ["base_colour", "metallic", "roughness", "emission", "normal"]
                 .iter()
                 .filter_map(|k| {
                     let v = mdef.get(*k)?;
@@ -695,7 +695,7 @@ impl Decal {
             })
             .collect();
         let rep = d.get("marks")?.as_array()?.first()?;
-        let bc = mdef.get("base_color");
+        let bc = mdef.get("base_colour");
         Some(Decal {
             kind: rep
                 .get("kind")
@@ -1532,7 +1532,7 @@ mod tests {
         let img = serde_json::json!({"$": "MaterialDef",
             "roughness": {"$": "TextureDef", "image": "a.png", "pattern": null}});
         let pat = serde_json::json!({"$": "MaterialDef",
-            "base_color": {"$": "TextureDef", "image": null, "pattern": "noise"}});
+            "base_colour": {"$": "TextureDef", "image": null, "pattern": "noise"}});
         assert_eq!(projection_mode(&img, Some("generated")), "generated");
         assert_eq!(projection_mode(&img, Some("triplanar")), "triplanar");
         assert_eq!(projection_mode(&img, Some("box")), "box");
@@ -1541,7 +1541,7 @@ mod tests {
         assert_eq!(projection_mode(&pat, Some("triplanar")), "box");
         // An image leaf inside a `mix` tree splits the material too.
         let tree = serde_json::json!({"$": "MaterialDef",
-            "base_color": {"$": "TexOp", "op": "mix", "args": [
+            "base_colour": {"$": "TexOp", "op": "mix", "args": [
                 [1.0, 0.0, 0.0], [0.0, 0.0, 1.0],
                 {"$": "TextureDef", "image": "m.png", "pattern": null}]}});
         assert_eq!(projection_mode(&tree, Some("generated")), "generated");
@@ -1729,7 +1729,7 @@ mod tests {
 
     #[test]
     fn a_wave_scale_divides_out_the_node_band_frequency() {
-        let t = json!({"$": "TextureDef", "pattern": "wave", "scale": 8.0, "colors": []});
+        let t = json!({"$": "TextureDef", "pattern": "wave", "scale": 8.0, "colours": []});
         let info = tex_info(&t, None);
         assert_eq!(info["kind"], "wave");
         let s = info["scale"].as_f64().unwrap();
@@ -1741,7 +1741,7 @@ mod tests {
 
     #[test]
     fn noise_without_colors_reports_no_two_tone() {
-        let t = json!({"$": "TextureDef", "pattern": "noise", "scale": 3.0, "colors": [],
+        let t = json!({"$": "TextureDef", "pattern": "noise", "scale": 3.0, "colours": [],
                        "range": [0.3, 0.6]});
         let info = tex_info(&t, None);
         assert_eq!(info["kind"], "noise");
@@ -1753,21 +1753,21 @@ mod tests {
     #[test]
     fn a_pitch_overrides_scale_as_a_metric_repeat() {
         let t = json!({"$": "TextureDef", "pattern": "checker", "scale": 4.0,
-                       "pitch": 0.5, "colors": []});
+                       "pitch": 0.5, "colours": []});
         assert_eq!(tex_info(&t, None)["scale"].as_f64().unwrap(), 2.0);
     }
 
     #[test]
     fn an_unresolvable_image_reports_the_magenta_marker() {
         let t = json!({"$": "TextureDef", "image": "no/such/file.png", "scale": 1.0,
-                       "colors": []});
+                       "colours": []});
         assert_eq!(tex_info(&t, None)["kind"], "missing_texture");
     }
 
     #[test]
     fn emission_rides_only_when_the_reference_writes_it() {
         // no emission → the factory sockets, which read as no emission at all
-        let m = json!({"base_color": [0.2, 0.3, 0.4], "metallic": 0.0, "roughness": 0.5,
+        let m = json!({"base_colour": [0.2, 0.3, 0.4], "metallic": 0.0, "roughness": 0.5,
                        "emission": null, "emission_strength": 0.0, "transmission": 0.0,
                        "ior": 1.45, "alpha": 1.0});
         let p = material_pbr(&m, None);
@@ -1775,7 +1775,7 @@ mod tests {
         assert_eq!(p["base_color"], json!([0.2, 0.3, 0.4, 1.0]));
 
         // a colour emission with a strength
-        let m = json!({"base_color": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
+        let m = json!({"base_colour": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
                        "emission": [1.0, 0.5, 0.0], "emission_strength": 4.0,
                        "transmission": 0.0, "ior": 1.45, "alpha": 1.0});
         let p = material_pbr(&m, None);
@@ -1783,7 +1783,7 @@ mod tests {
         assert_eq!(p["emission_strength"], json!(4.0));
 
         // `flow:` drives Strength from a node — the one field glTF cannot carry
-        let m = json!({"base_color": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
+        let m = json!({"base_colour": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
                        "emission": [1.0, 0.5, 0.0], "emission_strength": 4.0, "flow": 0.25,
                        "transmission": 0.0, "ior": 1.45, "alpha": 1.0});
         assert_eq!(material_pbr(&m, None)["emission_strength"], json!("flow"));

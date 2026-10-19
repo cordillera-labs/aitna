@@ -819,7 +819,7 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
     // The channel order is fixed, and `normal:` is absent on purpose: the
     // reference wires a normal texture through a procedural Bump node, never a
     // tangent-space normal map, so there is no raster to grade.
-    const CHANNELS: [&str; 4] = ["base_color", "metallic", "roughness", "emission"];
+    const CHANNELS: [&str; 4] = ["base_colour", "metallic", "roughness", "emission"];
     let mut out: Vec<serde_json::Value> = Vec::new();
     for (fi, f) in ir.finishes.iter().enumerate() {
         // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
@@ -836,7 +836,7 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
                 if d.get("$").and_then(serde_json::Value::as_str) != Some("TextureDef") {
                     continue;
                 }
-                let color = ch == "base_color" || ch == "emission";
+                let color = ch == "base_colour" || ch == "emission";
                 let img_spec = d
                     .get("image")
                     .and_then(serde_json::Value::as_str)

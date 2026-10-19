@@ -1,6 +1,6 @@
 //! R18: the evaluator marks a PLACEMENT `Xf` (a stamper copy, an instance pose)
 //! with `"place": true` and leaves a modelling pipe unmarked. The Python twin is
-//! `aitna/test_ir.py::test_placement_mark_on_xf`. A 3.x wire has no `place` key.
+//! `aitna/test_ir.py::test_placement_mark_on_xf`.
 
 use std::collections::BTreeMap;
 
@@ -62,24 +62,16 @@ fn compile(stem: &str) -> (Vec<Value>, String) {
 
 #[test]
 fn a_placement_xf_carries_place_true_and_a_modelling_pipe_does_not() {
-    aitna_core::ir4::forced(true, || {
-        let (row, wire) = compile("row");
-        assert!(
-            !row.is_empty() && row.iter().all(|m| *m == Value::Bool(true)),
-            "{row:?}"
-        );
-        let (inst, _) = compile("inst");
-        assert!(inst.contains(&Value::Bool(true)), "{inst:?}");
-        let (modelled, _) = compile("modelled");
-        assert_eq!(modelled, vec![Value::Null]);
-        assert!(!wire.contains("\"place\":false"));
-    });
-}
-
-#[test]
-fn a_3x_wire_has_no_place_key() {
-    aitna_core::ir4::forced(false, || {
-        let (_, wire) = compile("row");
-        assert!(!wire.contains("\"place\""));
-    });
+    let (row, wire) = compile("row");
+    assert!(
+        !row.is_empty() && row.iter().all(|m| *m == Value::Bool(true)),
+        "{row:?}"
+    );
+    let (inst, _) = compile("inst");
+    assert!(inst.contains(&Value::Bool(true)), "{inst:?}");
+    let (modelled, _) = compile("modelled");
+    assert_eq!(modelled, vec![Value::Null]);
+    // the wire writes the mark only when it is true (IR 4.0)
+    assert!(wire.contains("\"place\": true"), "{wire}");
+    assert!(!wire.contains("\"place\": false"));
 }

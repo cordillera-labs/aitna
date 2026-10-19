@@ -231,7 +231,7 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
         scale = 1.0 / max(float(pitch), 1e-6)
     else:
         scale = max(float(tdef.get("scale") or 1.0), 1e-4)
-    colors = [list(map(float, c)) for c in (tdef.get("colors") or []) if c]
+    colors = [list(map(float, c)) for c in (tdef.get("colours") or []) if c]
     two_tone = len(colors) >= 2
     base, accent = (colors[0], colors[1]) if two_tone else ([0.75, 0.75, 0.75],
                                                             [0.18, 0.18, 0.18])
@@ -725,7 +725,7 @@ def _tree_points() -> list[list[float]]:
 
 
 def _leaf(pat, scale, colors=None, **kw):
-    d = {"$": "TextureDef", "pattern": pat, "scale": scale, "colors": colors or []}
+    d = {"$": "TextureDef", "pattern": pat, "scale": scale, "colours": colors or []}
     d.update(kw)
     return d
 
@@ -764,11 +764,11 @@ def tree_cases() -> list[dict]:
             _mix(ca, cb, _leaf("wave", 6)), _leaf("dots", 5, [cb, ca]),
             _mix(0.0, 1.0, _leaf("noise", 3)))},
         {"name": "mix_pitch_leaf", "tree": _mix(
-            ca, cb, {"$": "TextureDef", "pattern": "noise", "pitch": 0.25, "colors": []})},
+            ca, cb, {"$": "TextureDef", "pattern": "noise", "pitch": 0.25, "colours": []})},
         {"name": "coherence_leaf", "tree": _leaf("wave", 8, [ca, cb])},
         {"name": "coherence_mix", "tree": _mix(
             ca, cb, {"$": "TextureDef", "pattern": "wave", "scale": 8, "range": [0, 1],
-                     "colors": []})},
+                     "colours": []})},
     ]
     for dec in ("srgb", "linear"):
         for filt in ("linear", "nearest"):
@@ -941,7 +941,7 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
         for m in mats:
             if not isinstance(m, dict):
                 continue
-            for ch in ("base_color", "metallic", "roughness", "emission"):
+            for ch in ("base_colour", "metallic", "roughness", "emission"):
                 d = m.get(ch)
                 if isinstance(d, dict) and d.get("$") == "TextureDef":
                     out.append({"channel": ch, "def": d})
@@ -1141,7 +1141,7 @@ def selftest() -> list[str]:
                          f"{'expected a FAIL' if want_fail else 'expected a PASS'}")
 
     w = 64
-    ck = spec_of({"pattern": "checker", "scale": 6.0, "colors": []})
+    ck = spec_of({"pattern": "checker", "scale": 6.0, "colours": []})
     ref = bake(ck, w)
 
     # The control: the same bake twice must score exactly 1.
@@ -1150,7 +1150,7 @@ def selftest() -> list[str]:
     # 1. wrong GRAIN — the single most likely port defect (a dropped π, a scale
     #    applied twice).
     case("scale 6 vs scale 7", ref,
-         bake(spec_of({"pattern": "checker", "scale": 7.0, "colors": []}), w), w, True)
+         bake(spec_of({"pattern": "checker", "scale": 7.0, "colours": []}), w), w, True)
 
     # 2. wrong PHASE — a half-cell offset, which a mean-only metric misses.
     off = bytearray(len(ref))
@@ -1163,14 +1163,14 @@ def selftest() -> list[str]:
 
     # 3. wrong PATTERN, same two tones.
     case("checker vs grid", ref,
-         bake(spec_of({"pattern": "grid", "scale": 6.0, "colors": []}), w), w, True)
+         bake(spec_of({"pattern": "grid", "scale": 6.0, "colours": []}), w), w, True)
 
     # 4. wrong HUE, same structure — the case a luminance-only SSIM scores 1.0.
     hue = bytearray(ref)
     for i in range(0, len(hue), 3):
         hue[i], hue[i + 2] = hue[i + 2], hue[i]
     two = spec_of({"pattern": "checker", "scale": 6.0,
-                   "colors": [[0.9, 0.2, 0.1], [0.1, 0.2, 0.9]]})
+                   "colours": [[0.9, 0.2, 0.1], [0.1, 0.2, 0.9]]})
     a = bake(two, w)
     b = bytearray(a)
     for i in range(0, len(b), 3):
@@ -1188,7 +1188,7 @@ def selftest() -> list[str]:
 
     # 6. the `range:` remap must move the image.
     case("range [0.3, 0.6] vs none", ref,
-         bake(spec_of({"pattern": "checker", "scale": 6.0, "colors": [],
+         bake(spec_of({"pattern": "checker", "scale": 6.0, "colours": [],
                        "range": [0.3, 0.6]}), w), w, True)
 
     # 7. the flow band must sit where the author put it.

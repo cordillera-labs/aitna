@@ -18,10 +18,9 @@ use aitna_core::geo::Geo;
 use aitna_core::mat4::Mat4;
 use serde_json::Value;
 
-/// The IR as the 3.x wire carries it: the in-memory IR holds every 4.0 field
-/// (`ir4.rs`), and the goldens are 3.x.
+/// The IR as the wire carries it: the in-memory IR IS the wire (IR 4.0).
 fn wire_json(ir: &aitna_core::ir::AssetIR) -> Value {
-    aitna_core::ir4::wire_value(&serde_json::to_value(ir).unwrap()).unwrap()
+    serde_json::to_value(ir).unwrap()
 }
 
 fn root() -> std::path::PathBuf {
@@ -1767,7 +1766,7 @@ fn texture_reads_a_bound_colors_list() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|f| &f["material"]["base_color"]["colors"])
+        .map(|f| &f["material"]["base_colour"]["colours"])
         .collect();
     assert_eq!(colors.len(), 2);
     assert_eq!(colors[0], colors[1], "bound vs literal colours: {colors:?}");
@@ -3091,7 +3090,7 @@ fn pattern_head_evaluates_to_the_raw_texture_leaf() {
     assert_eq!(short["pattern"], "wave");
     assert_eq!(short["scale"], 8.0);
     assert_eq!(short["range"], serde_json::json!([0.0, 1.0]));
-    assert_eq!(short["colors"], serde_json::json!([]));
+    assert_eq!(short["colours"], serde_json::json!([]));
     // `pitch:` rides the same leaf; no `scale:` gives scale 1, as `texture` does.
     let metric = eval_part("pattern(noise, pitch: 0.01)");
     assert_eq!(metric, eval_part("texture(pattern: noise, pitch: 0.01, range: (0, 1))"));
@@ -3100,11 +3099,10 @@ fn pattern_head_evaluates_to_the_raw_texture_leaf() {
 }
 
 /// R8 (texture-sort plan §6): an omitted material channel holds `null` (`∅`) in
-/// the compiled IR; the 3.x wire carries the COMPLETED material; the 4.0 wire
-/// carries the `null`; `geo::complete` makes `material()` equal
+/// the compiled IR and on the wire; `geo::complete` makes `material()` equal
 /// `material(metallic: 0)`. Python twin: `test_ir.py::test_material_absent_channels`.
 #[test]
-fn material_absent_channels_are_null_and_lower_on_the_3x_wire() {
+fn material_absent_channels_are_null_on_the_wire() {
     use aitna_core::compile::compile_static;
     use aitna_core::geo::{complete, Geo};
     fn compile_src(src: &str) -> aitna_core::ir::AssetIR {
@@ -3135,23 +3133,16 @@ fn material_absent_channels_are_null_and_lower_on_the_3x_wire() {
     };
     assert_ne!(geo(&bare), geo(&stated));
     assert_eq!(complete(&geo(&bare)), complete(&geo(&stated)));
-    // 3.x wire: the completed material, as before
-    let w3: serde_json::Value = serde_json::from_str(&bare.to_wire()).unwrap();
-    let m3 = &w3["finishes"][0]["material"];
-    assert_eq!(m3["metallic"], serde_json::json!(0.0));
-    assert_eq!(m3["roughness"], serde_json::json!(0.5));
-    assert_eq!(m3["base_color"], serde_json::json!([0.72, 0.55, 0.40]));
-    assert!(m3["emission"].is_null() && m3["flow"].is_null() && m3["normal"].is_null());
-    // 4.0 wire: the unstated channel is `null`, the stated one is kept
-    aitna_core::ir4::forced(true, || {
-        let partial = compile_src(&src("roughness: 0.3"));
-        let w4: serde_json::Value = serde_json::from_str(&partial.to_wire()).unwrap();
-        let m4 = &w4["finishes"][0]["material"];
-        assert!(m4["metallic"].is_null());
-        assert_eq!(m4["roughness"], serde_json::json!(0.3));
-        // a round trip through the reader keeps the nulls
-        let back = aitna_core::ir::AssetIR::from_wire(&partial.to_wire()).expect("4.0 wire");
-        assert!(back.finishes[0]["material"]["metallic"].is_null());
-        assert_eq!(back.to_wire(), partial.to_wire());
-    });
+    // the wire: the unstated channel is `null`, the stated one is kept, and the
+    // colour key is spelled `base_colour` (R10)
+    let partial = compile_src(&src("roughness: 0.3"));
+    let w4: serde_json::Value = serde_json::from_str(&partial.to_wire()).unwrap();
+    let m4 = &w4["finishes"][0]["material"];
+    assert!(m4["metallic"].is_null());
+    assert_eq!(m4["roughness"], serde_json::json!(0.3));
+    assert!(m4.get("base_colour").is_some() && m4.get("base_color").is_none());
+    // a round trip through the reader keeps the nulls
+    let back = aitna_core::ir::AssetIR::from_wire(&partial.to_wire()).expect("4.0 wire");
+    assert!(back.finishes[0]["material"]["metallic"].is_null());
+    assert_eq!(back.to_wire(), partial.to_wire());
 }

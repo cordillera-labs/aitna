@@ -1257,8 +1257,8 @@ fn gltf_material(
         }
     }
     let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
-    let base_tree = tree_of("base_color")
-        .map(|v| tree_channel(v, &format!("{}.base_color", slot.name), base_dir, sets));
+    let base_tree = tree_of("base_colour")
+        .map(|v| tree_channel(v, &format!("{}.base_colour", slot.name), base_dir, sets));
     let base_const = base_tree.as_ref().and_then(|t| tree_const(&t.node));
     let base_tex = if let (true, Some(t)) = (slot.decal.is_empty(), &base_tree) {
         // A tree with no leaf writes the factor alone (`base_const`).
@@ -1267,7 +1267,7 @@ fn gltf_material(
             (bank.add(img.png(), "image/png", false, bin, views), None)
         })
     } else if slot.decal.is_empty() {
-        raster("base_color", true, bank, bin, views)
+        raster("base_colour", true, bank, bin, views)
     } else {
         let host = pbr
             .get("base_color")
@@ -1403,7 +1403,7 @@ fn gltf_material(
     // an image leaf's bytes as they are, so a leaf whose decode differs from its
     // slot's reading is reported, and the bytes stay.
     for (key, glb_reads) in [
-        ("base_color", "srgb"),
+        ("base_colour", "srgb"),
         ("emission", "srgb"),
         ("roughness", "linear"),
         ("metallic", "linear"),
@@ -2679,7 +2679,7 @@ mod texture_export_tests {
         // and it agrees with the procedural bake of the same ramp
         let procedural = {
             let s = aitna_core::texbake::spec_from_def(
-                &serde_json::json!({"pattern": "gradient", "scale": 1.0, "colors": []}),
+                &serde_json::json!({"pattern": "gradient", "scale": 1.0, "colours": []}),
                 false,
             )
             .unwrap();
@@ -2699,7 +2699,7 @@ mod texture_export_tests {
     fn missing_channel_is_one_and_procedural_channel_is_packed() {
         let rough = serde_json::json!({
             "pattern": "checker", "scale": 4.0,
-            "colors": [[0.2,0.2,0.2], [0.8,0.8,0.8]]
+            "colours": [[0.2,0.2,0.2], [0.8,0.8,0.8]]
         });
         let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256))
             .unwrap()

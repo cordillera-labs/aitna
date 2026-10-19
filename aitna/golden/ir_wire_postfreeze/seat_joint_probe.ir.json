@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [
     {
       "axis": [
@@ -102,23 +102,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.55,
           0.58,
           0.62
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.9,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.3,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -145,23 +145,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.82,
           0.31,
           0.11
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.6,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -411,7 +411,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "boss",
       "instance": null,
@@ -493,7 +494,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm",
       "instance": null,

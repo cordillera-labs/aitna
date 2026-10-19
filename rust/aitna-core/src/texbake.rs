@@ -198,7 +198,7 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
             .max(1e-4),
     };
     let colors: Vec<[f64; 3]> = t
-        .get("colors")
+        .get("colours")
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
@@ -1476,7 +1476,7 @@ mod tests {
 
     fn spec(pat: &str, scale: f64) -> TexSpec {
         spec_from_def(
-            &json!({"pattern": pat, "scale": scale, "colors": []}),
+            &json!({"pattern": pat, "scale": scale, "colours": []}),
             false,
         )
         .unwrap()
@@ -1514,7 +1514,7 @@ mod tests {
     fn gradient_sweeps_base_to_accent_and_clamps() {
         let s = spec_from_def(
             &json!({"pattern": "gradient", "scale": 1.0,
-                    "colors": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]]}),
+                    "colours": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]]}),
             false,
         )
         .unwrap();
@@ -1525,7 +1525,7 @@ mod tests {
     #[test]
     fn range_remaps_the_output_once() {
         let s = spec_from_def(
-            &json!({"pattern": "checker", "scale": 2.0, "colors": [],
+            &json!({"pattern": "checker", "scale": 2.0, "colours": [],
                     "range": [0.3, 0.6]}),
             false,
         )
@@ -1545,7 +1545,7 @@ mod tests {
     #[test]
     fn range_on_a_colourless_pattern_spans_lo_to_hi() {
         let s = spec_from_def(
-            &json!({"pattern": "checker", "scale": 2.0, "colors": [],
+            &json!({"pattern": "checker", "scale": 2.0, "colours": [],
                     "range": [0.22, 0.4]}),
             false,
         )
@@ -1556,7 +1556,7 @@ mod tests {
         // with colours, `range:` still remaps the two-tone output (unchanged)
         let t = spec_from_def(
             &json!({"pattern": "checker", "scale": 2.0,
-                    "colors": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], "range": [0.22, 0.4]}),
+                    "colours": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], "range": [0.22, 0.4]}),
             false,
         )
         .unwrap();
@@ -1575,7 +1575,7 @@ mod tests {
     fn a_pattern_leaf_bakes_the_raw_field() {
         let leaf = |pat: &str| {
             spec_from_def(
-                &json!({"pattern": pat, "scale": 8.0, "colors": [], "range": [0.0, 1.0]}),
+                &json!({"pattern": pat, "scale": 8.0, "colours": [], "range": [0.0, 1.0]}),
                 false,
             )
             .unwrap()
@@ -1967,7 +1967,7 @@ mod tree_tests {
     }
 
     fn noise() -> Value {
-        json!({"$": "TextureDef", "pattern": "noise", "scale": 5.0, "colors": []})
+        json!({"$": "TextureDef", "pattern": "noise", "scale": 5.0, "colours": []})
     }
 
     #[test]
@@ -2026,9 +2026,9 @@ mod tree_tests {
             "wave", "noise", "voronoi", "checker", "grid", "dots", "gradient",
         ] {
             let leaf = json!({"$": "TextureDef", "pattern": pat, "scale": 8.0,
-                              "colors": [a.clone(), b.clone()]});
+                              "colours": [a.clone(), b.clone()]});
             let raw = json!({"$": "TextureDef", "pattern": pat, "scale": 8.0,
-                             "range": [0.0, 1.0], "colors": []});
+                             "range": [0.0, 1.0], "colours": []});
             let tree = mix_of(a.clone(), b.clone(), raw);
             let (l, t) = (build(&leaf), build(&tree));
             for (x, y) in points() {
@@ -2040,7 +2040,7 @@ mod tree_tests {
     #[test]
     fn luminance_commutes_with_mix() {
         let a = json!({"$": "TextureDef", "pattern": "voronoi", "scale": 3.0,
-                       "colors": [[0.9, 0.1, 0.2], [0.2, 0.8, 0.3]]});
+                       "colours": [[0.9, 0.1, 0.2], [0.2, 0.8, 0.3]]});
         let b = json!([0.3, 0.6, 0.9]);
         let tree = build(&mix_of(a.clone(), b.clone(), noise()));
         let (na, nb, nm) = (build(&a), build(&b), build(&noise()));
@@ -2058,9 +2058,9 @@ mod tree_tests {
     #[test]
     fn each_leaf_keeps_its_own_frequency() {
         let slow = json!({"$": "TextureDef", "pattern": "checker", "scale": 2.0,
-                          "colors": [[1, 1, 1], [0, 0, 0]]});
+                          "colours": [[1, 1, 1], [0, 0, 0]]});
         let fast = json!({"$": "TextureDef", "pattern": "checker", "scale": 8.0,
-                          "colors": [[1, 1, 1], [0, 0, 0]]});
+                          "colours": [[1, 1, 1], [0, 0, 0]]});
         let tree = build(&mix_of(slow.clone(), fast.clone(), json!(0.5)));
         let (s, f) = (build(&slow), build(&fast));
         for (x, y) in points() {
@@ -2356,7 +2356,7 @@ mod tree_tests {
     #[test]
     fn baking_a_leaf_tree_is_byte_identical_to_the_spec_bake() {
         let leaf = json!({"$": "TextureDef", "pattern": "wave", "scale": 6.0,
-                          "colors": [[0.9, 0.2, 0.1], [0.1, 0.3, 0.8]]});
+                          "colours": [[0.9, 0.2, 0.1], [0.1, 0.3, 0.8]]});
         let spec = region_spec_from_def(&leaf, true).unwrap();
         let node = build(&leaf);
         for color in [true, false] {

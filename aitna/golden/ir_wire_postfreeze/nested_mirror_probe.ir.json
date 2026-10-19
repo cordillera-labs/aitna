@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {
@@ -444,7 +444,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -466,7 +467,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -488,7 +490,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "fins::0__0__blade",
       "instance": "fins",
@@ -598,7 +601,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -620,7 +624,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -642,7 +647,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "fins::0__1__blade",
       "instance": "fins",
@@ -752,7 +758,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -774,7 +781,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -796,7 +804,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "fins::1__0__blade",
       "instance": "fins",
@@ -906,7 +915,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -928,7 +938,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -950,7 +961,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "fins::1__1__blade",
       "instance": "fins",

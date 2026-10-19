@@ -41,7 +41,7 @@ pub enum MatDefault {
 /// default: "no emission", "no normal map", "no travelling band". The Python twin
 /// is `geo.MATERIAL_DEFAULTS`. `name` and `mid` are not channels.
 pub const MATERIAL_DEFAULTS: [(&str, MatDefault); 11] = [
-    ("base_color", MatDefault::Vec3([0.72, 0.55, 0.40])),
+    ("base_colour", MatDefault::Vec3([0.72, 0.55, 0.40])),
     ("metallic", MatDefault::Num(0.0)),
     ("roughness", MatDefault::Num(0.5)),
     ("emission", MatDefault::Absent),
@@ -66,8 +66,8 @@ pub fn complete_json(m: &Value) -> Value {
     out
 }
 
-/// [`complete_json`] in place on the object `obj`. The 3.x wire lowering in
-/// `ir4::wire_value` calls this for each `MaterialDef` node.
+/// [`complete_json`] in place on the object `obj`. The 3.x → 4.0 migration
+/// test completes each fresh `MaterialDef` with it before the comparison.
 pub fn complete_object(obj: &mut serde_json::Map<String, Value>) {
     for (key, default) in MATERIAL_DEFAULTS {
         let filled = match default {
@@ -176,7 +176,7 @@ pub enum Geo {
     /// An affine transform applied to a child subtree. `place` is true when the
     /// transform PLACES the child (an instance pose, an `attach` seat, a stamper
     /// copy) and false for a modelling transform (R18). A false mark is never
-    /// written. `ir4::wire_value` strips a true mark from a 3.x wire.
+    /// written (IR 4.0).
     Xf {
         mat: Box<Geo>,
         #[serde(default)]
@@ -379,11 +379,11 @@ pub enum Geo {
     /// A backend-agnostic PBR material. A channel the author did not state holds
     /// `null` (`∅`, texture-sort plan §6); [`complete`] fills it from
     /// [`MATERIAL_DEFAULTS`]. A channel that may hold a number, a colour or a
-    /// texture rides as `Value`. A 3.x wire (every channel present) and a 4.0
-    /// wire (unstated channels `null`) both deserialize.
+    /// texture rides as `Value`. A completed material (every channel present)
+    /// and an uncompleted one (unstated channels `null`) both deserialize.
     MaterialDef {
         #[serde(default)]
-        base_color: Value,
+        base_colour: Value,
         #[serde(default)]
         metallic: Value,
         #[serde(default)]
@@ -418,8 +418,8 @@ pub enum Geo {
 
     /// An image- or procedure-backed map a material channel can carry
     /// (`_call_texture` → `G.TextureDef`). `image` XOR `pattern` names the source;
-    /// `colors`/`scale`/`range`/`pitch` tune it. Rides a channel `Value` (a
-    /// `MaterialDef` base_color / roughness / … may hold this instead of a scalar).
+    /// `colours`/`scale`/`range`/`pitch` tune it. Rides a channel `Value` (a
+    /// `MaterialDef` base_colour / roughness / … may hold this instead of a scalar).
     TextureDef {
         #[serde(default)]
         image: Value,
@@ -427,18 +427,18 @@ pub enum Geo {
         pattern: Value,
         scale: f64,
         #[serde(default)]
-        colors: Vec<Value>,
+        colours: Vec<Value>,
         #[serde(default)]
         range: Value,
         #[serde(default)]
         pitch: Value,
         /// IMAGE leaves only (texture-sort plan §2.6; `null` on a pattern leaf).
-        /// The ELABORATED decode, `"srgb"` or `"linear"` (R15). 4.0 wire only:
-        /// `ir4::IR4_FIELDS` strips it from a 3.x wire.
+        /// The ELABORATED decode, `"srgb"` or `"linear"` (R15). An IR 4.0
+        /// wire field.
         #[serde(default)]
         decode: Value,
         /// The reconstruction between samples, `"linear"` or `"nearest"` (R6).
-        /// 4.0 wire only, like `decode`.
+        /// An IR 4.0 wire field, like `decode`.
         #[serde(default = "default_filter")]
         filter: String,
     },
@@ -446,8 +446,9 @@ pub enum Geo {
     /// An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)`
     /// is `TexOp { op: "mix", args: [a, b, m] }`. Each arg is a `TextureDef`, a
     /// `TexOp`, a number (a constant scalar) or a 3-array (a constant colour).
-    /// 4.0 wire only: `ir4::lower` refuses it on a 3.x wire. Rides a channel
-    /// `Value` like `TextureDef`. The Python twin is `geo.TexOp`.
+    /// An IR 4.0 wire node; a reader refuses an `op` that is not in
+    /// [`TEX_OPS`]. Rides a channel `Value` like `TextureDef`. The Python twin
+    /// is `geo.TexOp`.
     TexOp {
         op: String,
         #[serde(default)]
@@ -523,6 +524,11 @@ pub enum Geo {
 /// Python twin is `geo.TEXTURE_TREE_MAX_DEPTH` / `TEXTURE_TREE_MAX_NODES`.
 pub const TEXTURE_TREE_MAX_DEPTH: usize = 16;
 pub const TEXTURE_TREE_MAX_NODES: usize = 256;
+
+/// The texture operations this IR knows (texture-sort plan §8, §13). A reader
+/// refuses a `TexOp` whose `op` is not in this set, loudly and by name, so a
+/// new operation never renders as a fallback. The Python twin is `geo.TEX_OPS`.
+pub const TEX_OPS: &[&str] = &["mix"];
 
 /// `(depth, nodes)` of a texture tree in JSON form. A leaf, a constant and an op
 /// each count one node; a leaf has depth 1. The Python twin is `geo.tex_tree_size`.

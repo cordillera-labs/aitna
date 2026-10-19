@@ -1,6 +1,6 @@
 {
- "aitna_ir": 3,
- "aitna_ir_minor": 2,
+ "aitna_ir": 4,
+ "aitna_ir_minor": 0,
  "anchors": [],
  "channels": [
   {
@@ -38,23 +38,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m0",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": 0,
    "target": [
@@ -405,7 +405,8 @@
         0.0,
         1.0
        ]
-      }
+      },
+      "place": true
      },
      {
       "$": "Xf",
@@ -469,7 +470,8 @@
         0.0,
         1.0
        ]
-      }
+      },
+      "place": true
      },
      {
       "$": "Xf",
@@ -533,7 +535,8 @@
         0.0,
         1.0
        ]
-      }
+      },
+      "place": true
      },
      {
       "$": "Xf",
@@ -597,7 +600,8 @@
         0.0,
         1.0
        ]
-      }
+      },
+      "place": true
      },
      {
       "$": "Xf",
@@ -661,7 +665,8 @@
         0.0,
         1.0
        ]
-      }
+      },
+      "place": true
      },
      {
       "$": "Xf",
@@ -725,7 +730,8 @@
         0.0,
         1.0
        ]
-      }
+      },
+      "place": true
      }
     ],
     "rig": null,

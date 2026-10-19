@@ -67,9 +67,9 @@ def _compile(fname, shape):
 def test_geo_codec():
     box = G.Prim("box", {"min": (-0.1, -0.1, 0.0), "max": (0.1, 0.1, 0.2)})
     cyl = G.Prim("cyl", {"radius": 0.05, "height": 0.2, "segments": 24})
-    mat = G.MaterialDef(base_color=(0.2, 0.3, 0.4), metallic=1.0,
+    mat = G.MaterialDef(base_colour=(0.2, 0.3, 0.4), metallic=1.0,
                         emission=G.TextureDef(pattern="grid", scale=2.0,
-                                              colors=[(1, 0, 0), (0, 0, 1)]),
+                                              colours=[(1, 0, 0), (0, 0, 1)]),
                         flow=0.25, name="GlowBeltA")
     samples = [
         box,
@@ -769,9 +769,7 @@ def _xf_marks(node, acc):
 
 def test_placement_mark_on_xf():
     """R18: a placement `Xf` (a stamper copy, an instance pose) carries
-    `"place": true` on a 4.0 wire; a modelling pipe does not. A 3.x wire has no
-    `place` key at all."""
-    from . import ir4
+    `"place": true` on the wire; a modelling pipe carries no mark."""
     nodes = parse(_INLINE_PLACE_MARK)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
 
@@ -779,9 +777,7 @@ def test_placement_mark_on_xf():
         a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna", strict=True)
         return {p.id: ir.geo_to_json(p.geo) for p in a.parts}
 
-    with ir4.forced(True):
-        on = wire()
-    off = wire()
+    on = wire()
     by_stem = lambda w, stem: [g for k, g in w.items() if stem in k]
     row = _xf_marks(by_stem(on, "row"), [])
     inst = _xf_marks(by_stem(on, "inst"), [])
@@ -789,7 +785,6 @@ def test_placement_mark_on_xf():
     _check("stamper copies carry place:true", row and all(m is True for m in row), row)
     _check("an instance pose carries place:true", inst and True in inst, inst)
     _check("a modelling pipe carries no mark", modelled == ["absent"], modelled)
-    _check("a 3.x wire has no place key", '"place"' not in json.dumps(off), "")
     _check("no wire writes place:false", '"place": false' not in json.dumps(on), "")
 
 
@@ -1810,9 +1805,8 @@ def test_instance_records_are_opt_in():
 def test_material_absent_channels():
     """R8 (texture-sort plan §6): an omitted channel holds `None` (`∅`).
     `material()` and `material(metallic: 0)` are two values that `complete` makes
-    equal; the 3.x wire carries the completed material; the 4.0 wire the null.
-    Rust twin: `eval_geo.rs::material_absent_channels_are_null_and_lower_on_the_3x_wire`."""
-    from . import ir4
+    equal; the wire writes the null.
+    Rust twin: `eval_geo.rs::material_absent_channels_are_null_on_the_wire`."""
     import dataclasses
 
     def fin_mat(m):
@@ -1836,24 +1830,19 @@ def test_material_absent_channels():
     _check("absent: emission, normal and flow stay None after complete",
            (G.complete(bare).emission, G.complete(bare).normal,
             G.complete(bare).flow) == (None, None, None))
-    with ir4.forced(False):
-        m3 = ir.asset_to_json(a_bare)["finishes"][0]["material"]
-    _check("absent: the 3.x wire carries the completed material",
-           (m3["metallic"], m3["roughness"], m3["base_color"], m3["flow_width"])
-           == (0.0, 0.5, [0.72, 0.55, 0.40], 0.18), m3)
-    with ir4.forced(True):
-        a_part, _ = fin_mat("roughness: 0.3")
-        w4 = ir.asset_to_json(a_part)
-        m4 = w4["finishes"][0]["material"]
-        _check("absent: the 4.0 wire writes null for an unstated channel",
-               m4["metallic"] is None and m4["roughness"] == 0.3, m4)
-        back = ir.asset_from_json(json.loads(json.dumps(w4)))
-        _check("absent: a 4.0 round trip keeps the nulls",
-               back.finishes[0].material.metallic is None
-               and back.finishes[0].material.roughness == 0.3)
-    with ir4.forced(False):
-        _check("absent: the IDE material hash is the lowered form",
-               service._geo_hash(a_bare) != service._geo_hash(a_part))
+    a_part, _ = fin_mat("roughness: 0.3")
+    w4 = ir.asset_to_json(a_part)
+    m4 = w4["finishes"][0]["material"]
+    _check("absent: the wire writes null for an unstated channel",
+           m4["metallic"] is None and m4["roughness"] == 0.3, m4)
+    _check("absent: the wire spells the colour key base_colour",
+           "base_colour" in m4 and "base_color" not in m4, m4)
+    back = ir.asset_from_json(json.loads(json.dumps(w4)))
+    _check("absent: a round trip keeps the nulls",
+           back.finishes[0].material.metallic is None
+           and back.finishes[0].material.roughness == 0.3)
+    _check("absent: the IDE material hash sees a stated channel",
+           service._geo_hash(a_bare) != service._geo_hash(a_part))
 
 
 def test_version_gate():

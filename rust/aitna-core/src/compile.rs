@@ -1796,10 +1796,9 @@ pub fn compile_static_in_with_resolver<'a>(
     // 2/6/14 on a `widget`/`host`/`host2` probe; no corpus shape has both a skip
     // and an attach, so the change is invisible to `ir_equiv`.)
 
-    let (ir_major, ir_minor) = crate::ir4::wire_version();
     Ok(AssetIR {
-        aitna_ir: ir_major,
-        aitna_ir_minor: ir_minor,
+        aitna_ir: crate::ir::IR_MAJOR,
+        aitna_ir_minor: crate::ir::IR_MINOR,
         shape: shape.to_string(),
         source: source.map(|s| s.replace('\\', "/")),
         param_values: param_values.clone(),
@@ -5343,7 +5342,7 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
                     let mid = crate::eval::mint_material_id(expr.span);
                     // Every other channel is OMITTED, so it holds `null` (`∅`).
                     Some(Geo::MaterialDef {
-                        base_color: tex,
+                        base_colour: tex,
                         metallic: Value::Null,
                         roughness: Value::Null,
                         emission: Value::Null,
@@ -5743,8 +5742,8 @@ fn pose_dir(mats: &[Mat4], v: [f64; 3], law: DirLaw) -> [f64; 3] {
 /// Wrap a geo value in one `Xf` per pose transform, innermost first (so the
 /// outermost transform is the outer `Xf` — matching the reference's per-pipe
 /// `_apply_mat` nesting exactly, NOT a single composed matrix). Every `Xf` is a
-/// placement (R18): the pose of an instance, a stamper copy or a seat. The mark
-/// stays in the in-memory IR; `ir4::wire_value` strips it from a 3.x wire.
+/// placement (R18): the pose of an instance, a stamper copy or a seat. The wire
+/// carries the mark (IR 4.0).
 fn pose_geo(mats: &[Mat4], geo: Value) -> Value {
     mats.iter().fold(geo, |child, m| {
         json!({

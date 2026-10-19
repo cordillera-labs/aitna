@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -504,7 +504,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "keys::0__pad",
       "instance": "keys",
@@ -610,7 +611,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "keys::1__pad",
       "instance": "keys",
@@ -716,7 +718,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "keys::2__pad",
       "instance": "keys",
@@ -822,7 +825,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "keys::3__pad",
       "instance": "keys",

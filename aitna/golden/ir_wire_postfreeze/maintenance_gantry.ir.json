@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [
     {
@@ -715,7 +715,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::slewing_head",
       "instance": "upper",
@@ -857,7 +858,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -879,7 +881,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__boom",
       "instance": "upper",
@@ -991,7 +994,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1013,7 +1017,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__root_collar",
       "instance": "upper",
@@ -1111,7 +1116,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1133,7 +1139,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1155,7 +1162,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__floor",
       "instance": "upper",
@@ -1253,7 +1261,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1275,7 +1284,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1297,7 +1307,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__back_post_l",
       "instance": "upper",
@@ -1395,7 +1406,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1417,7 +1429,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1439,7 +1452,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__back_post_r",
       "instance": "upper",
@@ -1537,7 +1551,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1559,7 +1574,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1581,7 +1597,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__front_post_l",
       "instance": "upper",
@@ -1679,7 +1696,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1701,7 +1719,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1723,7 +1742,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__front_post_r",
       "instance": "upper",
@@ -1821,7 +1841,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1843,7 +1864,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1865,7 +1887,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__side_rail_l",
       "instance": "upper",
@@ -1963,7 +1986,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1985,7 +2009,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2007,7 +2032,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__side_rail_r",
       "instance": "upper",
@@ -2105,7 +2131,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2127,7 +2154,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2149,7 +2177,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__back_rail",
       "instance": "upper",
@@ -2247,7 +2276,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2269,7 +2299,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2291,7 +2322,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__front_rail",
       "instance": "upper",
@@ -2389,7 +2421,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2411,7 +2444,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2433,7 +2467,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__mid_rail_l",
       "instance": "upper",
@@ -2531,7 +2566,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2553,7 +2589,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2575,7 +2612,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__mid_rail_r",
       "instance": "upper",
@@ -2673,7 +2711,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2695,7 +2734,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2717,7 +2757,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__bracket_stem",
       "instance": "upper",
@@ -2815,7 +2856,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2837,7 +2879,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2859,7 +2902,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__bracket_pad",
       "instance": "upper",
@@ -2957,7 +3001,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2979,7 +3024,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -3001,7 +3047,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "upper::arm__service__inspection_flap",
       "instance": "upper",

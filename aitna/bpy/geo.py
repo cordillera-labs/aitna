@@ -213,9 +213,9 @@ class Xf:
     # True when this transform PLACES the child (an instance pose, an `attach`
     # seat, a stamper copy); False for a modelling transform (a `|> move`
     # pipe). A placement carries a texture grain with the geometry, a
-    # modelling transform does not (R13, R18). Written on a 4.0 wire only,
-    # and only when true.
-    place: bool = field(default=False, metadata={"ir4": "nondefault"})
+    # modelling transform does not (R13, R18). The wire writes the mark only
+    # when it is true (IR 4.0).
+    place: bool = field(default=False, metadata={"wire": "nondefault"})
 
 
 @dataclass
@@ -544,7 +544,7 @@ class TextureDef:
     image: Optional[str] = None        # asset path (image-backed) …
     pattern: Optional[str] = None      # … XOR a procedural pattern name
     scale: float = 1.0
-    colors: List[Vec] = field(default_factory=list)
+    colours: List[Vec] = field(default_factory=list)
     # optional output REMAP (lo,hi): the [0,1] pattern value maps linearly to [lo,hi],
     # channel-agnostic — a worn roughness in 0.35..0.6 instead of the full swing, OR a
     # colour speckle banded to a grey range. Applied once at the texture output.
@@ -556,10 +556,10 @@ class TextureDef:
     # IMAGE leaves only (texture-sort plan §2.6; `None` on a pattern leaf). `decode`
     # is the ELABORATED decode, `"srgb"` or `"linear"` (R15: stated, else inferred
     # from the leaf's uses in its file, else `"srgb"` by default). `filter` is the
-    # reconstruction between samples, `"linear"` or `"nearest"` (R6). Both ride the
-    # 4.0 wire only (`aitna/ir4.py`).
-    decode: Optional[str] = field(default=None, metadata={"ir4": "always"})
-    filter: str = field(default="linear", metadata={"ir4": "always"})
+    # reconstruction between samples, `"linear"` or `"nearest"` (R6). Both are
+    # IR 4.0 wire fields.
+    decode: Optional[str] = None
+    filter: str = "linear"
 
 
 # The size bound of a composed texture (plan §8.3). The evaluator refuses a
@@ -568,13 +568,18 @@ class TextureDef:
 TEXTURE_TREE_MAX_DEPTH = 16
 TEXTURE_TREE_MAX_NODES = 256
 
+# The texture operations this IR knows (texture-sort plan §8, §13). A reader
+# refuses a `TexOp` whose `op` is not in this set, loudly and by name, so a new
+# operation never renders as a fallback. The Rust twin is `geo::TEX_OPS`.
+TEX_OPS = ("mix",)
+
 
 @dataclass
 class TexOp:
     """An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)` is
     `TexOp("mix", [a, b, m])`. Each arg is a `TextureDef`, a `TexOp`, a float (a
-    constant scalar) or a 3-tuple of floats (a constant colour). The wire carries a
-    `TexOp` on IR 4.0 only (`aitna/ir4.py`)."""
+    constant scalar) or a 3-tuple of floats (a constant colour). `TexOp` is an
+    IR 4.0 wire node; a reader refuses an `op` it does not know (`TEX_OPS`)."""
     op: str = ""
     args: list = field(default_factory=list)
 
@@ -594,7 +599,7 @@ def tex_tree_size(t) -> Tuple[int, int]:
 # `None` too: "no emission", "no normal map", "no travelling band". The Rust twin
 # is `geo::MATERIAL_DEFAULTS`.
 MATERIAL_DEFAULTS = {
-    "base_color": (0.72, 0.55, 0.40),
+    "base_colour": (0.72, 0.55, 0.40),
     "metallic": 0.0,
     "roughness": 0.5,
     "emission": None,
@@ -613,12 +618,12 @@ class MaterialDef:
     """A backend-agnostic PBR (metallic-roughness) description. A channel that takes
     a colour holds a Vec (linear rgb); a channel may instead hold a TextureDef. Maps
     cleanly to glTF / USD Preview Surface / Blender Principled, and degrades to a flat
-    base_color on Workbench.
+    base_colour on Workbench.
 
     A channel the author did not state holds `None` (`∅`). `material()` and
     `material(metallic: 0)` are two different values. `complete` fills each `None`
     channel from `MATERIAL_DEFAULTS`, and every consumer reads through it."""
-    base_color: object = None                     # Vec | TextureDef | None
+    base_colour: object = None                    # Vec | TextureDef | None
     metallic: object = None                       # float | TextureDef (grayscale-driven) | None
     roughness: object = None                      # float | TextureDef (grayscale-driven) | None
     emission: object = None                      # Vec | TextureDef | None

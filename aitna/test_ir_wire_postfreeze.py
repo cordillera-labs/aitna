@@ -378,13 +378,13 @@ ASSETS = [
     # emits a Finish record — no instancing needed to exercise a TextureDef.
     #
     # `tex_patterns_probe`: all 7 TEXTURE_PATTERNS (checker/grid/noise/gradient/
-    # dots/voronoi/wave), one bare `texture` finish each → 7 base_color TextureDefs.
+    # dots/voronoi/wave), one bare `texture` finish each → 7 base_colour TextureDefs.
     (
         "aitna/eval/programs/tex_patterns_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__tex_patterns_probe.aitna",
     ),
     # `tex_channels_probe`: ONE material with a texture on EVERY texturable channel
-    # (base_color/emission color chans, metallic/roughness scalar-tex chans, normal
+    # (base_colour/emission color chans, metallic/roughness scalar-tex chans, normal
     # texture-only) → a single MaterialDef holding 5 TextureDef sub-values.
     (
         "aitna/eval/programs/tex_channels_probe.aitna",
@@ -1053,24 +1053,28 @@ def check_version_gate() -> int:
     """A wire whose MAJOR differs is REJECTED, never re-derived. D4 removed
     `JointNode.path`, so a v2 reader handed a v3 wire would find no path and pose
     every travel joint at the identity — the part silently at the shape origin.
-    The major gate is what turns that into a refusal."""
+    The 4.0 release (R16) renamed the colour keys, added `TexOp`, the image
+    `decode`/`filter`, nullable channels and the `Xf.place` mark, so a 4.0
+    reader refuses a 3.x wire too. The major gate turns each into a refusal."""
     fails = 0
-    if ir.IR_MAJOR != 3 or ir.IR_MINOR != 2:
-        print(f"  FAIL  version: the shipped wire is 3.2 (pieces 3.0 + `mid` "
-              f"3.1 + relief identity 3.2), not {ir.IR_MAJOR}.{ir.IR_MINOR}")
+    if ir.IR_MAJOR != 4 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 4.0 (the texture-sort "
+              f"release), not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
         print("  FAIL  version: JointNode still carries a sampled `path`")
         fails += 1
-    stale = {"aitna_ir": 2, "aitna_ir_minor": 2, "shape": "x", "joints": []}
-    try:
-        ir.asset_from_json(stale)
-        print("  FAIL  version: a v2.2 wire was ACCEPTED by the v3 reader")
-        fails += 1
-    except ValueError:
-        pass
+    for stale in ({"aitna_ir": 2, "aitna_ir_minor": 2, "shape": "x", "joints": []},
+                  {"aitna_ir": 3, "aitna_ir_minor": 2, "shape": "x", "joints": []}):
+        try:
+            ir.asset_from_json(stale)
+            print(f"  FAIL  version: a v{stale['aitna_ir']}.{stale['aitna_ir_minor']} "
+                  f"wire was ACCEPTED by the v4 reader")
+            fails += 1
+        except ValueError:
+            pass
     if not fails:
-        print("  ok    version: wire 3.2, `path` gone, a v2 wire is refused")
+        print("  ok    version: wire 4.0, `path` gone, a v2 or v3 wire is refused")
     return fails
 
 

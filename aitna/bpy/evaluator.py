@@ -901,7 +901,7 @@ class Env:
             return self.eval(n.named[key]) if key in n.named else None
         nm = self.eval(n.named["name"]) if "name" in n.named else None
         return G.MaterialDef(
-            base_color=col("base_colour"),
+            base_colour=col("base_colour"),
             metallic=scal("metallic"),
             roughness=scal("roughness"),
             emission=col("emission"),
@@ -942,7 +942,7 @@ class Env:
             if isinstance(fv, A.Name) and fv.id in ("linear", "nearest"):
                 filt = fv.id
         return G.TextureDef(image=image, pattern=pattern, scale=scale,
-                            colors=colors, range=rng, pitch=pitch,
+                            colours=colors, range=rng, pitch=pitch,
                             decode=decode, filter=filt)
 
     def _call_pattern(self, n: A.Call):
@@ -953,7 +953,7 @@ class Env:
         scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
         pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
         return G.TextureDef(pattern=kind, scale=scale, pitch=pitch,
-                            colors=[], range=(0.0, 1.0))
+                            colours=[], range=(0.0, 1.0))
 
     def _call_mix(self, n: A.Call):
         # `mix(a, b, mask: m)` → `TexOp("mix", [a, b, m])`. A number arg is a float
@@ -6625,7 +6625,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry
             # mints its own `mid` — four finishes over one texture are four
             # materials, exactly as the reference's four datablocks.
-            m = G.MaterialDef(base_color=m,
+            m = G.MaterialDef(base_colour=m,
                               mid=mint_material_id((node.line, node.col,
                                                     node.end_line, node.end_col)))
         return m if isinstance(m, G.MaterialDef) else None

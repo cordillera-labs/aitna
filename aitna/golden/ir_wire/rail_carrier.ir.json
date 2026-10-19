@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -463,7 +463,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm_unit::base",
       "instance": "arm_unit",
@@ -537,7 +538,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm_unit::upper",
       "instance": "arm_unit",
@@ -611,7 +613,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm_unit::fore",
       "instance": "arm_unit",

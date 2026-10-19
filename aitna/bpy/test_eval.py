@@ -6501,7 +6501,7 @@ def test_pattern_head():
     ok("pattern head: same value as texture range (0, 1)", short == long,
        f"{short!r} vs {long!r}")
     ok("pattern head: raw leaf fields",
-       short.pattern == "wave" and short.scale == 8.0 and short.colors == []
+       short.pattern == "wave" and short.scale == 8.0 and short.colours == []
        and short.range == (0.0, 1.0) and short.pitch is None and short.image is None)
     metric = leaf("pattern(noise, pitch: 0.01)")
     ok("pattern head: pitch rides the leaf",
@@ -6529,9 +6529,9 @@ def test_texture_decode():
     ok("decode: an image only at roughness infers linear",
        m.roughness.decode == "linear" and m.roughness.filter == "linear", repr(m.roughness))
     m = fins(shape('material(base_colour: texture(image: "a.png"))'))[0].material
-    ok("decode: an image only at base_color infers srgb", m.base_color.decode == "srgb")
+    ok("decode: an image only at base_colour infers srgb", m.base_colour.decode == "srgb")
     m = fins(shape('texture(image: "a.png")'))[0].material
-    ok("decode: a bare-texture finish is a colour use", m.base_color.decode == "srgb")
+    ok("decode: a bare-texture finish is a colour use", m.base_colour.decode == "srgb")
     m = fins(shape('material(roughness: t)', '  let t = texture(image: "r.png")\n'))[0].material
     ok("decode: a named image follows its binding", m.roughness.decode == "linear")
     m = fins(shape('material(roughness: texture(image: "r.png", decode: srgb, '
@@ -6541,7 +6541,7 @@ def test_texture_decode():
     m = fins(shape('material(base_colour: t, roughness: t)',
                    '  let t = texture(image: "a.png", decode: linear)\n'))[0].material
     ok("decode: one stated image at both slots keeps one decode",
-       m.base_color.decode == "linear" and m.roughness.decode == "linear")
+       m.base_colour.decode == "linear" and m.roughness.decode == "linear")
     m = fins(shape('material(roughness: texture(pattern: noise, scale: 4))'))[0].material
     ok("decode: a pattern leaf keeps None", m.roughness.decode is None)
 
@@ -6567,12 +6567,12 @@ def test_texture_decode():
         ok("decode: a stated library decode crosses the import",
            mat.roughness.decode == "linear")
         ok("decode: a defaulted library image used as colour stays srgb",
-           mat.base_color.decode == "srgb")
+           mat.base_colour.decode == "srgb")
         src = ('import "lib/tex" as t\n'
                "w = shape {\n  part p = cube(1)\n"
                "  finish p with:material(base_colour: t.used)\n}\n")
         ok("decode: a library image inferred linear keeps it for a colour importer",
-           fins(src, d)[0].material.base_color.decode == "linear")
+           fins(src, d)[0].material.base_colour.decode == "linear")
 
 
 def _texdecode_of(nodes):

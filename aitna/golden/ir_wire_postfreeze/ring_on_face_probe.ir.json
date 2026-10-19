@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -175,7 +175,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::0__stud",
       "instance": "ring_studs",
@@ -281,7 +282,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::1__stud",
       "instance": "ring_studs",
@@ -387,7 +389,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::2__stud",
       "instance": "ring_studs",
@@ -493,7 +496,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::3__stud",
       "instance": "ring_studs",
@@ -599,7 +603,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::4__stud",
       "instance": "ring_studs",
@@ -705,7 +710,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::5__stud",
       "instance": "ring_studs",
@@ -811,7 +817,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "radial_studs::0__stud",
       "instance": "radial_studs",
@@ -917,7 +924,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "radial_studs::1__stud",
       "instance": "radial_studs",
@@ -1023,7 +1031,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "radial_studs::2__stud",
       "instance": "radial_studs",
@@ -1129,7 +1138,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "radial_studs::3__stud",
       "instance": "radial_studs",

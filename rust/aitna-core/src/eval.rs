@@ -4191,7 +4191,7 @@ impl<'a> Env<'a> {
                     None => Value::Null,
                 };
                 Ok(Val::Geo(Box::new(Geo::MaterialDef {
-                    base_color,
+                    base_colour: base_color,
                     metallic,
                     roughness,
                     emission,
@@ -4275,7 +4275,7 @@ impl<'a> Env<'a> {
                     image,
                     pattern,
                     scale,
-                    colors,
+                    colours: colors,
                     range,
                     pitch,
                     decode,
@@ -4302,7 +4302,7 @@ impl<'a> Env<'a> {
                     image: Value::Null,
                     pattern,
                     scale,
-                    colors: Vec::new(),
+                    colours: Vec::new(),
                     range: json!([0.0, 1.0]),
                     pitch,
                     decode: Value::Null,

@@ -8,7 +8,6 @@ use std::collections::BTreeMap;
 use aitna_core::ast::StmtKind;
 use aitna_core::compile::compile_static;
 use aitna_core::ir::AssetIR;
-use aitna_core::ir4;
 use serde_json::Value;
 
 fn compile(src: &str) -> AssetIR {
@@ -43,11 +42,11 @@ fn an_image_only_at_roughness_infers_linear() {
 }
 
 #[test]
-fn an_image_only_at_base_color_infers_srgb() {
+fn an_image_only_at_base_colour_infers_srgb() {
     let ir = one_finish("material(base_colour: texture(image: \"a.png\"))", "");
-    assert_eq!(tex(&ir, "base_color")["decode"], "srgb");
+    assert_eq!(tex(&ir, "base_colour")["decode"], "srgb");
     let ir = one_finish("texture(image: \"a.png\")", "");
-    assert_eq!(tex(&ir, "base_color")["decode"], "srgb");
+    assert_eq!(tex(&ir, "base_colour")["decode"], "srgb");
 }
 
 #[test]
@@ -77,55 +76,28 @@ fn a_pattern_leaf_keeps_a_null_decode() {
 }
 
 #[test]
-fn a_3x_wire_omits_decode_and_filter_when_the_slot_implies_them() {
+fn the_wire_carries_decode_and_filter() {
     let ir = one_finish(
-        "material(base_colour: texture(image: \"a.png\"), roughness: texture(image: \"r.png\"))",
+        "material(base_colour: texture(image: \"a.png\"), \
+         roughness: texture(image: \"r.png\", filter: nearest))",
         "",
     );
-    let wire = ir.try_to_wire().expect("representable");
-    assert!(!wire.contains("\"decode\""), "{wire}");
-    assert!(!wire.contains("\"filter\""), "{wire}");
-}
-
-#[test]
-fn a_3x_wire_refuses_what_it_cannot_carry() {
-    for (label, body, chan) in [
-        (
-            "filter: nearest",
-            "material(base_colour: texture(image: \"a.png\", filter: nearest))",
-            "base_color",
-        ),
-        (
-            "decode off the slot",
-            "material(roughness: texture(image: \"r.png\", decode: srgb))",
-            "roughness",
-        ),
-        (
-            "decode off a colour slot",
-            "material(emission: texture(image: \"e.png\", decode: linear))",
-            "emission",
-        ),
-    ] {
-        let ir = one_finish(body, "");
-        let err = ir.try_to_wire().expect_err(label);
-        assert!(
-            err.contains(chan) && err.contains("AITNA_IR4"),
-            "{label}: {err}"
-        );
-    }
-}
-
-#[test]
-fn a_4_0_wire_carries_decode_and_filter() {
+    let wire = ir.try_to_wire().expect("serializes");
+    let v: Value = serde_json::from_str(&wire).unwrap();
+    let m = &v["finishes"][0]["material"];
+    assert_eq!(m["base_colour"]["decode"], "srgb");
+    assert_eq!(m["base_colour"]["filter"], "linear");
+    assert_eq!(m["roughness"]["decode"], "linear");
+    assert_eq!(m["roughness"]["filter"], "nearest");
+    // a stated decode off the slot's reading rides the wire; nothing refuses it
     let ir = one_finish(
-        "material(roughness: texture(image: \"r.png\", filter: nearest))",
+        "material(roughness: texture(image: \"r.png\", decode: srgb))",
         "",
     );
-    ir4::forced(true, || {
-        let wire = ir.try_to_wire().expect("4.0 carries it");
-        assert!(wire.contains("\"decode\": \"linear\""), "{wire}");
-        assert!(wire.contains("\"filter\": \"nearest\""), "{wire}");
-    });
+    assert!(ir
+        .try_to_wire()
+        .expect("serializes")
+        .contains("\"decode\": \"srgb\""));
 }
 
 // ---- `mix(a, b, mask: m)`: the `TexOp` value (texture-sort plan step 1) ----
@@ -138,14 +110,14 @@ fn a_mix_mask_infers_linear_and_an_operand_inherits_the_use() {
         "material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: texture(image: \"m.png\")))",
         "",
     );
-    let t = &ir.finishes[0]["material"]["base_color"];
+    let t = &ir.finishes[0]["material"]["base_colour"];
     assert_eq!(t["args"][2]["decode"], "linear");
     let ir = one_finish(
         "material(base_colour: mix(texture(image: \"c.png\"), (0, 0, 1), mask: 0.5))",
         "",
     );
     assert_eq!(
-        ir.finishes[0]["material"]["base_color"]["args"][0]["decode"],
+        ir.finishes[0]["material"]["base_colour"]["args"][0]["decode"],
         "srgb"
     );
 }
@@ -162,9 +134,9 @@ fn a_mix_evaluates_to_a_texop_with_its_args_in_order() {
     assert_eq!(t["args"][0]["pattern"], "noise");
     assert_eq!(t["args"][1], serde_json::json!(0.5));
     assert_eq!(t["args"][2], serde_json::json!([1.0, 0.0, 0.0]));
-    // the bare-texture finish sugar paints base_color
+    // the bare-texture finish sugar paints base_colour
     let ir = one_finish("mix(0.1, 0.9, mask: pattern(wave, scale: 8))", "");
-    assert_eq!(ir.finishes[0]["material"]["base_color"]["$"], "TexOp");
+    assert_eq!(ir.finishes[0]["material"]["base_colour"]["$"], "TexOp");
 }
 
 #[test]
@@ -220,22 +192,34 @@ fn size_bound_body() {
 }
 
 #[test]
-fn a_texop_exists_only_on_a_4_0_wire_and_round_trips_there() {
+fn a_texop_rides_the_wire_and_round_trips() {
     let ir = one_finish(
         "material(roughness: mix(0.2, 0.9, mask: pattern(wave, scale: 8)))",
         "",
     );
-    let err = ir.try_to_wire().expect_err("a 3.x wire refuses a TexOp");
-    assert!(err.contains("IR 4.0") && err.contains("AITNA_IR4"), "{err}");
-    ir4::forced(true, || {
-        let wire = ir.try_to_wire().expect("4.0 carries it");
-        assert!(wire.contains("\"$\": \"TexOp\""), "{wire}");
-        let v: Value = serde_json::from_str(&wire).unwrap();
-        let tex = v["finishes"][0]["material"]["roughness"].clone();
-        let geo: aitna_core::geo::Geo = serde_json::from_value(tex.clone()).expect("reads back");
-        assert!(matches!(geo, aitna_core::geo::Geo::TexOp { .. }));
-        assert_eq!(serde_json::to_value(&geo).unwrap(), tex);
-    });
+    let wire = ir.try_to_wire().expect("serializes");
+    assert!(wire.contains("\"$\": \"TexOp\""), "{wire}");
+    let v: Value = serde_json::from_str(&wire).unwrap();
+    let tex = v["finishes"][0]["material"]["roughness"].clone();
+    let geo: aitna_core::geo::Geo = serde_json::from_value(tex.clone()).expect("reads back");
+    assert!(matches!(geo, aitna_core::geo::Geo::TexOp { .. }));
+    assert_eq!(serde_json::to_value(&geo).unwrap(), tex);
+    assert!(AssetIR::from_wire(&wire).is_ok());
+}
+
+/// A reader refuses a `TexOp` whose `op` it does not know, loudly and by name,
+/// never a fallback render (texture-sort plan §13). The Python twin is
+/// `_test_texop_wire` in `aitna/test_ir_wire.py`.
+#[test]
+fn a_reader_refuses_an_unknown_texop_op_by_name() {
+    let ir = one_finish(
+        "material(roughness: mix(0.2, 0.9, mask: pattern(wave, scale: 8)))",
+        "",
+    );
+    let mut v: Value = serde_json::from_str(&ir.try_to_wire().unwrap()).unwrap();
+    v["finishes"][0]["material"]["roughness"]["op"] = Value::from("screen");
+    let err = AssetIR::from_wire(&v.to_string()).expect_err("an unknown op");
+    assert!(err.contains("\"screen\""), "{err}");
 }
 
 /// The E-DECODE message of the ROOT file names a line, as the reference does,

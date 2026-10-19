@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -11,23 +11,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.58,
           0.6,
           0.62
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.85,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.35,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -41,23 +41,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.82,
           0.08,
           0.06
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.5,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -115,23 +115,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.94,
           0.92,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m2",
         "name": null,
         "normal": null,
         "roughness": 0.5,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [

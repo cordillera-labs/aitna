@@ -219,7 +219,7 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             // The hash reads the COMPLETED material, so an unstated channel
             // hashes as its default, as it did before `null` channels existed.
             if let Geo::MaterialDef {
-                base_color,
+                base_colour: base_color,
                 metallic,
                 roughness,
                 emission,
@@ -246,7 +246,7 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             image,
             pattern,
             scale,
-            colors,
+            colours: colors,
             range,
             pitch,
             // the decode and the filter do not change the mesh

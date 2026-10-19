@@ -58,9 +58,6 @@ pub mod ide;
 /// while the static compile stamps a distribution.
 pub mod instance_records;
 pub mod ir;
-/// The IR 4.0 development switch (texture-sort plan R16); deleted by the 4.0
-/// release commit.
-pub mod ir4;
 pub mod lexer;
 pub mod mat4;
 pub mod modules;
