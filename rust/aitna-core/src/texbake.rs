@@ -1157,6 +1157,55 @@ mod tests {
         assert_eq!(sample(&u, 0.6, 0.1), [0.18; 3]);
     }
 
+    /// `pattern(<kind>, scale: s)` is the colourless leaf with `range: (0, 1)`
+    /// (plan §2.7). After R14 that leaf bakes the RAW pattern field `p`: every
+    /// component equals the pattern function's own value, with no grey ends.
+    #[test]
+    fn a_pattern_leaf_bakes_the_raw_field() {
+        let leaf = |pat: &str| {
+            spec_from_def(
+                &json!({"pattern": pat, "scale": 8.0, "colors": [], "range": [0.0, 1.0]}),
+                false,
+            )
+            .unwrap()
+        };
+        let wave = leaf("wave");
+        for (x, y) in [
+            (0.0, 0.0),
+            (0.013, 0.4),
+            (0.21, 0.9),
+            (0.5, 0.5),
+            (0.77, 0.1),
+        ] {
+            let raw = 0.5 + 0.5 * libm::sin(x * 8.0 * 20.0 / std::f64::consts::PI);
+            for c in sample(&wave, x, y) {
+                assert!((c - raw).abs() < 1e-12, "wave at ({x}, {y}): {c} vs {raw}");
+            }
+        }
+        let noise = leaf("noise");
+        let gradient = leaf("gradient");
+        for (x, y) in [(0.05, 0.05), (0.31, 0.62), (0.9, 0.2)] {
+            let n = fbm(x * 8.0, y * 8.0, 0);
+            let g = (x * 8.0).clamp(0.0, 1.0);
+            for c in sample(&noise, x, y) {
+                assert!((c - n).abs() < 1e-12, "noise at ({x}, {y})");
+            }
+            for c in sample(&gradient, x, y) {
+                assert!((c - g).abs() < 1e-12, "gradient at ({x}, {y})");
+            }
+        }
+        // the two-tone patterns span the full 0..1 range, not the grey (0.75, 0.18)
+        let checker = leaf("checker");
+        let (a, b) = (
+            sample(&checker, 0.01, 0.01)[0],
+            sample(&checker, 0.14, 0.01)[0],
+        );
+        assert!(
+            a.min(b) == 0.0 && a.max(b) == 1.0,
+            "checker spans 0..1: {a} {b}"
+        );
+    }
+
     /// `uv:generated` reads the bbox-normalized (x, y) on EVERY face, so a side
     /// face (normal +X) gets a constant u and a v that follows y.
     #[test]

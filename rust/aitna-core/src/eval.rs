@@ -4233,6 +4233,31 @@ impl<'a> Env<'a> {
                     pitch,
                 })))
             }
+            // `pattern(kind, scale:|pitch:)` (`_call_pattern`): the RAW `[0,1]` value of
+            // a procedural pattern — the colourless texture leaf with an explicit
+            // range `(0,1)`. The kind is an ENUM word read literally from the AST.
+            "pattern" => {
+                let pattern = match pos.first() {
+                    Some(Expr { kind: ExprKind::Name(id), .. }) => json!(id),
+                    _ => Value::Null,
+                };
+                let scale = match named.iter().find(|(n, _)| n == "scale") {
+                    Some((_, e)) => self.eval(e)?.as_f64()?,
+                    None => 1.0,
+                };
+                let pitch = match named.iter().find(|(n, _)| n == "pitch") {
+                    Some((_, e)) => json!(self.eval(e)?.as_f64()?),
+                    None => Value::Null,
+                };
+                Ok(Val::Geo(Box::new(Geo::TextureDef {
+                    image: Value::Null,
+                    pattern,
+                    scale,
+                    colors: Vec::new(),
+                    range: json!([0.0, 1.0]),
+                    pitch,
+                })))
+            }
             // `connect <a> <b>` with NO `with` clause — the truss defaults
             // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
             // routes through `eval_clause`, but both land in the same code.

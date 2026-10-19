@@ -3052,3 +3052,43 @@ fn seat_memo_invalidation_named_handle_agrees_with_inline() {
     );
     assert_eq!(chained[0].1, vec![0.0, 0.0, 0.8], "the pivot walks the whole chain");
 }
+
+/// `pattern(<kind>, scale|pitch)` is the colourless texture leaf with the explicit
+/// range `(0, 1)`: it evaluates to the same value as the long spelling
+/// `texture(pattern: <kind>, …, range: (0, 1))`, and to a leaf with no colours.
+#[test]
+fn pattern_head_evaluates_to_the_raw_texture_leaf() {
+    let eval_part = |expr: &str| -> Value {
+        let src = format!("t = shape {{\n  part p = {expr}\n}}\n");
+        let prog = aitna_core::parse(&src).expect("parse");
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { body, .. } => Some(body),
+                _ => None,
+            })
+            .expect("shape");
+        let mut env = Env::from_body(body);
+        let value = body
+            .iter()
+            .find_map(|st| match &st.kind {
+                StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+                _ => None,
+            })
+            .expect("part");
+        let geo = env.eval(value).expect("eval").geo().expect("geo");
+        serde_json::to_value(&geo).unwrap()
+    };
+    let short = eval_part("pattern(wave, scale: 8)");
+    let long = eval_part("texture(pattern: wave, scale: 8, range: (0, 1))");
+    assert_eq!(short, long);
+    assert_eq!(short["pattern"], "wave");
+    assert_eq!(short["scale"], 8.0);
+    assert_eq!(short["range"], serde_json::json!([0.0, 1.0]));
+    assert_eq!(short["colors"], serde_json::json!([]));
+    // `pitch:` rides the same leaf; no `scale:` gives scale 1, as `texture` does.
+    let metric = eval_part("pattern(noise, pitch: 0.01)");
+    assert_eq!(metric, eval_part("texture(pattern: noise, pitch: 0.01, range: (0, 1))"));
+    assert_eq!(metric["pitch"], 0.01);
+    assert_eq!(eval_part("pattern(grid)")["scale"], 1.0);
+}

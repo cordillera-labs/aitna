@@ -73,6 +73,14 @@ noncallable_applied.aitna E-CALL
 path_part_circle_sibling.aitna W-PATH-PART
 path_part_polyline_generic.aitna W-PATH-PART
 path_part_rect_sibling.aitna W-PATH-PART
+pattern_colors.aitna E-ARG
+pattern_kind_not_a_name.aitna E-SORT
+pattern_no_kind.aitna E-ARG
+pattern_pitch_nonpositive.aitna E-ARG
+pattern_range.aitna E-ARG
+pattern_scale_and_pitch.aitna E-ARG
+pattern_two_kinds.aitna E-ARG
+pattern_unknown_kind.aitna E-ARG
 pipe_op_positional.aitna E-ARG
 place_on_s.aitna E-ARG
 polygon_dropped_z.aitna E-POLYGON-FLAT

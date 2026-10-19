@@ -917,6 +917,16 @@ class Env:
         return G.TextureDef(image=image, pattern=pattern, scale=scale,
                             colors=colors, range=rng, pitch=pitch)
 
+    def _call_pattern(self, n: A.Call):
+        # `pattern(kind, scale:|pitch:)` is the RAW [0,1] field: the colourless
+        # texture leaf with an explicit range (0,1). The kind is an ENUM word read
+        # literally from the AST, like `texture`'s `pattern:`.
+        kind = n.pos[0].id
+        scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
+        pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
+        return G.TextureDef(pattern=kind, scale=scale, pitch=pitch,
+                            colors=[], range=(0.0, 1.0))
+
     def _call_sphere(self, n: A.Call):
         return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})
 
