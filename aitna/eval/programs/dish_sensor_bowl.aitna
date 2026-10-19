@@ -30,8 +30,8 @@ dish_sensor_bowl = shape {
   # Bumps are seated at z=0.12 inside the bowl, flipped to face the axis.
   part sensors = place(ring(count: 8, radius: 0.34, at: (0, 0, 0.12))) of { f: Frame -> bump |> roty(pi) }
   # Materials
-  let bowl_mat: Material = material(base_color: (0.28, 0.3, 0.34), metallic: 0.85, roughness: 0.35)
-  let bump_mat: Material = material(base_color: (0.18, 0.55, 0.42), metallic: 0.3, roughness: 0.55, emission: (0.12, 0.7, 0.5), emission_strength: 1.2)
+  let bowl_mat: Material = material(base_colour: (0.28, 0.3, 0.34), metallic: 0.85, roughness: 0.35)
+  let bump_mat: Material = material(base_colour: (0.18, 0.55, 0.42), metallic: 0.3, roughness: 0.55, emission: (0.12, 0.7, 0.5), emission_strength: 1.2)
   finish bowl with:bowl_mat
   finish sensors with:bump_mat
 }

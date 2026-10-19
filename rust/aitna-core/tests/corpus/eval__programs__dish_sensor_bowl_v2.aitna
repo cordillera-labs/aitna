@@ -37,8 +37,8 @@ dish_sensor_bowl_v2 = shape {
   # `gap:`/`spread:`, so it is compatible with spread-only surfaces.
   part sensor_bumps = radial(count: bump_count, radius: 0.4, facing: inward, at: (0.5, 0.6)) on bowl_shell of { single_bump }
   # Materials
-  let bowl_metal: Material = material(base_color: (0.5, 0.52, 0.56), metallic: 0.9, roughness: 0.35)
-  let sensor_material: Material = material(base_color: (0.18, 0.22, 0.28), metallic: 0.4, roughness: 0.5, emission: (0.2, 0.55, 1), emission_strength: 1.8)
+  let bowl_metal: Material = material(base_colour: (0.5, 0.52, 0.56), metallic: 0.9, roughness: 0.35)
+  let sensor_material: Material = material(base_colour: (0.18, 0.22, 0.28), metallic: 0.4, roughness: 0.5, emission: (0.2, 0.55, 1), emission_strength: 1.8)
   finish bowl_wall with:bowl_metal
   finish sensor_bumps with:sensor_material
 }

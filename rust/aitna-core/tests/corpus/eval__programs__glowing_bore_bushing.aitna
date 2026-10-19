@@ -15,8 +15,8 @@ glowing_bore_bushing = shape {
   # slightly taller to guarantee a clean through-cut
   part bushing = outer_body ∖ bore
   # Materials
-  let matte_metal: Material = material(base_color: (0.52, 0.54, 0.56), metallic: 0.9, roughness: 0.72)
-  let bore_glow: Material = material(base_color: (0.18, 0.72, 0.98), emission: (0.18, 0.72, 0.98), emission_strength: 7, roughness: 0.25)
+  let matte_metal: Material = material(base_colour: (0.52, 0.54, 0.56), metallic: 0.9, roughness: 0.72)
+  let bore_glow: Material = material(base_colour: (0.18, 0.72, 0.98), emission: (0.18, 0.72, 0.98), emission_strength: 7, roughness: 0.25)
   # Base coat: entire bushing in matte metal
   finish bushing with:matte_metal
   # Override ONLY the bore wall using boolean provenance.

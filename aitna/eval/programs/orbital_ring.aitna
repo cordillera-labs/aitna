@@ -31,8 +31,8 @@ orbital_ring = shape {
   part ring_body = ring_torus
   part pods = linear(count: pod_count, spread: (pod_pitch, 0), at: (0, 0.5)) on outer_wall of { pod_unit }
   # Materials
-  let hull_steel: Material = material(base_color: (0.4, 0.42, 0.46), metallic: 0.88, roughness: 0.32)
-  let pod_panel: Material = material(base_color: (0.52, 0.54, 0.58), metallic: 0.72, roughness: 0.44)
+  let hull_steel: Material = material(base_colour: (0.4, 0.42, 0.46), metallic: 0.88, roughness: 0.32)
+  let pod_panel: Material = material(base_colour: (0.52, 0.54, 0.58), metallic: 0.72, roughness: 0.44)
   finish ring_body with:hull_steel
   finish pods with:pod_panel
 }

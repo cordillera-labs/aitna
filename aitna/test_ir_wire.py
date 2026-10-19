@@ -198,9 +198,9 @@ def _test_texop_wire():
     # R15: an image used only as a mix mask is a scalar use, so it infers `linear`;
     # the a/b operands inherit the use of the mix node.
     with ir4.forced(True):
-        m = _image_wire('base_color: mix((1, 0, 0), (0, 0, 1), mask: texture(image: "m.png"))'
+        m = _image_wire('base_colour: mix((1, 0, 0), (0, 0, 1), mask: texture(image: "m.png"))'
                         ).finishes[0].material.base_color
-        c = _image_wire('base_color: mix(texture(image: "c.png"), (0, 0, 1), mask: 0.5)'
+        c = _image_wire('base_colour: mix(texture(image: "c.png"), (0, 0, 1), mask: 0.5)'
                         ).finishes[0].material.base_color
         ok = m.args[2].decode == "linear" and c.args[0].decode == "srgb"
         print("  ok    a mix mask infers linear, an operand infers srgb" if ok
@@ -239,7 +239,7 @@ def _test_image_leaf_wire():
             return str(ex)
         return None
 
-    matching = 'base_color: texture(image: "a.png"), roughness: texture(image: "r.png")'
+    matching = 'base_colour: texture(image: "a.png"), roughness: texture(image: "r.png")'
     wire = ir.asset_to_json(_image_wire(matching))
     text = json.dumps(wire)
     if '"decode"' in text or '"filter"' in text:
@@ -247,7 +247,7 @@ def _test_image_leaf_wire():
     else:
         print("  ok    a 3.x wire omits decode/filter when the slot implies them")
     for label, ch, want in (
-            ("filter: nearest", 'base_color: texture(image: "a.png", filter: nearest)',
+            ("filter: nearest", 'base_colour: texture(image: "a.png", filter: nearest)',
              "base_color"),
             ("decode off the slot", 'roughness: texture(image: "r.png", decode: srgb)',
              "roughness"),

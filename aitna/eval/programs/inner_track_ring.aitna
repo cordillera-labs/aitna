@@ -44,8 +44,8 @@ inner_track_ring = shape {
   # default centre anyway. Same net position, now by the documented mechanism.)
   part guide_pads = linear(count: pad_count) on inner_wall of { guide_pad }
   # ── materials ────────────────────────────────────────────────────────────
-  let ring_metal: Material = material(base_color: (0.25, 0.27, 0.31), metallic: 0.9, roughness: 0.35)
-  let pad_accent: Material = material(base_color: (0.85, 0.55, 0.1), metallic: 0.4, roughness: 0.5)
+  let ring_metal: Material = material(base_colour: (0.25, 0.27, 0.31), metallic: 0.9, roughness: 0.35)
+  let pad_accent: Material = material(base_colour: (0.85, 0.55, 0.1), metallic: 0.4, roughness: 0.5)
   finish torus_body with:ring_metal
   finish guide_pads with:pad_accent
 }

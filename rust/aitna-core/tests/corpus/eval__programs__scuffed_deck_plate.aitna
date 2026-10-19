@@ -8,6 +8,6 @@ scuffed_deck_plate = shape {
   part plate = plate_base |> bevel(∂ (planar(normal: (0, 0, 1)) on plate_base), radius: edge_chamfer)
   # one PBR material: the unevenness lives in the roughness channel (a noise texture),
   # not in separate painted regions — bright/worn patches vs duller/scuffed patches
-  let worn_steel: Material = material(base_color: (0.5, 0.52, 0.55), metallic: 0.92, roughness: texture(pattern: noise, scale: 16, range: (0.22, 0.62)), normal: texture(pattern: noise, scale: 28))
+  let worn_steel: Material = material(base_colour: (0.5, 0.52, 0.55), metallic: 0.92, roughness: texture(pattern: noise, scale: 16, range: (0.22, 0.62)), normal: texture(pattern: noise, scale: 28))
   finish plate with:worn_steel
 }

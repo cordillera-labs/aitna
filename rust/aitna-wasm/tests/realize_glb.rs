@@ -1074,7 +1074,7 @@ const PX: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABy
 fn uv_modes_src(texture: &str) -> String {
     format!(
         "uvm = shape {{\n  \
-         let paint: Material = material(base_color: {texture})\n  \
+         let paint: Material = material(base_colour: {texture})\n  \
          part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n  \
          part b = box((0.2, 0, 0), (0.3, 0.1, 0.1))\n  \
          part c = box((0.4, 0, 0), (0.5, 0.1, 0.1))\n  \
@@ -1200,10 +1200,10 @@ fn advisory_codes(review: &Value) -> Vec<String> {
 /// keeps the two LINEAR samplers and nothing else, so existing bytes hold.
 #[test]
 fn a_nearest_image_leaf_writes_a_nearest_sampler() {
-    let (glb, _) = realize_src(&image_leaf_src("base_color", ", filter: nearest"), "il", None);
+    let (glb, _) = realize_src(&image_leaf_src("base_colour", ", filter: nearest"), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 4);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9728);
-    let (glb, _) = realize_src(&image_leaf_src("base_color", ""), "il", None);
+    let (glb, _) = realize_src(&image_leaf_src("base_colour", ""), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 2);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9729);
 }
@@ -1236,9 +1236,9 @@ fn a_nearest_filter_reaches_the_packed_and_normal_textures() {
 fn a_decode_off_the_gltf_slot_reports_w_tex_decode() {
     let (_, review) = realize_src(&image_leaf_src("roughness", ", decode: srgb"), "il", None);
     assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
-    let (_, review) = realize_src(&image_leaf_src("base_color", ", decode: linear"), "il", None);
+    let (_, review) = realize_src(&image_leaf_src("base_colour", ", decode: linear"), "il", None);
     assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
-    for (chan, keys) in [("roughness", ""), ("base_color", ""), ("base_color", ", decode: srgb")] {
+    for (chan, keys) in [("roughness", ""), ("base_colour", ""), ("base_colour", ", decode: srgb")] {
         let (_, review) = realize_src(&image_leaf_src(chan, keys), "il", None);
         assert!(
             !advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()),
@@ -1291,12 +1291,12 @@ fn realize_native(src: &str, path: &std::path::Path) -> (Glb, Value) {
 const WORN: &str = "mx = shape {\n  \
     let wear: Texture = pattern(wave, scale: 4)\n  \
     let worn: Material = material(\
-      base_color: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear),\n    \
+      base_colour: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear),\n    \
       roughness: mix(0.2, 0.8, mask: wear), metallic: mix(1.0, 0.0, mask: wear))\n  \
     part a = box((0, 0, 0), (1, 1, 1))\n  \
     finish a with:worn\n}\n";
 
-/// A `mix` on `base_color:` writes a baseColorTexture whose pixels are the
+/// A `mix` on `base_colour:` writes a baseColorTexture whose pixels are the
 /// tree sampler's bake of the recorded tree, with a white factor.
 #[test]
 fn a_mix_on_base_color_bakes_through_the_tree_sampler() {
@@ -1351,7 +1351,7 @@ fn one_mask_on_roughness_and_metallic_lines_up_in_g_and_b() {
 fn a_constant_tree_writes_a_factor() {
     let src = "cst = shape {\n  \
                part a = box((0, 0, 0), (1, 1, 1))\n  \
-               finish a with:material(base_color: mix((1, 0, 0), (0, 0, 1), mask: 0.5), \
+               finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: 0.5), \
                roughness: mix(0.2, 0.8, mask: 0.5))\n}\n";
     let (glb, _) = realize_src(src, "cst", None);
     let pbr = the_material(&glb)["pbrMetallicRoughness"].clone();
@@ -1373,7 +1373,7 @@ fn a_png_image_leaf_in_a_tree_bakes() {
     let src = format!(
         "im = shape {{\n  \
          part a = box((0, 0, 0), (1, 1, 1))\n  \
-         finish a with:material(base_color: mix((1, 0, 0), (0, 0, 1), \
+         finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), \
          mask: texture(image: \"{PX}\", decode: linear)))\n}}\n"
     );
     let (glb, review) = realize_src(&src, "im", None);
@@ -1438,7 +1438,7 @@ fn a_missing_image_in_a_tree_reports_w_tex_tree_and_shows_the_marker() {
     let dir = temp_dir("missing");
     let src = "ms = shape {\n  \
                part a = box((0, 0, 0), (1, 1, 1))\n  \
-               finish a with:material(base_color: mix((1, 1, 1), (0, 0, 0), \
+               finish a with:material(base_colour: mix((1, 1, 1), (0, 0, 0), \
                mask: texture(image: \"no_such.png\")))\n}\n";
     let (glb, review) = realize_native(src, &dir.join("ms.aitna"));
     let notes = review["advisories"].as_array().cloned().unwrap_or_default();
@@ -1473,7 +1473,7 @@ fn the_extras_record_holds_the_tree_and_a_digest_for_a_path_leaf() {
     std::fs::write(dir.join("mask.png"), &png).unwrap();
     let src = "dg = shape {\n  \
                part a = box((0, 0, 0), (1, 1, 1))\n  \
-               finish a with:material(base_color: mix((1, 0, 0), (0, 0, 1), \
+               finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), \
                mask: texture(image: \"mask.png\", decode: linear)))\n}\n";
     let (glb, review) = realize_native(src, &dir.join("dg.aitna"));
     assert!(advisory_codes(&review).is_empty(), "{review}");

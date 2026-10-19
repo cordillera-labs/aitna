@@ -8,7 +8,7 @@ traction_plate = shape {
   param channel_width: distance in 0.08..0.25 = 0.15
   param channel_depth: distance in 0.005..0.03 = 0.012
   let channel_length: distance = plate_width * 0.98
-  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
+  let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.35)
   part plate = cube((plate_width, plate_depth, plate_thickness)) |> bevel(0.01)
   surface deck_top = planar(normal: (0, 0, 1)) on plate
   # two rectangular tread pads, offset diagonally so they overlap only near

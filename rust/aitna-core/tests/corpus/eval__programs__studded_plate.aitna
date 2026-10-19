@@ -31,9 +31,9 @@ studded_plate = shape {
   attach fitting_a to:(front_face @ (0.28, 0.67))
   attach fitting_b to:(front_face @ (0.72, 0.31))
   # materials
-  let plate_metal: Material = material(base_color: (0.38, 0.4, 0.42), metallic: 0.9, roughness: 0.45)
-  let bolt_metal: Material = material(base_color: (0.3, 0.32, 0.34), metallic: 1, roughness: 0.25)
-  let fitting_metal: Material = material(base_color: (0.42, 0.38, 0.34), metallic: 0.85, roughness: 0.5)
+  let plate_metal: Material = material(base_colour: (0.38, 0.4, 0.42), metallic: 0.9, roughness: 0.45)
+  let bolt_metal: Material = material(base_colour: (0.3, 0.32, 0.34), metallic: 1, roughness: 0.25)
+  let fitting_metal: Material = material(base_colour: (0.42, 0.38, 0.34), metallic: 0.85, roughness: 0.5)
   finish base_plate with:plate_metal
   finish studs with:bolt_metal
   finish fitting_a with:fitting_metal

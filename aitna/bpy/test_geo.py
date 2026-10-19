@@ -396,21 +396,21 @@ t = shape {
 # --- B-FINISH-EMPTY: a region finish that resolves to zero faces paints nothing
 FINISH_OFFAXIS = """
 t = shape {
-  let m: Material = material(base_color: (0.8, 0.2, 0.2))
+  let m: Material = material(base_colour: (0.8, 0.2, 0.2))
   part box = cube(1)
   finish (planar(normal: (1, 1, 0)) on box) with:m
 }
 """
 FINISH_MATCHES = """
 t = shape {
-  let m: Material = material(base_color: (0.8, 0.2, 0.2))
+  let m: Material = material(base_colour: (0.8, 0.2, 0.2))
   part box = cube(1)
   finish (planar(normal: (0, 0, 1)) on box) with:m
 }
 """
 FINISH_PROV_CARVED = """
 t = shape {
-  let m: Material = material(base_color: (0.2, 0.3, 0.9))
+  let m: Material = material(base_colour: (0.2, 0.3, 0.9))
   let peg: Solid = cyl(0.1, 2)
   part plate = cube((1, 1, 0.2))
   finish (faces from peg(normal: (0, 0, 1))) with:m
@@ -421,7 +421,7 @@ t = shape {
 # both. The cardinality rule flags it (narrow with provenance / a specific selector).
 FINISH_AMBIG = """
 t = shape {
-  let m: Material = material(base_color: (0.8, 0.2, 0.2))
+  let m: Material = material(base_colour: (0.8, 0.2, 0.2))
   part twins = (cube(0.3) |> move((-0.5, 0, 0))) ∪ (cube(0.3) |> move((0.5, 0, 0)))
   finish (planar(normal: (0, 0, 1)) on twins) with:m
 }
@@ -432,7 +432,7 @@ t = shape {
 # misses (regression: `finish (planar on <attached part> …)` painted nothing).
 FINISH_ATTACHED = """
 t = shape {
-  let m: Material = material(base_color: (0.2, 0.9, 0.3))
+  let m: Material = material(base_colour: (0.2, 0.9, 0.3))
   part base = disc(0.5) |> extrude(0.2)
   part plug = disc(0.15) |> extrude(0.4)
   surface base_top = planar(normal: (0, 0, 1)) on base
@@ -1769,8 +1769,8 @@ def test_materials_finish():
 matpart = shape {
   part hull = cube(1)
   part lamp = sphere(0.3) |> move((0, 0, 0.9))
-  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
-  let glow: Material = material(base_color: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 5)
+  let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
+  let glow: Material = material(base_colour: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 5)
   finish hull with:steel
   finish lamp with:glow
 }
@@ -1871,7 +1871,7 @@ def test_channel_texture():
     src = """
 chanpart = shape {
   part plate = box((-1, -1, -0.1), (1, 1, 0.1))
-  let worn: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
+  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
   finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
 }
 """
@@ -1980,7 +1980,7 @@ pats = shape {
         Rnd.MAIN_SHAPE = "grain"
         src2 = """
 grain = shape {
-  let mach: Material = material(base_color: (0.6, 0.6, 0.62), metallic: 1, roughness: texture(pattern: noise, pitch: 0.01, range: (0.3, 0.5)))
+  let mach: Material = material(base_colour: (0.6, 0.6, 0.62), metallic: 1, roughness: texture(pattern: noise, pitch: 0.01, range: (0.3, 0.5)))
   part big = box((0, 0, 0), (2, 2, 0.2))
   part small = box((3, 0, 0), (3.2, 0.2, 0.2))
   finish big with:mach
@@ -2029,9 +2029,9 @@ decpart = shape {
   part post = cyl(0.4, 1) |> move((4, 0, 0.5))
   surface top2 = planar(normal: (0, 0, 1)) on post
   surface raised = (disc(0.15) on top2) @ (50%, 50%)
-  finish flat_mark with:material(base_color: (0.9, 0.2, 0.1))
+  finish flat_mark with:material(base_colour: (0.9, 0.2, 0.1))
   emboss raised depth:0.03
-  finish raised with:material(base_color: (0.1, 0.6, 0.9))
+  finish raised with:material(base_colour: (0.1, 0.6, 0.9))
 }
 """
     try:
@@ -2087,7 +2087,7 @@ def test_inline_image_decal():
       part slab = box((-1,-1,-0.1), (1,1,0.1))
       surface top = planar(normal:(0,0,1)) on slab
       surface badge = disc(0.4) on top @ center
-      finish slab with:(material(base_color:(0.2,0.4,0.5)))
+      finish slab with:(material(base_colour:(0.2,0.4,0.5)))
       finish badge with:(texture(image:\"""" + px + "\"))\n    }")
     try:
         Rnd.clear_scene()
@@ -2107,7 +2107,7 @@ def test_inline_image_decal():
 
 
 def test_one_image_two_decodes():
-    # One image file used at a COLOUR slot (base_color, sRGB decode) and at a SCALAR
+    # One image file used at a COLOUR slot (base_colour, sRGB decode) and at a SCALAR
     # slot (roughness, linear decode) in one material must load as TWO datablocks,
     # each with its own colorspace. A datablock owns `colorspace_settings`, so the
     # old path-keyed `check_existing=True` load gave both leaves ONE datablock, and
@@ -2116,7 +2116,7 @@ def test_one_image_two_decodes():
     from aitna.parser_postfreeze import parse as _parse
     px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k"
           "AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")   # 2×2 PNG
-    for order in (("base_color", "roughness"), ("roughness", "base_color")):
+    for order in (("base_colour", "roughness"), ("roughness", "base_colour")):
         chans = ", ".join(f"{k}: texture(image: grain)" for k in order)
         src = ("let grain = \"" + px + "\"\n"
                "twodecode = shape {\n"
@@ -2155,7 +2155,7 @@ def test_mix_tree_nodes():
 mixpart = shape {
   let wear: Texture = pattern(wave, scale: 4)
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
-  finish slab with:material(base_color: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear), roughness: mix(0.2, 0.8, mask: wear))
+  finish slab with:material(base_colour: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear), roughness: mix(0.2, 0.8, mask: wear))
 }
 """
     try:
@@ -2208,7 +2208,7 @@ def test_uv_projection_modes():
     px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k"
           "AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")   # 2×2 PNG
     src = ("uvm = shape {\n"
-           "  let paint: Material = material(base_color: texture(image: \"" + px + "\"))\n"
+           "  let paint: Material = material(base_colour: texture(image: \"" + px + "\"))\n"
            "  part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n"
            "  part b = box((0.2, 0, 0), (0.3, 0.1, 0.1))\n"
            "  part c = box((0.4, 0, 0), (0.5, 0.1, 0.1))\n"
@@ -2305,8 +2305,8 @@ dm_d = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
   surface top = planar(normal: (0, 0, 1)) on slab
   surface row = linear(count: 4, gap: 0.4) on top of { disc(0.12) }
-  finish slab with:material(base_color: (0.2, 0.4, 0.5))
-  finish row with:material(base_color: (0.9, 0.2, 0.1))
+  finish slab with:material(base_colour: (0.2, 0.4, 0.5))
+  finish row with:material(base_colour: (0.9, 0.2, 0.1))
 }
 """), {})
         slab = next(o for o in objs if o.name == "slab")
@@ -2506,8 +2506,8 @@ cyc_d = shape {
   part slab = box((-1.6, -0.5, -0.1), (1.6, 0.5, 0.1))
   surface top = planar(normal: (0, 0, 1)) on slab
   surface marks = linear(count: 4, gap: 0.7) on top of [disc(0.14), quad(0.24, 0.24)]
-  finish slab with:material(base_color: (0.2, 0.4, 0.5))
-  finish marks with:material(base_color: (0.9, 0.2, 0.1))
+  finish slab with:material(base_colour: (0.2, 0.4, 0.5))
+  finish marks with:material(base_colour: (0.9, 0.2, 0.1))
 }
 """), {})
         slab = next(o for o in objs if o.name == "slab")
@@ -2644,7 +2644,7 @@ def test_precise_face_finish():
         b = build("""
 t = shape {
   part box = cube(1)
-  let red: Material = material(base_color: (0.8, 0.1, 0.1))
+  let red: Material = material(base_colour: (0.8, 0.1, 0.1))
   finish (planar(normal: (0, 0, 1)) on box) with:red
 }
 """)
@@ -2663,7 +2663,7 @@ t = shape {
         b = build("""
 t = shape {
   part can = cyl(0.4, 1.2)
-  let steel: Material = material(base_color: (0.6, 0.6, 0.65), metallic: 1)
+  let steel: Material = material(base_colour: (0.6, 0.6, 0.65), metallic: 1)
   finish (cylindrical(axis: (0, 0, 1)) on can) with:steel
 }
 """)
@@ -2682,7 +2682,7 @@ t = shape {
         b = build("""
 t = shape {
   part horn = cone(0.5, 1)
-  let gold: Material = material(base_color: (0.9, 0.7, 0.2), metallic: 1)
+  let gold: Material = material(base_colour: (0.9, 0.7, 0.2), metallic: 1)
   finish (conical(axis: (0, 0, 1)) on horn) with:gold
 }
 """)
@@ -2703,7 +2703,7 @@ t = shape {
 t = shape {
   let peg: Solid = cyl(0.18, 1.4)
   part body = cube(1) ∪ peg
-  let neon: Material = material(base_color: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
+  let neon: Material = material(base_colour: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
   finish (faces from peg) with:neon
 }
 """)
@@ -2722,7 +2722,7 @@ t = shape {
         b = build("""
 t = shape {
   part pipe = sweep(disc(0.2)) along polyline([(0, 0, 0), (0, 0, 0.5), (0, 0, 1)])
-  let brass: Material = material(base_color: (0.8, 0.6, 0.2), metallic: 1)
+  let brass: Material = material(base_colour: (0.8, 0.6, 0.2), metallic: 1)
   finish (tubular on pipe) with:brass
 }
 """)
@@ -2744,8 +2744,8 @@ t = shape {
         b = build("""
 t = shape {
   part slab = cube(1)
-  let grey: Material = material(base_color: (0.5, 0.5, 0.5))
-  let red: Material = material(base_color: (0.8, 0.1, 0.1))
+  let grey: Material = material(base_colour: (0.5, 0.5, 0.5))
+  let red: Material = material(base_colour: (0.8, 0.1, 0.1))
   finish slab with:grey
   finish (planar(normal: (0, 0, 1)) on slab) with:red
 }
@@ -2770,8 +2770,8 @@ t = shape {
 t = shape {
   let plate: Solid = cube((0.5, 0.56, 0.06))
   part deck = plate |> panel(depth: 0.045, rows: 4, cols: 6, gap: 0.045)
-  let glass: Material = material(base_color: (0.05, 0.08, 0.3))
-  let steel: Material = material(base_color: (0.9, 0.92, 0.95), metallic: 0.1)
+  let glass: Material = material(base_colour: (0.05, 0.08, 0.3))
+  let steel: Material = material(base_colour: (0.9, 0.92, 0.95), metallic: 0.1)
   finish deck with:glass
   finish (faces from plate(normal: (0, 0, 1))) with:steel
 }
@@ -2797,7 +2797,7 @@ t = shape {
         b = build("""
 t = shape {
   part box = cube(1) |> rotx(pi / 2)
-  let red: Material = material(base_color: (0.8, 0.1, 0.1))
+  let red: Material = material(base_colour: (0.8, 0.1, 0.1))
   finish (planar(normal: (0, 0, 1)) on box) with:red
 }
 """)
@@ -2839,7 +2839,7 @@ def test_selector_synth():
       param h: distance in 1.0..1.8 = 1.4
       let peg: Solid = cyl(0.18, h)
       part body = cube(1) ∪ peg
-      let neon: Material = material(base_color: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
+      let neon: Material = material(base_colour: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
     }"""
     # a point on the PEG wall where it protrudes above the cube (cube top = +0.5; the
     # cyl of radius 0.18, height h≥1.0 pokes out past ±0.5) — a genuine provenance face.
@@ -3014,7 +3014,7 @@ def test_naming_path():
     SRC = """namingbox = shape {
       param h: distance in 1.0..1.8 = 1.4
       part body = cube(1) ∪ (cyl(0.18, h))
-      let neon: Material = material(base_color: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
+      let neon: Material = material(base_colour: (0.1, 0.9, 0.9), emission: (0.1, 0.9, 0.9))
     }"""
     HIT = (0.18, 0.0, 0.62)   # the inline cyl wall where it protrudes past the cube top
 
@@ -3164,8 +3164,8 @@ def test_material_cycle():
 
     src = """
 t = shape {
-  let red: Material = material(base_color: (0.85, 0.1, 0.1))
-  let blue: Material = material(base_color: (0.1, 0.2, 0.85))
+  let red: Material = material(base_colour: (0.85, 0.1, 0.1))
+  let blue: Material = material(base_colour: (0.1, 0.2, 0.85))
   part buttons = linear(count: 6, offset: (0.25, 0, 0)) of { cube(0.18) }
   finish buttons with:[red, blue]
 }
@@ -3209,8 +3209,8 @@ def test_subshape_finish_inherit_override():
     lib = """
 button = shape {
   param press: length in 0..0.06 = 0
-  let gun: Material = material(base_color: (0.2, 0.22, 0.26), metallic: 0.8)
-  let red: Material = material(base_color: (0.7, 0.12, 0.1))
+  let gun: Material = material(base_colour: (0.2, 0.22, 0.26), metallic: 0.8)
+  let red: Material = material(base_colour: (0.7, 0.12, 0.1))
   part base = cyl(0.16, 0.08)
   part cap = cyl(0.12, 0.06) |> move((0, 0, 0.08))
   anchor rail = axis(segment((0, 0, 0.08), (0, 0, 0.02)))
@@ -3221,8 +3221,8 @@ button = shape {
 
 bank = shape {
   param drive: length in 0..0.05 = 0
-  let amber: Material = material(base_color: (0.9, 0.6, 0.1))
-  let blue: Material = material(base_color: (0.1, 0.3, 0.85))
+  let amber: Material = material(base_colour: (0.9, 0.6, 0.1))
+  let blue: Material = material(base_colour: (0.1, 0.3, 0.85))
   part bank = place(ring(count: 4, radius: 1.2)) of { i: index -> button(press: drive) }
   __OVERRIDE__
 }
@@ -3269,9 +3269,9 @@ def test_subshape_finish_names_and_seat():
     #     matched no realized face (B-FINISH-EMPTY).
     from aitna.parser_postfreeze import parse as _parse
     src = """probe = shape {
-      let m1: Material = material(base_color:(0.8,0.1,0.1))
-      let m2: Material = material(base_color:(0.1,0.8,0.1))
-      let m3: Material = material(base_color:(0.1,0.1,0.8))
+      let m1: Material = material(base_colour:(0.8,0.1,0.1))
+      let m2: Material = material(base_colour:(0.1,0.8,0.1))
+      let m3: Material = material(base_colour:(0.1,0.1,0.8))
       part body = cyl(radius:0.05, height:0.02)
       anchor back = planar(normal:(0,0,-1)) on body
       surface top = planar(normal:(0,0,1)) on body
@@ -3340,7 +3340,7 @@ def test_material_channel_anim():
 beacon = shape {
   param pulse: ratio in 0..1 = 0
   part dome = sphere(0.4)
-  let lamp: Material = material(base_color: (1, 0.15, 0.1), emission: (1, 0.15, 0.1), emission_strength: 0.5 + 8 * pulse)
+  let lamp: Material = material(base_colour: (1, 0.15, 0.1), emission: (1, 0.15, 0.1), emission_strength: 0.5 + 8 * pulse)
   finish dome with:lamp
   animate pulse loop period: 1.2
 }
@@ -3455,7 +3455,7 @@ def test_cycle_survives_transform():
 panel = shape {
   let tile = cube(0.1)
   part bank = (linear(count: 4, offset: (0.3, 0, 0)) of { tile }) |> move((0, 0, 0.5))
-  finish bank with:[material(base_color: (0.9, 0.1, 0.1)), material(base_color: (0.1, 0.9, 0.1)), material(base_color: (0.1, 0.1, 0.9))]
+  finish bank with:[material(base_colour: (0.9, 0.1, 0.1)), material(base_colour: (0.1, 0.9, 0.1)), material(base_colour: (0.1, 0.1, 0.9))]
 }
 """
     try:
@@ -3718,7 +3718,7 @@ def test_facing_inner_outer_wall():
             FAIL.append("facing: `facing:inward` on a solid cylinder didn't E-CAP (no bore)"); return
         # finish inward paints ONLY the bore faces (normals toward the axis), not outer/caps
         Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "t"
-        fsrc = ('t = shape {\n  part bushing = annulus(0.14, 0.32) |> extrude(0.22)\n  let a: Material = material(base_color: (0.5, 0.5, 0.5))\n  let b: Material = material(base_color: (0.1, 0.8, 1), emission: (0.1, 0.8, 1), emission_strength: 6)\n  finish bushing with:a\n  finish (cylindrical(facing: inward) on bushing) with:b\n}')
+        fsrc = ('t = shape {\n  part bushing = annulus(0.14, 0.32) |> extrude(0.22)\n  let a: Material = material(base_colour: (0.5, 0.5, 0.5))\n  let b: Material = material(base_colour: (0.1, 0.8, 1), emission: (0.1, 0.8, 1), emission_strength: 6)\n  finish bushing with:a\n  finish (cylindrical(facing: inward) on bushing) with:b\n}')
         objs, _ = Rnd.build(_parse(fsrc), {})
         o = objs[0]; me = o.data
         ctr = [(min(v.co[i] for v in me.vertices) + max(v.co[i] for v in me.vertices)) / 2 for i in range(3)]
@@ -3812,8 +3812,8 @@ def test_tubular_finish_facing():
         fc = f"facing:{facing}" if facing else ""
         tgt = target.format(fc=fc)
         src = ("t = shape {\n  part pipe = sweep(annulus(0.15, 0.3)) along (circle(1.0))\n"
-               "  let base: Material = material(base_color:(0.5,0.5,0.5))\n"
-               "  let glow: Material = material(base_color:(0.1,0.9,1.0), "
+               "  let base: Material = material(base_colour:(0.5,0.5,0.5))\n"
+               "  let glow: Material = material(base_colour:(0.1,0.9,1.0), "
                "emission:(0.1,0.9,1.0), emission_strength:6)\n"
                "  finish pipe with:base\n"
                f"  finish ({tgt}) with:glow\n}}")
@@ -4034,7 +4034,7 @@ t = shape {
   surface top = planar(normal: (0, 0, 1)) on post
   surface medal = (disc(0.1) on top) @ (50%, 50%)
   emboss medal depth:0.03
-  finish medal with:material(base_color: (0.9, 0.2, 0.1))
+  finish medal with:material(base_colour: (0.9, 0.2, 0.1))
 }
 """)
         o = b["post"]
@@ -4075,7 +4075,7 @@ t = shape {
   part plate = cube((0.6, 0.6, 0.1))
   surface top = planar(normal: (0, 0, 1)) on plate
   surface slot = (quad(0.3, 0.1) on top) @ center
-  engrave slot depth:0.04 with:material(base_color: (0.1, 0.1, 0.6))
+  engrave slot depth:0.04 with:material(base_colour: (0.1, 0.1, 0.6))
 }
 """)
         o = b["plate"]
@@ -4101,7 +4101,7 @@ t = shape {
   surface mark = (disc(0.08) on ptop) @ (50%, 50%)
   attach plate to:((planar(normal: (0, 0, 1)) on base) @ (0.5, 0.5))
   emboss mark depth:0.03
-  finish mark with:material(base_color: (0.1, 0.8, 0.2))
+  finish mark with:material(base_colour: (0.1, 0.8, 0.2))
 }
 """)
         o = b["plate"]
@@ -5137,7 +5137,7 @@ def test_material_name_slot():
     # E7 P1 C7: a `material name:"…"` finish names the bpy material (→ the GLB slot) so
     # a runtime palette inherits by name; an anonymous finish keeps the default name.
     from aitna.parser_postfreeze import parse as _parse
-    src = ('mn = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3) |> move((0, 0, 0.9))\n  let steel: Material = material(name: "FrostWhite", base_color: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_color: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
+    src = ('mn = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3) |> move((0, 0, 0.9))\n  let steel: Material = material(name: "FrostWhite", base_colour: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_colour: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
     try:
         Rnd.clear_scene()
         Rnd.BASE_DIR = None

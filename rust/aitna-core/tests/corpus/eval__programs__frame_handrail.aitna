@@ -10,6 +10,6 @@ frame_handrail = shape {
   let rail: Path = rect(frame_width, frame_height)
   let profile: Surface = disc(pipe_radius)
   part tube = sweep(profile) along rail
-  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
+  let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
   finish tube with:steel
 }

@@ -7,9 +7,9 @@ injector_boss = shape {
   where top_radius < base_radius  # frustum: narrower at the top than the base
   where plug_radius < top_radius  # plug fits within the small top face's footprint
   where plug_height < plug_radius  # plug reads as short and fat, not tall
-  let flank_finish: Material = material(base_color: (0.32, 0.34, 0.38), metallic: 0.85, roughness: 0.35)
-  let heat_shield_finish: Material = material(base_color: (0.95, 0.55, 0.15), metallic: 0.2, roughness: 0.4, emission: (1, 0.4, 0.08), emission_strength: 1.2)
-  let plug_finish: Material = material(base_color: (0.65, 0.67, 0.7), metallic: 0.9, roughness: 0.22)
+  let flank_finish: Material = material(base_colour: (0.32, 0.34, 0.38), metallic: 0.85, roughness: 0.35)
+  let heat_shield_finish: Material = material(base_colour: (0.95, 0.55, 0.15), metallic: 0.2, roughness: 0.4, emission: (1, 0.4, 0.08), emission_strength: 1.2)
+  let plug_finish: Material = material(base_colour: (0.65, 0.67, 0.7), metallic: 0.9, roughness: 0.22)
   part boss_body = cone(r_base: base_radius, height: boss_height, r_top: top_radius) |> move((0, 0, boss_height / 2))
   # built from a base-plane disc so its LOCAL ORIGIN is its own base (not its centroid),
   # so attaching it seats the base flush on the target face instead of straddling it

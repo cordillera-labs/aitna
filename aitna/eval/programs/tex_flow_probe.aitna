@@ -5,7 +5,7 @@
 # travel along.
 tex_flow_probe = shape {
   let trace: Material = material(
-    base_color: (0.1, 0.8, 0.9),
+    base_colour: (0.1, 0.8, 0.9),
     emission: (0.1, 0.8, 0.9),
     emission_strength: 4,
     flow: 0.7,

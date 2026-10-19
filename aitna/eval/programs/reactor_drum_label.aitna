@@ -6,8 +6,8 @@ reactor_drum_label = shape {
   param drum_radius: distance in 0.3..0.6 = 0.42
   param drum_height: length in 0.6..1.4 = 1
   part body = cyl(drum_radius, drum_height)
-  let bare_steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 0.9, roughness: 0.35)
-  let label_paint: Material = material(base_color: (0.95, 0.62, 0.05), metallic: 0, roughness: 0.55)
+  let bare_steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 0.9, roughness: 0.35)
+  let label_paint: Material = material(base_colour: (0.95, 0.62, 0.05), metallic: 0, roughness: 0.55)
   finish body with:bare_steel  # whole drum (wall + both caps) starts bare metal
   surface drum_wall = cylindrical(axis: (0, 0, 1)) on body
   surface label_patch = (quad(drum_radius * 1.6, drum_height * 0.32) on drum_wall) @ (50%, 50%)

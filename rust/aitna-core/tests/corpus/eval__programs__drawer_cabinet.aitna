@@ -49,8 +49,8 @@ drawer_cabinet = shape {
   joint slide_middle = slide drawer_middle to:rail_middle -> s = pull
   joint slide_top = slide drawer_top to:rail_top -> s = pull
   animate pull pingpong period: 2.4 ease: sine.inOut
-  let cabinet_wood: Material = material(base_color: (0.42, 0.28, 0.16), roughness: 0.55)
-  let drawer_wood: Material = material(base_color: (0.52, 0.35, 0.21), roughness: 0.5)
+  let cabinet_wood: Material = material(base_colour: (0.42, 0.28, 0.16), roughness: 0.55)
+  let drawer_wood: Material = material(base_colour: (0.52, 0.35, 0.21), roughness: 0.5)
   finish carcass with:cabinet_wood
   finish drawer_bottom with:drawer_wood
   finish drawer_middle with:drawer_wood

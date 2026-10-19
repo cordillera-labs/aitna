@@ -2103,7 +2103,7 @@ t = shape {
   let cutter = halfspace(normal: (0, 0.5, -1), at: (0, 0, 0.35))
   part body = box((-0.6, -0.35, 0), (0.6, 0.35, 0.6)) ∩ cutter
   surface slant = faces from cutter
-  finish slant with:material(base_color: (0.8, 0.3, 0.1))
+  finish slant with:material(base_colour: (0.8, 0.3, 0.1))
 }
 """), {})
     ok("faces from <halfspace> also FINISHES (same selector, both uses)", len(fins) == 1,
@@ -4837,7 +4837,7 @@ def test_selector_single_source():
     ok("selectors: the test covers every registry entry",
        set(hosts) == set(V.SURFACE_SELECTORS), str(set(V.SURFACE_SELECTORS)))
     for name, (decl, sel) in hosts.items():
-        src = (f"t = shape {{ let m: Material = material(base_color:(0.5,0.5,0.5))\n"
+        src = (f"t = shape {{ let m: Material = material(base_colour:(0.5,0.5,0.5))\n"
                f" {decl}\n finish ({sel}) with:m }}")
         sd = _shape(src)
         env = E.Env(sd, {})
@@ -5658,7 +5658,7 @@ def test_signature_single_source():
 def test_material_name():
     # `material name:"…"` (E7 P1) sets MaterialDef.name — the stable palette/export
     # handle — and it survives eval through a finish; a nameless material is name=None.
-    src = ('t = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3)\n  let steel: Material = material(name: "FrostWhite", base_color: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_color: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
+    src = ('t = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3)\n  let steel: Material = material(name: "FrostWhite", base_colour: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_colour: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
     fins = E.eval_materials(_shape(src), {}, program=parse(src), base_dir=None)
     by = {f.target: f.material for f in fins}
     steel, plain = by.get(("part", "hull")), by.get(("part", "lamp"))
@@ -6528,7 +6528,7 @@ def test_texture_decode():
     m = fins(shape('material(roughness: texture(image: "r.png"))'))[0].material
     ok("decode: an image only at roughness infers linear",
        m.roughness.decode == "linear" and m.roughness.filter == "linear", repr(m.roughness))
-    m = fins(shape('material(base_color: texture(image: "a.png"))'))[0].material
+    m = fins(shape('material(base_colour: texture(image: "a.png"))'))[0].material
     ok("decode: an image only at base_color infers srgb", m.base_color.decode == "srgb")
     m = fins(shape('texture(image: "a.png")'))[0].material
     ok("decode: a bare-texture finish is a colour use", m.base_color.decode == "srgb")
@@ -6538,7 +6538,7 @@ def test_texture_decode():
                    'filter: nearest))'))[0].material
     ok("decode: a stated decode wins over the slot", m.roughness.decode == "srgb")
     ok("filter: nearest rides the leaf", m.roughness.filter == "nearest")
-    m = fins(shape('material(base_color: t, roughness: t)',
+    m = fins(shape('material(base_colour: t, roughness: t)',
                    '  let t = texture(image: "a.png", decode: linear)\n'))[0].material
     ok("decode: one stated image at both slots keeps one decode",
        m.base_color.decode == "linear" and m.roughness.decode == "linear")
@@ -6562,7 +6562,7 @@ def test_texture_decode():
                     "m = material(roughness: used)\n")
         src = ('import "lib/tex" as t\n'
                "w = shape {\n  part p = cube(1)\n"
-               "  finish p with:material(roughness: t.rough, base_color: t.col)\n}\n")
+               "  finish p with:material(roughness: t.rough, base_colour: t.col)\n}\n")
         mat = fins(src, d)[0].material
         ok("decode: a stated library decode crosses the import",
            mat.roughness.decode == "linear")
@@ -6570,7 +6570,7 @@ def test_texture_decode():
            mat.base_color.decode == "srgb")
         src = ('import "lib/tex" as t\n'
                "w = shape {\n  part p = cube(1)\n"
-               "  finish p with:material(base_color: t.used)\n}\n")
+               "  finish p with:material(base_colour: t.used)\n}\n")
         ok("decode: a library image inferred linear keeps it for a colour importer",
            fins(src, d)[0].material.base_color.decode == "linear")
 

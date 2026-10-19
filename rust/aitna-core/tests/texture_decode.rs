@@ -44,7 +44,7 @@ fn an_image_only_at_roughness_infers_linear() {
 
 #[test]
 fn an_image_only_at_base_color_infers_srgb() {
-    let ir = one_finish("material(base_color: texture(image: \"a.png\"))", "");
+    let ir = one_finish("material(base_colour: texture(image: \"a.png\"))", "");
     assert_eq!(tex(&ir, "base_color")["decode"], "srgb");
     let ir = one_finish("texture(image: \"a.png\")", "");
     assert_eq!(tex(&ir, "base_color")["decode"], "srgb");
@@ -79,7 +79,7 @@ fn a_pattern_leaf_keeps_a_null_decode() {
 #[test]
 fn a_3x_wire_omits_decode_and_filter_when_the_slot_implies_them() {
     let ir = one_finish(
-        "material(base_color: texture(image: \"a.png\"), roughness: texture(image: \"r.png\"))",
+        "material(base_colour: texture(image: \"a.png\"), roughness: texture(image: \"r.png\"))",
         "",
     );
     let wire = ir.try_to_wire().expect("representable");
@@ -92,7 +92,7 @@ fn a_3x_wire_refuses_what_it_cannot_carry() {
     for (label, body, chan) in [
         (
             "filter: nearest",
-            "material(base_color: texture(image: \"a.png\", filter: nearest))",
+            "material(base_colour: texture(image: \"a.png\", filter: nearest))",
             "base_color",
         ),
         (
@@ -135,13 +135,13 @@ fn a_4_0_wire_carries_decode_and_filter() {
 #[test]
 fn a_mix_mask_infers_linear_and_an_operand_inherits_the_use() {
     let ir = one_finish(
-        "material(base_color: mix((1, 0, 0), (0, 0, 1), mask: texture(image: \"m.png\")))",
+        "material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: texture(image: \"m.png\")))",
         "",
     );
     let t = &ir.finishes[0]["material"]["base_color"];
     assert_eq!(t["args"][2]["decode"], "linear");
     let ir = one_finish(
-        "material(base_color: mix(texture(image: \"c.png\"), (0, 0, 1), mask: 0.5))",
+        "material(base_colour: mix(texture(image: \"c.png\"), (0, 0, 1), mask: 0.5))",
         "",
     );
     assert_eq!(
@@ -244,7 +244,7 @@ fn a_texop_exists_only_on_a_4_0_wire_and_round_trips_there() {
 #[test]
 fn the_root_file_decode_message_names_a_line() {
     let src = "w = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n  \
-               finish p with:material(base_color: t, roughness: t)\n}\n";
+               finish p with:material(base_colour: t, roughness: t)\n}\n";
     let prog = aitna_core::parse(src).expect("parse");
     let dir = std::path::Path::new(".");
     let msg = |text: Option<&str>| {

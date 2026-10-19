@@ -397,7 +397,7 @@ ASSETS = [
         "rust/aitna-core/tests/corpus/eval__programs__tex_uv_probe.aitna",
     ),
     # `tex_grain_probe`: `scale` (repeat count) vs `pitch` (metric world grain,
-    # mutually exclusive) on separate textures + `colors:` + `range:` remap.
+    # mutually exclusive) on separate textures + `colours:` + `range:` remap.
     (
         "aitna/eval/programs/tex_grain_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__tex_grain_probe.aitna",

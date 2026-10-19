@@ -60,6 +60,7 @@ mark_on_nonsurface_host.aitna E-SORT
 mark_on_whole_solid.aitna E-SORT
 mark_profile_not_disc_quad.aitna E-CAP
 material_bare.aitna E-ARG
+material_old_key_base_color.aitna E-ARG
 material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
@@ -83,7 +84,7 @@ noncallable_applied.aitna E-CALL
 path_part_circle_sibling.aitna W-PATH-PART
 path_part_polyline_generic.aitna W-PATH-PART
 path_part_rect_sibling.aitna W-PATH-PART
-pattern_colors.aitna E-ARG
+pattern_colours.aitna E-ARG
 pattern_kind_not_a_name.aitna E-SORT
 pattern_no_kind.aitna E-ARG
 pattern_pitch_nonpositive.aitna E-ARG
@@ -132,7 +133,7 @@ shell_surface.aitna E-SORT
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
 tex_decode_bad_word.aitna E-ARG
-tex_decode_mask_and_base_color.aitna E-DECODE
+tex_decode_mask_and_base_colour.aitna E-DECODE
 tex_decode_mixed_uses.aitna E-DECODE
 tex_decode_mixed_uses_by_alias.aitna E-DECODE
 tex_decode_on_pattern_leaf.aitna E-ARG
@@ -141,6 +142,7 @@ tex_filter_on_pattern_head.aitna E-ARG
 texture_bare.aitna E-ARG
 texture_both_source.aitna E-ARG
 texture_no_source.aitna E-ARG
+texture_old_key_colors.aitna E-ARG
 texture_pitch_nonpositive.aitna E-ARG
 texture_range_not_pair.aitna E-ARG
 texture_scale_and_pitch.aitna E-ARG

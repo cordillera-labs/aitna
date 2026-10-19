@@ -3,7 +3,7 @@ cabinet = shape {
   param cabinet_width: distance in 0.4..1.2 = 0.6
   param cabinet_depth: distance in 0.3..0.8 = 0.45
   param cabinet_height: distance in 0.8..2.2 = 1.6
-  let cabinet_steel: Material = material(base_color: (0.5, 0.52, 0.55), metallic: 0.8, roughness: 0.35)
+  let cabinet_steel: Material = material(base_colour: (0.5, 0.52, 0.55), metallic: 0.8, roughness: 0.35)
   part cabinet_body = box((0, 0, 0), (cabinet_width, cabinet_depth, cabinet_height))
   # The +X face is the cabinet's vertical side wall. Left un-sampled (a
   # Surface, not a Frame) so a composing kit can pick where on the wall to
@@ -26,8 +26,8 @@ inspection_lamp = shape {
   let lamp_head_length: distance = 0.06
   let lamp_head_near_radius: distance = 0.02
   let lamp_head_far_radius: distance = 0.045
-  let lamp_housing_material: Material = material(base_color: (0.82, 0.78, 0.18), metallic: 0.6, roughness: 0.4)
-  let lamp_lens_material: Material = material(base_color: (1, 0.95, 0.75), emission: (1, 0.9, 0.6), emission_strength: 3)
+  let lamp_housing_material: Material = material(base_colour: (0.82, 0.78, 0.18), metallic: 0.6, roughness: 0.4)
+  let lamp_lens_material: Material = material(base_colour: (1, 0.95, 0.75), emission: (1, 0.9, 0.6), emission_strength: 3)
   part base_plate = cube((plate_width, plate_depth, plate_thickness))
   part stalk = cyl(stalk_radius, stalk_length) |> move((0, 0, plate_thickness / 2 + stalk_length / 2))
   part lamp_head = cone(r_base: lamp_head_near_radius, height: lamp_head_length, r_top: lamp_head_far_radius) |> move((0, 0, plate_thickness / 2 + stalk_length + lamp_head_length / 2))

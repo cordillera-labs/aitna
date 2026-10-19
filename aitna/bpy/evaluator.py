@@ -901,7 +901,7 @@ class Env:
             return self.eval(n.named[key]) if key in n.named else None
         nm = self.eval(n.named["name"]) if "name" in n.named else None
         return G.MaterialDef(
-            base_color=col("base_color"),
+            base_color=col("base_colour"),
             metallic=scal("metallic"),
             roughness=scal("roughness"),
             emission=col("emission"),
@@ -924,8 +924,8 @@ class Env:
         scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
         pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
         colors = []
-        if "colors" in n.named:
-            cv = self.eval(n.named["colors"])
+        if "colours" in n.named:
+            cv = self.eval(n.named["colours"])
             colors = [self._v3(c) for c in cv] if isinstance(cv, list) else []
         rng = None
         if "range" in n.named:
@@ -6619,7 +6619,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             seat_mats = {}
         del EVAL_SKIPS[_skip_mark:]
     def _as_material(node):
-        """Eval one `with:` entry to a MaterialDef (Texture → base_color sugar)."""
+        """Eval one `with:` entry to a MaterialDef (Texture → base_colour sugar)."""
         m = env.eval(node)
         if isinstance(m, (G.TextureDef, G.TexOp)):
             # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry

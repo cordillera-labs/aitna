@@ -785,7 +785,7 @@ impl<'a> Env<'a> {
     /// The declaring expression a NAME resolves to in the current scope, in
     /// [`Env::lookup`]'s order: `None` when a call-frame local or a param holds
     /// the name, since those are values with no syntax tree to follow. The
-    /// `texture` arm uses it to reach a bound `colors:` list, which has no
+    /// `texture` arm uses it to reach a bound `colours:` list, which has no
     /// [`Val`] form.
     fn bound_def_expr(&self, name: &str) -> Option<&'a Expr> {
         if self.locals.iter().any(|sc| sc.contains_key(name)) {
@@ -4172,7 +4172,7 @@ impl<'a> Env<'a> {
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
                 // An omitted channel holds `null` (`∅`, plan §6): this arm fills no
                 // default. `geo::complete` does that at each consumer.
-                let base_color = self.mat_col(g("base_color"))?;
+                let base_color = self.mat_col(g("base_colour"))?;
                 let metallic = self.mat_scal(g("metallic"))?;
                 let roughness = self.mat_scal(g("roughness"))?;
                 let emission = self.mat_col(g("emission"))?;
@@ -4208,7 +4208,7 @@ impl<'a> Env<'a> {
             }
             // A texture map (`_call_texture`): an image- or pattern-backed
             // `TextureDef`. `pattern` is an ENUM word read literally from the AST
-            // (never resolved as a binding). `colors` is a list of rgb triples;
+            // (never resolved as a binding). `colours` is a list of rgb triples;
             // `range` an output remap (lo,hi); `pitch` a metric repeat.
             "texture" => {
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
@@ -4231,11 +4231,11 @@ impl<'a> Env<'a> {
                     Some(e) => json!(self.eval(e)?.as_f64()?),
                     None => Value::Null,
                 };
-                // A bound list (`let tones = [a, b]` then `colors: tones`) reads
+                // A bound list (`let tones = [a, b]` then `colours: tones`) reads
                 // the same as a literal one: follow the names to the list. Before
                 // this the arm matched only a literal `[…]`, and a bound list
                 // became empty, so the pattern lost its two tones.
-                let mut colors_expr = g("colors");
+                let mut colors_expr = g("colours");
                 while let Some(Expr { kind: ExprKind::Name(id), .. }) = colors_expr {
                     let Some(bound) = self.bound_def_expr(id) else { break };
                     self.note_dep(id);

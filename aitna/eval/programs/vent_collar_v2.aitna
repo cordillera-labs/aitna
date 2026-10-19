@@ -46,8 +46,8 @@ vent_collar_v2 = shape {
   let cooling_fin: Solid = cube((fin_tangential_w, fin_axial_h, fin_radial_d)) |> move((0, fin_z + fin_axial_h * 0.5, fin_radial_d * 0.5))
   part fin_ring = radial(count: fin_count, radius: fin_ring_r) of { cooling_fin }
   # ── materials ──────────────────────────────────────────────────────────
-  let cast_metal: Material = material(base_color: (0.45, 0.46, 0.48), metallic: 0.85, roughness: 0.45)
-  let hardware: Material = material(base_color: (0.3, 0.31, 0.33), metallic: 1, roughness: 0.25)
+  let cast_metal: Material = material(base_colour: (0.45, 0.46, 0.48), metallic: 0.85, roughness: 0.45)
+  let hardware: Material = material(base_colour: (0.3, 0.31, 0.33), metallic: 1, roughness: 0.25)
   finish collar_band with:cast_metal
   finish bolt_ring with:hardware
   finish fin_ring with:cast_metal

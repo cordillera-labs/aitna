@@ -70,7 +70,7 @@ THE METRIC
 --------------------------------------------------------------------------------
 SSIM (Wang et al. 2004) over 8×8 non-overlapping windows, computed PER COLOUR
 CHANNEL and averaged. Per channel, not on luminance: a luminance-only SSIM
-scores a hue swap 1.0, and `colors:` is the field an author most often gets
+scores a hue swap 1.0, and `colours:` is the field an author most often gets
 wrong. The window statistics are the standard ones — for windows x and y,
 
     SSIM(x, y) = (2 μx μy + C1)(2 σxy + C2) / ((μx² + μy² + C1)(σx² + σy² + C2))
@@ -246,7 +246,7 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
     pat = tdef.get("pattern") or "checker"
     if pat not in ("checker", "grid", "dots", "voronoi", "wave", "noise"):
         pat = "gradient"       # gradient, and any unrecognised word
-    # R14: `range:` remaps the RAW field. With no `colors:` a stated range
+    # R14: `range:` remaps the RAW field. With no `colours:` a stated range
     # replaces the five two-tone patterns' default grey ends, and the output
     # remap is not applied again — `texbake::spec_from_def`, same comment.
     if not two_tone and rng is not None and pat in ("checker", "grid", "dots",

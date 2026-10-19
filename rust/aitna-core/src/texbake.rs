@@ -106,7 +106,7 @@ pub struct TexSpec {
     pub scale: f64,
     pub base: [f64; 3],
     pub accent: [f64; 3],
-    /// False when the author gave no `colors:` and the pattern outputs its own
+    /// False when the author gave no `colours:` and the pattern outputs its own
     /// grey factor — `noise` and `gradient` alone (`tex_info`'s `colors: null`).
     pub two_tone: bool,
     /// `range:` — the `[lo, hi]` remap the reference applies ONCE at the
@@ -252,7 +252,7 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
         _ => Kind::Gradient,
     };
     // R14 (DECISIONS, the texture-sort plan §2.7): `range:` remaps the
-    // pattern's RAW field `p`, as the cheatsheet says. With no `colors:` the
+    // pattern's RAW field `p`, as the cheatsheet says. With no `colours:` the
     // five two-tone patterns default to the grey ends (0.75, 0.18), which IS
     // `remap(p, 0.75, 0.18)`, their default range. A stated `range:` replaces
     // that default, so the grey ends become (lo, hi) and the output remap is

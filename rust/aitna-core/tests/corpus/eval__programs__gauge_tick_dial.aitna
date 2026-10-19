@@ -1,7 +1,7 @@
 # A flat round instrument-panel dial: a brushed-gunmetal plate with twelve
 # narrow tick-marks engraved into its top face, laid out like clock hours,
 # each tick oriented radially (pointing out toward the rim).
-let gunmetal_brushed: Material = material(base_color: (0.24, 0.25, 0.28), metallic: 0.9, roughness: texture(pattern: noise, scale: 40, range: (0.35, 0.55)))
+let gunmetal_brushed: Material = material(base_colour: (0.24, 0.25, 0.28), metallic: 0.9, roughness: texture(pattern: noise, scale: 40, range: (0.35, 0.55)))
 
 gauge_tick_dial = shape {
   param dial_radius: distance in 0.3..0.7 = 0.5

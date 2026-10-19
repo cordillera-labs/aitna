@@ -872,7 +872,7 @@ mask is `E-SORT`; `a` and `b` of two different resolved payloads are `E-SORT`. A
 `TexTree` value at `normal:` or `emission:` is `E-TEX-CHANNEL`. The evaluator returns
 `TexOp("mix", [a, b, m])` and refuses a tree deeper than 16 or with more than 256 nodes.
 The sort algebra is otherwise unchanged — a Texture is a first-class value a channel can hold, as
-colour channels already do; the realizer wires it through the same `uv:` coords as base_color.
+colour channels already do; the realizer wires it through the same `uv:` coords as base_colour.
 
 **The image leaf.** `texture(image: …)` takes two more keys, read as bare words like `pattern:`
 (texture-sort plan §2.6). `decode: srgb | linear` names how the bytes are read: `srgb` applies
@@ -880,7 +880,7 @@ the sRGB curve into the working space, `linear` reads them as data. `filter: lin
 names the reconstruction between texels and defaults to `linear`. Another word is `E-ARG`. A
 pattern leaf and `pattern(…)` take neither key (`E-ARG`). The checker ELABORATES an absent
 `decode:` once per file (`aitna/texdecode.py`; Rust `texdecode.rs`). A USE of a texture value
-is COLOUR at a `material` `base_color:` or `emission:`, at a `finish` or relief `with:` value
+is COLOUR at a `material` `base_colour:` or `emission:`, at a `finish` or relief `with:` value
 and at each entry of a `with: [ … ]` list; it is SCALAR at `metallic:`, `roughness:` and
 `normal:`. The walk follows a texture call, a `let` name (also an alias chain) and `alias.member`
 of an imported module. It records no use for any other expression (a `fn` parameter, a `fn`
@@ -2319,7 +2319,7 @@ E-DECODE     an image leaf has no determined decode: it is read as a colour AND
              library image with no stated decode at a scalar slot (§ appearance,
              "The image leaf")
 E-TEX-CHANNEL  a composed texture (a `mix` result) is at `normal:` or `emission:`.
-             Step 1 of the texture sort realizes composed textures at `base_color:`,
+             Step 1 of the texture sort realizes composed textures at `base_colour:`,
              `roughness:` and `metallic:` only.
 E-TEX-METRIC  a `pitch:` texture (it repeats per metre) is under a `uv:chart`
              finish on a conical or a spherical surface, whose chart has no metric

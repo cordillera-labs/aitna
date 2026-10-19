@@ -12,8 +12,8 @@ progress_sign = shape {
   param indicator_proud: distance in 0.01..0.05 = 0.025
   param indicator_offset: ratio in 0..1 = 20%
   where indicator_height < bar_height
-  let bar_material: Material = material(base_color: (0.15, 0.16, 0.18), metallic: 0.4, roughness: 0.5)
-  let indicator_material: Material = material(base_color: (0.15, 0.9, 0.35), emission: (0.15, 0.9, 0.35), emission_strength: 2.5)
+  let bar_material: Material = material(base_colour: (0.15, 0.16, 0.18), metallic: 0.4, roughness: 0.5)
+  let indicator_material: Material = material(base_colour: (0.15, 0.9, 0.35), emission: (0.15, 0.9, 0.35), emission_strength: 2.5)
   part backing_bar = cube((bar_length, bar_depth, bar_height)) |> bevel(0.01)
   # Modelled with its own back face at local z=0 (the mount idiom: base at
   # z=0 sits ON the surface) so the block extends outward along the face

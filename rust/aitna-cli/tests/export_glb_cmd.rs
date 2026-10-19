@@ -111,8 +111,8 @@ fn native_export_handles_source_relative_pbr_images_from_another_directory() {
         &source,
         r#"textured = shape {
   let finish_pbr: Material = material(
-    base_color: texture(pattern: checker, scale: 24,
-      colors: [(0.2,0.25,0.3),(0.8,0.8,0.8)]),
+    base_colour: texture(pattern: checker, scale: 24,
+      colours: [(0.2,0.25,0.3),(0.8,0.8,0.8)]),
     roughness: texture(image: "maps/rough.png"),
     metallic: texture(image: "maps/metal.png"),
     normal: texture(image: "maps/normal.png"))

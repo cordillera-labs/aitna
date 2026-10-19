@@ -29,20 +29,20 @@ indicator_console = shape {
   # Each light emits at a phase offset of i/8 around the wave cycle.
   # emission_strength = max(0, sin((wave - i/8) * tau) * 0.5 + 0.5) * 8 + 0.1
   # Written out for all 8 indices so the full-length list drives per-copy animation.
-  let mat_dim: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1)
-  let mat_0: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 0 / 8) * tau) * 0.5 + 0.5))
-  let mat_1: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 1 / 8) * tau) * 0.5 + 0.5))
-  let mat_2: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 2 / 8) * tau) * 0.5 + 0.5))
-  let mat_3: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 3 / 8) * tau) * 0.5 + 0.5))
-  let mat_4: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 4 / 8) * tau) * 0.5 + 0.5))
-  let mat_5: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 5 / 8) * tau) * 0.5 + 0.5))
-  let mat_6: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 6 / 8) * tau) * 0.5 + 0.5))
-  let mat_7: Material = material(base_color: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 7 / 8) * tau) * 0.5 + 0.5))
+  let mat_dim: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1)
+  let mat_0: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 0 / 8) * tau) * 0.5 + 0.5))
+  let mat_1: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 1 / 8) * tau) * 0.5 + 0.5))
+  let mat_2: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 2 / 8) * tau) * 0.5 + 0.5))
+  let mat_3: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 3 / 8) * tau) * 0.5 + 0.5))
+  let mat_4: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 4 / 8) * tau) * 0.5 + 0.5))
+  let mat_5: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 5 / 8) * tau) * 0.5 + 0.5))
+  let mat_6: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 6 / 8) * tau) * 0.5 + 0.5))
+  let mat_7: Material = material(base_colour: (0.15, 0.8, 0.25), emission: (0.15, 0.9, 0.3), emission_strength: 0.1 + 8 * max(0, sin((wave - 7 / 8) * tau) * 0.5 + 0.5))
   # Linear row of 8 light units along the bezel, centred
   part light_bank = (linear(count: 8, offset: (light_pitch, 0, 0)) of { light_unit }) |> move(((panel_width - bank_span) * 0.5 - light_pitch * 0.5 + 0.15, panel_depth + bezel_depth, (panel_height - lens_radius * 2) * 0.5)) |> rotx(deg(-20))
   # Panel body finish: dark charcoal industrial surface
-  let panel_mat: Material = material(base_color: (0.08, 0.09, 0.1), metallic: 0.5, roughness: 0.55)
-  let bezel_mat: Material = material(base_color: (0.18, 0.2, 0.22), metallic: 0.7, roughness: 0.35)
+  let panel_mat: Material = material(base_colour: (0.08, 0.09, 0.1), metallic: 0.5, roughness: 0.55)
+  let bezel_mat: Material = material(base_colour: (0.18, 0.2, 0.22), metallic: 0.7, roughness: 0.35)
   finish face_panel with:panel_mat
   finish bezel with:bezel_mat
   # Full-length per-index list drives the travelling wave across all 8 lights

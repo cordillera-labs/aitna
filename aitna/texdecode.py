@@ -24,8 +24,8 @@ whose decode is "defaulted" is an `E-DECODE` in the importing file.
 
 A USE is a position that reads a texture value:
 
-  COLOUR  `material` `base_color:` / `emission:`; a `finish` or relief `with:`
-          value that is a Texture (the bare-texture sugar paints `base_color`),
+  COLOUR  `material` `base_colour:` / `emission:`; a `finish` or relief `with:`
+          value that is a Texture (the bare-texture sugar paints `base_colour`),
           and each entry of a `with: [ … ]` list.
   SCALAR  `material` `metallic:` / `roughness:` / `normal:`.
 
@@ -59,7 +59,7 @@ DECODES = ("srgb", "linear")
 STATED, INFERRED, DEFAULTED = "stated", "inferred", "defaulted"
 
 # `material` channels by use kind.
-COLOUR_CHANS = ("base_color", "emission")
+COLOUR_CHANS = ("base_colour", "emission")
 SCALAR_CHANS = ("metallic", "roughness", "normal")
 
 # A binding that is not a `let` (a parameter, a part name, a fn): the walk

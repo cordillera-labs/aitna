@@ -13,7 +13,7 @@
 # `aim_yaw` and `aim_pitch` below are the spherical angles of that bisector.
 
 let mirror_skin: Material = material(
-  base_color: texture(pattern: grid, scale: 18, colors: [(0.82, 0.9, 0.96), (0.42, 0.58, 0.68)]),
+  base_colour: texture(pattern: grid, scale: 18, colours: [(0.82, 0.9, 0.96), (0.42, 0.58, 0.68)]),
   emission: (0.08, 0.28, 0.46),
   emission_strength: 0.42,
   metallic: 1,
@@ -21,24 +21,24 @@ let mirror_skin: Material = material(
   normal: texture(pattern: noise, scale: 90, range: (0, 0.08)))
 
 let galvanized: Material = material(
-  base_color: (0.48, 0.55, 0.59),
+  base_colour: (0.48, 0.55, 0.59),
   metallic: 0.88,
   roughness: texture(pattern: noise, scale: 42, range: (0.26, 0.52)),
   normal: texture(pattern: noise, scale: 120, range: (0, 0.22)))
 
 let concrete: Material = material(
-  base_color: texture(pattern: noise, scale: 22, colors: [(0.36, 0.35, 0.32), (0.58, 0.55, 0.48)]),
+  base_colour: texture(pattern: noise, scale: 22, colours: [(0.36, 0.35, 0.32), (0.58, 0.55, 0.48)]),
   metallic: 0,
   roughness: texture(pattern: noise, scale: 55, range: (0.68, 0.94)))
 
-let pad_concrete: Material = material(base_color: (0.46, 0.44, 0.39), metallic: 0, roughness: 0.88)
+let pad_concrete: Material = material(base_colour: (0.46, 0.44, 0.39), metallic: 0, roughness: 0.88)
 
 let field_gravel: Material = material(
-  base_color: texture(pattern: voronoi, scale: 70, colors: [(0.16, 0.12, 0.075), (0.43, 0.31, 0.13)]),
+  base_colour: texture(pattern: voronoi, scale: 70, colours: [(0.16, 0.12, 0.075), (0.43, 0.31, 0.13)]),
   roughness: 0.96)
 
 let insulation: Material = material(
-  base_color: texture(pattern: checker, scale: 20, colors: [(0.72, 0.68, 0.56), (0.16, 0.17, 0.18)]),
+  base_colour: texture(pattern: checker, scale: 20, colours: [(0.72, 0.68, 0.56), (0.16, 0.17, 0.18)]),
   metallic: 0.5,
   roughness: 0.48)
 
@@ -136,7 +136,7 @@ solar_concentrator = shape {
   finish receiver_housing with:insulation uv:chart
   finish salt_pipes with:galvanized
   let salt_glow: Material = material(
-    base_color: (1, 0.18, 0.015),
+    base_colour: (1, 0.18, 0.015),
     emission: (1, 0.11, 0.008),
     emission_strength: 14,
     metallic: 0.05,

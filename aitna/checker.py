@@ -303,7 +303,7 @@ PARAM_KINDS = set(PARAM_KIND_SORT)
 # ---- appearance (§ materials) ----
 # `material` channels: COLOR channels accept a Vec (rgb in 0..1) OR a Texture;
 # UNIT channels are a number in [0,1]; ior/emission_strength are non-negative.
-MATERIAL_COLOR_CHANS = {"base_color", "emission"}
+MATERIAL_COLOR_CHANS = {"base_colour", "emission"}
 # unit ratios in [0,1]; roughness/metallic ALSO accept a Texture (grayscale drives the
 # channel over the chart — a worn/patchy PBR surface), transmission/alpha/flow scalar-only.
 MATERIAL_SCALAR_TEX_CHANS = {"metallic", "roughness"}
@@ -314,8 +314,12 @@ MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
                   | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
 TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
-TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range", "pitch",
+TEXTURE_CHANS = {"image", "pattern", "scale", "colours", "range", "pitch",
                  "decode", "filter"}
+# The keys that R10 renamed (texture-sort plan §2.8). The rename is a hard
+# switch with no alias: the checker refuses an old key with `E-ARG` and names
+# the one-edit fix. The Rust twin is `sem::RENAMED_KEYS`.
+RENAMED_KEYS = {"base_color": "base_colour", "colors": "colours"}
 # the enum words of an image leaf's `decode:` and `filter:` keys (texture-sort
 # plan §2.6, R6 / R15) — read literally, like `pattern:`'s value
 # Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet is
@@ -4816,7 +4820,7 @@ class Checker:
         # they're reserved constructors, not values — guide instead of "unresolved".
         if e.id == "material":
             self.err("E-ARG", "material needs at least one channel, e.g. "
-                     "`material base_color:(0.6,0.6,0.65) roughness:0.4`", e)
+                     "`material base_colour:(0.6,0.6,0.65) roughness:0.4`", e)
             return T(MATERIAL)
         if e.id == "texture":
             self.err("E-ARG", "texture needs a source, e.g. "
@@ -5403,12 +5407,12 @@ class Checker:
     # ---- the big one ----
     # ---- appearance constructors (§ materials) ------------------------------
     def _inf_material(self, e: A.Call) -> Type:
-        """`material base_color:(r,g,b) metallic:_ roughness:_ …` → Material.
+        """`material base_colour:(r,g,b) metallic:_ roughness:_ …` → Material.
         All channels are colon-named & optional; a color channel takes a Vec (rgb in
         0..1) or a Texture; unit channels are numbers in [0,1]."""
         if e.pos:
             self.err("E-ARG", "material takes only named channels "
-                     "(e.g. `material base_color:(r,g,b) roughness:0.4`), not positional "
+                     "(e.g. `material base_colour:(r,g,b) roughness:0.4`), not positional "
                      "values", e)
         for k, v in e.named.items():
             if k == "name":
@@ -5418,6 +5422,9 @@ class Checker:
                     self.err("E-SORT", "material 'name' must be a string, e.g. "
                              "name:\"steel\"", v)
                 continue
+            if k in RENAMED_KEYS:
+                self.err("E-ARG", f"`{k}` is spelled `{RENAMED_KEYS[k]}`", v)
+                continue
             if k not in MATERIAL_CHANS:
                 self.err("E-ARG", f"material has no channel '{k}' "
                          f"(channels: {', '.join(sorted(MATERIAL_CHANS))})", v)
@@ -5426,7 +5433,7 @@ class Checker:
             if k in ("normal", "emission") and TEX_TREE in vt.facets:
                 self.err("E-TEX-CHANNEL",
                          f"a composed texture on `{k}:` is not realized yet; step 1 "
-                         f"realizes base_color, roughness and metallic", v)
+                         f"realizes base_colour, roughness and metallic", v)
             if k in MATERIAL_COLOR_CHANS:
                 if vt.sort not in (VEC, TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
@@ -5461,7 +5468,9 @@ class Checker:
             self.err("E-ARG", "texture takes only named channels "
                      "(`texture image:\"…\"` or `texture pattern:checker scale:8`)", e)
         for k in e.named:
-            if k not in TEXTURE_CHANS:
+            if k in RENAMED_KEYS:
+                self.err("E-ARG", f"`{k}` is spelled `{RENAMED_KEYS[k]}`", e.named[k])
+            elif k not in TEXTURE_CHANS:
                 self.err("E-ARG", f"texture has no channel '{k}' "
                          f"(channels: {', '.join(sorted(TEXTURE_CHANS))})", e.named[k])
         img, pat = e.named.get("image"), e.named.get("pattern")
@@ -5522,7 +5531,7 @@ class Checker:
                          "range:(0.35,0.6))`", rv)
         if img is not None:
             return T(TEXTURE)
-        return T(TEXTURE, TEX_COLOUR if "colors" in e.named else TEX_SCALAR)
+        return T(TEXTURE, TEX_COLOUR if "colours" in e.named else TEX_SCALAR)
 
     def _check_tex_image_keys(self, e: A.Call, image_leaf: bool) -> None:
         """`decode:` and `filter:` of `texture(image: …)`: enum words read
@@ -5557,7 +5566,7 @@ class Checker:
     def _inf_pattern(self, e: A.Call) -> Type:
         """`pattern(wave, scale: 8)` — the RAW [0,1] value of a procedural pattern,
         for use as a mask → Texture. One positional kind word; `scale:` OR `pitch:`
-        only. A coloured or ranged pattern is `texture(pattern: …, colors: …)`."""
+        only. A coloured or ranged pattern is `texture(pattern: …, colours: …)`."""
         for k in e.named:
             if k in ("decode", "filter"):
                 self.err("E-ARG", "`decode:`/`filter:` apply to an image leaf — "
@@ -5565,7 +5574,7 @@ class Checker:
             elif k not in ("scale", "pitch"):
                 self.err("E-ARG", f"pattern has no key '{k}': `pattern(...)` is the raw "
                          "[0,1] field and takes only scale: or pitch:. For a coloured or "
-                         "ranged pattern write `texture(pattern: …, colors: …)`",
+                         "ranged pattern write `texture(pattern: …, colours: …)`",
                          e.named[k])
         if len(e.pos) != 1:
             self.err("E-ARG", "pattern takes exactly one positional kind, e.g. "
@@ -5619,7 +5628,7 @@ class Checker:
                 self.err("E-SORT", "mix takes textures, numbers or colours (r,g,b)", m)
             elif pay == TEX_COLOUR:
                 self.err("E-SORT", "the mask of mix must be a scalar field — a pattern "
-                         "without colors:, pattern(…), an image, or a number; an "
+                         "without colours:, pattern(…), an image, or a number; an "
                          "operation never converts a coloured texture", m)
         res = None
         if len(ends) == 2:
@@ -5651,7 +5660,7 @@ class Checker:
                          f"(Solid/Surface), got {tt.sort} — you can't finish a "
                          f"{tt.sort.lower()}", st.target)
         # `with:` takes a Material/Texture, OR a LIST of them (sugar: a bare texture
-        # finishes as a plain material with it as base_color). A list CYCLES per element
+        # finishes as a plain material with it as base_colour). A list CYCLES per element
         # over an array part (`finish buttons with:[steel, brass]`).
         if isinstance(st.material, A.ListLit):
             for m in st.material.items:

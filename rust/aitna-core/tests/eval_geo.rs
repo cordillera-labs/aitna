@@ -1705,7 +1705,7 @@ fn tex_uv_probe_provenance_matches_postfreeze_golden_byte_exact() {
 }
 
 /// GREEN — `scale` (repeat count) vs `pitch` (metric world grain, mutually
-/// exclusive) on separate textures, plus `colors:` palette + `range:` output
+/// exclusive) on separate textures, plus `colours:` palette + `range:` output
 /// remap, so every non-image TextureDef param lands on the wire. Both gates.
 #[test]
 fn tex_grain_probe_full_ir_matches_golden_modulo_provenance() {
@@ -1736,9 +1736,9 @@ fn tex_image_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
-/// A BOUND `colors:` list reads the same as a literal one (the texture-sort
+/// A BOUND `colours:` list reads the same as a literal one (the texture-sort
 /// plan, step 0). The `texture` arm once matched only a literal `[…]`, so
-/// `colors: tones` reached the wire as `[]` and the pattern lost both tones,
+/// `colours: tones` reached the wire as `[]` and the pattern lost both tones,
 /// while the reference evaluator kept them. The list hops through a
 /// file-level `let` and a shape-level `let` here.
 #[test]
@@ -1749,9 +1749,9 @@ fn texture_reads_a_bound_colors_list() {
                let local_tones = tones\n  \
                part body = box((0, 0, 0), (1, 1, 1))\n  \
                part lid = box((0, 0, 2), (1, 1, 3))\n  \
-               finish body with:texture(pattern: checker, scale: 4, colors: local_tones)\n  \
+               finish body with:texture(pattern: checker, scale: 4, colours: local_tones)\n  \
                finish lid with:texture(pattern: checker, scale: 4, \
-               colors: [(0.9, 0.2, 0.1), (0.1, 0.1, 0.12)])\n}\n";
+               colours: [(0.9, 0.2, 0.1), (0.1, 0.1, 0.12)])\n}\n";
     let prog = aitna_core::parse(src).expect("parse");
     let body = prog
         .iter()
@@ -1770,7 +1770,7 @@ fn texture_reads_a_bound_colors_list() {
         .map(|f| &f["material"]["base_color"]["colors"])
         .collect();
     assert_eq!(colors.len(), 2);
-    assert_eq!(colors[0], colors[1], "bound vs literal colors: {colors:?}");
+    assert_eq!(colors[0], colors[1], "bound vs literal colours: {colors:?}");
     assert_eq!(colors[0].as_array().map(Vec::len), Some(2), "{colors:?}");
 }
 

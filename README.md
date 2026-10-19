@@ -13,7 +13,7 @@ Aitna (Greek **Αἴτνα**) is the original name of Mount Etna, under which
 Hephaestus' forge was said to lie.
 
 ```aitna
-let steel: Material = material name:"Steel" base_color:(0.6,0.63,0.68) metallic:1.0 roughness:0.35
+let steel: Material = material name:"Steel" base_colour:(0.6,0.63,0.68) metallic:1.0 roughness:0.35
 
 belt_curve = shape {
   param drive: ratio in 0..1 = 0

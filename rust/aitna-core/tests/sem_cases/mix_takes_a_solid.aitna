@@ -1,4 +1,4 @@
 d = shape {
   part p = cube(1)
-  finish p with: material(base_color: mix(cube(1), 0.5, mask: 0.5))
+  finish p with: material(base_colour: mix(cube(1), 0.5, mask: 0.5))
 }

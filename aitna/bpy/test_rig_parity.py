@@ -269,7 +269,7 @@ def test_solar_quaternion_continuity():
 NESTED_MAT_ONLY = """
 glow_pod = shape {
   param blink: ratio in 0..1 = 0
-  let lamp: Material = material(base_color: (blink, 0.1, 0.1), metallic: 0, roughness: 0.6)
+  let lamp: Material = material(base_colour: (blink, 0.1, 0.1), metallic: 0, roughness: 0.6)
   part dome = sphere(0.2)
   finish dome with:lamp
   animate blink loop period: 1.2

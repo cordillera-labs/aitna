@@ -1619,8 +1619,8 @@ mod tests {
         let src = "probe = shape {\n  \
                    part a = cube((1, 1, 1))\n  \
                    part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
-                   finish a with:material(base_color: (1, 0, 0))\n  \
-                   finish b with:material(base_color: (0, 1, 0))\n}\n";
+                   finish a with:material(base_colour: (1, 0, 0))\n  \
+                   finish b with:material(base_colour: (0, 1, 0))\n}\n";
         let got = resolve_source(src, "probe");
         assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
         assert_eq!(got[1].1, vec!["aitna_finish.001".to_string()]);
@@ -1634,8 +1634,8 @@ mod tests {
         let two = "probe = shape {\n  \
                    part a = cube((1, 1, 1))\n  \
                    part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
-                   finish a with:material(base_color: (1, 0, 0))\n  \
-                   finish b with:material(base_color: (1, 0, 0))\n}\n";
+                   finish a with:material(base_colour: (1, 0, 0))\n  \
+                   finish b with:material(base_colour: (1, 0, 0))\n}\n";
         let got = resolve_source(two, "probe");
         assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
         assert_eq!(
@@ -1645,7 +1645,7 @@ mod tests {
         );
 
         let one = "probe = shape {\n  \
-                   let paint: Material = material(base_color: (1, 0, 0))\n  \
+                   let paint: Material = material(base_colour: (1, 0, 0))\n  \
                    part a = cube((1, 1, 1))\n  \
                    part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
                    finish a with:paint\n  \
@@ -1666,8 +1666,8 @@ mod tests {
         let src = "probe = shape {\n  \
                    part a = cube((1, 1, 1))\n  \
                    surface top = planar(normal: (0, 0, 1)) on a\n  \
-                   finish all with:material(base_color: (1, 0, 0))\n  \
-                   finish top with:material(base_color: (0, 1, 0))\n}\n";
+                   finish all with:material(base_colour: (1, 0, 0))\n  \
+                   finish top with:material(base_colour: (0, 1, 0))\n}\n";
         let got = resolve_source(src, "probe");
         // `all` APPENDS its slot (`slot_for`) and leaves the clay slot in place,
         // empty — the reference does the same, and the empty slot is real: it is
@@ -1699,8 +1699,8 @@ mod tests {
         let src = "probe = shape {\n  \
                    let cap: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n  \
                    part a = cube((1, 1, 1)) ∪ cap\n  \
-                   finish all with:material(base_color: (1, 0, 0))\n  \
-                   finish (faces from cap(normal: (0, 0, 1))) with:material(base_color: (0, 1, 0))\n}\n";
+                   finish all with:material(base_colour: (1, 0, 0))\n  \
+                   finish (faces from cap(normal: (0, 0, 1))) with:material(base_colour: (0, 1, 0))\n}\n";
         let got = resolve_source(src, "probe");
         let areas = &got[0].2;
         assert_eq!(areas.len(), 3, "clay + base coat + the narrowed region");
@@ -1734,7 +1734,7 @@ mod tests {
         assert_eq!(info["kind"], "wave");
         let s = info["scale"].as_f64().unwrap();
         assert!((s - 8.0 / std::f64::consts::PI).abs() < 1e-12);
-        // no `colors:` → the grayscale defaults, which the two-tone Mix still
+        // no `colours:` → the grayscale defaults, which the two-tone Mix still
         // carries for every pattern but noise/gradient.
         assert_eq!(info["colors"][0][0], 0.75);
     }

@@ -12,11 +12,11 @@
 #     import "ball_socket" as bs
 #     attach bs.ball_stud(turn: wobble, lean: sin(wobble) * 0.45)
 #         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
-let steel: Material = material(name: "SocketSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+let steel: Material = material(name: "SocketSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-let amber: Material = material(name: "StudAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5)
+let amber: Material = material(name: "StudAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
 
-let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 ball_stud = shape {
   param turn: angle in 0..tau = 0  # swivel about the vertical

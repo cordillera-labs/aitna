@@ -1583,7 +1583,7 @@ def test_material_identity_tokens():
 
     # (1) ONE binding used twice is ONE material.
     got = mids("probe = shape {\n"
-               "  let paint: Material = material(base_color: (1, 0, 0))\n"
+               "  let paint: Material = material(base_colour: (1, 0, 0))\n"
                "  part a = cube(1)\n"
                "  part b = cube(1) |> move((2, 0, 0))\n"
                "  finish a with:paint\n"
@@ -1595,15 +1595,15 @@ def test_material_identity_tokens():
     got = mids("probe = shape {\n"
                "  part a = cube(1)\n"
                "  part b = cube(1) |> move((2, 0, 0))\n"
-               "  finish a with:material(base_color: (1, 0, 0))\n"
-               "  finish b with:material(base_color: (1, 0, 0))\n}\n")
+               "  finish a with:material(base_colour: (1, 0, 0))\n"
+               "  finish b with:material(base_colour: (1, 0, 0))\n}\n")
     _check("mid: identical arguments, two tokens", got[0][1] != got[1][1], got)
 
     # (3) A BINDER-FREE `mirror` evaluates its body ONCE, so both sides carry the
     #     one material; (4) an INDEXED stamper evaluates per copy and does not.
     sub = ("unit = shape {\n"
            "  part body = cube(1)\n"
-           "  finish body with:material(base_color: (0, 1, 0))\n}\n")
+           "  finish body with:material(base_colour: (0, 1, 0))\n}\n")
     got = mids(sub + "probe = shape {\n"
                "  part pair = mirror(axis: y) of { unit() |> move((0, 1, 0)) }\n}\n")
     _check("mid: a binder-free mirror shares one token",

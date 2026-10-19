@@ -133,26 +133,26 @@ BOUNDARY = [
      "E-ARG"),
     ("tex_decode_mixed_uses",
      "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
-     "  finish p with: material(base_color: t, roughness: t)\n}\n", "E-DECODE"),
+     "  finish p with: material(base_colour: t, roughness: t)\n}\n", "E-DECODE"),
     ("tex_decode_mixed_uses_by_alias",
      "d = shape {\n  let t = texture(image: \"a.png\")\n  let u = t\n  part p = cube(1)\n"
-     "  finish p with: material(base_color: t, normal: u)\n}\n", "E-DECODE"),
-    ("tex_decode_mask_and_base_color",
+     "  finish p with: material(base_colour: t, normal: u)\n}\n", "E-DECODE"),
+    ("tex_decode_mask_and_base_colour",
      "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
-     "  finish p with: material(base_color: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)\n"
-     "  part q = cube(1)\n  finish q with: material(base_color: t)\n}\n",
+     "  finish p with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)\n"
+     "  part q = cube(1)\n  finish q with: material(base_colour: t)\n}\n",
      "E-DECODE"),
     ("mix_payload_differs",
      "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(base_color: mix(texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8)))\n}\n",
+     "  finish p with: material(base_colour: mix(texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8)))\n}\n",
      "E-SORT"),
     ("mix_coloured_mask",
      "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(base_color: mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)])))\n}\n",
+     "  finish p with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)])))\n}\n",
      "E-SORT"),
     ("mix_takes_a_solid",
      "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(base_color: mix(cube(1), 0.5, mask: 0.5))\n}\n",
+     "  finish p with: material(base_colour: mix(cube(1), 0.5, mask: 0.5))\n}\n",
      "E-SORT"),
     ("mix_arithmetic",
      "d = shape {\n  part p = cube(1)\n"
@@ -184,7 +184,7 @@ BOUNDARY = [
      "E-TEX-METRIC"),
     ("pitch_in_mix_on_conical_chart",
      "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
-     "  finish s with: material(base_color: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
+     "  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
      "E-TEX-METRIC"),
     ("mix_shadow_head",
      "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
@@ -424,8 +424,11 @@ BOUNDARY = [
     ("texture_pitch_nonpositive", "d = texture(pattern:checker, pitch:0)\n", "E-ARG"),
     ("texture_scale_and_pitch", "d = texture(pattern:checker, scale:2, pitch:0.5)\n", "E-ARG"),
     ("texture_range_not_pair", "d = texture(pattern:noise, range:(0.1,0.2,0.3))\n", "E-ARG"),
+    # R10: the old `colour` keys are refused, naming the new spelling
+    ("material_old_key_base_color", "d = material(base_color:(1,0,0))\n", "E-ARG"),
+    ("texture_old_key_colors", "d = texture(pattern:checker, colors:[(1,0,0),(0,0,1)])\n", "E-ARG"),
     # `pattern(kind, scale:|pitch:)` — the raw [0,1] field constructor
-    ("pattern_colors", "d = pattern(wave, scale:8, colors:[(1,0,0),(0,0,1)])\n", "E-ARG"),
+    ("pattern_colours", "d = pattern(wave, scale:8, colours:[(1,0,0),(0,0,1)])\n", "E-ARG"),
     ("pattern_range", "d = pattern(wave, scale:8, range:(0.2,0.4))\n", "E-ARG"),
     ("pattern_no_kind", "d = pattern(scale:8)\n", "E-ARG"),
     ("pattern_two_kinds", "d = pattern(wave, noise, scale:8)\n", "E-ARG"),
@@ -548,7 +551,7 @@ BOUNDARY = [
     ("range_length_degenerate",
      "s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}\n", "W-RANGE"),
     ("range_material_unit_chan", "d = material(roughness:2.0)\n", "W-RANGE"),
-    ("range_material_color", "d = material(base_color:(2, 0, 0))\n", "W-RANGE"),
+    ("range_material_color", "d = material(base_colour:(2, 0, 0))\n", "W-RANGE"),
     # W-DOF-UNITS (a slide/travel DOF whose units can't be read off the driver).
     # Two variants: an UNDECIDABLE driver (an opaque coupled expression → build
     # with the historic default) and a TYPED-BUT-RAILLESS kind (a kind that isn't

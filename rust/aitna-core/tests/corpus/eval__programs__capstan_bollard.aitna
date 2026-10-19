@@ -7,9 +7,9 @@ capstan_bollard = shape {
   param collar_thickness: distance in 0.03..0.08 = 0.05
   where post_radius < drum_radius
   where collar_radius > post_radius
-  let dark_paint: Material = material(base_color: (0.14, 0.15, 0.17), metallic: 0.2, roughness: 0.75)
-  let brushed_metal: Material = material(base_color: (0.72, 0.73, 0.75), metallic: 0.9, roughness: 0.32)
-  let post_metal: Material = material(base_color: (0.5, 0.51, 0.53), metallic: 0.85, roughness: 0.4)
+  let dark_paint: Material = material(base_colour: (0.14, 0.15, 0.17), metallic: 0.2, roughness: 0.75)
+  let brushed_metal: Material = material(base_colour: (0.72, 0.73, 0.75), metallic: 0.9, roughness: 0.32)
+  let post_metal: Material = material(base_colour: (0.5, 0.51, 0.53), metallic: 0.85, roughness: 0.4)
   # squat, heavy drum: base rests on the ground (z=0), flat top face at z=drum_height
   part drum = cyl(radius: drum_radius, height: drum_height) |> move((0, 0, drum_height / 2)) |> round(0.02)
   # narrower post: its own base flush on the drum's top (not sunk, not floating),

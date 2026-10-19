@@ -29,9 +29,9 @@ vented_hatch_frame = shape {
   let bolt_positions: FrameSet = ring(count: 4, radius: plate_size * 0.5 - bolt_inset, at: (0, 0, 0), start: deg(45))
   part corner_bolts = place(bolt_positions) of { bolt_head }
   # Materials
-  let plate_mat: Material = material(base_color: (0.16, 0.18, 0.21), metallic: 0.9, roughness: 0.42)
-  let shaft_mat: Material = material(base_color: (0.1, 0.11, 0.14), metallic: 0.7, roughness: 0.65)
-  let bolt_mat: Material = material(base_color: (0.22, 0.24, 0.28), metallic: 0.95, roughness: 0.3)
+  let plate_mat: Material = material(base_colour: (0.16, 0.18, 0.21), metallic: 0.9, roughness: 0.42)
+  let shaft_mat: Material = material(base_colour: (0.1, 0.11, 0.14), metallic: 0.7, roughness: 0.65)
+  let bolt_mat: Material = material(base_colour: (0.22, 0.24, 0.28), metallic: 0.95, roughness: 0.3)
   # Rim trace: bright cyan emissive bead travelling around both rims via flow.
   # flow: phase scrolls the band by arc-length U; the rest of the tube keeps a faint ambient glow.
   # emission_strength is the bead's PEAK; flow_width is the bead's arc fraction.

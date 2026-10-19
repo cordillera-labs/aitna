@@ -17,8 +17,8 @@ control_console = shape {
   # Confine the block to the near-left third of the slanted top: a sub-patch fills
   # that chart fraction edge-to-edge regardless of which way u/v run on this face.
   part button_bank = grid(rows: 4, cols: 6) on (console_top @ (0..0.33, 0..0.33)) of { button_unit }
-  let deck_steel: Material = material(base_color: (0.42, 0.45, 0.5), metallic: 0.8, roughness: 0.4)
-  let button_plastic: Material = material(base_color: (0.15, 0.55, 0.65), metallic: 0.1, roughness: 0.35)
+  let deck_steel: Material = material(base_colour: (0.42, 0.45, 0.5), metallic: 0.8, roughness: 0.4)
+  let button_plastic: Material = material(base_colour: (0.15, 0.55, 0.65), metallic: 0.1, roughness: 0.35)
   finish desk with:deck_steel
   finish button_bank with:button_plastic
 }

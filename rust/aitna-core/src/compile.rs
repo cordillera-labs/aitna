@@ -5326,7 +5326,7 @@ fn tube_rail(host_expr: &Expr, env: &mut Env) -> Value {
 }
 
 /// Evaluate one `with:` entry to a `MaterialDef` geo (`_as_material`). A bare
-/// `Texture` is sugar for `material base_color:<texture>` (a painted map with
+/// `Texture` is sugar for `material base_colour:<texture>` (a painted map with
 /// otherwise-default PBR channels). `None` if it isn't a material or texture.
 fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> {
     match env.eval(expr)? {
@@ -8538,7 +8538,7 @@ mod tests {
         use crate::compile::compile_static;
 
         let src = "seatplane_probe = shape {\n  \
-             let paint: Material = material(base_color: (0.8, 0.3, 0.1))\n  \
+             let paint: Material = material(base_colour: (0.8, 0.3, 0.1))\n  \
              part base = cube((0.6, 0.6, 0.12))\n  \
              part lid = cube((0.4, 0.4, 0.08))\n  \
              anchor perch = frame(origin: (0, 0, 0.4), normal: (0, 0, 1), up: (0, 1, 0))\n  \

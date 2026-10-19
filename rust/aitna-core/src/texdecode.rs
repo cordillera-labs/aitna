@@ -22,7 +22,7 @@
 //! leaf whose decode is `defaulted` is an `E-DECODE` in the importing file.
 //!
 //! A USE is a position that reads a texture value. COLOUR: a `material`
-//! `base_color:` or `emission:`, a `finish` or relief `with:` value, and each
+//! `base_colour:` or `emission:`, a `finish` or relief `with:` value, and each
 //! entry of a `with: [ … ]` list. SCALAR: a `material` `metallic:`,
 //! `roughness:` or `normal:`.
 //!
@@ -55,7 +55,7 @@ pub const INFERRED: &str = "inferred";
 pub const DEFAULTED: &str = "defaulted";
 
 /// `material` channels by use kind.
-const COLOUR_CHANS: &[&str] = &["base_color", "emission"];
+const COLOUR_CHANS: &[&str] = &["base_colour", "emission"];
 const SCALAR_CHANS: &[&str] = &["metallic", "roughness", "normal"];
 
 /// The elaborated decode of one `texture(image: …)` call.
@@ -638,7 +638,7 @@ mod tests {
                           finish p with: material(roughness: texture(image: \"r.png\"))\n}\n");
         assert_eq!(decodes(&e), [("linear", INFERRED)]);
         let (_, e) = run("w = shape {\n  part p = cube(1)\n  \
-                          finish p with: material(base_color: texture(image: \"a.png\"))\n}\n");
+                          finish p with: material(base_colour: texture(image: \"a.png\"))\n}\n");
         assert_eq!(decodes(&e), [("srgb", INFERRED)]);
     }
 
@@ -659,7 +659,7 @@ mod tests {
     #[test]
     fn mixed_uses_are_an_error_unless_the_decode_is_stated() {
         let body = "w = shape {\n  let t = texture(image: \"a.png\"%s)\n  part p = cube(1)\n  \
-                    finish p with: material(base_color: t, roughness: t)\n}\n";
+                    finish p with: material(base_colour: t, roughness: t)\n}\n";
         let (_, e) = run(&body.replace("%s", ""));
         assert_eq!(e.diagnostics.len(), 1);
         assert_eq!(e.diagnostics[0].code, "E-DECODE");
@@ -674,7 +674,7 @@ mod tests {
         let (_, e) = run(
             "w = shape {\n  let t = texture(image: \"a.png\")\n  let u = t\n  \
                           part p = cube(1)\n  \
-                          finish p with: material(base_color: t, normal: u)\n}\n",
+                          finish p with: material(base_colour: t, normal: u)\n}\n",
         );
         assert_eq!(e.diagnostics.len(), 1);
         // a `fn` parameter hides the file-scope binding of the same name
@@ -707,6 +707,6 @@ mod tests {
         assert_eq!(e.diagnostics.len(), 1);
         assert!(e.diagnostics[0].msg.contains("decode: linear"));
         assert!(e.diagnostics[0].msg.contains("lib.aitna"));
-        assert!(user("base_color").diagnostics.is_empty());
+        assert!(user("base_colour").diagnostics.is_empty());
     }
 }

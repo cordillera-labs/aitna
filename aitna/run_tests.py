@@ -18,7 +18,7 @@ inlined = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
   surface top = planar(normal: (0, 0, 1)) on slab
   surface badge = (disc(0.4) on top) @ center
-  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish slab with:material(base_colour: (0.2, 0.4, 0.5))
   finish badge with:texture(image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")
 }
 """
@@ -31,7 +31,7 @@ reused = shape {
   surface top = planar(normal: (0, 0, 1)) on slab
   surface a = (disc(0.3) on top) @ (30%, 50%)
   surface b = (disc(0.3) on top) @ (70%, 50%)
-  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish slab with:material(base_colour: (0.2, 0.4, 0.5))
   finish a with:texture(image: logo)  # a String binding, defined once …
   finish b with:texture(image: logo)  # … reused (order-independent: could be at file end)
 }
@@ -45,8 +45,8 @@ studded = shape {
   surface studs = grid(rows: 2, cols: 5, gap: 0.3) on top of { disc(0.1) }  # a field of pips
   surface badges = linear(count: 3, gap: 0.5) on top of { quad(0.2, 0.2) }  # a row of decals
   emboss studs depth:0.03
-  finish slab with:material(base_color: (0.3, 0.32, 0.36))
-  finish badges with:material(base_color: (0.9, 0.2, 0.1))
+  finish slab with:material(base_colour: (0.3, 0.32, 0.36))
+  finish badges with:material(base_colour: (0.9, 0.2, 0.1))
 }
 """
 
@@ -65,7 +65,7 @@ badge = shape {
   part post = cyl(0.3, 1.2)
   surface top = planar(normal: (0, 0, 1)) on post
   surface mark = (disc(0.1) on top) @ (50%, 50%)
-  finish mark with:material(base_color: (1, 0, 0))  # un-raised → a flush painted decal (§3.9)
+  finish mark with:material(base_colour: (1, 0, 0))  # un-raised → a flush painted decal (§3.9)
 }
 """
 
@@ -76,7 +76,7 @@ plate = shape {
   surface a = (disc(0.2) on top) @ (30%, 30%)
   surface b = (quad(0.3, 0.2) on top) @ (70%, 60%)
   emboss a depth:0.02  # raised: paints its relief faces
-  finish a with:material(base_color: (0.9, 0.7, 0.1))
+  finish a with:material(base_colour: (0.9, 0.7, 0.1))
   finish b with:texture(pattern: checker, scale: 8)  # un-raised: a flush decal
 }
 """
@@ -333,8 +333,8 @@ detailed = shape {
 
 POS["material_cycle"] = """
 panel = shape {
-  let steel: Material = material(base_color: (0.6, 0.62, 0.66), metallic: 1)
-  let amber: Material = material(base_color: (0.9, 0.6, 0.1))
+  let steel: Material = material(base_colour: (0.6, 0.62, 0.66), metallic: 1)
+  let amber: Material = material(base_colour: (0.9, 0.6, 0.1))
   part pods = place(ring(count: 8, radius: 1)) of { cyl(0.18, 0.4) }
   finish pods with:[steel, amber]
 }
@@ -399,12 +399,12 @@ asset = shape {
   part hull = cube(1) |> double_sided(front: outer, back: inner)
   part canopy = sphere(0.4)
   part strip = cyl(0.5, 0.1)
-  let steel: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
-  let glass: Material = material(base_color: (0.3, 0.5, 0.7), roughness: 0.05, transmission: 0.9, ior: 1.45, alpha: 0.4)
-  let glow: Material = material(base_color: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 6)
+  let steel: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: 0.3)
+  let glass: Material = material(base_colour: (0.3, 0.5, 0.7), roughness: 0.05, transmission: 0.9, ior: 1.45, alpha: 0.4)
+  let glow: Material = material(base_colour: (0.9, 0.4, 0.1), emission: (1, 0.4, 0.1), emission_strength: 6)
   let grid: Texture = texture(pattern: checker, scale: 8)
   let rust: Texture = texture(image: "textures/rust.png")
-  let painted: Material = material(base_color: rust, roughness: 0.6, normal: grid)
+  let painted: Material = material(base_colour: rust, roughness: 0.6, normal: grid)
   finish hull with:steel
   finish canopy with:glass uv:box
   finish strip with:glow
@@ -427,7 +427,7 @@ POS["channel_texture"] = """
 asset = shape {
   part plate = box((-1, -1, -0.1), (1, 1, 0.1))
   # roughness/metallic driven by a grayscale texture; range remaps its [0,1] output
-  let worn: Material = material(base_color: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
+  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), metallic: 1, roughness: texture(pattern: noise, scale: 9, range: (0.3, 0.65)), normal: texture(pattern: noise, scale: 22))
   finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
 }
 """
@@ -439,7 +439,7 @@ asset = shape {
   let mask: Texture = pattern(wave, scale: 8)
   let grain: Texture = pattern(noise, pitch: 0.01)
   let bare: Texture = pattern(checker)
-  let worn: Material = material(base_color: (0.55, 0.58, 0.62), roughness: pattern(noise, scale: 9), normal: pattern(wave, pitch: 0.006))
+  let worn: Material = material(base_colour: (0.55, 0.58, 0.62), roughness: pattern(noise, scale: 9), normal: pattern(wave, pitch: 0.006))
   finish (planar(normal: (0, 0, 1)) on plate) with:worn uv:chart
 }
 """
@@ -447,17 +447,17 @@ asset = shape {
 POS["pattern_vocabulary"] = """
 asset = shape {
   part plate = box((-1, -1, -0.1), (1, 1, 0.1))
-  # every procedural pattern word; colors:[base, accent] two-tones any of them
-  let a: Texture = texture(pattern: checker, scale: 6, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
-  let b: Texture = texture(pattern: grid, scale: 6, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
-  let c: Texture = texture(pattern: dots, scale: 8, colors: [(0.85, 0.82, 0.74), (0.92, 0.45, 0.12)])
-  let d: Texture = texture(pattern: voronoi, scale: 7, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
-  let e2: Texture = texture(pattern: wave, scale: 9, colors: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  # every procedural pattern word; colours:[base, accent] two-tones any of them
+  let a: Texture = texture(pattern: checker, scale: 6, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let b: Texture = texture(pattern: grid, scale: 6, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let c: Texture = texture(pattern: dots, scale: 8, colours: [(0.85, 0.82, 0.74), (0.92, 0.45, 0.12)])
+  let d: Texture = texture(pattern: voronoi, scale: 7, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
+  let e2: Texture = texture(pattern: wave, scale: 9, colours: [(0.85, 0.82, 0.74), (0.1, 0.11, 0.14)])
   # surface texture on metal: the pattern drives roughness + normal; on normal:
   # the range remap is the bump amplitude. pitch: = METRIC repeat (material grain,
   # one band/cell every N meters, same physical size on every part)
-  let brushed: Material = material(base_color: (0.62, 0.64, 0.68), metallic: 1, roughness: texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4)), normal: texture(pattern: wave, pitch: 0.006, range: (0, 1)))
-  let cast: Material = material(base_color: (0.42, 0.43, 0.46), metallic: 0.85, roughness: 0.55, normal: texture(pattern: voronoi, pitch: 0.01, range: (0, 2.2)))
+  let brushed: Material = material(base_colour: (0.62, 0.64, 0.68), metallic: 1, roughness: texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4)), normal: texture(pattern: wave, pitch: 0.006, range: (0, 1)))
+  let cast: Material = material(base_colour: (0.42, 0.43, 0.46), metallic: 0.85, roughness: 0.55, normal: texture(pattern: voronoi, pitch: 0.01, range: (0, 2.2)))
   finish plate with:cast
   finish (planar(normal: (0, 0, 1)) on plate) with:brushed
 }
@@ -468,7 +468,7 @@ asset = shape {
   part hull = cube(1)
   part lamp = sphere(0.3)
   # a stable palette/export NAME (E7 P1) — a string channel, not a shading channel
-  let frost: Material = material(name: "FrostWhite", base_color: (0.8, 0.85, 0.9), roughness: 0.4)
+  let frost: Material = material(name: "FrostWhite", base_colour: (0.8, 0.85, 0.9), roughness: 0.4)
   let amber: Material = material(name: "AmberGlow", emission: (1, 0.6, 0.1), emission_strength: 4)
   finish hull with:frost
   finish lamp with:amber
@@ -855,7 +855,7 @@ bore = shape {
   # mount host and a material target (the selector is single-sourced).
   part pipe = annulus(0.4, 0.6) |> extrude(1)
   part ribs = grid(rows: 2, cols: 6, spread: (0.3, 0.3)) on (cylindrical(facing: inward) on (annulus(0.4, 0.6) |> extrude(1))) of { box((-0.02, -0.02, 0), (0.02, 0.02, 0.1)) }
-  let glow: Material = material(base_color: (0.1, 0.8, 1), emission: (0.1, 0.8, 1), emission_strength: 6)
+  let glow: Material = material(base_colour: (0.1, 0.8, 1), emission: (0.1, 0.8, 1), emission_strength: 6)
   finish (cylindrical(facing: inward) on pipe) with:glow
 }
 """
@@ -1152,12 +1152,12 @@ asset = shape {
   part body = cube(1)
   part lamp = sphere(0.3) |> move((0, 0, 0.9))
   surface top = planar(normal: (0, 0, 1)) on body
-  let base: Material = material(base_color: (0.3, 0.3, 0.32), roughness: 0.6)
-  let glow: Material = material(base_color: (1, 0.5, 0.1), emission: (1, 0.5, 0.1), emission_strength: 5)
+  let base: Material = material(base_colour: (0.3, 0.3, 0.32), roughness: 0.6)
+  let glow: Material = material(base_colour: (1, 0.5, 0.1), emission: (1, 0.5, 0.1), emission_strength: 5)
   let grid: Texture = texture(pattern: checker, scale: 8)
   finish all with:base  # shape-wide base coat
   finish lamp with:glow  # whole-part override
-  finish body with:grid  # a bare Texture finishes as sugar (base_color)
+  finish body with:grid  # a bare Texture finishes as sugar (base_colour)
   finish top with:base  # finish a `surface` binding by name
 }
 """
@@ -1417,7 +1417,7 @@ asset = shape {
 # `cap … at:` picks the end by CONSTRUCTION — start/end (or 0/1), never a computed value.
 NEG["E-ARG cap at: is start/end, not a free word"] = ("E-ARG", """
 asset = shape {
-  let red: Material = material(base_color: (0.8, 0.2, 0.2))
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
   part tube = sweep(disc(0.05)) along catmull([(0, 0, 0), (0.3, 0, 0.2), (0.6, 0, 0)])
   finish (cap(at: middle) on tube) with:red
 }
@@ -1428,7 +1428,7 @@ asset = shape {
 # needed (loft/sweep withhold it — the gap `cap` closes). A user `fn cap(…)` shadows it.
 POS["cap_selector_family"] = """
 rig = shape {
-  let red: Material = material(base_color: (0.8, 0.2, 0.2))
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
   part tube = sweep(disc(0.06)) along catmull([(0, 0, 0), (0.2, 0, 0.25), (0.5, 0, 0.25)])
   part body = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
   part wedge = revolve(disc(0.06) |> rotx(pi / 2) |> move((0.35, 0, 0)), pi * 0.5)
@@ -1533,7 +1533,7 @@ asset = shape {
 NEG["E-SORT material color not a vec"] = ("E-SORT", """
 asset = shape {
   part h = cube(1)
-  let m: Material = material(base_color: 0.5)
+  let m: Material = material(base_colour: 0.5)
   finish h with:m
 }
 """)
@@ -1563,16 +1563,16 @@ NEG["E-ARG texture needs a source"] = ("E-ARG", """
 asset = shape {
   part h = cube(1)
   let t: Texture = texture(scale: 4)
-  let m: Material = material(base_color: t)
+  let m: Material = material(base_colour: t)
   finish h with:m
 }
 """)
 
-NEG["E-ARG pattern takes no colors"] = ("E-ARG", """
+NEG["E-ARG pattern takes no colours"] = ("E-ARG", """
 asset = shape {
   part h = cube(1)
-  let t: Texture = pattern(wave, scale: 8, colors: [(1, 0, 0), (0, 0, 1)])
-  let m: Material = material(base_color: t)
+  let t: Texture = pattern(wave, scale: 8, colours: [(1, 0, 0), (0, 0, 1)])
+  let m: Material = material(base_colour: t)
   finish h with:m
 }
 """)
@@ -4235,7 +4235,7 @@ bollard = shape {
   surface slot = (quad(0.2, 0.05) on cap_top) @ (50%, 25%)
   emboss medal depth:0.03
   engrave slot depth:0.01
-  finish medal with:material(base_color: (0.9, 0.2, 0.1))
+  finish medal with:material(base_colour: (0.9, 0.2, 0.1))
 }
 """
 
@@ -4244,7 +4244,7 @@ drum = shape {
   part body = cyl(0.4, 0.8)
   surface wall = cylindrical on body
   surface badge = (quad(0.25, 0.18) on wall) @ center
-  emboss badge depth:0.02 with:material(base_color: (0.9, 0.7, 0.1))
+  emboss badge depth:0.02 with:material(base_colour: (0.9, 0.7, 0.1))
 }
 """
 
@@ -4253,7 +4253,7 @@ drum = shape {
 POS["finish with with: present"] = """
 thing = shape {
   part slab = box((-1, -1, -0.1), (1, 1, 0.1))
-  finish slab with:material(base_color: (0.2, 0.4, 0.5))
+  finish slab with:material(base_colour: (0.2, 0.4, 0.5))
 }
 """
 
@@ -4289,7 +4289,7 @@ post = shape {
   surface medal = (disc(0.1) on top) @ center
   emboss medal depth:0.03
   surface nose_top = cap(at: end) on nose
-  finish nose_top with:material(base_color: (0.8, 0.6, 0.2))
+  finish nose_top with:material(base_colour: (0.8, 0.6, 0.2))
 }
 """
 
@@ -4686,7 +4686,7 @@ bad = shape {
 NEG["E-BIND faces from an inline operand must be named"] = ("E-BIND", """
 bad = shape {
   part w = box((-0.5, -0.5, 0), (0.5, 0.5, 0.6)) ∩ halfspace(normal: (0, 0, 1), at: (0, 0, 0.4))
-  finish (faces from halfspace(normal: (0, 0, 1), at: (0, 0, 0.4))) with:material(base_color: (0.5, 0.5, 0.5))
+  finish (faces from halfspace(normal: (0, 0, 1), at: (0, 0, 0.4))) with:material(base_colour: (0.5, 0.5, 0.5))
 }
 """)
 # an explicit literal z:0 on a polygon point stays LEGAL (and clean) — writing it
@@ -4844,7 +4844,7 @@ POS["image leaf: decode and filter keys"] = """
 ok = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(
-    base_color: texture(image: "a.png", decode: srgb, filter: nearest),
+    base_colour: texture(image: "a.png", decode: srgb, filter: nearest),
     roughness: texture(image: "r.png", decode: linear, filter: linear))
 }
 """
@@ -4852,7 +4852,7 @@ POS["image leaf: one named image, both uses, decode stated"] = """
 ok = shape {
   let t = texture(image: "a.png", decode: linear)
   part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(base_color: t, roughness: t)
+  finish body with:material(base_colour: t, roughness: t)
 }
 """
 POS["image leaf: a scalar use needs no stated decode"] = """
@@ -4863,11 +4863,11 @@ ok = shape {
   finish body with:material(roughness: alias)
 }
 """
-NEG["E-DECODE one image at base_color and roughness, no decode"] = ("E-DECODE", """
+NEG["E-DECODE one image at base_colour and roughness, no decode"] = ("E-DECODE", """
 bad = shape {
   let t = texture(image: "a.png")
   part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(base_color: t, roughness: t)
+  finish body with:material(base_colour: t, roughness: t)
 }
 """)
 NEG["E-DECODE the mixed use reaches through an alias"] = ("E-DECODE", """
@@ -4875,7 +4875,7 @@ bad = shape {
   let t = texture(image: "a.png")
   let u = t
   part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(base_color: t, normal: u)
+  finish body with:material(base_colour: t, normal: u)
 }
 """)
 NEG["E-DECODE a bare-texture finish is a colour use"] = ("E-DECODE", """
@@ -4887,13 +4887,13 @@ bad = shape {
   finish lid with:material(metallic: t)
 }
 """)
-NEG["E-DECODE an image used as a mix mask and at base_color"] = ("E-DECODE", """
+NEG["E-DECODE an image used as a mix mask and at base_colour"] = ("E-DECODE", """
 bad = shape {
   let t = texture(image: "a.png")
   part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(base_color: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)
+  finish body with:material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)
   part lid = box((2, 0, 0), (3, 1, 1))
-  finish lid with:material(base_color: t)
+  finish lid with:material(base_colour: t)
 }
 """)
 NEG["E-ARG texture decode not srgb or linear"] = ("E-ARG", """
@@ -4939,15 +4939,15 @@ ok = shape {
   let k: Texture = 0.5
   let c: Texture = (0.8, 0.2, 0.1)
   part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(base_color: c, roughness: k)
+  finish body with:material(base_colour: c, roughness: k)
 }
 """
 
 # `mix(a, b, mask: m)` (texture-sort plan step 1): checker rules.
-POS["mix colours by a raw-field mask at base_color"] = """
+POS["mix colours by a raw-field mask at base_colour"] = """
 ok = shape {
   part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:material(base_color: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8)))
+  finish body with:material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8)))
 }
 """
 POS["mix on roughness (the slot law converts)"] = """
@@ -4966,28 +4966,28 @@ ok = shape {
 POS["mix as a bare-texture finish"] = """
 ok = shape {
   part body = box((0, 0, 0), (1, 1, 1))
-  finish body with:mix(texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]), (0, 1, 0), mask: 0.5)
+  finish body with:mix(texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]), (0, 1, 0), mask: 0.5)
 }
 """
 NEG["E-SORT mix a and b differ in payload"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
-  let m: Texture = mix(texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8))
-  finish body with:material(base_color: m)
+  let m: Texture = mix(texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8))
+  finish body with:material(base_colour: m)
 }
 """)
 NEG["E-SORT mix mask is a coloured texture"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
-  let m: Texture = mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]))
-  finish body with:material(base_color: m)
+  let m: Texture = mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]))
+  finish body with:material(base_colour: m)
 }
 """)
 NEG["E-SORT mix takes a solid"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   let m: Texture = mix(cube(1), 0.5, mask: 0.5)
-  finish body with:material(base_color: m)
+  finish body with:material(base_colour: m)
 }
 """)
 NEG["E-TEX-CHANNEL mix on normal"] = ("E-TEX-CHANNEL", """
@@ -5040,7 +5040,21 @@ NEG["E-TEX-METRIC pitch inside a mix mask, conical chart through a let"] = ("E-T
 d = shape {
   part c = cone(1, 0.5, 2)
   let s = conical() on c
-  finish s with: material(base_color: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart
+  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart
+}
+""")
+# R10 (texture-sort plan §2.8): the `colour` key rename is a hard switch with no
+# alias. The checker refuses each old key and names the one-edit fix.
+NEG["E-ARG material base_color is the old key"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: material(base_color: (1, 0, 0))
+}
+""")
+NEG["E-ARG texture colors is the old key"] = ("E-ARG", """
+d = shape {
+  part b = cube(1)
+  finish b with: material(base_colour: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]))
 }
 """)
 POS["pitch under uv:chart on a cylinder is metric"] = """
@@ -5178,7 +5192,7 @@ widget = shape {
         user_scalar = ('import "lib/texlib" as t\n'
                        "w = shape {\n  part b = cube(1)\n"
                        "  finish b with:material(roughness: t.rough)\n}\n")
-        user_colour = user_scalar.replace("roughness", "base_color")
+        user_colour = user_scalar.replace("roughness", "base_colour")
         got = decode_codes('rough = texture(image: "r.png")\n', user_scalar)
         want("decode guard: a scalar use of a defaulted library image is E-DECODE",
              len(got) == 1 and "decode: linear" in got[0].msg and "texlib.aitna" in got[0].msg
@@ -6028,6 +6042,12 @@ h = shape {
 """, "place"),
         ("stray % points to glued ratio", "h = shape { part p = cube (20 % 3, 1, 1) }", "GLUE"),
         ("stray % points to mod() for modulo", "h = shape { part p = cube (20 % 3, 1, 1) }", "mod(x, n)"),
+        ("old key base_color names base_colour",
+         "h = shape {\n  part p = cube(1)\n  finish p with: material(base_color: (1, 0, 0))\n}\n",
+         "`base_color` is spelled `base_colour`"),
+        ("old key colors names colours",
+         "h = shape {\n  part p = cube(1)\n  finish p with: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)])\n}\n",
+         "`colors` is spelled `colours`"),
     ]
     for label, src, needle in _hint_cases:
         r = check_text(src, label)
@@ -6270,7 +6290,7 @@ h = shape {
             ("group([cube(0.1), cube(0.1)])", []),                # Group
             # a non-geometric value does not
             ("0.5", ["E-SORT"]),                                  # Scalar
-            ("material(base_color:(1,0,0))", ["E-SORT"]),         # Material
+            ("material(base_colour:(1,0,0))", ["E-SORT"]),         # Material
             ("true", ["E-SORT"]),                                 # Bool
             # the recursion: a Group is geometric only when its ELEMENT is.
             ("map(count: 2) of { i: index -> cube(0.1) |> move((i*0.3,0,0)) }", []),

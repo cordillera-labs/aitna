@@ -70,6 +70,14 @@ table.
      `render.py` (`_leaf_decode`, `_set_filter`) is unrun, and the Rust
      evaluator cannot yet evaluate an imported texture value (`lib.tex`), so
      the cross-file guard is checker-only there.
+   - **R10 source rename DONE 2026-10-19:** the corpus, the tests and the
+     docs write `base_colour:` and `colours:`. Both checkers refuse an old
+     key with `E-ARG` and name the new key. The wire keeps the 3.x field
+     names until the 4.0 release commit.
+   - **Follow-up, needs the user:** run the authoring eval (`aitna-eval`
+     skill) to measure how often a cold agent writes the old key
+     (`base_color:`, `colors:`) and whether the `E-ARG` message repairs it in
+     one edit (plan §2.8). Not run.
 
 **Tracked, deferred:** milestone L (sparse `layer`, entry criteria in
 `DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve

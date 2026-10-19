@@ -6849,7 +6849,7 @@ impl Sem {
             // an argless `material` is a reserved constructor, not a value — guide.
             self.err(
                 "E-ARG",
-                "material needs at least one channel, e.g. `material base_color:(0.6,0.6,0.65) roughness:0.4`".into(),
+                "material needs at least one channel, e.g. `material base_colour:(0.6,0.6,0.65) roughness:0.4`".into(),
             );
             return Type::new(MATERIAL);
         }
@@ -9472,7 +9472,7 @@ impl Sem {
         if !pos.is_empty() {
             self.err(
                 "E-ARG",
-                "material takes only named channels (e.g. `material base_color:(r,g,b) roughness:0.4`), not positional values".into(),
+                "material takes only named channels (e.g. `material base_colour:(r,g,b) roughness:0.4`), not positional values".into(),
             );
         }
         for (k, v) in named {
@@ -9480,6 +9480,10 @@ impl Sem {
                 if !matches!(self.infer(v).sort.as_str(), s if s == STRING || s == ANY) {
                     self.err("E-SORT", "material 'name' must be a string".into());
                 }
+                continue;
+            }
+            if let Some(fix) = renamed_key(k) {
+                self.err("E-ARG", format!("`{k}` is spelled `{fix}`"));
                 continue;
             }
             if !MATERIAL_CHANS.contains(&k.as_str()) {
@@ -9495,7 +9499,7 @@ impl Sem {
             if (k == "normal" || k == "emission") && vt.facets.contains(TEX_TREE) {
                 self.err(
                     "E-TEX-CHANNEL",
-                    format!("a composed texture on `{k}:` is not realized yet; step 1 realizes base_color, roughness and metallic"),
+                    format!("a composed texture on `{k}:` is not realized yet; step 1 realizes base_colour, roughness and metallic"),
                 );
             }
             if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
@@ -9576,10 +9580,12 @@ impl Sem {
             );
         }
         for (k, _) in named {
-            if !TEXTURE_CHANS.contains(&k.as_str()) {
+            if let Some(fix) = renamed_key(k) {
+                self.err("E-ARG", format!("`{k}` is spelled `{fix}`"));
+            } else if !TEXTURE_CHANS.contains(&k.as_str()) {
                 self.err(
                     "E-ARG",
-                    format!("texture has no channel '{k}' (channels: colors, decode, filter, image, pattern, pitch, range, scale)"),
+                    format!("texture has no channel '{k}' (channels: colours, decode, filter, image, pattern, pitch, range, scale)"),
                 );
             }
         }
@@ -9668,7 +9674,7 @@ impl Sem {
         if img.is_some() {
             return Type::new(TEXTURE);
         }
-        Type::new(TEXTURE).with_facets([if get("colors").is_some() {
+        Type::new(TEXTURE).with_facets([if get("colours").is_some() {
             TEX_COLOUR
         } else {
             TEX_SCALAR
@@ -9736,7 +9742,7 @@ impl Sem {
             } else if k != "scale" && k != "pitch" {
                 self.err(
                     "E-ARG",
-                    format!("pattern has no key '{k}': `pattern(...)` is the raw [0,1] field and takes only scale: or pitch:. For a coloured or ranged pattern write `texture(pattern: …, colors: …)`"),
+                    format!("pattern has no key '{k}': `pattern(...)` is the raw [0,1] field and takes only scale: or pitch:. For a coloured or ranged pattern write `texture(pattern: …, colours: …)`"),
                 );
             }
         }
@@ -9827,7 +9833,7 @@ impl Sem {
             } else if pay == Some(TEX_COLOUR) {
                 self.err(
                     "E-SORT",
-                    "the mask of mix must be a scalar field — a pattern without colors:, pattern(…), an image, or a number; an operation never converts a coloured texture".into(),
+                    "the mask of mix must be a scalar field — a pattern without colours:, pattern(…), an image, or a number; an operation never converts a coloured texture".into(),
                 );
             }
         }
@@ -10304,11 +10310,22 @@ const OPERATOR_HEADS: &[&str] = &[
 
 /// Material channel names (`checker.MATERIAL_CHANS`).
 const MATERIAL_CHANS: &[&str] = &[
-    "alpha", "base_color", "emission", "emission_strength", "flow", "flow_width", "ior",
+    "alpha", "base_colour", "emission", "emission_strength", "flow", "flow_width", "ior",
     "metallic", "normal", "roughness", "transmission",
 ];
+/// The keys that R10 renamed (texture-sort plan §2.8; `checker.RENAMED_KEYS`).
+/// The rename is a hard switch with no alias: an old key is `E-ARG`, and the
+/// message names the one-edit fix.
+const RENAMED_KEYS: &[(&str, &str)] = &[("base_color", "base_colour"), ("colors", "colours")];
+/// The new spelling of `k` when R10 renamed it, else `None`.
+fn renamed_key(k: &str) -> Option<&'static str> {
+    RENAMED_KEYS
+        .iter()
+        .find(|(old, _)| *old == k)
+        .map(|(_, new)| *new)
+}
 /// Colour channels — take a Vec (rgb) or a Texture.
-const MATERIAL_COLOR_CHANS: &[&str] = &["base_color", "emission"];
+const MATERIAL_COLOR_CHANS: &[&str] = &["base_colour", "emission"];
 /// Texture-only channels.
 const MATERIAL_TEX_CHANS: &[&str] = &["normal"];
 /// Scalar channels that also accept a grayscale Texture.
@@ -12307,7 +12324,7 @@ fn const_name_val(id: &str) -> Option<f64> {
 }
 /// [`MATERIAL_CHANS`] sorted + comma-joined, for the unknown-channel E-ARG hint.
 const MATERIAL_CHANS_SORTED: &str =
-    "alpha, base_color, emission, emission_strength, flow, flow_width, ior, metallic, normal, roughness, transmission";
+    "alpha, base_colour, emission, emission_strength, flow, flow_width, ior, metallic, normal, roughness, transmission";
 
 /// A primitive's positional parameter names (`_PRIM_PARAMS`), stripped of the
 /// optional `?` marker.
@@ -13018,7 +13035,7 @@ fn pm_sustained_turn_fraction(
 
 /// `TEXTURE_CHANS` (checker.py 280): the valid `texture` channel keys.
 const TEXTURE_CHANS: &[&str] = &[
-    "image", "pattern", "scale", "colors", "range", "pitch", "decode", "filter",
+    "image", "pattern", "scale", "colours", "range", "pitch", "decode", "filter",
 ];
 /// `TEXTURE_PATTERNS` (checker.py 279): the procedural pattern enum words.
 /// Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet
@@ -14115,8 +14132,8 @@ mod tests {
 
     #[test]
     fn material_colour_out_of_range_is_wrange() {
-        assert_eq!(wrange("d = material(base_color:(2, 0, 0))"), vec!["W-RANGE"]);
-        assert!(wrange("d = material(base_color:(0.6, 0.6, 0.65))").is_empty());
+        assert_eq!(wrange("d = material(base_colour:(2, 0, 0))"), vec!["W-RANGE"]);
+        assert!(wrange("d = material(base_colour:(0.6, 0.6, 0.65))").is_empty());
     }
 
     // ---- W-CONST (a param pinned to a single value — steer to `let`) ----
@@ -14774,13 +14791,22 @@ mod tests {
         assert_eq!(codes("d = texture(pattern:checker, pitch:0)"), vec!["E-ARG"]); // pitch <= 0
         assert_eq!(codes("d = texture(pattern:noise, range:(0.1,0.2,0.3))"), vec!["E-ARG"]); // range not a pair
         // valid channels — clean.
-        assert!(codes("d = material(base_color:(0.6,0.6,0.65), roughness:0.4)").is_empty());
+        assert!(codes("d = material(base_colour:(0.6,0.6,0.65), roughness:0.4)").is_empty());
         assert!(codes("d = texture(pattern:checker, scale:8)").is_empty());
+        // R10: an old `colour` key is E-ARG, and the message names the new key
+        assert_eq!(
+            diags("d = material(base_color:(1,0,0))"),
+            vec![("E-ARG", "`base_color` is spelled `base_colour`".to_string())]
+        );
+        assert_eq!(
+            diags("d = texture(pattern:checker, colors:[(1,0,0),(0,0,1)])"),
+            vec![("E-ARG", "`colors` is spelled `colours`".to_string())]
+        );
         // `pattern(kind, scale:|pitch:)` — the raw field; every other key is E-ARG
         assert!(codes("d = pattern(wave, scale:8)").is_empty());
         assert!(codes("d = pattern(noise, pitch:0.01)").is_empty());
         assert!(codes("d = pattern(checker)").is_empty());
-        assert_eq!(codes("d = pattern(wave, scale:8, colors:[(1,0,0),(0,0,1)])"), vec!["E-ARG"]);
+        assert_eq!(codes("d = pattern(wave, scale:8, colours:[(1,0,0),(0,0,1)])"), vec!["E-ARG"]);
         assert_eq!(codes("d = pattern(wave, scale:8, range:(0.2,0.4))"), vec!["E-ARG"]);
         assert_eq!(codes("d = pattern(scale:8)"), vec!["E-ARG"]); // no kind
         assert_eq!(codes("d = pattern(wave, noise)"), vec!["E-ARG"]); // two kinds
@@ -15266,7 +15292,7 @@ mod tests {
                 "a geometric RHS must satisfy `: Shape` — {rhs}"
             );
         }
-        for rhs in ["0.5", "material(base_color:(1,0,0))", "true"] {
+        for rhs in ["0.5", "material(base_colour:(1,0,0))", "true"] {
             assert_eq!(codes(&src(rhs)), vec!["E-SORT"], "non-geometric RHS: {rhs}");
         }
         // The recursion: a `Group` is geometric only when its ELEMENT is. Both
@@ -15695,7 +15721,7 @@ mod tests {
                         let k: Texture = 0.5\n  \
                         let c: Texture = (0.8, 0.2, 0.1)\n  \
                         part body = box((0, 0, 0), (1, 1, 1))\n  \
-                        finish body with:material(base_color: c, roughness: k)\n}\n";
+                        finish body with:material(base_colour: c, roughness: k)\n}\n";
         assert!(codes(constant).is_empty(), "{:?}", codes(constant));
     }
 
