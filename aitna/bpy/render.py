@@ -226,6 +226,54 @@ def _missing_checker(nt, vector_socket):
     return node.outputs["Color"]
 
 
+def _tex_space_coord(nt, which):
+    """The texture coordinate a mapping reads, from the TEXTURE-SPACE position
+    `aitna_tex` (realize.py, R18) in place of the `ShaderNodeTexCoord` output
+    `which`. A placement then carries the grain with the geometry.
+
+    `which="Object"` (the `pitch:` path) reads `aitna_tex` itself.
+    `which="Generated"` (the box path) reads it normalized to the bbox of
+    `aitna_tex` over the object: `aitna_tex · s + o`, with `s` and `o` from the
+    object's custom properties that `realize.tex_frame` writes. A material is
+    shared by many parts, so the bbox cannot live in the node tree.
+
+    The FALLBACK: an object with no `aitna_tex_ok` property (built before this
+    attribute, or outside `realize_parts`) reads 0 there, and the Mix node then
+    passes today's `which` output through unchanged."""
+    n, lk = nt.nodes, nt.links
+    coord = n.new("ShaderNodeTexCoord")
+    attr = n.new("ShaderNodeAttribute")
+    attr.attribute_type = "GEOMETRY"
+    attr.attribute_name = R.TEX_ATTR
+    vec = attr.outputs["Vector"]
+    if which == "Generated":
+        sc = n.new("ShaderNodeAttribute")
+        sc.attribute_type = "OBJECT"
+        sc.attribute_name = "aitna_tex_s"
+        of = n.new("ShaderNodeAttribute")
+        of.attribute_type = "OBJECT"
+        of.attribute_name = "aitna_tex_o"
+        fma = n.new("ShaderNodeVectorMath")
+        fma.operation = "MULTIPLY_ADD"
+        lk.new(vec, fma.inputs[0])
+        lk.new(sc.outputs["Vector"], fma.inputs[1])
+        lk.new(of.outputs["Vector"], fma.inputs[2])
+        vec = fma.outputs["Vector"]
+    ok = n.new("ShaderNodeAttribute")
+    ok.attribute_type = "OBJECT"
+    ok.attribute_name = "aitna_tex_ok"
+    mix = n.new("ShaderNodeMix")
+    mix.data_type = "VECTOR"
+    fac = next(s for s in mix.inputs if s.name == "Factor" and s.type == "VALUE")
+    a = next(s for s in mix.inputs if s.name == "A" and s.type == "VECTOR")
+    b = next(s for s in mix.inputs if s.name == "B" and s.type == "VECTOR")
+    out = next(s for s in mix.outputs if s.name == "Result" and s.type == "VECTOR")
+    lk.new(ok.outputs["Fac"], fac)
+    lk.new(coord.outputs[which], a)
+    lk.new(vec, b)
+    return out
+
+
 def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb"):
     """A node-tree output socket carrying a TextureDef's colour (box-projected image
     or a procedural pattern). A missing/unreadable image yields the loud magenta 'missing
@@ -243,27 +291,29 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
     mapping = nt.nodes.new("ShaderNodeMapping")
     pitch = getattr(tex, "pitch", None)
     # `pitch:` = METRIC repeat (one band/cell/dot every pitch meters): reads
-    # Object coordinates (== world, realize bakes transforms) so grain size is
+    # the part's texture-space position in metres (`_tex_space_coord`, the
+    # Object coordinate with every placement left out), so grain size is
     # physical and identical on every part sharing the material, whatever the
-    # part's bbox — the material-grain knob. Overrides uv_mode: metric grain is
-    # inherently world-space. `scale:` = repeats across the region (per-object
-    # Generated / chart / decal space) — the banding/decal knob.
+    # part's bbox — the material-grain knob. Overrides uv_mode. `scale:` =
+    # repeats across the region (per-object Generated / chart / decal space)
+    # — the banding/decal knob.
     # Either way the factor is applied ONCE: pattern nodes carry it on their own
     # Scale input; the mapping node scales only sources without one (images,
     # gradient). Applying it in both places squared the repeat count.
     s = (1.0 / max(pitch, 1e-6)) if pitch else max(tex.scale, 1e-4)
     scale_in_mapping = bool(tex.image) or (tex.pattern or "checker") == "gradient"
     mapping.inputs["Scale"].default_value = (s, s, s) if scale_in_mapping else (1, 1, 1)
+    # Both coordinate paths read the TEXTURE-SPACE position (R13, R18), so a
+    # placement (an instance, a stamper copy) carries the grain with the
+    # geometry; the chart and decal UVs still read the placed mesh (TECH_DEBT).
     if pitch:
-        coord = nt.nodes.new("ShaderNodeTexCoord")
-        nt.links.new(coord.outputs["Object"], mapping.inputs["Vector"])
+        nt.links.new(_tex_space_coord(nt, "Object"), mapping.inputs["Vector"])
     elif uv_mode in ("chart", "decal"):
         uvmap = nt.nodes.new("ShaderNodeUVMap")
         uvmap.uv_map = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
         nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
     else:
-        coord = nt.nodes.new("ShaderNodeTexCoord")
-        nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+        nt.links.new(_tex_space_coord(nt, "Generated"), mapping.inputs["Vector"])
     if tex.image:
         # external path OR inline data: URI; the leaf's own decode wins over the slot's
         img = _load_image(tex.image, bdir, _leaf_decode(tex, decode))

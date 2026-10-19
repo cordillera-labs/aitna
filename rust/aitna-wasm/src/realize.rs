@@ -1598,13 +1598,24 @@ fn build_glb(
         }));
         // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
         // bake succeeded, the box unwrap everywhere else.
+        // The TEXTURE-SPACE positions every position-reading UV source below
+        // reads (R13, R18): the placed positions with each placement `Xf` left
+        // out, so a stamped copy shows the grain of the part it copies. A mesh
+        // with no placement below it has no layer and reads `mesh.pos`
+        // unchanged. `uv:chart` and decals still read the placed positions
+        // (TECH_DEBT, "The chart fit reads the placed positions").
+        let tex_space = if textured { mesh.texture_space() } else { None };
+        let (tex_pos, tex_tris): (&[[f64; 3]], &[[u32; 3]]) = match &tex_space {
+            Some((p, t)) => (p, t),
+            None => (&mesh.pos, &mesh.tris),
+        };
         let uv_acc = if textured {
             use aitna_core::texbake;
-            let boxuv = texbake::box_uv(&mesh.pos, &mesh.tris);
+            let boxuv = texbake::box_uv(tex_pos, tex_tris);
             // `uv:generated` on an image material (`finish::projection_mode`);
             // `uv:triplanar` reads the box unwrap, because one glTF UV set
             // cannot blend three projections (the review notes the loss).
-            let genuv = texbake::generated_uv(&mesh.pos, &mesh.tris);
+            let genuv = texbake::generated_uv(tex_pos, tex_tris);
             let chart = pm.map(|pm| &pm.uv).filter(|u| !u.is_empty());
             let uv_off = bin.len();
             for (si, tris) in by_slot.iter().enumerate() {
@@ -1704,7 +1715,7 @@ fn build_glb(
         };
         let mut metric_accs: Vec<usize> = Vec::with_capacity(k_max);
         if k_max > 0 {
-            let metres = aitna_core::texbake::metric_box_uv(&mesh.pos, &mesh.tris);
+            let metres = aitna_core::texbake::metric_box_uv(tex_pos, tex_tris);
             for k in 1..=k_max {
                 let tile = metric_sets.tiles[k - 1];
                 let off = bin.len();

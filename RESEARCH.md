@@ -5256,3 +5256,26 @@ AFTER the output it seeds — exactly the record that must replay itself.
 The fix is `flush=True` on every header print (`aitna/tests.py`). The
 law: a reproduction token is worthless unless it is FLUSHED before the
 work it reproduces.
+
+## The kernel's `face_id` can carry a second triangle layer, because only its equality inside one coplanar face matters
+
+Found 2026-10-19, carrying the texture-space layer (R18) through the kernel
+boolean. `manifold-rust` gives the port ONE per-triangle channel, `face_id`,
+and the provenance id already rides it. The texture-space map rides it too, as
+a PAIR: `csg::pair_ids` gives each distinct `(provenance id, texture map)`
+pair one id, and maps the output ids back to both layers.
+
+Why the geometry cannot change: the kernel reads `face_id` only in
+`TriRef::same_face`, which also requires equal `mesh_id` and `coplanar_id`.
+`per_face_ids` makes the id constant across each kernel coplanar face (the
+first triangle decides), so a pair id refines nothing that `coplanar_id` does
+not already separate. To keep even the ids the same, a pair takes the
+provenance id itself when that id occurs with one map only; a boolean with no
+placement below it sends the kernel exactly the ids it sent before. The unit
+test `a_kernel_union_carries_each_operands_texture_map` checks that the
+positions, triangles and provenance of a union are bit-identical with and
+without the placement mark.
+
+The landmine: a per-TRIANGLE id that is NOT constant across a face does change
+the geometry (`per_face_ids` documents the 1680-vs-1656 vertex measurement).
+Any future layer that rides `face_id` must go through the same per-face rule.
