@@ -1509,6 +1509,9 @@ fn a_pitch_leaf_in_a_tree_reports_w_tex_units() {
         !advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
         "{review}"
     );
+}
+
+// --------------------------------------------------------------------------- //
 //  The texture-space position (texture-sort plan §2.4, §12.1, R13, R18)        //
 // --------------------------------------------------------------------------- //
 
