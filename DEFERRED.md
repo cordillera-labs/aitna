@@ -833,6 +833,96 @@ silently) — a channel-sort design should settle both in one motion.
 the procedural-texture closure block is drafted), or a second real request for
 component-wise vector math.
 
+**Triggered 2026-10-18.** The PR #8 texture-composition request started the
+design work. The design is in
+[agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md).
+Its §4 amends the direction above: `UV` enters scope only in the closure
+block, but `Colour` is an ordinary sort minted by context, because the sort
+alone keeps the Hadamard product off spatial `Vec`.
+**Amended 2026-10-18 (R1, Alex):** `UV` stays block-only; `Colour` is an
+ordinary sort minted by context. DECISIONS holds the ruling. The direction
+above stands except for that one change.
+
+## Input colour spaces on an image leaf, and a change of working space (HDR, wide gamut)
+
+The texture-sort plan (§2.9) separates the working space, the input transform
+at each leaf, and the output transform in each realizer. It builds only the
+cases that exist today: 8-bit sRGB images in, linear Rec. 709 / D65 as the
+working space, sRGB 8-bit or linear data out. Two extension points are named
+and not built: an input colour-space key on an image leaf (linear EXR, HDR,
+Display P3), and a change of the working space itself (ACEScg, Rec. 2020).
+Luminance stays "the `Y` of the working space" under either, so neither
+changes a source meaning, and grey masks read the same under any D65 space.
+
+**Trigger:** the first asset that needs an HDR or wide-gamut image, or an
+export target that stores float colour.
+
+## Milestone L: sparse material `layer` — tracked, with entry criteria
+
+PR #8 asked for masked material layering as an ergonomic goal. The texture-sort
+plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §6 and §12) defines `layer(base, patch, mask:)` as per-channel
+`mix` with one mask, where an unstated patch channel (`∅`) takes the base
+channel. It is deferred, not dropped.
+
+**Entry criteria, all three:** the `∅` channel change has shipped in both
+frontends with IR 4.0; steps 1 and 2 of the plan have shipped; and a real
+asset or an eval round shows per-channel `mix` to be measurably worse to
+author (for example one mask repeated across four or more channels of one
+material, or an author-feedback report).
+
+**Acceptance:** `layer(base, material(roughness: 0.3), mask: m)` leaves base
+colour, alpha, normal and ior unchanged in both frontends, and blends only
+roughness.
+
+## Solid textures (`ℝ³ → P`): procedural 3-D patterns and voxel grids
+
+The texture-sort plan (§2.4) defines one texture domain: the 2-D surface
+coordinate that a finish's mapping supplies. A SOLID texture is a function of
+object-space position instead. Its mapping is the embedding of the surface in
+space, so the plan's mapping law holds for it, and it has no seams or stretch on
+a curved surface. Its sampled leaf is a voxel grid with a fixed 3-D
+reconstruction filter, as an image is the sampled leaf of the 2-D domain. A
+procedural 3-D pattern is the exact function, not a voxel grid.
+
+It is parked because nothing needs it yet, and because glTF has no 3-D
+textures: every realizer would bake it to a 2-D raster per surface. The Blender
+reference already samples `pitch:` patterns as 3-D Object-space fields. That is
+realizer debt under the plan, not this feature.
+
+**On the roadmap (Alex, 2026-10-18).** Deferred for now, but kept on the
+roadmap (the texture-sort plan §12 and `TODO.md`) as a primary example of
+composition. An author declares the stock — one block of wood with an origin,
+an orientation and a scale — and carves the geometry from it. Every face,
+along any curve, then shows grain that agrees with every other face, with no
+per-face authoring.
+
+**The motivating case is wood grain (Alex, 2026-10-18).** Growth rings are
+concentric cylinders about the trunk axis, plus noise, so wood is a field over
+space with a closed form, and no voxel grid is needed. A curved or carved
+surface cuts through the rings and shows the correct figure: arches on a
+flat-sawn face, rings on an end. Two faces that meet at an edge agree along it,
+because both sample one field. No 2-D mapping gives that agreement. Stone and
+marble are the same case.
+
+Two consequences for the design, recorded so the work does not re-derive them:
+
+- **Solid textures agree with CSG.** A `difference` exposes interior faces. A
+  2-D texture on a cut face has no relation to the outer faces; a solid texture
+  shows the interior of the same field. Appearance then denotes what the part
+  is MADE of, not paint on its faces.
+- **The field needs a placement.** The grain axis is a frame relative to the
+  part, and the field rides the part's object space, so a moved or instanced
+  part keeps its grain. The existing `Frame` sort is the candidate for the
+  placement; no spelling is proposed.
+
+The 2-D bake for glTF still needs a mapping, but each texel samples the field
+at its true surface position, so the field, not the mapping, keeps the grain
+continuous.
+
+**Trigger:** the first wood, stone or marble asset on a curved or carved
+surface, or a consumer that reads a field over space (an SDF backend, a volume
+renderer).
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that
