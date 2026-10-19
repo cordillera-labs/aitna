@@ -656,13 +656,13 @@ header prints its seed, `--order=shuffle:SEED` /
 periodic check, run it after changes to imports/globals/cwd and per
 release. Gate-time note: `test_arrange` is 35 s of the 58 s gate on 10
 cases — the place any gate-speed work goes;
-housekeeping: two `test_geo.py` B-ZFIGHT fixtures fail in the GPU-less
-sandbox (`degenerate instancing … no-zfight`, `zfight fires on flush
-exposed coincidence [standard]`) — PROVEN independent of the 2026-08-15
-zero-area guard (A/B with the guard neutralized: identical), no
-`finish` statement in either; suspect the documented exact-boolean
-nondeterminism on tangent unions (RESEARCH) — reproduce on a GPU host
-before treating as a defect.
+housekeeping: two `test_geo.py` B-ZFIGHT fixtures fail
+(`degenerate instancing … no-zfight`, `zfight fires on flush
+exposed coincidence [standard]`). **DIAGNOSED 2026-10-19:** the failures are
+deterministic on a GPU host too; the GPU-less-sandbox and nondeterminism
+hypothesis was wrong. Bisected to `ef12bf4` (the exact plane key and the exact
+doubled-face identity). The diagnosis and the design are in
+`agent-plans/2026-10-19-zfight-visibility-precision.md`.
 
 ### End-of-day 2026-08-14: everything is LANDED and PUSHED
 

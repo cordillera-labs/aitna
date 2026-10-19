@@ -3985,6 +3985,19 @@ what it reads. `B-EMPTY` reads a solid. `B-FLOAT` reads a solid. `B-ZFIGHT`
 reads a mesh in three places, and each one is a place the two kernels can
 disagree while denoting the same form.
 
+**5. An exact predicate on Blender's mesh compares FLOAT32 values (2026-10-19).**
+Blender stores every mesh vertex in float32. The exact plane key therefore
+compares two float32 images of the design values, not the design values. On
+`test_geo.py`'s `ZF_DECAL`, the floor top (`0.1/2`) and the decal top
+(`0.04 + 0.01`) are one design value. They round to adjacent float32 values,
+key to `(0, 0, 268435456, 13421773)` and `(0, 0, 67108864, 3355443)`, and the
+reference is silent where Blender z-fights. The Rust port computes in f64 and
+fires. The residue is about `4e-9`, not the `3e-16` the ratified rule
+measured in f64. The same limit applies to any exact test on the mesh: copies
+whose transform is not exact in float32 land a few ulps apart. Do not chase
+this with a tolerance. The design is
+`agent-plans/2026-10-19-zfight-visibility-precision.md`.
+
 ## `B-SEAT-APPROX` is not a geometry rule — it is a side channel from the compile
 
 `B-SEAT-APPROX` reports that the depth law DECLINED to compute a seat's inset

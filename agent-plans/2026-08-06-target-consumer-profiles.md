@@ -99,3 +99,9 @@ everywhere.
   table plus the pointer writer, and it is the same bytes for every
   profile — the profile is a runtime argument, so there is no per-profile
   bundle to measure.
+- Q5 (2026-10-19): a profile carries a VISIBILITY MODEL (`raster-fixed` with
+  bits and near plane, `raster-revz-float`, `raytrace`, `sdf`) and a maximum
+  view distance, so `B-ZFIGHT` can report the distance at which a gap
+  z-fights for this consumer. The design and the field list live in
+  [2026-10-19-zfight-visibility-precision.md](2026-10-19-zfight-visibility-precision.md)
+  §C.3 and §C.5.

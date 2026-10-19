@@ -2009,6 +2009,15 @@ are RULED and IMPLEMENTED (2026-08-13); their pins retire at the next
    carry the same vertices on the same exact plane — but that does not touch the
    root: a boolean still leaves a doubled face in one kernel and not the other.
 
+**CORRECTION 2026-10-19.** The claim above that the rule "catches every
+degenerate-instancing case it was written for" stopped being true at `ef12bf4`.
+The exact identity test misses `radial` copies of a body that the rotation does
+not map onto itself: the copies have no identical faces, but their caps share
+one exact plane and overlap. The cross-part half also misses a flush decal in
+the reference, because Blender's float32 vertices put two denotations of one
+plane one ulp apart. `test_geo.py` fails on both. The diagnosis and the design
+are in `agent-plans/2026-10-19-zfight-visibility-precision.md` §B.
+
 Until then, treat a `B-ZFIGHT` that appears or disappears under a realizer
 change as evidence about the rule.
 

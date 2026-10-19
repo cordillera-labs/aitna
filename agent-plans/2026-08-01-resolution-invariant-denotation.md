@@ -410,6 +410,12 @@ before it, if it stays silent on extents.
    GENERATED from (prim parameter + transform), and coplanarity compares
    design values. When a phase gives faces a symbolic plane, retire the
    interim rule's evaluated-float comparison and delete this rider.
+   **DESIGNED 2026-10-19** in
+   [2026-10-19-zfight-visibility-precision.md](2026-10-19-zfight-visibility-precision.md):
+   the number type (rational plus constructive real, after Boehm 2020), the
+   three comparison outcomes, and the consumer's visibility model. That plan
+   also MEASURED the residue in the reference: it reads Blender's float32
+   mesh, so the residue is about `4e-9`, not `3e-16`.
 6. **ANSWERED in D3 — (b) for the general case, (c) narrowly for the residue.**
    An `Arc` under a non-uniform scale is an ELLIPSE and no piece kind holds one.
 
