@@ -371,6 +371,8 @@ pub fn mat_identity(mdef: &Value) -> String {
 
 impl Table {
     fn get(&mut self, mdef: &Value, uv_mode: &'static str) -> usize {
+        // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
+        let mdef = &crate::geo::complete_json(mdef);
         let key = (mat_identity(mdef), uv_mode);
         if let Some(&i) = self.cache.get(&key) {
             return i;
@@ -1325,6 +1327,9 @@ pub fn apply_finishes(
         let Some(mdef) = f.get("material").filter(|m| !m.is_null()) else {
             continue;
         };
+        // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
+        let mdef_completed = crate::geo::complete_json(mdef);
+        let mdef = &mdef_completed;
         let Some(target) = f.get("target").and_then(Value::as_array) else {
             continue;
         };

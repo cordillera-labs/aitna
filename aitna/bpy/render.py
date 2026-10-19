@@ -193,6 +193,22 @@ def _load_image(spec, bdir, decode="srgb"):
     return img
 
 
+def _leaf_decode(tex, slot_decode):
+    """The decode an image leaf is read with: the leaf's own (`TextureDef.decode`,
+    the elaborated value, R15), else the slot's fallback for a leaf with none."""
+    return getattr(tex, "decode", None) or slot_decode
+
+
+def _set_filter(node, tex):
+    """The image node's reconstruction: `Closest` for `filter: nearest`, `Linear`
+    otherwise (R6). Both realizers must agree on the filter."""
+    try:
+        node.interpolation = ("Closest" if getattr(tex, "filter", "linear") == "nearest"
+                              else "Linear")
+    except Exception:
+        pass
+
+
 def _missing_checker(nt, vector_socket):
     """The universal 'texture failed to load' marker — a loud magenta/black checker, wired
     to whatever coords the intended texture would have used. A broken import (missing file,
@@ -221,9 +237,9 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
     per-mark footprint layer `uv_name` (a flush decal, one layer per mark so stacked
     decals don't clobber each other).
 
-    `decode` is the image decode (`_load_image`): a colour slot reads `srgb`, a scalar
-    or normal slot reads `linear`. In step 0 of the texture-sort plan the slot picks
-    it; step 1 moves it onto the leaf (R15)."""
+    `decode` is the SLOT's fallback image decode (`_load_image`): a colour slot reads
+    `srgb`, a scalar or normal slot reads `linear`. The leaf's own `decode`, when set,
+    wins (R15)."""
     mapping = nt.nodes.new("ShaderNodeMapping")
     pitch = getattr(tex, "pitch", None)
     # `pitch:` = METRIC repeat (one band/cell/dot every pitch meters): reads
@@ -249,11 +265,13 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
         coord = nt.nodes.new("ShaderNodeTexCoord")
         nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
     if tex.image:
-        img = _load_image(tex.image, bdir, decode)  # external path OR inline data: URI
+        # external path OR inline data: URI; the leaf's own decode wins over the slot's
+        img = _load_image(tex.image, bdir, _leaf_decode(tex, decode))
         if img is None:
             return _missing_checker(nt, mapping.outputs["Vector"])   # loud magenta marker
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = img
+        _set_filter(node, tex)
         try:
             # chart/decal map a real 2-D UV, and `generated` reads the Generated
             # (x, y) on every face, so FLAT sampling; box and triplanar sample BOX,
@@ -442,6 +460,7 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     every scalar/colour input set here at that frame — this is the material-channel
     animation path (an emission/colour/alpha that pulses over the frame range;
     § materials). Texture (image) channels are set once and never keyframed."""
+    mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF") or next(
         (n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
@@ -467,6 +486,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
     animation). Shared by `_write_mdef` (the whole material) and the decal builder
     (which needs two BSDFs — base + decal — in one tree). `uv_name` overrides the
     footprint UV layer for a decal-mode texture (one per stacked mark)."""
+    mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     is_tex = isinstance(mdef.base_color, G.TextureDef)
     keyed = []
     if bsdf is not None:
@@ -519,6 +539,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
 def _write_workbench_fields(mat, mdef, is_tex):
     """The flat viewport/diffuse fields (Workbench) — one flat base colour + scalar
     metallic/roughness, so a material still reads without the node graph."""
+    mdef = G.complete(mdef)
     bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
     # AITNA_EMISSIVE_PREVIEW: blend emission into the FLAT diffuse so an emissive
     # animation (which only EEVEE truly shades) is visible in the fast Workbench
@@ -729,7 +750,7 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     alpha_socket) — colour is the loud magenta 'missing texture' checker if the image can't
     load (alpha None → the footprint mask fills the whole mark with it, an unmistakable
     broken-import marker). (Procedural patterns keep tiling by `scale:` — generic path.)"""
-    img = _load_image(tex.image, bdir)              # external path OR inline data: URI
+    img = _load_image(tex.image, bdir, _leaf_decode(tex, "srgb"))   # path OR data: URI
     if img is None:
         uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
         return _missing_checker(nt, uvmap.outputs["UV"]), None
@@ -746,6 +767,7 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
+    _set_filter(node, tex)
     try:
         node.projection = "FLAT"; node.extension = "CLIP"   # fill once, no tiling
     except Exception:
@@ -792,7 +814,7 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
     img = None
     bc = getattr(decal_mdef, "base_color", None)
     if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
-        img = _load_image(bc.image, bdir)
+        img = _load_image(bc.image, bdir, _leaf_decode(bc, "srgb"))
     mask_acc = uv_acc = None
     for m in marks:
         tu, tv = m["tu"], m["tv"]                   # this mark's own (θ-rotated) footprint axes
@@ -839,6 +861,7 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
     color = None
     if img is not None and uv_acc is not None:
         node = nt.nodes.new("ShaderNodeTexImage"); node.image = img
+        _set_filter(node, bc)
         try:
             node.projection = "FLAT"; node.extension = "CLIP"
         except Exception:

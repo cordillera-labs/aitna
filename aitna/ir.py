@@ -377,6 +377,12 @@ def geo_to_json(v: Any) -> Any:
         return v
     if isinstance(v, G.Mat4):
         return {"$": "Mat4", "m": [float(x) for x in v.m]}
+    if isinstance(v, G.MaterialDef):
+        # an unstated channel holds `None` (`∅`). A 4.0 wire writes the `null`; a
+        # 3.x wire carries the COMPLETED material (`ir4.py`, texture-sort plan §6).
+        from . import ir4
+        if not ir4.enabled():
+            v = G.complete(v)
     if dataclasses.is_dataclass(v) and type(v).__name__ in _GEO_TYPES:
         out = {"$": type(v).__name__}
         for f in dataclasses.fields(v):
@@ -1496,10 +1502,40 @@ def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
 # ---------------------------------------------------------------------------
 #  Wire format
 # ---------------------------------------------------------------------------
+# The decode a 3.x wire implies for an image on each material channel: a colour
+# slot reads sRGB, a scalar slot reads linear. 3.x has no `decode` field, so it
+# can carry an image leaf only when its decode matches its slot.
+_SLOT_DECODE = {"base_color": "srgb", "emission": "srgb",
+                "metallic": "linear", "roughness": "linear", "normal": "linear"}
+
+
+def _require_3x_textures(ir: "AssetIR") -> None:
+    """A 3.x wire cannot carry a stated `filter: nearest`, or a decode that the
+    slot does not imply (texture-sort plan §2.6). Dropping either silently would
+    change the render, so the compile fails (`ir4.py`)."""
+    from . import ir4
+    for f in ir.finishes:
+        for m in [f.material] + list(f.cycle or []):
+            for chan, implied in _SLOT_DECODE.items():
+                t = getattr(m, chan, None)
+                if not isinstance(t, G.TextureDef) or t.image is None:
+                    continue
+                if t.filter != "linear" or (t.decode is not None and t.decode != implied):
+                    why = (f"filter: {t.filter}" if t.filter != "linear"
+                           else f"decode: {t.decode}")
+                    raise ir4.Ir3Unrepresentable(
+                        f"the image on material channel '{chan}' needs `{why}`, which "
+                        f"the 3.x wire cannot carry (a '{chan}' image reads "
+                        f"{implied} there). It needs IR 4.0: set AITNA_IR4=1")
+
+
 def asset_to_json(ir: AssetIR) -> dict:
     """The versioned JSON wire form. Everything geo_to_json can carry, plus the
     asset envelope. Deterministic for a given compile (no timestamps, no ids
     invented at serialization time)."""
+    from . import ir4
+    if not ir4.enabled():
+        _require_3x_textures(ir)
     def wire(v):
         if isinstance(v, SourceRef):
             return {f.name: getattr(v, f.name) for f in dataclasses.fields(v)}

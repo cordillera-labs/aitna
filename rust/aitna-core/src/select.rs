@@ -210,30 +210,35 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             h.value(faces);
             h.value(spans);
         }
-        Geo::MaterialDef {
-            base_color,
-            metallic,
-            roughness,
-            emission,
-            emission_strength,
-            transmission,
-            ior,
-            alpha,
-            normal,
-            flow,
-            flow_width,
-            name,
+        Geo::MaterialDef { .. } => {
             // `mid` is the material IDENTITY token, not part of the material's
             // VALUE. The provenance hash stands for what a node contributes to
             // the mesh, and a MaterialDef contributes no face, so the token stays
             // out: two materials with the same channels keep the same prov id.
-            mid: _,
-        } => {
-            for v in [base_color, metallic, roughness, emission, normal, flow, name] {
-                h.value(v);
-            }
-            for x in [emission_strength, transmission, ior, alpha, flow_width] {
-                h.f64(*x);
+            // The hash reads the COMPLETED material, so an unstated channel
+            // hashes as its default, as it did before `null` channels existed.
+            if let Geo::MaterialDef {
+                base_color,
+                metallic,
+                roughness,
+                emission,
+                emission_strength,
+                transmission,
+                ior,
+                alpha,
+                normal,
+                flow,
+                flow_width,
+                name,
+                mid: _,
+            } = crate::geo::complete(g)
+            {
+                for v in [&base_color, &metallic, &roughness, &emission, &normal, &flow, &name] {
+                    h.value(v);
+                }
+                for x in [&emission_strength, &transmission, &ior, &alpha, &flow_width] {
+                    h.f64(x.as_f64().unwrap_or(0.0));
+                }
             }
         }
         Geo::TextureDef {
@@ -243,6 +248,8 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             colors,
             range,
             pitch,
+            // the decode and the filter do not change the mesh
+            ..
         } => {
             h.value(image);
             h.value(pattern);

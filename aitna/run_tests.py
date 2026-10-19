@@ -4838,6 +4838,91 @@ bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
 }
 """)
+# The image leaf's `decode:` and `filter:` keys, and the decode elaboration
+# (texture-sort plan §2.6, R6 and R15).
+POS["image leaf: decode and filter keys"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(
+    base_color: texture(image: "a.png", decode: srgb, filter: nearest),
+    roughness: texture(image: "r.png", decode: linear, filter: linear))
+}
+"""
+POS["image leaf: one named image, both uses, decode stated"] = """
+ok = shape {
+  let t = texture(image: "a.png", decode: linear)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_color: t, roughness: t)
+}
+"""
+POS["image leaf: a scalar use needs no stated decode"] = """
+ok = shape {
+  let r = texture(image: "r.png")
+  let alias = r
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: alias)
+}
+"""
+NEG["E-DECODE one image at base_color and roughness, no decode"] = ("E-DECODE", """
+bad = shape {
+  let t = texture(image: "a.png")
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_color: t, roughness: t)
+}
+""")
+NEG["E-DECODE the mixed use reaches through an alias"] = ("E-DECODE", """
+bad = shape {
+  let t = texture(image: "a.png")
+  let u = t
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_color: t, normal: u)
+}
+""")
+NEG["E-DECODE a bare-texture finish is a colour use"] = ("E-DECODE", """
+bad = shape {
+  let t = texture(image: "a.png")
+  part body = box((0, 0, 0), (1, 1, 1))
+  part lid = box((2, 0, 0), (3, 1, 1))
+  finish body with:t
+  finish lid with:material(metallic: t)
+}
+""")
+NEG["E-ARG texture decode not srgb or linear"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(image: "a.png", decode: bogus)
+}
+""")
+NEG["E-ARG texture decode must be a bare word"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(image: "a.png", decode: 1)
+}
+""")
+NEG["E-ARG texture filter not linear or nearest"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(image: "a.png", filter: cubic)
+}
+""")
+NEG["E-ARG decode on a pattern leaf"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(pattern: noise, decode: srgb)
+}
+""")
+NEG["E-ARG filter on a pattern leaf"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:texture(pattern: noise, filter: nearest)
+}
+""")
+NEG["E-ARG decode on pattern()"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: pattern(noise, scale: 4, decode: linear))
+}
+""")
 # A Texture annotation admits a number and a Vec: the plan lifts a constant to
 # `Texture{Const, P}` at step 2, so refusing it now would be withdrawn then.
 POS["Texture annotation over a constant (the later constant lift)"] = """
@@ -4952,6 +5037,36 @@ widget = shape {
         r = check_file(miss)
         want("missing file -> E-IMPORT",
              "E-IMPORT" in {x.code for x in r.errors}, r.report())
+
+        # ---- the cross-file decode guard (texture-sort plan §2.6, R15) ----
+        def decode_codes(lib_src, user_src):
+            with open(os.path.join(d, "lib", "texlib.aitna"), "w") as f:
+                f.write(lib_src)
+            up = os.path.join(d, "texuser.aitna")
+            with open(up, "w") as f:
+                f.write(user_src)
+            return [x for x in check_file(up).diagnostics if x.code == "E-DECODE"]
+
+        user_scalar = ('import "lib/texlib" as t\n'
+                       "w = shape {\n  part b = cube(1)\n"
+                       "  finish b with:material(roughness: t.rough)\n}\n")
+        user_colour = user_scalar.replace("roughness", "base_color")
+        got = decode_codes('rough = texture(image: "r.png")\n', user_scalar)
+        want("decode guard: a scalar use of a defaulted library image is E-DECODE",
+             len(got) == 1 and "decode: linear" in got[0].msg and "texlib.aitna" in got[0].msg
+             and got[0].line == 4, [str(x) for x in got])
+        got = decode_codes('rough = texture(image: "r.png", decode: linear)\n', user_scalar)
+        want("decode guard: a stated library decode is clean", not got, [str(x) for x in got])
+        got = decode_codes('rough = texture(image: "r.png")\n', user_colour)
+        want("decode guard: a colour use of a defaulted image is clean", not got,
+             [str(x) for x in got])
+        got = decode_codes('let rough = texture(image: "r.png")\n'
+                           "m = material(roughness: rough)\n", user_scalar)
+        want("decode guard: a library that uses the image as a scalar infers linear", not got,
+             [str(x) for x in got])
+        got = decode_codes('let r0 = texture(image: "r.png")\nlet rough = r0\n', user_scalar)
+        want("decode guard: the guard follows an alias chain in the library", len(got) == 1,
+             [str(x) for x in got])
 
         # ---- anchor export across imports (anchor plan step 6) ----
         with open(os.path.join(d, "lib", "pylon.aitna"), "w") as f:

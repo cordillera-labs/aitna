@@ -6510,6 +6510,76 @@ def test_pattern_head():
     ok("pattern head: no scale gives scale 1", leaf("pattern(grid)").scale == 1.0)
 
 
+def test_texture_decode():
+    """The image leaf's decode is ELABORATED per file (`aitna/texdecode.py`,
+    texture-sort plan §2.6, R15) and its filter is read literally (R6)."""
+    import tempfile
+
+    def fins(src, d="."):
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        E.eval_assembly(sd, {}, nodes, d)
+        return list(E.EVAL_FINISHES)
+
+    def shape(finish_body, lets=""):
+        return ("w = shape {\n" + lets + "  part p = cube(1)\n"
+                "  finish p with:" + finish_body + "\n}\n")
+
+    m = fins(shape('material(roughness: texture(image: "r.png"))'))[0].material
+    ok("decode: an image only at roughness infers linear",
+       m.roughness.decode == "linear" and m.roughness.filter == "linear", repr(m.roughness))
+    m = fins(shape('material(base_color: texture(image: "a.png"))'))[0].material
+    ok("decode: an image only at base_color infers srgb", m.base_color.decode == "srgb")
+    m = fins(shape('texture(image: "a.png")'))[0].material
+    ok("decode: a bare-texture finish is a colour use", m.base_color.decode == "srgb")
+    m = fins(shape('material(roughness: t)', '  let t = texture(image: "r.png")\n'))[0].material
+    ok("decode: a named image follows its binding", m.roughness.decode == "linear")
+    m = fins(shape('material(roughness: texture(image: "r.png", decode: srgb, '
+                   'filter: nearest))'))[0].material
+    ok("decode: a stated decode wins over the slot", m.roughness.decode == "srgb")
+    ok("filter: nearest rides the leaf", m.roughness.filter == "nearest")
+    m = fins(shape('material(base_color: t, roughness: t)',
+                   '  let t = texture(image: "a.png", decode: linear)\n'))[0].material
+    ok("decode: one stated image at both slots keeps one decode",
+       m.base_color.decode == "linear" and m.roughness.decode == "linear")
+    m = fins(shape('material(roughness: texture(pattern: noise, scale: 4))'))[0].material
+    ok("decode: a pattern leaf keeps None", m.roughness.decode is None)
+
+    # an image bound at file scope and not used there: defaulted srgb
+    nodes = parse('let k = texture(image: "k.png")\n'
+                  'w = shape {\n  part p = cube(1)\n}\n')
+    el = _texdecode_of(nodes)
+    ok("decode: an unused image defaults to srgb",
+       [(v.decode, v.how) for v in el.leaves.values()] == [("srgb", "defaulted")])
+
+    # a library image is decoded by the library's own file, not the importer's use
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "lib"))
+        with open(os.path.join(d, "lib", "tex.aitna"), "w") as f:
+            f.write('let rough = texture(image: "r.png", decode: linear)\n'
+                    'let col = texture(image: "c.png")\n'
+                    'let used = texture(image: "u.png")\n'
+                    "m = material(roughness: used)\n")
+        src = ('import "lib/tex" as t\n'
+               "w = shape {\n  part p = cube(1)\n"
+               "  finish p with:material(roughness: t.rough, base_color: t.col)\n}\n")
+        mat = fins(src, d)[0].material
+        ok("decode: a stated library decode crosses the import",
+           mat.roughness.decode == "linear")
+        ok("decode: a defaulted library image used as colour stays srgb",
+           mat.base_color.decode == "srgb")
+        src = ('import "lib/tex" as t\n'
+               "w = shape {\n  part p = cube(1)\n"
+               "  finish p with:material(base_color: t.used)\n}\n")
+        ok("decode: a library image inferred linear keeps it for a colour importer",
+           fins(src, d)[0].material.base_color.decode == "linear")
+
+
+def _texdecode_of(nodes):
+    from .. import texdecode
+    return texdecode.elaborate(nodes)
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -6687,6 +6757,7 @@ CASES = (
     test_chart_coord_nonfinite,
     test_rotation_pivot_about,
     test_pattern_head,
+    test_texture_decode,
 )
 
 

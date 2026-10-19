@@ -653,6 +653,20 @@ fn realize_envelope(
                         not metric there",
         }));
     }
+    let mut decode = report.decode_slots.clone();
+    decode.sort();
+    decode.dedup();
+    if !decode.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-DECODE",
+            "channel": decode.join(", "),
+            "message": "an image leaf's decode differs from the one glTF applies to its \
+                        texture slot (sRGB for baseColor and emissive, linear for \
+                        metallicRoughness and normal). The GLB embeds the image bytes \
+                        as they are, so a viewer decodes them with the slot's rule, \
+                        not the leaf's",
+        }));
+    }
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
@@ -699,8 +713,12 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 struct TexBank {
     images: Vec<serde_json::Value>,
     textures: Vec<serde_json::Value>,
-    /// PNG bytes → the index in `textures`, per wrap mode.
-    by_png: HashMap<(Vec<u8>, bool), usize>,
+    /// PNG bytes → the index in `textures`, per wrap mode and magnification filter.
+    by_png: HashMap<(Vec<u8>, bool, bool), usize>,
+    /// True once a texture asks for NEAREST magnification (`filter: nearest`,
+    /// plan R6). Only then does the document carry the two NEAREST samplers, so
+    /// an asset with no such leaf keeps its bytes.
+    uses_nearest: bool,
 }
 
 /// glTF's sampler wrap modes. REPEAT is the default a texture with no sampler
@@ -709,6 +727,10 @@ struct TexBank {
 /// is a single band along U, not a repeating one.
 const WRAP_REPEAT: u32 = 10497;
 const WRAP_CLAMP: u32 = 33071;
+/// glTF's magnification filters: LINEAR is the default reconstruction, NEAREST
+/// is `filter: nearest` (texture-sort plan R6).
+const MAG_LINEAR: u32 = 9729;
+const MAG_NEAREST: u32 = 9728;
 
 impl TexBank {
     /// Append one image and return its `textures[]` index.
@@ -720,7 +742,21 @@ impl TexBank {
         bin: &mut Vec<u8>,
         views: &mut Vec<serde_json::Value>,
     ) -> usize {
-        let key = (png.clone(), clamp);
+        self.add_filtered(png, mime, clamp, false, bin, views)
+    }
+
+    /// [`TexBank::add`] with the magnification filter: `nearest` picks one of
+    /// the two NEAREST samplers (index 2 repeats, index 3 clamps).
+    fn add_filtered(
+        &mut self,
+        png: Vec<u8>,
+        mime: &str,
+        clamp: bool,
+        nearest: bool,
+        bin: &mut Vec<u8>,
+        views: &mut Vec<serde_json::Value>,
+    ) -> usize {
+        let key = (png.clone(), clamp, nearest);
         if let Some(&i) = self.by_png.get(&key) {
             return i;
         }
@@ -740,8 +776,9 @@ impl TexBank {
             "bufferView": view, "mimeType": mime,
         }));
         let tex = self.textures.len();
+        self.uses_nearest |= nearest;
         self.textures.push(serde_json::json!({
-            "sampler": if clamp { 1 } else { 0 }, "source": img,
+            "sampler": usize::from(clamp) + if nearest { 2 } else { 0 }, "source": img,
         }));
         self.by_png.insert(key, tex);
         tex
@@ -935,6 +972,9 @@ struct MetricSets {
     /// Slots whose packed metallic-roughness texture fell back to the region
     /// because the two channels' spaces differ ([`bake_metallic_roughness`]).
     mixed_space_slots: Vec<String>,
+    /// `slot.channel` of every image leaf whose decode differs from the one glTF
+    /// applies to that texture slot (`W-TEX-DECODE`).
+    decode_slots: Vec<String>,
 }
 
 impl MetricSets {
@@ -1008,7 +1048,12 @@ fn gltf_material(
             if aitna_core::finish::image_loads(s, base_dir) {
                 let (bytes, mime) = texbake::embedded_image(s, base_dir)?;
                 let tile = texbake::image_tile_m(def);
-                return Some((bank.add(bytes, mime, false, bin, views), tile));
+                let nearest =
+                    def.get("filter").and_then(serde_json::Value::as_str) == Some("nearest");
+                return Some((
+                    bank.add_filtered(bytes, mime, false, nearest, bin, views),
+                    tile,
+                ));
             }
         }
         let spec = texbake::spec_from_def(def, false)?;
@@ -1111,8 +1156,40 @@ fn gltf_material(
     if mr.as_ref().is_some_and(|(_, _, mixed)| *mixed) {
         sets.mixed_space_slots.push(slot.name.clone());
     }
-    let mr_tex =
-        mr.map(|(img, tile, _)| (bank.add(img.png(), "image/png", false, bin, views), tile));
+    // The packed texture has ONE sampler: it takes NEAREST when either image
+    // leaf in the pack states `filter: nearest`.
+    let mr_nearest = [rs, ms].into_iter().flatten().any(|d| {
+        d.get("image").is_some_and(|i| !i.is_null())
+            && d.get("filter").and_then(serde_json::Value::as_str) == Some("nearest")
+    });
+    let mr_tex = mr.map(|(img, tile, _)| {
+        (
+            bank.add_filtered(img.png(), "image/png", false, mr_nearest, bin, views),
+            tile,
+        )
+    });
+    // `W-TEX-DECODE`: glTF reads `baseColorTexture` and `emissiveTexture` as sRGB
+    // and `metallicRoughnessTexture` and `normalTexture` as linear. The GLB embeds
+    // an image leaf's bytes as they are, so a leaf whose decode differs from its
+    // slot's reading is reported, and the bytes stay.
+    for (key, glb_reads) in [
+        ("base_color", "srgb"),
+        ("emission", "srgb"),
+        ("roughness", "linear"),
+        ("metallic", "linear"),
+        ("normal", "linear"),
+    ] {
+        if let Some(def) = has_tex(key) {
+            let is_image = def
+                .get("image")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|s| !s.is_empty());
+            let decode = def.get("decode").and_then(serde_json::Value::as_str);
+            if is_image && decode.is_some_and(|d| d != glb_reads) {
+                sets.decode_slots.push(format!("{}.{key}", slot.name));
+            }
+        }
+    }
     let metallic = match texture_of("metallic") {
         // The texture's B channel carries the pattern; the factor multiplies it.
         Some(_) if mr_tex.is_some() => 1.0,
@@ -1152,7 +1229,12 @@ fn gltf_material(
                 .map(|img| normal_from_height_image(&img.to_rgb8()))
                 .map(|bumped| {
                     let tile = texbake::image_tile_m(normal_def);
-                    (bank.add(bumped.png(), "image/png", false, bin, views), tile)
+                    let nearest = normal_def.get("filter").and_then(serde_json::Value::as_str)
+                        == Some("nearest");
+                    (
+                        bank.add_filtered(bumped.png(), "image/png", false, nearest, bin, views),
+                        tile,
+                    )
                 })
         } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
             let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
@@ -1744,9 +1826,21 @@ fn build_glb(
         // trace. Both are emitted whenever any image exists; an unused sampler
         // is legal glTF and costs one JSON object.
         doc["samplers"] = serde_json::json!([
-            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": 9729, "minFilter": 9987 },
-            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": 9729, "minFilter": 9987 },
+            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": MAG_LINEAR, "minFilter": 9987 },
+            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": MAG_LINEAR, "minFilter": 9987 },
         ]);
+        if bank.uses_nearest {
+            // Samplers 2 and 3 are 0 and 1 with NEAREST magnification, for an
+            // image leaf that states `filter: nearest`. Minification stays
+            // mipmapped: it is an export setting, not the denotation (R6).
+            let more = serde_json::json!([
+                { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": MAG_NEAREST, "minFilter": 9987 },
+                { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": MAG_NEAREST, "minFilter": 9987 },
+            ]);
+            if let (Some(a), Some(b)) = (doc["samplers"].as_array_mut(), more.as_array()) {
+                a.extend(b.iter().cloned());
+            }
+        }
         doc["images"] = serde_json::json!(bank.images);
         doc["textures"] = serde_json::json!(bank.textures);
     }
@@ -1764,6 +1858,7 @@ fn build_glb(
     report.profile = prof.name;
     report.triplanar_slots = triplanar_slots;
     report.mixed_space_slots = metric_sets.mixed_space_slots;
+    report.decode_slots = metric_sets.decode_slots;
     if emissive_strength_used || report.emissive_strength {
         // Declared USED, not required: a viewer that ignores it still shows the
         // emissive colour, only unscaled.
@@ -2023,6 +2118,9 @@ struct ExportReport {
     /// holds one projection, so each exports as the box unwrap and loses the
     /// reference's blend between the three axis projections.
     triplanar_slots: Vec<String>,
+    /// `slot.channel` of every image leaf whose decode differs from its glTF
+    /// slot's reading (`W-TEX-DECODE`).
+    decode_slots: Vec<String>,
     /// The slots whose packed metallic-roughness texture baked over the
     /// region, because roughness and metallic name different spaces.
     mixed_space_slots: Vec<String>,
