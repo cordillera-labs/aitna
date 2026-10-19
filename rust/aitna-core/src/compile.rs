@@ -1843,11 +1843,6 @@ fn canonical_material_ids(finishes: Vec<Value>) -> Vec<Value> {
     }
     let mut seen: HashMap<String, String> = HashMap::new();
     let mut canon = |m: &mut Value| {
-        // An unstated channel holds `null` (`∅`). A 4.0 wire writes the `null`; a
-        // 3.x wire carries the COMPLETED material (`ir4`, texture-sort plan §6).
-        if !crate::ir4::enabled() {
-            *m = crate::geo::complete_json(m);
-        }
         let Some(obj) = m.as_object_mut() else { return };
         if !obj.contains_key("mid") {
             return;

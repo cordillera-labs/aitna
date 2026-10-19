@@ -61,18 +61,24 @@ pub const MATERIAL_DEFAULTS: [(&str, MatDefault); 11] = [
 pub fn complete_json(m: &Value) -> Value {
     let mut out = m.clone();
     if let Some(obj) = out.as_object_mut() {
-        for (key, default) in MATERIAL_DEFAULTS {
-            let filled = match default {
-                MatDefault::Vec3(v) => serde_json::json!([v[0], v[1], v[2]]),
-                MatDefault::Num(x) => serde_json::json!(x),
-                MatDefault::Absent => continue,
-            };
-            if obj.get(key).is_none_or(Value::is_null) {
-                obj.insert(key.to_string(), filled);
-            }
-        }
+        complete_object(obj);
     }
     out
+}
+
+/// [`complete_json`] in place on the object `obj`. The 3.x wire lowering in
+/// `ir4::wire_value` calls this for each `MaterialDef` node.
+pub fn complete_object(obj: &mut serde_json::Map<String, Value>) {
+    for (key, default) in MATERIAL_DEFAULTS {
+        let filled = match default {
+            MatDefault::Vec3(v) => serde_json::json!([v[0], v[1], v[2]]),
+            MatDefault::Num(x) => serde_json::json!(x),
+            MatDefault::Absent => continue,
+        };
+        if obj.get(key).is_none_or(Value::is_null) {
+            obj.insert(key.to_string(), filled);
+        }
+    }
 }
 
 /// A copy of the material `m` with every `null` channel replaced by its
@@ -150,6 +156,10 @@ pub(crate) fn line_pieces(pts: &[[f64; 3]]) -> Vec<Piece> {
 /// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
+// `MaterialDef` holds eleven nullable channels as `Value`; a `Box` per field would
+// touch every pattern that destructures the node, for a node the tree holds once
+// per material.
+#[allow(clippy::large_enum_variant)]
 pub enum Geo {
     /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially).
     Mat4 { m: Vec<f64> },

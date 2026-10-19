@@ -287,7 +287,7 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
     // Provenance (`source` + all `*_source_ref`) is stripped below, so pass a
     // `None` source here — this is the PRE-FREEZE structural gate.
     let ir = compile_static("beacon_tower", body, &src, None, &std::collections::BTreeMap::new(), &prog).expect("compile");
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = aitna_core::ir4::wire_value(&serde_json::to_value(&ir).unwrap()).unwrap();
 
     let want_stripped = strip_prov(&golden);
     let got_stripped = strip_prov(&got);
@@ -392,7 +392,7 @@ fn hazard_bollard_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("gallery__hazard_bollard.aitna", "hazard_bollard", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = aitna_core::ir4::wire_value(&serde_json::to_value(&ir).unwrap()).unwrap();
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -439,7 +439,7 @@ fn anchor_probe_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("eval__programs__anchor_probe.aitna", "anchor_probe", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = aitna_core::ir4::wire_value(&serde_json::to_value(&ir).unwrap()).unwrap();
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -507,7 +507,7 @@ fn joint_struct_gate(fixture: &str, shape: &str) {
     )
     .unwrap();
     let ir = compile_twin(fixture, shape, None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = aitna_core::ir4::wire_value(&serde_json::to_value(&ir).unwrap()).unwrap();
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -1163,7 +1163,7 @@ fn tread_plate_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("gallery__tread_plate.aitna", "tread_plate", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = aitna_core::ir4::wire_value(&serde_json::to_value(&ir).unwrap()).unwrap();
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -1756,7 +1756,7 @@ fn texture_reads_a_bound_colors_list() {
         .expect("shape");
     let ir = compile_static("c1", body, src, None, &std::collections::BTreeMap::new(), &prog)
         .expect("compile");
-    let wire = serde_json::to_value(&ir).unwrap();
+    let wire = aitna_core::ir4::wire_value(&serde_json::to_value(&ir).unwrap()).unwrap();
     let colors: Vec<&Value> = wire["finishes"]
         .as_array()
         .unwrap()
@@ -3051,4 +3051,61 @@ fn seat_memo_invalidation_named_handle_agrees_with_inline() {
          }",
     );
     assert_eq!(chained[0].1, vec![0.0, 0.0, 0.8], "the pivot walks the whole chain");
+}
+
+/// R8 (texture-sort plan §6): an omitted material channel holds `null` (`∅`) in
+/// the compiled IR; the 3.x wire carries the COMPLETED material; the 4.0 wire
+/// carries the `null`; `geo::complete` makes `material()` equal
+/// `material(metallic: 0)`. Python twin: `test_ir.py::test_material_absent_channels`.
+#[test]
+fn material_absent_channels_are_null_and_lower_on_the_3x_wire() {
+    use aitna_core::compile::compile_static;
+    use aitna_core::geo::{complete, Geo};
+    fn compile_src(src: &str) -> aitna_core::ir::AssetIR {
+        let prog = aitna_core::parse(src).expect("parse");
+        let body = prog
+            .iter()
+            .rev()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { name, body } if name == "t" => Some(body),
+                _ => None,
+            })
+            .expect("shape");
+        compile_static("t", body, src, None, &std::collections::BTreeMap::new(), &prog)
+            .expect("compile")
+    }
+    let src = |m: &str| format!("t = shape {{\n  part a = cube(1)\n  finish a with:material({m})\n}}");
+    let bare = compile_src(&src(""));
+    let stated = compile_src(&src("metallic: 0"));
+    let mat = |ir: &aitna_core::ir::AssetIR| ir.finishes[0]["material"].clone();
+    // in memory: two different values
+    assert!(mat(&bare)["metallic"].is_null());
+    assert_eq!(mat(&stated)["metallic"], serde_json::json!(0.0));
+    // `complete` makes them equal (the identity token differs by call site)
+    let geo = |ir: &aitna_core::ir::AssetIR| -> Geo {
+        let mut v = mat(ir);
+        v["mid"] = serde_json::json!("x");
+        serde_json::from_value(v).expect("MaterialDef")
+    };
+    assert_ne!(geo(&bare), geo(&stated));
+    assert_eq!(complete(&geo(&bare)), complete(&geo(&stated)));
+    // 3.x wire: the completed material, as before
+    let w3: serde_json::Value = serde_json::from_str(&bare.to_wire()).unwrap();
+    let m3 = &w3["finishes"][0]["material"];
+    assert_eq!(m3["metallic"], serde_json::json!(0.0));
+    assert_eq!(m3["roughness"], serde_json::json!(0.5));
+    assert_eq!(m3["base_color"], serde_json::json!([0.72, 0.55, 0.40]));
+    assert!(m3["emission"].is_null() && m3["flow"].is_null() && m3["normal"].is_null());
+    // 4.0 wire: the unstated channel is `null`, the stated one is kept
+    aitna_core::ir4::forced(true, || {
+        let partial = compile_src(&src("roughness: 0.3"));
+        let w4: serde_json::Value = serde_json::from_str(&partial.to_wire()).unwrap();
+        let m4 = &w4["finishes"][0]["material"];
+        assert!(m4["metallic"].is_null());
+        assert_eq!(m4["roughness"], serde_json::json!(0.3));
+        // a round trip through the reader keeps the nulls
+        let back = aitna_core::ir::AssetIR::from_wire(&partial.to_wire()).expect("4.0 wire");
+        assert!(back.finishes[0]["material"]["metallic"].is_null());
+        assert_eq!(back.to_wire(), partial.to_wire());
+    });
 }

@@ -1755,6 +1755,55 @@ def test_instance_records_are_opt_in():
            ir.asset_to_json(back)["instance_records"] == rich_json["instance_records"])
 
 
+def test_material_absent_channels():
+    """R8 (texture-sort plan §6): an omitted channel holds `None` (`∅`).
+    `material()` and `material(metallic: 0)` are two values that `complete` makes
+    equal; the 3.x wire carries the completed material; the 4.0 wire the null.
+    Rust twin: `eval_geo.rs::material_absent_channels_are_null_and_lower_on_the_3x_wire`."""
+    from . import ir4
+    import dataclasses
+
+    def fin_mat(m):
+        nodes = parse("probe = shape {\n  part a = cube(1)\n"
+                      f"  finish a with:material({m})\n}}\n")
+        sd = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
+        a = ir.compile_ir(sd, {}, program=nodes, base_dir=None)
+        return a, a.finishes[0].material
+
+    a_bare, bare = fin_mat("")
+    a_met, stated = fin_mat("metallic: 0")
+    _check("absent: an omitted channel is None", bare.metallic is None, bare)
+    _check("absent: a stated 0 stays 0.0", stated.metallic == 0.0, stated)
+    _check("absent: the two values differ",
+           dataclasses.replace(bare, mid=None) != dataclasses.replace(stated, mid=None))
+    _check("absent: complete makes them equal",
+           dataclasses.replace(G.complete(bare), mid=None)
+           == dataclasses.replace(G.complete(stated), mid=None))
+    _check("absent: complete is idempotent",
+           G.complete(G.complete(bare)) == G.complete(bare))
+    _check("absent: emission, normal and flow stay None after complete",
+           (G.complete(bare).emission, G.complete(bare).normal,
+            G.complete(bare).flow) == (None, None, None))
+    with ir4.forced(False):
+        m3 = ir.asset_to_json(a_bare)["finishes"][0]["material"]
+    _check("absent: the 3.x wire carries the completed material",
+           (m3["metallic"], m3["roughness"], m3["base_color"], m3["flow_width"])
+           == (0.0, 0.5, [0.72, 0.55, 0.40], 0.18), m3)
+    with ir4.forced(True):
+        a_part, _ = fin_mat("roughness: 0.3")
+        w4 = ir.asset_to_json(a_part)
+        m4 = w4["finishes"][0]["material"]
+        _check("absent: the 4.0 wire writes null for an unstated channel",
+               m4["metallic"] is None and m4["roughness"] == 0.3, m4)
+        back = ir.asset_from_json(json.loads(json.dumps(w4)))
+        _check("absent: a 4.0 round trip keeps the nulls",
+               back.finishes[0].material.metallic is None
+               and back.finishes[0].material.roughness == 0.3)
+    with ir4.forced(False):
+        _check("absent: the IDE material hash is the lowered form",
+               service._geo_hash(a_bare) != service._geo_hash(a_part))
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1798,7 +1847,8 @@ def main():
               test_instance_records_solar_field,
               test_instance_records_nested_distribution,
               test_instance_records_are_opt_in,
-              test_version_gate):
+              test_version_gate,
+              test_material_absent_channels):
         print(f"-- {t.__name__}")
         # DEGRADATION IS FAILURE here. The evaluator's assembly build is
         # deliberately lenient — a refused joint/attach degrades with a

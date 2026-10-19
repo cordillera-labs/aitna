@@ -210,7 +210,7 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             h.value(faces);
             h.value(spans);
         }
-        Geo::MaterialDef { mid: _, .. } => {
+        Geo::MaterialDef { .. } => {
             // `mid` is the material IDENTITY token, not part of the material's
             // VALUE. The provenance hash stands for what a node contributes to
             // the mesh, and a MaterialDef contributes no face, so the token stays
