@@ -41,7 +41,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
         "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
-        "E-DECODE", "E-TEX-CHANNEL"}
+        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -5669,6 +5669,7 @@ class Checker:
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
+        self._check_pitch_mapping(st)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -5676,6 +5677,61 @@ class Checker:
         # over the chart UVs. The metric-host requirement (flat face / cylinder
         # wall) is enforced at build, where the chart is known (a non-metric host
         # drops with a B-* skip, the same as relief) — not statically here.
+
+    # A chart a SurfaceSel head always builds without a metric scale: its chart
+    # units are angles (`chart.py`: `metric=False` for conical and spherical).
+    _NONMETRIC_CHART_HEADS = ("conical", "spherical")
+
+    def _check_pitch_mapping(self, st: A.FinishStmt):
+        """E-TEX-METRIC (texture-sort plan §2.4): a `pitch:` leaf repeats per
+        metre, so it needs a METRIC mapping. `uv:chart` on a conical or a
+        spherical surface has none, and the checker refuses it at the finish.
+        The walk follows `let` names, `material(...)`, `mix(...)` and lists; a
+        leaf reached another way (a fn result) is not seen."""
+        if st.uv != "chart" or st.material is None:
+            return
+        head = self._chart_head(st.target, 0)
+        if head not in self._NONMETRIC_CHART_HEADS:
+            return
+        leaf = self._pitch_leaf(st.material, 0)
+        if leaf is not None:
+            self.err("E-TEX-METRIC",
+                     f"the `pitch:` texture at line {leaf.line} repeats per metre, but "
+                     f"`uv:chart` on a {head} surface has no metric scale (its chart "
+                     f"units are angles). Use `scale:` on that texture, or a metric "
+                     f"mapping such as `uv:box`", st)
+
+    def _chart_head(self, e, depth: int):
+        if depth > 16:
+            return None
+        if isinstance(e, A.Name):
+            r = self._resolve_let_expr(e.id)
+            return None if r is None else self._chart_head(r, depth + 1)
+        if isinstance(e, A.Call) and "on" in e.clause_expr:
+            return e.head
+        return None
+
+    def _pitch_leaf(self, e, depth: int):
+        if e is None or depth > 32:
+            return None
+        if isinstance(e, A.Name):
+            r = self._resolve_let_expr(e.id)
+            return None if r is None else self._pitch_leaf(r, depth + 1)
+        if isinstance(e, A.ListLit):
+            for it in e.items:
+                hit = self._pitch_leaf(it, depth + 1)
+                if hit is not None:
+                    return hit
+            return None
+        if isinstance(e, A.Call):
+            if e.head in ("texture", "pattern"):
+                return e if "pitch" in e.named else None
+            if e.head in ("material", "mix"):
+                for a in list(e.pos) + list(e.named.values()):
+                    hit = self._pitch_leaf(a, depth + 1)
+                    if hit is not None:
+                        return hit
+        return None
 
     # ---- charted-mark relief (`emboss`/`engrave`, §3.9) ----------------------
     def _charted_binding(self, name: str) -> Optional[A.Node]:

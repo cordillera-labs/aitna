@@ -5029,6 +5029,32 @@ plate = shape {
   finish body with:material(roughness: mix(0.2, 0.9, mask: k))
 }
 """)
+NEG["E-TEX-METRIC pitch under uv:chart on a spherical surface"] = ("E-TEX-METRIC", """
+let m = material(roughness: texture(pattern: noise, pitch: 0.01))
+d = shape {
+  part b = sphere(1)
+  finish (spherical() on b) with: m uv:chart
+}
+""")
+NEG["E-TEX-METRIC pitch inside a mix mask, conical chart through a let"] = ("E-TEX-METRIC", """
+d = shape {
+  part c = cone(1, 0.5, 2)
+  let s = conical() on c
+  finish s with: material(base_color: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart
+}
+""")
+POS["pitch under uv:chart on a cylinder is metric"] = """
+d = shape {
+  part b = cyl(0.5, 2)
+  finish (cylindrical(axis: (0, 0, 1)) on b) with: material(roughness: texture(pattern: noise, pitch: 0.01)) uv:chart
+}
+"""
+POS["scale under uv:chart on a sphere is fine"] = """
+d = shape {
+  part b = sphere(1)
+  finish (spherical() on b) with: material(roughness: texture(pattern: noise, scale: 4)) uv:chart
+}
+"""
 LINT["fn named mix shadows the texture head (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
 plate = shape {
   fn mix(a: distance, b: distance) = a + b

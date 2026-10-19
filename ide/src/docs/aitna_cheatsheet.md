@@ -1454,7 +1454,9 @@ let scuffed: Material = material(base_color:(0.6,0.62,0.65), metallic:0.9,
 # cell/dot every N meters, world-space) so every part sharing the material gets the
 # SAME physical grain whatever its size — `scale:` is per-region (right for bands/
 # decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
-# normal-range swing than stepped ones (dots/grid/checker) to read at equal depth:
+# normal-range swing than stepped ones (dots/grid/checker) to read at equal depth.
+# `pitch:` needs a METRIC mapping: under `uv:chart` on a `conical`/`spherical` surface
+# (chart units are angles) it is `E-TEX-METRIC` — use `scale:` there.
 let brushed: Material = material(base_color:(0.62,0.64,0.68), metallic:1.0,
   roughness:(texture(pattern:wave, pitch:0.006, range:(0.22,0.4))),
   normal:(texture(pattern:wave, pitch:0.006, range:(0,1.0))))    # a brush line every 6mm

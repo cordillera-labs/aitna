@@ -178,6 +178,14 @@ BOUNDARY = [
      "d = shape {\n  param k: ratio in 0..1 = 0.5\n  animate k period: 2\n  part p = cube(1)\n"
      "  finish p with: material(roughness: mix(0.2, 0.9, mask: k))\n}\n",
      "W-ANIM-MATERIAL"),
+    ("pitch_on_spherical_chart",
+     "let m = material(roughness: texture(pattern: noise, pitch: 0.01))\n"
+     "d = shape {\n  part b = sphere(1)\n  finish (spherical() on b) with: m uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("pitch_in_mix_on_conical_chart",
+     "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
+     "  finish s with: material(base_color: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
+     "E-TEX-METRIC"),
     ("mix_shadow_head",
      "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
      "W-SHADOW-HEAD"),

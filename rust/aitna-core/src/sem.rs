@@ -242,7 +242,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
         "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT", "E-DECODE",
-        "E-TEX-CHANNEL",
+        "E-TEX-CHANNEL", "E-TEX-METRIC",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -551,7 +551,7 @@ const HARD: &[&str] = &[
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
     "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
-    "E-TEX-CHANNEL",
+    "E-TEX-CHANNEL", "E-TEX-METRIC",
 ];
 
 struct Sem {
@@ -583,6 +583,9 @@ struct Sem {
     /// sibling param/let/joint declarations to resolve a coupled DOF's kind).
     /// `None` at top level.
     shape_body: Option<Vec<Stmt>>,
+    /// The file's top-level `let` expressions, by name (`checker.py`
+    /// `_top_lets`): the fallback of [`Sem::tex_let_expr`].
+    top_lets: HashMap<String, Expr>,
     /// The names of ALL joints declared in the current shape body (`checker.py`
     /// `_joint_names`, 842) — the set a `joint … on <j>` "rides" clause must name.
     /// Every declared joint, not just the surviving ones (a bare `spin`'s DOF
@@ -677,6 +680,7 @@ impl Sem {
             imports: HashSet::new(),
             shape_defs: HashMap::new(),
             shape_body: None,
+            top_lets: HashMap::new(),
             shape_joint_names: HashSet::new(),
             shape_dof_only: HashMap::new(),
             elem_override: HashMap::new(),
@@ -846,6 +850,11 @@ impl Sem {
     /// top-level fn/let/shape/import so references resolve regardless of order;
     /// pass 2 checks each statement, re-binding lets with their inferred type.
     fn run(&mut self, stmts: &[Stmt]) {
+        for st in stmts {
+            if let StmtKind::Let { name, value, .. } = &st.kind {
+                self.top_lets.insert(name.clone(), value.clone());
+            }
+        }
         // pass 1 — pre-bind top-level names
         //
         // Every FILE-SCOPE binder runs the SAME shadow battery a shape-body member
@@ -4652,6 +4661,7 @@ impl Sem {
                         }
                     }
                 }
+                self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -5062,6 +5072,86 @@ impl Sem {
     /// a param/arg of the same name is NOT that let). Used by [`Sem::range_bounds`]
     /// to reach a bound range's endpoints. (The reference also consults top-level
     /// lets; no corpus param uses one, and the parity oracle would catch it.)
+    /// `_check_pitch_mapping` (checker.py): E-TEX-METRIC (texture-sort plan
+    /// §2.4). A `pitch:` leaf repeats per metre, so it needs a METRIC mapping;
+    /// `uv:chart` on a conical or a spherical surface has none (`chart.rs`:
+    /// `metric = false`), so the finish is refused. The walk follows `let`
+    /// names, `material(...)`, `mix(...)` and lists.
+    fn check_pitch_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) {
+        if uv != Some("chart") {
+            return;
+        }
+        let Some(m) = material else { return };
+        let Some(head) = self.chart_head(subject, 0) else { return };
+        if head != "conical" && head != "spherical" {
+            return;
+        }
+        if let Some(start) = self.pitch_leaf(m, 0) {
+            let at = crate::texdecode::position(self.root_src.as_deref(), start);
+            self.err(
+                "E-TEX-METRIC",
+                format!(
+                    "the `pitch:` texture at {at} repeats per metre, but `uv:chart` on a \
+                     {head} surface has no metric scale (its chart units are angles). Use \
+                     `scale:` on that texture, or a metric mapping such as `uv:box`"
+                ),
+            );
+        }
+    }
+
+    /// `_resolve_let_expr` (checker.py): the shape body first, then file scope.
+    fn tex_let_expr(&self, name: &str) -> Option<Expr> {
+        if matches!(self.lookup(name), Some((form, _)) if form != "let" && form != "import") {
+            return None;
+        }
+        self.resolve_let_expr(name).or_else(|| self.top_lets.get(name).cloned())
+    }
+
+    fn chart_head(&self, e: &Expr, depth: u32) -> Option<String> {
+        if depth > 16 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
+            ExprKind::Clause { word, head, .. } if word == "on" => match &head.kind {
+                ExprKind::Call { head: h, .. } => match &h.kind {
+                    ExprKind::Name(n) => Some(n.clone()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The byte offset of the first `pitch:` leaf `e` reaches.
+    fn pitch_leaf(&self, e: &Expr, depth: u32) -> Option<u32> {
+        if depth > 32 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1)),
+            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1)),
+            ExprKind::Call { head, pos, named } => {
+                let h = match &head.kind {
+                    ExprKind::Name(n) => n.as_str(),
+                    _ => return None,
+                };
+                match h {
+                    "texture" | "pattern" => {
+                        named.iter().any(|(k, _)| k == "pitch").then_some(e.span.start)
+                    }
+                    "material" | "mix" => pos
+                        .iter()
+                        .chain(named.iter().map(|(_, v)| v))
+                        .find_map(|a| self.pitch_leaf(a, depth + 1)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     fn resolve_let_expr(&self, name: &str) -> Option<Expr> {
         if matches!(self.lookup(name), Some((form, _)) if form != "let") {
             return None;

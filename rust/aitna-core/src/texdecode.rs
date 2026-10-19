@@ -489,7 +489,7 @@ fn lookup<'s, 'a>(
     None
 }
 
-fn position(src: Option<&str>, start: u32) -> String {
+pub(crate) fn position(src: Option<&str>, start: u32) -> String {
     match src {
         Some(s) => format!("line {}", crate::compile::byte_to_linecol(s, start).0),
         None => format!("byte offset {start}"),

@@ -92,6 +92,8 @@ pattern_scale_and_pitch.aitna E-ARG
 pattern_two_kinds.aitna E-ARG
 pattern_unknown_kind.aitna E-ARG
 pipe_op_positional.aitna E-ARG
+pitch_in_mix_on_conical_chart.aitna E-TEX-METRIC
+pitch_on_spherical_chart.aitna E-TEX-METRIC
 place_on_s.aitna E-ARG
 polygon_dropped_z.aitna E-POLYGON-FLAT
 polyline_not_list.aitna E-ARG

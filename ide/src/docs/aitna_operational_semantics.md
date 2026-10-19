@@ -2321,6 +2321,9 @@ E-DECODE     an image leaf has no determined decode: it is read as a colour AND
 E-TEX-CHANNEL  a composed texture (a `mix` result) is at `normal:` or `emission:`.
              Step 1 of the texture sort realizes composed textures at `base_color:`,
              `roughness:` and `metallic:` only.
+E-TEX-METRIC  a `pitch:` texture (it repeats per metre) is under a `uv:chart`
+             finish on a conical or a spherical surface, whose chart has no metric
+             scale. Use `scale:` on that texture, or a metric mapping (`uv:box`).
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
