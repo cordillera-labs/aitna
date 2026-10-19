@@ -4416,3 +4416,24 @@ would change its pixels with only a `W-`).
 The inference is per file so that a library's value never changes meaning with
 its importer. The alternative, `srgb` everywhere plus a lint on every scalar
 use, was rejected because it forces a declaration on every roughness map.
+
+## IR 4.0 is ONE release commit (RATIFIED by Alex 2026-10-19)
+
+Ruling R16 on the texture-sort plan
+([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §8).
+`spec/aitna_asset_ir.md` says a reader accepts any minor of its own major. So
+once a 4.0 reader exists, a later incompatible change under 4.x would be
+misread silently: an unknown `TexOp` refused, a new `decode` field ignored, a
+`null` channel misread. That is the failure the major bump exists to prevent.
+
+So every incompatible wire change of the texture thread ships in one commit,
+the first 4.0 emission: the `colour` key rename, the `TexOp` node, the image
+leaf's `decode` and `filter` fields, and nullable material channels. Both
+producers emit 3.x until that commit; earlier work stays behind a development
+switch that is off by default, and the wire goldens re-gold once, in that
+commit. After 4.0, a later incompatible addition takes a new major, unless a
+must-understand header list (plan R17, open) is ratified first.
+
+The alternatives were separate majors per release, or unpublished intermediate
+revisions with a compatibility matrix. One boundary is simpler, and it gives a
+porter one contract to implement.

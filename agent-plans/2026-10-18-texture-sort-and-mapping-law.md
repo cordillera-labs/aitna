@@ -25,7 +25,7 @@ No ruling blocks step 1; an implementation survey of both frontends does
 | 2026-10-18 | R13: a texture follows the part's OBJECT SPACE. A placement transform (an instance, a stamper copy, a joint pose) carries the grain with the geometry, so a copy at twice the scale has twice the grain. A modelling operation inside the part's definition (`|> scale`, a boolean) changes the geometry and not the grain (§2.4). | Alex |
 | 2026-10-18 | R14: `range:` means what the cheatsheet says — it remaps the pattern's `[0,1]` value. For a pattern with no colours, the old grey defaults become a DEFAULT RANGE, so a leaf with no `range:` keeps its look exactly (§2.7). | Alex |
 | 2026-10-18 | R15: an image leaf owns its decode (`srgb` or `linear`). When the author does not state it, the checker infers it from the leaf's uses in its own file; mixed uses are an error that names the setting; an image with no use in its file defaults to `srgb`; a scalar use of such a defaulted leaf in an importing file is an error (amended 2026-10-19 after the second review round) (§2.6). | Alex |
-| 2026-10-19 | R16, proposed in the second PR #9 review round (see §15): ALL incompatible wire changes ship together as the FIRST 4.0 emission; nothing emits 4.0 before that commit. | pending Alex |
+| 2026-10-19 | R16: ALL incompatible wire changes ship together as the FIRST 4.0 emission; nothing emits 4.0 before that commit (§8; from the second PR #9 review round, §15). | Alex |
 | 2026-10-18 | R11: the slot law converts in both directions — colour to scalar by luminance, scalar to colour by the grey embedding. `E-SORT` is only for a value with no conversion (§2.5). Accepted with the §2.4 revision. | Alex |
 
 ---
@@ -880,7 +880,7 @@ Ruled in §0: a new node tag under a major bump.
 - `IR_MAJOR` becomes 4 in `aitna/ir.py` and `rust/aitna-core/src/ir.rs`. A 3.x
   reader refuses the file at the header, which is the loud refusal the PR #8
   plan asks for.
-- **One release boundary (R16, revised 2026-10-19).** `spec/aitna_asset_ir.md`
+- **One release boundary (R16, RATIFIED 2026-10-19).** `spec/aitna_asset_ir.md`
   says a reader "accepts any minor" of its own major. So once a 4.0 reader
   exists, every later incompatible change needs a NEW major. The first draft
   of this file let the R10 rename emit 4.0 first, and then added `TexOp`, the
@@ -1086,7 +1086,7 @@ ordinary Aitna.
 | **R11** | The slot law: convert or refuse | RATIFIED 2026-10-18: convert both ways (`L`, `g`); `E-SORT` only where no conversion exists (§2.5) |
 | **R12** | Solid textures (`ℝ³ → P`), procedural or voxel-sampled | DEFERRED (§2.4); `DEFERRED.md` holds the trigger |
 | **R13** | Scaled instances under `pitch:`: object space or scene space | RATIFIED 2026-10-18: object space; placement carries the grain, modelling operations do not (§2.4) |
-| **R16** | The 4.0 release boundary | PROPOSED: all incompatible wire changes in ONE first 4.0 emission; 3.x until then (§8). The reviewer's alternatives were separate majors per release, or unpublished intermediate revisions with a compatibility matrix |
+| **R16** | The 4.0 release boundary | RATIFIED 2026-10-19: all incompatible wire changes in ONE first 4.0 emission; 3.x until then (§8) |
 | **R17** | A must-understand feature list in the IR header, so later incompatible additions can ride a minor | OPEN; not needed for 4.0. Until it exists, a later incompatible addition takes a new major |
 | **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:` | RATIFIED 2026-10-18: rename the keys to `base_colour:` and `colours:`, hard switch, with a did-you-mean refusal (§2.8) |
 

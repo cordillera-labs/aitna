@@ -36,10 +36,9 @@ DECISIONS holds the rulings received on 2026-10-18.
 - **Ready, needs no ruling:** step 0 (close four existing holes, fix
   `range:` per R14, and decode data images as linear through a Blender image
   cache keyed by file content and decode — plan §12).
-- **Waits on R16** (proposed in the second PR #9 review round): every
-  incompatible wire change — the `colour` key rename, `TexOp`, the image
-  `decode`/`filter` fields, nullable channels — ships in ONE first 4.0
-  emission. Until then both producers emit 3.x.
+- **R16 ratified 2026-10-19:** every incompatible wire change — the `colour`
+  key rename, `TexOp`, the image `decode`/`filter` fields, nullable channels —
+  ships in ONE first 4.0 emission. Until then both producers emit 3.x.
 - **Roadmap, deferred:** solid textures (plan §12, `DEFERRED.md`). Declare a
   block of wood once, carve the geometry from it, and every face shows
   consistent grain. Keep this visible as a primary example of composition.
