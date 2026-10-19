@@ -1665,6 +1665,8 @@ fn materials_by_mid(ir: &AssetIR) -> BTreeMap<String, MaterialSample> {
         if m.is_null() {
             return;
         }
+        // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
+        let m = &crate::geo::complete_json(m);
         let f = |k: &str| m.get(k).and_then(serde_json::Value::as_f64);
         let emission = m.get("emission").and_then(|e| e.as_array()).and_then(|a| {
             let c = |i: usize| a.get(i)?.as_f64();

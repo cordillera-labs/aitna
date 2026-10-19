@@ -423,6 +423,7 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
 
     from aitna import ir as IR
     from aitna import parser_postfreeze as PP
+    from aitna.bpy import geo as G
     try:
         with open(os.path.join(REPO, rel)) as fh:
             src = fh.read()
@@ -450,9 +451,13 @@ def python_texture_defs(rel: str) -> tuple[list[dict], str | None]:
                 if isinstance(d, dict) and d.get("$") == "TextureDef":
                     out.append({"channel": ch, "def": d})
             if m.get("flow") is not None:
+                # a 4.0 wire writes an unstated `flow_width` as null (plan §6);
+                # the consumer completes it from the channel table.
+                fw = m.get("flow_width")
                 out.append({"channel": "flow",
                             "def": {"flow": m["flow"],
-                                    "flow_width": m.get("flow_width", 0.1)}})
+                                    "flow_width": (G.MATERIAL_DEFAULTS["flow_width"]
+                                                   if fw is None else fw)}})
     return out, None
 
 

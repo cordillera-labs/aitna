@@ -8,7 +8,7 @@ affine matrix so the evaluator can compose transforms (needed because `place`
 stamps a body — which may already carry its own transforms — at each frame pose).
 """
 from __future__ import annotations
-from dataclasses import dataclass, field, fields as _dc_fields
+from dataclasses import dataclass, field, fields as _dc_fields, replace as _dc_replace
 from typing import List, Optional, Tuple
 import math
 from .. import fmath
@@ -549,27 +549,51 @@ class TextureDef:
     pitch: Optional[float] = None
 
 
+# The channel DEFAULTS of a material, in ONE table (texture-sort plan §6, R8). A
+# channel the author omits holds `None` (the value `∅`); `complete` replaces each
+# `None` channel with its entry here. `emission`, `normal` and `flow` default to
+# `None` too: "no emission", "no normal map", "no travelling band". The Rust twin
+# is `geo::MATERIAL_DEFAULTS`.
+MATERIAL_DEFAULTS = {
+    "base_color": (0.72, 0.55, 0.40),
+    "metallic": 0.0,
+    "roughness": 0.5,
+    "emission": None,
+    "emission_strength": 1.0,
+    "transmission": 0.0,
+    "ior": 1.45,
+    "alpha": 1.0,
+    "normal": None,
+    "flow": None,
+    "flow_width": 0.18,
+}
+
+
 @dataclass
 class MaterialDef:
     """A backend-agnostic PBR (metallic-roughness) description. A channel that takes
     a colour holds a Vec (linear rgb); a channel may instead hold a TextureDef. Maps
     cleanly to glTF / USD Preview Surface / Blender Principled, and degrades to a flat
-    base_color on Workbench."""
-    base_color: object = (0.72, 0.55, 0.40)     # Vec | TextureDef
-    metallic: object = 0.0                        # float | TextureDef (grayscale-driven)
-    roughness: object = 0.5                       # float | TextureDef (grayscale-driven)
+    base_color on Workbench.
+
+    A channel the author did not state holds `None` (`∅`). `material()` and
+    `material(metallic: 0)` are two different values. `complete` fills each `None`
+    channel from `MATERIAL_DEFAULTS`, and every consumer reads through it."""
+    base_color: object = None                     # Vec | TextureDef | None
+    metallic: object = None                       # float | TextureDef (grayscale-driven) | None
+    roughness: object = None                      # float | TextureDef (grayscale-driven) | None
     emission: object = None                      # Vec | TextureDef | None
-    emission_strength: float = 1.0
-    transmission: float = 0.0
-    ior: float = 1.45
-    alpha: float = 1.0
+    emission_strength: object = None             # float | None
+    transmission: object = None                  # float | None
+    ior: object = None                           # float | None
+    alpha: object = None                         # float | None
     normal: object = None                        # TextureDef | None
     # TRAVELLING emissive trace: a bright band that scrolls along the arc-length U of
     # the geometry (the U `sweep` bakes into edge tubes). `flow` is the band's position
     # (0..1) — animate it (a param) and the band travels; `flow_width` is its length as a
     # fraction of U. When flow is None the emission is uniform (a plain/pulsing glow).
     flow: object = None                          # float (0..1) | None
-    flow_width: float = 0.18
+    flow_width: object = None                    # float | None
     # a stable NAME (`material name:"steel" …`) that survives to the exported GLB
     # material slot, so a runtime palette (MAT_DEFS) can inherit by name — a restyle
     # is a table edit, not a re-export. Doubles as the lib-default reuse handle.
@@ -582,6 +606,15 @@ class MaterialDef:
     # `evaluator.mint_material_id` for the minting rule and `spec/aitna_asset_ir.md`
     # § "Material identity" for the contract.
     mid: object = None                           # str | None
+
+
+def complete(m: "MaterialDef") -> "MaterialDef":
+    """A copy of `m` with every `None` channel replaced by its `MATERIAL_DEFAULTS`
+    entry. `name` and `mid` are not channels and pass through. `complete` is
+    idempotent, and `complete(material())` equals `complete(material(metallic: 0))`."""
+    return _dc_replace(
+        m, **{k: d for k, d in MATERIAL_DEFAULTS.items()
+              if d is not None and getattr(m, k) is None})
 
 
 @dataclass

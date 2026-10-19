@@ -24,6 +24,70 @@ fn bevel_segments_default() -> i64 {
     1
 }
 
+/// The default of one material channel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MatDefault {
+    /// A colour channel: a linear rgb triple.
+    Vec3([f64; 3]),
+    /// A scalar channel.
+    Num(f64),
+    /// The channel has no default: `complete` leaves `null` as it is.
+    Absent,
+}
+
+/// The channel defaults of a material, in ONE table (texture-sort plan §6, R8).
+/// A channel the author omits holds `null` (`∅`); [`complete`] replaces each
+/// `null` channel with its entry here. `emission`, `normal` and `flow` have no
+/// default: "no emission", "no normal map", "no travelling band". The Python twin
+/// is `geo.MATERIAL_DEFAULTS`. `name` and `mid` are not channels.
+pub const MATERIAL_DEFAULTS: [(&str, MatDefault); 11] = [
+    ("base_color", MatDefault::Vec3([0.72, 0.55, 0.40])),
+    ("metallic", MatDefault::Num(0.0)),
+    ("roughness", MatDefault::Num(0.5)),
+    ("emission", MatDefault::Absent),
+    ("emission_strength", MatDefault::Num(1.0)),
+    ("transmission", MatDefault::Num(0.0)),
+    ("ior", MatDefault::Num(1.45)),
+    ("alpha", MatDefault::Num(1.0)),
+    ("normal", MatDefault::Absent),
+    ("flow", MatDefault::Absent),
+    ("flow_width", MatDefault::Num(0.18)),
+];
+
+/// [`complete`] on the JSON form of a material: every `null` or missing channel
+/// of the object `m` takes its [`MATERIAL_DEFAULTS`] entry. A value that is not
+/// an object passes through. The consumers that read a material as JSON call
+/// this once at their entry.
+pub fn complete_json(m: &Value) -> Value {
+    let mut out = m.clone();
+    if let Some(obj) = out.as_object_mut() {
+        for (key, default) in MATERIAL_DEFAULTS {
+            let filled = match default {
+                MatDefault::Vec3(v) => serde_json::json!([v[0], v[1], v[2]]),
+                MatDefault::Num(x) => serde_json::json!(x),
+                MatDefault::Absent => continue,
+            };
+            if obj.get(key).is_none_or(Value::is_null) {
+                obj.insert(key.to_string(), filled);
+            }
+        }
+    }
+    out
+}
+
+/// A copy of the material `m` with every `null` channel replaced by its
+/// [`MATERIAL_DEFAULTS`] entry. `name` and `mid` are not channels and pass
+/// through. A node that is not a `MaterialDef` is returned unchanged. `complete`
+/// is idempotent, and `complete(material())` equals
+/// `complete(material(metallic: 0))`.
+pub fn complete(m: &Geo) -> Geo {
+    if !matches!(m, Geo::MaterialDef { .. }) {
+        return m.clone();
+    }
+    let filled = complete_json(&serde_json::to_value(m).expect("a Geo node serializes"));
+    serde_json::from_value(filled).expect("a completed MaterialDef deserializes")
+}
+
 /// One exact piece of a `Path`'s curve — the port of `geo.py`'s `Line` / `Arc`
 /// / `QuadBez` / `Cubic`.
 ///
@@ -292,20 +356,35 @@ pub enum Geo {
         spans: Value,
     },
 
-    /// A backend-agnostic PBR material. Channels that may hold either a colour
-    /// or a texture ride as `Value`.
+    /// A backend-agnostic PBR material. A channel the author did not state holds
+    /// `null` (`∅`, texture-sort plan §6); [`complete`] fills it from
+    /// [`MATERIAL_DEFAULTS`]. A channel that may hold a number, a colour or a
+    /// texture rides as `Value`. A 3.x wire (every channel present) and a 4.0
+    /// wire (unstated channels `null`) both deserialize.
     MaterialDef {
+        #[serde(default)]
         base_color: Value,
+        #[serde(default)]
         metallic: Value,
+        #[serde(default)]
         roughness: Value,
+        #[serde(default)]
         emission: Value,
-        emission_strength: f64,
-        transmission: f64,
-        ior: f64,
-        alpha: f64,
+        #[serde(default)]
+        emission_strength: Value,
+        #[serde(default)]
+        transmission: Value,
+        #[serde(default)]
+        ior: Value,
+        #[serde(default)]
+        alpha: Value,
+        #[serde(default)]
         normal: Value,
+        #[serde(default)]
         flow: Value,
-        flow_width: f64,
+        #[serde(default)]
+        flow_width: Value,
+        #[serde(default)]
         name: Value,
         /// The material IDENTITY TOKEN. The evaluator mints it once, when it
         /// builds this node, and every clone carries it. Two finishes share ONE
