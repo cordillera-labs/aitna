@@ -1630,8 +1630,15 @@ exit:
 * **`pitch:` on a box projection.** `pitch:` is a METRIC repeat, and the box
   unwrap normalizes by the part's bounding box. The bake writes `1 / pitch`
   repeats into the unit cell, so the grain is right per bounding box and not
-  per metre. A `uv:chart` region is exact, because the chart bake already
-  measures in metric length.
+  per metre. A `uv:chart` region is NOT exact either (corrected 2026-10-19 by
+  the texture-sort step 1 survey, plan §12.1): `finish.rs::bake_chart_uv` and
+  `render.py::_bake_chart_uv` normalize by one span (`max(u, v)` range on a
+  flat face, `2π·r_mean` on a wall), so chart UVs are square but not metric.
+  Exit: R18 (plan §12.1), metric UVs from a texture-space position.
+* **`uv:triplanar` and `uv:generated` have no realizer.** The checker accepts
+  both (`UV_MODES`), and both realizers branch only on `chart`, so either
+  mode renders as box. Exit: implement them, or narrow `UV_MODES` and refuse
+  them with a did-you-mean. Found by the plan §12.1 survey.
 
 ## A DISTRIBUTED decal on a cylinder wall paints nothing
 

@@ -3,8 +3,9 @@
 **Date:** 2026-10-18
 **Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
-No ruling blocks step 1; an implementation survey of both frontends does
-(§12).
+Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1):
+neither frontend can tell placement from modelling, so R13 needs new work;
+ruling R18 (OPEN) proposes it and is the one ruling step 1 waits on.
 
 ---
 
@@ -1045,8 +1046,8 @@ ordinary Aitna.
 | Value-returning `map` | PLANNED, unratified | no special case. A `map` that returns a `Texture` becomes legal when that plan ships its codomain law |
 | Named `derive` | reference SHIPPED, port pending | that plan excludes `Texture` "until each has a portable value law". §2 is that law; admitting `Texture` to `derive` is a later step in that plan |
 | Library imports, `fn` | EXISTING | a texture is an ordinary value. Add each new head to `_OPERATOR_HEADS`, so a library `fn mix` earns `W-SHADOW-HEAD` |
-| PR #7 (texture bake, PBR export) | UNDER PR | its RGB-mean reduction conflicts with R3; its bump-to-normal bake is the realizer for a `Scalar` tree on `normal:` |
-| Instances, stamper copies, joint poses | EXISTING | the texture rides the part's object space (R13, §2.4); a placement moves and scales the grain with the geometry; a pose changes no bake |
+| PR #7 (texture bake, PBR export) | MERGED 2026-10-19 | it reduces by luminance (R3); its bump-to-normal bake is the realizer for a `Scalar` tree on `normal:` |
+| Instances, stamper copies, joint poses | EXISTING; only joint poses meet R13 today | the texture rides the part's object space (R13, §2.4); a placement moves and scales the grain with the geometry; a pose changes no bake. Both realizers bake instances, seats and stamp copies before the mapping (§12.1); R18 proposes the fix |
 | Static merge and scene budget | PLANNED | bakes fall after UV resolution and before the atlas (§8.2) |
 | `normal:` as bump height | EXISTING | a `Scalar` texture at a `Scalar` slot; no `Height` payload and no `add_height` head are needed. A sum of heights is the ring `+` |
 
@@ -1090,6 +1091,7 @@ ordinary Aitna.
 | **R13** | Scaled instances under `pitch:`: object space or scene space | RATIFIED 2026-10-18: object space; placement carries the grain, modelling operations do not (§2.4) |
 | **R16** | The 4.0 release boundary | RATIFIED 2026-10-19: all incompatible wire changes in ONE first 4.0 emission; 3.x until then (§8) |
 | **R17** | A must-understand feature list in the IR header, so later incompatible additions can ride a minor | OPEN; not needed for 4.0. Until it exists, a later incompatible addition takes a new major |
+| **R18** | How a realizer tells placement from modelling (R13 needs it; §12.1 found neither frontend can) | OPEN: proposed a `"place": true` mark on `Xf` and a texture-space position per vertex, shipped in the 4.0 release commit (§12.1) |
 | **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:` | RATIFIED 2026-10-18: rename the keys to `base_colour:` and `colours:`, hard switch, with a did-you-mean refusal (§2.8) |
 
 ---
@@ -1187,6 +1189,89 @@ per-face authoring. That is the denotative claim at full strength: the source
 states what the part is made of, and the appearance of every face follows from
 it. The domain is defined in §2.4, and the entry in `DEFERRED.md` holds the
 design notes and the trigger.
+
+### 12.1 Step 1 survey findings (2026-10-19)
+
+The survey read both frontends against the three questions above. Both give
+the same answer to each, so the gaps are shared, not a divergence.
+
+**Q1. Where the box projection is computed: in the PLACED asset space, not in
+object space.** Both realizers bake every transform into the vertices before
+the mapping reads them.
+
+| Realizer | What it does | Where |
+|---|---|---|
+| Python (Blender) | `realize` recurses `Xf` as `realize(child, mat @ g.mat)` and bakes; each part becomes one object with an identity matrix. Box mode reads Blender's `Generated` coordinate, the bbox of that baked mesh; `pitch:` reads `Object`, which equals asset space | `realize.py` (`realize`, `realize_parts`), `render.py::_tex_color_socket` |
+| Rust (GLB) | `realize_value(&p.geo)` meshes the part with its placement `Xf` layers inside; `texbake::box_uv` normalizes each axis by the bbox of that placed mesh and drops the dominant normal axis | `aitna-wasm/src/realize.rs` (`TEXCOORD_0`), `texbake::box_uv` |
+
+Consequences, each verified in code:
+- A joint pose is the ONE placement that stays out of the vertices. Blender
+  parents the mesh under a joint Empty; the GLB writes the rest pose on the
+  node tree. So a pose already carries the grain, as R13 says.
+- An instance, an attach seat and a stamper copy are baked. A plain stamp
+  (`ring … of {…}`, `place`) is ONE mesh with ONE bbox in both frontends
+  (`G.Group(items)`, `Geo::Group`), so the grain stretches across the whole
+  array and each copy shows a different window of it.
+- `pitch:` is metric in Blender (an `Object` coordinate) and NOT metric in
+  the GLB: the bake rasterizes one tile over the normalized box span, so
+  `pitch: p` gives `1/p` repeats across the region (TECH_DEBT, "`pitch:` on a
+  box projection").
+- `uv:triplanar` and `uv:generated` have no realizer. The checker accepts them
+  (`UV_MODES`); both realizers branch only on `chart` and treat every other
+  mode as box. A whole-part finish is always box.
+- Chart UVs (both frontends) are fitted to the placed mesh and normalized by
+  one span: `max(u-range, v-range)` on a flat face, `2π·r_mean` on a
+  cylinder wall. They are square and not metric.
+
+**Q2. Placement versus modelling in the IR: not distinguishable.** A
+`|> move`/`|> scale`/`|> rotate`, a stamper copy and an attach seat all lower
+to the same `Xf { mat, child }`; a boolean is `Op`. The partial signals:
+- `JointNode` (pivot, axis, rest) keeps the joint pose fully separate.
+- `Group.stamps` holds the per-copy maps, but only for a RIGGED stamp; a plain
+  stamp records none.
+- `PartNode.instance`, `attach_parent` and the instance and attach `EdgeRec`
+  kinds say THAT a part was placed, not by which matrix. The attach seat
+  matrices (`graph.world_attach_mats`) never reach the wire.
+- `InstanceRecord` holds the copy pose, but it is opt-in and "never reaches
+  the default wire" (`aitna_asset_ir.md`).
+- Naming trap: `PartNode.placement_*` and `scale_kind` describe the part's last
+  authored `|> move`/`|> scale` literal, for IDE rewrites. Under R13 those are
+  MODELLING operations, although the field is called "placement".
+
+**Q3. The region extent `E`: computed nowhere on the finish path, but the
+function exists.** `surface_chart` returns a `Chart` with `E_u`, `E_v` and a
+`metric` flag in both frontends (`aitna/bpy/chart.py`, `aitna-core/src/
+chart.rs`): metric for a flat face, a cap and a cylinder wall (`E_u = 2πr`,
+`E_v = h`), not metric for a cone or a sphere. `Chart.transformed` scales `E`
+by the `Xf`, so today a `|> scale` changes `E`, as R13 wants, and so does a
+placement, which R13 does not want. Neither `render.py` nor `finish.rs` calls
+`surface_chart`; both re-derive a span from the baked mesh.
+
+**Proposal (R18, OPEN): a placement tag on `Xf`, and a texture-space position
+per vertex.**
+- The evaluators mark each `Xf` they make for a placement: the instance pose
+  (`pose_geo`), the attach seat, and the stamper copy map (`_apply_mat(val, m)`
+  in the stamp loop). A modelling pipe stays unmarked. On the wire the mark is
+  `"place": true` on the `Xf`, written only when true.
+- A realizer walks the geo with TWO matrices: `M`, the full transform, as
+  today, and `M_tex`, which skips every placement `Xf`. Each vertex gets its
+  position `M·p` and a texture-space position `p_tex = M_tex·p`, the part's
+  object space after its modelling operations. A merged plain stamp then gives
+  every copy the same `p_tex`, so the copies show identical grain.
+- Every mapping reads `p_tex`: the box projection (metric, no bbox
+  normalization under `pitch:`), the chart fit, and `E`. `E` is the bbox of
+  `p_tex` per axis for box, and `Chart.E_u`/`E_v` evaluated on the unplaced
+  geo for chart.
+- A placement scale then reaches the grain through the vertex positions only:
+  a scale-2 copy has the same `p_tex` on a mesh twice the size, so it shows
+  twice the grain (§13).
+- Wire: the mark is ignorable, and a reader that ignores it renders as today,
+  so it could ride a 3.x minor. R16 puts it in the 4.0 release commit anyway,
+  because it re-golds every IR file with an instance or a stamp, and one
+  re-gold is cheaper to review than two.
+- `uv:triplanar` and `uv:generated` stay as they are in step 1 (box). A
+  separate note in TECH_DEBT records that the checker accepts two modes that
+  no realizer implements.
 
 ---
 

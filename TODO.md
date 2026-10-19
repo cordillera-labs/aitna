@@ -49,9 +49,11 @@ table.
      on a machine with Blender 5.x (`test_one_image_two_decodes` is new and
      unrun), and re-gold the Blender pixel baselines of the R14 assets and of
      any image-on-scalar asset (the decode fix) as one reviewed change.
-2. **Step 1 survey** (plan §12): where each realizer computes the box
-   projection, whether the IR tells placement apart from modelling, and where
-   the region extent `E` comes from. The findings go into the plan.
+2. **Step 1 survey — DONE 2026-10-19** (plan §12.1). Both realizers bake
+   instances, seats and stamp copies before the mapping; the IR cannot tell
+   placement from modelling; `E` exists (`surface_chart`) but the finish path
+   does not call it. R18 (OPEN) proposes a `"place"` mark on `Xf` and a
+   texture-space position per vertex. Step 1 waits on that ruling.
 3. **Step 1** (the sort with `mix`) and **step R10** (the `colour` rename).
    Their wire parts ship only in the single 4.0 release commit (R16). Until
    then both producers emit 3.x.
