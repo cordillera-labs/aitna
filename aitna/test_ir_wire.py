@@ -160,6 +160,65 @@ def _test_reader_rule():
     except ValueError:
         print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x")
     fails += _test_ir4_switch(base)
+    fails += _test_image_leaf_wire()
+    return fails
+
+
+_IMAGE_SRC = """w = shape {
+  part p = cube(1)
+  finish p with:material(%s)
+}
+"""
+
+
+def _image_wire(channels):
+    """The `AssetIR` of a one-part shape finished with `material(<channels>)`."""
+    nodes = parse(_IMAGE_SRC % channels)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    return ir.compile_ir(sd, {}, program=nodes)
+
+
+def _test_image_leaf_wire():
+    """The image leaf's `decode`/`filter` (texture-sort plan §2.6): a 3.x wire
+    carries only an image whose decode the slot implies and whose filter is
+    `linear`; anything else fails the compile. A 4.0 wire carries both fields."""
+    from aitna import ir4
+    fails = 0
+
+    def raises(channels):
+        try:
+            ir.asset_to_json(_image_wire(channels))
+        except ir4.Ir3Unrepresentable as ex:
+            return str(ex)
+        return None
+
+    matching = 'base_color: texture(image: "a.png"), roughness: texture(image: "r.png")'
+    wire = ir.asset_to_json(_image_wire(matching))
+    text = json.dumps(wire)
+    if '"decode"' in text or '"filter"' in text:
+        print("  FAIL  a 3.x wire carries decode/filter"); fails += 1
+    else:
+        print("  ok    a 3.x wire omits decode/filter when the slot implies them")
+    for label, ch, want in (
+            ("filter: nearest", 'base_color: texture(image: "a.png", filter: nearest)',
+             "base_color"),
+            ("decode off the slot", 'roughness: texture(image: "r.png", decode: srgb)',
+             "roughness"),
+            ("decode off a colour slot", 'emission: texture(image: "e.png", decode: linear)',
+             "emission")):
+        msg = raises(ch)
+        if msg is None or want not in msg or "AITNA_IR4" not in msg:
+            print(f"  FAIL  3.x wire with {label} did not fail loudly: {msg!r}"); fails += 1
+        else:
+            print(f"  ok    3.x wire with {label} fails the compile")
+    with ir4.forced(True):
+        w = ir.asset_to_json(_image_wire(
+            'roughness: texture(image: "r.png", filter: nearest)'))
+        tex = w["finishes"][0]["material"]["roughness"]
+        if tex.get("decode") != "linear" or tex.get("filter") != "nearest":
+            print(f"  FAIL  4.0 wire lacks decode/filter: {tex}"); fails += 1
+        else:
+            print("  ok    a 4.0 wire carries decode and filter")
     return fails
 
 

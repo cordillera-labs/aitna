@@ -547,6 +547,13 @@ class TextureDef:
     # GRAIN knob (same physical grain on every part sharing the material, any part
     # size). Mutually exclusive with `scale` (per-region: repeats across the region).
     pitch: Optional[float] = None
+    # IMAGE leaves only (texture-sort plan §2.6; `None` on a pattern leaf). `decode`
+    # is the ELABORATED decode, `"srgb"` or `"linear"` (R15: stated, else inferred
+    # from the leaf's uses in its file, else `"srgb"` by default). `filter` is the
+    # reconstruction between samples, `"linear"` or `"nearest"` (R6). Both ride the
+    # 4.0 wire only (`aitna/ir4.py`).
+    decode: Optional[str] = field(default=None, metadata={"ir4": "always"})
+    filter: str = field(default="linear", metadata={"ir4": "always"})
 
 
 @dataclass

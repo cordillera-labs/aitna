@@ -1500,6 +1500,22 @@ let badge: Texture = texture(image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJg
 # bottom of the file). `String` is a first-class value sort (annotation optional):
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
 # … then `image:logo` anywhere: finish a with:texture(image:logo)  (reuse freely)
+# An IMAGE leaf owns two more keys, both bare words (like `pattern:`'s value):
+#   decode: srgb | linear    how the file's bytes are read: srgb = a colour picture,
+#                            linear = data (a roughness, metallic, height or normal map)
+#   filter: linear | nearest the reconstruction between texels; default linear. Use
+#                            nearest for pixel art, an ID map or a label map.
+# Any other word is E-ARG. A pattern leaf and `pattern(…)` take neither (E-ARG).
+# You can omit `decode:`. The checker then reads the uses of the leaf IN ITS OWN FILE:
+# all colour uses (base_color:, emission:, a finish `with:`) give srgb; all scalar uses
+# (metallic:, roughness:, normal:) give linear; an image used at BOTH is E-DECODE at the
+# image — add `decode: srgb` or `decode: linear`. An image with no use in its file reads
+# srgb. A SCALAR use of such an imported image (`roughness:lib.rough`) is E-DECODE in the
+# importer — state `decode: linear` on the image in the library. A stated decode always wins.
+# A GLB reads baseColor/emissive as sRGB and metallicRoughness/normal as linear: a leaf
+# whose decode differs gets the advisory W-TEX-DECODE, and the bytes stay as they are.
+let rough_map: Texture = texture(image:"textures/rough.png", decode:linear)
+let sprite: Texture = texture(image:"textures/sprite.png", filter:nearest)
 let grid: Texture = texture(pattern:checker, scale:8, colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)])
 let painted: Material = material(base_color:rust, roughness:0.6, normal:grid)
 

@@ -15,6 +15,7 @@ from . import relation_resolution
 from . import vocab
 from . import modules as _modules
 from . import easing as _easing
+from . import texdecode as _texdecode
 from . import pathmath
 from .lexer_postfreeze import LexError
 from .parser_postfreeze import ParseError
@@ -39,7 +40,8 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
-        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT"}
+        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
+        "E-DECODE"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -311,7 +313,12 @@ MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
                   | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
 TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
-TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range", "pitch"}
+TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range", "pitch",
+                 "decode", "filter"}
+# the enum words of an image leaf's `decode:` and `filter:` keys (texture-sort
+# plan §2.6, R6 / R15) — read literally, like `pattern:`'s value
+TEXTURE_DECODES = ("srgb", "linear")
+TEXTURE_FILTERS = ("linear", "nearest")
 # `chart` = the surface's OWN parameterization (geometry-following UVs baked from
 # the region's flat/cylinder chart at realize; seam-correct wrap on the periodic
 # axis of a wall). `box`/`triplanar`/`generated` are world-space projections.
@@ -729,6 +736,12 @@ class Checker:
                 b = self.scopes[0].get(st.name)
                 if b is not None:
                     self.export_types[st.name] = b[1]
+        # the decode elaboration (texture-sort plan §2.6, R15): one pure pass per file
+        elab = _texdecode.elaborate(
+            stmts, {a: _texdecode.of_module(m) for a, m in self.module_defs.items()},
+            path=self.name)
+        for code, msg, node in elab.diagnostics:
+            self.err(code, msg, node)
         res.diagnostics = self.diags
         return res
 
@@ -5489,6 +5502,7 @@ class Checker:
                 self.err("E-SORT", "texture pattern: must be a bare name "
                          f"({', '.join(sorted(TEXTURE_PATTERNS))})", pat)
         self._check_tex_scale_pitch(e, "texture")
+        self._check_tex_image_keys(e, img is not None and pat is None)
         if "range" in e.named:
             rv = e.named["range"]
             if not (isinstance(rv, A.VecLit) and len(rv.items) == 2):
@@ -5496,6 +5510,20 @@ class Checker:
                          "pattern's [0,1] output — e.g. `roughness:(texture pattern:noise "
                          "range:(0.35,0.6))`", rv)
         return T(TEXTURE)
+
+    def _check_tex_image_keys(self, e: A.Call, image_leaf: bool) -> None:
+        """`decode:` and `filter:` of `texture(image: …)`: enum words read
+        literally, on an image leaf only."""
+        for key, words in (("decode", TEXTURE_DECODES), ("filter", TEXTURE_FILTERS)):
+            v = e.named.get(key)
+            if v is None:
+                continue
+            if not image_leaf:
+                self.err("E-ARG", "`decode:`/`filter:` apply to an image leaf — "
+                         "`texture(image: …)`, not a pattern", v)
+            elif not (isinstance(v, A.Name) and v.id in words):
+                self.err("E-ARG", f"texture {key}: must be `{words[0]}` or "
+                         f"`{words[1]}`", v)
 
     def _check_tex_scale_pitch(self, e: A.Call, head: str) -> None:
         """The `scale:` / `pitch:` rules shared by `texture(...)` and `pattern(...)`."""
@@ -5518,7 +5546,10 @@ class Checker:
         for use as a mask → Texture. One positional kind word; `scale:` OR `pitch:`
         only. A coloured or ranged pattern is `texture(pattern: …, colors: …)`."""
         for k in e.named:
-            if k not in ("scale", "pitch"):
+            if k in ("decode", "filter"):
+                self.err("E-ARG", "`decode:`/`filter:` apply to an image leaf — "
+                         "`texture(image: …)`, not `pattern(…)`", e.named[k])
+            elif k not in ("scale", "pitch"):
                 self.err("E-ARG", f"pattern has no key '{k}': `pattern(...)` is the raw "
                          "[0,1] field and takes only scale: or pitch:. For a coloured or "
                          "ranged pattern write `texture(pattern: …, colors: …)`",

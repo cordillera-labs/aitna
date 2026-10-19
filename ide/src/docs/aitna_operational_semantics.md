@@ -67,6 +67,21 @@ Type   τ  ::= S{φ…}                                  (a sort + a capability 
 `Empty(S)` (`∅`/`empty S`) inhabits every type at sort `S` (it is `⊥`): it
 typechecks anywhere an `S{…}` is wanted and is the identity for `∪`.
 
+**`Shape` is the UNION of the geometric sorts, and is NOT itself a sort:**
+
+```
+Shape  ≙  { Point, Path, Surface, Solid, Frame, FrameSet, Group, Empty }
+```
+
+There is no `Shape` production in the grammar above, and there must not be one:
+a `Shape` sort would need cross-sort subtyping, which this section refuses. So
+`Shape` is a PREDICATE over sorts. It has one use — the annotation `let x: Shape
+= e`, which asserts that `e`'s sort is a member, and which the checker refuses
+when it is not (`types.is_shape` / `types::is_shape`; `E-SORT`). The annotation
+binds `e`'s own precise type, so no capability is erased. `Axis` is excluded: a
+rotation line is a joint handle, split from `Path` by OPERATION and not by
+geometry.
+
 ### 2.1 Collections: list `[…]` vs product `(…)` — the ROLE principle
 
 Aitna has two bracketed aggregates, and the choice between them is **not** decided
@@ -845,8 +860,31 @@ one chart; a `faces …` family textures per-face.)
 **Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
 grayscale Texture (luminance drives the scalar over the chart — a worn/patchy PBR surface),
 with an optional `range:(lo,hi)` remapping the pattern's [0,1] output; `normal:<tex>` is a
-bump. The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
+bump. The head `pattern(kind, scale:|pitch:)` denotes the RAW `[0,1]` value of a procedural
+pattern: it evaluates to the `texture(pattern: kind, …, range: (0, 1))` leaf with no colours.
+It takes one positional kind word and only `scale:` or `pitch:`; any other key is `E-ARG`.
+The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
 colour channels already do; the realizer wires it through the same `uv:` coords as base_color.
+
+**The image leaf.** `texture(image: …)` takes two more keys, read as bare words like `pattern:`
+(texture-sort plan §2.6). `decode: srgb | linear` names how the bytes are read: `srgb` applies
+the sRGB curve into the working space, `linear` reads them as data. `filter: linear | nearest`
+names the reconstruction between texels and defaults to `linear`. Another word is `E-ARG`. A
+pattern leaf and `pattern(…)` take neither key (`E-ARG`). The checker ELABORATES an absent
+`decode:` once per file (`aitna/texdecode.py`; Rust `texdecode.rs`). A USE of a texture value
+is COLOUR at a `material` `base_color:` or `emission:`, at a `finish` or relief `with:` value
+and at each entry of a `with: [ … ]` list; it is SCALAR at `metallic:`, `roughness:` and
+`normal:`. The walk follows a texture call, a `let` name (also an alias chain) and `alias.member`
+of an imported module. It records no use for any other expression (a `fn` parameter, a `fn`
+call result, an indexed list element), so the inference can miss a use and cannot invent one.
+For each image leaf: a stated decode wins; all uses COLOUR give `srgb`; all uses SCALAR give
+`linear`; uses of both kinds are `E-DECODE` at the leaf; no use in the file gives `srgb`
+(DEFAULTED). The inference reads one file only, so a library value never changes meaning with
+its importer. A SCALAR use, in the importing file, of an imported leaf whose decode is
+DEFAULTED is `E-DECODE` in the importing file. A COLOUR use of it, and any use of a stated or
+inferred leaf, is clean. The evaluator puts the elaborated decode on the `TextureDef`; the
+3.x wire has no `decode` or `filter` field, so a compile that holds an image leaf with
+`filter: nearest`, or a decode that its slot does not imply, fails until IR 4.0.
 (Flush sub-face painted decals ride this substrate too — a `finish` on an un-raised
 mark, §3.9.)
 
@@ -2268,6 +2306,10 @@ W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not 
 W-ANIM-DEAD  an animated param reaches NO output (not referenced by any part /
              anchor / surface / joint coupled-DOF) — the channel is a silent
              no-op; feed it into a transform or a joint DOF
+E-DECODE     an image leaf has no determined decode: it is read as a colour AND
+             as a scalar with no `decode:` stated, or an importing file reads a
+             library image with no stated decode at a scalar slot (§ appearance,
+             "The image leaf")
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
@@ -2277,6 +2319,10 @@ W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              Declare `period:` (or `rate:`) to state the real speed and
              silence this. A `once` channel plays its domain exactly once
              regardless of period, so it never fires this.
+W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
+             leaf. No realizer animates a texture leaf, so every export
+             freezes it at the param's default. The realize review uses the
+             same code for a material channel that an export does not carry.
 ```
 A param that is an `animate` target is a displacement CHANNEL, so the
 degenerate-zero `W-RANGE` (a length resting at 0) is suppressed for it — 0 is the

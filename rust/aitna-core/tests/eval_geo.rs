@@ -18,6 +18,12 @@ use aitna_core::geo::Geo;
 use aitna_core::mat4::Mat4;
 use serde_json::Value;
 
+/// The IR as the 3.x wire carries it: the in-memory IR holds every 4.0 field
+/// (`ir4.rs`), and the goldens are 3.x.
+fn wire_json(ir: &aitna_core::ir::AssetIR) -> Value {
+    aitna_core::ir4::wire_value(&serde_json::to_value(ir).unwrap()).unwrap()
+}
+
 fn root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
@@ -287,7 +293,7 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
     // Provenance (`source` + all `*_source_ref`) is stripped below, so pass a
     // `None` source here — this is the PRE-FREEZE structural gate.
     let ir = compile_static("beacon_tower", body, &src, None, &std::collections::BTreeMap::new(), &prog).expect("compile");
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
 
     let want_stripped = strip_prov(&golden);
     let got_stripped = strip_prov(&got);
@@ -392,7 +398,7 @@ fn hazard_bollard_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("gallery__hazard_bollard.aitna", "hazard_bollard", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -439,7 +445,7 @@ fn anchor_probe_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("eval__programs__anchor_probe.aitna", "anchor_probe", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -507,7 +513,7 @@ fn joint_struct_gate(fixture: &str, shape: &str) {
     )
     .unwrap();
     let ir = compile_twin(fixture, shape, None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -1163,7 +1169,7 @@ fn tread_plate_full_ir_matches_golden_modulo_provenance() {
     )
     .unwrap();
     let ir = compile_twin("gallery__tread_plate.aitna", "tread_plate", None);
-    let got = serde_json::to_value(&ir).unwrap();
+    let got = wire_json(&ir);
     assert_eq!(
         strip_prov(&got),
         strip_prov(&golden),
@@ -1756,7 +1762,7 @@ fn texture_reads_a_bound_colors_list() {
         .expect("shape");
     let ir = compile_static("c1", body, src, None, &std::collections::BTreeMap::new(), &prog)
         .expect("compile");
-    let wire = serde_json::to_value(&ir).unwrap();
+    let wire = wire_json(&ir);
     let colors: Vec<&Value> = wire["finishes"]
         .as_array()
         .unwrap()

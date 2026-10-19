@@ -119,6 +119,12 @@ shadow_result_keyword.aitna W-RESULT-NAME
 shell_surface.aitna E-SORT
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
+tex_decode_bad_word.aitna E-ARG
+tex_decode_mixed_uses.aitna E-DECODE
+tex_decode_mixed_uses_by_alias.aitna E-DECODE
+tex_decode_on_pattern_leaf.aitna E-ARG
+tex_filter_bad_word.aitna E-ARG
+tex_filter_on_pattern_head.aitna E-ARG
 texture_bare.aitna E-ARG
 texture_both_source.aitna E-ARG
 texture_no_source.aitna E-ARG

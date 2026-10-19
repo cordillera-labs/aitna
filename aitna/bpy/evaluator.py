@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .. import ast as A
 from .. import refgraph
 from .. import modules as _modules
+from .. import texdecode as _texdecode
 from .. import easing as _easing
 from .. import instancing as _instancing
 from .. import relation_resolution
@@ -171,6 +172,7 @@ class Env:
             if isinstance(st, A.ImportStmt):
                 self._load_module(st)
         self.cache: Dict[str, Any] = {}
+        self._tex = None              # the file's decode elaboration, built on demand
         self.locals: List[Dict[str, Any]] = []
         self._resolving: set = set()
         # Memo dependency record: name -> the set of THIS scope's def names its
@@ -199,6 +201,20 @@ class Env:
         self.modules[_modules.alias_of(st)] = Env(
             mod.nodes, {}, base_dir=os.path.dirname(mod.path),
             _loadcache=self._loadcache, source_path=mod.path)
+
+    def _texdecode(self):
+        """The decode elaboration (`aitna/texdecode.py`) of the FILE this scope is
+        in. One per file scope, built on first use and kept; an imported module's
+        file scope builds its own."""
+        root = self
+        while root.outer is not None:
+            root = root.outer
+        if root._tex is None:
+            root._tex = _texdecode.elaborate(
+                root.nodes,
+                {a: m._texdecode() for a, m in root.modules.items()},
+                path=root.source_path or "")
+        return root._tex
 
     def _find_module(self, alias: str) -> "Env":
         if alias in self.modules:
@@ -914,8 +930,18 @@ class Env:
             rv = self.eval(n.named["range"])
             if isinstance(rv, (list, tuple)) and len(rv) >= 2:
                 rng = (float(rv[0]), float(rv[1]))
+        decode, filt = None, "linear"
+        if image is not None:
+            # R15: the decode of an image leaf comes from the elaboration of the
+            # file the call is in; R6: the filter is an enum word read literally.
+            leaf = self._texdecode().leaves.get((n.line, n.col))
+            decode = leaf.decode if leaf is not None else "srgb"
+            fv = n.named.get("filter")
+            if isinstance(fv, A.Name) and fv.id in ("linear", "nearest"):
+                filt = fv.id
         return G.TextureDef(image=image, pattern=pattern, scale=scale,
-                            colors=colors, range=rng, pitch=pitch)
+                            colors=colors, range=rng, pitch=pitch,
+                            decode=decode, filter=filt)
 
     def _call_pattern(self, n: A.Call):
         # `pattern(kind, scale:|pitch:)` is the RAW [0,1] field: the colourless

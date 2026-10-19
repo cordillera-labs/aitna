@@ -26,7 +26,9 @@ pub fn enabled() -> bool {
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        std::env::var("AITNA_IR4").map(|v| v == "1").unwrap_or(false)
+        std::env::var("AITNA_IR4")
+            .map(|v| v == "1")
+            .unwrap_or(false)
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -55,7 +57,52 @@ pub fn wire_version() -> (u32, u32) {
 /// layer always holds them, because the Rust realizers read the compiled IR's
 /// in-memory JSON (`PartNode.geo`, `AssetIR.finishes`); only the WIRE text and
 /// the hashes that must agree with the Python wire are lowered.
-const IR4_FIELDS: &[(&str, &[&str])] = &[];
+const IR4_FIELDS: &[(&str, &[&str])] = &[("TextureDef", &["decode", "filter"])];
+
+/// The decode a 3.x wire implies for an image on each `MaterialDef` channel: a
+/// colour slot reads sRGB, a scalar slot reads linear. 3.x has no `decode`
+/// field, so it carries an image leaf only when the decode matches its slot.
+/// The Python twin is `ir._SLOT_DECODE`.
+const SLOT_DECODE: &[(&str, &str)] = &[
+    ("base_color", "srgb"),
+    ("emission", "srgb"),
+    ("metallic", "linear"),
+    ("roughness", "linear"),
+    ("normal", "linear"),
+];
+
+/// Refuse a `MaterialDef` whose image leaf the 3.x wire cannot carry: a stated
+/// `filter: nearest`, or a decode that its slot does not imply. Dropping either
+/// silently would change the render, so the lowering fails (texture-sort plan
+/// §2.6). The Python twin is `ir._require_3x_textures`.
+fn require_3x_images(m: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    use serde_json::Value;
+    for (chan, implied) in SLOT_DECODE {
+        let Some(Value::Object(t)) = m.get(*chan) else {
+            continue;
+        };
+        if t.get("$").and_then(Value::as_str) != Some("TextureDef")
+            || t.get("image").is_none_or(Value::is_null)
+        {
+            continue;
+        }
+        let filter = t.get("filter").and_then(Value::as_str).unwrap_or("linear");
+        let decode = t.get("decode").and_then(Value::as_str);
+        let why = if filter != "linear" {
+            format!("filter: {filter}")
+        } else if let Some(d) = decode.filter(|d| d != implied) {
+            format!("decode: {d}")
+        } else {
+            continue;
+        };
+        return Err(format!(
+            "the image on material channel '{chan}' needs `{why}`, which the 3.x wire \
+             cannot carry (a '{chan}' image reads {implied} there). It needs IR 4.0: \
+             set AITNA_IR4=1"
+        ));
+    }
+    Ok(())
+}
 
 /// The JSON a 3.x wire carries for `v`, when the switch is OFF; `v` itself
 /// when it is ON. Apply it wherever a wire text or a wire-derived hash is
@@ -77,6 +124,9 @@ fn lower(v: &mut serde_json::Value) -> Result<(), String> {
         Value::Object(m) => {
             if let Some(Value::String(tag)) = m.get("$") {
                 let tag = tag.clone();
+                if tag == "MaterialDef" {
+                    require_3x_images(m)?;
+                }
                 for (t, fields) in IR4_FIELDS {
                     if *t == tag {
                         for f in *fields {

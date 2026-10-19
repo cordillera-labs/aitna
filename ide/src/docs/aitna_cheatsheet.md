@@ -50,6 +50,13 @@ N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-d
 
 ### Sorts — and what produces each (`Shape` = any of these; subtyping = capability-subset)
 
+`Shape` is a real, CHECKED annotation: `let x: Shape = …` accepts any GEOMETRIC
+value (`Solid`, `Surface`, `Path`, `Point`, `Frame`, `FrameSet`, `Group`, `∅`)
+and refuses a number, a `Material`, a `Texture`, an `Ease`, a `String` or a
+`Bool` with `E-SORT`. Use it when a `let` or a `fn` accepts several sorts and
+you still want the non-geometric ones refused. It is a family, not a sort — you
+never see `Shape` in a diagnostic's "got …" position, only the concrete sort.
+
 ```
 Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) · cyl(radius, height)
               ⚠ `box` takes two CORNER POINTS, not W/D/H — `box(0.6, 0.4, 1.2)` is WRONG (a scalar in a
@@ -1460,6 +1467,8 @@ let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), e
 # call's args live inside its own parens, so an arithmetic channel expression is unambiguous
 # there — `emission_strength:k * 2` and `emission_strength:(k * 2)` both name the same
 # value; parenthesize when it helps a human reader, not because the parser needs it.
+# A TEXTURE leaf does not animate: an `animate`d param inside `texture(...)` freezes at
+# its default in every export, and the checker says so (W-ANIM-MATERIAL).
 # Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 # Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
 # gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
@@ -1468,7 +1477,16 @@ let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), e
 # colors:[base, accent] two-tones ANY pattern (base tone first; accent = the
 # line/dot/cell-edge/crest); range:(lo,hi) remaps the pattern's [0,1] output (ANY
 # channel — a grey-banded speckle on base_color, a narrowed roughness swing, the
-# bump amplitude on normal:). `text` is not a texture.
+# bump amplitude on normal:). `text` is not a texture. A texture is not a number:
+# `0.5 * t`, `a + b`, `-t` on a Texture (or a Material) is E-SORT — narrow a scalar
+# texture with `range:`, not arithmetic.
+# `pattern(kind, scale:8)` / `pattern(kind, pitch:0.01)` = the RAW [0,1] value of a
+# pattern, for a MASK. One positional kind word (same set as `pattern:` above); only
+# `scale:` OR `pitch:` after it (no `colors:`, no `range:` — those are `E-ARG`). It is
+# `texture(pattern:kind, …, range:(0,1))`. Use it when you want the field itself.
+# `texture(pattern:wave, scale:8)` with no range is NOT the raw field: a colourless
+# checker/grid/dots/voronoi/wave defaults to the grey range (0.75, 0.18).
+let mask: Texture = pattern(wave, scale:8)
 let rust: Texture = texture(image:"textures/rust.png")
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
@@ -1482,6 +1500,22 @@ let badge: Texture = texture(image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJg
 # bottom of the file). `String` is a first-class value sort (annotation optional):
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
 # … then `image:logo` anywhere: finish a with:texture(image:logo)  (reuse freely)
+# An IMAGE leaf owns two more keys, both bare words (like `pattern:`'s value):
+#   decode: srgb | linear    how the file's bytes are read: srgb = a colour picture,
+#                            linear = data (a roughness, metallic, height or normal map)
+#   filter: linear | nearest the reconstruction between texels; default linear. Use
+#                            nearest for pixel art, an ID map or a label map.
+# Any other word is E-ARG. A pattern leaf and `pattern(…)` take neither (E-ARG).
+# You can omit `decode:`. The checker then reads the uses of the leaf IN ITS OWN FILE:
+# all colour uses (base_color:, emission:, a finish `with:`) give srgb; all scalar uses
+# (metallic:, roughness:, normal:) give linear; an image used at BOTH is E-DECODE at the
+# image — add `decode: srgb` or `decode: linear`. An image with no use in its file reads
+# srgb. A SCALAR use of such an imported image (`roughness:lib.rough`) is E-DECODE in the
+# importer — state `decode: linear` on the image in the library. A stated decode always wins.
+# A GLB reads baseColor/emissive as sRGB and metallicRoughness/normal as linear: a leaf
+# whose decode differs gets the advisory W-TEX-DECODE, and the bytes stay as they are.
+let rough_map: Texture = texture(image:"textures/rough.png", decode:linear)
+let sprite: Texture = texture(image:"textures/sprite.png", filter:nearest)
 let grid: Texture = texture(pattern:checker, scale:8, colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)])
 let painted: Material = material(base_color:rust, roughness:0.6, normal:grid)
 
@@ -1493,6 +1527,11 @@ asset = shape {
 
   finish hull   with:steel                 # whole part
   finish canopy with:glass uv:box          # uv: box | triplanar | generated | chart
+                                           #   For an IMAGE: box = each face projects along its
+                                           #   main axis; triplanar = box with the seams blended
+                                           #   (glTF/GLB cannot blend: W-UV-TRIPLANAR); generated =
+                                           #   one flat (x, y) projection on every face. A
+                                           #   procedural pattern looks the same in all three.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
                                            #   geometry-following, seam-correct wrap around a wall,
                                            #   square tiles (metric tier = any flat face/cap + cylinder

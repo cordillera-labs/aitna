@@ -333,6 +333,15 @@ pub enum Geo {
         range: Value,
         #[serde(default)]
         pitch: Value,
+        /// IMAGE leaves only (texture-sort plan §2.6; `null` on a pattern leaf).
+        /// The ELABORATED decode, `"srgb"` or `"linear"` (R15). 4.0 wire only:
+        /// `ir4::IR4_FIELDS` strips it from a 3.x wire.
+        #[serde(default)]
+        decode: Value,
+        /// The reconstruction between samples, `"linear"` or `"nearest"` (R6).
+        /// 4.0 wire only, like `decode`.
+        #[serde(default = "default_filter")]
+        filter: String,
     },
 
     /// One `finish <target> with:<material>` binding. `target` is a tagged tuple
@@ -397,4 +406,9 @@ pub enum Geo {
         #[serde(default)]
         cut: Value,
     },
+}
+
+/// The serde default of `TextureDef::filter`: bilinear reconstruction (R6).
+fn default_filter() -> String {
+    "linear".to_string()
 }

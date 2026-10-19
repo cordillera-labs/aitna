@@ -73,7 +73,7 @@ CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
 MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
 # The rows `sem::check` implements, so the module manifest compares like for like
 # (the reference emits nothing else for these entries, but filter to be safe).
-MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG")
+MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE")
 
 # The sort/facet-inference codes this parity suite pins per corpus asset:
 # E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
@@ -84,7 +84,7 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG")
 # an unported/over-emitted row is not invisible to this multiset gate). Planar-
 # weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
 # corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT")
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE")
 
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
 # idiomatic assets carry nudges (e.g. a `part hull` shadows the `hull` operator) —
@@ -116,6 +116,27 @@ BOUNDARY = [
     ("let_ann_material_texture",
      "d = shape {\n  let m: Material = texture(pattern: noise, scale: 8)\n"
      "  part p = cube(1)\n}\n", "E-SORT"),
+    # the image leaf's `decode:` / `filter:` keys and the R15 decode elaboration
+    # (the texture-sort plan, §2.6)
+    ("tex_decode_bad_word",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(image: \"a.png\", decode: bogus)\n}\n", "E-ARG"),
+    ("tex_filter_bad_word",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(image: \"a.png\", filter: cubic)\n}\n", "E-ARG"),
+    ("tex_decode_on_pattern_leaf",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(pattern: noise, decode: srgb)\n}\n", "E-ARG"),
+    ("tex_filter_on_pattern_head",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: pattern(noise, scale: 4, filter: nearest))\n}\n",
+     "E-ARG"),
+    ("tex_decode_mixed_uses",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_color: t, roughness: t)\n}\n", "E-DECODE"),
+    ("tex_decode_mixed_uses_by_alias",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  let u = t\n  part p = cube(1)\n"
+     "  finish p with: material(base_color: t, normal: u)\n}\n", "E-DECODE"),
     ("boolean_surface_solid", "d = disc(1) ∪ cube(1)\n", "E-SORT"),
     ("thicken_solid", "d = thicken(cube(1))\n", "E-SORT"),
     ("shell_surface", "d = shell(disc(1))\n", "E-SORT"),

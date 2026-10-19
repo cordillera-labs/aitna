@@ -548,6 +548,14 @@ pub struct Env<'a> {
     /// use and only while an instance-record collector is open — the default
     /// path never pays for it. [`Env::part_seat_host`] reads it.
     seat_hosts: Option<HashMap<String, String>>,
+    /// The top-level statements of the file this environment evaluates, set by
+    /// [`Env::add_file_lets`]; the shape body stands in when none is set.
+    file_program: Option<&'a [Stmt]>,
+    /// The decode elaboration (`texdecode`) of the file whose code is evaluating
+    /// now, built on first use. A call into an imported module's `fn` swaps it for
+    /// that module's. Decode is a property of one file's own uses, so no imports
+    /// are needed to compute it.
+    tex_cur: Option<Rc<crate::texdecode::Elab>>,
 }
 
 /// One imported module's file scope: its top-level `fn` declarations, its
@@ -562,6 +570,10 @@ struct ModScope<'a> {
     /// [`crate::instance_records::push_file`].
     src: Option<String>,
     path: Option<String>,
+    /// The module's top-level statements, for its decode elaboration.
+    nodes: &'a [Stmt],
+    /// The module's decode elaboration, built on first use.
+    tex: Option<Rc<crate::texdecode::Elab>>,
 }
 
 impl<'a> Env<'a> {
@@ -625,7 +637,24 @@ impl<'a> Env<'a> {
             inst_ports: HashMap::new(),
             mod_scopes: HashMap::new(),
             seat_hosts: None,
+            file_program: None,
+            tex_cur: None,
         }
+    }
+
+    /// The decode elaboration of the file that is evaluating now (see
+    /// [`Env::tex_cur`]).
+    fn tex_elab(&mut self) -> Rc<crate::texdecode::Elab> {
+        if self.tex_cur.is_none() {
+            let stmts = self.file_program.unwrap_or(self.body);
+            self.tex_cur = Some(Rc::new(crate::texdecode::elaborate(
+                stmts,
+                &HashMap::new(),
+                "",
+                None,
+            )));
+        }
+        self.tex_cur.clone().unwrap()
     }
 
     /// The seat host to file on `name`'s instance-record part scope, or `None`.
@@ -643,7 +672,7 @@ impl<'a> Env<'a> {
     /// Register one imported module's top-level bindings under its alias, so
     /// `alias.fn(…)` resolves (see [`Env::mod_scopes`]).
     pub fn add_module(&mut self, alias: &str, nodes: &'a [Stmt]) {
-        let mut sc = ModScope::default();
+        let mut sc = ModScope { nodes, ..ModScope::default() };
         for st in nodes {
             match &st.kind {
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
@@ -695,6 +724,7 @@ impl<'a> Env<'a> {
     /// `let steel = material(…)`. Body bindings keep priority (only fills names
     /// not already defined).
     pub fn add_file_lets(&mut self, program: &'a [Stmt]) {
+        self.file_program = Some(program);
         for st in program {
             match &st.kind {
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
@@ -997,6 +1027,11 @@ impl<'a> Env<'a> {
         let mod_cache = std::mem::take(&mut sc.cache);
         // The module's own file, for the duration of the call.
         let mod_file = sc.src.clone().map(|src| (src, sc.path.clone()));
+        // The module's own decode elaboration, for the duration of the call.
+        let mod_tex = sc.tex.take().unwrap_or_else(|| {
+            Rc::new(crate::texdecode::elaborate(sc.nodes, &HashMap::new(), "", None))
+        });
+        let saved_tex = self.tex_cur.replace(mod_tex);
         let _rec_file = mod_file
             .as_ref()
             .map(|(src, path)| crate::instance_records::push_file(src, path.as_deref()));
@@ -1006,6 +1041,7 @@ impl<'a> Env<'a> {
             std::mem::replace(&mut self.cache_file, mod_cache),
         );
         let out = self.call_user_fn(name, decl, subject, pos, named);
+        let mod_tex = std::mem::replace(&mut self.tex_cur, saved_tex);
         let back = (
             std::mem::replace(&mut self.fn_file, saved.0),
             std::mem::replace(&mut self.defs_file, saved.1),
@@ -1015,6 +1051,7 @@ impl<'a> Env<'a> {
             sc.fns = back.0;
             sc.defs = back.1;
             sc.cache = back.2;
+            sc.tex = mod_tex;
         }
         out
     }
@@ -4224,6 +4261,18 @@ impl<'a> Env<'a> {
                     },
                     None => Value::Null,
                 };
+                // R15: an image leaf's decode comes from the elaboration of the file
+                // the call is in; R6: its filter is an enum word read literally.
+                let (decode, filter) = if image.is_null() {
+                    (Value::Null, "linear".to_string())
+                } else {
+                    let d = self.tex_elab().leaves.get(&span.start).map_or("srgb", |l| l.decode);
+                    let f = match g("filter") {
+                        Some(Expr { kind: ExprKind::Name(id), .. }) if id == "nearest" => "nearest",
+                        _ => "linear",
+                    };
+                    (json!(d), f.to_string())
+                };
                 Ok(Val::Geo(Box::new(Geo::TextureDef {
                     image,
                     pattern,
@@ -4231,6 +4280,8 @@ impl<'a> Env<'a> {
                     colors,
                     range,
                     pitch,
+                    decode,
+                    filter,
                 })))
             }
             // `pattern(kind, scale:|pitch:)` (`_call_pattern`): the RAW `[0,1]` value of
@@ -4256,6 +4307,8 @@ impl<'a> Env<'a> {
                     colors: Vec::new(),
                     range: json!([0.0, 1.0]),
                     pitch,
+                    decode: Value::Null,
+                    filter: "linear".to_string(),
                 })))
             }
             // `connect <a> <b>` with NO `with` clause — the truss defaults
