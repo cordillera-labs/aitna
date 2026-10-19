@@ -77,6 +77,12 @@ fn lower(v: &mut serde_json::Value) -> Result<(), String> {
         Value::Object(m) => {
             if let Some(Value::String(tag)) = m.get("$") {
                 let tag = tag.clone();
+                // An unstated material channel holds `null` (`∅`). A 4.0 wire
+                // writes the `null`; a 3.x wire carries the COMPLETED material
+                // (texture-sort plan §6).
+                if tag == "MaterialDef" {
+                    crate::geo::complete_object(m);
+                }
                 for (t, fields) in IR4_FIELDS {
                     if *t == tag {
                         for f in *fields {

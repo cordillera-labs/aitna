@@ -739,12 +739,13 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
     const CHANNELS: [&str; 4] = ["base_color", "metallic", "roughness", "emission"];
     let mut out: Vec<serde_json::Value> = Vec::new();
     for (fi, f) in ir.finishes.iter().enumerate() {
-        let mut mats: Vec<&serde_json::Value> = Vec::new();
+        // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
+        let mut mats: Vec<serde_json::Value> = Vec::new();
         if let Some(m) = f.get("material") {
-            mats.push(m);
+            mats.push(aitna_core::geo::complete_json(m));
         }
         if let Some(c) = f.get("cycle").and_then(serde_json::Value::as_array) {
-            mats.extend(c.iter());
+            mats.extend(c.iter().map(aitna_core::geo::complete_json));
         }
         for (mi, m) in mats.iter().enumerate() {
             for ch in CHANNELS {

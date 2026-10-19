@@ -4133,21 +4133,19 @@ impl<'a> Env<'a> {
             // channels hold a float (or a grayscale Texture); `name` is a string.
             "material" => {
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
-                let base_color = self.mat_col(g("base_color"), json!([0.72, 0.55, 0.40]))?;
-                let metallic = self.mat_scal(g("metallic"), 0.0)?;
-                let roughness = self.mat_scal(g("roughness"), 0.5)?;
-                let emission = self.mat_col(g("emission"), Value::Null)?;
-                let emission_strength = self.mat_num(g("emission_strength"), 1.0)?;
-                let transmission = self.mat_num(g("transmission"), 0.0)?;
-                let ior = self.mat_num(g("ior"), 1.45)?;
-                let alpha = self.mat_num(g("alpha"), 1.0)?;
+                // An omitted channel holds `null` (`∅`, plan §6): this arm fills no
+                // default. `geo::complete` does that at each consumer.
+                let base_color = self.mat_col(g("base_color"))?;
+                let metallic = self.mat_scal(g("metallic"))?;
+                let roughness = self.mat_scal(g("roughness"))?;
+                let emission = self.mat_col(g("emission"))?;
+                let emission_strength = self.mat_num(g("emission_strength"))?;
+                let transmission = self.mat_num(g("transmission"))?;
+                let ior = self.mat_num(g("ior"))?;
+                let alpha = self.mat_num(g("alpha"))?;
                 let normal = self.mat_tex(g("normal"))?;
-                // `flow` is None unless authored (a plain glow); default 0.0 when set.
-                let flow = match g("flow") {
-                    Some(e) => json!(self.eval(e)?.as_f64()?),
-                    None => Value::Null,
-                };
-                let flow_width = self.mat_num(g("flow_width"), 0.18)?;
+                let flow = self.mat_num(g("flow"))?;
+                let flow_width = self.mat_num(g("flow_width"))?;
                 let name = match g("name") {
                     Some(e) => match self.eval(e)? {
                         Val::Str(s) => json!(s),
@@ -4272,10 +4270,10 @@ impl<'a> Env<'a> {
     }
 
     /// A material COLOUR channel (`_call_material::col`): a `Texture` rides as its
-    /// geo Value, a scalar/vec broadcasts to a 3-vec; absent → `default`.
-    fn mat_col(&mut self, e: Option<&Expr>, default: Value) -> Result<Value, String> {
+    /// geo Value, a scalar/vec broadcasts to a 3-vec; absent → `null` (`∅`).
+    fn mat_col(&mut self, e: Option<&Expr>) -> Result<Value, String> {
         match e {
-            None => Ok(default),
+            None => Ok(Value::Null),
             Some(e) => match self.eval(e)? {
                 Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
                 v => {
@@ -4286,9 +4284,9 @@ impl<'a> Env<'a> {
         }
     }
     /// A material SCALAR channel (`::scal`): a float, or a grayscale `Texture`.
-    fn mat_scal(&mut self, e: Option<&Expr>, default: f64) -> Result<Value, String> {
+    fn mat_scal(&mut self, e: Option<&Expr>) -> Result<Value, String> {
         match e {
-            None => Ok(json!(default)),
+            None => Ok(Value::Null),
             Some(e) => match self.eval(e)? {
                 Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
                 v => Ok(json!(v.as_f64()?)),
@@ -4296,10 +4294,10 @@ impl<'a> Env<'a> {
         }
     }
     /// A material float channel (`::num`).
-    fn mat_num(&mut self, e: Option<&Expr>, default: f64) -> Result<f64, String> {
+    fn mat_num(&mut self, e: Option<&Expr>) -> Result<Value, String> {
         match e {
-            None => Ok(default),
-            Some(e) => self.eval(e)?.as_f64(),
+            None => Ok(Value::Null),
+            Some(e) => Ok(json!(self.eval(e)?.as_f64()?)),
         }
     }
     /// A material TEXTURE channel (`::tex`): a `Texture` geo Value, else null.

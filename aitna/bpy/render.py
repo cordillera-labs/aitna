@@ -442,6 +442,7 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     every scalar/colour input set here at that frame — this is the material-channel
     animation path (an emission/colour/alpha that pulses over the frame range;
     § materials). Texture (image) channels are set once and never keyframed."""
+    mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF") or next(
         (n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
@@ -467,6 +468,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
     animation). Shared by `_write_mdef` (the whole material) and the decal builder
     (which needs two BSDFs — base + decal — in one tree). `uv_name` overrides the
     footprint UV layer for a decal-mode texture (one per stacked mark)."""
+    mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     is_tex = isinstance(mdef.base_color, G.TextureDef)
     keyed = []
     if bsdf is not None:
@@ -519,6 +521,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
 def _write_workbench_fields(mat, mdef, is_tex):
     """The flat viewport/diffuse fields (Workbench) — one flat base colour + scalar
     metallic/roughness, so a material still reads without the node graph."""
+    mdef = G.complete(mdef)
     bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
     # AITNA_EMISSIVE_PREVIEW: blend emission into the FLAT diffuse so an emissive
     # animation (which only EEVEE truly shades) is visible in the fast Workbench

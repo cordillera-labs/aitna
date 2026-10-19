@@ -867,33 +867,35 @@ class Env:
 
     # =================== appearance (§ materials) ===================
     def _call_material(self, n: A.Call):
-        def col(key, default):
+        # An omitted channel holds `None` (`∅`, plan §6): this evaluator fills no
+        # default. `G.complete` does that at each consumer.
+        def col(key):
             if key not in n.named:
-                return default
+                return None
             v = self.eval(n.named[key])
             return v if isinstance(v, G.TextureDef) else self._v3(v)
-        def num(key, default):
-            return float(self.eval(n.named[key])) if key in n.named else default
-        def scal(key, default):                    # float OR a grayscale-driving Texture
+        def num(key):
+            return float(self.eval(n.named[key])) if key in n.named else None
+        def scal(key):                             # float OR a grayscale-driving Texture
             if key not in n.named:
-                return default
+                return None
             v = self.eval(n.named[key])
             return v if isinstance(v, G.TextureDef) else float(v)
         def tex(key):
             return self.eval(n.named[key]) if key in n.named else None
         nm = self.eval(n.named["name"]) if "name" in n.named else None
         return G.MaterialDef(
-            base_color=col("base_color", (0.72, 0.55, 0.40)),
-            metallic=scal("metallic", 0.0),
-            roughness=scal("roughness", 0.5),
-            emission=col("emission", None),
-            emission_strength=num("emission_strength", 1.0),
-            transmission=num("transmission", 0.0),
-            ior=num("ior", 1.45),
-            alpha=num("alpha", 1.0),
+            base_color=col("base_color"),
+            metallic=scal("metallic"),
+            roughness=scal("roughness"),
+            emission=col("emission"),
+            emission_strength=num("emission_strength"),
+            transmission=num("transmission"),
+            ior=num("ior"),
+            alpha=num("alpha"),
             normal=tex("normal"),
-            flow=(num("flow", 0.0) if "flow" in n.named else None),
-            flow_width=num("flow_width", 0.18),
+            flow=num("flow"),
+            flow_width=num("flow_width"),
             name=(nm if isinstance(nm, str) else None),
             mid=mint_material_id((n.line, n.col, n.end_line, n.end_col)))
 

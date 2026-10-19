@@ -377,6 +377,12 @@ def geo_to_json(v: Any) -> Any:
         return v
     if isinstance(v, G.Mat4):
         return {"$": "Mat4", "m": [float(x) for x in v.m]}
+    if isinstance(v, G.MaterialDef):
+        # an unstated channel holds `None` (`∅`). A 4.0 wire writes the `null`; a
+        # 3.x wire carries the COMPLETED material (`ir4.py`, texture-sort plan §6).
+        from . import ir4
+        if not ir4.enabled():
+            v = G.complete(v)
     if dataclasses.is_dataclass(v) and type(v).__name__ in _GEO_TYPES:
         out = {"$": type(v).__name__}
         for f in dataclasses.fields(v):

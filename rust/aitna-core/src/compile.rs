@@ -5334,26 +5334,26 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
             let g = *g;
             Ok(match g {
                 Geo::MaterialDef { .. } => Some(g),
-                // `_as_material`: a `Texture` → `MaterialDef(base_color=<texture>)`,
-                // every other channel its default.
+                // `_as_material`: a `Texture` → `MaterialDef(base_color=<texture>)`.
                 Geo::TextureDef { .. } => {
                     let tex = serde_json::to_value(&g).map_err(|e| e.to_string())?;
                     // The sugar wraps a FRESH MaterialDef per `with:` entry, so each
                     // entry mints its OWN `mid` — four finishes over one texture are
                     // four materials, exactly as the reference's four datablocks.
                     let mid = crate::eval::mint_material_id(expr.span);
+                    // Every other channel is OMITTED, so it holds `null` (`∅`).
                     Some(Geo::MaterialDef {
                         base_color: tex,
-                        metallic: json!(0.0),
-                        roughness: json!(0.5),
+                        metallic: Value::Null,
+                        roughness: Value::Null,
                         emission: Value::Null,
-                        emission_strength: 1.0,
-                        transmission: 0.0,
-                        ior: 1.45,
-                        alpha: 1.0,
+                        emission_strength: Value::Null,
+                        transmission: Value::Null,
+                        ior: Value::Null,
+                        alpha: Value::Null,
                         normal: Value::Null,
                         flow: Value::Null,
-                        flow_width: 0.18,
+                        flow_width: Value::Null,
                         name: Value::Null,
                         mid,
                     })
