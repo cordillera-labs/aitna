@@ -26,6 +26,11 @@ jobs:
     name: Build, test and package native CLI
     runs-on: ubuntu-22.04
     timeout-minutes: 90
+    env:
+      # Packaging runs on a release push, a manual run, and a promotion PR
+      # into releases/latest. An ordinary PR into main runs the tests and the
+      # parity gates only: nothing consumes its package.
+      PACKAGE: ${{ github.event_name != 'pull_request' || github.base_ref == 'releases/latest' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -73,8 +78,10 @@ jobs:
         working-directory: rust
         run: cargo build --release --locked -p aitna-cli
       - name: Package Debian artifact
+        if: ${{ env.PACKAGE == 'true' }}
         run: bash packaging/debian/build-deb.sh
       - name: Inspect package
+        if: ${{ env.PACKAGE == 'true' }}
         run: |
           dpkg-deb --info dist/*.deb
           dpkg-deb --contents dist/*.deb
@@ -85,6 +92,7 @@ jobs:
           rust/target/release/aitna export glb aitna/eval/programs/beacon_plinth.aitna -o /tmp/aitna-built.glb --json > /tmp/aitna-built-review.json
           python3 packaging/validate-glb.py /tmp/aitna-built.glb
       - name: Install the Debian package into a clean Debian 12 container
+        if: ${{ env.PACKAGE == 'true' }}
         run: |
           docker run --rm --mount "type=bind,src=$PWD,dst=/repo,readonly" debian:bookworm-slim \
             sh -euc '
@@ -94,6 +102,7 @@ jobs:
               test "$(wc -c </tmp/aitna-container.glb)" -gt 100
             '
       - uses: actions/upload-artifact@v4
+        if: ${{ env.PACKAGE == 'true' }}
         with:
           name: aitna-debian-package
           path: |
