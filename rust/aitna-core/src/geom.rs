@@ -188,7 +188,7 @@ pub fn prim_aabb(kind: &str, params: &Value) -> Option<Aabb> {
 pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
     match geo {
         Geo::Prim { kind, params } => prim_aabb(kind, params),
-        Geo::Xf { mat, child } => {
+        Geo::Xf { mat, child, .. } => {
             let child_bb = child.as_ref().and_then(|c| geo_aabb(c));
             aabb_xform(&as_mat4(mat), child_bb)
         }
@@ -271,7 +271,7 @@ pub fn geo_axis(geo: &Geo) -> Option<(Vec3, Vec3)> {
                 None
             }
         }
-        Geo::Xf { mat, child } => {
+        Geo::Xf { mat, child, .. } => {
             let (o0, d0) = geo_axis(child.as_deref()?)?;
             let m = as_mat4(mat);
             let o = m.xform_point(o0);

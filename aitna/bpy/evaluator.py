@@ -2015,7 +2015,11 @@ class Env:
             return self._build_piped(subj, call)
         raise EvalError(f"unsupported transform '{h}'")
 
-    def _apply_mat(self, subj, mat: G.Mat4):
+    def _apply_mat(self, subj, mat: G.Mat4, place: bool = False):
+        """Pose `subj` by `mat`. `place` marks every `Xf` this call makes as a
+        PLACEMENT (R18): a stamper copy, an `attach` seat or an instance pose.
+        A modelling pipe leaves it False. A rigged Group is always an instance,
+        so its pose is always a placement."""
         if isinstance(subj, G.FrameSet):
             return G.FrameSet([G.Frame(mat.xform_point(f.pos), mat @ f.rot)
                                for f in subj.frames])
@@ -2038,12 +2042,12 @@ class Env:
                 inv = mat.inverse()
                 stamps = [mat @ Mi @ inv for Mi in subj.stamps]
             return G.Group(
-                items=[self._apply_mat(it, mat) for it in subj.items],
+                items=[self._apply_mat(it, mat, True) for it in subj.items],
                 rig=self._pose_rig(subj.rig, mat),
                 stamps=stamps,
             )
         if isinstance(subj, list):
-            return [self._apply_mat(s, mat) for s in subj]
+            return [self._apply_mat(s, mat, place) for s in subj]
         # an anchor value (tagged ("axis", pivot, dir)) rides a transform too, so
         # a replicated/posed limb's hinge axis moves with its geometry. Pivot is a
         # point (full transform); direction is a free vector (rotation only — no
@@ -2072,7 +2076,7 @@ class Env:
             up = mat.xform_dir(subj[3], "vector")
             right = self._cross3(up, nrm)
             return ("frame", mat.xform_point(subj[1]), nrm, up, right)
-        return G.Xf(mat, subj)
+        return G.Xf(mat, subj, place)
 
     def _pose_rig(self, rig: G.Rig, mat: G.Mat4) -> G.Rig:
         """Push a transform through a rig payload: pivots are points (full
@@ -2140,7 +2144,7 @@ class Env:
                     if dom is not None:
                         nj["domain"] = (dom[0] * k, dom[1] * k)
             posed.append(nj)
-        parts = [(name, self._apply_mat(geo, mat)) for name, geo in rig.parts]
+        parts = [(name, self._apply_mat(geo, mat, True)) for name, geo in rig.parts]
         anchors = {k: self._pose_anchor_value(v, mat) for k, v in rig.anchors.items()}
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
                      finishes=list(rig.finishes), attach_parent=dict(rig.attach_parent),
@@ -2569,7 +2573,7 @@ class Env:
         output (even though a path generatrix is the better way to author it —
         W-REVOLVE-FLAT still nudges). A tipped-up profile (rotx into a plane
         containing the axis) is the true solid of revolution and never folds."""
-        core, mats = prof, []
+        core, mats, marks = prof, [], []
         while isinstance(core, (G.Xf, G.Bevel)):
             # peel transforms AND a cosmetic bevel/round — else `disc|>bevel|>revolve`
             # (a beveled flat profile) hides the flat prim from this degenerate-fold
@@ -2577,6 +2581,7 @@ class Env:
             # sector, the axis-straddling over-manifold that can HANG the exact boolean).
             if isinstance(core, G.Xf):
                 mats.append(core.mat)
+                marks.append(core.place)
             core = core.child
         if not (isinstance(core, G.Prim) and core.kind in ("disc", "annulus", "sector")):
             return G.Revolve(prof, angle)
@@ -2604,8 +2609,8 @@ class Env:
               "`|> rotx (pi/2)`) or author it as a path of (radius, 0, height) "
               "points.")
         out = folded
-        for m in reversed(mats):
-            out = G.Xf(m, out)
+        for m, pl in zip(reversed(mats), reversed(marks)):
+            out = G.Xf(m, out, pl)         # a rebuilt Xf keeps its placement mark
         return out
 
     def _call_thicken(self, n: A.Call):
@@ -3006,7 +3011,7 @@ class Env:
             _irec.set_placement(rec, self._frame_axes(m.m))
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
-                posed = self._apply_mat(self._namespace_rig(val, idx), m)
+                posed = self._apply_mat(self._namespace_rig(val, idx), m, True)
                 items.append(posed)
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
@@ -3015,7 +3020,7 @@ class Env:
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
             else:
-                items.append(self._apply_mat(val, m))
+                items.append(self._apply_mat(val, m, True))
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
@@ -3507,7 +3512,7 @@ class Env:
                     face, ch, u, v, av, au,
                     scale=(slo + (shi - slo) * _vocab._hash01(i, seed + 4)
                            if slo != 1.0 or shi != 1.0 else 1.0)))
-            items.append(self._apply_mat(val, mat))
+            items.append(self._apply_mat(val, mat, True))
         return G.Group(items)
 
     @staticmethod
@@ -3999,7 +4004,7 @@ class Env:
             _irec.set_placement(recs[idx], self._frame_axes(mat.m))
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
-                posed = self._apply_mat(self._namespace_rig(val, idx), mat)
+                posed = self._apply_mat(self._namespace_rig(val, idx), mat, True)
                 leaf = self._leaf_joint(posed.rig.joints)
                 if prev_leaf is not None:                      # ride the prev link
                     for j in posed.rig.joints:
@@ -4013,7 +4018,7 @@ class Env:
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
             else:
-                items.append(self._apply_mat(val, mat))
+                items.append(self._apply_mat(val, mat, True))
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
@@ -4087,7 +4092,7 @@ class Env:
                 if idx < len(mirror_recs):
                     _irec.set_placement(mirror_recs[idx], self._frame_axes(mat.m))
             for idx, (val, mat) in enumerate(zip(sides, stamp_mats)):
-                posed = self._apply_mat(self._namespace_rig(val, idx), mat)
+                posed = self._apply_mat(self._namespace_rig(val, idx), mat, True)
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
@@ -4099,7 +4104,7 @@ class Env:
                                      finishes=rig_fins, attach_parent=rig_attach,
                                      anchors=rig_anchors),
                            stamps=stamp_mats)
-        mirrored = self._apply_mat(sides[1], reflect)
+        mirrored = self._apply_mat(sides[1], reflect, True)
         return G.Group([sides[0], mirrored])
 
     def _mirror_mat(self, n: A.Call) -> G.Mat4:
@@ -5511,7 +5516,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         if mat.m == G.Mat4().m:
             continue    # identity world seat (e.g. a distributed part whose
             # host never moved) — applying it is a no-op wrap
-        raw_parts[idx] = (pname, env._apply_mat(geo, mat))
+        raw_parts[idx] = (pname, env._apply_mat(geo, mat, True))
         env.cache[name] = raw_parts[idx][1]
         moved_parts.add(name)
     # the bake is complete: everything after this point reads WORLD truth

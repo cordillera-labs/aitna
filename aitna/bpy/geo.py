@@ -210,6 +210,12 @@ class Prim:
 class Xf:
     mat: Mat4
     child: "GeoNode" = None
+    # True when this transform PLACES the child (an instance pose, an `attach`
+    # seat, a stamper copy); False for a modelling transform (a `|> move`
+    # pipe). A placement carries a texture grain with the geometry, a
+    # modelling transform does not (R13, R18). Written on a 4.0 wire only,
+    # and only when true.
+    place: bool = field(default=False, metadata={"ir4": "nondefault"})
 
 
 @dataclass

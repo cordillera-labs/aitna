@@ -94,11 +94,16 @@ pub enum Geo {
     /// open scalar/vector dict.
     Prim { kind: String, params: Value },
 
-    /// An affine transform applied to a child subtree.
+    /// An affine transform applied to a child subtree. `place` is true when the
+    /// transform PLACES the child (an instance pose, an `attach` seat, a stamper
+    /// copy) and false for a modelling transform (R18). The wire carries it on a
+    /// 4.0 wire only, and only when true.
     Xf {
         mat: Box<Geo>,
         #[serde(default)]
         child: Option<Box<Geo>>,
+        #[serde(default, skip_serializing_if = "crate::ir4::skip_ir4_false")]
+        place: bool,
     },
 
     /// A group VALUE (`geo.py:269`): the raw-geo body of a combinator (`mirror`/

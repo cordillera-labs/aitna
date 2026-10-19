@@ -2809,6 +2809,7 @@ fn attach_seat_pass(
             let seated = Geo::Xf {
                 mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
                 child: Some(Box::new(child)),
+                place: true, // an `attach` seat is a placement (R18)
             };
             parts[ix].geo = serde_json::to_value(&seated).map_err(|e| e.to_string())?;
             // 🔴 THE WRITE-BACK (`evaluator.py:4265`). Everything after this line —
@@ -3029,6 +3030,7 @@ fn xf_geo(m: &Mat4, child: Geo) -> Geo {
     Geo::Xf {
         mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
         child: Some(Box::new(child)),
+        place: false, // a surface port is charted, never textured (R18)
     }
 }
 
@@ -5738,10 +5740,16 @@ fn pose_dir(mats: &[Mat4], v: [f64; 3], law: DirLaw) -> [f64; 3] {
 }
 /// Wrap a geo value in one `Xf` per pose transform, innermost first (so the
 /// outermost transform is the outer `Xf` — matching the reference's per-pipe
-/// `_apply_mat` nesting exactly, NOT a single composed matrix).
+/// `_apply_mat` nesting exactly, NOT a single composed matrix). Every `Xf` is a
+/// placement (R18): the pose of an instance, a stamper copy or a seat. The mark
+/// is written only on a 4.0 wire, as the serde field of `Geo::Xf` is.
 fn pose_geo(mats: &[Mat4], geo: Value) -> Value {
     mats.iter().fold(geo, |child, m| {
-        json!({ "$": "Xf", "mat": { "$": "Mat4", "m": m.m.to_vec() }, "child": child })
+        let mut xf = json!({ "$": "Xf", "mat": { "$": "Mat4", "m": m.m.to_vec() }, "child": child });
+        if crate::ir4::enabled() {
+            xf["place"] = Value::Bool(true);
+        }
+        xf
     })
 }
 fn norm(v: &[f64]) -> f64 {

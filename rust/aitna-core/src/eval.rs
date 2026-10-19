@@ -2257,7 +2257,7 @@ impl<'a> Env<'a> {
         let reflect = self.mirror_mat(head)?;
         // `_apply_mat(sides[1], reflect)`: a plain geo reflects by wrapping in one
         // outer `Xf(reflect, subj)` — item order is original, then reflected.
-        let mirrored = apply_mat(side1, reflect);
+        let mirrored = apply_mat_place(side1, reflect, true);
         Ok(Val::Geo(Box::new(Geo::Group {
             items: vec![side0.geo()?, mirrored.geo()?],
             rig: None,
@@ -2425,7 +2425,7 @@ impl<'a> Env<'a> {
             }
             let m = if frame_placed { Mat4::IDENT } else { *f };
             crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
-            items.push(apply_mat(val, m).geo()?);
+            items.push(apply_mat_place(val, m, true).geo()?);
         }
         Ok(Val::Geo(Box::new(Geo::Group {
             items,
@@ -2666,7 +2666,7 @@ impl<'a> Env<'a> {
             let pick = ((vocab::hash01(&[ih, seed + 9.0]) * elems.len() as f64) as i64) as usize
                 % elems.len();
             let picked = self.eval(elems[pick])?;
-            items.push(apply_mat(picked, mat).geo()?);
+            items.push(apply_mat_place(picked, mat, true).geo()?);
         }
         Ok(Val::Geo(Box::new(Geo::Group {
             items,
@@ -4493,6 +4493,7 @@ fn strut_geo(p: [f64; 3], q: [f64; 3], t: f64, shape: &str) -> Geo {
     Geo::Xf {
         mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
         child: Some(Box::new(prim)),
+        place: false,
     }
 }
 
@@ -4654,6 +4655,7 @@ fn face_poly_prism(
     Geo::Xf {
         mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
         child: Some(Box::new(prism)),
+        place: false,
     }
 }
 
@@ -5164,11 +5166,13 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
     // Peel Xf (recording each mat node) AND cosmetic Bevel (dropped), outer→inner
     // — matching `_peel_xf` / the reference fold's own peel loop.
     let mut mats: Vec<Geo> = Vec::new();
+    let mut marks: Vec<bool> = Vec::new();
     let mut cur = &prof;
     loop {
         match cur {
-            Geo::Xf { mat, child: Some(c) } => {
+            Geo::Xf { mat, child: Some(c), place } => {
                 mats.push((**mat).clone());
+                marks.push(*place);
                 cur = c;
             }
             Geo::Bevel { child: Some(c), .. } => cur = c,
@@ -5210,10 +5214,11 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
     };
     // re-wrap the peeled Xf stack: out = Xf(m0, Xf(m1, …, folded)).
     let mut out = folded;
-    for m in mats.into_iter().rev() {
+    for (m, place) in mats.into_iter().zip(marks).rev() {
         out = Geo::Xf {
             mat: Box::new(m),
             child: Some(Box::new(out)),
+            place, // a rebuilt `Xf` keeps its placement mark
         };
     }
     out
@@ -5222,10 +5227,17 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
 /// `_apply_mat` for the static subset: wrap a geometry value in an `Xf`. (Rigged
 /// groups / frame / anchor transport are later passes.)
 fn apply_mat(subj: Val, mat: Mat4) -> Val {
+    apply_mat_place(subj, mat, false)
+}
+
+/// `apply_mat` with the placement mark (R18): `place` is true for a stamper copy,
+/// an `attach` seat or an instance pose, false for a modelling pipe.
+fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     match subj {
         Val::Geo(g) => Val::Geo(Box::new(Geo::Xf {
             mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
             child: Some(g),
+            place,
         })),
         // `_apply_mat`'s FrameSet branch (`evaluator.py:1657`) re-seats every frame
         // as `Frame(mat.xform_point(pos), mat @ rot)`; `Frame.mat()` only later
@@ -5272,6 +5284,7 @@ mod fold_tests {
         Geo::Xf {
             mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
             child: Some(Box::new(child)),
+            place: false,
         }
     }
 
