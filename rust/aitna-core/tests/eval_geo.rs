@@ -3099,12 +3099,6 @@ fn pattern_head_evaluates_to_the_raw_texture_leaf() {
     assert_eq!(eval_part("pattern(grid)")["scale"], 1.0);
 }
 
-/// The 3.x wire JSON of a compiled IR: the in-memory form with the 4.0-only
-/// fields lowered, as every wire writer does (`ir4::wire_value`).
-fn wire_json(ir: &aitna_core::ir::AssetIR) -> Value {
-    aitna_core::ir4::wire_value(&serde_json::to_value(ir).unwrap()).unwrap()
-}
-
 /// R8 (texture-sort plan §6): an omitted material channel holds `null` (`∅`) in
 /// the compiled IR; the 3.x wire carries the COMPLETED material; the 4.0 wire
 /// carries the `null`; `geo::complete` makes `material()` equal
