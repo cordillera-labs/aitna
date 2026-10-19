@@ -64,6 +64,16 @@ material_positional.aitna E-ARG
 material_unknown_chan.aitna E-ARG
 math1_arity.aitna E-ARG
 math2_arity.aitna E-ARG
+mix_anim_mask.aitna W-ANIM-MATERIAL
+mix_arithmetic.aitna E-SORT
+mix_coloured_mask.aitna E-SORT
+mix_missing_mask.aitna E-ARG
+mix_on_emission_by_let.aitna E-TEX-CHANNEL
+mix_on_normal.aitna E-TEX-CHANNEL
+mix_payload_differs.aitna E-SORT
+mix_shadow_head.aitna W-SHADOW-HEAD
+mix_takes_a_solid.aitna E-SORT
+mix_third_positional.aitna E-ARG
 mount_grid_metric_on_conical.aitna E-CAP
 mount_grid_on_closed_shell.aitna E-CAP
 mount_grid_on_holed_flat.aitna E-CAP
@@ -120,6 +130,7 @@ shell_surface.aitna E-SORT
 stamp_by_takes_bare_port_name.aitna E-ARG
 stmt_keyword_as_expr.aitna E-NAME
 tex_decode_bad_word.aitna E-ARG
+tex_decode_mask_and_base_color.aitna E-DECODE
 tex_decode_mixed_uses.aitna E-DECODE
 tex_decode_mixed_uses_by_alias.aitna E-DECODE
 tex_decode_on_pattern_leaf.aitna E-ARG

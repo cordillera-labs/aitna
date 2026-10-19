@@ -5335,7 +5335,7 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
             Ok(match g {
                 Geo::MaterialDef { .. } => Some(g),
                 // `_as_material`: a `Texture` → `MaterialDef(base_color=<texture>)`.
-                Geo::TextureDef { .. } => {
+                Geo::TextureDef { .. } | Geo::TexOp { .. } => {
                     let tex = serde_json::to_value(&g).map_err(|e| e.to_string())?;
                     // The sugar wraps a FRESH MaterialDef per `with:` entry, so each
                     // entry mints its OWN `mid` — four finishes over one texture are

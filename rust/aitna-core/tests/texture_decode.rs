@@ -127,3 +127,137 @@ fn a_4_0_wire_carries_decode_and_filter() {
         assert!(wire.contains("\"filter\": \"nearest\""), "{wire}");
     });
 }
+
+// ---- `mix(a, b, mask: m)`: the `TexOp` value (texture-sort plan step 1) ----
+// The Python twins are `test_mix_head` in `aitna/bpy/test_eval.py` and
+// `_test_texop_wire` in `aitna/test_ir_wire.py`.
+
+#[test]
+fn a_mix_mask_infers_linear_and_an_operand_inherits_the_use() {
+    let ir = one_finish(
+        "material(base_color: mix((1, 0, 0), (0, 0, 1), mask: texture(image: \"m.png\")))",
+        "",
+    );
+    let t = &ir.finishes[0]["material"]["base_color"];
+    assert_eq!(t["args"][2]["decode"], "linear");
+    let ir = one_finish(
+        "material(base_color: mix(texture(image: \"c.png\"), (0, 0, 1), mask: 0.5))",
+        "",
+    );
+    assert_eq!(
+        ir.finishes[0]["material"]["base_color"]["args"][0]["decode"],
+        "srgb"
+    );
+}
+
+#[test]
+fn a_mix_evaluates_to_a_texop_with_its_args_in_order() {
+    let ir = one_finish(
+        "material(roughness: mix(texture(pattern: noise, scale: 3), 0.5, mask: (1, 0, 0)))",
+        "",
+    );
+    let t = &ir.finishes[0]["material"]["roughness"];
+    assert_eq!(t["$"], "TexOp");
+    assert_eq!(t["op"], "mix");
+    assert_eq!(t["args"][0]["pattern"], "noise");
+    assert_eq!(t["args"][1], serde_json::json!(0.5));
+    assert_eq!(t["args"][2], serde_json::json!([1.0, 0.0, 0.0]));
+    // the bare-texture finish sugar paints base_color
+    let ir = one_finish("mix(0.1, 0.9, mask: pattern(wave, scale: 8))", "");
+    assert_eq!(ir.finishes[0]["material"]["base_color"]["$"], "TexOp");
+}
+
+#[test]
+fn the_texture_tree_size_bound_refuses_a_deep_or_large_tree() {
+    // The debug evaluator holds large stack frames, and the test refuses a tree
+    // that nests 17 `mix` calls, so run on a thread with a generous stack.
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(size_bound_body)
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+fn size_bound_body() {
+    let chain = |k: usize| {
+        let mut e = "pattern(wave, scale: 8)".to_string();
+        for _ in 0..k {
+            e = format!("mix({e}, 0.5, mask: 0.5)");
+        }
+        e
+    };
+    let try_compile = |expr: String| {
+        let src = format!(
+            "w = shape {{\n  part p = cube(1)\n  finish p with:material(roughness: {expr})\n}}\n"
+        );
+        let prog = aitna_core::parse(&src).expect("parse");
+        let body = prog
+            .iter()
+            .find_map(|s| match &s.kind {
+                StmtKind::Shape { body, .. } => Some(body),
+                _ => None,
+            })
+            .expect("shape");
+        compile_static("w", body, &src, None, &BTreeMap::new(), &prog)
+    };
+    assert!(try_compile(chain(15)).is_ok());
+    let refused = |r: Result<AssetIR, String>| match r {
+        Ok(ir) => format!("{:?}", ir.skips),
+        Err(e) => e,
+    };
+    let text = refused(try_compile(chain(17)));
+    assert!(
+        text.contains("depth 17") && text.contains("limit 16"),
+        "{text}"
+    );
+    let mut e = "0.5".to_string();
+    for _ in 0..9 {
+        e = format!("mix({e}, {e}, mask: 0.5)");
+    }
+    let text = refused(try_compile(e));
+    assert!(text.contains("nodes"), "{text}");
+}
+
+#[test]
+fn a_texop_exists_only_on_a_4_0_wire_and_round_trips_there() {
+    let ir = one_finish(
+        "material(roughness: mix(0.2, 0.9, mask: pattern(wave, scale: 8)))",
+        "",
+    );
+    let err = ir.try_to_wire().expect_err("a 3.x wire refuses a TexOp");
+    assert!(err.contains("IR 4.0") && err.contains("AITNA_IR4"), "{err}");
+    ir4::forced(true, || {
+        let wire = ir.try_to_wire().expect("4.0 carries it");
+        assert!(wire.contains("\"$\": \"TexOp\""), "{wire}");
+        let v: Value = serde_json::from_str(&wire).unwrap();
+        let tex = v["finishes"][0]["material"]["roughness"].clone();
+        let geo: aitna_core::geo::Geo = serde_json::from_value(tex.clone()).expect("reads back");
+        assert!(matches!(geo, aitna_core::geo::Geo::TexOp { .. }));
+        assert_eq!(serde_json::to_value(&geo).unwrap(), tex);
+    });
+}
+
+/// The E-DECODE message of the ROOT file names a line, as the reference does,
+/// when the caller gives the source text; without it the message names a byte
+/// offset.
+#[test]
+fn the_root_file_decode_message_names_a_line() {
+    let src = "w = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n  \
+               finish p with:material(base_color: t, roughness: t)\n}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let dir = std::path::Path::new(".");
+    let msg = |text: Option<&str>| {
+        aitna_core::sem::check_in_with_styles_src(&prog, dir, Default::default(), &[], text)
+            .into_iter()
+            .find(|d| d.code == "E-DECODE")
+            .expect("E-DECODE")
+            .msg
+    };
+    let with = msg(Some(src));
+    assert!(
+        with.contains("colour at line 4") && with.contains("scalar at line 4"),
+        "{with}"
+    );
+    assert!(msg(None).contains("byte offset"));
+}

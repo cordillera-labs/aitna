@@ -6580,6 +6580,49 @@ def _texdecode_of(nodes):
     return texdecode.elaborate(nodes)
 
 
+def test_mix_head():
+    """`mix(a, b, mask: m)` evaluates to `TexOp("mix", [a, b, m])` (plan §8, R16)."""
+    def leaf(expr):
+        return E.eval_shape(_shape(f"t = shape {{\n  part p = {expr}\n}}"), {})[0][1]
+
+    t = leaf("mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8))")
+    ok("mix head: a TexOp named mix with three args",
+       isinstance(t, G.TexOp) and t.op == "mix" and len(t.args) == 3, f"{t!r}")
+    ok("mix head: a tuple is a 3-tuple of floats, the mask is the leaf",
+       t.args[0] == (1.0, 0.0, 0.0) and t.args[1] == (0.0, 0.0, 1.0)
+       and all(isinstance(c, float) for c in t.args[0])
+       and isinstance(t.args[2], G.TextureDef) and t.args[2].pattern == "wave")
+    n = leaf("mix(texture(pattern: noise, scale: 3), 0.5, mask: 1)")
+    ok("mix head: a number is a float, in order",
+       isinstance(n.args[0], G.TextureDef) and n.args[1] == 0.5
+       and isinstance(n.args[1], float) and n.args[2] == 1.0
+       and isinstance(n.args[2], float))
+    nested = leaf("mix(mix(0.1, 0.2, mask: 0.3), 0.4, mask: 0.5)")
+    ok("mix head: nests", isinstance(nested.args[0], G.TexOp))
+
+    def chain(k):
+        e = "pattern(wave, scale: 8)"
+        for _ in range(k):
+            e = f"mix({e}, 0.5, mask: 0.5)"
+        return e
+    raised = False
+    try:
+        leaf(chain(17))
+    except E.EvalError as ex:
+        raised = "depth" in str(ex) and "16" in str(ex) and "256" in str(ex)
+    ok("mix head: a 17-deep chain is refused, naming both limits", raised)
+    ok("mix head: a 15-deep chain is accepted", isinstance(leaf(chain(15)), G.TexOp))
+    e = "0.5"
+    for _ in range(9):          # 9 doublings of the node count pass 256 nodes
+        e = f"mix({e}, {e}, mask: 0.5)"
+    raised = False
+    try:
+        leaf(e)
+    except E.EvalError as ex:
+        raised = "nodes" in str(ex)
+    ok("mix head: a tree of over 256 nodes is refused", raised)
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes

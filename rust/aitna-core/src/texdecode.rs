@@ -32,9 +32,9 @@
 //! result, a list element reached by an index. A leaf reached only by those
 //! paths takes the default, so the mixed-use error is never a false positive.
 //!
-//! The mask of a future `mix(a, b, mask: m)` is a SCALAR use of `m`, and `a`
-//! and `b` inherit the use of the `mix` node. Adding it is one branch in
-//! `Walk::expr` and one in `Walk::visit`.
+//! The mask of `mix(a, b, mask: m)` is a SCALAR use of `m`, and `a` and `b`
+//! inherit the use of the `mix` node. `Walk::visit` follows a `mix` through a
+//! `let` alias and visits its three arguments.
 //!
 //! A leaf is keyed by the byte offset of its `texture` call (`Span::start`);
 //! the Python twin keys by `(line, col)`.
@@ -217,10 +217,48 @@ impl<'a, 'm> Walk<'a, 'm> {
     }
 
     // ---- use sites --------------------------------------------------------
-    /// Record that `e` is read as `kind`. A future `mix(a, b, mask: m)` adds a
-    /// branch in `expr`: `a` and `b` are visited with `kind`, `m` with SCALAR.
+    /// Record that `e` is read as `kind`. A `mix(a, b, mask: m)` visits `a` and
+    /// `b` with `kind` and `m` with SCALAR.
     fn visit(&mut self, e: &'a Expr, kind: &'static str, scopes: &Scopes<'a>) {
         let upto = scopes.len().saturating_sub(1);
+        self.visit_at(e, kind, scopes, upto, HashSet::new());
+    }
+
+    /// `visit` with the scope depth `upto` that `e` is read in. `seen` holds the
+    /// `let` bindings of the alias chain, to stop a cycle; each argument of a
+    /// `mix` gets its own copy.
+    fn visit_at(
+        &mut self,
+        e: &'a Expr,
+        kind: &'static str,
+        scopes: &Scopes<'a>,
+        upto: usize,
+        mut seen: HashSet<*const Expr>,
+    ) {
+        // follow a `let` alias chain to a `mix` call
+        let (mut cur, mut cur_upto) = (e, upto);
+        while let ExprKind::Name(id) = &cur.kind {
+            match lookup(scopes, cur_upto, id) {
+                Some((idx, Bind::Let(x))) => {
+                    let x: &'a Expr = x;
+                    if !seen.insert(x as *const Expr) {
+                        break;
+                    }
+                    cur = x;
+                    cur_upto = idx;
+                }
+                _ => break,
+            }
+        }
+        if let Some(("mix", pos, named)) = call_parts(cur) {
+            for a in pos.iter().take(2) {
+                self.visit_at(a, kind, scopes, cur_upto, seen.clone());
+            }
+            if let Some((_, m)) = named.iter().find(|(k, _)| k == "mask") {
+                self.visit_at(m, SCALAR, scopes, cur_upto, seen.clone());
+            }
+            return;
+        }
         match self.resolve(e, scopes, upto, &mut HashSet::new()) {
             Some(Target::Local(key)) => {
                 self.uses.entry(key).or_default().push((kind, e.span.start));
@@ -389,7 +427,7 @@ impl<'a, 'm> Walk<'a, 'm> {
                     self.visit(v, SCALAR, scopes);
                 }
             }
-            // `mix(a, b, mask: m)` goes here, once the head exists.
+            // a `mix` is reached through `visit` from the channel that reads it.
         }
         match &e.kind {
             ExprKind::Num(_)

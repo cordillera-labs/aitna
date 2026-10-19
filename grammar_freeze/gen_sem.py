@@ -137,6 +137,50 @@ BOUNDARY = [
     ("tex_decode_mixed_uses_by_alias",
      "d = shape {\n  let t = texture(image: \"a.png\")\n  let u = t\n  part p = cube(1)\n"
      "  finish p with: material(base_color: t, normal: u)\n}\n", "E-DECODE"),
+    ("tex_decode_mask_and_base_color",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_color: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)\n"
+     "  part q = cube(1)\n  finish q with: material(base_color: t)\n}\n",
+     "E-DECODE"),
+    ("mix_payload_differs",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_color: mix(texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8)))\n}\n",
+     "E-SORT"),
+    ("mix_coloured_mask",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_color: mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)])))\n}\n",
+     "E-SORT"),
+    ("mix_takes_a_solid",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_color: mix(cube(1), 0.5, mask: 0.5))\n}\n",
+     "E-SORT"),
+    ("mix_arithmetic",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: 0.5 * mix(0.2, 0.9, mask: pattern(noise, scale: 4)))\n}\n",
+     "E-SORT"),
+    ("mix_missing_mask",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9))\n}\n",
+     "E-ARG"),
+    ("mix_third_positional",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9, 0.5, mask: 0.5))\n}\n",
+     "E-ARG"),
+    ("mix_on_normal",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))\n}\n",
+     "E-TEX-CHANNEL"),
+    ("mix_on_emission_by_let",
+     "d = shape {\n  let m = mix((1, 0, 0), (0, 0, 1), mask: 0.5)\n  part p = cube(1)\n"
+     "  finish p with: material(emission: m)\n}\n",
+     "E-TEX-CHANNEL"),
+    ("mix_anim_mask",
+     "d = shape {\n  param k: ratio in 0..1 = 0.5\n  animate k period: 2\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9, mask: k))\n}\n",
+     "W-ANIM-MATERIAL"),
+    ("mix_shadow_head",
+     "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
+     "W-SHADOW-HEAD"),
     ("boolean_surface_solid", "d = disc(1) ∪ cube(1)\n", "E-SORT"),
     ("thicken_solid", "d = thicken(cube(1))\n", "E-SORT"),
     ("shell_surface", "d = shell(disc(1))\n", "E-SORT"),

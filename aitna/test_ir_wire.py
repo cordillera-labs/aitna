@@ -161,6 +161,7 @@ def _test_reader_rule():
         print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x")
     fails += _test_ir4_switch(base)
     fails += _test_image_leaf_wire()
+    fails += _test_texop_wire()
     return fails
 
 
@@ -176,6 +177,52 @@ def _image_wire(channels):
     nodes = parse(_IMAGE_SRC % channels)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
     return ir.compile_ir(sd, {}, program=nodes)
+
+
+def _test_texop_wire():
+    """A `TexOp` (`mix`) exists only on a 4.0 wire: the 3.x writer raises, and the
+    4.0 wire round-trips it."""
+    from aitna import ir4
+    from aitna.bpy import geo as G
+    fails = 0
+    src = ('roughness: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8)), '
+           'metallic: mix(0.2, 0.9, mask: 0.5)')
+    try:
+        ir.asset_to_json(_image_wire(src))
+        print("  FAIL  a 3.x wire carried a TexOp"); fails += 1
+    except ir4.Ir3Unrepresentable as ex:
+        if "IR 4.0" in str(ex) and "AITNA_IR4" in str(ex):
+            print("  ok    a 3.x wire refuses a TexOp")
+        else:
+            print(f"  FAIL  wrong refusal text: {ex}"); fails += 1
+    # R15: an image used only as a mix mask is a scalar use, so it infers `linear`;
+    # the a/b operands inherit the use of the mix node.
+    with ir4.forced(True):
+        m = _image_wire('base_color: mix((1, 0, 0), (0, 0, 1), mask: texture(image: "m.png"))'
+                        ).finishes[0].material.base_color
+        c = _image_wire('base_color: mix(texture(image: "c.png"), (0, 0, 1), mask: 0.5)'
+                        ).finishes[0].material.base_color
+        ok = m.args[2].decode == "linear" and c.args[0].decode == "srgb"
+        print("  ok    a mix mask infers linear, an operand infers srgb" if ok
+              else f"  FAIL  decode inference: {m.args[2].decode} {c.args[0].decode}")
+        fails += 0 if ok else 1
+    with ir4.forced(True):
+        a = _image_wire(src)
+        w = ir.asset_to_json(a)
+        rough = w["finishes"][0]["material"]["roughness"]
+        if rough.get("$") != "TexOp" or rough.get("op") != "mix" or len(rough["args"]) != 3:
+            print(f"  FAIL  4.0 TexOp encoding: {rough}"); fails += 1
+        else:
+            print("  ok    a 4.0 wire encodes a TexOp")
+        back = ir.geo_from_json(json.loads(json.dumps(ir.geo_to_json(a.finishes[0].material))))
+        want = a.finishes[0].material
+        same = (isinstance(back.roughness, G.TexOp) and back.roughness == want.roughness
+                and back.metallic == want.metallic
+                and isinstance(back.metallic.args, list))
+        print("  ok    a 4.0 TexOp round-trips" if same
+              else f"  FAIL  round trip: {back.roughness!r} / {back.metallic!r}")
+        fails += 0 if same else 1
+    return fails
 
 
 def _test_image_leaf_wire():

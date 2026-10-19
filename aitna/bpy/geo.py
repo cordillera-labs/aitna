@@ -562,6 +562,32 @@ class TextureDef:
     filter: str = field(default="linear", metadata={"ir4": "always"})
 
 
+# The size bound of a composed texture (plan §8.3). The evaluator refuses a
+# `TexOp` tree deeper than the first or with more nodes than the second. The Rust
+# twin is `geo::TEXTURE_TREE_MAX_DEPTH` / `TEXTURE_TREE_MAX_NODES`.
+TEXTURE_TREE_MAX_DEPTH = 16
+TEXTURE_TREE_MAX_NODES = 256
+
+
+@dataclass
+class TexOp:
+    """An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)` is
+    `TexOp("mix", [a, b, m])`. Each arg is a `TextureDef`, a `TexOp`, a float (a
+    constant scalar) or a 3-tuple of floats (a constant colour). The wire carries a
+    `TexOp` on IR 4.0 only (`aitna/ir4.py`)."""
+    op: str = ""
+    args: list = field(default_factory=list)
+
+
+def tex_tree_size(t) -> Tuple[int, int]:
+    """(depth, nodes) of a texture tree. A leaf, a constant and an op each count one
+    node; a leaf has depth 1."""
+    if not isinstance(t, TexOp):
+        return 1, 1
+    kids = [tex_tree_size(a) for a in t.args]
+    return 1 + max((d for d, _ in kids), default=0), 1 + sum(n for _, n in kids)
+
+
 # The channel DEFAULTS of a material, in ONE table (texture-sort plan §6, R8). A
 # channel the author omits holds `None` (the value `∅`); `complete` replaces each
 # `None` channel with its entry here. `emission`, `normal` and `flow` default to

@@ -2186,3 +2186,9 @@ awaiting is honest where refusing would be needless. `GIF_GEOMETRY_BUDGET_MS`
 `captureGifBytesTest` reports `distinctFrames`, and the browser regression
 "a geometry-channel gif records real motion, not one repeated frame" pins
 `spectrum_ring` at 24 distinct frames.
+
+## The texture-tree size bound is checked at evaluation, not in the checker
+
+Plan section 8.3 asks the checker to refuse a composed texture deeper than a spec constant or with more nodes than a spec constant. Step 1 of the texture sort checks the bound in both evaluators (`TEXTURE_TREE_MAX_DEPTH = 16`, `TEXTURE_TREE_MAX_NODES = 256`, `mix` raises an evaluation error that names both limits), because the evaluator is where the tree exists. A tree through a `fn` or a `map` is only known after evaluation, so a static bound would be partial.
+
+**The exit:** a static check on the tree that a literal `mix` nest forms, once step 2 adds more operations and the corpus maximum is measured. The evaluator bound stays as the backstop.

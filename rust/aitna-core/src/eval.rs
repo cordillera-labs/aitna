@@ -4309,6 +4309,44 @@ impl<'a> Env<'a> {
                     filter: "linear".to_string(),
                 })))
             }
+            // `mix(a, b, mask: m)` (`_call_mix`): `TexOp { op: "mix", args: [a, b, m] }`.
+            // A texture rides as its geo Value, a number as a float and a tuple as a
+            // 3-array. The size bound of plan §8.3 is checked here, where the tree
+            // exists.
+            "mix" => {
+                let mut args = Vec::with_capacity(3);
+                let mask = named.iter().find(|(n, _)| n == "mask").map(|(_, e)| e);
+                let (Some(a), Some(b), Some(m)) = (pos.first(), pos.get(1), mask) else {
+                    return Err("mix takes two positional values and `mask:`".to_string());
+                };
+                for e in [a, b, m] {
+                    args.push(match self.eval(e)? {
+                        Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string())?,
+                        Val::Num(n) => json!(n),
+                        v => {
+                            let c = v.v3()?;
+                            json!([c[0], c[1], c[2]])
+                        }
+                    });
+                }
+                let t = Geo::TexOp {
+                    op: "mix".to_string(),
+                    args,
+                };
+                let (depth, nodes) = crate::geo::tex_tree_size(
+                    &serde_json::to_value(&t).map_err(|x| x.to_string())?,
+                );
+                if depth > crate::geo::TEXTURE_TREE_MAX_DEPTH
+                    || nodes > crate::geo::TEXTURE_TREE_MAX_NODES
+                {
+                    return Err(format!(
+                        "mix: the texture tree is too large — depth {depth} (limit {}), {nodes} nodes (limit {})",
+                        crate::geo::TEXTURE_TREE_MAX_DEPTH,
+                        crate::geo::TEXTURE_TREE_MAX_NODES
+                    ));
+                }
+                Ok(Val::Geo(Box::new(t)))
+            }
             // `connect <a> <b>` with NO `with` clause — the truss defaults
             // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
             // routes through `eval_clause`, but both land in the same code.

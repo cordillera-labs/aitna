@@ -1576,6 +1576,7 @@ pub(crate) fn geo_kind(g: &Geo) -> &'static str {
         Geo::MeshData { .. } => "MeshData",
         Geo::MaterialDef { .. } => "MaterialDef",
         Geo::TextureDef { .. } => "TextureDef",
+        Geo::TexOp { .. } => "TexOp",
         Geo::Finish { .. } => "Finish",
         Geo::SurfaceSel { .. } => "SurfaceSel",
         Geo::SubSurf { .. } => "SubSurf",

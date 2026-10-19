@@ -242,6 +242,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
         "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT", "E-DECODE",
+        "E-TEX-CHANNEL",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -298,12 +299,25 @@ pub fn check_in_with_styles(
     resolver: modules::Resolver,
     styles: &[&str],
 ) -> Vec<SemDiag> {
+    check_in_with_styles_src(program, base_dir, resolver, styles, None)
+}
+
+/// Like [`check_in_with_styles`], with the ROOT file's source text, so a message
+/// that names a position in the root file names a line, as the reference does.
+pub fn check_in_with_styles_src(
+    program: &[Stmt],
+    base_dir: &Path,
+    resolver: modules::Resolver,
+    styles: &[&str],
+    src: Option<&str>,
+) -> Vec<SemDiag> {
     let ctx = Rc::new(RefCell::new(ModuleCtx {
         resolver,
         ..ModuleCtx::default()
     }));
     let mut s = Sem::with_modules(Some(base_dir.to_path_buf()), ctx);
     s.styles_on = expand_styles(styles);
+    s.root_src = src.map(str::to_string);
     s.run(program);
     s.diags
 }
@@ -337,6 +351,18 @@ pub fn check_full(
     resolver: modules::Resolver,
     styles: &[&str],
 ) -> CheckOut {
+    check_full_src(program, base_dir, resolver, styles, None)
+}
+
+/// Like [`check_full`], with the ROOT file's source text (see
+/// [`check_in_with_styles_src`]).
+pub fn check_full_src(
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: modules::Resolver,
+    styles: &[&str],
+    src: Option<&str>,
+) -> CheckOut {
     let ctx = Rc::new(RefCell::new(ModuleCtx {
         resolver,
         ..ModuleCtx::default()
@@ -347,6 +373,7 @@ pub fn check_full(
     };
     s.want_manifest = true;
     s.styles_on = expand_styles(styles);
+    s.root_src = src.map(str::to_string);
     s.run(program);
     CheckOut {
         diags: s.diags,
@@ -524,6 +551,7 @@ const HARD: &[&str] = &[
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
     "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
+    "E-TEX-CHANNEL",
 ];
 
 struct Sem {
@@ -576,6 +604,10 @@ struct Sem {
     /// The directory imports resolve relative to. `None` = the static-only
     /// entry point ([`check`]): imports degrade to `Any` instead of loading.
     base_dir: Option<PathBuf>,
+    /// The source text of the ROOT file, when the caller has it: the decode
+    /// elaboration names a line in a message with it (`texdecode::elaborate`).
+    /// `None` makes that message name a byte offset.
+    root_src: Option<String>,
     /// Shared import-resolution state (loader cache, cycle stack, type cache),
     /// threaded through every sub-checker. `None` in static-only mode.
     mod_ctx: Option<Rc<RefCell<ModuleCtx>>>,
@@ -649,6 +681,7 @@ impl Sem {
             shape_dof_only: HashMap::new(),
             elem_override: HashMap::new(),
             base_dir: None,
+            root_src: None,
             mod_ctx: None,
             modules: HashMap::new(),
             export_types: HashMap::new(),
@@ -895,8 +928,8 @@ impl Sem {
             }
         }
         // the decode elaboration of image leaves (`checker.py::run`, texture-sort
-        // plan §2.6): one pure pass per file. The root file has no source text here,
-        // so a message names a byte offset where the reference names a line.
+        // plan §2.6): one pure pass per file. A message names a line when the caller
+        // gave the root source text (`check_full_src`), else a byte offset.
         {
             let mut cache = HashMap::new();
             let imports: HashMap<String, Rc<texdecode::Elab>> = self
@@ -904,7 +937,8 @@ impl Sem {
                 .iter()
                 .map(|(a, m)| (a.clone(), texdecode::of_module(m, &mut cache)))
                 .collect();
-            for d in texdecode::elaborate(stmts, &imports, "", None).diagnostics {
+            for d in texdecode::elaborate(stmts, &imports, "", self.root_src.as_deref()).diagnostics
+            {
                 self.err_at(d.span, d.code, d.msg);
             }
         }
@@ -3410,11 +3444,12 @@ impl Sem {
             return;
         }
         // 7b. W-ANIM-MATERIAL — the channel reaches a `texture(...)` leaf.
-        if anim_reaches_texture(body, &tainted) {
+        if let Some(head) = anim_reaches_texture(body, &tainted) {
+            let noun = if head == "texture" { "leaf" } else { "texture" };
             self.err(
                 "W-ANIM-MATERIAL",
                 format!(
-                    "animate '{st_name}' reaches a `texture(...)` leaf — no realizer \
+                    "animate '{st_name}' reaches a `{head}(...)` {noun} — no realizer \
                      animates a texture, so every export freezes it at the param's \
                      default. Drive an animatable channel (emission, emission_strength, \
                      flow) or a transform instead, or leave the texture static."
@@ -8082,6 +8117,7 @@ impl Sem {
             "material" => self.infer_material(pos, named),
             "texture" => self.infer_texture(pos, named),
             "pattern" => self.infer_pattern(pos, named),
+            "mix" => self.infer_mix(pos, named),
             // ---- solid primitives ----
             "cube" | "box" | "cyl" | "cone" | "prism" => {
                 self.check_prim_args(h, pos, named, clauses);
@@ -9366,6 +9402,12 @@ impl Sem {
                 continue;
             }
             let vt = self.infer(v);
+            if (k == "normal" || k == "emission") && vt.facets.contains(TEX_TREE) {
+                self.err(
+                    "E-TEX-CHANNEL",
+                    format!("a composed texture on `{k}:` is not realized yet; step 1 realizes base_color, roughness and metallic"),
+                );
+            }
             if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
                 if !matches!(vt.sort.as_str(), s if s == VEC || s == TEXTURE || s == ANY) {
                     self.err("E-SORT", format!("material '{k}' must be a colour (r,g,b) or a Texture, got {}", vt.sort));
@@ -9533,7 +9575,14 @@ impl Sem {
                 );
             }
         }
-        Type::new(TEXTURE)
+        if img.is_some() {
+            return Type::new(TEXTURE);
+        }
+        Type::new(TEXTURE).with_facets([if get("colors").is_some() {
+            TEX_COLOUR
+        } else {
+            TEX_SCALAR
+        }])
     }
 
     /// `_check_tex_image_keys`: the `decode:` and `filter:` keys of
@@ -9626,7 +9675,87 @@ impl Sem {
             }
         }
         self.check_tex_scale_pitch("pattern", named);
-        Type::new(TEXTURE)
+        Type::new(TEXTURE).with_facets([TEX_SCALAR])
+    }
+
+    /// `_tex_arg_payload`: `(ok, payload)` of one `mix` argument. A Texture gives
+    /// its payload facet (`None` = unresolved); a number lifts to a constant
+    /// Scalar; a tuple lifts to an unresolved constant.
+    fn tex_arg_payload(&mut self, v: &Expr) -> (bool, Option<&'static str>) {
+        let t = self.infer(v);
+        if t.sort == TEXTURE {
+            let pay = if t.facets.contains(TEX_SCALAR) {
+                Some(TEX_SCALAR)
+            } else if t.facets.contains(TEX_COLOUR) {
+                Some(TEX_COLOUR)
+            } else {
+                None
+            };
+            return (true, pay);
+        }
+        if is_numeric(&t.sort) {
+            return (true, Some(TEX_SCALAR));
+        }
+        (t.sort == VEC || t.sort == ANY, None)
+    }
+
+    /// `_inf_mix`: `mix(a, b, mask: m)` — the lerp of two textures by a scalar
+    /// field (texture-sort plan §2.0, §2.5). Two positional arguments and `mask:`.
+    fn infer_mix(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
+        if !(pos.len() == 2 && named.len() == 1 && named[0].0 == "mask") {
+            self.err(
+                "E-ARG",
+                "mix takes exactly two positional values and `mask:` — `mix(a, b, mask: m)`".into(),
+            );
+        }
+        let mut ends = Vec::new();
+        for v in pos.iter().take(2) {
+            let (ok, pay) = self.tex_arg_payload(v);
+            if !ok {
+                self.err(
+                    "E-SORT",
+                    "mix takes textures, numbers or colours (r,g,b)".into(),
+                );
+            }
+            ends.push(pay);
+        }
+        for v in pos.iter().skip(2) {
+            self.infer(v);
+        }
+        for (k, v) in named {
+            if k != "mask" {
+                self.infer(v);
+            }
+        }
+        if let Some((_, m)) = named.iter().find(|(k, _)| k == "mask") {
+            let (ok, pay) = self.tex_arg_payload(m);
+            if !ok {
+                self.err(
+                    "E-SORT",
+                    "mix takes textures, numbers or colours (r,g,b)".into(),
+                );
+            } else if pay == Some(TEX_COLOUR) {
+                self.err(
+                    "E-SORT",
+                    "the mask of mix must be a scalar field — a pattern without colors:, pattern(…), an image, or a number; an operation never converts a coloured texture".into(),
+                );
+            }
+        }
+        let mut res = None;
+        if ends.len() == 2 {
+            if let (Some(a), Some(b)) = (ends[0], ends[1]) {
+                if a != b {
+                    self.err(
+                        "E-SORT",
+                        "mix a and b must have the same payload: one is a colour and one a scalar; write the scalar as a grey colour (g, g, g)".into(),
+                    );
+                }
+            }
+            res = ends[0].or(ends[1]);
+        }
+        let mut facets = vec![TEX_TREE];
+        facets.extend(res);
+        Type::new(TEXTURE).with_facets(facets)
     }
 
     /// `_inf_charted_embed` (checker.py 480): a `disc/quad … on <face>` charted
@@ -10076,7 +10205,7 @@ const OPERATOR_HEADS: &[&str] = &[
     "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow",
     "extrude",
     "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
-    "loft", "map", "mirror", "move", "ngon", "offset", "panel", "place", "planar", "plane",
+    "loft", "map", "mirror", "mix", "move", "ngon", "offset", "panel", "place", "planar", "plane",
     "polygon", "polyline", "prism", "quad", "radial", "rect", "revolve", "ring", "rotate", "rotx",
     "roty", "rotz", "round", "scale", "scatter", "section", "sector", "segment", "shell", "skin",
     "smoothmin", "sphere", "spherical", "square", "superfrustum", "sweep", "thicken", "tubular",
@@ -11734,7 +11863,7 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
 /// the GLB writer animates only emission, emission strength and the flow
 /// offset), so before this lint the channel checked clean and every export
 /// froze the leaf (the texture-sort plan, step 0 and §7).
-fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> bool {
+fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<String> {
     let mut roots: Vec<&Expr> = Vec::new();
     for s in body {
         match &s.kind {
@@ -11744,17 +11873,26 @@ fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> bool {
             _ => {}
         }
     }
-    roots.into_iter().any(|root| {
+    for root in roots {
         let mut calls = Vec::new();
         walk_calls(root, &mut calls);
-        calls.into_iter().any(|call| {
+        for call in calls {
             let ExprKind::Call { head, pos, named } = &call.kind else {
-                return false;
+                continue;
             };
-            matches!(&head.kind, ExprKind::Name(h) if h == "texture")
-                && pos.iter().chain(named.iter().map(|(_, v)| v)).any(|a| refs_any(a, tainted))
-        })
-    })
+            if let ExprKind::Name(h) = &head.kind {
+                if matches!(h.as_str(), "texture" | "pattern" | "mix")
+                    && pos
+                        .iter()
+                        .chain(named.iter().map(|(_, v)| v))
+                        .any(|a| refs_any(a, tainted))
+                {
+                    return Some(h.clone());
+                }
+            }
+        }
+    }
+    None
 }
 
 fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a str> {
@@ -12793,6 +12931,13 @@ const TEXTURE_CHANS: &[&str] = &[
     "image", "pattern", "scale", "colors", "range", "pitch", "decode", "filter",
 ];
 /// `TEXTURE_PATTERNS` (checker.py 279): the procedural pattern enum words.
+/// Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet
+/// is internal: no message prints it. No payload facet = UNRESOLVED. `TexTree`
+/// marks a value composed by an operation (`mix`). The Python twin is
+/// `checker.TEX_SCALAR` / `TEX_COLOUR` / `TEX_TREE`.
+const TEX_SCALAR: &str = "TexScalar";
+const TEX_COLOUR: &str = "TexColour";
+const TEX_TREE: &str = "TexTree";
 const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
 
 // ===================== small helpers =====================

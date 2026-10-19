@@ -1642,18 +1642,17 @@ fn cmd_check(args: &[String]) -> ExitCode {
                 // owns the four AST-shape codes; sem::check_in never emits those,
                 // so a plain concatenation matches without double-counting.
                 let shape = aitna_core::checker::check(&prog);
-                let sem = match &styles {
-                    Some(rules) => {
-                        let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
-                        aitna_core::sem::check_in_with_styles(
-                            &prog,
-                            base_dir,
-                            aitna_core::modules::Resolver::default(),
-                            &slugs,
-                        )
-                    }
-                    None => aitna_core::sem::check_in(&prog, base_dir),
-                };
+                let slugs: Vec<&str> = styles
+                    .iter()
+                    .flat_map(|rules| rules.iter().map(String::as_str))
+                    .collect();
+                let sem = aitna_core::sem::check_in_with_styles_src(
+                    &prog,
+                    base_dir,
+                    aitna_core::modules::Resolver::default(),
+                    &slugs,
+                    Some(&src),
+                );
                 if as_json {
                     // Byte offset → (line, col) index over this file's source,
                     // built once and shared by every diagnostic's span.

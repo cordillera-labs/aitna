@@ -41,7 +41,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
         "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
-        "E-DECODE"}
+        "E-DECODE", "E-TEX-CHANNEL"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -80,6 +80,7 @@ _OPERATOR_HEADS = (
         "connect", "chain", "map", "place", "scatter",             # combinators
         "move", "rotate", "rotx", "roty", "rotz", "scale",         # transforms
         "segment", "annulus",                                      # anchor/profile ctors
+        "mix",                                                     # texture composition
     }
 )
 
@@ -317,6 +318,10 @@ TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range", "pitch",
                  "decode", "filter"}
 # the enum words of an image leaf's `decode:` and `filter:` keys (texture-sort
 # plan §2.6, R6 / R15) — read literally, like `pattern:`'s value
+# Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet is
+# internal: no message prints it. Absent payload facet = UNRESOLVED. `TexTree`
+# marks a value composed by an operation (`mix`).
+TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
 TEXTURE_DECODES = ("srgb", "linear")
 TEXTURE_FILTERS = ("linear", "nearest")
 # `chart` = the surface's OWN parameterization (geometry-following UVs baked from
@@ -1676,7 +1681,8 @@ class Checker:
          "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
          "union", "intersect", "difference", "weld", "smoothmin",
          "mirror", "panel", "inset", "fracture", "connect", "scale",
-         "point", "segment", "axis", "pivot", "group", "material", "texture", "pattern", "finish"}
+         "point", "segment", "axis", "pivot", "group", "material", "texture", "pattern", "mix",
+         "finish"}
         | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
 
     @staticmethod
@@ -3253,12 +3259,13 @@ class Checker:
                 roots.append(s.material)
         for root in roots:
             for call in self._walk_calls(root):
-                if call.head != "texture":
+                if call.head not in ("texture", "pattern", "mix"):
                     continue
                 args = list(call.pos) + list(call.named.values())
                 if any(self._refs_any(a, tainted) for a in args):
                     self.err("W-ANIM-MATERIAL",
-                             f"animate '{st.name}' reaches a `texture(...)` leaf — "
+                             f"animate '{st.name}' reaches a `{call.head}(...)` "
+                             f"{'leaf' if call.head == 'texture' else 'texture'} — "
                              f"no realizer animates a texture, so every export "
                              f"freezes it at the param's default. Drive an "
                              f"animatable channel (emission, emission_strength, "
@@ -5416,6 +5423,10 @@ class Checker:
                          f"(channels: {', '.join(sorted(MATERIAL_CHANS))})", v)
                 continue
             vt = self.infer(v)
+            if k in ("normal", "emission") and TEX_TREE in vt.facets:
+                self.err("E-TEX-CHANNEL",
+                         f"a composed texture on `{k}:` is not realized yet; step 1 "
+                         f"realizes base_color, roughness and metallic", v)
             if k in MATERIAL_COLOR_CHANS:
                 if vt.sort not in (VEC, TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
@@ -5509,7 +5520,9 @@ class Checker:
                 self.err("E-ARG", "texture range: must be a 2-tuple (lo,hi) remapping the "
                          "pattern's [0,1] output — e.g. `roughness:(texture pattern:noise "
                          "range:(0.35,0.6))`", rv)
-        return T(TEXTURE)
+        if img is not None:
+            return T(TEXTURE)
+        return T(TEXTURE, TEX_COLOUR if "colors" in e.named else TEX_SCALAR)
 
     def _check_tex_image_keys(self, e: A.Call, image_leaf: bool) -> None:
         """`decode:` and `filter:` of `texture(image: …)`: enum words read
@@ -5566,7 +5579,57 @@ class Checker:
             self.err("E-SORT", "pattern kind must be a bare name "
                      f"({', '.join(sorted(TEXTURE_PATTERNS))})", e.pos[0])
         self._check_tex_scale_pitch(e, "pattern")
-        return T(TEXTURE)
+        return T(TEXTURE, TEX_SCALAR)
+
+    def _tex_arg_payload(self, v: A.Node):
+        """(ok, payload) of one `mix` argument. A Texture gives its payload facet
+        (None = unresolved); a number lifts to a constant Scalar; a tuple lifts to
+        an unresolved constant. Any other sort is not ok."""
+        t = self.infer(v)
+        if t.sort == TEXTURE:
+            return True, (TEX_SCALAR if TEX_SCALAR in t.facets
+                          else TEX_COLOUR if TEX_COLOUR in t.facets else None)
+        if t.sort in NUMERIC:
+            return True, TEX_SCALAR
+        if t.sort in (VEC, "Any"):
+            return True, None
+        return False, None
+
+    def _inf_mix(self, e: A.Call) -> Type:
+        """`mix(a, b, mask: m)` — the lerp of two textures by a scalar field
+        (texture-sort plan §2.0, §2.5). Two positional arguments and `mask:`."""
+        shape_ok = len(e.pos) == 2 and set(e.named) == {"mask"}
+        if not shape_ok:
+            self.err("E-ARG", "mix takes exactly two positional values and `mask:` — "
+                     "`mix(a, b, mask: m)`", e)
+        used = list(e.pos) + list(e.named.values())
+        ends = []
+        for v in e.pos[:2]:
+            ok, pay = self._tex_arg_payload(v)
+            if not ok:
+                self.err("E-SORT", "mix takes textures, numbers or colours (r,g,b)", v)
+            ends.append(pay)
+        for v in used[2:]:
+            if v is not e.named.get("mask"):
+                self.infer(v)
+        m = e.named.get("mask")
+        if m is not None:
+            ok, pay = self._tex_arg_payload(m)
+            if not ok:
+                self.err("E-SORT", "mix takes textures, numbers or colours (r,g,b)", m)
+            elif pay == TEX_COLOUR:
+                self.err("E-SORT", "the mask of mix must be a scalar field — a pattern "
+                         "without colors:, pattern(…), an image, or a number; an "
+                         "operation never converts a coloured texture", m)
+        res = None
+        if len(ends) == 2:
+            a, b = ends
+            if a and b and a != b:
+                self.err("E-SORT", "mix a and b must have the same payload: one is a "
+                         "colour and one a scalar; write the scalar as a grey colour "
+                         "(g, g, g)", e)
+            res = a or b
+        return T(TEXTURE, TEX_TREE, *([res] if res else []))
 
     def check_finish(self, st: A.FinishStmt):
         """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
@@ -6145,6 +6208,8 @@ class Checker:
             return self._inf_texture(e)
         if h == "pattern":
             return self._inf_pattern(e)
+        if h == "mix":
+            return self._inf_mix(e)
 
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):

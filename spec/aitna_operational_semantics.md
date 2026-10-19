@@ -863,7 +863,15 @@ with an optional `range:(lo,hi)` remapping the pattern's [0,1] output; `normal:<
 bump. The head `pattern(kind, scale:|pitch:)` denotes the RAW `[0,1]` value of a procedural
 pattern: it evaluates to the `texture(pattern: kind, …, range: (0, 1))` leaf with no colours.
 It takes one positional kind word and only `scale:` or `pitch:`; any other key is `E-ARG`.
-The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
+The head `mix(a, b, mask: m)` blends two textures by a scalar field. It takes exactly
+two positional values and `mask:` (`E-ARG` otherwise). Each of `a`, `b` and `m` is a
+Texture, a number (a constant scalar) or a Vec3 (an unresolved constant); any other
+sort is `E-SORT`. The checker carries a payload facet on the Texture sort (`TexScalar`
+or `TexColour`; absent = unresolved) and `TexTree` on a composed value. A `TexColour`
+mask is `E-SORT`; `a` and `b` of two different resolved payloads are `E-SORT`. A
+`TexTree` value at `normal:` or `emission:` is `E-TEX-CHANNEL`. The evaluator returns
+`TexOp("mix", [a, b, m])` and refuses a tree deeper than 16 or with more than 256 nodes.
+The sort algebra is otherwise unchanged — a Texture is a first-class value a channel can hold, as
 colour channels already do; the realizer wires it through the same `uv:` coords as base_color.
 
 **The image leaf.** `texture(image: …)` takes two more keys, read as bare words like `pattern:`
@@ -2310,6 +2318,9 @@ E-DECODE     an image leaf has no determined decode: it is read as a colour AND
              as a scalar with no `decode:` stated, or an importing file reads a
              library image with no stated decode at a scalar slot (§ appearance,
              "The image leaf")
+E-TEX-CHANNEL  a composed texture (a `mix` result) is at `normal:` or `emission:`.
+             Step 1 of the texture sort realizes composed textures at `base_color:`,
+             `roughness:` and `metallic:` only.
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
@@ -2320,7 +2331,7 @@ W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              silence this. A `once` channel plays its domain exactly once
              regardless of period, so it never fires this.
 W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
-             leaf. No realizer animates a texture leaf, so every export
+             leaf, a `pattern(...)` or a `mix(...)`. No realizer animates a texture leaf, so every export
              freezes it at the param's default. The realize review uses the
              same code for a material channel that an export does not carry.
 ```

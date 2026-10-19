@@ -1,0 +1,4 @@
+d = shape {
+  part p = cube(1)
+  finish p with: material(roughness: mix(0.2, 0.9, 0.5, mask: 0.5))
+}

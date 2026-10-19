@@ -111,7 +111,8 @@ fn children(g: &Geo) -> Vec<&Geo> {
         | Geo::Path { .. }
         | Geo::MeshData { .. }
         | Geo::MaterialDef { .. }
-        | Geo::TextureDef { .. } => Vec::new(),
+        | Geo::TextureDef { .. }
+        | Geo::TexOp { .. } => Vec::new(),
         Geo::Xf { mat, child, .. } => {
             let mut v = vec![mat.as_ref()];
             v.extend(one(child));
@@ -259,6 +260,12 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             }
             h.value(range);
             h.value(pitch);
+        }
+        Geo::TexOp { op, args } => {
+            h.str(op);
+            for a in args {
+                h.value(a);
+            }
         }
         Geo::Finish {
             target,

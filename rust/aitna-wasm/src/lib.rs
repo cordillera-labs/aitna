@@ -173,7 +173,8 @@ pub fn check(src: &str, styles: &str) -> Result<String, JsError> {
     let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
     let env = match aitna_core::parse(src) {
         Ok(prog) => {
-            let out = aitna_core::sem::check_full(&prog, None, Default::default(), &slugs);
+            let out =
+                aitna_core::sem::check_full_src(&prog, None, Default::default(), &slugs, Some(src));
             check_envelope(src, &prog, &out)
         }
         Err(e) => parse_reject_json(src, &e),
@@ -201,8 +202,13 @@ pub fn check_module(
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let env = match aitna_core::parse(src) {
         Ok(prog) => {
-            let out =
-                aitna_core::sem::check_full(&prog, Some(base_dir.as_path()), resolver, &slugs);
+            let out = aitna_core::sem::check_full_src(
+                &prog,
+                Some(base_dir.as_path()),
+                resolver,
+                &slugs,
+                Some(src),
+            );
             check_envelope(src, &prog, &out)
         }
         Err(e) => parse_reject_json(src, &e),

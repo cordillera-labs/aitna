@@ -889,14 +889,14 @@ class Env:
             if key not in n.named:
                 return None
             v = self.eval(n.named[key])
-            return v if isinstance(v, G.TextureDef) else self._v3(v)
+            return v if isinstance(v, (G.TextureDef, G.TexOp)) else self._v3(v)
         def num(key):
             return float(self.eval(n.named[key])) if key in n.named else None
         def scal(key):                             # float OR a grayscale-driving Texture
             if key not in n.named:
                 return None
             v = self.eval(n.named[key])
-            return v if isinstance(v, G.TextureDef) else float(v)
+            return v if isinstance(v, (G.TextureDef, G.TexOp)) else float(v)
         def tex(key):
             return self.eval(n.named[key]) if key in n.named else None
         nm = self.eval(n.named["name"]) if "name" in n.named else None
@@ -954,6 +954,26 @@ class Env:
         pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
         return G.TextureDef(pattern=kind, scale=scale, pitch=pitch,
                             colors=[], range=(0.0, 1.0))
+
+    def _call_mix(self, n: A.Call):
+        # `mix(a, b, mask: m)` → `TexOp("mix", [a, b, m])`. A number arg is a float
+        # and a tuple a 3-tuple of floats. The size bound of plan §8.3 is checked
+        # here, where the tree exists.
+        def arg(node):
+            v = self.eval(node)
+            if isinstance(v, (G.TextureDef, G.TexOp)):
+                return v
+            if isinstance(v, (tuple, list)):
+                return self._v3(v)
+            return float(v)
+        t = G.TexOp("mix", [arg(n.pos[0]), arg(n.pos[1]), arg(n.named["mask"])])
+        depth, nodes = G.tex_tree_size(t)
+        if depth > G.TEXTURE_TREE_MAX_DEPTH or nodes > G.TEXTURE_TREE_MAX_NODES:
+            raise EvalError(
+                f"mix: the texture tree is too large — depth {depth} (limit "
+                f"{G.TEXTURE_TREE_MAX_DEPTH}), {nodes} nodes (limit "
+                f"{G.TEXTURE_TREE_MAX_NODES})")
+        return t
 
     def _call_sphere(self, n: A.Call):
         return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})
@@ -6601,7 +6621,7 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
     def _as_material(node):
         """Eval one `with:` entry to a MaterialDef (Texture → base_color sugar)."""
         m = env.eval(node)
-        if isinstance(m, G.TextureDef):
+        if isinstance(m, (G.TextureDef, G.TexOp)):
             # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry
             # mints its own `mid` — four finishes over one texture are four
             # materials, exactly as the reference's four datablocks.

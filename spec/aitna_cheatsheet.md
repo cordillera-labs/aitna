@@ -1487,6 +1487,17 @@ let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), e
 # `texture(pattern:wave, scale:8)` with no range is NOT the raw field: a colourless
 # checker/grid/dots/voronoi/wave defaults to the grey range (0.75, 0.18).
 let mask: Texture = pattern(wave, scale:8)
+# `mix(a, b, mask: m)` blends two textures by a scalar field: `a` where the mask is 0,
+# `b` where it is 1. `a` and `b` are textures, numbers (a constant scalar) or colours
+# `(r,g,b)`; they must agree (both colours or both scalars — write a scalar as a grey
+# colour `(g,g,g)` to mix it with a colour). The mask is a number, a colourless
+# pattern, `pattern(…)` or an image — a `colors:` texture as the mask is `E-SORT`.
+# Exactly two positional values and `mask:` (else `E-ARG`). The result is a Texture: it
+# goes to `base_color:`, `roughness:` and `metallic:` (a colour at a scalar slot is
+# reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_color:`.
+# On `normal:` or `emission:` it is `E-TEX-CHANNEL` (not realized yet). The tree is at
+# most 16 deep and 256 nodes. A composed texture needs IR 4.0 (`AITNA_IR4=1`).
+let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))
 let rust: Texture = texture(image:"textures/rust.png")
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so

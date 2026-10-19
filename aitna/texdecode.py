@@ -36,9 +36,9 @@ call result, a list element reached by an index. A leaf reached only by those
 paths has no recorded use, so it takes the default. The mixed-use error is
 therefore never a false positive; it can miss a use.
 
-The mask of a future `mix(a, b, mask: m)` is a SCALAR use of `m`, and `a` and
-`b` inherit the use of the `mix` node. Adding it is one branch in `_Walk.node`
-(see the comment there) and one in `_Walk.visit`.
+The mask of `mix(a, b, mask: m)` is a SCALAR use of `m`, and `a` and `b` inherit
+the use of the `mix` node. `_Walk.node` visits the `mix` call as a root, and
+`_Walk.visit` follows a `mix` through a `let` alias.
 
 Pure: no filesystem, no checker state. The Rust twin is
 `rust/aitna-core/src/texdecode.rs`; keep the two equivalent.
@@ -174,9 +174,21 @@ class _Walk:
         return None
 
     # ---- use sites --------------------------------------------------------
-    def visit(self, e, kind: str, scope: _Scope):
-        """Record that `e` is read as `kind`. A future `mix(a, b, mask: m)` adds
-        a branch here: `a` and `b` are visited with `kind`, `m` with SCALAR."""
+    def visit(self, e, kind: str, scope: _Scope, seen: Optional[set] = None):
+        """Record that `e` is read as `kind`. A `mix(a, b, mask: m)` visits `a`
+        and `b` with `kind` and `m` with SCALAR."""
+        seen = set(seen or ())      # a copy: siblings of a mix do not share it
+        # follow a `let` alias chain to a `mix` call
+        cur, cur_scope = e, scope
+        while isinstance(cur, A.Name):
+            ent, owner = cur_scope.find(cur.id)
+            if ent is None or ent is _OPAQUE or id(ent) in seen:
+                break
+            seen.add(id(ent))
+            cur, cur_scope = ent, owner
+        if isinstance(cur, A.Call) and cur.head == "mix":
+            self.visit_mix(cur, kind, cur_scope, seen)
+            return
         hit = self.resolve(e, scope, set())
         if hit is None:
             return
@@ -187,6 +199,13 @@ class _Walk:
             alias = e.base.id if isinstance(e, A.FieldAcc) else ""
             name = e.name if isinstance(e, A.FieldAcc) else ""
             self.imported_scalar.append((elab, key, alias, name, e))
+
+    def visit_mix(self, call: A.Call, kind: str, scope: _Scope, seen: set):
+        for a in call.pos[:2]:
+            self.visit(a, kind, scope, seen)
+        m = call.named.get("mask")
+        if m is not None:
+            self.visit(m, SCALAR, scope, seen)
 
     def with_value(self, v, scope: _Scope):
         """A `finish … with:` / relief `with:` value: a Texture is a COLOUR use;
@@ -208,7 +227,7 @@ class _Walk:
                         self.visit(v, COLOUR, scope)
                     elif k in SCALAR_CHANS:
                         self.visit(v, SCALAR, scope)
-            # `mix(a, b, mask: m)` goes here, once the head exists.
+            # a `mix` is reached through `visit` from the channel that reads it.
         elif isinstance(n, A.FinishStmt):
             self.with_value(n.material, scope)
         elif isinstance(n, A.ReliefStmt):

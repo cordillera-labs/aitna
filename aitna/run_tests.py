@@ -4887,6 +4887,15 @@ bad = shape {
   finish lid with:material(metallic: t)
 }
 """)
+NEG["E-DECODE an image used as a mix mask and at base_color"] = ("E-DECODE", """
+bad = shape {
+  let t = texture(image: "a.png")
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_color: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)
+  part lid = box((2, 0, 0), (3, 1, 1))
+  finish lid with:material(base_color: t)
+}
+""")
 NEG["E-ARG texture decode not srgb or linear"] = ("E-ARG", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
@@ -4933,6 +4942,99 @@ ok = shape {
   finish body with:material(base_color: c, roughness: k)
 }
 """
+
+# `mix(a, b, mask: m)` (texture-sort plan step 1): checker rules.
+POS["mix colours by a raw-field mask at base_color"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_color: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8)))
+}
+"""
+POS["mix on roughness (the slot law converts)"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8)))
+}
+"""
+POS["mix of numbers on metallic, annotated Texture"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let w: Texture = mix(0.2, 0.9, mask: pattern(noise, scale: 4))
+  finish body with:material(metallic: w)
+}
+"""
+POS["mix as a bare-texture finish"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:mix(texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]), (0, 1, 0), mask: 0.5)
+}
+"""
+NEG["E-SORT mix a and b differ in payload"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let m: Texture = mix(texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8))
+  finish body with:material(base_color: m)
+}
+""")
+NEG["E-SORT mix mask is a coloured texture"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let m: Texture = mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colors: [(1, 0, 0), (0, 0, 1)]))
+  finish body with:material(base_color: m)
+}
+""")
+NEG["E-SORT mix takes a solid"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let m: Texture = mix(cube(1), 0.5, mask: 0.5)
+  finish body with:material(base_color: m)
+}
+""")
+NEG["E-TEX-CHANNEL mix on normal"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))
+}
+""")
+NEG["E-TEX-CHANNEL mix on emission, through a let"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  let m = mix((1, 0, 0), (0, 0, 1), mask: 0.5)
+  finish body with:material(emission: m)
+}
+""")
+NEG["E-SORT arithmetic on a mix result"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: 0.5 * mix(0.2, 0.9, mask: pattern(noise, scale: 4)))
+}
+""")
+NEG["E-ARG mix without mask"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: mix(0.2, 0.9))
+}
+""")
+NEG["E-ARG mix with a third positional"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: mix(0.2, 0.9, 0.5, mask: 0.5))
+}
+""")
+LINT["animated param inside a mix mask (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+plate = shape {
+  param k: ratio in 0..1 = 0.5
+  animate k period: 2
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: mix(0.2, 0.9, mask: k))
+}
+""")
+LINT["fn named mix shadows the texture head (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+plate = shape {
+  fn mix(a: distance, b: distance) = a + b
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
 
 # A region port carries extent but no motion axis (ratified 2026-08-01,
 # DECISIONS.md) — `@ center` MINTS the pivot frame explicitly, the recommended

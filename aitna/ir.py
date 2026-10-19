@@ -383,6 +383,11 @@ def geo_to_json(v: Any) -> Any:
         from . import ir4
         if not ir4.enabled():
             v = G.complete(v)
+    if isinstance(v, G.TexOp):
+        from . import ir4
+        if not ir4.enabled():
+            raise ir4.Ir3Unrepresentable(
+                "a composed texture (`mix`) needs IR 4.0; set AITNA_IR4=1")
     if dataclasses.is_dataclass(v) and type(v).__name__ in _GEO_TYPES:
         out = {"$": type(v).__name__}
         for f in dataclasses.fields(v):
@@ -430,6 +435,8 @@ def geo_from_json(v: Any) -> Any:
             names = {f.name for f in dataclasses.fields(cls)}
             kw = {k: geo_from_json(x) for k, x in v.items() if k in names}
             obj = cls(**kw)
+            if isinstance(obj, G.TexOp):
+                obj.args = list(obj.args)           # three numbers decode as a tuple
             if isinstance(obj, G.Finish) and isinstance(obj.target, list):
                 obj.target = tuple(obj.target)      # target is a tagged tuple by contract
             return obj

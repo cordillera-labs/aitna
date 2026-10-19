@@ -847,6 +847,8 @@ fn boundary_positives() {
                     | "E-CAP"
                     | "E-ARG"
                     | "E-DECODE"
+                    | "E-TEX-CHANNEL"
+                    | "W-ANIM-MATERIAL"
                     | "E-BIND"
                     | "E-CALL"
                     | "E-POLYGON-FLAT"

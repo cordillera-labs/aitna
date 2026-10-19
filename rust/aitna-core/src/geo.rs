@@ -443,6 +443,17 @@ pub enum Geo {
         filter: String,
     },
 
+    /// An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)`
+    /// is `TexOp { op: "mix", args: [a, b, m] }`. Each arg is a `TextureDef`, a
+    /// `TexOp`, a number (a constant scalar) or a 3-array (a constant colour).
+    /// 4.0 wire only: `ir4::lower` refuses it on a 3.x wire. Rides a channel
+    /// `Value` like `TextureDef`. The Python twin is `geo.TexOp`.
+    TexOp {
+        op: String,
+        #[serde(default)]
+        args: Vec<Value>,
+    },
+
     /// One `finish <target> with:<material>` binding. `target` is a tagged tuple
     /// (`("part", name)` / `("side", part, side)` / `("region", geo)`).
     Finish {
@@ -505,6 +516,28 @@ pub enum Geo {
         #[serde(default)]
         cut: Value,
     },
+}
+
+/// The size bound of a composed texture (plan §8.3): the evaluator refuses a
+/// `TexOp` tree deeper than the first or with more nodes than the second. The
+/// Python twin is `geo.TEXTURE_TREE_MAX_DEPTH` / `TEXTURE_TREE_MAX_NODES`.
+pub const TEXTURE_TREE_MAX_DEPTH: usize = 16;
+pub const TEXTURE_TREE_MAX_NODES: usize = 256;
+
+/// `(depth, nodes)` of a texture tree in JSON form. A leaf, a constant and an op
+/// each count one node; a leaf has depth 1. The Python twin is `geo.tex_tree_size`.
+pub fn tex_tree_size(v: &Value) -> (usize, usize) {
+    let is_op = v.get("$").and_then(Value::as_str) == Some("TexOp");
+    let Some(args) = v.get("args").and_then(Value::as_array).filter(|_| is_op) else {
+        return (1, 1);
+    };
+    let (mut depth, mut nodes) = (0, 1);
+    for a in args {
+        let (d, n) = tex_tree_size(a);
+        depth = depth.max(d);
+        nodes += n;
+    }
+    (1 + depth, nodes)
 }
 
 /// The serde default of `TextureDef::filter`: bilinear reconstruction (R6).

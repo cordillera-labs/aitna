@@ -127,6 +127,11 @@ fn lower(v: &mut serde_json::Value) -> Result<(), String> {
                 // An unstated material channel holds `null` (`∅`). A 4.0 wire
                 // writes the `null`; a 3.x wire carries the COMPLETED material
                 // (texture-sort plan §6), and only images it can express.
+                if tag == "TexOp" {
+                    return Err(
+                        "a composed texture (`mix`) needs IR 4.0; set AITNA_IR4=1".to_string()
+                    );
+                }
                 if tag == "MaterialDef" {
                     require_3x_images(m)?;
                     crate::geo::complete_object(m);
