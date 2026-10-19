@@ -22,10 +22,10 @@ ruling; DECISIONS holds each one with its reason. Plan §2.0 is the sort in one
 table.
 
 **Where it stands (2026-10-19):**
-- PR #9 (branch `ccr-b066933e-ni95f4`) holds the plan and the ruling records.
-  Its design review PASSED after two rounds (plan §14, §15). It is not merged.
-- PR #8 is open. Close it with a pointer to #9 once #9 merges. Its plan is
-  already retired to `agent-plans/superseded/`.
+- PR #9 holds the plan and the ruling records. Its design review PASSED after
+  two rounds (plan §14, §15), and it MERGED on 2026-10-19.
+- PR #8 is CLOSED with a pointer to #9. Its plan is retired to
+  `agent-plans/superseded/`.
 - Ratified: R1–R3, R5, R6, R8 (direction), R10, R11, R13–R16. Open, and none
   of them blocks step 0 or step 1: R4 (image alpha), R7 (full material `mix`),
   R8's sub-question (writing `∅` explicitly), R17 (a must-understand header).
