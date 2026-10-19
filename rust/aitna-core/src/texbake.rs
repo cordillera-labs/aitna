@@ -182,6 +182,24 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
         // final `else` branch does the same.
         _ => Kind::Gradient,
     };
+    // R14 (DECISIONS, the texture-sort plan §2.7): `range:` remaps the
+    // pattern's RAW field `p`, as the cheatsheet says. With no `colors:` the
+    // five two-tone patterns default to the grey ends (0.75, 0.18), which IS
+    // `remap(p, 0.75, 0.18)`, their default range. A stated `range:` replaces
+    // that default, so the grey ends become (lo, hi) and the output remap is
+    // not applied a second time: `remap(p, lo, hi) = mix(lo, hi, p)`. Before
+    // R14 the remap ran AFTER the grey defaults, so `range: (0.22, 0.4)`
+    // spanned about 0.25 to 0.36, inverted. `noise` and `gradient` already
+    // output `p` with no colours (default range (0, 1)), so they keep the
+    // output remap.
+    let (base, accent, range) = match (two_tone, range, kind) {
+        (
+            false,
+            Some((lo, hi)),
+            Kind::Checker | Kind::Grid | Kind::Dots | Kind::Voronoi | Kind::Wave,
+        ) => ([lo; 3], [hi; 3], None),
+        _ => (base, accent, range),
+    };
     Some(TexSpec {
         kind,
         scale,
@@ -993,6 +1011,36 @@ mod tests {
                 "every component sits inside range"
             );
         }
+    }
+
+    /// R14: on a colourless two-tone pattern, `range:` remaps the RAW field,
+    /// so the output spans exactly `lo..hi`, base at `lo` and accent at `hi`.
+    /// Before R14 the remap ran after the grey defaults: (0.22, 0.4) gave
+    /// 0.355 and 0.2524, a narrower span, inverted.
+    #[test]
+    fn range_on_a_colourless_pattern_spans_lo_to_hi() {
+        let s = spec_from_def(
+            &json!({"pattern": "checker", "scale": 2.0, "colors": [],
+                    "range": [0.22, 0.4]}),
+            false,
+        )
+        .unwrap();
+        // checker at scale 2: (0.1, 0.1) is a base square, (0.6, 0.1) an accent one
+        assert_eq!(sample(&s, 0.1, 0.1), [0.22; 3]);
+        assert_eq!(sample(&s, 0.6, 0.1), [0.4; 3]);
+        // with colours, `range:` still remaps the two-tone output (unchanged)
+        let t = spec_from_def(
+            &json!({"pattern": "checker", "scale": 2.0,
+                    "colors": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], "range": [0.22, 0.4]}),
+            false,
+        )
+        .unwrap();
+        assert_eq!(sample(&t, 0.1, 0.1), [0.22; 3]);
+        assert_eq!(sample(&t, 0.6, 0.1), [0.4; 3]);
+        // with no `range:` the grey defaults stay (0.75, 0.18)
+        let u = spec_from_def(&json!({"pattern": "checker", "scale": 2.0}), false).unwrap();
+        assert_eq!(sample(&u, 0.1, 0.1), [0.75; 3]);
+        assert_eq!(sample(&u, 0.6, 0.1), [0.18; 3]);
     }
 
     #[test]

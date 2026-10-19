@@ -1057,6 +1057,16 @@ bake of PR #7.
 The texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
 §2.6, ruling R3) owns the fix.
 
+**Fixed in code 2026-10-19 (step 0), not yet verified in Blender.**
+`render.py::_load_image` takes a `decode` (`srgb` or `linear`) and sets the
+colorspace (`sRGB` or `Non-Color`). A scalar slot and `normal:` read `linear`;
+a colour slot and a decal read `srgb`. Setting the colorspace alone was not
+enough: `check_existing=True` keyed the datablock by path, and a datablock owns
+its colorspace, so one file used at both slot kinds shared one datablock. The
+loader now names each datablock `aitna:<decode>:<content sha1>` and looks it up
+by that name. `test_geo.py::test_one_image_two_decodes` checks both traversal
+orders; it needs Blender 5.x, which the cloud container does not have.
+
 ### `range:` on a colourless pattern is applied AFTER the grey defaults (all three implementations)
 
 The cheatsheet says `range:(lo,hi)` remaps the pattern's [0,1] output. For
@@ -1072,6 +1082,15 @@ with each other, so no equivalence gate could see it.
 
 Ruling R14 (DECISIONS) keeps the cheatsheet's meaning. The texture-sort plan's
 step 0 owns the fix.
+
+**Fixed 2026-10-19 (step 0).** With no `colors:`, a stated `range:` replaces
+the five patterns' grey ends, and the output remap does not run again:
+`remap(p, lo, hi) = mix(lo, hi, p)`. All three implementations take the same
+branch (`texbake::spec_from_def`, `texture_equiv.py::spec_of`,
+`render.py::_tex_color_socket`). A corpus scan of the compiled wire found six
+such leaves in three files: `pattern_coupons` (four, on `roughness:` and
+`normal:`), `tex_grain_probe` (a `grid` on `base_color:`) and `u_joint` (a
+`voronoi` on `normal:`). Their bakes change in the one commit that names R14.
 
 ### Studio-render gotchas: EEVEE Next ignores legacy world.color; a featureless dome hides bump
 

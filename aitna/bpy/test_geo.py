@@ -2106,6 +2106,44 @@ def test_inline_image_decal():
         FAIL.append(f"inline image decal: raised {type(exc).__name__}: {exc}")
 
 
+def test_one_image_two_decodes():
+    # One image file used at a COLOUR slot (base_color, sRGB decode) and at a SCALAR
+    # slot (roughness, linear decode) in one material must load as TWO datablocks,
+    # each with its own colorspace. A datablock owns `colorspace_settings`, so the
+    # old path-keyed `check_existing=True` load gave both leaves ONE datablock, and
+    # the colorspace depended on which slot the traversal reached last (the
+    # texture-sort plan, step 0; RESEARCH, the image-on-scalar decode defect).
+    from aitna.parser_postfreeze import parse as _parse
+    px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k"
+          "AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")   # 2×2 PNG
+    for order in (("base_color", "roughness"), ("roughness", "base_color")):
+        chans = ", ".join(f"{k}: texture(image: grain)" for k in order)
+        src = ("let grain = \"" + px + "\"\n"
+               "twodecode = shape {\n"
+               "  part slab = box((-1, -1, -0.1), (1, 1, 0.1))\n"
+               f"  finish slab with:material({chans})\n"
+               "}\n")
+        try:
+            Rnd.clear_scene()
+            Rnd.BASE_DIR = None
+            Rnd.MAIN_SHAPE = "twodecode"
+            objs, _ = Rnd.build(_parse(src), {})
+            slab = next(o for o in objs if o.name == "slab")
+            spaces = sorted({n.image.colorspace_settings.name
+                             for m in slab.data.materials if m
+                             for n in m.node_tree.nodes
+                             if n.type == "TEX_IMAGE" and n.image is not None})
+            if spaces == ["Non-Color", "sRGB"]:
+                PASS.append(f"one image, two decodes ({' then '.join(order)}): "
+                            f"sRGB and Non-Color datablocks")
+            else:
+                FAIL.append(f"one image, two decodes ({' then '.join(order)}): "
+                            f"colorspaces {spaces}, want ['Non-Color', 'sRGB']")
+        except Exception as exc:
+            import traceback; traceback.print_exc()
+            FAIL.append(f"one image, two decodes: raised {type(exc).__name__}: {exc}")
+
+
 def test_missing_texture_marker():
     # A texture whose image FAILS to load (missing file / unreadable bytes) must render the
     # loud magenta 'missing texture' checker — NOT a silent flat colour someone could mistake
@@ -5279,6 +5317,7 @@ def main():
     test_pattern_nodes()
     test_flush_decal()
     test_inline_image_decal()
+    test_one_image_two_decodes()
     test_missing_texture_marker()
     test_distributed_marks()
     test_distribution_of_list_cycle()

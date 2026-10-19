@@ -6,6 +6,7 @@
 
 Renders with Workbench (fast, GPU-free) — a low-poly preview, not a beauty shot.
 """
+import dataclasses
 import math
 import os
 import sys
@@ -127,12 +128,26 @@ _DATA_URI_EXT = {"png": ".png", "jpeg": ".jpg", "jpg": ".jpg", "webp": ".webp",
                  "bmp": ".bmp", "tga": ".tga", "tiff": ".tif", "gif": ".gif"}
 
 
-def _load_image(spec, bdir):
+# The Blender colorspace each image DECODE names (§2.6 of the texture-sort plan):
+# `srgb` applies the sRGB curve (a colour image), `linear` reads the bytes as data
+# (a roughness, metallic or height image). Blender's default for a PNG is sRGB, so
+# before the decode existed a data image read byte 128 as about 0.216, not 0.502.
+_DECODE_COLORSPACE = {"srgb": "sRGB", "linear": "Non-Color"}
+
+
+def _load_image(spec, bdir, decode="srgb"):
     """Load a bpy image from an `image:` spec — EITHER an external path (relative to the
     asset's base dir, better for shared texture assets) OR an INLINE base64 data URI
     (`data:image/png;base64,…`), which lets a whole asset live in one shareable .aitna
-    file. A data URI is decoded to a temp file named by its content hash (so repeated
-    loads dedupe via check_existing). Returns the image, or None if it can't be built."""
+    file. A data URI is decoded to a temp file named by its content hash. Returns the
+    image, or None if it can't be built.
+
+    One datablock per (resolved CONTENT, `decode`). A datablock owns its
+    `colorspace_settings`, so one file used as a colour AND as data must load as two
+    datablocks; a shared one (the old `check_existing=True` load, keyed by path) took
+    whichever colorspace the traversal set last. The datablock name carries the key,
+    so a second leaf with the same bytes and decode finds the first one in
+    `bpy.data.images` — no module state survives a reset of `bpy.data`."""
     if not isinstance(spec, str) or not spec:
         return None
     if spec.startswith("data:"):
@@ -155,11 +170,27 @@ def _load_image(spec, bdir):
         path = spec
         if bdir and not os.path.isabs(path):
             path = os.path.join(bdir, path)
+        try:
+            with open(path, "rb") as f:
+                h = hashlib.sha1(f.read()).hexdigest()[:16]
+        except OSError:
+            print(f"  ! image not found: {spec[:60]}{'…' if len(spec) > 60 else ''} (skipping)")
+            return None
+    key = f"aitna:{decode}:{h}"
+    img = bpy.data.images.get(key)
+    if img is not None:
+        return img
     try:
-        return bpy.data.images.load(path, check_existing=True)
+        img = bpy.data.images.load(path, check_existing=False)
     except Exception:
         print(f"  ! image not found: {spec[:60]}{'…' if len(spec) > 60 else ''} (skipping)")
         return None
+    img.name = key
+    try:
+        img.colorspace_settings.name = _DECODE_COLORSPACE[decode]
+    except Exception as e:
+        print(f"  ! image colorspace '{_DECODE_COLORSPACE[decode]}' not set ({e})")
+    return img
 
 
 def _missing_checker(nt, vector_socket):
@@ -179,7 +210,7 @@ def _missing_checker(nt, vector_socket):
     return node.outputs["Color"]
 
 
-def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
+def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb"):
     """A node-tree output socket carrying a TextureDef's colour (box-projected image
     or a procedural pattern). A missing/unreadable image yields the loud magenta 'missing
     texture' checker (never None → never a silent flat-colour fallback).
@@ -188,7 +219,11 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     surface parameterization — geometry-following, seam-correct) instead of the
     world-space Generated coords box projection uses. `uv_mode="decal"` reads the
     per-mark footprint layer `uv_name` (a flush decal, one layer per mark so stacked
-    decals don't clobber each other)."""
+    decals don't clobber each other).
+
+    `decode` is the image decode (`_load_image`): a colour slot reads `srgb`, a scalar
+    or normal slot reads `linear`. In step 0 of the texture-sort plan the slot picks
+    it; step 1 moves it onto the leaf (R15)."""
     mapping = nt.nodes.new("ShaderNodeMapping")
     pitch = getattr(tex, "pitch", None)
     # `pitch:` = METRIC repeat (one band/cell/dot every pitch meters): reads
@@ -214,7 +249,7 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
         coord = nt.nodes.new("ShaderNodeTexCoord")
         nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
     if tex.image:
-        img = _load_image(tex.image, bdir)          # external path OR inline data: URI
+        img = _load_image(tex.image, bdir, decode)  # external path OR inline data: URI
         if img is None:
             return _missing_checker(nt, mapping.outputs["Vector"])   # loud magenta marker
         node = nt.nodes.new("ShaderNodeTexImage")
@@ -233,6 +268,16 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     # keep every pattern usable as a roughness/normal driver with no colors:.
     base, accent = ((tex.colors[0], tex.colors[1]) if len(tex.colors) >= 2
                     else ((0.75, 0.75, 0.75), (0.18, 0.18, 0.18)))
+    # R14: `range:` remaps the RAW pattern field, as the cheatsheet says. With no
+    # colors: the grey ends above ARE the default range (0.75, 0.18) of the five
+    # two-tone patterns; a stated range replaces them, and `_apply_tex_range`
+    # must not remap a second time: remap(p, lo, hi) = mix(lo, hi, p). noise and
+    # gradient output p itself with no colors:, so they keep the output remap.
+    if len(tex.colors) < 2 and getattr(tex, "range", None) is not None \
+            and pat in ("checker", "grid", "dots", "voronoi", "wave"):
+        lo, hi = float(tex.range[0]), float(tex.range[1])
+        base, accent = (lo, lo, lo), (hi, hi, hi)
+        tex = _without_range(tex)
     if pat == "checker":
         node = nt.nodes.new("ShaderNodeTexChecker")
         node.inputs["Scale"].default_value = s
@@ -326,6 +371,12 @@ def _mix_two_tone(nt, fac, base, accent):
     return out
 
 
+def _without_range(tex):
+    """`tex` (a `geo.TextureDef` dataclass) with `range` cleared, for a pattern that
+    already folded its range into its two grey ends (R14, `_tex_color_socket`)."""
+    return dataclasses.replace(tex, range=None)
+
+
 def _apply_tex_range(nt, col, tex):
     """Remap a texture's [0,1] output to [lo,hi] if `range:` is set — channel-agnostic
     (a colour speckle bands to a grey range; a scalar-driving grayscale narrows its
@@ -348,7 +399,8 @@ def _tex_scalar_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     """A SCALAR node output from a TextureDef, for a channel like roughness/metallic:
     the texture's colour → luminance (RGB→BW), then an optional (lo,hi) range remap of
     the [0,1] pattern value. None if the texture can't be built."""
-    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name)   # range remap already applied here
+    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name,   # range remap already applied here
+                            decode="linear")                   # a data image: no sRGB curve
     if col is None:
         return None
     bw = nt.nodes.new("ShaderNodeRGBToBW")
@@ -360,7 +412,7 @@ def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None):
     """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
     (height from the texture's luminance; a cheap tangentless bump, no baked normal
     map needed). Silently skips if the texture can't be built."""
-    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name)
+    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")  # a height is data
     if col is None:
         return
     bw = nt.nodes.new("ShaderNodeRGBToBW")

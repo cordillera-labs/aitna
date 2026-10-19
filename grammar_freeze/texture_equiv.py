@@ -227,6 +227,13 @@ def spec_of(tdef: dict) -> dict:
     pat = tdef.get("pattern") or "checker"
     if pat not in ("checker", "grid", "dots", "voronoi", "wave", "noise"):
         pat = "gradient"       # gradient, and any unrecognised word
+    # R14: `range:` remaps the RAW field. With no `colors:` a stated range
+    # replaces the five two-tone patterns' default grey ends, and the output
+    # remap is not applied again — `texbake::spec_from_def`, same comment.
+    if not two_tone and rng is not None and pat in ("checker", "grid", "dots",
+                                                     "voronoi", "wave"):
+        lo, hi = rng
+        base, accent, rng = [lo, lo, lo], [hi, hi, hi], None
     return {"kind": pat, "scale": scale, "base": base, "accent": accent,
             "two_tone": two_tone, "range": rng}
 

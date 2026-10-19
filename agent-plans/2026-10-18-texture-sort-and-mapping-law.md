@@ -531,10 +531,11 @@ pattern's [0,1] output". All three implementations (`render.py`,
 `texbake.rs::sample`, `texture_equiv.py`) instead apply `range:` AFTER the grey
 defaults for the five patterns above. So `roughness: texture(pattern: wave,
 pitch: 0.006, range: (0.22, 0.4))`, the cheatsheet's own "brushed" recipe,
-spans about 0.25 to 0.36, inverted, and not 0.22 to 0.4. About ten corpus
-assets carry a colourless pattern with a `range:`, mostly on `roughness:` and
-`normal:`. Step 0 fixes the code to the cheatsheet and re-baselines those
-assets as a reviewed change. RESEARCH records the defect.
+spans about 0.25 to 0.36, inverted, and not 0.22 to 0.4. A scan of the
+compiled corpus wire (2026-10-19) found six such leaves in three files,
+mostly on `roughness:` and `normal:` (the first draft estimated ten). Step 0
+fixes the code to the cheatsheet and re-baselines those assets as a reviewed
+change. RESEARCH records the defect and the fix.
 
 **The raw field needs a constructor.** A mask wants `p` itself, and no
 `texture(...)` spelling gives it for the five patterns: their default range is
