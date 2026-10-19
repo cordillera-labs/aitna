@@ -248,6 +248,8 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             colors,
             range,
             pitch,
+            // the decode and the filter do not change the mesh
+            ..
         } => {
             h.value(image);
             h.value(pattern);

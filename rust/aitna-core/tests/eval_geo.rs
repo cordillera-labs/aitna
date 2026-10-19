@@ -18,6 +18,12 @@ use aitna_core::geo::Geo;
 use aitna_core::mat4::Mat4;
 use serde_json::Value;
 
+/// The IR as the 3.x wire carries it: the in-memory IR holds every 4.0 field
+/// (`ir4.rs`), and the goldens are 3.x.
+fn wire_json(ir: &aitna_core::ir::AssetIR) -> Value {
+    aitna_core::ir4::wire_value(&serde_json::to_value(ir).unwrap()).unwrap()
+}
+
 fn root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")

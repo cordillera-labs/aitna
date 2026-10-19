@@ -1168,3 +1168,81 @@ fn a_pitch_grain_repeats_per_metre_on_parts_of_any_size() {
         );
     }
 }
+
+// --------------------------------------------------------------------------- //
+//  The image leaf's `filter:` and `decode:` (texture-sort plan §2.6, R6, R15)   //
+// --------------------------------------------------------------------------- //
+
+fn image_leaf_src(channel: &str, keys: &str) -> String {
+    format!(
+        "il = shape {{\n  \
+         part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n  \
+         finish a with:material({channel}: texture(image: \"{PX}\"{keys}))\n}}\n"
+    )
+}
+
+fn sampler_of(glb: &Glb, texture: usize) -> Value {
+    let s = glb.doc["textures"][texture]["sampler"].as_u64().unwrap() as usize;
+    glb.doc["samplers"][s].clone()
+}
+
+fn advisory_codes(review: &Value) -> Vec<String> {
+    review["advisories"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| a["code"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// `filter: nearest` writes a NEAREST magnification sampler; the default leaf
+/// keeps the two LINEAR samplers and nothing else, so existing bytes hold.
+#[test]
+fn a_nearest_image_leaf_writes_a_nearest_sampler() {
+    let (glb, _) = realize_src(&image_leaf_src("base_color", ", filter: nearest"), "il", None);
+    assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 4);
+    assert_eq!(sampler_of(&glb, 0)["magFilter"], 9728);
+    let (glb, _) = realize_src(&image_leaf_src("base_color", ""), "il", None);
+    assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 2);
+    assert_eq!(sampler_of(&glb, 0)["magFilter"], 9729);
+}
+
+/// The packed metallic-roughness texture and the normal map take the leaf's
+/// filter too.
+#[test]
+fn a_nearest_filter_reaches_the_packed_and_normal_textures() {
+    let (glb, _) = realize_src(&image_leaf_src("roughness", ", filter: nearest"), "il", None);
+    let t = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| m["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"].as_u64())
+        .expect("a packed texture") as usize;
+    assert_eq!(sampler_of(&glb, t)["magFilter"], 9728);
+    let (glb, _) = realize_src(&image_leaf_src("normal", ", filter: nearest"), "il", None);
+    let t = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| m["normalTexture"]["index"].as_u64())
+        .expect("a normal texture") as usize;
+    assert_eq!(sampler_of(&glb, t)["magFilter"], 9728);
+}
+
+/// A decode that differs from the slot's glTF reading is reported; the bytes
+/// stay. A decode that agrees reports nothing.
+#[test]
+fn a_decode_off_the_gltf_slot_reports_w_tex_decode() {
+    let (_, review) = realize_src(&image_leaf_src("roughness", ", decode: srgb"), "il", None);
+    assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
+    let (_, review) = realize_src(&image_leaf_src("base_color", ", decode: linear"), "il", None);
+    assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
+    for (chan, keys) in [("roughness", ""), ("base_color", ""), ("base_color", ", decode: srgb")] {
+        let (_, review) = realize_src(&image_leaf_src(chan, keys), "il", None);
+        assert!(
+            !advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()),
+            "{chan} {keys}: {review}"
+        );
+    }
+}

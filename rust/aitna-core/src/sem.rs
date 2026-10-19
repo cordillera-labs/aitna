@@ -123,6 +123,7 @@ use std::rc::Rc;
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::modules;
+use crate::texdecode;
 use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
@@ -240,7 +241,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
-        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
+        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT", "E-DECODE",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -522,7 +523,7 @@ const HARD: &[&str] = &[
     "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
-    "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT",
+    "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
 ];
 
 struct Sem {
@@ -891,6 +892,20 @@ impl Sem {
                 }
                 // any other statement appearing at top level: resolve its parts
                 _ => self.walk_member(st),
+            }
+        }
+        // the decode elaboration of image leaves (`checker.py::run`, texture-sort
+        // plan §2.6): one pure pass per file. The root file has no source text here,
+        // so a message names a byte offset where the reference names a line.
+        {
+            let mut cache = HashMap::new();
+            let imports: HashMap<String, Rc<texdecode::Elab>> = self
+                .module_defs
+                .iter()
+                .map(|(a, m)| (a.clone(), texdecode::of_module(m, &mut cache)))
+                .collect();
+            for d in texdecode::elaborate(stmts, &imports, "", None).diagnostics {
+                self.err_at(d.span, d.code, d.msg);
             }
         }
         // Record this file's export surface — the inferred types of its
@@ -9432,7 +9447,7 @@ impl Sem {
             if !TEXTURE_CHANS.contains(&k.as_str()) {
                 self.err(
                     "E-ARG",
-                    format!("texture has no channel '{k}' (channels: colors, image, pattern, pitch, range, scale)"),
+                    format!("texture has no channel '{k}' (channels: colors, decode, filter, image, pattern, pitch, range, scale)"),
                 );
             }
         }
@@ -9509,6 +9524,7 @@ impl Sem {
             }
         }
         self.check_tex_scale_pitch("texture", named);
+        self.check_tex_image_keys(named, img.is_some() && pat.is_none());
         if let Some(rv) = get("range") {
             if !matches!(&rv.kind, ExprKind::Vec(items) if items.len() == 2) {
                 self.err(
@@ -9518,6 +9534,28 @@ impl Sem {
             }
         }
         Type::new(TEXTURE)
+    }
+
+    /// `_check_tex_image_keys`: the `decode:` and `filter:` keys of
+    /// `texture(image: …)` — enum words read literally, on an image leaf only
+    /// (texture-sort plan §2.6, R6 and R15).
+    fn check_tex_image_keys(&mut self, named: &[(String, Expr)], image_leaf: bool) {
+        for (key, words) in [("decode", ["srgb", "linear"]), ("filter", ["linear", "nearest"])] {
+            let Some((_, v)) = named.iter().find(|(k, _)| k == key) else { continue };
+            if !image_leaf {
+                self.err_at(
+                    v.span,
+                    "E-ARG",
+                    "`decode:`/`filter:` apply to an image leaf — `texture(image: …)`, not a pattern".into(),
+                );
+            } else if !matches!(&v.kind, ExprKind::Name(id) if words.contains(&id.as_str())) {
+                self.err_at(
+                    v.span,
+                    "E-ARG",
+                    format!("texture {key}: must be `{}` or `{}`", words[0], words[1]),
+                );
+            }
+        }
     }
 
     /// `_check_tex_scale_pitch`: the `scale:` / `pitch:` rules shared by
@@ -9551,7 +9589,12 @@ impl Sem {
     /// procedural pattern. One positional kind word; `scale:` OR `pitch:` only.
     fn infer_pattern(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
         for (k, _) in named {
-            if k != "scale" && k != "pitch" {
+            if k == "decode" || k == "filter" {
+                self.err(
+                    "E-ARG",
+                    "`decode:`/`filter:` apply to an image leaf — `texture(image: …)`, not `pattern(…)`".into(),
+                );
+            } else if k != "scale" && k != "pitch" {
                 self.err(
                     "E-ARG",
                     format!("pattern has no key '{k}': `pattern(...)` is the raw [0,1] field and takes only scale: or pitch:. For a coloured or ranged pattern write `texture(pattern: …, colors: …)`"),
@@ -9980,6 +10023,8 @@ const NAMED_ENUM_KEYS: &[&str] = &[
     // distribution / mode enum words: `dist:` (grid|voronoi|poisson, on
     // fracture/panel/inset/scatter) and `yaw:` (free|quarter, on scatter).
     "dist", "yaw",
+    // an image leaf's `decode:` and `filter:` (texture-sort plan §2.6)
+    "decode", "filter",
 ];
 
 /// Named numeric constants usable as values (`vocab.CONSTS` keys).
@@ -12744,7 +12789,9 @@ fn pm_sustained_turn_fraction(
 }
 
 /// `TEXTURE_CHANS` (checker.py 280): the valid `texture` channel keys.
-const TEXTURE_CHANS: &[&str] = &["image", "pattern", "scale", "colors", "range", "pitch"];
+const TEXTURE_CHANS: &[&str] = &[
+    "image", "pattern", "scale", "colors", "range", "pitch", "decode", "filter",
+];
 /// `TEXTURE_PATTERNS` (checker.py 279): the procedural pattern enum words.
 const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
 

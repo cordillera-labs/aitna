@@ -63,6 +63,13 @@ table.
    order are ruled (plan §0): each 4.0 wire change lands behind a
    development switch that is off by default, and the release commit that
    turns it on and re-golds is separate. Until then both producers emit 3.x.
+   - **DONE in code 2026-10-19:** the image leaf's `decode:` and `filter:`
+     keys and the R15 elaboration (`aitna/texdecode.py`, `texdecode.rs`;
+     `E-DECODE`; GLB `W-TEX-DECODE` and the NEAREST sampler). A 3.x wire
+     refuses a leaf it cannot carry. **Still open:** the Blender branch of
+     `render.py` (`_leaf_decode`, `_set_filter`) is unrun, and the Rust
+     evaluator cannot yet evaluate an imported texture value (`lib.tex`), so
+     the cross-file guard is checker-only there.
 
 **Tracked, deferred:** milestone L (sparse `layer`, entry criteria in
 `DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve

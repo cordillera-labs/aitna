@@ -865,6 +865,26 @@ pattern: it evaluates to the `texture(pattern: kind, …, range: (0, 1))` leaf w
 It takes one positional kind word and only `scale:` or `pitch:`; any other key is `E-ARG`.
 The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
 colour channels already do; the realizer wires it through the same `uv:` coords as base_color.
+
+**The image leaf.** `texture(image: …)` takes two more keys, read as bare words like `pattern:`
+(texture-sort plan §2.6). `decode: srgb | linear` names how the bytes are read: `srgb` applies
+the sRGB curve into the working space, `linear` reads them as data. `filter: linear | nearest`
+names the reconstruction between texels and defaults to `linear`. Another word is `E-ARG`. A
+pattern leaf and `pattern(…)` take neither key (`E-ARG`). The checker ELABORATES an absent
+`decode:` once per file (`aitna/texdecode.py`; Rust `texdecode.rs`). A USE of a texture value
+is COLOUR at a `material` `base_color:` or `emission:`, at a `finish` or relief `with:` value
+and at each entry of a `with: [ … ]` list; it is SCALAR at `metallic:`, `roughness:` and
+`normal:`. The walk follows a texture call, a `let` name (also an alias chain) and `alias.member`
+of an imported module. It records no use for any other expression (a `fn` parameter, a `fn`
+call result, an indexed list element), so the inference can miss a use and cannot invent one.
+For each image leaf: a stated decode wins; all uses COLOUR give `srgb`; all uses SCALAR give
+`linear`; uses of both kinds are `E-DECODE` at the leaf; no use in the file gives `srgb`
+(DEFAULTED). The inference reads one file only, so a library value never changes meaning with
+its importer. A SCALAR use, in the importing file, of an imported leaf whose decode is
+DEFAULTED is `E-DECODE` in the importing file. A COLOUR use of it, and any use of a stated or
+inferred leaf, is clean. The evaluator puts the elaborated decode on the `TextureDef`; the
+3.x wire has no `decode` or `filter` field, so a compile that holds an image leaf with
+`filter: nearest`, or a decode that its slot does not imply, fails until IR 4.0.
 (Flush sub-face painted decals ride this substrate too — a `finish` on an un-raised
 mark, §3.9.)
 
@@ -2286,6 +2306,10 @@ W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not 
 W-ANIM-DEAD  an animated param reaches NO output (not referenced by any part /
              anchor / surface / joint coupled-DOF) — the channel is a silent
              no-op; feed it into a transform or a joint DOF
+E-DECODE     an image leaf has no determined decode: it is read as a colour AND
+             as a scalar with no `decode:` stated, or an importing file reads a
+             library image with no stated decode at a scalar slot (§ appearance,
+             "The image leaf")
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
