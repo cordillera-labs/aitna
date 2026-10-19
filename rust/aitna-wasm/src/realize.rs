@@ -667,6 +667,29 @@ fn realize_envelope(
                         not the leaf's",
         }));
     }
+    let mut units = report.tex_units_slots.clone();
+    units.sort();
+    units.dedup();
+    if !units.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-UNITS",
+            "channel": units.join(", "),
+            "message": "a composed texture holds a `pitch:` leaf. The GLB bakes the whole \
+                        tree over the region coordinate TEXCOORD_0 carries, so that leaf \
+                        repeats 1/pitch times across the region, not once per `pitch` \
+                        metres",
+        }));
+    }
+    let mut tree_notes = report.tree_notes.clone();
+    tree_notes.sort();
+    tree_notes.dedup();
+    for (channel, why) in tree_notes {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-TREE",
+            "channel": channel,
+            "message": why,
+        }));
+    }
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
@@ -932,6 +955,143 @@ fn bake_metallic_roughness(
     ))
 }
 
+/// The largest raster a composed texture bakes to: the image decode cap, which
+/// is also the cap of the packed metallic-roughness texture above.
+const TREE_MAX_PX: u32 = aitna_core::png::MAX_DIM;
+
+/// Decode JPEG bytes for an image leaf inside a composed texture
+/// ([`aitna_core::texbake::ImageDecoder`]). The core has no JPEG decoder; this
+/// crate has the `image` crate. The limits refuse an image over
+/// [`aitna_core::png::MAX_DIM`] before the decoder allocates its pixels.
+fn decode_jpeg(bytes: &[u8]) -> Result<aitna_core::png::Decoded, String> {
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(aitna_core::png::MAX_DIM);
+    limits.max_image_height = Some(aitna_core::png::MAX_DIM);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| e.to_string())?.to_rgb8();
+    Ok(aitna_core::png::Decoded {
+        w: img.width(),
+        h: img.height(),
+        rgb: img.into_raw(),
+    })
+}
+
+/// One channel value built for the tree bake (texture-sort plan §8.1).
+struct TreeChannel {
+    node: aitna_core::texbake::TexNode,
+    /// The `extras.aitna_texture.<channel>` record: the channel's wire value,
+    /// with a `digest` beside each path image leaf.
+    record: serde_json::Value,
+}
+
+/// Build one channel value as a tree, and record what the review must say
+/// about it in `sets`. A build error (`W-TEX-TREE`) gives the missing-texture
+/// marker for the whole channel, never a flat colour. A `pitch:` leaf is
+/// `W-TEX-UNITS`: the bake samples the region coordinate, so the leaf repeats
+/// `1 / pitch` times across the region, not once per `pitch` metres. (A leaf
+/// reaches this function alone only as the partner of a tree in the packed
+/// metallic-roughness texture, which bakes on the tree's grid.)
+fn tree_channel(
+    v: &serde_json::Value,
+    label: &str,
+    base_dir: Option<&Path>,
+    sets: &mut MetricSets,
+) -> TreeChannel {
+    use aitna_core::texbake;
+    let has_pitch = texbake::tree_leaves(v).iter().any(|l| {
+        l.get("pitch")
+            .and_then(serde_json::Value::as_f64)
+            .is_some_and(|p| p != 0.0)
+    });
+    if has_pitch {
+        sets.tex_units_slots.push(label.to_string());
+    }
+    match texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
+        Ok(built) => {
+            for n in built.notes {
+                sets.tree_notes.push((label.to_string(), n));
+            }
+            let mut record = v.clone();
+            add_digests(&mut record, &built.digests, 0);
+            TreeChannel {
+                node: built.node,
+                record,
+            }
+        }
+        Err(e) => {
+            sets.tree_notes.push((
+                label.to_string(),
+                format!("{e}; the channel shows the missing-texture marker"),
+            ));
+            TreeChannel {
+                node: texbake::TexNode::Leaf(texbake::missing_marker()),
+                record: v.clone(),
+            }
+        }
+    }
+}
+
+/// Write `"digest": "sha256:<hex>"` beside the `image` of every path leaf that
+/// `digests` names (plan §8.1: a consumer rebuilds the recipe only from leaves
+/// whose bytes match).
+fn add_digests(v: &mut serde_json::Value, digests: &[(String, String)], depth: usize) {
+    if depth > aitna_core::texbake::MAX_TREE_DEPTH {
+        return;
+    }
+    match v.get("$").and_then(serde_json::Value::as_str) {
+        Some("TextureDef") => {
+            let image = v.get("image").and_then(serde_json::Value::as_str);
+            if let Some((_, d)) = image.and_then(|i| digests.iter().find(|(p, _)| p == i)) {
+                v["digest"] = serde_json::json!(d);
+            }
+        }
+        Some("TexOp") => {
+            if let Some(args) = v.get_mut("args").and_then(serde_json::Value::as_array_mut) {
+                for a in args {
+                    add_digests(a, digests, depth + 1);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The value of a tree with no leaf: it is the same at every point, so the
+/// channel writes a factor and no texture (plan §8.1). `None` when a leaf is
+/// present.
+fn tree_const(n: &aitna_core::texbake::TexNode) -> Option<[f64; 3]> {
+    use aitna_core::texbake::TexNode;
+    match n {
+        TexNode::Const(c) => Some(*c),
+        TexNode::Leaf(_) | TexNode::Image(..) => None,
+        TexNode::Mix(a, b, m) => {
+            let (a, b) = (tree_const(a)?, tree_const(b)?);
+            let l = aitna_core::texbake::luminance(tree_const(m)?);
+            Some([0, 1, 2].map(|k| a[k] + l * (b[k] - a[k])))
+        }
+    }
+}
+
+/// The bake resolution of a tree: the largest of each pattern leaf's
+/// [`aitna_core::texbake::auto_resolution`] (or the fixed `texture_size`) and
+/// each image leaf's width and height, capped at [`TREE_MAX_PX`]. `None` for a
+/// tree with no leaf.
+fn tree_px(n: &aitna_core::texbake::TexNode, texture_size: Option<u32>) -> Option<u32> {
+    use aitna_core::texbake::{self, TexNode};
+    let px = match n {
+        TexNode::Const(_) => None,
+        TexNode::Leaf(s) => Some(texture_size.unwrap_or_else(|| texbake::auto_resolution(s))),
+        TexNode::Image(g, _) => Some(g.w.max(g.h)),
+        TexNode::Mix(a, b, m) => [a, b, m]
+            .into_iter()
+            .filter_map(|c| tree_px(c, texture_size))
+            .max(),
+    };
+    px.map(|p| p.clamp(1, TREE_MAX_PX))
+}
+
 /// The Aitna \`normal:\` channel is a *height/bump* image in the Blender
 /// reference, not an already encoded tangent-space normal map. Convert that
 /// height to a glTF normalTexture instead of attaching its RGB bytes directly.
@@ -975,6 +1135,12 @@ struct MetricSets {
     /// `slot.channel` of every image leaf whose decode differs from the one glTF
     /// applies to that texture slot (`W-TEX-DECODE`).
     decode_slots: Vec<String>,
+    /// `slot.channel` of every composed texture with a `pitch:` leaf
+    /// (`W-TEX-UNITS`).
+    tex_units_slots: Vec<String>,
+    /// `(slot.channel, why)` for every composed texture, or image in one, the
+    /// bake could not build as authored (`W-TEX-TREE`).
+    tree_notes: Vec<(String, String)>,
 }
 
 impl MetricSets {
@@ -1043,6 +1209,10 @@ fn gltf_material(
                   views: &mut Vec<serde_json::Value>|
      -> Option<(usize, Option<f64>)> {
         let def = has_tex(key)?;
+        // A composed texture bakes through the tree sampler below, never here.
+        if texbake::is_tree(def) {
+            return None;
+        }
         let spec_img = def.get("image").and_then(serde_json::Value::as_str);
         if let Some(s) = spec_img.filter(|s| !s.is_empty()) {
             if aitna_core::finish::image_loads(s, base_dir) {
@@ -1071,7 +1241,32 @@ fn gltf_material(
     // footprint. The slot's own PBR record IS the host's, so the host colour
     // comes straight off it. `slot.decal` holds every stacked layer in
     // application order (bottom first) — see `finish::Slot::decal`.
-    let base_tex = if slot.decal.is_empty() {
+    // Composed textures (`TexOp`, texture-sort plan §8.1). Each tree bakes
+    // through the per-sample evaluator over the region coordinate TEXCOORD_0
+    // carries. The checker refuses a tree on `emission:` and `normal:`
+    // (`E-TEX-CHANNEL`), so a tree there is reported, not guessed at.
+    let tree_of = |key: &str| has_tex(key).filter(|v| texbake::is_tree(v));
+    for key in ["emission", "normal"] {
+        if tree_of(key).is_some() {
+            sets.tree_notes.push((
+                format!("{}.{key}", slot.name),
+                "a composed texture on this channel has no GLB lowering yet, so the \
+                 channel is not written"
+                    .into(),
+            ));
+        }
+    }
+    let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
+    let base_tree = tree_of("base_color")
+        .map(|v| tree_channel(v, &format!("{}.base_color", slot.name), base_dir, sets));
+    let base_const = base_tree.as_ref().and_then(|t| tree_const(&t.node));
+    let base_tex = if let (true, Some(t)) = (slot.decal.is_empty(), &base_tree) {
+        // A tree with no leaf writes the factor alone (`base_const`).
+        tree_px(&t.node, texture_size).map(|px| {
+            let img = texbake::bake_node(&t.node, px, true);
+            (bank.add(img.png(), "image/png", false, bin, views), None)
+        })
+    } else if slot.decal.is_empty() {
         raster("base_color", true, bank, bin, views)
     } else {
         let host = pbr
@@ -1121,7 +1316,7 @@ fn gltf_material(
         // A decal must NOT tile: the footprint is one place on the host.
         Some((bank.add(img.png(), "image/png", true, bin, views), None))
     };
-    let base_color = match texture_of("base_color") {
+    let mut base_color = match texture_of("base_color") {
         // The raster IS the colour, so the factor must not tint it. A textured
         // channel with no raster (an image glTF cannot read) keeps the
         // pattern's own base tone rather than pretending a flat colour IS the
@@ -1152,16 +1347,51 @@ fn gltf_material(
     // metallic in B. Decode/pack *image-backed* and procedural maps together.
     let rs = has_tex("roughness");
     let ms = has_tex("metallic");
-    let mr = bake_metallic_roughness(rs, ms, base_dir, texture_size);
+    // When either channel is a composed texture, BOTH bake through the tree
+    // sampler on one texel grid, so a mask that both channels share puts its
+    // transitions at the same texels in G and B (plan §8.1). A leaf on the
+    // other channel becomes a tree node for the same reason.
+    let mr_tree = [rs, ms].into_iter().flatten().any(texbake::is_tree);
+    let (mut rough_const, mut metal_const) = (None, None);
+    let mr = if mr_tree {
+        let rt = rs.map(|v| tree_channel(v, &format!("{}.roughness", slot.name), base_dir, sets));
+        let mt = ms.map(|v| tree_channel(v, &format!("{}.metallic", slot.name), base_dir, sets));
+        rough_const = rt.as_ref().and_then(|t| tree_const(&t.node));
+        metal_const = mt.as_ref().and_then(|t| tree_const(&t.node));
+        let rn = rt
+            .as_ref()
+            .filter(|_| rough_const.is_none())
+            .map(|t| &t.node);
+        let mn = mt
+            .as_ref()
+            .filter(|_| metal_const.is_none())
+            .map(|t| &t.node);
+        let px = [rn, mn]
+            .into_iter()
+            .flatten()
+            .filter_map(|n| tree_px(n, texture_size))
+            .max();
+        let img = px.map(|px| (texbake::bake_mr_nodes(rn, mn, px), None, false));
+        for (key, t, v) in [("roughness", rt, rs), ("metallic", mt, ms)] {
+            if let (Some(t), true) = (t, v.is_some_and(texbake::is_tree)) {
+                tree_records.push((key, t.record));
+            }
+        }
+        img
+    } else {
+        bake_metallic_roughness(rs, ms, base_dir, texture_size)
+    };
     if mr.as_ref().is_some_and(|(_, _, mixed)| *mixed) {
         sets.mixed_space_slots.push(slot.name.clone());
     }
     // The packed texture has ONE sampler: it takes NEAREST when either image
-    // leaf in the pack states `filter: nearest`.
-    let mr_nearest = [rs, ms].into_iter().flatten().any(|d| {
-        d.get("image").is_some_and(|i| !i.is_null())
-            && d.get("filter").and_then(serde_json::Value::as_str) == Some("nearest")
-    });
+    // leaf in the pack states `filter: nearest`. A tree bake samples each leaf
+    // through its own filter, so its raster takes the LINEAR sampler.
+    let mr_nearest = !mr_tree
+        && [rs, ms].into_iter().flatten().any(|d| {
+            d.get("image").is_some_and(|i| !i.is_null())
+                && d.get("filter").and_then(serde_json::Value::as_str) == Some("nearest")
+        });
     let mr_tex = mr.map(|(img, tile, _)| {
         (
             bank.add_filtered(img.png(), "image/png", false, mr_nearest, bin, views),
@@ -1179,6 +1409,11 @@ fn gltf_material(
         ("metallic", "linear"),
         ("normal", "linear"),
     ] {
+        // A tree bake decodes each image leaf with its own decode, so the
+        // embedded raster already holds the values the slot reads.
+        if mr_tree && (key == "roughness" || key == "metallic") {
+            continue;
+        }
         if let Some(def) = has_tex(key) {
             let is_image = def
                 .get("image")
@@ -1190,17 +1425,36 @@ fn gltf_material(
             }
         }
     }
-    let metallic = match texture_of("metallic") {
+    let mut metallic = match texture_of("metallic") {
         // The texture's B channel carries the pattern; the factor multiplies it.
         Some(_) if mr_tex.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("metallic", 0.0),
     };
-    let roughness = match texture_of("roughness") {
+    let mut roughness = match texture_of("roughness") {
         Some(_) if mr_tex.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("roughness", 0.5),
     };
+    // A tree with no leaf is a factor: the colour's luminance on a scalar
+    // channel (the slot law, plan §2.5), and the colour itself on base colour.
+    if let Some(c) = rough_const {
+        roughness = texbake::luminance(c).clamp(0.0, 1.0);
+    }
+    if let Some(c) = metal_const {
+        metallic = texbake::luminance(c).clamp(0.0, 1.0);
+    }
+    if let (Some(c), true) = (base_const, slot.decal.is_empty()) {
+        base_color = serde_json::json!([
+            c[0].clamp(0.0, 1.0),
+            c[1].clamp(0.0, 1.0),
+            c[2].clamp(0.0, 1.0),
+            1.0
+        ]);
+    }
+    if let Some(t) = base_tree {
+        tree_records.push(("base_color", t.record));
+    }
     let alpha = scalar("alpha", 1.0);
     let transmission = scalar("transmission", 0.0);
 
@@ -1330,6 +1584,10 @@ fn gltf_material(
                 "KHR_materials_emissive_strength": { "emissiveStrength": x },
             });
         }
+    }
+    // The semantic record of a composed channel is its tree (plan §8.1).
+    for (key, record) in tree_records {
+        extras.insert(key.to_string(), record);
     }
     if !extras.is_empty() {
         mat["extras"] = serde_json::json!({ "aitna_texture": extras });
@@ -1859,6 +2117,8 @@ fn build_glb(
     report.triplanar_slots = triplanar_slots;
     report.mixed_space_slots = metric_sets.mixed_space_slots;
     report.decode_slots = metric_sets.decode_slots;
+    report.tex_units_slots = metric_sets.tex_units_slots;
+    report.tree_notes = metric_sets.tree_notes;
     if emissive_strength_used || report.emissive_strength {
         // Declared USED, not required: a viewer that ignores it still shows the
         // emissive colour, only unscaled.
@@ -2124,6 +2384,12 @@ struct ExportReport {
     /// The slots whose packed metallic-roughness texture baked over the
     /// region, because roughness and metallic name different spaces.
     mixed_space_slots: Vec<String>,
+    /// `slot.channel` of every composed texture with a `pitch:` leaf
+    /// (`W-TEX-UNITS`).
+    tex_units_slots: Vec<String>,
+    /// `(slot.channel, why)` for every composed texture the bake could not
+    /// build as authored (`W-TEX-TREE`).
+    tree_notes: Vec<(String, String)>,
 }
 
 /// Lower the APPEARANCE clip into `KHR_animation_pointer` channels.

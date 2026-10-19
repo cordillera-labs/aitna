@@ -1499,6 +1499,8 @@ let mask: Texture = pattern(wave, scale:8)
 # reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_color:`.
 # On `normal:` or `emission:` it is `E-TEX-CHANNEL` (not realized yet). The tree is at
 # most 16 deep and 256 nodes. A composed texture needs IR 4.0 (`AITNA_IR4=1`).
+# The GLB export bakes the whole tree over the part's region, so a `pitch:` leaf
+# INSIDE a `mix` repeats 1/pitch times per region there, not per metre (W-TEX-UNITS).
 let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))
 let rust: Texture = texture(image:"textures/rust.png")
 # `image:` is EITHER an external path (above — best for a shared texture reused across

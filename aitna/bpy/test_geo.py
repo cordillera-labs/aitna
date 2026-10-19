@@ -2144,6 +2144,61 @@ def test_one_image_two_decodes():
             FAIL.append(f"one image, two decodes: raised {type(exc).__name__}: {exc}")
 
 
+def test_mix_tree_nodes():
+    # A composed texture (`mix`, texture-sort plan step 1) builds one Mix node per
+    # `mix`: data type RGBA, blend MIX, no clamp, labelled `aitna_tex_mix`, with
+    # its Factor driven by RGBToBW of the mask (the luminance L, R3). Base colour
+    # reads the Mix colour directly; roughness reads RGBToBW of the root (the slot
+    # law). A constant argument is an RGB node.
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+mixpart = shape {
+  let wear: Texture = pattern(wave, scale: 4)
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  finish slab with:material(base_color: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear), roughness: mix(0.2, 0.8, mask: wear))
+}
+"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "mixpart"
+        objs, _ = Rnd.build(_parse(src), {})
+        slab = next(o for o in objs if o.name == "slab")
+        mat = next((m for m in slab.data.materials
+                    if m and m.use_nodes and m.name != "aitna_clay"), None)
+        if mat is None:
+            FAIL.append("mix tree nodes: no material on the slab")
+            return
+        nodes = mat.node_tree.nodes
+        mixes = [n for n in nodes if n.bl_idname == "ShaderNodeMix"
+                 and n.label == "aitna_tex_mix"]
+        shape_ok = len(mixes) == 2 and all(
+            n.data_type == "RGBA" and n.blend_type == "MIX"
+            and not n.clamp_factor and not n.clamp_result for n in mixes)
+        factor_ok = all(n.inputs["Factor"].is_linked
+                        and n.inputs["Factor"].links[0].from_node.type == "RGBTOBW"
+                        for n in mixes)
+        bsdf = next(n for n in nodes if n.type == "BSDF_PRINCIPLED")
+        bc = bsdf.inputs["Base Color"]
+        base_ok = (bc.is_linked and bc.links[0].from_node.bl_idname == "ShaderNodeMix"
+                   and bc.links[0].from_node.label == "aitna_tex_mix")
+        rough = bsdf.inputs["Roughness"]
+        rough_ok = (rough.is_linked and rough.links[0].from_node.type == "RGBTOBW"
+                    and rough.links[0].from_node.inputs["Color"].links[0].from_node
+                    .label == "aitna_tex_mix")
+        const_ok = sum(1 for n in nodes if n.type == "RGB") == 4
+        if shape_ok and factor_ok and base_ok and rough_ok and const_ok:
+            PASS.append("mix tree nodes: Mix(RGBA, MIX, no clamp) with Factor ← RGBToBW, "
+                        "base colour ← Mix, roughness ← RGBToBW(Mix)")
+        else:
+            FAIL.append(f"mix tree nodes: shape={shape_ok} factor={factor_ok} "
+                        f"base={base_ok} rough={rough_ok} const={const_ok} "
+                        f"({len(mixes)} labelled Mix nodes)")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"mix tree nodes: raised {type(exc).__name__}: {exc}")
+
+
 def test_uv_projection_modes():
     # `uv:generated` and `uv:triplanar` on an IMAGE material: generated samples the
     # image FLAT, triplanar samples BOX with a blend, box samples BOX with none. A
@@ -5357,6 +5412,7 @@ def main():
     test_flush_decal()
     test_inline_image_decal()
     test_one_image_two_decodes()
+    test_mix_tree_nodes()
     test_uv_projection_modes()
     test_missing_texture_marker()
     test_distributed_marks()

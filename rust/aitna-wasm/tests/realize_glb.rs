@@ -1246,3 +1246,267 @@ fn a_decode_off_the_gltf_slot_reports_w_tex_decode() {
         );
     }
 }
+
+// --------------------------------------------------------------------------- //
+//  Composed textures: `mix` (texture-sort plan step 1, §8.1)                    //
+// --------------------------------------------------------------------------- //
+
+/// The decoded RGB pixels of one `textures[]` entry: `(width, height, rgb)`.
+fn texture_pixels(glb: &Glb, texture: usize) -> (u32, u32, Vec<u8>) {
+    let img = glb.doc["textures"][texture]["source"].as_u64().unwrap() as usize;
+    let view = glb.doc["images"][img]["bufferView"].as_u64().unwrap() as usize;
+    let v = &glb.doc["bufferViews"][view];
+    let off = v["byteOffset"].as_u64().unwrap() as usize;
+    let len = v["byteLength"].as_u64().unwrap() as usize;
+    let d = aitna_core::png::decode_rgb8(&glb.bin[off..off + len]).expect("a PNG");
+    (d.w, d.h, d.rgb)
+}
+
+/// The one material that is not the neutral default.
+fn the_material(glb: &Glb) -> Value {
+    glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] != "aitna_default")
+        .expect("an authored material")
+        .clone()
+}
+
+/// A fresh directory under the system temp dir, for a path image leaf.
+fn temp_dir(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("aitna_tree_{tag}_{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Realize a source that reads files: the native entry resolves a path image
+/// against the directory of `path`.
+fn realize_native(src: &str, path: &std::path::Path) -> (Glb, Value) {
+    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None);
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    (parse_glb(&out.glb()), review)
+}
+
+const WORN: &str = "mx = shape {\n  \
+    let wear: Texture = pattern(wave, scale: 4)\n  \
+    let worn: Material = material(\
+      base_color: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear),\n    \
+      roughness: mix(0.2, 0.8, mask: wear), metallic: mix(1.0, 0.0, mask: wear))\n  \
+    part a = box((0, 0, 0), (1, 1, 1))\n  \
+    finish a with:worn\n}\n";
+
+/// A `mix` on `base_color:` writes a baseColorTexture whose pixels are the
+/// tree sampler's bake of the recorded tree, with a white factor.
+#[test]
+fn a_mix_on_base_color_bakes_through_the_tree_sampler() {
+    let (glb, _) = realize_src(WORN, "mx", None);
+    let mat = the_material(&glb);
+    assert_eq!(
+        mat["pbrMetallicRoughness"]["baseColorFactor"],
+        serde_json::json!([1.0, 1.0, 1.0, 1.0])
+    );
+    let tree = &mat["extras"]["aitna_texture"]["base_color"];
+    assert_eq!(tree["$"], "TexOp", "the record is the tree: {tree}");
+    assert_eq!(tree["op"], "mix");
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    let (w, h, rgb) = texture_pixels(&glb, t);
+    assert_eq!(w, h);
+    let node = aitna_core::texbake::node_from_value(tree, None).unwrap();
+    assert_eq!(rgb, aitna_core::texbake::bake_node(&node, w, true).rgb);
+}
+
+/// One mask on `roughness:` and `metallic:` gives G and B transitions at the
+/// same texels: both channels read back the same mask value at every texel.
+#[test]
+fn one_mask_on_roughness_and_metallic_lines_up_in_g_and_b() {
+    let (glb, _) = realize_src(WORN, "mx", None);
+    let mat = the_material(&glb);
+    let pbr = &mat["pbrMetallicRoughness"];
+    assert_eq!(pbr["roughnessFactor"], 1.0);
+    assert_eq!(pbr["metallicFactor"], 1.0);
+    let t = pbr["metallicRoughnessTexture"]["index"].as_u64().unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    let mut spread = (f64::MAX, f64::MIN);
+    for px in rgb.chunks(3) {
+        // G = 0.2 + 0.6·m and B = 1 − m, each rounded to a code value.
+        let m_g = (px[1] as f64 / 255.0 - 0.2) / 0.6;
+        let m_b = 1.0 - px[2] as f64 / 255.0;
+        assert!(
+            (m_g - m_b).abs() < 2.0 / 255.0 / 0.6,
+            "G {} B {}",
+            px[1],
+            px[2]
+        );
+        spread = (spread.0.min(m_b), spread.1.max(m_b));
+    }
+    assert!(spread.1 - spread.0 > 0.5, "the mask varies: {spread:?}");
+}
+
+/// A tree with no leaf is the same everywhere, so it writes a factor and no
+/// texture: the colour on base colour, the luminance on a scalar channel.
+#[test]
+fn a_constant_tree_writes_a_factor() {
+    let src = "cst = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_color: mix((1, 0, 0), (0, 0, 1), mask: 0.5), \
+               roughness: mix(0.2, 0.8, mask: 0.5))\n}\n";
+    let (glb, _) = realize_src(src, "cst", None);
+    let pbr = the_material(&glb)["pbrMetallicRoughness"].clone();
+    assert_eq!(
+        pbr["baseColorFactor"],
+        serde_json::json!([0.5, 0.0, 0.5, 1.0])
+    );
+    assert!(pbr["baseColorTexture"].is_null(), "{pbr}");
+    assert!(
+        (pbr["roughnessFactor"].as_f64().unwrap() - 0.5).abs() < 1e-12,
+        "{pbr}"
+    );
+    assert!(pbr["metallicRoughnessTexture"].is_null(), "{pbr}");
+}
+
+/// An inline PNG image leaf inside a tree bakes through the sampler.
+#[test]
+fn a_png_image_leaf_in_a_tree_bakes() {
+    let src = format!(
+        "im = shape {{\n  \
+         part a = box((0, 0, 0), (1, 1, 1))\n  \
+         finish a with:material(base_color: mix((1, 0, 0), (0, 0, 1), \
+         mask: texture(image: \"{PX}\", decode: linear)))\n}}\n"
+    );
+    let (glb, review) = realize_src(&src, "im", None);
+    assert!(
+        !advisory_codes(&review).contains(&"W-TEX-TREE".to_string()),
+        "{review}"
+    );
+    let mat = the_material(&glb);
+    let tree = &mat["extras"]["aitna_texture"]["base_color"];
+    assert!(
+        tree["args"][2]["digest"].is_null(),
+        "a data URI needs no digest: {tree}"
+    );
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    let (w, _, rgb) = texture_pixels(&glb, t);
+    let node = aitna_core::texbake::node_from_value(tree, None).unwrap();
+    assert_eq!(rgb, aitna_core::texbake::bake_node(&node, w, true).rgb);
+}
+
+/// The JPEG of a 4 × 4 image of one grey, from the `image` crate.
+fn grey_jpeg(v: u8) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(4, 4, image::Rgb([v, v, v]));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 100)
+        .encode_image(&img)
+        .unwrap();
+    out
+}
+
+/// The wasm realizer injects its JPEG decoder, so a JPEG leaf inside a tree
+/// bakes as a PNG leaf does and reports nothing.
+#[test]
+fn a_jpeg_image_leaf_in_a_tree_bakes() {
+    let dir = temp_dir("jpeg");
+    std::fs::write(dir.join("grey.jpg"), grey_jpeg(255)).unwrap();
+    let src = "jp = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(roughness: mix(0.2, 0.8, \
+               mask: texture(image: \"grey.jpg\", decode: linear)))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("jp.aitna"));
+    assert!(
+        !advisory_codes(&review).contains(&"W-TEX-TREE".to_string()),
+        "{review}"
+    );
+    let pbr = the_material(&glb)["pbrMetallicRoughness"].clone();
+    let t = pbr["metallicRoughnessTexture"]["index"].as_u64().unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    // A white mask: roughness 0.8 everywhere, within the JPEG error.
+    assert!(
+        rgb.chunks(3).all(|p| (p[1] as i32 - 204).abs() <= 2),
+        "{:?}",
+        &rgb[..6]
+    );
+}
+
+/// A path image that does not load is `W-TEX-TREE`, and the channel shows the
+/// loud missing-texture marker, never a flat colour.
+#[test]
+fn a_missing_image_in_a_tree_reports_w_tex_tree_and_shows_the_marker() {
+    let dir = temp_dir("missing");
+    let src = "ms = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_color: mix((1, 1, 1), (0, 0, 0), \
+               mask: texture(image: \"no_such.png\")))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("ms.aitna"));
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    let note = notes
+        .iter()
+        .find(|a| a["code"] == "W-TEX-TREE")
+        .unwrap_or_else(|| panic!("W-TEX-TREE: {review}"));
+    assert!(
+        note["message"].as_str().unwrap().contains("no_such.png"),
+        "{note}"
+    );
+    let mat = the_material(&glb);
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    // The marker's checker reaches the raster through the mask's luminance.
+    let first = &rgb[0..3];
+    assert!(rgb.chunks(3).any(|p| p != first), "the marker is not flat");
+}
+
+/// The extras record of a tree holds the tree, and a path leaf carries the
+/// content digest of the bytes the bake read (plan §8.1).
+#[test]
+fn the_extras_record_holds_the_tree_and_a_digest_for_a_path_leaf() {
+    let dir = temp_dir("digest");
+    let png = aitna_core::png::encode_rgb8(
+        2,
+        2,
+        &[0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0],
+    );
+    std::fs::write(dir.join("mask.png"), &png).unwrap();
+    let src = "dg = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_color: mix((1, 0, 0), (0, 0, 1), \
+               mask: texture(image: \"mask.png\", decode: linear)))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("dg.aitna"));
+    assert!(advisory_codes(&review).is_empty(), "{review}");
+    let tree = the_material(&glb)["extras"]["aitna_texture"]["base_color"].clone();
+    assert_eq!(tree["$"], "TexOp");
+    let leaf = &tree["args"][2];
+    assert_eq!(leaf["image"], "mask.png");
+    let hex: String = aitna_core::hash::sha256(&png)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(leaf["digest"], format!("sha256:{hex}"));
+}
+
+/// A `pitch:` leaf inside a tree bakes over the region, not per metre, and the
+/// review says so with `W-TEX-UNITS`. A `pitch:` leaf alone does not.
+#[test]
+fn a_pitch_leaf_in_a_tree_reports_w_tex_units() {
+    let src = "pt = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(roughness: mix(0.2, 0.8, \
+               mask: pattern(checker, pitch: 0.1)))\n}\n";
+    let (_, review) = realize_src(src, "pt", None);
+    assert!(
+        advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
+        "{review}"
+    );
+    let src = "pl = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(roughness: texture(pattern: checker, pitch: 0.1))\n}\n";
+    let (_, review) = realize_src(src, "pl", None);
+    assert!(
+        !advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
+        "{review}"
+    );
+}

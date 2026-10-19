@@ -43,11 +43,13 @@ use crate::select;
 /// `box` only for an IMAGE leaf: a procedural pattern samples one 3-D field in
 /// every mode, which the box unwrap's dropped-axis reading reproduces. So a
 /// material with no image keeps the `box` slot and its material identity, and
-/// only an image material splits by mode.
+/// only an image material splits by mode. An image leaf inside a composed
+/// texture (a `TexOp` tree) counts as an image the material reads.
 pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
     let reads_image = ["base_color", "metallic", "roughness", "emission", "normal"]
         .iter()
         .filter_map(|k| mdef.get(*k))
+        .flat_map(crate::texbake::tree_leaves)
         .any(|t| t.get("image").and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
     match uv {
         Some("generated") if reads_image => "generated",
@@ -76,7 +78,7 @@ pub struct Slot {
     /// It is the second leg of the material cache key, so it is a property of
     /// the slot and not of the part.
     pub uv_mode: &'static str,
-    /// Channel name → the RAW `TextureDef` wire record, for
+    /// Channel name → the RAW `TextureDef` or `TexOp` wire record, for
     /// [`crate::texbake`]. `pbr` carries the ANALYTIC summary
     /// `material_equiv` grades; the rasterizer needs the fields themselves.
     pub tex: Vec<(String, Value)>,
@@ -303,6 +305,12 @@ fn channel(v: &Value, base_dir: Option<&Path>, as_color: bool) -> Value {
     if is_texture(v) {
         return json!({ "texture": tex_info(v, base_dir) });
     }
+    // A composed texture has no one-leaf summary. `render.py` labels each `mix`
+    // node of its graph `aitna_tex_mix`, and `material_equiv._texture_info`
+    // reads such a node as this kind.
+    if crate::texbake::is_tree(v) {
+        return json!({ "texture": {"kind": "tree", "scale": Value::Null, "colors": Value::Null} });
+    }
     if as_color {
         // `_set_input(bsdf, "Base Color", (r, g, b, 1.0))` — RGBA, alpha pinned.
         match vec3(v) {
@@ -393,7 +401,8 @@ impl Table {
                 .iter()
                 .filter_map(|k| {
                     let v = mdef.get(*k)?;
-                    is_texture(v).then(|| ((*k).to_string(), v.clone()))
+                    (is_texture(v) || crate::texbake::is_tree(v))
+                        .then(|| ((*k).to_string(), v.clone()))
                 })
                 .collect();
         let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
@@ -1530,6 +1539,16 @@ mod tests {
         assert_eq!(projection_mode(&img, None), "box");
         assert_eq!(projection_mode(&pat, Some("generated")), "box");
         assert_eq!(projection_mode(&pat, Some("triplanar")), "box");
+        // An image leaf inside a `mix` tree splits the material too.
+        let tree = serde_json::json!({"$": "MaterialDef",
+            "base_color": {"$": "TexOp", "op": "mix", "args": [
+                [1.0, 0.0, 0.0], [0.0, 0.0, 1.0],
+                {"$": "TextureDef", "image": "m.png", "pattern": null}]}});
+        assert_eq!(projection_mode(&tree, Some("generated")), "generated");
+        let ptree = serde_json::json!({"$": "MaterialDef",
+            "roughness": {"$": "TexOp", "op": "mix", "args": [0.2, 0.8,
+                {"$": "TextureDef", "image": null, "pattern": "wave"}]}});
+        assert_eq!(projection_mode(&ptree, Some("generated")), "box");
     }
 
     use super::*;

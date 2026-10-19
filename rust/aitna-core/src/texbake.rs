@@ -171,6 +171,22 @@ pub fn region_spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
     spec_from_def_in(t, image_loads, false)
 }
 
+/// The loud magenta-and-black missing-texture marker, with no `range:`. A
+/// realizer shows it in place of a texture it cannot build, never a flat
+/// colour (RESEARCH.md).
+pub fn missing_marker() -> TexSpec {
+    TexSpec {
+        kind: Kind::MissingTexture,
+        scale: 8.0,
+        base: [1.0, 0.0, 1.0],
+        accent: [0.03, 0.03, 0.03],
+        two_tone: true,
+        range: None,
+        period: 0,
+        tile_m: None,
+    }
+}
+
 fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
@@ -216,14 +232,8 @@ fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpe
             return None;
         }
         return Some(TexSpec {
-            kind: Kind::MissingTexture,
-            scale: 8.0,
-            base: [1.0, 0.0, 1.0],
-            accent: [0.03, 0.03, 0.03],
-            two_tone: true,
             range,
-            period: 0,
-            tile_m: None,
+            ..missing_marker()
         });
     }
     let kind = match t
@@ -1014,7 +1024,12 @@ impl std::fmt::Debug for ImageGrid {
 impl ImageGrid {
     /// Decode PNG bytes. Alpha is ignored (plan R4).
     pub fn from_png(bytes: &[u8], decode: Decode) -> Result<ImageGrid, String> {
-        let d = png::decode_rgb8(bytes)?;
+        png::decode_rgb8(bytes).map(|d| ImageGrid::from_decoded(d, decode))
+    }
+
+    /// An image another decoder already turned into 8-bit RGB (see
+    /// [`ImageDecoder`]). The decode `decode` applies to the bytes.
+    pub fn from_decoded(d: png::Decoded, decode: Decode) -> ImageGrid {
         let mut lut = [0.0f64; 256];
         for (i, v) in lut.iter_mut().enumerate() {
             let c = i as f64 / 255.0;
@@ -1024,12 +1039,12 @@ impl ImageGrid {
                 Decode::Srgb => libm::pow((c + 0.055) / 1.055, 2.4),
             };
         }
-        Ok(ImageGrid {
+        ImageGrid {
             w: d.w,
             h: d.h,
             rgb: d.rgb,
             lut,
-        })
+        }
     }
 
     /// The decoded triple of the texel at column `i`, row `j`. Row 0 is the
@@ -1100,20 +1115,59 @@ pub fn node_from_value_noted(
     v: &Value,
     base_dir: Option<&Path>,
 ) -> Result<(TexNode, Vec<String>), String> {
+    node_from_value_with(v, base_dir, None).map(|b| (b.node, b.notes))
+}
+
+/// A decoder for the JPEG bytes of an image leaf. The core has no JPEG decoder
+/// and no dependency that holds one, so a caller that has a decoder (the
+/// `aitna-wasm` realizer has the `image` crate) passes it in. The decoder must
+/// refuse an image wider or taller than [`png::MAX_DIM`], as the PNG decoder
+/// does.
+pub type ImageDecoder<'a> = &'a dyn Fn(&[u8]) -> Result<png::Decoded, String>;
+
+/// A tree that [`node_from_value_with`] built, and what the build read.
+#[derive(Debug)]
+pub struct BuiltTree {
+    pub node: TexNode,
+    /// One note per image that became the missing-texture marker.
+    pub notes: Vec<String>,
+    /// `(path, "sha256:<hex>")` for each PATH image the build read, in the
+    /// order of first use. The digest is of the bytes the bake samples
+    /// (plan §8.1, §8.3). An inline `data:` image has no entry, because its
+    /// bytes are already in the tree.
+    pub digests: Vec<(String, String)>,
+}
+
+/// [`node_from_value_noted`], with a JPEG decoder and the content digest of
+/// each path image. With `jpeg` set to `None`, a JPEG leaf is an `Err`, as in
+/// [`node_from_value`].
+pub fn node_from_value_with(
+    v: &Value,
+    base_dir: Option<&Path>,
+    jpeg: Option<ImageDecoder<'_>>,
+) -> Result<BuiltTree, String> {
     let mut b = TreeBuilder {
         base_dir,
+        jpeg,
         cache: HashMap::new(),
         notes: Vec::new(),
+        digests: Vec::new(),
     };
     let node = b.node(v, 0)?;
-    Ok((node, b.notes))
+    Ok(BuiltTree {
+        node,
+        notes: b.notes,
+        digests: b.digests,
+    })
 }
 
 struct TreeBuilder<'a> {
     base_dir: Option<&'a Path>,
+    jpeg: Option<ImageDecoder<'a>>,
     /// One decode per (image, decode) pair: a mask used twice decodes once.
     cache: HashMap<(String, Decode), Result<Arc<ImageGrid>, String>>,
     notes: Vec<String>,
+    digests: Vec<(String, String)>,
 }
 
 impl TreeBuilder<'_> {
@@ -1185,14 +1239,32 @@ impl TreeBuilder<'_> {
                 ))
             }
         };
-        let base_dir = self.base_dir;
+        let (base_dir, jpeg) = (self.base_dir, self.jpeg);
+        let digests = &mut self.digests;
         let entry = self
             .cache
             .entry((image.to_string(), decode))
-            .or_insert_with(|| match embedded_image(image, base_dir) {
-                None => Err("the file is missing or is not a PNG".to_string()),
-                Some((_, "image/jpeg")) => Err("JPEG".to_string()),
-                Some((bytes, _)) => ImageGrid::from_png(&bytes, decode).map(Arc::new),
+            .or_insert_with(|| {
+                let read = embedded_image(image, base_dir);
+                if let Some((bytes, _)) = &read {
+                    if !image.starts_with("data:") && !digests.iter().any(|(p, _)| p == image) {
+                        let hex: String = crate::hash::sha256(bytes)
+                            .iter()
+                            .map(|b| format!("{b:02x}"))
+                            .collect();
+                        digests.push((image.to_string(), format!("sha256:{hex}")));
+                    }
+                }
+                match read {
+                    None => Err("the file is missing or is not a PNG".to_string()),
+                    Some((bytes, "image/jpeg")) => match jpeg {
+                        Some(dec) => {
+                            dec(&bytes).map(|d| Arc::new(ImageGrid::from_decoded(d, decode)))
+                        }
+                        None => Err("JPEG".to_string()),
+                    },
+                    Some((bytes, _)) => ImageGrid::from_png(&bytes, decode).map(Arc::new),
+                }
             });
         match entry {
             Ok(grid) => Ok(TexNode::Image(grid.clone(), filter)),
@@ -1209,6 +1281,39 @@ impl TreeBuilder<'_> {
             }
         }
     }
+}
+
+/// True for a `TexOp` wire node: a composed texture, as opposed to one leaf.
+pub fn is_tree(v: &Value) -> bool {
+    v.get("$").and_then(Value::as_str) == Some("TexOp")
+}
+
+/// Every `TextureDef` leaf of a channel value, in argument order. A leaf alone
+/// gives itself; a number or a 3-array gives nothing. The walk stops at
+/// [`MAX_TREE_DEPTH`], as the builder does.
+pub fn tree_leaves(v: &Value) -> Vec<&Value> {
+    fn walk<'a>(v: &'a Value, depth: usize, out: &mut Vec<&'a Value>) {
+        if depth > MAX_TREE_DEPTH {
+            return;
+        }
+        match v.get("$").and_then(Value::as_str) {
+            Some("TextureDef") => out.push(v),
+            Some("TexOp") => {
+                for a in v
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    walk(a, depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(v, 0, &mut out);
+    out
 }
 
 /// The value of a texture expression at the region coordinate `(x, y)`, as
@@ -2166,6 +2271,60 @@ mod tree_tests {
             e,
             "a JPEG image inside a composed texture is not supported yet; use a PNG"
         );
+    }
+
+    #[test]
+    fn an_injected_decoder_reads_a_jpeg_leaf_and_a_decode_error_is_a_note() {
+        let jpeg = format!(
+            "data:image/jpeg;base64,{}",
+            b64(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0])
+        );
+        let tree = mix_of(
+            json!(0),
+            json!(1),
+            json!({"$": "TextureDef", "image": jpeg, "decode": "linear"}),
+        );
+        // A stand-in decoder: one white texel, whatever the bytes.
+        let white = |_: &[u8]| {
+            Ok(png::Decoded {
+                w: 1,
+                h: 1,
+                rgb: vec![255, 255, 255],
+            })
+        };
+        let built = node_from_value_with(&tree, None, Some(&white)).unwrap();
+        close(
+            sample_node(&built.node, 0.5, 0.5),
+            [1.0; 3],
+            1e-15,
+            "white mask",
+        );
+        assert!(built.notes.is_empty() && built.digests.is_empty());
+        // A decoder error is a note and the marker, as a bad PNG is.
+        let refuse = |_: &[u8]| Err("truncated".to_string());
+        let built = node_from_value_with(&tree, None, Some(&refuse)).unwrap();
+        assert!(built.notes[0].contains("truncated"), "{:?}", built.notes);
+    }
+
+    #[test]
+    fn a_path_image_records_the_digest_of_the_bytes_read() {
+        let dir = std::env::temp_dir().join(format!("aitna_digest_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bytes = png::encode_rgb8(1, 1, &[10, 20, 30]);
+        std::fs::write(dir.join("m.png"), &bytes).unwrap();
+        let leaf = json!({"$": "TextureDef", "image": "m.png", "decode": "linear"});
+        let built =
+            node_from_value_with(&mix_of(leaf.clone(), json!(0), leaf), Some(&dir), None).unwrap();
+        let hex: String = crate::hash::sha256(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        // One entry for a path used twice.
+        assert_eq!(
+            built.digests,
+            vec![("m.png".to_string(), format!("sha256:{hex}"))]
+        );
+        assert_eq!(tree_leaves(&mix_of(json!(0), json!(1), json!(2))).len(), 0);
     }
 
     #[test]

@@ -431,6 +431,80 @@ def _tex_scalar_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     return bw.outputs["Val"]
 
 
+# The label every `mix` node of a composed texture carries. `material_equiv.
+# _texture_info` reads a Mix node with this label as the kind `tree`, the record
+# `finish.rs::channel` writes for a `TexOp` channel.
+TEX_TREE_LABEL = "aitna_tex_mix"
+
+
+def _is_tex(v):
+    """True for a texture channel value: one leaf (`TextureDef`) or a composed
+    texture (`TexOp`)."""
+    return isinstance(v, (G.TextureDef, G.TexOp))
+
+
+def _rgb_node(nt, c):
+    """An RGB node that holds the constant colour `c` (a 3-tuple, linear)."""
+    node = nt.nodes.new("ShaderNodeRGB")
+    node.outputs[0].default_value = (float(c[0]), float(c[1]), float(c[2]), 1.0)
+    return node.outputs[0]
+
+
+def _tex_tree_color_socket(nt, t, bdir, uv_mode="box", uv_name=None, decode="srgb"):
+    """A colour socket for a channel value that may be a composed texture
+    (texture-sort plan §2.1, step 1). A `TextureDef` leaf goes through
+    `_tex_color_socket` (its own decode and filter); a number `c` is the grey
+    `(c, c, c)`; a 3-tuple is that colour; `mix(a, b, m)` is a Mix node,
+    `a + L(m)·(b − a)` per component, with no clamp. `L` is the luminance of the
+    mask's colour (R3), so the Factor reads `RGBToBW` of the mask. The mapping
+    applies once, at the leaves, which is the same for a pure pullback (§2.2).
+
+    `decode` is the slot's fallback decode for a leaf with none; a mask leaf
+    falls back to `linear`, because a mask is a scalar. Anything else raises:
+    a node this builder cannot draw must never become a silent flat colour."""
+    if isinstance(t, G.TextureDef):
+        return _tex_color_socket(nt, t, bdir, uv_mode, uv_name, decode=decode)
+    if isinstance(t, bool):
+        raise ValueError(f"a texture argument cannot be a boolean: {t!r}")
+    if isinstance(t, (int, float)):
+        return _rgb_node(nt, (t, t, t))
+    if isinstance(t, (tuple, list)) and len(t) == 3:
+        return _rgb_node(nt, t)
+    if isinstance(t, G.TexOp):
+        if t.op != "mix" or len(t.args) != 3:
+            raise ValueError(f"the texture operation `{t.op}` with {len(t.args)} "
+                             f"arguments has no Blender graph")
+        a = _tex_tree_color_socket(nt, t.args[0], bdir, uv_mode, uv_name, decode)
+        b = _tex_tree_color_socket(nt, t.args[1], bdir, uv_mode, uv_name, decode)
+        m = _tex_tree_color_socket(nt, t.args[2], bdir, uv_mode, uv_name, "linear")
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(m, bw.inputs["Color"])
+        node = nt.nodes.new("ShaderNodeMix")
+        node.data_type = "RGBA"
+        node.blend_type = "MIX"
+        node.clamp_factor = False
+        node.clamp_result = False
+        node.label = TEX_TREE_LABEL
+        a_in = next(x for x in node.inputs if x.name == "A" and x.type == "RGBA")
+        b_in = next(x for x in node.inputs if x.name == "B" and x.type == "RGBA")
+        out = next(x for x in node.outputs if x.name == "Result" and x.type == "RGBA")
+        nt.links.new(bw.outputs["Val"], node.inputs["Factor"])
+        nt.links.new(a, a_in)
+        nt.links.new(b, b_in)
+        return out
+    raise ValueError(f"a texture expression node of type {type(t).__name__} "
+                     f"has no Blender graph")
+
+
+def _tex_tree_scalar_socket(nt, t, bdir, uv_mode="box", uv_name=None):
+    """A SCALAR socket for a composed texture at a scalar slot: `RGBToBW` of the
+    root's colour, the law of `_tex_scalar_socket` (the slot law, plan §2.5)."""
+    col = _tex_tree_color_socket(nt, t, bdir, uv_mode, uv_name, decode="linear")
+    bw = nt.nodes.new("ShaderNodeRGBToBW")
+    nt.links.new(col, bw.inputs["Color"])
+    return bw.outputs["Val"]
+
+
 def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None):
     """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
     (height from the texture's luminance; a cheap tangentless bump, no baked normal
@@ -464,7 +538,7 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF") or next(
         (n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
-    is_tex = isinstance(mdef.base_color, G.TextureDef)
+    is_tex = _is_tex(mdef.base_color)
     keyed = _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame) if bsdf else []
     _write_workbench_fields(mat, mdef, is_tex)
     if frame is not None:
@@ -487,12 +561,20 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
     (which needs two BSDFs — base + decal — in one tree). `uv_name` overrides the
     footprint UV layer for a decal-mode texture (one per stacked mark)."""
     mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
-    is_tex = isinstance(mdef.base_color, G.TextureDef)
+    is_tex = _is_tex(mdef.base_color)
+    # The checker refuses a composed texture on `normal:` and `emission:`
+    # (E-TEX-CHANNEL); a tree that reaches them anyway is refused here, loudly.
+    for chan in ("normal", "emission"):
+        if isinstance(getattr(mdef, chan, None), G.TexOp):
+            raise ValueError(f"a composed texture on `{chan}:` has no Blender graph yet "
+                             f"(E-TEX-CHANNEL)")
     keyed = []
     if bsdf is not None:
         if is_tex:
             if frame is None:                      # image maps: wired once, not per frame
-                sock = _tex_color_socket(nt, mdef.base_color, bdir, uv_mode, uv_name)
+                sock = (_tex_tree_color_socket(nt, mdef.base_color, bdir, uv_mode, uv_name)
+                        if isinstance(mdef.base_color, G.TexOp)
+                        else _tex_color_socket(nt, mdef.base_color, bdir, uv_mode, uv_name))
                 if sock is not None:
                     nt.links.new(sock, bsdf.inputs["Base Color"])
         else:
@@ -502,9 +584,11 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
         # wired once (like base_color), else a plain scalar that can keyframe.
         for chan, sock_names in (("metallic", ("Metallic",)), ("roughness", ("Roughness",))):
             val = getattr(mdef, chan)
-            if isinstance(val, G.TextureDef):
+            if _is_tex(val):
                 if frame is None:
-                    s = _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+                    s = (_tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+                         if isinstance(val, G.TexOp)
+                         else _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name))
                     tgt = next((bsdf.inputs.get(nm) for nm in sock_names
                                 if bsdf.inputs.get(nm)), None)
                     if s is not None and tgt is not None:
@@ -516,7 +600,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
         keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
-        if mdef.emission is not None and not isinstance(mdef.emission, G.TextureDef):
+        if mdef.emission is not None and not _is_tex(mdef.emission):
             em = mdef.emission
             keyed.append(_set_input(bsdf, ("Emission Color", "Emission"),
                                     (em[0], em[1], em[2], 1.0)))
@@ -546,13 +630,13 @@ def _write_workbench_fields(mat, mdef, is_tex):
     # preview — the GPU-less VM here can't run EEVEE, so this is the only way to SEE
     # a pulsing/waving light. Keyframed via diffuse_color below; a debug aid, off by default.
     if (os.environ.get("AITNA_EMISSIVE_PREVIEW")
-            and mdef.emission is not None and not isinstance(mdef.emission, G.TextureDef)):
+            and mdef.emission is not None and not _is_tex(mdef.emission)):
         em, k = mdef.emission, min(1.0, max(0.0, mdef.emission_strength / 8.0))
         bc = tuple(min(1.0, bc[i] * (1.0 - k) + em[i] * k) for i in range(3))
     mat.diffuse_color = (bc[0], bc[1], bc[2], 1.0)
     # Workbench takes a scalar; a texture-driven channel falls back to a sensible midpoint.
-    mat.metallic = 0.5 if isinstance(mdef.metallic, G.TextureDef) else mdef.metallic
-    mat.roughness = 0.5 if isinstance(mdef.roughness, G.TextureDef) else mdef.roughness
+    mat.metallic = 0.5 if _is_tex(mdef.metallic) else mdef.metallic
+    mat.roughness = 0.5 if _is_tex(mdef.roughness) else mdef.roughness
     if mdef.alpha < 1.0 or mdef.transmission > 0.0:
         try:
             mat.blend_method = "BLEND"
@@ -616,16 +700,26 @@ def _ensure_flow_nodes(nt, bsdf, base_strength, width):
 TRIPLANAR_BLEND = 0.25
 
 
+def _tex_leaves(t, depth=0):
+    """Every `TextureDef` leaf of a channel value, in argument order
+    (`texbake::tree_leaves` is the Rust twin)."""
+    if isinstance(t, G.TextureDef):
+        return [t]
+    if isinstance(t, G.TexOp) and depth <= 64:
+        return [leaf for a in t.args for leaf in _tex_leaves(a, depth + 1)]
+    return []
+
+
 def _projection_mode(mdef, uv):
     """The projection a non-chart finish's `uv:` word selects. `generated` and
     `triplanar` differ from `box` only for an IMAGE leaf: a procedural pattern
     samples the same 3-D Generated field in every mode. So a material with no image
     keeps the `box` material (and its datablock name), and only an image material
-    splits by mode. `finish.rs::projection_mode` is the Rust twin."""
+    splits by mode. An image leaf inside a composed texture (a `TexOp`) counts.
+    `finish.rs::projection_mode` is the Rust twin."""
     reads_image = any(isinstance(t, G.TextureDef) and t.image
-                      for t in (getattr(mdef, k, None) for k in
-                                ("base_color", "metallic", "roughness", "emission",
-                                 "normal")))
+                      for k in ("base_color", "metallic", "roughness", "emission", "normal")
+                      for t in _tex_leaves(getattr(mdef, k, None)))
     return uv if uv in ("generated", "triplanar") and reads_image else "box"
 
 

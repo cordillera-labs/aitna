@@ -2193,23 +2193,51 @@ Plan section 8.3 asks the checker to refuse a composed texture deeper than a spe
 
 **The exit:** a static check on the tree that a literal `mix` nest forms, once step 2 adds more operations and the corpus maximum is measured. The evaluator bound stays as the backstop.
 
-## A JPEG image inside a composed texture is refused, because the core has no JPEG decoder (2026-10-19)
+## A JPEG image inside a composed texture is refused by the core and the Python reference (2026-10-19)
 
 Step 1 of the texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
 §2.6) samples an image leaf inside a texture tree. `texbake::node_from_value`
 decodes a PNG with the decoder in `rust/aitna-core/src/png.rs`. The crate has
 no JPEG decoder. `texbake::node_from_value` returns the error "a JPEG image
 inside a composed texture is not supported yet; use a PNG" for a JPEG leaf, and
-`grammar_freeze/texture_equiv.py` twins the text. The realizer task must turn
-that error into an advisory.
+`grammar_freeze/texture_equiv.py` twins the text. The CLI's `aitna textures
+--tree` (the `texture_equiv` candidate) reports that error.
+
+The GLB realizer is NOT affected (closed 2026-10-19). `aitna-wasm` already
+depends on the `image` crate, so `realize.rs::decode_jpeg` decodes the bytes and
+passes them in through `texbake::node_from_value_with` (an `ImageDecoder`
+closure). The core stays free of the dependency. The decoder refuses an image
+over `png::MAX_DIM`, as the PNG decoder does.
 
 A single-leaf texture is not affected. `embedded_image` still returns JPEG bytes
 and the GLB writer still embeds them unchanged. Only a leaf that a tree must
 SAMPLE needs the pixels.
 
-**Exit:** a ruling on a JPEG decoder. Either a hand-written baseline decoder in
-`png.rs`'s style (a Huffman decoder, an inverse DCT and the YCbCr conversion), or
-a dependency. The repo keeps its dependencies minimal (`rust/aitna-core/Cargo.toml`),
-so the dependency route needs its own entry in `DECISIONS.md`. The Python
-reference has no JPEG decoder in the standard library either, so the reference
-needs the same ruling.
+**Exit:** a ruling on a JPEG decoder for the core and the Python reference.
+Either a hand-written baseline decoder in `png.rs`'s style (a Huffman decoder,
+an inverse DCT and the YCbCr conversion), or a dependency. The repo keeps its
+dependencies minimal (`rust/aitna-core/Cargo.toml`), so the dependency route
+needs its own entry in `DECISIONS.md`. The Python reference has no JPEG decoder
+in the standard library either, so the reference needs the same ruling. Until
+then, `texture_equiv` cannot grade a JPEG leaf in a tree, and the GLB is the
+only consumer that samples one.
+
+## A `pitch:` leaf inside a composed texture is not metric in the GLB (2026-10-19)
+
+`realize.rs::gltf_material` bakes a composed texture (`TexOp`) once per
+channel, over the REGION coordinate `[0, 1]²` that TEXCOORD_0 carries (box,
+generated or chart). A `pitch:` leaf inside the tree therefore bakes
+`1 / pitch` repeats across the region, not one repeat per `pitch` metres. A
+`pitch:` leaf ALONE keeps the metric tile and its metric UV set (the
+"`pitch:` on a box projection" item above). The packed metallic-roughness
+texture has one grid, so a `pitch:` leaf on the other channel of a pack that
+holds a tree is in the same position. The writer reports each such channel
+with `W-TEX-UNITS`. Blender reads a `pitch:` leaf through the `Object`
+coordinate in a tree too, so the reference grain stays metric.
+
+**Exit:** bake the tree on a metric UV set when every leaf of the tree (and of
+its pack partner) is metric: one tile length that is a whole multiple of each
+leaf's period, the `MetricSets` machinery as it is. For a tree that mixes a
+metric leaf and a region leaf, bake per part, with the region extent `E` of
+that part (plan §2.4), so each leaf gets its own unit. R18 moves the metres to
+the texture-space position `p_tex` in both cases.

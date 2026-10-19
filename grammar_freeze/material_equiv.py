@@ -736,6 +736,10 @@ def _texture_info(sock, depth: int = 0) -> dict:
         inner = _texture_info(node.inputs["Value"], depth + 1)
         inner["kind"] = "dots"
         return inner
+    if idn == "ShaderNodeMix" and getattr(node, "label", "") == "aitna_tex_mix":
+        # a composed texture (`render.py::_tex_tree_color_socket`, TEX_TREE_LABEL):
+        # no one-leaf summary, the kind `finish.rs::channel` writes for a `TexOp`
+        return {"kind": "tree", "scale": None, "colors": None}
     if idn == "ShaderNodeMix":
         a = next((s for s in node.inputs if s.name == "A" and s.type == "RGBA"), None)
         b = next((s for s in node.inputs if s.name == "B" and s.type == "RGBA"), None)
