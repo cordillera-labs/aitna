@@ -278,7 +278,13 @@ fn compile_file_emit(path: &Path, rel: &str, as_json: bool) {
         }));
         match compiled {
             Ok(Ok(ir)) => {
-                let wire = ir.to_wire();
+                let wire = match ir.try_to_wire() {
+                    Ok(w) => w,
+                    Err(msg) => {
+                        emit_shape_error(rel, name, &msg, as_json);
+                        continue;
+                    }
+                };
                 if as_json {
                     let env = serde_json::json!({
                         "path": rel,
