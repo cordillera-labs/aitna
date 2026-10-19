@@ -4382,3 +4382,34 @@ The alternative, measuring in scene space, was rejected: an instance's
 appearance would then depend on where it sits, and an animated joint would make
 its part's texture move across the surface, which would also force a bake per
 pose against E-ANIM.
+
+## `range:` remaps the pattern's [0,1] value; the grey defaults are a default range (RATIFIED by Alex 2026-10-18)
+
+Ruling R14 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.7). The cheatsheet says
+`range:(lo,hi)` remaps the pattern's [0,1] output. All three implementations
+apply it after the grey defaults instead, for `checker`, `grid`, `dots`,
+`voronoi` and `wave` with no colours, so an authored `(0.22, 0.4)` gives about
+0.25 to 0.36, inverted. The cheatsheet's meaning wins, because authors wrote
+their ranges against it.
+
+The grey defaults become a DEFAULT RANGE: `(0.75, 0.18)` for those five
+patterns and `(0, 1)` for `noise` and `gradient`. `mix(0.75, 0.18, p)` equals
+`remap(p, 0.75, 0.18)`, so a colourless leaf with no `range:` keeps its exact
+look, and only leaves that state a `range:` change. Step 0 of the plan fixes
+the code and re-baselines those assets as one reviewed change.
+
+## An image leaf owns its decode; the checker infers it per file (RATIFIED by Alex 2026-10-18)
+
+Ruling R15 on the texture-sort plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §2.6). The plan's first draft let
+the slot choose the decode, so one named image denoted two functions (byte 128
+reads ≈ 0.216 through sRGB and ≈ 0.502 as data). Decoding is not linear, so no
+later law could repair that. The PR #9 design review found it.
+
+The decode (`srgb` or `linear`) is a property of the leaf. When the author does
+not state it, the checker infers it from the leaf's uses in its own file: all
+colour uses give `srgb`, all scalar uses give `linear`, and mixed uses are an
+error that names the setting. An image with no use in its own file defaults to
+`srgb`, and a scalar use in an importing file gets a `W-` that names the fix.
+The inference is per file so that a library's value never changes meaning with
+its importer. The alternative, `srgb` everywhere plus a lint on every scalar
+use, was rejected because it forces a declaration on every roughness map.

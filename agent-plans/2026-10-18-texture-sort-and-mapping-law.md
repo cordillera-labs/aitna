@@ -2,17 +2,9 @@
 
 **Date:** 2026-10-18
 **Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
-rulings listed in §0. No ruling blocks step 1. §11 lists what is open.
-**Parent thread:** PR #8. Its plan is retired, SUPERSEDED, to
-[superseded/2026-10-18-composable-texture-and-material-layer-expressions.md](superseded/2026-10-18-composable-texture-and-material-layer-expressions.md)
-as the record of the request. This file is the whole thread: §1.1, §2.4
-(placement), §8.1–§8.4 and §13 fold in the parts of that plan that are not
-questions of meaning. That plan asks for
-texture composition and masked material layers. Its review (2026-10-18, in the
-PR #8 session) found that the request cannot be settled without the sorts and
-closure design that `DEFERRED.md` parks under "Channel-vector sorts (`Color`,
-chart-space UV)". This file is that design. It is written to serve the goals of
-the PR #8 plan, and §10 maps each of its open questions to an answer here.
+rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
+No ruling blocks step 1; an implementation survey of both frontends does
+(§12).
 
 ---
 
@@ -31,6 +23,8 @@ the PR #8 plan, and §10 maps each of its open questions to an answer here.
 | 2026-10-18 | R2: the sort is RATIFIED as §2.0 states it — the denotation, the mapping law, the one domain with frequency units, and the payload and slot law. | Alex |
 | 2026-10-18 | R6: an image leaf's reconstruction filter is part of the denotation, a per-leaf property with default `linear` (and `nearest` for discrete data). Minification filtering and bake resolution are export settings (§2.6). | Alex |
 | 2026-10-18 | R13: a texture follows the part's OBJECT SPACE. A placement transform (an instance, a stamper copy, a joint pose) carries the grain with the geometry, so a copy at twice the scale has twice the grain. A modelling operation inside the part's definition (`|> scale`, a boolean) changes the geometry and not the grain (§2.4). | Alex |
+| 2026-10-18 | R14: `range:` means what the cheatsheet says — it remaps the pattern's `[0,1]` value. For a pattern with no colours, the old grey defaults become a DEFAULT RANGE, so a leaf with no `range:` keeps its look exactly (§2.7). | Alex |
+| 2026-10-18 | R15: an image leaf owns its decode (`srgb` or `linear`). When the author does not state it, the checker infers it from the leaf's uses in its own file; mixed uses are an error that names the setting; an image with no use in its file defaults to `srgb` (§2.6). | Alex |
 | 2026-10-18 | R11: the slot law converts in both directions — colour to scalar by luminance, scalar to colour by the grey embedding. `E-SORT` is only for a value with no conversion (§2.5). Accepted with the §2.4 revision. | Alex |
 
 ---
@@ -81,14 +75,15 @@ asset = shape {
 
 How the rules of §2 read it:
 
-- `scratches * blotch` multiplies two unresolved leaves. `smoothstep` demands
-  `Scalar`, so both leaves resolve to `Scalar`: the image decodes as linear
-  data and reduces by `L`. `wear` is a `Scalar` texture.
+- `scratches` is used only under `smoothstep`, which demands `Scalar`, so the
+  checker infers its decode as `linear` (R15). `smoothstep` reduces the
+  product by `L`, and `wear` is a `Scalar` texture. The corrosion mask image is
+  inferred `linear` the same way.
 - `blotch` repeats every 8 cm (`pitch:`) and the images repeat once per region
   (no `scale:`). One tree holds both units; `uv:box` is metric, so the finish
   converts them (§2.4).
-- In `base_colour:`, `paint`, `metal` and `rust` are unresolved, so the slot
-  resolves them to `Colour` and each decodes from sRGB. The masks stay
+- `paint`, `metal` and `rust` are used only at the colour slot
+  `base_colour:`, so the checker infers `srgb` for each (R15). The masks stay
   `Scalar`.
 - In `metallic:` and `roughness:`, the numbers lift to constant textures,
   because they are arguments of `mix`.
@@ -115,11 +110,11 @@ This table is the whole sort. The sections after it give the reasons.
 | Sort | `Texture{D, P}`. `D` and `P` are internal facets, like `Surface{Planar}`; the only source annotation is `Texture` |
 | Denotation | a function `t : D → P` (§2.1) |
 | Domain `D` | `UV`: the 2-D surface coordinate that the finish's mapping supplies. `Const`: no coordinate. Join: `Const ⊔ UV = UV` (§2.4) |
-| Payload `P` | `Scalar` or `Colour`. A node may also be UNRESOLVED: an image leaf, a bare tuple, or an operation over unresolved arguments. The consuming slot resolves it (§2.5) |
-| Constructors | `texture(image: …)` and `texture(pattern: …)`, with `scale:` (repeats per region) or `pitch:` (repeats per metre), `colors:`, `range:`; an image leaf also takes its reconstruction filter (R6, default linear). In an operation argument, a number lifts to `Texture{Const, Scalar}` and a tuple to an unresolved `Texture{Const, ·}` |
+| Payload `P` | `Scalar` or `Colour`. A node may also be UNRESOLVED: an image leaf, a bare tuple, or an operation over unresolved arguments. An unresolved node holds a triple whose READING is open: a colour, or a scalar by `L`. An image leaf's DECODE is never open (R15), so resolving it applies only the linear `L` to already-decoded values. The consuming slot resolves it (§2.5) |
+| Constructors | `texture(image: …)` and `texture(pattern: …)`, with `scale:` (repeats per region) or `pitch:` (repeats per metre), `colors:`, `range:`; an image leaf also takes its reconstruction filter (R6, default linear) and its decode (R15, inferred). The raw pattern field `p : UV → [0,1]` has its own constructor (§2.7; spelling open). In an operation argument, a number lifts to `Texture{Const, Scalar}` and a tuple to an unresolved `Texture{Const, ·}` |
 | Operations | the table below |
 | Consumers | the material slots that take a texture today: `base_color:` and `emission:` read `Colour`; `metallic:`, `roughness:` and `normal:` read `Scalar` (`_call_material`). Also `finish p with:<Texture>`, which is sugar for a material with that texture on `base_color:` (`_as_material`) |
-| Slot law | an unresolved payload takes the slot's payload. A resolved payload converts: `Colour → Scalar` by luminance `L`, `Scalar → Colour` by the grey embedding `g`. Both are linear (§2.5) |
+| Slot law | an unresolved payload takes the slot's payload. A resolved payload converts: `Colour → Scalar` by luminance `L`, `Scalar → Colour` by the grey embedding `g`. Both are linear. Decoding is NOT a slot conversion: it belongs to the leaf (§2.5, §2.6) |
 | Mapping law | the finish's mapping applies once, to the root of each channel's expression (§2.2) |
 | Units | a `pitch:` leaf needs a METRIC mapping. The checker refuses a `pitch:` leaf at a finish whose mapping is not metric (§2.4) |
 
@@ -357,7 +352,9 @@ A node can also be **unresolved**: its payload is not decided yet. This is a
 state of the checker's inference, not a third payload. Three things start
 unresolved:
 
-- an image leaf, because its decode depends on the slot (§2.6);
+- an image leaf: its decode is fixed (R15), but whether its decoded triple
+  reads as a colour or reduces by `L` waits for the slot or for a demanding
+  operation;
 - a bare `(r, g, b)` tuple in an operation argument;
 - an operation whose arguments are all unresolved.
 
@@ -368,8 +365,9 @@ kind that contradicts the slot is `E-SORT`". For textures:
 1. A node fixes its payload only when its operation demands one. `smoothstep`
    demands `Scalar`. A `mask:` argument demands `Scalar`. A procedural pattern
    without `colors:` is a grey field, so it reads as `Scalar` (§2.7). An
-   unresolved argument takes the demanded payload. A resolved argument with the
-   other payload is `E-SORT`: an operation argument never converts.
+   unresolved argument takes the demanded payload; for `Scalar` that reading is
+   `L` of the triple. A RESOLVED argument with the other payload is `E-SORT`:
+   an operation argument never converts a resolved value.
 2. Every other node passes an unresolved payload up to its parent.
 3. The consuming slot resolves what is still unresolved. `base_color:` and
    `emission:` read `Colour`. `roughness:`, `metallic:` and `normal:` read
@@ -394,8 +392,16 @@ that goes to a colour slot and back is unchanged.
 
 **Why late resolution is safe here.** The PR #8 plan asks that the first
 consuming socket must not choose the interpretation differently per backend
-(its T1). Late resolution is safe because the only implicit conversion,
-`Colour → Scalar` (§2.6), is a LINEAR map `L`. A linear map commutes with every
+(its T1). Late resolution is safe for two reasons. First, every leaf already
+denotes ONE function before any operation applies: an image leaf has a fixed
+decode (R15, §2.6), so no slot reinterprets its bytes. Second, the only
+implicit conversion left, `Colour → Scalar`, is a LINEAR map `L`.
+
+*Revised after the PR #9 review.* The first draft let the slot choose the
+decode. Decoding is not linear, so one named image then denoted two functions
+(byte 128 reads ≈ 0.216 through sRGB and ≈ 0.502 as data), and the argument
+below failed across that difference. Moving the decode into the leaf repairs
+it: the argument now applies only to decoded values, where it holds. A linear map commutes with every
 module operation:
 
 ```
@@ -429,10 +435,21 @@ samples" (the resolution-invariant plan) is not defined for an image leaf.
   the function, so they are export settings with the target profiles. glTF
   offers only `NEAREST` and `LINEAR` magnification, so a profile lowers a
   `cubic` leaf by a higher-resolution bake and reports it.
-- **Decoding:** the slot decides, as glTF does. At a `Colour` position, the
-  bytes decode from the image's colour space (sRGB for every 8-bit image
-  today) into the working space (§2.9). At a `Scalar` position, the bytes read
-  as linear data.
+- **Decoding (R15, ratified):** a property of the leaf, never of the slot.
+  `srgb` decodes the bytes through the sRGB curve into the working space
+  (§2.9); `linear` reads them as data. Either way the leaf denotes one function
+  `UV → ℝ³`, and the slot then reads that triple as a colour or reduces it by
+  `L`. The spelling of the setting is open.
+  - **Elaboration when the setting is absent.** The checker looks at every use
+    of the leaf's value IN ITS OWN FILE. All uses at colour slots → `srgb`. All
+    uses at scalar slots or in scalar-demanding operations → `linear`. Uses of
+    both kinds → an error at the leaf that names the setting to add. No use in
+    its own file (a value a library exports) → `srgb`; a scalar use in the
+    importing file then gets a `W-` that names `linear` at the library.
+  - The inference is per file so that a library's value never changes meaning
+    with its importer.
+  - A named image reused across sockets therefore has one meaning or an
+    explicit setting. §13 has the fixture.
 - **Reduction to a scalar:** ONE linear law, `L`, the luminance of the
   working space (R3, ratified; §2.9 defines `L`). Today three implementations
   disagree:
@@ -484,19 +501,45 @@ scalar function, and states `range:` as "the `[lo, hi]` remap the reference
 applies ONCE at the texture output". So:
 
 ```
-texture(pattern: P, scale: s, colors: [a, b])        = mix(a, b, p_P,s)
-texture(pattern: P, scale: s, colors: [a, b],
-        range: (lo, hi))                             = remap(mix(a, b, p_P,s), lo, hi)
-remap(t, lo, hi)                                     = lo + (hi − lo)·t
+texture(pattern: P, scale: s, colors: [a, b], range: (lo, hi))  = remap(mix(a, b, p_P,s), lo, hi)
+texture(pattern: P, scale: s,                 range: (lo, hi))  = remap(p_P,s, lo, hi)
+remap(t, lo, hi)                                                = lo + (hi − lo)·t
 ```
 
 `p_P,s : UV → [0,1]` is the pattern's scalar field: the `f` in each arm of
-`texbake.rs::sample`, which ends in `mix3(spec.base, spec.accent, f)`. The code
-already computes the right-hand side. With no `colors:`, the leaf is
-`p_P,s` itself for `noise` and `gradient` (`two_tone: false`, output
-`[f, f, f]`), and `mix(0.75, 0.18, p_P,s)` for the other five patterns (the
-grey defaults in `spec_from_def`). All three forms are grey, so every linear
-reduction `L` with weights that sum to 1 reads them as the same `Scalar` field.
+`texbake.rs::sample`, which ends in `mix3(spec.base, spec.accent, f)`.
+
+**Defaults (R14, ratified).** With colours and no `range:`, the range is
+`(0, 1)`, which is the identity. With no colours and no `range:`, the range is
+the pattern's DEFAULT RANGE: `(0, 1)` for `noise` and `gradient`, and
+`(0.75, 0.18)` for `checker`, `grid`, `dots`, `voronoi` and `wave`. Today's
+grey defaults in `spec_from_def` are exactly `mix(0.75, 0.18, p) =
+remap(p, 0.75, 0.18)`, so every leaf with no `range:` keeps its look.
+
+**The defect R14 fixes.** The cheatsheet says `range:(lo,hi)` "remaps the
+pattern's [0,1] output". All three implementations (`render.py`,
+`texbake.rs::sample`, `texture_equiv.py`) instead apply `range:` AFTER the grey
+defaults for the five patterns above. So `roughness: texture(pattern: wave,
+pitch: 0.006, range: (0.22, 0.4))`, the cheatsheet's own "brushed" recipe,
+spans about 0.25 to 0.36, inverted, and not 0.22 to 0.4. About ten corpus
+assets carry a colourless pattern with a `range:`, mostly on `roughness:` and
+`normal:`. Step 0 fixes the code to the cheatsheet and re-baselines those
+assets as a reviewed change. RESEARCH records the defect.
+
+**The raw field needs a constructor.** A mask wants `p` itself, and no
+`texture(...)` spelling gives it for the five patterns: their default range is
+not `(0, 1)`. The PR #9 review found that the first draft's §13 equivalence
+used such a leaf as a mask, and was false. So the sort has a constructor whose
+denotation is `p_P,s` (for example a `pattern(wave, scale: 8)` head; the
+spelling waits for step 1's cheatsheet review). With it the equivalence holds:
+
+```
+texture(pattern: wave, scale: 8, colors: [a, b])  =  mix(a, b, mask: <the raw wave field at scale 8>)
+```
+
+`texture(pattern: wave, scale: 8, range: (0, 1))` is the same raw field after
+R14, so the constructor is a convenience, not a new power. It is the spelling
+an author reaches for when the intent is "a mask".
 
 `remap` here is the same function as the Ease `remap` in `aitna/easing.py`
 (`Ease(lambda t: lo + (hi - lo) * e(t))`). It is the same meaning on another
@@ -739,7 +782,11 @@ asks for ("unspecified channels are inherited without blending with
 defaults").
 
 **Where `∅` may appear.** Today `∅` inhabits the geometric sorts only
-(`SHAPE_SORTS`). This change lets it stand as a whole material channel, and
+(`SHAPE_SORTS`), as their bottom. This change does NOT make `∅` a member of
+`Texture` or of any payload sort. A channel's type is an option type,
+`Texture{·, Pᵢ} + {∅}`: a disjoint sum, with `∅` as the marker of the second
+summand. So no subtyping and no arithmetic on `∅` follow. The marker stands
+only as a whole material channel, and
 nowhere inside a texture expression. `∅ + 1`, or a `∅` argument to `mix`, is
 `E-SORT`. Without that limit `∅` would need arithmetic laws on every payload
 sort, and no consumer needs them. An author omits a channel to get `∅`.
@@ -773,7 +820,16 @@ t_τ = c(τ) · s        (c a time-varying constant, s a static texture)
 Call this **factorable**. The checker can decide it by inspection of the tree:
 every animated param reaches the root only through a `Const` multiplier. A
 factorable channel lowers to an animated factor through the existing
-material-animation path, on a profile that reads `KHR_animation_pointer`. Every
+material-animation path, on a profile that reads `KHR_animation_pointer`,
+after two checks per channel:
+
+- **Capability.** The profile must animate THAT channel's factor. Today GLB
+  animates only `emissiveFactor`, the emissive strength and the flow offset
+  (`anim.rs`); a factorable `roughness` on such a profile is a snapshot.
+- **Range.** glTF clamps `metallicFactor` and `roughnessFactor` to [0, 1],
+  and `baseColorFactor` to [0, 1] per channel. When `c(τ)` leaves the range
+  over the animation, the lowering reports the clamp; it never clamps
+  silently. Every
 other time-varying texture lowers to a rest-pose snapshot plus its record in
 `extras`. That is the `flow:` precedent ("`flow:` becomes a SNAPSHOT plus its
 extras") and the "GLB export lowers per TARGET CONSUMER PROFILE" decision.
@@ -818,6 +874,11 @@ Ruled in §0: a new node tag under a major bump.
   edit still invalidates only the appearance bake.
 - Each `TexOp` carries its `source_ref`, as other IR nodes do, so a tool can
   map a node back to its source span (§8.4).
+- **Two hashes.** The SEMANTIC hash of a subtree is the hash of its canonical
+  JSON with every `source_ref` removed: two equal expressions written on
+  different lines hash the same. The wire still carries the `source_ref`. The
+  bake cache key (§8.3) starts from the semantic hash and adds what the
+  expression does not hold.
 
 ### 8.1 GLB lowering
 
@@ -885,9 +946,24 @@ bound is never a worker out of memory or a silent downgrade.
   library imports already use ("Resolution is relative to the importing
   file", cheatsheet). PR #7 adds the same rule to the native exporter.
 - **Bake cost.** One bake costs about (texels) × (nodes after sharing). Bakers
-  hash-cons subtrees, so a shared mask costs once per slot. The bake cache key
-  is `(canonical subtree hash, uv mode, region extent E if a pitch: leaf is
-  present, resolution, reconstruction filters)`. It never includes the `mid`.
+  hash-cons subtrees, so a shared mask costs once per slot.
+- **The bake cache key** (revised after the PR #9 review) holds every input
+  that changes the output pixels:
+  - the semantic hash of the channel's tree (§8, no `source_ref`);
+  - the CONTENT digest of every path image the tree reads, because the bytes
+    of a file can change while the path does not (an inline `data:` URI is
+    already inside the semantic hash);
+  - the elaborated decode of each image leaf (R15) and its reconstruction
+    filter (R6);
+  - the param binding the tree was evaluated at;
+  - the working colour space (§2.9);
+  - the mapping: the `uv` mode AND the identity of the region's actual UVs,
+    with the region extent `E` when a `pitch:` leaf is present;
+  - the channel's slot, which decides `L` or `g` and the output encoding;
+  - the output encoding, the target profile and the resolution.
+
+  It never includes the `mid`. A test in §13 changes each input once and
+  checks that the key changes.
 - **Budget.** An export has a total bake budget in texels. When the budget
   forces a lower resolution, the export report says which slots and by how
   much. No bake escalates without bound.
@@ -980,6 +1056,9 @@ ordinary Aitna.
 ## 12. Work breakdown
 
 **Step 0 — close the holes that exist today (no new syntax).**
+- `range:` on a colourless pattern remaps the raw field (R14). Fix
+  `render.py`, `texbake.rs::sample` and `texture_equiv.py` together, and
+  re-baseline the affected corpus assets as one reviewed change.
 - `*`, `+`, `-`, `/` with a `Texture` operand → `E-SORT` in `_inf_Bin` and in
   `sem.rs`.
 - `check_let_ann` (both frontends) checks `Texture` and `Material` annotations.
@@ -997,6 +1076,19 @@ lands before step 1. The op-sem, the asset IR spec and the cheatsheet change in
 the same commit.
 
 **Step 1 — the sort, with `mix` only.**
+
+*Prerequisite: an implementation survey of both frontends* (the PR #9 review,
+clarification c). It must answer, from the Python and the Rust code:
+- in which space each realizer computes the box projection — the part's object
+  space or the placed asset space (R13 needs object space);
+- whether the IR tells placement transforms (instances, stamper copies, joint
+  poses) apart from modelling operations, which R13 also needs;
+- where each frontend would compute the region extent `E` for a metric
+  mapping.
+
+The survey's findings go into this file before the build starts. If either
+frontend lacks a needed distinction, that work is part of step 1.
+
 - The `Texture{D, P}` facets, the payload rules, the slot law, and the
   metric-mapping check at the finish, in both checkers.
 - `mix(a, b, mask: m)` in both evaluators. The slots are `base_color`,
@@ -1006,6 +1098,8 @@ the same commit.
 - The IR 4.0 `TexOp` node, a Python and Rust round trip, and the header re-gold.
 - `texture_equiv.py` evaluates trees and image leaves, with the `linear` and
   `nearest` reconstruction filters.
+- The raw pattern-field constructor (§2.7) and the image decode elaboration
+  (R15).
 - The cheatsheet section "Materials & textures" gains `mix`, the slot law and
   the `pitch:` rule.
 
@@ -1018,7 +1112,19 @@ ratification for the spelling.
 
 **Step 4 — time.** The factorable classification and its lowering (§7).
 
-Material `mix` and `layer` are not scheduled (R7, R8).
+**Milestone L — sparse material `layer` (DEFERRED, tracked).** The PR #8
+request includes masked material layering as an ergonomic goal, so it stays a
+tracked milestone, not an unscheduled idea (the PR #9 review's scope note).
+It compiles to per-channel `mix` with one mask (§6). Entry criteria, all three:
+1. the `∅` channel change of §6 has shipped in both frontends, with IR 4.0;
+2. step 1 and step 2 have shipped;
+3. a real asset in the corpus or an eval round shows per-channel `mix` to be
+   measurably worse to author — for example, the same mask repeated across
+   four or more channels of one material, or an author-feedback report.
+
+Acceptance: the sparse-presence test in §13 passes in both frontends.
+`DEFERRED.md` holds the same entry. Full material `mix` (R7) is not part of
+this milestone.
 
 **Roadmap, after step 4 — solid textures (R12, DEFERRED).** This is the
 strongest composition case the sort enables, so it stays on the roadmap and
@@ -1037,8 +1143,18 @@ design notes and the trigger.
 
 | Test | Expected |
 |---|---|
-| Every existing material/texture asset | identical wire except the major-version header |
-| `texture(pattern: wave, scale: 8, colors: [a, b])` vs `mix(a, b, mask: texture(pattern: wave, scale: 8))` | identical bake (§2.7, the coherence test) |
+| Each step's unchanged-intent fixtures | per step, the assets that step does not touch keep their wire and pixels; the step's own changes are listed and reviewed |
+| The `colour` rename codemod | every corpus asset rewrites mechanically; the rewritten source checks clean; a 3.x wire file migrates to 4.0 through a versioned migration test |
+| The deliberate re-baselines | the image-scalar decode fix, the R14 `range:` fix and the `pitch:` metric fix each re-gold their pixel baselines in a commit that names the change |
+| `texture(pattern: wave, scale: 8, colors: [a, b])` vs `mix(a, b, mask:` the raw wave field at scale 8`)` | identical bake (§2.7, the coherence test) |
+| `texture(pattern: wave, scale: 8)` used as a mask | NOT the raw field: it is `remap(p, 0.75, 0.18)`; the test documents the difference (the PR #9 counterexample) |
+| `texture(pattern: wave, pitch: 0.006, range: (0.22, 0.4))` after R14 | spans 0.22 to 0.4 |
+| Every colourless pattern with no `range:` | identical pixels before and after R14 |
+| One named image used at `base_colour:` and at `roughness:` with no decode setting | an error at the leaf that names the setting (R15) |
+| The same image with the decode setting stated | one function; the roughness value is `L` of the decoded triple |
+| A library image used only at a scalar slot in the importing file | `srgb` decode plus a `W-` that names `linear` at the library |
+| The bake cache key | changing each input of §8.3 once (an image file's bytes, a decode, a param, the UVs, the profile) changes the key; moving the source to new lines does not |
+| `layer(base, material(roughness: 0.3), mask: m)` (milestone L) | base colour, alpha, normal and ior are unchanged; only roughness blends |
 | `range:` on a leaf vs `remap` of that leaf | identical bake |
 | One mask on `base_color`, `roughness`, `metallic` | aligned transitions; correct G/B packing |
 | A `pitch:` leaf mixed with an image leaf under `uv:box` | accepted; each leaf repeats in its own unit |
@@ -1050,7 +1166,6 @@ design notes and the trigger.
 | `0.5 * t` before step 2 | `E-SORT` |
 | `let w: Texture = cube(1)` | `E-SORT` |
 | Grey and saturated image masks | the same scalar in Python, Rust and Blender under R3 |
-| An untagged image used at `base_color` and at `roughness` | sRGB decode at the first, linear data at the second |
 | `L(mix(a, b, m))` vs `mix(L a, L b, m)` over the corpus images | equal within one code value (the linearity condition) |
 | A 3.x reader given a 4.0 file | refusal at the header |
 | A library `fn mix` | `W-SHADOW-HEAD` |
@@ -1075,6 +1190,22 @@ per-channel value assertions beside them, so similarity cannot hide a dropped
 roughness or metallic value.
 
 ---
+
+## 14. Revision after the PR #9 design review (2026-10-18)
+
+The review's verdict was REVISE, with the direction kept. Each point and where
+it lands:
+
+| Point | Fix |
+|---|---|
+| P0: an image denotes two functions | R15: the leaf owns its decode (§2.5, §2.6) |
+| P0: the §13 wave equivalence is false | a raw pattern-field constructor; R14 for `range:`, which also fixes a shipping defect (§2.7) |
+| P1: the bake cache key is incomplete | two hashes; the complete key (§8, §8.3) |
+| P1: "identical wire except the header" cannot hold | per-step fixtures, the codemod and migration test, named re-baselines (§13) |
+| (a) `∅` is not a member of non-geometric sorts | the channel is an option type; `∅` is its marker (§6) |
+| (b) factorable animation needs checks | per-channel capability and range checks (§7) |
+| (c) step 1 depends on both frontends | the survey prerequisite (§12) |
+| Scope: `layer` must not disappear | milestone L with entry criteria and its test (§12, `DEFERRED.md`) |
 
 ## How this file retires
 

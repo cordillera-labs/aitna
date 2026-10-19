@@ -857,6 +857,23 @@ changes a source meaning, and grey masks read the same under any D65 space.
 **Trigger:** the first asset that needs an HDR or wide-gamut image, or an
 export target that stores float colour.
 
+## Milestone L: sparse material `layer` — tracked, with entry criteria
+
+PR #8 asked for masked material layering as an ergonomic goal. The texture-sort
+plan ([agent-plans/2026-10-18-texture-sort-and-mapping-law.md](agent-plans/2026-10-18-texture-sort-and-mapping-law.md), §6 and §12) defines `layer(base, patch, mask:)` as per-channel
+`mix` with one mask, where an unstated patch channel (`∅`) takes the base
+channel. It is deferred, not dropped.
+
+**Entry criteria, all three:** the `∅` channel change has shipped in both
+frontends with IR 4.0; steps 1 and 2 of the plan have shipped; and a real
+asset or an eval round shows per-channel `mix` to be measurably worse to
+author (for example one mask repeated across four or more channels of one
+material, or an author-feedback report).
+
+**Acceptance:** `layer(base, material(roughness: 0.3), mask: m)` leaves base
+colour, alpha, normal and ior unchanged in both frontends, and blends only
+roughness.
+
 ## Solid textures (`ℝ³ → P`): procedural 3-D patterns and voxel grids
 
 The texture-sort plan (§2.4) defines one texture domain: the 2-D surface

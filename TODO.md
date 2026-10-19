@@ -21,8 +21,15 @@ the design that PR #8 (texture composition and masked material layers) needs.
 DECISIONS holds the rulings received on 2026-10-18.
 
 - **Ratified 2026-10-18:** R2 (the sort as the plan's §2.0 states it), R6
-  (reconstruction per image leaf; minification at export) and R13 (a texture
-  follows the part's object space). No ruling blocks step 1.
+  (reconstruction per image leaf; minification at export), R13 (a texture
+  follows the part's object space), R14 (`range:` remaps the raw pattern
+  value) and R15 (an image leaf owns its decode).
+- **PR #9 design review: REVISE, addressed** in the plan's §14. No ruling
+  blocks step 1; its prerequisite is an implementation survey of both
+  frontends (plan §12).
+- **Step 0 now includes** the R14 `range:` fix, with a reviewed re-baseline.
+- **Milestone L** (sparse `layer`) is tracked in `DEFERRED.md` with entry
+  criteria.
 - **PR #8's plan is retired** to `agent-plans/superseded/`; the
   new plan holds everything live from it. PR #8 itself is still open on
   GitHub.
