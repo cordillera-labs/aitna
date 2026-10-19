@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 2, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 4, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -118,7 +118,14 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   `MaterialDef` carries `mid`, the material identity token — see
   "Material identity" below. **3.2** a solitary relief's `MeshData` carries
   per-face `spans`, and a relief-sugar finish target's stub carries the relief
-  statement's span in the same field — see "Relief identity" below.
+  statement's span in the same field — see "Relief identity" below. **4.0**
+  the texture-sort release (R16): five incompatible changes in one major — the
+  R10 `colour` keys, the `TexOp` node, the image leaf's `decode`/`filter`,
+  nullable material channels, and the `Xf.place` mark. MAJOR because a 3.x
+  reader would drop a composed channel, ignore a decode, misread a `null`
+  channel, and texture a placed copy in the wrong space: each is a mis-render,
+  so the reader must reject on the major. See "Texture and material values"
+  below, which also gives the explicit 3.x → 4.0 migration.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); `Mat4` serializes as
@@ -259,6 +266,73 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   paints the LAST finish over every mark (`RESEARCH.md`, "A `finish` on a raised
   mark carries no identity on the IR wire"). The id function is
   `geo.py::prov_id` / `select.rs::prov_id_of_span`.
+- **Texture and material values** (wire 4.0). The texture-sort release
+  (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md` §8, ruling R16)
+  makes five incompatible changes in ONE major. A 3.x reader refuses a 4.0 wire
+  at the header, and a 4.0 reader refuses a 3.x wire at the header.
+
+  1. **The `colour` keys (R10).** The `MaterialDef` channel is `base_colour`
+     (3.x: `base_color`), and the `TextureDef` field is `colours` (3.x:
+     `colors`). The wire word is the source word, so `material(base_colour: …)`
+     and `texture(…, colours: […])` write the keys of the same name.
+  2. **`TexOp`, the composed texture.** A material channel may hold an
+     operation node instead of a leaf:
+
+     ```json
+     {"$": "TexOp", "op": "mix", "args": [<a>, <b>, <m>]}
+     ```
+
+     `mix(a, b, mask: m)` writes its three operands in that order. Each
+     argument is a `TextureDef`, a `TexOp`, a number (a constant scalar) or a
+     3-element array (a constant colour). The wire is a TREE: a mask that two
+     channels share appears once in each channel. `mix` is the only `op` in
+     4.0 (`geo.TEX_OPS`, `geo::TEX_OPS`). A reader REFUSES a `TexOp` whose
+     `op` it does not know, and the refusal names the op; it never renders a
+     fallback (`ir.geo_from_json`, `AssetIR::from_wire`). A new operation
+     therefore takes a new major.
+  3. **`decode` and `filter` on a `TextureDef`.** Both fields are always
+     written. `decode` is the ELABORATED decode of an image leaf: `"srgb"` or
+     `"linear"`, stated by the author or inferred from the leaf's uses in its
+     file (R15); it is `null` on a pattern leaf. `filter` is the reconstruction
+     between samples, `"linear"` (the default) or `"nearest"` (R6). A
+     consumer reads the image values through `decode` and reconstructs between
+     samples through `filter`, whatever slot the leaf feeds. A consumer whose
+     slot reads bytes one fixed way (a glTF texture slot) reports a leaf whose
+     `decode` differs from that reading (`W-TEX-DECODE`).
+  4. **Nullable material channels.** A `MaterialDef` channel the author did not
+     state is `null` (the value `∅`, plan §6). `material()` and
+     `material(metallic: 0)` are two different values on the wire. A consumer
+     that needs a number reads the material through `complete`
+     (`geo.complete`, `geo::complete_json`), which replaces each `null` channel
+     with its entry in the one defaults table (`geo.MATERIAL_DEFAULTS`,
+     `geo::MATERIAL_DEFAULTS`). `emission`, `normal` and `flow` have no
+     default and stay `null`. A completed material is also a valid 4.0
+     material.
+  5. **The placement mark `Xf.place`.** An `Xf` that PLACES its child (an
+     instance pose, an `attach` seat, a stamper copy) carries `"place": true`.
+     A modelling transform (a `|> move` pipe inside a part's definition)
+     carries no `place` key; the wire never writes `"place": false`. A
+     realizer maps a texture through the texture-space position
+     `p_tex = M_tex·p`, where `M_tex` composes only the UNMARKED transforms:
+     a placement carries the grain with the copy (R13), and a modelling
+     transform does not (R18).
+
+  **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate_from_3`)
+  upgrades a 3.x wire to 4.0 on an explicit call. It writes the 4.0 header,
+  renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
+  `decode`: the decode its channel implies for an image leaf (`base_colour`
+  and `emission` read `srgb`, a scalar channel reads `linear`; an image
+  outside a channel takes the R15 default `srgb`), and `null` for a pattern
+  leaf. A 3.x wire could carry an image only when its decode was the one its
+  slot implies, so this recovers the decode exactly. The materials stay
+  completed, because a 3.x wire wrote every channel and does not record which
+  ones the author stated. No `Xf` gets a `place` mark, because 3.x did not
+  record placement: a migrated file reads every transform as modelling, as a
+  3.x reader did. The migration test (`aitna/test_ir_wire.py::_test_migration`,
+  `rust/aitna-core/tests/wire_migration.rs`) holds three frozen 3.x fixtures
+  in `aitna/golden/ir_wire_3x_fixtures/`. Each migrated fixture must equal the
+  fresh 4.0 compile of the same asset after two removals: every `place` mark,
+  and every `null` of an unstated channel (the 4.0 material is completed).
 - **Seat hosts.** A seat places one part on a host part. `PartNode.attach_parent`
   names the host of the seat that survives relation resolution. The recorder does
   not depend on the statement that produced the seat. Three producers exist:

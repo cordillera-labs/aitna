@@ -72,8 +72,12 @@ table.
      the cross-file guard is checker-only there.
    - **R10 source rename DONE 2026-10-19:** the corpus, the tests and the
      docs write `base_colour:` and `colours:`. Both checkers refuse an old
-     key with `E-ARG` and name the new key. The wire keeps the 3.x field
-     names until the 4.0 release commit.
+     key with `E-ARG` and name the new key.
+   - **IR 4.0 RELEASED 2026-10-19:** the development switch is deleted and
+     both producers emit 4.0 (the five changes; `spec/aitna_asset_ir.md`,
+     "Texture and material values"). The wire goldens re-golded once.
+     `ir.migrate_wire` / `AssetIR::migrate_from_3` upgrade a 3.x wire; the
+     fixtures are `aitna/golden/ir_wire_3x_fixtures/`.
    - **Follow-up, needs the user:** run the authoring eval (`aitna-eval`
      skill) to measure how often a cold agent writes the old key
      (`base_color:`, `colors:`) and whether the `E-ARG` message repairs it in

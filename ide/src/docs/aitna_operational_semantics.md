@@ -873,6 +873,8 @@ mask is `E-SORT`; `a` and `b` of two different resolved payloads are `E-SORT`. A
 `TexOp("mix", [a, b, m])` and refuses a tree deeper than 16 or with more than 256 nodes.
 The sort algebra is otherwise unchanged — a Texture is a first-class value a channel can hold, as
 colour channels already do; the realizer wires it through the same `uv:` coords as base_colour.
+The keys are spelled `colour` (ruling R10): `base_color:` on `material` and `colors:` on
+`texture` are `E-ARG`, and the message names the new key ("`base_color` is spelled `base_colour`").
 
 **The image leaf.** `texture(image: …)` takes two more keys, read as bare words like `pattern:`
 (texture-sort plan §2.6). `decode: srgb | linear` names how the bytes are read: `srgb` applies
@@ -890,9 +892,9 @@ For each image leaf: a stated decode wins; all uses COLOUR give `srgb`; all uses
 (DEFAULTED). The inference reads one file only, so a library value never changes meaning with
 its importer. A SCALAR use, in the importing file, of an imported leaf whose decode is
 DEFAULTED is `E-DECODE` in the importing file. A COLOUR use of it, and any use of a stated or
-inferred leaf, is clean. The evaluator puts the elaborated decode on the `TextureDef`; the
-3.x wire has no `decode` or `filter` field, so a compile that holds an image leaf with
-`filter: nearest`, or a decode that its slot does not imply, fails until IR 4.0.
+inferred leaf, is clean. The evaluator puts the elaborated decode and the filter on the
+`TextureDef`, and the IR 4.0 wire carries both (`aitna_asset_ir.md`, "Texture and material
+values").
 (Flush sub-face painted decals ride this substrate too — a `finish` on an un-raised
 mark, §3.9.)
 

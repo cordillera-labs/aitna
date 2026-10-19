@@ -1444,7 +1444,8 @@ and a `finish` block reads as the paint list.
 # roughness/metallic may ALSO take a grayscale Texture (channel-valued — a worn/patchy
 # PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
 # texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
-# on `normal:` that range IS the bump amplitude:
+# on `normal:` that range IS the bump amplitude. The keys are spelled `colour`:
+# `base_color:` and `colors:` are `E-ARG`, and the message names the new key.
 let steel: Material = material(base_colour:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)
 let scuffed: Material = material(base_colour:(0.6,0.62,0.65), metallic:0.9,
   roughness:(texture(pattern:noise, scale:16, range:(0.35,0.6))),  # grayscale drives roughness
@@ -1498,7 +1499,7 @@ let mask: Texture = pattern(wave, scale:8)
 # goes to `base_colour:`, `roughness:` and `metallic:` (a colour at a scalar slot is
 # reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_colour:`.
 # On `normal:` or `emission:` it is `E-TEX-CHANNEL` (not realized yet). The tree is at
-# most 16 deep and 256 nodes. A composed texture needs IR 4.0 (`AITNA_IR4=1`).
+# most 16 deep and 256 nodes.
 # The GLB export bakes the whole tree over the part's region, so a `pitch:` leaf
 # INSIDE a `mix` repeats 1/pitch times per region there, not per metre (W-TEX-UNITS).
 let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))

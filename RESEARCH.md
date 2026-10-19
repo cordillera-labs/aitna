@@ -5279,3 +5279,25 @@ without the placement mark.
 The landmine: a per-TRIANGLE id that is NOT constant across a face does change
 the geometry (`per_face_ids` documents the 1680-vs-1656 vertex measurement).
 Any future layer that rides `face_id` must go through the same per-face rule.
+
+## After the R10 rename, `base_color` and `colors` still occur in two records — and they are correct there
+
+Found 2026-10-19, in the IR 4.0 release commit. Ruling R10 renamed the SOURCE
+keys and the WIRE fields: `MaterialDef.base_colour`, `TextureDef.colours`. Two
+other records still spell `base_color` and `colors`, on purpose:
+
+- The `material_equiv` PBR record (`finish.rs::material_pbr`, `tex_info`, and
+  the reference extractor in `grammar_freeze/material_equiv.py`). Its keys name
+  the glTF and Blender Principled slots (`base_color`, `emission_color`), not
+  Aitna keys, and its 295 goldens under `aitna/golden/material_equiv/` are
+  Blender-baked. A rename there needs a Blender re-bake and is a separate,
+  reviewed change.
+- The GLB `extras.aitna_texture` record. Its channel keys come from the PBR
+  record (`realize.rs::texture_of`), so they stay `base_color`. A composed
+  texture tree inside it IS the wire value, so its leaves spell `colours`.
+
+The landmine: a text-level rename (`sed s/base_color/base_colour/`) over
+`finish.rs`, `realize.rs` or `material_equiv.py` breaks the material gate
+against goldens that this container cannot regenerate. Rename a key only where
+it reads a `MaterialDef` or `TextureDef` value: `m.get("base_colour")` reads the
+wire; `pbr.get("base_color")` reads the PBR record.
