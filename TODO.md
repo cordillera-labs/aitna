@@ -26,6 +26,12 @@ table.
   two rounds (plan §14, §15), and it MERGED on 2026-10-19.
 - PR #8 is CLOSED with a pointer to #9. Its plan is retired to
   `agent-plans/superseded/`.
+- PR #7 (texture bake and PBR export) MERGED on 2026-10-19, with three fixes
+  added before merge: normal slopes no longer depend on the bake resolution
+  (`texbake::BUMP_GAIN`, `normal_rgb`), every Rust scalar read uses
+  `texbake::luminance` (R3), and the generic-GLB byte pins moved for the new
+  trilinear samplers. TECH_DEBT holds its two open gaps (the per-UV-unit bump
+  amplitude, the unchecked green-channel sign).
 - Ratified: R1–R3, R5, R6, R8 (direction), R10, R11, R13–R16. Open, and none
   of them blocks step 0 or step 1: R4 (image alpha), R7 (full material `mix`),
   R8's sub-question (writing `∅` explicitly), R17 (a must-understand header).
