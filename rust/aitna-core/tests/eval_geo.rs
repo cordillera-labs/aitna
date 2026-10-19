@@ -1730,6 +1730,44 @@ fn tex_image_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// A BOUND `colors:` list reads the same as a literal one (the texture-sort
+/// plan, step 0). The `texture` arm once matched only a literal `[…]`, so
+/// `colors: tones` reached the wire as `[]` and the pattern lost both tones,
+/// while the reference evaluator kept them. The list hops through a
+/// file-level `let` and a shape-level `let` here.
+#[test]
+fn texture_reads_a_bound_colors_list() {
+    use aitna_core::compile::compile_static;
+    let src = "let tones = [(0.9, 0.2, 0.1), (0.1, 0.1, 0.12)]\n\
+               c1 = shape {\n  \
+               let local_tones = tones\n  \
+               part body = box((0, 0, 0), (1, 1, 1))\n  \
+               part lid = box((0, 0, 2), (1, 1, 3))\n  \
+               finish body with:texture(pattern: checker, scale: 4, colors: local_tones)\n  \
+               finish lid with:texture(pattern: checker, scale: 4, \
+               colors: [(0.9, 0.2, 0.1), (0.1, 0.1, 0.12)])\n}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { body, .. } => Some(body),
+            _ => None,
+        })
+        .expect("shape");
+    let ir = compile_static("c1", body, src, None, &std::collections::BTreeMap::new(), &prog)
+        .expect("compile");
+    let wire = serde_json::to_value(&ir).unwrap();
+    let colors: Vec<&Value> = wire["finishes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| &f["material"]["base_color"]["colors"])
+        .collect();
+    assert_eq!(colors.len(), 2);
+    assert_eq!(colors[0], colors[1], "bound vs literal colors: {colors:?}");
+    assert_eq!(colors[0].as_array().map(Vec::len), Some(2), "{colors:?}");
+}
+
 /// GREEN — `flow` + `flow_width`, the travelling-emissive trace: SCALAR
 /// MaterialDef channels (a unit ratio + an absolute width), NOT texture
 /// channels, carried as plain numbers on the MaterialDef wire. Both gates.

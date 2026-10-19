@@ -752,6 +752,24 @@ impl<'a> Env<'a> {
         self.defs.get(name).copied()
     }
 
+    /// The declaring expression a NAME resolves to in the current scope, in
+    /// [`Env::lookup`]'s order: `None` when a call-frame local or a param holds
+    /// the name, since those are values with no syntax tree to follow. The
+    /// `texture` arm uses it to reach a bound `colors:` list, which has no
+    /// [`Val`] form.
+    fn bound_def_expr(&self, name: &str) -> Option<&'a Expr> {
+        if self.locals.iter().any(|sc| sc.contains_key(name)) {
+            return None;
+        }
+        if self.file_depth > 0 {
+            return self.defs_file.get(name).copied();
+        }
+        if self.params.contains_key(name) {
+            return None;
+        }
+        self.defs.get(name).copied()
+    }
+
     /// The declaring expression of one imported module's top-level binding —
     /// the `alias.member` half of [`Env::def_expr`] (`ease: fx.breathe`).
     pub fn module_def_expr(&self, alias: &str, name: &str) -> Option<&'a Expr> {
@@ -4178,7 +4196,17 @@ impl<'a> Env<'a> {
                     Some(e) => json!(self.eval(e)?.as_f64()?),
                     None => Value::Null,
                 };
-                let colors = match g("colors") {
+                // A bound list (`let tones = [a, b]` then `colors: tones`) reads
+                // the same as a literal one: follow the names to the list. Before
+                // this the arm matched only a literal `[…]`, and a bound list
+                // became empty, so the pattern lost its two tones.
+                let mut colors_expr = g("colors");
+                while let Some(Expr { kind: ExprKind::Name(id), .. }) = colors_expr {
+                    let Some(bound) = self.bound_def_expr(id) else { break };
+                    self.note_dep(id);
+                    colors_expr = Some(bound);
+                }
+                let colors = match colors_expr {
                     Some(Expr { kind: ExprKind::List(items), .. }) => {
                         let mut out = Vec::with_capacity(items.len());
                         for it in items {
