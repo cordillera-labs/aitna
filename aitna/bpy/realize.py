@@ -112,12 +112,16 @@ def _mesh_pts(path):
     return _curve.sample_pieces(path.pieces, steps=steps)
 
 
-def _m4(mat: G.Mat4) -> Matrix:
-    return Matrix(mat.rows())
-
-
 def _bake(bm, mat: G.Mat4):
-    bm.transform(_m4(mat))
+    # Apply `mat` in f64 and write each `co` ONCE: the stored float32 is then
+    # one rounding of the exact f64 product, the same value the f64 Rust kernel
+    # rounds. `bm.transform` multiplies in float32 instead, so two faces that
+    # denote one plane can store different floats (`f32(f32(0.01) + f32(0.04))`
+    # is not `f32(0.05)`) and read as two planes to the geometry review. Like
+    # `bm.transform`, this moves coordinates only and leaves normals stale.
+    xp = mat.xform_point
+    for v in bm.verts:
+        v.co = xp(v.co)
     # a REFLECTING transform (det < 0) turns every face inside-out — flip the
     # winding back so normals stay outward (shading, booleans, and the B-*
     # geometry review all assume outward faces). The re-derive half of the
@@ -129,8 +133,19 @@ def _bake(bm, mat: G.Mat4):
 
 def _xform_mesh(obj, mat: G.Mat4):
     """Bake `mat` into a mesh datablock; a reflection (det < 0) flips the
-    winding back so faces stay outward (see _bake)."""
-    obj.data.transform(_m4(mat))
+    winding back so faces stay outward (see _bake). The transform runs in
+    f64 with one float32 rounding per coordinate, as in _bake. Both callers
+    build a fresh mesh with no custom normals and no shape keys, so the
+    coordinates are all that `Mesh.transform` would have moved."""
+    me = obj.data
+    co = [0.0] * (3 * len(me.vertices))
+    me.vertices.foreach_get("co", co)
+    xp = mat.xform_point
+    out = []
+    for i in range(0, len(co), 3):
+        out.extend(xp((co[i], co[i + 1], co[i + 2])))
+    me.vertices.foreach_set("co", out)
+    me.update()
     if mat.linear_det() < 0:
         obj.data.flip_normals()
 
