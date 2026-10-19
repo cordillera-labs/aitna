@@ -55,7 +55,7 @@ pub fn wire_version() -> (u32, u32) {
 /// layer always holds them, because the Rust realizers read the compiled IR's
 /// in-memory JSON (`PartNode.geo`, `AssetIR.finishes`); only the WIRE text and
 /// the hashes that must agree with the Python wire are lowered.
-const IR4_FIELDS: &[(&str, &[&str])] = &[];
+const IR4_FIELDS: &[(&str, &[&str])] = &[("Xf", &["place"])];
 
 /// The JSON a 3.x wire carries for `v`, when the switch is OFF; `v` itself
 /// when it is ON. Apply it wherever a wire text or a wire-derived hash is

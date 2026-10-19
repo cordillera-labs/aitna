@@ -112,7 +112,7 @@ fn children(g: &Geo) -> Vec<&Geo> {
         | Geo::MeshData { .. }
         | Geo::MaterialDef { .. }
         | Geo::TextureDef { .. } => Vec::new(),
-        Geo::Xf { mat, child } => {
+        Geo::Xf { mat, child, .. } => {
             let mut v = vec![mat.as_ref()];
             v.extend(one(child));
             v

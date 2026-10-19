@@ -710,7 +710,7 @@ fn unwrap_xf(g: &Geo) -> (Option<&Geo>, Mat4) {
     let mut cur = g;
     loop {
         match cur {
-            Geo::Xf { mat: m, child } => {
+            Geo::Xf { mat: m, child, .. } => {
                 if let Geo::Mat4 { m } = m.as_ref() {
                     let mut a = [0.0f64; 16];
                     a[..m.len().min(16)].copy_from_slice(&m[..m.len().min(16)]);
@@ -1698,7 +1698,7 @@ fn signed_area2(m: &Mesh) -> f64 {
 fn slab_leaf<'g>(g: &'g Geo) -> Option<(SlabLeaf<'g>, Slab)> {
     let mut m = Mat4::IDENT;
     let mut cur = g;
-    while let Geo::Xf { mat: xm, child } = cur {
+    while let Geo::Xf { mat: xm, child, .. } = cur {
         let inner = match xm.as_ref() {
             Geo::Mat4 { m: mm } => {
                 let mut a = Mat4::IDENT.m;
@@ -1952,7 +1952,7 @@ fn compose_same_slab_group(items: &[Geo], mat: &Mat4) -> Option<Mesh> {
 
 fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
     match g {
-        Geo::Xf { mat: xm, child } => {
+        Geo::Xf { mat: xm, child, .. } => {
             let inner = match xm.as_ref() {
                 Geo::Mat4 { m } => {
                     let mut a = Mat4::IDENT.m;
@@ -2076,7 +2076,7 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(Some(m))
         }
 
-        Geo::Xf { mat: xm, child } => {
+        Geo::Xf { mat: xm, child, .. } => {
             let inner = match xm.as_ref() {
                 Geo::Mat4 { m } => {
                     let mut a = Mat4::IDENT.m;
@@ -2645,6 +2645,7 @@ mod tests {
                 kind: "disc".into(),
                 params: serde_json::json!({ "r": r }),
             })),
+            place: false,
         }
     }
 

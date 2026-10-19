@@ -82,6 +82,11 @@ pub(crate) fn line_pieces(pts: &[[f64; 3]]) -> Vec<Piece> {
         .collect()
 }
 
+/// `skip_serializing_if` for a `bool` that is never written when false.
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// A node in the symbolic geometry tree. The `$` tag is the reference geo type
 /// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -94,11 +99,16 @@ pub enum Geo {
     /// open scalar/vector dict.
     Prim { kind: String, params: Value },
 
-    /// An affine transform applied to a child subtree.
+    /// An affine transform applied to a child subtree. `place` is true when the
+    /// transform PLACES the child (an instance pose, an `attach` seat, a stamper
+    /// copy) and false for a modelling transform (R18). A false mark is never
+    /// written. `ir4::wire_value` strips a true mark from a 3.x wire.
     Xf {
         mat: Box<Geo>,
         #[serde(default)]
         child: Option<Box<Geo>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        place: bool,
     },
 
     /// A group VALUE (`geo.py:269`): the raw-geo body of a combinator (`mirror`/

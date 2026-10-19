@@ -741,6 +741,58 @@ def test_mirror_of_a_list_cycles_the_part_per_side():
     _check("mirror cycle side 0 does NOT carry it", "pair::0__horn" not in ids, ids)
 
 
+_INLINE_PLACE_MARK = """
+foot = shape {
+  part pad = box((0,0,0),(0.2,0.2,0.1))
+}
+
+rig = shape {
+  part row = linear(count: 3, offset: (1,0,0)) of { box((0,0,0),(0.2,0.2,0.2)) }
+  part inst = foot() |> move((0,2,0))
+  part modelled = box((0,0,0),(0.2,0.2,0.2)) |> move((0,4,0))
+}
+"""
+
+
+def _xf_marks(node, acc):
+    """Collect `(place key present, place value)` for every Xf node of a wire tree."""
+    if isinstance(node, dict):
+        if node.get("$") == "Xf":
+            acc.append(node.get("place", "absent"))
+        for v in node.values():
+            _xf_marks(v, acc)
+    elif isinstance(node, list):
+        for v in node:
+            _xf_marks(v, acc)
+    return acc
+
+
+def test_placement_mark_on_xf():
+    """R18: a placement `Xf` (a stamper copy, an instance pose) carries
+    `"place": true` on a 4.0 wire; a modelling pipe does not. A 3.x wire has no
+    `place` key at all."""
+    from . import ir4
+    nodes = parse(_INLINE_PLACE_MARK)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+
+    def wire():
+        a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna", strict=True)
+        return {p.id: ir.geo_to_json(p.geo) for p in a.parts}
+
+    with ir4.forced(True):
+        on = wire()
+    off = wire()
+    by_stem = lambda w, stem: [g for k, g in w.items() if stem in k]
+    row = _xf_marks(by_stem(on, "row"), [])
+    inst = _xf_marks(by_stem(on, "inst"), [])
+    modelled = _xf_marks(by_stem(on, "modelled"), [])
+    _check("stamper copies carry place:true", row and all(m is True for m in row), row)
+    _check("an instance pose carries place:true", inst and True in inst, inst)
+    _check("a modelling pipe carries no mark", modelled == ["absent"], modelled)
+    _check("a 3.x wire has no place key", '"place"' not in json.dumps(off), "")
+    _check("no wire writes place:false", '"place": false' not in json.dumps(on), "")
+
+
 def test_part_placement_refs():
     nodes = parse(_INLINE_PART_PLACEMENT)
     sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
@@ -1769,6 +1821,7 @@ def main():
               test_mount_source_refs,
               test_face_named_port_mount,
               test_mirror_of_a_list_cycles_the_part_per_side,
+              test_placement_mark_on_xf,
               test_part_placement_refs,
               test_part_rotation_refs,
               test_part_scale_refs,
