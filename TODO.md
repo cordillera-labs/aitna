@@ -63,6 +63,29 @@ table.
 `DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve
 it, and every face shows consistent grain).
 
+## 2026-10-19 — the `B-ZFIGHT` thread (a partial update; read for this thread)
+
+This section covers ONE thread, like the texture-sort section above. It does
+not re-survey the rest of the work.
+
+**Thread:** [agent-plans/2026-10-19-zfight-visibility-precision.md](agent-plans/2026-10-19-zfight-visibility-precision.md)
+(PR #11; direction agreed, not filed; revised after review round 1).
+
+- **Two red `test_geo.py` fixtures, bisected to `ef12bf4`.** Cause of the
+  decal: the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
+  reads a MESH…", item 5). Cause of the radial seeds: the exact doubled-face
+  identity test.
+- **In flight:** Part 0.1, the f64 transform in `_bake`/`_xform_mesh`, as its
+  own code PR with a deliberate regold.
+- **Caveat on a queued ruling.** "Uniform f32 quantization", queued in the
+  sections below, rests partly on the f32 mechanism that item 5 corrects.
+  Re-measure the `mixed-precision` class after Part 0.1, before that ruling is
+  taken. Quantizing Rust's final mesh would NOT make Rust miss the decal.
+- **CI:** PR #12 stops the Debian package build on ordinary PRs into `main` and
+  skips the workflow on docs-only PRs.
+
+---
+
 ## STATE OF PLAY — 2026-08-18 (night; read this first)
 
 ### THE ANIMATION RUNG IS GATED — the first `animation` baseline is written
@@ -865,7 +888,7 @@ close held exactly. The three slices landed in order:
    `probe_dist` pin stays — the release mesh gate holds its baseline with
    it in place). Baselines recorded by the battery.
 
-**Rulings queued for Alex:** uniform f32 quantization (mixed-precision
+**Rulings queued for Alex:** uniform f32 quantization (re-measure first: the 2026-10-19 `B-ZFIGHT` section at the top) (mixed-precision
 exit); rotation-pivot package (r46 FINDINGS); AF-20 resolver narrowing;
 mesh-hygiene tier split; AF-22 triage. **Rider 7 (symbolic planes) now has
 THREE named consumers** — evaluated plane keys, constructed strut caps,

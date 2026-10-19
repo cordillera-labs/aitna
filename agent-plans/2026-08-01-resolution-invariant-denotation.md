@@ -414,8 +414,9 @@ before it, if it stays silent on extents.
    [2026-10-19-zfight-visibility-precision.md](2026-10-19-zfight-visibility-precision.md):
    the number type (rational plus constructive real, after Boehm 2020), the
    three comparison outcomes, and the consumer's visibility model. That plan
-   also MEASURED the residue in the reference: it reads Blender's float32
-   mesh, so the residue is about `4e-9`, not `3e-16`.
+   also MEASURED the residue in the reference: the reference applies each
+   transform in float32 arithmetic, so the residue is about `4e-9`, not
+   `3e-16`. Applying the transform in f64 removes that part (its Part 0.1).
 6. **ANSWERED in D3 — (b) for the general case, (c) narrowly for the residue.**
    An `Arc` under a non-uniform scale is an ELLIPSE and no piece kind holds one.
 

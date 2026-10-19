@@ -3985,17 +3985,21 @@ what it reads. `B-EMPTY` reads a solid. `B-FLOAT` reads a solid. `B-ZFIGHT`
 reads a mesh in three places, and each one is a place the two kernels can
 disagree while denoting the same form.
 
-**5. An exact predicate on Blender's mesh compares FLOAT32 values (2026-10-19).**
-Blender stores every mesh vertex in float32. The exact plane key therefore
-compares two float32 images of the design values, not the design values. On
+**5. The reference's transform does float32 ARITHMETIC (2026-10-19).** On
 `test_geo.py`'s `ZF_DECAL`, the floor top (`0.1/2`) and the decal top
-(`0.04 + 0.01`) are one design value. They round to adjacent float32 values,
-key to `(0, 0, 268435456, 13421773)` and `(0, 0, 67108864, 3355443)`, and the
-reference is silent where Blender z-fights. The Rust port computes in f64 and
-fires. The residue is about `4e-9`, not the `3e-16` the ratified rule
-measured in f64. The same limit applies to any exact test on the mesh: copies
-whose transform is not exact in float32 land a few ulps apart. Do not chase
-this with a tolerance. The design is
+(`0.04 + 0.01`) are one design value, and they key to two exact planes,
+`(0, 0, 268435456, 13421773)` and `(0, 0, 67108864, 3355443)`. The reference
+is silent where Blender z-fights; the f64 Rust port fires. The cause is NOT
+that Blender stores vertices in float32: `f32(0.04 + 0.01) == f32(0.1/2)`.
+The decal's key is exactly `f32(f32(0.01) + f32(0.04))`. `realize.py::_bake`
+and `_xform_mesh` convert the composed f64 `G.Mat4` to a float32
+`mathutils.Matrix` (`_m4`) and Blender applies it to float32 vertices, so every
+transform adds a float32 rounding. The residue is about `4e-9`, not the
+`3e-16` the ratified rule measured in f64. Two consequences. First, applying
+the f64 matrix in Python and writing each vertex once removes the residue
+without a tolerance (the plan's Part 0.1). Second, quantizing Rust's FINAL f64
+mesh to float32 would NOT make Rust miss the decal, because it rounds `0.05`
+once; an earlier note said it would. The design is
 `agent-plans/2026-10-19-zfight-visibility-precision.md`.
 
 ## `B-SEAT-APPROX` is not a geometry rule — it is a side channel from the compile

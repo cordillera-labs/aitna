@@ -1047,3 +1047,19 @@ three-outcome verdict must state which way its undecided case falls.
 **Trigger:** an animation rule needs a proved "no clash" result (for example the
 `reachable` mechanism tier, or an export profile that promises interference-free
 motion), OR a tunnelling miss is reported on a real asset.
+
+---
+
+## `B-ZFIGHT` per LoD level — PARKED (Part 6 of the visibility-precision plan)
+
+LoD does not change a consumer's depth buffer; it changes the MESH, and
+decimation can create or remove coincident faces. A level drawn far away is
+also drawn where depth resolution is coarsest. So the review would run once per
+exported LoD level, each with the view-distance band the level is drawn in,
+and the inversion of
+`agent-plans/2026-10-19-zfight-visibility-precision.md` §C.3 reads that band.
+Nothing exports LoD levels today, so nothing can be checked.
+
+**Trigger:** Aitna exports LoD levels (a GLB profile or a CLI option that writes
+more than one mesh resolution per part).
+
