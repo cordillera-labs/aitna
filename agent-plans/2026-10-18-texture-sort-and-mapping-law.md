@@ -4,8 +4,8 @@
 **Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
 Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1).
-R18 and the step 1 spellings are RATIFIED (2026-10-19, §0), so step 1 is in
-progress.
+R18 and the step 1 spellings are RATIFIED (2026-10-19, §0). Step 1 is
+mostly built behind the IR 4.0 switch (§12.2).
 
 ---
 
@@ -1281,6 +1281,45 @@ per vertex.**
 - The metric UV sets of 2026-10-19 (`MetricSets` in `aitna-wasm`) read the
   box-projected metres of the placed mesh. Under R18 they read `p_tex`
   instead; the tile and the UV-set machinery stay as they are.
+
+### 12.2 Step 1 progress (2026-10-19, overnight build)
+
+Each item below is on branch `ccr-b066933e-ni95f4` (PR #10), behind the IR 4.0
+development switch where it touches the wire (`aitna/ir4.py`,
+`aitna_core::ir4`; off by default, so both producers still emit 3.x).
+
+| Item | State |
+|---|---|
+| The development switch; the 3.x lowering at the wire writers (`ir4::wire_value`, `geo_to_json`) | DONE |
+| `pattern(<kind>, scale:/pitch:)`, the raw field (§2.7) | DONE, both frontends; no wire change |
+| R18: `Xf.place` at the instance pose, the attach seat and the stamper copy | DONE, both evaluators; Python and Rust mark the same nodes (ir_equiv 418 with the switch on and off) |
+| R18: `p_tex` in the realizers | DONE in Rust (a per-triangle map layer carried through every mesh op and the kernel boolean; the GLB UV sources read it). Blender: a point attribute `aitna_tex`, UNRUN. The chart fit and decals still read placed positions (TECH_DEBT) |
+| `∅` material channels and `complete` (§6) | DONE, both frontends |
+| `decode:`/`filter:` and the R15 elaboration, with the cross-file guard | DONE, both checkers and evaluators (`texdecode.py`, `texdecode.rs`). The Rust evaluator cannot evaluate an imported texture value yet, so the cross-file guard is checker-only there |
+| `mix` with the payload facets (`TexScalar`, `TexColour`, `TexTree`), the slot law, the `normal:`/`emission:` refusal | DONE, both checkers and evaluators |
+| The expression size bound | DONE in both evaluators (depth 16, 256 nodes); the static bound is TECH_DEBT |
+| The metric refusal at the finish | DONE, both checkers: `uv:chart` on a `conical` or `spherical` surface |
+| The per-sample tree sampler, image leaves with both filters and both decodes, a PNG decoder | DONE (`texbake::TexNode`, `png::decode_rgb8`, the `texture_equiv` tree cases). JPEG inside a tree: TECH_DEBT |
+| `mix` in the GLB writer and in Blender | IN PROGRESS |
+| The 4.0 release: the R10 rename, the switch flip, the re-gold, the 3.x→4.0 migration | PREPARED (the codemod `grammar_freeze/r10_colour_rename.py`); runs last |
+
+**Codes chosen under the defect-class rule** (DECISIONS, "A diagnostic code
+names a DEFECT CLASS"): `E-DECODE` (the decode of an image is not determined
+for its uses), `E-TEX-CHANNEL` (a composed texture at a channel that cannot
+realize one yet), `E-TEX-METRIC` (a metric frequency under a mapping with no
+metric scale); export advisories `W-TEX-DECODE`, `W-TEX-UNITS`, `W-TEX-TREE`.
+Each may be renamed in review.
+
+**Judgement calls a reviewer should check:**
+- The tree depth counts the leaf as one level: 15 nested `mix` calls over a
+  leaf is the deepest accepted chain.
+- An attach seat, an instance pose (including a pipe on an instance:
+  `foot() |> move(…)`) and every stamper copy are placements. A port anchor
+  that is posed is not marked, because nothing textures it.
+- A triangle that a mesh op builds itself (a solidify rim, a bevel chamfer)
+  takes the texture map of a neighbouring source triangle.
+- A packed metallic-roughness texture takes a NEAREST sampler if either image
+  leaf in it states `filter: nearest`.
 
 ---
 
