@@ -358,9 +358,10 @@ impl AssetIR {
     /// Read the wire, rejecting a wrong major (mirrors `asset_from_json`).
     pub fn from_wire(text: &str) -> Result<AssetIR, String> {
         let ir: AssetIR = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if ir.aitna_ir != IR_MAJOR {
+        let speaks = crate::ir4::wire_version().0;
+        if ir.aitna_ir != speaks {
             return Err(format!(
-                "from_wire: wire major {}, this reader speaks aitna_ir {IR_MAJOR}.x",
+                "from_wire: wire major {}, this reader speaks aitna_ir {speaks}.x",
                 ir.aitna_ir
             ));
         }

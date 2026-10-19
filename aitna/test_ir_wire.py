@@ -159,6 +159,33 @@ def _test_reader_rule():
         print(f"  FAIL  reader accepted major {ir.IR_MAJOR + 1} (should reject a different major)"); fails += 1
     except ValueError:
         print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x")
+    fails += _test_ir4_switch(base)
+    return fails
+
+
+def _test_ir4_switch(base):
+    """The IR 4.0 development switch (`aitna/ir4.py`, R16): OFF emits the 3.x
+    header; ON emits 4.0, and each reader refuses the other major."""
+    from aitna import ir4
+    fails = 0
+    if ir4.enabled():
+        print("  FAIL  the IR 4.0 switch is ON by default (AITNA_IR4 set?)"); return 1
+    with ir4.forced(True):
+        if ir4.wire_version() != (4, 0):
+            print("  FAIL  forced(True) does not emit 4.0"); fails += 1
+        try:
+            ir.asset_from_json(base)
+            print("  FAIL  a 4.0 reader accepted a 3.x wire"); fails += 1
+        except ValueError:
+            print("  ok    a 4.0 reader refuses a 3.x wire")
+        four = dict(base); four["aitna_ir"] = 4; four["aitna_ir_minor"] = 0
+        ir.asset_from_json(four)
+    four = dict(base); four["aitna_ir"] = 4
+    try:
+        ir.asset_from_json(four)
+        print("  FAIL  a 3.x reader accepted a 4.0 wire"); fails += 1
+    except ValueError:
+        print("  ok    a 3.x reader refuses a 4.0 wire")
     return fails
 
 

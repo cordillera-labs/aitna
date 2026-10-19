@@ -386,6 +386,16 @@ def geo_to_json(v: Any) -> Any:
             # carries the piece dataclasses through this same tagged encoder).
             if f.metadata.get("wire") is False:
                 continue
+            # a 4.0-only field (`ir4.py`): absent from a 3.x wire; on a 4.0 wire
+            # written always, or only when it differs from its default
+            # (`ir4: "nondefault"`, the `Xf.place` mark).
+            mode = f.metadata.get("ir4")
+            if mode is not None:
+                from . import ir4
+                if not ir4.enabled():
+                    continue
+                if mode == "nondefault" and getattr(v, f.name) == f.default:
+                    continue
             out[f.name] = geo_to_json(getattr(v, f.name))
         return out
     if isinstance(v, dict):
@@ -1501,9 +1511,11 @@ def asset_to_json(ir: AssetIR) -> dict:
             d[f.name] = wire(getattr(x, f.name))
         return d
 
+    from . import ir4
+    major, minor = ir4.wire_version()
     out = {
-        "aitna_ir": IR_MAJOR,
-        "aitna_ir_minor": IR_MINOR,
+        "aitna_ir": major,
+        "aitna_ir_minor": minor,
         "shape": ir.shape,
         "source": ir.source,
         "param_values": {k: float(v) for k, v in ir.param_values.items()},
@@ -1630,11 +1642,13 @@ def _rec_from(cls, d: dict):
 
 
 def asset_from_json(data: dict) -> AssetIR:
+    from . import ir4
     major = data.get("aitna_ir")
-    if major != IR_MAJOR:
+    speaks = ir4.wire_version()[0]
+    if major != speaks:
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
-            f"{IR_MAJOR}.x (a different major is a breaking change)")
+            f"{speaks}.x (a different major is a breaking change)")
     # MINOR is forward-compatible: a higher wire minor just carries additive
     # optional fields this reader may not use — accepted, unknown keys ignored by
     # the decoders below. (No check needed; documented for the contract.)

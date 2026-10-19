@@ -32,7 +32,7 @@ use crate::vecnorm::dist3;
 use crate::seat;
 use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
-use crate::ir::{AnchorNode, AssetIR, PartNode, IR_MAJOR, IR_MINOR};
+use crate::ir::{AnchorNode, AssetIR, PartNode};
 use crate::token::Span;
 
 
@@ -1796,9 +1796,10 @@ pub fn compile_static_in_with_resolver<'a>(
     // 2/6/14 on a `widget`/`host`/`host2` probe; no corpus shape has both a skip
     // and an attach, so the change is invisible to `ir_equiv`.)
 
+    let (ir_major, ir_minor) = crate::ir4::wire_version();
     Ok(AssetIR {
-        aitna_ir: IR_MAJOR,
-        aitna_ir_minor: IR_MINOR,
+        aitna_ir: ir_major,
+        aitna_ir_minor: ir_minor,
         shape: shape.to_string(),
         source: source.map(|s| s.replace('\\', "/")),
         param_values: param_values.clone(),
