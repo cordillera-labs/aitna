@@ -1215,10 +1215,15 @@ Consequences, each verified in code:
 - `pitch:` is metric in Blender (an `Object` coordinate) and NOT metric in
   the GLB: the bake rasterizes one tile over the normalized box span, so
   `pitch: p` gives `1/p` repeats across the region (TECH_DEBT, "`pitch:` on a
-  box projection").
+  box projection"). FIXED 2026-10-19: a `pitch:` leaf bakes a seamless metric
+  tile, and the GLB adds a metric UV set per tile length. The metres are still
+  measured in the placed mesh, which R18 changes to `p_tex`.
 - `uv:triplanar` and `uv:generated` have no realizer. The checker accepts them
   (`UV_MODES`); both realizers branch only on `chart` and treat every other
-  mode as box. A whole-part finish is always box.
+  mode as box. A whole-part finish is always box. FIXED 2026-10-19 for image
+  leaves (the only leaves the modes change): `generated` samples FLAT,
+  `triplanar` a blended BOX; the GLB writes triplanar as box and reports
+  `W-UV-TRIPLANAR`.
 - Chart UVs (both frontends) are fitted to the placed mesh and normalized by
   one span: `max(u-range, v-range)` on a flat face, `2π·r_mean` on a
   cylinder wall. They are square and not metric.
@@ -1269,9 +1274,9 @@ per vertex.**
   so it could ride a 3.x minor. R16 puts it in the 4.0 release commit anyway,
   because it re-golds every IR file with an instance or a stamp, and one
   re-gold is cheaper to review than two.
-- `uv:triplanar` and `uv:generated` stay as they are in step 1 (box). A
-  separate note in TECH_DEBT records that the checker accepts two modes that
-  no realizer implements.
+- The metric UV sets of 2026-10-19 (`MetricSets` in `aitna-wasm`) read the
+  box-projected metres of the placed mesh. Under R18 they read `p_tex`
+  instead; the tile and the UV-set machinery stay as they are.
 
 ---
 

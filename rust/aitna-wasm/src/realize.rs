@@ -624,6 +624,33 @@ fn realize_envelope(
             }));
         }
     }
+    // `uv:triplanar` on an image material: one glTF UV set cannot blend three
+    // projections, so the slot exports as the box unwrap. The reference blends.
+    let mut triplanar = report.triplanar_slots.clone();
+    triplanar.sort();
+    triplanar.dedup();
+    if !triplanar.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-UV-TRIPLANAR",
+            "channel": triplanar.join(", "),
+            "message": "uv:triplanar image material(s) export as the box unwrap — \
+                        one glTF UV set holds one projection, so the blend between \
+                        the three axis projections is lost",
+        }));
+    }
+    let mut mixed = report.mixed_space_slots.clone();
+    mixed.sort();
+    mixed.dedup();
+    if !mixed.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-SPACE",
+            "channel": mixed.join(", "),
+            "message": "roughness and metallic name different texture spaces (a `pitch:` \
+                        tile and the region, or two tile lengths) but share one packed \
+                        texture, so both bake over the region and the `pitch:` grain is \
+                        not metric there",
+        }));
+    }
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
@@ -736,18 +763,40 @@ impl TexBank {
 /// image on a scalar channel reduces by `texbake::luminance` (DECISIONS, ruling
 /// R3). The source images are NOT sRGB-decoded here: the stored bytes represent
 /// numeric scalar values, not reflected light.
+/// The packed metallic-roughness raster and the metric tile length its UV set
+/// carries (`None` = the region box unwrap). Roughness and metallic share ONE
+/// texture, so they must share one coordinate space: when both channels'
+/// spaces agree (both region, or both one `pitch:` tile length) the pack takes
+/// it; when they differ, both channels bake over the region, as before metric
+/// tiles existed, and the third value is true so the review can say so.
 fn bake_metallic_roughness(
     rough: Option<&serde_json::Value>,
     metal: Option<&serde_json::Value>,
     base_dir: Option<&Path>,
     procedural_size: Option<u32>,
-) -> Option<aitna_core::texbake::Image> {
+) -> Option<(aitna_core::texbake::Image, Option<f64>, bool)> {
     use aitna_core::texbake::{self, TexSpec};
     use image::imageops::FilterType;
 
     if rough.is_none() && metal.is_none() {
         return None;
     }
+    let has_image = |d: &serde_json::Value| {
+        d.get("image")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|s| !s.is_empty())
+    };
+    let tile_of = |def: Option<&serde_json::Value>| -> Option<f64> {
+        let d = def?;
+        if has_image(d) {
+            texbake::image_tile_m(d)
+        } else {
+            texbake::spec_from_def(d, false)?.tile_m
+        }
+    };
+    let (rt, mt) = (tile_of(rough), tile_of(metal));
+    let mixed = rough.is_some() && metal.is_some() && rt != mt;
+    let tile = if mixed { None } else { rt.or(mt) };
     let bitmap = |def: Option<&serde_json::Value>| -> Option<image::RgbImage> {
         let spec = def?.get("image")?.as_str().filter(|s| !s.is_empty())?;
         let (bytes, _) = texbake::embedded_image(spec, base_dir)?;
@@ -760,7 +809,13 @@ fn bake_metallic_roughness(
         if image_loaded {
             return None;
         }
-        def.and_then(|d| texbake::spec_from_def(d, false))
+        def.and_then(|d| {
+            if mixed {
+                texbake::region_spec_from_def(d, false)
+            } else {
+                texbake::spec_from_def(d, false)
+            }
+        })
     };
     let (rpat, mpat) = (
         pattern(rough, rough_img.is_some()),
@@ -827,11 +882,15 @@ fn bake_metallic_roughness(
             ]);
         }
     }
-    Some(texbake::Image {
-        w: width,
-        h: height,
-        rgb,
-    })
+    Some((
+        texbake::Image {
+            w: width,
+            h: height,
+            rgb,
+        },
+        tile,
+        mixed,
+    ))
 }
 
 /// The Aitna \`normal:\` channel is a *height/bump* image in the Blender
@@ -862,6 +921,54 @@ fn normal_from_height_image(img: &image::RgbImage) -> aitna_core::texbake::Image
     texbake::Image { w, h, rgb }
 }
 
+/// The METRIC UV sets of one GLB, one per distinct `pitch:` tile length
+/// ([`aitna_core::texbake::metric_tile`]). Set `k` (1-based) is written to
+/// `TEXCOORD_k` as box-projected metres ÷ `tiles[k - 1]`, and a texture that
+/// reads it names `texCoord: k`. Core glTF selects a UV set per texture
+/// reference, so a metric grain needs no `KHR_texture_transform`, which the
+/// `generic` profile cannot read. `TEXCOORD_0` stays the region unwrap.
+#[derive(Default)]
+struct MetricSets {
+    tiles: Vec<f64>,
+    /// Slots whose packed metallic-roughness texture fell back to the region
+    /// because the two channels' spaces differ ([`bake_metallic_roughness`]).
+    mixed_space_slots: Vec<String>,
+}
+
+impl MetricSets {
+    /// The glTF `textureInfo` for a texture in the space `tile` names.
+    fn texture_info(&mut self, (index, tile): (usize, Option<f64>)) -> serde_json::Value {
+        match tile {
+            None => serde_json::json!({ "index": index }),
+            Some(t) => {
+                let k = match self.tiles.iter().position(|x| x.to_bits() == t.to_bits()) {
+                    Some(i) => i + 1,
+                    None => {
+                        self.tiles.push(t);
+                        self.tiles.len()
+                    }
+                };
+                serde_json::json!({ "index": index, "texCoord": k })
+            }
+        }
+    }
+}
+
+/// The highest `texCoord` a material's texture references name (0 = region only).
+fn max_tex_coord(mat: &serde_json::Value) -> usize {
+    let pbr = &mat["pbrMetallicRoughness"];
+    [
+        &pbr["baseColorTexture"],
+        &pbr["metallicRoughnessTexture"],
+        &mat["normalTexture"],
+        &mat["emissiveTexture"],
+    ]
+    .iter()
+    .filter_map(|t| t.get("texCoord").and_then(serde_json::Value::as_u64))
+    .max()
+    .unwrap_or(0) as usize
+}
+
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
     bank: &mut TexBank,
@@ -870,6 +977,7 @@ fn gltf_material(
     base_dir: Option<&Path>,
     prof: &Profile,
     texture_size: Option<u32>,
+    sets: &mut MetricSets,
 ) -> serde_json::Value {
     use aitna_core::texbake;
     let pbr = &slot.pbr;
@@ -890,20 +998,24 @@ fn gltf_material(
                   bank: &mut TexBank,
                   bin: &mut Vec<u8>,
                   views: &mut Vec<serde_json::Value>|
-     -> Option<usize> {
+     -> Option<(usize, Option<f64>)> {
         let def = has_tex(key)?;
         let spec_img = def.get("image").and_then(serde_json::Value::as_str);
         if let Some(s) = spec_img.filter(|s| !s.is_empty()) {
             if aitna_core::finish::image_loads(s, base_dir) {
                 let (bytes, mime) = texbake::embedded_image(s, base_dir)?;
-                return Some(bank.add(bytes, mime, false, bin, views));
+                let tile = texbake::image_tile_m(def);
+                return Some((bank.add(bytes, mime, false, bin, views), tile));
             }
         }
         let spec = texbake::spec_from_def(def, false)?;
         let clamp = spec.kind == texbake::Kind::Gradient;
         let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
         let img = texbake::bake(&spec, px, color);
-        Some(bank.add(img.png(), "image/png", clamp, bin, views))
+        Some((
+            bank.add(img.png(), "image/png", clamp, bin, views),
+            spec.tile_m,
+        ))
     };
 
     // A flush DECAL composites: each layer's colour inside its own footprint,
@@ -928,7 +1040,7 @@ fn gltf_material(
             .map(|d| {
                 d.tex
                     .as_ref()
-                    .and_then(|t| texbake::spec_from_def(t, false))
+                    .and_then(|t| texbake::region_spec_from_def(t, false))
             })
             .collect();
         let layers: Vec<texbake::DecalLayer> = slot
@@ -959,7 +1071,7 @@ fn gltf_material(
         });
         let img = texbake::bake_decal_stack(&layers, host, aitna_core::finish::DECAL_MARGIN, px);
         // A decal must NOT tile: the footprint is one place on the host.
-        Some(bank.add(img.png(), "image/png", true, bin, views))
+        Some((bank.add(img.png(), "image/png", true, bin, views), None))
     };
     let base_color = match texture_of("base_color") {
         // The raster IS the colour, so the factor must not tint it. A textured
@@ -992,8 +1104,12 @@ fn gltf_material(
     // metallic in B. Decode/pack *image-backed* and procedural maps together.
     let rs = has_tex("roughness");
     let ms = has_tex("metallic");
-    let mr_tex = bake_metallic_roughness(rs, ms, base_dir, texture_size)
-        .map(|img| bank.add(img.png(), "image/png", false, bin, views));
+    let mr = bake_metallic_roughness(rs, ms, base_dir, texture_size);
+    if mr.as_ref().is_some_and(|(_, _, mixed)| *mixed) {
+        sets.mixed_space_slots.push(slot.name.clone());
+    }
+    let mr_tex =
+        mr.map(|(img, tile, _)| (bank.add(img.png(), "image/png", false, bin, views), tile));
     let metallic = match texture_of("metallic") {
         // The texture's B channel carries the pattern; the factor multiplies it.
         Some(_) if mr_tex.is_some() => 1.0,
@@ -1017,10 +1133,10 @@ fn gltf_material(
         },
     });
     if let Some(t) = base_tex {
-        mat["pbrMetallicRoughness"]["baseColorTexture"] = serde_json::json!({ "index": t });
+        mat["pbrMetallicRoughness"]["baseColorTexture"] = sets.texture_info(t);
     }
     if let Some(t) = mr_tex {
-        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = serde_json::json!({ "index": t });
+        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = sets.texture_info(t);
     }
     if let Some(normal_def) = has_tex("normal") {
         let t = if let Some(image_spec) = normal_def
@@ -1031,16 +1147,22 @@ fn gltf_material(
             texbake::embedded_image(image_spec, base_dir)
                 .and_then(|(bytes, _)| image::load_from_memory(&bytes).ok())
                 .map(|img| normal_from_height_image(&img.to_rgb8()))
-                .map(|bumped| bank.add(bumped.png(), "image/png", false, bin, views))
+                .map(|bumped| {
+                    let tile = texbake::image_tile_m(normal_def);
+                    (bank.add(bumped.png(), "image/png", false, bin, views), tile)
+                })
         } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
             let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
             let img = texbake::bake_normal(&spec, px);
-            Some(bank.add(img.png(), "image/png", false, bin, views))
+            Some((
+                bank.add(img.png(), "image/png", false, bin, views),
+                spec.tile_m,
+            ))
         } else {
             None
         };
         if let Some(t) = t {
-            mat["normalTexture"] = serde_json::json!({ "index": t });
+            mat["normalTexture"] = sets.texture_info(t);
             extras.insert("normal".into(), normal_def.clone());
         }
     }
@@ -1053,7 +1175,7 @@ fn gltf_material(
     // author's intent, so it rides here with a white factor.
     if slot.flow.is_none() {
         if let Some(t) = raster("emission", true, bank, bin, views) {
-            mat["emissiveTexture"] = serde_json::json!({ "index": t });
+            mat["emissiveTexture"] = sets.texture_info(t);
             mat["emissiveFactor"] = serde_json::json!([1.0, 1.0, 1.0]);
             if let Some((_, d)) = slot.tex.iter().find(|(k, _)| k == "emission") {
                 extras.insert("emission".into(), d.clone());
@@ -1232,6 +1354,8 @@ fn build_glb(
     })];
     let mut mat_index: HashMap<String, usize> = HashMap::new();
     let mut emissive_strength_used = false;
+    let mut triplanar_slots: Vec<String> = Vec::new();
+    let mut metric_sets = MetricSets::default();
     // What the pointer pass needs about each emitted material: which slot it
     // came from (by identity token) and whether it carries a flow raster whose
     // UV offset a channel can drive. Index 0 is the neutral default, which no
@@ -1316,6 +1440,7 @@ fn build_glb(
                             base_dir,
                             prof,
                             texture_size,
+                            &mut metric_sets,
                         );
                         emissive_strength_used |= mat.get("extensions").is_some();
                         mat_mid.push(MatRec {
@@ -1391,6 +1516,10 @@ fn build_glb(
         let uv_acc = if textured {
             use aitna_core::texbake;
             let boxuv = texbake::box_uv(&mesh.pos, &mesh.tris);
+            // `uv:generated` on an image material (`finish::projection_mode`);
+            // `uv:triplanar` reads the box unwrap, because one glTF UV set
+            // cannot blend three projections (the review notes the loss).
+            let genuv = texbake::generated_uv(&mesh.pos, &mesh.tris);
             let chart = pm.map(|pm| &pm.uv).filter(|u| !u.is_empty());
             let uv_off = bin.len();
             for (si, tris) in by_slot.iter().enumerate() {
@@ -1425,6 +1554,14 @@ fn build_glb(
                 let frame = (!layers.is_empty())
                     .then(|| texbake::decal_stack_frame(&layers, aitna_core::finish::DECAL_MARGIN));
                 let dec = pm.and_then(|pm| pm.slot_uv.get(&si));
+                let generated =
+                    dec.is_none() && pm.is_some_and(|pm| pm.slots[si].uv_mode == "generated");
+                if let Some(slot) = pm
+                    .map(|pm| &pm.slots[si])
+                    .filter(|slot| dec.is_none() && slot.uv_mode == "triplanar")
+                {
+                    triplanar_slots.push(slot.name.clone());
+                }
                 let charted = dec.is_none()
                     && chart.is_some()
                     && pm.is_some_and(|pm| pm.slots[si].uv_mode == "chart");
@@ -1439,6 +1576,7 @@ fn build_glb(
                                 fr,
                             ),
                             (None, _, true, Some(c)) => c[3 * t + k],
+                            _ if generated => genuv[3 * t + k],
                             _ => boxuv[3 * t + k],
                         };
                         // glTF's V axis points DOWN the image, and both bakes
@@ -1462,6 +1600,49 @@ fn build_glb(
         } else {
             None
         };
+
+        // The METRIC UV sets this mesh's materials name (`MetricSets`): set k
+        // holds box-projected metres ÷ the k-th tile length, so a `pitch:`
+        // grain repeats every `pitch` metres on every part, whatever its size.
+        // A mesh writes sets 1..=k_max with no gap; a corner whose slot reads
+        // no metric set still gets a value, which nothing samples.
+        let k_max = if uv_acc.is_some() {
+            mat_of
+                .iter()
+                .enumerate()
+                .filter(|(si, _)| owned[*si])
+                .map(|(_, &m)| max_tex_coord(&materials[m]))
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let mut metric_accs: Vec<usize> = Vec::with_capacity(k_max);
+        if k_max > 0 {
+            let metres = aitna_core::texbake::metric_box_uv(&mesh.pos, &mesh.tris);
+            for k in 1..=k_max {
+                let tile = metric_sets.tiles[k - 1];
+                let off = bin.len();
+                for &t in by_slot.iter().flatten() {
+                    for c in 0..3 {
+                        let m = metres[3 * t + c];
+                        // V down the image, as TEXCOORD_0 writes it
+                        bin.extend_from_slice(&((m[0] / tile) as f32).to_le_bytes());
+                        bin.extend_from_slice(&((1.0 - m[1] / tile) as f32).to_le_bytes());
+                    }
+                }
+                let view = buffer_views.len();
+                buffer_views.push(serde_json::json!({
+                    "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off,
+                    "target": 34962,
+                }));
+                metric_accs.push(accessors.len());
+                accessors.push(serde_json::json!({
+                    "bufferView": view, "componentType": 5126, "type": "VEC2",
+                    "count": pos_count,
+                }));
+            }
+        }
 
         let mut primitives = Vec::with_capacity(by_slot.len());
         let mut corner_base = 0u32;
@@ -1494,6 +1675,9 @@ fn build_glb(
             let mut attrs = serde_json::json!({ "POSITION": pos_acc });
             if let Some(a) = uv_acc {
                 attrs["TEXCOORD_0"] = serde_json::json!(a);
+            }
+            for (k, a) in metric_accs.iter().enumerate() {
+                attrs[format!("TEXCOORD_{}", k + 1)] = serde_json::json!(a);
             }
             primitives.push(serde_json::json!({
                 "attributes": attrs,
@@ -1575,6 +1759,8 @@ fn build_glb(
         _ => ExportReport::default(),
     };
     report.profile = prof.name;
+    report.triplanar_slots = triplanar_slots;
+    report.mixed_space_slots = metric_sets.mixed_space_slots;
     if emissive_strength_used || report.emissive_strength {
         // Declared USED, not required: a viewer that ignores it still shows the
         // emissive colour, only unscaled.
@@ -1830,6 +2016,13 @@ struct ExportReport {
     /// pointer channel to address it, on a material whose static strength did
     /// not need it.
     emissive_strength: bool,
+    /// The slots a `uv:triplanar` image material reached. One glTF UV set
+    /// holds one projection, so each exports as the box unwrap and loses the
+    /// reference's blend between the three axis projections.
+    triplanar_slots: Vec<String>,
+    /// The slots whose packed metallic-roughness texture baked over the
+    /// region, because roughness and metallic name different spaces.
+    mixed_space_slots: Vec<String>,
 }
 
 /// Lower the APPEARANCE clip into `KHR_animation_pointer` channels.

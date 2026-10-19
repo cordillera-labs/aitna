@@ -1062,3 +1062,109 @@ fn every_profile_stays_inside_its_own_capability_row() {
         );
     }
 }
+
+// --------------------------------------------------------------------------- //
+//  `uv:generated` and `uv:triplanar` (TECH_DEBT: "have no realizer")           //
+// --------------------------------------------------------------------------- //
+
+/// A 2×2 PNG as a data URI, so an image leaf loads without a file on disk.
+const PX: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k\
+                  AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC";
+
+fn uv_modes_src(texture: &str) -> String {
+    format!(
+        "uvm = shape {{\n  \
+         let paint: Material = material(base_color: {texture})\n  \
+         part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n  \
+         part b = box((0.2, 0, 0), (0.3, 0.1, 0.1))\n  \
+         part c = box((0.4, 0, 0), (0.5, 0.1, 0.1))\n  \
+         finish a with:paint uv:box\n  \
+         finish b with:paint uv:generated\n  \
+         finish c with:paint uv:triplanar\n}}\n"
+    )
+}
+
+/// An IMAGE material splits by projection: box, generated and triplanar are
+/// three slots, and the triplanar one reports the blend it loses.
+#[test]
+fn an_image_material_splits_by_projection_and_reports_the_lost_blend() {
+    let (glb, review) = realize_src(&uv_modes_src(&format!("texture(image: \"{PX}\")")), "uvm", None);
+    let names: Vec<&str> = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["name"].as_str())
+        .filter(|n| *n != "aitna_default")
+        .collect();
+    assert_eq!(names.len(), 3, "one slot per projection: {names:?}");
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().any(|a| a["code"] == "W-UV-TRIPLANAR"), "{notes:?}");
+}
+
+/// A PROCEDURAL material samples one 3-D field in every mode, so the three
+/// finishes share one slot and nothing is lost.
+#[test]
+fn a_procedural_material_keeps_one_slot_in_every_projection() {
+    let (glb, review) =
+        realize_src(&uv_modes_src("texture(pattern: checker, scale: 4)"), "uvm", None);
+    let names: Vec<&str> = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["name"].as_str())
+        .filter(|n| *n != "aitna_default")
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().all(|a| a["code"] != "W-UV-TRIPLANAR"), "{notes:?}");
+}
+
+// --------------------------------------------------------------------------- //
+//  `pitch:` is METRIC in the GLB (TECH_DEBT: "`pitch:` on a box projection")    //
+// --------------------------------------------------------------------------- //
+
+/// A 1 m and a 2 m part share one `pitch:` material. The roughness texture
+/// reads metric set 1, and on both parts that set spans (part size ÷ tile)
+/// across a face, so the grain repeats every `pitch` metres on each. Before,
+/// the bake normalized by each part's box, so the 2 m part showed the same
+/// number of repeats, each twice as long.
+#[test]
+fn a_pitch_grain_repeats_per_metre_on_parts_of_any_size() {
+    let src = "pm = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               part small = box((0, 0, 0), (1, 1, 1))\n  \
+               part large = box((3, 0, 0), (5, 2, 2))\n  \
+               finish small with:grain\n  \
+               finish large with:grain\n}\n";
+    let (glb, _) = realize_src(src, "pm", None);
+    let mat = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| !m["pbrMetallicRoughness"]["metallicRoughnessTexture"].is_null())
+        .expect("a textured material");
+    assert_eq!(mat["pbrMetallicRoughness"]["metallicRoughnessTexture"]["texCoord"], 1);
+    // checker: 2 cells per tile, so the tile is 2 × 0.1 = 0.2 m
+    let tile = 0.2;
+    for (name, size) in [("small", 1.0), ("large", 2.0)] {
+        let node = glb.doc["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["name"] == name)
+            .expect("the part node");
+        let mesh = &glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize];
+        let acc = mesh["primitives"][0]["attributes"]["TEXCOORD_1"]
+            .as_u64()
+            .expect("metric set 1") as usize;
+        let uv = read_f32(&glb, acc);
+        let us: Vec<f32> = uv.iter().step_by(2).copied().collect();
+        let span = us.iter().cloned().fold(f32::MIN, f32::max)
+            - us.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(
+            (span as f64 - size / tile).abs() < 1e-4,
+            "{name}: u spans {span} tiles, want {}",
+            size / tile
+        );
+    }
+}

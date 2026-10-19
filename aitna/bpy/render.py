@@ -255,8 +255,13 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb")
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = img
         try:
-            # chart/decal map a real 2-D UV, so FLAT sampling; else BOX (no unwrap)
-            node.projection = "FLAT" if uv_mode in ("chart", "decal") else "BOX"
+            # chart/decal map a real 2-D UV, and `generated` reads the Generated
+            # (x, y) on every face, so FLAT sampling; box and triplanar sample BOX,
+            # and triplanar blends the three axis projections at their seams.
+            node.projection = ("FLAT" if uv_mode in ("chart", "decal", "generated")
+                               else "BOX")
+            if uv_mode == "triplanar":
+                node.projection_blend = TRIPLANAR_BLEND
         except Exception:
             pass
         nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
@@ -583,6 +588,24 @@ def _ensure_flow_nodes(nt, bsdf, base_strength, width):
     if es is not None:
         nt.links.new(mul.outputs[0], es)
     return flowval
+
+
+# The image projection blend `uv:triplanar` sets (Blender's `projection_blend`, 0 =
+# a hard box switch, 1 = a full blend). The GLB cannot carry it (W-UV-TRIPLANAR).
+TRIPLANAR_BLEND = 0.25
+
+
+def _projection_mode(mdef, uv):
+    """The projection a non-chart finish's `uv:` word selects. `generated` and
+    `triplanar` differ from `box` only for an IMAGE leaf: a procedural pattern
+    samples the same 3-D Generated field in every mode. So a material with no image
+    keeps the `box` material (and its datablock name), and only an image material
+    splits by mode. `finish.rs::projection_mode` is the Rust twin."""
+    reads_image = any(isinstance(t, G.TextureDef) and t.image
+                      for t in (getattr(mdef, k, None) for k in
+                                ("base_color", "metallic", "roughness", "emission",
+                                 "normal")))
+    return uv if uv in ("generated", "triplanar") and reads_image else "box"
 
 
 def build_finish_material(mdef, bdir=None, uv_mode="box"):
@@ -1304,8 +1327,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     # per-entry cycle LIST for a per-copy cycle (a rigged button panel's lamps).
     fin_mat = {}
     for f in sorted(finishes, key=lambda x: x.specificity):
-        mat = build_finish_material(f.material, bdir)
-        cyc = [build_finish_material(m, bdir) for m in f.cycle] if f.cycle else None
+        uv = getattr(f, "uv", "")
+        mat = build_finish_material(f.material, bdir, _projection_mode(f.material, uv))
+        cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
+               if f.cycle else None)
         fin_mat[id(f)] = cyc if f.cycle else mat
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)

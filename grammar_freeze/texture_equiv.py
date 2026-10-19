@@ -149,13 +149,17 @@ def _fade(t: float) -> float:
     return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 
 
-def _perlin(x: float, y: float) -> float:
+def _wrap(c: int, period: int) -> int:
+    return c % period if period > 0 else c
+
+
+def _perlin(x: float, y: float, period: int) -> float:
     xi, yi = math.floor(x), math.floor(y)
     fx, fy = x - xi, y - yi
     ix, iy = int(xi), int(yi)
 
     def grad(cx: int, cy: int, dx: float, dy: float) -> float:
-        a = _rand01(cx, cy, 1) * math.tau
+        a = _rand01(_wrap(cx, period), _wrap(cy, period), 1) * math.tau
         return math.cos(a) * dx + math.sin(a) * dy
 
     u, v = _fade(fx), _fade(fy)
@@ -168,27 +172,28 @@ def _perlin(x: float, y: float) -> float:
     return a + v * (b - a)
 
 
-def _fbm(x: float, y: float) -> float:
+def _fbm(x: float, y: float, period: int) -> float:
     s = 0.0
     amp = 1.0
     norm = 0.0
     f = 1.0
-    for _ in range(4):
-        s += amp * _perlin(x * f, y * f)
+    for octave in range(4):
+        s += amp * _perlin(x * f, y * f, period << octave)
         norm += amp
         amp *= 0.5
         f *= 2.0
     return min(1.0, max(0.0, 0.5 + 0.5 * s / norm))
 
 
-def _voronoi_f1(x: float, y: float, randomness: float) -> float:
+def _voronoi_f1(x: float, y: float, randomness: float, period: int) -> float:
     cx, cy = int(math.floor(x)), int(math.floor(y))
     best = float("inf")
     for dy in (-1, 0, 1):
         for dx in (-1, 0, 1):
             gx, gy = cx + dx, cy + dy
-            px = gx + 0.5 + randomness * (_rand01(gx, gy, 2) - 0.5)
-            py = gy + 0.5 + randomness * (_rand01(gx, gy, 3) - 0.5)
+            hx, hy = _wrap(gx, period), _wrap(gy, period)
+            px = gx + 0.5 + randomness * (_rand01(hx, hy, 2) - 0.5)
+            py = gy + 0.5 + randomness * (_rand01(hx, hy, 3) - 0.5)
             d = (px - x) ** 2 + (py - y) ** 2
             if d < best:
                 best = d
@@ -202,6 +207,12 @@ def _smoothstep(e0: float, e1: float, x: float) -> float:
 
 def _mix3(a, b, t):
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]
+
+
+# kind → (cells per tile, lattice period): `texbake::metric_tile`'s table.
+_METRIC_TILE = {"checker": (2.0, 0), "grid": (1.0, 0), "dots": (8.0, 8),
+                "voronoi": (8.0, 8), "noise": (8.0, 8),
+                "wave": (math.pi * math.pi / 10.0, 0)}
 
 
 def spec_of(tdef: dict) -> dict:
@@ -223,7 +234,8 @@ def spec_of(tdef: dict) -> dict:
         # This function never sees a LOADABLE image (the caller filters those
         # out); a broken one is the loud magenta marker.
         return {"kind": "missing_texture", "scale": 8.0, "base": [1.0, 0.0, 1.0],
-                "accent": [0.03, 0.03, 0.03], "two_tone": True, "range": rng}
+                "accent": [0.03, 0.03, 0.03], "two_tone": True, "range": rng,
+                "period": 0, "tile_m": None}
     pat = tdef.get("pattern") or "checker"
     if pat not in ("checker", "grid", "dots", "voronoi", "wave", "noise"):
         pat = "gradient"       # gradient, and any unrecognised word
@@ -234,8 +246,13 @@ def spec_of(tdef: dict) -> dict:
                                                      "voronoi", "wave"):
         lo, hi = rng
         base, accent, rng = [lo, lo, lo], [hi, hi, hi], None
+    # A `pitch:` leaf bakes a seamless METRIC tile — `texbake::metric_tile`.
+    period, tile_m = 0, None
+    if pitch and pat in _METRIC_TILE:
+        scale, period = _METRIC_TILE[pat]
+        tile_m = scale * max(float(pitch), 1e-6)
     return {"kind": pat, "scale": scale, "base": base, "accent": accent,
-            "two_tone": two_tone, "range": rng}
+            "two_tone": two_tone, "range": rng, "period": period, "tile_m": tile_m}
 
 
 def _sample(spec: dict, x: float, y: float):
@@ -249,16 +266,16 @@ def _sample(spec: dict, x: float, y: float):
         fx, fy = (x * s) % 1.0, (y * s) % 1.0
         c = accent if (fx < m or fx > 1 - m or fy < m or fy > 1 - m) else base
     elif k == "dots":
-        d = _voronoi_f1(x * s, y * s, 0.35)
+        d = _voronoi_f1(x * s, y * s, 0.35, spec["period"])
         c = _mix3(base, accent, 1.0 - _smoothstep(0.26, 0.34, d))
     elif k == "voronoi":
-        d = min(1.0, max(0.0, _voronoi_f1(x * s, y * s, 1.0)))
+        d = min(1.0, max(0.0, _voronoi_f1(x * s, y * s, 1.0, spec["period"])))
         c = _mix3(base, accent, d)
     elif k == "wave":
         f = 0.5 + 0.5 * math.sin(x * s * 20.0 / math.pi)
         c = _mix3(base, accent, min(1.0, max(0.0, f)))
     elif k == "noise":
-        f = _fbm(x * s, y * s)
+        f = _fbm(x * s, y * s, spec["period"])
         c = _mix3(base, accent, f) if spec["two_tone"] else [f, f, f]
     else:                                                     # gradient
         f = min(1.0, max(0.0, x * s))

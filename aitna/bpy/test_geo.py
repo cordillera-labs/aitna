@@ -2144,6 +2144,45 @@ def test_one_image_two_decodes():
             FAIL.append(f"one image, two decodes: raised {type(exc).__name__}: {exc}")
 
 
+def test_uv_projection_modes():
+    # `uv:generated` and `uv:triplanar` on an IMAGE material: generated samples the
+    # image FLAT, triplanar samples BOX with a blend, box samples BOX with none. A
+    # procedural material keeps one `box` material in every mode (it samples one 3-D
+    # field), which `_projection_mode` encodes and `finish.rs::projection_mode` mirrors.
+    from aitna.parser_postfreeze import parse as _parse
+    px = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k"
+          "AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC")   # 2×2 PNG
+    src = ("uvm = shape {\n"
+           "  let paint: Material = material(base_color: texture(image: \"" + px + "\"))\n"
+           "  part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n"
+           "  part b = box((0.2, 0, 0), (0.3, 0.1, 0.1))\n"
+           "  part c = box((0.4, 0, 0), (0.5, 0.1, 0.1))\n"
+           "  finish a with:paint uv:box\n"
+           "  finish b with:paint uv:generated\n"
+           "  finish c with:paint uv:triplanar\n"
+           "}\n")
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "uvm"
+        objs, _ = Rnd.build(_parse(src), {})
+        got = {}
+        for o in objs:
+            for m in o.data.materials:
+                for n in (m.node_tree.nodes if m else []):
+                    if n.type == "TEX_IMAGE":
+                        got[o.name] = (n.projection, round(n.projection_blend, 3))
+        want = {"a": ("BOX", 0.0), "b": ("FLAT", 0.0),
+                "c": ("BOX", round(Rnd.TRIPLANAR_BLEND, 3))}
+        if all(got.get(k) == v for k, v in want.items()):
+            PASS.append("uv projection modes: box BOX, generated FLAT, triplanar blended BOX")
+        else:
+            FAIL.append(f"uv projection modes: got {got}, want {want}")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"uv projection modes: raised {type(exc).__name__}: {exc}")
+
+
 def test_missing_texture_marker():
     # A texture whose image FAILS to load (missing file / unreadable bytes) must render the
     # loud magenta 'missing texture' checker — NOT a silent flat colour someone could mistake
@@ -5318,6 +5357,7 @@ def main():
     test_flush_decal()
     test_inline_image_decal()
     test_one_image_two_decodes()
+    test_uv_projection_modes()
     test_missing_texture_marker()
     test_distributed_marks()
     test_distribution_of_list_cycle()

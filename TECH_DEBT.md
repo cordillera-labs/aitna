@@ -1627,18 +1627,33 @@ exit:
     Exit: render a one-direction ramp in a glTF viewer (the iterate harness,
     `tools/iterate/`, can do it) and fix the sign if the light falls the wrong
     way.
-* **`pitch:` on a box projection.** `pitch:` is a METRIC repeat, and the box
-  unwrap normalizes by the part's bounding box. The bake writes `1 / pitch`
-  repeats into the unit cell, so the grain is right per bounding box and not
-  per metre. A `uv:chart` region is NOT exact either (corrected 2026-10-19 by
-  the texture-sort step 1 survey, plan §12.1): `finish.rs::bake_chart_uv` and
-  `render.py::_bake_chart_uv` normalize by one span (`max(u, v)` range on a
-  flat face, `2π·r_mean` on a wall), so chart UVs are square but not metric.
-  Exit: R18 (plan §12.1), metric UVs from a texture-space position.
-* **`uv:triplanar` and `uv:generated` have no realizer.** The checker accepts
-  both (`UV_MODES`), and both realizers branch only on `chart`, so either
-  mode renders as box. Exit: implement them, or narrow `UV_MODES` and refuse
-  them with a did-you-mean. Found by the plan §12.1 survey.
+* **`pitch:` on a box projection — CLOSED 2026-10-19.** The bake used to write
+  `1 / pitch` repeats into one cell over the part's normalized box (or chart)
+  span, so the grain was right per bounding box and not per metre. Now a
+  `pitch:` leaf bakes a seamless metric TILE (`texbake::metric_tile`: a whole
+  number of pattern periods, the noise and voronoi lattice wrapped mod 8), and
+  the GLB writer adds a metric UV set per tile length (`TEXCOORD_k` =
+  box-projected metres ÷ the tile; the texture names `texCoord: k`). Core glTF
+  only, so `generic` reads it. What remains:
+  - The metres are measured in the PLACED mesh, so a merged stamp's copies
+    show different windows of one grain, as Blender's `Object` coordinate
+    does. R18 (plan §12.1) owns the object-space fix.
+  - A packed metallic-roughness texture holds both channels in one UV set.
+    When they name different spaces (a tile and the region, or two tile
+    lengths), both bake over the region and the review says `W-TEX-SPACE`.
+  - `gradient` has no period, and a decal footprint must not tile, so both
+    keep the region bake.
+  - The bump slope is per UV unit (the `normal:` entry above), so on a tile it
+    is per tile length: constant across parts now, but still not per metre.
+* **`uv:triplanar` and `uv:generated` — CLOSED 2026-10-19.** Both realizers
+  now implement them. They differ from `box` only for an IMAGE leaf (a
+  procedural samples one 3-D field in every mode), so only an image material
+  splits by mode (`render.py::_projection_mode`, `finish.rs::projection_mode`).
+  `generated` samples the image FLAT over the bbox-normalized `(x, y)`;
+  `triplanar` samples BOX with `TRIPLANAR_BLEND` in Blender. One glTF UV set
+  cannot blend, so the GLB writes triplanar as the box unwrap and reports
+  `W-UV-TRIPLANAR`. The Blender half (`test_geo.py::test_uv_projection_modes`)
+  has not run: the cloud container has no Blender.
 
 ## A DISTRIBUTED decal on a cylinder wall paints nothing
 

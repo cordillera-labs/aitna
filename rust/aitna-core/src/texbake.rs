@@ -108,6 +108,48 @@ pub struct TexSpec {
     /// `range:` — the `[lo, hi]` remap the reference applies ONCE at the
     /// texture output.
     pub range: Option<(f64, f64)>,
+    /// The lattice period of the random patterns (noise, voronoi, dots), in
+    /// cells: the hash wraps its lattice index modulo this, so the unit cell
+    /// tiles with no seam. 0 = no wrap (a region bake, which never tiles).
+    pub period: i32,
+    /// The METRIC length of the unit cell, in metres, for a `pitch:` leaf
+    /// ([`metric_tile`]): the writer maps metres ÷ this to UV, and the REPEAT
+    /// sampler tiles the cell. `None` for a region (`scale:`) bake.
+    pub tile_m: Option<f64>,
+}
+
+/// The seamless metric TILE a `pitch:` leaf bakes: `(scale, period, tile_m)`.
+///
+/// `pitch: p` is one pattern repeat every `p` metres (the reference reads
+/// Blender's Object coordinate × `1 / p`). A region bake packs `1 / p` repeats
+/// into one cell over the region's box span, which is metric only for a 1 m
+/// span (TECH_DEBT, "`pitch:` on a box projection"). The tile instead holds a
+/// WHOLE number of pattern periods, so it repeats with no seam, and its length
+/// `tile_m` is `scale · p`:
+///
+/// | kind | cells per tile | why |
+/// |---|---|---|
+/// | checker | 2 | one parity period |
+/// | grid | 1 | `frac` already repeats per cell |
+/// | dots, voronoi, noise | 8 | the hash lattice wraps mod 8, so 8 cells hide the repeat |
+/// | wave | π²/10 | one period of `sin(x·s·20/π)`, the reference's band frequency |
+///
+/// `gradient` has no period (`clamp(x·s)`), so it keeps the region bake.
+pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
+    let p = pitch.max(1e-6);
+    let (scale, period) = match kind {
+        Kind::Checker => (2.0, 0),
+        Kind::Grid => (1.0, 0),
+        Kind::Dots | Kind::Voronoi | Kind::Noise => (8.0, 8),
+        Kind::Wave => (std::f64::consts::PI * std::f64::consts::PI / 10.0, 0),
+        Kind::Gradient | Kind::MissingTexture => return None,
+    };
+    Some((scale, period, scale * p))
+}
+
+/// The metric tile length of an IMAGE `pitch:` leaf: one image per `p` metres.
+pub fn image_tile_m(t: &Value) -> Option<f64> {
+    t.get("pitch").and_then(Value::as_f64).filter(|p| *p > 0.0)
 }
 
 /// Read a `TextureDef` wire record. Returns `None` for an image-backed texture
@@ -115,6 +157,17 @@ pub struct TexSpec {
 /// An image-backed texture that does NOT load returns the missing-texture
 /// marker, because the reference shows the marker and not the image.
 pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
+    spec_from_def_in(t, image_loads, true)
+}
+
+/// [`spec_from_def`] with a `pitch:` leaf baked over the REGION (`1 / p`
+/// repeats in one cell, no tile): the coordinate space a decal footprint and a
+/// mixed-space metallic-roughness pack still need.
+pub fn region_spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
+    spec_from_def_in(t, image_loads, false)
+}
+
+fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
         Some(p) => 1.0 / p.max(1e-6),
@@ -165,6 +218,8 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
             accent: [0.03, 0.03, 0.03],
             two_tone: true,
             range,
+            period: 0,
+            tile_m: None,
         });
     }
     let kind = match t
@@ -200,6 +255,11 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
         ) => ([lo; 3], [hi; 3], None),
         _ => (base, accent, range),
     };
+    let (scale, period, tile_m) = match pitch.filter(|_| metric).and_then(|p| metric_tile(kind, p))
+    {
+        Some((s, period, t)) => (s, period, Some(t)),
+        None => (scale, 0, None),
+    };
     Some(TexSpec {
         kind,
         scale,
@@ -207,6 +267,8 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
         accent,
         two_tone,
         range,
+        period,
+        tile_m,
     })
 }
 
@@ -237,13 +299,13 @@ fn fade(t: f64) -> f64 {
 }
 
 /// Perlin gradient noise on the unit lattice, in `[-1, 1]`.
-fn perlin(x: f64, y: f64) -> f64 {
+fn perlin(x: f64, y: f64, period: i32) -> f64 {
     let xi = x.floor();
     let yi = y.floor();
     let (fx, fy) = (x - xi, y - yi);
     let (ix, iy) = (xi as i32, yi as i32);
     let grad = |cx: i32, cy: i32, dx: f64, dy: f64| {
-        let a = rand01(cx, cy, 1) * std::f64::consts::TAU;
+        let a = rand01(wrap(cx, period), wrap(cy, period), 1) * std::f64::consts::TAU;
         libm::cos(a) * dx + libm::sin(a) * dy
     };
     let (u, v) = (fade(fx), fade(fy));
@@ -257,13 +319,24 @@ fn perlin(x: f64, y: f64) -> f64 {
 }
 
 /// Four-octave fBm, mapped to `[0, 1]`.
-fn fbm(x: f64, y: f64) -> f64 {
+/// A lattice index wrapped modulo `period` cells, so a tile of `period` cells
+/// repeats with no seam; `period == 0` leaves the lattice unbounded.
+fn wrap(c: i32, period: i32) -> i32 {
+    if period > 0 {
+        c.rem_euclid(period)
+    } else {
+        c
+    }
+}
+
+fn fbm(x: f64, y: f64, period: i32) -> f64 {
     let mut sum = 0.0;
     let mut amp = 1.0;
     let mut norm = 0.0;
     let mut f = 1.0;
-    for _ in 0..4 {
-        sum += amp * perlin(x * f, y * f);
+    for octave in 0..4 {
+        // octave k samples at 2^k × the lattice, so its period is 2^k cells
+        sum += amp * perlin(x * f, y * f, period << octave);
         norm += amp;
         amp *= 0.5;
         f *= 2.0;
@@ -273,14 +346,15 @@ fn fbm(x: f64, y: f64) -> f64 {
 
 /// Voronoi F1: the distance to the nearest feature point of the unit lattice,
 /// each cell's point jittered by `randomness`.
-fn voronoi_f1(x: f64, y: f64, randomness: f64) -> f64 {
+fn voronoi_f1(x: f64, y: f64, randomness: f64, period: i32) -> f64 {
     let (cx, cy) = (x.floor() as i32, y.floor() as i32);
     let mut best = f64::INFINITY;
     for dy in -1..=1 {
         for dx in -1..=1 {
             let (gx, gy) = (cx + dx, cy + dy);
-            let px = gx as f64 + 0.5 + randomness * (rand01(gx, gy, 2) - 0.5);
-            let py = gy as f64 + 0.5 + randomness * (rand01(gx, gy, 3) - 0.5);
+            let (hx, hy) = (wrap(gx, period), wrap(gy, period));
+            let px = gx as f64 + 0.5 + randomness * (rand01(hx, hy, 2) - 0.5);
+            let py = gy as f64 + 0.5 + randomness * (rand01(hx, hy, 3) - 0.5);
             let d = (px - x) * (px - x) + (py - y) * (py - y);
             if d < best {
                 best = d;
@@ -327,11 +401,11 @@ pub fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
             }
         }
         Kind::Dots => {
-            let d = voronoi_f1(x * s, y * s, 0.35);
+            let d = voronoi_f1(x * s, y * s, 0.35, spec.period);
             mix3(spec.base, spec.accent, 1.0 - smoothstep(0.26, 0.34, d))
         }
         Kind::Voronoi => {
-            let d = voronoi_f1(x * s, y * s, 1.0).clamp(0.0, 1.0);
+            let d = voronoi_f1(x * s, y * s, 1.0, spec.period).clamp(0.0, 1.0);
             mix3(spec.base, spec.accent, d)
         }
         Kind::Wave => {
@@ -339,7 +413,7 @@ pub fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
             mix3(spec.base, spec.accent, f.clamp(0.0, 1.0))
         }
         Kind::Noise => {
-            let f = fbm(x * s, y * s);
+            let f = fbm(x * s, y * s, spec.period);
             if spec.two_tone {
                 mix3(spec.base, spec.accent, f)
             } else {
@@ -731,7 +805,26 @@ pub fn embedded_image(
 /// Blender BLENDS the three projections over a small angular band; this picks
 /// one. The seam a hard pick leaves sits exactly on the box edge, where the
 /// blend is 50/50 and the geometry creases anyway.
-pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+/// The `uv:generated` unwrap of an IMAGE leaf: the reference's FLAT image
+/// projection of Blender's Generated coordinate, so every face reads the
+/// bbox-normalized `(x, y)` and drops `z`, whatever its normal. A side face
+/// therefore shows the image's edge row stretched along `z`, as in Blender.
+pub fn generated_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    let (lo, span) = bbox(pos);
+    let norm = |p: &[f64; 3], k: usize| {
+        if span[k] > 1e-12 {
+            (p[k] - lo[k]) / span[k]
+        } else {
+            0.5
+        }
+    };
+    tris.iter()
+        .flat_map(|t| t.iter().map(|&i| pos[i as usize]))
+        .map(|p| [norm(&p, 0), norm(&p, 1)])
+        .collect()
+}
+
+fn bbox(pos: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     for p in pos {
@@ -740,16 +833,24 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
             hi[k] = hi[k].max(p[k]);
         }
     }
-    let span = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-    let gen = |p: &[f64; 3]| -> [f64; 3] {
-        let mut g = [0.5; 3];
-        for k in 0..3 {
-            if span[k] > 1e-12 {
-                g[k] = (p[k] - lo[k]) / span[k];
-            }
-        }
-        g
-    };
+    (lo, [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]])
+}
+
+/// The box unwrap in METRES: the same dominant-axis projection as [`box_uv`],
+/// measured from the mesh's bbox minimum and NOT normalized by its span, so a
+/// metric tile (`TexSpec::tile_m`) repeats every `pitch` metres on any part.
+pub fn metric_box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    let (lo, _) = bbox(pos);
+    box_project(pos, tris, |p| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]])
+}
+
+/// One `(u, v)` per triangle corner: drop the component of the triangle's
+/// dominant normal axis from `coord(vertex)`.
+fn box_project(
+    pos: &[[f64; 3]],
+    tris: &[[u32; 3]],
+    coord: impl Fn(&[f64; 3]) -> [f64; 3],
+) -> Vec<[f64; 2]> {
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
         let (a, b, c) = (pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
@@ -768,7 +869,7 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
             2
         };
         for v in [a, b, c] {
-            let g = gen(&v);
+            let g = coord(&v);
             out.push(match axis {
                 0 => [g[1], g[2]],
                 1 => [g[0], g[2]],
@@ -777,6 +878,19 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
         }
     }
     out
+}
+
+pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    let (lo, span) = bbox(pos);
+    box_project(pos, tris, |p| {
+        let mut g = [0.5; 3];
+        for k in 0..3 {
+            if span[k] > 1e-12 {
+                g[k] = (p[k] - lo[k]) / span[k];
+            }
+        }
+        g
+    })
 }
 
 /// The packed metallic-roughness raster glTF asks for: roughness in G, metallic
@@ -1041,6 +1155,55 @@ mod tests {
         let u = spec_from_def(&json!({"pattern": "checker", "scale": 2.0}), false).unwrap();
         assert_eq!(sample(&u, 0.1, 0.1), [0.75; 3]);
         assert_eq!(sample(&u, 0.6, 0.1), [0.18; 3]);
+    }
+
+    /// `uv:generated` reads the bbox-normalized (x, y) on EVERY face, so a side
+    /// face (normal +X) gets a constant u and a v that follows y.
+    #[test]
+    fn generated_uv_reads_x_and_y_on_every_face() {
+        let pos = [
+            [1.0, 0.0, 0.0],
+            [1.0, 2.0, 0.0],
+            [1.0, 2.0, 4.0],
+            [0.0, 0.0, 0.0],
+        ];
+        let uv = generated_uv(&pos, &[[0, 1, 2]]);
+        assert_eq!(uv, vec![[1.0, 0.0], [1.0, 1.0], [1.0, 1.0]]);
+    }
+
+    /// A `pitch:` leaf bakes a TILE that repeats with no seam: the sample one
+    /// tile over equals the sample here, for every pattern with a period, and
+    /// the tile's metric length is `cells · pitch`.
+    #[test]
+    fn a_pitch_tile_repeats_with_no_seam() {
+        for (pat, cells) in [
+            ("checker", 2.0),
+            ("grid", 1.0),
+            ("dots", 8.0),
+            ("voronoi", 8.0),
+            ("noise", 8.0),
+            ("wave", std::f64::consts::PI * std::f64::consts::PI / 10.0),
+        ] {
+            let s = spec_from_def(&json!({"pattern": pat, "pitch": 0.05}), false).unwrap();
+            assert!((s.tile_m.unwrap() - cells * 0.05).abs() < 1e-12, "{pat}");
+            for (x, y) in [(0.013, 0.47), (0.5, 0.021), (0.77, 0.93)] {
+                for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 2.0)] {
+                    let (a, b) = (sample(&s, x, y), sample(&s, x + dx, y + dy));
+                    for k in 0..3 {
+                        assert!(
+                            (a[k] - b[k]).abs() < 1e-9,
+                            "{pat} at ({x}, {y}) + ({dx}, {dy})"
+                        );
+                    }
+                }
+            }
+        }
+        // gradient has no period: it keeps the region bake
+        let g = spec_from_def(&json!({"pattern": "gradient", "pitch": 0.05}), false).unwrap();
+        assert!(g.tile_m.is_none());
+        // the region spec of a pitch leaf is the old 1/p repeats, no tile
+        let r = region_spec_from_def(&json!({"pattern": "noise", "pitch": 0.05}), false).unwrap();
+        assert!(r.tile_m.is_none() && (r.scale - 20.0).abs() < 1e-9 && r.period == 0);
     }
 
     #[test]

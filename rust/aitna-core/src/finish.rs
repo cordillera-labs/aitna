@@ -38,6 +38,24 @@ use crate::geo::Geo;
 use crate::realize::Mesh;
 use crate::select;
 
+/// The projection a non-chart finish's `uv:` word selects — the reference's
+/// `render.py::_projection_mode`. `generated` and `triplanar` differ from
+/// `box` only for an IMAGE leaf: a procedural pattern samples one 3-D field in
+/// every mode, which the box unwrap's dropped-axis reading reproduces. So a
+/// material with no image keeps the `box` slot and its material identity, and
+/// only an image material splits by mode.
+pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
+    let reads_image = ["base_color", "metallic", "roughness", "emission", "normal"]
+        .iter()
+        .filter_map(|k| mdef.get(*k))
+        .any(|t| t.get("image").and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
+    match uv {
+        Some("generated") if reads_image => "generated",
+        Some("triplanar") if reads_image => "triplanar",
+        _ => "box",
+    }
+}
+
 /// One material slot on one part: the datablock NAME and the PBR record a glTF
 /// exporter reads off the Principled BSDF.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,7 +71,8 @@ pub struct Slot {
     pub mid: String,
     /// The PBR record, in `grammar_freeze/material_equiv.py`'s golden schema.
     pub pbr: Value,
-    /// Which coordinate source this slot's textures read: `"box"` or `"chart"`.
+    /// Which coordinate source this slot's textures read: `"box"`, `"chart"`,
+    /// `"generated"` or `"triplanar"` ([`projection_mode`]).
     /// It is the second leg of the material cache key, so it is a property of
     /// the slot and not of the part.
     pub uv_mode: &'static str,
@@ -1313,11 +1332,12 @@ pub fn apply_finishes(
             continue;
         };
         let kind = target.first().and_then(Value::as_str).unwrap_or("");
-        let mat = table.get(mdef, "box");
+        let uv = f.get("uv").and_then(Value::as_str);
+        let mat = table.get(mdef, projection_mode(mdef, uv));
         let cyc: Vec<usize> = f
             .get("cycle")
             .and_then(Value::as_array)
-            .map(|a| a.iter().map(|m| table.get(m, "box")).collect())
+            .map(|a| a.iter().map(|m| table.get(m, projection_mode(m, uv))).collect())
             .unwrap_or_default();
 
         if kind == "all" {
@@ -1495,6 +1515,21 @@ pub fn slot_areas(mesh: &Mesh, pm: &PartMaterials) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_image_material_splits_by_projection() {
+        use super::projection_mode;
+        let img = serde_json::json!({"$": "MaterialDef",
+            "roughness": {"$": "TextureDef", "image": "a.png", "pattern": null}});
+        let pat = serde_json::json!({"$": "MaterialDef",
+            "base_color": {"$": "TextureDef", "image": null, "pattern": "noise"}});
+        assert_eq!(projection_mode(&img, Some("generated")), "generated");
+        assert_eq!(projection_mode(&img, Some("triplanar")), "triplanar");
+        assert_eq!(projection_mode(&img, Some("box")), "box");
+        assert_eq!(projection_mode(&img, None), "box");
+        assert_eq!(projection_mode(&pat, Some("generated")), "box");
+        assert_eq!(projection_mode(&pat, Some("triplanar")), "box");
+    }
+
     use super::*;
 
     /// Source → compile → realize → resolve, so the test grades the whole path
