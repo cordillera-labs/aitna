@@ -2191,7 +2191,8 @@ last digit"): the port fans the cap, so one diagonal runs through the axis and
 its midpoint sits at the apothem `0.03991`. Blender's cap triangulation has no
 such diagonal, and its deepest chord midpoint is `0.02` from the axis.
 RESEARCH, "The contact band must hold the triangles that TOUCH", has the
-measurement.
+measurement. The `coincident-wall-depth` pin and its class in
+`grammar_freeze/geo_review_equiv.py` are deleted.
 
 ## The committed goldens were baked on Blender 5.2.0; the review machine runs 5.2.2 (2026-10-19)
 
