@@ -3,7 +3,8 @@
 **Status: DIRECTION AGREED by Alex 2026-10-19 (in session). NOT FILED in
 DECISIONS. No Part below is ratified.** Revised 2026-10-19 after design review
 round 1 on PR #11 (the review comment holds the 13 findings; §H maps each one
-to the change it caused). Do not implement a Part without checking this line
+to the change it caused). **Part 0.1 SHIPPED 2026-10-20** (#13, with the
+follow-up #14); §B and §D record the outcome. Do not implement a Part without checking this line
 and DECISIONS. This plan carries rider 7 of
 [2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md)
 ("symbolic planes for `B-ZFIGHT` coplanarity") from a recorded destination to a
@@ -89,6 +90,12 @@ The cause is NOT the 48-gon symmetry. Measured over the fuzz seeds: counts 3,
 map the 48-gon onto itself, and it still fails: the rotated float vertices
 round to different values. Why counts 4 and 6 round to identical values is not
 investigated.
+
+**After Part 0.1 (2026-10-20).** Seeds 19 and 31 (`count: 3`) now PASS: their
+failure was the float32 transform rounding, which confirms the diagnosis above.
+Seeds 11, 23, 35 and 39 (counts 7, 7, 5 and 7) still fail. For those counts the
+copies' vertices are distinct in the denotation, so only Part 0.2 or the exact
+layer can catch them. `test_geo.py` is at 185 passed, 1 failed on `main`.
 
 **What failure 2 says about any mesh rule.** The caps share an exact key only
 because the rotation is about Z. A radial about a tilted axis, or a mirror
@@ -327,8 +334,21 @@ extends both to carry the generating-plane id.
    value. Failure 1 is expected to go green with no tolerance, and the
    kernels' f64 path noise (`0.1 + 0.2` against `0.3`) stays as the ratified
    ruling measured it. It changes every Blender-baked mesh by at most one
-   float32 rounding, so it ships with a deliberate regold. In progress as its
-   own code PR.
+   float32 rounding, so it ships with a deliberate regold.
+
+   **SHIPPED 2026-10-20 as #13, and the outcome differs from this paragraph's
+   prediction in one point.** Applying the matrix in f64 to the STORED vertex
+   is still two roundings, because the bmesh builders stored the local
+   positions in float32 first (`f32(−f32(0.04) + 0.04) = 8.9e-10`, not `0`).
+   So #13 also makes the builders emit f64 local positions, and each vertex is
+   stored as `f32(M · p)`, once (RESEARCH, "One float32 rounding per vertex
+   needs f64 from the PRIMITIVE"). The decal passes. 18 pins retired. Four
+   were added, each graded against the exact design values: `draped_cable` ×2
+   (`mixed-precision`, a Rust-side defect), `block_and_tackle` `B-CARRY`
+   (`f64-exactness`, a strict test at an exact tie), and `align_probe`
+   `B-OVERLAP` (a reference defect in the contact band, FIXED by #14, whose
+   pin is deleted). Still two roundings: `create_uvsphere`, and the sweep,
+   loft, skin, fill and revolve builders.
 2. **Part 0.2 — positive area for the within-part half.** Two co-facing faces
    in ONE part on the same exact plane are doubled when their in-plane overlap
    has positive area. Three cautions before adoption:
@@ -419,8 +439,7 @@ extends both to carry the generating-plane id.
 
 ## F. Open questions (LIVE)
 
-- **Q1.** Until Part 0.1 lands, does failure 1 stay red in `test_geo`, or is it
-  pinned as a known divergence? (Expected moot once Part 0.1 lands.)
+- ~~**Q1.**~~ CLOSED 2026-10-20: Part 0.1 (#13) turned failure 1 green.
 - **Q2.** The values of `p`, the degree ceiling, and the report floor with no
   render target.
 - **Q3.** The render-target input (§C.5): its spelling, the built-in targets,

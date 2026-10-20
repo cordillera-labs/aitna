@@ -69,20 +69,24 @@ This section covers ONE thread, like the texture-sort section above. It does
 not re-survey the rest of the work.
 
 **Thread:** [agent-plans/2026-10-19-zfight-visibility-precision.md](agent-plans/2026-10-19-zfight-visibility-precision.md)
-(PR #11; direction agreed, not filed; revised after review round 1).
+(PR #11, merged; direction agreed, not filed; revised after review round 1).
 
 - **Two red `test_geo.py` fixtures, bisected to `ef12bf4`.** Cause of the
   decal: the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
   reads a MESH…", item 5). Cause of the radial seeds: the exact doubled-face
   identity test.
-- **In flight:** Part 0.1, the f64 transform in `_bake`/`_xform_mesh`, as its
-  own code PR with a deliberate regold.
+- **SHIPPED 2026-10-20:** Part 0.1, one float32 rounding per vertex (#13), and
+  the `B-OVERLAP` contact-band fix it exposed (#14). `test_geo.py` is at 185
+  passed, 1 failed: the radial seeds 11, 23, 35 and 39.
+- **Next, in order:** review round 2 on the revised plan; file the direction in
+  DECISIONS; the three measurements (Part 0.2 on the corpus, the Part 1 angle
+  and field-degree survey, the Part 2 float-collapse survey).
 - **Caveat on a queued ruling.** "Uniform f32 quantization", queued in the
   sections below, rests partly on the f32 mechanism that item 5 corrects.
-  Re-measure the `mixed-precision` class after Part 0.1, before that ruling is
-  taken. Quantizing Rust's final mesh would NOT make Rust miss the decal.
-- **CI:** PR #12 stops the Debian package build on ordinary PRs into `main` and
-  skips the workflow on docs-only PRs.
+  Re-measure the `mixed-precision` class now that Part 0.1 has shipped,
+  before that ruling is taken. Quantizing Rust's final mesh would NOT make Rust miss the decal.
+- **CI:** #12 (merged) stops the Debian package build on ordinary PRs into
+  `main` and skips the workflow on docs-only PRs.
 
 ---
 
