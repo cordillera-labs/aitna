@@ -5285,3 +5285,59 @@ The lesson: an exact STRICT predicate on float32 data breaks design-value ties,
 and a measure built from proper crossings cannot see surfaces that coincide.
 Fixing a rounding can therefore move a verdict away from the denotation. Grade
 such a fix against the exact design values, not against the old output.
+
+## The contact band must hold the triangles that TOUCH — `BVHTree.overlap` dropped a coaxial stud's cap (FIXED 2026-10-19)
+
+**The symptom.** On `align_probe`, `stud_flat` and `stud_centred` are coaxial
+`cyl(0.04, 0.12)` studs with z ranges `[−0.01, 0.11]` and `[−0.06, 0.06]`. The
+port reported a `B-OVERLAP` depth of `0.0399`. The reference reported `3.4e-4`,
+and after the single-rounding change it reported no pair.
+
+**The mechanism.** The two walls coincide, so no vertex of either stud is
+strictly inside the other, and no edge properly crosses a triangle of the other.
+The only candidates that reach the shared interior are the midpoints of the CAP
+diagonals. Each cap triangle has all three vertices on the other stud's wall:
+it TOUCHES that wall and crosses nothing. `render.py::overlap_pairs` built the
+contact band from `BVHTree.overlap`, and Blender's float32 triangle test drops
+such a touching contact arbitrarily. Measured with the instrumented `bands`:
+
+| tree | `BVHTree.overlap` pairs | cap triangles in the band | depth |
+|---|---|---|---|
+| before single rounding | 16 | 8 rim "ears" | `3.4147e-4` |
+| after single rounding | 12 | none | 0 (no pair) |
+| `tris_meet` band | 142 of 188 triangles of `stud_flat` | all | `0.019957` |
+
+Every band edge of the second row lies on the other wall, and `on_surface`
+rejects each of its midpoints, which is correct. The `3.4e-4` of the first row
+is the 48-gon's sagitta: an ear's chord skips one rim vertex, and its midpoint
+sits `r · cos 3.75° · (1 − cos 7.5°) = 3.41e-4` inside the facets.
+
+**The measure was right; its band was not.** DECISIONS defines the band as the
+triangles that MEET the other part. `review.rs::overlap_bands` computes that
+with `tri_tri_intersect` (Möller), which answers True for a touching pair, so
+the port saw the caps. The reference now calls `realize.py::tris_meet`, a
+step-for-step port of that test, behind a conservative BVH range query.
+
+**The defect broke the CONTINUOUS property.** With the old band, two coaxial
+`cyl` parts (one moved by 0.05) measured `0.019957` at a radius difference of
+`±1e-7` and 0 at a difference of exactly 0. A near-coincident wall crosses the
+other stud's cap, so a proper crossing put the cap in the band; the exact
+coincidence was the one configuration the band lost. The `tris_meet` band
+measures `0.019957` in all three cases.
+
+**Why the two kernels still report different numbers.** The midpoint term reads
+each kernel's own cap triangulation. The port fans the cap, so one diagonal runs
+through the axis, and its midpoint sits at the apothem, `0.03991`. Blender's
+`loop_triangles` has no chord near the axis, and its deepest chord midpoint
+is `0.02` from the axis, which gives `0.0399 − 0.02 = 0.019957`. DECISIONS
+accepts this difference ("What still cannot agree to the last digit"): the
+pair is graded, the depth is logged.
+
+**Cost.** The band is now a Python loop over the triangles of one part inside
+the other's box. `overlap_pairs` on `solar_concentrator` went from 3.5 s to
+5.3 s, and on `carousel_lamp` from 0.8 s to 1.8 s.
+
+**The lesson.** A band, a candidate filter or any other cost gate in front of
+an exact measure must keep the DEGENERATE incidences: touching is meeting.
+Blender's own triangle test is not that predicate, and coincident geometry is
+exactly where it fails. `test_geo.py`'s `check_coaxial_depth` pins the case.
