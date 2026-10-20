@@ -2162,3 +2162,56 @@ awaiting is honest where refusing would be needless. `GIF_GEOMETRY_BUDGET_MS`
 `captureGifBytesTest` reports `distinctFrames`, and the browser regression
 "a geometry-channel gif records real motion, not one repeated frame" pins
 `spectrum_ring` at 24 distinct frames.
+
+## `_overlap_depth` reads zero on coincident walls — `align_probe` (2026-10-19)
+
+`align_probe`'s `stud_flat` and `stud_centred` are coaxial cylinders with the
+same radius. One spans `z ∈ [−0.01, 0.11]` and the other `z ∈ [−0.06, 0.06]`.
+Their volumes overlap over a length of `0.07`, and the deepest interior point is
+about the radius, `0.04`, from the surface. Rust's `overlap_depth` reports
+`0.0399`.
+
+The reference was already wrong before the single-rounding fix. Its depth was
+`3.4e-4`, about 100 times too small. It found any candidate at all only because
+the two studs' 48 rim coordinates were bit-identical. After the fix, 4 of the 48
+differ by at most `7.3e-18`: the closed form `r · cos(π/2)` on one stud against
+the `align` frame product on the other. `BVHTree.overlap` gives 12 triangle
+pairs, but `realize.py::_overlap_depth` finds no candidate strictly inside, and
+`B-OVERLAP` goes silent.
+
+**The hypothesis, NOT confirmed:** the contact band's edges lie on the
+coincident wall, so `on_surface` rejects them, and the deep cap-diagonal
+midpoints never enter the band. Instrument `bands()` to confirm it.
+
+**Pinned** as the new class `coincident-wall-depth` in
+`grammar_freeze/geo_review_equiv.py` (animation rung). **The exit:** make the
+reference measure find the interior of an overlap whose walls coincide, as the
+port's does. Then delete the pin and the class.
+
+## The committed goldens were baked on Blender 5.2.0; the review machine runs 5.2.2 (2026-10-19)
+
+All 298 index hashes in the three Blender-baked golden trees
+(`aitna/golden/mesh_equiv/`, `geo_review/`, `geo_review_animation/`) were stale
+on Blender 5.2.2, because the realize version stamp includes the Blender
+version string (`grammar_freeze/bake_cache.py`, the stamp's item (c)). That is
+the designed behaviour: an unknown Blender is treated as a stale-golden
+generator. A re-bake of
+`origin/main` on 5.2.2 reproduced the goldens almost exactly: `geo_review` 0
+files changed, `geo_review_animation` 2, `mesh_equiv` 3 (largest change
+`1.3e-7`). `fuel_depot`'s `genus` field also flips between two bakes of the SAME
+source, so that row is bake nondeterminism, not a version effect.
+
+**Carried:** the single-rounding regold re-baked all three trees on 5.2.2, so
+the hashes are current again. **The gap:** the stamp is one coarse hash, so a
+Blender version change and a realizer change look the same — 298 stale hashes
+either way. **The exit:** report WHICH stamp input changed (the Blender version
+string, or a realize-defining source), so a version change shows as one named
+event.
+
+## A divergence pin's class is not checked against `DIVERGENCE_REASONS` (2026-10-19)
+
+`grammar_freeze/geo_review_equiv.py` declares the pin classes in
+`DIVERGENCE_REASONS`, but no code checks that every pin names a registered
+class. A misspelled class is accepted silently. Found while registering
+`coincident-wall-depth`. **The exit:** one assertion at import that every
+pinned class is a key of `DIVERGENCE_REASONS`.

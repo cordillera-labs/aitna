@@ -5237,3 +5237,51 @@ AFTER the output it seeds — exactly the record that must replay itself.
 The fix is `flush=True` on every header print (`aitna/tests.py`). The
 law: a reproduction token is worthless unless it is FLUSHED before the
 work it reproduces.
+
+## One float32 rounding per vertex needs f64 from the PRIMITIVE, not only from the transform (2026-10-19)
+
+The contract: a leaf vertex stores `f32(M · p)`, where `p` is its f64 local
+position and `M · p` is computed in f64. That is the value the f64 Rust kernel
+rounds, so both kernels store the same float32 vertex.
+
+**What broke it, in two layers.**
+
+1. `realize.py::_bake` and `_xform_mesh` applied the composed f64 `G.Mat4` as a
+   float32 `mathutils.Matrix` to float32 vertices (`bm.transform`,
+   `mesh.transform`). On `test_geo.py`'s `ZF_DECAL`, `f32(f32(0.01) + f32(0.04))`
+   is not `f32(0.05)`, so two faces at the one design plane `z = 0.05` keyed
+   two exact planes and `B-ZFIGHT` went silent.
+2. Applying `M` in f64 to the STORED vertex is still two roundings, because the
+   bmesh builders had already stored the local positions in float32:
+   `f32(−f32(0.04) + 0.04) = 8.9e-10`, not `0`. That silenced `B-ZFIGHT` on
+   `pile_driver`, `gondola_line`, `lib/radar`, `pan_tilt_sentry` and
+   `stamp_press`, where the old reference and Rust both fire.
+
+**The fix.** The builders emit f64 locals (`_loc`), and `_bake` / `_xform_mesh`
+transform those and write each vertex once. `create_cone` and `create_circle`
+keep the operator's topology and take closed-form positions, which agree with
+the operator to about one ULP. `create_uvsphere` stays on the operator: its
+rings sit about 15 ULPs off the closed form, so a closed-form position would
+MOVE the vertex, not only round it. Sweep, loft, skin, fill and revolve still
+round twice, because their vertices come from float32 mathutils types or the
+SCREW modifier.
+
+**Measured effect.** 18 pins went stale: 14 `_CONTACT_RETENTION` and 3 `_BEV_R2`
+mesh pins, and the `harbor_crane` `B-ZFIGHT` pin. Three rows now disagree with
+Rust, and in each one the single-rounding reference EXPOSES an older weakness:
+
+- `draped_cable` `B-ZFIGHT`: the port's `mixed-precision` split. The union part
+  meets the kernel and stores `0.9200000166893005`; the group part never does
+  and stays `0.92`. The reference is now the consistent side.
+- `block_and_tackle` `B-CARRY`: the strict `above` test at an exact tie of the
+  box centres (`−7/5` against `−7/5`). The sheave's z-min is now exactly
+  `f32(−1.58)`, but the block's top comes through Blender's float32 `shell`, so
+  the tie breaks. The old reference kept it by rounding accident.
+- `align_probe` `B-OVERLAP`: `_overlap_depth` finds no interior candidate when
+  two cylinder walls coincide to `~7e-18` (TECH_DEBT, "`_overlap_depth` reads
+  zero on coincident walls").
+
+The lesson: an exact STRICT predicate on float32 data breaks design-value ties,
+and a measure built from proper crossings cannot see surfaces that coincide.
+Fixing a rounding can therefore move a verdict away from the denotation. Grade
+such a fix against the exact design values, not against the old output.
