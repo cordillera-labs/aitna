@@ -1132,6 +1132,19 @@ such leaves in three files: `pattern_coupons` (four, on `roughness:` and
 `normal:`), `tex_grain_probe` (a `grid` on `base_color:`) and `u_joint` (a
 `voronoi` on `normal:`). Their bakes change in the one commit that names R14.
 
+**A fourth copy, found by the first Blender re-bake (2026-10-20).** Rust's
+`aitna materials --json` record (`finish.rs::tex_info`) is NOT a bake: it
+describes the node graph that `render.py` builds, field for field, so that
+`material_equiv` can grade it against the Blender-baked record. Step 0 changed
+the graph (the stated range becomes the two tones, with no `MULTIPLY_ADD`) and
+left `tex_info` on the old shape (the grey tones plus a `range`). The Rust bake
+was correct and `texture_equiv` passed; the gap showed only when Blender
+re-baked the `material_equiv` goldens (`tex_grain_probe::p_pitch`,
+`pattern_coupons::c_brushed`). **The rule:** a change to the node graph of
+`render.py::_tex_color_socket` or `_apply_tex_range` changes `tex_info` in
+the same commit, and re-bakes the `material_equiv` goldens on a machine with
+Blender.
+
 ### Studio-render gotchas: EEVEE Next ignores legacy world.color; a featureless dome hides bump
 
 EEVEE Next reads the node Background, NOT the legacy `world.color`, and a

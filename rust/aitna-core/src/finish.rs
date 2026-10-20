@@ -266,7 +266,20 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
                 r[1].as_f64().unwrap_or(1.0) as f32,
             );
             let d = hi - lo;
-            out["range"] = json!([lo as f64, (lo + d) as f64]);
+            // R14: with no `colours:`, the grey ends ARE the default range of
+            // the five two-tone patterns, so a stated range REPLACES them as the
+            // two tones and no output remap follows (`render.py::_tex_color_socket`
+            // builds exactly that graph). noise and gradient keep the remap.
+            let two_tone_kind = matches!(
+                out["kind"].as_str(),
+                Some("checker" | "grid" | "dots" | "voronoi" | "wave")
+            );
+            if two_tone_kind && colors.len() < 2 {
+                let (l, h) = (lo as f64, (lo + d) as f64);
+                out["colors"] = json!([[l, l, l], [h, h, h]]);
+            } else {
+                out["range"] = json!([lo as f64, (lo + d) as f64]);
+            }
         }
     }
     out
@@ -1737,6 +1750,18 @@ mod tests {
         // no `colours:` → the grayscale defaults, which the two-tone Mix still
         // carries for every pattern but noise/gradient.
         assert_eq!(info["colors"][0][0], 0.75);
+    }
+
+    #[test]
+    fn a_range_replaces_the_grey_defaults_of_a_two_tone_pattern() {
+        // R14: `wave` with no `colours:` and `range: (0.22, 0.4)` has the two
+        // tones 0.22 and 0.4 and no output remap, as Blender's graph records.
+        let t = json!({"$": "TextureDef", "pattern": "wave", "scale": 8.0, "colours": [],
+                       "range": [0.22, 0.4]});
+        let info = tex_info(&t, None);
+        assert!((info["colors"][0][0].as_f64().unwrap() - 0.22).abs() < 1e-6);
+        assert!((info["colors"][1][2].as_f64().unwrap() - 0.4).abs() < 1e-6);
+        assert!(info.get("range").is_none_or(Value::is_null));
     }
 
     #[test]
