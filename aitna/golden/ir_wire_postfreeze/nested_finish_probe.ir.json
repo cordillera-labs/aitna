@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -96,23 +96,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -126,23 +126,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -156,23 +156,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -186,23 +186,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.3,
           0.3,
           0.32
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.7,
         "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.45,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -216,23 +216,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.95,
           0.85,
           0.2
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m2",
         "name": null,
         "normal": null,
         "roughness": 0.3,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -246,23 +246,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.9,
           0.2,
           0.1
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m3",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -276,23 +276,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -306,23 +306,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -336,23 +336,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -366,23 +366,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.3,
           0.3,
           0.32
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.7,
         "mid": "m5",
         "name": null,
         "normal": null,
         "roughness": 0.45,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -396,23 +396,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.95,
           0.85,
           0.2
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m6",
         "name": null,
         "normal": null,
         "roughness": 0.3,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -426,23 +426,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.9,
           0.2,
           0.1
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m7",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -456,23 +456,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -486,23 +486,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -516,23 +516,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.15,
           0.55,
           0.85
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.2,
         "mid": "m4",
         "name": null,
         "normal": null,
         "roughness": 0.55,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -101,
       "target": [
@@ -546,23 +546,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.3,
           0.3,
           0.32
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.7,
         "mid": "m5",
         "name": null,
         "normal": null,
         "roughness": 0.45,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -576,23 +576,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.95,
           0.85,
           0.2
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m6",
         "name": null,
         "normal": null,
         "roughness": 0.3,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -606,23 +606,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.9,
           0.2,
           0.1
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m7",
         "name": null,
         "normal": null,
         "roughness": 0.4,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": -100,
       "target": [
@@ -636,23 +636,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.1,
           0.1,
           0.12
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.0,
         "mid": "m8",
         "name": null,
         "normal": null,
         "roughness": 0.8,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -803,7 +803,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm::plate",
       "instance": "arm",
@@ -909,7 +910,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm::rib",
       "instance": "arm",
@@ -1021,7 +1023,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1043,7 +1046,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm::stud__dome",
       "instance": "arm",
@@ -1131,7 +1135,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1153,7 +1158,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "arm::stud__shaft",
       "instance": "arm",
@@ -1249,7 +1255,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1271,7 +1278,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::0__plate",
       "instance": "wings",
@@ -1379,7 +1387,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1401,7 +1410,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::0__rib",
       "instance": "wings",
@@ -1503,7 +1513,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1525,7 +1536,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1547,7 +1559,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::0__stud__dome",
       "instance": "wings",
@@ -1625,7 +1638,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -1647,7 +1661,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1669,7 +1684,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::0__stud__shaft",
       "instance": "wings",
@@ -1753,7 +1769,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1775,7 +1792,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::1__plate",
       "instance": "wings",
@@ -1883,7 +1901,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -1905,7 +1924,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::1__rib",
       "instance": "wings",
@@ -2007,7 +2027,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2029,7 +2050,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2051,7 +2073,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::1__stud__dome",
       "instance": "wings",
@@ -2129,7 +2152,8 @@
                 0.0,
                 1.0
               ]
-            }
+            },
+            "place": true
           },
           "mat": {
             "$": "Mat4",
@@ -2151,7 +2175,8 @@
               0.0,
               1.0
             ]
-          }
+          },
+          "place": true
         },
         "mat": {
           "$": "Mat4",
@@ -2173,7 +2198,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "wings::1__stud__shaft",
       "instance": "wings",

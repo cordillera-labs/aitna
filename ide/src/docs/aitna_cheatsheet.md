@@ -50,6 +50,13 @@ N%          RATIO literal — `20%` = 0.2 (a `Ratio`, not a bare scalar). Self-d
 
 ### Sorts — and what produces each (`Shape` = any of these; subtyping = capability-subset)
 
+`Shape` is a real, CHECKED annotation: `let x: Shape = …` accepts any GEOMETRIC
+value (`Solid`, `Surface`, `Path`, `Point`, `Frame`, `FrameSet`, `Group`, `∅`)
+and refuses a number, a `Material`, a `Texture`, an `Ease`, a `String` or a
+`Bool` with `E-SORT`. Use it when a `let` or a `fn` accepts several sorts and
+you still want the non-geometric ones refused. It is a family, not a sort — you
+never see `Shape` in a diagnostic's "got …" position, only the concrete sort.
+
 ```
 Solid(3)      cube(s) | cube(x,y,z) · box((xmin,ymin,zmin), (xmax,ymax,zmax)) · cyl(radius, height)
               ⚠ `box` takes two CORNER POINTS, not W/D/H — `box(0.6, 0.4, 1.2)` is WRONG (a scalar in a
@@ -888,7 +895,7 @@ engrave medal depth:0.01 with:hazard_red          # recess + paint in one line (
   ```
   surface tag = disc(0.12) on top @ center      # `@ center` = the face-chart middle
   finish tag with:hazard_yellow                 # flat painted spot, zero geometry
-  finish tag with:texture(pattern:checker, scale:10, colors:[c1,c2])  # a patterned decal
+  finish tag with:texture(pattern:checker, scale:10, colours:[c1,c2])  # a patterned decal
   finish tag with:texture(image:"logos/reactor.png")   # an imported picture / logo
   ```
   The decal composites OVER whatever the face already carries (its finish, or
@@ -1234,12 +1241,12 @@ animate animate spin loop · animate aperture over 0..1 pingpong · animate tilt
         runtime). Build DOF vs channel are near-disjoint by nature: a transform-only param is
         naturally an animation channel, a geometry param bakes at build so it can't be one.
         MATERIAL (appearance) channels ARE animatable — a `param` fed into a `finish` material's
-        base_color / emission / emission_strength / alpha / metallic / roughness pulses over the
+        base_colour / emission / emission_strength / alpha / metallic / roughness pulses over the
         frame range (the renderer keyframes the shading node input per frame; no mesh rebuild, so it
         composes natively with the rig — a pulsing light on a spinning part). Spelling is the SAME
         param→channel model: `param blink: ratio in 0..1`; `let lamp = material(emission:(1,.1,.05),
         emission_strength:(0.5 + 8*blink))`; `finish dome with:lamp`; `animate blink loop period:1.2`.
-        Emission needs an EEVEE/shaded preview to VISUALLY glow (base_color/alpha show in Workbench
+        Emission needs an EEVEE/shaded preview to VISUALLY glow (base_colour/alpha show in Workbench
         too). A GEOMETRIC blink (slide a lit lens out of a housing with a `slide` joint) is still
         valid and reads well when you want the light to physically move; the material channel is the
         direct route when only the appearance changes. Drive several lights as a travelling WAVE by
@@ -1432,14 +1439,15 @@ and a `finish` block reads as the paint list.
 
 ```
 # Materials are PBR (metallic-roughness), backend-agnostic. All channels colon-named
-# and optional: base_color (rgb 0..1) metallic roughness emission emission_strength
+# and optional: base_colour (rgb 0..1) metallic roughness emission emission_strength
 # transmission ior alpha normal. A colour channel may take a Texture instead of rgb;
 # roughness/metallic may ALSO take a grayscale Texture (channel-valued — a worn/patchy
 # PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
 # texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
-# on `normal:` that range IS the bump amplitude:
-let steel: Material = material(base_color:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)
-let scuffed: Material = material(base_color:(0.6,0.62,0.65), metallic:0.9,
+# on `normal:` that range IS the bump amplitude. The keys are spelled `colour`:
+# `base_color:` and `colors:` are `E-ARG`, and the message names the new key.
+let steel: Material = material(base_colour:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)
+let scuffed: Material = material(base_colour:(0.6,0.62,0.65), metallic:0.9,
   roughness:(texture(pattern:noise, scale:16, range:(0.35,0.6))),  # grayscale drives roughness
   normal:(texture(pattern:noise, scale:16, range:(0,0.25))))       # and a bump on the normal
 # surface texture on metal (validated recipes): wave = brushed/banded, voronoi = cast/
@@ -1447,28 +1455,54 @@ let scuffed: Material = material(base_color:(0.6,0.62,0.65), metallic:0.9,
 # cell/dot every N meters, world-space) so every part sharing the material gets the
 # SAME physical grain whatever its size — `scale:` is per-region (right for bands/
 # decals, wrong for grain). Smooth patterns (wave/voronoi/noise) need a LARGER
-# normal-range swing than stepped ones (dots/grid/checker) to read at equal depth:
-let brushed: Material = material(base_color:(0.62,0.64,0.68), metallic:1.0,
+# normal-range swing than stepped ones (dots/grid/checker) to read at equal depth.
+# `pitch:` needs a METRIC mapping: under `uv:chart` on a `conical`/`spherical` surface
+# (chart units are angles) it is `E-TEX-METRIC` — use `scale:` there.
+let brushed: Material = material(base_colour:(0.62,0.64,0.68), metallic:1.0,
   roughness:(texture(pattern:wave, pitch:0.006, range:(0.22,0.4))),
   normal:(texture(pattern:wave, pitch:0.006, range:(0,1.0))))    # a brush line every 6mm
-let cast: Material = material(base_color:(0.42,0.43,0.46), metallic:0.85, roughness:0.55,
+let cast: Material = material(base_colour:(0.42,0.43,0.46), metallic:0.85, roughness:0.55,
   normal:(texture(pattern:voronoi, pitch:0.01, range:(0,2.2))))  # hammer cells every 1cm
-let glass: Material = material(base_color:(0.3,0.5,0.7), roughness:0.05, transmission:0.9, ior:1.45, alpha:0.4)
-let glow:  Material = material(base_color:(0.9,0.4,0.1), emission:(1,0.4,0.1), emission_strength:6)
+let glass: Material = material(base_colour:(0.3,0.5,0.7), roughness:0.05, transmission:0.9, ior:1.45, alpha:0.4)
+let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), emission_strength:6)
 # A material is baked at build from the param REST values, BUT a channel fed by an `animate`d
 # param pulses over the frame range (blinking beacon, colour shift — see `animate`). Every
 # call's args live inside its own parens, so an arithmetic channel expression is unambiguous
 # there — `emission_strength:k * 2` and `emission_strength:(k * 2)` both name the same
 # value; parenthesize when it helps a human reader, not because the parser needs it.
+# A TEXTURE leaf does not animate: an `animate`d param inside `texture(...)` freezes at
+# its default in every export, and the checker says so (W-ANIM-MATERIAL).
 # Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 # Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
 # gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
 # Channels: image: | pattern: (one of); scale: OR pitch: (one of — scale = repeats
 # across the region, pitch = metric repeat in meters for material grain);
-# colors:[base, accent] two-tones ANY pattern (base tone first; accent = the
+# colours:[base, accent] two-tones ANY pattern (base tone first; accent = the
 # line/dot/cell-edge/crest); range:(lo,hi) remaps the pattern's [0,1] output (ANY
-# channel — a grey-banded speckle on base_color, a narrowed roughness swing, the
-# bump amplitude on normal:). `text` is not a texture.
+# channel — a grey-banded speckle on base_colour, a narrowed roughness swing, the
+# bump amplitude on normal:). `text` is not a texture. A texture is not a number:
+# `0.5 * t`, `a + b`, `-t` on a Texture (or a Material) is E-SORT — narrow a scalar
+# texture with `range:`, not arithmetic.
+# `pattern(kind, scale:8)` / `pattern(kind, pitch:0.01)` = the RAW [0,1] value of a
+# pattern, for a MASK. One positional kind word (same set as `pattern:` above); only
+# `scale:` OR `pitch:` after it (no `colours:`, no `range:` — those are `E-ARG`). It is
+# `texture(pattern:kind, …, range:(0,1))`. Use it when you want the field itself.
+# `texture(pattern:wave, scale:8)` with no range is NOT the raw field: a colourless
+# checker/grid/dots/voronoi/wave defaults to the grey range (0.75, 0.18).
+let mask: Texture = pattern(wave, scale:8)
+# `mix(a, b, mask: m)` blends two textures by a scalar field: `a` where the mask is 0,
+# `b` where it is 1. `a` and `b` are textures, numbers (a constant scalar) or colours
+# `(r,g,b)`; they must agree (both colours or both scalars — write a scalar as a grey
+# colour `(g,g,g)` to mix it with a colour). The mask is a number, a colourless
+# pattern, `pattern(…)` or an image — a `colours:` texture as the mask is `E-SORT`.
+# Exactly two positional values and `mask:` (else `E-ARG`). The result is a Texture: it
+# goes to `base_colour:`, `roughness:` and `metallic:` (a colour at a scalar slot is
+# reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_colour:`.
+# On `normal:` or `emission:` it is `E-TEX-CHANNEL` (not realized yet). The tree is at
+# most 16 deep and 256 nodes.
+# The GLB export bakes the whole tree over the part's region, so a `pitch:` leaf
+# INSIDE a `mix` repeats 1/pitch times per region there, not per metre (W-TEX-UNITS).
+let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))
 let rust: Texture = texture(image:"textures/rust.png")
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
@@ -1482,8 +1516,24 @@ let badge: Texture = texture(image:"data:image/png;base64,iVBORw0KGgoAAA…ErkJg
 # bottom of the file). `String` is a first-class value sort (annotation optional):
 let logo: String = "data:image/png;base64,iVBORw0KGgoAAA…ErkJggg=="
 # … then `image:logo` anywhere: finish a with:texture(image:logo)  (reuse freely)
-let grid: Texture = texture(pattern:checker, scale:8, colors:[(0.9,0.2,0.1),(0.1,0.1,0.12)])
-let painted: Material = material(base_color:rust, roughness:0.6, normal:grid)
+# An IMAGE leaf owns two more keys, both bare words (like `pattern:`'s value):
+#   decode: srgb | linear    how the file's bytes are read: srgb = a colour picture,
+#                            linear = data (a roughness, metallic, height or normal map)
+#   filter: linear | nearest the reconstruction between texels; default linear. Use
+#                            nearest for pixel art, an ID map or a label map.
+# Any other word is E-ARG. A pattern leaf and `pattern(…)` take neither (E-ARG).
+# You can omit `decode:`. The checker then reads the uses of the leaf IN ITS OWN FILE:
+# all colour uses (base_colour:, emission:, a finish `with:`) give srgb; all scalar uses
+# (metallic:, roughness:, normal:) give linear; an image used at BOTH is E-DECODE at the
+# image — add `decode: srgb` or `decode: linear`. An image with no use in its file reads
+# srgb. A SCALAR use of such an imported image (`roughness:lib.rough`) is E-DECODE in the
+# importer — state `decode: linear` on the image in the library. A stated decode always wins.
+# A GLB reads baseColor/emissive as sRGB and metallicRoughness/normal as linear: a leaf
+# whose decode differs gets the advisory W-TEX-DECODE, and the bytes stay as they are.
+let rough_map: Texture = texture(image:"textures/rough.png", decode:linear)
+let sprite: Texture = texture(image:"textures/sprite.png", filter:nearest)
+let grid: Texture = texture(pattern:checker, scale:8, colours:[(0.9,0.2,0.1),(0.1,0.1,0.12)])
+let painted: Material = material(base_colour:rust, roughness:0.6, normal:grid)
 
 asset = shape {
   part hull   = cube(1) |> bevel(0.03)    # geometry: compact, unchanged
@@ -1493,6 +1543,11 @@ asset = shape {
 
   finish hull   with:steel                 # whole part
   finish canopy with:glass uv:box          # uv: box | triplanar | generated | chart
+                                           #   For an IMAGE: box = each face projects along its
+                                           #   main axis; triplanar = box with the seams blended
+                                           #   (glTF/GLB cannot blend: W-UV-TRIPLANAR); generated =
+                                           #   one flat (x, y) projection on every face. A
+                                           #   procedural pattern looks the same in all three.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
                                            #   geometry-following, seam-correct wrap around a wall,
                                            #   square tiles (metric tier = any flat face/cap + cylinder
@@ -1554,7 +1609,7 @@ asset = shape {
   coherent palette without finishing every part. Unfinished parts otherwise get a
   neutral default material (a `finish` is never required).
 - **A bare Texture is allowed** as `with:` — `finish panel with:grid` is sugar for a
-  plain material carrying that texture as `base_color`.
+  plain material carrying that texture as `base_colour`.
 - **`uv:`** (image/texture projection) is `box` (the default), `triplanar`, or
   `generated`; omitting it = `box`. `emission` IS a colour channel, so it can take a
   Texture (an emissive screen map). 
@@ -1685,8 +1740,8 @@ beacon = shape {
 }
 ```
 
-Animatable channels: base_color / emission / emission_strength / alpha / metallic /
-roughness. Emission needs an EEVEE/shaded preview to glow; base_color/alpha also
+Animatable channels: base_colour / emission / emission_strength / alpha / metallic /
+roughness. Emission needs an EEVEE/shaded preview to glow; base_colour/alpha also
 show in the flat Workbench preview. A finish CYCLE keyframes too — `finish bank
 with:[m0, m1, …]` where the entries reference the param animates per element, so a
 button/instrument panel waves (each list entry pulses on its own phase; use a

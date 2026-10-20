@@ -1,0 +1,1 @@
+d = 0.5 * texture(pattern: noise, scale: 8)

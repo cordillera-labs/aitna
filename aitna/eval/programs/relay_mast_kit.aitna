@@ -32,7 +32,7 @@ antenna_head = shape {
   part mid_crossbar = box((-mid_crossbar_span, -crossbar_depth / 2, 0), (mid_crossbar_span, crossbar_depth / 2, crossbar_thickness)) |> move((0, 0, collar_height + mast_rod_height * 0.6))
   part high_crossbar = box((-high_crossbar_span, -crossbar_depth / 2, 0), (high_crossbar_span, crossbar_depth / 2, crossbar_thickness)) |> move((0, 0, collar_height + mast_rod_height * 0.88))
   part beacon = sphere(beacon_radius) |> move((0, 0, collar_height + mast_rod_height))
-  let beacon_lamp: Material = material(base_color: (1, 0.15, 0.05), emission: (1, 0.15, 0.05), emission_strength: 4)
+  let beacon_lamp: Material = material(base_colour: (1, 0.15, 0.05), emission: (1, 0.15, 0.05), emission_strength: 4)
   finish beacon with:beacon_lamp
   # the head's own natural resting underside: local origin, facing down —
   # this is the port that mates flush to whatever it is seated on

@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -383,7 +383,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "curved",
       "instance": null,
@@ -465,7 +466,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "domed",
       "instance": null,
@@ -547,7 +549,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "flat",
       "instance": null,
@@ -629,7 +632,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "perch",
       "instance": null,

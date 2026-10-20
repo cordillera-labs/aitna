@@ -90,6 +90,7 @@ fn usage() -> ExitCode {
          aitna realize --json <file|dir>   realize each file's entry-point shape to a\n                                          world-space triangle mesh per part (a dir → NDJSON)\n\
          aitna materials --json <file|dir>   resolve each file's finish manifest onto its\n                                          realized parts: one material VECTOR per part (a dir → NDJSON)\n  \
          aitna textures --json <file|dir>   rasterize every procedural texture the file's\n                                          finishes name, PNG + raw RGB (a dir → NDJSON)\n  \
+         aitna textures --tree <cases.json>  sample and bake texture trees (texture_equiv)\n  \
          aitna anim --json <file|dir>     resolve each file's `animate` channels and sample\n                                          their node-space curves (a dir → NDJSON)\n  \
          aitna review --json [--tier=T] <file|dir>   run the build-time geometry review\n                                          (B-* advisories) over each file's entry-point shape\n                                          (a dir → NDJSON; T = off|standard|animation|mechanism)\n  \
          aitna export glb <file.aitna> [-o <out.glb>] [--target PROFILE] [--clip NAME=chan,...]\n  \
@@ -278,7 +279,13 @@ fn compile_file_emit(path: &Path, rel: &str, as_json: bool) {
         }));
         match compiled {
             Ok(Ok(ir)) => {
-                let wire = ir.to_wire();
+                let wire = match ir.try_to_wire() {
+                    Ok(w) => w,
+                    Err(msg) => {
+                        emit_shape_error(rel, name, &msg, as_json);
+                        continue;
+                    }
+                };
                 if as_json {
                     let env = serde_json::json!({
                         "path": rel,
@@ -613,6 +620,12 @@ fn cmd_materials(args: &[String]) -> ExitCode {
 /// is already gated byte-exact between the two implementations, so a mismatched
 /// echo is a structural failure and not a raster failure.
 fn cmd_textures(args: &[String]) -> ExitCode {
+    if let Some(i) = args.iter().position(|a| a == "--tree") {
+        return match args.get(i + 1) {
+            Some(file) => cmd_texture_trees(Path::new(file)),
+            None => usage(),
+        };
+    }
     let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     if paths.is_empty() {
         return usage();
@@ -641,6 +654,82 @@ fn cmd_textures(args: &[String]) -> ExitCode {
     } else {
         ExitCode::SUCCESS
     }
+}
+
+/// `aitna textures --tree <cases.json>` — grade the TEXTURE TREE evaluator.
+///
+/// The input is `{"base_dir": "…", "cases": [{"name", "tree", "px", "color",
+/// "points": [[x, y], …]}]}`. The output is ONE JSON line,
+/// `{"aitna_texture_trees": 1, "cases": [{"name", "values", "w", "h", "rgb",
+/// "notes"}]}`. `values` holds `sample_node` at each point, as exact `f64`s.
+/// `rgb` is `bake_node` at `px`, base64. A tree the builder refuses carries
+/// `"error"` and no values. `grammar_freeze/texture_equiv.py` is the reader.
+fn cmd_texture_trees(file: &Path) -> ExitCode {
+    use aitna_core::texbake;
+    let doc: serde_json::Value = match std::fs::read_to_string(file)
+        .map_err(|e| e.to_string())
+        .and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string()))
+    {
+        Ok(d) => d,
+        Err(e) => {
+            eprintln!("aitna: {}: {e}", file.display());
+            return ExitCode::FAILURE;
+        }
+    };
+    let base_dir = doc
+        .get("base_dir")
+        .and_then(serde_json::Value::as_str)
+        .map(std::path::PathBuf::from);
+    let mut out = Vec::new();
+    for case in doc
+        .get("cases")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+    {
+        let name = case.get("name").cloned().unwrap_or(serde_json::Value::Null);
+        let tree = case.get("tree").unwrap_or(&serde_json::Value::Null);
+        let (node, notes) = match texbake::node_from_value_noted(tree, base_dir.as_deref()) {
+            Ok(r) => r,
+            Err(e) => {
+                out.push(serde_json::json!({"name": name, "error": e}));
+                continue;
+            }
+        };
+        let values: Vec<[f64; 3]> = case
+            .get("points")
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::as_slice)
+            .unwrap_or_default()
+            .iter()
+            .map(|p| {
+                let x = p.get(0).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                let y = p.get(1).and_then(serde_json::Value::as_f64).unwrap_or(0.0);
+                texbake::sample_node(&node, x, y)
+            })
+            .collect();
+        let px = case
+            .get("px")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(0) as u32;
+        let color = case
+            .get("color")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(true);
+        let mut rec = serde_json::json!({"name": name, "values": values, "notes": notes});
+        if px > 0 {
+            let img = texbake::bake_node(&node, px.min(1024), color);
+            rec["w"] = serde_json::json!(img.w);
+            rec["h"] = serde_json::json!(img.h);
+            rec["rgb"] = serde_json::json!(b64(&img.rgb));
+        }
+        out.push(rec);
+    }
+    println!(
+        "{}",
+        serde_json::json!({"aitna_texture_trees": 1, "cases": out})
+    );
+    ExitCode::SUCCESS
 }
 
 /// RFC 4648 base64, standard alphabet with padding. The PNG is binary and the
@@ -730,15 +819,16 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
     // The channel order is fixed, and `normal:` is absent on purpose: the
     // reference wires a normal texture through a procedural Bump node, never a
     // tangent-space normal map, so there is no raster to grade.
-    const CHANNELS: [&str; 4] = ["base_color", "metallic", "roughness", "emission"];
+    const CHANNELS: [&str; 4] = ["base_colour", "metallic", "roughness", "emission"];
     let mut out: Vec<serde_json::Value> = Vec::new();
     for (fi, f) in ir.finishes.iter().enumerate() {
-        let mut mats: Vec<&serde_json::Value> = Vec::new();
+        // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
+        let mut mats: Vec<serde_json::Value> = Vec::new();
         if let Some(m) = f.get("material") {
-            mats.push(m);
+            mats.push(aitna_core::geo::complete_json(m));
         }
         if let Some(c) = f.get("cycle").and_then(serde_json::Value::as_array) {
-            mats.extend(c.iter());
+            mats.extend(c.iter().map(aitna_core::geo::complete_json));
         }
         for (mi, m) in mats.iter().enumerate() {
             for ch in CHANNELS {
@@ -746,7 +836,7 @@ fn textures_file_envelope_impl(path: &Path, rel: &str) -> serde_json::Value {
                 if d.get("$").and_then(serde_json::Value::as_str) != Some("TextureDef") {
                     continue;
                 }
-                let color = ch == "base_color" || ch == "emission";
+                let color = ch == "base_colour" || ch == "emission";
                 let img_spec = d
                     .get("image")
                     .and_then(serde_json::Value::as_str)
@@ -1635,18 +1725,17 @@ fn cmd_check(args: &[String]) -> ExitCode {
                 // owns the four AST-shape codes; sem::check_in never emits those,
                 // so a plain concatenation matches without double-counting.
                 let shape = aitna_core::checker::check(&prog);
-                let sem = match &styles {
-                    Some(rules) => {
-                        let slugs: Vec<&str> = rules.iter().map(String::as_str).collect();
-                        aitna_core::sem::check_in_with_styles(
-                            &prog,
-                            base_dir,
-                            aitna_core::modules::Resolver::default(),
-                            &slugs,
-                        )
-                    }
-                    None => aitna_core::sem::check_in(&prog, base_dir),
-                };
+                let slugs: Vec<&str> = styles
+                    .iter()
+                    .flat_map(|rules| rules.iter().map(String::as_str))
+                    .collect();
+                let sem = aitna_core::sem::check_in_with_styles_src(
+                    &prog,
+                    base_dir,
+                    aitna_core::modules::Resolver::default(),
+                    &slugs,
+                    Some(&src),
+                );
                 if as_json {
                     // Byte offset → (line, col) index over this file's source,
                     // built once and shared by every diagnostic's span.
@@ -1776,87 +1865,6 @@ fn cmd_parse(args: &[String]) -> ExitCode {
         ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
-    }
-}
-
-// `cmd_export` follows the test module; moving it would churn the diff for no behaviour gain.
-#[allow(clippy::items_after_test_module)]
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Byte offset helpers for the fixtures below (all-ASCII lines are 1 byte/char).
-    #[test]
-    fn zero_span_is_line1_col1() {
-        let li = LineIndex::new("part a = cube 1\n");
-        assert_eq!(li.line_col(0), (1, 1));
-        // A default Span maps its whole range to (1,1)..(1,1).
-        let s = li.span_json(Span::default());
-        assert_eq!(s["line"], 1);
-        assert_eq!(s["col"], 1);
-        assert_eq!(s["end_line"], 1);
-        assert_eq!(s["end_col"], 1);
-    }
-
-    #[test]
-    fn mid_line_token() {
-        // "part a = cube 1" — the `cube` head starts at byte 9 (0-based) → col 10.
-        let src = "part a = cube 1\n";
-        let li = LineIndex::new(src);
-        assert_eq!(&src[9..13], "cube");
-        assert_eq!(li.line_col(9), (1, 10)); // start
-        assert_eq!(li.line_col(13), (1, 14)); // exclusive end
-    }
-
-    #[test]
-    fn token_after_multibyte_char_uses_char_col_not_byte_col() {
-        // `√2` — U+221A is 3 UTF-8 bytes. `let r = √2` then a token on the SAME
-        // line after it must count as chars, not bytes.
-        // Bytes: l e t _ r _ = _ √(3 bytes) 2
-        //        0 1 2 3 4 5 6 7 8..10      11
-        let src = "let r = √2 + x\n";
-        let li = LineIndex::new(src);
-        // The `√` starts at byte 8; char col should be 9 (l,e,t,sp,r,sp,=,sp,√).
-        assert_eq!(src.as_bytes()[8], 0xE2); // first byte of √ (U+221A)
-        assert_eq!(li.line_col(8), (1, 9));
-        // The `2` is at byte 11 but char col 10 (√ is ONE char).
-        assert_eq!(&src[11..12], "2");
-        assert_eq!(li.line_col(11), (1, 10));
-        // The `x` is at byte 15 but char col 14 (byte-based would wrongly say 16).
-        assert_eq!(&src[15..16], "x");
-        assert_eq!(li.line_col(15), (1, 14));
-    }
-
-    #[test]
-    fn token_on_line_greater_than_one() {
-        // Line 3 starts after two newlines.
-        let src = "part a = cube 1\npart b = cube 2\npart c = cube 3\n";
-        let li = LineIndex::new(src);
-        // Byte offset of `c` on line 3: find it.
-        let off = src.find("part c").unwrap() as u32;
-        assert_eq!(li.line_col(off), (3, 1));
-        // The `cube` on line 3 is 9 chars in → col 10, line 3.
-        let cube3 = src[off as usize..].find("cube").unwrap() as u32 + off;
-        assert_eq!(li.line_col(cube3), (3, 10));
-    }
-
-    #[test]
-    fn offset_at_exact_line_start_is_col1() {
-        let src = "a\nbb\nccc\n";
-        let li = LineIndex::new(src);
-        // Byte 2 is the start of line 2 ("bb").
-        assert_eq!(&src[2..4], "bb");
-        assert_eq!(li.line_col(2), (2, 1));
-        // Byte 5 is the start of line 3 ("ccc").
-        assert_eq!(&src[5..8], "ccc");
-        assert_eq!(li.line_col(5), (3, 1));
-    }
-
-    #[test]
-    fn offset_past_eof_clamps() {
-        let src = "abc";
-        let li = LineIndex::new(src);
-        assert_eq!(li.line_col(999), (1, 4)); // clamped to len, col = 3 chars + 1
     }
 }
 
@@ -2030,4 +2038,83 @@ fn cmd_export(args: &[String]) -> ExitCode {
         );
     }
     ExitCode::SUCCESS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Byte offset helpers for the fixtures below (all-ASCII lines are 1 byte/char).
+    #[test]
+    fn zero_span_is_line1_col1() {
+        let li = LineIndex::new("part a = cube 1\n");
+        assert_eq!(li.line_col(0), (1, 1));
+        // A default Span maps its whole range to (1,1)..(1,1).
+        let s = li.span_json(Span::default());
+        assert_eq!(s["line"], 1);
+        assert_eq!(s["col"], 1);
+        assert_eq!(s["end_line"], 1);
+        assert_eq!(s["end_col"], 1);
+    }
+
+    #[test]
+    fn mid_line_token() {
+        // "part a = cube 1" — the `cube` head starts at byte 9 (0-based) → col 10.
+        let src = "part a = cube 1\n";
+        let li = LineIndex::new(src);
+        assert_eq!(&src[9..13], "cube");
+        assert_eq!(li.line_col(9), (1, 10)); // start
+        assert_eq!(li.line_col(13), (1, 14)); // exclusive end
+    }
+
+    #[test]
+    fn token_after_multibyte_char_uses_char_col_not_byte_col() {
+        // `√2` — U+221A is 3 UTF-8 bytes. `let r = √2` then a token on the SAME
+        // line after it must count as chars, not bytes.
+        // Bytes: l e t _ r _ = _ √(3 bytes) 2
+        //        0 1 2 3 4 5 6 7 8..10      11
+        let src = "let r = √2 + x\n";
+        let li = LineIndex::new(src);
+        // The `√` starts at byte 8; char col should be 9 (l,e,t,sp,r,sp,=,sp,√).
+        assert_eq!(src.as_bytes()[8], 0xE2); // first byte of √ (U+221A)
+        assert_eq!(li.line_col(8), (1, 9));
+        // The `2` is at byte 11 but char col 10 (√ is ONE char).
+        assert_eq!(&src[11..12], "2");
+        assert_eq!(li.line_col(11), (1, 10));
+        // The `x` is at byte 15 but char col 14 (byte-based would wrongly say 16).
+        assert_eq!(&src[15..16], "x");
+        assert_eq!(li.line_col(15), (1, 14));
+    }
+
+    #[test]
+    fn token_on_line_greater_than_one() {
+        // Line 3 starts after two newlines.
+        let src = "part a = cube 1\npart b = cube 2\npart c = cube 3\n";
+        let li = LineIndex::new(src);
+        // Byte offset of `c` on line 3: find it.
+        let off = src.find("part c").unwrap() as u32;
+        assert_eq!(li.line_col(off), (3, 1));
+        // The `cube` on line 3 is 9 chars in → col 10, line 3.
+        let cube3 = src[off as usize..].find("cube").unwrap() as u32 + off;
+        assert_eq!(li.line_col(cube3), (3, 10));
+    }
+
+    #[test]
+    fn offset_at_exact_line_start_is_col1() {
+        let src = "a\nbb\nccc\n";
+        let li = LineIndex::new(src);
+        // Byte 2 is the start of line 2 ("bb").
+        assert_eq!(&src[2..4], "bb");
+        assert_eq!(li.line_col(2), (2, 1));
+        // Byte 5 is the start of line 3 ("ccc").
+        assert_eq!(&src[5..8], "ccc");
+        assert_eq!(li.line_col(5), (3, 1));
+    }
+
+    #[test]
+    fn offset_past_eof_clamps() {
+        let src = "abc";
+        let li = LineIndex::new(src);
+        assert_eq!(li.line_col(999), (1, 4)); // clamped to len, col = 3 chars + 1
+    }
 }

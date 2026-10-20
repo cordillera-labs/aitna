@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -299,7 +299,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "vase_pad",
       "instance": null,
@@ -471,7 +472,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "cone_pad",
       "instance": null,
@@ -553,7 +555,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "bore_pads::0__body",
       "instance": "bore_pads",
@@ -635,7 +638,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "bore_pads::1__body",
       "instance": "bore_pads",
@@ -717,7 +721,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "bore_pads::2__body",
       "instance": "bore_pads",

@@ -6,7 +6,7 @@
     "base_static": {
       "slots": [
         {
-          "area": 46.9471998,
+          "area": 46.9472,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 46.9471998
+      "total_area": 46.9472
     },
     "beacon_housing": {
       "slots": [
         {
-          "area": 0.129859872,
+          "area": 0.129859864,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.129859872
+      "total_area": 0.129859864
     },
     "beacon_lens": {
       "slots": [
         {
-          "area": 0.0900644486,
+          "area": 0.0900645489,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -80,12 +80,12 @@
           }
         }
       ],
-      "total_area": 0.0900644486
+      "total_area": 0.0900645489
     },
     "cab_glass": {
       "slots": [
         {
-          "area": 8.11419786,
+          "area": 8.11420066,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -105,12 +105,12 @@
           }
         }
       ],
-      "total_area": 8.11419786
+      "total_area": 8.11420066
     },
     "cab_shell": {
       "slots": [
         {
-          "area": 8.08300805,
+          "area": 8.08300572,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -130,7 +130,7 @@
           }
         }
       ],
-      "total_area": 8.08300805
+      "total_area": 8.08300572
     },
     "counterweight": {
       "slots": [
@@ -160,7 +160,7 @@
     "dark_super": {
       "slots": [
         {
-          "area": 10.2165549,
+          "area": 10.216555,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -180,12 +180,12 @@
           }
         }
       ],
-      "total_area": 10.2165549
+      "total_area": 10.216555
     },
     "hook": {
       "slots": [
         {
-          "area": 0.964418492,
+          "area": 0.964419034,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -205,12 +205,12 @@
           }
         }
       ],
-      "total_area": 0.964418492
+      "total_area": 0.964419034
     },
     "hook_cables": {
       "slots": [
         {
-          "area": 1.29213049,
+          "area": 1.29213284,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -230,12 +230,12 @@
           }
         }
       ],
-      "total_area": 1.29213049
+      "total_area": 1.29213284
     },
     "pendants": {
       "slots": [
         {
-          "area": 7.89714385,
+          "area": 7.89716014,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -255,12 +255,12 @@
           }
         }
       ],
-      "total_area": 7.89714385
+      "total_area": 7.89716014
     },
     "trolley": {
       "slots": [
         {
-          "area": 1.40087431,
+          "area": 1.40087409,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -280,12 +280,12 @@
           }
         }
       ],
-      "total_area": 1.40087431
+      "total_area": 1.40087409
     },
     "yellow_super": {
       "slots": [
         {
-          "area": 76.629979,
+          "area": 76.6299892,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -305,7 +305,7 @@
           }
         }
       ],
-      "total_area": 76.629979
+      "total_area": 76.6299892
     }
   },
   "shape": "tower_crane"

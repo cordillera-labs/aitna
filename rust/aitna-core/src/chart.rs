@@ -250,7 +250,7 @@ fn peel_xf(geo: &Geo) -> (&Geo, Mat4) {
     let mut cur = geo;
     loop {
         match cur {
-            Geo::Xf { mat: m, child: Some(c) } => {
+            Geo::Xf { mat: m, child: Some(c), .. } => {
                 mat = mat.matmul(&as_mat4(m));
                 cur = c;
             }
@@ -914,7 +914,7 @@ pub(crate) fn geo_path_pieces(geo: &Geo) -> Option<(Vec<Piece>, Mat4)> {
         }
         Geo::Prim { kind, params } => prim_rim_pieces(kind, params).map(|p| (p, Mat4::IDENT)),
         Geo::Sweep { rail, .. } => geo_path_pieces(rail.as_deref()?),
-        Geo::Xf { mat, child: Some(c) } => {
+        Geo::Xf { mat, child: Some(c), .. } => {
             let (pieces, inner) = geo_path_pieces(c)?;
             Some((pieces, as_mat4(mat).matmul(&inner)))
         }
@@ -934,7 +934,7 @@ pub(crate) fn geo_path_pts(geo: &Geo) -> Option<Vec<V3>> {
             Some(Geo::Path { pts, .. }) => Some(path_pts_to_v3(pts)),
             _ => None,
         },
-        Geo::Xf { mat, child: Some(c) } => {
+        Geo::Xf { mat, child: Some(c), .. } => {
             let pts = geo_path_pts(c)?;
             let m = as_mat4(mat);
             Some(pts.iter().map(|p| m.xform_point(*p)).collect())
@@ -1311,6 +1311,7 @@ fn sweep_tube_chart(profile: Option<&Geo>, rail: Option<&Geo>, facing: &str) -> 
             sec_geo = Geo::Xf {
                 mat: Box::new(Geo::Mat4 { m: prof_mat.m.to_vec() }),
                 child: Some(Box::new(sec_geo)),
+                place: false,
             };
             local.iter().map(|p| prof_mat.xform_point(*p)).collect()
         }
@@ -2324,6 +2325,7 @@ mod piece_coherence {
                 m: Mat4::translate([5.0, 0.0, 0.0]).m.to_vec(),
             }),
             child: Some(Box::new(path("circle(0.6)"))),
+            place: false,
         };
         let (pieces, mat) = geo_path_pieces(&moved).expect("pieces");
         match &pieces[0] {

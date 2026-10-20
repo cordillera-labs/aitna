@@ -28,7 +28,7 @@
 //!
 //! [`Mesh::signed_volume`]: crate::realize::Mesh::signed_volume
 
-use crate::mat4::Vec3;
+use crate::mat4::{Mat4, Vec3};
 use crate::realize::Mesh;
 use manifold_rust::manifold::Manifold;
 use manifold_rust::types::{Error, MeshGL, OpType};
@@ -87,7 +87,7 @@ fn weld(m: &Mesh) -> Mesh {
             remap[t[2] as usize],
         );
         if a != b && b != c && c != a {
-            out.push_tri([a, b, c], m.prov_of(i));
+            out.push_tri_from([a, b, c], m, i);
         }
     }
     out
@@ -111,7 +111,7 @@ fn quantized(m: &Mesh) -> Mesh {
             out.pos[t[2] as usize],
         );
         if a != b && b != c && c != a {
-            out.push_tri(*t, m.prov_of(i));
+            out.push_tri_from(*t, m, i);
         }
     }
     out
@@ -678,6 +678,85 @@ fn op_type(op: &str) -> Result<OpType, String> {
     })
 }
 
+/// The kernel id of each `(provenance id, texture map)` PAIR a boolean's
+/// operands carry, and the way back from an id to its pair.
+type PairBack = HashMap<u32, (u32, Mat4)>;
+
+/// Copies of `a` and `b` whose provenance layer holds one kernel id per
+/// `(provenance id, texture map)` pair, and no texture layer — so the pair
+/// rides the ONE channel the kernel carries, `face_id`, through the same
+/// [`gated`] and [`per_face_ids`] path the provenance id takes (R18). `None`
+/// when neither operand has a texture layer: the provenance ids then go to the
+/// kernel exactly as before, unchanged.
+///
+/// The id of a pair is the provenance id itself when that id occurs with ONE
+/// map in this boolean, so a boolean with no placement below it sends the
+/// kernel the same ids as before. A provenance id that occurs with two maps
+/// (one node's triangles under two placements, say), and an UNSET id with a
+/// non-identity map, take a fresh id in the [`crate::select::PROV_BAND`] that
+/// no operand's provenance id uses, so [`crate::select::is_prov_id`] still
+/// tells it from a kernel `coplanar_id`.
+///
+/// The first triangle of a kernel face still decides that face's id
+/// ([`per_face_ids`]), so the pair is constant across a face, and `same_face`
+/// in the kernel sees the same partition as before. The geometry does not
+/// change.
+fn pair_ids(a: &Mesh, b: &Mesh) -> Option<(Mesh, Mesh, PairBack)> {
+    if a.tex.is_empty() && b.tex.is_empty() {
+        return None;
+    }
+    type Key = (u32, [u64; 16]);
+    let key = |m: &Mesh, i: usize| -> (Key, Mat4) {
+        let t = m.tex_of(i);
+        ((m.prov_of(i), t.m.map(f64::to_bits)), t)
+    };
+    // the distinct pairs, in triangle order over `a` then `b`
+    let mut order: Vec<(Key, Mat4)> = Vec::new();
+    let mut seen: std::collections::HashSet<Key> = std::collections::HashSet::new();
+    let mut maps_of: HashMap<u32, usize> = HashMap::new();
+    for m in [a, b] {
+        for i in 0..m.tris.len() {
+            let (k, t) = key(m, i);
+            if seen.insert(k) {
+                *maps_of.entry(k.0).or_insert(0) += 1;
+                order.push((k, t));
+            }
+        }
+    }
+    let used: std::collections::HashSet<u32> = maps_of.keys().copied().collect();
+    let mut next = crate::select::PROV_BAND;
+    let mut id_of: HashMap<Key, u32> = HashMap::new();
+    let mut back: PairBack = HashMap::new();
+    for (k, t) in order {
+        let (prov, _) = k;
+        let id = if prov != crate::realize::PROV_UNSET && maps_of[&prov] == 1 {
+            prov
+        } else if prov == crate::realize::PROV_UNSET && t == Mat4::IDENT {
+            crate::realize::PROV_UNSET
+        } else {
+            while used.contains(&next) || back.contains_key(&next) {
+                next += 1;
+            }
+            next
+        };
+        id_of.insert(k, id);
+        back.insert(id, (prov, t));
+    }
+    let relabel = |m: &Mesh| -> Mesh {
+        let ids: Vec<u32> = (0..m.tris.len()).map(|i| id_of[&key(m, i).0]).collect();
+        let mut out = Mesh {
+            pos: m.pos.clone(),
+            tris: m.tris.clone(),
+            ..Mesh::default()
+        };
+        if ids.iter().any(|&i| i != crate::realize::PROV_UNSET) {
+            out.set_prov(ids);
+        }
+        out
+    };
+    Some((relabel(a), relabel(b), back))
+}
+
 /// ONE 3-D boolean, gated both sides, forced, and read back.
 ///
 /// `Ok(None)` is an EMPTY result — the whole solid was cut away. Emptiness is
@@ -685,8 +764,15 @@ fn op_type(op: &str) -> Result<OpType, String> {
 /// kernel still reports as non-empty carries no solid and no gated metric.
 pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
     let ty = op_type(op)?;
-    let ka = to_kernel(a, "a")?;
-    let kb = to_kernel(b, "b")?;
+    // the texture layer rides the provenance channel as a pair (see
+    // [`pair_ids`]); with no texture layer the operands go in as they are
+    let paired = pair_ids(a, b);
+    let (oa, ob) = match &paired {
+        Some((x, y, _)) => (x, y),
+        None => (a, b),
+    };
+    let ka = to_kernel(oa, "a")?;
+    let kb = to_kernel(ob, "b")?;
 
     // Eager: `Manifold::boolean` resolves to a triangle mesh here, on this line.
     let res = ka.man.boolean(&kb.man, ty);
@@ -718,7 +804,24 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: &str) -> Result<Option<Mesh>, String> {
                 }
             })
             .collect();
-        out.set_prov(carried);
+        match &paired {
+            None => out.set_prov(carried),
+            Some((_, _, back)) => {
+                // each kernel id back to its pair; an id outside the band, or
+                // one no pair names, is a triangle no operand claimed
+                let unset = (crate::realize::PROV_UNSET, Mat4::IDENT);
+                let pairs: Vec<(u32, Mat4)> = carried
+                    .iter()
+                    .map(|f| back.get(f).copied().unwrap_or(unset))
+                    .collect();
+                let prov: Vec<u32> = pairs.iter().map(|p| p.0).collect();
+                if prov.iter().any(|&p| p != crate::realize::PROV_UNSET) {
+                    out.set_prov(prov);
+                }
+                let maps: Vec<Mat4> = pairs.iter().map(|p| p.1).collect();
+                out.set_tex_maps(&maps);
+            }
+        }
     }
     // the reference ends every `_boolean` with `_clean_coincident`, whose
     // last step is now `_recalc_preserve_cavities` (commit d068968). Same
@@ -903,7 +1006,54 @@ fn planar_boolean_in(
     if dot3(f, n) < 0.0 {
         out.flip();
     }
+    // The 2-D route re-triangulates, so no output triangle has a source
+    // triangle to copy, and the provenance stays UNSET for the node's stamp.
+    // The texture map (R18) cannot stay unset: an output triangle takes the map
+    // of the operand triangle that holds its centroid, `a` first.
+    if !a.tex.is_empty() || !b.tex.is_empty() {
+        let maps: Vec<Mat4> = out
+            .tris
+            .iter()
+            .map(|t| {
+                let c = [0, 1, 2].iter().fold([0.0f64; 2], |acc, &k| {
+                    let q = to2d(out.pos[t[k] as usize]);
+                    [acc[0] + q.x / 3.0, acc[1] + q.y / 3.0]
+                });
+                [a, b]
+                    .iter()
+                    .find_map(|m| {
+                        (0..m.tris.len())
+                            .find(|&i| {
+                                let v = m.tris[i].map(|k| {
+                                    let q = to2d(m.pos[k as usize]);
+                                    [q.x, q.y]
+                                });
+                                in_tri2(c, v)
+                            })
+                            .map(|i| m.tex_of(i))
+                    })
+                    .unwrap_or(Mat4::IDENT)
+            })
+            .collect();
+        out.set_tex_maps(&maps);
+    }
     Ok(Some(out))
+}
+
+/// Is `p` inside the 2-D triangle `v`? Orientation-agnostic: the three edge
+/// cross products agree in sign, a zero counting as either.
+fn in_tri2(p: [f64; 2], v: [[f64; 2]; 3]) -> bool {
+    let (mut pos, mut neg) = (false, false);
+    for k in 0..3 {
+        let (a, b) = (v[k], v[(k + 1) % 3]);
+        let d = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        if d > 0.0 {
+            pos = true;
+        } else if d < 0.0 {
+            neg = true;
+        }
+    }
+    !(pos && neg)
 }
 
 /// The EXACT 2-D union of several XY contour sets, triangulated flat at `z = z0`

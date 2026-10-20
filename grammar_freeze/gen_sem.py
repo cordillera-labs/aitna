@@ -73,7 +73,7 @@ CORPUS_DIR = os.path.join("rust", "aitna-core", "tests", "corpus")
 MODULES_DIR = os.path.join("rust", "aitna-core", "tests", "sem_modules")
 # The rows `sem::check` implements, so the module manifest compares like for like
 # (the reference emits nothing else for these entries, but filter to be safe).
-MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG")
+MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE")
 
 # The sort/facet-inference codes this parity suite pins per corpus asset:
 # E-SORT (dimension-by-sort), E-DOF (dof-unit consistency), E-CAP (the
@@ -84,7 +84,7 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG")
 # an unported/over-emitted row is not invisible to this multiset gate). Planar-
 # weld coplanarity stays deferred (symbolic coordinate eval). E-NAME is guarded
 # corpus-clean separately.
-SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT")
+SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE")
 
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
 # idiomatic assets carry nudges (e.g. a `part hull` shadows the `hull` operator) —
@@ -105,6 +105,90 @@ BOUNDARY = [
     ("extrude_solid", "d = extrude(cube(1))\n", "E-SORT"),
     ("prim_arg_vec_radius", "d = cyl((1,2,3), 2)\n", "E-SORT"),
     ("arith_solid_plus", "d = cube(1) + cube(2)\n", "E-SORT"),
+    # no arithmetic on a Texture or a Material yet (the texture-sort plan,
+    # step 0); before it `0.5 * t` checked as a Scalar
+    ("arith_texture_scale", "d = 0.5 * texture(pattern: noise, scale: 8)\n", "E-SORT"),
+    ("arith_texture_neg", "d = -texture(pattern: noise, scale: 8)\n", "E-SORT"),
+    ("arith_material_plus",
+     "d = material(roughness: 0.3) + material(roughness: 0.5)\n", "E-SORT"),
+    ("let_ann_texture_solid",
+     "d = shape {\n  let w: Texture = cube(1)\n  part p = cube(1)\n}\n", "E-SORT"),
+    ("let_ann_material_texture",
+     "d = shape {\n  let m: Material = texture(pattern: noise, scale: 8)\n"
+     "  part p = cube(1)\n}\n", "E-SORT"),
+    # the image leaf's `decode:` / `filter:` keys and the R15 decode elaboration
+    # (the texture-sort plan, §2.6)
+    ("tex_decode_bad_word",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(image: \"a.png\", decode: bogus)\n}\n", "E-ARG"),
+    ("tex_filter_bad_word",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(image: \"a.png\", filter: cubic)\n}\n", "E-ARG"),
+    ("tex_decode_on_pattern_leaf",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: texture(pattern: noise, decode: srgb)\n}\n", "E-ARG"),
+    ("tex_filter_on_pattern_head",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: pattern(noise, scale: 4, filter: nearest))\n}\n",
+     "E-ARG"),
+    ("tex_decode_mixed_uses",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: t, roughness: t)\n}\n", "E-DECODE"),
+    ("tex_decode_mixed_uses_by_alias",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  let u = t\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: t, normal: u)\n}\n", "E-DECODE"),
+    ("tex_decode_mask_and_base_colour",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: t), roughness: 0.4)\n"
+     "  part q = cube(1)\n  finish q with: material(base_colour: t)\n}\n",
+     "E-DECODE"),
+    ("mix_payload_differs",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix(texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)]), 0.5, mask: pattern(wave, scale: 8)))\n}\n",
+     "E-SORT"),
+    ("mix_coloured_mask",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: texture(pattern: checker, colours: [(1, 0, 0), (0, 0, 1)])))\n}\n",
+     "E-SORT"),
+    ("mix_takes_a_solid",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix(cube(1), 0.5, mask: 0.5))\n}\n",
+     "E-SORT"),
+    ("mix_arithmetic",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: 0.5 * mix(0.2, 0.9, mask: pattern(noise, scale: 4)))\n}\n",
+     "E-SORT"),
+    ("mix_missing_mask",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9))\n}\n",
+     "E-ARG"),
+    ("mix_third_positional",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9, 0.5, mask: 0.5))\n}\n",
+     "E-ARG"),
+    ("mix_on_normal",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(normal: mix(pattern(noise, scale: 4), pattern(wave, scale: 4), mask: 0.5))\n}\n",
+     "E-TEX-CHANNEL"),
+    ("mix_on_emission_by_let",
+     "d = shape {\n  let m = mix((1, 0, 0), (0, 0, 1), mask: 0.5)\n  part p = cube(1)\n"
+     "  finish p with: material(emission: m)\n}\n",
+     "E-TEX-CHANNEL"),
+    ("mix_anim_mask",
+     "d = shape {\n  param k: ratio in 0..1 = 0.5\n  animate k period: 2\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: mix(0.2, 0.9, mask: k))\n}\n",
+     "W-ANIM-MATERIAL"),
+    ("pitch_on_spherical_chart",
+     "let m = material(roughness: texture(pattern: noise, pitch: 0.01))\n"
+     "d = shape {\n  part b = sphere(1)\n  finish (spherical() on b) with: m uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("pitch_in_mix_on_conical_chart",
+     "d = shape {\n  part c = cone(1, 0.5, 2)\n  let s = conical() on c\n"
+     "  finish s with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, pitch: 0.02))) uv:chart\n}\n",
+     "E-TEX-METRIC"),
+    ("mix_shadow_head",
+     "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
+     "W-SHADOW-HEAD"),
     ("boolean_surface_solid", "d = disc(1) ∪ cube(1)\n", "E-SORT"),
     ("thicken_solid", "d = thicken(cube(1))\n", "E-SORT"),
     ("shell_surface", "d = shell(disc(1))\n", "E-SORT"),
@@ -340,6 +424,18 @@ BOUNDARY = [
     ("texture_pitch_nonpositive", "d = texture(pattern:checker, pitch:0)\n", "E-ARG"),
     ("texture_scale_and_pitch", "d = texture(pattern:checker, scale:2, pitch:0.5)\n", "E-ARG"),
     ("texture_range_not_pair", "d = texture(pattern:noise, range:(0.1,0.2,0.3))\n", "E-ARG"),
+    # R10: the old `colour` keys are refused, naming the new spelling
+    ("material_old_key_base_color", "d = material(base_color:(1,0,0))\n", "E-ARG"),
+    ("texture_old_key_colors", "d = texture(pattern:checker, colors:[(1,0,0),(0,0,1)])\n", "E-ARG"),
+    # `pattern(kind, scale:|pitch:)` — the raw [0,1] field constructor
+    ("pattern_colours", "d = pattern(wave, scale:8, colours:[(1,0,0),(0,0,1)])\n", "E-ARG"),
+    ("pattern_range", "d = pattern(wave, scale:8, range:(0.2,0.4))\n", "E-ARG"),
+    ("pattern_no_kind", "d = pattern(scale:8)\n", "E-ARG"),
+    ("pattern_two_kinds", "d = pattern(wave, noise, scale:8)\n", "E-ARG"),
+    ("pattern_unknown_kind", "d = pattern(swirl, scale:8)\n", "E-ARG"),
+    ("pattern_kind_not_a_name", "d = pattern(8, scale:8)\n", "E-SORT"),
+    ("pattern_scale_and_pitch", "d = pattern(noise, scale:2, pitch:0.5)\n", "E-ARG"),
+    ("pattern_pitch_nonpositive", "d = pattern(noise, pitch:0)\n", "E-ARG"),
     ("prim_arity_short", "d = cyl(1)\n", "E-ARG"),
     ("prim_unknown_named", "d = cyl(radius:1, height:2, bogus:3)\n", "E-ARG"),
     ("combinator_bad_key", "d = ring(count:6, wibble:2)\n", "E-ARG"),
@@ -455,7 +551,7 @@ BOUNDARY = [
     ("range_length_degenerate",
      "s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}\n", "W-RANGE"),
     ("range_material_unit_chan", "d = material(roughness:2.0)\n", "W-RANGE"),
-    ("range_material_color", "d = material(base_color:(2, 0, 0))\n", "W-RANGE"),
+    ("range_material_color", "d = material(base_colour:(2, 0, 0))\n", "W-RANGE"),
     # W-DOF-UNITS (a slide/travel DOF whose units can't be read off the driver).
     # Two variants: an UNDECIDABLE driver (an opaque coupled expression → build
     # with the historic default) and a TYPED-BUT-RAILLESS kind (a kind that isn't

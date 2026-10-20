@@ -860,8 +860,41 @@ one chart; a `faces …` family textures per-face.)
 **Channel-valued textures** (step 4a) ride this substrate: `roughness`/`metallic` accept a
 grayscale Texture (luminance drives the scalar over the chart — a worn/patchy PBR surface),
 with an optional `range:(lo,hi)` remapping the pattern's [0,1] output; `normal:<tex>` is a
-bump. The sort algebra is unchanged — a Texture is a first-class value a channel can hold, as
-colour channels already do; the realizer wires it through the same `uv:` coords as base_color.
+bump. The head `pattern(kind, scale:|pitch:)` denotes the RAW `[0,1]` value of a procedural
+pattern: it evaluates to the `texture(pattern: kind, …, range: (0, 1))` leaf with no colours.
+It takes one positional kind word and only `scale:` or `pitch:`; any other key is `E-ARG`.
+The head `mix(a, b, mask: m)` blends two textures by a scalar field. It takes exactly
+two positional values and `mask:` (`E-ARG` otherwise). Each of `a`, `b` and `m` is a
+Texture, a number (a constant scalar) or a Vec3 (an unresolved constant); any other
+sort is `E-SORT`. The checker carries a payload facet on the Texture sort (`TexScalar`
+or `TexColour`; absent = unresolved) and `TexTree` on a composed value. A `TexColour`
+mask is `E-SORT`; `a` and `b` of two different resolved payloads are `E-SORT`. A
+`TexTree` value at `normal:` or `emission:` is `E-TEX-CHANNEL`. The evaluator returns
+`TexOp("mix", [a, b, m])` and refuses a tree deeper than 16 or with more than 256 nodes.
+The sort algebra is otherwise unchanged — a Texture is a first-class value a channel can hold, as
+colour channels already do; the realizer wires it through the same `uv:` coords as base_colour.
+The keys are spelled `colour` (ruling R10): `base_color:` on `material` and `colors:` on
+`texture` are `E-ARG`, and the message names the new key ("`base_color` is spelled `base_colour`").
+
+**The image leaf.** `texture(image: …)` takes two more keys, read as bare words like `pattern:`
+(texture-sort plan §2.6). `decode: srgb | linear` names how the bytes are read: `srgb` applies
+the sRGB curve into the working space, `linear` reads them as data. `filter: linear | nearest`
+names the reconstruction between texels and defaults to `linear`. Another word is `E-ARG`. A
+pattern leaf and `pattern(…)` take neither key (`E-ARG`). The checker ELABORATES an absent
+`decode:` once per file (`aitna/texdecode.py`; Rust `texdecode.rs`). A USE of a texture value
+is COLOUR at a `material` `base_colour:` or `emission:`, at a `finish` or relief `with:` value
+and at each entry of a `with: [ … ]` list; it is SCALAR at `metallic:`, `roughness:` and
+`normal:`. The walk follows a texture call, a `let` name (also an alias chain) and `alias.member`
+of an imported module. It records no use for any other expression (a `fn` parameter, a `fn`
+call result, an indexed list element), so the inference can miss a use and cannot invent one.
+For each image leaf: a stated decode wins; all uses COLOUR give `srgb`; all uses SCALAR give
+`linear`; uses of both kinds are `E-DECODE` at the leaf; no use in the file gives `srgb`
+(DEFAULTED). The inference reads one file only, so a library value never changes meaning with
+its importer. A SCALAR use, in the importing file, of an imported leaf whose decode is
+DEFAULTED is `E-DECODE` in the importing file. A COLOUR use of it, and any use of a stated or
+inferred leaf, is clean. The evaluator puts the elaborated decode and the filter on the
+`TextureDef`, and the IR 4.0 wire carries both (`aitna_asset_ir.md`, "Texture and material
+values").
 (Flush sub-face painted decals ride this substrate too — a `finish` on an un-raised
 mark, §3.9.)
 
@@ -2283,6 +2316,16 @@ W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not 
 W-ANIM-DEAD  an animated param reaches NO output (not referenced by any part /
              anchor / surface / joint coupled-DOF) — the channel is a silent
              no-op; feed it into a transform or a joint DOF
+E-DECODE     an image leaf has no determined decode: it is read as a colour AND
+             as a scalar with no `decode:` stated, or an importing file reads a
+             library image with no stated decode at a scalar slot (§ appearance,
+             "The image leaf")
+E-TEX-CHANNEL  a composed texture (a `mix` result) is at `normal:` or `emission:`.
+             Step 1 of the texture sort realizes composed textures at `base_colour:`,
+             `roughness:` and `metallic:` only.
+E-TEX-METRIC  a `pitch:` texture (it repeats per metre) is under a `uv:chart`
+             finish on a conical or a spherical surface, whose chart has no metric
+             scale. Use `scale:` on that texture, or a metric mapping (`uv:box`).
 I-ANIM-OVER  `over A..B` repeats the channel's declared domain — drop it (use
              `over` only for a SUB-range). Applies to param AND joint channels,
              since a joint's DOF domain backfills when `over` is omitted.
@@ -2292,6 +2335,10 @@ W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              Declare `period:` (or `rate:`) to state the real speed and
              silence this. A `once` channel plays its domain exactly once
              regardless of period, so it never fires this.
+W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
+             leaf, a `pattern(...)` or a `mix(...)`. No realizer animates a texture leaf, so every export
+             freezes it at the param's default. The realize review uses the
+             same code for a material channel that an export does not carry.
 ```
 A param that is an `animate` target is a displacement CHANNEL, so the
 degenerate-zero `W-RANGE` (a length resting at 0) is suppressed for it — 0 is the

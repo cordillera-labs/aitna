@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -294,7 +294,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::0__stud",
       "instance": "grid_studs",
@@ -400,7 +401,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::1__stud",
       "instance": "grid_studs",
@@ -506,7 +508,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::2__stud",
       "instance": "grid_studs",
@@ -612,7 +615,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::3__stud",
       "instance": "grid_studs",
@@ -718,7 +722,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::4__stud",
       "instance": "grid_studs",
@@ -824,7 +829,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::5__stud",
       "instance": "grid_studs",
@@ -930,7 +936,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::6__stud",
       "instance": "grid_studs",
@@ -1036,7 +1043,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::7__stud",
       "instance": "grid_studs",
@@ -1142,7 +1150,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::8__stud",
       "instance": "grid_studs",
@@ -1248,7 +1257,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::9__stud",
       "instance": "grid_studs",
@@ -1354,7 +1364,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::10__stud",
       "instance": "grid_studs",
@@ -1460,7 +1471,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "grid_studs::11__stud",
       "instance": "grid_studs",
@@ -1566,7 +1578,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::0__stud",
       "instance": "ring_studs",
@@ -1672,7 +1685,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::1__stud",
       "instance": "ring_studs",
@@ -1778,7 +1792,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::2__stud",
       "instance": "ring_studs",
@@ -1884,7 +1899,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::3__stud",
       "instance": "ring_studs",
@@ -1990,7 +2006,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::4__stud",
       "instance": "ring_studs",
@@ -2096,7 +2113,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_studs::5__stud",
       "instance": "ring_studs",

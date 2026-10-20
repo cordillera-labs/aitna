@@ -8,8 +8,8 @@ solar_tracker = shape {
 
   let tie_fraction = 0.55   # fraction of the way up each leg the crossbar sits
 
-  let steel: Material = material(base_color:(0.55,0.58,0.62), metallic:1.0, roughness:0.35)
-  let solar_cell: Material = material(base_color:(0.05,0.08,0.18), metallic:0.2, roughness:0.25)
+  let steel: Material = material(base_colour:(0.55,0.58,0.62), metallic:1.0, roughness:0.35)
+  let solar_cell: Material = material(base_colour:(0.05,0.08,0.18), metallic:0.2, roughness:0.25)
 
   fn leg(foot_x: distance, row_y: distance): Solid = {
     let leg_length: distance = sqrt(foot_x*foot_x + stand_height*stand_height)

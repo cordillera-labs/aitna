@@ -24,6 +24,76 @@ fn bevel_segments_default() -> i64 {
     1
 }
 
+/// The default of one material channel.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MatDefault {
+    /// A colour channel: a linear rgb triple.
+    Vec3([f64; 3]),
+    /// A scalar channel.
+    Num(f64),
+    /// The channel has no default: `complete` leaves `null` as it is.
+    Absent,
+}
+
+/// The channel defaults of a material, in ONE table (texture-sort plan §6, R8).
+/// A channel the author omits holds `null` (`∅`); [`complete`] replaces each
+/// `null` channel with its entry here. `emission`, `normal` and `flow` have no
+/// default: "no emission", "no normal map", "no travelling band". The Python twin
+/// is `geo.MATERIAL_DEFAULTS`. `name` and `mid` are not channels.
+pub const MATERIAL_DEFAULTS: [(&str, MatDefault); 11] = [
+    ("base_colour", MatDefault::Vec3([0.72, 0.55, 0.40])),
+    ("metallic", MatDefault::Num(0.0)),
+    ("roughness", MatDefault::Num(0.5)),
+    ("emission", MatDefault::Absent),
+    ("emission_strength", MatDefault::Num(1.0)),
+    ("transmission", MatDefault::Num(0.0)),
+    ("ior", MatDefault::Num(1.45)),
+    ("alpha", MatDefault::Num(1.0)),
+    ("normal", MatDefault::Absent),
+    ("flow", MatDefault::Absent),
+    ("flow_width", MatDefault::Num(0.18)),
+];
+
+/// [`complete`] on the JSON form of a material: every `null` or missing channel
+/// of the object `m` takes its [`MATERIAL_DEFAULTS`] entry. A value that is not
+/// an object passes through. The consumers that read a material as JSON call
+/// this once at their entry.
+pub fn complete_json(m: &Value) -> Value {
+    let mut out = m.clone();
+    if let Some(obj) = out.as_object_mut() {
+        complete_object(obj);
+    }
+    out
+}
+
+/// [`complete_json`] in place on the object `obj`. The 3.x → 4.0 migration
+/// test completes each fresh `MaterialDef` with it before the comparison.
+pub fn complete_object(obj: &mut serde_json::Map<String, Value>) {
+    for (key, default) in MATERIAL_DEFAULTS {
+        let filled = match default {
+            MatDefault::Vec3(v) => serde_json::json!([v[0], v[1], v[2]]),
+            MatDefault::Num(x) => serde_json::json!(x),
+            MatDefault::Absent => continue,
+        };
+        if obj.get(key).is_none_or(Value::is_null) {
+            obj.insert(key.to_string(), filled);
+        }
+    }
+}
+
+/// A copy of the material `m` with every `null` channel replaced by its
+/// [`MATERIAL_DEFAULTS`] entry. `name` and `mid` are not channels and pass
+/// through. A node that is not a `MaterialDef` is returned unchanged. `complete`
+/// is idempotent, and `complete(material())` equals
+/// `complete(material(metallic: 0))`.
+pub fn complete(m: &Geo) -> Geo {
+    if !matches!(m, Geo::MaterialDef { .. }) {
+        return m.clone();
+    }
+    let filled = complete_json(&serde_json::to_value(m).expect("a Geo node serializes"));
+    serde_json::from_value(filled).expect("a completed MaterialDef deserializes")
+}
+
 /// One exact piece of a `Path`'s curve — the port of `geo.py`'s `Line` / `Arc`
 /// / `QuadBez` / `Cubic`.
 ///
@@ -82,10 +152,19 @@ pub(crate) fn line_pieces(pts: &[[f64; 3]]) -> Vec<Piece> {
         .collect()
 }
 
+/// `skip_serializing_if` for a `bool` that is never written when false.
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 /// A node in the symbolic geometry tree. The `$` tag is the reference geo type
 /// name (`Prim`, `Xf`, …), so the JSON matches `geo_to_json` exactly.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "$")]
+// `MaterialDef` holds eleven nullable channels as `Value`; a `Box` per field would
+// touch every pattern that destructures the node, for a node the tree holds once
+// per material.
+#[allow(clippy::large_enum_variant)]
 pub enum Geo {
     /// A row-major 4×4 matrix (`geo_to_json` tags `Mat4` specially).
     Mat4 { m: Vec<f64> },
@@ -94,11 +173,16 @@ pub enum Geo {
     /// open scalar/vector dict.
     Prim { kind: String, params: Value },
 
-    /// An affine transform applied to a child subtree.
+    /// An affine transform applied to a child subtree. `place` is true when the
+    /// transform PLACES the child (an instance pose, an `attach` seat, a stamper
+    /// copy) and false for a modelling transform (R18). A false mark is never
+    /// written (IR 4.0).
     Xf {
         mat: Box<Geo>,
         #[serde(default)]
         child: Option<Box<Geo>>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        place: bool,
     },
 
     /// A group VALUE (`geo.py:269`): the raw-geo body of a combinator (`mirror`/
@@ -292,20 +376,35 @@ pub enum Geo {
         spans: Value,
     },
 
-    /// A backend-agnostic PBR material. Channels that may hold either a colour
-    /// or a texture ride as `Value`.
+    /// A backend-agnostic PBR material. A channel the author did not state holds
+    /// `null` (`∅`, texture-sort plan §6); [`complete`] fills it from
+    /// [`MATERIAL_DEFAULTS`]. A channel that may hold a number, a colour or a
+    /// texture rides as `Value`. A completed material (every channel present)
+    /// and an uncompleted one (unstated channels `null`) both deserialize.
     MaterialDef {
-        base_color: Value,
+        #[serde(default)]
+        base_colour: Value,
+        #[serde(default)]
         metallic: Value,
+        #[serde(default)]
         roughness: Value,
+        #[serde(default)]
         emission: Value,
-        emission_strength: f64,
-        transmission: f64,
-        ior: f64,
-        alpha: f64,
+        #[serde(default)]
+        emission_strength: Value,
+        #[serde(default)]
+        transmission: Value,
+        #[serde(default)]
+        ior: Value,
+        #[serde(default)]
+        alpha: Value,
+        #[serde(default)]
         normal: Value,
+        #[serde(default)]
         flow: Value,
-        flow_width: f64,
+        #[serde(default)]
+        flow_width: Value,
+        #[serde(default)]
         name: Value,
         /// The material IDENTITY TOKEN. The evaluator mints it once, when it
         /// builds this node, and every clone carries it. Two finishes share ONE
@@ -319,8 +418,8 @@ pub enum Geo {
 
     /// An image- or procedure-backed map a material channel can carry
     /// (`_call_texture` → `G.TextureDef`). `image` XOR `pattern` names the source;
-    /// `colors`/`scale`/`range`/`pitch` tune it. Rides a channel `Value` (a
-    /// `MaterialDef` base_color / roughness / … may hold this instead of a scalar).
+    /// `colours`/`scale`/`range`/`pitch` tune it. Rides a channel `Value` (a
+    /// `MaterialDef` base_colour / roughness / … may hold this instead of a scalar).
     TextureDef {
         #[serde(default)]
         image: Value,
@@ -328,11 +427,32 @@ pub enum Geo {
         pattern: Value,
         scale: f64,
         #[serde(default)]
-        colors: Vec<Value>,
+        colours: Vec<Value>,
         #[serde(default)]
         range: Value,
         #[serde(default)]
         pitch: Value,
+        /// IMAGE leaves only (texture-sort plan §2.6; `null` on a pattern leaf).
+        /// The ELABORATED decode, `"srgb"` or `"linear"` (R15). An IR 4.0
+        /// wire field.
+        #[serde(default)]
+        decode: Value,
+        /// The reconstruction between samples, `"linear"` or `"nearest"` (R6).
+        /// An IR 4.0 wire field, like `decode`.
+        #[serde(default = "default_filter")]
+        filter: String,
+    },
+
+    /// An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)`
+    /// is `TexOp { op: "mix", args: [a, b, m] }`. Each arg is a `TextureDef`, a
+    /// `TexOp`, a number (a constant scalar) or a 3-array (a constant colour).
+    /// An IR 4.0 wire node; a reader refuses an `op` that is not in
+    /// [`TEX_OPS`]. Rides a channel `Value` like `TextureDef`. The Python twin
+    /// is `geo.TexOp`.
+    TexOp {
+        op: String,
+        #[serde(default)]
+        args: Vec<Value>,
     },
 
     /// One `finish <target> with:<material>` binding. `target` is a tagged tuple
@@ -397,4 +517,36 @@ pub enum Geo {
         #[serde(default)]
         cut: Value,
     },
+}
+
+/// The size bound of a composed texture (plan §8.3): the evaluator refuses a
+/// `TexOp` tree deeper than the first or with more nodes than the second. The
+/// Python twin is `geo.TEXTURE_TREE_MAX_DEPTH` / `TEXTURE_TREE_MAX_NODES`.
+pub const TEXTURE_TREE_MAX_DEPTH: usize = 16;
+pub const TEXTURE_TREE_MAX_NODES: usize = 256;
+
+/// The texture operations this IR knows (texture-sort plan §8, §13). A reader
+/// refuses a `TexOp` whose `op` is not in this set, loudly and by name, so a
+/// new operation never renders as a fallback. The Python twin is `geo.TEX_OPS`.
+pub const TEX_OPS: &[&str] = &["mix"];
+
+/// `(depth, nodes)` of a texture tree in JSON form. A leaf, a constant and an op
+/// each count one node; a leaf has depth 1. The Python twin is `geo.tex_tree_size`.
+pub fn tex_tree_size(v: &Value) -> (usize, usize) {
+    let is_op = v.get("$").and_then(Value::as_str) == Some("TexOp");
+    let Some(args) = v.get("args").and_then(Value::as_array).filter(|_| is_op) else {
+        return (1, 1);
+    };
+    let (mut depth, mut nodes) = (0, 1);
+    for a in args {
+        let (d, n) = tex_tree_size(a);
+        depth = depth.max(d);
+        nodes += n;
+    }
+    (1 + depth, nodes)
+}
+
+/// The serde default of `TextureDef::filter`: bilinear reconstruction (R6).
+fn default_filter() -> String {
+    "linear".to_string()
 }

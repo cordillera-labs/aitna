@@ -159,6 +159,187 @@ def _test_reader_rule():
         print(f"  FAIL  reader accepted major {ir.IR_MAJOR + 1} (should reject a different major)"); fails += 1
     except ValueError:
         print(f"  ok    reader rejects a different major {ir.IR_MAJOR + 1}.x")
+    fails += _test_wire_major()
+    fails += _test_image_leaf_wire()
+    fails += _test_texop_wire()
+    fails += _test_migration()
+    return fails
+
+
+_IMAGE_SRC = """w = shape {
+  part p = cube(1)
+  finish p with:material(%s)
+}
+"""
+
+
+def _image_wire(channels):
+    """The `AssetIR` of a one-part shape finished with `material(<channels>)`."""
+    nodes = parse(_IMAGE_SRC % channels)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    return ir.compile_ir(sd, {}, program=nodes)
+
+
+def _test_texop_wire():
+    """A `TexOp` (`mix`) is a wire node: the wire encodes it and it round-trips. A
+    reader refuses a `TexOp` whose `op` it does not know, and names the op
+    (texture-sort plan §13)."""
+    from aitna.bpy import geo as G
+    fails = 0
+    src = ('roughness: mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8)), '
+           'metallic: mix(0.2, 0.9, mask: 0.5)')
+    # R15: an image used only as a mix mask is a scalar use, so it infers `linear`;
+    # the a/b operands inherit the use of the mix node.
+    m = _image_wire('base_colour: mix((1, 0, 0), (0, 0, 1), mask: texture(image: "m.png"))'
+                    ).finishes[0].material.base_colour
+    c = _image_wire('base_colour: mix(texture(image: "c.png"), (0, 0, 1), mask: 0.5)'
+                    ).finishes[0].material.base_colour
+    ok = m.args[2].decode == "linear" and c.args[0].decode == "srgb"
+    print("  ok    a mix mask infers linear, an operand infers srgb" if ok
+          else f"  FAIL  decode inference: {m.args[2].decode} {c.args[0].decode}")
+    fails += 0 if ok else 1
+    a = _image_wire(src)
+    w = ir.asset_to_json(a)
+    rough = w["finishes"][0]["material"]["roughness"]
+    if rough.get("$") != "TexOp" or rough.get("op") != "mix" or len(rough["args"]) != 3:
+        print(f"  FAIL  TexOp encoding: {rough}"); fails += 1
+    else:
+        print("  ok    the wire encodes a TexOp")
+    back = ir.geo_from_json(json.loads(json.dumps(ir.geo_to_json(a.finishes[0].material))))
+    want = a.finishes[0].material
+    same = (isinstance(back.roughness, G.TexOp) and back.roughness == want.roughness
+            and back.metallic == want.metallic
+            and isinstance(back.metallic.args, list))
+    print("  ok    a TexOp round-trips" if same
+          else f"  FAIL  round trip: {back.roughness!r} / {back.metallic!r}")
+    fails += 0 if same else 1
+    # an unknown operation: a loud refusal that names it, never a fallback
+    bad = json.loads(json.dumps(w))
+    bad["finishes"][0]["material"]["roughness"]["op"] = "screen"
+    try:
+        ir.asset_from_json(bad)
+        print("  FAIL  a reader accepted an unknown TexOp op"); fails += 1
+    except ValueError as ex:
+        if "'screen'" in str(ex):
+            print("  ok    a reader refuses an unknown TexOp op and names it")
+        else:
+            print(f"  FAIL  the refusal does not name the op: {ex}"); fails += 1
+    return fails
+
+
+def _test_image_leaf_wire():
+    """The image leaf's `decode`/`filter` (texture-sort plan §2.6) ride the wire:
+    the elaborated decode and the stated filter, on every image leaf."""
+    fails = 0
+    w = ir.asset_to_json(_image_wire(
+        'base_colour: texture(image: "a.png"), '
+        'roughness: texture(image: "r.png", filter: nearest)'))
+    mat = w["finishes"][0]["material"]
+    got = [(mat[k].get("decode"), mat[k].get("filter")) for k in ("base_colour", "roughness")]
+    if got != [("srgb", "linear"), ("linear", "nearest")]:
+        print(f"  FAIL  the wire lacks decode/filter: {got}"); fails += 1
+    else:
+        print("  ok    the wire carries decode and filter")
+    # a stated decode off the slot's reading rides the wire unchanged (no refusal)
+    w = ir.asset_to_json(_image_wire('roughness: texture(image: "r.png", decode: srgb)'))
+    d = w["finishes"][0]["material"]["roughness"].get("decode")
+    if d != "srgb":
+        print(f"  FAIL  a stated decode did not ride the wire: {d!r}"); fails += 1
+    else:
+        print("  ok    a stated decode off the slot rides the wire")
+    return fails
+
+
+def _test_wire_major():
+    """The release wire is 4.0 (R16). A 4.0 reader refuses a 3.x wire at the
+    header and names the migration."""
+    fails = 0
+    if (ir.IR_MAJOR, ir.IR_MINOR) != (4, 0):
+        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 4.0"); return 1
+    old = json.load(open(os.path.join(MIGRATION, "hinge_walker.ir.json")))
+    try:
+        ir.asset_from_json(old)
+        print("  FAIL  a 4.0 reader accepted a 3.x wire"); fails += 1
+    except ValueError as ex:
+        if "migrate_wire" in str(ex):
+            print("  ok    a 4.0 reader refuses a 3.x wire and names migrate_wire")
+        else:
+            print(f"  FAIL  the 3.x refusal does not name the migration: {ex}"); fails += 1
+    return fails
+
+
+# The 3.x → 4.0 MIGRATION fixtures (texture-sort plan §13): three 3.x wire
+# goldens copied, byte for byte, from the commit before the 4.0 release. Each
+# row is (fixture, source asset, the golden suite that compiled it). They are
+# frozen: nothing regenerates them.
+MIGRATION = os.path.join(HERE, "golden", "ir_wire_3x_fixtures")
+MIGRATION_FIXTURES = [
+    ("hazard_bollard.ir.json", "aitna/gallery/hazard_bollard.aitna", "ir_wire"),
+    ("hinge_walker.ir.json", "aitna/assets/lib/hinge_walker.aitna", "ir_wire"),
+    ("tex_image_probe.ir.json", "aitna/eval/programs/tex_image_probe.aitna", "postfreeze"),
+]
+
+
+def _strip_4_only(v):
+    """The fresh 4.0 wire `v` with the two things a 3.x wire cannot hold removed:
+    every `Xf.place` mark is deleted, and every MaterialDef is COMPLETED (each
+    `null` channel takes its `G.MATERIAL_DEFAULTS` entry, as the 3.x writer
+    did)."""
+    from aitna.bpy import geo as G
+    if isinstance(v, list):
+        return [_strip_4_only(x) for x in v]
+    if not isinstance(v, dict):
+        return v
+    out = {k: _strip_4_only(x) for k, x in v.items()
+           if not (v.get("$") == "Xf" and k == "place")}
+    if out.get("$") == "MaterialDef":
+        for k, d in G.MATERIAL_DEFAULTS.items():
+            if d is not None and out.get(k) is None:
+                out[k] = ir.geo_to_json(d)
+    return out
+
+
+def _test_migration():
+    """`ir.migrate_wire` upgrades each 3.x fixture to 4.0. The comparison: the
+    migrated wire EQUALS the fresh 4.0 compile of the same asset after
+    `_strip_4_only` removes the `place` marks and completes the materials (the
+    nulls of unstated channels). Every other value must agree."""
+    from aitna import test_ir_wire_postfreeze as PF
+    fails = 0
+    for fx, rel, route in MIGRATION_FIXTURES:
+        old = json.load(open(os.path.join(MIGRATION, fx)))
+        if old.get("aitna_ir") != 3:
+            print(f"  FAIL  migration fixture {fx} is not a 3.x wire"); fails += 1
+            continue
+        got = ir.migrate_wire(old)
+        if route == "ir_wire":
+            fresh, _ = _wire(rel)
+        else:
+            twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
+            fresh, _ = PF._wire(rel, twin)
+        want = _strip_4_only(fresh)
+        if got != want:
+            a = json.dumps(got, sort_keys=True, indent=2).splitlines()
+            b = json.dumps(want, sort_keys=True, indent=2).splitlines()
+            n = min(len(a), len(b))
+            i = next((k for k in range(n) if a[k] != b[k]), n)
+            print(f"  FAIL  migration {fx}: line {i + 1}\n"
+                  f"        migrated: {a[i].strip() if i < len(a) else '<eof>'}\n"
+                  f"        fresh:    {b[i].strip() if i < len(b) else '<eof>'}")
+            fails += 1
+            continue
+        try:
+            ir.asset_from_json(got)
+        except Exception as ex:  # noqa: BLE001
+            print(f"  FAIL  migration {fx}: the 4.0 reader refuses it: {ex}"); fails += 1
+            continue
+        print(f"  ok    migration {fx}: 3.x -> 4.0 equals the fresh compile "
+              f"(less place marks and unstated-channel nulls)")
+    try:
+        ir.migrate_wire({"aitna_ir": 4, "aitna_ir_minor": 0})
+        print("  FAIL  migrate_wire accepted a 4.0 wire"); fails += 1
+    except ValueError:
+        print("  ok    migrate_wire refuses a wire that is not 3.x")
     return fails
 
 

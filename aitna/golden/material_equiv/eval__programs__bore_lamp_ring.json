@@ -31,7 +31,7 @@
     "lamps": {
       "slots": [
         {
-          "area": 0.251054747,
+          "area": 0.251054731,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.251054747
+      "total_area": 0.251054731
     }
   },
   "shape": "bore_lamp_ring"

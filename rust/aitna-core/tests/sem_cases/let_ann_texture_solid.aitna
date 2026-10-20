@@ -1,0 +1,4 @@
+d = shape {
+  let w: Texture = cube(1)
+  part p = cube(1)
+}

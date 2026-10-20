@@ -6,7 +6,7 @@
     "drum": {
       "slots": [
         {
-          "area": 1.50567827,
+          "area": 1.50567822,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 1.50567827
+      "total_area": 1.50567822
     },
     "slab": {
       "slots": [

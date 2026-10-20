@@ -15,6 +15,7 @@ from . import relation_resolution
 from . import vocab
 from . import modules as _modules
 from . import easing as _easing
+from . import texdecode as _texdecode
 from . import pathmath
 from .lexer_postfreeze import LexError
 from .parser_postfreeze import ParseError
@@ -39,7 +40,8 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-DEFAULT", "E-REL-SUBJECT",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
-        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT"}
+        "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
+        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -78,6 +80,7 @@ _OPERATOR_HEADS = (
         "connect", "chain", "map", "place", "scatter",             # combinators
         "move", "rotate", "rotx", "roty", "rotz", "scale",         # transforms
         "segment", "annulus",                                      # anchor/profile ctors
+        "mix",                                                     # texture composition
     }
 )
 
@@ -300,7 +303,7 @@ PARAM_KINDS = set(PARAM_KIND_SORT)
 # ---- appearance (§ materials) ----
 # `material` channels: COLOR channels accept a Vec (rgb in 0..1) OR a Texture;
 # UNIT channels are a number in [0,1]; ior/emission_strength are non-negative.
-MATERIAL_COLOR_CHANS = {"base_color", "emission"}
+MATERIAL_COLOR_CHANS = {"base_colour", "emission"}
 # unit ratios in [0,1]; roughness/metallic ALSO accept a Texture (grayscale drives the
 # channel over the chart — a worn/patchy PBR surface), transmission/alpha/flow scalar-only.
 MATERIAL_SCALAR_TEX_CHANS = {"metallic", "roughness"}
@@ -311,7 +314,20 @@ MATERIAL_CHANS = (MATERIAL_COLOR_CHANS | MATERIAL_UNIT_CHANS
                   | MATERIAL_SCALAR_CHANS | MATERIAL_TEX_CHANS)
 # `texture` patterns (procedural) — bare enum words, like animate's mode words
 TEXTURE_PATTERNS = {"checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"}
-TEXTURE_CHANS = {"image", "pattern", "scale", "colors", "range", "pitch"}
+TEXTURE_CHANS = {"image", "pattern", "scale", "colours", "range", "pitch",
+                 "decode", "filter"}
+# The keys that R10 renamed (texture-sort plan §2.8). The rename is a hard
+# switch with no alias: the checker refuses an old key with `E-ARG` and names
+# the one-edit fix. The Rust twin is `sem::RENAMED_KEYS`.
+RENAMED_KEYS = {"base_color": "base_colour", "colors": "colours"}
+# the enum words of an image leaf's `decode:` and `filter:` keys (texture-sort
+# plan §2.6, R6 / R15) — read literally, like `pattern:`'s value
+# Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet is
+# internal: no message prints it. Absent payload facet = UNRESOLVED. `TexTree`
+# marks a value composed by an operation (`mix`).
+TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
+TEXTURE_DECODES = ("srgb", "linear")
+TEXTURE_FILTERS = ("linear", "nearest")
 # `chart` = the surface's OWN parameterization (geometry-following UVs baked from
 # the region's flat/cylinder chart at realize; seam-correct wrap on the periodic
 # axis of a wall). `box`/`triplanar`/`generated` are world-space projections.
@@ -729,6 +745,12 @@ class Checker:
                 b = self.scopes[0].get(st.name)
                 if b is not None:
                     self.export_types[st.name] = b[1]
+        # the decode elaboration (texture-sort plan §2.6, R15): one pure pass per file
+        elab = _texdecode.elaborate(
+            stmts, {a: _texdecode.of_module(m) for a, m in self.module_defs.items()},
+            path=self.name)
+        for code, msg, node in elab.diagnostics:
+            self.err(code, msg, node)
         res.diagnostics = self.diags
         return res
 
@@ -846,6 +868,21 @@ class Checker:
         elif want in NUMERIC and ty.sort not in NUMERIC and ty.sort not in ("Any", EMPTY):
             self.err("E-SORT",
                      f"'{st.name}' annotated {st.ann} (numeric) but RHS is {ty.sort}", st)
+        elif want in (TEXTURE, MATERIAL) and not self._appearance_ann_ok(want, ty):
+            self.err("E-SORT",
+                     f"'{st.name}' annotated {st.ann} but RHS is {ty.sort}", st)
+
+    @staticmethod
+    def _appearance_ann_ok(want: str, ty: Type) -> bool:
+        """The values a `Texture` or `Material` annotation admits (the texture-sort
+        plan, step 0; before it the checker did not test these two rows, so
+        `let w: Texture = cube(1)` checked clean). A Texture row also admits a
+        number and a Vec: the plan lifts a constant to `Texture{Const, P}`, so a
+        refusal here would only be withdrawn at step 2. A Material row admits
+        only a Material."""
+        if ty.sort in ("Any", EMPTY, want):
+            return True
+        return want == TEXTURE and (ty.sort in NUMERIC or ty.sort == VEC)
 
     def _mint_let_sort(self, st: A.LetStmt, ty: Type) -> Type:
         """A `let x: <numeric-kind> = …` annotation MINTS the declared numeric sort
@@ -1648,7 +1685,8 @@ class Checker:
          "sweep", "loft", "bridge", "hull", "section", "fill", "faces", "edges", "double_sided",
          "union", "intersect", "difference", "weld", "smoothmin",
          "mirror", "panel", "inset", "fracture", "connect", "scale",
-         "point", "segment", "axis", "pivot", "group", "material", "texture", "finish"}
+         "point", "segment", "axis", "pivot", "group", "material", "texture", "pattern", "mix",
+         "finish"}
         | vocab.STAMP_HEADS | vocab.RIGID_HEADS | vocab.PATH_HEADS | set(vocab.SCALAR_FNS))
 
     @staticmethod
@@ -2664,6 +2702,7 @@ class Checker:
                      f"argument. Drive a transform with it, or leave it an "
                      f"un-animated build `param` (set at build only).", st)
             return
+        self._check_anim_texture(sd, st, tainted)
         # Past E-ANIM the channel only drives rigid transforms — but it's a PARAM,
         # so NO joint carries it: it's HAND-ROLLED articulation, animated by
         # rebuilding the mesh per frame. When the param drives transforms on a
@@ -3207,6 +3246,36 @@ class Checker:
                 if any(self._refs_any(g, tainted) for g in geom):
                     return call.head
         return None
+
+    def _check_anim_texture(self, sd: A.ShapeDef, st: A.AnimateStmt, tainted: set):
+        """W-ANIM-MATERIAL — the animated param reaches an argument of a
+        `texture(...)` leaf. No realizer animates a texture leaf: Blender does not
+        keyframe one, and the GLB writer animates only emission, emission strength
+        and the flow offset. Before this lint the channel checked clean and every
+        realizer froze the leaf at the param's default (the texture-sort plan,
+        step 0 and §7). The code is the one the realize review already uses for a
+        material channel it does not export, so one name covers one fact."""
+        roots = []
+        for s in sd.body:
+            if isinstance(s, A.LetStmt):
+                roots.append(s.expr)
+            elif isinstance(s, (A.FinishStmt, A.ReliefStmt)) and s.material is not None:
+                roots.append(s.material)
+        for root in roots:
+            for call in self._walk_calls(root):
+                if call.head not in ("texture", "pattern", "mix"):
+                    continue
+                args = list(call.pos) + list(call.named.values())
+                if any(self._refs_any(a, tainted) for a in args):
+                    self.err("W-ANIM-MATERIAL",
+                             f"animate '{st.name}' reaches a `{call.head}(...)` "
+                             f"{'leaf' if call.head == 'texture' else 'texture'} — "
+                             f"no realizer animates a texture, so every export "
+                             f"freezes it at the param's default. Drive an "
+                             f"animatable channel (emission, emission_strength, "
+                             f"flow) or a transform instead, or leave the texture "
+                             f"static.", st)
+                    return
 
     def _stmts_taint(self, stmts, seed: set) -> set:
         """Closure of `seed` over the `let`s of one block/body (like _taint_set,
@@ -4751,7 +4820,7 @@ class Checker:
         # they're reserved constructors, not values — guide instead of "unresolved".
         if e.id == "material":
             self.err("E-ARG", "material needs at least one channel, e.g. "
-                     "`material base_color:(0.6,0.6,0.65) roughness:0.4`", e)
+                     "`material base_colour:(0.6,0.6,0.65) roughness:0.4`", e)
             return T(MATERIAL)
         if e.id == "texture":
             self.err("E-ARG", "texture needs a source, e.g. "
@@ -4806,7 +4875,9 @@ class Checker:
 
     def _inf_Unary(self, e: A.Unary) -> Type:
         if e.op == "neg":
-            return self.infer(e.operand)
+            t = self.infer(e.operand)
+            appearance = self._appearance_arith("-", t, ANY, e)
+            return t if appearance is None else appearance
         if e.op == "∂":
             t = self.infer(e.operand)
             if t.sort == SOLID:
@@ -5134,6 +5205,9 @@ class Checker:
             lr, rr = lt.sort == RANGE, rt.sort == RANGE
             if lr or rr:
                 return self._inf_range_arith(e, lt, rt, lr, rr)
+            appearance = self._appearance_arith(e.op, lt, rt, e)
+            if appearance is not None:
+                return appearance
             # arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
             # by sort", generalized to every numeric-kind binary op —
             # DECISIONS.md 2026-07-29, single-sourced through
@@ -5222,6 +5296,32 @@ class Checker:
             return T(SCALAR)
         return ANY
 
+    def _appearance_arith(self, op: str, lt: Type, rt: Type, node) -> Type | None:
+        """`+ - * /` (and unary `-`) with a Texture or Material operand. The
+        language defines no arithmetic on these sorts yet, so the checker refuses
+        it here. Before this gate the operator fell through to the numeric case:
+        `0.5 * t` checked as a Scalar, and the evaluator dropped the texture
+        (the texture-sort plan, step 0). The plan's step 2 defines the lifted
+        Texture algebra; until then every operator is an E-SORT. The return is
+        the appearance operand's own type, so a channel that reads the result
+        does not cascade a second diagnostic."""
+        lx, rx = lt.sort in (TEXTURE, MATERIAL), rt.sort in (TEXTURE, MATERIAL)
+        if not (lx or rx):
+            return None
+        sort = lt.sort if lx else rt.sort
+        if sort == TEXTURE:
+            self.err("E-SORT",
+                     f"'{op}' isn't defined on a Texture — the language has no "
+                     f"texture arithmetic yet; give the channel one `texture(...)`, "
+                     f"and use `range:` to set the values a colourless pattern spans",
+                     node)
+        else:
+            self.err("E-SORT",
+                     f"'{op}' isn't defined on a Material — a material is a record "
+                     f"of channels, not a number; set each channel in one `material(...)`",
+                     node)
+        return T(sort)
+
     def _inf_range_arith(self, e: A.Bin, lt: Type, rt: Type, lr: bool, rr: bool) -> Type:
         """`+ - * /` where at least one operand is a Range (§3.6). Endpoint-wise:
         R±R (kinds must match) → R; R*k, k*R, R/k → R. Everything else is loud."""
@@ -5307,12 +5407,12 @@ class Checker:
     # ---- the big one ----
     # ---- appearance constructors (§ materials) ------------------------------
     def _inf_material(self, e: A.Call) -> Type:
-        """`material base_color:(r,g,b) metallic:_ roughness:_ …` → Material.
+        """`material base_colour:(r,g,b) metallic:_ roughness:_ …` → Material.
         All channels are colon-named & optional; a color channel takes a Vec (rgb in
         0..1) or a Texture; unit channels are numbers in [0,1]."""
         if e.pos:
             self.err("E-ARG", "material takes only named channels "
-                     "(e.g. `material base_color:(r,g,b) roughness:0.4`), not positional "
+                     "(e.g. `material base_colour:(r,g,b) roughness:0.4`), not positional "
                      "values", e)
         for k, v in e.named.items():
             if k == "name":
@@ -5322,11 +5422,18 @@ class Checker:
                     self.err("E-SORT", "material 'name' must be a string, e.g. "
                              "name:\"steel\"", v)
                 continue
+            if k in RENAMED_KEYS:
+                self.err("E-ARG", f"`{k}` is spelled `{RENAMED_KEYS[k]}`", v)
+                continue
             if k not in MATERIAL_CHANS:
                 self.err("E-ARG", f"material has no channel '{k}' "
                          f"(channels: {', '.join(sorted(MATERIAL_CHANS))})", v)
                 continue
             vt = self.infer(v)
+            if k in ("normal", "emission") and TEX_TREE in vt.facets:
+                self.err("E-TEX-CHANNEL",
+                         f"a composed texture on `{k}:` is not realized yet; step 1 "
+                         f"realizes base_colour, roughness and metallic", v)
             if k in MATERIAL_COLOR_CHANS:
                 if vt.sort not in (VEC, TEXTURE, "Any"):
                     self.err("E-SORT", f"material '{k}' must be a colour (r,g,b) or a "
@@ -5361,7 +5468,9 @@ class Checker:
             self.err("E-ARG", "texture takes only named channels "
                      "(`texture image:\"…\"` or `texture pattern:checker scale:8`)", e)
         for k in e.named:
-            if k not in TEXTURE_CHANS:
+            if k in RENAMED_KEYS:
+                self.err("E-ARG", f"`{k}` is spelled `{RENAMED_KEYS[k]}`", e.named[k])
+            elif k not in TEXTURE_CHANS:
                 self.err("E-ARG", f"texture has no channel '{k}' "
                          f"(channels: {', '.join(sorted(TEXTURE_CHANS))})", e.named[k])
         img, pat = e.named.get("image"), e.named.get("pattern")
@@ -5412,26 +5521,124 @@ class Checker:
             else:
                 self.err("E-SORT", "texture pattern: must be a bare name "
                          f"({', '.join(sorted(TEXTURE_PATTERNS))})", pat)
-        if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
-            self.err("E-SORT", "texture scale: must be a number", e.named["scale"])
-        if "pitch" in e.named:
-            pv = e.named["pitch"]
-            if self.infer(pv).sort not in NUMERIC | {"Any"}:
-                self.err("E-SORT", "texture pitch: must be a length in meters "
-                         "(one band/cell/dot every `pitch` meters)", pv)
-            elif isinstance(pv, A.Num) and pv.val <= 0:
-                self.err("E-ARG", "texture pitch: must be positive — it is the metric "
-                         "repeat length (e.g. `pitch:0.01` = one repeat per cm)", pv)
-            if "scale" in e.named:
-                self.err("E-ARG", "texture: give scale: (repeats across the region) OR "
-                         "pitch: (metric repeat in meters — material grain), not both", e)
+        self._check_tex_scale_pitch(e, "texture")
+        self._check_tex_image_keys(e, img is not None and pat is None)
         if "range" in e.named:
             rv = e.named["range"]
             if not (isinstance(rv, A.VecLit) and len(rv.items) == 2):
                 self.err("E-ARG", "texture range: must be a 2-tuple (lo,hi) remapping the "
                          "pattern's [0,1] output — e.g. `roughness:(texture pattern:noise "
                          "range:(0.35,0.6))`", rv)
-        return T(TEXTURE)
+        if img is not None:
+            return T(TEXTURE)
+        return T(TEXTURE, TEX_COLOUR if "colours" in e.named else TEX_SCALAR)
+
+    def _check_tex_image_keys(self, e: A.Call, image_leaf: bool) -> None:
+        """`decode:` and `filter:` of `texture(image: …)`: enum words read
+        literally, on an image leaf only."""
+        for key, words in (("decode", TEXTURE_DECODES), ("filter", TEXTURE_FILTERS)):
+            v = e.named.get(key)
+            if v is None:
+                continue
+            if not image_leaf:
+                self.err("E-ARG", "`decode:`/`filter:` apply to an image leaf — "
+                         "`texture(image: …)`, not a pattern", v)
+            elif not (isinstance(v, A.Name) and v.id in words):
+                self.err("E-ARG", f"texture {key}: must be `{words[0]}` or "
+                         f"`{words[1]}`", v)
+
+    def _check_tex_scale_pitch(self, e: A.Call, head: str) -> None:
+        """The `scale:` / `pitch:` rules shared by `texture(...)` and `pattern(...)`."""
+        if "scale" in e.named and self.infer(e.named["scale"]).sort not in NUMERIC | {"Any"}:
+            self.err("E-SORT", f"{head} scale: must be a number", e.named["scale"])
+        if "pitch" in e.named:
+            pv = e.named["pitch"]
+            if self.infer(pv).sort not in NUMERIC | {"Any"}:
+                self.err("E-SORT", f"{head} pitch: must be a length in meters "
+                         "(one band/cell/dot every `pitch` meters)", pv)
+            elif isinstance(pv, A.Num) and pv.val <= 0:
+                self.err("E-ARG", f"{head} pitch: must be positive — it is the metric "
+                         "repeat length (e.g. `pitch:0.01` = one repeat per cm)", pv)
+            if "scale" in e.named:
+                self.err("E-ARG", f"{head}: give scale: (repeats across the region) OR "
+                         "pitch: (metric repeat in meters — material grain), not both", e)
+
+    def _inf_pattern(self, e: A.Call) -> Type:
+        """`pattern(wave, scale: 8)` — the RAW [0,1] value of a procedural pattern,
+        for use as a mask → Texture. One positional kind word; `scale:` OR `pitch:`
+        only. A coloured or ranged pattern is `texture(pattern: …, colours: …)`."""
+        for k in e.named:
+            if k in ("decode", "filter"):
+                self.err("E-ARG", "`decode:`/`filter:` apply to an image leaf — "
+                         "`texture(image: …)`, not `pattern(…)`", e.named[k])
+            elif k not in ("scale", "pitch"):
+                self.err("E-ARG", f"pattern has no key '{k}': `pattern(...)` is the raw "
+                         "[0,1] field and takes only scale: or pitch:. For a coloured or "
+                         "ranged pattern write `texture(pattern: …, colours: …)`",
+                         e.named[k])
+        if len(e.pos) != 1:
+            self.err("E-ARG", "pattern takes exactly one positional kind, e.g. "
+                     f"`pattern(wave, scale: 8)` (one of {', '.join(sorted(TEXTURE_PATTERNS))})", e)
+        elif isinstance(e.pos[0], A.Name):
+            # the kind is an ENUM word, read literally — never resolved as a binding.
+            if e.pos[0].id not in TEXTURE_PATTERNS:
+                self.err("E-ARG", f"unknown pattern '{e.pos[0].id}' "
+                         f"(one of {', '.join(sorted(TEXTURE_PATTERNS))})", e.pos[0])
+        else:
+            self.err("E-SORT", "pattern kind must be a bare name "
+                     f"({', '.join(sorted(TEXTURE_PATTERNS))})", e.pos[0])
+        self._check_tex_scale_pitch(e, "pattern")
+        return T(TEXTURE, TEX_SCALAR)
+
+    def _tex_arg_payload(self, v: A.Node):
+        """(ok, payload) of one `mix` argument. A Texture gives its payload facet
+        (None = unresolved); a number lifts to a constant Scalar; a tuple lifts to
+        an unresolved constant. Any other sort is not ok."""
+        t = self.infer(v)
+        if t.sort == TEXTURE:
+            return True, (TEX_SCALAR if TEX_SCALAR in t.facets
+                          else TEX_COLOUR if TEX_COLOUR in t.facets else None)
+        if t.sort in NUMERIC:
+            return True, TEX_SCALAR
+        if t.sort in (VEC, "Any"):
+            return True, None
+        return False, None
+
+    def _inf_mix(self, e: A.Call) -> Type:
+        """`mix(a, b, mask: m)` — the lerp of two textures by a scalar field
+        (texture-sort plan §2.0, §2.5). Two positional arguments and `mask:`."""
+        shape_ok = len(e.pos) == 2 and set(e.named) == {"mask"}
+        if not shape_ok:
+            self.err("E-ARG", "mix takes exactly two positional values and `mask:` — "
+                     "`mix(a, b, mask: m)`", e)
+        used = list(e.pos) + list(e.named.values())
+        ends = []
+        for v in e.pos[:2]:
+            ok, pay = self._tex_arg_payload(v)
+            if not ok:
+                self.err("E-SORT", "mix takes textures, numbers or colours (r,g,b)", v)
+            ends.append(pay)
+        for v in used[2:]:
+            if v is not e.named.get("mask"):
+                self.infer(v)
+        m = e.named.get("mask")
+        if m is not None:
+            ok, pay = self._tex_arg_payload(m)
+            if not ok:
+                self.err("E-SORT", "mix takes textures, numbers or colours (r,g,b)", m)
+            elif pay == TEX_COLOUR:
+                self.err("E-SORT", "the mask of mix must be a scalar field — a pattern "
+                         "without colours:, pattern(…), an image, or a number; an "
+                         "operation never converts a coloured texture", m)
+        res = None
+        if len(ends) == 2:
+            a, b = ends
+            if a and b and a != b:
+                self.err("E-SORT", "mix a and b must have the same payload: one is a "
+                         "colour and one a scalar; write the scalar as a grey colour "
+                         "(g, g, g)", e)
+            res = a or b
+        return T(TEXTURE, TEX_TREE, *([res] if res else []))
 
     def check_finish(self, st: A.FinishStmt):
         """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
@@ -5453,7 +5660,7 @@ class Checker:
                          f"(Solid/Surface), got {tt.sort} — you can't finish a "
                          f"{tt.sort.lower()}", st.target)
         # `with:` takes a Material/Texture, OR a LIST of them (sugar: a bare texture
-        # finishes as a plain material with it as base_color). A list CYCLES per element
+        # finishes as a plain material with it as base_colour). A list CYCLES per element
         # over an array part (`finish buttons with:[steel, brass]`).
         if isinstance(st.material, A.ListLit):
             for m in st.material.items:
@@ -5471,6 +5678,7 @@ class Checker:
         if st.uv and st.uv not in UV_MODES:
             self.err("E-DELIM", f"finish uv: must be one of "
                      f"{', '.join(sorted(UV_MODES))}, got '{st.uv}'", st)
+        self._check_pitch_mapping(st)
         # a `finish` on a charted mark resolves one of two ways (§3.9), neither a
         # static error: a RAISED mark (some emboss/engrave targets it) paints its
         # relief faces through boolean provenance; an UN-RAISED mark paints a flush
@@ -5478,6 +5686,61 @@ class Checker:
         # over the chart UVs. The metric-host requirement (flat face / cylinder
         # wall) is enforced at build, where the chart is known (a non-metric host
         # drops with a B-* skip, the same as relief) — not statically here.
+
+    # A chart a SurfaceSel head always builds without a metric scale: its chart
+    # units are angles (`chart.py`: `metric=False` for conical and spherical).
+    _NONMETRIC_CHART_HEADS = ("conical", "spherical")
+
+    def _check_pitch_mapping(self, st: A.FinishStmt):
+        """E-TEX-METRIC (texture-sort plan §2.4): a `pitch:` leaf repeats per
+        metre, so it needs a METRIC mapping. `uv:chart` on a conical or a
+        spherical surface has none, and the checker refuses it at the finish.
+        The walk follows `let` names, `material(...)`, `mix(...)` and lists; a
+        leaf reached another way (a fn result) is not seen."""
+        if st.uv != "chart" or st.material is None:
+            return
+        head = self._chart_head(st.target, 0)
+        if head not in self._NONMETRIC_CHART_HEADS:
+            return
+        leaf = self._pitch_leaf(st.material, 0)
+        if leaf is not None:
+            self.err("E-TEX-METRIC",
+                     f"the `pitch:` texture at line {leaf.line} repeats per metre, but "
+                     f"`uv:chart` on a {head} surface has no metric scale (its chart "
+                     f"units are angles). Use `scale:` on that texture, or a metric "
+                     f"mapping such as `uv:box`", st)
+
+    def _chart_head(self, e, depth: int):
+        if depth > 16:
+            return None
+        if isinstance(e, A.Name):
+            r = self._resolve_let_expr(e.id)
+            return None if r is None else self._chart_head(r, depth + 1)
+        if isinstance(e, A.Call) and "on" in e.clause_expr:
+            return e.head
+        return None
+
+    def _pitch_leaf(self, e, depth: int):
+        if e is None or depth > 32:
+            return None
+        if isinstance(e, A.Name):
+            r = self._resolve_let_expr(e.id)
+            return None if r is None else self._pitch_leaf(r, depth + 1)
+        if isinstance(e, A.ListLit):
+            for it in e.items:
+                hit = self._pitch_leaf(it, depth + 1)
+                if hit is not None:
+                    return hit
+            return None
+        if isinstance(e, A.Call):
+            if e.head in ("texture", "pattern"):
+                return e if "pitch" in e.named else None
+            if e.head in ("material", "mix"):
+                for a in list(e.pos) + list(e.named.values()):
+                    hit = self._pitch_leaf(a, depth + 1)
+                    if hit is not None:
+                        return hit
+        return None
 
     # ---- charted-mark relief (`emboss`/`engrave`, §3.9) ----------------------
     def _charted_binding(self, name: str) -> Optional[A.Node]:
@@ -6008,6 +6271,10 @@ class Checker:
             return self._inf_material(e)
         if h == "texture":
             return self._inf_texture(e)
+        if h == "pattern":
+            return self._inf_pattern(e)
+        if h == "mix":
+            return self._inf_mix(e)
 
         # primitives
         if h in ("cube", "box", "cyl", "cone", "prism"):

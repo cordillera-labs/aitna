@@ -16,10 +16,10 @@ wheel_bogie = shape {
   joint spin_f = hinge wheel_f to:axle_f -> a = roll
   joint spin_m = hinge wheel_m to:axle_m -> b = roll
   joint spin_r = hinge wheel_r to:axle_r -> c = roll
-  finish beam with:material(base_color: (0.25, 0.26, 0.3), metallic: 0.7, roughness: 0.4)
-  finish wheel_f with:material(base_color: (0.12, 0.12, 0.13), roughness: 0.85)
-  finish wheel_m with:material(base_color: (0.12, 0.12, 0.13), roughness: 0.85)
-  finish wheel_r with:material(base_color: (0.12, 0.12, 0.13), roughness: 0.85)
+  finish beam with:material(base_colour: (0.25, 0.26, 0.3), metallic: 0.7, roughness: 0.4)
+  finish wheel_f with:material(base_colour: (0.12, 0.12, 0.13), roughness: 0.85)
+  finish wheel_m with:material(base_colour: (0.12, 0.12, 0.13), roughness: 0.85)
+  finish wheel_r with:material(base_colour: (0.12, 0.12, 0.13), roughness: 0.85)
 }
 
 # ── library unit: DRILL HEAD (whole unit spins on its nose mount) ───────────
@@ -29,9 +29,9 @@ drill_head = shape {
   part shaft = cone(r_base: 0.13, height: bit_l, r_top: 0.02) |> move((0, 0, 0.1))
   part vanes = ring(count: 4, radius: 0.1) of { box((-0.015, -0.05, 0.1), (0.015, 0.05, 0.34)) }
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
-  finish shaft with:material(base_color: (0.75, 0.72, 0.65), metallic: 0.9, roughness: 0.3)
-  finish boss with:material(base_color: (0.3, 0.31, 0.35), metallic: 0.7)
-  finish vanes with:material(base_color: (0.75, 0.72, 0.65), metallic: 0.9, roughness: 0.3)
+  finish shaft with:material(base_colour: (0.75, 0.72, 0.65), metallic: 0.9, roughness: 0.3)
+  finish boss with:material(base_colour: (0.3, 0.31, 0.35), metallic: 0.7)
+  finish vanes with:material(base_colour: (0.75, 0.72, 0.65), metallic: 0.9, roughness: 0.3)
 }
 
 # ── library unit: EXCAVATOR ARM (3 DOF; mounts by its foot) ────────────────
@@ -51,7 +51,7 @@ digger_arm = shape {
   joint crook = hinge stick on raise to:crook_ax -> b = crook_a
   joint scoop = hinge bucket on crook to:scoop_ax -> c = scoop_a
   anchor foot = frame(origin: (0, 0, 0), normal: (0, 0, -1), up: (0, -1, 0))
-  finish all with:material(base_color: (0.85, 0.6, 0.1), metallic: 0.4, roughness: 0.5)
+  finish all with:material(base_colour: (0.85, 0.6, 0.1), metallic: 0.4, roughness: 0.5)
 }
 
 # ── library unit: STABILIZER OUTRIGGER (pad slides down its own rail) ──────
@@ -64,7 +64,7 @@ outrigger = shape {
   joint deploy = slide ram to:stroke -> s = plant
   joint pad_ride = slide pad on deploy to:stroke -> t = plant
   anchor hip = frame(origin: (0, 0, 0), normal: (0, 0, 1), up: (0, 1, 0))
-  finish all with:material(base_color: (0.5, 0.5, 0.55), metallic: 0.7, roughness: 0.4)
+  finish all with:material(base_colour: (0.5, 0.5, 0.55), metallic: 0.7, roughness: 0.4)
 }
 
 # ── THE CRAWLER ─────────────────────────────────────────────────────────────
@@ -80,10 +80,10 @@ mining_crawler = shape {
   part visor = box((0.78, -0.24, 0.62), (0.87, 0.24, 0.8))
   surface hull_panels = grid(rows: 2, cols: 5) on (planar(normal: (0, 1, 0)) on chassis) of { quad(0.3, 0.12) }
   engrave hull_panels depth:0.01
-  finish chassis with:material(base_color: (0.32, 0.3, 0.26), metallic: 0.5, roughness: 0.6)
-  finish deck with:material(base_color: (0.26, 0.25, 0.22), metallic: 0.6, roughness: 0.5)
-  finish cab with:material(base_color: (0.55, 0.42, 0.12), metallic: 0.4, roughness: 0.5)
-  finish visor with:material(base_color: (0.2, 0.85, 0.9), emission_strength: 1.6)
+  finish chassis with:material(base_colour: (0.32, 0.3, 0.26), metallic: 0.5, roughness: 0.6)
+  finish deck with:material(base_colour: (0.26, 0.25, 0.22), metallic: 0.6, roughness: 0.5)
+  finish cab with:material(base_colour: (0.55, 0.42, 0.12), metallic: 0.4, roughness: 0.5)
+  finish visor with:material(base_colour: (0.2, 0.85, 0.9), emission_strength: 1.6)
   # mirrored wheel bogies: ONE design; the mirror twin's wheels roll the SAME
   # way off the same drive param (the pseudovector law — no hand negation)
   part bogies = mirror(axis: y) of { wheel_bogie(roll: drive) |> move((0, 0.5, 0.05)) }
@@ -104,5 +104,5 @@ mining_crawler = shape {
   animate brace pingpong period: 4
   # warning beacon on the cab roof
   part strobe = sphere(0.05) |> move((0.55, 0, 0.97))
-  finish strobe with:material(base_color: (1, 0.35, 0.05), emission_strength: 3)
+  finish strobe with:material(base_colour: (1, 0.35, 0.05), emission_strength: 3)
 }

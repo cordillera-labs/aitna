@@ -34,7 +34,7 @@ Use 2048 for close-up material studies; it increases CPU work and GLB size.
 High-resolution baked rasters use one sample per output pixel; lower-resolution
 ones retain 2×2 supersampling for thin pattern edges.
 
-Image-backed `base_color` textures keep their original PNG/JPEG image bytes.
+Image-backed `base_colour` textures keep their original PNG/JPEG image bytes.
 Image-backed and procedural `roughness`/`metallic` textures are combined into
 glTF's linear metallic-roughness packing: roughness in G, metallic in B, R
 unused. Image-derived scalar values are the mean of their RGB channels. The

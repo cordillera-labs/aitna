@@ -3,9 +3,9 @@
 # way real chain threads) ending in one heavier round ring at the bottom.
 # The chain is a genuine hinge (a pendulum sway about the beam attachment),
 # not a baked transform -- it can idle-swing and is riggable at runtime.
-let iron: Material = material(base_color: (0.16, 0.16, 0.18), metallic: 0.85, roughness: 0.55)
+let iron: Material = material(base_colour: (0.16, 0.16, 0.18), metallic: 0.85, roughness: 0.55)
 
-let heavy_iron: Material = material(base_color: (0.12, 0.12, 0.14), metallic: 0.9, roughness: 0.5)
+let heavy_iron: Material = material(base_colour: (0.12, 0.12, 0.14), metallic: 0.9, roughness: 0.5)
 
 hanging_chain = shape {
   param link_count: count in <5, 6> = 6

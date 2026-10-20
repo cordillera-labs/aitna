@@ -31,7 +31,7 @@
     "nameplate": {
       "slots": [
         {
-          "area": 0.020200003,
+          "area": 0.0201999968,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.020200003
+      "total_area": 0.0201999968
     }
   },
   "shape": "nameplate_box"

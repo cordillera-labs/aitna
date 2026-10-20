@@ -1097,6 +1097,16 @@ bake of PR #7.
 The texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
 §2.6, ruling R3) owns the fix.
 
+**Fixed in code 2026-10-19 (step 0), not yet verified in Blender.**
+`render.py::_load_image` takes a `decode` (`srgb` or `linear`) and sets the
+colorspace (`sRGB` or `Non-Color`). A scalar slot and `normal:` read `linear`;
+a colour slot and a decal read `srgb`. Setting the colorspace alone was not
+enough: `check_existing=True` keyed the datablock by path, and a datablock owns
+its colorspace, so one file used at both slot kinds shared one datablock. The
+loader now names each datablock `aitna:<decode>:<content sha1>` and looks it up
+by that name. `test_geo.py::test_one_image_two_decodes` checks both traversal
+orders; it needs Blender 5.x, which the cloud container does not have.
+
 ### `range:` on a colourless pattern is applied AFTER the grey defaults (all three implementations)
 
 The cheatsheet says `range:(lo,hi)` remaps the pattern's [0,1] output. For
@@ -1112,6 +1122,28 @@ with each other, so no equivalence gate could see it.
 
 Ruling R14 (DECISIONS) keeps the cheatsheet's meaning. The texture-sort plan's
 step 0 owns the fix.
+
+**Fixed 2026-10-19 (step 0).** With no `colors:`, a stated `range:` replaces
+the five patterns' grey ends, and the output remap does not run again:
+`remap(p, lo, hi) = mix(lo, hi, p)`. All three implementations take the same
+branch (`texbake::spec_from_def`, `texture_equiv.py::spec_of`,
+`render.py::_tex_color_socket`). A corpus scan of the compiled wire found six
+such leaves in three files: `pattern_coupons` (four, on `roughness:` and
+`normal:`), `tex_grain_probe` (a `grid` on `base_color:`) and `u_joint` (a
+`voronoi` on `normal:`). Their bakes change in the one commit that names R14.
+
+**A fourth copy, found by the first Blender re-bake (2026-10-20).** Rust's
+`aitna materials --json` record (`finish.rs::tex_info`) is NOT a bake: it
+describes the node graph that `render.py` builds, field for field, so that
+`material_equiv` can grade it against the Blender-baked record. Step 0 changed
+the graph (the stated range becomes the two tones, with no `MULTIPLY_ADD`) and
+left `tex_info` on the old shape (the grey tones plus a `range`). The Rust bake
+was correct and `texture_equiv` passed; the gap showed only when Blender
+re-baked the `material_equiv` goldens (`tex_grain_probe::p_pitch`,
+`pattern_coupons::c_brushed`). **The rule:** a change to the node graph of
+`render.py::_tex_color_socket` or `_apply_tex_range` changes `tex_info` in
+the same commit, and re-bakes the `material_equiv` goldens on a machine with
+Blender.
 
 ### Studio-render gotchas: EEVEE Next ignores legacy world.color; a featureless dome hides bump
 
@@ -5294,6 +5326,51 @@ AFTER the output it seeds — exactly the record that must replay itself.
 The fix is `flush=True` on every header print (`aitna/tests.py`). The
 law: a reproduction token is worthless unless it is FLUSHED before the
 work it reproduces.
+
+## The kernel's `face_id` can carry a second triangle layer, because only its equality inside one coplanar face matters
+
+Found 2026-10-19, carrying the texture-space layer (R18) through the kernel
+boolean. `manifold-rust` gives the port ONE per-triangle channel, `face_id`,
+and the provenance id already rides it. The texture-space map rides it too, as
+a PAIR: `csg::pair_ids` gives each distinct `(provenance id, texture map)`
+pair one id, and maps the output ids back to both layers.
+
+Why the geometry cannot change: the kernel reads `face_id` only in
+`TriRef::same_face`, which also requires equal `mesh_id` and `coplanar_id`.
+`per_face_ids` makes the id constant across each kernel coplanar face (the
+first triangle decides), so a pair id refines nothing that `coplanar_id` does
+not already separate. To keep even the ids the same, a pair takes the
+provenance id itself when that id occurs with one map only; a boolean with no
+placement below it sends the kernel exactly the ids it sent before. The unit
+test `a_kernel_union_carries_each_operands_texture_map` checks that the
+positions, triangles and provenance of a union are bit-identical with and
+without the placement mark.
+
+The landmine: a per-TRIANGLE id that is NOT constant across a face does change
+the geometry (`per_face_ids` documents the 1680-vs-1656 vertex measurement).
+Any future layer that rides `face_id` must go through the same per-face rule.
+
+## After the R10 rename, `base_color` and `colors` still occur in two records — and they are correct there
+
+Found 2026-10-19, in the IR 4.0 release commit. Ruling R10 renamed the SOURCE
+keys and the WIRE fields: `MaterialDef.base_colour`, `TextureDef.colours`. Two
+other records still spell `base_color` and `colors`, on purpose:
+
+- The `material_equiv` PBR record (`finish.rs::material_pbr`, `tex_info`, and
+  the reference extractor in `grammar_freeze/material_equiv.py`). Its keys name
+  the glTF and Blender Principled slots (`base_color`, `emission_color`), not
+  Aitna keys, and its 295 goldens under `aitna/golden/material_equiv/` are
+  Blender-baked. A rename there needs a Blender re-bake and is a separate,
+  reviewed change.
+- The GLB `extras.aitna_texture` record. Its channel keys come from the PBR
+  record (`realize.rs::texture_of`), so they stay `base_color`. A composed
+  texture tree inside it IS the wire value, so its leaves spell `colours`.
+
+The landmine: a text-level rename (`sed s/base_color/base_colour/`) over
+`finish.rs`, `realize.rs` or `material_equiv.py` breaks the material gate
+against goldens that this container cannot regenerate. Rename a key only where
+it reads a `MaterialDef` or `TextureDef` value: `m.get("base_colour")` reads the
+wire; `pbr.get("base_color")` reads the PBR record.
 
 ## One float32 rounding per vertex needs f64 from the PRIMITIVE, not only from the transform (2026-10-19)
 

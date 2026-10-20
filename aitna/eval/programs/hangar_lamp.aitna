@@ -21,8 +21,8 @@ arm = shape {
   # whole arm tilts up/down in the vertical (XZ) plane.
   anchor shoulder_axis = axis(segment((0, -knuckle_width / 2 - 0.01, 0), (0, knuckle_width / 2 + 0.01, 0)))
   joint tilt_hinge = hinge arm_assembly to:shoulder_axis -> angle = tilt_drive
-  let arm_metal: Material = material(base_color: (0.62, 0.65, 0.68), metallic: 0.9, roughness: 0.35)
-  let lens_glow: Material = material(base_color: (1, 0.86, 0.55), emission: (1, 0.78, 0.4), emission_strength: 6)
+  let arm_metal: Material = material(base_colour: (0.62, 0.65, 0.68), metallic: 0.9, roughness: 0.35)
+  let lens_glow: Material = material(base_colour: (1, 0.86, 0.55), emission: (1, 0.78, 0.4), emission_strength: 6)
   finish arm_assembly with:arm_metal
   finish (faces from lens) with:lens_glow
 }
@@ -41,8 +41,8 @@ hangar_lamp = shape {
   # and `mirror axis:x` reflects the whole rigged arm (geometry + hinge) onto
   # -X — a true mirror twin, sharing the same `tilt` driver.
   part arms = mirror(axis: x) of { arm(tilt_drive: tilt) |> move((post_radius, 0, shoulder_height)) }
-  let base_metal: Material = material(base_color: (0.5, 0.53, 0.56), metallic: 0.85, roughness: 0.4)
-  let post_metal: Material = material(base_color: (0.58, 0.6, 0.63), metallic: 0.9, roughness: 0.3)
+  let base_metal: Material = material(base_colour: (0.5, 0.53, 0.56), metallic: 0.85, roughness: 0.4)
+  let post_metal: Material = material(base_colour: (0.58, 0.6, 0.63), metallic: 0.9, roughness: 0.3)
   finish base with:base_metal
   finish post with:post_metal
   animate tilt pingpong period: 3.2 ease: sine.inOut

@@ -6,7 +6,7 @@
     "arm_base_block": {
       "slots": [
         {
-          "area": 0.0888065404,
+          "area": 0.0888065466,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.0888065404
+      "total_area": 0.0888065466
     },
     "arm_base_seated": {
       "slots": [
         {
-          "area": 0.0888065422,
+          "area": 0.0888065493,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.0888065422
+      "total_area": 0.0888065493
     },
     "arm_fore": {
       "slots": [
@@ -81,7 +81,7 @@
     "arm_tool_head": {
       "slots": [
         {
-          "area": 0.0195703502,
+          "area": 0.0195703508,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.0195703502
+      "total_area": 0.0195703508
     },
     "arm_upper": {
       "slots": [
@@ -156,7 +156,7 @@
     "cradle_bumpers": {
       "slots": [
         {
-          "area": 0.00874150776,
+          "area": 0.00874149692,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.00874150776
+      "total_area": 0.00874149692
     },
     "cradle_latch": {
       "slots": [
         {
-          "area": 0.0110844745,
+          "area": 0.0110844771,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -201,12 +201,12 @@
           }
         }
       ],
-      "total_area": 0.0110844745
+      "total_area": 0.0110844771
     },
     "cradle_left": {
       "slots": [
         {
-          "area": 0.148580929,
+          "area": 0.148580907,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -226,12 +226,12 @@
           }
         }
       ],
-      "total_area": 0.148580929
+      "total_area": 0.148580907
     },
     "cradle_right": {
       "slots": [
         {
-          "area": 0.148580929,
+          "area": 0.148580907,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -251,12 +251,12 @@
           }
         }
       ],
-      "total_area": 0.148580929
+      "total_area": 0.148580907
     },
     "cradle_saddle": {
       "slots": [
         {
-          "area": 0.24403757,
+          "area": 0.244037577,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -276,7 +276,7 @@
           }
         }
       ],
-      "total_area": 0.24403757
+      "total_area": 0.244037577
     }
   },
   "shape": "parked_tool_arm"

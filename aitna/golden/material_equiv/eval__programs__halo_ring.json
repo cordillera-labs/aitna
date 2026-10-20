@@ -30,7 +30,7 @@
           }
         },
         {
-          "area": 4.25302818,
+          "area": 4.25302804,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -54,7 +54,7 @@
           }
         }
       ],
-      "total_area": 4.25302818
+      "total_area": 4.25302804
     }
   },
   "shape": "halo_ring"

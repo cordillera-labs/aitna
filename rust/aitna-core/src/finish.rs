@@ -38,6 +38,26 @@ use crate::geo::Geo;
 use crate::realize::Mesh;
 use crate::select;
 
+/// The projection a non-chart finish's `uv:` word selects — the reference's
+/// `render.py::_projection_mode`. `generated` and `triplanar` differ from
+/// `box` only for an IMAGE leaf: a procedural pattern samples one 3-D field in
+/// every mode, which the box unwrap's dropped-axis reading reproduces. So a
+/// material with no image keeps the `box` slot and its material identity, and
+/// only an image material splits by mode. An image leaf inside a composed
+/// texture (a `TexOp` tree) counts as an image the material reads.
+pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
+    let reads_image = ["base_colour", "metallic", "roughness", "emission", "normal"]
+        .iter()
+        .filter_map(|k| mdef.get(*k))
+        .flat_map(crate::texbake::tree_leaves)
+        .any(|t| t.get("image").and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
+    match uv {
+        Some("generated") if reads_image => "generated",
+        Some("triplanar") if reads_image => "triplanar",
+        _ => "box",
+    }
+}
+
 /// One material slot on one part: the datablock NAME and the PBR record a glTF
 /// exporter reads off the Principled BSDF.
 #[derive(Clone, Debug, PartialEq)]
@@ -53,11 +73,12 @@ pub struct Slot {
     pub mid: String,
     /// The PBR record, in `grammar_freeze/material_equiv.py`'s golden schema.
     pub pbr: Value,
-    /// Which coordinate source this slot's textures read: `"box"` or `"chart"`.
+    /// Which coordinate source this slot's textures read: `"box"`, `"chart"`,
+    /// `"generated"` or `"triplanar"` ([`projection_mode`]).
     /// It is the second leg of the material cache key, so it is a property of
     /// the slot and not of the part.
     pub uv_mode: &'static str,
-    /// Channel name → the RAW `TextureDef` wire record, for
+    /// Channel name → the RAW `TextureDef` or `TexOp` wire record, for
     /// [`crate::texbake`]. `pbr` carries the ANALYTIC summary
     /// `material_equiv` grades; the rasterizer needs the fields themselves.
     pub tex: Vec<(String, Value)>,
@@ -187,7 +208,7 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
         None => f64_at(t, "scale", 1.0).max(1e-4),
     };
     let colors: Vec<[f64; 3]> = t
-        .get("colors")
+        .get("colours")
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(vec3).collect())
         .unwrap_or_default();
@@ -245,7 +266,20 @@ fn tex_info(t: &Value, base_dir: Option<&Path>) -> Value {
                 r[1].as_f64().unwrap_or(1.0) as f32,
             );
             let d = hi - lo;
-            out["range"] = json!([lo as f64, (lo + d) as f64]);
+            // R14: with no `colours:`, the grey ends ARE the default range of
+            // the five two-tone patterns, so a stated range REPLACES them as the
+            // two tones and no output remap follows (`render.py::_tex_color_socket`
+            // builds exactly that graph). noise and gradient keep the remap.
+            let two_tone_kind = matches!(
+                out["kind"].as_str(),
+                Some("checker" | "grid" | "dots" | "voronoi" | "wave")
+            );
+            if two_tone_kind && colors.len() < 2 {
+                let (l, h) = (lo as f64, (lo + d) as f64);
+                out["colors"] = json!([[l, l, l], [h, h, h]]);
+            } else {
+                out["range"] = json!([lo as f64, (lo + d) as f64]);
+            }
         }
     }
     out
@@ -284,6 +318,12 @@ fn channel(v: &Value, base_dir: Option<&Path>, as_color: bool) -> Value {
     if is_texture(v) {
         return json!({ "texture": tex_info(v, base_dir) });
     }
+    // A composed texture has no one-leaf summary. `render.py` labels each `mix`
+    // node of its graph `aitna_tex_mix`, and `material_equiv._texture_info`
+    // reads such a node as this kind.
+    if crate::texbake::is_tree(v) {
+        return json!({ "texture": {"kind": "tree", "scale": Value::Null, "colors": Value::Null} });
+    }
     if as_color {
         // `_set_input(bsdf, "Base Color", (r, g, b, 1.0))` — RGBA, alpha pinned.
         match vec3(v) {
@@ -312,7 +352,7 @@ fn material_pbr(m: &Value, base_dir: Option<&Path>) -> Value {
         _ => (Value::Null, Value::Null),
     };
     json!({
-        "base_color": channel(m.get("base_color").unwrap_or(&Value::Null), base_dir, true),
+        "base_color": channel(m.get("base_colour").unwrap_or(&Value::Null), base_dir, true),
         "metallic": channel(m.get("metallic").unwrap_or(&Value::Null), base_dir, false),
         "roughness": channel(m.get("roughness").unwrap_or(&Value::Null), base_dir, false),
         "emission_color": ecolor,
@@ -352,6 +392,8 @@ pub fn mat_identity(mdef: &Value) -> String {
 
 impl Table {
     fn get(&mut self, mdef: &Value, uv_mode: &'static str) -> usize {
+        // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
+        let mdef = &crate::geo::complete_json(mdef);
         let key = (mat_identity(mdef), uv_mode);
         if let Some(&i) = self.cache.get(&key) {
             return i;
@@ -368,11 +410,12 @@ impl Table {
         // The GLB writer now converts that height field into a tangent-space
         // normal map, retaining the authored texture record as metadata.
         let tex: Vec<(String, Value)> =
-            ["base_color", "metallic", "roughness", "emission", "normal"]
+            ["base_colour", "metallic", "roughness", "emission", "normal"]
                 .iter()
                 .filter_map(|k| {
                     let v = mdef.get(*k)?;
-                    is_texture(v).then(|| ((*k).to_string(), v.clone()))
+                    (is_texture(v) || crate::texbake::is_tree(v))
+                        .then(|| ((*k).to_string(), v.clone()))
                 })
                 .collect();
         let flow = mdef.get("flow").and_then(Value::as_f64).map(|f| {
@@ -665,7 +708,7 @@ impl Decal {
             })
             .collect();
         let rep = d.get("marks")?.as_array()?.first()?;
-        let bc = mdef.get("base_color");
+        let bc = mdef.get("base_colour");
         Some(Decal {
             kind: rep
                 .get("kind")
@@ -1134,8 +1177,7 @@ fn bake_chart_uv(
     } else if subk == "normal" && sel.get("normal").is_some() {
         (as_vec3(sel.get("normal")), allco[0])
     } else if subk == "capplanes" {
-        let p0 = sel.get("planes").and_then(|p| p.get(0)).cloned();
-        let p = p0?;
+        let p = sel.get("planes").and_then(|p| p.get(0))?;
         (as_vec3(p.get("normal")), as_vec3(p.get("point")))
     } else {
         // area-weighted normal over the selection
@@ -1307,15 +1349,19 @@ pub fn apply_finishes(
         let Some(mdef) = f.get("material").filter(|m| !m.is_null()) else {
             continue;
         };
+        // An unstated channel holds `null` (`∅`); read through `complete` (plan §6).
+        let mdef_completed = crate::geo::complete_json(mdef);
+        let mdef = &mdef_completed;
         let Some(target) = f.get("target").and_then(Value::as_array) else {
             continue;
         };
         let kind = target.first().and_then(Value::as_str).unwrap_or("");
-        let mat = table.get(mdef, "box");
+        let uv = f.get("uv").and_then(Value::as_str);
+        let mat = table.get(mdef, projection_mode(mdef, uv));
         let cyc: Vec<usize> = f
             .get("cycle")
             .and_then(Value::as_array)
-            .map(|a| a.iter().map(|m| table.get(m, "box")).collect())
+            .map(|a| a.iter().map(|m| table.get(m, projection_mode(m, uv))).collect())
             .unwrap_or_default();
 
         if kind == "all" {
@@ -1493,6 +1539,31 @@ pub fn slot_areas(mesh: &Mesh, pm: &PartMaterials) -> Vec<f64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_an_image_material_splits_by_projection() {
+        use super::projection_mode;
+        let img = serde_json::json!({"$": "MaterialDef",
+            "roughness": {"$": "TextureDef", "image": "a.png", "pattern": null}});
+        let pat = serde_json::json!({"$": "MaterialDef",
+            "base_colour": {"$": "TextureDef", "image": null, "pattern": "noise"}});
+        assert_eq!(projection_mode(&img, Some("generated")), "generated");
+        assert_eq!(projection_mode(&img, Some("triplanar")), "triplanar");
+        assert_eq!(projection_mode(&img, Some("box")), "box");
+        assert_eq!(projection_mode(&img, None), "box");
+        assert_eq!(projection_mode(&pat, Some("generated")), "box");
+        assert_eq!(projection_mode(&pat, Some("triplanar")), "box");
+        // An image leaf inside a `mix` tree splits the material too.
+        let tree = serde_json::json!({"$": "MaterialDef",
+            "base_colour": {"$": "TexOp", "op": "mix", "args": [
+                [1.0, 0.0, 0.0], [0.0, 0.0, 1.0],
+                {"$": "TextureDef", "image": "m.png", "pattern": null}]}});
+        assert_eq!(projection_mode(&tree, Some("generated")), "generated");
+        let ptree = serde_json::json!({"$": "MaterialDef",
+            "roughness": {"$": "TexOp", "op": "mix", "args": [0.2, 0.8,
+                {"$": "TextureDef", "image": null, "pattern": "wave"}]}});
+        assert_eq!(projection_mode(&ptree, Some("generated")), "box");
+    }
+
     use super::*;
 
     /// Source → compile → realize → resolve, so the test grades the whole path
@@ -1561,8 +1632,8 @@ mod tests {
         let src = "probe = shape {\n  \
                    part a = cube((1, 1, 1))\n  \
                    part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
-                   finish a with:material(base_color: (1, 0, 0))\n  \
-                   finish b with:material(base_color: (0, 1, 0))\n}\n";
+                   finish a with:material(base_colour: (1, 0, 0))\n  \
+                   finish b with:material(base_colour: (0, 1, 0))\n}\n";
         let got = resolve_source(src, "probe");
         assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
         assert_eq!(got[1].1, vec!["aitna_finish.001".to_string()]);
@@ -1576,8 +1647,8 @@ mod tests {
         let two = "probe = shape {\n  \
                    part a = cube((1, 1, 1))\n  \
                    part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
-                   finish a with:material(base_color: (1, 0, 0))\n  \
-                   finish b with:material(base_color: (1, 0, 0))\n}\n";
+                   finish a with:material(base_colour: (1, 0, 0))\n  \
+                   finish b with:material(base_colour: (1, 0, 0))\n}\n";
         let got = resolve_source(two, "probe");
         assert_eq!(got[0].1, vec!["aitna_finish".to_string()]);
         assert_eq!(
@@ -1587,7 +1658,7 @@ mod tests {
         );
 
         let one = "probe = shape {\n  \
-                   let paint: Material = material(base_color: (1, 0, 0))\n  \
+                   let paint: Material = material(base_colour: (1, 0, 0))\n  \
                    part a = cube((1, 1, 1))\n  \
                    part b = cube((1, 1, 1)) |> move((2, 0, 0))\n  \
                    finish a with:paint\n  \
@@ -1608,8 +1679,8 @@ mod tests {
         let src = "probe = shape {\n  \
                    part a = cube((1, 1, 1))\n  \
                    surface top = planar(normal: (0, 0, 1)) on a\n  \
-                   finish all with:material(base_color: (1, 0, 0))\n  \
-                   finish top with:material(base_color: (0, 1, 0))\n}\n";
+                   finish all with:material(base_colour: (1, 0, 0))\n  \
+                   finish top with:material(base_colour: (0, 1, 0))\n}\n";
         let got = resolve_source(src, "probe");
         // `all` APPENDS its slot (`slot_for`) and leaves the clay slot in place,
         // empty — the reference does the same, and the empty slot is real: it is
@@ -1641,8 +1712,8 @@ mod tests {
         let src = "probe = shape {\n  \
                    let cap: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n  \
                    part a = cube((1, 1, 1)) ∪ cap\n  \
-                   finish all with:material(base_color: (1, 0, 0))\n  \
-                   finish (faces from cap(normal: (0, 0, 1))) with:material(base_color: (0, 1, 0))\n}\n";
+                   finish all with:material(base_colour: (1, 0, 0))\n  \
+                   finish (faces from cap(normal: (0, 0, 1))) with:material(base_colour: (0, 1, 0))\n}\n";
         let got = resolve_source(src, "probe");
         let areas = &got[0].2;
         assert_eq!(areas.len(), 3, "clay + base coat + the narrowed region");
@@ -1671,19 +1742,31 @@ mod tests {
 
     #[test]
     fn a_wave_scale_divides_out_the_node_band_frequency() {
-        let t = json!({"$": "TextureDef", "pattern": "wave", "scale": 8.0, "colors": []});
+        let t = json!({"$": "TextureDef", "pattern": "wave", "scale": 8.0, "colours": []});
         let info = tex_info(&t, None);
         assert_eq!(info["kind"], "wave");
         let s = info["scale"].as_f64().unwrap();
         assert!((s - 8.0 / std::f64::consts::PI).abs() < 1e-12);
-        // no `colors:` → the grayscale defaults, which the two-tone Mix still
+        // no `colours:` → the grayscale defaults, which the two-tone Mix still
         // carries for every pattern but noise/gradient.
         assert_eq!(info["colors"][0][0], 0.75);
     }
 
     #[test]
+    fn a_range_replaces_the_grey_defaults_of_a_two_tone_pattern() {
+        // R14: `wave` with no `colours:` and `range: (0.22, 0.4)` has the two
+        // tones 0.22 and 0.4 and no output remap, as Blender's graph records.
+        let t = json!({"$": "TextureDef", "pattern": "wave", "scale": 8.0, "colours": [],
+                       "range": [0.22, 0.4]});
+        let info = tex_info(&t, None);
+        assert!((info["colors"][0][0].as_f64().unwrap() - 0.22).abs() < 1e-6);
+        assert!((info["colors"][1][2].as_f64().unwrap() - 0.4).abs() < 1e-6);
+        assert!(info.get("range").is_none_or(Value::is_null));
+    }
+
+    #[test]
     fn noise_without_colors_reports_no_two_tone() {
-        let t = json!({"$": "TextureDef", "pattern": "noise", "scale": 3.0, "colors": [],
+        let t = json!({"$": "TextureDef", "pattern": "noise", "scale": 3.0, "colours": [],
                        "range": [0.3, 0.6]});
         let info = tex_info(&t, None);
         assert_eq!(info["kind"], "noise");
@@ -1695,21 +1778,21 @@ mod tests {
     #[test]
     fn a_pitch_overrides_scale_as_a_metric_repeat() {
         let t = json!({"$": "TextureDef", "pattern": "checker", "scale": 4.0,
-                       "pitch": 0.5, "colors": []});
+                       "pitch": 0.5, "colours": []});
         assert_eq!(tex_info(&t, None)["scale"].as_f64().unwrap(), 2.0);
     }
 
     #[test]
     fn an_unresolvable_image_reports_the_magenta_marker() {
         let t = json!({"$": "TextureDef", "image": "no/such/file.png", "scale": 1.0,
-                       "colors": []});
+                       "colours": []});
         assert_eq!(tex_info(&t, None)["kind"], "missing_texture");
     }
 
     #[test]
     fn emission_rides_only_when_the_reference_writes_it() {
         // no emission → the factory sockets, which read as no emission at all
-        let m = json!({"base_color": [0.2, 0.3, 0.4], "metallic": 0.0, "roughness": 0.5,
+        let m = json!({"base_colour": [0.2, 0.3, 0.4], "metallic": 0.0, "roughness": 0.5,
                        "emission": null, "emission_strength": 0.0, "transmission": 0.0,
                        "ior": 1.45, "alpha": 1.0});
         let p = material_pbr(&m, None);
@@ -1717,7 +1800,7 @@ mod tests {
         assert_eq!(p["base_color"], json!([0.2, 0.3, 0.4, 1.0]));
 
         // a colour emission with a strength
-        let m = json!({"base_color": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
+        let m = json!({"base_colour": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
                        "emission": [1.0, 0.5, 0.0], "emission_strength": 4.0,
                        "transmission": 0.0, "ior": 1.45, "alpha": 1.0});
         let p = material_pbr(&m, None);
@@ -1725,7 +1808,7 @@ mod tests {
         assert_eq!(p["emission_strength"], json!(4.0));
 
         // `flow:` drives Strength from a node — the one field glTF cannot carry
-        let m = json!({"base_color": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
+        let m = json!({"base_colour": [0.0, 0.0, 0.0], "metallic": 0.0, "roughness": 0.5,
                        "emission": [1.0, 0.5, 0.0], "emission_strength": 4.0, "flow": 0.25,
                        "transmission": 0.0, "ior": 1.45, "alpha": 1.0});
         assert_eq!(material_pbr(&m, None)["emission_strength"], json!("flow"));

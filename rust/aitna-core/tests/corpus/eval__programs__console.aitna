@@ -2,23 +2,23 @@
 # Exercises: grid…on planar face, linear…on cylindrical wall, linear…on sweep ribbon,
 #            single @ (u,v) placement, materials + emission, cycled material list, animation.
 # ── File-level material lets (visible to all shapes in this file) ──────────────
-let housing_metal: Material = material(base_color: (0.22, 0.24, 0.26), metallic: 1, roughness: 0.45)
+let housing_metal: Material = material(base_colour: (0.22, 0.24, 0.26), metallic: 1, roughness: 0.45)
 
-let dark_panel: Material = material(base_color: (0.1, 0.11, 0.12), metallic: 0.6, roughness: 0.55)
+let dark_panel: Material = material(base_colour: (0.1, 0.11, 0.12), metallic: 0.6, roughness: 0.55)
 
-let lit_green: Material = material(base_color: (0, 0.9, 0.3), emission: (0, 0.9, 0.3), emission_strength: 4)
+let lit_green: Material = material(base_colour: (0, 0.9, 0.3), emission: (0, 0.9, 0.3), emission_strength: 4)
 
-let lit_amber: Material = material(base_color: (1, 0.6, 0), emission: (1, 0.6, 0), emission_strength: 4)
+let lit_amber: Material = material(base_colour: (1, 0.6, 0), emission: (1, 0.6, 0), emission_strength: 4)
 
-let lit_red: Material = material(base_color: (0.9, 0.1, 0.05), emission: (0.9, 0.1, 0.05), emission_strength: 4)
+let lit_red: Material = material(base_colour: (0.9, 0.1, 0.05), emission: (0.9, 0.1, 0.05), emission_strength: 4)
 
-let lit_blue: Material = material(base_color: (0.1, 0.4, 1), emission: (0.1, 0.4, 1), emission_strength: 5)
+let lit_blue: Material = material(base_colour: (0.1, 0.4, 1), emission: (0.1, 0.4, 1), emission_strength: 5)
 
-let knob_metal: Material = material(base_color: (0.4, 0.42, 0.45), metallic: 1, roughness: 0.25)
+let knob_metal: Material = material(base_colour: (0.4, 0.42, 0.45), metallic: 1, roughness: 0.25)
 
-let display_glow: Material = material(base_color: (0.05, 0.25, 0.15), emission: (0, 0.8, 0.4), emission_strength: 3)
+let display_glow: Material = material(base_colour: (0.05, 0.25, 0.15), emission: (0, 0.8, 0.4), emission_strength: 3)
 
-let screen_frame_mat: Material = material(base_color: (0.08, 0.09, 0.1), metallic: 0.5, roughness: 0.6)
+let screen_frame_mat: Material = material(base_colour: (0.08, 0.09, 0.1), metallic: 0.5, roughness: 0.6)
 
 console = shape {
   # ── Console body ────────────────────────────────────────────────────────────

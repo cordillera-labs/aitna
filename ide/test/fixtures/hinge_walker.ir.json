@@ -1,6 +1,6 @@
 {
- "aitna_ir": 3,
- "aitna_ir_minor": 2,
+ "aitna_ir": 4,
+ "aitna_ir_minor": 0,
  "anchors": [
   {
    "axis": [
@@ -240,23 +240,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m0",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -270,23 +270,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m0",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -300,8 +300,8 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.9,
      0.5,
      0.1
@@ -313,14 +313,14 @@
     ],
     "emission_strength": 3.0,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
-    "metallic": 0.0,
+    "flow_width": null,
+    "ior": null,
+    "metallic": null,
     "mid": "m1",
     "name": "Accent",
     "normal": null,
-    "roughness": 0.5,
-    "transmission": 0.0
+    "roughness": null,
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -334,23 +334,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m2",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -364,23 +364,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m2",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -394,8 +394,8 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.9,
      0.5,
      0.1
@@ -407,14 +407,14 @@
     ],
     "emission_strength": 3.0,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
-    "metallic": 0.0,
+    "flow_width": null,
+    "ior": null,
+    "metallic": null,
     "mid": "m3",
     "name": "Accent",
     "normal": null,
-    "roughness": 0.5,
-    "transmission": 0.0
+    "roughness": null,
+    "transmission": null
    },
    "specificity": -100,
    "target": [
@@ -428,23 +428,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m4",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": 0,
    "target": [
@@ -458,23 +458,23 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.6,
      0.63,
      0.68
     ],
     "emission": null,
-    "emission_strength": 1.0,
+    "emission_strength": null,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
+    "flow_width": null,
+    "ior": null,
     "metallic": 1.0,
     "mid": "m4",
     "name": "Steel",
     "normal": null,
     "roughness": 0.35,
-    "transmission": 0.0
+    "transmission": null
    },
    "specificity": 0,
    "target": [
@@ -488,8 +488,8 @@
    "cycle": [],
    "material": {
     "$": "MaterialDef",
-    "alpha": 1.0,
-    "base_color": [
+    "alpha": null,
+    "base_colour": [
      0.9,
      0.5,
      0.1
@@ -501,14 +501,14 @@
     ],
     "emission_strength": 3.0,
     "flow": null,
-    "flow_width": 0.18,
-    "ior": 1.45,
-    "metallic": 0.0,
+    "flow_width": null,
+    "ior": null,
+    "metallic": null,
     "mid": "m5",
     "name": "Accent",
     "normal": null,
-    "roughness": 0.5,
-    "transmission": 0.0
+    "roughness": null,
+    "transmission": null
    },
    "specificity": 0,
    "target": [
@@ -1056,7 +1056,8 @@
        0.0,
        1.0
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
@@ -1078,7 +1079,8 @@
       0.0,
       1.0
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::0__hip",
    "instance": "legs",
@@ -1210,7 +1212,8 @@
        0.0,
        1.0
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
@@ -1232,7 +1235,8 @@
       0.0,
       1.0
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::0__shin",
    "instance": "legs",
@@ -1332,7 +1336,8 @@
        0.0,
        1.0
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
@@ -1354,7 +1359,8 @@
       0.0,
       1.0
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::0__foot",
    "instance": "legs",
@@ -1462,7 +1468,8 @@
        0.0,
        1.0
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
@@ -1484,7 +1491,8 @@
       0.0,
       1.0
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::1__hip",
    "instance": "legs",
@@ -1616,7 +1624,8 @@
        0.0,
        1.0
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
@@ -1638,7 +1647,8 @@
       0.0,
       1.0
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::1__shin",
    "instance": "legs",
@@ -1738,7 +1748,8 @@
        0.0,
        1.0
       ]
-     }
+     },
+     "place": true
     },
     "mat": {
      "$": "Mat4",
@@ -1760,7 +1771,8 @@
       0.0,
       1.0
      ]
-    }
+    },
+    "place": true
    },
    "id": "legs::1__foot",
    "instance": "legs",

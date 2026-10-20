@@ -548,6 +548,14 @@ pub struct Env<'a> {
     /// use and only while an instance-record collector is open — the default
     /// path never pays for it. [`Env::part_seat_host`] reads it.
     seat_hosts: Option<HashMap<String, String>>,
+    /// The top-level statements of the file this environment evaluates, set by
+    /// [`Env::add_file_lets`]; the shape body stands in when none is set.
+    file_program: Option<&'a [Stmt]>,
+    /// The decode elaboration (`texdecode`) of the file whose code is evaluating
+    /// now, built on first use. A call into an imported module's `fn` swaps it for
+    /// that module's. Decode is a property of one file's own uses, so no imports
+    /// are needed to compute it.
+    tex_cur: Option<Rc<crate::texdecode::Elab>>,
 }
 
 /// One imported module's file scope: its top-level `fn` declarations, its
@@ -562,6 +570,10 @@ struct ModScope<'a> {
     /// [`crate::instance_records::push_file`].
     src: Option<String>,
     path: Option<String>,
+    /// The module's top-level statements, for its decode elaboration.
+    nodes: &'a [Stmt],
+    /// The module's decode elaboration, built on first use.
+    tex: Option<Rc<crate::texdecode::Elab>>,
 }
 
 impl<'a> Env<'a> {
@@ -625,7 +637,24 @@ impl<'a> Env<'a> {
             inst_ports: HashMap::new(),
             mod_scopes: HashMap::new(),
             seat_hosts: None,
+            file_program: None,
+            tex_cur: None,
         }
+    }
+
+    /// The decode elaboration of the file that is evaluating now (see
+    /// [`Env::tex_cur`]).
+    fn tex_elab(&mut self) -> Rc<crate::texdecode::Elab> {
+        if self.tex_cur.is_none() {
+            let stmts = self.file_program.unwrap_or(self.body);
+            self.tex_cur = Some(Rc::new(crate::texdecode::elaborate(
+                stmts,
+                &HashMap::new(),
+                "",
+                None,
+            )));
+        }
+        self.tex_cur.clone().unwrap()
     }
 
     /// The seat host to file on `name`'s instance-record part scope, or `None`.
@@ -643,7 +672,7 @@ impl<'a> Env<'a> {
     /// Register one imported module's top-level bindings under its alias, so
     /// `alias.fn(…)` resolves (see [`Env::mod_scopes`]).
     pub fn add_module(&mut self, alias: &str, nodes: &'a [Stmt]) {
-        let mut sc = ModScope::default();
+        let mut sc = ModScope { nodes, ..ModScope::default() };
         for st in nodes {
             match &st.kind {
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
@@ -695,6 +724,7 @@ impl<'a> Env<'a> {
     /// `let steel = material(…)`. Body bindings keep priority (only fills names
     /// not already defined).
     pub fn add_file_lets(&mut self, program: &'a [Stmt]) {
+        self.file_program = Some(program);
         for st in program {
             match &st.kind {
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
@@ -749,6 +779,24 @@ impl<'a> Env<'a> {
     /// and needs to follow `ease: punch_ease` back to the `let punch_ease: Ease
     /// = bezier(…)` that declares it. This is that hop.
     pub fn def_expr(&self, name: &str) -> Option<&'a Expr> {
+        self.defs.get(name).copied()
+    }
+
+    /// The declaring expression a NAME resolves to in the current scope, in
+    /// [`Env::lookup`]'s order: `None` when a call-frame local or a param holds
+    /// the name, since those are values with no syntax tree to follow. The
+    /// `texture` arm uses it to reach a bound `colours:` list, which has no
+    /// [`Val`] form.
+    fn bound_def_expr(&self, name: &str) -> Option<&'a Expr> {
+        if self.locals.iter().any(|sc| sc.contains_key(name)) {
+            return None;
+        }
+        if self.file_depth > 0 {
+            return self.defs_file.get(name).copied();
+        }
+        if self.params.contains_key(name) {
+            return None;
+        }
         self.defs.get(name).copied()
     }
 
@@ -979,6 +1027,11 @@ impl<'a> Env<'a> {
         let mod_cache = std::mem::take(&mut sc.cache);
         // The module's own file, for the duration of the call.
         let mod_file = sc.src.clone().map(|src| (src, sc.path.clone()));
+        // The module's own decode elaboration, for the duration of the call.
+        let mod_tex = sc.tex.take().unwrap_or_else(|| {
+            Rc::new(crate::texdecode::elaborate(sc.nodes, &HashMap::new(), "", None))
+        });
+        let saved_tex = self.tex_cur.replace(mod_tex);
         let _rec_file = mod_file
             .as_ref()
             .map(|(src, path)| crate::instance_records::push_file(src, path.as_deref()));
@@ -988,6 +1041,7 @@ impl<'a> Env<'a> {
             std::mem::replace(&mut self.cache_file, mod_cache),
         );
         let out = self.call_user_fn(name, decl, subject, pos, named);
+        let mod_tex = std::mem::replace(&mut self.tex_cur, saved_tex);
         let back = (
             std::mem::replace(&mut self.fn_file, saved.0),
             std::mem::replace(&mut self.defs_file, saved.1),
@@ -997,6 +1051,7 @@ impl<'a> Env<'a> {
             sc.fns = back.0;
             sc.defs = back.1;
             sc.cache = back.2;
+            sc.tex = mod_tex;
         }
         out
     }
@@ -2239,7 +2294,7 @@ impl<'a> Env<'a> {
         let reflect = self.mirror_mat(head)?;
         // `_apply_mat(sides[1], reflect)`: a plain geo reflects by wrapping in one
         // outer `Xf(reflect, subj)` — item order is original, then reflected.
-        let mirrored = apply_mat(side1, reflect);
+        let mirrored = apply_mat_place(side1, reflect, true);
         Ok(Val::Geo(Box::new(Geo::Group {
             items: vec![side0.geo()?, mirrored.geo()?],
             rig: None,
@@ -2407,7 +2462,7 @@ impl<'a> Env<'a> {
             }
             let m = if frame_placed { Mat4::IDENT } else { *f };
             crate::instance_records::set_placement(crate::instance_records::frame_axes(&m));
-            items.push(apply_mat(val, m).geo()?);
+            items.push(apply_mat_place(val, m, true).geo()?);
         }
         Ok(Val::Geo(Box::new(Geo::Group {
             items,
@@ -2648,7 +2703,7 @@ impl<'a> Env<'a> {
             let pick = ((vocab::hash01(&[ih, seed + 9.0]) * elems.len() as f64) as i64) as usize
                 % elems.len();
             let picked = self.eval(elems[pick])?;
-            items.push(apply_mat(picked, mat).geo()?);
+            items.push(apply_mat_place(picked, mat, true).geo()?);
         }
         Ok(Val::Geo(Box::new(Geo::Group {
             items,
@@ -4115,21 +4170,19 @@ impl<'a> Env<'a> {
             // channels hold a float (or a grayscale Texture); `name` is a string.
             "material" => {
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
-                let base_color = self.mat_col(g("base_color"), json!([0.72, 0.55, 0.40]))?;
-                let metallic = self.mat_scal(g("metallic"), 0.0)?;
-                let roughness = self.mat_scal(g("roughness"), 0.5)?;
-                let emission = self.mat_col(g("emission"), Value::Null)?;
-                let emission_strength = self.mat_num(g("emission_strength"), 1.0)?;
-                let transmission = self.mat_num(g("transmission"), 0.0)?;
-                let ior = self.mat_num(g("ior"), 1.45)?;
-                let alpha = self.mat_num(g("alpha"), 1.0)?;
+                // An omitted channel holds `null` (`∅`, plan §6): this arm fills no
+                // default. `geo::complete` does that at each consumer.
+                let base_color = self.mat_col(g("base_colour"))?;
+                let metallic = self.mat_scal(g("metallic"))?;
+                let roughness = self.mat_scal(g("roughness"))?;
+                let emission = self.mat_col(g("emission"))?;
+                let emission_strength = self.mat_num(g("emission_strength"))?;
+                let transmission = self.mat_num(g("transmission"))?;
+                let ior = self.mat_num(g("ior"))?;
+                let alpha = self.mat_num(g("alpha"))?;
                 let normal = self.mat_tex(g("normal"))?;
-                // `flow` is None unless authored (a plain glow); default 0.0 when set.
-                let flow = match g("flow") {
-                    Some(e) => json!(self.eval(e)?.as_f64()?),
-                    None => Value::Null,
-                };
-                let flow_width = self.mat_num(g("flow_width"), 0.18)?;
+                let flow = self.mat_num(g("flow"))?;
+                let flow_width = self.mat_num(g("flow_width"))?;
                 let name = match g("name") {
                     Some(e) => match self.eval(e)? {
                         Val::Str(s) => json!(s),
@@ -4138,7 +4191,7 @@ impl<'a> Env<'a> {
                     None => Value::Null,
                 };
                 Ok(Val::Geo(Box::new(Geo::MaterialDef {
-                    base_color,
+                    base_colour: base_color,
                     metallic,
                     roughness,
                     emission,
@@ -4155,7 +4208,7 @@ impl<'a> Env<'a> {
             }
             // A texture map (`_call_texture`): an image- or pattern-backed
             // `TextureDef`. `pattern` is an ENUM word read literally from the AST
-            // (never resolved as a binding). `colors` is a list of rgb triples;
+            // (never resolved as a binding). `colours` is a list of rgb triples;
             // `range` an output remap (lo,hi); `pitch` a metric repeat.
             "texture" => {
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
@@ -4178,7 +4231,17 @@ impl<'a> Env<'a> {
                     Some(e) => json!(self.eval(e)?.as_f64()?),
                     None => Value::Null,
                 };
-                let colors = match g("colors") {
+                // A bound list (`let tones = [a, b]` then `colours: tones`) reads
+                // the same as a literal one: follow the names to the list. Before
+                // this the arm matched only a literal `[…]`, and a bound list
+                // became empty, so the pattern lost its two tones.
+                let mut colors_expr = g("colours");
+                while let Some(Expr { kind: ExprKind::Name(id), .. }) = colors_expr {
+                    let Some(bound) = self.bound_def_expr(id) else { break };
+                    self.note_dep(id);
+                    colors_expr = Some(bound);
+                }
+                let colors = match colors_expr {
                     Some(Expr { kind: ExprKind::List(items), .. }) => {
                         let mut out = Vec::with_capacity(items.len());
                         for it in items {
@@ -4196,14 +4259,93 @@ impl<'a> Env<'a> {
                     },
                     None => Value::Null,
                 };
+                // R15: an image leaf's decode comes from the elaboration of the file
+                // the call is in; R6: its filter is an enum word read literally.
+                let (decode, filter) = if image.is_null() {
+                    (Value::Null, "linear".to_string())
+                } else {
+                    let d = self.tex_elab().leaves.get(&span.start).map_or("srgb", |l| l.decode);
+                    let f = match g("filter") {
+                        Some(Expr { kind: ExprKind::Name(id), .. }) if id == "nearest" => "nearest",
+                        _ => "linear",
+                    };
+                    (json!(d), f.to_string())
+                };
                 Ok(Val::Geo(Box::new(Geo::TextureDef {
                     image,
                     pattern,
                     scale,
-                    colors,
+                    colours: colors,
                     range,
                     pitch,
+                    decode,
+                    filter,
                 })))
+            }
+            // `pattern(kind, scale:|pitch:)` (`_call_pattern`): the RAW `[0,1]` value of
+            // a procedural pattern — the colourless texture leaf with an explicit
+            // range `(0,1)`. The kind is an ENUM word read literally from the AST.
+            "pattern" => {
+                let pattern = match pos.first() {
+                    Some(Expr { kind: ExprKind::Name(id), .. }) => json!(id),
+                    _ => Value::Null,
+                };
+                let scale = match named.iter().find(|(n, _)| n == "scale") {
+                    Some((_, e)) => self.eval(e)?.as_f64()?,
+                    None => 1.0,
+                };
+                let pitch = match named.iter().find(|(n, _)| n == "pitch") {
+                    Some((_, e)) => json!(self.eval(e)?.as_f64()?),
+                    None => Value::Null,
+                };
+                Ok(Val::Geo(Box::new(Geo::TextureDef {
+                    image: Value::Null,
+                    pattern,
+                    scale,
+                    colours: Vec::new(),
+                    range: json!([0.0, 1.0]),
+                    pitch,
+                    decode: Value::Null,
+                    filter: "linear".to_string(),
+                })))
+            }
+            // `mix(a, b, mask: m)` (`_call_mix`): `TexOp { op: "mix", args: [a, b, m] }`.
+            // A texture rides as its geo Value, a number as a float and a tuple as a
+            // 3-array. The size bound of plan §8.3 is checked here, where the tree
+            // exists.
+            "mix" => {
+                let mut args = Vec::with_capacity(3);
+                let mask = named.iter().find(|(n, _)| n == "mask").map(|(_, e)| e);
+                let (Some(a), Some(b), Some(m)) = (pos.first(), pos.get(1), mask) else {
+                    return Err("mix takes two positional values and `mask:`".to_string());
+                };
+                for e in [a, b, m] {
+                    args.push(match self.eval(e)? {
+                        Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string())?,
+                        Val::Num(n) => json!(n),
+                        v => {
+                            let c = v.v3()?;
+                            json!([c[0], c[1], c[2]])
+                        }
+                    });
+                }
+                let t = Geo::TexOp {
+                    op: "mix".to_string(),
+                    args,
+                };
+                let (depth, nodes) = crate::geo::tex_tree_size(
+                    &serde_json::to_value(&t).map_err(|x| x.to_string())?,
+                );
+                if depth > crate::geo::TEXTURE_TREE_MAX_DEPTH
+                    || nodes > crate::geo::TEXTURE_TREE_MAX_NODES
+                {
+                    return Err(format!(
+                        "mix: the texture tree is too large — depth {depth} (limit {}), {nodes} nodes (limit {})",
+                        crate::geo::TEXTURE_TREE_MAX_DEPTH,
+                        crate::geo::TEXTURE_TREE_MAX_NODES
+                    ));
+                }
+                Ok(Val::Geo(Box::new(t)))
             }
             // `connect <a> <b>` with NO `with` clause — the truss defaults
             // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
@@ -4219,10 +4361,10 @@ impl<'a> Env<'a> {
     }
 
     /// A material COLOUR channel (`_call_material::col`): a `Texture` rides as its
-    /// geo Value, a scalar/vec broadcasts to a 3-vec; absent → `default`.
-    fn mat_col(&mut self, e: Option<&Expr>, default: Value) -> Result<Value, String> {
+    /// geo Value, a scalar/vec broadcasts to a 3-vec; absent → `null` (`∅`).
+    fn mat_col(&mut self, e: Option<&Expr>) -> Result<Value, String> {
         match e {
-            None => Ok(default),
+            None => Ok(Value::Null),
             Some(e) => match self.eval(e)? {
                 Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
                 v => {
@@ -4233,9 +4375,9 @@ impl<'a> Env<'a> {
         }
     }
     /// A material SCALAR channel (`::scal`): a float, or a grayscale `Texture`.
-    fn mat_scal(&mut self, e: Option<&Expr>, default: f64) -> Result<Value, String> {
+    fn mat_scal(&mut self, e: Option<&Expr>) -> Result<Value, String> {
         match e {
-            None => Ok(json!(default)),
+            None => Ok(Value::Null),
             Some(e) => match self.eval(e)? {
                 Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string()),
                 v => Ok(json!(v.as_f64()?)),
@@ -4243,10 +4385,10 @@ impl<'a> Env<'a> {
         }
     }
     /// A material float channel (`::num`).
-    fn mat_num(&mut self, e: Option<&Expr>, default: f64) -> Result<f64, String> {
+    fn mat_num(&mut self, e: Option<&Expr>) -> Result<Value, String> {
         match e {
-            None => Ok(default),
-            Some(e) => self.eval(e)?.as_f64(),
+            None => Ok(Value::Null),
+            Some(e) => Ok(json!(self.eval(e)?.as_f64()?)),
         }
     }
     /// A material TEXTURE channel (`::tex`): a `Texture` geo Value, else null.
@@ -4465,6 +4607,7 @@ fn strut_geo(p: [f64; 3], q: [f64; 3], t: f64, shape: &str) -> Geo {
     Geo::Xf {
         mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
         child: Some(Box::new(prim)),
+        place: false,
     }
 }
 
@@ -4626,6 +4769,7 @@ fn face_poly_prism(
     Geo::Xf {
         mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
         child: Some(Box::new(prism)),
+        place: false,
     }
 }
 
@@ -5136,11 +5280,17 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
     // Peel Xf (recording each mat node) AND cosmetic Bevel (dropped), outer→inner
     // — matching `_peel_xf` / the reference fold's own peel loop.
     let mut mats: Vec<Geo> = Vec::new();
+    let mut marks: Vec<bool> = Vec::new();
     let mut cur = &prof;
     loop {
         match cur {
-            Geo::Xf { mat, child: Some(c) } => {
+            Geo::Xf {
+                mat,
+                child: Some(c),
+                place,
+            } => {
                 mats.push((**mat).clone());
+                marks.push(*place);
                 cur = c;
             }
             Geo::Bevel { child: Some(c), .. } => cur = c,
@@ -5182,10 +5332,11 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
     };
     // re-wrap the peeled Xf stack: out = Xf(m0, Xf(m1, …, folded)).
     let mut out = folded;
-    for m in mats.into_iter().rev() {
+    for (m, place) in mats.into_iter().zip(marks).rev() {
         out = Geo::Xf {
             mat: Box::new(m),
             child: Some(Box::new(out)),
+            place, // a rebuilt `Xf` keeps its placement mark
         };
     }
     out
@@ -5194,10 +5345,17 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
 /// `_apply_mat` for the static subset: wrap a geometry value in an `Xf`. (Rigged
 /// groups / frame / anchor transport are later passes.)
 fn apply_mat(subj: Val, mat: Mat4) -> Val {
+    apply_mat_place(subj, mat, false)
+}
+
+/// `apply_mat` with the placement mark (R18): `place` is true for a stamper copy,
+/// an `attach` seat or an instance pose, false for a modelling pipe.
+fn apply_mat_place(subj: Val, mat: Mat4, place: bool) -> Val {
     match subj {
         Val::Geo(g) => Val::Geo(Box::new(Geo::Xf {
             mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
             child: Some(g),
+            place,
         })),
         // `_apply_mat`'s FrameSet branch (`evaluator.py:1657`) re-seats every frame
         // as `Frame(mat.xform_point(pos), mat @ rot)`; `Frame.mat()` only later
@@ -5244,6 +5402,7 @@ mod fold_tests {
         Geo::Xf {
             mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
             child: Some(Box::new(child)),
+            place: false,
         }
     }
 

@@ -1,7 +1,7 @@
 # TEXTURE pattern coverage: one bare `texture` finish per procedural pattern in
 # TEXTURE_PATTERNS (checker, grid, noise, gradient, dots, voronoi, wave). Each
 # `pattern:` enum word must round-trip into a `TextureDef` on the finish's
-# base_color channel (a bare `texture` finish paints base_color). Seven tiny box
+# base_colour channel (a bare `texture` finish paints base_colour). Seven tiny box
 # parts, one direct-part finish each, so seven TextureDef records reach the wire.
 tex_patterns_probe = shape {
   let t_checker:  Texture = texture(pattern: checker, scale: 4)

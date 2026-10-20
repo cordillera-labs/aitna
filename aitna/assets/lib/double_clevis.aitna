@@ -11,11 +11,11 @@
 #     import "double_clevis" as dc
 #     attach dc.yoke(swing: sin(gait) * 0.6, lift: cos(gait) * 0.4)
 #         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
-let steel: Material = material(name: "YokeSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
+let steel: Material = material(name: "YokeSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: 0.35)
 
-let amber: Material = material(name: "YokeAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5)
+let amber: Material = material(name: "YokeAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5)
 
-let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 yoke = shape {
   param swing: angle in -0.7..0.7 = 0.25  # yaw about the vertical kingpin

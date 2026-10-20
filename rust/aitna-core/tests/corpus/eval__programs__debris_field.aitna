@@ -1,9 +1,9 @@
 # debris_field: a low rectangular ground slab with an organic scatter of small rocks
-let rock_dirt: Material = material(base_color: (0.28, 0.24, 0.18), roughness: 0.92, metallic: 0)
+let rock_dirt: Material = material(base_colour: (0.28, 0.24, 0.18), roughness: 0.92, metallic: 0)
 
-let rock_stone: Material = material(base_color: (0.45, 0.4, 0.33), roughness: 0.88, metallic: 0)
+let rock_stone: Material = material(base_colour: (0.45, 0.4, 0.33), roughness: 0.88, metallic: 0)
 
-let slab_dirt: Material = material(base_color: (0.22, 0.18, 0.12), roughness: 0.95, metallic: 0)
+let slab_dirt: Material = material(base_colour: (0.22, 0.18, 0.12), roughness: 0.95, metallic: 0)
 
 # Rock kit: four distinct boulder silhouettes (centred at origin, resting on Z=0).
 # The scatter combinator scales them further via scale:(lo,hi), giving the full

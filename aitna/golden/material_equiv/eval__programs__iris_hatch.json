@@ -6,7 +6,7 @@
     "blade_ring": {
       "slots": [
         {
-          "area": 1.81017086,
+          "area": 1.8101709,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 1.81017086
+      "total_area": 1.8101709
     },
     "housing": {
       "slots": [
         {
-          "area": 1.28266342,
+          "area": 1.28266327,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 1.28266342
+      "total_area": 1.28266327
     },
     "hub": {
       "slots": [
         {
-          "area": 0.127354672,
+          "area": 0.127354668,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.127354672
+      "total_area": 0.127354668
     },
     "rim": {
       "slots": [

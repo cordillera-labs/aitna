@@ -13,8 +13,8 @@ filleted_drum = shape {
   # Fillet only the top rim.  Bottom edge is untouched (stays sharp).
   part drum = body |> bevel(top_face_rim, radius: rim_fillet)
   # Materials: industrial painted-steel body with a slightly brighter cap face.
-  let body_paint: Material = material(base_color: (0.28, 0.32, 0.3), metallic: 0.05, roughness: 0.75)
-  let cap_metal: Material = material(base_color: (0.38, 0.42, 0.4), metallic: 0.1, roughness: 0.65)
+  let body_paint: Material = material(base_colour: (0.28, 0.32, 0.3), metallic: 0.05, roughness: 0.75)
+  let cap_metal: Material = material(base_colour: (0.38, 0.42, 0.4), metallic: 0.1, roughness: 0.65)
   finish drum with:body_paint
   finish (planar(normal: (0, 0, 1)) on drum) with:cap_metal  # top cap face
   finish (planar(normal: (0, 0, -1)) on drum) with:cap_metal  # bottom cap face

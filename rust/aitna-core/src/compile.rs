@@ -32,7 +32,7 @@ use crate::vecnorm::dist3;
 use crate::seat;
 use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
-use crate::ir::{AnchorNode, AssetIR, PartNode, IR_MAJOR, IR_MINOR};
+use crate::ir::{AnchorNode, AssetIR, PartNode};
 use crate::token::Span;
 
 
@@ -1797,8 +1797,8 @@ pub fn compile_static_in_with_resolver<'a>(
     // and an attach, so the change is invisible to `ir_equiv`.)
 
     Ok(AssetIR {
-        aitna_ir: IR_MAJOR,
-        aitna_ir_minor: IR_MINOR,
+        aitna_ir: crate::ir::IR_MAJOR,
+        aitna_ir_minor: crate::ir::IR_MINOR,
         shape: shape.to_string(),
         source: source.map(|s| s.replace('\\', "/")),
         param_values: param_values.clone(),
@@ -2613,7 +2613,7 @@ fn attach_seat_pass(
                         }
                         let child: Geo = serde_json::from_value(parts[ix].geo.clone())
                             .map_err(|e| e.to_string())?;
-                        parts[ix].geo = serde_json::to_value(xf_geo(ti, child))
+                        parts[ix].geo = serde_json::to_value(xf_geo(ti, child, true))
                             .map_err(|e| e.to_string())?;
                     }
                     let prefix = format!("{name}::");
@@ -2808,6 +2808,7 @@ fn attach_seat_pass(
             let seated = Geo::Xf {
                 mat: Box::new(Geo::Mat4 { m: mat.m.to_vec() }),
                 child: Some(Box::new(child)),
+                place: true, // an `attach` seat is a placement (R18)
             };
             parts[ix].geo = serde_json::to_value(&seated).map_err(|e| e.to_string())?;
             // 🔴 THE WRITE-BACK (`evaluator.py:4265`). Everything after this line —
@@ -3018,16 +3019,19 @@ fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
         // more `Geo::Xf` and let the consumer's `Chart::transformed` apply the
         // surface transport laws over the whole accumulated matrix. This is
         // `_pose_anchor_value`'s `G.Xf(mat, v)` arm, transcribed.
-        AnchorGeom::Region(ref g) => AnchorGeom::Region(Box::new(xf_geo(m, (**g).clone()))),
+        AnchorGeom::Region(ref g) => AnchorGeom::Region(Box::new(xf_geo(m, (**g).clone(), false))),
     }
 }
 
 /// `_apply_mat` on a Geo (`evaluator.py:1713`): wrap it in `Xf(mat, geo)`. The
-/// matrix rides as the `Geo::Mat4` node `chart::peel_xf` reads back.
-fn xf_geo(m: &Mat4, child: Geo) -> Geo {
+/// matrix rides as the `Geo::Mat4` node `chart::peel_xf` reads back. `place` is
+/// true for a distributed `attach` seat (R18) and false for a surface port, which
+/// is charted and never textured.
+fn xf_geo(m: &Mat4, child: Geo, place: bool) -> Geo {
     Geo::Xf {
         mat: Box::new(Geo::Mat4 { m: m.m.to_vec() }),
         child: Some(Box::new(child)),
+        place,
     }
 }
 
@@ -5321,7 +5325,7 @@ fn tube_rail(host_expr: &Expr, env: &mut Env) -> Value {
 }
 
 /// Evaluate one `with:` entry to a `MaterialDef` geo (`_as_material`). A bare
-/// `Texture` is sugar for `material base_color:<texture>` (a painted map with
+/// `Texture` is sugar for `material base_colour:<texture>` (a painted map with
 /// otherwise-default PBR channels). `None` if it isn't a material or texture.
 fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> {
     match env.eval(expr)? {
@@ -5329,26 +5333,26 @@ fn eval_material_geo(expr: &Expr, env: &mut Env) -> Result<Option<Geo>, String> 
             let g = *g;
             Ok(match g {
                 Geo::MaterialDef { .. } => Some(g),
-                // `_as_material`: a `Texture` → `MaterialDef(base_color=<texture>)`,
-                // every other channel its default.
-                Geo::TextureDef { .. } => {
+                // `_as_material`: a `Texture` → `MaterialDef(base_color=<texture>)`.
+                Geo::TextureDef { .. } | Geo::TexOp { .. } => {
                     let tex = serde_json::to_value(&g).map_err(|e| e.to_string())?;
                     // The sugar wraps a FRESH MaterialDef per `with:` entry, so each
                     // entry mints its OWN `mid` — four finishes over one texture are
                     // four materials, exactly as the reference's four datablocks.
                     let mid = crate::eval::mint_material_id(expr.span);
+                    // Every other channel is OMITTED, so it holds `null` (`∅`).
                     Some(Geo::MaterialDef {
-                        base_color: tex,
-                        metallic: json!(0.0),
-                        roughness: json!(0.5),
+                        base_colour: tex,
+                        metallic: Value::Null,
+                        roughness: Value::Null,
                         emission: Value::Null,
-                        emission_strength: 1.0,
-                        transmission: 0.0,
-                        ior: 1.45,
-                        alpha: 1.0,
+                        emission_strength: Value::Null,
+                        transmission: Value::Null,
+                        ior: Value::Null,
+                        alpha: Value::Null,
                         normal: Value::Null,
                         flow: Value::Null,
-                        flow_width: 0.18,
+                        flow_width: Value::Null,
                         name: Value::Null,
                         mid,
                     })
@@ -5737,10 +5741,17 @@ fn pose_dir(mats: &[Mat4], v: [f64; 3], law: DirLaw) -> [f64; 3] {
 }
 /// Wrap a geo value in one `Xf` per pose transform, innermost first (so the
 /// outermost transform is the outer `Xf` — matching the reference's per-pipe
-/// `_apply_mat` nesting exactly, NOT a single composed matrix).
+/// `_apply_mat` nesting exactly, NOT a single composed matrix). Every `Xf` is a
+/// placement (R18): the pose of an instance, a stamper copy or a seat. The wire
+/// carries the mark (IR 4.0).
 fn pose_geo(mats: &[Mat4], geo: Value) -> Value {
     mats.iter().fold(geo, |child, m| {
-        json!({ "$": "Xf", "mat": { "$": "Mat4", "m": m.m.to_vec() }, "child": child })
+        json!({
+            "$": "Xf",
+            "mat": { "$": "Mat4", "m": m.m.to_vec() },
+            "child": child,
+            "place": true,
+        })
     })
 }
 fn norm(v: &[f64]) -> f64 {
@@ -8526,7 +8537,7 @@ mod tests {
         use crate::compile::compile_static;
 
         let src = "seatplane_probe = shape {\n  \
-             let paint: Material = material(base_color: (0.8, 0.3, 0.1))\n  \
+             let paint: Material = material(base_colour: (0.8, 0.3, 0.1))\n  \
              part base = cube((0.6, 0.6, 0.12))\n  \
              part lid = cube((0.4, 0.4, 0.08))\n  \
              anchor perch = frame(origin: (0, 0, 0.4), normal: (0, 0, 1), up: (0, 1, 0))\n  \

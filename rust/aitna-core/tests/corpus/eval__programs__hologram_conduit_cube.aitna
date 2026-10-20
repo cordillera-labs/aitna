@@ -13,7 +13,7 @@ hologram_conduit_cube = shape {
   # Animation param: arc-fraction position of the travelling bright band
   param phase: ratio in 0..1 = 0
   # Cyan-white trace material with a travelling glow band at `phase`
-  let neon_trace: Material = material(base_color: (0.1, 0.6, 0.7), emission: (0.85, 1, 1), emission_strength: 1.8, flow: phase, flow_width: 0.14)
+  let neon_trace: Material = material(base_colour: (0.1, 0.6, 0.7), emission: (0.85, 1, 1), emission_strength: 1.8, flow: phase, flow_width: 0.14)
   finish conduit with:neon_trace
   # Drive the phase continuously so the band flows around the wireframe
   animate phase loop period: 2.4

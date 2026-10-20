@@ -16,13 +16,13 @@
 #                lens and sweeps the lit side around.
 #   beam       — a material channel: the lens and every second gallery lamp
 #                pulse, with no moving part at all.
-let case_steel: Material = material(base_color: (0.15, 0.16, 0.19), metallic: 0.2, roughness: 0.55)
+let case_steel: Material = material(base_colour: (0.15, 0.16, 0.19), metallic: 0.2, roughness: 0.55)
 
-let gear_steel: Material = material(base_color: (0.52, 0.55, 0.6), metallic: 0.85, roughness: 0.38)
+let gear_steel: Material = material(base_colour: (0.52, 0.55, 0.6), metallic: 0.85, roughness: 0.38)
 
-let mirror_steel: Material = material(base_color: (0.86, 0.88, 0.9), metallic: 1, roughness: 0.12)
+let mirror_steel: Material = material(base_colour: (0.86, 0.88, 0.9), metallic: 1, roughness: 0.12)
 
-let hazard_paint: Material = material(base_color: (0.95, 0.62, 0.06), metallic: 0, roughness: 0.6)
+let hazard_paint: Material = material(base_colour: (0.95, 0.62, 0.06), metallic: 0, roughness: 0.6)
 
 gear_spinner_beacon = shape {
   # Build knobs
@@ -100,9 +100,9 @@ gear_spinner_beacon = shape {
   let optic_cowl: Solid = cone(r_base: 0.24, height: 0.19) |> move((0, 0, column_height + lens_height + 0.125))
   part lamp_optic = carrier_ring ∪ shutter_band ∪ optic_cowl
   # ── Materials ─────────────────────────────────────────────────────────────
-  let lens_lit: Material = material(base_color: (1, 0.3, 0.12), emission: (1, 0.26, 0.08), emission_strength: 2 + 12 * beam, roughness: 0.1, metallic: 0)
-  let warn_lit: Material = material(base_color: (1, 0.72, 0.15), emission: (1, 0.6, 0.1), emission_strength: 1 + 8 * beam, roughness: 0.2)
-  let warn_dim: Material = material(base_color: (0.3, 0.22, 0.1), metallic: 0.2, roughness: 0.7)
+  let lens_lit: Material = material(base_colour: (1, 0.3, 0.12), emission: (1, 0.26, 0.08), emission_strength: 2 + 12 * beam, roughness: 0.1, metallic: 0)
+  let warn_lit: Material = material(base_colour: (1, 0.72, 0.15), emission: (1, 0.6, 0.1), emission_strength: 1 + 8 * beam, roughness: 0.2)
+  let warn_dim: Material = material(base_colour: (0.3, 0.22, 0.1), metallic: 0.2, roughness: 0.7)
   finish base_deck with:case_steel
   finish column with:case_steel
   finish drive_gear with:gear_steel

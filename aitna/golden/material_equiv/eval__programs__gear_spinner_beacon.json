@@ -31,7 +31,7 @@
     "column": {
       "slots": [
         {
-          "area": 1.74957545,
+          "area": 1.74957543,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -51,13 +51,13 @@
           }
         }
       ],
-      "total_area": 1.74957545
+      "total_area": 1.74957543
     },
     "drive_gear": {
       "slots": [
         {
-          "area": 0.849162961,
-          "area_fraction": 0.962338568,
+          "area": 0.849162949,
+          "area_fraction": 0.962338567,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -76,8 +76,8 @@
           }
         },
         {
-          "area": 0.0332322676,
-          "area_fraction": 0.0376614317,
+          "area": 0.0332322682,
+          "area_fraction": 0.0376614328,
           "name": "aitna_finish.006",
           "pbr": {
             "alpha": 1.0,
@@ -96,13 +96,13 @@
           }
         }
       ],
-      "total_area": 0.882395229
+      "total_area": 0.882395217
     },
     "gallery_lamps": {
       "slots": [
         {
-          "area": 0.0834407985,
-          "area_fraction": 0.500000011,
+          "area": 0.083440795,
+          "area_fraction": 0.500000002,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -125,8 +125,8 @@
           }
         },
         {
-          "area": 0.0834407949,
-          "area_fraction": 0.499999989,
+          "area": 0.0834407945,
+          "area_fraction": 0.499999998,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -145,12 +145,12 @@
           }
         }
       ],
-      "total_area": 0.166881593
+      "total_area": 0.16688159
     },
     "lamp": {
       "slots": [
         {
-          "area": 0.458584488,
+          "area": 0.458584483,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -174,13 +174,13 @@
           }
         }
       ],
-      "total_area": 0.458584488
+      "total_area": 0.458584483
     },
     "lamp_optic": {
       "slots": [
         {
-          "area": 0.973940782,
-          "area_fraction": 0.720379379,
+          "area": 0.973940693,
+          "area_fraction": 0.720379346,
           "name": "aitna_finish.004",
           "pbr": {
             "alpha": 1.0,
@@ -199,8 +199,8 @@
           }
         },
         {
-          "area": 0.378042368,
-          "area_fraction": 0.279620621,
+          "area": 0.378042396,
+          "area_fraction": 0.279620654,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -219,7 +219,7 @@
           }
         }
       ],
-      "total_area": 1.35198315
+      "total_area": 1.35198309
     }
   },
   "shape": "gear_spinner_beacon"

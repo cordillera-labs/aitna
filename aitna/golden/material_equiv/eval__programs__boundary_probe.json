@@ -6,7 +6,7 @@
     "corner": {
       "slots": [
         {
-          "area": 0.0204928278,
+          "area": 0.0204928262,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0204928278
+      "total_area": 0.0204928262
     },
     "global_named": {
       "slots": [
@@ -131,7 +131,7 @@
     "posted": {
       "slots": [
         {
-          "area": 1.31731727,
+          "area": 1.31731713,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 1.31731727
+      "total_area": 1.31731713
     },
     "rim_inline": {
       "slots": [
         {
-          "area": 0.118139664,
+          "area": 0.118139668,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 0.118139664
+      "total_area": 0.118139668
     },
     "rim_named": {
       "slots": [

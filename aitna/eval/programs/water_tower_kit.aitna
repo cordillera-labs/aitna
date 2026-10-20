@@ -29,7 +29,7 @@ trestle = shape {
   # the trestle's own mount, measured off the BUILT deck — this is what the
   # kit reads to seat the tank, and it tracks trestle_height for free
   anchor top = (planar(normal: (0, 0, 1)) on deck) @ center
-  let trestle_steel: Material = material(base_color: (0.5, 0.53, 0.57), metallic: 0.85, roughness: 0.4)
+  let trestle_steel: Material = material(base_colour: (0.5, 0.53, 0.57), metallic: 0.85, roughness: 0.4)
   finish all with:trestle_steel
 }
 
@@ -48,7 +48,7 @@ water_tank = shape {
   # the tank's own mount port, measured off its RAW bottom cone (the piece
   # that actually forms the underside), outward-facing by construction
   anchor foot = (cap(at: start) on bottom_cone) @ center
-  let tank_shell: Material = material(base_color: (0.62, 0.66, 0.7), metallic: 0.6, roughness: 0.35)
+  let tank_shell: Material = material(base_colour: (0.62, 0.66, 0.7), metallic: 0.6, roughness: 0.35)
   finish all with:tank_shell
 }
 

@@ -625,9 +625,9 @@ def generate_structured(seed: int):
             t = f"tex{u}"
             pat = r.choice(["checker", "grid", "noise", "dots"])
             lets.append(f"  let {t}: Texture = texture pattern:{pat} scale:{r.randint(3, 8)}")
-            lets.append(f"  let {m}: Material = material base_color:{t} roughness:{_f(r, 0.2, 0.8)}")
+            lets.append(f"  let {m}: Material = material base_colour:{t} roughness:{_f(r, 0.2, 0.8)}")
         else:
-            lets.append(f"  let {m}: Material = material base_color:{_rgb(r)} "
+            lets.append(f"  let {m}: Material = material base_colour:{_rgb(r)} "
                         f"roughness:{_f(r, 0.2, 0.8)} metallic:{_f(r, 0.0, 1.0)}")
         finishes.append(f"  finish {r.choice(pnames)} with:{m}")
 
@@ -746,7 +746,7 @@ def generate_structured(seed: int):
                      f"{_f(r, 0.8, 1.2)}, {_f(r, 0.15, 0.3)})")
         finishes.append(f"  surface top{u} = planar on {hp} normal:(0,0,1)")
         verb = r.choice(["emboss", "engrave"])
-        wm = (f" with:(material base_color:{_rgb(r)})" if r.random() < 0.4 else "")
+        wm = (f" with:(material base_colour:{_rgb(r)})" if r.random() < 0.4 else "")
         if r.random() < 0.45:                         # DISTRIBUTED mark (layout-first, §4) —
             # one mark instantiated over a layout; per-index size varies the profile. Kept
             # to ONE distributed mark per host, and the profile is SMALL relative to the
@@ -776,7 +776,7 @@ def generate_structured(seed: int):
                       else f"quad {_f(r, 0.08, 0.3)} {_f(r, 0.08, 0.3)}")
                 finishes.append(f"  surface mk{u}_{i} = {sp} on top{u} "
                                 f"@ ({r.randint(25, 75)}%,{r.randint(25, 75)}%)")
-                iwm = (f" with:(material base_color:{_rgb(r)})"
+                iwm = (f" with:(material base_colour:{_rgb(r)})"
                        if r.random() < 0.4 else "")
                 finishes.append(f"  {r.choice(['emboss', 'engrave'])} mk{u}_{i} "
                                 f"depth:{_f(r, 0.01, 0.05, 3)}{iwm}")
@@ -992,7 +992,7 @@ def gen_uv_chart(seed: int):
     if r.random() < 0.5:
         lo, hi = _f(r, -0.3, 1.3, 3), _f(r, -0.3, 1.3, 3)
         rtex = f"texture pattern:noise scale:{_f(r, 2.0, 20.0, 2)} range:({lo},{hi})"
-        decl = f"let paint: Material = material base_color:(0.6,0.6,0.62) roughness:({rtex})"
+        decl = f"let paint: Material = material base_colour:(0.6,0.6,0.62) roughness:({rtex})"
     else:
         decl = "let paint: Texture = texture pattern:checker scale:6"
     if mode in ("plate", "wide_plate", "tilted_plate"):
@@ -1314,7 +1314,7 @@ def _gen_finish_nest(seed: int):
     depth = r.randint(2, 3)
     nmat = r.randint(2, 4)
     mats = [f'let m{i}: Material = material name:"M{i}" '
-            f'base_color:({_f(r, 0, 1)}, {_f(r, 0, 1)}, {_f(r, 0, 1)})'
+            f'base_colour:({_f(r, 0, 1)}, {_f(r, 0, 1)}, {_f(r, 0, 1)})'
             for i in range(nmat)]
     shapes, prev = [], None
     for lvl in range(depth):

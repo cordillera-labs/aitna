@@ -6,7 +6,7 @@
     "base__body": {
       "slots": [
         {
-          "area": 9.71854231,
+          "area": 9.71854239,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 9.71854231
+      "total_area": 9.71854239
     },
     "middle__body": {
       "slots": [
         {
-          "area": 7.72878613,
+          "area": 7.72878602,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 7.72878613
+      "total_area": 7.72878602
     },
     "roof__body": {
       "slots": [
         {
-          "area": 5.4416136,
+          "area": 5.441614,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 5.4416136
+      "total_area": 5.441614
     }
   },
   "shape": "stacked_silo_kit"

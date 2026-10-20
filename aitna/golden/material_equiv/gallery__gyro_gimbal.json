@@ -35,7 +35,7 @@
     "rings": {
       "slots": [
         {
-          "area": 4.43023726,
+          "area": 4.43023725,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -59,7 +59,7 @@
           }
         }
       ],
-      "total_area": 4.43023726
+      "total_area": 4.43023725
     }
   },
   "shape": "gyro_gimbal"

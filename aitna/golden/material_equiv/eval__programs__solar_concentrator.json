@@ -6,7 +6,7 @@
     "ground": {
       "slots": [
         {
-          "area": 182.014603,
+          "area": 182.014614,
           "area_fraction": 1.0,
           "name": "aitna_finish.144",
           "pbr": {
@@ -40,7 +40,7 @@
           }
         }
       ],
-      "total_area": 182.014603
+      "total_area": 182.014614
     },
     "heliostat_field__0__0__fork": {
       "slots": [
@@ -81,7 +81,7 @@
     "heliostat_field__0__0__foundation": {
       "slots": [
         {
-          "area": 0.24075793,
+          "area": 0.240757978,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.24075793
+      "total_area": 0.240757978
     },
     "heliostat_field__0__0__pedestal": {
       "slots": [
         {
-          "area": 0.212336368,
+          "area": 0.212336345,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -137,7 +137,7 @@
           }
         }
       ],
-      "total_area": 0.212336368
+      "total_area": 0.212336345
     },
     "heliostat_field__0__0__reflector": {
       "slots": [
@@ -216,7 +216,7 @@
     "heliostat_field__0__10__fork": {
       "slots": [
         {
-          "area": 0.268800094,
+          "area": 0.268800118,
           "area_fraction": 1.0,
           "name": "aitna_finish.021",
           "pbr": {
@@ -247,12 +247,12 @@
           }
         }
       ],
-      "total_area": 0.268800094
+      "total_area": 0.268800118
     },
     "heliostat_field__0__10__foundation": {
       "slots": [
         {
-          "area": 0.240757957,
+          "area": 0.240757925,
           "area_fraction": 1.0,
           "name": "aitna_finish.020",
           "pbr": {
@@ -272,12 +272,12 @@
           }
         }
       ],
-      "total_area": 0.240757957
+      "total_area": 0.240757925
     },
     "heliostat_field__0__10__pedestal": {
       "slots": [
         {
-          "area": 0.212336324,
+          "area": 0.212336353,
           "area_fraction": 1.0,
           "name": "aitna_finish.021",
           "pbr": {
@@ -308,13 +308,13 @@
           }
         }
       ],
-      "total_area": 0.212336324
+      "total_area": 0.212336353
     },
     "heliostat_field__0__10__reflector": {
       "slots": [
         {
-          "area": 0.724408648,
-          "area_fraction": 0.559287867,
+          "area": 0.724408718,
+          "area_fraction": 0.559287954,
           "name": "aitna_finish.021",
           "pbr": {
             "alpha": 1.0,
@@ -344,8 +344,8 @@
           }
         },
         {
-          "area": 0.57082533,
-          "area_fraction": 0.440712133,
+          "area": 0.570825182,
+          "area_fraction": 0.440712046,
           "name": "aitna_finish.093",
           "pbr": {
             "alpha": 1.0,
@@ -382,12 +382,12 @@
           }
         }
       ],
-      "total_area": 1.29523398
+      "total_area": 1.2952339
     },
     "heliostat_field__0__11__fork": {
       "slots": [
         {
-          "area": 0.268800094,
+          "area": 0.268800118,
           "area_fraction": 1.0,
           "name": "aitna_finish.023",
           "pbr": {
@@ -418,12 +418,12 @@
           }
         }
       ],
-      "total_area": 0.268800094
+      "total_area": 0.268800118
     },
     "heliostat_field__0__11__foundation": {
       "slots": [
         {
-          "area": 0.240757958,
+          "area": 0.240757919,
           "area_fraction": 1.0,
           "name": "aitna_finish.022",
           "pbr": {
@@ -443,12 +443,12 @@
           }
         }
       ],
-      "total_area": 0.240757958
+      "total_area": 0.240757919
     },
     "heliostat_field__0__11__pedestal": {
       "slots": [
         {
-          "area": 0.212336324,
+          "area": 0.212336353,
           "area_fraction": 1.0,
           "name": "aitna_finish.023",
           "pbr": {
@@ -479,13 +479,13 @@
           }
         }
       ],
-      "total_area": 0.212336324
+      "total_area": 0.212336353
     },
     "heliostat_field__0__11__reflector": {
       "slots": [
         {
-          "area": 0.724408977,
-          "area_fraction": 0.559288013,
+          "area": 0.724409029,
+          "area_fraction": 0.559288106,
           "name": "aitna_finish.023",
           "pbr": {
             "alpha": 1.0,
@@ -515,8 +515,8 @@
           }
         },
         {
-          "area": 0.57082525,
-          "area_fraction": 0.440711987,
+          "area": 0.570825075,
+          "area_fraction": 0.440711894,
           "name": "aitna_finish.095",
           "pbr": {
             "alpha": 1.0,
@@ -553,12 +553,12 @@
           }
         }
       ],
-      "total_area": 1.29523423
+      "total_area": 1.2952341
     },
     "heliostat_field__0__1__fork": {
       "slots": [
         {
-          "area": 0.268800094,
+          "area": 0.268800118,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -589,12 +589,12 @@
           }
         }
       ],
-      "total_area": 0.268800094
+      "total_area": 0.268800118
     },
     "heliostat_field__0__1__foundation": {
       "slots": [
         {
-          "area": 0.240757957,
+          "area": 0.240757925,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -614,12 +614,12 @@
           }
         }
       ],
-      "total_area": 0.240757957
+      "total_area": 0.240757925
     },
     "heliostat_field__0__1__pedestal": {
       "slots": [
         {
-          "area": 0.212336324,
+          "area": 0.212336353,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -650,13 +650,13 @@
           }
         }
       ],
-      "total_area": 0.212336324
+      "total_area": 0.212336353
     },
     "heliostat_field__0__1__reflector": {
       "slots": [
         {
-          "area": 0.724409367,
-          "area_fraction": 0.559288171,
+          "area": 0.724409233,
+          "area_fraction": 0.559288164,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -686,8 +686,8 @@
           }
         },
         {
-          "area": 0.57082519,
-          "area_fraction": 0.440711829,
+          "area": 0.570825102,
+          "area_fraction": 0.440711836,
           "name": "aitna_finish.075",
           "pbr": {
             "alpha": 1.0,
@@ -724,12 +724,12 @@
           }
         }
       ],
-      "total_area": 1.29523456
+      "total_area": 1.29523434
     },
     "heliostat_field__0__2__fork": {
       "slots": [
         {
-          "area": 0.268800094,
+          "area": 0.268800118,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -760,12 +760,12 @@
           }
         }
       ],
-      "total_area": 0.268800094
+      "total_area": 0.268800118
     },
     "heliostat_field__0__2__foundation": {
       "slots": [
         {
-          "area": 0.240757958,
+          "area": 0.240757919,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -785,12 +785,12 @@
           }
         }
       ],
-      "total_area": 0.240757958
+      "total_area": 0.240757919
     },
     "heliostat_field__0__2__pedestal": {
       "slots": [
         {
-          "area": 0.212336324,
+          "area": 0.212336353,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -821,13 +821,13 @@
           }
         }
       ],
-      "total_area": 0.212336324
+      "total_area": 0.212336353
     },
     "heliostat_field__0__2__reflector": {
       "slots": [
         {
-          "area": 0.724408913,
-          "area_fraction": 0.559288012,
+          "area": 0.72440879,
+          "area_fraction": 0.559287999,
           "name": "aitna_finish.005",
           "pbr": {
             "alpha": 1.0,
@@ -857,8 +857,8 @@
           }
         },
         {
-          "area": 0.570825202,
-          "area_fraction": 0.440711988,
+          "area": 0.570825135,
+          "area_fraction": 0.440712001,
           "name": "aitna_finish.077",
           "pbr": {
             "alpha": 1.0,
@@ -895,7 +895,7 @@
           }
         }
       ],
-      "total_area": 1.29523411
+      "total_area": 1.29523392
     },
     "heliostat_field__0__3__fork": {
       "slots": [
@@ -936,7 +936,7 @@
     "heliostat_field__0__3__foundation": {
       "slots": [
         {
-          "area": 0.24075793,
+          "area": 0.240757978,
           "area_fraction": 1.0,
           "name": "aitna_finish.006",
           "pbr": {
@@ -956,12 +956,12 @@
           }
         }
       ],
-      "total_area": 0.24075793
+      "total_area": 0.240757978
     },
     "heliostat_field__0__3__pedestal": {
       "slots": [
         {
-          "area": 0.212336368,
+          "area": 0.212336345,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -992,7 +992,7 @@
           }
         }
       ],
-      "total_area": 0.212336368
+      "total_area": 0.212336345
     },
     "heliostat_field__0__3__reflector": {
       "slots": [
@@ -1071,7 +1071,7 @@
     "heliostat_field__0__4__fork": {
       "slots": [
         {
-          "area": 0.268800094,
+          "area": 0.268800118,
           "area_fraction": 1.0,
           "name": "aitna_finish.009",
           "pbr": {
@@ -1102,12 +1102,12 @@
           }
         }
       ],
-      "total_area": 0.268800094
+      "total_area": 0.268800118
     },
     "heliostat_field__0__4__foundation": {
       "slots": [
         {
-          "area": 0.240757957,
+          "area": 0.240757925,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -1127,12 +1127,12 @@
           }
         }
       ],
-      "total_area": 0.240757957
+      "total_area": 0.240757925
     },
     "heliostat_field__0__4__pedestal": {
       "slots": [
         {
-          "area": 0.212336324,
+          "area": 0.212336353,
           "area_fraction": 1.0,
           "name": "aitna_finish.009",
           "pbr": {
@@ -1163,13 +1163,13 @@
           }
         }
       ],
-      "total_area": 0.212336324
+      "total_area": 0.212336353
     },
     "heliostat_field__0__4__reflector": {
       "slots": [
         {
-          "area": 0.724408832,
-          "area_fraction": 0.559287965,
+          "area": 0.724408821,
+          "area_fraction": 0.559288009,
           "name": "aitna_finish.009",
           "pbr": {
             "alpha": 1.0,
@@ -1199,8 +1199,8 @@
           }
         },
         {
-          "area": 0.570825247,
-          "area_fraction": 0.440712035,
+          "area": 0.570825136,
+          "area_fraction": 0.440711991,
           "name": "aitna_finish.081",
           "pbr": {
             "alpha": 1.0,
@@ -1237,12 +1237,12 @@
           }
         }
       ],
-      "total_area": 1.29523408
+      "total_area": 1.29523396
     },
     "heliostat_field__0__5__fork": {
       "slots": [
         {
-          "area": 0.268800094,
+          "area": 0.268800118,
           "area_fraction": 1.0,
           "name": "aitna_finish.011",
           "pbr": {
@@ -1273,12 +1273,12 @@
           }
         }
       ],
-      "total_area": 0.268800094
+      "total_area": 0.268800118
     },
     "heliostat_field__0__5__foundation": {
       "slots": [
         {
-          "area": 0.240757958,
+          "area": 0.240757919,
           "area_fraction": 1.0,
           "name": "aitna_finish.010",
           "pbr": {
@@ -1298,12 +1298,12 @@
           }
         }
       ],
-      "total_area": 0.240757958
+      "total_area": 0.240757919
     },
     "heliostat_field__0__5__pedestal": {
       "slots": [
         {
-          "area": 0.212336324,
+          "area": 0.212336353,
           "area_fraction": 1.0,
           "name": "aitna_finish.011",
           "pbr": {
@@ -1334,13 +1334,13 @@
           }
         }
       ],
-      "total_area": 0.212336324
+      "total_area": 0.212336353
     },
     "heliostat_field__0__5__reflector": {
       "slots": [
         {
-          "area": 0.724408987,
-          "area_fraction": 0.559287948,
+          "area": 0.724408818,
+          "area_fraction": 0.559287942,
           "name": "aitna_finish.011",
           "pbr": {
             "alpha": 1.0,
@@ -1370,8 +1370,8 @@
           }
         },
         {
-          "area": 0.570825408,
-          "area_fraction": 0.440712052,
+          "area": 0.570825289,
+          "area_fraction": 0.440712058,
           "name": "aitna_finish.083",
           "pbr": {
             "alpha": 1.0,
@@ -1408,7 +1408,7 @@
           }
         }
       ],
-      "total_area": 1.2952344
+      "total_area": 1.29523411
     },
     "heliostat_field__0__6__fork": {
       "slots": [
@@ -1449,7 +1449,7 @@
     "heliostat_field__0__6__foundation": {
       "slots": [
         {
-          "area": 0.24075793,
+          "area": 0.240757978,
           "area_fraction": 1.0,
           "name": "aitna_finish.012",
           "pbr": {
@@ -1469,12 +1469,12 @@
           }
         }
       ],
-      "total_area": 0.24075793
+      "total_area": 0.240757978
     },
     "heliostat_field__0__6__pedestal": {
       "slots": [
         {
-          "area": 0.212336368,
+          "area": 0.212336345,
           "area_fraction": 1.0,
           "name": "aitna_finish.013",
           "pbr": {
@@ -1505,7 +1505,7 @@
           }
         }
       ],
-      "total_area": 0.212336368
+      "total_area": 0.212336345
     },
     "heliostat_field__0__6__reflector": {
       "slots": [
@@ -1584,7 +1584,7 @@
     "heliostat_field__0__7__fork": {
       "slots": [
         {
-          "area": 0.268800094,
+          "area": 0.268800118,
           "area_fraction": 1.0,
           "name": "aitna_finish.015",
           "pbr": {
@@ -1615,12 +1615,12 @@
           }
         }
       ],
-      "total_area": 0.268800094
+      "total_area": 0.268800118
     },
     "heliostat_field__0__7__foundation": {
       "slots": [
         {
-          "area": 0.240757957,
+          "area": 0.240757925,
           "area_fraction": 1.0,
           "name": "aitna_finish.014",
           "pbr": {
@@ -1640,12 +1640,12 @@
           }
         }
       ],
-      "total_area": 0.240757957
+      "total_area": 0.240757925
     },
     "heliostat_field__0__7__pedestal": {
       "slots": [
         {
-          "area": 0.212336324,
+          "area": 0.212336353,
           "area_fraction": 1.0,
           "name": "aitna_finish.015",
           "pbr": {
@@ -1676,13 +1676,13 @@
           }
         }
       ],
-      "total_area": 0.212336324
+      "total_area": 0.212336353
     },
     "heliostat_field__0__7__reflector": {
       "slots": [
         {
-          "area": 0.724409151,
-          "area_fraction": 0.55928803,
+          "area": 0.724409139,
+          "area_fraction": 0.55928806,
           "name": "aitna_finish.015",
           "pbr": {
             "alpha": 1.0,
@@ -1712,8 +1712,8 @@
           }
         },
         {
-          "area": 0.570825348,
-          "area_fraction": 0.44071197,
+          "area": 0.570825268,
+          "area_fraction": 0.44071194,
           "name": "aitna_finish.087",
           "pbr": {
             "alpha": 1.0,
@@ -1750,12 +1750,12 @@
           }
         }
       ],
-      "total_area": 1.2952345
+      "total_area": 1.29523441
     },
     "heliostat_field__0__8__fork": {
       "slots": [
         {
-          "area": 0.268800094,
+          "area": 0.268800118,
           "area_fraction": 1.0,
           "name": "aitna_finish.017",
           "pbr": {
@@ -1786,12 +1786,12 @@
           }
         }
       ],
-      "total_area": 0.268800094
+      "total_area": 0.268800118
     },
     "heliostat_field__0__8__foundation": {
       "slots": [
         {
-          "area": 0.240757958,
+          "area": 0.240757919,
           "area_fraction": 1.0,
           "name": "aitna_finish.016",
           "pbr": {
@@ -1811,12 +1811,12 @@
           }
         }
       ],
-      "total_area": 0.240757958
+      "total_area": 0.240757919
     },
     "heliostat_field__0__8__pedestal": {
       "slots": [
         {
-          "area": 0.212336324,
+          "area": 0.212336353,
           "area_fraction": 1.0,
           "name": "aitna_finish.017",
           "pbr": {
@@ -1847,13 +1847,13 @@
           }
         }
       ],
-      "total_area": 0.212336324
+      "total_area": 0.212336353
     },
     "heliostat_field__0__8__reflector": {
       "slots": [
         {
-          "area": 0.724408861,
-          "area_fraction": 0.559287967,
+          "area": 0.724408932,
+          "area_fraction": 0.559288015,
           "name": "aitna_finish.017",
           "pbr": {
             "alpha": 1.0,
@@ -1883,8 +1883,8 @@
           }
         },
         {
-          "area": 0.570825265,
-          "area_fraction": 0.440712033,
+          "area": 0.570825208,
+          "area_fraction": 0.440711985,
           "name": "aitna_finish.089",
           "pbr": {
             "alpha": 1.0,
@@ -1921,7 +1921,7 @@
           }
         }
       ],
-      "total_area": 1.29523413
+      "total_area": 1.29523414
     },
     "heliostat_field__0__9__fork": {
       "slots": [
@@ -1962,7 +1962,7 @@
     "heliostat_field__0__9__foundation": {
       "slots": [
         {
-          "area": 0.24075793,
+          "area": 0.240757978,
           "area_fraction": 1.0,
           "name": "aitna_finish.018",
           "pbr": {
@@ -1982,12 +1982,12 @@
           }
         }
       ],
-      "total_area": 0.24075793
+      "total_area": 0.240757978
     },
     "heliostat_field__0__9__pedestal": {
       "slots": [
         {
-          "area": 0.212336368,
+          "area": 0.212336345,
           "area_fraction": 1.0,
           "name": "aitna_finish.019",
           "pbr": {
@@ -2018,7 +2018,7 @@
           }
         }
       ],
-      "total_area": 0.212336368
+      "total_area": 0.212336345
     },
     "heliostat_field__0__9__reflector": {
       "slots": [
@@ -2133,7 +2133,7 @@
     "heliostat_field__1__0__foundation": {
       "slots": [
         {
-          "area": 0.24075793,
+          "area": 0.240757935,
           "area_fraction": 1.0,
           "name": "aitna_finish.024",
           "pbr": {
@@ -2153,12 +2153,12 @@
           }
         }
       ],
-      "total_area": 0.24075793
+      "total_area": 0.240757935
     },
     "heliostat_field__1__0__pedestal": {
       "slots": [
         {
-          "area": 0.212336368,
+          "area": 0.212336367,
           "area_fraction": 1.0,
           "name": "aitna_finish.025",
           "pbr": {
@@ -2189,7 +2189,7 @@
           }
         }
       ],
-      "total_area": 0.212336368
+      "total_area": 0.212336367
     },
     "heliostat_field__1__0__reflector": {
       "slots": [
@@ -2268,7 +2268,7 @@
     "heliostat_field__1__10__fork": {
       "slots": [
         {
-          "area": 0.26880018,
+          "area": 0.268800145,
           "area_fraction": 1.0,
           "name": "aitna_finish.045",
           "pbr": {
@@ -2299,12 +2299,12 @@
           }
         }
       ],
-      "total_area": 0.26880018
+      "total_area": 0.268800145
     },
     "heliostat_field__1__10__foundation": {
       "slots": [
         {
-          "area": 0.240757941,
+          "area": 0.240757963,
           "area_fraction": 1.0,
           "name": "aitna_finish.044",
           "pbr": {
@@ -2324,12 +2324,12 @@
           }
         }
       ],
-      "total_area": 0.240757941
+      "total_area": 0.240757963
     },
     "heliostat_field__1__10__pedestal": {
       "slots": [
         {
-          "area": 0.212336284,
+          "area": 0.212336351,
           "area_fraction": 1.0,
           "name": "aitna_finish.045",
           "pbr": {
@@ -2360,13 +2360,13 @@
           }
         }
       ],
-      "total_area": 0.212336284
+      "total_area": 0.212336351
     },
     "heliostat_field__1__10__reflector": {
       "slots": [
         {
-          "area": 0.724409102,
-          "area_fraction": 0.559287982,
+          "area": 0.724408956,
+          "area_fraction": 0.559288035,
           "name": "aitna_finish.045",
           "pbr": {
             "alpha": 1.0,
@@ -2396,8 +2396,8 @@
           }
         },
         {
-          "area": 0.57082542,
-          "area_fraction": 0.440712018,
+          "area": 0.570825183,
+          "area_fraction": 0.440711965,
           "name": "aitna_finish.117",
           "pbr": {
             "alpha": 1.0,
@@ -2434,12 +2434,12 @@
           }
         }
       ],
-      "total_area": 1.29523452
+      "total_area": 1.29523414
     },
     "heliostat_field__1__11__fork": {
       "slots": [
         {
-          "area": 0.26880018,
+          "area": 0.268800145,
           "area_fraction": 1.0,
           "name": "aitna_finish.047",
           "pbr": {
@@ -2470,12 +2470,12 @@
           }
         }
       ],
-      "total_area": 0.26880018
+      "total_area": 0.268800145
     },
     "heliostat_field__1__11__foundation": {
       "slots": [
         {
-          "area": 0.240757944,
+          "area": 0.240757965,
           "area_fraction": 1.0,
           "name": "aitna_finish.046",
           "pbr": {
@@ -2495,12 +2495,12 @@
           }
         }
       ],
-      "total_area": 0.240757944
+      "total_area": 0.240757965
     },
     "heliostat_field__1__11__pedestal": {
       "slots": [
         {
-          "area": 0.212336284,
+          "area": 0.212336351,
           "area_fraction": 1.0,
           "name": "aitna_finish.047",
           "pbr": {
@@ -2531,13 +2531,13 @@
           }
         }
       ],
-      "total_area": 0.212336284
+      "total_area": 0.212336351
     },
     "heliostat_field__1__11__reflector": {
       "slots": [
         {
-          "area": 0.724409076,
-          "area_fraction": 0.559287914,
+          "area": 0.724408802,
+          "area_fraction": 0.559287849,
           "name": "aitna_finish.047",
           "pbr": {
             "alpha": 1.0,
@@ -2567,8 +2567,8 @@
           }
         },
         {
-          "area": 0.570825558,
-          "area_fraction": 0.440712086,
+          "area": 0.570825492,
+          "area_fraction": 0.440712151,
           "name": "aitna_finish.119",
           "pbr": {
             "alpha": 1.0,
@@ -2605,12 +2605,12 @@
           }
         }
       ],
-      "total_area": 1.29523463
+      "total_area": 1.29523429
     },
     "heliostat_field__1__1__fork": {
       "slots": [
         {
-          "area": 0.26880018,
+          "area": 0.268800145,
           "area_fraction": 1.0,
           "name": "aitna_finish.027",
           "pbr": {
@@ -2641,12 +2641,12 @@
           }
         }
       ],
-      "total_area": 0.26880018
+      "total_area": 0.268800145
     },
     "heliostat_field__1__1__foundation": {
       "slots": [
         {
-          "area": 0.240757941,
+          "area": 0.240757963,
           "area_fraction": 1.0,
           "name": "aitna_finish.026",
           "pbr": {
@@ -2666,12 +2666,12 @@
           }
         }
       ],
-      "total_area": 0.240757941
+      "total_area": 0.240757963
     },
     "heliostat_field__1__1__pedestal": {
       "slots": [
         {
-          "area": 0.212336284,
+          "area": 0.212336351,
           "area_fraction": 1.0,
           "name": "aitna_finish.027",
           "pbr": {
@@ -2702,13 +2702,13 @@
           }
         }
       ],
-      "total_area": 0.212336284
+      "total_area": 0.212336351
     },
     "heliostat_field__1__1__reflector": {
       "slots": [
         {
-          "area": 0.724408903,
-          "area_fraction": 0.559287916,
+          "area": 0.724408831,
+          "area_fraction": 0.559287933,
           "name": "aitna_finish.027",
           "pbr": {
             "alpha": 1.0,
@@ -2738,8 +2738,8 @@
           }
         },
         {
-          "area": 0.570825416,
-          "area_fraction": 0.440712084,
+          "area": 0.57082532,
+          "area_fraction": 0.440712067,
           "name": "aitna_finish.099",
           "pbr": {
             "alpha": 1.0,
@@ -2776,12 +2776,12 @@
           }
         }
       ],
-      "total_area": 1.29523432
+      "total_area": 1.29523415
     },
     "heliostat_field__1__2__fork": {
       "slots": [
         {
-          "area": 0.26880018,
+          "area": 0.268800145,
           "area_fraction": 1.0,
           "name": "aitna_finish.029",
           "pbr": {
@@ -2812,12 +2812,12 @@
           }
         }
       ],
-      "total_area": 0.26880018
+      "total_area": 0.268800145
     },
     "heliostat_field__1__2__foundation": {
       "slots": [
         {
-          "area": 0.240757944,
+          "area": 0.240757965,
           "area_fraction": 1.0,
           "name": "aitna_finish.028",
           "pbr": {
@@ -2837,12 +2837,12 @@
           }
         }
       ],
-      "total_area": 0.240757944
+      "total_area": 0.240757965
     },
     "heliostat_field__1__2__pedestal": {
       "slots": [
         {
-          "area": 0.212336284,
+          "area": 0.212336351,
           "area_fraction": 1.0,
           "name": "aitna_finish.029",
           "pbr": {
@@ -2873,13 +2873,13 @@
           }
         }
       ],
-      "total_area": 0.212336284
+      "total_area": 0.212336351
     },
     "heliostat_field__1__2__reflector": {
       "slots": [
         {
-          "area": 0.724408987,
-          "area_fraction": 0.559287909,
+          "area": 0.724408991,
+          "area_fraction": 0.559287961,
           "name": "aitna_finish.029",
           "pbr": {
             "alpha": 1.0,
@@ -2909,8 +2909,8 @@
           }
         },
         {
-          "area": 0.570825498,
-          "area_fraction": 0.440712091,
+          "area": 0.57082538,
+          "area_fraction": 0.440712039,
           "name": "aitna_finish.101",
           "pbr": {
             "alpha": 1.0,
@@ -2947,7 +2947,7 @@
           }
         }
       ],
-      "total_area": 1.29523449
+      "total_area": 1.29523437
     },
     "heliostat_field__1__3__fork": {
       "slots": [
@@ -2988,7 +2988,7 @@
     "heliostat_field__1__3__foundation": {
       "slots": [
         {
-          "area": 0.24075793,
+          "area": 0.240757935,
           "area_fraction": 1.0,
           "name": "aitna_finish.030",
           "pbr": {
@@ -3008,12 +3008,12 @@
           }
         }
       ],
-      "total_area": 0.24075793
+      "total_area": 0.240757935
     },
     "heliostat_field__1__3__pedestal": {
       "slots": [
         {
-          "area": 0.212336368,
+          "area": 0.212336367,
           "area_fraction": 1.0,
           "name": "aitna_finish.031",
           "pbr": {
@@ -3044,7 +3044,7 @@
           }
         }
       ],
-      "total_area": 0.212336368
+      "total_area": 0.212336367
     },
     "heliostat_field__1__3__reflector": {
       "slots": [
@@ -3123,7 +3123,7 @@
     "heliostat_field__1__4__fork": {
       "slots": [
         {
-          "area": 0.26880018,
+          "area": 0.268800145,
           "area_fraction": 1.0,
           "name": "aitna_finish.033",
           "pbr": {
@@ -3154,12 +3154,12 @@
           }
         }
       ],
-      "total_area": 0.26880018
+      "total_area": 0.268800145
     },
     "heliostat_field__1__4__foundation": {
       "slots": [
         {
-          "area": 0.240757941,
+          "area": 0.240757963,
           "area_fraction": 1.0,
           "name": "aitna_finish.032",
           "pbr": {
@@ -3179,12 +3179,12 @@
           }
         }
       ],
-      "total_area": 0.240757941
+      "total_area": 0.240757963
     },
     "heliostat_field__1__4__pedestal": {
       "slots": [
         {
-          "area": 0.212336284,
+          "area": 0.212336351,
           "area_fraction": 1.0,
           "name": "aitna_finish.033",
           "pbr": {
@@ -3215,13 +3215,13 @@
           }
         }
       ],
-      "total_area": 0.212336284
+      "total_area": 0.212336351
     },
     "heliostat_field__1__4__reflector": {
       "slots": [
         {
-          "area": 0.724408963,
-          "area_fraction": 0.559287927,
+          "area": 0.724409021,
+          "area_fraction": 0.559288003,
           "name": "aitna_finish.033",
           "pbr": {
             "alpha": 1.0,
@@ -3251,8 +3251,8 @@
           }
         },
         {
-          "area": 0.570825439,
-          "area_fraction": 0.440712073,
+          "area": 0.570825307,
+          "area_fraction": 0.440711997,
           "name": "aitna_finish.105",
           "pbr": {
             "alpha": 1.0,
@@ -3289,12 +3289,12 @@
           }
         }
       ],
-      "total_area": 1.2952344
+      "total_area": 1.29523433
     },
     "heliostat_field__1__5__fork": {
       "slots": [
         {
-          "area": 0.26880018,
+          "area": 0.268800145,
           "area_fraction": 1.0,
           "name": "aitna_finish.035",
           "pbr": {
@@ -3325,12 +3325,12 @@
           }
         }
       ],
-      "total_area": 0.26880018
+      "total_area": 0.268800145
     },
     "heliostat_field__1__5__foundation": {
       "slots": [
         {
-          "area": 0.240757944,
+          "area": 0.240757965,
           "area_fraction": 1.0,
           "name": "aitna_finish.034",
           "pbr": {
@@ -3350,12 +3350,12 @@
           }
         }
       ],
-      "total_area": 0.240757944
+      "total_area": 0.240757965
     },
     "heliostat_field__1__5__pedestal": {
       "slots": [
         {
-          "area": 0.212336284,
+          "area": 0.212336351,
           "area_fraction": 1.0,
           "name": "aitna_finish.035",
           "pbr": {
@@ -3386,13 +3386,13 @@
           }
         }
       ],
-      "total_area": 0.212336284
+      "total_area": 0.212336351
     },
     "heliostat_field__1__5__reflector": {
       "slots": [
         {
-          "area": 0.724408803,
-          "area_fraction": 0.559287918,
+          "area": 0.724408847,
+          "area_fraction": 0.559287988,
           "name": "aitna_finish.035",
           "pbr": {
             "alpha": 1.0,
@@ -3422,8 +3422,8 @@
           }
         },
         {
-          "area": 0.570825333,
-          "area_fraction": 0.440712082,
+          "area": 0.570825204,
+          "area_fraction": 0.440712012,
           "name": "aitna_finish.107",
           "pbr": {
             "alpha": 1.0,
@@ -3460,7 +3460,7 @@
           }
         }
       ],
-      "total_area": 1.29523414
+      "total_area": 1.29523405
     },
     "heliostat_field__1__6__fork": {
       "slots": [
@@ -3501,7 +3501,7 @@
     "heliostat_field__1__6__foundation": {
       "slots": [
         {
-          "area": 0.24075793,
+          "area": 0.240757935,
           "area_fraction": 1.0,
           "name": "aitna_finish.036",
           "pbr": {
@@ -3521,12 +3521,12 @@
           }
         }
       ],
-      "total_area": 0.24075793
+      "total_area": 0.240757935
     },
     "heliostat_field__1__6__pedestal": {
       "slots": [
         {
-          "area": 0.212336368,
+          "area": 0.212336367,
           "area_fraction": 1.0,
           "name": "aitna_finish.037",
           "pbr": {
@@ -3557,7 +3557,7 @@
           }
         }
       ],
-      "total_area": 0.212336368
+      "total_area": 0.212336367
     },
     "heliostat_field__1__6__reflector": {
       "slots": [
@@ -3636,7 +3636,7 @@
     "heliostat_field__1__7__fork": {
       "slots": [
         {
-          "area": 0.26880018,
+          "area": 0.268800145,
           "area_fraction": 1.0,
           "name": "aitna_finish.039",
           "pbr": {
@@ -3667,12 +3667,12 @@
           }
         }
       ],
-      "total_area": 0.26880018
+      "total_area": 0.268800145
     },
     "heliostat_field__1__7__foundation": {
       "slots": [
         {
-          "area": 0.240757941,
+          "area": 0.240757963,
           "area_fraction": 1.0,
           "name": "aitna_finish.038",
           "pbr": {
@@ -3692,12 +3692,12 @@
           }
         }
       ],
-      "total_area": 0.240757941
+      "total_area": 0.240757963
     },
     "heliostat_field__1__7__pedestal": {
       "slots": [
         {
-          "area": 0.212336284,
+          "area": 0.212336351,
           "area_fraction": 1.0,
           "name": "aitna_finish.039",
           "pbr": {
@@ -3728,13 +3728,13 @@
           }
         }
       ],
-      "total_area": 0.212336284
+      "total_area": 0.212336351
     },
     "heliostat_field__1__7__reflector": {
       "slots": [
         {
-          "area": 0.724408877,
-          "area_fraction": 0.559287845,
+          "area": 0.72440868,
+          "area_fraction": 0.559287819,
           "name": "aitna_finish.039",
           "pbr": {
             "alpha": 1.0,
@@ -3764,8 +3764,8 @@
           }
         },
         {
-          "area": 0.570825559,
-          "area_fraction": 0.440712155,
+          "area": 0.570825465,
+          "area_fraction": 0.440712181,
           "name": "aitna_finish.111",
           "pbr": {
             "alpha": 1.0,
@@ -3802,12 +3802,12 @@
           }
         }
       ],
-      "total_area": 1.29523444
+      "total_area": 1.29523414
     },
     "heliostat_field__1__8__fork": {
       "slots": [
         {
-          "area": 0.26880018,
+          "area": 0.268800145,
           "area_fraction": 1.0,
           "name": "aitna_finish.041",
           "pbr": {
@@ -3838,12 +3838,12 @@
           }
         }
       ],
-      "total_area": 0.26880018
+      "total_area": 0.268800145
     },
     "heliostat_field__1__8__foundation": {
       "slots": [
         {
-          "area": 0.240757944,
+          "area": 0.240757965,
           "area_fraction": 1.0,
           "name": "aitna_finish.040",
           "pbr": {
@@ -3863,12 +3863,12 @@
           }
         }
       ],
-      "total_area": 0.240757944
+      "total_area": 0.240757965
     },
     "heliostat_field__1__8__pedestal": {
       "slots": [
         {
-          "area": 0.212336284,
+          "area": 0.212336351,
           "area_fraction": 1.0,
           "name": "aitna_finish.041",
           "pbr": {
@@ -3899,13 +3899,13 @@
           }
         }
       ],
-      "total_area": 0.212336284
+      "total_area": 0.212336351
     },
     "heliostat_field__1__8__reflector": {
       "slots": [
         {
-          "area": 0.724409049,
-          "area_fraction": 0.559287977,
+          "area": 0.724408993,
+          "area_fraction": 0.559288011,
           "name": "aitna_finish.041",
           "pbr": {
             "alpha": 1.0,
@@ -3935,8 +3935,8 @@
           }
         },
         {
-          "area": 0.570825389,
-          "area_fraction": 0.440712023,
+          "area": 0.570825266,
+          "area_fraction": 0.440711989,
           "name": "aitna_finish.113",
           "pbr": {
             "alpha": 1.0,
@@ -3973,7 +3973,7 @@
           }
         }
       ],
-      "total_area": 1.29523444
+      "total_area": 1.29523426
     },
     "heliostat_field__1__9__fork": {
       "slots": [
@@ -4014,7 +4014,7 @@
     "heliostat_field__1__9__foundation": {
       "slots": [
         {
-          "area": 0.24075793,
+          "area": 0.240757935,
           "area_fraction": 1.0,
           "name": "aitna_finish.042",
           "pbr": {
@@ -4034,12 +4034,12 @@
           }
         }
       ],
-      "total_area": 0.24075793
+      "total_area": 0.240757935
     },
     "heliostat_field__1__9__pedestal": {
       "slots": [
         {
-          "area": 0.212336368,
+          "area": 0.212336367,
           "area_fraction": 1.0,
           "name": "aitna_finish.043",
           "pbr": {
@@ -4070,7 +4070,7 @@
           }
         }
       ],
-      "total_area": 0.212336368
+      "total_area": 0.212336367
     },
     "heliostat_field__1__9__reflector": {
       "slots": [
@@ -4185,7 +4185,7 @@
     "heliostat_field__2__0__foundation": {
       "slots": [
         {
-          "area": 0.240757873,
+          "area": 0.240758004,
           "area_fraction": 1.0,
           "name": "aitna_finish.048",
           "pbr": {
@@ -4205,12 +4205,12 @@
           }
         }
       ],
-      "total_area": 0.240757873
+      "total_area": 0.240758004
     },
     "heliostat_field__2__0__pedestal": {
       "slots": [
         {
-          "area": 0.212336339,
+          "area": 0.212336447,
           "area_fraction": 1.0,
           "name": "aitna_finish.049",
           "pbr": {
@@ -4241,7 +4241,7 @@
           }
         }
       ],
-      "total_area": 0.212336339
+      "total_area": 0.212336447
     },
     "heliostat_field__2__0__reflector": {
       "slots": [
@@ -4320,7 +4320,7 @@
     "heliostat_field__2__10__fork": {
       "slots": [
         {
-          "area": 0.268800145,
+          "area": 0.268800069,
           "area_fraction": 1.0,
           "name": "aitna_finish.069",
           "pbr": {
@@ -4351,12 +4351,12 @@
           }
         }
       ],
-      "total_area": 0.268800145
+      "total_area": 0.268800069
     },
     "heliostat_field__2__10__foundation": {
       "slots": [
         {
-          "area": 0.24075788,
+          "area": 0.240757932,
           "area_fraction": 1.0,
           "name": "aitna_finish.068",
           "pbr": {
@@ -4376,12 +4376,12 @@
           }
         }
       ],
-      "total_area": 0.24075788
+      "total_area": 0.240757932
     },
     "heliostat_field__2__10__pedestal": {
       "slots": [
         {
-          "area": 0.212336363,
+          "area": 0.212336413,
           "area_fraction": 1.0,
           "name": "aitna_finish.069",
           "pbr": {
@@ -4412,13 +4412,13 @@
           }
         }
       ],
-      "total_area": 0.212336363
+      "total_area": 0.212336413
     },
     "heliostat_field__2__10__reflector": {
       "slots": [
         {
-          "area": 0.72440856,
-          "area_fraction": 0.559287897,
+          "area": 0.724408849,
+          "area_fraction": 0.559287978,
           "name": "aitna_finish.069",
           "pbr": {
             "alpha": 1.0,
@@ -4448,8 +4448,8 @@
           }
         },
         {
-          "area": 0.57082519,
-          "area_fraction": 0.440712103,
+          "area": 0.57082523,
+          "area_fraction": 0.440712022,
           "name": "aitna_finish.141",
           "pbr": {
             "alpha": 1.0,
@@ -4486,12 +4486,12 @@
           }
         }
       ],
-      "total_area": 1.29523375
+      "total_area": 1.29523408
     },
     "heliostat_field__2__11__fork": {
       "slots": [
         {
-          "area": 0.268800145,
+          "area": 0.268800069,
           "area_fraction": 1.0,
           "name": "aitna_finish.071",
           "pbr": {
@@ -4522,12 +4522,12 @@
           }
         }
       ],
-      "total_area": 0.268800145
+      "total_area": 0.268800069
     },
     "heliostat_field__2__11__foundation": {
       "slots": [
         {
-          "area": 0.240757881,
+          "area": 0.24075793,
           "area_fraction": 1.0,
           "name": "aitna_finish.070",
           "pbr": {
@@ -4547,12 +4547,12 @@
           }
         }
       ],
-      "total_area": 0.240757881
+      "total_area": 0.24075793
     },
     "heliostat_field__2__11__pedestal": {
       "slots": [
         {
-          "area": 0.212336363,
+          "area": 0.212336414,
           "area_fraction": 1.0,
           "name": "aitna_finish.071",
           "pbr": {
@@ -4583,13 +4583,13 @@
           }
         }
       ],
-      "total_area": 0.212336363
+      "total_area": 0.212336414
     },
     "heliostat_field__2__11__reflector": {
       "slots": [
         {
-          "area": 0.724409118,
-          "area_fraction": 0.559288126,
+          "area": 0.724408994,
+          "area_fraction": 0.559287963,
           "name": "aitna_finish.071",
           "pbr": {
             "alpha": 1.0,
@@ -4619,8 +4619,8 @@
           }
         },
         {
-          "area": 0.5708251,
-          "area_fraction": 0.440711874,
+          "area": 0.570825378,
+          "area_fraction": 0.440712037,
           "name": "aitna_finish.143",
           "pbr": {
             "alpha": 1.0,
@@ -4657,12 +4657,12 @@
           }
         }
       ],
-      "total_area": 1.29523422
+      "total_area": 1.29523437
     },
     "heliostat_field__2__1__fork": {
       "slots": [
         {
-          "area": 0.268800145,
+          "area": 0.268800069,
           "area_fraction": 1.0,
           "name": "aitna_finish.051",
           "pbr": {
@@ -4693,12 +4693,12 @@
           }
         }
       ],
-      "total_area": 0.268800145
+      "total_area": 0.268800069
     },
     "heliostat_field__2__1__foundation": {
       "slots": [
         {
-          "area": 0.24075788,
+          "area": 0.240757932,
           "area_fraction": 1.0,
           "name": "aitna_finish.050",
           "pbr": {
@@ -4718,12 +4718,12 @@
           }
         }
       ],
-      "total_area": 0.24075788
+      "total_area": 0.240757932
     },
     "heliostat_field__2__1__pedestal": {
       "slots": [
         {
-          "area": 0.212336363,
+          "area": 0.212336413,
           "area_fraction": 1.0,
           "name": "aitna_finish.051",
           "pbr": {
@@ -4754,13 +4754,13 @@
           }
         }
       ],
-      "total_area": 0.212336363
+      "total_area": 0.212336413
     },
     "heliostat_field__2__1__reflector": {
       "slots": [
         {
-          "area": 0.724409067,
-          "area_fraction": 0.559287993,
+          "area": 0.724409161,
+          "area_fraction": 0.559287995,
           "name": "aitna_finish.051",
           "pbr": {
             "alpha": 1.0,
@@ -4790,8 +4790,8 @@
           }
         },
         {
-          "area": 0.570825367,
-          "area_fraction": 0.440712007,
+          "area": 0.570825437,
+          "area_fraction": 0.440712005,
           "name": "aitna_finish.123",
           "pbr": {
             "alpha": 1.0,
@@ -4828,12 +4828,12 @@
           }
         }
       ],
-      "total_area": 1.29523443
+      "total_area": 1.2952346
     },
     "heliostat_field__2__2__fork": {
       "slots": [
         {
-          "area": 0.268800145,
+          "area": 0.268800069,
           "area_fraction": 1.0,
           "name": "aitna_finish.053",
           "pbr": {
@@ -4864,12 +4864,12 @@
           }
         }
       ],
-      "total_area": 0.268800145
+      "total_area": 0.268800069
     },
     "heliostat_field__2__2__foundation": {
       "slots": [
         {
-          "area": 0.240757881,
+          "area": 0.24075793,
           "area_fraction": 1.0,
           "name": "aitna_finish.052",
           "pbr": {
@@ -4889,12 +4889,12 @@
           }
         }
       ],
-      "total_area": 0.240757881
+      "total_area": 0.24075793
     },
     "heliostat_field__2__2__pedestal": {
       "slots": [
         {
-          "area": 0.212336363,
+          "area": 0.212336414,
           "area_fraction": 1.0,
           "name": "aitna_finish.053",
           "pbr": {
@@ -4925,13 +4925,13 @@
           }
         }
       ],
-      "total_area": 0.212336363
+      "total_area": 0.212336414
     },
     "heliostat_field__2__2__reflector": {
       "slots": [
         {
-          "area": 0.724409131,
-          "area_fraction": 0.559288121,
+          "area": 0.724409186,
+          "area_fraction": 0.559288053,
           "name": "aitna_finish.053",
           "pbr": {
             "alpha": 1.0,
@@ -4961,8 +4961,8 @@
           }
         },
         {
-          "area": 0.570825121,
-          "area_fraction": 0.440711879,
+          "area": 0.570825322,
+          "area_fraction": 0.440711947,
           "name": "aitna_finish.125",
           "pbr": {
             "alpha": 1.0,
@@ -4999,7 +4999,7 @@
           }
         }
       ],
-      "total_area": 1.29523425
+      "total_area": 1.29523451
     },
     "heliostat_field__2__3__fork": {
       "slots": [
@@ -5040,7 +5040,7 @@
     "heliostat_field__2__3__foundation": {
       "slots": [
         {
-          "area": 0.240757873,
+          "area": 0.240758004,
           "area_fraction": 1.0,
           "name": "aitna_finish.054",
           "pbr": {
@@ -5060,12 +5060,12 @@
           }
         }
       ],
-      "total_area": 0.240757873
+      "total_area": 0.240758004
     },
     "heliostat_field__2__3__pedestal": {
       "slots": [
         {
-          "area": 0.212336339,
+          "area": 0.212336447,
           "area_fraction": 1.0,
           "name": "aitna_finish.055",
           "pbr": {
@@ -5096,7 +5096,7 @@
           }
         }
       ],
-      "total_area": 0.212336339
+      "total_area": 0.212336447
     },
     "heliostat_field__2__3__reflector": {
       "slots": [
@@ -5175,7 +5175,7 @@
     "heliostat_field__2__4__fork": {
       "slots": [
         {
-          "area": 0.268800145,
+          "area": 0.268800069,
           "area_fraction": 1.0,
           "name": "aitna_finish.057",
           "pbr": {
@@ -5206,12 +5206,12 @@
           }
         }
       ],
-      "total_area": 0.268800145
+      "total_area": 0.268800069
     },
     "heliostat_field__2__4__foundation": {
       "slots": [
         {
-          "area": 0.24075788,
+          "area": 0.240757932,
           "area_fraction": 1.0,
           "name": "aitna_finish.056",
           "pbr": {
@@ -5231,12 +5231,12 @@
           }
         }
       ],
-      "total_area": 0.24075788
+      "total_area": 0.240757932
     },
     "heliostat_field__2__4__pedestal": {
       "slots": [
         {
-          "area": 0.212336363,
+          "area": 0.212336413,
           "area_fraction": 1.0,
           "name": "aitna_finish.057",
           "pbr": {
@@ -5267,13 +5267,13 @@
           }
         }
       ],
-      "total_area": 0.212336363
+      "total_area": 0.212336413
     },
     "heliostat_field__2__4__reflector": {
       "slots": [
         {
-          "area": 0.724408791,
-          "area_fraction": 0.559287809,
+          "area": 0.724408904,
+          "area_fraction": 0.559287828,
           "name": "aitna_finish.057",
           "pbr": {
             "alpha": 1.0,
@@ -5303,8 +5303,8 @@
           }
         },
         {
-          "area": 0.570825576,
-          "area_fraction": 0.440712191,
+          "area": 0.57082562,
+          "area_fraction": 0.440712172,
           "name": "aitna_finish.129",
           "pbr": {
             "alpha": 1.0,
@@ -5341,12 +5341,12 @@
           }
         }
       ],
-      "total_area": 1.29523437
+      "total_area": 1.29523452
     },
     "heliostat_field__2__5__fork": {
       "slots": [
         {
-          "area": 0.268800145,
+          "area": 0.268800069,
           "area_fraction": 1.0,
           "name": "aitna_finish.059",
           "pbr": {
@@ -5377,12 +5377,12 @@
           }
         }
       ],
-      "total_area": 0.268800145
+      "total_area": 0.268800069
     },
     "heliostat_field__2__5__foundation": {
       "slots": [
         {
-          "area": 0.240757881,
+          "area": 0.24075793,
           "area_fraction": 1.0,
           "name": "aitna_finish.058",
           "pbr": {
@@ -5402,12 +5402,12 @@
           }
         }
       ],
-      "total_area": 0.240757881
+      "total_area": 0.24075793
     },
     "heliostat_field__2__5__pedestal": {
       "slots": [
         {
-          "area": 0.212336363,
+          "area": 0.212336414,
           "area_fraction": 1.0,
           "name": "aitna_finish.059",
           "pbr": {
@@ -5438,13 +5438,13 @@
           }
         }
       ],
-      "total_area": 0.212336363
+      "total_area": 0.212336414
     },
     "heliostat_field__2__5__reflector": {
       "slots": [
         {
-          "area": 0.724409146,
-          "area_fraction": 0.559287868,
+          "area": 0.7244093,
+          "area_fraction": 0.559287867,
           "name": "aitna_finish.059",
           "pbr": {
             "alpha": 1.0,
@@ -5474,8 +5474,8 @@
           }
         },
         {
-          "area": 0.570825718,
-          "area_fraction": 0.440712132,
+          "area": 0.570825842,
+          "area_fraction": 0.440712133,
           "name": "aitna_finish.131",
           "pbr": {
             "alpha": 1.0,
@@ -5512,7 +5512,7 @@
           }
         }
       ],
-      "total_area": 1.29523486
+      "total_area": 1.29523514
     },
     "heliostat_field__2__6__fork": {
       "slots": [
@@ -5553,7 +5553,7 @@
     "heliostat_field__2__6__foundation": {
       "slots": [
         {
-          "area": 0.240757873,
+          "area": 0.240758004,
           "area_fraction": 1.0,
           "name": "aitna_finish.060",
           "pbr": {
@@ -5573,12 +5573,12 @@
           }
         }
       ],
-      "total_area": 0.240757873
+      "total_area": 0.240758004
     },
     "heliostat_field__2__6__pedestal": {
       "slots": [
         {
-          "area": 0.212336339,
+          "area": 0.212336447,
           "area_fraction": 1.0,
           "name": "aitna_finish.061",
           "pbr": {
@@ -5609,7 +5609,7 @@
           }
         }
       ],
-      "total_area": 0.212336339
+      "total_area": 0.212336447
     },
     "heliostat_field__2__6__reflector": {
       "slots": [
@@ -5688,7 +5688,7 @@
     "heliostat_field__2__7__fork": {
       "slots": [
         {
-          "area": 0.268800145,
+          "area": 0.268800069,
           "area_fraction": 1.0,
           "name": "aitna_finish.063",
           "pbr": {
@@ -5719,12 +5719,12 @@
           }
         }
       ],
-      "total_area": 0.268800145
+      "total_area": 0.268800069
     },
     "heliostat_field__2__7__foundation": {
       "slots": [
         {
-          "area": 0.24075788,
+          "area": 0.240757932,
           "area_fraction": 1.0,
           "name": "aitna_finish.062",
           "pbr": {
@@ -5744,12 +5744,12 @@
           }
         }
       ],
-      "total_area": 0.24075788
+      "total_area": 0.240757932
     },
     "heliostat_field__2__7__pedestal": {
       "slots": [
         {
-          "area": 0.212336363,
+          "area": 0.212336413,
           "area_fraction": 1.0,
           "name": "aitna_finish.063",
           "pbr": {
@@ -5780,13 +5780,13 @@
           }
         }
       ],
-      "total_area": 0.212336363
+      "total_area": 0.212336413
     },
     "heliostat_field__2__7__reflector": {
       "slots": [
         {
-          "area": 0.724408965,
-          "area_fraction": 0.559288017,
+          "area": 0.724409067,
+          "area_fraction": 0.559287984,
           "name": "aitna_finish.063",
           "pbr": {
             "alpha": 1.0,
@@ -5816,8 +5816,8 @@
           }
         },
         {
-          "area": 0.570825231,
-          "area_fraction": 0.440711983,
+          "area": 0.570825388,
+          "area_fraction": 0.440712016,
           "name": "aitna_finish.135",
           "pbr": {
             "alpha": 1.0,
@@ -5854,12 +5854,12 @@
           }
         }
       ],
-      "total_area": 1.2952342
+      "total_area": 1.29523445
     },
     "heliostat_field__2__8__fork": {
       "slots": [
         {
-          "area": 0.268800145,
+          "area": 0.268800069,
           "area_fraction": 1.0,
           "name": "aitna_finish.065",
           "pbr": {
@@ -5890,12 +5890,12 @@
           }
         }
       ],
-      "total_area": 0.268800145
+      "total_area": 0.268800069
     },
     "heliostat_field__2__8__foundation": {
       "slots": [
         {
-          "area": 0.240757881,
+          "area": 0.24075793,
           "area_fraction": 1.0,
           "name": "aitna_finish.064",
           "pbr": {
@@ -5915,12 +5915,12 @@
           }
         }
       ],
-      "total_area": 0.240757881
+      "total_area": 0.24075793
     },
     "heliostat_field__2__8__pedestal": {
       "slots": [
         {
-          "area": 0.212336363,
+          "area": 0.212336414,
           "area_fraction": 1.0,
           "name": "aitna_finish.065",
           "pbr": {
@@ -5951,13 +5951,13 @@
           }
         }
       ],
-      "total_area": 0.212336363
+      "total_area": 0.212336414
     },
     "heliostat_field__2__8__reflector": {
       "slots": [
         {
-          "area": 0.724408887,
-          "area_fraction": 0.559287876,
+          "area": 0.724408992,
+          "area_fraction": 0.559287883,
           "name": "aitna_finish.065",
           "pbr": {
             "alpha": 1.0,
@@ -5987,8 +5987,8 @@
           }
         },
         {
-          "area": 0.570825497,
-          "area_fraction": 0.440712124,
+          "area": 0.570825563,
+          "area_fraction": 0.440712117,
           "name": "aitna_finish.137",
           "pbr": {
             "alpha": 1.0,
@@ -6025,7 +6025,7 @@
           }
         }
       ],
-      "total_area": 1.29523438
+      "total_area": 1.29523456
     },
     "heliostat_field__2__9__fork": {
       "slots": [
@@ -6066,7 +6066,7 @@
     "heliostat_field__2__9__foundation": {
       "slots": [
         {
-          "area": 0.240757873,
+          "area": 0.240758004,
           "area_fraction": 1.0,
           "name": "aitna_finish.066",
           "pbr": {
@@ -6086,12 +6086,12 @@
           }
         }
       ],
-      "total_area": 0.240757873
+      "total_area": 0.240758004
     },
     "heliostat_field__2__9__pedestal": {
       "slots": [
         {
-          "area": 0.212336339,
+          "area": 0.212336447,
           "area_fraction": 1.0,
           "name": "aitna_finish.067",
           "pbr": {
@@ -6122,7 +6122,7 @@
           }
         }
       ],
-      "total_area": 0.212336339
+      "total_area": 0.212336447
     },
     "heliostat_field__2__9__reflector": {
       "slots": [
@@ -6230,7 +6230,7 @@
     "receiver_crown": {
       "slots": [
         {
-          "area": 1.8279112,
+          "area": 1.82791189,
           "area_fraction": 1.0,
           "name": "aitna_finish.148",
           "pbr": {
@@ -6254,7 +6254,7 @@
           }
         }
       ],
-      "total_area": 1.8279112
+      "total_area": 1.82791189
     },
     "receiver_housing": {
       "slots": [
@@ -6298,7 +6298,7 @@
     "salt_pipes": {
       "slots": [
         {
-          "area": 1.09798187,
+          "area": 1.09798264,
           "area_fraction": 1.0,
           "name": "aitna_finish.147",
           "pbr": {
@@ -6329,7 +6329,7 @@
           }
         }
       ],
-      "total_area": 1.09798187
+      "total_area": 1.09798264
     },
     "service_apron": {
       "slots": [
@@ -6413,7 +6413,7 @@
     "tower": {
       "slots": [
         {
-          "area": 21.3602628,
+          "area": 21.3602626,
           "area_fraction": 1.0,
           "name": "aitna_finish.145",
           "pbr": {
@@ -6458,7 +6458,7 @@
           }
         }
       ],
-      "total_area": 21.3602628
+      "total_area": 21.3602626
     }
   },
   "shape": "solar_concentrator"

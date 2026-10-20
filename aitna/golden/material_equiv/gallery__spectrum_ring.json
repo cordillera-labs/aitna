@@ -35,7 +35,7 @@
     "bars__10__stem": {
       "slots": [
         {
-          "area": 1.07851236,
+          "area": 1.0785124,
           "area_fraction": 1.0,
           "name": "aitna_finish.010",
           "pbr": {
@@ -59,12 +59,12 @@
           }
         }
       ],
-      "total_area": 1.07851236
+      "total_area": 1.0785124
     },
     "bars__11__stem": {
       "slots": [
         {
-          "area": 0.805656471,
+          "area": 0.805656808,
           "area_fraction": 1.0,
           "name": "aitna_finish.011",
           "pbr": {
@@ -88,7 +88,7 @@
           }
         }
       ],
-      "total_area": 0.805656471
+      "total_area": 0.805656808
     },
     "bars__12__stem": {
       "slots": [
@@ -122,7 +122,7 @@
     "bars__13__stem": {
       "slots": [
         {
-          "area": 0.49538065,
+          "area": 0.495380651,
           "area_fraction": 1.0,
           "name": "aitna_finish.013",
           "pbr": {
@@ -146,7 +146,7 @@
           }
         }
       ],
-      "total_area": 0.49538065
+      "total_area": 0.495380651
     },
     "bars__14__stem": {
       "slots": [
@@ -209,7 +209,7 @@
     "bars__16__stem": {
       "slots": [
         {
-          "area": 0.805671754,
+          "area": 0.805672091,
           "area_fraction": 1.0,
           "name": "aitna_finish.016",
           "pbr": {
@@ -233,12 +233,12 @@
           }
         }
       ],
-      "total_area": 0.805671754
+      "total_area": 0.805672091
     },
     "bars__17__stem": {
       "slots": [
         {
-          "area": 1.0785312,
+          "area": 1.07853123,
           "area_fraction": 1.0,
           "name": "aitna_finish.017",
           "pbr": {
@@ -262,12 +262,12 @@
           }
         }
       ],
-      "total_area": 1.0785312
+      "total_area": 1.07853123
     },
     "bars__1__stem": {
       "slots": [
         {
-          "area": 1.6990814,
+          "area": 1.69908142,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -291,12 +291,12 @@
           }
         }
       ],
-      "total_area": 1.6990814
+      "total_area": 1.69908142
     },
     "bars__2__stem": {
       "slots": [
         {
-          "area": 1.97193727,
+          "area": 1.97193804,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -320,7 +320,7 @@
           }
         }
       ],
-      "total_area": 1.97193727
+      "total_area": 1.97193804
     },
     "bars__3__stem": {
       "slots": [
@@ -354,7 +354,7 @@
     "bars__4__stem": {
       "slots": [
         {
-          "area": 2.28221771,
+          "area": 2.28221772,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -378,12 +378,12 @@
           }
         }
       ],
-      "total_area": 2.28221771
+      "total_area": 2.28221772
     },
     "bars__5__stem": {
       "slots": [
         {
-          "area": 2.28221667,
+          "area": 2.28221668,
           "area_fraction": 1.0,
           "name": "aitna_finish.005",
           "pbr": {
@@ -407,7 +407,7 @@
           }
         }
       ],
-      "total_area": 2.28221667
+      "total_area": 2.28221668
     },
     "bars__6__stem": {
       "slots": [
@@ -441,7 +441,7 @@
     "bars__7__stem": {
       "slots": [
         {
-          "area": 1.97193221,
+          "area": 1.97193295,
           "area_fraction": 1.0,
           "name": "aitna_finish.007",
           "pbr": {
@@ -465,12 +465,12 @@
           }
         }
       ],
-      "total_area": 1.97193221
+      "total_area": 1.97193295
     },
     "bars__8__stem": {
       "slots": [
         {
-          "area": 1.6990751,
+          "area": 1.69907516,
           "area_fraction": 1.0,
           "name": "aitna_finish.008",
           "pbr": {
@@ -494,7 +494,7 @@
           }
         }
       ],
-      "total_area": 1.6990751
+      "total_area": 1.69907516
     },
     "bars__9__stem": {
       "slots": [
@@ -528,7 +528,7 @@
     "dais": {
       "slots": [
         {
-          "area": 3.77319032,
+          "area": 3.77319053,
           "area_fraction": 1.0,
           "name": "aitna_finish.018",
           "pbr": {
@@ -548,7 +548,7 @@
           }
         }
       ],
-      "total_area": 3.77319032
+      "total_area": 3.77319053
     }
   },
   "shape": "spectrum_ring"

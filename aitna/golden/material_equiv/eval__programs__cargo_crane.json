@@ -56,7 +56,7 @@
     "front_brace": {
       "slots": [
         {
-          "area": 0.455663343,
+          "area": 0.455663373,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.455663343
+      "total_area": 0.455663373
     },
     "hoist_cable": {
       "slots": [
         {
-          "area": 0.145186559,
+          "area": 0.145186541,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.145186559
+      "total_area": 0.145186541
     },
     "hook_block": {
       "slots": [
@@ -131,7 +131,7 @@
     "hook_shank": {
       "slots": [
         {
-          "area": 0.0320092803,
+          "area": 0.0320092699,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 0.0320092803
+      "total_area": 0.0320092699
     },
     "hook_tip": {
       "slots": [
         {
-          "area": 0.0282420527,
+          "area": 0.0282420536,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.0282420527
+      "total_area": 0.0282420536
     },
     "leg_columns": {
       "slots": [
         {
-          "area": 4.98243274,
+          "area": 4.98243293,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,12 +201,12 @@
           }
         }
       ],
-      "total_area": 4.98243274
+      "total_area": 4.98243293
     },
     "leg_truss": {
       "slots": [
         {
-          "area": 3.12386681,
+          "area": 3.12386635,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -226,12 +226,12 @@
           }
         }
       ],
-      "total_area": 3.12386681
+      "total_area": 3.12386635
     },
     "side_brace": {
       "slots": [
         {
-          "area": 0.455663343,
+          "area": 0.455663373,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -251,12 +251,12 @@
           }
         }
       ],
-      "total_area": 0.455663343
+      "total_area": 0.455663373
     },
     "trolley": {
       "slots": [
         {
-          "area": 0.322516107,
+          "area": 0.322516357,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -276,7 +276,7 @@
           }
         }
       ],
-      "total_area": 0.322516107
+      "total_area": 0.322516357
     }
   },
   "shape": "cargo_crane"

@@ -71,7 +71,7 @@
           }
         },
         {
-          "area": 0.51224971,
+          "area": 0.512249691,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -91,7 +91,7 @@
           }
         }
       ],
-      "total_area": 0.51224971
+      "total_area": 0.512249691
     },
     "post_a": {
       "slots": [
@@ -116,7 +116,7 @@
           }
         },
         {
-          "area": 0.954881621,
+          "area": 0.954881384,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -136,7 +136,7 @@
           }
         }
       ],
-      "total_area": 0.954881621
+      "total_area": 0.954881384
     },
     "post_b": {
       "slots": [
@@ -161,7 +161,7 @@
           }
         },
         {
-          "area": 0.954881621,
+          "area": 0.954881384,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -181,7 +181,7 @@
           }
         }
       ],
-      "total_area": 0.954881621
+      "total_area": 0.954881384
     }
   },
   "shape": "crane_trolley"

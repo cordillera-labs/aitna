@@ -67,9 +67,9 @@ def _compile(fname, shape):
 def test_geo_codec():
     box = G.Prim("box", {"min": (-0.1, -0.1, 0.0), "max": (0.1, 0.1, 0.2)})
     cyl = G.Prim("cyl", {"radius": 0.05, "height": 0.2, "segments": 24})
-    mat = G.MaterialDef(base_color=(0.2, 0.3, 0.4), metallic=1.0,
+    mat = G.MaterialDef(base_colour=(0.2, 0.3, 0.4), metallic=1.0,
                         emission=G.TextureDef(pattern="grid", scale=2.0,
-                                              colors=[(1, 0, 0), (0, 0, 1)]),
+                                              colours=[(1, 0, 0), (0, 0, 1)]),
                         flow=0.25, name="GlowBeltA")
     samples = [
         box,
@@ -739,6 +739,53 @@ def test_mirror_of_a_list_cycles_the_part_per_side():
     _check("mirror cycle side 1 carries the second entry's OWN part",
            "pair::1__horn" in ids, ids)
     _check("mirror cycle side 0 does NOT carry it", "pair::0__horn" not in ids, ids)
+
+
+_INLINE_PLACE_MARK = """
+foot = shape {
+  part pad = box((0,0,0),(0.2,0.2,0.1))
+}
+
+rig = shape {
+  part row = linear(count: 3, offset: (1,0,0)) of { box((0,0,0),(0.2,0.2,0.2)) }
+  part inst = foot() |> move((0,2,0))
+  part modelled = box((0,0,0),(0.2,0.2,0.2)) |> move((0,4,0))
+}
+"""
+
+
+def _xf_marks(node, acc):
+    """Collect `(place key present, place value)` for every Xf node of a wire tree."""
+    if isinstance(node, dict):
+        if node.get("$") == "Xf":
+            acc.append(node.get("place", "absent"))
+        for v in node.values():
+            _xf_marks(v, acc)
+    elif isinstance(node, list):
+        for v in node:
+            _xf_marks(v, acc)
+    return acc
+
+
+def test_placement_mark_on_xf():
+    """R18: a placement `Xf` (a stamper copy, an instance pose) carries
+    `"place": true` on the wire; a modelling pipe carries no mark."""
+    nodes = parse(_INLINE_PLACE_MARK)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "rig")
+
+    def wire():
+        a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna", strict=True)
+        return {p.id: ir.geo_to_json(p.geo) for p in a.parts}
+
+    on = wire()
+    by_stem = lambda w, stem: [g for k, g in w.items() if stem in k]
+    row = _xf_marks(by_stem(on, "row"), [])
+    inst = _xf_marks(by_stem(on, "inst"), [])
+    modelled = _xf_marks(by_stem(on, "modelled"), [])
+    _check("stamper copies carry place:true", row and all(m is True for m in row), row)
+    _check("an instance pose carries place:true", inst and True in inst, inst)
+    _check("a modelling pipe carries no mark", modelled == ["absent"], modelled)
+    _check("no wire writes place:false", '"place": false' not in json.dumps(on), "")
 
 
 def test_part_placement_refs():
@@ -1531,7 +1578,7 @@ def test_material_identity_tokens():
 
     # (1) ONE binding used twice is ONE material.
     got = mids("probe = shape {\n"
-               "  let paint: Material = material(base_color: (1, 0, 0))\n"
+               "  let paint: Material = material(base_colour: (1, 0, 0))\n"
                "  part a = cube(1)\n"
                "  part b = cube(1) |> move((2, 0, 0))\n"
                "  finish a with:paint\n"
@@ -1543,15 +1590,15 @@ def test_material_identity_tokens():
     got = mids("probe = shape {\n"
                "  part a = cube(1)\n"
                "  part b = cube(1) |> move((2, 0, 0))\n"
-               "  finish a with:material(base_color: (1, 0, 0))\n"
-               "  finish b with:material(base_color: (1, 0, 0))\n}\n")
+               "  finish a with:material(base_colour: (1, 0, 0))\n"
+               "  finish b with:material(base_colour: (1, 0, 0))\n}\n")
     _check("mid: identical arguments, two tokens", got[0][1] != got[1][1], got)
 
     # (3) A BINDER-FREE `mirror` evaluates its body ONCE, so both sides carry the
     #     one material; (4) an INDEXED stamper evaluates per copy and does not.
     sub = ("unit = shape {\n"
            "  part body = cube(1)\n"
-           "  finish body with:material(base_color: (0, 1, 0))\n}\n")
+           "  finish body with:material(base_colour: (0, 1, 0))\n}\n")
     got = mids(sub + "probe = shape {\n"
                "  part pair = mirror(axis: y) of { unit() |> move((0, 1, 0)) }\n}\n")
     _check("mid: a binder-free mirror shares one token",
@@ -1755,6 +1802,49 @@ def test_instance_records_are_opt_in():
            ir.asset_to_json(back)["instance_records"] == rich_json["instance_records"])
 
 
+def test_material_absent_channels():
+    """R8 (texture-sort plan §6): an omitted channel holds `None` (`∅`).
+    `material()` and `material(metallic: 0)` are two values that `complete` makes
+    equal; the wire writes the null.
+    Rust twin: `eval_geo.rs::material_absent_channels_are_null_on_the_wire`."""
+    import dataclasses
+
+    def fin_mat(m):
+        nodes = parse("probe = shape {\n  part a = cube(1)\n"
+                      f"  finish a with:material({m})\n}}\n")
+        sd = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
+        a = ir.compile_ir(sd, {}, program=nodes, base_dir=None)
+        return a, a.finishes[0].material
+
+    a_bare, bare = fin_mat("")
+    a_met, stated = fin_mat("metallic: 0")
+    _check("absent: an omitted channel is None", bare.metallic is None, bare)
+    _check("absent: a stated 0 stays 0.0", stated.metallic == 0.0, stated)
+    _check("absent: the two values differ",
+           dataclasses.replace(bare, mid=None) != dataclasses.replace(stated, mid=None))
+    _check("absent: complete makes them equal",
+           dataclasses.replace(G.complete(bare), mid=None)
+           == dataclasses.replace(G.complete(stated), mid=None))
+    _check("absent: complete is idempotent",
+           G.complete(G.complete(bare)) == G.complete(bare))
+    _check("absent: emission, normal and flow stay None after complete",
+           (G.complete(bare).emission, G.complete(bare).normal,
+            G.complete(bare).flow) == (None, None, None))
+    a_part, _ = fin_mat("roughness: 0.3")
+    w4 = ir.asset_to_json(a_part)
+    m4 = w4["finishes"][0]["material"]
+    _check("absent: the wire writes null for an unstated channel",
+           m4["metallic"] is None and m4["roughness"] == 0.3, m4)
+    _check("absent: the wire spells the colour key base_colour",
+           "base_colour" in m4 and "base_color" not in m4, m4)
+    back = ir.asset_from_json(json.loads(json.dumps(w4)))
+    _check("absent: a round trip keeps the nulls",
+           back.finishes[0].material.metallic is None
+           and back.finishes[0].material.roughness == 0.3)
+    _check("absent: the IDE material hash sees a stated channel",
+           service._geo_hash(a_bare) != service._geo_hash(a_part))
+
+
 def test_version_gate():
     try:
         ir.asset_from_json({"aitna_ir": 999, "shape": "x"})
@@ -1769,6 +1859,7 @@ def main():
               test_mount_source_refs,
               test_face_named_port_mount,
               test_mirror_of_a_list_cycles_the_part_per_side,
+              test_placement_mark_on_xf,
               test_part_placement_refs,
               test_part_rotation_refs,
               test_part_scale_refs,
@@ -1798,7 +1889,8 @@ def main():
               test_instance_records_solar_field,
               test_instance_records_nested_distribution,
               test_instance_records_are_opt_in,
-              test_version_gate):
+              test_version_gate,
+              test_material_absent_channels):
         print(f"-- {t.__name__}")
         # DEGRADATION IS FAILURE here. The evaluator's assembly build is
         # deliberately lenient — a refused joint/attach degrades with a

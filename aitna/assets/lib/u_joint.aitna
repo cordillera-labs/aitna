@@ -11,12 +11,12 @@
 #     import "u_joint" as uj
 #     attach uj.cardan(rock: sin(w) * 0.4, sway: cos(w) * 0.4)
 #         to:(planar on host normal:(0,0,1) @ (u, v)) by:foot
-let steel: Material = material(name: "CardanSteel", base_color: (0.6, 0.63, 0.68), metallic: 1, roughness: texture(pattern: noise, pitch: 0.03, range: (0.28, 0.45)), normal: texture(pattern: noise, pitch: 0.03, range: (0, 0.25)))  # + a fine surface grain
+let steel: Material = material(name: "CardanSteel", base_colour: (0.6, 0.63, 0.68), metallic: 1, roughness: texture(pattern: noise, pitch: 0.03, range: (0.28, 0.45)), normal: texture(pattern: noise, pitch: 0.03, range: (0, 0.25)))  # + a fine surface grain
 # machined: patchy polish
 
-let amber: Material = material(name: "SpiderAmber", base_color: (0.9, 0.55, 0.15), roughness: 0.5, normal: texture(pattern: voronoi, pitch: 0.008, range: (0, 1.2)))  # forged: hammered cells
+let amber: Material = material(name: "SpiderAmber", base_colour: (0.9, 0.55, 0.15), roughness: 0.5, normal: texture(pattern: voronoi, pitch: 0.008, range: (0, 1.2)))  # forged: hammered cells
 
-let slate: Material = material(name: "BenchSlate", base_color: (0.28, 0.3, 0.34), roughness: 0.65)
+let slate: Material = material(name: "BenchSlate", base_colour: (0.28, 0.3, 0.34), roughness: 0.65)
 
 cardan = shape {
   param rock: angle in -0.5..0.5 = 0.15  # bend about the lower pin axis

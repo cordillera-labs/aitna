@@ -6,7 +6,7 @@
     "carrier": {
       "slots": [
         {
-          "area": 0.202530838,
+          "area": 0.202530843,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.202530838
+      "total_area": 0.202530843
     },
     "housing_body": {
       "slots": [
@@ -56,7 +56,7 @@
     "roller_far": {
       "slots": [
         {
-          "area": 0.226149514,
+          "area": 0.226149529,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.226149514
+      "total_area": 0.226149529
     },
     "roller_near": {
       "slots": [
         {
-          "area": 0.226149514,
+          "area": 0.22614953,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.226149514
+      "total_area": 0.22614953
     }
   },
   "shape": "conveyor_segment"

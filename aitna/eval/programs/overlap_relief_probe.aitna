@@ -4,7 +4,7 @@
 # so the arrangement has three cells (A-only H, B-only H, A∩B 2H) joined by step
 # walls, assembled into one RAISED union solid (no cut).
 overlap_relief_probe = shape {
-  let steel: Material = material(base_color: (0.52, 0.55, 0.58), metallic: 0.9, roughness: 0.3)
+  let steel: Material = material(base_colour: (0.52, 0.55, 0.58), metallic: 0.9, roughness: 0.3)
   part plate = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1)) |> bevel(0.02)
   surface top = planar(normal: (0, 0, 1)) on plate
   surface a = (quad(0.3, 0.3) on top) @ (40%, 40%)

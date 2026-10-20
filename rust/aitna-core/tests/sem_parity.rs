@@ -110,7 +110,7 @@ fn sem_codes(name: &str, src: &str) -> Vec<String> {
         parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
-        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG"))
+        .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE"))
         .map(|d| d.code.to_string())
         .collect();
     codes.sort();
@@ -846,6 +846,10 @@ fn boundary_positives() {
                     | "E-DOF-DRIVER"
                     | "E-CAP"
                     | "E-ARG"
+                    | "E-DECODE"
+                    | "E-TEX-CHANNEL"
+                    | "E-TEX-METRIC"
+                    | "W-ANIM-MATERIAL"
                     | "E-BIND"
                     | "E-CALL"
                     | "E-POLYGON-FLAT"
@@ -919,7 +923,8 @@ fn boundary_positives() {
 #[test]
 fn module_positives() {
     // The rows `sem::check` implements — mirror `gen_sem.MODULE_CODES`.
-    const MODULE_CODES: &[&str] = &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG"];
+    const MODULE_CODES: &[&str] =
+        &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE"];
     let dir = manifest_dir().join("tests/sem_modules");
     let manifest = fs::read_to_string(dir.join("MANIFEST"))
         .expect("sem_modules/MANIFEST missing — run grammar_freeze/gen_sem.py");
@@ -1186,15 +1191,15 @@ fn s_magic_fires_on_repeated_literal() {
 #[test]
 fn n_finish_override_fires_on_duplicate_target() {
     let src = "widget = shape {\n  \
-        let steel = material(base_color:(0.6, 0.6, 0.6), roughness:0.35)\n  \
-        let brass = material(base_color:(0.8, 0.6, 0.2), roughness:0.5)\n  \
+        let steel = material(base_colour:(0.6, 0.6, 0.6), roughness:0.35)\n  \
+        let brass = material(base_colour:(0.8, 0.6, 0.2), roughness:0.5)\n  \
         part body = cube(1)\n  \
         finish body with:steel\n  \
         finish body with:brass\n}";
     assert_eq!(count_code(src, "N-FINISH-OVERRIDE"), 1);
     // a single finish, or two finishes on DIFFERENT targets, is silent.
     let single = "widget = shape {\n  \
-        let steel = material(base_color:(0.6, 0.6, 0.6), roughness:0.35)\n  \
+        let steel = material(base_colour:(0.6, 0.6, 0.6), roughness:0.35)\n  \
         part body = cube(1)\n  \
         finish body with:steel\n}";
     assert_eq!(count_code(single, "N-FINISH-OVERRIDE"), 0);
@@ -1330,17 +1335,17 @@ fn n_singleton_array_fires_on_literal_count_one() {
 #[test]
 fn n_material_count_fires_on_overlong_list() {
     let src = "widget = shape {\n  \
-        let steel = material(base_color:(0.6, 0.6, 0.6), roughness:0.35)\n  \
-        let brass = material(base_color:(0.8, 0.6, 0.2), roughness:0.5)\n  \
-        let copper = material(base_color:(0.7, 0.4, 0.2), roughness:0.4)\n  \
+        let steel = material(base_colour:(0.6, 0.6, 0.6), roughness:0.35)\n  \
+        let brass = material(base_colour:(0.8, 0.6, 0.2), roughness:0.5)\n  \
+        let copper = material(base_colour:(0.7, 0.4, 0.2), roughness:0.4)\n  \
         part bolt = cyl(0.1, 0.2)\n  \
         part bolts = linear(bolt, count:2)\n  \
         finish bolts with:[steel, brass, copper]\n}";
     assert_eq!(count_code(src, "N-MATERIAL-COUNT"), 1);
     // an equal-length list names each element exactly — no notice.
     let equal = "widget = shape {\n  \
-        let steel = material(base_color:(0.6, 0.6, 0.6), roughness:0.35)\n  \
-        let brass = material(base_color:(0.8, 0.6, 0.2), roughness:0.5)\n  \
+        let steel = material(base_colour:(0.6, 0.6, 0.6), roughness:0.35)\n  \
+        let brass = material(base_colour:(0.8, 0.6, 0.2), roughness:0.5)\n  \
         part bolt = cyl(0.1, 0.2)\n  \
         part bolts = linear(bolt, count:2)\n  \
         finish bolts with:[steel, brass]\n}";

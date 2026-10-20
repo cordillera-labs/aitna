@@ -14,7 +14,7 @@ softened_console = shape {
   # Apply a generous bevel to only the top-front lip; everything else stays square
   part console = cabinet |> bevel(lip_edge, radius: 0.06)
   # Finish: dark industrial casing
-  let casing: Material = material(base_color: (0.18, 0.2, 0.22), metallic: 0.2, roughness: 0.7)
+  let casing: Material = material(base_colour: (0.18, 0.2, 0.22), metallic: 0.2, roughness: 0.7)
   finish console with:casing
   emit [console]
 }

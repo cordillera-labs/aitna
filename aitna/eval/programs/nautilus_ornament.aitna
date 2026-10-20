@@ -59,8 +59,8 @@ nautilus_ornament = shape {
   let hang_loop_bore: distance = 0.01
   let hang_loop_radius: distance = 0.025
   part hang_loop = (sweep(disc(hang_loop_bore)) along circle(hang_loop_radius)) |> move((spiral_radius_8 + hang_loop_radius + 0.01, 0, shell_thickness / 2))
-  let nacre: Material = material(base_color: (0.94, 0.91, 0.86), metallic: 0.15, roughness: 0.35)
-  let gold_trim: Material = material(base_color: (0.83, 0.68, 0.21), metallic: 1, roughness: 0.25)
+  let nacre: Material = material(base_colour: (0.94, 0.91, 0.86), metallic: 0.15, roughness: 0.35)
+  let gold_trim: Material = material(base_colour: (0.83, 0.68, 0.21), metallic: 1, roughness: 0.25)
   finish all with:nacre
   finish core with:gold_trim
   finish hang_loop with:gold_trim

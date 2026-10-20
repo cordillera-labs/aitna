@@ -8,7 +8,7 @@ alternating_cog_ring = shape {
   param short_tooth_radius: distance in 0.02..0.08 = 0.045
   param short_tooth_height: distance in 0.02..0.12 = 0.07
   where tooth_ring_radius + max(tall_tooth_radius, short_tooth_radius) < disc_radius
-  let bronze: Material = material(base_color: (0.55, 0.36, 0.18), metallic: 0.9, roughness: 0.35)
+  let bronze: Material = material(base_colour: (0.55, 0.36, 0.18), metallic: 0.9, roughness: 0.35)
   part disc_base = disc(disc_radius) |> extrude(disc_thickness)
   # both tooth templates are built base-at-origin (grown up from z=0) so `place`
   # seats them flush on the disc's top face at the ring's frame height

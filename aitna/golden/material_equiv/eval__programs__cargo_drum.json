@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 3.98475872,
-          "area_fraction": 0.986945989,
+          "area": 3.98475892,
+          "area_fraction": 0.98694599,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -46,8 +46,8 @@
           }
         },
         {
-          "area": 0.0344883857,
-          "area_fraction": 0.00854209159,
+          "area": 0.0344883744,
+          "area_fraction": 0.00854208837,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -66,8 +66,8 @@
           }
         },
         {
-          "area": 0.0182167126,
-          "area_fraction": 0.00451191971,
+          "area": 0.0182167194,
+          "area_fraction": 0.00451192118,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -86,7 +86,7 @@
           }
         }
       ],
-      "total_area": 4.03746381
+      "total_area": 4.03746401
     }
   },
   "shape": "cargo_drum"

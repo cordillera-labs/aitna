@@ -31,7 +31,7 @@ duct_elbow = shape {
   # at the open end of the elbow (x = bend_radius, z = bend_radius).
   part side_flange = flange_slab |> roty(pi / 2) |> move((bend_radius, 0, bend_radius))
   # Materials: bare industrial steel finish across all geometry.
-  let painted_steel: Material = material(base_color: (0.45, 0.47, 0.5), metallic: 0.85, roughness: 0.45)
+  let painted_steel: Material = material(base_colour: (0.45, 0.47, 0.5), metallic: 0.85, roughness: 0.45)
   finish pipe_body with:painted_steel
   finish bottom_flange with:painted_steel
   finish side_flange with:painted_steel

@@ -6,7 +6,7 @@
     "pods": {
       "slots": [
         {
-          "area": 1.81540925,
+          "area": 1.81540917,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 1.81540925
+      "total_area": 1.81540917
     },
     "ring_body": {
       "slots": [
         {
-          "area": 3.78046908,
+          "area": 3.78046921,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 3.78046908
+      "total_area": 3.78046921
     }
   },
   "shape": "orbital_ring"

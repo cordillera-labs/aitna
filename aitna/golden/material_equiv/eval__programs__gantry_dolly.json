@@ -31,7 +31,7 @@
     "gantry__leg_l": {
       "slots": [
         {
-          "area": 0.135598413,
+          "area": 0.135598415,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.135598413
+      "total_area": 0.135598415
     },
     "gantry__leg_r": {
       "slots": [
         {
-          "area": 0.135598413,
+          "area": 0.135598415,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.135598413
+      "total_area": 0.135598415
     },
     "pod__cam": {
       "slots": [
         {
-          "area": 0.0619999819,
+          "area": 0.0620000094,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0619999819
+      "total_area": 0.0620000094
     },
     "pod__neck": {
       "slots": [
         {
-          "area": 0.0100405355,
+          "area": 0.0100405435,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.0100405355
+      "total_area": 0.0100405435
     },
     "pod__sled": {
       "slots": [
         {
-          "area": 0.045999997,
+          "area": 0.045999971,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 0.045999997
+      "total_area": 0.045999971
     },
     "pod__snout": {
       "slots": [
         {
-          "area": 0.0169403923,
+          "area": 0.0169403915,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 0.0169403923
+      "total_area": 0.0169403915
     }
   },
   "shape": "gantry_dolly"

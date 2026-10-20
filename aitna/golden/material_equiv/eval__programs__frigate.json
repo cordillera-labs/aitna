@@ -6,7 +6,7 @@
     "beacon_2__dome": {
       "slots": [
         {
-          "area": 0.183344087,
+          "area": 0.183344083,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.183344087
+      "total_area": 0.183344083
     },
     "beacon__dome": {
       "slots": [
         {
-          "area": 0.37417136,
+          "area": 0.374171374,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.37417136
+      "total_area": 0.374171374
     },
     "fuselage": {
       "slots": [
         {
-          "area": 20.6503364,
+          "area": 20.6503372,
           "area_fraction": 1.0,
           "name": "aitna_finish.004",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 20.6503364
+      "total_area": 20.6503372
     },
     "manipulator_arm__base": {
       "slots": [
         {
-          "area": 0.165564031,
+          "area": 0.165564033,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.165564031
+      "total_area": 0.165564033
     },
     "manipulator_arm__fore": {
       "slots": [
         {
-          "area": 0.235417555,
+          "area": 0.235417688,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.235417555
+      "total_area": 0.235417688
     },
     "manipulator_arm__hand": {
       "slots": [
         {
-          "area": 0.083199969,
+          "area": 0.0832000573,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.083199969
+      "total_area": 0.0832000573
     },
     "manipulator_arm__upper": {
       "slots": [
@@ -181,7 +181,7 @@
     "turret__barrel": {
       "slots": [
         {
-          "area": 0.204024143,
+          "area": 0.204024142,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -201,12 +201,12 @@
           }
         }
       ],
-      "total_area": 0.204024143
+      "total_area": 0.204024142
     },
     "turret__cradle": {
       "slots": [
         {
-          "area": 0.338614299,
+          "area": 0.338614277,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -226,7 +226,7 @@
           }
         }
       ],
-      "total_area": 0.338614299
+      "total_area": 0.338614277
     }
   },
   "shape": "frigate"

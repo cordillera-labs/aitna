@@ -256,11 +256,12 @@ pub fn solidify(m: &Mesh, t: f64, even: bool) -> Mesh {
     // Each shell is a COPY of an input triangle, so it carries that triangle's
     // provenance. The RIM is the solidify node's own construction: it stays
     // UNSET, and the realizer's bottom-up stamp claims it for the node — the
-    // rule `realize.py::_stamp_prov` states for a combinator.
+    // rule `realize.py::_stamp_prov` states for a combinator. A shell copy
+    // also carries the texture map of its input triangle; the rim takes the map
+    // of the shell it stands on (`Mesh::tex_fill_unclaimed`, in the realizer).
     for (i, t3) in m.tris.iter().enumerate() {
-        let p = m.prov_of(i);
-        out.push_tri(*t3, p);
-        out.push_tri([t3[0] + n, t3[2] + n, t3[1] + n], p);
+        out.push_tri_from(*t3, m, i);
+        out.push_tri_from([t3[0] + n, t3[2] + n, t3[1] + n], m, i);
     }
     for (a, b) in boundary_edges(m) {
         out.face(&[b, a, a + n, b + n]);

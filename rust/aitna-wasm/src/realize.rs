@@ -626,6 +626,71 @@ fn realize_envelope(
             }));
         }
     }
+    // `uv:triplanar` on an image material: one glTF UV set cannot blend three
+    // projections, so the slot exports as the box unwrap. The reference blends.
+    let mut triplanar = report.triplanar_slots.clone();
+    triplanar.sort();
+    triplanar.dedup();
+    if !triplanar.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-UV-TRIPLANAR",
+            "channel": triplanar.join(", "),
+            "message": "uv:triplanar image material(s) export as the box unwrap — \
+                        glTF samples through one UV set, so the blend between the \
+                        three axis projections is lost until a bake to unique UVs \
+                        exists (DEFERRED)",
+        }));
+    }
+    let mut mixed = report.mixed_space_slots.clone();
+    mixed.sort();
+    mixed.dedup();
+    if !mixed.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-SPACE",
+            "channel": mixed.join(", "),
+            "message": "roughness and metallic name different texture spaces (a `pitch:` \
+                        tile and the region, or two tile lengths) but share one packed \
+                        texture, so both bake over the region and the `pitch:` grain is \
+                        not metric there",
+        }));
+    }
+    let mut decode = report.decode_slots.clone();
+    decode.sort();
+    decode.dedup();
+    if !decode.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-DECODE",
+            "channel": decode.join(", "),
+            "message": "an image leaf's decode differs from the one glTF applies to its \
+                        texture slot (sRGB for baseColor and emissive, linear for \
+                        metallicRoughness and normal). The GLB embeds the image bytes \
+                        as they are, so a viewer decodes them with the slot's rule, \
+                        not the leaf's",
+        }));
+    }
+    let mut units = report.tex_units_slots.clone();
+    units.sort();
+    units.dedup();
+    if !units.is_empty() {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-UNITS",
+            "channel": units.join(", "),
+            "message": "a composed texture holds a `pitch:` leaf. The GLB bakes the whole \
+                        tree over the region coordinate TEXCOORD_0 carries, so that leaf \
+                        repeats 1/pitch times across the region, not once per `pitch` \
+                        metres",
+        }));
+    }
+    let mut tree_notes = report.tree_notes.clone();
+    tree_notes.sort();
+    tree_notes.dedup();
+    for (channel, why) in tree_notes {
+        notes.push(serde_json::json!({
+            "code": "W-TEX-TREE",
+            "channel": channel,
+            "message": why,
+        }));
+    }
     if !notes.is_empty() {
         review["advisories"] = serde_json::json!(notes);
     }
@@ -672,8 +737,12 @@ fn vec3_or_zero(v: &[f64]) -> [f64; 3] {
 struct TexBank {
     images: Vec<serde_json::Value>,
     textures: Vec<serde_json::Value>,
-    /// PNG bytes → the index in `textures`, per wrap mode.
-    by_png: HashMap<(Vec<u8>, bool), usize>,
+    /// PNG bytes → the index in `textures`, per wrap mode and magnification filter.
+    by_png: HashMap<(Vec<u8>, bool, bool), usize>,
+    /// True once a texture asks for NEAREST magnification (`filter: nearest`,
+    /// plan R6). Only then does the document carry the two NEAREST samplers, so
+    /// an asset with no such leaf keeps its bytes.
+    uses_nearest: bool,
 }
 
 /// glTF's sampler wrap modes. REPEAT is the default a texture with no sampler
@@ -682,6 +751,10 @@ struct TexBank {
 /// is a single band along U, not a repeating one.
 const WRAP_REPEAT: u32 = 10497;
 const WRAP_CLAMP: u32 = 33071;
+/// glTF's magnification filters: LINEAR is the default reconstruction, NEAREST
+/// is `filter: nearest` (texture-sort plan R6).
+const MAG_LINEAR: u32 = 9729;
+const MAG_NEAREST: u32 = 9728;
 
 impl TexBank {
     /// Append one image and return its `textures[]` index.
@@ -693,7 +766,21 @@ impl TexBank {
         bin: &mut Vec<u8>,
         views: &mut Vec<serde_json::Value>,
     ) -> usize {
-        let key = (png.clone(), clamp);
+        self.add_filtered(png, mime, clamp, false, bin, views)
+    }
+
+    /// [`TexBank::add`] with the magnification filter: `nearest` picks one of
+    /// the two NEAREST samplers (index 2 repeats, index 3 clamps).
+    fn add_filtered(
+        &mut self,
+        png: Vec<u8>,
+        mime: &str,
+        clamp: bool,
+        nearest: bool,
+        bin: &mut Vec<u8>,
+        views: &mut Vec<serde_json::Value>,
+    ) -> usize {
+        let key = (png.clone(), clamp, nearest);
         if let Some(&i) = self.by_png.get(&key) {
             return i;
         }
@@ -713,8 +800,9 @@ impl TexBank {
             "bufferView": view, "mimeType": mime,
         }));
         let tex = self.textures.len();
+        self.uses_nearest |= nearest;
         self.textures.push(serde_json::json!({
-            "sampler": if clamp { 1 } else { 0 }, "source": img,
+            "sampler": usize::from(clamp) + if nearest { 2 } else { 0 }, "source": img,
         }));
         self.by_png.insert(key, tex);
         tex
@@ -738,18 +826,40 @@ impl TexBank {
 /// image on a scalar channel reduces by `texbake::luminance` (DECISIONS, ruling
 /// R3). The source images are NOT sRGB-decoded here: the stored bytes represent
 /// numeric scalar values, not reflected light.
+/// The packed metallic-roughness raster and the metric tile length its UV set
+/// carries (`None` = the region box unwrap). Roughness and metallic share ONE
+/// texture, so they must share one coordinate space: when both channels'
+/// spaces agree (both region, or both one `pitch:` tile length) the pack takes
+/// it; when they differ, both channels bake over the region, as before metric
+/// tiles existed, and the third value is true so the review can say so.
 fn bake_metallic_roughness(
     rough: Option<&serde_json::Value>,
     metal: Option<&serde_json::Value>,
     base_dir: Option<&Path>,
     procedural_size: Option<u32>,
-) -> Option<aitna_core::texbake::Image> {
+) -> Option<(aitna_core::texbake::Image, Option<f64>, bool)> {
     use aitna_core::texbake::{self, TexSpec};
     use image::imageops::FilterType;
 
     if rough.is_none() && metal.is_none() {
         return None;
     }
+    let has_image = |d: &serde_json::Value| {
+        d.get("image")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|s| !s.is_empty())
+    };
+    let tile_of = |def: Option<&serde_json::Value>| -> Option<f64> {
+        let d = def?;
+        if has_image(d) {
+            texbake::image_tile_m(d)
+        } else {
+            texbake::spec_from_def(d, false)?.tile_m
+        }
+    };
+    let (rt, mt) = (tile_of(rough), tile_of(metal));
+    let mixed = rough.is_some() && metal.is_some() && rt != mt;
+    let tile = if mixed { None } else { rt.or(mt) };
     let bitmap = |def: Option<&serde_json::Value>| -> Option<image::RgbImage> {
         let spec = def?.get("image")?.as_str().filter(|s| !s.is_empty())?;
         let (bytes, _) = texbake::embedded_image(spec, base_dir)?;
@@ -762,7 +872,13 @@ fn bake_metallic_roughness(
         if image_loaded {
             return None;
         }
-        def.and_then(|d| texbake::spec_from_def(d, false))
+        def.and_then(|d| {
+            if mixed {
+                texbake::region_spec_from_def(d, false)
+            } else {
+                texbake::spec_from_def(d, false)
+            }
+        })
     };
     let (rpat, mpat) = (
         pattern(rough, rough_img.is_some()),
@@ -829,11 +945,152 @@ fn bake_metallic_roughness(
             ]);
         }
     }
-    Some(texbake::Image {
-        w: width,
-        h: height,
-        rgb,
+    Some((
+        texbake::Image {
+            w: width,
+            h: height,
+            rgb,
+        },
+        tile,
+        mixed,
+    ))
+}
+
+/// The largest raster a composed texture bakes to: the image decode cap, which
+/// is also the cap of the packed metallic-roughness texture above.
+const TREE_MAX_PX: u32 = aitna_core::png::MAX_DIM;
+
+/// Decode JPEG bytes for an image leaf inside a composed texture
+/// ([`aitna_core::texbake::ImageDecoder`]). The core has no JPEG decoder; this
+/// crate has the `image` crate. The limits refuse an image over
+/// [`aitna_core::png::MAX_DIM`] before the decoder allocates its pixels.
+fn decode_jpeg(bytes: &[u8]) -> Result<aitna_core::png::Decoded, String> {
+    let mut reader =
+        image::ImageReader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(aitna_core::png::MAX_DIM);
+    limits.max_image_height = Some(aitna_core::png::MAX_DIM);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|e| e.to_string())?.to_rgb8();
+    Ok(aitna_core::png::Decoded {
+        w: img.width(),
+        h: img.height(),
+        rgb: img.into_raw(),
     })
+}
+
+/// One channel value built for the tree bake (texture-sort plan §8.1).
+struct TreeChannel {
+    node: aitna_core::texbake::TexNode,
+    /// The `extras.aitna_texture.<channel>` record: the channel's wire value,
+    /// with a `digest` beside each path image leaf.
+    record: serde_json::Value,
+}
+
+/// Build one channel value as a tree, and record what the review must say
+/// about it in `sets`. A build error (`W-TEX-TREE`) gives the missing-texture
+/// marker for the whole channel, never a flat colour. A `pitch:` leaf is
+/// `W-TEX-UNITS`: the bake samples the region coordinate, so the leaf repeats
+/// `1 / pitch` times across the region, not once per `pitch` metres. (A leaf
+/// reaches this function alone only as the partner of a tree in the packed
+/// metallic-roughness texture, which bakes on the tree's grid.)
+fn tree_channel(
+    v: &serde_json::Value,
+    label: &str,
+    base_dir: Option<&Path>,
+    sets: &mut MetricSets,
+) -> TreeChannel {
+    use aitna_core::texbake;
+    let has_pitch = texbake::tree_leaves(v).iter().any(|l| {
+        l.get("pitch")
+            .and_then(serde_json::Value::as_f64)
+            .is_some_and(|p| p != 0.0)
+    });
+    if has_pitch {
+        sets.tex_units_slots.push(label.to_string());
+    }
+    match texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
+        Ok(built) => {
+            for n in built.notes {
+                sets.tree_notes.push((label.to_string(), n));
+            }
+            let mut record = v.clone();
+            add_digests(&mut record, &built.digests, 0);
+            TreeChannel {
+                node: built.node,
+                record,
+            }
+        }
+        Err(e) => {
+            sets.tree_notes.push((
+                label.to_string(),
+                format!("{e}; the channel shows the missing-texture marker"),
+            ));
+            TreeChannel {
+                node: texbake::TexNode::Leaf(texbake::missing_marker()),
+                record: v.clone(),
+            }
+        }
+    }
+}
+
+/// Write `"digest": "sha256:<hex>"` beside the `image` of every path leaf that
+/// `digests` names (plan §8.1: a consumer rebuilds the recipe only from leaves
+/// whose bytes match).
+fn add_digests(v: &mut serde_json::Value, digests: &[(String, String)], depth: usize) {
+    if depth > aitna_core::texbake::MAX_TREE_DEPTH {
+        return;
+    }
+    match v.get("$").and_then(serde_json::Value::as_str) {
+        Some("TextureDef") => {
+            let image = v.get("image").and_then(serde_json::Value::as_str);
+            if let Some((_, d)) = image.and_then(|i| digests.iter().find(|(p, _)| p == i)) {
+                v["digest"] = serde_json::json!(d);
+            }
+        }
+        Some("TexOp") => {
+            if let Some(args) = v.get_mut("args").and_then(serde_json::Value::as_array_mut) {
+                for a in args {
+                    add_digests(a, digests, depth + 1);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The value of a tree with no leaf: it is the same at every point, so the
+/// channel writes a factor and no texture (plan §8.1). `None` when a leaf is
+/// present.
+fn tree_const(n: &aitna_core::texbake::TexNode) -> Option<[f64; 3]> {
+    use aitna_core::texbake::TexNode;
+    match n {
+        TexNode::Const(c) => Some(*c),
+        TexNode::Leaf(_) | TexNode::Image(..) => None,
+        TexNode::Mix(a, b, m) => {
+            let (a, b) = (tree_const(a)?, tree_const(b)?);
+            let l = aitna_core::texbake::luminance(tree_const(m)?);
+            Some([0, 1, 2].map(|k| a[k] + l * (b[k] - a[k])))
+        }
+    }
+}
+
+/// The bake resolution of a tree: the largest of each pattern leaf's
+/// [`aitna_core::texbake::auto_resolution`] (or the fixed `texture_size`) and
+/// each image leaf's width and height, capped at [`TREE_MAX_PX`]. `None` for a
+/// tree with no leaf.
+fn tree_px(n: &aitna_core::texbake::TexNode, texture_size: Option<u32>) -> Option<u32> {
+    use aitna_core::texbake::{self, TexNode};
+    let px = match n {
+        TexNode::Const(_) => None,
+        TexNode::Leaf(s) => Some(texture_size.unwrap_or_else(|| texbake::auto_resolution(s))),
+        TexNode::Image(g, _) => Some(g.w.max(g.h)),
+        TexNode::Mix(a, b, m) => [a, b, m]
+            .into_iter()
+            .filter_map(|c| tree_px(c, texture_size))
+            .max(),
+    };
+    px.map(|p| p.clamp(1, TREE_MAX_PX))
 }
 
 /// The Aitna \`normal:\` channel is a *height/bump* image in the Blender
@@ -864,6 +1121,64 @@ fn normal_from_height_image(img: &image::RgbImage) -> aitna_core::texbake::Image
     texbake::Image { w, h, rgb }
 }
 
+/// The METRIC UV sets of one GLB, one per distinct `pitch:` tile length
+/// ([`aitna_core::texbake::metric_tile`]). Set `k` (1-based) is written to
+/// `TEXCOORD_k` as box-projected metres ÷ `tiles[k - 1]`, and a texture that
+/// reads it names `texCoord: k`. Core glTF selects a UV set per texture
+/// reference, so a metric grain needs no `KHR_texture_transform`, which the
+/// `generic` profile cannot read. `TEXCOORD_0` stays the region unwrap.
+#[derive(Default)]
+struct MetricSets {
+    tiles: Vec<f64>,
+    /// Slots whose packed metallic-roughness texture fell back to the region
+    /// because the two channels' spaces differ ([`bake_metallic_roughness`]).
+    mixed_space_slots: Vec<String>,
+    /// `slot.channel` of every image leaf whose decode differs from the one glTF
+    /// applies to that texture slot (`W-TEX-DECODE`).
+    decode_slots: Vec<String>,
+    /// `slot.channel` of every composed texture with a `pitch:` leaf
+    /// (`W-TEX-UNITS`).
+    tex_units_slots: Vec<String>,
+    /// `(slot.channel, why)` for every composed texture, or image in one, the
+    /// bake could not build as authored (`W-TEX-TREE`).
+    tree_notes: Vec<(String, String)>,
+}
+
+impl MetricSets {
+    /// The glTF `textureInfo` for a texture in the space `tile` names.
+    fn texture_info(&mut self, (index, tile): (usize, Option<f64>)) -> serde_json::Value {
+        match tile {
+            None => serde_json::json!({ "index": index }),
+            Some(t) => {
+                let k = match self.tiles.iter().position(|x| x.to_bits() == t.to_bits()) {
+                    Some(i) => i + 1,
+                    None => {
+                        self.tiles.push(t);
+                        self.tiles.len()
+                    }
+                };
+                serde_json::json!({ "index": index, "texCoord": k })
+            }
+        }
+    }
+}
+
+/// The highest `texCoord` a material's texture references name (0 = region only).
+fn max_tex_coord(mat: &serde_json::Value) -> usize {
+    let pbr = &mat["pbrMetallicRoughness"];
+    [
+        &pbr["baseColorTexture"],
+        &pbr["metallicRoughnessTexture"],
+        &mat["normalTexture"],
+        &mat["emissiveTexture"],
+    ]
+    .iter()
+    .filter_map(|t| t.get("texCoord").and_then(serde_json::Value::as_u64))
+    .max()
+    .unwrap_or(0) as usize
+}
+
+#[allow(clippy::too_many_arguments)]
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
     bank: &mut TexBank,
@@ -872,6 +1187,7 @@ fn gltf_material(
     base_dir: Option<&Path>,
     prof: &Profile,
     texture_size: Option<u32>,
+    sets: &mut MetricSets,
 ) -> serde_json::Value {
     use aitna_core::texbake;
     let pbr = &slot.pbr;
@@ -892,20 +1208,33 @@ fn gltf_material(
                   bank: &mut TexBank,
                   bin: &mut Vec<u8>,
                   views: &mut Vec<serde_json::Value>|
-     -> Option<usize> {
+     -> Option<(usize, Option<f64>)> {
         let def = has_tex(key)?;
+        // A composed texture bakes through the tree sampler below, never here.
+        if texbake::is_tree(def) {
+            return None;
+        }
         let spec_img = def.get("image").and_then(serde_json::Value::as_str);
         if let Some(s) = spec_img.filter(|s| !s.is_empty()) {
             if aitna_core::finish::image_loads(s, base_dir) {
                 let (bytes, mime) = texbake::embedded_image(s, base_dir)?;
-                return Some(bank.add(bytes, mime, false, bin, views));
+                let tile = texbake::image_tile_m(def);
+                let nearest =
+                    def.get("filter").and_then(serde_json::Value::as_str) == Some("nearest");
+                return Some((
+                    bank.add_filtered(bytes, mime, false, nearest, bin, views),
+                    tile,
+                ));
             }
         }
         let spec = texbake::spec_from_def(def, false)?;
         let clamp = spec.kind == texbake::Kind::Gradient;
         let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
         let img = texbake::bake(&spec, px, color);
-        Some(bank.add(img.png(), "image/png", clamp, bin, views))
+        Some((
+            bank.add(img.png(), "image/png", clamp, bin, views),
+            spec.tile_m,
+        ))
     };
 
     // A flush DECAL composites: each layer's colour inside its own footprint,
@@ -913,8 +1242,33 @@ fn gltf_material(
     // footprint. The slot's own PBR record IS the host's, so the host colour
     // comes straight off it. `slot.decal` holds every stacked layer in
     // application order (bottom first) — see `finish::Slot::decal`.
-    let base_tex = if slot.decal.is_empty() {
-        raster("base_color", true, bank, bin, views)
+    // Composed textures (`TexOp`, texture-sort plan §8.1). Each tree bakes
+    // through the per-sample evaluator over the region coordinate TEXCOORD_0
+    // carries. The checker refuses a tree on `emission:` and `normal:`
+    // (`E-TEX-CHANNEL`), so a tree there is reported, not guessed at.
+    let tree_of = |key: &str| has_tex(key).filter(|v| texbake::is_tree(v));
+    for key in ["emission", "normal"] {
+        if tree_of(key).is_some() {
+            sets.tree_notes.push((
+                format!("{}.{key}", slot.name),
+                "a composed texture on this channel has no GLB lowering yet, so the \
+                 channel is not written"
+                    .into(),
+            ));
+        }
+    }
+    let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
+    let base_tree = tree_of("base_colour")
+        .map(|v| tree_channel(v, &format!("{}.base_colour", slot.name), base_dir, sets));
+    let base_const = base_tree.as_ref().and_then(|t| tree_const(&t.node));
+    let base_tex = if let (true, Some(t)) = (slot.decal.is_empty(), &base_tree) {
+        // A tree with no leaf writes the factor alone (`base_const`).
+        tree_px(&t.node, texture_size).map(|px| {
+            let img = texbake::bake_node(&t.node, px, true);
+            (bank.add(img.png(), "image/png", false, bin, views), None)
+        })
+    } else if slot.decal.is_empty() {
+        raster("base_colour", true, bank, bin, views)
     } else {
         let host = pbr
             .get("base_color")
@@ -930,7 +1284,7 @@ fn gltf_material(
             .map(|d| {
                 d.tex
                     .as_ref()
-                    .and_then(|t| texbake::spec_from_def(t, false))
+                    .and_then(|t| texbake::region_spec_from_def(t, false))
             })
             .collect();
         let layers: Vec<texbake::DecalLayer> = slot
@@ -961,9 +1315,9 @@ fn gltf_material(
         });
         let img = texbake::bake_decal_stack(&layers, host, aitna_core::finish::DECAL_MARGIN, px);
         // A decal must NOT tile: the footprint is one place on the host.
-        Some(bank.add(img.png(), "image/png", true, bin, views))
+        Some((bank.add(img.png(), "image/png", true, bin, views), None))
     };
-    let base_color = match texture_of("base_color") {
+    let mut base_color = match texture_of("base_color") {
         // The raster IS the colour, so the factor must not tint it. A textured
         // channel with no raster (an image glTF cannot read) keeps the
         // pattern's own base tone rather than pretending a flat colour IS the
@@ -994,19 +1348,114 @@ fn gltf_material(
     // metallic in B. Decode/pack *image-backed* and procedural maps together.
     let rs = has_tex("roughness");
     let ms = has_tex("metallic");
-    let mr_tex = bake_metallic_roughness(rs, ms, base_dir, texture_size)
-        .map(|img| bank.add(img.png(), "image/png", false, bin, views));
-    let metallic = match texture_of("metallic") {
+    // When either channel is a composed texture, BOTH bake through the tree
+    // sampler on one texel grid, so a mask that both channels share puts its
+    // transitions at the same texels in G and B (plan §8.1). A leaf on the
+    // other channel becomes a tree node for the same reason.
+    let mr_tree = [rs, ms].into_iter().flatten().any(texbake::is_tree);
+    let (mut rough_const, mut metal_const) = (None, None);
+    let mr = if mr_tree {
+        let rt = rs.map(|v| tree_channel(v, &format!("{}.roughness", slot.name), base_dir, sets));
+        let mt = ms.map(|v| tree_channel(v, &format!("{}.metallic", slot.name), base_dir, sets));
+        rough_const = rt.as_ref().and_then(|t| tree_const(&t.node));
+        metal_const = mt.as_ref().and_then(|t| tree_const(&t.node));
+        let rn = rt
+            .as_ref()
+            .filter(|_| rough_const.is_none())
+            .map(|t| &t.node);
+        let mn = mt
+            .as_ref()
+            .filter(|_| metal_const.is_none())
+            .map(|t| &t.node);
+        let px = [rn, mn]
+            .into_iter()
+            .flatten()
+            .filter_map(|n| tree_px(n, texture_size))
+            .max();
+        let img = px.map(|px| (texbake::bake_mr_nodes(rn, mn, px), None, false));
+        for (key, t, v) in [("roughness", rt, rs), ("metallic", mt, ms)] {
+            if let (Some(t), true) = (t, v.is_some_and(texbake::is_tree)) {
+                tree_records.push((key, t.record));
+            }
+        }
+        img
+    } else {
+        bake_metallic_roughness(rs, ms, base_dir, texture_size)
+    };
+    if mr.as_ref().is_some_and(|(_, _, mixed)| *mixed) {
+        sets.mixed_space_slots.push(slot.name.clone());
+    }
+    // The packed texture has ONE sampler: it takes NEAREST when either image
+    // leaf in the pack states `filter: nearest`. A tree bake samples each leaf
+    // through its own filter, so its raster takes the LINEAR sampler.
+    let mr_nearest = !mr_tree
+        && [rs, ms].into_iter().flatten().any(|d| {
+            d.get("image").is_some_and(|i| !i.is_null())
+                && d.get("filter").and_then(serde_json::Value::as_str) == Some("nearest")
+        });
+    let mr_tex = mr.map(|(img, tile, _)| {
+        (
+            bank.add_filtered(img.png(), "image/png", false, mr_nearest, bin, views),
+            tile,
+        )
+    });
+    // `W-TEX-DECODE`: glTF reads `baseColorTexture` and `emissiveTexture` as sRGB
+    // and `metallicRoughnessTexture` and `normalTexture` as linear. The GLB embeds
+    // an image leaf's bytes as they are, so a leaf whose decode differs from its
+    // slot's reading is reported, and the bytes stay.
+    for (key, glb_reads) in [
+        ("base_colour", "srgb"),
+        ("emission", "srgb"),
+        ("roughness", "linear"),
+        ("metallic", "linear"),
+        ("normal", "linear"),
+    ] {
+        // A tree bake decodes each image leaf with its own decode, so the
+        // embedded raster already holds the values the slot reads.
+        if mr_tree && (key == "roughness" || key == "metallic") {
+            continue;
+        }
+        if let Some(def) = has_tex(key) {
+            let is_image = def
+                .get("image")
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|s| !s.is_empty());
+            let decode = def.get("decode").and_then(serde_json::Value::as_str);
+            if is_image && decode.is_some_and(|d| d != glb_reads) {
+                sets.decode_slots.push(format!("{}.{key}", slot.name));
+            }
+        }
+    }
+    let mut metallic = match texture_of("metallic") {
         // The texture's B channel carries the pattern; the factor multiplies it.
         Some(_) if mr_tex.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("metallic", 0.0),
     };
-    let roughness = match texture_of("roughness") {
+    let mut roughness = match texture_of("roughness") {
         Some(_) if mr_tex.is_some() => 1.0,
         Some(_) => 0.5,
         None => scalar("roughness", 0.5),
     };
+    // A tree with no leaf is a factor: the colour's luminance on a scalar
+    // channel (the slot law, plan §2.5), and the colour itself on base colour.
+    if let Some(c) = rough_const {
+        roughness = texbake::luminance(c).clamp(0.0, 1.0);
+    }
+    if let Some(c) = metal_const {
+        metallic = texbake::luminance(c).clamp(0.0, 1.0);
+    }
+    if let (Some(c), true) = (base_const, slot.decal.is_empty()) {
+        base_color = serde_json::json!([
+            c[0].clamp(0.0, 1.0),
+            c[1].clamp(0.0, 1.0),
+            c[2].clamp(0.0, 1.0),
+            1.0
+        ]);
+    }
+    if let Some(t) = base_tree {
+        tree_records.push(("base_color", t.record));
+    }
     let alpha = scalar("alpha", 1.0);
     let transmission = scalar("transmission", 0.0);
 
@@ -1019,10 +1468,10 @@ fn gltf_material(
         },
     });
     if let Some(t) = base_tex {
-        mat["pbrMetallicRoughness"]["baseColorTexture"] = serde_json::json!({ "index": t });
+        mat["pbrMetallicRoughness"]["baseColorTexture"] = sets.texture_info(t);
     }
     if let Some(t) = mr_tex {
-        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = serde_json::json!({ "index": t });
+        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = sets.texture_info(t);
     }
     if let Some(normal_def) = has_tex("normal") {
         let t = if let Some(image_spec) = normal_def
@@ -1033,16 +1482,27 @@ fn gltf_material(
             texbake::embedded_image(image_spec, base_dir)
                 .and_then(|(bytes, _)| image::load_from_memory(&bytes).ok())
                 .map(|img| normal_from_height_image(&img.to_rgb8()))
-                .map(|bumped| bank.add(bumped.png(), "image/png", false, bin, views))
+                .map(|bumped| {
+                    let tile = texbake::image_tile_m(normal_def);
+                    let nearest = normal_def.get("filter").and_then(serde_json::Value::as_str)
+                        == Some("nearest");
+                    (
+                        bank.add_filtered(bumped.png(), "image/png", false, nearest, bin, views),
+                        tile,
+                    )
+                })
         } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
             let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
             let img = texbake::bake_normal(&spec, px);
-            Some(bank.add(img.png(), "image/png", false, bin, views))
+            Some((
+                bank.add(img.png(), "image/png", false, bin, views),
+                spec.tile_m,
+            ))
         } else {
             None
         };
         if let Some(t) = t {
-            mat["normalTexture"] = serde_json::json!({ "index": t });
+            mat["normalTexture"] = sets.texture_info(t);
             extras.insert("normal".into(), normal_def.clone());
         }
     }
@@ -1055,7 +1515,7 @@ fn gltf_material(
     // author's intent, so it rides here with a white factor.
     if slot.flow.is_none() {
         if let Some(t) = raster("emission", true, bank, bin, views) {
-            mat["emissiveTexture"] = serde_json::json!({ "index": t });
+            mat["emissiveTexture"] = sets.texture_info(t);
             mat["emissiveFactor"] = serde_json::json!([1.0, 1.0, 1.0]);
             if let Some((_, d)) = slot.tex.iter().find(|(k, _)| k == "emission") {
                 extras.insert("emission".into(), d.clone());
@@ -1125,6 +1585,10 @@ fn gltf_material(
                 "KHR_materials_emissive_strength": { "emissiveStrength": x },
             });
         }
+    }
+    // The semantic record of a composed channel is its tree (plan §8.1).
+    for (key, record) in tree_records {
+        extras.insert(key.to_string(), record);
     }
     if !extras.is_empty() {
         mat["extras"] = serde_json::json!({ "aitna_texture": extras });
@@ -1234,6 +1698,8 @@ fn build_glb(
     })];
     let mut mat_index: HashMap<String, usize> = HashMap::new();
     let mut emissive_strength_used = false;
+    let mut triplanar_slots: Vec<String> = Vec::new();
+    let mut metric_sets = MetricSets::default();
     // What the pointer pass needs about each emitted material: which slot it
     // came from (by identity token) and whether it carries a flow raster whose
     // UV offset a channel can drive. Index 0 is the neutral default, which no
@@ -1318,6 +1784,7 @@ fn build_glb(
                             base_dir,
                             prof,
                             texture_size,
+                            &mut metric_sets,
                         );
                         emissive_strength_used |= mat.get("extensions").is_some();
                         mat_mid.push(MatRec {
@@ -1390,9 +1857,24 @@ fn build_glb(
         }));
         // TEXCOORD_0: the chart bake where a slot asked for `uv:chart` and the
         // bake succeeded, the box unwrap everywhere else.
+        // The TEXTURE-SPACE positions every position-reading UV source below
+        // reads (R13, R18): the placed positions with each placement `Xf` left
+        // out, so a stamped copy shows the grain of the part it copies. A mesh
+        // with no placement below it has no layer and reads `mesh.pos`
+        // unchanged. `uv:chart` and decals still read the placed positions
+        // (TECH_DEBT, "The chart fit reads the placed positions").
+        let tex_space = if textured { mesh.texture_space() } else { None };
+        let (tex_pos, tex_tris): (&[[f64; 3]], &[[u32; 3]]) = match &tex_space {
+            Some((p, t)) => (p, t),
+            None => (&mesh.pos, &mesh.tris),
+        };
         let uv_acc = if textured {
             use aitna_core::texbake;
-            let boxuv = texbake::box_uv(&mesh.pos, &mesh.tris);
+            let boxuv = texbake::box_uv(tex_pos, tex_tris);
+            // `uv:generated` on an image material (`finish::projection_mode`);
+            // `uv:triplanar` reads the box unwrap, because one glTF UV set
+            // cannot blend three projections (the review notes the loss).
+            let genuv = texbake::generated_uv(tex_pos, tex_tris);
             let chart = pm.map(|pm| &pm.uv).filter(|u| !u.is_empty());
             let uv_off = bin.len();
             for (si, tris) in by_slot.iter().enumerate() {
@@ -1427,6 +1909,14 @@ fn build_glb(
                 let frame = (!layers.is_empty())
                     .then(|| texbake::decal_stack_frame(&layers, aitna_core::finish::DECAL_MARGIN));
                 let dec = pm.and_then(|pm| pm.slot_uv.get(&si));
+                let generated =
+                    dec.is_none() && pm.is_some_and(|pm| pm.slots[si].uv_mode == "generated");
+                if let Some(slot) = pm
+                    .map(|pm| &pm.slots[si])
+                    .filter(|slot| dec.is_none() && slot.uv_mode == "triplanar")
+                {
+                    triplanar_slots.push(slot.name.clone());
+                }
                 let charted = dec.is_none()
                     && chart.is_some()
                     && pm.is_some_and(|pm| pm.slots[si].uv_mode == "chart");
@@ -1441,6 +1931,7 @@ fn build_glb(
                                 fr,
                             ),
                             (None, _, true, Some(c)) => c[3 * t + k],
+                            _ if generated => genuv[3 * t + k],
                             _ => boxuv[3 * t + k],
                         };
                         // glTF's V axis points DOWN the image, and both bakes
@@ -1464,6 +1955,49 @@ fn build_glb(
         } else {
             None
         };
+
+        // The METRIC UV sets this mesh's materials name (`MetricSets`): set k
+        // holds box-projected metres ÷ the k-th tile length, so a `pitch:`
+        // grain repeats every `pitch` metres on every part, whatever its size.
+        // A mesh writes sets 1..=k_max with no gap; a corner whose slot reads
+        // no metric set still gets a value, which nothing samples.
+        let k_max = if uv_acc.is_some() {
+            mat_of
+                .iter()
+                .enumerate()
+                .filter(|(si, _)| owned[*si])
+                .map(|(_, &m)| max_tex_coord(&materials[m]))
+                .max()
+                .unwrap_or(0)
+        } else {
+            0
+        };
+        let mut metric_accs: Vec<usize> = Vec::with_capacity(k_max);
+        if k_max > 0 {
+            let metres = aitna_core::texbake::metric_box_uv(tex_pos, tex_tris);
+            for k in 1..=k_max {
+                let tile = metric_sets.tiles[k - 1];
+                let off = bin.len();
+                for &t in by_slot.iter().flatten() {
+                    for c in 0..3 {
+                        let m = metres[3 * t + c];
+                        // V down the image, as TEXCOORD_0 writes it
+                        bin.extend_from_slice(&((m[0] / tile) as f32).to_le_bytes());
+                        bin.extend_from_slice(&((1.0 - m[1] / tile) as f32).to_le_bytes());
+                    }
+                }
+                let view = buffer_views.len();
+                buffer_views.push(serde_json::json!({
+                    "buffer": 0, "byteOffset": off, "byteLength": bin.len() - off,
+                    "target": 34962,
+                }));
+                metric_accs.push(accessors.len());
+                accessors.push(serde_json::json!({
+                    "bufferView": view, "componentType": 5126, "type": "VEC2",
+                    "count": pos_count,
+                }));
+            }
+        }
 
         let mut primitives = Vec::with_capacity(by_slot.len());
         let mut corner_base = 0u32;
@@ -1496,6 +2030,9 @@ fn build_glb(
             let mut attrs = serde_json::json!({ "POSITION": pos_acc });
             if let Some(a) = uv_acc {
                 attrs["TEXCOORD_0"] = serde_json::json!(a);
+            }
+            for (k, a) in metric_accs.iter().enumerate() {
+                attrs[format!("TEXCOORD_{}", k + 1)] = serde_json::json!(a);
             }
             primitives.push(serde_json::json!({
                 "attributes": attrs,
@@ -1559,9 +2096,21 @@ fn build_glb(
         // trace. Both are emitted whenever any image exists; an unused sampler
         // is legal glTF and costs one JSON object.
         doc["samplers"] = serde_json::json!([
-            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": 9729, "minFilter": 9987 },
-            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": 9729, "minFilter": 9987 },
+            { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": MAG_LINEAR, "minFilter": 9987 },
+            { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": MAG_LINEAR, "minFilter": 9987 },
         ]);
+        if bank.uses_nearest {
+            // Samplers 2 and 3 are 0 and 1 with NEAREST magnification, for an
+            // image leaf that states `filter: nearest`. Minification stays
+            // mipmapped: it is an export setting, not the denotation (R6).
+            let more = serde_json::json!([
+                { "wrapS": WRAP_REPEAT, "wrapT": WRAP_REPEAT, "magFilter": MAG_NEAREST, "minFilter": 9987 },
+                { "wrapS": WRAP_CLAMP, "wrapT": WRAP_CLAMP, "magFilter": MAG_NEAREST, "minFilter": 9987 },
+            ]);
+            if let (Some(a), Some(b)) = (doc["samplers"].as_array_mut(), more.as_array()) {
+                a.extend(b.iter().cloned());
+            }
+        }
         doc["images"] = serde_json::json!(bank.images);
         doc["textures"] = serde_json::json!(bank.textures);
     }
@@ -1577,6 +2126,11 @@ fn build_glb(
         _ => ExportReport::default(),
     };
     report.profile = prof.name;
+    report.triplanar_slots = triplanar_slots;
+    report.mixed_space_slots = metric_sets.mixed_space_slots;
+    report.decode_slots = metric_sets.decode_slots;
+    report.tex_units_slots = metric_sets.tex_units_slots;
+    report.tree_notes = metric_sets.tree_notes;
     if emissive_strength_used || report.emissive_strength {
         // Declared USED, not required: a viewer that ignores it still shows the
         // emissive colour, only unscaled.
@@ -1832,6 +2386,22 @@ struct ExportReport {
     /// pointer channel to address it, on a material whose static strength did
     /// not need it.
     emissive_strength: bool,
+    /// The slots a `uv:triplanar` image material reached. One glTF UV set
+    /// holds one projection, so each exports as the box unwrap and loses the
+    /// reference's blend between the three axis projections.
+    triplanar_slots: Vec<String>,
+    /// `slot.channel` of every image leaf whose decode differs from its glTF
+    /// slot's reading (`W-TEX-DECODE`).
+    decode_slots: Vec<String>,
+    /// The slots whose packed metallic-roughness texture baked over the
+    /// region, because roughness and metallic name different spaces.
+    mixed_space_slots: Vec<String>,
+    /// `slot.channel` of every composed texture with a `pitch:` leaf
+    /// (`W-TEX-UNITS`).
+    tex_units_slots: Vec<String>,
+    /// `(slot.channel, why)` for every composed texture the bake could not
+    /// build as authored (`W-TEX-TREE`).
+    tree_notes: Vec<(String, String)>,
 }
 
 /// Lower the APPEARANCE clip into `KHR_animation_pointer` channels.
@@ -2072,8 +2642,9 @@ mod texture_export_tests {
         std::fs::write(path.join("metal.png"), test_image([220, 190, 160])).unwrap();
         let rough = serde_json::json!({"image": "rough.png"});
         let metal = serde_json::json!({"image": "metal.png"});
-        let packed =
-            bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None).unwrap();
+        let packed = bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None)
+            .unwrap()
+            .0;
         assert_eq!((packed.w, packed.h), (4, 4));
         // Luminance (ruling R3), not the RGB mean: 0.2126·15 + 0.7152·90 +
         // 0.0722·165 ≈ 79 and 0.2126·220 + 0.7152·190 + 0.0722·160 ≈ 194.
@@ -2109,7 +2680,7 @@ mod texture_export_tests {
         // and it agrees with the procedural bake of the same ramp
         let procedural = {
             let s = aitna_core::texbake::spec_from_def(
-                &serde_json::json!({"pattern": "gradient", "scale": 1.0, "colors": []}),
+                &serde_json::json!({"pattern": "gradient", "scale": 1.0, "colours": []}),
                 false,
             )
             .unwrap();
@@ -2129,9 +2700,11 @@ mod texture_export_tests {
     fn missing_channel_is_one_and_procedural_channel_is_packed() {
         let rough = serde_json::json!({
             "pattern": "checker", "scale": 4.0,
-            "colors": [[0.2,0.2,0.2], [0.8,0.8,0.8]]
+            "colours": [[0.2,0.2,0.2], [0.8,0.8,0.8]]
         });
-        let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256)).unwrap();
+        let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256))
+            .unwrap()
+            .0;
         assert_eq!((packed.w, packed.h), (256, 256));
         assert_eq!(packed.rgb[2], 255);
         assert!(packed.rgb.as_chunks::<3>().0.iter().any(|c| c[1] < 100));
@@ -2149,8 +2722,9 @@ mod texture_export_tests {
         .unwrap();
         let rough = serde_json::json!({"image":"rough.png"});
         let metal = serde_json::json!({"pattern":"noise","scale":12});
-        let packed =
-            bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None).unwrap();
+        let packed = bake_metallic_roughness(Some(&rough), Some(&metal), Some(&path), None)
+            .unwrap()
+            .0;
         assert_eq!((packed.w, packed.h), (1024, 1024));
         assert_eq!(packed.rgb[1], 64);
         std::fs::remove_dir_all(path).unwrap();

@@ -6,7 +6,7 @@
     "stem": {
       "slots": [
         {
-          "area": 0.129860209,
+          "area": 0.129860218,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -26,13 +26,13 @@
           }
         }
       ],
-      "total_area": 0.129860209
+      "total_area": 0.129860218
     },
     "vessel": {
       "slots": [
         {
-          "area": 1.12774638,
-          "area_fraction": 0.315540044,
+          "area": 1.12774628,
+          "area_fraction": 0.315540031,
           "name": "aitna_clay",
           "pbr": {
             "alpha": 1.0,
@@ -51,8 +51,8 @@
           }
         },
         {
-          "area": 1.12774635,
-          "area_fraction": 0.315540037,
+          "area": 1.12774632,
+          "area_fraction": 0.315540043,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -71,8 +71,8 @@
           }
         },
         {
-          "area": 1.31852711,
-          "area_fraction": 0.368919918,
+          "area": 1.31852708,
+          "area_fraction": 0.368919926,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -91,12 +91,12 @@
           }
         }
       ],
-      "total_area": 3.57401984
+      "total_area": 3.57401969
     },
     "wheel": {
       "slots": [
         {
-          "area": 0.264632848,
+          "area": 0.264632835,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -116,7 +116,7 @@
           }
         }
       ],
-      "total_area": 0.264632848
+      "total_area": 0.264632835
     }
   },
   "shape": "reactor_lid_v2"

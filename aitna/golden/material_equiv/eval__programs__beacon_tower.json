@@ -31,7 +31,7 @@
     "collar_high_ring": {
       "slots": [
         {
-          "area": 1.51912918,
+          "area": 1.51912767,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 1.51912918
+      "total_area": 1.51912767
     },
     "collar_low_ring": {
       "slots": [
@@ -81,7 +81,7 @@
     "finial": {
       "slots": [
         {
-          "area": 0.135571602,
+          "area": 0.135571601,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.135571602
+      "total_area": 0.135571601
     },
     "lamp_cage": {
       "slots": [
         {
-          "area": 3.68401063,
+          "area": 3.68401046,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 3.68401063
+      "total_area": 3.68401046
     },
     "lamp_core": {
       "slots": [
         {
-          "area": 0.403888336,
+          "area": 0.403888341,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.403888336
+      "total_area": 0.403888341
     },
     "mast_braces": {
       "slots": [
@@ -181,7 +181,7 @@
     "mast_posts": {
       "slots": [
         {
-          "area": 5.08561293,
+          "area": 5.08561267,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 5.08561293
+      "total_area": 5.08561267
     }
   },
   "shape": "beacon_tower"

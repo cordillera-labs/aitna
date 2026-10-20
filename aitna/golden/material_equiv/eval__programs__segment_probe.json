@@ -6,7 +6,7 @@
     "brace": {
       "slots": [
         {
-          "area": 0.127450681,
+          "area": 0.127450669,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.127450681
+      "total_area": 0.127450669
     },
     "pipe": {
       "slots": [
@@ -56,7 +56,7 @@
     "riser": {
       "slots": [
         {
-          "area": 0.175163604,
+          "area": 0.175163605,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.175163604
+      "total_area": 0.175163605
     },
     "slider": {
       "slots": [

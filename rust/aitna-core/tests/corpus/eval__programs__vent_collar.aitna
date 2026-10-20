@@ -37,9 +37,9 @@ vent_collar = shape {
   let fin_ring: FrameSet = ring(count: fin_count, radius: collar_outer_r, at: (0, 0, 0.12))
   part fins = place(fin_ring) of { fin_shape }
   # materials
-  let cast_iron: Material = material(base_color: (0.22, 0.22, 0.24), metallic: 0.7, roughness: 0.55)
-  let bolt_steel: Material = material(base_color: (0.45, 0.46, 0.5), metallic: 1, roughness: 0.25)
-  let fin_metal: Material = material(base_color: (0.3, 0.3, 0.32), metallic: 0.8, roughness: 0.45)
+  let cast_iron: Material = material(base_colour: (0.22, 0.22, 0.24), metallic: 0.7, roughness: 0.55)
+  let bolt_steel: Material = material(base_colour: (0.45, 0.46, 0.5), metallic: 1, roughness: 0.25)
+  let fin_metal: Material = material(base_colour: (0.3, 0.3, 0.32), metallic: 0.8, roughness: 0.45)
   finish band with:cast_iron
   finish bolts with:bolt_steel
   finish fins with:fin_metal

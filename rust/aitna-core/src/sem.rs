@@ -123,6 +123,7 @@ use std::rc::Rc;
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::modules;
+use crate::texdecode;
 use crate::token::Span;
 use crate::units;
 use crate::relations::{self, ReplacedKind};
@@ -240,7 +241,8 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
-        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
+        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT", "E-DECODE",
+        "E-TEX-CHANNEL", "E-TEX-METRIC",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -297,12 +299,25 @@ pub fn check_in_with_styles(
     resolver: modules::Resolver,
     styles: &[&str],
 ) -> Vec<SemDiag> {
+    check_in_with_styles_src(program, base_dir, resolver, styles, None)
+}
+
+/// Like [`check_in_with_styles`], with the ROOT file's source text, so a message
+/// that names a position in the root file names a line, as the reference does.
+pub fn check_in_with_styles_src(
+    program: &[Stmt],
+    base_dir: &Path,
+    resolver: modules::Resolver,
+    styles: &[&str],
+    src: Option<&str>,
+) -> Vec<SemDiag> {
     let ctx = Rc::new(RefCell::new(ModuleCtx {
         resolver,
         ..ModuleCtx::default()
     }));
     let mut s = Sem::with_modules(Some(base_dir.to_path_buf()), ctx);
     s.styles_on = expand_styles(styles);
+    s.root_src = src.map(str::to_string);
     s.run(program);
     s.diags
 }
@@ -336,6 +351,18 @@ pub fn check_full(
     resolver: modules::Resolver,
     styles: &[&str],
 ) -> CheckOut {
+    check_full_src(program, base_dir, resolver, styles, None)
+}
+
+/// Like [`check_full`], with the ROOT file's source text (see
+/// [`check_in_with_styles_src`]).
+pub fn check_full_src(
+    program: &[Stmt],
+    base_dir: Option<&Path>,
+    resolver: modules::Resolver,
+    styles: &[&str],
+    src: Option<&str>,
+) -> CheckOut {
     let ctx = Rc::new(RefCell::new(ModuleCtx {
         resolver,
         ..ModuleCtx::default()
@@ -346,6 +373,7 @@ pub fn check_full(
     };
     s.want_manifest = true;
     s.styles_on = expand_styles(styles);
+    s.root_src = src.map(str::to_string);
     s.run(program);
     CheckOut {
         diags: s.diags,
@@ -522,7 +550,8 @@ const HARD: &[&str] = &[
     "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
-    "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT",
+    "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
+    "E-TEX-CHANNEL", "E-TEX-METRIC",
 ];
 
 struct Sem {
@@ -554,6 +583,9 @@ struct Sem {
     /// sibling param/let/joint declarations to resolve a coupled DOF's kind).
     /// `None` at top level.
     shape_body: Option<Vec<Stmt>>,
+    /// The file's top-level `let` expressions, by name (`checker.py`
+    /// `_top_lets`): the fallback of [`Sem::tex_let_expr`].
+    top_lets: HashMap<String, Expr>,
     /// The names of ALL joints declared in the current shape body (`checker.py`
     /// `_joint_names`, 842) — the set a `joint … on <j>` "rides" clause must name.
     /// Every declared joint, not just the surviving ones (a bare `spin`'s DOF
@@ -575,6 +607,10 @@ struct Sem {
     /// The directory imports resolve relative to. `None` = the static-only
     /// entry point ([`check`]): imports degrade to `Any` instead of loading.
     base_dir: Option<PathBuf>,
+    /// The source text of the ROOT file, when the caller has it: the decode
+    /// elaboration names a line in a message with it (`texdecode::elaborate`).
+    /// `None` makes that message name a byte offset.
+    root_src: Option<String>,
     /// Shared import-resolution state (loader cache, cycle stack, type cache),
     /// threaded through every sub-checker. `None` in static-only mode.
     mod_ctx: Option<Rc<RefCell<ModuleCtx>>>,
@@ -644,10 +680,12 @@ impl Sem {
             imports: HashSet::new(),
             shape_defs: HashMap::new(),
             shape_body: None,
+            top_lets: HashMap::new(),
             shape_joint_names: HashSet::new(),
             shape_dof_only: HashMap::new(),
             elem_override: HashMap::new(),
             base_dir: None,
+            root_src: None,
             mod_ctx: None,
             modules: HashMap::new(),
             export_types: HashMap::new(),
@@ -812,6 +850,11 @@ impl Sem {
     /// top-level fn/let/shape/import so references resolve regardless of order;
     /// pass 2 checks each statement, re-binding lets with their inferred type.
     fn run(&mut self, stmts: &[Stmt]) {
+        for st in stmts {
+            if let StmtKind::Let { name, value, .. } = &st.kind {
+                self.top_lets.insert(name.clone(), value.clone());
+            }
+        }
         // pass 1 — pre-bind top-level names
         //
         // Every FILE-SCOPE binder runs the SAME shadow battery a shape-body member
@@ -891,6 +934,21 @@ impl Sem {
                 }
                 // any other statement appearing at top level: resolve its parts
                 _ => self.walk_member(st),
+            }
+        }
+        // the decode elaboration of image leaves (`checker.py::run`, texture-sort
+        // plan §2.6): one pure pass per file. A message names a line when the caller
+        // gave the root source text (`check_full_src`), else a byte offset.
+        {
+            let mut cache = HashMap::new();
+            let imports: HashMap<String, Rc<texdecode::Elab>> = self
+                .module_defs
+                .iter()
+                .map(|(a, m)| (a.clone(), texdecode::of_module(m, &mut cache)))
+                .collect();
+            for d in texdecode::elaborate(stmts, &imports, "", self.root_src.as_deref()).diagnostics
+            {
+                self.err_at(d.span, d.code, d.msg);
             }
         }
         // Record this file's export surface — the inferred types of its
@@ -3394,6 +3452,19 @@ impl Sem {
             );
             return;
         }
+        // 7b. W-ANIM-MATERIAL — the channel reaches a `texture(...)` leaf.
+        if let Some(head) = anim_reaches_texture(body, &tainted) {
+            let noun = if head == "texture" { "leaf" } else { "texture" };
+            self.err(
+                "W-ANIM-MATERIAL",
+                format!(
+                    "animate '{st_name}' reaches a `{head}(...)` {noun} — no realizer \
+                     animates a texture, so every export freezes it at the param's \
+                     default. Drive an animatable channel (emission, emission_strength, \
+                     flow) or a transform instead, or leave the texture static."
+                ),
+            );
+        }
         // 8. a PARAM hand-driving rigid transforms on a REPLICATED assembly wants the
         //    rig: a `move` slides the mount off the body (W-DETACH); a rotation leaves
         //    the attachment unverifiable (I-RIG).
@@ -4123,6 +4194,11 @@ impl Sem {
                 "E-SORT",
                 format!("'{name}' annotated {ann} (numeric) but RHS is {}", ty.sort),
             );
+        } else if (want == TEXTURE || want == MATERIAL) && !appearance_ann_ok(want, ty) {
+            self.err(
+                "E-SORT",
+                format!("'{name}' annotated {ann} but RHS is {}", ty.sort),
+            );
         }
     }
 
@@ -4585,6 +4661,7 @@ impl Sem {
                         }
                     }
                 }
+                self.check_pitch_mapping(subject, material.as_ref(), uv.as_deref());
                 // `check_finish` (4738): a `uv:` mode outside the closed delimiter
                 // set (box / triplanar / generated / chart) is E-DELIM. `uv` is a
                 // parsed keyword, not an expression — no inference needed.
@@ -4995,6 +5072,86 @@ impl Sem {
     /// a param/arg of the same name is NOT that let). Used by [`Sem::range_bounds`]
     /// to reach a bound range's endpoints. (The reference also consults top-level
     /// lets; no corpus param uses one, and the parity oracle would catch it.)
+    /// `_check_pitch_mapping` (checker.py): E-TEX-METRIC (texture-sort plan
+    /// §2.4). A `pitch:` leaf repeats per metre, so it needs a METRIC mapping;
+    /// `uv:chart` on a conical or a spherical surface has none (`chart.rs`:
+    /// `metric = false`), so the finish is refused. The walk follows `let`
+    /// names, `material(...)`, `mix(...)` and lists.
+    fn check_pitch_mapping(&mut self, subject: &Expr, material: Option<&Expr>, uv: Option<&str>) {
+        if uv != Some("chart") {
+            return;
+        }
+        let Some(m) = material else { return };
+        let Some(head) = self.chart_head(subject, 0) else { return };
+        if head != "conical" && head != "spherical" {
+            return;
+        }
+        if let Some(start) = self.pitch_leaf(m, 0) {
+            let at = crate::texdecode::position(self.root_src.as_deref(), start);
+            self.err(
+                "E-TEX-METRIC",
+                format!(
+                    "the `pitch:` texture at {at} repeats per metre, but `uv:chart` on a \
+                     {head} surface has no metric scale (its chart units are angles). Use \
+                     `scale:` on that texture, or a metric mapping such as `uv:box`"
+                ),
+            );
+        }
+    }
+
+    /// `_resolve_let_expr` (checker.py): the shape body first, then file scope.
+    fn tex_let_expr(&self, name: &str) -> Option<Expr> {
+        if matches!(self.lookup(name), Some((form, _)) if form != "let" && form != "import") {
+            return None;
+        }
+        self.resolve_let_expr(name).or_else(|| self.top_lets.get(name).cloned())
+    }
+
+    fn chart_head(&self, e: &Expr, depth: u32) -> Option<String> {
+        if depth > 16 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
+            ExprKind::Clause { word, head, .. } if word == "on" => match &head.kind {
+                ExprKind::Call { head: h, .. } => match &h.kind {
+                    ExprKind::Name(n) => Some(n.clone()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// The byte offset of the first `pitch:` leaf `e` reaches.
+    fn pitch_leaf(&self, e: &Expr, depth: u32) -> Option<u32> {
+        if depth > 32 {
+            return None;
+        }
+        match &e.kind {
+            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1)),
+            ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1)),
+            ExprKind::Call { head, pos, named } => {
+                let h = match &head.kind {
+                    ExprKind::Name(n) => n.as_str(),
+                    _ => return None,
+                };
+                match h {
+                    "texture" | "pattern" => {
+                        named.iter().any(|(k, _)| k == "pitch").then_some(e.span.start)
+                    }
+                    "material" | "mix" => pos
+                        .iter()
+                        .chain(named.iter().map(|(_, v)| v))
+                        .find_map(|a| self.pitch_leaf(a, depth + 1)),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
     fn resolve_let_expr(&self, name: &str) -> Option<Expr> {
         if matches!(self.lookup(name), Some((form, _)) if form != "let") {
             return None;
@@ -6692,7 +6849,7 @@ impl Sem {
             // an argless `material` is a reserved constructor, not a value — guide.
             self.err(
                 "E-ARG",
-                "material needs at least one channel, e.g. `material base_color:(0.6,0.6,0.65) roughness:0.4`".into(),
+                "material needs at least one channel, e.g. `material base_colour:(0.6,0.6,0.65) roughness:0.4`".into(),
             );
             return Type::new(MATERIAL);
         }
@@ -6707,13 +6864,45 @@ impl Sem {
         Type::new(ANY)
     }
 
+    /// `checker.py::_appearance_arith` — `+ - * /` (and unary `-`) with a
+    /// Texture or Material operand. The language defines no arithmetic on
+    /// these sorts yet, so the checker refuses it. Before this gate the
+    /// operator fell through to the numeric case: `0.5 * t` checked as a
+    /// Scalar, and the evaluator dropped the texture (the texture-sort plan,
+    /// step 0). The return is the appearance operand's own type, so a channel
+    /// that reads the result does not cascade a second diagnostic.
+    fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type) -> Option<Type> {
+        let appearance = |t: &Type| t.sort == TEXTURE || t.sort == MATERIAL;
+        let sort = if appearance(lt) {
+            lt.sort.clone()
+        } else if appearance(rt) {
+            rt.sort.clone()
+        } else {
+            return None;
+        };
+        let msg = if sort == TEXTURE {
+            format!(
+                "'{op}' isn't defined on a Texture — the language has no texture \
+                 arithmetic yet; give the channel one `texture(...)`, and use \
+                 `range:` to set the values a colourless pattern spans"
+            )
+        } else {
+            format!(
+                "'{op}' isn't defined on a Material — a material is a record of \
+                 channels, not a number; set each channel in one `material(...)`"
+            )
+        };
+        self.err("E-SORT", msg);
+        Some(Type::new(&sort))
+    }
+
     /// `_inf_Unary` (4067): `neg` keeps the operand's numeric type; `∂`
     /// (boundary) lowers dimension by sort — a Solid's boundary is a closed
     /// Surface, a surface's rim a Path, a path's ends a Point. `√`/other → coarse.
     fn infer_unary(&mut self, op: &str, x: &Expr) -> Type {
         let t = self.infer(x);
         match op {
-            "neg" | "-" => t,
+            "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY)).unwrap_or(t),
             "∂" | "boundary" => match t.sort.as_str() {
                 s if s == SOLID => Type::new(SURFACE).with_facets([CLOSED, INCIDENT]),
                 s if s == SURFACE => {
@@ -6784,6 +6973,9 @@ impl Sem {
             let (lr, rr) = (lt.sort == RANGE, rt.sort == RANGE);
             if lr || rr {
                 return self.infer_range_arith(op, &lt, &rt, lr, rr);
+            }
+            if let Some(appearance) = self.appearance_arith(op, &lt, &rt) {
+                return appearance;
             }
             // arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
             // by sort", generalized to every numeric-kind binary op —
@@ -8014,6 +8206,8 @@ impl Sem {
             // ---- appearance constructors ----
             "material" => self.infer_material(pos, named),
             "texture" => self.infer_texture(pos, named),
+            "pattern" => self.infer_pattern(pos, named),
+            "mix" => self.infer_mix(pos, named),
             // ---- solid primitives ----
             "cube" | "box" | "cyl" | "cone" | "prism" => {
                 self.check_prim_args(h, pos, named, clauses);
@@ -9278,7 +9472,7 @@ impl Sem {
         if !pos.is_empty() {
             self.err(
                 "E-ARG",
-                "material takes only named channels (e.g. `material base_color:(r,g,b) roughness:0.4`), not positional values".into(),
+                "material takes only named channels (e.g. `material base_colour:(r,g,b) roughness:0.4`), not positional values".into(),
             );
         }
         for (k, v) in named {
@@ -9286,6 +9480,10 @@ impl Sem {
                 if !matches!(self.infer(v).sort.as_str(), s if s == STRING || s == ANY) {
                     self.err("E-SORT", "material 'name' must be a string".into());
                 }
+                continue;
+            }
+            if let Some(fix) = renamed_key(k) {
+                self.err("E-ARG", format!("`{k}` is spelled `{fix}`"));
                 continue;
             }
             if !MATERIAL_CHANS.contains(&k.as_str()) {
@@ -9298,6 +9496,12 @@ impl Sem {
                 continue;
             }
             let vt = self.infer(v);
+            if (k == "normal" || k == "emission") && vt.facets.contains(TEX_TREE) {
+                self.err(
+                    "E-TEX-CHANNEL",
+                    format!("a composed texture on `{k}:` is not realized yet; step 1 realizes base_colour, roughness and metallic"),
+                );
+            }
             if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
                 if !matches!(vt.sort.as_str(), s if s == VEC || s == TEXTURE || s == ANY) {
                     self.err("E-SORT", format!("material '{k}' must be a colour (r,g,b) or a Texture, got {}", vt.sort));
@@ -9376,10 +9580,12 @@ impl Sem {
             );
         }
         for (k, _) in named {
-            if !TEXTURE_CHANS.contains(&k.as_str()) {
+            if let Some(fix) = renamed_key(k) {
+                self.err("E-ARG", format!("`{k}` is spelled `{fix}`"));
+            } else if !TEXTURE_CHANS.contains(&k.as_str()) {
                 self.err(
                     "E-ARG",
-                    format!("texture has no channel '{k}' (channels: colors, image, pattern, pitch, range, scale)"),
+                    format!("texture has no channel '{k}' (channels: colours, decode, filter, image, pattern, pitch, range, scale)"),
                 );
             }
         }
@@ -9455,27 +9661,8 @@ impl Sem {
                 }
             }
         }
-        if let Some(sc) = get("scale") {
-            if !matches!(self.infer(sc).sort.as_str(), s if is_numeric(s) || s == ANY) {
-                self.err("E-SORT", "texture scale: must be a number".into());
-            }
-        }
-        if let Some(pv) = get("pitch") {
-            if !matches!(self.infer(pv).sort.as_str(), s if is_numeric(s) || s == ANY) {
-                self.err("E-SORT", "texture pitch: must be a length in meters".into());
-            } else if matches!(&pv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
-                self.err(
-                    "E-ARG",
-                    "texture pitch: must be positive — it is the metric repeat length (e.g. `pitch:0.01` = one repeat per cm)".into(),
-                );
-            }
-            if get("scale").is_some() {
-                self.err(
-                    "E-ARG",
-                    "texture: give scale: (repeats across the region) OR pitch: (metric repeat in meters), not both".into(),
-                );
-            }
-        }
+        self.check_tex_scale_pitch("texture", named);
+        self.check_tex_image_keys(named, img.is_some() && pat.is_none());
         if let Some(rv) = get("range") {
             if !matches!(&rv.kind, ExprKind::Vec(items) if items.len() == 2) {
                 self.err(
@@ -9484,7 +9671,187 @@ impl Sem {
                 );
             }
         }
-        Type::new(TEXTURE)
+        if img.is_some() {
+            return Type::new(TEXTURE);
+        }
+        Type::new(TEXTURE).with_facets([if get("colours").is_some() {
+            TEX_COLOUR
+        } else {
+            TEX_SCALAR
+        }])
+    }
+
+    /// `_check_tex_image_keys`: the `decode:` and `filter:` keys of
+    /// `texture(image: …)` — enum words read literally, on an image leaf only
+    /// (texture-sort plan §2.6, R6 and R15).
+    fn check_tex_image_keys(&mut self, named: &[(String, Expr)], image_leaf: bool) {
+        for (key, words) in [("decode", ["srgb", "linear"]), ("filter", ["linear", "nearest"])] {
+            let Some((_, v)) = named.iter().find(|(k, _)| k == key) else { continue };
+            if !image_leaf {
+                self.err_at(
+                    v.span,
+                    "E-ARG",
+                    "`decode:`/`filter:` apply to an image leaf — `texture(image: …)`, not a pattern".into(),
+                );
+            } else if !matches!(&v.kind, ExprKind::Name(id) if words.contains(&id.as_str())) {
+                self.err_at(
+                    v.span,
+                    "E-ARG",
+                    format!("texture {key}: must be `{}` or `{}`", words[0], words[1]),
+                );
+            }
+        }
+    }
+
+    /// `_check_tex_scale_pitch`: the `scale:` / `pitch:` rules shared by
+    /// `texture(...)` and `pattern(...)`.
+    fn check_tex_scale_pitch(&mut self, head: &str, named: &[(String, Expr)]) {
+        let get = |key: &str| named.iter().find(|(k, _)| k == key).map(|(_, v)| v);
+        if let Some(sc) = get("scale") {
+            if !matches!(self.infer(sc).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err("E-SORT", format!("{head} scale: must be a number"));
+            }
+        }
+        if let Some(pv) = get("pitch") {
+            if !matches!(self.infer(pv).sort.as_str(), s if is_numeric(s) || s == ANY) {
+                self.err("E-SORT", format!("{head} pitch: must be a length in meters"));
+            } else if matches!(&pv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
+                self.err(
+                    "E-ARG",
+                    format!("{head} pitch: must be positive — it is the metric repeat length (e.g. `pitch:0.01` = one repeat per cm)"),
+                );
+            }
+            if get("scale").is_some() {
+                self.err(
+                    "E-ARG",
+                    format!("{head}: give scale: (repeats across the region) OR pitch: (metric repeat in meters), not both"),
+                );
+            }
+        }
+    }
+
+    /// `_inf_pattern`: `pattern(wave, scale: 8)` — the RAW `[0,1]` value of a
+    /// procedural pattern. One positional kind word; `scale:` OR `pitch:` only.
+    fn infer_pattern(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
+        for (k, _) in named {
+            if k == "decode" || k == "filter" {
+                self.err(
+                    "E-ARG",
+                    "`decode:`/`filter:` apply to an image leaf — `texture(image: …)`, not `pattern(…)`".into(),
+                );
+            } else if k != "scale" && k != "pitch" {
+                self.err(
+                    "E-ARG",
+                    format!("pattern has no key '{k}': `pattern(...)` is the raw [0,1] field and takes only scale: or pitch:. For a coloured or ranged pattern write `texture(pattern: …, colours: …)`"),
+                );
+            }
+        }
+        if pos.len() != 1 {
+            self.err(
+                "E-ARG",
+                "pattern takes exactly one positional kind, e.g. `pattern(wave, scale: 8)` (one of checker, dots, gradient, grid, noise, voronoi, wave)".into(),
+            );
+        } else {
+            // the kind is an ENUM word, read literally — never resolved as a binding.
+            match &pos[0].kind {
+                ExprKind::Name(id) => {
+                    if !TEXTURE_PATTERNS.contains(&id.as_str()) {
+                        self.err(
+                            "E-ARG",
+                            format!("unknown pattern '{id}' (one of checker, dots, gradient, grid, noise, voronoi, wave)"),
+                        );
+                    }
+                }
+                _ => {
+                    self.err(
+                        "E-SORT",
+                        "pattern kind must be a bare name (checker, dots, gradient, grid, noise, voronoi, wave)".into(),
+                    );
+                }
+            }
+        }
+        self.check_tex_scale_pitch("pattern", named);
+        Type::new(TEXTURE).with_facets([TEX_SCALAR])
+    }
+
+    /// `_tex_arg_payload`: `(ok, payload)` of one `mix` argument. A Texture gives
+    /// its payload facet (`None` = unresolved); a number lifts to a constant
+    /// Scalar; a tuple lifts to an unresolved constant.
+    fn tex_arg_payload(&mut self, v: &Expr) -> (bool, Option<&'static str>) {
+        let t = self.infer(v);
+        if t.sort == TEXTURE {
+            let pay = if t.facets.contains(TEX_SCALAR) {
+                Some(TEX_SCALAR)
+            } else if t.facets.contains(TEX_COLOUR) {
+                Some(TEX_COLOUR)
+            } else {
+                None
+            };
+            return (true, pay);
+        }
+        if is_numeric(&t.sort) {
+            return (true, Some(TEX_SCALAR));
+        }
+        (t.sort == VEC || t.sort == ANY, None)
+    }
+
+    /// `_inf_mix`: `mix(a, b, mask: m)` — the lerp of two textures by a scalar
+    /// field (texture-sort plan §2.0, §2.5). Two positional arguments and `mask:`.
+    fn infer_mix(&mut self, pos: &[Expr], named: &[(String, Expr)]) -> Type {
+        if !(pos.len() == 2 && named.len() == 1 && named[0].0 == "mask") {
+            self.err(
+                "E-ARG",
+                "mix takes exactly two positional values and `mask:` — `mix(a, b, mask: m)`".into(),
+            );
+        }
+        let mut ends = Vec::new();
+        for v in pos.iter().take(2) {
+            let (ok, pay) = self.tex_arg_payload(v);
+            if !ok {
+                self.err(
+                    "E-SORT",
+                    "mix takes textures, numbers or colours (r,g,b)".into(),
+                );
+            }
+            ends.push(pay);
+        }
+        for v in pos.iter().skip(2) {
+            self.infer(v);
+        }
+        for (k, v) in named {
+            if k != "mask" {
+                self.infer(v);
+            }
+        }
+        if let Some((_, m)) = named.iter().find(|(k, _)| k == "mask") {
+            let (ok, pay) = self.tex_arg_payload(m);
+            if !ok {
+                self.err(
+                    "E-SORT",
+                    "mix takes textures, numbers or colours (r,g,b)".into(),
+                );
+            } else if pay == Some(TEX_COLOUR) {
+                self.err(
+                    "E-SORT",
+                    "the mask of mix must be a scalar field — a pattern without colours:, pattern(…), an image, or a number; an operation never converts a coloured texture".into(),
+                );
+            }
+        }
+        let mut res = None;
+        if ends.len() == 2 {
+            if let (Some(a), Some(b)) = (ends[0], ends[1]) {
+                if a != b {
+                    self.err(
+                        "E-SORT",
+                        "mix a and b must have the same payload: one is a colour and one a scalar; write the scalar as a grey colour (g, g, g)".into(),
+                    );
+                }
+            }
+            res = ends[0].or(ends[1]);
+        }
+        let mut facets = vec![TEX_TREE];
+        facets.extend(res);
+        Type::new(TEXTURE).with_facets(facets)
     }
 
     /// `_inf_charted_embed` (checker.py 480): a `disc/quad … on <face>` charted
@@ -9881,6 +10248,8 @@ const NAMED_ENUM_KEYS: &[&str] = &[
     // distribution / mode enum words: `dist:` (grid|voronoi|poisson, on
     // fracture/panel/inset/scatter) and `yaw:` (free|quarter, on scatter).
     "dist", "yaw",
+    // an image leaf's `decode:` and `filter:` (texture-sort plan §2.6)
+    "decode", "filter",
 ];
 
 /// Named numeric constants usable as values (`vocab.CONSTS` keys).
@@ -9932,7 +10301,7 @@ const OPERATOR_HEADS: &[&str] = &[
     "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow",
     "extrude",
     "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
-    "loft", "map", "mirror", "move", "ngon", "offset", "panel", "place", "planar", "plane",
+    "loft", "map", "mirror", "mix", "move", "ngon", "offset", "panel", "place", "planar", "plane",
     "polygon", "polyline", "prism", "quad", "radial", "rect", "revolve", "ring", "rotate", "rotx",
     "roty", "rotz", "round", "scale", "scatter", "section", "sector", "segment", "shell", "skin",
     "smoothmin", "sphere", "spherical", "square", "superfrustum", "sweep", "thicken", "tubular",
@@ -9941,11 +10310,22 @@ const OPERATOR_HEADS: &[&str] = &[
 
 /// Material channel names (`checker.MATERIAL_CHANS`).
 const MATERIAL_CHANS: &[&str] = &[
-    "alpha", "base_color", "emission", "emission_strength", "flow", "flow_width", "ior",
+    "alpha", "base_colour", "emission", "emission_strength", "flow", "flow_width", "ior",
     "metallic", "normal", "roughness", "transmission",
 ];
+/// The keys that R10 renamed (texture-sort plan §2.8; `checker.RENAMED_KEYS`).
+/// The rename is a hard switch with no alias: an old key is `E-ARG`, and the
+/// message names the one-edit fix.
+const RENAMED_KEYS: &[(&str, &str)] = &[("base_color", "base_colour"), ("colors", "colours")];
+/// The new spelling of `k` when R10 renamed it, else `None`.
+fn renamed_key(k: &str) -> Option<&'static str> {
+    RENAMED_KEYS
+        .iter()
+        .find(|(old, _)| *old == k)
+        .map(|(_, new)| *new)
+}
 /// Colour channels — take a Vec (rgb) or a Texture.
-const MATERIAL_COLOR_CHANS: &[&str] = &["base_color", "emission"];
+const MATERIAL_COLOR_CHANS: &[&str] = &["base_colour", "emission"];
 /// Texture-only channels.
 const MATERIAL_TEX_CHANS: &[&str] = &["normal"];
 /// Scalar channels that also accept a grayscale Texture.
@@ -10245,6 +10625,19 @@ fn param_kind_sort_opt(kind: &str) -> Option<&'static str> {
         "choice" => SCALAR,
         _ => return None,
     })
+}
+
+/// `checker.py::_appearance_ann_ok` — the values a `Texture` or `Material`
+/// annotation admits (the texture-sort plan, step 0; before it the checker
+/// did not test these two rows, so `let w: Texture = cube(1)` checked clean).
+/// A Texture row also admits a number and a Vec: the plan lifts a constant to
+/// `Texture{Const, P}`, so a refusal here would only be withdrawn at step 2.
+/// A Material row admits only a Material.
+fn appearance_ann_ok(want: &str, ty: &Type) -> bool {
+    if ty.sort == ANY || ty.sort == EMPTY || ty.sort == want {
+        return true;
+    }
+    want == TEXTURE && (is_numeric(&ty.sort) || ty.sort == VEC)
 }
 
 /// `ANN_SORT` (checker.py 251): a `let`/`fn` sort-annotation NAME → the internal
@@ -11571,6 +11964,44 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
         .any(|s| matches!(&s.kind, StmtKind::Fn { name: n, .. } if n == name))
 }
 
+/// `checker.py::_check_anim_texture` — true if a tainted name reaches an
+/// argument of a `texture(...)` leaf in a `let`, a `finish … with:` or a relief
+/// `with:`. No realizer animates a texture leaf (Blender does not keyframe one;
+/// the GLB writer animates only emission, emission strength and the flow
+/// offset), so before this lint the channel checked clean and every export
+/// froze the leaf (the texture-sort plan, step 0 and §7).
+fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<String> {
+    let mut roots: Vec<&Expr> = Vec::new();
+    for s in body {
+        match &s.kind {
+            StmtKind::Let { value, .. } => roots.push(value),
+            StmtKind::Finish { material: Some(m), .. }
+            | StmtKind::Relief { material: Some(m), .. } => roots.push(m),
+            _ => {}
+        }
+    }
+    for root in roots {
+        let mut calls = Vec::new();
+        walk_calls(root, &mut calls);
+        for call in calls {
+            let ExprKind::Call { head, pos, named } = &call.kind else {
+                continue;
+            };
+            if let ExprKind::Name(h) = &head.kind {
+                if matches!(h.as_str(), "texture" | "pattern" | "mix")
+                    && pos
+                        .iter()
+                        .chain(named.iter().map(|(_, v)| v))
+                        .any(|a| refs_any(a, tainted))
+                {
+                    return Some(h.clone());
+                }
+            }
+        }
+    }
+    None
+}
+
 fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a str> {
     let mut roots: Vec<&Expr> = Vec::new();
     for s in body {
@@ -11893,7 +12324,7 @@ fn const_name_val(id: &str) -> Option<f64> {
 }
 /// [`MATERIAL_CHANS`] sorted + comma-joined, for the unknown-channel E-ARG hint.
 const MATERIAL_CHANS_SORTED: &str =
-    "alpha, base_color, emission, emission_strength, flow, flow_width, ior, metallic, normal, roughness, transmission";
+    "alpha, base_colour, emission, emission_strength, flow, flow_width, ior, metallic, normal, roughness, transmission";
 
 /// A primitive's positional parameter names (`_PRIM_PARAMS`), stripped of the
 /// optional `?` marker.
@@ -12603,8 +13034,17 @@ fn pm_sustained_turn_fraction(
 }
 
 /// `TEXTURE_CHANS` (checker.py 280): the valid `texture` channel keys.
-const TEXTURE_CHANS: &[&str] = &["image", "pattern", "scale", "colors", "range", "pitch"];
+const TEXTURE_CHANS: &[&str] = &[
+    "image", "pattern", "scale", "colours", "range", "pitch", "decode", "filter",
+];
 /// `TEXTURE_PATTERNS` (checker.py 279): the procedural pattern enum words.
+/// Payload facets of the `Texture` sort (texture-sort plan §2.0, §2.5). A facet
+/// is internal: no message prints it. No payload facet = UNRESOLVED. `TexTree`
+/// marks a value composed by an operation (`mix`). The Python twin is
+/// `checker.TEX_SCALAR` / `TEX_COLOUR` / `TEX_TREE`.
+const TEX_SCALAR: &str = "TexScalar";
+const TEX_COLOUR: &str = "TexColour";
+const TEX_TREE: &str = "TexTree";
 const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
 
 // ===================== small helpers =====================
@@ -13692,8 +14132,8 @@ mod tests {
 
     #[test]
     fn material_colour_out_of_range_is_wrange() {
-        assert_eq!(wrange("d = material(base_color:(2, 0, 0))"), vec!["W-RANGE"]);
-        assert!(wrange("d = material(base_color:(0.6, 0.6, 0.65))").is_empty());
+        assert_eq!(wrange("d = material(base_colour:(2, 0, 0))"), vec!["W-RANGE"]);
+        assert!(wrange("d = material(base_colour:(0.6, 0.6, 0.65))").is_empty());
     }
 
     // ---- W-CONST (a param pinned to a single value — steer to `let`) ----
@@ -14351,8 +14791,29 @@ mod tests {
         assert_eq!(codes("d = texture(pattern:checker, pitch:0)"), vec!["E-ARG"]); // pitch <= 0
         assert_eq!(codes("d = texture(pattern:noise, range:(0.1,0.2,0.3))"), vec!["E-ARG"]); // range not a pair
         // valid channels — clean.
-        assert!(codes("d = material(base_color:(0.6,0.6,0.65), roughness:0.4)").is_empty());
+        assert!(codes("d = material(base_colour:(0.6,0.6,0.65), roughness:0.4)").is_empty());
         assert!(codes("d = texture(pattern:checker, scale:8)").is_empty());
+        // R10: an old `colour` key is E-ARG, and the message names the new key
+        assert_eq!(
+            diags("d = material(base_color:(1,0,0))"),
+            vec![("E-ARG", "`base_color` is spelled `base_colour`".to_string())]
+        );
+        assert_eq!(
+            diags("d = texture(pattern:checker, colors:[(1,0,0),(0,0,1)])"),
+            vec![("E-ARG", "`colors` is spelled `colours`".to_string())]
+        );
+        // `pattern(kind, scale:|pitch:)` — the raw field; every other key is E-ARG
+        assert!(codes("d = pattern(wave, scale:8)").is_empty());
+        assert!(codes("d = pattern(noise, pitch:0.01)").is_empty());
+        assert!(codes("d = pattern(checker)").is_empty());
+        assert_eq!(codes("d = pattern(wave, scale:8, colours:[(1,0,0),(0,0,1)])"), vec!["E-ARG"]);
+        assert_eq!(codes("d = pattern(wave, scale:8, range:(0.2,0.4))"), vec!["E-ARG"]);
+        assert_eq!(codes("d = pattern(scale:8)"), vec!["E-ARG"]); // no kind
+        assert_eq!(codes("d = pattern(wave, noise)"), vec!["E-ARG"]); // two kinds
+        assert_eq!(codes("d = pattern(swirl)"), vec!["E-ARG"]); // unknown kind
+        assert_eq!(codes("d = pattern(8)"), vec!["E-SORT"]); // kind not a name
+        assert_eq!(codes("d = pattern(noise, scale:2, pitch:0.5)"), vec!["E-ARG"]);
+        assert_eq!(codes("d = pattern(noise, pitch:0)"), vec!["E-ARG"]);
     }
 
     #[test]
@@ -14831,7 +15292,7 @@ mod tests {
                 "a geometric RHS must satisfy `: Shape` — {rhs}"
             );
         }
-        for rhs in ["0.5", "material(base_color:(1,0,0))", "true"] {
+        for rhs in ["0.5", "material(base_colour:(1,0,0))", "true"] {
             assert_eq!(codes(&src(rhs)), vec!["E-SORT"], "non-geometric RHS: {rhs}");
         }
         // The recursion: a `Group` is geometric only when its ELEMENT is. Both
@@ -15230,6 +15691,56 @@ mod tests {
                    part drum = cyl(0.5, 0.5)\n  \
                    joint twirl = spin drum to:empty\n}\n";
         assert_eq!(codes(src), vec!["E-DOF", "W-ANIM-PERIOD"]);
+    }
+
+    // The texture-sort plan, step 0 — the holes the checker closes with no new
+    // syntax. Each mirrors a `run_tests.py` case of the same name.
+    #[test]
+    fn texture_arithmetic_is_a_sort_error() {
+        let scaled = "s = shape {\n  \
+                      let t: Texture = texture(pattern: noise, scale: 8)\n  \
+                      part body = box((0, 0, 0), (1, 1, 1))\n  \
+                      finish body with:material(roughness: 0.5 * t)\n}\n";
+        assert_eq!(codes(scaled), vec!["E-SORT"]);
+        let negated = "s = shape {\n  \
+                       part body = box((0, 0, 0), (1, 1, 1))\n  \
+                       finish body with:material(roughness: -texture(pattern: noise, scale: 8))\n}\n";
+        assert_eq!(codes(negated), vec!["E-SORT"]);
+    }
+
+    #[test]
+    fn texture_and_material_annotations_are_checked() {
+        let solid = "s = shape {\n  let w: Texture = cube(1)\n  part body = cube(1)\n}\n";
+        assert_eq!(codes(solid), vec!["E-SORT"]);
+        let texture = "s = shape {\n  \
+                       let m: Material = texture(pattern: noise, scale: 8)\n  \
+                       part body = cube(1)\n}\n";
+        assert_eq!(codes(texture), vec!["E-SORT"]);
+        // a constant lifts to a Texture at step 2, so the annotation admits it now
+        let constant = "s = shape {\n  \
+                        let k: Texture = 0.5\n  \
+                        let c: Texture = (0.8, 0.2, 0.1)\n  \
+                        part body = box((0, 0, 0), (1, 1, 1))\n  \
+                        finish body with:material(base_colour: c, roughness: k)\n}\n";
+        assert!(codes(constant).is_empty(), "{:?}", codes(constant));
+    }
+
+    #[test]
+    fn animated_param_in_a_texture_leaf_warns() {
+        let src = "s = shape {\n  \
+                   param grain: scale in 2..12 = 4\n  \
+                   animate grain period: 2\n  \
+                   let worn = texture(pattern: noise, scale: grain)\n  \
+                   part body = box((0, 0, 0), (1, 1, 1))\n  \
+                   finish body with:material(roughness: worn)\n}\n";
+        assert_eq!(codes(src), vec!["W-ANIM-MATERIAL"]);
+        // emission_strength is an animatable channel, so it is not this lint
+        let glow = "s = shape {\n  \
+                    param glow: scale in 0..4 = 1\n  \
+                    animate glow period: 1\n  \
+                    part lamp = sphere(0.1)\n  \
+                    finish lamp with:material(emission: (1, 0.2, 0.1), emission_strength: glow)\n}\n";
+        assert!(!codes(glow).contains(&"W-ANIM-MATERIAL"), "{:?}", codes(glow));
     }
 
     #[test]

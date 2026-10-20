@@ -24,8 +24,8 @@ riveted_bulkhead = shape {
   # seed:7 is a build knob; vary it for a different rivet packing.
   part rivets = scatter(count: 210, dist: poisson, density: 0.78, seed: 7, yaw: free) on (planar(normal: (0, 0, 1)) on bulkhead_panel) of { rivet_head() }
   # Materials
-  let armour_steel: Material = material(base_color: (0.38, 0.4, 0.43), metallic: 0.9, roughness: 0.45)
-  let rivet_metal: Material = material(base_color: (0.52, 0.54, 0.58), metallic: 1, roughness: 0.25)
+  let armour_steel: Material = material(base_colour: (0.38, 0.4, 0.43), metallic: 0.9, roughness: 0.45)
+  let rivet_metal: Material = material(base_colour: (0.52, 0.54, 0.58), metallic: 1, roughness: 0.25)
   finish bulkhead_panel with:armour_steel
   finish rivets with:rivet_metal
 }

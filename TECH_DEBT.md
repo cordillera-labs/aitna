@@ -1627,11 +1627,62 @@ exit:
     Exit: render a one-direction ramp in a glTF viewer (the iterate harness,
     `tools/iterate/`, can do it) and fix the sign if the light falls the wrong
     way.
-* **`pitch:` on a box projection.** `pitch:` is a METRIC repeat, and the box
-  unwrap normalizes by the part's bounding box. The bake writes `1 / pitch`
-  repeats into the unit cell, so the grain is right per bounding box and not
-  per metre. A `uv:chart` region is exact, because the chart bake already
-  measures in metric length.
+* **`pitch:` on a box projection — CLOSED 2026-10-19.** The bake used to write
+  `1 / pitch` repeats into one cell over the part's normalized box (or chart)
+  span, so the grain was right per bounding box and not per metre. Now a
+  `pitch:` leaf bakes a seamless metric TILE (`texbake::metric_tile`: a whole
+  number of pattern periods, the noise and voronoi lattice wrapped mod 8), and
+  the GLB writer adds a metric UV set per tile length (`TEXCOORD_k` =
+  box-projected metres ÷ the tile; the texture names `texCoord: k`). Core glTF
+  only, so `generic` reads it. What remains:
+  - ~~The metres are measured in the PLACED mesh~~ — FIXED 2026-10-19 (R18):
+    the box, generated and metric UV sources read the texture-space position
+    `p_tex` in both realizers (see the chart entry below for what does not).
+  - A packed metallic-roughness texture holds both channels in one UV set.
+    When they name different spaces (a tile and the region, or two tile
+    lengths), both bake over the region and the review says `W-TEX-SPACE`.
+  - `gradient` has no period, and a decal footprint must not tile, so both
+    keep the region bake.
+  - The bump slope is per UV unit (the `normal:` entry above), so on a tile it
+    is per tile length: constant across parts now, but still not per metre.
+* **`uv:triplanar` and `uv:generated` — CLOSED 2026-10-19.** Both realizers
+  now implement them. They differ from `box` only for an IMAGE leaf (a
+  procedural samples one 3-D field in every mode), so only an image material
+  splits by mode (`render.py::_projection_mode`, `finish.rs::projection_mode`).
+  `generated` samples the image FLAT over the bbox-normalized `(x, y)`;
+  `triplanar` samples BOX with `TRIPLANAR_BLEND` in Blender. glTF (and so
+  GLB, its binary container) samples through one UV set and cannot blend, so
+  the writer emits triplanar as the box unwrap and reports `W-UV-TRIPLANAR`.
+  This stays debt until the bake to unique UVs exists (DEFERRED, "A bake to
+  unique UVs"): every profile without a triplanar shader needs the bake. The Blender half (`test_geo.py::test_uv_projection_modes`)
+  has not run: the cloud container has no Blender.
+
+## The chart fit and the decal footprint read the placed positions, not `p_tex` (2026-10-19)
+
+R18 (texture-sort plan §12.1) makes every texture mapping read the
+texture-space position `p_tex`, the position with each placement `Xf` left
+out. The box projection, the generated projection and the metric UV sets
+read it in both realizers: the Rust GLB writer through `Mesh::texture_space`
+(`aitna-core/src/realize.rs`), Blender through the `aitna_tex` point
+attribute (`realize.py`, `render.py::_tex_space_coord`).
+
+Two mappings still read the PLACED mesh:
+- `uv:chart`. `finish::bake_chart_uv` (Rust) and the `aitna_chart` UV layer
+  (Blender) fit the chart to the placed positions, and the chart span `E`
+  comes from the placed mesh. So a stamped or scaled copy of a charted part
+  shows the chart grain of its placed size, not of its object space.
+- Decals. The footprint UVs (`finish::Decal::footprint_uv`,
+  `render.py::_decal_flat_multimask`) are measured in the placed mesh.
+
+Exit: the chart fit reads `Mesh::texture_space` positions (one corner array
+per triangle, as the box path does), and `E` comes from `Chart.E_u`/`E_v` on
+the unplaced geo (plan §12.1, R18). Two smaller gaps go with it. The Blender
+2-D route of a planar boolean (`_planar_boolean`) rebuilds its mesh and takes
+the identity texture space at its own level, where the Rust route gives each
+output triangle the map of the operand triangle under its centroid. And an
+SDF op (`weld` with a fillet, `smoothmin`, a solid `offset`) gives every
+triangle the identity at its own level in both realizers, so stamped copies
+inside a filleted weld lose their own maps.
 
 ## A DISTRIBUTED decal on a cylinder wall paints nothing
 
@@ -2183,6 +2234,62 @@ awaiting is honest where refusing would be needless. `GIF_GEOMETRY_BUDGET_MS`
 `captureGifBytesTest` reports `distinctFrames`, and the browser regression
 "a geometry-channel gif records real motion, not one repeated frame" pins
 `spectrum_ring` at 24 distinct frames.
+
+## The texture-tree size bound is checked at evaluation, not in the checker
+
+Plan section 8.3 asks the checker to refuse a composed texture deeper than a spec constant or with more nodes than a spec constant. Step 1 of the texture sort checks the bound in both evaluators (`TEXTURE_TREE_MAX_DEPTH = 16`, `TEXTURE_TREE_MAX_NODES = 256`, `mix` raises an evaluation error that names both limits), because the evaluator is where the tree exists. A tree through a `fn` or a `map` is only known after evaluation, so a static bound would be partial.
+
+**The exit:** a static check on the tree that a literal `mix` nest forms, once step 2 adds more operations and the corpus maximum is measured. The evaluator bound stays as the backstop.
+
+## A JPEG image inside a composed texture is refused by the core and the Python reference (2026-10-19)
+
+Step 1 of the texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
+§2.6) samples an image leaf inside a texture tree. `texbake::node_from_value`
+decodes a PNG with the decoder in `rust/aitna-core/src/png.rs`. The crate has
+no JPEG decoder. `texbake::node_from_value` returns the error "a JPEG image
+inside a composed texture is not supported yet; use a PNG" for a JPEG leaf, and
+`grammar_freeze/texture_equiv.py` twins the text. The CLI's `aitna textures
+--tree` (the `texture_equiv` candidate) reports that error.
+
+The GLB realizer is NOT affected (closed 2026-10-19). `aitna-wasm` already
+depends on the `image` crate, so `realize.rs::decode_jpeg` decodes the bytes and
+passes them in through `texbake::node_from_value_with` (an `ImageDecoder`
+closure). The core stays free of the dependency. The decoder refuses an image
+over `png::MAX_DIM`, as the PNG decoder does.
+
+A single-leaf texture is not affected. `embedded_image` still returns JPEG bytes
+and the GLB writer still embeds them unchanged. Only a leaf that a tree must
+SAMPLE needs the pixels.
+
+**Exit:** a ruling on a JPEG decoder for the core and the Python reference.
+Either a hand-written baseline decoder in `png.rs`'s style (a Huffman decoder,
+an inverse DCT and the YCbCr conversion), or a dependency. The repo keeps its
+dependencies minimal (`rust/aitna-core/Cargo.toml`), so the dependency route
+needs its own entry in `DECISIONS.md`. The Python reference has no JPEG decoder
+in the standard library either, so the reference needs the same ruling. Until
+then, `texture_equiv` cannot grade a JPEG leaf in a tree, and the GLB is the
+only consumer that samples one.
+
+## A `pitch:` leaf inside a composed texture is not metric in the GLB (2026-10-19)
+
+`realize.rs::gltf_material` bakes a composed texture (`TexOp`) once per
+channel, over the REGION coordinate `[0, 1]²` that TEXCOORD_0 carries (box,
+generated or chart). A `pitch:` leaf inside the tree therefore bakes
+`1 / pitch` repeats across the region, not one repeat per `pitch` metres. A
+`pitch:` leaf ALONE keeps the metric tile and its metric UV set (the
+"`pitch:` on a box projection" item above). The packed metallic-roughness
+texture has one grid, so a `pitch:` leaf on the other channel of a pack that
+holds a tree is in the same position. The writer reports each such channel
+with `W-TEX-UNITS`. Blender reads a `pitch:` leaf through the `Object`
+coordinate in a tree too, so the reference grain stays metric.
+
+**Exit:** bake the tree on a metric UV set when every leaf of the tree (and of
+its pack partner) is metric: one tile length that is a whole multiple of each
+leaf's period, the `MetricSets` machinery as it is. For a tree that mixes a
+metric leaf and a region leaf, bake per part, with the region extent `E` of
+that part (plan §2.4), so each leaf gets its own unit. In both cases the metres
+and `E` come from the texture-space position `p_tex` (R18), as the metric sets
+already do.
 
 ## ~~`_overlap_depth` reads zero on coincident walls — `align_probe`~~ FIXED (2026-10-19)
 

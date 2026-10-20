@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -275,7 +275,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::0__stud",
       "instance": "studs",
@@ -381,7 +382,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::1__stud",
       "instance": "studs",
@@ -487,7 +489,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::2__stud",
       "instance": "studs",
@@ -593,7 +596,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::3__stud",
       "instance": "studs",
@@ -699,7 +703,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::4__stud",
       "instance": "studs",
@@ -805,7 +810,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::5__stud",
       "instance": "studs",
@@ -911,7 +917,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::6__stud",
       "instance": "studs",
@@ -1017,7 +1024,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::7__stud",
       "instance": "studs",
@@ -1123,7 +1131,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::8__stud",
       "instance": "studs",
@@ -1229,7 +1238,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::9__stud",
       "instance": "studs",
@@ -1335,7 +1345,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::10__stud",
       "instance": "studs",
@@ -1441,7 +1452,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::11__stud",
       "instance": "studs",
@@ -1547,7 +1559,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::12__stud",
       "instance": "studs",
@@ -1653,7 +1666,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::13__stud",
       "instance": "studs",
@@ -1759,7 +1773,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::14__stud",
       "instance": "studs",
@@ -1865,7 +1880,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::15__stud",
       "instance": "studs",
@@ -1971,7 +1987,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::16__stud",
       "instance": "studs",
@@ -2077,7 +2094,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "studs::17__stud",
       "instance": "studs",

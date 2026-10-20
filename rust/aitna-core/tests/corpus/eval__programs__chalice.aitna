@@ -46,7 +46,7 @@ chalice = shape {
   # repeat start to close the loop
   part cup = cup_profile |> revolve(tau) |> move((0, 0, cup_base_z))
   # ── materials ──────────────────────────────────────────────────────────────
-  let ceremony_gold: Material = material(base_color: (0.78, 0.57, 0.18), metallic: 1, roughness: 0.14)
+  let ceremony_gold: Material = material(base_colour: (0.78, 0.57, 0.18), metallic: 1, roughness: 0.14)
   finish all with:ceremony_gold
   # ── anchors ────────────────────────────────────────────────────────────────
   anchor base_point = point((0, 0, 0))

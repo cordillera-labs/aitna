@@ -9,11 +9,11 @@
 # rail from `beam_length`, and mounts the unit onto it with two stacked
 # joints. Because the rail is derived from `beam_length` (not a literal),
 # lengthening the beam carries the glide range along automatically.
-let hull_steel: Material = material(base_color: (0.5, 0.53, 0.57), metallic: 0.85, roughness: 0.35)
+let hull_steel: Material = material(base_colour: (0.5, 0.53, 0.57), metallic: 0.85, roughness: 0.35)
 
-let frame_steel: Material = material(base_color: (0.42, 0.45, 0.49), metallic: 0.7, roughness: 0.4)
+let frame_steel: Material = material(base_colour: (0.42, 0.45, 0.49), metallic: 0.7, roughness: 0.4)
 
-let sensor_lens: Material = material(base_color: (0.05, 0.5, 0.55), emission: (0.1, 0.9, 0.95), emission_strength: 2.5, roughness: 0.15)
+let sensor_lens: Material = material(base_colour: (0.05, 0.5, 0.55), emission: (0.1, 0.9, 0.95), emission_strength: 2.5, roughness: 0.15)
 
 # The self-contained scanner unit: a carriage block (its underside is the
 # contact point with the beam), a drop neck, and a sensor head with a

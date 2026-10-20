@@ -43,6 +43,10 @@
 //! slice of a 3-D cell field). The slice of a 3-D field is still a cell field,
 //! so the two agree in kind and not cell for cell. `TECH_DEBT.md` records it.
 
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Arc;
+
 use serde_json::Value;
 
 use crate::png;
@@ -102,12 +106,54 @@ pub struct TexSpec {
     pub scale: f64,
     pub base: [f64; 3],
     pub accent: [f64; 3],
-    /// False when the author gave no `colors:` and the pattern outputs its own
+    /// False when the author gave no `colours:` and the pattern outputs its own
     /// grey factor — `noise` and `gradient` alone (`tex_info`'s `colors: null`).
     pub two_tone: bool,
     /// `range:` — the `[lo, hi]` remap the reference applies ONCE at the
     /// texture output.
     pub range: Option<(f64, f64)>,
+    /// The lattice period of the random patterns (noise, voronoi, dots), in
+    /// cells: the hash wraps its lattice index modulo this, so the unit cell
+    /// tiles with no seam. 0 = no wrap (a region bake, which never tiles).
+    pub period: i32,
+    /// The METRIC length of the unit cell, in metres, for a `pitch:` leaf
+    /// ([`metric_tile`]): the writer maps metres ÷ this to UV, and the REPEAT
+    /// sampler tiles the cell. `None` for a region (`scale:`) bake.
+    pub tile_m: Option<f64>,
+}
+
+/// The seamless metric TILE a `pitch:` leaf bakes: `(scale, period, tile_m)`.
+///
+/// `pitch: p` is one pattern repeat every `p` metres (the reference reads
+/// Blender's Object coordinate × `1 / p`). A region bake packs `1 / p` repeats
+/// into one cell over the region's box span, which is metric only for a 1 m
+/// span (TECH_DEBT, "`pitch:` on a box projection"). The tile instead holds a
+/// WHOLE number of pattern periods, so it repeats with no seam, and its length
+/// `tile_m` is `scale · p`:
+///
+/// | kind | cells per tile | why |
+/// |---|---|---|
+/// | checker | 2 | one parity period |
+/// | grid | 1 | `frac` already repeats per cell |
+/// | dots, voronoi, noise | 8 | the hash lattice wraps mod 8, so 8 cells hide the repeat |
+/// | wave | π²/10 | one period of `sin(x·s·20/π)`, the reference's band frequency |
+///
+/// `gradient` has no period (`clamp(x·s)`), so it keeps the region bake.
+pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
+    let p = pitch.max(1e-6);
+    let (scale, period) = match kind {
+        Kind::Checker => (2.0, 0),
+        Kind::Grid => (1.0, 0),
+        Kind::Dots | Kind::Voronoi | Kind::Noise => (8.0, 8),
+        Kind::Wave => (std::f64::consts::PI * std::f64::consts::PI / 10.0, 0),
+        Kind::Gradient | Kind::MissingTexture => return None,
+    };
+    Some((scale, period, scale * p))
+}
+
+/// The metric tile length of an IMAGE `pitch:` leaf: one image per `p` metres.
+pub fn image_tile_m(t: &Value) -> Option<f64> {
+    t.get("pitch").and_then(Value::as_f64).filter(|p| *p > 0.0)
 }
 
 /// Read a `TextureDef` wire record. Returns `None` for an image-backed texture
@@ -115,6 +161,33 @@ pub struct TexSpec {
 /// An image-backed texture that does NOT load returns the missing-texture
 /// marker, because the reference shows the marker and not the image.
 pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
+    spec_from_def_in(t, image_loads, true)
+}
+
+/// [`spec_from_def`] with a `pitch:` leaf baked over the REGION (`1 / p`
+/// repeats in one cell, no tile): the coordinate space a decal footprint and a
+/// mixed-space metallic-roughness pack still need.
+pub fn region_spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
+    spec_from_def_in(t, image_loads, false)
+}
+
+/// The loud magenta-and-black missing-texture marker, with no `range:`. A
+/// realizer shows it in place of a texture it cannot build, never a flat
+/// colour (RESEARCH.md).
+pub fn missing_marker() -> TexSpec {
+    TexSpec {
+        kind: Kind::MissingTexture,
+        scale: 8.0,
+        base: [1.0, 0.0, 1.0],
+        accent: [0.03, 0.03, 0.03],
+        two_tone: true,
+        range: None,
+        period: 0,
+        tile_m: None,
+    }
+}
+
+fn spec_from_def_in(t: &Value, image_loads: bool, metric: bool) -> Option<TexSpec> {
     let pitch = t.get("pitch").and_then(Value::as_f64).filter(|p| *p != 0.0);
     let scale = match pitch {
         Some(p) => 1.0 / p.max(1e-6),
@@ -125,7 +198,7 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
             .max(1e-4),
     };
     let colors: Vec<[f64; 3]> = t
-        .get("colors")
+        .get("colours")
         .and_then(Value::as_array)
         .map(|a| {
             a.iter()
@@ -159,12 +232,8 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
             return None;
         }
         return Some(TexSpec {
-            kind: Kind::MissingTexture,
-            scale: 8.0,
-            base: [1.0, 0.0, 1.0],
-            accent: [0.03, 0.03, 0.03],
-            two_tone: true,
             range,
+            ..missing_marker()
         });
     }
     let kind = match t
@@ -182,6 +251,29 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
         // final `else` branch does the same.
         _ => Kind::Gradient,
     };
+    // R14 (DECISIONS, the texture-sort plan §2.7): `range:` remaps the
+    // pattern's RAW field `p`, as the cheatsheet says. With no `colours:` the
+    // five two-tone patterns default to the grey ends (0.75, 0.18), which IS
+    // `remap(p, 0.75, 0.18)`, their default range. A stated `range:` replaces
+    // that default, so the grey ends become (lo, hi) and the output remap is
+    // not applied a second time: `remap(p, lo, hi) = mix(lo, hi, p)`. Before
+    // R14 the remap ran AFTER the grey defaults, so `range: (0.22, 0.4)`
+    // spanned about 0.25 to 0.36, inverted. `noise` and `gradient` already
+    // output `p` with no colours (default range (0, 1)), so they keep the
+    // output remap.
+    let (base, accent, range) = match (two_tone, range, kind) {
+        (
+            false,
+            Some((lo, hi)),
+            Kind::Checker | Kind::Grid | Kind::Dots | Kind::Voronoi | Kind::Wave,
+        ) => ([lo; 3], [hi; 3], None),
+        _ => (base, accent, range),
+    };
+    let (scale, period, tile_m) = match pitch.filter(|_| metric).and_then(|p| metric_tile(kind, p))
+    {
+        Some((s, period, t)) => (s, period, Some(t)),
+        None => (scale, 0, None),
+    };
     Some(TexSpec {
         kind,
         scale,
@@ -189,6 +281,8 @@ pub fn spec_from_def(t: &Value, image_loads: bool) -> Option<TexSpec> {
         accent,
         two_tone,
         range,
+        period,
+        tile_m,
     })
 }
 
@@ -219,13 +313,13 @@ fn fade(t: f64) -> f64 {
 }
 
 /// Perlin gradient noise on the unit lattice, in `[-1, 1]`.
-fn perlin(x: f64, y: f64) -> f64 {
+fn perlin(x: f64, y: f64, period: i32) -> f64 {
     let xi = x.floor();
     let yi = y.floor();
     let (fx, fy) = (x - xi, y - yi);
     let (ix, iy) = (xi as i32, yi as i32);
     let grad = |cx: i32, cy: i32, dx: f64, dy: f64| {
-        let a = rand01(cx, cy, 1) * std::f64::consts::TAU;
+        let a = rand01(wrap(cx, period), wrap(cy, period), 1) * std::f64::consts::TAU;
         libm::cos(a) * dx + libm::sin(a) * dy
     };
     let (u, v) = (fade(fx), fade(fy));
@@ -239,13 +333,24 @@ fn perlin(x: f64, y: f64) -> f64 {
 }
 
 /// Four-octave fBm, mapped to `[0, 1]`.
-fn fbm(x: f64, y: f64) -> f64 {
+/// A lattice index wrapped modulo `period` cells, so a tile of `period` cells
+/// repeats with no seam; `period == 0` leaves the lattice unbounded.
+fn wrap(c: i32, period: i32) -> i32 {
+    if period > 0 {
+        c.rem_euclid(period)
+    } else {
+        c
+    }
+}
+
+fn fbm(x: f64, y: f64, period: i32) -> f64 {
     let mut sum = 0.0;
     let mut amp = 1.0;
     let mut norm = 0.0;
     let mut f = 1.0;
-    for _ in 0..4 {
-        sum += amp * perlin(x * f, y * f);
+    for octave in 0..4 {
+        // octave k samples at 2^k × the lattice, so its period is 2^k cells
+        sum += amp * perlin(x * f, y * f, period << octave);
         norm += amp;
         amp *= 0.5;
         f *= 2.0;
@@ -255,14 +360,15 @@ fn fbm(x: f64, y: f64) -> f64 {
 
 /// Voronoi F1: the distance to the nearest feature point of the unit lattice,
 /// each cell's point jittered by `randomness`.
-fn voronoi_f1(x: f64, y: f64, randomness: f64) -> f64 {
+fn voronoi_f1(x: f64, y: f64, randomness: f64, period: i32) -> f64 {
     let (cx, cy) = (x.floor() as i32, y.floor() as i32);
     let mut best = f64::INFINITY;
     for dy in -1..=1 {
         for dx in -1..=1 {
             let (gx, gy) = (cx + dx, cy + dy);
-            let px = gx as f64 + 0.5 + randomness * (rand01(gx, gy, 2) - 0.5);
-            let py = gy as f64 + 0.5 + randomness * (rand01(gx, gy, 3) - 0.5);
+            let (hx, hy) = (wrap(gx, period), wrap(gy, period));
+            let px = gx as f64 + 0.5 + randomness * (rand01(hx, hy, 2) - 0.5);
+            let py = gy as f64 + 0.5 + randomness * (rand01(hx, hy, 3) - 0.5);
             let d = (px - x) * (px - x) + (py - y) * (py - y);
             if d < best {
                 best = d;
@@ -309,11 +415,11 @@ pub fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
             }
         }
         Kind::Dots => {
-            let d = voronoi_f1(x * s, y * s, 0.35);
+            let d = voronoi_f1(x * s, y * s, 0.35, spec.period);
             mix3(spec.base, spec.accent, 1.0 - smoothstep(0.26, 0.34, d))
         }
         Kind::Voronoi => {
-            let d = voronoi_f1(x * s, y * s, 1.0).clamp(0.0, 1.0);
+            let d = voronoi_f1(x * s, y * s, 1.0, spec.period).clamp(0.0, 1.0);
             mix3(spec.base, spec.accent, d)
         }
         Kind::Wave => {
@@ -321,7 +427,7 @@ pub fn sample(spec: &TexSpec, x: f64, y: f64) -> [f64; 3] {
             mix3(spec.base, spec.accent, f.clamp(0.0, 1.0))
         }
         Kind::Noise => {
-            let f = fbm(x * s, y * s);
+            let f = fbm(x * s, y * s, spec.period);
             if spec.two_tone {
                 mix3(spec.base, spec.accent, f)
             } else {
@@ -401,6 +507,11 @@ const SS: u32 = 2;
 /// channel (roughness, metallic) writes linear, because glTF reads the two
 /// differently and a mislabelled channel is a silent gamma error.
 pub fn bake(spec: &TexSpec, px: u32, color: bool) -> Image {
+    bake_with(px, color, |x, y| sample(spec, x, y))
+}
+
+/// [`bake`] for any per-sample function of the region coordinate.
+fn bake_with(px: u32, color: bool, f: impl Fn(f64, f64) -> [f64; 3]) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     // High-resolution tiles need fewer subpixel samples, and a 2048-pixel
     // procedural bake would otherwise quadruple the cost of every noise octave.
@@ -413,7 +524,7 @@ pub fn bake(spec: &TexSpec, px: u32, color: bool) -> Image {
                 for si in 0..ss {
                     let x = (i as f64 + (si as f64 + 0.5) / ss as f64) / px as f64;
                     let y = (j as f64 + (sj as f64 + 0.5) / ss as f64) / px as f64;
-                    let c = sample(spec, x, y);
+                    let c = f(x, y);
                     acc[0] += c[0];
                     acc[1] += c[1];
                     acc[2] += c[2];
@@ -713,7 +824,26 @@ pub fn embedded_image(
 /// Blender BLENDS the three projections over a small angular band; this picks
 /// one. The seam a hard pick leaves sits exactly on the box edge, where the
 /// blend is 50/50 and the geometry creases anyway.
-pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+/// The `uv:generated` unwrap of an IMAGE leaf: the reference's FLAT image
+/// projection of Blender's Generated coordinate, so every face reads the
+/// bbox-normalized `(x, y)` and drops `z`, whatever its normal. A side face
+/// therefore shows the image's edge row stretched along `z`, as in Blender.
+pub fn generated_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    let (lo, span) = bbox(pos);
+    let norm = |p: &[f64; 3], k: usize| {
+        if span[k] > 1e-12 {
+            (p[k] - lo[k]) / span[k]
+        } else {
+            0.5
+        }
+    };
+    tris.iter()
+        .flat_map(|t| t.iter().map(|&i| pos[i as usize]))
+        .map(|p| [norm(&p, 0), norm(&p, 1)])
+        .collect()
+}
+
+fn bbox(pos: &[[f64; 3]]) -> ([f64; 3], [f64; 3]) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     for p in pos {
@@ -722,16 +852,24 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
             hi[k] = hi[k].max(p[k]);
         }
     }
-    let span = [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]];
-    let gen = |p: &[f64; 3]| -> [f64; 3] {
-        let mut g = [0.5; 3];
-        for k in 0..3 {
-            if span[k] > 1e-12 {
-                g[k] = (p[k] - lo[k]) / span[k];
-            }
-        }
-        g
-    };
+    (lo, [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]])
+}
+
+/// The box unwrap in METRES: the same dominant-axis projection as [`box_uv`],
+/// measured from the mesh's bbox minimum and NOT normalized by its span, so a
+/// metric tile (`TexSpec::tile_m`) repeats every `pitch` metres on any part.
+pub fn metric_box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    let (lo, _) = bbox(pos);
+    box_project(pos, tris, |p| [p[0] - lo[0], p[1] - lo[1], p[2] - lo[2]])
+}
+
+/// One `(u, v)` per triangle corner: drop the component of the triangle's
+/// dominant normal axis from `coord(vertex)`.
+fn box_project(
+    pos: &[[f64; 3]],
+    tris: &[[u32; 3]],
+    coord: impl Fn(&[f64; 3]) -> [f64; 3],
+) -> Vec<[f64; 2]> {
     let mut out = Vec::with_capacity(tris.len() * 3);
     for t in tris {
         let (a, b, c) = (pos[t[0] as usize], pos[t[1] as usize], pos[t[2] as usize]);
@@ -750,7 +888,7 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
             2
         };
         for v in [a, b, c] {
-            let g = gen(&v);
+            let g = coord(&v);
             out.push(match axis {
                 0 => [g[1], g[2]],
                 1 => [g[0], g[2]],
@@ -759,6 +897,19 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
         }
     }
     out
+}
+
+pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
+    let (lo, span) = bbox(pos);
+    box_project(pos, tris, |p| {
+        let mut g = [0.5; 3];
+        for k in 0..3 {
+            if span[k] > 1e-12 {
+                g[k] = (p[k] - lo[k]) / span[k];
+            }
+        }
+        g
+    })
 }
 
 /// The packed metallic-roughness raster glTF asks for: roughness in G, metallic
@@ -771,6 +922,19 @@ pub fn box_uv(pos: &[[f64; 3]], tris: &[[u32; 3]]) -> Vec<[f64; 2]> {
 /// A colour on a scalar channel reduces by [`luminance`] (DECISIONS, ruling
 /// R3), which is also what the Blender reference wires (`RGBToBW`).
 pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Image {
+    bake_mr_with(
+        rough.map(|s| move |x: f64, y: f64| sample(s, x, y)),
+        metal.map(|s| move |x: f64, y: f64| sample(s, x, y)),
+        px,
+    )
+}
+
+/// [`bake_mr`] for any per-sample functions of the region coordinate.
+fn bake_mr_with<F, G>(rough: Option<F>, metal: Option<G>, px: u32) -> Image
+where
+    F: Fn(f64, f64) -> [f64; 3],
+    G: Fn(f64, f64) -> [f64; 3],
+{
     let n = (SS * SS) as f64;
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     for j in 0..px {
@@ -781,9 +945,8 @@ pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Ima
                 for si in 0..SS {
                     let x = (i as f64 + (si as f64 + 0.5) / SS as f64) / px as f64;
                     let y = (j as f64 + (sj as f64 + 0.5) / SS as f64) / px as f64;
-                    let scalar = |s: &TexSpec| luminance(sample(s, x, y));
-                    g += rough.map(scalar).unwrap_or(1.0);
-                    b += metal.map(scalar).unwrap_or(1.0);
+                    g += rough.as_ref().map_or(1.0, |f| luminance(f(x, y)));
+                    b += metal.as_ref().map_or(1.0, |f| luminance(f(x, y)));
                 }
             }
             rgb.push(0);
@@ -799,6 +962,386 @@ pub fn bake_mr(rough: Option<&TexSpec>, metal: Option<&TexSpec>, px: u32) -> Ima
 /// ruling R3). The weights sum to 1, so a grey reads as its own value.
 pub fn luminance(c: [f64; 3]) -> f64 {
     0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+// ---------------------------------------------------------------------------
+// the texture tree
+// ---------------------------------------------------------------------------
+//
+// The texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
+// §2.1 to §2.6) makes a channel value a TREE: constants, leaves and operations.
+// Step 1 has one operation, `mix(a, b, m)`. This section is the per-sample
+// evaluator of that tree. Every baker calls `sample_node` to get the value of a
+// texture expression at one coordinate, and the Python twin in
+// `grammar_freeze/texture_equiv.py` holds it equal.
+//
+// Every node samples to an RGB triple in the linear working space. A scalar
+// constant `c` is the grey `(c, c, c)`, so a grey mask reads its own value under
+// the luminance `L` (`L ∘ g` is the identity).
+//
+// The coordinate `(x, y)` passed to a node is the REGION coordinate: it runs
+// over `[0, 1]²` across the region. Every leaf of one tree gets the same
+// coordinate and keeps its own `scale`, `range`, colours and `period`, so one
+// tree may hold leaves of different frequencies. A leaf here reads its REGION
+// spec ([`region_spec_from_def`]): a `pitch:` leaf is `1 / pitch` repeats in the
+// region. The conversion from metres to the region coordinate (the metric unit
+// of §2.4) belongs to the realizer, not to this evaluator.
+
+/// How an image leaf turns its bytes into linear values (plan §2.6, R15).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Decode {
+    /// The bytes are sRGB-encoded colour: `c ≤ 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055)^2.4`.
+    Srgb,
+    /// The bytes are data: `byte / 255`.
+    Linear,
+}
+
+/// How an image leaf reconstructs a value between texels (plan §2.6, R6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filter {
+    /// Bilinear between texel centres, with repeat wrap.
+    Linear,
+    /// The texel that holds the point, with repeat wrap.
+    Nearest,
+}
+
+/// A decoded image, ready to sample. It keeps the 8-bit samples and a 256-entry
+/// table for the decode, because a 4096 × 4096 grid of `f64` triples would
+/// take 400 MB. The table gives the same value as a float grid would.
+pub struct ImageGrid {
+    pub w: u32,
+    pub h: u32,
+    rgb: Vec<u8>,
+    lut: [f64; 256],
+}
+
+impl std::fmt::Debug for ImageGrid {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ImageGrid({}x{})", self.w, self.h)
+    }
+}
+
+impl ImageGrid {
+    /// Decode PNG bytes. Alpha is ignored (plan R4).
+    pub fn from_png(bytes: &[u8], decode: Decode) -> Result<ImageGrid, String> {
+        png::decode_rgb8(bytes).map(|d| ImageGrid::from_decoded(d, decode))
+    }
+
+    /// An image another decoder already turned into 8-bit RGB (see
+    /// [`ImageDecoder`]). The decode `decode` applies to the bytes.
+    pub fn from_decoded(d: png::Decoded, decode: Decode) -> ImageGrid {
+        let mut lut = [0.0f64; 256];
+        for (i, v) in lut.iter_mut().enumerate() {
+            let c = i as f64 / 255.0;
+            *v = match decode {
+                Decode::Linear => c,
+                Decode::Srgb if c <= 0.04045 => c / 12.92,
+                Decode::Srgb => libm::pow((c + 0.055) / 1.055, 2.4),
+            };
+        }
+        ImageGrid {
+            w: d.w,
+            h: d.h,
+            rgb: d.rgb,
+            lut,
+        }
+    }
+
+    /// The decoded triple of the texel at column `i`, row `j`. Row 0 is the
+    /// first row stored in the file (the top of the image).
+    fn texel(&self, i: i64, j: i64) -> [f64; 3] {
+        let i = i.rem_euclid(self.w as i64) as usize;
+        let j = j.rem_euclid(self.h as i64) as usize;
+        let o = (j * self.w as usize + i) * 3;
+        [
+            self.lut[self.rgb[o] as usize],
+            self.lut[self.rgb[o + 1] as usize],
+            self.lut[self.rgb[o + 2] as usize],
+        ]
+    }
+
+    /// The value at the region coordinate `(x, y)`: column `x · W`, row `y · H`.
+    pub fn sample(&self, filter: Filter, x: f64, y: f64) -> [f64; 3] {
+        let x = if x.is_finite() { x } else { 0.0 };
+        let y = if y.is_finite() { y } else { 0.0 };
+        let (u, v) = (x * self.w as f64, y * self.h as f64);
+        match filter {
+            Filter::Nearest => self.texel(u.floor() as i64, v.floor() as i64),
+            Filter::Linear => {
+                // Texel `i` has its centre at `i + 0.5`.
+                let (fu, fv) = (u - 0.5, v - 0.5);
+                let (u0, v0) = (fu.floor(), fv.floor());
+                let (tx, ty) = (fu - u0, fv - v0);
+                let (i0, j0) = (u0 as i64, v0 as i64);
+                let row = |j: i64| mix3(self.texel(i0, j), self.texel(i0 + 1, j), tx);
+                mix3(row(j0), row(j0 + 1), ty)
+            }
+        }
+    }
+}
+
+/// One node of a texture expression.
+#[derive(Clone, Debug)]
+pub enum TexNode {
+    /// A constant triple. A scalar `c` is `(c, c, c)`.
+    Const([f64; 3]),
+    /// A procedural leaf, or the missing-texture marker.
+    Leaf(TexSpec),
+    /// An image leaf with its reconstruction filter.
+    Image(Arc<ImageGrid>, Filter),
+    /// `mix(a, b, m)(x, y) = a + L(m)·(b − a)`, per component.
+    Mix(Box<TexNode>, Box<TexNode>, Box<TexNode>),
+}
+
+/// The deepest tree [`node_from_value`] accepts. It bounds the recursion of the
+/// builder and of [`sample_node`].
+pub const MAX_TREE_DEPTH: usize = 64;
+
+/// Build the tree for a channel value: a number, a 3-array, a `TextureDef`
+/// leaf or a `TexOp` node. Image bytes come from [`embedded_image`]: a path
+/// relative to `base_dir`, or a `data:` URI.
+///
+/// An unknown operation, a malformed value and a JPEG image are each an `Err`.
+/// An image that does not load or decode is NOT an error: it becomes the
+/// missing-texture marker, as it does for a single leaf. Use
+/// [`node_from_value_noted`] to read why.
+pub fn node_from_value(v: &Value, base_dir: Option<&Path>) -> Result<TexNode, String> {
+    node_from_value_noted(v, base_dir).map(|(n, _)| n)
+}
+
+/// [`node_from_value`], and one note per image that became the marker. Each
+/// note names the image and the reason.
+pub fn node_from_value_noted(
+    v: &Value,
+    base_dir: Option<&Path>,
+) -> Result<(TexNode, Vec<String>), String> {
+    node_from_value_with(v, base_dir, None).map(|b| (b.node, b.notes))
+}
+
+/// A decoder for the JPEG bytes of an image leaf. The core has no JPEG decoder
+/// and no dependency that holds one, so a caller that has a decoder (the
+/// `aitna-wasm` realizer has the `image` crate) passes it in. The decoder must
+/// refuse an image wider or taller than [`png::MAX_DIM`], as the PNG decoder
+/// does.
+pub type ImageDecoder<'a> = &'a dyn Fn(&[u8]) -> Result<png::Decoded, String>;
+
+/// A tree that [`node_from_value_with`] built, and what the build read.
+#[derive(Debug)]
+pub struct BuiltTree {
+    pub node: TexNode,
+    /// One note per image that became the missing-texture marker.
+    pub notes: Vec<String>,
+    /// `(path, "sha256:<hex>")` for each PATH image the build read, in the
+    /// order of first use. The digest is of the bytes the bake samples
+    /// (plan §8.1, §8.3). An inline `data:` image has no entry, because its
+    /// bytes are already in the tree.
+    pub digests: Vec<(String, String)>,
+}
+
+/// [`node_from_value_noted`], with a JPEG decoder and the content digest of
+/// each path image. With `jpeg` set to `None`, a JPEG leaf is an `Err`, as in
+/// [`node_from_value`].
+pub fn node_from_value_with(
+    v: &Value,
+    base_dir: Option<&Path>,
+    jpeg: Option<ImageDecoder<'_>>,
+) -> Result<BuiltTree, String> {
+    let mut b = TreeBuilder {
+        base_dir,
+        jpeg,
+        cache: HashMap::new(),
+        notes: Vec::new(),
+        digests: Vec::new(),
+    };
+    let node = b.node(v, 0)?;
+    Ok(BuiltTree {
+        node,
+        notes: b.notes,
+        digests: b.digests,
+    })
+}
+
+struct TreeBuilder<'a> {
+    base_dir: Option<&'a Path>,
+    jpeg: Option<ImageDecoder<'a>>,
+    /// One decode per (image, decode) pair: a mask used twice decodes once.
+    cache: HashMap<(String, Decode), Result<Arc<ImageGrid>, String>>,
+    notes: Vec<String>,
+    digests: Vec<(String, String)>,
+}
+
+impl TreeBuilder<'_> {
+    fn node(&mut self, v: &Value, depth: usize) -> Result<TexNode, String> {
+        if depth > MAX_TREE_DEPTH {
+            return Err(format!(
+                "a texture expression is deeper than {MAX_TREE_DEPTH} levels"
+            ));
+        }
+        match v {
+            Value::Number(n) => {
+                let c = n
+                    .as_f64()
+                    .ok_or("a texture constant is not a finite number")?;
+                Ok(TexNode::Const([c; 3]))
+            }
+            Value::Array(a) => {
+                let c: Option<Vec<f64>> = a.iter().map(Value::as_f64).collect();
+                match c.as_deref() {
+                    Some([r, g, b]) => Ok(TexNode::Const([*r, *g, *b])),
+                    _ => Err("a texture constant array must hold exactly 3 numbers".into()),
+                }
+            }
+            Value::Object(o) => match o.get("$").and_then(Value::as_str) {
+                Some("TextureDef") => self.leaf(v),
+                Some("TexOp") => {
+                    let op = o.get("op").and_then(Value::as_str).unwrap_or("");
+                    let args = o.get("args").and_then(Value::as_array);
+                    match (op, args) {
+                        ("mix", Some(a)) if a.len() == 3 => Ok(TexNode::Mix(
+                            Box::new(self.node(&a[0], depth + 1)?),
+                            Box::new(self.node(&a[1], depth + 1)?),
+                            Box::new(self.node(&a[2], depth + 1)?),
+                        )),
+                        ("mix", _) => Err("the texture operation `mix` takes 3 arguments".into()),
+                        _ => Err(format!("unknown texture operation `{op}`")),
+                    }
+                }
+                other => Err(format!(
+                    "a texture expression node has the unknown tag `{}`",
+                    other.unwrap_or("")
+                )),
+            },
+            _ => Err("a texture expression must be a number, a 3-array or a node".into()),
+        }
+    }
+
+    fn leaf(&mut self, t: &Value) -> Result<TexNode, String> {
+        let image = t
+            .get("image")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty());
+        let Some(image) = image else {
+            return region_spec_from_def(t, true)
+                .map(TexNode::Leaf)
+                .ok_or_else(|| "a texture leaf has no pattern".to_string());
+        };
+        let decode = match t.get("decode").and_then(Value::as_str) {
+            None | Some("srgb") => Decode::Srgb,
+            Some("linear") => Decode::Linear,
+            Some(o) => return Err(format!("an image decode must be srgb or linear, not `{o}`")),
+        };
+        let filter = match t.get("filter").and_then(Value::as_str) {
+            None | Some("linear") => Filter::Linear,
+            Some("nearest") => Filter::Nearest,
+            Some(o) => {
+                return Err(format!(
+                    "an image filter must be linear or nearest, not `{o}`"
+                ))
+            }
+        };
+        let (base_dir, jpeg) = (self.base_dir, self.jpeg);
+        let digests = &mut self.digests;
+        let entry = self
+            .cache
+            .entry((image.to_string(), decode))
+            .or_insert_with(|| {
+                let read = embedded_image(image, base_dir);
+                if let Some((bytes, _)) = &read {
+                    if !image.starts_with("data:") && !digests.iter().any(|(p, _)| p == image) {
+                        let hex: String = crate::hash::sha256(bytes)
+                            .iter()
+                            .map(|b| format!("{b:02x}"))
+                            .collect();
+                        digests.push((image.to_string(), format!("sha256:{hex}")));
+                    }
+                }
+                match read {
+                    None => Err("the file is missing or is not a PNG".to_string()),
+                    Some((bytes, "image/jpeg")) => match jpeg {
+                        Some(dec) => {
+                            dec(&bytes).map(|d| Arc::new(ImageGrid::from_decoded(d, decode)))
+                        }
+                        None => Err("JPEG".to_string()),
+                    },
+                    Some((bytes, _)) => ImageGrid::from_png(&bytes, decode).map(Arc::new),
+                }
+            });
+        match entry {
+            Ok(grid) => Ok(TexNode::Image(grid.clone(), filter)),
+            Err(e) if e.as_str() == "JPEG" => {
+                Err("a JPEG image inside a composed texture is not supported yet; use a PNG".into())
+            }
+            Err(e) => {
+                let label: String = image.chars().take(60).collect();
+                self.notes
+                    .push(format!("the image `{label}` did not load: {e}"));
+                region_spec_from_def(t, false)
+                    .map(TexNode::Leaf)
+                    .ok_or_else(|| "a texture leaf has no pattern".to_string())
+            }
+        }
+    }
+}
+
+/// True for a `TexOp` wire node: a composed texture, as opposed to one leaf.
+pub fn is_tree(v: &Value) -> bool {
+    v.get("$").and_then(Value::as_str) == Some("TexOp")
+}
+
+/// Every `TextureDef` leaf of a channel value, in argument order. A leaf alone
+/// gives itself; a number or a 3-array gives nothing. The walk stops at
+/// [`MAX_TREE_DEPTH`], as the builder does.
+pub fn tree_leaves(v: &Value) -> Vec<&Value> {
+    fn walk<'a>(v: &'a Value, depth: usize, out: &mut Vec<&'a Value>) {
+        if depth > MAX_TREE_DEPTH {
+            return;
+        }
+        match v.get("$").and_then(Value::as_str) {
+            Some("TextureDef") => out.push(v),
+            Some("TexOp") => {
+                for a in v
+                    .get("args")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                {
+                    walk(a, depth + 1, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(v, 0, &mut out);
+    out
+}
+
+/// The value of a texture expression at the region coordinate `(x, y)`, as
+/// linear RGB. `mix` does not clamp.
+pub fn sample_node(n: &TexNode, x: f64, y: f64) -> [f64; 3] {
+    match n {
+        TexNode::Const(c) => *c,
+        TexNode::Leaf(spec) => sample(spec, x, y),
+        TexNode::Image(grid, filter) => grid.sample(*filter, x, y),
+        TexNode::Mix(a, b, m) => {
+            let (a, b) = (sample_node(a, x, y), sample_node(b, x, y));
+            let l = luminance(sample_node(m, x, y));
+            mix3(a, b, l)
+        }
+    }
+}
+
+/// [`bake`] for a whole tree: the same grid, supersampling and transfer.
+pub fn bake_node(node: &TexNode, px: u32, color: bool) -> Image {
+    bake_with(px, color, |x, y| sample_node(node, x, y))
+}
+
+/// [`bake_mr`] for two trees: G is the roughness and B the metallic, each the
+/// luminance `L` of its tree's triple. A channel with no tree writes 1.0.
+pub fn bake_mr_nodes(rough: Option<&TexNode>, metal: Option<&TexNode>, px: u32) -> Image {
+    let r = rough.map(|n| move |x: f64, y: f64| sample_node(n, x, y));
+    let m = metal.map(|n| move |x: f64, y: f64| sample_node(n, x, y));
+    bake_mr_with(r, m, px)
 }
 
 /// The normal-map slope per unit of height gradient, where the gradient is
@@ -933,7 +1476,7 @@ mod tests {
 
     fn spec(pat: &str, scale: f64) -> TexSpec {
         spec_from_def(
-            &json!({"pattern": pat, "scale": scale, "colors": []}),
+            &json!({"pattern": pat, "scale": scale, "colours": []}),
             false,
         )
         .unwrap()
@@ -971,7 +1514,7 @@ mod tests {
     fn gradient_sweeps_base_to_accent_and_clamps() {
         let s = spec_from_def(
             &json!({"pattern": "gradient", "scale": 1.0,
-                    "colors": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]]}),
+                    "colours": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]]}),
             false,
         )
         .unwrap();
@@ -982,7 +1525,7 @@ mod tests {
     #[test]
     fn range_remaps_the_output_once() {
         let s = spec_from_def(
-            &json!({"pattern": "checker", "scale": 2.0, "colors": [],
+            &json!({"pattern": "checker", "scale": 2.0, "colours": [],
                     "range": [0.3, 0.6]}),
             false,
         )
@@ -993,6 +1536,134 @@ mod tests {
                 "every component sits inside range"
             );
         }
+    }
+
+    /// R14: on a colourless two-tone pattern, `range:` remaps the RAW field,
+    /// so the output spans exactly `lo..hi`, base at `lo` and accent at `hi`.
+    /// Before R14 the remap ran after the grey defaults: (0.22, 0.4) gave
+    /// 0.355 and 0.2524, a narrower span, inverted.
+    #[test]
+    fn range_on_a_colourless_pattern_spans_lo_to_hi() {
+        let s = spec_from_def(
+            &json!({"pattern": "checker", "scale": 2.0, "colours": [],
+                    "range": [0.22, 0.4]}),
+            false,
+        )
+        .unwrap();
+        // checker at scale 2: (0.1, 0.1) is a base square, (0.6, 0.1) an accent one
+        assert_eq!(sample(&s, 0.1, 0.1), [0.22; 3]);
+        assert_eq!(sample(&s, 0.6, 0.1), [0.4; 3]);
+        // with colours, `range:` still remaps the two-tone output (unchanged)
+        let t = spec_from_def(
+            &json!({"pattern": "checker", "scale": 2.0,
+                    "colours": [[0.0, 0.0, 0.0], [1.0, 1.0, 1.0]], "range": [0.22, 0.4]}),
+            false,
+        )
+        .unwrap();
+        assert_eq!(sample(&t, 0.1, 0.1), [0.22; 3]);
+        assert_eq!(sample(&t, 0.6, 0.1), [0.4; 3]);
+        // with no `range:` the grey defaults stay (0.75, 0.18)
+        let u = spec_from_def(&json!({"pattern": "checker", "scale": 2.0}), false).unwrap();
+        assert_eq!(sample(&u, 0.1, 0.1), [0.75; 3]);
+        assert_eq!(sample(&u, 0.6, 0.1), [0.18; 3]);
+    }
+
+    /// `pattern(<kind>, scale: s)` is the colourless leaf with `range: (0, 1)`
+    /// (plan §2.7). After R14 that leaf bakes the RAW pattern field `p`: every
+    /// component equals the pattern function's own value, with no grey ends.
+    #[test]
+    fn a_pattern_leaf_bakes_the_raw_field() {
+        let leaf = |pat: &str| {
+            spec_from_def(
+                &json!({"pattern": pat, "scale": 8.0, "colours": [], "range": [0.0, 1.0]}),
+                false,
+            )
+            .unwrap()
+        };
+        let wave = leaf("wave");
+        for (x, y) in [
+            (0.0, 0.0),
+            (0.013, 0.4),
+            (0.21, 0.9),
+            (0.5, 0.5),
+            (0.77, 0.1),
+        ] {
+            let raw = 0.5 + 0.5 * libm::sin(x * 8.0 * 20.0 / std::f64::consts::PI);
+            for c in sample(&wave, x, y) {
+                assert!((c - raw).abs() < 1e-12, "wave at ({x}, {y}): {c} vs {raw}");
+            }
+        }
+        let noise = leaf("noise");
+        let gradient = leaf("gradient");
+        for (x, y) in [(0.05, 0.05), (0.31, 0.62), (0.9, 0.2)] {
+            let n = fbm(x * 8.0, y * 8.0, 0);
+            let g = (x * 8.0).clamp(0.0, 1.0);
+            for c in sample(&noise, x, y) {
+                assert!((c - n).abs() < 1e-12, "noise at ({x}, {y})");
+            }
+            for c in sample(&gradient, x, y) {
+                assert!((c - g).abs() < 1e-12, "gradient at ({x}, {y})");
+            }
+        }
+        // the two-tone patterns span the full 0..1 range, not the grey (0.75, 0.18)
+        let checker = leaf("checker");
+        let (a, b) = (
+            sample(&checker, 0.01, 0.01)[0],
+            sample(&checker, 0.14, 0.01)[0],
+        );
+        assert!(
+            a.min(b) == 0.0 && a.max(b) == 1.0,
+            "checker spans 0..1: {a} {b}"
+        );
+    }
+
+    /// `uv:generated` reads the bbox-normalized (x, y) on EVERY face, so a side
+    /// face (normal +X) gets a constant u and a v that follows y.
+    #[test]
+    fn generated_uv_reads_x_and_y_on_every_face() {
+        let pos = [
+            [1.0, 0.0, 0.0],
+            [1.0, 2.0, 0.0],
+            [1.0, 2.0, 4.0],
+            [0.0, 0.0, 0.0],
+        ];
+        let uv = generated_uv(&pos, &[[0, 1, 2]]);
+        assert_eq!(uv, vec![[1.0, 0.0], [1.0, 1.0], [1.0, 1.0]]);
+    }
+
+    /// A `pitch:` leaf bakes a TILE that repeats with no seam: the sample one
+    /// tile over equals the sample here, for every pattern with a period, and
+    /// the tile's metric length is `cells · pitch`.
+    #[test]
+    fn a_pitch_tile_repeats_with_no_seam() {
+        for (pat, cells) in [
+            ("checker", 2.0),
+            ("grid", 1.0),
+            ("dots", 8.0),
+            ("voronoi", 8.0),
+            ("noise", 8.0),
+            ("wave", std::f64::consts::PI * std::f64::consts::PI / 10.0),
+        ] {
+            let s = spec_from_def(&json!({"pattern": pat, "pitch": 0.05}), false).unwrap();
+            assert!((s.tile_m.unwrap() - cells * 0.05).abs() < 1e-12, "{pat}");
+            for (x, y) in [(0.013, 0.47), (0.5, 0.021), (0.77, 0.93)] {
+                for (dx, dy) in [(1.0, 0.0), (0.0, 1.0), (-1.0, 2.0)] {
+                    let (a, b) = (sample(&s, x, y), sample(&s, x + dx, y + dy));
+                    for k in 0..3 {
+                        assert!(
+                            (a[k] - b[k]).abs() < 1e-9,
+                            "{pat} at ({x}, {y}) + ({dx}, {dy})"
+                        );
+                    }
+                }
+            }
+        }
+        // gradient has no period: it keeps the region bake
+        let g = spec_from_def(&json!({"pattern": "gradient", "pitch": 0.05}), false).unwrap();
+        assert!(g.tile_m.is_none());
+        // the region spec of a pitch leaf is the old 1/p repeats, no tile
+        let r = region_spec_from_def(&json!({"pattern": "noise", "pitch": 0.05}), false).unwrap();
+        assert!(r.tile_m.is_none() && (r.scale - 20.0).abs() < 1e-9 && r.period == 0);
     }
 
     #[test]
@@ -1224,5 +1895,490 @@ mod tests {
             [srgb(host[0]), srgb(host[1]), srgb(host[2])],
             "the gap between them is the host, not either disc"
         );
+    }
+}
+
+#[cfg(test)]
+mod tree_tests {
+    //! The texture tree (plan §2.3, §2.5, §2.6): `mix`, the coherence law, and
+    //! the image leaf.
+    use super::*;
+    use serde_json::json;
+
+    fn b64(data: &[u8]) -> String {
+        const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in data.chunks(3) {
+            let b = [c[0], *c.get(1).unwrap_or(&0), *c.get(2).unwrap_or(&0)];
+            let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+            out.push(A[(n >> 18) as usize & 63] as char);
+            out.push(A[(n >> 12) as usize & 63] as char);
+            out.push(if c.len() > 1 {
+                A[(n >> 6) as usize & 63] as char
+            } else {
+                '='
+            });
+            out.push(if c.len() > 2 {
+                A[n as usize & 63] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    /// A 2 x 2 PNG as a `data:` URI. Texels, row 0 first:
+    /// (0,0) black, (1,0) white, (0,1) grey 128, (1,1) (64, 0, 255).
+    fn tiny_png_uri() -> String {
+        let rgb = [0, 0, 0, 255, 255, 255, 128, 128, 128, 64, 0, 255];
+        format!(
+            "data:image/png;base64,{}",
+            b64(&png::encode_rgb8(2, 2, &rgb))
+        )
+    }
+
+    fn image_leaf(decode: &str, filter: &str) -> Value {
+        json!({"$": "TextureDef", "image": tiny_png_uri(), "decode": decode, "filter": filter})
+    }
+
+    fn build(v: &Value) -> TexNode {
+        node_from_value(v, None).unwrap()
+    }
+
+    fn close(a: [f64; 3], b: [f64; 3], tol: f64, what: &str) {
+        for k in 0..3 {
+            assert!((a[k] - b[k]).abs() <= tol, "{what}: {a:?} vs {b:?}");
+        }
+    }
+
+    fn mix_of(a: Value, b: Value, m: Value) -> Value {
+        json!({"$": "TexOp", "op": "mix", "args": [a, b, m]})
+    }
+
+    /// Points that avoid the exact cell edges of the patterns.
+    fn points() -> Vec<(f64, f64)> {
+        let mut v = Vec::new();
+        for i in 0..23 {
+            for j in 0..19 {
+                v.push((0.0137 + i as f64 * 0.0431, 0.0291 + j as f64 * 0.0527));
+            }
+        }
+        v
+    }
+
+    fn noise() -> Value {
+        json!({"$": "TextureDef", "pattern": "noise", "scale": 5.0, "colours": []})
+    }
+
+    #[test]
+    fn a_number_is_grey_and_an_array_is_a_colour() {
+        assert_eq!(sample_node(&build(&json!(0.25)), 0.3, 0.7), [0.25; 3]);
+        assert_eq!(
+            sample_node(&build(&json!([0.1, 0.2, 0.3])), 0.3, 0.7),
+            [0.1, 0.2, 0.3]
+        );
+    }
+
+    #[test]
+    fn mix_hits_its_endpoints_and_is_the_identity_on_equal_arguments() {
+        let (a, b) = (json!([0.9, 0.2, 0.1]), json!([0.1, 0.3, 0.8]));
+        let m0 = build(&mix_of(a.clone(), b.clone(), json!(0)));
+        let m1 = build(&mix_of(a.clone(), b.clone(), json!(1)));
+        let ma = build(&mix_of(a.clone(), a.clone(), noise()));
+        for (x, y) in points() {
+            assert_eq!(sample_node(&m0, x, y), [0.9, 0.2, 0.1]);
+            close(sample_node(&m1, x, y), [0.1, 0.3, 0.8], 1e-15, "mix(a,b,1)");
+            close(sample_node(&ma, x, y), [0.9, 0.2, 0.1], 1e-15, "mix(a,a,m)");
+        }
+    }
+
+    #[test]
+    fn a_grey_mask_gives_the_affine_point_and_mix_does_not_clamp() {
+        let (a, b) = (json!([0.0, 0.4, 1.0]), json!([1.0, 0.0, 0.5]));
+        let q = build(&mix_of(a.clone(), b.clone(), json!(0.25)));
+        close(
+            sample_node(&q, 0.2, 0.2),
+            [0.25, 0.3, 0.875],
+            1e-15,
+            "m = 0.25",
+        );
+        let over = build(&mix_of(a, b, json!(2.0)));
+        close(
+            sample_node(&over, 0.2, 0.2),
+            [2.0, -0.4, 0.0],
+            1e-15,
+            "m = 2",
+        );
+    }
+
+    #[test]
+    fn the_mask_reduces_by_luminance() {
+        // A coloured mask (1, 0, 0) reads 0.2126.
+        let t = build(&mix_of(json!(0), json!(1), json!([1.0, 0.0, 0.0])));
+        close(sample_node(&t, 0.5, 0.5), [0.2126; 3], 1e-15, "L of red");
+    }
+
+    #[test]
+    fn a_leaf_with_colours_is_a_mix_of_the_colours_by_the_raw_field() {
+        // The coherence law of plan §2.7 and §13.
+        let (a, b) = (json!([0.9, 0.2, 0.1]), json!([0.05, 0.4, 0.7]));
+        for pat in [
+            "wave", "noise", "voronoi", "checker", "grid", "dots", "gradient",
+        ] {
+            let leaf = json!({"$": "TextureDef", "pattern": pat, "scale": 8.0,
+                              "colours": [a.clone(), b.clone()]});
+            let raw = json!({"$": "TextureDef", "pattern": pat, "scale": 8.0,
+                             "range": [0.0, 1.0], "colours": []});
+            let tree = mix_of(a.clone(), b.clone(), raw);
+            let (l, t) = (build(&leaf), build(&tree));
+            for (x, y) in points() {
+                close(sample_node(&l, x, y), sample_node(&t, x, y), 1e-12, pat);
+            }
+        }
+    }
+
+    #[test]
+    fn luminance_commutes_with_mix() {
+        let a = json!({"$": "TextureDef", "pattern": "voronoi", "scale": 3.0,
+                       "colours": [[0.9, 0.1, 0.2], [0.2, 0.8, 0.3]]});
+        let b = json!([0.3, 0.6, 0.9]);
+        let tree = build(&mix_of(a.clone(), b.clone(), noise()));
+        let (na, nb, nm) = (build(&a), build(&b), build(&noise()));
+        for (x, y) in points() {
+            let lhs = luminance(sample_node(&tree, x, y));
+            let m = luminance(sample_node(&nm, x, y));
+            let (la, lb) = (
+                luminance(sample_node(&na, x, y)),
+                luminance(sample_node(&nb, x, y)),
+            );
+            assert!((lhs - (la + m * (lb - la))).abs() <= 1e-12, "at ({x}, {y})");
+        }
+    }
+
+    #[test]
+    fn each_leaf_keeps_its_own_frequency() {
+        let slow = json!({"$": "TextureDef", "pattern": "checker", "scale": 2.0,
+                          "colours": [[1, 1, 1], [0, 0, 0]]});
+        let fast = json!({"$": "TextureDef", "pattern": "checker", "scale": 8.0,
+                          "colours": [[1, 1, 1], [0, 0, 0]]});
+        let tree = build(&mix_of(slow.clone(), fast.clone(), json!(0.5)));
+        let (s, f) = (build(&slow), build(&fast));
+        for (x, y) in points() {
+            let want = 0.5 * (sample_node(&s, x, y)[0] + sample_node(&f, x, y)[0]);
+            assert!((sample_node(&tree, x, y)[0] - want).abs() <= 1e-15);
+        }
+    }
+
+    #[test]
+    fn an_image_reads_nearest_at_a_centre_and_between_by_filter() {
+        let nearest = build(&image_leaf("linear", "nearest"));
+        let linear = build(&image_leaf("linear", "linear"));
+        // A texel centre: the two filters agree.
+        for (x, y, want) in [
+            (0.25, 0.25, 0.0),
+            (0.75, 0.25, 1.0),
+            (0.25, 0.75, 128.0 / 255.0),
+        ] {
+            close(
+                sample_node(&nearest, x, y),
+                [want; 3],
+                1e-15,
+                "nearest centre",
+            );
+            close(
+                sample_node(&linear, x, y),
+                [want; 3],
+                1e-15,
+                "linear centre",
+            );
+        }
+        // Halfway between texel (0,0) and texel (1,0): linear gives the mean,
+        // nearest gives the texel that holds the point (column 1).
+        close(
+            sample_node(&linear, 0.5, 0.25),
+            [0.5; 3],
+            1e-15,
+            "linear between",
+        );
+        close(
+            sample_node(&nearest, 0.5, 0.25),
+            [1.0; 3],
+            1e-15,
+            "nearest between",
+        );
+        // Row 0 is the first row stored: the TOP of the image.
+        close(sample_node(&nearest, 0.25, 0.1), [0.0; 3], 1e-15, "top row");
+        close(
+            sample_node(&nearest, 0.25, 0.9),
+            [128.0 / 255.0; 3],
+            1e-15,
+            "bottom row",
+        );
+    }
+
+    #[test]
+    fn bilinear_blends_four_texels() {
+        let linear = build(&image_leaf("linear", "linear"));
+        // The middle of the 2 x 2 image: the mean of the four texels, per channel.
+        let c = sample_node(&linear, 0.5, 0.5);
+        close(
+            c,
+            [
+                (0.0 + 1.0 + 128.0 / 255.0 + 64.0 / 255.0) / 4.0,
+                (0.0 + 1.0 + 128.0 / 255.0 + 0.0) / 4.0,
+                (0.0 + 1.0 + 128.0 / 255.0 + 1.0) / 4.0,
+            ],
+            1e-15,
+            "centre of four texels",
+        );
+    }
+
+    #[test]
+    fn the_decode_is_part_of_the_leaf() {
+        let srgb = build(&image_leaf("srgb", "nearest"));
+        let lin = build(&image_leaf("linear", "nearest"));
+        // Byte 128.
+        close(
+            sample_node(&srgb, 0.25, 0.75),
+            [0.2158605; 3],
+            1e-6,
+            "srgb 128",
+        );
+        close(
+            sample_node(&lin, 0.25, 0.75),
+            [0.5019608; 3],
+            1e-6,
+            "linear 128",
+        );
+        // An absent decode reads as sRGB, and an absent filter as linear.
+        let bare = build(&json!({"$": "TextureDef", "image": tiny_png_uri()}));
+        close(
+            sample_node(&bare, 0.25, 0.75),
+            [0.2158605; 3],
+            1e-6,
+            "default decode",
+        );
+        close(
+            sample_node(&bare, 0.5, 0.25),
+            sample_node(&build(&image_leaf("srgb", "linear")), 0.5, 0.25),
+            0.0,
+            "default filter",
+        );
+        let null = build(&json!({"$": "TextureDef", "image": tiny_png_uri(),
+                                 "decode": null, "filter": null}));
+        close(
+            sample_node(&null, 0.25, 0.75),
+            [0.2158605; 3],
+            1e-6,
+            "null decode",
+        );
+    }
+
+    #[test]
+    fn an_image_repeats() {
+        for filter in ["nearest", "linear"] {
+            let t = build(&image_leaf("linear", filter));
+            for (x, y) in [(0.25, 0.25), (0.6, 0.35), (0.9, 0.8)] {
+                let base = sample_node(&t, x, y);
+                close(sample_node(&t, x + 1.0, y), base, 1e-12, "x + 1");
+                close(sample_node(&t, x, y + 3.0), base, 1e-12, "y + 3");
+                close(sample_node(&t, x - 2.0, y - 1.0), base, 1e-12, "negative");
+            }
+            close(
+                sample_node(&t, 1.25, 0.25),
+                sample_node(&t, 0.25, 0.25),
+                1e-12,
+                "x = 1.25",
+            );
+        }
+    }
+
+    #[test]
+    fn an_image_in_a_mix_is_a_leaf_like_any_other() {
+        let img = image_leaf("linear", "nearest");
+        let t = build(&mix_of(json!([1.0, 0.0, 0.0]), json!([0.0, 0.0, 1.0]), img));
+        // The mask at texel (1,0) is white: the result is the second argument.
+        close(
+            sample_node(&t, 0.75, 0.25),
+            [0.0, 0.0, 1.0],
+            1e-15,
+            "white mask",
+        );
+        close(
+            sample_node(&t, 0.25, 0.25),
+            [1.0, 0.0, 0.0],
+            1e-15,
+            "black mask",
+        );
+    }
+
+    #[test]
+    fn one_image_decodes_once_per_tree() {
+        let img = image_leaf("linear", "nearest");
+        let t = build(&mix_of(img.clone(), img.clone(), img));
+        let TexNode::Mix(a, b, m) = t else {
+            panic!("a mix")
+        };
+        let (TexNode::Image(a, _), TexNode::Image(b, _), TexNode::Image(m, _)) = (*a, *b, *m)
+        else {
+            panic!("three images")
+        };
+        assert!(Arc::ptr_eq(&a, &b) && Arc::ptr_eq(&b, &m));
+    }
+
+    #[test]
+    fn an_image_that_does_not_load_is_the_marker_with_a_note() {
+        let leaf = json!({"$": "TextureDef", "image": "no/such/file.png"});
+        let (n, notes) = node_from_value_noted(&leaf, None).unwrap();
+        assert!(matches!(&n, TexNode::Leaf(s) if s.kind == Kind::MissingTexture));
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].contains("no/such/file.png"), "{notes:?}");
+        // A corrupt PNG says why.
+        let bad = format!(
+            "data:image/png;base64,{}",
+            b64(&[0x89, b'P', b'N', b'G', 1, 2, 3, 4, 5])
+        );
+        let (n, notes) =
+            node_from_value_noted(&json!({"$": "TextureDef", "image": bad}), None).unwrap();
+        assert!(matches!(&n, TexNode::Leaf(s) if s.kind == Kind::MissingTexture));
+        assert!(notes[0].contains("did not load"), "{notes:?}");
+        // The marker samples as the checker the single leaf shows.
+        let single = spec_from_def(&leaf, false).unwrap();
+        let (x, y) = (0.3, 0.6);
+        assert_eq!(
+            sample_node(&build(&leaf), x, y),
+            sample(&single, x, y),
+            "same marker as a single leaf"
+        );
+    }
+
+    #[test]
+    fn a_jpeg_inside_a_tree_is_refused() {
+        let jpeg = format!(
+            "data:image/jpeg;base64,{}",
+            b64(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0])
+        );
+        let e = node_from_value(
+            &mix_of(
+                json!(0),
+                json!(1),
+                json!({"$": "TextureDef", "image": jpeg}),
+            ),
+            None,
+        )
+        .unwrap_err();
+        assert_eq!(
+            e,
+            "a JPEG image inside a composed texture is not supported yet; use a PNG"
+        );
+    }
+
+    #[test]
+    fn an_injected_decoder_reads_a_jpeg_leaf_and_a_decode_error_is_a_note() {
+        let jpeg = format!(
+            "data:image/jpeg;base64,{}",
+            b64(&[0xFF, 0xD8, 0xFF, 0xE0, 0, 0])
+        );
+        let tree = mix_of(
+            json!(0),
+            json!(1),
+            json!({"$": "TextureDef", "image": jpeg, "decode": "linear"}),
+        );
+        // A stand-in decoder: one white texel, whatever the bytes.
+        let white = |_: &[u8]| {
+            Ok(png::Decoded {
+                w: 1,
+                h: 1,
+                rgb: vec![255, 255, 255],
+            })
+        };
+        let built = node_from_value_with(&tree, None, Some(&white)).unwrap();
+        close(
+            sample_node(&built.node, 0.5, 0.5),
+            [1.0; 3],
+            1e-15,
+            "white mask",
+        );
+        assert!(built.notes.is_empty() && built.digests.is_empty());
+        // A decoder error is a note and the marker, as a bad PNG is.
+        let refuse = |_: &[u8]| Err("truncated".to_string());
+        let built = node_from_value_with(&tree, None, Some(&refuse)).unwrap();
+        assert!(built.notes[0].contains("truncated"), "{:?}", built.notes);
+    }
+
+    #[test]
+    fn a_path_image_records_the_digest_of_the_bytes_read() {
+        let dir = std::env::temp_dir().join(format!("aitna_digest_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let bytes = png::encode_rgb8(1, 1, &[10, 20, 30]);
+        std::fs::write(dir.join("m.png"), &bytes).unwrap();
+        let leaf = json!({"$": "TextureDef", "image": "m.png", "decode": "linear"});
+        let built =
+            node_from_value_with(&mix_of(leaf.clone(), json!(0), leaf), Some(&dir), None).unwrap();
+        let hex: String = crate::hash::sha256(&bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        // One entry for a path used twice.
+        assert_eq!(
+            built.digests,
+            vec![("m.png".to_string(), format!("sha256:{hex}"))]
+        );
+        assert_eq!(tree_leaves(&mix_of(json!(0), json!(1), json!(2))).len(), 0);
+    }
+
+    #[test]
+    fn a_bad_tree_is_an_error_that_names_the_cause() {
+        let e = node_from_value(
+            &json!({"$": "TexOp", "op": "smoothstep", "args": [0, 1, 0.5]}),
+            None,
+        )
+        .unwrap_err();
+        assert!(e.contains("smoothstep"), "{e}");
+        let e =
+            node_from_value(&json!({"$": "TexOp", "op": "mix", "args": [0, 1]}), None).unwrap_err();
+        assert!(e.contains("3 arguments"), "{e}");
+        assert!(node_from_value(&json!([1, 2]), None).is_err());
+        assert!(node_from_value(&json!("grey"), None).is_err());
+        assert!(node_from_value(&json!({"$": "Nope"}), None).is_err());
+        let e = node_from_value(&image_leaf("gamma", "linear"), None).unwrap_err();
+        assert!(e.contains("gamma"), "{e}");
+        let e = node_from_value(&image_leaf("srgb", "cubic"), None).unwrap_err();
+        assert!(e.contains("cubic"), "{e}");
+        // A tree past the depth bound is refused, not a stack overflow.
+        let mut deep = json!(0.5);
+        for _ in 0..(MAX_TREE_DEPTH + 2) {
+            deep = mix_of(json!(0), json!(1), deep);
+        }
+        assert!(node_from_value(&deep, None).unwrap_err().contains("deeper"));
+    }
+
+    #[test]
+    fn baking_a_leaf_tree_is_byte_identical_to_the_spec_bake() {
+        let leaf = json!({"$": "TextureDef", "pattern": "wave", "scale": 6.0,
+                          "colours": [[0.9, 0.2, 0.1], [0.1, 0.3, 0.8]]});
+        let spec = region_spec_from_def(&leaf, true).unwrap();
+        let node = build(&leaf);
+        for color in [true, false] {
+            assert_eq!(bake(&spec, 64, color).rgb, bake_node(&node, 64, color).rgb);
+        }
+        assert_eq!(
+            bake_mr(Some(&spec), None, 32).rgb,
+            bake_mr_nodes(Some(&node), None, 32).rgb
+        );
+        assert_eq!(
+            bake_mr(None, Some(&spec), 32).rgb,
+            bake_mr_nodes(None, Some(&node), 32).rgb
+        );
+    }
+
+    #[test]
+    fn bake_mr_nodes_packs_luminance_into_g_and_b() {
+        let rough = build(&mix_of(json!(0.2), json!(0.8), json!(1.0)));
+        let metal = build(&json!([1.0, 0.0, 0.0]));
+        let img = bake_mr_nodes(Some(&rough), Some(&metal), 4);
+        assert_eq!(&img.rgb[0..3], &[0, linear8(0.8), linear8(0.2126)]);
+        let none = bake_mr_nodes(None, None, 4);
+        assert_eq!(&none.rgb[0..3], &[0, 255, 255]);
     }
 }

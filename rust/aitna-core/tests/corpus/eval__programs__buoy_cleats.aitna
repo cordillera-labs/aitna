@@ -19,9 +19,9 @@ buoy_cleats = shape {
   param post_radius: distance in 0.02..0.05 = 0.03
   param beacon_radius: distance in 0.04..0.09 = 0.06
 
-  let hull_paint: Material = material(base_color:(0.85, 0.25, 0.08), metallic:0.05, roughness:0.55)
-  let cleat_metal: Material = material(base_color:(0.55, 0.58, 0.62), metallic:0.9, roughness:0.35)
-  let beacon_glass: Material = material(base_color:(1, 0.15, 0.05), emission:(1, 0.15, 0.05), emission_strength:4)
+  let hull_paint: Material = material(base_colour:(0.85, 0.25, 0.08), metallic:0.05, roughness:0.55)
+  let cleat_metal: Material = material(base_colour:(0.55, 0.58, 0.62), metallic:0.9, roughness:0.35)
+  let beacon_glass: Material = material(base_colour:(1, 0.15, 0.05), emission:(1, 0.15, 0.05), emission_strength:4)
 
   part float = cyl(radius: float_radius, height: float_height)
 

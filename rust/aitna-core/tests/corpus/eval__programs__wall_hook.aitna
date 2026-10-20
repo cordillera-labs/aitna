@@ -32,6 +32,6 @@ wall_hook = shape {
   let hook_rail: Path = catmull([(0, 0, 0), (0, plate_thickness, 0), (0, stem_end_y, 0), (0, stem_end_y + hook_curl_radius * cos(pi / 4), hook_curl_radius * sin(pi / 4) - hook_curl_radius), (0, stem_end_y + hook_curl_radius, -hook_curl_radius), (0, stem_end_y + hook_curl_radius * cos(-pi / 4), hook_curl_radius * sin(-pi / 4) - hook_curl_radius), (0, stem_end_y, -2 * hook_curl_radius), (0, stem_end_y + hook_curl_radius * cos(-3 * pi / 4), hook_curl_radius * sin(-3 * pi / 4) - hook_curl_radius), (0, stem_end_y - hook_curl_radius, -hook_curl_radius)])
   let hook_rod: Solid = sweep(disc(rod_radius)) along hook_rail
   part body = plate ∪ hook_rod
-  let cast_iron: Material = material(base_color: (0.16, 0.17, 0.19), metallic: 0.85, roughness: 0.35)
+  let cast_iron: Material = material(base_colour: (0.16, 0.17, 0.19), metallic: 0.85, roughness: 0.35)
   finish body with:cast_iron
 }

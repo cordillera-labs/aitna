@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -11,23 +11,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.7,
           0.72,
           0.75
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 1.0,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.18,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -57,23 +57,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.7,
           0.72,
           0.75
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 1.0,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.18,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -103,23 +103,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.7,
           0.72,
           0.75
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 1.0,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.18,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -149,23 +149,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.7,
           0.72,
           0.75
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 1.0,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.18,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -195,23 +195,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.05,
           0.05,
           0.06
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.6,
         "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.7,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [
@@ -241,23 +241,25 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.52,
           0.55,
           0.58
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.95,
         "mid": "m2",
         "name": null,
         "normal": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "noise",
           "pitch": null,
@@ -266,7 +268,9 @@
         },
         "roughness": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "noise",
           "pitch": null,
@@ -276,7 +280,7 @@
           ],
           "scale": 60.0
         },
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 0,
       "target": [

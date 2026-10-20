@@ -1,10 +1,11 @@
 # `Texture` as a sort — the field algebra and the mapping law
 
 **Date:** 2026-10-18
-**Status:** DESIGN, not started. The sort is RATIFIED (R2, §0), with the
+**Status:** Step 0 and step 1 BUILT, IR 4.0 RELEASED on PR #10 (2026-10-19,
+§12.2); step 2 not started. The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
-No ruling blocks step 1; an implementation survey of both frontends does
-(§12).
+Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1).
+R18 and the step 1 spellings are RATIFIED (2026-10-19, §0).
 
 ---
 
@@ -26,6 +27,10 @@ No ruling blocks step 1; an implementation survey of both frontends does
 | 2026-10-18 | R14: `range:` means what the cheatsheet says — it remaps the pattern's `[0,1]` value. For a pattern with no colours, the old grey defaults become a DEFAULT RANGE, so a leaf with no `range:` keeps its look exactly (§2.7). | Alex |
 | 2026-10-18 | R15: an image leaf owns its decode (`srgb` or `linear`). When the author does not state it, the checker infers it from the leaf's uses in its own file; mixed uses are an error that names the setting; an image with no use in its file defaults to `srgb`; a scalar use of such a defaulted leaf in an importing file is an error (amended 2026-10-19 after the second review round) (§2.6). | Alex |
 | 2026-10-19 | R16: ALL incompatible wire changes ship together as the FIRST 4.0 emission; nothing emits 4.0 before that commit (§8; from the second PR #9 review round, §15). | Alex |
+| 2026-10-19 | R18: RATIFIED as proposed in §12.1. The evaluators mark each placement `Xf` (instance pose, attach seat, stamp copy) with `"place": true`; a realizer computes `p_tex = M_tex·p`, where `M_tex` skips the marked transforms, and every mapping reads `p_tex`. | Alex |
+| 2026-10-19 | Step 1 spellings: the image decode is `decode: srgb \| linear`; the reconstruction filter is `filter: linear \| nearest` (default `linear`); the raw pattern field is `pattern(<kind>, scale: …)` (or `pitch: …`); a `pitch:` leaf under a finish whose mapping is not metric gets a code chosen by the DECISIONS defect-class rule. Each spelling may change in review. | Alex |
+| 2026-10-19 | R8 sub-question: an author OMITS a channel to get `∅`; there is no source spelling for `∅` until a consumer needs one. | Alex |
+| 2026-10-19 | 4.0 build order: the five 4.0 wire changes (R10 rename, `TexOp`, `decode`/`filter`, nullable channels, the `place` mark) land behind a development switch that is off by default; the release commit that turns it on and re-golds the wire goldens is a separate, named commit for review. A new design question found during the build goes into §11 as OPEN with a recommendation, and the build continues on work that does not depend on it. | Alex |
 | 2026-10-18 | R11: the slot law converts in both directions — colour to scalar by luminance, scalar to colour by the grey embedding. `E-SORT` is only for a value with no conversion (§2.5). Accepted with the §2.4 revision. | Alex |
 
 ---
@@ -531,10 +536,11 @@ pattern's [0,1] output". All three implementations (`render.py`,
 `texbake.rs::sample`, `texture_equiv.py`) instead apply `range:` AFTER the grey
 defaults for the five patterns above. So `roughness: texture(pattern: wave,
 pitch: 0.006, range: (0.22, 0.4))`, the cheatsheet's own "brushed" recipe,
-spans about 0.25 to 0.36, inverted, and not 0.22 to 0.4. About ten corpus
-assets carry a colourless pattern with a `range:`, mostly on `roughness:` and
-`normal:`. Step 0 fixes the code to the cheatsheet and re-baselines those
-assets as a reviewed change. RESEARCH records the defect.
+spans about 0.25 to 0.36, inverted, and not 0.22 to 0.4. A scan of the
+compiled corpus wire (2026-10-19) found six such leaves in three files,
+mostly on `roughness:` and `normal:` (the first draft estimated ten). Step 0
+fixes the code to the cheatsheet and re-baselines those assets as a reviewed
+change. RESEARCH records the defect and the fix.
 
 **The raw field needs a constructor.** A mask wants `p` itself, and no
 `texture(...)` spelling gives it for the five patterns: their default range is
@@ -1044,8 +1050,8 @@ ordinary Aitna.
 | Value-returning `map` | PLANNED, unratified | no special case. A `map` that returns a `Texture` becomes legal when that plan ships its codomain law |
 | Named `derive` | reference SHIPPED, port pending | that plan excludes `Texture` "until each has a portable value law". §2 is that law; admitting `Texture` to `derive` is a later step in that plan |
 | Library imports, `fn` | EXISTING | a texture is an ordinary value. Add each new head to `_OPERATOR_HEADS`, so a library `fn mix` earns `W-SHADOW-HEAD` |
-| PR #7 (texture bake, PBR export) | UNDER PR | its RGB-mean reduction conflicts with R3; its bump-to-normal bake is the realizer for a `Scalar` tree on `normal:` |
-| Instances, stamper copies, joint poses | EXISTING | the texture rides the part's object space (R13, §2.4); a placement moves and scales the grain with the geometry; a pose changes no bake |
+| PR #7 (texture bake, PBR export) | MERGED 2026-10-19 | it reduces by luminance (R3); its bump-to-normal bake is the realizer for a `Scalar` tree on `normal:` |
+| Instances, stamper copies, joint poses | EXISTING; only joint poses meet R13 today | the texture rides the part's object space (R13, §2.4); a placement moves and scales the grain with the geometry; a pose changes no bake. Both realizers bake instances, seats and stamp copies before the mapping (§12.1); R18 proposes the fix |
 | Static merge and scene budget | PLANNED | bakes fall after UV resolution and before the atlas (§8.2) |
 | `normal:` as bump height | EXISTING | a `Scalar` texture at a `Scalar` slot; no `Height` payload and no `add_height` head are needed. A sum of heights is the ring `+` |
 
@@ -1082,13 +1088,14 @@ ordinary Aitna.
 | **R5** | Spell the ring product as `*` (lifted) or as a named head | RATIFIED 2026-10-18: `*`. Until step 2 ships it, `*` on a `Texture` is `E-SORT`, which closes the present hole |
 | **R6** | The reconstruction filter for an image leaf, and whether it is an export setting | RATIFIED 2026-10-18: reconstruction is per leaf, default `linear`, `nearest` next, `cubic` later; minification and bake resolution are export settings (§2.6) |
 | **R7** | Whether material `mix` ships, given `ior`/`transmission` | not until an asset needs it |
-| **R8** | Material absence | direction RATIFIED 2026-10-18: `∅` per channel (§6). Open: whether an author may write `∅` in a channel position, or only omit the channel. Recommendation: omit only, until a consumer needs the explicit form |
+| **R8** | Material absence | RATIFIED: `∅` per channel (§6, 2026-10-18); an author omits the channel, with no source spelling for `∅` (2026-10-19) |
 | **R9** | A decal mapping that samples in the host's frame | DEFERRED; trigger: the first asset that wants wear across a decal |
 | **R11** | The slot law: convert or refuse | RATIFIED 2026-10-18: convert both ways (`L`, `g`); `E-SORT` only where no conversion exists (§2.5) |
 | **R12** | Solid textures (`ℝ³ → P`), procedural or voxel-sampled | DEFERRED (§2.4); `DEFERRED.md` holds the trigger |
 | **R13** | Scaled instances under `pitch:`: object space or scene space | RATIFIED 2026-10-18: object space; placement carries the grain, modelling operations do not (§2.4) |
 | **R16** | The 4.0 release boundary | RATIFIED 2026-10-19: all incompatible wire changes in ONE first 4.0 emission; 3.x until then (§8) |
 | **R17** | A must-understand feature list in the IR header, so later incompatible additions can ride a minor | OPEN; not needed for 4.0. Until it exists, a later incompatible addition takes a new major |
+| **R18** | How a realizer tells placement from modelling (R13 needs it; §12.1 found neither frontend can) | RATIFIED 2026-10-19: a `"place": true` mark on `Xf` and a texture-space position per vertex, shipped in the 4.0 release commit (§12.1) |
 | **R10** | The sort is `Colour`, but the source keys are `base_color:` and `colors:` | RATIFIED 2026-10-18: rename the keys to `base_colour:` and `colours:`, hard switch, with a did-you-mean refusal (§2.8) |
 
 ---
@@ -1186,6 +1193,133 @@ per-face authoring. That is the denotative claim at full strength: the source
 states what the part is made of, and the appearance of every face follows from
 it. The domain is defined in §2.4, and the entry in `DEFERRED.md` holds the
 design notes and the trigger.
+
+### 12.1 Step 1 survey findings (2026-10-19)
+
+The survey read both frontends against the three questions above. Both give
+the same answer to each, so the gaps are shared, not a divergence.
+
+**Q1. Where the box projection is computed: in the PLACED asset space, not in
+object space.** Both realizers bake every transform into the vertices before
+the mapping reads them.
+
+| Realizer | What it does | Where |
+|---|---|---|
+| Python (Blender) | `realize` recurses `Xf` as `realize(child, mat @ g.mat)` and bakes; each part becomes one object with an identity matrix. Box mode reads Blender's `Generated` coordinate, the bbox of that baked mesh; `pitch:` reads `Object`, which equals asset space | `realize.py` (`realize`, `realize_parts`), `render.py::_tex_color_socket` |
+| Rust (GLB) | `realize_value(&p.geo)` meshes the part with its placement `Xf` layers inside; `texbake::box_uv` normalizes each axis by the bbox of that placed mesh and drops the dominant normal axis | `aitna-wasm/src/realize.rs` (`TEXCOORD_0`), `texbake::box_uv` |
+
+Consequences, each verified in code:
+- A joint pose is the ONE placement that stays out of the vertices. Blender
+  parents the mesh under a joint Empty; the GLB writes the rest pose on the
+  node tree. So a pose already carries the grain, as R13 says.
+- An instance, an attach seat and a stamper copy are baked. A plain stamp
+  (`ring … of {…}`, `place`) is ONE mesh with ONE bbox in both frontends
+  (`G.Group(items)`, `Geo::Group`), so the grain stretches across the whole
+  array and each copy shows a different window of it.
+- `pitch:` is metric in Blender (an `Object` coordinate) and NOT metric in
+  the GLB: the bake rasterizes one tile over the normalized box span, so
+  `pitch: p` gives `1/p` repeats across the region (TECH_DEBT, "`pitch:` on a
+  box projection"). FIXED 2026-10-19: a `pitch:` leaf bakes a seamless metric
+  tile, and the GLB adds a metric UV set per tile length. The metres are still
+  measured in the placed mesh, which R18 changes to `p_tex`.
+- `uv:triplanar` and `uv:generated` have no realizer. The checker accepts them
+  (`UV_MODES`); both realizers branch only on `chart` and treat every other
+  mode as box. A whole-part finish is always box. FIXED 2026-10-19 for image
+  leaves (the only leaves the modes change): `generated` samples FLAT,
+  `triplanar` a blended BOX; the GLB writes triplanar as box and reports
+  `W-UV-TRIPLANAR`.
+- Chart UVs (both frontends) are fitted to the placed mesh and normalized by
+  one span: `max(u-range, v-range)` on a flat face, `2π·r_mean` on a
+  cylinder wall. They are square and not metric.
+
+**Q2. Placement versus modelling in the IR: not distinguishable.** A
+`|> move`/`|> scale`/`|> rotate`, a stamper copy and an attach seat all lower
+to the same `Xf { mat, child }`; a boolean is `Op`. The partial signals:
+- `JointNode` (pivot, axis, rest) keeps the joint pose fully separate.
+- `Group.stamps` holds the per-copy maps, but only for a RIGGED stamp; a plain
+  stamp records none.
+- `PartNode.instance`, `attach_parent` and the instance and attach `EdgeRec`
+  kinds say THAT a part was placed, not by which matrix. The attach seat
+  matrices (`graph.world_attach_mats`) never reach the wire.
+- `InstanceRecord` holds the copy pose, but it is opt-in and "never reaches
+  the default wire" (`aitna_asset_ir.md`).
+- Naming trap: `PartNode.placement_*` and `scale_kind` describe the part's last
+  authored `|> move`/`|> scale` literal, for IDE rewrites. Under R13 those are
+  MODELLING operations, although the field is called "placement".
+
+**Q3. The region extent `E`: computed nowhere on the finish path, but the
+function exists.** `surface_chart` returns a `Chart` with `E_u`, `E_v` and a
+`metric` flag in both frontends (`aitna/bpy/chart.py`, `aitna-core/src/
+chart.rs`): metric for a flat face, a cap and a cylinder wall (`E_u = 2πr`,
+`E_v = h`), not metric for a cone or a sphere. `Chart.transformed` scales `E`
+by the `Xf`, so today a `|> scale` changes `E`, as R13 wants, and so does a
+placement, which R13 does not want. Neither `render.py` nor `finish.rs` calls
+`surface_chart`; both re-derive a span from the baked mesh.
+
+**R18 (RATIFIED 2026-10-19): a placement tag on `Xf`, and a texture-space position
+per vertex.**
+- The evaluators mark each `Xf` they make for a placement: the instance pose
+  (`pose_geo`), the attach seat, and the stamper copy map (`_apply_mat(val, m)`
+  in the stamp loop). A modelling pipe stays unmarked. On the wire the mark is
+  `"place": true` on the `Xf`, written only when true.
+- A realizer walks the geo with TWO matrices: `M`, the full transform, as
+  today, and `M_tex`, which skips every placement `Xf`. Each vertex gets its
+  position `M·p` and a texture-space position `p_tex = M_tex·p`, the part's
+  object space after its modelling operations. A merged plain stamp then gives
+  every copy the same `p_tex`, so the copies show identical grain.
+- Every mapping reads `p_tex`: the box projection (metric, no bbox
+  normalization under `pitch:`), the chart fit, and `E`. `E` is the bbox of
+  `p_tex` per axis for box, and `Chart.E_u`/`E_v` evaluated on the unplaced
+  geo for chart.
+- A placement scale then reaches the grain through the vertex positions only:
+  a scale-2 copy has the same `p_tex` on a mesh twice the size, so it shows
+  twice the grain (§13).
+- Wire: the mark is ignorable, and a reader that ignores it renders as today,
+  so it could ride a 3.x minor. R16 puts it in the 4.0 release commit anyway,
+  because it re-golds every IR file with an instance or a stamp, and one
+  re-gold is cheaper to review than two.
+- The metric UV sets of 2026-10-19 (`MetricSets` in `aitna-wasm`) read the
+  box-projected metres of the placed mesh. Under R18 they read `p_tex`
+  instead; the tile and the UV-set machinery stay as they are.
+
+### 12.2 Step 1 progress (2026-10-19, overnight build)
+
+Each item below is on branch `ccr-b066933e-ni95f4` (PR #10). The wire items
+were built behind a development switch (`aitna/ir4.py`, `aitna_core::ir4`)
+and then RELEASED together as IR 4.0, which deleted the switch (R16).
+
+| Item | State |
+|---|---|
+| The development switch; the 3.x lowering at the wire writers (`ir4::wire_value`, `geo_to_json`) | DONE |
+| `pattern(<kind>, scale:/pitch:)`, the raw field (§2.7) | DONE, both frontends; no wire change |
+| R18: `Xf.place` at the instance pose, the attach seat and the stamper copy | DONE, both evaluators; Python and Rust mark the same nodes (ir_equiv 418 with the switch on and off) |
+| R18: `p_tex` in the realizers | DONE in Rust (a per-triangle map layer carried through every mesh op and the kernel boolean; the GLB UV sources read it). Blender: a point attribute `aitna_tex`, UNRUN. The chart fit and decals still read placed positions (TECH_DEBT) |
+| `∅` material channels and `complete` (§6) | DONE, both frontends |
+| `decode:`/`filter:` and the R15 elaboration, with the cross-file guard | DONE, both checkers and evaluators (`texdecode.py`, `texdecode.rs`). The Rust evaluator cannot evaluate an imported texture value yet, so the cross-file guard is checker-only there |
+| `mix` with the payload facets (`TexScalar`, `TexColour`, `TexTree`), the slot law, the `normal:`/`emission:` refusal | DONE, both checkers and evaluators |
+| The expression size bound | DONE in both evaluators (depth 16, 256 nodes); the static bound is TECH_DEBT |
+| The metric refusal at the finish | DONE, both checkers: `uv:chart` on a `conical` or `spherical` surface |
+| The per-sample tree sampler, image leaves with both filters and both decodes, a PNG decoder | DONE (`texbake::TexNode`, `png::decode_rgb8`, the `texture_equiv` tree cases). JPEG inside a tree: TECH_DEBT |
+| `mix` in the GLB writer and in Blender | DONE in the GLB (one packed G/B grid for a shared mask; the `extras` record with content digests; `W-TEX-UNITS`, `W-TEX-TREE`). Blender node graph UNRUN |
+| The 4.0 release: the R10 rename, the switch flip, the re-gold, the 3.x→4.0 migration | DONE in three commits (bd50564 source rename, 5272b69 release, 8260968 docs). Every changed wire golden satisfies `migrate_wire(old) == new` minus the `place` marks and the nulls |
+
+**Codes chosen under the defect-class rule** (DECISIONS, "A diagnostic code
+names a DEFECT CLASS"): `E-DECODE` (the decode of an image is not determined
+for its uses), `E-TEX-CHANNEL` (a composed texture at a channel that cannot
+realize one yet), `E-TEX-METRIC` (a metric frequency under a mapping with no
+metric scale); export advisories `W-TEX-DECODE`, `W-TEX-UNITS`, `W-TEX-TREE`.
+Each may be renamed in review.
+
+**Judgement calls a reviewer should check:**
+- The tree depth counts the leaf as one level: 15 nested `mix` calls over a
+  leaf is the deepest accepted chain.
+- An attach seat, an instance pose (including a pipe on an instance:
+  `foot() |> move(…)`) and every stamper copy are placements. A port anchor
+  that is posed is not marked, because nothing textures it.
+- A triangle that a mesh op builds itself (a solidify rim, a bevel chamfer)
+  takes the texture map of a neighbouring source triangle.
+- A packed metallic-roughness texture takes a NEAREST sampler if either image
+  leaf in it states `filter: nearest`.
 
 ---
 

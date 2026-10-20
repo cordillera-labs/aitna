@@ -1062,3 +1062,610 @@ fn every_profile_stays_inside_its_own_capability_row() {
         );
     }
 }
+
+// --------------------------------------------------------------------------- //
+//  `uv:generated` and `uv:triplanar` (TECH_DEBT: "have no realizer")           //
+// --------------------------------------------------------------------------- //
+
+/// A 2×2 PNG as a data URI, so an image leaf loads without a file on disk.
+const PX: &str = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0k\
+                  AAAAFUlEQVR4nGP8////fwYGBgYmBigAAD34BADaOyqcAAAAAElFTkSuQmCC";
+
+fn uv_modes_src(texture: &str) -> String {
+    format!(
+        "uvm = shape {{\n  \
+         let paint: Material = material(base_colour: {texture})\n  \
+         part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n  \
+         part b = box((0.2, 0, 0), (0.3, 0.1, 0.1))\n  \
+         part c = box((0.4, 0, 0), (0.5, 0.1, 0.1))\n  \
+         finish a with:paint uv:box\n  \
+         finish b with:paint uv:generated\n  \
+         finish c with:paint uv:triplanar\n}}\n"
+    )
+}
+
+/// An IMAGE material splits by projection: box, generated and triplanar are
+/// three slots, and the triplanar one reports the blend it loses.
+#[test]
+fn an_image_material_splits_by_projection_and_reports_the_lost_blend() {
+    let (glb, review) = realize_src(&uv_modes_src(&format!("texture(image: \"{PX}\")")), "uvm", None);
+    let names: Vec<&str> = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["name"].as_str())
+        .filter(|n| *n != "aitna_default")
+        .collect();
+    assert_eq!(names.len(), 3, "one slot per projection: {names:?}");
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().any(|a| a["code"] == "W-UV-TRIPLANAR"), "{notes:?}");
+}
+
+/// A PROCEDURAL material samples one 3-D field in every mode, so the three
+/// finishes share one slot and nothing is lost.
+#[test]
+fn a_procedural_material_keeps_one_slot_in_every_projection() {
+    let (glb, review) =
+        realize_src(&uv_modes_src("texture(pattern: checker, scale: 4)"), "uvm", None);
+    let names: Vec<&str> = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["name"].as_str())
+        .filter(|n| *n != "aitna_default")
+        .collect();
+    assert_eq!(names.len(), 1, "{names:?}");
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    assert!(notes.iter().all(|a| a["code"] != "W-UV-TRIPLANAR"), "{notes:?}");
+}
+
+// --------------------------------------------------------------------------- //
+//  `pitch:` is METRIC in the GLB (TECH_DEBT: "`pitch:` on a box projection")    //
+// --------------------------------------------------------------------------- //
+
+/// A 1 m and a 2 m part share one `pitch:` material. The roughness texture
+/// reads metric set 1, and on both parts that set spans (part size ÷ tile)
+/// across a face, so the grain repeats every `pitch` metres on each. Before,
+/// the bake normalized by each part's box, so the 2 m part showed the same
+/// number of repeats, each twice as long.
+#[test]
+fn a_pitch_grain_repeats_per_metre_on_parts_of_any_size() {
+    let src = "pm = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               part small = box((0, 0, 0), (1, 1, 1))\n  \
+               part large = box((3, 0, 0), (5, 2, 2))\n  \
+               finish small with:grain\n  \
+               finish large with:grain\n}\n";
+    let (glb, _) = realize_src(src, "pm", None);
+    let mat = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| !m["pbrMetallicRoughness"]["metallicRoughnessTexture"].is_null())
+        .expect("a textured material");
+    assert_eq!(mat["pbrMetallicRoughness"]["metallicRoughnessTexture"]["texCoord"], 1);
+    // checker: 2 cells per tile, so the tile is 2 × 0.1 = 0.2 m
+    let tile = 0.2;
+    for (name, size) in [("small", 1.0), ("large", 2.0)] {
+        let node = glb.doc["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|n| n["name"] == name)
+            .expect("the part node");
+        let mesh = &glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize];
+        let acc = mesh["primitives"][0]["attributes"]["TEXCOORD_1"]
+            .as_u64()
+            .expect("metric set 1") as usize;
+        let uv = read_f32(&glb, acc);
+        let us: Vec<f32> = uv.iter().step_by(2).copied().collect();
+        let span = us.iter().cloned().fold(f32::MIN, f32::max)
+            - us.iter().cloned().fold(f32::MAX, f32::min);
+        assert!(
+            (span as f64 - size / tile).abs() < 1e-4,
+            "{name}: u spans {span} tiles, want {}",
+            size / tile
+        );
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  The image leaf's `filter:` and `decode:` (texture-sort plan §2.6, R6, R15)   //
+// --------------------------------------------------------------------------- //
+
+fn image_leaf_src(channel: &str, keys: &str) -> String {
+    format!(
+        "il = shape {{\n  \
+         part a = box((0, 0, 0), (0.1, 0.1, 0.1))\n  \
+         finish a with:material({channel}: texture(image: \"{PX}\"{keys}))\n}}\n"
+    )
+}
+
+fn sampler_of(glb: &Glb, texture: usize) -> Value {
+    let s = glb.doc["textures"][texture]["sampler"].as_u64().unwrap() as usize;
+    glb.doc["samplers"][s].clone()
+}
+
+fn advisory_codes(review: &Value) -> Vec<String> {
+    review["advisories"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|a| a["code"].as_str().map(str::to_string))
+        .collect()
+}
+
+/// `filter: nearest` writes a NEAREST magnification sampler; the default leaf
+/// keeps the two LINEAR samplers and nothing else, so existing bytes hold.
+#[test]
+fn a_nearest_image_leaf_writes_a_nearest_sampler() {
+    let (glb, _) = realize_src(&image_leaf_src("base_colour", ", filter: nearest"), "il", None);
+    assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 4);
+    assert_eq!(sampler_of(&glb, 0)["magFilter"], 9728);
+    let (glb, _) = realize_src(&image_leaf_src("base_colour", ""), "il", None);
+    assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 2);
+    assert_eq!(sampler_of(&glb, 0)["magFilter"], 9729);
+}
+
+/// The packed metallic-roughness texture and the normal map take the leaf's
+/// filter too.
+#[test]
+fn a_nearest_filter_reaches_the_packed_and_normal_textures() {
+    let (glb, _) = realize_src(&image_leaf_src("roughness", ", filter: nearest"), "il", None);
+    let t = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| m["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"].as_u64())
+        .expect("a packed texture") as usize;
+    assert_eq!(sampler_of(&glb, t)["magFilter"], 9728);
+    let (glb, _) = realize_src(&image_leaf_src("normal", ", filter: nearest"), "il", None);
+    let t = glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|m| m["normalTexture"]["index"].as_u64())
+        .expect("a normal texture") as usize;
+    assert_eq!(sampler_of(&glb, t)["magFilter"], 9728);
+}
+
+/// A decode that differs from the slot's glTF reading is reported; the bytes
+/// stay. A decode that agrees reports nothing.
+#[test]
+fn a_decode_off_the_gltf_slot_reports_w_tex_decode() {
+    let (_, review) = realize_src(&image_leaf_src("roughness", ", decode: srgb"), "il", None);
+    assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
+    let (_, review) = realize_src(&image_leaf_src("base_colour", ", decode: linear"), "il", None);
+    assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
+    for (chan, keys) in [("roughness", ""), ("base_colour", ""), ("base_colour", ", decode: srgb")] {
+        let (_, review) = realize_src(&image_leaf_src(chan, keys), "il", None);
+        assert!(
+            !advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()),
+            "{chan} {keys}: {review}"
+        );
+    }
+}
+
+// --------------------------------------------------------------------------- //
+//  Composed textures: `mix` (texture-sort plan step 1, §8.1)                    //
+// --------------------------------------------------------------------------- //
+
+/// The decoded RGB pixels of one `textures[]` entry: `(width, height, rgb)`.
+fn texture_pixels(glb: &Glb, texture: usize) -> (u32, u32, Vec<u8>) {
+    let img = glb.doc["textures"][texture]["source"].as_u64().unwrap() as usize;
+    let view = glb.doc["images"][img]["bufferView"].as_u64().unwrap() as usize;
+    let v = &glb.doc["bufferViews"][view];
+    let off = v["byteOffset"].as_u64().unwrap() as usize;
+    let len = v["byteLength"].as_u64().unwrap() as usize;
+    let d = aitna_core::png::decode_rgb8(&glb.bin[off..off + len]).expect("a PNG");
+    (d.w, d.h, d.rgb)
+}
+
+/// The one material that is not the neutral default.
+fn the_material(glb: &Glb) -> Value {
+    glb.doc["materials"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] != "aitna_default")
+        .expect("an authored material")
+        .clone()
+}
+
+/// A fresh directory under the system temp dir, for a path image leaf.
+fn temp_dir(tag: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("aitna_tree_{tag}_{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+/// Realize a source that reads files: the native entry resolves a path image
+/// against the directory of `path`.
+fn realize_native(src: &str, path: &std::path::Path) -> (Glb, Value) {
+    let out = aitna_wasm::realize_glb_native(src, path.to_str().unwrap(), "", None, None, None);
+    let review: Value = serde_json::from_str(&out.review()).unwrap();
+    (parse_glb(&out.glb()), review)
+}
+
+const WORN: &str = "mx = shape {\n  \
+    let wear: Texture = pattern(wave, scale: 4)\n  \
+    let worn: Material = material(\
+      base_colour: mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: wear),\n    \
+      roughness: mix(0.2, 0.8, mask: wear), metallic: mix(1.0, 0.0, mask: wear))\n  \
+    part a = box((0, 0, 0), (1, 1, 1))\n  \
+    finish a with:worn\n}\n";
+
+/// A `mix` on `base_colour:` writes a baseColorTexture whose pixels are the
+/// tree sampler's bake of the recorded tree, with a white factor.
+#[test]
+fn a_mix_on_base_color_bakes_through_the_tree_sampler() {
+    let (glb, _) = realize_src(WORN, "mx", None);
+    let mat = the_material(&glb);
+    assert_eq!(
+        mat["pbrMetallicRoughness"]["baseColorFactor"],
+        serde_json::json!([1.0, 1.0, 1.0, 1.0])
+    );
+    let tree = &mat["extras"]["aitna_texture"]["base_color"];
+    assert_eq!(tree["$"], "TexOp", "the record is the tree: {tree}");
+    assert_eq!(tree["op"], "mix");
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    let (w, h, rgb) = texture_pixels(&glb, t);
+    assert_eq!(w, h);
+    let node = aitna_core::texbake::node_from_value(tree, None).unwrap();
+    assert_eq!(rgb, aitna_core::texbake::bake_node(&node, w, true).rgb);
+}
+
+/// One mask on `roughness:` and `metallic:` gives G and B transitions at the
+/// same texels: both channels read back the same mask value at every texel.
+#[test]
+fn one_mask_on_roughness_and_metallic_lines_up_in_g_and_b() {
+    let (glb, _) = realize_src(WORN, "mx", None);
+    let mat = the_material(&glb);
+    let pbr = &mat["pbrMetallicRoughness"];
+    assert_eq!(pbr["roughnessFactor"], 1.0);
+    assert_eq!(pbr["metallicFactor"], 1.0);
+    let t = pbr["metallicRoughnessTexture"]["index"].as_u64().unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    let mut spread = (f64::MAX, f64::MIN);
+    for px in rgb.chunks(3) {
+        // G = 0.2 + 0.6·m and B = 1 − m, each rounded to a code value.
+        let m_g = (px[1] as f64 / 255.0 - 0.2) / 0.6;
+        let m_b = 1.0 - px[2] as f64 / 255.0;
+        assert!(
+            (m_g - m_b).abs() < 2.0 / 255.0 / 0.6,
+            "G {} B {}",
+            px[1],
+            px[2]
+        );
+        spread = (spread.0.min(m_b), spread.1.max(m_b));
+    }
+    assert!(spread.1 - spread.0 > 0.5, "the mask varies: {spread:?}");
+}
+
+/// A tree with no leaf is the same everywhere, so it writes a factor and no
+/// texture: the colour on base colour, the luminance on a scalar channel.
+#[test]
+fn a_constant_tree_writes_a_factor() {
+    let src = "cst = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: 0.5), \
+               roughness: mix(0.2, 0.8, mask: 0.5))\n}\n";
+    let (glb, _) = realize_src(src, "cst", None);
+    let pbr = the_material(&glb)["pbrMetallicRoughness"].clone();
+    assert_eq!(
+        pbr["baseColorFactor"],
+        serde_json::json!([0.5, 0.0, 0.5, 1.0])
+    );
+    assert!(pbr["baseColorTexture"].is_null(), "{pbr}");
+    assert!(
+        (pbr["roughnessFactor"].as_f64().unwrap() - 0.5).abs() < 1e-12,
+        "{pbr}"
+    );
+    assert!(pbr["metallicRoughnessTexture"].is_null(), "{pbr}");
+}
+
+/// An inline PNG image leaf inside a tree bakes through the sampler.
+#[test]
+fn a_png_image_leaf_in_a_tree_bakes() {
+    let src = format!(
+        "im = shape {{\n  \
+         part a = box((0, 0, 0), (1, 1, 1))\n  \
+         finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), \
+         mask: texture(image: \"{PX}\", decode: linear)))\n}}\n"
+    );
+    let (glb, review) = realize_src(&src, "im", None);
+    assert!(
+        !advisory_codes(&review).contains(&"W-TEX-TREE".to_string()),
+        "{review}"
+    );
+    let mat = the_material(&glb);
+    let tree = &mat["extras"]["aitna_texture"]["base_color"];
+    assert!(
+        tree["args"][2]["digest"].is_null(),
+        "a data URI needs no digest: {tree}"
+    );
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    let (w, _, rgb) = texture_pixels(&glb, t);
+    let node = aitna_core::texbake::node_from_value(tree, None).unwrap();
+    assert_eq!(rgb, aitna_core::texbake::bake_node(&node, w, true).rgb);
+}
+
+/// The JPEG of a 4 × 4 image of one grey, from the `image` crate.
+fn grey_jpeg(v: u8) -> Vec<u8> {
+    let img = image::RgbImage::from_pixel(4, 4, image::Rgb([v, v, v]));
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 100)
+        .encode_image(&img)
+        .unwrap();
+    out
+}
+
+/// The wasm realizer injects its JPEG decoder, so a JPEG leaf inside a tree
+/// bakes as a PNG leaf does and reports nothing.
+#[test]
+fn a_jpeg_image_leaf_in_a_tree_bakes() {
+    let dir = temp_dir("jpeg");
+    std::fs::write(dir.join("grey.jpg"), grey_jpeg(255)).unwrap();
+    let src = "jp = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(roughness: mix(0.2, 0.8, \
+               mask: texture(image: \"grey.jpg\", decode: linear)))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("jp.aitna"));
+    assert!(
+        !advisory_codes(&review).contains(&"W-TEX-TREE".to_string()),
+        "{review}"
+    );
+    let pbr = the_material(&glb)["pbrMetallicRoughness"].clone();
+    let t = pbr["metallicRoughnessTexture"]["index"].as_u64().unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    // A white mask: roughness 0.8 everywhere, within the JPEG error.
+    assert!(
+        rgb.chunks(3).all(|p| (p[1] as i32 - 204).abs() <= 2),
+        "{:?}",
+        &rgb[..6]
+    );
+}
+
+/// A path image that does not load is `W-TEX-TREE`, and the channel shows the
+/// loud missing-texture marker, never a flat colour.
+#[test]
+fn a_missing_image_in_a_tree_reports_w_tex_tree_and_shows_the_marker() {
+    let dir = temp_dir("missing");
+    let src = "ms = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_colour: mix((1, 1, 1), (0, 0, 0), \
+               mask: texture(image: \"no_such.png\")))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("ms.aitna"));
+    let notes = review["advisories"].as_array().cloned().unwrap_or_default();
+    let note = notes
+        .iter()
+        .find(|a| a["code"] == "W-TEX-TREE")
+        .unwrap_or_else(|| panic!("W-TEX-TREE: {review}"));
+    assert!(
+        note["message"].as_str().unwrap().contains("no_such.png"),
+        "{note}"
+    );
+    let mat = the_material(&glb);
+    let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
+        .as_u64()
+        .unwrap() as usize;
+    let (_, _, rgb) = texture_pixels(&glb, t);
+    // The marker's checker reaches the raster through the mask's luminance.
+    let first = &rgb[0..3];
+    assert!(rgb.chunks(3).any(|p| p != first), "the marker is not flat");
+}
+
+/// The extras record of a tree holds the tree, and a path leaf carries the
+/// content digest of the bytes the bake read (plan §8.1).
+#[test]
+fn the_extras_record_holds_the_tree_and_a_digest_for_a_path_leaf() {
+    let dir = temp_dir("digest");
+    let png = aitna_core::png::encode_rgb8(
+        2,
+        2,
+        &[0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0],
+    );
+    std::fs::write(dir.join("mask.png"), &png).unwrap();
+    let src = "dg = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(base_colour: mix((1, 0, 0), (0, 0, 1), \
+               mask: texture(image: \"mask.png\", decode: linear)))\n}\n";
+    let (glb, review) = realize_native(src, &dir.join("dg.aitna"));
+    assert!(advisory_codes(&review).is_empty(), "{review}");
+    let tree = the_material(&glb)["extras"]["aitna_texture"]["base_color"].clone();
+    assert_eq!(tree["$"], "TexOp");
+    let leaf = &tree["args"][2];
+    assert_eq!(leaf["image"], "mask.png");
+    let hex: String = aitna_core::hash::sha256(&png)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(leaf["digest"], format!("sha256:{hex}"));
+}
+
+/// A `pitch:` leaf inside a tree bakes over the region, not per metre, and the
+/// review says so with `W-TEX-UNITS`. A `pitch:` leaf alone does not.
+#[test]
+fn a_pitch_leaf_in_a_tree_reports_w_tex_units() {
+    let src = "pt = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(roughness: mix(0.2, 0.8, \
+               mask: pattern(checker, pitch: 0.1)))\n}\n";
+    let (_, review) = realize_src(src, "pt", None);
+    assert!(
+        advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
+        "{review}"
+    );
+    let src = "pl = shape {\n  \
+               part a = box((0, 0, 0), (1, 1, 1))\n  \
+               finish a with:material(roughness: texture(pattern: checker, pitch: 0.1))\n}\n";
+    let (_, review) = realize_src(src, "pl", None);
+    assert!(
+        !advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
+        "{review}"
+    );
+}
+
+// --------------------------------------------------------------------------- //
+//  The texture-space position (texture-sort plan §2.4, §12.1, R13, R18)        //
+// --------------------------------------------------------------------------- //
+
+/// One part's accessor `attr` (`TEXCOORD_0`, `POSITION`, …), found by the part
+/// node's name. An instance part carries a namespaced name, so the match also
+/// takes the name's first segment.
+fn part_attr(glb: &Glb, part: &str, attr: &str) -> Vec<f32> {
+    let node = glb.doc["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| {
+            n["mesh"].is_u64()
+                && n["name"].as_str().is_some_and(|s| {
+                    s == part
+                        || s.starts_with(&format!("{part}::"))
+                        || s.starts_with(&format!("{part}__"))
+                })
+        })
+        .unwrap_or_else(|| panic!("no part node {part}: {}", glb.doc["nodes"]));
+    let mesh = &glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize];
+    let acc = mesh["primitives"][0]["attributes"][attr]
+        .as_u64()
+        .unwrap_or_else(|| panic!("{part}: no {attr}")) as usize;
+    read_f32(glb, acc)
+}
+
+/// The span of every `stride`-th value from `offset`.
+fn span(v: &[f32], stride: usize, offset: usize) -> f32 {
+    let it = || v.iter().skip(offset).step_by(stride).copied();
+    it().fold(f32::MIN, f32::max) - it().fold(f32::MAX, f32::min)
+}
+
+fn assert_close(a: &[f32], b: &[f32], what: &str) {
+    assert_eq!(a.len(), b.len(), "{what}: lengths");
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        assert!((x - y).abs() < 1e-5, "{what}: value {i}: {x} vs {y}");
+    }
+}
+
+/// One sub-shape instanced at scale 1 and at scale 2. The instance pose is a
+/// placement, so both copies read the same texture-space positions: the same
+/// box UVs and the same metric UVs. On the scale-2 copy the same UV range
+/// covers twice the surface, so its grain is twice the size (R13).
+#[test]
+fn a_scale_two_instance_shows_twice_the_grain() {
+    let src = "blk = shape {\n  \
+               part body = box((0, 0, 0), (1, 1, 1))\n}\n\n\
+               sc = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               part one = blk()\n  \
+               part two = blk() |> scale(2) |> move((3, 0, 0))\n  \
+               finish one with:grain\n  \
+               finish two with:grain\n}\n";
+    let (glb, _) = realize_src(src, "sc", None);
+    let uv1 = part_attr(&glb, "one", "TEXCOORD_0");
+    let uv2 = part_attr(&glb, "two", "TEXCOORD_0");
+    assert_close(&uv1, &uv2, "TEXCOORD_0");
+    let m1 = part_attr(&glb, "one", "TEXCOORD_1");
+    let m2 = part_attr(&glb, "two", "TEXCOORD_1");
+    assert_close(&m1, &m2, "TEXCOORD_1");
+    // checker: 2 cells per tile, so the tile is 0.2 m. The 1 m box spans 5
+    // tiles in texture space on both copies, while the scale-2 copy is 2 m wide.
+    assert!((span(&m2, 2, 0) - 5.0).abs() < 1e-4, "{}", span(&m2, 2, 0));
+    let p2 = part_attr(&glb, "two", "POSITION");
+    assert!(
+        (span(&p2, 3, 0) - 2.0).abs() < 1e-5,
+        "the copy is placed at scale 2"
+    );
+}
+
+/// A MODELLING scale inside the part's definition makes new geometry in the
+/// same frame: the grain keeps its size along the longer face, so the metric
+/// set spans (size ÷ tile) there (R13).
+#[test]
+fn a_modelling_scale_keeps_the_grain_size() {
+    let src = "ms = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               part long = cube(1) |> scale((2, 1, 1))\n  \
+               finish long with:grain\n}\n";
+    let (glb, _) = realize_src(src, "ms", None);
+    let m = part_attr(&glb, "long", "TEXCOORD_1");
+    // the tile is 0.2 m: 2 m along x is 10 tiles
+    assert!(
+        (span(&m, 2, 0) - 10.0).abs() < 1e-4,
+        "u spans {}",
+        span(&m, 2, 0)
+    );
+}
+
+/// A stamped `linear` row is one mesh, but each copy reads its own texture
+/// space, so all three copies get the same UVs: identical grain, not three
+/// windows of one grain stretched across the row.
+#[test]
+fn every_copy_of_a_stamped_row_gets_the_same_uvs() {
+    let src = "rw = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, scale: 4))\n  \
+               part row = linear(count:3, offset:(2, 0, 0)) of { box((0, 0, 0), (1, 0.5, 0.25)) }\n  \
+               finish row with:grain\n}\n";
+    let (glb, _) = realize_src(src, "rw", None);
+    let uv = part_attr(&glb, "row", "TEXCOORD_0");
+    assert_eq!(uv.len() % 3, 0);
+    let n = uv.len() / 3;
+    assert_close(&uv[..n], &uv[n..2 * n], "copy 0 vs copy 1");
+    assert_close(&uv[..n], &uv[2 * n..], "copy 0 vs copy 2");
+    // each copy fills the whole box span on its own
+    assert!((span(&uv[..n], 2, 0) - 1.0).abs() < 1e-5);
+}
+
+/// A `mirror` copy shows the mirror image of the original's grain: the copy's
+/// corner at the reflected position carries the original corner's UV.
+#[test]
+fn a_mirror_copy_gets_the_mirror_image_uvs() {
+    let src = "mr = shape {\n  \
+               let grain: Material = material(roughness: texture(pattern: checker, scale: 4))\n  \
+               part pair = mirror(axis:x) of { box((0.5, 0, 0), (1.5, 0.3, 0.2)) }\n  \
+               finish pair with:grain\n}\n";
+    let (glb, _) = realize_src(src, "mr", None);
+    let uv = part_attr(&glb, "pair", "TEXCOORD_0");
+    let pos = part_attr(&glb, "pair", "POSITION");
+    let corners = pos.len() / 3;
+    assert_eq!(uv.len(), 2 * corners);
+    let p = |c: usize| [pos[3 * c], pos[3 * c + 1], pos[3 * c + 2]];
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
+    // the reflection about the YZ plane; glTF Y-up keeps the x axis
+    let refl = |c: usize| {
+        let q = p(c);
+        [-q[0], q[1], q[2]]
+    };
+    let tris = corners / 3;
+    let mut mirrored = 0;
+    for t in 0..tris {
+        // the reflected copy is the half at x < 0
+        if (0..3).any(|k| p(3 * t + k)[0] > 0.0) {
+            continue;
+        }
+        mirrored += 1;
+        let s = (0..tris)
+            .find(|&s| (0..3).all(|k| (0..3).any(|j| near(refl(3 * t + k), p(3 * s + j)))))
+            .expect("every mirrored triangle has an original");
+        for k in 0..3 {
+            let c = 3 * t + k;
+            let j = (0..3).find(|&j| near(refl(c), p(3 * s + j))).unwrap();
+            let o = 3 * s + j;
+            assert!(
+                (uv[2 * c] - uv[2 * o]).abs() < 1e-5
+                    && (uv[2 * c + 1] - uv[2 * o + 1]).abs() < 1e-5,
+                "corner {c}: ({}, {}) vs the original's ({}, {})",
+                uv[2 * c],
+                uv[2 * c + 1],
+                uv[2 * o],
+                uv[2 * o + 1]
+            );
+        }
+    }
+    assert_eq!(mirrored, 12, "the reflected box has 12 triangles");
+}

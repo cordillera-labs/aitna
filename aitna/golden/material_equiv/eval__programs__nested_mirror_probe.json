@@ -6,7 +6,7 @@
     "fins__0__0__blade": {
       "slots": [
         {
-          "area": 0.0895999965,
+          "area": 0.0896000168,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.0895999965
+      "total_area": 0.0896000168
     },
     "fins__0__1__blade": {
       "slots": [
         {
-          "area": 0.0895999965,
+          "area": 0.0896000168,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0895999965
+      "total_area": 0.0896000168
     },
     "fins__1__0__blade": {
       "slots": [
         {
-          "area": 0.0895999965,
+          "area": 0.0896000168,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0895999965
+      "total_area": 0.0896000168
     },
     "fins__1__1__blade": {
       "slots": [
         {
-          "area": 0.0895999965,
+          "area": 0.0896000168,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.0895999965
+      "total_area": 0.0896000168
     }
   },
   "shape": "nested_mirror_probe"

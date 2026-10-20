@@ -6,7 +6,7 @@
     "fore": {
       "slots": [
         {
-          "area": 0.203292354,
+          "area": 0.203292408,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.203292354
+      "total_area": 0.203292408
     },
     "mount": {
       "slots": [
@@ -56,7 +56,7 @@
     "shoulder_pin": {
       "slots": [
         {
-          "area": 0.115576977,
+          "area": 0.115576969,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.115576977
+      "total_area": 0.115576969
     },
     "upper": {
       "slots": [
         {
-          "area": 0.238501423,
+          "area": 0.238501404,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.238501423
+      "total_area": 0.238501404
     }
   },
   "shape": "welder_arm"

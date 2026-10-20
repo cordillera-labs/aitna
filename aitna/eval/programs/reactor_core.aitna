@@ -24,13 +24,13 @@ reactor_core = shape {
   part pole_bot = sphere(0.055) |> move((0, 0, -0.56))
   # ── Materials ─────────────────────────────────────────────────────────────
   # Cage: dark industrial metal
-  let cage_metal: Material = material(base_color: (0.18, 0.2, 0.22), metallic: 0.9, roughness: 0.35)
+  let cage_metal: Material = material(base_colour: (0.18, 0.2, 0.22), metallic: 0.9, roughness: 0.35)
   # Orb glow: emission colour shifts blue→orange, strength swells with breath.
   # At breath=0: emission (0.2, 0.5, 1.0) dim blue, strength 2.0
   # At breath=1: emission (1.0, 0.4, 0.1) hot orange, strength 8.0
-  let orb_glow: Material = material(base_color: (0.2 + 0.8 * breath, 0.5 - 0.1 * breath, 1 - 0.9 * breath), emission: (0.2 + 0.8 * breath, 0.5 - 0.1 * breath, 1 - 0.9 * breath), emission_strength: 2 + 6 * breath, roughness: 0.05, metallic: 0)
+  let orb_glow: Material = material(base_colour: (0.2 + 0.8 * breath, 0.5 - 0.1 * breath, 1 - 0.9 * breath), emission: (0.2 + 0.8 * breath, 0.5 - 0.1 * breath, 1 - 0.9 * breath), emission_strength: 2 + 6 * breath, roughness: 0.05, metallic: 0)
   # Pole cap accent: slightly emissive, same hue family as orb
-  let pole_glow: Material = material(base_color: (0.4, 0.5, 0.6), metallic: 0.8, roughness: 0.2, emission: (0.3, 0.4, 0.5), emission_strength: 0.5 + 1.5 * breath)
+  let pole_glow: Material = material(base_colour: (0.4, 0.5, 0.6), metallic: 0.8, roughness: 0.2, emission: (0.3, 0.4, 0.5), emission_strength: 0.5 + 1.5 * breath)
   finish orb with:orb_glow
   finish cage_band with:cage_metal
   finish cage_struts with:cage_metal

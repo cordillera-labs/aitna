@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -309,7 +309,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::0__stud",
       "instance": "band",
@@ -415,7 +416,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::1__stud",
       "instance": "band",
@@ -521,7 +523,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::2__stud",
       "instance": "band",
@@ -627,7 +630,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::3__stud",
       "instance": "band",
@@ -733,7 +737,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::4__stud",
       "instance": "band",
@@ -839,7 +844,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::5__stud",
       "instance": "band",
@@ -945,7 +951,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::6__stud",
       "instance": "band",
@@ -1051,7 +1058,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::7__stud",
       "instance": "band",
@@ -1157,7 +1165,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::8__stud",
       "instance": "band",
@@ -1263,7 +1272,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::9__stud",
       "instance": "band",
@@ -1369,7 +1379,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::10__stud",
       "instance": "band",
@@ -1475,7 +1486,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "band::11__stud",
       "instance": "band",
@@ -1581,7 +1593,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_band::0__stud",
       "instance": "ring_band",
@@ -1687,7 +1700,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_band::1__stud",
       "instance": "ring_band",
@@ -1793,7 +1807,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_band::2__stud",
       "instance": "ring_band",
@@ -1899,7 +1914,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_band::3__stud",
       "instance": "ring_band",
@@ -2005,7 +2021,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_band::4__stud",
       "instance": "ring_band",
@@ -2111,7 +2128,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_band::5__stud",
       "instance": "ring_band",
@@ -2217,7 +2235,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_band::6__stud",
       "instance": "ring_band",
@@ -2323,7 +2342,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "ring_band::7__stud",
       "instance": "ring_band",

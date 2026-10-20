@@ -81,7 +81,7 @@
     "shrunk": {
       "slots": [
         {
-          "area": 0.316863541,
+          "area": 0.316863566,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.316863541
+      "total_area": 0.316863566
     },
     "zero_call": {
       "slots": [

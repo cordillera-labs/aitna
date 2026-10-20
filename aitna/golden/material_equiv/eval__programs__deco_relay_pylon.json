@@ -31,7 +31,7 @@
     "beacon": {
       "slots": [
         {
-          "area": 0.0199450884,
+          "area": 0.01994511,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0199450884
+      "total_area": 0.01994511
     },
     "collar": {
       "slots": [
         {
-          "area": 0.219055868,
+          "area": 0.219055995,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.219055868
+      "total_area": 0.219055995
     },
     "flutes": {
       "slots": [
         {
-          "area": 2.13150127,
+          "area": 2.1315016,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 2.13150127
+      "total_area": 2.1315016
     },
     "mast": {
       "slots": [
         {
-          "area": 0.0348071642,
+          "area": 0.0348071647,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.0348071642
+      "total_area": 0.0348071647
     },
     "shaft": {
       "slots": [
         {
-          "area": 1.45624629,
+          "area": 1.45624627,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 1.45624629
+      "total_area": 1.45624627
     },
     "spire": {
       "slots": [
         {
-          "area": 0.343836343,
+          "area": 0.343836361,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,7 +176,7 @@
           }
         }
       ],
-      "total_area": 0.343836343
+      "total_area": 0.343836361
     }
   },
   "shape": "deco_relay_pylon"

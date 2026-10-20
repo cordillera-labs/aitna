@@ -6,7 +6,7 @@
     "a_lets": {
       "slots": [
         {
-          "area": 0.0564720091,
+          "area": 0.0564720009,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.0564720091
+      "total_area": 0.0564720009
     },
     "b_fn": {
       "slots": [
         {
-          "area": 0.119999992,
+          "area": 0.119999996,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.119999992
+      "total_area": 0.119999996
     },
     "c_map": {
       "slots": [
         {
-          "area": 0.0959857836,
+          "area": 0.0959857842,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.0959857836
+      "total_area": 0.0959857842
     },
     "d_cycle": {
       "slots": [
         {
-          "area": 0.0425193207,
+          "area": 0.0425193228,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,7 +101,7 @@
           }
         }
       ],
-      "total_area": 0.0425193207
+      "total_area": 0.0425193228
     }
   },
   "shape": "stamp_locals_probe"

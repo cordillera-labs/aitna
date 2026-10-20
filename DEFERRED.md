@@ -923,6 +923,45 @@ continuous.
 surface, or a consumer that reads a field over space (an SDF backend, a volume
 renderer).
 
+## A bake to unique UVs: the lowering for appearance glTF cannot express
+
+glTF 2.0 (GLB is its binary container, the same schema) samples a texture
+through a UV set and nothing else. Three things in the language are not a
+lookup through one UV set, so no core glTF consumer can show them without a
+custom shader:
+
+- `uv:triplanar` on an image: a BLEND of three axis projections. Today the
+  writer emits the box unwrap and reports `W-UV-TRIPLANAR` (TECH_DEBT).
+- A solid texture (the entry above): a field over object space.
+- The scene-budget atlas (texture-sort plan §8.2): many materials merged into
+  one texture.
+
+One lowering serves all three. Give each part a UNIQUE UV unwrap, where no two
+surface points share a texel (charts packed into an atlas, as a lightmap
+unwrap is). Then evaluate the appearance at each texel's true surface position
+and normal: the blended triplanar sample, the solid field, or the merged
+material. Write the result to that part's atlas texture. The consumer then
+reads an ordinary texture through an ordinary UV set.
+
+What it costs, recorded so the work starts from it:
+
+- A chart-packing unwrap with a texel margin (no mip bleed across charts).
+  The existing `chart.rs` metric charts cover flat faces and cylinder walls;
+  a general mesh needs a segmenting unwrap.
+- One texture per part (or per atlas page), not one per material. A shared
+  tiling texture becomes a per-part raster, so texture memory grows with the
+  surface area; the bake resolution must follow the texel density, and a
+  `pitch:` grain fine enough to alias needs a minimum density or a filtered
+  bake.
+- The bake belongs to the target lowering, keyed per TARGET CONSUMER
+  PROFILE: a profile whose consumer runs a triplanar shader keeps the cheap
+  box unwrap plus a record in `extras`; every other profile takes the bake.
+- The cache key of §8.3 grows the unwrap's parameters.
+
+**Trigger:** the first export where a triplanar image or a solid texture must
+look right in a core glTF viewer, or the scene-budget atlas (§8.2) starting,
+whichever is first.
+
 ## The swept VOLUME of a self-crossing sweep — parked behind a robust convex hull
 
 Deferred 2026-08-06, with the sweep refusal (`DECISIONS.md`, "A `sweep` that

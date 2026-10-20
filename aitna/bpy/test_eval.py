@@ -2103,7 +2103,7 @@ t = shape {
   let cutter = halfspace(normal: (0, 0.5, -1), at: (0, 0, 0.35))
   part body = box((-0.6, -0.35, 0), (0.6, 0.35, 0.6)) ∩ cutter
   surface slant = faces from cutter
-  finish slant with:material(base_color: (0.8, 0.3, 0.1))
+  finish slant with:material(base_colour: (0.8, 0.3, 0.1))
 }
 """), {})
     ok("faces from <halfspace> also FINISHES (same selector, both uses)", len(fins) == 1,
@@ -4837,7 +4837,7 @@ def test_selector_single_source():
     ok("selectors: the test covers every registry entry",
        set(hosts) == set(V.SURFACE_SELECTORS), str(set(V.SURFACE_SELECTORS)))
     for name, (decl, sel) in hosts.items():
-        src = (f"t = shape {{ let m: Material = material(base_color:(0.5,0.5,0.5))\n"
+        src = (f"t = shape {{ let m: Material = material(base_colour:(0.5,0.5,0.5))\n"
                f" {decl}\n finish ({sel}) with:m }}")
         sd = _shape(src)
         env = E.Env(sd, {})
@@ -5658,7 +5658,7 @@ def test_signature_single_source():
 def test_material_name():
     # `material name:"…"` (E7 P1) sets MaterialDef.name — the stable palette/export
     # handle — and it survives eval through a finish; a nameless material is name=None.
-    src = ('t = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3)\n  let steel: Material = material(name: "FrostWhite", base_color: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_color: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
+    src = ('t = shape {\n  part hull = cube(1)\n  part lamp = sphere(0.3)\n  let steel: Material = material(name: "FrostWhite", base_colour: (0.55, 0.58, 0.62), metallic: 1)\n  let plain: Material = material(base_colour: (0.2, 0.2, 0.2))\n  finish hull with:steel\n  finish lamp with:plain\n}')
     fins = E.eval_materials(_shape(src), {}, program=parse(src), base_dir=None)
     by = {f.target: f.material for f in fins}
     steel, plain = by.get(("part", "hull")), by.get(("part", "lamp"))
@@ -6490,6 +6490,139 @@ asm = shape {
            seat == want, f"{seat!r} want {want!r}")
 
 
+def test_pattern_head():
+    """`pattern(kind, scale:|pitch:)` is the RAW pattern field: the same value as
+    `texture(pattern: kind, …, range: (0, 1))`, with no colours (plan §2.7)."""
+    def leaf(expr):
+        return E.eval_shape(_shape(f"t = shape {{\n  part p = {expr}\n}}"), {})[0][1]
+
+    short = leaf("pattern(wave, scale: 8)")
+    long = leaf("texture(pattern: wave, scale: 8, range: (0, 1))")
+    ok("pattern head: same value as texture range (0, 1)", short == long,
+       f"{short!r} vs {long!r}")
+    ok("pattern head: raw leaf fields",
+       short.pattern == "wave" and short.scale == 8.0 and short.colours == []
+       and short.range == (0.0, 1.0) and short.pitch is None and short.image is None)
+    metric = leaf("pattern(noise, pitch: 0.01)")
+    ok("pattern head: pitch rides the leaf",
+       metric == leaf("texture(pattern: noise, pitch: 0.01, range: (0, 1))")
+       and metric.pitch == 0.01)
+    ok("pattern head: no scale gives scale 1", leaf("pattern(grid)").scale == 1.0)
+
+
+def test_texture_decode():
+    """The image leaf's decode is ELABORATED per file (`aitna/texdecode.py`,
+    texture-sort plan §2.6, R15) and its filter is read literally (R6)."""
+    import tempfile
+
+    def fins(src, d="."):
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        E.eval_assembly(sd, {}, nodes, d)
+        return list(E.EVAL_FINISHES)
+
+    def shape(finish_body, lets=""):
+        return ("w = shape {\n" + lets + "  part p = cube(1)\n"
+                "  finish p with:" + finish_body + "\n}\n")
+
+    m = fins(shape('material(roughness: texture(image: "r.png"))'))[0].material
+    ok("decode: an image only at roughness infers linear",
+       m.roughness.decode == "linear" and m.roughness.filter == "linear", repr(m.roughness))
+    m = fins(shape('material(base_colour: texture(image: "a.png"))'))[0].material
+    ok("decode: an image only at base_colour infers srgb", m.base_colour.decode == "srgb")
+    m = fins(shape('texture(image: "a.png")'))[0].material
+    ok("decode: a bare-texture finish is a colour use", m.base_colour.decode == "srgb")
+    m = fins(shape('material(roughness: t)', '  let t = texture(image: "r.png")\n'))[0].material
+    ok("decode: a named image follows its binding", m.roughness.decode == "linear")
+    m = fins(shape('material(roughness: texture(image: "r.png", decode: srgb, '
+                   'filter: nearest))'))[0].material
+    ok("decode: a stated decode wins over the slot", m.roughness.decode == "srgb")
+    ok("filter: nearest rides the leaf", m.roughness.filter == "nearest")
+    m = fins(shape('material(base_colour: t, roughness: t)',
+                   '  let t = texture(image: "a.png", decode: linear)\n'))[0].material
+    ok("decode: one stated image at both slots keeps one decode",
+       m.base_colour.decode == "linear" and m.roughness.decode == "linear")
+    m = fins(shape('material(roughness: texture(pattern: noise, scale: 4))'))[0].material
+    ok("decode: a pattern leaf keeps None", m.roughness.decode is None)
+
+    # an image bound at file scope and not used there: defaulted srgb
+    nodes = parse('let k = texture(image: "k.png")\n'
+                  'w = shape {\n  part p = cube(1)\n}\n')
+    el = _texdecode_of(nodes)
+    ok("decode: an unused image defaults to srgb",
+       [(v.decode, v.how) for v in el.leaves.values()] == [("srgb", "defaulted")])
+
+    # a library image is decoded by the library's own file, not the importer's use
+    with tempfile.TemporaryDirectory() as d:
+        os.makedirs(os.path.join(d, "lib"))
+        with open(os.path.join(d, "lib", "tex.aitna"), "w") as f:
+            f.write('let rough = texture(image: "r.png", decode: linear)\n'
+                    'let col = texture(image: "c.png")\n'
+                    'let used = texture(image: "u.png")\n'
+                    "m = material(roughness: used)\n")
+        src = ('import "lib/tex" as t\n'
+               "w = shape {\n  part p = cube(1)\n"
+               "  finish p with:material(roughness: t.rough, base_colour: t.col)\n}\n")
+        mat = fins(src, d)[0].material
+        ok("decode: a stated library decode crosses the import",
+           mat.roughness.decode == "linear")
+        ok("decode: a defaulted library image used as colour stays srgb",
+           mat.base_colour.decode == "srgb")
+        src = ('import "lib/tex" as t\n'
+               "w = shape {\n  part p = cube(1)\n"
+               "  finish p with:material(base_colour: t.used)\n}\n")
+        ok("decode: a library image inferred linear keeps it for a colour importer",
+           fins(src, d)[0].material.base_colour.decode == "linear")
+
+
+def _texdecode_of(nodes):
+    from .. import texdecode
+    return texdecode.elaborate(nodes)
+
+
+def test_mix_head():
+    """`mix(a, b, mask: m)` evaluates to `TexOp("mix", [a, b, m])` (plan §8, R16)."""
+    def leaf(expr):
+        return E.eval_shape(_shape(f"t = shape {{\n  part p = {expr}\n}}"), {})[0][1]
+
+    t = leaf("mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8))")
+    ok("mix head: a TexOp named mix with three args",
+       isinstance(t, G.TexOp) and t.op == "mix" and len(t.args) == 3, f"{t!r}")
+    ok("mix head: a tuple is a 3-tuple of floats, the mask is the leaf",
+       t.args[0] == (1.0, 0.0, 0.0) and t.args[1] == (0.0, 0.0, 1.0)
+       and all(isinstance(c, float) for c in t.args[0])
+       and isinstance(t.args[2], G.TextureDef) and t.args[2].pattern == "wave")
+    n = leaf("mix(texture(pattern: noise, scale: 3), 0.5, mask: 1)")
+    ok("mix head: a number is a float, in order",
+       isinstance(n.args[0], G.TextureDef) and n.args[1] == 0.5
+       and isinstance(n.args[1], float) and n.args[2] == 1.0
+       and isinstance(n.args[2], float))
+    nested = leaf("mix(mix(0.1, 0.2, mask: 0.3), 0.4, mask: 0.5)")
+    ok("mix head: nests", isinstance(nested.args[0], G.TexOp))
+
+    def chain(k):
+        e = "pattern(wave, scale: 8)"
+        for _ in range(k):
+            e = f"mix({e}, 0.5, mask: 0.5)"
+        return e
+    raised = False
+    try:
+        leaf(chain(17))
+    except E.EvalError as ex:
+        raised = "depth" in str(ex) and "16" in str(ex) and "256" in str(ex)
+    ok("mix head: a 17-deep chain is refused, naming both limits", raised)
+    ok("mix head: a 15-deep chain is accepted", isinstance(leaf(chain(15)), G.TexOp))
+    e = "0.5"
+    for _ in range(9):          # 9 doublings of the node count pass 256 nodes
+        e = f"mix({e}, {e}, mask: 0.5)"
+    raised = False
+    try:
+        leaf(e)
+    except E.EvalError as ex:
+        raised = "nodes" in str(ex)
+    ok("mix head: a tree of over 256 nodes is refused", raised)
+
+
 def test_rotation_pivot_about():
     # `about: p` desugars to EXACTLY the pre-centering idiom — T(p)·R·T(−p),
     # the same three `_apply_mat` steps `move((-p)) |> rot |> move(p)` takes
@@ -6666,6 +6799,8 @@ CASES = (
     test_mirror_oblique_rig,
     test_chart_coord_nonfinite,
     test_rotation_pivot_about,
+    test_pattern_head,
+    test_texture_decode,
 )
 
 

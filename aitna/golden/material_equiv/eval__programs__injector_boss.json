@@ -6,8 +6,8 @@
     "boss_body": {
       "slots": [
         {
-          "area": 2.1592399,
-          "area_fraction": 0.94515094,
+          "area": 2.15923988,
+          "area_fraction": 0.945150939,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -27,7 +27,7 @@
         },
         {
           "area": 0.125305149,
-          "area_fraction": 0.0548490603,
+          "area_fraction": 0.0548490606,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -50,12 +50,12 @@
           }
         }
       ],
-      "total_area": 2.28454505
+      "total_area": 2.28454503
     },
     "injector_plug": {
       "slots": [
         {
-          "area": 0.124155597,
+          "area": 0.124155596,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -75,7 +75,7 @@
           }
         }
       ],
-      "total_area": 0.124155597
+      "total_area": 0.124155596
     }
   },
   "shape": "injector_boss"

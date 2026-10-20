@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -11,10 +11,12 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "checker",
           "pitch": null,
@@ -22,16 +24,16 @@
           "scale": 4.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m0",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -45,10 +47,12 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "grid",
           "pitch": null,
@@ -56,16 +60,16 @@
           "scale": 6.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m1",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -79,10 +83,12 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "noise",
           "pitch": null,
@@ -90,16 +96,16 @@
           "scale": 8.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m2",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -113,10 +119,12 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "gradient",
           "pitch": null,
@@ -124,16 +132,16 @@
           "scale": 2.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m3",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -147,10 +155,12 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "dots",
           "pitch": null,
@@ -158,16 +168,16 @@
           "scale": 5.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m4",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -181,10 +191,12 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "voronoi",
           "pitch": null,
@@ -192,16 +204,16 @@
           "scale": 7.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m5",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -215,10 +227,12 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": {
+        "alpha": null,
+        "base_colour": {
           "$": "TextureDef",
-          "colors": [],
+          "colours": [],
+          "decode": null,
+          "filter": "linear",
           "image": null,
           "pattern": "wave",
           "pitch": null,
@@ -226,16 +240,16 @@
           "scale": 3.0
         },
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m6",
         "name": null,
         "normal": null,
-        "roughness": 0.5,
-        "transmission": 0.0
+        "roughness": null,
+        "transmission": null
       },
       "specificity": 0,
       "target": [

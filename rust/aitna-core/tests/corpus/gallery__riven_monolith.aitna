@@ -8,8 +8,8 @@ riven_monolith = shape {
   let riven: Group = mono |> fracture(dist: voronoi, count: 9, gap: 0.035, seed: 6)
   part shards = riven
   part cracks = sweep(disc(0.012)) along edges(riven)
-  let stone: Material = material(base_color: (0.12, 0.12, 0.14), roughness: 0.9)
-  let lightfil: Material = material(base_color: (0.5, 0.15, 0.02), emission: (1, 0.45, 0.1), emission_strength: 16, flow: seep, flow_width: 0.2)
+  let stone: Material = material(base_colour: (0.12, 0.12, 0.14), roughness: 0.9)
+  let lightfil: Material = material(base_colour: (0.5, 0.15, 0.02), emission: (1, 0.45, 0.1), emission_strength: 16, flow: seep, flow_width: 0.2)
   finish shards with:stone
   finish cracks with:lightfil
   animate seep loop period: 3.5

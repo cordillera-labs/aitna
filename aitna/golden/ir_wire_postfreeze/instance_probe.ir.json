@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [
     {
       "axis": [
@@ -276,7 +276,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "rotor::hub",
       "instance": "rotor",
@@ -382,7 +383,8 @@
             0.0,
             1.0
           ]
-        }
+        },
+        "place": true
       },
       "id": "rotor::vane",
       "instance": "rotor",

@@ -1,6 +1,6 @@
 {
-  "aitna_ir": 3,
-  "aitna_ir_minor": 2,
+  "aitna_ir": 4,
+  "aitna_ir_minor": 0,
   "anchors": [],
   "channels": [],
   "drivers": {},
@@ -11,23 +11,23 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.52,
           0.54,
           0.56
         ],
         "emission": null,
-        "emission_strength": 1.0,
+        "emission_strength": null,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
+        "flow_width": null,
+        "ior": null,
         "metallic": 0.9,
         "mid": "m0",
         "name": null,
         "normal": null,
         "roughness": 0.72,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 0,
       "target": [
@@ -41,8 +41,8 @@
       "cycle": [],
       "material": {
         "$": "MaterialDef",
-        "alpha": 1.0,
-        "base_color": [
+        "alpha": null,
+        "base_colour": [
           0.18,
           0.72,
           0.98
@@ -54,14 +54,14 @@
         ],
         "emission_strength": 7.0,
         "flow": null,
-        "flow_width": 0.18,
-        "ior": 1.45,
-        "metallic": 0.0,
+        "flow_width": null,
+        "ior": null,
+        "metallic": null,
         "mid": "m1",
         "name": null,
         "normal": null,
         "roughness": 0.25,
-        "transmission": 0.0
+        "transmission": null
       },
       "specificity": 3,
       "target": [

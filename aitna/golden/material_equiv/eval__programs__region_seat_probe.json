@@ -6,7 +6,7 @@
     "barrel": {
       "slots": [
         {
-          "area": 7.84501443,
+          "area": 7.8450147,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 7.84501443
+      "total_area": 7.8450147
     },
     "pads__0__body": {
       "slots": [
         {
-          "area": 0.208000046,
+          "area": 0.208000058,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.208000046
+      "total_area": 0.208000058
     },
     "pads__1__body": {
       "slots": [
         {
-          "area": 0.208000046,
+          "area": 0.208000058,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.208000046
+      "total_area": 0.208000058
     },
     "plate": {
       "slots": [
         {
-          "area": 0.207999988,
+          "area": 0.208000026,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.207999988
+      "total_area": 0.208000026
     },
     "unit__drum": {
       "slots": [
         {
-          "area": 7.8450148,
+          "area": 7.84501472,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 7.8450148
+      "total_area": 7.84501472
     }
   },
   "shape": "region_seat_probe"

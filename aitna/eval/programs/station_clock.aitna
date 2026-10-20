@@ -6,11 +6,11 @@
 # looking down at it.
 fn clock_housing_radius(dial_radius: distance, rim_width: distance): distance = dial_radius + rim_width
 
-let housing_material: Material = material(base_color: (0.16, 0.17, 0.19), metallic: 0.4, roughness: 0.45)
+let housing_material: Material = material(base_colour: (0.16, 0.17, 0.19), metallic: 0.4, roughness: 0.45)
 
-let dial_material: Material = material(base_color: (0.92, 0.9, 0.85), metallic: 0, roughness: 0.55)
+let dial_material: Material = material(base_colour: (0.92, 0.9, 0.85), metallic: 0, roughness: 0.55)
 
-let hand_material: Material = material(base_color: (0.08, 0.08, 0.09), metallic: 0.3, roughness: 0.4)
+let hand_material: Material = material(base_colour: (0.08, 0.08, 0.09), metallic: 0.3, roughness: 0.4)
 
 clock_face = shape {
   param dial_radius: distance in 0.08..0.18 = 0.12

@@ -27,6 +27,6 @@ turned_vase = shape {
   # inner wall: mirrors the outer silhouette, offset in by wall_thickness
   # close near the axis, at floor thickness
   part vase_body = vase_profile |> revolve(tau)
-  let vase_metal: Material = material(base_color: (0.5, 0.4, 0.24), metallic: 1, roughness: 0.35)
+  let vase_metal: Material = material(base_colour: (0.5, 0.4, 0.24), metallic: 1, roughness: 0.35)
   finish vase_body with:vase_metal
 }

@@ -38,7 +38,7 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
   transform animation. Render `--anim` for the GIF. (Text labels await plan step 6 — the
   motion + glow carry it without them.)
 - **hazard_bollard** — a course marker: a two-tone hazard **checker band wraps the
-  cylinder wall** (`finish (cylindrical …) with:(checker colors:[…]) uv:chart`, seam-correct),
+  cylinder wall** (`finish (cylindrical …) with:(checker colours:[…]) uv:chart`, seam-correct),
   a **channel-valued scuffed body** (`roughness:(noise range:…)`), an emissive dome cap.
 - **tread_plate** — a worn steel floor tile: **channel-valued roughness + normal bump** vary
   the polish patch-to-patch, four raised grip pips (`emboss` marks) + a recessed drain
@@ -49,8 +49,8 @@ EEVEE/shaded render to see the texturing (`AITNA_SHADED=1`); Workbench shows fla
   **ring made by STACKING** (a steel disc painted back over a hazard disc) — decals compose
   over the base and each other. Needs `AITNA_SHADED=1` (Workbench shows flat base only).
 - **pattern_coupons** — the procedural-texture sampler board: back row shows every
-  pattern word as a two-tone base_color coupon (checker / grid / dots / noise / gradient /
-  voronoi / wave, `colors:[base, accent]`); front row drives ONLY roughness + normal with
+  pattern word as a two-tone base_colour coupon (checker / grid / dots / noise / gradient /
+  voronoi / wave, `colours:[base, accent]`); front row drives ONLY roughness + normal with
   the same machinery — brushed (wave), cast (voronoi), shot-peened (dots), machined
   (noise) metal. The `range:` upper bound on `normal:` is the bump amplitude; smooth
   patterns need a larger swing than stepped ones. Needs `AITNA_SHADED=1`.

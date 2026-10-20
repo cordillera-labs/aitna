@@ -4,8 +4,8 @@ damper_valve = shape {
   param duct_depth: distance in 0.12..0.35 = 0.18
   param wall_thickness: distance in 0.015..0.04 = 0.02
   param gate_thickness: distance in 0.006..0.02 = 0.01
-  let duct_metal: Material = material(base_color: (0.5, 0.53, 0.57), metallic: 0.8, roughness: 0.4)
-  let gate_metal: Material = material(base_color: (0.18, 0.19, 0.21), metallic: 0.9, roughness: 0.25)
+  let duct_metal: Material = material(base_colour: (0.5, 0.53, 0.57), metallic: 0.8, roughness: 0.4)
+  let gate_metal: Material = material(base_colour: (0.18, 0.19, 0.21), metallic: 0.9, roughness: 0.25)
   # flat rectangular frame (picture-frame CSG, like the annulus/plate idiom) raised
   # into a hollow duct housing, open at both ends along its own extrude axis
   let housing_profile: Surface = quad(duct_width, duct_height) ∖ quad(duct_width - 2 * wall_thickness, duct_height - 2 * wall_thickness)

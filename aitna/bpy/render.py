@@ -6,6 +6,7 @@
 
 Renders with Workbench (fast, GPU-free) — a low-poly preview, not a beauty shot.
 """
+import dataclasses
 import math
 import os
 import sys
@@ -127,12 +128,26 @@ _DATA_URI_EXT = {"png": ".png", "jpeg": ".jpg", "jpg": ".jpg", "webp": ".webp",
                  "bmp": ".bmp", "tga": ".tga", "tiff": ".tif", "gif": ".gif"}
 
 
-def _load_image(spec, bdir):
+# The Blender colorspace each image DECODE names (§2.6 of the texture-sort plan):
+# `srgb` applies the sRGB curve (a colour image), `linear` reads the bytes as data
+# (a roughness, metallic or height image). Blender's default for a PNG is sRGB, so
+# before the decode existed a data image read byte 128 as about 0.216, not 0.502.
+_DECODE_COLORSPACE = {"srgb": "sRGB", "linear": "Non-Color"}
+
+
+def _load_image(spec, bdir, decode="srgb"):
     """Load a bpy image from an `image:` spec — EITHER an external path (relative to the
     asset's base dir, better for shared texture assets) OR an INLINE base64 data URI
     (`data:image/png;base64,…`), which lets a whole asset live in one shareable .aitna
-    file. A data URI is decoded to a temp file named by its content hash (so repeated
-    loads dedupe via check_existing). Returns the image, or None if it can't be built."""
+    file. A data URI is decoded to a temp file named by its content hash. Returns the
+    image, or None if it can't be built.
+
+    One datablock per (resolved CONTENT, `decode`). A datablock owns its
+    `colorspace_settings`, so one file used as a colour AND as data must load as two
+    datablocks; a shared one (the old `check_existing=True` load, keyed by path) took
+    whichever colorspace the traversal set last. The datablock name carries the key,
+    so a second leaf with the same bytes and decode finds the first one in
+    `bpy.data.images` — no module state survives a reset of `bpy.data`."""
     if not isinstance(spec, str) or not spec:
         return None
     if spec.startswith("data:"):
@@ -155,11 +170,43 @@ def _load_image(spec, bdir):
         path = spec
         if bdir and not os.path.isabs(path):
             path = os.path.join(bdir, path)
+        try:
+            with open(path, "rb") as f:
+                h = hashlib.sha1(f.read()).hexdigest()[:16]
+        except OSError:
+            print(f"  ! image not found: {spec[:60]}{'…' if len(spec) > 60 else ''} (skipping)")
+            return None
+    key = f"aitna:{decode}:{h}"
+    img = bpy.data.images.get(key)
+    if img is not None:
+        return img
     try:
-        return bpy.data.images.load(path, check_existing=True)
+        img = bpy.data.images.load(path, check_existing=False)
     except Exception:
         print(f"  ! image not found: {spec[:60]}{'…' if len(spec) > 60 else ''} (skipping)")
         return None
+    img.name = key
+    try:
+        img.colorspace_settings.name = _DECODE_COLORSPACE[decode]
+    except Exception as e:
+        print(f"  ! image colorspace '{_DECODE_COLORSPACE[decode]}' not set ({e})")
+    return img
+
+
+def _leaf_decode(tex, slot_decode):
+    """The decode an image leaf is read with: the leaf's own (`TextureDef.decode`,
+    the elaborated value, R15), else the slot's fallback for a leaf with none."""
+    return getattr(tex, "decode", None) or slot_decode
+
+
+def _set_filter(node, tex):
+    """The image node's reconstruction: `Closest` for `filter: nearest`, `Linear`
+    otherwise (R6). Both realizers must agree on the filter."""
+    try:
+        node.interpolation = ("Closest" if getattr(tex, "filter", "linear") == "nearest"
+                              else "Linear")
+    except Exception:
+        pass
 
 
 def _missing_checker(nt, vector_socket):
@@ -179,7 +226,55 @@ def _missing_checker(nt, vector_socket):
     return node.outputs["Color"]
 
 
-def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
+def _tex_space_coord(nt, which):
+    """The texture coordinate a mapping reads, from the TEXTURE-SPACE position
+    `aitna_tex` (realize.py, R18) in place of the `ShaderNodeTexCoord` output
+    `which`. A placement then carries the grain with the geometry.
+
+    `which="Object"` (the `pitch:` path) reads `aitna_tex` itself.
+    `which="Generated"` (the box path) reads it normalized to the bbox of
+    `aitna_tex` over the object: `aitna_tex · s + o`, with `s` and `o` from the
+    object's custom properties that `realize.tex_frame` writes. A material is
+    shared by many parts, so the bbox cannot live in the node tree.
+
+    The FALLBACK: an object with no `aitna_tex_ok` property (built before this
+    attribute, or outside `realize_parts`) reads 0 there, and the Mix node then
+    passes today's `which` output through unchanged."""
+    n, lk = nt.nodes, nt.links
+    coord = n.new("ShaderNodeTexCoord")
+    attr = n.new("ShaderNodeAttribute")
+    attr.attribute_type = "GEOMETRY"
+    attr.attribute_name = R.TEX_ATTR
+    vec = attr.outputs["Vector"]
+    if which == "Generated":
+        sc = n.new("ShaderNodeAttribute")
+        sc.attribute_type = "OBJECT"
+        sc.attribute_name = "aitna_tex_s"
+        of = n.new("ShaderNodeAttribute")
+        of.attribute_type = "OBJECT"
+        of.attribute_name = "aitna_tex_o"
+        fma = n.new("ShaderNodeVectorMath")
+        fma.operation = "MULTIPLY_ADD"
+        lk.new(vec, fma.inputs[0])
+        lk.new(sc.outputs["Vector"], fma.inputs[1])
+        lk.new(of.outputs["Vector"], fma.inputs[2])
+        vec = fma.outputs["Vector"]
+    ok = n.new("ShaderNodeAttribute")
+    ok.attribute_type = "OBJECT"
+    ok.attribute_name = "aitna_tex_ok"
+    mix = n.new("ShaderNodeMix")
+    mix.data_type = "VECTOR"
+    fac = next(s for s in mix.inputs if s.name == "Factor" and s.type == "VALUE")
+    a = next(s for s in mix.inputs if s.name == "A" and s.type == "VECTOR")
+    b = next(s for s in mix.inputs if s.name == "B" and s.type == "VECTOR")
+    out = next(s for s in mix.outputs if s.name == "Result" and s.type == "VECTOR")
+    lk.new(ok.outputs["Fac"], fac)
+    lk.new(coord.outputs[which], a)
+    lk.new(vec, b)
+    return out
+
+
+def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None, decode="srgb"):
     """A node-tree output socket carrying a TextureDef's colour (box-projected image
     or a procedural pattern). A missing/unreadable image yields the loud magenta 'missing
     texture' checker (never None → never a silent flat-colour fallback).
@@ -188,51 +283,74 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     surface parameterization — geometry-following, seam-correct) instead of the
     world-space Generated coords box projection uses. `uv_mode="decal"` reads the
     per-mark footprint layer `uv_name` (a flush decal, one layer per mark so stacked
-    decals don't clobber each other)."""
+    decals don't clobber each other).
+
+    `decode` is the SLOT's fallback image decode (`_load_image`): a colour slot reads
+    `srgb`, a scalar or normal slot reads `linear`. The leaf's own `decode`, when set,
+    wins (R15)."""
     mapping = nt.nodes.new("ShaderNodeMapping")
     pitch = getattr(tex, "pitch", None)
     # `pitch:` = METRIC repeat (one band/cell/dot every pitch meters): reads
-    # Object coordinates (== world, realize bakes transforms) so grain size is
+    # the part's texture-space position in metres (`_tex_space_coord`, the
+    # Object coordinate with every placement left out), so grain size is
     # physical and identical on every part sharing the material, whatever the
-    # part's bbox — the material-grain knob. Overrides uv_mode: metric grain is
-    # inherently world-space. `scale:` = repeats across the region (per-object
-    # Generated / chart / decal space) — the banding/decal knob.
+    # part's bbox — the material-grain knob. Overrides uv_mode. `scale:` =
+    # repeats across the region (per-object Generated / chart / decal space)
+    # — the banding/decal knob.
     # Either way the factor is applied ONCE: pattern nodes carry it on their own
     # Scale input; the mapping node scales only sources without one (images,
     # gradient). Applying it in both places squared the repeat count.
     s = (1.0 / max(pitch, 1e-6)) if pitch else max(tex.scale, 1e-4)
     scale_in_mapping = bool(tex.image) or (tex.pattern or "checker") == "gradient"
     mapping.inputs["Scale"].default_value = (s, s, s) if scale_in_mapping else (1, 1, 1)
+    # Both coordinate paths read the TEXTURE-SPACE position (R13, R18), so a
+    # placement (an instance, a stamper copy) carries the grain with the
+    # geometry; the chart and decal UVs still read the placed mesh (TECH_DEBT).
     if pitch:
-        coord = nt.nodes.new("ShaderNodeTexCoord")
-        nt.links.new(coord.outputs["Object"], mapping.inputs["Vector"])
+        nt.links.new(_tex_space_coord(nt, "Object"), mapping.inputs["Vector"])
     elif uv_mode in ("chart", "decal"):
         uvmap = nt.nodes.new("ShaderNodeUVMap")
         uvmap.uv_map = (uv_name or _DECAL_UV) if uv_mode == "decal" else "aitna_chart"
         nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
     else:
-        coord = nt.nodes.new("ShaderNodeTexCoord")
-        nt.links.new(coord.outputs["Generated"], mapping.inputs["Vector"])
+        nt.links.new(_tex_space_coord(nt, "Generated"), mapping.inputs["Vector"])
     if tex.image:
-        img = _load_image(tex.image, bdir)          # external path OR inline data: URI
+        # external path OR inline data: URI; the leaf's own decode wins over the slot's
+        img = _load_image(tex.image, bdir, _leaf_decode(tex, decode))
         if img is None:
             return _missing_checker(nt, mapping.outputs["Vector"])   # loud magenta marker
         node = nt.nodes.new("ShaderNodeTexImage")
         node.image = img
+        _set_filter(node, tex)
         try:
-            # chart/decal map a real 2-D UV, so FLAT sampling; else BOX (no unwrap)
-            node.projection = "FLAT" if uv_mode in ("chart", "decal") else "BOX"
+            # chart/decal map a real 2-D UV, and `generated` reads the Generated
+            # (x, y) on every face, so FLAT sampling; box and triplanar sample BOX,
+            # and triplanar blends the three axis projections at their seams.
+            node.projection = ("FLAT" if uv_mode in ("chart", "decal", "generated")
+                               else "BOX")
+            if uv_mode == "triplanar":
+                node.projection_blend = TRIPLANAR_BLEND
         except Exception:
             pass
         nt.links.new(mapping.outputs["Vector"], node.inputs["Vector"])
         return _apply_tex_range(nt, node.outputs["Color"], tex)
     pat = tex.pattern or "checker"
     vec = mapping.outputs["Vector"]
-    # colors:[base, accent] — base tone first, accent (line/dot/cell-edge/crest)
+    # colours:[base, accent] — base tone first, accent (line/dot/cell-edge/crest)
     # second; checker's two squares are the symmetric case. Grayscale defaults
-    # keep every pattern usable as a roughness/normal driver with no colors:.
-    base, accent = ((tex.colors[0], tex.colors[1]) if len(tex.colors) >= 2
+    # keep every pattern usable as a roughness/normal driver with no colours:.
+    base, accent = ((tex.colours[0], tex.colours[1]) if len(tex.colours) >= 2
                     else ((0.75, 0.75, 0.75), (0.18, 0.18, 0.18)))
+    # R14: `range:` remaps the RAW pattern field, as the cheatsheet says. With no
+    # colours: the grey ends above ARE the default range (0.75, 0.18) of the five
+    # two-tone patterns; a stated range replaces them, and `_apply_tex_range`
+    # must not remap a second time: remap(p, lo, hi) = mix(lo, hi, p). noise and
+    # gradient output p itself with no colours:, so they keep the output remap.
+    if len(tex.colours) < 2 and getattr(tex, "range", None) is not None \
+            and pat in ("checker", "grid", "dots", "voronoi", "wave"):
+        lo, hi = float(tex.range[0]), float(tex.range[1])
+        base, accent = (lo, lo, lo), (hi, hi, hi)
+        tex = _without_range(tex)
     if pat == "checker":
         node = nt.nodes.new("ShaderNodeTexChecker")
         node.inputs["Scale"].default_value = s
@@ -306,7 +424,7 @@ def _tex_color_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
         node.inputs["Scale"].default_value = s
     nt.links.new(vec, node.inputs["Vector"])
     fac = node.outputs.get("Fac") or node.outputs[0]
-    if len(tex.colors) >= 2:
+    if len(tex.colours) >= 2:
         return _apply_tex_range(nt, _mix_two_tone(nt, fac, base, accent), tex)
     return _apply_tex_range(nt, node.outputs.get("Color") or node.outputs[0], tex)
 
@@ -324,6 +442,12 @@ def _mix_two_tone(nt, fac, base, accent):
     b.default_value = (*accent, 1.0)
     nt.links.new(fac, node.inputs["Factor"])
     return out
+
+
+def _without_range(tex):
+    """`tex` (a `geo.TextureDef` dataclass) with `range` cleared, for a pattern that
+    already folded its range into its two grey ends (R14, `_tex_color_socket`)."""
+    return dataclasses.replace(tex, range=None)
 
 
 def _apply_tex_range(nt, col, tex):
@@ -348,9 +472,84 @@ def _tex_scalar_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     """A SCALAR node output from a TextureDef, for a channel like roughness/metallic:
     the texture's colour → luminance (RGB→BW), then an optional (lo,hi) range remap of
     the [0,1] pattern value. None if the texture can't be built."""
-    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name)   # range remap already applied here
+    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name,   # range remap already applied here
+                            decode="linear")                   # a data image: no sRGB curve
     if col is None:
         return None
+    bw = nt.nodes.new("ShaderNodeRGBToBW")
+    nt.links.new(col, bw.inputs["Color"])
+    return bw.outputs["Val"]
+
+
+# The label every `mix` node of a composed texture carries. `material_equiv.
+# _texture_info` reads a Mix node with this label as the kind `tree`, the record
+# `finish.rs::channel` writes for a `TexOp` channel.
+TEX_TREE_LABEL = "aitna_tex_mix"
+
+
+def _is_tex(v):
+    """True for a texture channel value: one leaf (`TextureDef`) or a composed
+    texture (`TexOp`)."""
+    return isinstance(v, (G.TextureDef, G.TexOp))
+
+
+def _rgb_node(nt, c):
+    """An RGB node that holds the constant colour `c` (a 3-tuple, linear)."""
+    node = nt.nodes.new("ShaderNodeRGB")
+    node.outputs[0].default_value = (float(c[0]), float(c[1]), float(c[2]), 1.0)
+    return node.outputs[0]
+
+
+def _tex_tree_color_socket(nt, t, bdir, uv_mode="box", uv_name=None, decode="srgb"):
+    """A colour socket for a channel value that may be a composed texture
+    (texture-sort plan §2.1, step 1). A `TextureDef` leaf goes through
+    `_tex_color_socket` (its own decode and filter); a number `c` is the grey
+    `(c, c, c)`; a 3-tuple is that colour; `mix(a, b, m)` is a Mix node,
+    `a + L(m)·(b − a)` per component, with no clamp. `L` is the luminance of the
+    mask's colour (R3), so the Factor reads `RGBToBW` of the mask. The mapping
+    applies once, at the leaves, which is the same for a pure pullback (§2.2).
+
+    `decode` is the slot's fallback decode for a leaf with none; a mask leaf
+    falls back to `linear`, because a mask is a scalar. Anything else raises:
+    a node this builder cannot draw must never become a silent flat colour."""
+    if isinstance(t, G.TextureDef):
+        return _tex_color_socket(nt, t, bdir, uv_mode, uv_name, decode=decode)
+    if isinstance(t, bool):
+        raise ValueError(f"a texture argument cannot be a boolean: {t!r}")
+    if isinstance(t, (int, float)):
+        return _rgb_node(nt, (t, t, t))
+    if isinstance(t, (tuple, list)) and len(t) == 3:
+        return _rgb_node(nt, t)
+    if isinstance(t, G.TexOp):
+        if t.op != "mix" or len(t.args) != 3:
+            raise ValueError(f"the texture operation `{t.op}` with {len(t.args)} "
+                             f"arguments has no Blender graph")
+        a = _tex_tree_color_socket(nt, t.args[0], bdir, uv_mode, uv_name, decode)
+        b = _tex_tree_color_socket(nt, t.args[1], bdir, uv_mode, uv_name, decode)
+        m = _tex_tree_color_socket(nt, t.args[2], bdir, uv_mode, uv_name, "linear")
+        bw = nt.nodes.new("ShaderNodeRGBToBW")
+        nt.links.new(m, bw.inputs["Color"])
+        node = nt.nodes.new("ShaderNodeMix")
+        node.data_type = "RGBA"
+        node.blend_type = "MIX"
+        node.clamp_factor = False
+        node.clamp_result = False
+        node.label = TEX_TREE_LABEL
+        a_in = next(x for x in node.inputs if x.name == "A" and x.type == "RGBA")
+        b_in = next(x for x in node.inputs if x.name == "B" and x.type == "RGBA")
+        out = next(x for x in node.outputs if x.name == "Result" and x.type == "RGBA")
+        nt.links.new(bw.outputs["Val"], node.inputs["Factor"])
+        nt.links.new(a, a_in)
+        nt.links.new(b, b_in)
+        return out
+    raise ValueError(f"a texture expression node of type {type(t).__name__} "
+                     f"has no Blender graph")
+
+
+def _tex_tree_scalar_socket(nt, t, bdir, uv_mode="box", uv_name=None):
+    """A SCALAR socket for a composed texture at a scalar slot: `RGBToBW` of the
+    root's colour, the law of `_tex_scalar_socket` (the slot law, plan §2.5)."""
+    col = _tex_tree_color_socket(nt, t, bdir, uv_mode, uv_name, decode="linear")
     bw = nt.nodes.new("ShaderNodeRGBToBW")
     nt.links.new(col, bw.inputs["Color"])
     return bw.outputs["Val"]
@@ -360,7 +559,7 @@ def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None):
     """A TextureDef in the `normal` channel → a Bump node driving the BSDF Normal
     (height from the texture's luminance; a cheap tangentless bump, no baked normal
     map needed). Silently skips if the texture can't be built."""
-    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name)
+    col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")  # a height is data
     if col is None:
         return
     bw = nt.nodes.new("ShaderNodeRGBToBW")
@@ -385,10 +584,11 @@ def _write_mdef(mat, mdef, bdir=None, frame=None, uv_mode="box"):
     every scalar/colour input set here at that frame — this is the material-channel
     animation path (an emission/colour/alpha that pulses over the frame range;
     § materials). Texture (image) channels are set once and never keyframed."""
+    mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF") or next(
         (n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
-    is_tex = isinstance(mdef.base_color, G.TextureDef)
+    is_tex = _is_tex(mdef.base_colour)
     keyed = _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame) if bsdf else []
     _write_workbench_fields(mat, mdef, is_tex)
     if frame is not None:
@@ -410,24 +610,35 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
     animation). Shared by `_write_mdef` (the whole material) and the decal builder
     (which needs two BSDFs — base + decal — in one tree). `uv_name` overrides the
     footprint UV layer for a decal-mode texture (one per stacked mark)."""
-    is_tex = isinstance(mdef.base_color, G.TextureDef)
+    mdef = G.complete(mdef)                        # `∅` channels take their defaults (plan §6)
+    is_tex = _is_tex(mdef.base_colour)
+    # The checker refuses a composed texture on `normal:` and `emission:`
+    # (E-TEX-CHANNEL); a tree that reaches them anyway is refused here, loudly.
+    for chan in ("normal", "emission"):
+        if isinstance(getattr(mdef, chan, None), G.TexOp):
+            raise ValueError(f"a composed texture on `{chan}:` has no Blender graph yet "
+                             f"(E-TEX-CHANNEL)")
     keyed = []
     if bsdf is not None:
         if is_tex:
             if frame is None:                      # image maps: wired once, not per frame
-                sock = _tex_color_socket(nt, mdef.base_color, bdir, uv_mode, uv_name)
+                sock = (_tex_tree_color_socket(nt, mdef.base_colour, bdir, uv_mode, uv_name)
+                        if isinstance(mdef.base_colour, G.TexOp)
+                        else _tex_color_socket(nt, mdef.base_colour, bdir, uv_mode, uv_name))
                 if sock is not None:
                     nt.links.new(sock, bsdf.inputs["Base Color"])
         else:
-            bc = mdef.base_color
+            bc = mdef.base_colour
             keyed.append(_set_input(bsdf, ("Base Color",), (bc[0], bc[1], bc[2], 1.0)))
         # roughness/metallic may be a grayscale Texture (worn/patchy PBR over the chart);
-        # wired once (like base_color), else a plain scalar that can keyframe.
+        # wired once (like base_colour), else a plain scalar that can keyframe.
         for chan, sock_names in (("metallic", ("Metallic",)), ("roughness", ("Roughness",))):
             val = getattr(mdef, chan)
-            if isinstance(val, G.TextureDef):
+            if _is_tex(val):
                 if frame is None:
-                    s = _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+                    s = (_tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)
+                         if isinstance(val, G.TexOp)
+                         else _tex_scalar_socket(nt, val, bdir, uv_mode, uv_name))
                     tgt = next((bsdf.inputs.get(nm) for nm in sock_names
                                 if bsdf.inputs.get(nm)), None)
                     if s is not None and tgt is not None:
@@ -439,7 +650,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
         keyed.append(_set_input(bsdf, ("Transmission Weight", "Transmission"), mdef.transmission))
         keyed.append(_set_input(bsdf, ("IOR",), mdef.ior))
         keyed.append(_set_input(bsdf, ("Alpha",), mdef.alpha))
-        if mdef.emission is not None and not isinstance(mdef.emission, G.TextureDef):
+        if mdef.emission is not None and not _is_tex(mdef.emission):
             em = mdef.emission
             keyed.append(_set_input(bsdf, ("Emission Color", "Emission"),
                                     (em[0], em[1], em[2], 1.0)))
@@ -462,19 +673,20 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None):
 def _write_workbench_fields(mat, mdef, is_tex):
     """The flat viewport/diffuse fields (Workbench) — one flat base colour + scalar
     metallic/roughness, so a material still reads without the node graph."""
-    bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_color
+    mdef = G.complete(mdef)
+    bc = (0.6, 0.6, 0.6) if is_tex else mdef.base_colour
     # AITNA_EMISSIVE_PREVIEW: blend emission into the FLAT diffuse so an emissive
     # animation (which only EEVEE truly shades) is visible in the fast Workbench
     # preview — the GPU-less VM here can't run EEVEE, so this is the only way to SEE
     # a pulsing/waving light. Keyframed via diffuse_color below; a debug aid, off by default.
     if (os.environ.get("AITNA_EMISSIVE_PREVIEW")
-            and mdef.emission is not None and not isinstance(mdef.emission, G.TextureDef)):
+            and mdef.emission is not None and not _is_tex(mdef.emission)):
         em, k = mdef.emission, min(1.0, max(0.0, mdef.emission_strength / 8.0))
         bc = tuple(min(1.0, bc[i] * (1.0 - k) + em[i] * k) for i in range(3))
     mat.diffuse_color = (bc[0], bc[1], bc[2], 1.0)
     # Workbench takes a scalar; a texture-driven channel falls back to a sensible midpoint.
-    mat.metallic = 0.5 if isinstance(mdef.metallic, G.TextureDef) else mdef.metallic
-    mat.roughness = 0.5 if isinstance(mdef.roughness, G.TextureDef) else mdef.roughness
+    mat.metallic = 0.5 if _is_tex(mdef.metallic) else mdef.metallic
+    mat.roughness = 0.5 if _is_tex(mdef.roughness) else mdef.roughness
     if mdef.alpha < 1.0 or mdef.transmission > 0.0:
         try:
             mat.blend_method = "BLEND"
@@ -531,6 +743,34 @@ def _ensure_flow_nodes(nt, bsdf, base_strength, width):
     if es is not None:
         nt.links.new(mul.outputs[0], es)
     return flowval
+
+
+# The image projection blend `uv:triplanar` sets (Blender's `projection_blend`, 0 =
+# a hard box switch, 1 = a full blend). The GLB cannot carry it (W-UV-TRIPLANAR).
+TRIPLANAR_BLEND = 0.25
+
+
+def _tex_leaves(t, depth=0):
+    """Every `TextureDef` leaf of a channel value, in argument order
+    (`texbake::tree_leaves` is the Rust twin)."""
+    if isinstance(t, G.TextureDef):
+        return [t]
+    if isinstance(t, G.TexOp) and depth <= 64:
+        return [leaf for a in t.args for leaf in _tex_leaves(a, depth + 1)]
+    return []
+
+
+def _projection_mode(mdef, uv):
+    """The projection a non-chart finish's `uv:` word selects. `generated` and
+    `triplanar` differ from `box` only for an IMAGE leaf: a procedural pattern
+    samples the same 3-D Generated field in every mode. So a material with no image
+    keeps the `box` material (and its datablock name), and only an image material
+    splits by mode. An image leaf inside a composed texture (a `TexOp`) counts.
+    `finish.rs::projection_mode` is the Rust twin."""
+    reads_image = any(isinstance(t, G.TextureDef) and t.image
+                      for k in ("base_colour", "metallic", "roughness", "emission", "normal")
+                      for t in _tex_leaves(getattr(mdef, k, None)))
+    return uv if uv in ("generated", "triplanar") and reads_image else "box"
 
 
 def build_finish_material(mdef, bdir=None, uv_mode="box"):
@@ -654,7 +894,7 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     alpha_socket) — colour is the loud magenta 'missing texture' checker if the image can't
     load (alpha None → the footprint mask fills the whole mark with it, an unmistakable
     broken-import marker). (Procedural patterns keep tiling by `scale:` — generic path.)"""
-    img = _load_image(tex.image, bdir)              # external path OR inline data: URI
+    img = _load_image(tex.image, bdir, _leaf_decode(tex, "srgb"))   # path OR data: URI
     if img is None:
         uvmap = nt.nodes.new("ShaderNodeUVMap"); uvmap.uv_map = uv_name
         return _missing_checker(nt, uvmap.outputs["UV"]), None
@@ -671,6 +911,7 @@ def _decal_image_nodes(nt, tex, decal, uv_name, bdir):
     nt.links.new(uvmap.outputs["UV"], mapping.inputs["Vector"])
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = img
+    _set_filter(node, tex)
     try:
         node.projection = "FLAT"; node.extension = "CLIP"   # fill once, no tiling
     except Exception:
@@ -715,9 +956,9 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
         return mr.outputs[0]
 
     img = None
-    bc = getattr(decal_mdef, "base_color", None)
+    bc = getattr(decal_mdef, "base_colour", None)
     if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
-        img = _load_image(bc.image, bdir)
+        img = _load_image(bc.image, bdir, _leaf_decode(bc, "srgb"))
     mask_acc = uv_acc = None
     for m in marks:
         tu, tv = m["tu"], m["tv"]                   # this mark's own (θ-rotated) footprint axes
@@ -764,6 +1005,7 @@ def _decal_flat_multimask(nt, marks, decal_mdef, bdir):
     color = None
     if img is not None and uv_acc is not None:
         node = nt.nodes.new("ShaderNodeTexImage"); node.image = img
+        _set_filter(node, bc)
         try:
             node.projection = "FLAT"; node.extension = "CLIP"
         except Exception:
@@ -804,7 +1046,7 @@ def build_decal_material(base_mat, decal_mdef, marks, axis, uv_name, bdir=None):
         fp = dict(rep); fp["axis"] = axis
         _write_bsdf_channels(nt, decal_bsdf, decal_mdef, bdir, "decal", None, uv_name)
         mask = _decal_mask_socket(nt, fp, uv_name)
-        bc = getattr(decal_mdef, "base_color", None)
+        bc = getattr(decal_mdef, "base_colour", None)
         if isinstance(bc, G.TextureDef) and getattr(bc, "image", None):
             col, alpha = _decal_image_nodes(nt, bc, fp, uv_name, bdir)
             if col is not None:
@@ -1252,8 +1494,10 @@ def apply_finishes(objs, finishes, bdir=None, skip=None):
     # per-entry cycle LIST for a per-copy cycle (a rigged button panel's lamps).
     fin_mat = {}
     for f in sorted(finishes, key=lambda x: x.specificity):
-        mat = build_finish_material(f.material, bdir)
-        cyc = [build_finish_material(m, bdir) for m in f.cycle] if f.cycle else None
+        uv = getattr(f, "uv", "")
+        mat = build_finish_material(f.material, bdir, _projection_mode(f.material, uv))
+        cyc = ([build_finish_material(m, bdir, _projection_mode(m, uv)) for m in f.cycle]
+               if f.cycle else None)
         fin_mat[id(f)] = cyc if f.cycle else mat
         kind = f.target[0]
         if kind == "all":                 # shape-wide base coat (lowest specificity)

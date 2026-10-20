@@ -6,7 +6,7 @@
     "bolts": {
       "slots": [
         {
-          "area": 0.248960777,
+          "area": 0.248960783,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.248960777
+      "total_area": 0.248960783
     },
     "column": {
       "slots": [
         {
-          "area": 0.320775757,
+          "area": 0.320775767,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.320775757
+      "total_area": 0.320775767
     },
     "plate": {
       "slots": [

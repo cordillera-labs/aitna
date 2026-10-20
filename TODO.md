@@ -22,42 +22,82 @@ ruling; DECISIONS holds each one with its reason. Plan §2.0 is the sort in one
 table.
 
 **Where it stands (2026-10-19):**
-- PR #9 (branch `ccr-b066933e-ni95f4`) holds the plan and the ruling records.
-  Its design review PASSED after two rounds (plan §14, §15). It is not merged.
-- PR #8 is open. Close it with a pointer to #9 once #9 merges. Its plan is
-  already retired to `agent-plans/superseded/`.
-- Ratified: R1–R3, R5, R6, R8 (direction), R10, R11, R13–R16. Open, and none
-  of them blocks step 0 or step 1: R4 (image alpha), R7 (full material `mix`),
-  R8's sub-question (writing `∅` explicitly), R17 (a must-understand header).
+- PR #9 holds the plan and the ruling records. Its design review PASSED after
+  two rounds (plan §14, §15), and it MERGED on 2026-10-19.
+- PR #8 is CLOSED with a pointer to #9. Its plan is retired to
+  `agent-plans/superseded/`.
+- PR #7 (texture bake and PBR export) MERGED on 2026-10-19, with three fixes
+  added before merge: normal slopes no longer depend on the bake resolution
+  (`texbake::BUMP_GAIN`, `normal_rgb`), every Rust scalar read uses
+  `texbake::luminance` (R3), and the generic-GLB byte pins moved for the new
+  trilinear samplers. TECH_DEBT holds its two open gaps (the per-UV-unit bump
+  amplitude, the unchecked green-channel sign).
+- Ratified: R1–R3, R5, R6, R8, R10, R11, R13–R16, R18. Open, and none of
+  them blocks step 1: R4 (image alpha), R7 (full material `mix`), R17 (a
+  must-understand header).
 
 **Next work, in order:**
-1. **Step 0 — no new syntax, no wire change** (plan §12). Code pointers found
-   during the design:
-   - `Texture` operands in `+ - * /` fall through to `Scalar` with no
-     diagnostic: `_inf_Bin` in `aitna/checker.py` (the numeric fall-through)
-     and the matching fall-through in `rust/aitna-core/src/sem.rs`. Make it
-     `E-SORT` until step 2 lifts `*`.
-   - `let w: Texture = 3` is accepted: `check_let_ann` in `aitna/checker.py`
-     and in `sem.rs` checks only geometry and numeric annotations.
-   - An animated param inside a texture leaf checks clean and every realizer
-     drops it. The checker needs `W-ANIM-MATERIAL` (plan §7).
-   - Rust reads `colors:` only as a literal `[…]` (the `"texture"` arm in
-     `rust/aitna-core/src/eval.rs`); a bound list becomes empty.
-   - R14 `range:` fix: `render.py::_tex_color_socket` and `_apply_tex_range`,
-     `texbake.rs::sample` and `spec_from_def`, and
-     `grammar_freeze/texture_equiv.py` (the grey defaults). The re-baseline is
-     one reviewed commit.
-   - R3 luminance on the Rust side is DONE (PR #7, `texbake::luminance`).
-   - Data images: `render.py::_load_image` shares one datablock per file
-     (`check_existing=True`). Cache by `(resolved content, decode)` instead.
-   - **Blender is not installed in the cloud container** used on 2026-10-19,
-     so the Blender half of step 0 needs a machine with Blender 5.x.
-2. **Step 1 survey** (plan §12): where each realizer computes the box
-   projection, whether the IR tells placement apart from modelling, and where
-   the region extent `E` comes from. The findings go into the plan.
-3. **Step 1** (the sort with `mix`) and **step R10** (the `colour` rename).
-   Their wire parts ship only in the single 4.0 release commit (R16). Until
-   then both producers emit 3.x.
+1. **Step 0 — DONE in code 2026-10-19** on branch `ccr-b066933e-ni95f4`
+   (commits a1577ba, 86779c9, 37cd001; no PR yet). Both checkers: arithmetic
+   on a Texture/Material is `E-SORT`, `Texture`/`Material` annotations are
+   checked, an animated param in a texture leaf is `W-ANIM-MATERIAL`. Rust
+   reads a bound `colors:` list. R14 `range:` fix in all three
+   implementations (six corpus leaves in three files; RESEARCH). Blender
+   image datablocks keyed by (content, decode) with `sRGB`/`Non-Color`.
+   Python gate and `texture_equiv --gate` green.
+   - ~~**Still open:** the Blender run and the R14 re-gold.~~ DONE 2026-10-20
+     (`16f2101`; see step 1 below).
+2. **Step 1 survey — DONE 2026-10-19** (plan §12.1). Both realizers bake
+   instances, seats and stamp copies before the mapping; the IR cannot tell
+   placement from modelling; `E` exists (`surface_chart`) but the finish path
+   does not call it. R18 RATIFIED 2026-10-19: a `"place"` mark on `Xf` and a
+   texture-space position per vertex.
+   - **Also DONE 2026-10-19 (commit cc01482):** metric `pitch:` in the GLB
+     (seamless tiles, `TEXCOORD_k` sets), and `uv:generated`/`uv:triplanar`
+     for image materials in both realizers. TECH_DEBT has the closed entries
+     and what remains (the triplanar bake, DEFERRED).
+3. **Step 1 and step R10 — BUILT 2026-10-19 (overnight), and IR 4.0 is
+   RELEASED on branch `ccr-b066933e-ni95f4` (draft PR #10).** Plan §12.2 has
+   the item table, the diagnostic codes chosen and the judgement calls a
+   reviewer should check. In code, both frontends:
+   - `pattern(<kind>, scale:/pitch:)` (the raw field); `mix(a, b, mask: m)`
+     with the payload facets and the slot law; `E-TEX-CHANNEL` for a tree on
+     `normal:`/`emission:`; `E-TEX-METRIC` for `pitch:` under `uv:chart` on a
+     conical or spherical surface; the tree size bound (evaluator only).
+   - `decode:`/`filter:` on an image leaf and the R15 elaboration
+     (`texdecode.py`, `texdecode.rs`, `E-DECODE`, the cross-file guard).
+   - `∅` material channels and `complete`.
+   - R18: `Xf.place` in both evaluators; `p_tex` in the Rust realizer (a
+     per-triangle map layer through every mesh op and the kernel boolean)
+     and the GLB UV sources.
+   - The tree sampler (`texbake::TexNode`, a PNG decoder; JPEG via the wasm
+     crate's decoder) and `mix` in the GLB writer (`W-TEX-UNITS`,
+     `W-TEX-TREE`, the `extras` record with content digests).
+   - R10: the corpus and docs write `base_colour:`/`colours:`; an old key is
+     `E-ARG` naming the new key.
+   - IR 4.0: the development switch is deleted; the wire goldens re-golded
+     once; `ir.migrate_wire` / `AssetIR::migrate_from_3` upgrade a 3.x wire.
+   **Still open on this thread:**
+   - ~~**Blender (needs a machine with Blender 5.x)**~~ DONE 2026-10-20 on the
+     merge with `main` (`166f072`): `test_geo.py` 190 passed, 1 failed (the
+     degenerate-instancing fixture, red on `main` too: the `B-ZFIGHT` plan's
+     Part 0.2 is BLOCKED); the four new tests pass; `test_rig_parity` passes.
+     The re-bake found one defect, fixed in `fa218db` (`finish.rs::tex_info`
+     did not follow R14; RESEARCH). The regold is `16f2101`.
+   - **The authoring eval (needs the user):** run the `aitna-eval` skill to
+     measure how often a cold agent writes the old key and whether the
+     `E-ARG` message repairs it in one edit (plan §2.8); also a first look at
+     `mix` and `pattern(...)` in the cheatsheet.
+   - The Rust evaluator cannot evaluate an imported texture value
+     (`lib.tex`), so its cross-file decode guard is checker-only.
+   - The `material_equiv` PBR record and the GLB `extras.aitna_texture` keys
+     keep the `base_color` spelling (they name glTF/Blender slots; a rename
+     needs a Blender re-bake). RESEARCH has the entry.
+   - TECH_DEBT: the static tree-size bound; `pitch:` inside a tree bakes per
+     region in the GLB; the chart fit and decals read placed positions, not
+     `p_tex`; JPEG in the Python reference and the CLI tree path.
+   - Step 2 (the ring operations `*`, `+`, `smoothstep`, `remap`, `clamp`) is
+     next in the plan; nothing in it is started.
 
 **Tracked, deferred:** milestone L (sparse `layer`, entry criteria in
 `DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve

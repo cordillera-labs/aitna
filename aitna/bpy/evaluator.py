@@ -17,6 +17,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from .. import ast as A
 from .. import refgraph
 from .. import modules as _modules
+from .. import texdecode as _texdecode
 from .. import easing as _easing
 from .. import instancing as _instancing
 from .. import relation_resolution
@@ -171,6 +172,7 @@ class Env:
             if isinstance(st, A.ImportStmt):
                 self._load_module(st)
         self.cache: Dict[str, Any] = {}
+        self._tex = None              # the file's decode elaboration, built on demand
         self.locals: List[Dict[str, Any]] = []
         self._resolving: set = set()
         # Memo dependency record: name -> the set of THIS scope's def names its
@@ -199,6 +201,20 @@ class Env:
         self.modules[_modules.alias_of(st)] = Env(
             mod.nodes, {}, base_dir=os.path.dirname(mod.path),
             _loadcache=self._loadcache, source_path=mod.path)
+
+    def _texdecode(self):
+        """The decode elaboration (`aitna/texdecode.py`) of the FILE this scope is
+        in. One per file scope, built on first use and kept; an imported module's
+        file scope builds its own."""
+        root = self
+        while root.outer is not None:
+            root = root.outer
+        if root._tex is None:
+            root._tex = _texdecode.elaborate(
+                root.nodes,
+                {a: m._texdecode() for a, m in root.modules.items()},
+                path=root.source_path or "")
+        return root._tex
 
     def _find_module(self, alias: str) -> "Env":
         if alias in self.modules:
@@ -867,33 +883,35 @@ class Env:
 
     # =================== appearance (§ materials) ===================
     def _call_material(self, n: A.Call):
-        def col(key, default):
+        # An omitted channel holds `None` (`∅`, plan §6): this evaluator fills no
+        # default. `G.complete` does that at each consumer.
+        def col(key):
             if key not in n.named:
-                return default
+                return None
             v = self.eval(n.named[key])
-            return v if isinstance(v, G.TextureDef) else self._v3(v)
-        def num(key, default):
-            return float(self.eval(n.named[key])) if key in n.named else default
-        def scal(key, default):                    # float OR a grayscale-driving Texture
+            return v if isinstance(v, (G.TextureDef, G.TexOp)) else self._v3(v)
+        def num(key):
+            return float(self.eval(n.named[key])) if key in n.named else None
+        def scal(key):                             # float OR a grayscale-driving Texture
             if key not in n.named:
-                return default
+                return None
             v = self.eval(n.named[key])
-            return v if isinstance(v, G.TextureDef) else float(v)
+            return v if isinstance(v, (G.TextureDef, G.TexOp)) else float(v)
         def tex(key):
             return self.eval(n.named[key]) if key in n.named else None
         nm = self.eval(n.named["name"]) if "name" in n.named else None
         return G.MaterialDef(
-            base_color=col("base_color", (0.72, 0.55, 0.40)),
-            metallic=scal("metallic", 0.0),
-            roughness=scal("roughness", 0.5),
-            emission=col("emission", None),
-            emission_strength=num("emission_strength", 1.0),
-            transmission=num("transmission", 0.0),
-            ior=num("ior", 1.45),
-            alpha=num("alpha", 1.0),
+            base_colour=col("base_colour"),
+            metallic=scal("metallic"),
+            roughness=scal("roughness"),
+            emission=col("emission"),
+            emission_strength=num("emission_strength"),
+            transmission=num("transmission"),
+            ior=num("ior"),
+            alpha=num("alpha"),
             normal=tex("normal"),
-            flow=(num("flow", 0.0) if "flow" in n.named else None),
-            flow_width=num("flow_width", 0.18),
+            flow=num("flow"),
+            flow_width=num("flow_width"),
             name=(nm if isinstance(nm, str) else None),
             mid=mint_material_id((n.line, n.col, n.end_line, n.end_col)))
 
@@ -906,16 +924,56 @@ class Env:
         scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
         pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
         colors = []
-        if "colors" in n.named:
-            cv = self.eval(n.named["colors"])
+        if "colours" in n.named:
+            cv = self.eval(n.named["colours"])
             colors = [self._v3(c) for c in cv] if isinstance(cv, list) else []
         rng = None
         if "range" in n.named:
             rv = self.eval(n.named["range"])
             if isinstance(rv, (list, tuple)) and len(rv) >= 2:
                 rng = (float(rv[0]), float(rv[1]))
+        decode, filt = None, "linear"
+        if image is not None:
+            # R15: the decode of an image leaf comes from the elaboration of the
+            # file the call is in; R6: the filter is an enum word read literally.
+            leaf = self._texdecode().leaves.get((n.line, n.col))
+            decode = leaf.decode if leaf is not None else "srgb"
+            fv = n.named.get("filter")
+            if isinstance(fv, A.Name) and fv.id in ("linear", "nearest"):
+                filt = fv.id
         return G.TextureDef(image=image, pattern=pattern, scale=scale,
-                            colors=colors, range=rng, pitch=pitch)
+                            colours=colors, range=rng, pitch=pitch,
+                            decode=decode, filter=filt)
+
+    def _call_pattern(self, n: A.Call):
+        # `pattern(kind, scale:|pitch:)` is the RAW [0,1] field: the colourless
+        # texture leaf with an explicit range (0,1). The kind is an ENUM word read
+        # literally from the AST, like `texture`'s `pattern:`.
+        kind = n.pos[0].id
+        scale = float(self.eval(n.named["scale"])) if "scale" in n.named else 1.0
+        pitch = float(self.eval(n.named["pitch"])) if "pitch" in n.named else None
+        return G.TextureDef(pattern=kind, scale=scale, pitch=pitch,
+                            colours=[], range=(0.0, 1.0))
+
+    def _call_mix(self, n: A.Call):
+        # `mix(a, b, mask: m)` → `TexOp("mix", [a, b, m])`. A number arg is a float
+        # and a tuple a 3-tuple of floats. The size bound of plan §8.3 is checked
+        # here, where the tree exists.
+        def arg(node):
+            v = self.eval(node)
+            if isinstance(v, (G.TextureDef, G.TexOp)):
+                return v
+            if isinstance(v, (tuple, list)):
+                return self._v3(v)
+            return float(v)
+        t = G.TexOp("mix", [arg(n.pos[0]), arg(n.pos[1]), arg(n.named["mask"])])
+        depth, nodes = G.tex_tree_size(t)
+        if depth > G.TEXTURE_TREE_MAX_DEPTH or nodes > G.TEXTURE_TREE_MAX_NODES:
+            raise EvalError(
+                f"mix: the texture tree is too large — depth {depth} (limit "
+                f"{G.TEXTURE_TREE_MAX_DEPTH}), {nodes} nodes (limit "
+                f"{G.TEXTURE_TREE_MAX_NODES})")
+        return t
 
     def _call_sphere(self, n: A.Call):
         return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})
@@ -2015,7 +2073,11 @@ class Env:
             return self._build_piped(subj, call)
         raise EvalError(f"unsupported transform '{h}'")
 
-    def _apply_mat(self, subj, mat: G.Mat4):
+    def _apply_mat(self, subj, mat: G.Mat4, place: bool = False):
+        """Pose `subj` by `mat`. `place` marks every `Xf` this call makes as a
+        PLACEMENT (R18): a stamper copy, an `attach` seat or an instance pose.
+        A modelling pipe leaves it False. A rigged Group is always an instance,
+        so its pose is always a placement."""
         if isinstance(subj, G.FrameSet):
             return G.FrameSet([G.Frame(mat.xform_point(f.pos), mat @ f.rot)
                                for f in subj.frames])
@@ -2038,12 +2100,12 @@ class Env:
                 inv = mat.inverse()
                 stamps = [mat @ Mi @ inv for Mi in subj.stamps]
             return G.Group(
-                items=[self._apply_mat(it, mat) for it in subj.items],
+                items=[self._apply_mat(it, mat, True) for it in subj.items],
                 rig=self._pose_rig(subj.rig, mat),
                 stamps=stamps,
             )
         if isinstance(subj, list):
-            return [self._apply_mat(s, mat) for s in subj]
+            return [self._apply_mat(s, mat, place) for s in subj]
         # an anchor value (tagged ("axis", pivot, dir)) rides a transform too, so
         # a replicated/posed limb's hinge axis moves with its geometry. Pivot is a
         # point (full transform); direction is a free vector (rotation only — no
@@ -2072,7 +2134,7 @@ class Env:
             up = mat.xform_dir(subj[3], "vector")
             right = self._cross3(up, nrm)
             return ("frame", mat.xform_point(subj[1]), nrm, up, right)
-        return G.Xf(mat, subj)
+        return G.Xf(mat, subj, place)
 
     def _pose_rig(self, rig: G.Rig, mat: G.Mat4) -> G.Rig:
         """Push a transform through a rig payload: pivots are points (full
@@ -2140,7 +2202,7 @@ class Env:
                     if dom is not None:
                         nj["domain"] = (dom[0] * k, dom[1] * k)
             posed.append(nj)
-        parts = [(name, self._apply_mat(geo, mat)) for name, geo in rig.parts]
+        parts = [(name, self._apply_mat(geo, mat, True)) for name, geo in rig.parts]
         anchors = {k: self._pose_anchor_value(v, mat) for k, v in rig.anchors.items()}
         return G.Rig(parts=parts, joints=posed, part_owner=dict(rig.part_owner),
                      finishes=list(rig.finishes), attach_parent=dict(rig.attach_parent),
@@ -2569,7 +2631,7 @@ class Env:
         output (even though a path generatrix is the better way to author it —
         W-REVOLVE-FLAT still nudges). A tipped-up profile (rotx into a plane
         containing the axis) is the true solid of revolution and never folds."""
-        core, mats = prof, []
+        core, mats, marks = prof, [], []
         while isinstance(core, (G.Xf, G.Bevel)):
             # peel transforms AND a cosmetic bevel/round — else `disc|>bevel|>revolve`
             # (a beveled flat profile) hides the flat prim from this degenerate-fold
@@ -2577,6 +2639,7 @@ class Env:
             # sector, the axis-straddling over-manifold that can HANG the exact boolean).
             if isinstance(core, G.Xf):
                 mats.append(core.mat)
+                marks.append(core.place)
             core = core.child
         if not (isinstance(core, G.Prim) and core.kind in ("disc", "annulus", "sector")):
             return G.Revolve(prof, angle)
@@ -2604,8 +2667,8 @@ class Env:
               "`|> rotx (pi/2)`) or author it as a path of (radius, 0, height) "
               "points.")
         out = folded
-        for m in reversed(mats):
-            out = G.Xf(m, out)
+        for m, pl in zip(reversed(mats), reversed(marks)):
+            out = G.Xf(m, out, pl)         # a rebuilt Xf keeps its placement mark
         return out
 
     def _call_thicken(self, n: A.Call):
@@ -3006,7 +3069,7 @@ class Env:
             _irec.set_placement(rec, self._frame_axes(m.m))
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
-                posed = self._apply_mat(self._namespace_rig(val, idx), m)
+                posed = self._apply_mat(self._namespace_rig(val, idx), m, True)
                 items.append(posed)
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
@@ -3015,7 +3078,7 @@ class Env:
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
             else:
-                items.append(self._apply_mat(val, m))
+                items.append(self._apply_mat(val, m, True))
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
                            rig=G.Rig(rig_parts, rig_joints, rig_owner, finishes=rig_fins,
@@ -3507,7 +3570,7 @@ class Env:
                     face, ch, u, v, av, au,
                     scale=(slo + (shi - slo) * _vocab._hash01(i, seed + 4)
                            if slo != 1.0 or shi != 1.0 else 1.0)))
-            items.append(self._apply_mat(val, mat))
+            items.append(self._apply_mat(val, mat, True))
         return G.Group(items)
 
     @staticmethod
@@ -3999,7 +4062,7 @@ class Env:
             _irec.set_placement(recs[idx], self._frame_axes(mat.m))
             if isinstance(val, G.Group) and val.rig is not None:
                 rigged = True
-                posed = self._apply_mat(self._namespace_rig(val, idx), mat)
+                posed = self._apply_mat(self._namespace_rig(val, idx), mat, True)
                 leaf = self._leaf_joint(posed.rig.joints)
                 if prev_leaf is not None:                      # ride the prev link
                     for j in posed.rig.joints:
@@ -4013,7 +4076,7 @@ class Env:
                 rig_attach.update(posed.rig.attach_parent)
                 rig_anchors.update(posed.rig.anchors)
             else:
-                items.append(self._apply_mat(val, mat))
+                items.append(self._apply_mat(val, mat, True))
             acc_z += (zmax - zmin) + gap
         if rigged:
             return G.Group(items=[g for _, g in rig_parts],
@@ -4087,7 +4150,7 @@ class Env:
                 if idx < len(mirror_recs):
                     _irec.set_placement(mirror_recs[idx], self._frame_axes(mat.m))
             for idx, (val, mat) in enumerate(zip(sides, stamp_mats)):
-                posed = self._apply_mat(self._namespace_rig(val, idx), mat)
+                posed = self._apply_mat(self._namespace_rig(val, idx), mat, True)
                 rig_parts += posed.rig.parts
                 rig_joints += posed.rig.joints
                 rig_owner.update(posed.rig.part_owner)
@@ -4099,7 +4162,7 @@ class Env:
                                      finishes=rig_fins, attach_parent=rig_attach,
                                      anchors=rig_anchors),
                            stamps=stamp_mats)
-        mirrored = self._apply_mat(sides[1], reflect)
+        mirrored = self._apply_mat(sides[1], reflect, True)
         return G.Group([sides[0], mirrored])
 
     def _mirror_mat(self, n: A.Call) -> G.Mat4:
@@ -5511,7 +5574,7 @@ def _eval_assembly_graph(sd: A.ShapeDef, env: Env, strict=False) -> _AssemblyGra
         if mat.m == G.Mat4().m:
             continue    # identity world seat (e.g. a distributed part whose
             # host never moved) — applying it is a no-op wrap
-        raw_parts[idx] = (pname, env._apply_mat(geo, mat))
+        raw_parts[idx] = (pname, env._apply_mat(geo, mat, True))
         env.cache[name] = raw_parts[idx][1]
         moved_parts.add(name)
     # the bake is complete: everything after this point reads WORLD truth
@@ -6556,13 +6619,13 @@ def eval_materials(sd: A.ShapeDef, params: Dict[str, float],
             seat_mats = {}
         del EVAL_SKIPS[_skip_mark:]
     def _as_material(node):
-        """Eval one `with:` entry to a MaterialDef (Texture → base_color sugar)."""
+        """Eval one `with:` entry to a MaterialDef (Texture → base_colour sugar)."""
         m = env.eval(node)
-        if isinstance(m, G.TextureDef):
+        if isinstance(m, (G.TextureDef, G.TexOp)):
             # the sugar wraps a FRESH MaterialDef per `with:` entry, so each entry
             # mints its own `mid` — four finishes over one texture are four
             # materials, exactly as the reference's four datablocks.
-            m = G.MaterialDef(base_color=m,
+            m = G.MaterialDef(base_colour=m,
                               mid=mint_material_id((node.line, node.col,
                                                     node.end_line, node.end_col)))
         return m if isinstance(m, G.MaterialDef) else None
