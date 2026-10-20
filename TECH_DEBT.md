@@ -2009,6 +2009,16 @@ are RULED and IMPLEMENTED (2026-08-13); their pins retire at the next
    carry the same vertices on the same exact plane — but that does not touch the
    root: a boolean still leaves a doubled face in one kernel and not the other.
 
+**CORRECTION 2026-10-19.** The claim above that the rule "catches every
+degenerate-instancing case it was written for" stopped being true at `ef12bf4`.
+The exact identity test misses `radial` copies of a body that the rotation does
+not map onto itself: the copies have no identical faces, but their caps share
+one exact plane and overlap. The cross-part half also misses a flush decal in
+the reference, because the reference applies each transform in float32
+arithmetic, which puts two denotations of one plane one ulp apart (RESEARCH,
+"`B-ZFIGHT` reads a MESH…", item 5). `test_geo.py` fails on both. The diagnosis and the design
+are in `agent-plans/2026-10-19-zfight-visibility-precision.md` §B.
+
 Until then, treat a `B-ZFIGHT` that appears or disappears under a realizer
 change as evidence about the rule.
 
@@ -2139,6 +2149,13 @@ geo_review_equiv.py` pins this as `bevel-no-flat`, which is the wrong reason.
 **The exit:** quantize the realized mesh to f32 uniformly, as the reference's
 own storage does, rather than only on the kernel boundary. The blast radius is
 every mesh metric in the corpus, so it is a deliberate regold, not a patch.
+
+**Re-measure first (2026-10-19).** Part of what this entry attributes to f32
+storage is the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
+reads a MESH…", item 5). Part 0.1 of
+`agent-plans/2026-10-19-zfight-visibility-precision.md` applies the transform
+in f64 in the reference. Re-measure the `mixed-precision` class after it
+lands, before this ruling is taken.
 
 ## ~~The GIF capture emits identical frames for a geometry-channel design~~ FIXED
 

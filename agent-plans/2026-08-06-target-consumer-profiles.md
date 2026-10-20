@@ -99,3 +99,12 @@ everywhere.
   table plus the pointer writer, and it is the same bytes for every
   profile — the profile is a runtime argument, so there is no per-profile
   bundle to measure.
+- Q5 (2026-10-19, revised after the PR #11 review): may a profile name a
+  default RENDER TARGET for the geometry review? A render target is a separate
+  input, because its fields are camera and scene settings, not GLB
+  capabilities: a visibility model (`raster-fixed` with bits and near plane,
+  `raster-revz-float`, `raytrace`, `sdf`), the export's position precision,
+  and a maximum view distance. `B-ZFIGHT` reads it to report the distance at
+  which a gap z-fights. The design lives in
+  [2026-10-19-zfight-visibility-precision.md](2026-10-19-zfight-visibility-precision.md)
+  §C.3 and §C.5.
