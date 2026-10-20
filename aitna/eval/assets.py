@@ -1202,4 +1202,31 @@ ASSETS = [
      "tube, holding a thin square mirror plate inside it; the mirror sits "
      "in the middle of the housing turned forty-five degrees about its own "
      "horizontal centerline so it faces the viewer at a diagonal."),
+    # ---- r49: the texture surface after IR 4.0 (PR #10) — the `colour` key
+    # rename (does a cold author write the old `color` keys?), two-tone
+    # patterns, metric grain, and ONE shared field driving several channels;
+    # constructs unnamed (no mix/mask/pattern/colours/range/pitch) ----
+    ("worn_tool_chest", "static",
+     "A rolling tool chest with drawers and a push handle, painted glossy red. "
+     "The paint is worn through to bare grey steel in irregular patches; the "
+     "bare patches are also rougher and fully metallic, and the patches line up "
+     "exactly across the colour, the shine and the metalness."),
+    ("checker_tile_floor", "tile",
+     "A square floor tile, half a metre on a side, covered in a checkerboard "
+     "of black and white squares about five centimetres across; the black "
+     "squares are glossy and the white squares are matte."),
+    ("rusted_oil_drum", "static",
+     "A ribbed steel oil drum painted deep blue, with rust-brown blotches "
+     "spreading across the paint. The rust is rough and dull; the paint "
+     "around it is semi-gloss."),
+    ("brushed_steel_panel", "static",
+     "A wall-mounted stainless-steel control panel whose face has a fine, "
+     "straight brushed grain that makes the shine vary slightly across it, "
+     "with a row of round push buttons in plain red and green plastic."),
+    ("camo_supply_crate", "static",
+     "A military supply crate with a lid and two side handles, painted in a "
+     "blotchy two-tone olive-and-tan camouflage."),
+    ("hazard_bollard", "static",
+     "A short round traffic bollard banded in yellow and black stripes around "
+     "its height, standing on a grey concrete footing with a speckled surface."),
 ]
