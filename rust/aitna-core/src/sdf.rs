@@ -404,7 +404,7 @@ impl Grid {
                 self.origin[2] + p[2] as f64 * self.voxel,
             ]);
         }
-        for t in buf.indices.chunks_exact(3) {
+        for t in buf.indices.as_chunks::<3>().0 {
             m.tris.push([t[0], t[1], t[2]]);
         }
         m.orient_outward();
