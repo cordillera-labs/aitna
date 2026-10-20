@@ -1081,3 +1081,12 @@ correct verdict from the constructive tier.
 
 A third trigger revisits the ceiling at once: a corpus asset whose field
 degree exceeds 512.
+
+## `B-ZFIGHT` on curved coincident walls (cylinders, cones, spheres) — PARKED
+
+Two coaxial cylinder walls of equal radius z-fight as two coplanar faces do.
+The exact layer of `agent-plans/2026-10-19-zfight-visibility-precision.md`
+applies to a cylinder's axis and radius, but the plan designs planes only
+(Q5, parked by Alex 2026-10-20). **Trigger:** a corpus count of equal-radius
+coaxial walls, or of other coincident surfaces of revolution, above zero.
+Count it when Part 3 gives faces their generating surface.

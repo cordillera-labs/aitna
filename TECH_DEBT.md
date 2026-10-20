@@ -2157,6 +2157,10 @@ reads a MESH…", item 5). Part 0.1 of
 in f64 in the reference. Re-measure the `mixed-precision` class after it
 lands, before this ruling is taken.
 
+**Deferred to Part 2 (Alex, 2026-10-20;** DECISIONS, "Rulings on the exact
+value layer and the `B-ZFIGHT` inputs"**).** The review will read exact planes,
+so the final mesh precision touches only the in-plane region residue.
+
 ## ~~The GIF capture emits identical frames for a geometry-channel design~~ FIXED
 
 Found 2026-08-18 by the Part F design review (the full review:
@@ -2254,4 +2258,6 @@ of `agent-plans/2026-10-19-zfight-visibility-precision.md` (§J.3).
 
 **The exit:** decide whether a comparison is a value outside `where` (then Rust
 evaluates it as Python does, with a conformance case) or only a `where`
-predicate (then the checker refuses it elsewhere, in both kernels).
+predicate (then the checker refuses it elsewhere, in both kernels). **Ruled
+2026-10-20 (Alex):** the first. It closes in Part 2 of the `B-ZFIGHT` plan,
+where a comparison is a discrete operation on an exact value.

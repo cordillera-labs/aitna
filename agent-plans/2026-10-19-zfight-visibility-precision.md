@@ -6,7 +6,7 @@ render target"). **Part 2's approach is RATIFIED as a direction** (DECISIONS, "T
 layer is EXACT; a float is a lowering", 2026-10-20). **No other Part is
 ratified. Part 0.1 SHIPPED** (#13, with the
 follow-up #14). **Part 0.2 is BLOCKED** until the within-part rule is designed
-to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2). Revised
+to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2); its direction is ruled (Q11). Revised
 after design review round 1 (PR #11; §H) and round 2 (PR #15; §I), and with
 the measurements of §J. Do not implement a Part without checking this line
 and DECISIONS. This plan carries rider 7 of
@@ -356,7 +356,7 @@ review takes a RENDER TARGET, a separate input:
   (in a GLB, the `extras` of `asset`). A format with no metadata field carries
   them in a comment.
 
-The spelling of the input, and which built-in targets ship, is Q3.
+Q3 is ruled: a setting of the IDE and the CLI; named built-in targets (Part 4); the default maximum view distance is the distance where the asset's extent covers less than one pixel, from the target's resolution and field of view.
 
 ### C.6 Faces with no generating plane, and inexact provenance
 
@@ -554,8 +554,20 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   (§C.6): Rust's `MeshGL.face_id` groups by the kernel's coplanarity, and
   Blender stamps one id per node. Part 3 designs per-face ids in the builders
   and the verdict for a merged kernel face.
+  **Direction RULED 2026-10-20 (Alex)** (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): in Rust, carry a plane id per
+  triangle through the kernel IF the kernel keeps a reference from each output
+  triangle to its input triangle; in Blender, test each output face against the
+  candidate planes within the stated realizer error; where neither works, the
+  face is INEXACT and reported. The first step is to read what the kernel keeps.
 - **Part 4 — visibility models.** Verify each row of §C.3, measure `raytrace`
-  and `sdf`, and define the render-target input of §C.5.
+  and `sdf`, and define the render-target input of §C.5. The built-in targets
+  are NAMED consumers, because an author knows the engine, not its depth
+  format (Q3): Unreal, Unity, Blender (EEVEE and Cycles separately), Maya (the
+  viewport and Arnold separately), and the web (three.js). A consumer whose
+  defaults differ by pipeline (for example Unity's URP and HDRP) gets one target
+  per pipeline. Each target's model and parameters are MEASURED or read from
+  the consumer's documentation, with the source recorded, as `profile.rs` rows
+  are.
 - **Part 5 — the advisory.** The three messages of §C.4, the regold of
   `aitna/golden/geo_review/`, the retirement of the float rule, and the record
   of the residual region divergence (§C.2).
@@ -572,51 +584,54 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   that Part 1 sets; with no render target, the review reports a pair that
   fires on at least one built-in target and names it. The measurements that
   can revise the ceiling are in DEFERRED.
-- **Q3.** PARTLY RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): the render target is a
-  setting of the IDE and the CLI, never source, and an export records its
-  settings as metadata (§C.5). Still open: the built-in targets, and the
-  default maximum view distance when a target does not state one. The
-  recommendation for the second is the distance where the asset's extent
-  covers less than one pixel, from the target's resolution and field of view.
+- ~~**Q3.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): the render target is a setting
+  of the IDE and the CLI, never source; an export records its settings as
+  metadata (§C.5). The built-in targets are NAMED consumers (Unreal, Unity,
+  Blender's EEVEE and Cycles, Maya, the web), each mapped to a visibility
+  model by Part 4. The default maximum view distance is the distance where the
+  asset's extent covers less than one pixel.
 - ~~**Q4.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): NO declaration. Intentional
   coplanarity is implicit in the authoring constructs (mount, relief, decal),
   and the compiler resolves each to a correct output. `B-ZFIGHT` reports
   coplanarity that no construct explains. A construct whose realization still
   leaves coplanar faces is a compiler defect that its own advisory reports.
-- **Q5.** Is a plane the only surface this needs? Two coaxial cylinder walls of
-  equal radius z-fight too. The same exact layer applies to a cylinder's axis
-  and radius, but this plan does not design it.
-- **Q6.** Angle-unit suffixes (§G). Not a prerequisite of any Part except that
-  their exactness needs Part 2.
+- ~~**Q5.**~~ PARKED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): coaxial curved walls are in
+  DEFERRED, with a corpus count as the trigger.
+- ~~**Q6.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): `turns(q)` is ratified now, as
+  the ASCII twin of `deg`; the `◌` suffix waits on the grammar ruling and an
+  aitna-eval round (§G).
 - ~~**Q7.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): the regold commit lists each
   tie that changes an output; no advisory (§J.4).
 - ~~**Q12.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): a computation over realized mesh
   data is a lowering; it decides exactly on its floats. A decision with a
   documented intent inside it (the relief's equal-area tie rule) uses a float
   filter in front of an exact predicate.
-- **Q8.** `θ_max`, the angle bound for a NEARLY parallel pair (§C.2), and
-  whether it comes from the render target (a grazing pair resolves differently
-  per model) or is one constant.
-- **Q9.** PARTLY RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): `param_values` cross the
-  API as rational strings, in Part 2; a frame read from a realized mesh is
+- ~~**Q8.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): no free constant. A pair with
+  an overlap diameter `L` at angle `θ` is a candidate only if
+  `L · sin θ ≤ Δ_T(z_max)`; with no target, the bound comes from the built-in
+  targets. The prefilter uses the part extent as `L`.
+- ~~**Q9.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): `param_values` cross the API
+  as rational strings, in Part 2; a frame read from a realized mesh is
   INEXACT, and a frame the IR names exactly (an `@` anchor on a prim face)
   stays exact; a discrete operation that cannot decide a constructive value
-  decides on its f64 lowering. Still open: animation (recommendation: the exact
-  layer reads the rest pose), imports (recommendation: the library IR carries
-  the exact `Xf` chain), and canonical constructive trees (recommendation: the
-  construction order, with no normalization beyond the algebraic tier).
+  decides on its f64 lowering; the exact layer reads the rest pose; the library
+  IR carries the exact `Xf` chain; a constructive tree keeps its construction
+  order, with no normalization beyond the algebraic tier.
 - ~~**Q10.**~~ RULED 2026-10-20 (Alex): the value layer is EXACT and a float is
   a lowering — "the long-term direction of the language, in line with the
   philosophy that the denotation is renderer-agnostic" (DECISIONS). The first
   scope is the algebraic tier.
-- **Q11.** The design of the within-part rule (Part 0.2 is BLOCKED): what
-  makes a doubled or overlapping face inside ONE part a useful authoring
-  advisory, how it tells real overlap from boolean residue without a
-  tolerance, and its cost. Its inputs are §J.1.
+- **Q11.** The within-part rule (Part 0.2 STAYS BLOCKED until designed).
+  DIRECTION RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): first, overlaps between the
+  instances of ONE instancing operator (`radial`, `linear`, `grid`, scatter),
+  decided from the exact instance transforms; later, pairs from distinct
+  generating planes, after Part 3. Boolean residue shares its operand's plane,
+  so neither step needs a tolerance. Its inputs are §J.1. Still to design: the
+  message, the exposure test, and the cost on the corpus.
 
 ## G. Angle-unit suffixes (a language-surface question, 2026-10-19)
 
-**Status: Alex LEANS to `◌` for turns (2026-10-19). Not ratified.** This
+**Status: `turns(q)` RATIFIED (Alex 2026-10-20, Q6). Alex LEANS to `◌` for the suffix (2026-10-19); the suffix is not ratified.** This
 section is a side question. The exact layer does not need it.
 
 **Why it is here.** With Part 2, the exact layer reads the value chain, so it

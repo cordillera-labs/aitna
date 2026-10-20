@@ -4575,3 +4575,42 @@ These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision
   it (for example `B-SEAT-APPROX` when the depth law declines). **Why:** a
   declaration would make the author restate an intent that the construct
   already states. A hidden offset is the ambiguous authoring §A reports.
+
+**Second round (Alex, 2026-10-20).**
+
+- **Q3, the rest.** The built-in targets are NAMED consumers: Unreal, Unity,
+  Blender (EEVEE and Cycles), Maya (the viewport and Arnold), and the web.
+  **Why:** an author knows which engine renders the asset, not its depth
+  format. A consumer whose defaults differ by pipeline gets one target per
+  pipeline. Each target's parameters are measured or read from the consumer's
+  documentation, with the source recorded. The default maximum view distance
+  is the distance where the asset's extent covers less than one pixel, from the
+  target's resolution and field of view: past it, no z-fight is visible.
+- **Q8, `θ_max`.** No free constant. A nearly parallel pair with an overlap
+  diameter `L` at angle `θ` is a candidate only if `L · sin θ ≤ Δ_T(z_max)`.
+  With no target, the built-in targets give the bound.
+- **Q9, the rest.** The exact layer reads the rest pose. The library IR carries
+  the exact `Xf` chain. A constructive tree keeps its construction order, with
+  no normalization beyond the algebraic tier: IR Invariant 4 needs
+  determinism, not a canonical form, and equality of constructive values is
+  not decidable anyway.
+- **Q5, curved coincident walls.** Parked in DEFERRED; the trigger is a corpus
+  count of equal-radius coaxial walls above zero.
+- **Q6, angle units.** `turns(q)` is ratified as the ASCII twin of `deg`. The
+  `◌` suffix waits on the grammar ruling and an aitna-eval round.
+- **Q11, the within-part rule: the direction only.** First, overlaps between
+  the instances of one instancing operator, decided from the exact instance
+  transforms; later, pairs from distinct generating planes. Boolean residue
+  shares its operand's plane, so neither step needs a tolerance. Part 0.2
+  stays BLOCKED until the rule is designed.
+- **Part 3, plane provenance: the direction only.** Rust carries a plane id
+  per triangle through the kernel if the kernel keeps a reference from each
+  output triangle to its input triangle. Blender tests each output face against
+  the candidate planes within the stated realizer error. Otherwise the face is
+  INEXACT, and the review says so.
+- **The uniform f32 quantization ruling** is deferred to Part 2: the review
+  reads exact planes, so the final mesh precision touches only the in-plane
+  region residue. Re-measure the `mixed-precision` class first.
+- **The Rust comparison gap** closes in Part 2: a comparison is a discrete
+  operation on an exact value, and `eval_bin` evaluates it as the reference
+  does.
