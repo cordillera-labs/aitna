@@ -570,7 +570,12 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   so a TIE is now a migration question: when today's f64 arithmetic and the
   exact value decide differently, the program's meaning changes. Is that
   reported once (a migration advisory, an entry in the regold), or silent?
-  §J.4 counts the cases.
+  §J.4 measured it: no language-level tie in the corpus; three internal ties
+  change outputs, all toward the documented intent. Recommendation: record
+  them in the regold commit; no advisory.
+- **Q12.** Which computations stay INEXACT by design, because they work on
+  mesh-scale data: the relief arrangement (`arrange.py::_conform`, 9.4× of the
+  rational cost) is the first candidate (§J.4).
 - **Q8.** `θ_max`, the angle bound for a NEARLY parallel pair (§C.2), and
   whether it comes from the render target (a grazing pair resolves differently
   per model) or is one constant.
@@ -900,10 +905,74 @@ scratch area, so the numbers below are the record.
   `"aitna_ir": 2`).
 - **Size and blockers:** Part 2 above.
 
-### J.4 Part 2 under the ratified approach: ties and cost (IN PROGRESS)
+### J.4 Part 2 under the ratified approach: ties and cost (2026-10-20)
 
-Two measurements size the risk of the exact value layer before implementation:
-the corpus count of discrete operations whose exact result differs from
-today's f64 result, and the cost of exact evaluation on the slowest assets.
-Results go here.
+**Method.** A prototype exact number rode beside today's f64 through the Python
+parser, checker and evaluator, over all 310 corpus files and 421 shapes, with
+no source edits (patched builtins). The exact value is a `Fraction` from the
+literal TEXT, or a polynomial in `π` with rational coefficients. Exact sources:
+`pi`/`tau`, `deg`, `√` of a perfect square, trig of multiples of 30° and 45°,
+and the `hash` outputs (`h/2³²`). Each discrete operation computed both
+decisions. With the prototype on, all 421 IR wires stayed byte-identical to an
+unpatched run. That needed Python 3.12's Neumaier `sum()` (RESEARCH already
+records this landmine). **Blind spots:** a value in an irrational part of `K`
+(`√2/2`, a 1/7 turn) counts as INEXACT, so a tie that needs `K` beyond `ℚ` is
+not seen; parameter overrides are not run; ties downstream of a first tie are
+not chased.
+
+**Ties: NONE at the language level.**
+
+| Discrete operation | Exact operands | Inexact | Ties |
+|---|---|---|---|
+| `where` comparisons (checker fold) | 36 | 0 | 0 |
+| counts (`int(round(…))`) | 13 538 | 1 | 0 |
+| `int()` (scatter pick, quarter turn) | 712 | 0 | 0 |
+| hash input quantization | 6 085 | 0 | 0 |
+| `floor` / `ceil` | 904 | 2 342 | 0 |
+| language `min`/`max`/`mod`/`abs` | 461 | 4 | 12, element-level, equal results |
+| structural tolerance branches (revolve fold, mirror cardinal, halfspace arms, `_make_frame`, `_roll_frame`, joint `closed`/`cyclic`) | 923 | 0 | 0 |
+
+There are 427 INTERNAL ties, out of 1.9 M exact internal decisions. All are
+f64 noise against an exact `0` or an exact equality. Three change an output,
+and each change moves TOWARD the documented intent:
+- `arrange.py`'s `face_span`: two relief footprints of exactly equal area
+  (`9/100`) now follow the documented rule "ties go to the later span". Only
+  face-provenance spans on the wire change (`traction_plate`,
+  `overlap_relief_probe`); the geometry does not.
+- `max(0, sin(phase))` at `phase = π` gives a joint `rest` of exactly `0`
+  instead of `5e-17` (`octopod_strider`, `hexapod`, `strider_mech`).
+- `double_clevis`: one AABB value moves by `1.7e-18`.
+
+So Q7's migration is small: the regold moves spans and values at noise level,
+and no program changes meaning in the corpus.
+
+**Cost (evaluation only, best of 3).** The corpus total is 9.20 s → 86.3 s
+(9.4×). The slow assets are 7 to 13× slower: `stamp_seal` 2.95 → 36.1 s,
+`dist_mark_probe` 2.63 → 28.3 s, `block_and_tackle` 0.35 → 4.28 s. Almost all
+of it is `arrange.py::_conform`, the relief arrangement: about 20 M exact
+`+ − ×` at about 1.5 µs each, dominated by `Fraction` normalization. The
+prototype carries both values, so 9.4× is an upper bound for rationals alone.
+
+**Number-field cost.** A micro-benchmark of multiplication modulo
+`Φ₈₀₀` (degree 320, the worst asset's field with the factor 4), in pure
+Python:
+
+| Operation | Time per multiply |
+|---|---|
+| float × float | 0.04 µs |
+| `Fraction` × `Fraction` | 0.6–1.1 µs |
+| `K`, sparse element (`cos`-like, 2 terms) | 36 µs |
+| `K`, dense element, Kronecker big-int multiply | 1.0–2.6 ms |
+| `K`, dense element, dense modulus (a radical tower) | 15–17 ms |
+
+**What it means for implementation.**
+1. **Ties are not the risk.** No count, `where`, `floor` or `round` changes.
+2. **Rationals cost about 10× in Python,** concentrated in the relief
+   arrangement. That code computes on mesh-like polygons, so it is a candidate
+   to stay INEXACT, or to become a lowering.
+3. **`K` is the real risk.** An arrangement-sized workload (about 20 M
+   operations) at degree 320 would take hours. So the implementation must
+   store each value in the SMALLEST field that holds it (most corpus values
+   are rational), apply the degree ceiling per VALUE, not per asset, and keep
+   dense field arithmetic out of mesh-scale loops.
 

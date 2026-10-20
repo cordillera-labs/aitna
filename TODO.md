@@ -87,7 +87,9 @@ not re-survey the rest of the work.
   (plan §J.1) was a kernel bug in both kernels; #16. No shipped advisory
   changed.
 - **Ruled 2026-10-20:** Q10. The value layer is EXACT and a float is a lowering
-  (DECISIONS). In flight: the tie count and the cost measurement (plan §J.4).
+  (DECISIONS). Measured (plan §J.4): no language-level tie in the corpus;
+  rationals cost about 9.4× in Python, almost all in the relief arrangement;
+  number-field arithmetic at degree 320 is the real cost risk.
 - **Waits on a ruling:** Q7 (the tie migration), Q8, Q9 and Q2.
 - **Caveat on a queued ruling.** "Uniform f32 quantization", queued in the
   sections below, rests partly on the f32 mechanism that item 5 corrects.
