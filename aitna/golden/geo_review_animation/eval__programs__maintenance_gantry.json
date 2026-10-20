@@ -238,32 +238,32 @@
         [
           "upper__arm__boom",
           "upper__arm__service__floor",
-          0.09519430941678232
+          0.09519408990182898
         ],
         [
           "upper__slewing_head",
           "upper__arm__root_collar",
-          0.08861434515487254
+          0.08861422429162481
         ],
         [
           "upper__arm__boom",
           "upper__arm__root_collar",
-          0.06985011477116626
+          0.06985021476977518
         ],
         [
           "upper__slewing_head",
           "upper__arm__boom",
-          0.06047534947891005
+          0.06047534947891372
         ],
         [
           "column",
           "upper__arm__root_collar",
-          0.03528264458100978
+          0.03528267097705342
         ],
         [
           "upper__arm__service__bracket_stem",
           "upper__arm__service__bracket_pad",
-          0.02000005067902339
+          0.02000002484941743
         ],
         [
           "upper__arm__service__back_post_l",
@@ -298,12 +298,12 @@
         [
           "upper__arm__service__back_post_l",
           "upper__arm__service__side_rail_l",
-          0.010000106738747176
+          0.010000106738758278
         ],
         [
           "upper__arm__service__back_post_r",
           "upper__arm__service__side_rail_r",
-          0.010000106738747176
+          0.010000106738758278
         ],
         [
           "upper__arm__service__front_post_l",
@@ -338,7 +338,7 @@
         [
           "upper__arm__service__side_rail_l",
           "upper__arm__service__back_rail",
-          0.0019512945008652173
+          0.001951190806014138
         ],
         [
           "upper__arm__service__side_rail_r",

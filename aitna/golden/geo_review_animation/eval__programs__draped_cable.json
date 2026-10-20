@@ -102,17 +102,17 @@
         [
           "cable_hose",
           "clamps",
-          0.03744273492513256
+          0.03744261988616617
         ],
         [
           "cable_secondary",
           "clamps",
-          0.02440609197409478
+          0.02440604045508249
         ],
         [
           "cable_primary",
           "clamps",
-          0.023912210331110625
+          0.023912158946121732
         ],
         [
           "post_left",
@@ -152,7 +152,7 @@
         [
           "cable_secondary",
           "post_right",
-          0.004999995207475493
+          0.0049999952078266015
         ]
       ],
       "parts": [
@@ -161,6 +161,22 @@
         "cable_secondary",
         "clamps",
         "post_left",
+        "post_right"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "clamps",
+        "post_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "clamps",
         "post_right"
       ],
       "suppressed": false

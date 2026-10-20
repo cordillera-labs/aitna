@@ -200,22 +200,22 @@
         [
           "console_riser",
           "dial_ring",
-          0.17000001448226618
+          0.1700000144822337
         ],
         [
           "console_riser",
           "anim_indicator",
-          0.1359999767975477
+          0.1359999767971983
         ],
         [
           "console_riser",
           "instrument_drum",
-          0.1349999905450548
+          0.13499999054499415
         ],
         [
           "instrument_drum",
           "warning_dome",
-          0.051574587398604786
+          0.05157452871078233
         ],
         [
           "console_body",
@@ -240,7 +240,7 @@
         [
           "instrument_drum",
           "warning_base",
-          0.02499997643754996
+          0.024999976437547256
         ],
         [
           "display_bezel",
@@ -265,7 +265,7 @@
         [
           "console_body",
           "button_bank",
-          0.012499988224634745
+          0.012499988225274233
         ],
         [
           "console_body",
@@ -275,7 +275,7 @@
         [
           "warning_dome",
           "warning_base",
-          0.0021419418861001473
+          0.002141952567724701
         ]
       ],
       "parts": [
