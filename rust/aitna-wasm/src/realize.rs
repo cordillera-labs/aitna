@@ -305,6 +305,8 @@ fn fail(msg: String) -> RealizeOut {
 /// drive import resolution ([`realize_glb`] passes `None` + the disk-only
 /// default so imports stay unbound; [`realize_glb_with_overlays`] passes the
 /// virtual workspace root + its overlay-serving resolver).
+// The eight parameters are the call contract of two public entry points; a parameter struct would be a larger change than this lint fix.
+#[allow(clippy::too_many_arguments)]
 fn realize_envelope(
     src: &str,
     path: &str,
@@ -2132,8 +2134,8 @@ mod texture_export_tests {
         let packed = bake_metallic_roughness(Some(&rough), None, None, Some(256)).unwrap();
         assert_eq!((packed.w, packed.h), (256, 256));
         assert_eq!(packed.rgb[2], 255);
-        assert!(packed.rgb.chunks_exact(3).any(|c| c[1] < 100));
-        assert!(packed.rgb.chunks_exact(3).any(|c| c[1] > 150));
+        assert!(packed.rgb.as_chunks::<3>().0.iter().any(|c| c[1] < 100));
+        assert!(packed.rgb.as_chunks::<3>().0.iter().any(|c| c[1] > 150));
     }
 
     #[test]

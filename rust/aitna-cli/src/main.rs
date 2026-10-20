@@ -1779,6 +1779,8 @@ fn cmd_parse(args: &[String]) -> ExitCode {
     }
 }
 
+// `cmd_export` follows the test module; moving it would churn the diff for no behaviour gain.
+#[allow(clippy::items_after_test_module)]
 #[cfg(test)]
 mod tests {
     use super::*;

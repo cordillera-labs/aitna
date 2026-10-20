@@ -1135,10 +1135,8 @@ fn bake_chart_uv(
         (as_vec3(sel.get("normal")), allco[0])
     } else if subk == "capplanes" {
         let p0 = sel.get("planes").and_then(|p| p.get(0)).cloned();
-        match p0 {
-            Some(p) => (as_vec3(p.get("normal")), as_vec3(p.get("point"))),
-            None => return None,
-        }
+        let p = p0?;
+        (as_vec3(p.get("normal")), as_vec3(p.get("point")))
     } else {
         // area-weighted normal over the selection
         let mut acc = [0.0; 3];
