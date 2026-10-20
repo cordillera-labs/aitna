@@ -4473,3 +4473,192 @@ From the texture-sort plan, §0:
   separate commit for review.
 
 Each spelling may change in review; the rename then is a codemod.
+
+## `B-ZFIGHT` answers with an exact gap from the denotation and a visibility model from a render target (DIRECTION RATIFIED by Alex 2026-10-19)
+
+The question `B-ZFIGHT` answers is "will this model show z-fight artifacts in
+the renderer I target". The answer has two owners. The denotation owns the
+gap: how far apart two co-facing surfaces are. The render target owns the
+threshold: the smallest separation it resolves at a view distance, including
+the precision of the exported positions. The rule before this decision decided
+coincidence on realized mesh floats and had no consumer model. Failure 1
+(`test_geo.py`, `ZF_DECAL`, fixed by #13) and failure 2 (the radial seeds)
+show that no rule that reads only the mesh can answer the question.
+
+The decision: the exact layer computes the gap from each face's GENERATING
+plane. That is the prim's face plane, mapped by the placing operations, and
+the exact layer never fits a plane to vertices. Each comparison ends EQUAL,
+APART with a proved interval, or UNDECIDED with a stated bound. The exact
+layer reads no tolerance. A render target, a separate input from the GLB
+consumer profile, supplies the visibility model. The advisory reports the gap
+and the view distance beyond which the target stops resolving it. A face with
+no generating plane carries inexact provenance and is reported as a
+mesh-level comparison.
+
+Not decided here: the number type, the exact value chain, plane provenance
+through booleans, the render-target input, and the advisory text. Each is a
+Part of `agent-plans/2026-10-19-zfight-visibility-precision.md` and is
+ratified on its own. Until Part 5 ships, the interim rule ("B-ZFIGHT
+coplanarity is an exact predicate") stays in force.
+
+**Ruled with it: the within-part rule does not change until it is designed
+(Alex, 2026-10-19).** The plan's Part 0.2 (positive in-plane overlap area
+inside one part) was measured on the corpus. It catches the radial fixtures
+(40/40) and finds real overlaps today's identity test misses (`kerb_stripes`,
+`orbital_ring`, `studded_plate`, `console`'s lenses). It also fires on boolean
+residue with overlap areas from `1e-33` to `2.3e-8`, which only a tolerance
+could separate from real overlap, and it costs about 23 times more over the
+corpus. So the rule is BLOCKED until it is designed to meet the goal of a
+useful authoring lint. The four radial `test_geo.py` seeds stay red until then.
+
+## The value layer is EXACT; a float is a lowering (DIRECTION RATIFIED by Alex 2026-10-20)
+
+A numeric value in the language is its exact design value: a rational, an
+element of the number field of the `B-ZFIGHT` plan's algebraic tier, or an
+explicitly INEXACT value where no exact form exists (a sample, a solve, a
+quantity read from a realized mesh). The evaluator computes with exact values.
+A float appears only when a backend LOWERS the denotation: the realizer, the
+GLB writer, the renderer. Every lowering rounds the same exact value once, so
+two kernels that lower the same denotation store the same float.
+
+**Why.** The denotation is renderer-agnostic. A float is a property of one
+consumer's arithmetic, not of the form the program denotes, so a value layer
+that computes in f64 puts a backend's rounding inside the denotation. The same
+principle is ratified for curves ("The language denotes the EXACT curve —
+sampling is a realizer act"); this entry applies it to every number. It is the
+long-term direction of the language.
+
+**Chosen over** (`agent-plans/2026-10-19-zfight-visibility-precision.md`,
+Part 2, Q10): an exact SHADOW beside an f64 value layer, which keeps the
+kernels' f64 path noise and can only REPORT a discrete operation that decides
+differently from the design value; folding exact values from the AST at review
+time, which is a third interpreter that cannot see through instancing; and a
+separate exact evaluator, which doubles the evaluators in each kernel.
+
+**Consequences, each measured or ratified on its own.** A discrete operation
+(`floor`, `round`, a count, a comparison, `where`) decides on the exact value,
+so a program whose f64 arithmetic decided differently changes meaning; the
+corpus count of such ties is measured before implementation. Lowering from
+exact values changes the bits of most goldens once, as one deliberate regold.
+The cost of exact evaluation is measured before implementation. The first
+scope is the algebraic tier (literals, constants, field arithmetic, transform
+parameters, prim sizes, ring and radial steps); everything else is an explicit
+INEXACT value until it moves into an exact tier.
+
+## Rulings on the exact value layer and the `B-ZFIGHT` inputs (RATIFIED by Alex 2026-10-20)
+
+These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision.md`
+(§F). The plan keeps the evidence; this entry keeps the rulings.
+
+- **Q7, a tie in the migration.** A program whose f64 arithmetic decided
+  differently from the exact value changes meaning. The regold commit lists
+  each such change. No advisory reports it. **Why:** the corpus has no
+  language-level tie, its three internal ties each move toward the documented
+  intent (§J.4), and the repo has no outside authors yet. An advisory would
+  keep the f64 decision path alive in both kernels, which is the path the
+  exact value layer removes.
+- **Q12, inexact by design.** A computation over realized mesh data (a loop
+  per vertex or per triangle, such as the relief arrangement) is a LOWERING.
+  It computes in floats and decides exactly on those floats, as §C.6 already
+  does. Where a decision inside it has a documented intent (the equal-area
+  "ties go to the later span" rule), that decision uses a float filter in
+  front of an exact predicate. **Why:** the line follows "a float is a
+  lowering", and §J.4 puts 9.4× of the rational cost inside such loops.
+- **Q9, `param_values`.** A parameter value crosses the API as a rational
+  STRING, the same encoding as the IR wire's `rat` node. This change is part
+  of the plan's Part 2, not a later change. **Why:** a JSON number is an f64,
+  so a slider value of `0.1` would otherwise need a rule to recover the
+  author's decimal.
+- **Q9, frames.** A frame read from a realized mesh is INEXACT. A frame that
+  the IR names by an exact reference stays exact: an `@` anchor on a prim face,
+  for example, resolves from the exact prim parameters and the exact `Xf`
+  chain, not from the mesh.
+- **Q9, an undecidable discrete operation.** When a discrete operation gets a
+  constructive value it cannot decide (a value above the degree ceiling, or a
+  constructive value within `p` of the decision point), it decides on the f64
+  lowering of that value, as it does for an INEXACT operand.
+- **Q2, the constants.** The evaluation precision is `p = 2⁻⁶⁴`, absolute. The
+  degree ceiling is 512, provisional. The depth cap on a constructive tree is a
+  normative node count, the same in both kernels; Part 1 sets its value. With
+  no render target, the review reports a pair that fires on at least one
+  built-in target, and names that target. **Why:** with `p = 2⁻⁶⁴` the
+  validation `near < 2p · 2ᵇ` refuses no realistic target. A value above the
+  ceiling goes to the constructive tier, which still proves `APART`, so the
+  ceiling changes the precision of a message, not its verdict. The report floor
+  then comes from the target table and is not a free constant. The
+  measurements that can revise the ceiling are parked in DEFERRED.
+- **Q3, the render target is a setting of the IDE and the CLI, never source.**
+  The denotation is renderer-agnostic, so no source names a renderer. **An
+  export records the settings that made it:** the render target, the export
+  profile and the other export settings go into the export file as metadata
+  (in a GLB, the `extras` of `asset`). A format with no metadata field carries
+  them in a comment. The built-in targets and the default maximum view
+  distance stay open.
+- **Q4, intentional coplanarity is IMPLICIT in the authoring constructs.** An
+  author does not declare an intentional coplanar layer. The constructs that
+  imply coplanar geometry already carry the author's intent, and the compiler
+  resolves each one to a correct output:
+  - a mount seats by the seating-depth law, so the seated part does not lie
+    coplanar with its host;
+  - `emboss` and `engrave` raise or sink a relief by an authored depth;
+  - a flush decal is painted into the host's material, in source order, and
+    has no geometry of its own (operational semantics §3.9).
+
+  `B-ZFIGHT` therefore reports coplanarity that NO construct explains: two
+  parts that the author placed into one plane by hand. Where a construct
+  implies an order but its realization still leaves co-facing coplanar faces,
+  that is a defect of the compiler, and the construct's own advisory reports
+  it (for example `B-SEAT-APPROX` when the depth law declines). **Why:** a
+  declaration would make the author restate an intent that the construct
+  already states. A hidden offset is the ambiguous authoring §A reports.
+
+**Second round (Alex, 2026-10-20).**
+
+- **Q3, the rest.** The built-in targets are NAMED consumers: Unreal, Unity,
+  Blender (EEVEE and Cycles), Maya (the viewport and Arnold), and the web.
+  **Why:** an author knows which engine renders the asset, not its depth
+  format. A consumer whose defaults differ by pipeline gets one target per
+  pipeline. Each target's parameters are measured or read from the consumer's
+  documentation, with the source recorded. The default maximum view distance
+  is the distance where the asset's extent covers less than one pixel, from the
+  target's resolution and field of view: past it, no z-fight is visible.
+- **Q8, `θ_max`.** No free constant. A nearly parallel pair with an overlap
+  diameter `L` at angle `θ` is a candidate only if `L · sin θ ≤ Δ_T(z_max)`.
+  With no target, the built-in targets give the bound.
+- **Q9, the rest.** The exact layer reads the rest pose. The library IR carries
+  the exact `Xf` chain. A constructive tree keeps its construction order, with
+  no normalization beyond the algebraic tier: IR Invariant 4 needs
+  determinism, not a canonical form, and equality of constructive values is
+  not decidable anyway.
+- **Q5, curved coincident walls.** Parked in DEFERRED; the trigger is a corpus
+  count of equal-radius coaxial walls above zero.
+- **Q6, angle units.** `turns(q)` is ratified as the ASCII twin of `deg`.
+  **The `◌` suffix (U+25CC) is ratified too** (Alex: the two probe rounds of
+  §G.1 and §G.2 measured it enough). `°` and `◌` are glued POSTFIX unit
+  operators: the operand is a `NUM` or a parenthesized expression; they bind
+  tighter than every binary operator and prefix `-`; a unit operator in a
+  divisor is an error (`1/7◌`, with the message suggesting `(1/7)◌`); a name
+  operand is refused (`frac◌`); the lexer takes one suffix code point. The
+  canonical exact value is turns: `q°` is `q/360` turns. **Why `◌`:** a whole
+  circle with nothing marked reads as one full turn, it shows no direction
+  (a `mirror` cannot make it wrong), it is a base character that never
+  combines with the character before it, and `turns(q)` covers an
+  environment whose font lacks it. The spec work (GRAMMAR_SPEC §1.3, §3, §4,
+  §6, §9.1), the three parsers, `same_source_equiv`, and `cospi`/`sinpi` in
+  the `fmath` golden are still to do.
+- **Q11, the within-part rule: the direction only.** First, overlaps between
+  the instances of one instancing operator, decided from the exact instance
+  transforms; later, pairs from distinct generating planes. Boolean residue
+  shares its operand's plane, so neither step needs a tolerance. Part 0.2
+  stays BLOCKED until the rule is designed.
+- **Part 3, plane provenance: the direction only.** Rust carries a plane id
+  per triangle through the kernel if the kernel keeps a reference from each
+  output triangle to its input triangle. Blender tests each output face against
+  the candidate planes within the stated realizer error. Otherwise the face is
+  INEXACT, and the review says so.
+- **The uniform f32 quantization ruling** is deferred to Part 2: the review
+  reads exact planes, so the final mesh precision touches only the in-plane
+  region residue. Re-measure the `mixed-precision` class first.
+- **The Rust comparison gap** closes in Part 2: a comparison is a discrete
+  operation on an exact value, and `eval_bin` evaluates it as the reference
+  does.

@@ -317,7 +317,14 @@ DIVERGENCE_REASONS = {
         "coordinate coincidence (measured on `truss_probe`: box caps cancel "
         "the spurious normal component via two corners sharing local (x,z); "
         "the cyl cap and box caps at another thickness do not — RESEARCH, "
-        "the witness-sensitivity entry). Neither kernel is wrong, and neither "
+        "the witness-sensitivity entry). It also covers a STRICT comparison "
+        "at an exact design tie (measured on `block_and_tackle`, B-CARRY: "
+        "the `above` test asks block centre z > sheave centre z, and both "
+        "denote -7/5. The port computes -1.4 against -1.4 and is silent. The "
+        "reference stores the sheave z-min as f32(-1.58) = -1.5800000429153442 "
+        "and the block z-max, through the f32 `shell`, as -1.2739999294281006, "
+        "so it reads -1.399999976158142 > -1.4000000357627869 and fires). "
+        "Neither kernel is wrong, and neither "
         "answer is a thing to chase with a tolerance; the exit is the "
         "symbolic/analytic plane (the resolution-invariance plan, rider 7).",
     "region-boundary":
@@ -341,7 +348,13 @@ DIVERGENCE_REASONS = {
         "otherwise (24 verts, 44 tris, volume 0.056435999). The exit is "
         "UNIFORM f32 quantization of the realized mesh — a ratified-contract "
         "question with a deliberate corpus-wide regold (TECH_DEBT, the "
-        "mixed-precision entry), not a review-rule change.",
+        "mixed-precision entry), not a review-rule change. Measured again on "
+        "`draped_cable` (2026-10-19): the bracket-arm top and the clamp tops "
+        "both denote z = 0.92 (0.9 + 0.02 == 0.92 in f64). The reference "
+        "stores f32(0.92) = 0.9200000166893005 for both and fires; the port's "
+        "`post_left` (a union, so kernel-quantized) is at 0.9200000166893005 "
+        "and its `clamps` (a group, never in the kernel) at 0.92, so the port "
+        "keys two planes and is silent.",
     "mesh-not-solid":
         "the advisory reads the TRIANGLE SOUP a kernel emitted rather than the "
         "solid it denotes, so two kernels that agree on the solid can disagree "
@@ -383,8 +396,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'f64-exactness',
     ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('right_cleats__6__cleat', 'right_rail_a')):
         'f64-exactness',
-    ('aitna/eval/programs/harbor_crane.aitna', 'B-ZFIGHT', ('machine_room', 'tower_column')):
-        'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
         'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
@@ -400,6 +411,12 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/eval/programs/strider_mech.aitna', 'B-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
         'f64-exactness',
     ('aitna/eval/programs/booster_tile.aitna', 'B-ZFIGHT', ('base_plate', 'border_recess')):
+        'mixed-precision',
+    # z = 0.92: reference 0.9200000166893005 on both parts; port
+    # 0.9200000166893005 on the union `post_*` and 0.92 on the group `clamps`.
+    ('aitna/eval/programs/draped_cable.aitna', 'B-ZFIGHT', ('clamps', 'post_left')):
+        'mixed-precision',
+    ('aitna/eval/programs/draped_cable.aitna', 'B-ZFIGHT', ('clamps', 'post_right')):
         'mixed-precision',
     ('aitna/eval/programs/iris_hatch.aitna', 'B-ZFIGHT', ('blade_ring', 'rim')):
         'region-boundary',
@@ -469,6 +486,12 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     # `cmn.z < tmx.z` is an f32 TIE in the reference and breaks by 8.3e-09 in
     # the port. RESEARCH carries the measurement.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'B-CARRY', ('gun__base',)):
+        'f64-exactness',
+    # `block_and_tackle` `lower_block` on the `lower_sheave` rotor: the strict
+    # `above` test at the exact tie -7/5 against -7/5. The reference breaks it
+    # (-1.399999976158142 > -1.4000000357627869, from f32(-1.58) on the sheave
+    # z-min and the f32 `shell` on the block z-max); the port does not.
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-CARRY', ('lower_block',)):
         'f64-exactness',
 }
 

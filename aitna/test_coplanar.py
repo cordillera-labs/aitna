@@ -24,7 +24,12 @@ The fixture covers what the two rulings changed:
     region and a non-convex one, which is what the canonical slab
     decomposition has to get right;
   * `disjoint`, `edge_touch`, `corner_touch` — a zero-area meeting is NOT a
-    region, which is what retires the in-plane bounding-box test.
+    region, which is what retires the in-plane bounding-box test;
+  * `vertical_touch_mid_slab` — two slanted edge contacts and one VERTICAL
+    edge contact, placed so that the slab between the slanted contacts has
+    its mid-abscissa on the vertical edge. The true area is zero. The kernel
+    must make that edge's abscissa a breakpoint, or it reads the edge as a
+    trapezoid (the `tower_crane` defect, RESEARCH).
 
 Run:  python3 -m aitna.test_coplanar
 """

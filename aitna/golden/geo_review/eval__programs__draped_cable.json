@@ -1,5 +1,22 @@
 {
-  "advisories": [],
+  "advisories": [
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "clamps",
+        "post_left"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
+        "clamps",
+        "post_right"
+      ],
+      "suppressed": false
+    }
+  ],
   "eval_skips": [],
   "islands": 13,
   "ok": true,

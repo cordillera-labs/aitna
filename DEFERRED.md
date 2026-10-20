@@ -1041,3 +1041,91 @@ landed on both kernels the same day, graded on its own re-bake: DECISIONS,
 tree and halved the rule's traffic corpus-wide, 903 shared pairs to 451. So a
 related pair's contact discipline now has NO rule at all, and this entry names
 the gap rather than waiting on one. It is unscheduled work, not a parked idea.
+
+---
+
+## Continuous-time animation interference (`B-CLASH`, `B-DETACH`) — PARKED, with a sound first step
+
+**What the rules do today.** `render.py::clash_advisories` samples the declared
+animation at 12 poses on the shared timebase. In `reachable` mode it poses each
+DOF's extremes, plus a deterministic low-discrepancy sample of the joint box.
+`detach_advisories` uses 8 samples. Each pose's penetration measure is exact and
+order-free (DECISIONS, the `overlap_depth` ruling), but TIME is sampled. A
+"no clash" verdict therefore means "no clash at the sampled poses".
+
+**The known gap: tunnelling.** A thin part can pass through another between two
+samples, and no sample sees it.
+
+**Step 1, when the trigger fires: a proved motion bound.** This needs no exact
+arithmetic. Bound how far any vertex moves between two samples: the maximum
+angular speed of each rotating joint times the vertex's distance from the axis,
+plus the maximum travel speed, composed down the rig. Refine the sampling until
+that bound is less than the pair's clearance at the sample. A "no clash" verdict
+then becomes a proof over the whole range, not a statement about samples.
+
+**Out of scope: an exact continuous-time decision.** The exact question is
+whether some `t` in the range gives penetration. A hinge angle `θ(t)` brings
+`cos θ(t)` and `sin θ(t)`, a curved rail brings its own functions of `t`, and
+easing brings more. The contact condition is then an equation that mixes
+polynomials, trigonometry and possibly `exp` in one variable. For `exp`, the
+decidability of the real exponential field is known only under Schanuel's
+conjecture (Macintyre–Wilkie). With unrestricted `sin`, related questions are
+undecidable (Richardson's theorem). A sound search is available instead:
+interval arithmetic or Taylor models over `t`, with branch-and-bound. It
+terminates everywhere except at grazing contact, where the depth is exactly
+zero. Step 1 makes that machinery unnecessary until a case needs a contact TIME,
+not only a yes or no.
+
+**The direction of the undecided case.** If a sound search is ever built, its
+undecided case is grazing contact. For `B-CLASH` that is legal contact, such as a
+carriage that slides on its rail, so the undecided case stays SILENT. This is
+the opposite of `B-ZFIGHT`, where an undecided comparison FIRES
+(`agent-plans/2026-10-19-zfight-visibility-precision.md` §C.2). Each rule with a
+three-outcome verdict must state which way its undecided case falls.
+
+**Trigger:** an animation rule needs a proved "no clash" result (for example the
+`reachable` mechanism tier, or an export profile that promises interference-free
+motion), OR a tunnelling miss is reported on a real asset.
+
+---
+
+## `B-ZFIGHT` per LoD level — PARKED (Part 6 of the visibility-precision plan)
+
+LoD does not change a consumer's depth buffer; it changes the MESH, and
+decimation can create or remove coincident faces. A level drawn far away is
+also drawn where depth resolution is coarsest. So the review would run once per
+exported LoD level, each with the view-distance band the level is drawn in,
+and the inversion of
+`agent-plans/2026-10-19-zfight-visibility-precision.md` §C.3 reads that band.
+Nothing exports LoD levels today, so nothing can be checked.
+
+**Trigger:** Aitna exports LoD levels (a GLB profile or a CLI option that writes
+more than one mesh resolution per part).
+
+
+## The measurements that can revise the `B-ZFIGHT` constants — PARKED, with triggers
+
+The constants are ruled (DECISIONS, "Rulings on the exact value layer and the
+`B-ZFIGHT` inputs", Q2): `p = 2⁻⁶⁴`, a degree ceiling of 512 (provisional),
+and a depth cap that Part 1 sets. Two measurements can revise them. Neither
+blocks Part 1 or Part 2, because a value above the ceiling still gets a
+correct verdict from the constructive tier.
+
+- **The count of comparisons each ceiling sends to the constructive tier.**
+  §J.2 counts transform SITES; this counts COMPARISONS, per ceiling value (64,
+  128, 256, 512). Trigger: Part 1's algebraic tier exists in one kernel.
+- **The cost of the constructive tier at `p = 2⁻⁶⁴`,** per plane, on the
+  corpus, with the chosen crate. Trigger: Part 1 chooses `hyperreal` or
+  `realistic`.
+
+A third trigger revisits the ceiling at once: a corpus asset whose field
+degree exceeds 512.
+
+## `B-ZFIGHT` on curved coincident walls (cylinders, cones, spheres) — PARKED
+
+Two coaxial cylinder walls of equal radius z-fight as two coplanar faces do.
+The exact layer of `agent-plans/2026-10-19-zfight-visibility-precision.md`
+applies to a cylinder's axis and radius, but the plan designs planes only
+(Q5, parked by Alex 2026-10-20). **Trigger:** a corpus count of equal-radius
+coaxial walls, or of other coincident surfaces of revolution, above zero.
+Count it when Part 3 gives faces their generating surface.

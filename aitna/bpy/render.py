@@ -3071,16 +3071,42 @@ def overlap_pairs(objs, artic=(), comp=None):
         return False
 
     def bands(a, b):
-        """The CONTACT BAND of the two parts: the triangles of each that meet a
-        triangle of the other, over the triangle soups the exact tests read."""
-        _av, _at, abvh = soup(a)
-        _bv, _bt, bbvh = soup(b)
+        """The CONTACT BAND of the two parts: the triangles of each that MEET a
+        triangle of the other, over the triangle soups the exact tests read.
+
+        "Meet" is `R.tris_meet`, the port's own triangle test, and TOUCHING IS
+        MEETING. It is NOT `BVHTree.overlap`: Blender's test runs on f32 and
+        drops a touching contact arbitrarily. Measured on `align_probe`:
+        `stud_flat`'s bottom cap has every vertex on `stud_centred`'s wall, so
+        `BVHTree.overlap` left the cap out of the band, the midpoint term never
+        read the cap's diagonals, and the depth read 0 (3.4e-4 before the
+        single-rounding change) against the port's 0.0399. See RESEARCH, "The
+        contact band must hold the triangles that TOUCH".
+
+        The BVH range query is a conservative PRE-FILTER. Every point of the
+        triangle `t` lies within `r` (the largest centroid-to-vertex distance)
+        of its centroid, so a triangle that meets `t` lies in that range; the
+        slack covers the f32 distance the tree computes."""
+        av, at, abvh = soup(a)
+        bv, bt, bbvh = soup(b)
         if abvh is None or bbvh is None:
             return set(), set()
+        bmn, bmx = box(b)
         pa, pb = set(), set()
-        for ia, ib in abvh.overlap(bbvh):
-            pa.add(ia)
-            pb.add(ib)
+        for ia, t in enumerate(at):
+            ta = (av[t[0]], av[t[1]], av[t[2]])
+            lo = [min(p[d] for p in ta) for d in range(3)]
+            hi = [max(p[d] for p in ta) for d in range(3)]
+            if any(lo[d] > bmx[d] or hi[d] < bmn[d] for d in range(3)):
+                continue
+            c = Vector([(ta[0][d] + ta[1][d] + ta[2][d]) / 3.0 for d in range(3)])
+            r = max((Vector(p) - c).length for p in ta)
+            slack = r * 1e-5 + 1e-6 * max(1.0, max(abs(x) for x in c))
+            for _l, _n, ib, _d in bbvh.find_nearest_range(c, r + slack):
+                u = bt[ib]
+                if R.tris_meet(ta, (bv[u[0]], bv[u[1]], bv[u[2]])):
+                    pa.add(ia)
+                    pb.add(ib)
         return pa, pb
 
     def unrelated(a, b):

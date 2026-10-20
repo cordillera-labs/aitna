@@ -22,12 +22,12 @@
         [
           "mast",
           "upper_pod__mount",
-          0.039999961659759706
+          0.03999996165975958
         ],
         [
           "mast",
           "lower_pod__mount",
-          0.03999996165975958
+          0.03999996165975953
         ]
       ],
       "parts": [
@@ -55,7 +55,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 10,
+  "islands": 7,
   "ok": true,
   "parts": [
     "lower_pod__head",

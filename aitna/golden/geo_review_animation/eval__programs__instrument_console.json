@@ -36,18 +36,18 @@
       "pairs": [
         [
           "panel_body",
-          "key_grid_top_right",
-          0.019999998292192706
+          "key_grid_bottom",
+          0.020000010661334534
         ],
         [
           "panel_body",
-          "key_grid_bottom",
-          0.019999989561085327
+          "key_grid_top_right",
+          0.01999999301711674
         ],
         [
           "panel_body",
           "gauge",
-          0.019000093590911645
+          0.019000072529044523
         ]
       ],
       "parts": [

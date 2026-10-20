@@ -496,7 +496,7 @@ fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
         ];
         let sampler = &animation["samplers"][channel["sampler"].as_u64().unwrap() as usize];
         let values = read_f32(&glb, sampler["output"].as_u64().unwrap() as usize);
-        for key in values.chunks_exact(4) {
+        for key in values.as_chunks::<4>().0 {
             let dot = (0..4).map(|i| previous[i] * key[i]).sum::<f32>();
             worst = worst.min(dot);
             previous.copy_from_slice(key);

@@ -7,7 +7,7 @@
     "brackets",
     "upright"
   ],
-  "pieces": 3,
+  "pieces": 1,
   "rel": "aitna/eval/programs/adjustable_rack.aitna",
   "shape": "adjustable_rack",
   "tier": "animation"

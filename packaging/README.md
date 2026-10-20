@@ -67,8 +67,12 @@ actual published release asset through the GitHub Releases API, verifies its
 SHA256, installs it with APT, and exercises export + GLB structure validation.
 
 The release tag is cli-v0.1.0+git<commit>, so each published commit is
-identifiable. Pull requests and manual workflow runs build/test without
-publishing. Only pushes to releases/latest publish a release.
+identifiable. A pull request into main runs the tests, the parity gates and
+the GLB export only: it does not package, because nothing consumes that
+package. A pull request into releases/latest (a promotion) and a manual
+workflow run also package and install the .deb, without publishing. A pull
+request that changes only Markdown or agent-plans/ does not run the workflow.
+Only pushes to releases/latest publish a release.
 
 The downstream render-glb probe uses xvfb-run and is deliberately separate:
 a third-party WebGL renderer failure does not mean Aitna exported a bad GLB.

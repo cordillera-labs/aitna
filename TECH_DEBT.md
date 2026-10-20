@@ -2060,6 +2060,16 @@ are RULED and IMPLEMENTED (2026-08-13); their pins retire at the next
    carry the same vertices on the same exact plane — but that does not touch the
    root: a boolean still leaves a doubled face in one kernel and not the other.
 
+**CORRECTION 2026-10-19.** The claim above that the rule "catches every
+degenerate-instancing case it was written for" stopped being true at `ef12bf4`.
+The exact identity test misses `radial` copies of a body that the rotation does
+not map onto itself: the copies have no identical faces, but their caps share
+one exact plane and overlap. The cross-part half also misses a flush decal in
+the reference, because the reference applies each transform in float32
+arithmetic, which puts two denotations of one plane one ulp apart (RESEARCH,
+"`B-ZFIGHT` reads a MESH…", item 5). `test_geo.py` fails on both. The diagnosis and the design
+are in `agent-plans/2026-10-19-zfight-visibility-precision.md` §B.
+
 Until then, treat a `B-ZFIGHT` that appears or disappears under a realizer
 change as evidence about the rule.
 
@@ -2191,6 +2201,17 @@ geo_review_equiv.py` pins this as `bevel-no-flat`, which is the wrong reason.
 own storage does, rather than only on the kernel boundary. The blast radius is
 every mesh metric in the corpus, so it is a deliberate regold, not a patch.
 
+**Re-measure first (2026-10-19).** Part of what this entry attributes to f32
+storage is the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
+reads a MESH…", item 5). Part 0.1 of
+`agent-plans/2026-10-19-zfight-visibility-precision.md` applies the transform
+in f64 in the reference. Re-measure the `mixed-precision` class after it
+lands, before this ruling is taken.
+
+**Deferred to Part 2 (Alex, 2026-10-20;** DECISIONS, "Rulings on the exact
+value layer and the `B-ZFIGHT` inputs"**).** The review will read exact planes,
+so the final mesh precision touches only the in-plane region residue.
+
 ## ~~The GIF capture emits identical frames for a geometry-channel design~~ FIXED
 
 Found 2026-08-18 by the Part F design review (the full review:
@@ -2269,3 +2290,81 @@ metric leaf and a region leaf, bake per part, with the region extent `E` of
 that part (plan §2.4), so each leaf gets its own unit. In both cases the metres
 and `E` come from the texture-space position `p_tex` (R18), as the metric sets
 already do.
+
+## ~~`_overlap_depth` reads zero on coincident walls — `align_probe`~~ FIXED (2026-10-19)
+
+`align_probe`'s `stud_flat` and `stud_centred` are coaxial cylinders with the
+same radius. One spans `z ∈ [−0.01, 0.11]` and the other `z ∈ [−0.06, 0.06]`.
+Their volumes overlap over a length of `0.07`. Rust's `overlap_depth` reports
+`0.0399`. The reference reported `3.4e-4` before the single-rounding fix and no
+pair after it.
+
+**The cause, confirmed:** the CONTACT BAND, not the depth measure. The
+reference built the band from `BVHTree.overlap` (`render.py::overlap_pairs`,
+`bands`), and Blender's float32 triangle test drops a contact that only
+TOUCHES. Every vertex of each stud's cap lies on the other stud's wall, so each
+cap triangle touches the other wall and crosses nothing. `BVHTree.overlap`
+returned 12 wall-to-wall pairs and no cap triangle. Every band edge then lay on
+the other wall, and `on_surface` correctly rejected each midpoint. The deep cap
+diagonals never entered the midpoint term. The old `3.4e-4` was the same defect:
+the f32 test happened to admit a few rim triangles of the cap, and their short
+chord sits at the 48-gon's sagitta, `r · cos 3.75° · (1 − cos 7.5°) = 3.41e-4`.
+
+**The fix:** `bands` now uses `realize.py::tris_meet`, a step-for-step port of
+`review.rs::tri_tri_intersect`, behind a BVH range query. The two kernels
+compute one band predicate, and a touching triangle is in the band. The
+reference now reports `0.019957`. The gap to the port's `0.0399` is the
+triangulation, which DECISIONS already accepts ("What still cannot agree to the
+last digit"): the port fans the cap, so one diagonal runs through the axis and
+its midpoint sits at the apothem `0.03991`. Blender's cap triangulation has no
+such diagonal, and its deepest chord midpoint is `0.02` from the axis.
+RESEARCH, "The contact band must hold the triangles that TOUCH", has the
+measurement. The `coincident-wall-depth` pin and its class in
+`grammar_freeze/geo_review_equiv.py` are deleted.
+
+## The committed goldens were baked on Blender 5.2.0; the review machine runs 5.2.2 (2026-10-19)
+
+All 298 index hashes in the three Blender-baked golden trees
+(`aitna/golden/mesh_equiv/`, `geo_review/`, `geo_review_animation/`) were stale
+on Blender 5.2.2, because the realize version stamp includes the Blender
+version string (`grammar_freeze/bake_cache.py`, the stamp's item (c)). That is
+the designed behaviour: an unknown Blender is treated as a stale-golden
+generator. A re-bake of
+`origin/main` on 5.2.2 reproduced the goldens almost exactly: `geo_review` 0
+files changed, `geo_review_animation` 2, `mesh_equiv` 3 (largest change
+`1.3e-7`). `fuel_depot`'s `genus` field also flips between two bakes of the SAME
+source, so that row is bake nondeterminism, not a version effect.
+
+**Carried:** the single-rounding regold re-baked all three trees on 5.2.2, so
+the hashes are current again. **The gap:** the stamp is one coarse hash, so a
+Blender version change and a realizer change look the same — 298 stale hashes
+either way. **The exit:** report WHICH stamp input changed (the Blender version
+string, or a realize-defining source), so a version change shows as one named
+event.
+
+## A divergence pin's class is not checked against `DIVERGENCE_REASONS` (2026-10-19)
+
+`grammar_freeze/geo_review_equiv.py` declares the pin classes in
+`DIVERGENCE_REASONS`, but no code checks that every pin names a registered
+class. A misspelled class is accepted silently. Found while registering
+`coincident-wall-depth`. **The exit:** one assertion at import that every
+pinned class is a key of `DIVERGENCE_REASONS`.
+
+## The Rust evaluator refuses a comparison operator the reference evaluates (2026-10-19)
+
+`rust/aitna-core/src/eval.rs::eval_bin` handles `+`, `-` and `*` in its
+numeric arm (division elsewhere) and returns
+`unsupported binary op '<op>'` for `<`, `<=`, `>`, `>=`, `==`. The Python
+evaluator returns `1.0` or `0.0` for a comparison (`evaluator.py`, `_ev_Bin`),
+and the checker types it `BOOL`. Measured: a part built with
+`move((p > 2, 0, 0))` realizes in Python and fails in `aitna realize` with
+`unsupported binary op '>'`. The corpus uses comparisons in `where` clauses,
+which the checker folds at the parameter defaults (`sem.rs` folds them too), so
+no corpus asset reaches the Rust arm today. Found by the float-collapse survey
+of `agent-plans/2026-10-19-zfight-visibility-precision.md` (§J.3).
+
+**The exit:** decide whether a comparison is a value outside `where` (then Rust
+evaluates it as Python does, with a conformance case) or only a `where`
+predicate (then the checker refuses it elsewhere, in both kernels). **Ruled
+2026-10-20 (Alex):** the first. It closes in Part 2 of the `B-ZFIGHT` plan,
+where a comparison is a discrete operation on an exact value.

@@ -112,12 +112,24 @@ def _mesh_pts(path):
     return _curve.sample_pieces(path.pieces, steps=steps)
 
 
-def _m4(mat: G.Mat4) -> Matrix:
-    return Matrix(mat.rows())
-
-
-def _bake(bm, mat: G.Mat4):
-    bm.transform(_m4(mat))
+def _bake(bm, mat: G.Mat4, local=None):
+    # THE SINGLE-ROUNDING CONTRACT: a leaf vertex stores f32(M·p), where `p` is
+    # its f64 LOCAL position and `M·p` is computed in f64 — one rounding, the
+    # value the f64 Rust kernel rounds. `local` carries those f64 positions, one
+    # per `bm.verts` entry in order (the `_loc` list a `_bm_*` builder fills).
+    # Without `local`, `p` is the stored f32 `co`, which is a SECOND rounding:
+    # `f32(-f32(0.04) + 0.04)` is 8.9e-10, not 0, so a slab bottom and a leg
+    # bottom that denote z = 0 key two planes. `bm.transform` (f32 matrix, f32
+    # arithmetic) is worse again: `f32(f32(0.01) + f32(0.04))` is not f32(0.05).
+    # Like `bm.transform`, this moves coordinates only and leaves normals stale.
+    xp = mat.xform_point
+    if local is None:
+        for v in bm.verts:
+            v.co = xp(v.co)
+    else:
+        assert len(local) == len(bm.verts), "f64 locals out of step with the bmesh"
+        for v, q in zip(bm.verts, local):
+            v.co = xp(q)
     # a REFLECTING transform (det < 0) turns every face inside-out — flip the
     # winding back so normals stay outward (shading, booleans, and the B-*
     # geometry review all assume outward faces). The re-derive half of the
@@ -127,11 +139,28 @@ def _bake(bm, mat: G.Mat4):
         bm.normal_update()
 
 
-def _xform_mesh(obj, mat: G.Mat4):
+def _xform_mesh(obj, mat: G.Mat4, local=None):
     """Bake `mat` into a mesh datablock; a reflection (det < 0) flips the
     winding back so faces stay outward (see _bake). This is a MODELLING
-    transform, so the texture-space attribute moves with the positions (R18)."""
-    obj.data.transform(_m4(mat))
+    transform, so the texture-space attribute moves with the positions (R18).
+    The transform runs in
+    f64; `local`, when given, holds the f64 local position of each mesh vertex
+    in order, so each coordinate is rounded to float32 once (the _bake
+    contract). Both callers build a fresh mesh with no custom normals and no
+    shape keys, so the coordinates are all that `Mesh.transform` would have
+    moved."""
+    me = obj.data
+    if local is None:
+        co = [0.0] * (3 * len(me.vertices))
+        me.vertices.foreach_get("co", co)
+        local = [(co[i], co[i + 1], co[i + 2]) for i in range(0, len(co), 3)]
+    assert len(local) == len(me.vertices), "f64 locals out of step with the mesh"
+    xp = mat.xform_point
+    out = []
+    for q in local:
+        out.extend(xp(q))
+    me.vertices.foreach_set("co", out)
+    me.update()
     _xform_tex(obj, mat)
     if mat.linear_det() < 0:
         obj.data.flip_normals()
@@ -260,13 +289,20 @@ def _obj_from_bm(bm, name="geo"):
 # --------------------------------------------------------------------------- #
 #  primitives (bmesh, local coords)                                           #
 # --------------------------------------------------------------------------- #
-def _bm_box(lo, hi):
+# Each `_bm_*` builder takes an optional `_loc` list. When given, the builder
+# appends the f64 LOCAL position of every vertex it makes, in `bm.verts` order,
+# for `_bake(bm, mat, local=_loc)` (the single-rounding contract, see _bake).
+
+
+def _bm_box(lo, hi, _loc=None):
     bm = bmesh.new()
     x0, y0, z0 = lo
     x1, y1, z1 = hi
-    verts = [bm.verts.new(v) for v in [
-        (x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
-        (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]]
+    pts = [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0),
+           (x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]
+    if _loc is not None:
+        _loc.extend(pts)
+    verts = [bm.verts.new(v) for v in pts]
     faces = [(0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1),
              (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)]
     for f in faces:
@@ -276,15 +312,64 @@ def _bm_box(lo, hi):
     return bm
 
 
-def _bm_cone(r0, r1, h, seg=None):
+def _ring_k(x, y, n, sign):
+    """The ring index k of an operator vertex at (x, y): the k whose angle
+    `pi/2 + sign*2*pi*k/n` is nearest to atan2(y, x). sign = -1 is the
+    `create_cone` / `create_uvsphere` ring (+Y, clockwise from +Z), +1 is the
+    `create_circle` ring (+Y, counter-clockwise) — the same two angle laws as
+    `cone_angle` / `circle_angle` in the Rust port (rust/aitna-core/src/realize.rs)."""
+    t = (math.atan2(y, x) - math.pi / 2) * sign * n / (2 * math.pi)
+    return int(round(t)) % n
+
+
+def _op_locals(bm, exact, scale, _loc):
+    """Fill `_loc` with the f64 closed-form position of every vertex a
+    `bmesh.ops.create_*` call made. The operator keeps the topology, the face
+    order and the winding; `exact(co)` maps one operator vertex (f32 trig, f32
+    store) to the f64 point it approximates. The map is CHECKED: a point that
+    lands more than 1e-4·scale from the operator's own vertex means the closed
+    form is not the operator's construction, and `_loc` stays EMPTY — the
+    caller then falls back to the f64 post-transform of the stored f32 `co`
+    (two roundings, never a wrong vertex)."""
+    out, tol = [], 1e-4 * max(scale, 1e-12)
+    for v in bm.verts:
+        q = exact(v.co)
+        if max(abs(q[0] - v.co.x), abs(q[1] - v.co.y), abs(q[2] - v.co.z)) > tol:
+            OP_LOCAL_MISSES.append(len(bm.verts))
+            return
+        out.append(q)
+    _loc.extend(out)
+
+
+# One entry per `_op_locals` fallback in this process. Read by the realizer
+# tests: the corpus is expected to keep this EMPTY.
+OP_LOCAL_MISSES: list = []
+
+
+def _bm_cone(r0, r1, h, seg=None, _loc=None):
     seg = _cyl_seg() if seg is None else seg
     bm = bmesh.new()
     bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg,
                           radius1=r0, radius2=r1, depth=h)
+    if _loc is not None:
+        z0, z1 = -h / 2, h / 2
+
+        def exact(co):
+            z, r = (z0, r0) if co.z < 0 else (z1, r1)
+            if r == 0:
+                return (0.0, 0.0, z)
+            a = math.pi / 2 - 2 * math.pi * _ring_k(co.x, co.y, seg, -1) / seg
+            return (r * fmath.cos(a), r * fmath.sin(a), z)
+        _op_locals(bm, exact, max(abs(r0), abs(r1), abs(h)), _loc)
     return bm
 
 
-def _bm_sphere(r):
+def _bm_sphere(r, _loc=None):
+    # `_loc` stays EMPTY on purpose: `create_uvsphere` places its rings ~1e-6·r
+    # (about 15 f32 ULPs) away from the closed form `r·(sin θ cos φ, sin θ sin φ,
+    # cos θ)` — measured on Blender 5.2.2, r = 0.7 — so a closed-form position
+    # would move the vertex, not re-round it. The sphere keeps the operator's f32
+    # vertices and takes the f64 post-transform in _bake (two roundings).
     s = _sph_seg()
     bm = bmesh.new()
     bmesh.ops.create_uvsphere(bm, u_segments=s, v_segments=max(2, s // 2),
@@ -292,32 +377,49 @@ def _bm_sphere(r):
     return bm
 
 
-def _bm_disc(r, seg=None):
+def _circle_locals(bm, r, seg, _loc):
+    def exact(co):
+        a = math.pi / 2 + 2 * math.pi * _ring_k(co.x, co.y, seg, +1) / seg
+        return (r * fmath.cos(a), r * fmath.sin(a), 0.0)
+    if r > 0:
+        _op_locals(bm, exact, r, _loc)
+
+
+def _bm_disc(r, seg=None, _loc=None):
     seg = _cyl_seg() if seg is None else seg
     bm = bmesh.new()
     bmesh.ops.create_circle(bm, cap_ends=True, segments=seg, radius=r)
+    if _loc is not None:
+        _circle_locals(bm, r, seg, _loc)
     return bm
 
 
-def _bm_quad(w, h):
+def _bm_quad(w, h, _loc=None):
     bm = bmesh.new()
     x, y = w / 2, h / 2
-    vs = [bm.verts.new(v) for v in [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)]]
+    pts = [(-x, -y, 0), (x, -y, 0), (x, y, 0), (-x, y, 0)]
+    if _loc is not None:
+        _loc.extend(pts)
+    vs = [bm.verts.new(v) for v in pts]
     bm.faces.new(vs)
     bm.normal_update()
     return bm
 
 
-def _bm_ngon(sides, r):
+def _bm_ngon(sides, r, _loc=None):
     bm = bmesh.new()
     bmesh.ops.create_circle(bm, cap_ends=True, segments=sides, radius=r)
+    if _loc is not None:
+        _circle_locals(bm, r, sides, _loc)
     return bm
 
 
-def _bm_polygon(pts):
+def _bm_polygon(pts, _loc=None):
     """A filled n-gon face from an explicit (coplanar, XY) point list. Normal is
     forced to +Z to match the other 2-D prims regardless of author winding."""
     bm = bmesh.new()
+    if _loc is not None:
+        _loc.extend(tuple(p) for p in pts)
     vs = [bm.verts.new(p) for p in pts]
     if len(vs) >= 3:
         f = bm.faces.new(vs)
@@ -328,13 +430,15 @@ def _bm_polygon(pts):
     return bm
 
 
-def _bm_annulus(inner, outer, seg=None):
+def _bm_annulus(inner, outer, seg=None, _loc=None):
     seg = _cyl_seg() if seg is None else seg
     bm = bmesh.new()
     inner_v, outer_v = [], []
     for k in range(seg):
         a = 2 * math.pi * k / seg
         c, s = fmath.cos(a), fmath.sin(a)
+        if _loc is not None:
+            _loc.extend([(inner * c, inner * s, 0), (outer * c, outer * s, 0)])
         inner_v.append(bm.verts.new((inner * c, inner * s, 0)))
         outer_v.append(bm.verts.new((outer * c, outer * s, 0)))
     for k in range(seg):
@@ -344,16 +448,17 @@ def _bm_annulus(inner, outer, seg=None):
     return bm
 
 
-def _bm_sector(r, a0, a1, seg=None):
+def _bm_sector(r, a0, a1, seg=None, _loc=None):
     seg = _cyl_seg() if seg is None else seg
     bm = bmesh.new()
     span = a1 - a0
     n = max(2, int(seg * abs(span) / (2 * math.pi)) + 1)
-    center = bm.verts.new((0, 0, 0))
-    rim = []
-    for k in range(n + 1):
-        a = a0 + span * k / n
-        rim.append(bm.verts.new((r * fmath.cos(a), r * fmath.sin(a), 0)))
+    pts = [(0, 0, 0)] + [(r * fmath.cos(a0 + span * k / n),
+                          r * fmath.sin(a0 + span * k / n), 0) for k in range(n + 1)]
+    if _loc is not None:
+        _loc.extend(pts)
+    center = bm.verts.new(pts[0])
+    rim = [bm.verts.new(q) for q in pts[1:]]
     for k in range(n):
         bm.faces.new([center, rim[k], rim[k + 1]])
     bm.normal_update()
@@ -478,7 +583,7 @@ def _extrude_wall(prof_geo, height, mat):
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.normal_update()
     obj = _obj_from_bm(bm, "extrude_wall")
-    _xform_mesh(obj, mat)
+    _xform_mesh(obj, mat, local=pts + [(p[0], p[1], p[2] + height) for p in pts])
     return obj
 
 
@@ -737,30 +842,30 @@ def _check_walls(bm, rail_pts=()):
         f"can consume it.{hint} Widen the bend or narrow the profile.")
 
 
-def _bm_prim(p: G.Prim):
+def _bm_prim(p: G.Prim, _loc=None):
     k, q = p.kind, p.params
     if k == "box":
-        return _bm_box(q["min"], q["max"])
+        return _bm_box(q["min"], q["max"], _loc=_loc)
     if k == "cyl":
-        return _bm_cone(q["r"], q["r"], q["h"])
+        return _bm_cone(q["r"], q["r"], q["h"], _loc=_loc)
     if k == "cone":
-        return _bm_cone(q["r0"], q["r1"], q["h"])
+        return _bm_cone(q["r0"], q["r1"], q["h"], _loc=_loc)
     if k == "sphere":
-        return _bm_sphere(q["r"])
+        return _bm_sphere(q["r"], _loc=_loc)
     if k == "prism":
-        return _bm_cone(q["r"], q["r"], q["h"], seg=max(3, q["sides"]))
+        return _bm_cone(q["r"], q["r"], q["h"], seg=max(3, q["sides"]), _loc=_loc)
     if k == "disc":
-        return _bm_disc(q["r"])
+        return _bm_disc(q["r"], _loc=_loc)
     if k == "quad":
-        return _bm_quad(q["w"], q["h"])
+        return _bm_quad(q["w"], q["h"], _loc=_loc)
     if k == "ngon":
-        return _bm_ngon(q["sides"], q["r"])
+        return _bm_ngon(q["sides"], q["r"], _loc=_loc)
     if k == "polygon":
-        return _bm_polygon(q["pts"])
+        return _bm_polygon(q["pts"], _loc=_loc)
     if k == "annulus":
-        return _bm_annulus(q["inner"], q["outer"])
+        return _bm_annulus(q["inner"], q["outer"], _loc=_loc)
     if k == "sector":
-        return _bm_sector(q["r"], q["a0"], q["a1"])
+        return _bm_sector(q["r"], q["a0"], q["a1"], _loc=_loc)
     raise ValueError(f"unknown primitive '{k}'")
 
 
@@ -1978,8 +2083,9 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
     t = type(g).__name__
 
     if t == "Prim":
-        bm = _bm_prim(g)
-        _bake(bm, mat)
+        loc = []
+        bm = _bm_prim(g, _loc=loc)
+        _bake(bm, mat, local=loc or None)
         return _obj_from_bm(bm, g.kind)
 
     if t == "MeshData":
@@ -1992,7 +2098,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
             bm.faces.new([vs[i] for i in f])
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
         bm.normal_update()
-        _bake(bm, mat)
+        _bake(bm, mat, local=[tuple(v) for v in g.verts])
         obj = _obj_from_bm(bm, "mark")
         if getattr(g, "spans", None):
             # region reliefs: PER-FACE provenance (each face belongs to its most
@@ -3149,6 +3255,92 @@ def tris_properly_cross(a, b):
         if seg_crosses_tri(a[x], a[y], b) or seg_crosses_tri(b[x], b[y], a):
             return True
     return False
+
+
+def _tt_sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _tt_cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def _tt_dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _tt_same_side(d):
+    return (d[0] > 0.0 and d[1] > 0.0 and d[2] > 0.0) or \
+        (d[0] < 0.0 and d[1] < 0.0 and d[2] < 0.0)
+
+
+def _tt_plane_interval(t, d, axis):
+    """The triangle's interval on the line where the two planes meet, read on
+    the dominant coordinate `axis` of the line direction, or `None`. The Rust
+    port is `review.rs::plane_interval`, step for step."""
+    if d[0] * d[1] > 0.0:
+        pick = 2
+    elif d[0] * d[2] > 0.0:
+        pick = 1
+    elif d[1] * d[2] > 0.0 or d[0] != 0.0:
+        pick = 0
+    elif d[1] != 0.0:
+        pick = 1
+    elif d[2] != 0.0:
+        pick = 2
+    else:
+        return None
+    p = (t[0][axis], t[1][axis], t[2][axis])
+    lo, hi = float("inf"), float("-inf")
+    for k in ((pick + 1) % 3, (pick + 2) % 3):
+        den = d[pick] - d[k]
+        if den == 0.0:
+            continue
+        x = p[pick] + (p[k] - p[pick]) * d[pick] / den
+        lo, hi = min(lo, x), max(hi, x)
+    return None if lo > hi else (lo, hi)
+
+
+def tris_meet(a, b):
+    """Do the two triangles MEET — is their closed intersection non-empty?
+    Moller's interval-overlap test, on the raw float coordinates. TOUCHING IS
+    MEETING: a triangle that touches the other along an edge or at a vertex
+    answers True. Two triangles COPLANAR within f64 resolution (the sine of the
+    angle between the planes at most 1e-12) answer False; a coplanar contact is
+    the job of the surface-distance tests, not of this one.
+
+    THIS IS THE `B-OVERLAP` CONTACT BAND'S PREDICATE, and it replaces
+    `BVHTree.overlap` there. Blender's own triangle test runs on f32 and drops
+    a touching contact arbitrarily, so a cap whose rim lies on the other part's
+    wall left the band and the depth's midpoint term never read the cap's deep
+    diagonals (`align_probe`, RESEARCH "The contact band must hold the triangles
+    that TOUCH"). The Rust port is `review.rs::tri_tri_intersect`, step for
+    step, so the two kernels compute one band."""
+    n2 = _tt_cross(_tt_sub(b[1], b[0]), _tt_sub(b[2], b[0]))
+    d2 = -_tt_dot(n2, b[0])
+    dv = (_tt_dot(n2, a[0]) + d2, _tt_dot(n2, a[1]) + d2, _tt_dot(n2, a[2]) + d2)
+    if _tt_same_side(dv):
+        return False
+    n1 = _tt_cross(_tt_sub(a[1], a[0]), _tt_sub(a[2], a[0]))
+    d1 = -_tt_dot(n1, a[0])
+    du = (_tt_dot(n1, b[0]) + d1, _tt_dot(n1, b[1]) + d1, _tt_dot(n1, b[2]) + d1)
+    if _tt_same_side(du):
+        return False
+    direc = _tt_cross(n1, n2)
+    scale = math.sqrt(_tt_dot(n1, n1)) * math.sqrt(_tt_dot(n2, n2))
+    if math.sqrt(_tt_dot(direc, direc)) <= 1e-12 * scale:
+        return False                    # coplanar within f64 resolution
+    # Rust's `max_by` keeps the LAST maximum on a tie; the `i` term does that.
+    axis = max(range(3), key=lambda i: (abs(direc[i]), i))
+    ia = _tt_plane_interval(a, dv, axis)
+    if ia is None:
+        return False
+    ib = _tt_plane_interval(b, du, axis)
+    if ib is None:
+        return False
+    return max(ia[0], ib[0]) <= min(ia[1], ib[1])
 
 
 def tri_soup(o, world=True):

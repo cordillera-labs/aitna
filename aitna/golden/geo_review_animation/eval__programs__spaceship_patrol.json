@@ -38,12 +38,12 @@
         [
           "hull_body",
           "dish__pedestal",
-          0.03464101949455187
+          0.03579433199413894
         ],
         [
           "hull_body",
           "gun__base",
-          0.023512572269772894
+          0.023512572269777616
         ],
         [
           "hull_body",
@@ -69,7 +69,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 12,
+  "islands": 11,
   "ok": true,
   "parts": [
     "dish__dish",

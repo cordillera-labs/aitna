@@ -1074,11 +1074,45 @@ t = shape {
 """
 
 
+# --- Two COAXIAL studs of one radius, overlapping over z in [-0.01, 0.06]: the
+# walls coincide, so no vertex of either is strictly inside the other and no
+# edge properly crosses. Only the CAP diagonals reach the shared interior, and
+# their triangles TOUCH the other wall at the rim. `align_probe`'s own pair: the
+# two poses differ by 7.3e-18 on 4 of the 48 rim coordinates.
+OV_COAXIAL = """
+t = shape {
+  let stud: Solid = cyl(0.04, 0.12)
+  part slab = cube((1, 0.8, 0.1))
+  anchor flat_seat = frame(origin: (0, 0, 0.05), normal: (0, 0, 1), up: (0, 1, 0))
+  part stud_flat = stud |> align(flat_seat)
+  part stud_centred = stud |> align(slab @ center)
+}
+"""
+
+
+def check_coaxial_depth(name):
+    """The contact band holds the triangles that TOUCH the other part, so the
+    studs' cap diagonals enter the midpoint term and the depth is a real
+    fraction of the 0.04 radius. Before the fix the band came from
+    `BVHTree.overlap`, which dropped every cap, and the pair read 0."""
+    Rnd.clear_scene()
+    nodes = parse(OV_COAXIAL)
+    Rnd.PROGRAM, Rnd.BASE_DIR = nodes, "."
+    objs, _ = Rnd.build(nodes, {})
+    studs = [o for o in objs if o.name in ("stud_flat", "stud_centred")]
+    pairs = Rnd.overlap_pairs(studs)
+    if len(pairs) == 1 and pairs[0][2] > 0.01:
+        PASS.append(name)
+    else:
+        FAIL.append(f"{name}: expected one pair deeper than 0.01, got {pairs}")
+
+
 def test_overlap_semantics():
     check("overlap: flush stacked contact is not penetration",
           OV_FLUSH, "intensive", absent=("B-OVERLAP",))
     check("overlap: a half-buried block is penetration",
           OV_BURIED, "intensive", present=("B-OVERLAP",))
+    check_coaxial_depth("overlap: coaxial studs with coincident walls overlap")
 
 
 def test_motion_clash():

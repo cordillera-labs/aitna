@@ -3,6 +3,14 @@
     {
       "code": "B-ZFIGHT",
       "parts": [
+        "machine_room",
+        "tower_column"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-ZFIGHT",
+      "parts": [
         "spreader_body",
         "spreader_side_a"
       ],

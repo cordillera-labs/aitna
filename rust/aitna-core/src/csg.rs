@@ -504,7 +504,7 @@ fn per_face_ids(man: &Manifold, w: &Mesh) -> Option<Vec<u32>> {
     // the port's triangle behind each kernel triangle, and each kernel face's id
     let mut of_tri: Vec<usize> = Vec::with_capacity(num_tri);
     let mut face_prov: HashMap<u32, u32> = HashMap::new();
-    for (j, t) in g.tri_verts.chunks_exact(3).enumerate() {
+    for (j, t) in g.tri_verts.as_chunks::<3>().0.iter().enumerate() {
         let k = tri_key([vert(t[0]), vert(t[1]), vert(t[2])]);
         let i = *by_key.get(&k)?;
         of_tri.push(i);
@@ -543,7 +543,7 @@ fn from_kernel(man: &Manifold) -> (Mesh, Vec<u32>) {
             g.vert_properties[o + 2] as f64,
         ]);
     }
-    for t in g.tri_verts.chunks_exact(3) {
+    for t in g.tri_verts.as_chunks::<3>().0 {
         out.tris.push([t[0], t[1], t[2]]);
     }
     (out, g.face_id)

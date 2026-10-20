@@ -940,6 +940,46 @@ rest of the shape is checked — the binding is what makes the name RESOLVE — 
 the refusal reads a separate table (`_dof_only` / `shape_dof_only`): the joint DOF
 names that no value binding also carries.
 
+### `coincident_region`: a vertical shared edge at a slab mid-abscissa read as area
+
+Found 2026-10-19 while a within-part `B-ZFIGHT` variant was measured on the
+corpus. On `tower_crane::yellow_super`, plane key `(0, 4, 0, -1)`, a 47-gon
+face met the union of its two neighbours with a reported area of 0.0162. Each
+neighbour alone gave `None`. An exact Sutherland–Hodgman clip of every triangle
+pair in `fractions.Fraction` gave a true area of zero. The input was valid:
+every triangle keys to the plane, all wind the same way, and no part
+double-covers.
+
+The cause is in `_is_breakpoint` (`aitna/coplanar.py`) and its port
+`is_breakpoint` (`rust/aitna-core/src/exact2d.rs`). `_section` cuts the CLOSED
+meet `A ∩ B`, so it also sees the zero-area part of the meet. The faces touch
+along a vertical edge at frame abscissa `x = 12`, with `y ∈ [0.385, 0.565]`,
+and along two short slanted edges at `x ∈ [11.95, 11.955]` and
+`x ∈ [12.045, 12.05]`. The slanted contacts give point sections, so their ends
+are breakpoints. The candidate `x = 12` had empty sections on both sides, and
+the old test returned `False` for that case without a look at `sx`. The slab
+`[11.955, 12.045]` then had its mid-abscissa EXACTLY on the vertical edge (the
+two float32 ends are symmetric about 12). The section there is the edge itself,
+length 0.18, so the area loop added `0.09 × 0.18 = 0.0162` and put a probe on
+the edge.
+
+The fix: with both neighbours empty, `x` is a breakpoint exactly when `sx` is
+not empty, and `sx` is now computed at every candidate. The new break splits
+only an empty slab: a slab with area has a non-empty gap beside each of its
+candidates, because a candidate with one empty and one non-empty gap is already
+a break. So no probe or area of a real region moves. After the fix, the section
+at a slab mid-abscissa always equals the linear interpolation of the slab, and
+a positive-length vertical piece can exist only at a candidate abscissa (a
+vertical boundary edge has a triangle-vertex abscissa). The parity case
+`vertical_touch_mid_slab` in `grammar_freeze/coplanar_cases.json` is the
+minimal form: true area 0, and the old kernels on both sides reported 2.0.
+
+The trap for a reader: an upper bound such as "overlap with a union is at most
+the sum of the pairwise overlaps" is a good audit of this kernel. It caught a
+defect that needs three contacts in a symmetric layout. The shipped cross-part
+rule can hit the same defect, but only as an INVENTED region (a false
+`B-ZFIGHT` if the edge probe reads as exposed), never as a missed one.
+
 
 ---
 
@@ -4004,6 +4044,23 @@ what it reads. `B-EMPTY` reads a solid. `B-FLOAT` reads a solid. `B-ZFIGHT`
 reads a mesh in three places, and each one is a place the two kernels can
 disagree while denoting the same form.
 
+**5. The reference's transform does float32 ARITHMETIC (2026-10-19).** On
+`test_geo.py`'s `ZF_DECAL`, the floor top (`0.1/2`) and the decal top
+(`0.04 + 0.01`) are one design value, and they key to two exact planes,
+`(0, 0, 268435456, 13421773)` and `(0, 0, 67108864, 3355443)`. The reference
+is silent where Blender z-fights; the f64 Rust port fires. The cause is NOT
+that Blender stores vertices in float32: `f32(0.04 + 0.01) == f32(0.1/2)`.
+The decal's key is exactly `f32(f32(0.01) + f32(0.04))`. `realize.py::_bake`
+and `_xform_mesh` convert the composed f64 `G.Mat4` to a float32
+`mathutils.Matrix` (`_m4`) and Blender applies it to float32 vertices, so every
+transform adds a float32 rounding. The residue is about `4e-9`, not the
+`3e-16` the ratified rule measured in f64. Two consequences. First, applying
+the f64 matrix in Python and writing each vertex once removes the residue
+without a tolerance (the plan's Part 0.1). Second, quantizing Rust's FINAL f64
+mesh to float32 would NOT make Rust miss the decal, because it rounds `0.05`
+once; an earlier note said it would. The design is
+`agent-plans/2026-10-19-zfight-visibility-precision.md`.
+
 ## `B-SEAT-APPROX` is not a geometry rule — it is a side channel from the compile
 
 `B-SEAT-APPROX` reports that the depth law DECLINED to compute a seat's inset
@@ -5301,3 +5358,107 @@ The landmine: a text-level rename (`sed s/base_color/base_colour/`) over
 against goldens that this container cannot regenerate. Rename a key only where
 it reads a `MaterialDef` or `TextureDef` value: `m.get("base_colour")` reads the
 wire; `pbr.get("base_color")` reads the PBR record.
+
+## One float32 rounding per vertex needs f64 from the PRIMITIVE, not only from the transform (2026-10-19)
+
+The contract: a leaf vertex stores `f32(M · p)`, where `p` is its f64 local
+position and `M · p` is computed in f64. That is the value the f64 Rust kernel
+rounds, so both kernels store the same float32 vertex.
+
+**What broke it, in two layers.**
+
+1. `realize.py::_bake` and `_xform_mesh` applied the composed f64 `G.Mat4` as a
+   float32 `mathutils.Matrix` to float32 vertices (`bm.transform`,
+   `mesh.transform`). On `test_geo.py`'s `ZF_DECAL`, `f32(f32(0.01) + f32(0.04))`
+   is not `f32(0.05)`, so two faces at the one design plane `z = 0.05` keyed
+   two exact planes and `B-ZFIGHT` went silent.
+2. Applying `M` in f64 to the STORED vertex is still two roundings, because the
+   bmesh builders had already stored the local positions in float32:
+   `f32(−f32(0.04) + 0.04) = 8.9e-10`, not `0`. That silenced `B-ZFIGHT` on
+   `pile_driver`, `gondola_line`, `lib/radar`, `pan_tilt_sentry` and
+   `stamp_press`, where the old reference and Rust both fire.
+
+**The fix.** The builders emit f64 locals (`_loc`), and `_bake` / `_xform_mesh`
+transform those and write each vertex once. `create_cone` and `create_circle`
+keep the operator's topology and take closed-form positions, which agree with
+the operator to about one ULP. `create_uvsphere` stays on the operator: its
+rings sit about 15 ULPs off the closed form, so a closed-form position would
+MOVE the vertex, not only round it. Sweep, loft, skin, fill and revolve still
+round twice, because their vertices come from float32 mathutils types or the
+SCREW modifier.
+
+**Measured effect.** 18 pins went stale: 14 `_CONTACT_RETENTION` and 3 `_BEV_R2`
+mesh pins, and the `harbor_crane` `B-ZFIGHT` pin. Three rows now disagree with
+Rust, and in each one the single-rounding reference EXPOSES an older weakness:
+
+- `draped_cable` `B-ZFIGHT`: the port's `mixed-precision` split. The union part
+  meets the kernel and stores `0.9200000166893005`; the group part never does
+  and stays `0.92`. The reference is now the consistent side.
+- `block_and_tackle` `B-CARRY`: the strict `above` test at an exact tie of the
+  box centres (`−7/5` against `−7/5`). The sheave's z-min is now exactly
+  `f32(−1.58)`, but the block's top comes through Blender's float32 `shell`, so
+  the tie breaks. The old reference kept it by rounding accident.
+- `align_probe` `B-OVERLAP`: `_overlap_depth` finds no interior candidate when
+  two cylinder walls coincide to `~7e-18` (TECH_DEBT, "`_overlap_depth` reads
+  zero on coincident walls").
+
+The lesson: an exact STRICT predicate on float32 data breaks design-value ties,
+and a measure built from proper crossings cannot see surfaces that coincide.
+Fixing a rounding can therefore move a verdict away from the denotation. Grade
+such a fix against the exact design values, not against the old output.
+
+## The contact band must hold the triangles that TOUCH — `BVHTree.overlap` dropped a coaxial stud's cap (FIXED 2026-10-19)
+
+**The symptom.** On `align_probe`, `stud_flat` and `stud_centred` are coaxial
+`cyl(0.04, 0.12)` studs with z ranges `[−0.01, 0.11]` and `[−0.06, 0.06]`. The
+port reported a `B-OVERLAP` depth of `0.0399`. The reference reported `3.4e-4`,
+and after the single-rounding change it reported no pair.
+
+**The mechanism.** The two walls coincide, so no vertex of either stud is
+strictly inside the other, and no edge properly crosses a triangle of the other.
+The only candidates that reach the shared interior are the midpoints of the CAP
+diagonals. Each cap triangle has all three vertices on the other stud's wall:
+it TOUCHES that wall and crosses nothing. `render.py::overlap_pairs` built the
+contact band from `BVHTree.overlap`, and Blender's float32 triangle test drops
+such a touching contact arbitrarily. Measured with the instrumented `bands`:
+
+| tree | `BVHTree.overlap` pairs | cap triangles in the band | depth |
+|---|---|---|---|
+| before single rounding | 16 | 8 rim "ears" | `3.4147e-4` |
+| after single rounding | 12 | none | 0 (no pair) |
+| `tris_meet` band | 142 of 188 triangles of `stud_flat` | all | `0.019957` |
+
+Every band edge of the second row lies on the other wall, and `on_surface`
+rejects each of its midpoints, which is correct. The `3.4e-4` of the first row
+is the 48-gon's sagitta: an ear's chord skips one rim vertex, and its midpoint
+sits `r · cos 3.75° · (1 − cos 7.5°) = 3.41e-4` inside the facets.
+
+**The measure was right; its band was not.** DECISIONS defines the band as the
+triangles that MEET the other part. `review.rs::overlap_bands` computes that
+with `tri_tri_intersect` (Möller), which answers True for a touching pair, so
+the port saw the caps. The reference now calls `realize.py::tris_meet`, a
+step-for-step port of that test, behind a conservative BVH range query.
+
+**The defect broke the CONTINUOUS property.** With the old band, two coaxial
+`cyl` parts (one moved by 0.05) measured `0.019957` at a radius difference of
+`±1e-7` and 0 at a difference of exactly 0. A near-coincident wall crosses the
+other stud's cap, so a proper crossing put the cap in the band; the exact
+coincidence was the one configuration the band lost. The `tris_meet` band
+measures `0.019957` in all three cases.
+
+**Why the two kernels still report different numbers.** The midpoint term reads
+each kernel's own cap triangulation. The port fans the cap, so one diagonal runs
+through the axis, and its midpoint sits at the apothem, `0.03991`. Blender's
+`loop_triangles` has no chord near the axis, and its deepest chord midpoint
+is `0.02` from the axis, which gives `0.0399 − 0.02 = 0.019957`. DECISIONS
+accepts this difference ("What still cannot agree to the last digit"): the
+pair is graded, the depth is logged.
+
+**Cost.** The band is now a Python loop over the triangles of one part inside
+the other's box. `overlap_pairs` on `solar_concentrator` went from 3.5 s to
+5.3 s, and on `carousel_lamp` from 0.8 s to 1.8 s.
+
+**The lesson.** A band, a candidate filter or any other cost gate in front of
+an exact measure must keep the DEGENERATE incidences: touching is meeting.
+Blender's own triangle test is not that predicate, and coincident geometry is
+exactly where it fails. `test_geo.py`'s `check_coaxial_depth` pins the case.
