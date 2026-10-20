@@ -1,10 +1,12 @@
 # `B-ZFIGHT` answers "will this render with z-fight artifacts" — an exact gap, a consumer's visibility model
 
-**Status: DIRECTION AGREED by Alex 2026-10-19 (in session). NOT FILED in
-DECISIONS. No Part below is ratified.** Revised 2026-10-19 after design review
-round 1 on PR #11 (the review comment holds the 13 findings; §H maps each one
-to the change it caused). **Part 0.1 SHIPPED 2026-10-20** (#13, with the
-follow-up #14); §B and §D record the outcome. Do not implement a Part without checking this line
+**Status: DIRECTION RATIFIED by Alex 2026-10-19** (DECISIONS, "`B-ZFIGHT`
+answers with an exact gap from the denotation and a visibility model from a
+render target"). **No Part below is ratified. Part 0.1 SHIPPED** (#13, with the
+follow-up #14). **Part 0.2 is BLOCKED** until the within-part rule is designed
+to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2). Revised
+after design review round 1 (PR #11; §H) and round 2 (PR #15; §I), and with
+the measurements of §J. Do not implement a Part without checking this line
 and DECISIONS. This plan carries rider 7 of
 [2026-08-01-resolution-invariant-denotation.md](2026-08-01-resolution-invariant-denotation.md)
 ("symbolic planes for `B-ZFIGHT` coplanarity") from a recorded destination to a
@@ -91,7 +93,7 @@ map the 48-gon onto itself, and it still fails: the rotated float vertices
 round to different values. Why counts 4 and 6 round to identical values is not
 investigated.
 
-**After Part 0.1 (2026-10-20).** Seeds 19 and 31 (`count: 3`) now PASS: their
+**After Part 0.1 (2026-10-19).** Seeds 19 and 31 (`count: 3`) now PASS: their
 failure was the float32 transform rounding, which confirms the diagnosis above.
 Seeds 11, 23, 35 and 39 (counts 7, 7, 5 and 7) still fail. For those counts the
 copies' vertices are distinct in the denotation, so only Part 0.2 or the exact
@@ -131,13 +133,17 @@ layer to the other is the gap interval.
 
 ### C.2 The exact layer: planes from the denotation
 
-**Scope: parallel co-facing planes.** The gap `g` is the distance between two
-PARALLEL planes whose normals point the same way. Two planes that are not
-parallel meet in a line, and a gap is not defined. A pair whose normals are
-parallel only to within `p` is UNDECIDED on the normal and is treated as
-parallel. The in-plane overlap of the two regions stays the existing exact test
-(`coplanar.coincident_region`), projected through the plane frame of the
-shared normal.
+**Scope: co-facing planes that are parallel or NEARLY parallel.** Two faces
+whose normals point the same way and differ by less than the angle bound
+`θ_max` are a candidate pair. For an exactly parallel pair, `g` is the
+distance between the planes. For a nearly parallel pair, the two planes meet
+in a line and no single distance exists, so `g` is the MAXIMUM separation of
+the two planes over their in-plane overlap. An exact test that called such a
+pair "not parallel" would be failure 1 again, on the normal: `rotz(0.785)`
+against `rotz(π/4)` differs by `4e-4` rad, and over a 0.5 overlap the faces
+are at most `2e-4` apart, which z-fights. `θ_max` is Q8. The in-plane overlap
+stays the existing exact test (`coplanar.coincident_region`), projected through
+the plane frame of one of the two normals.
 
 **Plane provenance (rider 7).** A planar face carries the plane it was
 generated from: the prim's own face plane in the prim's parameters, mapped by
@@ -158,8 +164,13 @@ UNDECIDED. This plan therefore uses two tiers:
 1. **The algebraic tier (exact, decidable).** Exact arithmetic in the number
    field `K = ℚ(ζ_N)(√d₁, …, √d_k)`:
    - `ζ_N = e^{2πi/N}`. Every angle given as a rational number of turns
-     `p/q` puts `q` into `N = lcm(q, …)`. Then `cos(2πp/q)` and `sin(2πp/q)`
-     lie in `ℚ(ζ_N)`.
+     `p/q` puts `q` into `N = lcm(4, q, …)`. The factor 4 is required:
+     `cos(2πp/q) = (ζ + ζ⁻¹)/2` lies in `ℚ(ζ_q)`, but
+     `sin(2πp/q) = (ζ − ζ⁻¹)/2i` needs `i`, and `i ∈ ℚ(ζ_N)` only when
+     `4 | N`. (Example: `ℚ(ζ₇)`'s Gauss sum is `i√7`, so its only quadratic
+     subfield is `ℚ(√−7)` and `i ∉ ℚ(ζ₇)`; `sin(2π/7)` is a root of
+     `64x⁶ − 112x⁴ + 56x² − 7`.) An equivalent choice is the real field
+     `ℚ(cos 2π/N)` with `4 | N`.
    - Each `√d` is the norm of a rational axis or vector:
      `geo.py::Mat4.axis_angle` normalizes the axis, which brings `√|a|²`. A
      `mirror` stays rational, because `nnᵀ/|n|²` is rational.
@@ -169,19 +180,22 @@ UNDECIDED. This plan therefore uses two tiers:
      that numeric refinement always finds in finite time, so `APART` is always
      decided.
    - **The degree budget.** `[K : ℚ]` is `φ(N) · 2^k` at most (less when a
-     radical already lies in `ℚ(ζ_N)`: the only quadratic subfield of `ℚ(ζ₇)`
-     is `ℚ(√−7)`, so `[ℚ(ζ₇, √2, √3) : ℚ] = 24`). Three coprime turn
-     denominators grow it fast: turns of `1/7`, `1/9` and `1/11` give
-     `N = 693` and `φ(693) = 360`. Part 1 sets a normative degree ceiling. A
-     comparison whose field exceeds it goes to the second tier and is reported
-     as such.
+     radical already lies in `ℚ(ζ_N)`). With the factor 4:
+     `[ℚ(ζ₂₈, √2, √3) : ℚ] = 48`, and turns of `1/7`, `1/9` and `1/11` give
+     `N = lcm(4, 693) = 2772` and `φ(2772) = 720`. Part 1 sets a normative
+     degree ceiling. A comparison whose field exceeds it goes to the second
+     tier and is reported as such. The corpus measurement (§J.2) puts the
+     worst asset at degree 320 with the factor 4.
 2. **The constructive tier (sound, not always decided).** A constructive real
    for every value outside `K`: an angle given in bare radians (`rotz(0.3)`),
-   `exp`, `ln`, a `catenary`'s `cosh`. The only FREE transcendental symbol is
-   `π`, which Lindemann's theorem proves transcendental, so polynomials in `π`
-   with coefficients in `K` compare exactly. No other transcendental is a free
-   symbol: `π` together with `eʳ` or `ln r` as independent symbols needs
-   Schanuel's conjecture. In this tier, `EQUAL` needs a symbolic identity, and
+   `exp`, `ln`, a `catenary`'s `cosh`, `atan2`. **One free transcendental
+   symbol per comparison is sound, never two.** Either `π` (Lindemann proves
+   it transcendental), or `w = e^{i/L}` for bare RATIONAL radian angles with a
+   common denominator `L` (Lindemann–Weierstrass proves `e^α` transcendental
+   for algebraic `α ≠ 0`, so `cos(r)` and `sin(r)` for rational `r` lie in
+   `K(w)`, and polynomial identity in `w` decides equality). Not both, and no
+   `eʳ` or `ln r` beside them: independence of two such symbols needs
+   Schanuel's conjecture. Outside that, `EQUAL` needs a symbolic identity, and
    `APART` needs a numeric proof of a gap. A symbolic difference alone proves
    nothing.
 
@@ -192,13 +206,16 @@ constant, identical in both kernels, set by Part 1):
 | State | Meaning | The exact layer reports |
 |---|---|---|
 | `EQUAL` | proved in `K`, or by a symbolic identity in the constructive tier | `g = 0` |
-| `APART` | the sign of `g` is proved | an interval `[g⁻, g⁺]` with `g⁻ > 0` |
+| `APART` | the sign of `g` is proved (in the constructive tier: `|ĝ| > p`) | an interval `[g⁻, g⁺]` with `g⁻ > 0` |
 | `UNDECIDED` | the constructive tier only: the approximation `ĝ` has `|ĝ| < p` and no identity holds | the interval `[0, 2p]` (an approximation within `p` of `g`, with `|ĝ| < p`, gives `|g| < 2p`) |
 
-`UNDECIDED` occurs only in the constructive tier. The condition that keeps it
-on the firing side of every render target is `2p < Δ_T(z_near)` for every
-target `T` (§C.3): the bound must lie below the finest separation any target
-resolves, at its near plane. Then no verdict depends on the boundary.
+`UNDECIDED` occurs only in the constructive tier, and it always FIRES: the
+review treats it as `g_exp = 0` (§C.3). For a raster target that is the same
+verdict the inversion gives anyway when `2p < Δ_T(n)`, because then
+`z*(2p) < n`. The render-target input validates that condition: a
+`raster-fixed` target with `near < 2p · 2ᵇ` is refused with a message. The
+condition cannot be checked for `raytrace` or `sdf` until Part 4 measures them,
+which is why the simpler rule, "UNDECIDED fires", is the rule.
 
 **Implementations.** Rust: the algebraic tier is written in-house (polynomial
 arithmetic modulo the field's defining polynomials, over big integers). For
@@ -218,10 +235,12 @@ the same `p` in both kernels, graded on one committed fixture, as
 test zero by ASSUMING Schanuel's conjecture; a library chosen here must not.
 
 **Scope and cost.** Reals are computed per GENERATED plane, not per triangle.
-Radial, linear and grid copies multiply the planes, so a float prefilter
-(the plane key of today, rounded) selects the candidate pairs, and the exact
-layer decides only those. The prefilter must probe its neighbor buckets, as
-the ratified ruling already requires, so that a bucket edge cannot hide a pair.
+A canonical element of `K` hashes, so exactly parallel planes in `K` group by
+hash, as the exact integer key does today (DECISIONS, "B-ZFIGHT coplanarity
+is an exact predicate": the exact key made the neighbor-bucket probe
+unnecessary). A float prefilter is needed only for NEARLY parallel pairs and
+for constructive values. Its buckets must be wider than `2p` in offset and
+`θ_max` in angle, and it must probe its neighbor buckets.
 
 **The residue the exact plane does not remove.** The in-plane region test and
 the exposure probes still read each kernel's own mesh floats (the
@@ -247,18 +266,30 @@ row below is a first-order statement to verify in Part 4, not a measured fact.
 slope is `≈ n/z²` for `f ≫ n`, so one depth step `2⁻ᵇ` covers `z²/(n · 2ᵇ)`.
 
 **The exported positions are part of the consumer.** A raster consumer renders
-the EXPORTED vertices, not `g`. GLB positions are float32, and
-`KHR_mesh_quantization` allows 16-bit positions. Let `q` be the position step
-at the asset's coordinate magnitude: the float32 spacing there, or the
-quantized step `extent / 2¹⁶`. If `g < q`, the two exported faces may round to
-the SAME positions (exported gap `0`) or to adjacent ones (exported gap `q`).
-The model therefore uses `g_exp = 0` when `g < q`. The `raytrace` and `sdf`
-rows read the scene in their own precision and are measured in Part 4.
+the EXPORTED vertices, composed with the exported NODE transforms in its own
+float32 arithmetic, not `g`. Two facts set the error:
 
-**The inversion.** For an exported gap `g_exp`, the review solves
-`g_exp = Δ(z*)` for the view distance `z*` beyond which the consumer stops
-resolving the pair: `z* = √(g_exp · n · 2ᵇ)` for `raster-fixed`,
-`z* ≈ g_exp · 2²³` for `raster-revz-float`. `g_exp = 0` gives `z* = 0`.
+- GLB positions are float32, and `KHR_mesh_quantization` allows 16-bit
+  positions.
+- The GLB export writes joint nodes with a rest TRS and owned parts with
+  `translation: −pivot` (`rust/aitna-wasm/src/realize.rs`, the node writers
+  near lines 1251–1259 and 1516–1530). The consumer composes those in float32,
+  which is failure 1's mechanism inside the consumer.
+
+So let `q_eff` be the position error of a face after export: the float32 or
+quantized step at the magnitudes of its local positions AND of each node
+translation in its chain. Rounding moves a vertex of a plane with unit normal
+`n̂` along `n̂` by up to `‖n̂‖₁ · q_eff / 2`, so the exported gap is an
+interval: `g_exp ∈ [max(0, g − ‖n̂‖₁ · q_eff), g + ‖n̂‖₁ · q_eff]`. The
+inversion reads the LOWER bound. A lower bound of 0 means the exported faces
+can coincide. The `raytrace` and `sdf` rows read the scene in their own
+precision and are measured in Part 4.
+
+**The inversion.** For the lower bound `g_exp⁻` (which already uses `g⁻` from
+the exact layer), the review solves `g_exp⁻ = Δ(z*)` for the view distance
+`z*` beyond which the consumer stops resolving the pair:
+`z* = √(g_exp⁻ · n · 2ᵇ)` for `raster-fixed`, `z* ≈ g_exp⁻ · 2²³` for
+`raster-revz-float`. `g_exp⁻ = 0` gives `z* = 0`.
 
 ### C.4 The advisory
 
@@ -266,7 +297,7 @@ resolving the pair: `z* = √(g_exp · n · 2ᵇ)` for `raster-fixed`,
 distance for the asset. It has three messages. All state exact numbers, so the
 author can judge their own case:
 
-- **`EQUAL`, or `g_exp = 0`:** "parts 'decal' and 'floor' have coincident
+- **`EQUAL`:** "parts 'decal' and 'floor' have coincident
   co-facing faces at z = 1/20 (0.05), exposed over 0.16000 of shared area.
   Which face the renderer shows depends on draw order and the depth test, not
   on the model; any change of transform or LoD makes it flicker." (Coincident
@@ -276,12 +307,17 @@ author can judge their own case:
 - **`APART`:** "parts 'a' and 'b' have co-facing faces 1.0e-5 apart. Under
   target T (raster-fixed, 24-bit, near 0.1) they z-fight beyond 4.10 m. The
   target's maximum view distance is 50 m." (`√(1e-5 · 0.1 · 2²⁴) = 4.10`.)
-- **`UNDECIDED`:** the same as `APART`, with the upper bound `2p` in place of
-  `g`, and the words "not decided; at most 2p apart".
+- **`APART`, but the export can make the faces coincide (`g_exp⁻ = 0`):**
+  "faces 1.0e-9 apart, below the export step (3.7e-9 at this position under
+  target T); the exported faces can coincide." The word "coincident" is used
+  only for `EQUAL`.
+- **`UNDECIDED`:** "not decided; at most 2p apart", and the verdict of
+  `g_exp⁻ = 0`.
 
-With no render target, the review reports `EQUAL` pairs, plus the gap of any
-pair below a fixed report floor. The report floor states a number. It does not
-judge it.
+**With no render target:** the review reports `EQUAL` pairs, plus the gap of
+any pair below a fixed report floor (Q2). The report floor states a number. It
+does not judge it. There is no "most conservative model": the `Δ` curves of
+the models cross, so no model is conservative at every distance.
 
 ### C.5 How a render target reaches the review
 
@@ -295,11 +331,15 @@ review takes a RENDER TARGET, a separate input:
 - **Fields:** `visibility.model`, the model's parameters (`bits`, `near`), the
   position precision of the export (`float32`, or a `KHR_mesh_quantization`
   bit count), and `max_view_distance`.
-- **Sources:** a GLB profile MAY name a default render target (for example
-  `three` names `raster-fixed`, 24-bit). The CLI and the IDE MAY take one
-  directly (`--render-target`). A Blender render names `raytrace`.
-- **No target:** the most conservative model in the list, stated in the
-  advisory.
+- **Sources:** a render-target TABLE, keyed by name, may give a default per
+  GLB profile name (for example `three` → `raster-fixed`, 24-bit). The fields
+  stay OUT of the `Profile` struct: `profile.rs` states what a consumer CAN
+  READ, never a scene setting, and its rows are measured, not guessed. The CLI
+  and the IDE may take a target directly (`--render-target`). A Cycles render
+  names `raytrace`; an EEVEE render rasterizes and names a raster model.
+- **Validation:** a target whose parameters break the `UNDECIDED` condition of
+  §C.2 is refused.
+- **No target:** §C.4.
 
 The spelling of the input, and which built-in targets ship, is Q3.
 
@@ -309,22 +349,41 @@ Some planar faces have no generating plane the exact layer can name:
 `bevel` chamfers, `hull`, SDF meshing (`smin`), `shell` (solidify), relief,
 partial-`revolve` and `sector` caps, and prim facets at the segment resolution
 of a curved prim. Some VALUES are inexact for a structural reason: they come
-from a realized mesh (`evaluator.py`'s `_faces_count` runs a lazy realize;
-seat depths that `B-SEAT-APPROX` reports as not analytic).
+from samples, an iterative solve or a realized mesh. The Part 2 survey (§J.3)
+lists them: a sweep's or a path's box and `@ center` (read off `rail.pts`),
+path length and `@ t` (quadrature plus Newton), sweep and loft charts, the seat
+inset (bisection), relief meshes, and the FRAMES that `map (faces …)` reads
+from a realized mesh. (`_faces_count` itself returns an exact integer.)
 
 **The verdict:** such a face, or a plane built from such a value, carries
-INEXACT PROVENANCE. The review then falls back to today's mesh rule for that
-pair: the exact key on the mesh floats, which after Part 0.1 are the f64
-values rounded once. The advisory says the comparison is mesh-level. Part 2's
-survey lists every source of inexact provenance; the corpus count of
-mesh-level comparisons is the measure of how much Part 2 reaches.
+INEXACT PROVENANCE. The review then compares that face's MESH floats, which are
+rationals, exactly:
 
-**How a plane id reaches a mesh face.** The Rust port already carries
-per-triangle provenance through the boolean kernel in `MeshGL.face_id`
-(`rust/aitna-core/src/csg.rs`, the comment block at `per_face_ids`). The
-Blender realizer already stamps provenance per face (`realize.py::realize`
-calls `_stamp_prov`), and the exact boolean carries those stamps. Part 3
-extends both to carry the generating-plane id.
+- the gap between the mesh plane and the other face is computed exactly from
+  the floats, and widened by a stated realizer error, giving the same three
+  states and the same `z*` report as §C.4;
+- for a MIXED pair (one exact face, one mesh face), the mesh vertices are
+  tested against the exact plane, which is decidable;
+- the advisory says the comparison is mesh-level.
+
+The fallback set can be large: every face through `hull`, `smin`, `shell`,
+relief, remesh, an untagged boolean operand, or a merged kernel face (below).
+Part 2 counts it per asset; that count is the measure of how much Part 2
+reaches.
+
+**How a plane id reaches a mesh face — not solved by the existing provenance.**
+- Rust carries per-triangle provenance through the boolean kernel in
+  `MeshGL.face_id` (`rust/aitna-core/src/csg.rs`, `per_face_ids`). But the id
+  is constant across the kernel's OWN coplanar face (`coplanar_id`), it is
+  assigned first-wins (`face_prov.entry(..).or_insert`), and a whole operand
+  goes untagged when pairing fails. Two generating planes that the kernel
+  merges into one face — exactly the near-coplanar candidates — keep one id.
+- Blender stamps ONE id per geometry node (`realize.py::_stamp_prov`; one id
+  for all faces of a prim), and remesh drops the stamps.
+
+So Part 3 designs per-face generating-plane ids in the prim builders, and
+defines the verdict for a kernel face that holds more than one generating
+plane: inexact provenance, reported. Part 2's survey counts both cases.
 
 ## D. The interim, before Part 1
 
@@ -336,7 +395,7 @@ extends both to carry the generating-plane id.
    ruling measured it. It changes every Blender-baked mesh by at most one
    float32 rounding, so it ships with a deliberate regold.
 
-   **SHIPPED 2026-10-20 as #13, and the outcome differs from this paragraph's
+   **SHIPPED 2026-10-19 as #13, and the outcome differs from this paragraph's
    prediction in one point.** Applying the matrix in f64 to the STORED vertex
    is still two roundings, because the bmesh builders stored the local
    positions in float32 first (`f32(−f32(0.04) + 0.04) = 8.9e-10`, not `0`).
@@ -349,17 +408,18 @@ extends both to carry the generating-plane id.
    `B-OVERLAP` (a reference defect in the contact band, FIXED by #14, whose
    pin is deleted). Still two roundings: `create_uvsphere`, and the sweep,
    loft, skin, fill and revolve builders.
-2. **Part 0.2 — positive area for the within-part half.** Two co-facing faces
-   in ONE part on the same exact plane are doubled when their in-plane overlap
-   has positive area. Three cautions before adoption:
-   - It may bring back the false positives that RESEARCH ("`B-ZFIGHT` reads a
-     MESH…", item 4) removed: two distinct slivers on `console`'s
-     `indicator_row` and on `hanging_chain`'s `chain_body` overlap on float
-     coordinates. Run it over the corpus first, and compare against item 4.
-   - `coincident_region` intersects one part's union with another part's. The
-     within-part test needs each face against the union of the rest of its own
-     part, which is `O(n²)` per plane without a prefilter.
-   - It inherits the limit of §B: copies that rounding moves apart are missed.
+2. **Part 0.2 — positive area for the within-part half. BLOCKED (Alex,
+   2026-10-19)** until the within-part rule is designed to meet the goal of a
+   useful authoring lint (DECISIONS, the `B-ZFIGHT` direction entry). The
+   candidate rule: two co-facing faces in ONE part on the same exact plane are
+   doubled when their in-plane overlap has positive area. It was MEASURED on
+   the corpus (§J.1): it catches the radial fixtures and finds real overlaps
+   today's identity test misses, but it also fires on boolean residue that only
+   a tolerance could separate, and it costs about 23 times more. The four
+   radial `test_geo.py` seeds stay red until the design lands. The measurement
+   also found a contradiction in `coplanar.coincident_region` on
+   `tower_crane`'s `yellow_super`, which is under investigation as possible
+   shipped-code defect (§J.1).
 3. **No tolerance.** A float32 tolerance in the reference alone breaks parity
    in the other direction.
 4. **Docs.** RESEARCH records the float32 arithmetic residue. TECH_DEBT
@@ -370,9 +430,12 @@ extends both to carry the generating-plane id.
 ## E. Work breakdown (no Part is ratified)
 
 - **Part 0 — the interim (§D).**
-- **Part 1 — the number type (§C.2).** Measure first: over the corpus, the
-  share of angles that are rational turns, the largest field degree a plane
-  comparison needs, and the count of constructive-tier comparisons. Then write
+- **Part 1 — the number type (§C.2).** The first measurement is done (§J.2):
+  86 % of the corpus's transform angles are rational turns (73 % straight from
+  the source, 13 % through parameter defaults), 5.8 % are bare radians, and
+  the worst field degree is 320 with the factor 4. Still to measure: the
+  count of constructive-tier COMPARISONS (not sites), and the share of bare
+  radians that are rational (the `w = e^{i/L}` tier of §C.2). Then write
   the algebraic tier in both kernels, choose the constructive crate
   (`hyperreal` or `realistic`, each against the listed operations, cost per
   plane, and termination on every corpus plane), and write the Python twin.
@@ -388,12 +451,28 @@ extends both to carry the generating-plane id.
   `Xf` (`aitna/bpy/geo.py`) holds a `Mat4`, and the wire writes 16 floats.
   Part 2 changes five things (Alex, 2026-10-19: direction agreed for 1 to 4):
   1. **Each numeric value carries an exact SHADOW beside its f64.** The
-     language keeps its f64 semantics: comparisons, `floor`, counts, `if` and
-     every builtin read the f64, so no program changes meaning. The shadow is
-     an exact value of §C.2 (a `K` element, or a constructive expression), or
-     INEXACT (§C.6). An operation the exact layer does not model gives
-     INEXACT. A branch taken on an f64 comparison whose exact comparison
-     disagrees is a tie the review reports, not a silent shadow.
+     language keeps its f64 semantics, so no program changes meaning. The
+     shadow is an exact value of §C.2 (a `K` element, or a constructive
+     expression), or INEXACT (§C.6). Two kinds of operation, two rules:
+     - **Discrete operations decide on the f64:** comparisons, `where`,
+       `floor`, `ceil`, `round`, `count:` and every `int(round(…))` count,
+       `min`/`max` selection, `abs`, indexing. Their exact output IS that
+       decision: the integer they produce, or the shadow of the argument they
+       selected. Example: `floor(L / pitch)` with an exact value 3 and an f64
+       `2.999…` gives 2, and the shadow is 2, not 3. If the exact comparison
+       disagrees with the f64 one, that is a TIE, which the review reports
+       (Q7). The language has no `if`; the Part 2 survey found about 40 such
+       call sites in Python and 25 in Rust, plus about 10 internal tolerance
+       branches that change structure (§J.3).
+     - **Continuous operations carry the shadow:** arithmetic, `sqrt`, the trig
+       of rational turns (`cospi`/`sinpi`), the transform builders.
+     - **Still to state** (Q9): the shadow of a `param_values` input (it
+       arrives as a JSON f64: the decimal it prints, or the binary value?);
+       the frames `map (faces …)` reads from a realized mesh (INEXACT);
+       animation (the review runs at the rest pose only); imports (the library
+       IR and instance records carry the exact `Xf` chain); a canonical form
+       for constructive trees (IR Invariant 4, determinism); and a depth cap
+       that sends a runaway constructive tree to INEXACT.
   2. **Angles have a canonical exact form: TURNS,** an exact rational, when the
      angle is a rational multiple of a full turn (`(1/7)◌`, `45°`, `pi/4`,
      `frac * tau` with `frac` rational). Otherwise the shadow is a constructive
@@ -412,21 +491,34 @@ extends both to carry the generating-plane id.
      set: `rat` (a pair of decimal integer STRINGS, reduced, positive
      denominator — JSON numbers lose integers above 2⁵³, and the IDE reads the
      wire in JavaScript), `turns` (a `rat`), `pi`, `sqrt`, `cospi`, `sinpi`,
-     `add`, `mul`, `neg`, `inv`, and `inexact` (the f64 only). A closed set of
+     `add`, `mul`, `neg`, `inv`, and `inexact` (the f64 only). The set has no
+     `exp`, `ln` or `cosh` node, so those constructive values cross the wire
+     as `inexact` and the review evaluates them from the source. A closed set of
      data nodes keeps IR Invariant 5 ("no behavior smuggling"): nothing on the
      wire is code. Exact lengths such as `2*pi*r` or `sqrt(2)` use the same
      nodes. This changes the meaning of `Xf` on the wire, so it is an IR MAJOR
      change. Each consumer (Blender, Rust, the IDE, GLB export) lowers the
      chain itself, so the lowering gets its own golden parity fixture.
 
-  **Survey first:** every place the Python parser, the Python evaluator, the
-  Rust evaluator and the IR builder collapse a value to a float, and every
-  source of inexact provenance (§C.6).
-- **Part 3 — plane provenance through placement and booleans.** Each planar
-  face of a prim, extrude cap, sweep end and loft cap gets its generating
-  plane, mapped by the Part 2 chain. A face of a boolean result is a piece of
-  an input face and inherits its plane id, through `MeshGL.face_id` in Rust
-  and the face stamps in Blender (§C.6).
+  **The survey is done (§J.3).** It found about 80 Python and 85 Rust functions
+  to change, and two blocker candidates: Rust's value types
+  (`Val::Num(f64)`, `Val::Vec`, `Val::Frame`, `Val::FrameSet(Vec<Mat4>)`) have
+  no room for a shadow, and a Python `float` subclass would lose its shadow
+  SILENTLY at each of the 121 `float(…)` calls in `evaluator.py`. It names four
+  approaches, which Q10 decides: (a) fold exact values from the AST at review
+  time; (b) a separate exact evaluator keyed by source span and copy path;
+  (c) a NARROW shadow — literals, constants, field arithmetic, transform
+  parameters, prim sizes and ring steps — with everything else INEXACT; and
+  (d) recovering exact turns from the f64, which is unsound and listed only to
+  rule it out.
+- **Part 3 — plane provenance through placement and booleans. NEEDS A
+  REDESIGN before it can be ratified** (round 2, finding 4). Each planar face
+  of a prim, extrude cap, sweep end and loft cap gets its generating plane,
+  mapped by the Part 2 chain. A face of a boolean result is a piece of an input
+  face and inherits its plane id. The existing provenance cannot carry it
+  (§C.6): Rust's `MeshGL.face_id` groups by the kernel's coplanarity, and
+  Blender stamps one id per node. Part 3 designs per-face ids in the builders
+  and the verdict for a merged kernel face.
 - **Part 4 — visibility models.** Verify each row of §C.3, measure `raytrace`
   and `sdf`, and define the render-target input of §C.5.
 - **Part 5 — the advisory.** The three messages of §C.4, the regold of
@@ -439,7 +531,7 @@ extends both to carry the generating-plane id.
 
 ## F. Open questions (LIVE)
 
-- ~~**Q1.**~~ CLOSED 2026-10-20: Part 0.1 (#13) turned failure 1 green.
+- ~~**Q1.**~~ CLOSED 2026-10-19: Part 0.1 (#13) turned failure 1 green.
 - **Q2.** The values of `p`, the degree ceiling, and the report floor with no
   render target.
 - **Q3.** The render-target input (§C.5): its spelling, the built-in targets,
@@ -459,6 +551,19 @@ extends both to carry the generating-plane id.
   disagree, is that an advisory, an error, or silent? It changes program
   meaning only if the language ever switches its comparisons to the exact
   value, which this plan does not propose.
+- **Q8.** `θ_max`, the angle bound for a NEARLY parallel pair (§C.2), and
+  whether it comes from the render target (a grazing pair resolves differently
+  per model) or is one constant.
+- **Q9.** The open shadow rules of Part 2.1: `param_values`, mesh-read frames,
+  animation, imports, canonical constructive trees, the depth cap.
+- **Q10.** The Part 2 approach: (a) AST folding, (b) a separate exact
+  evaluator, or (c) a narrow shadow (§E, Part 2). Recommendation from the
+  numbers: (c), because §J.2 shows that literals, constants, field arithmetic,
+  transform parameters and ring steps cover most of the corpus.
+- **Q11.** The design of the within-part rule (Part 0.2 is BLOCKED): what
+  makes a doubled or overlapping face inside ONE part a useful authoring
+  advisory, how it tells real overlap from boolean residue without a
+  tolerance, and its cost. Its inputs are §J.1.
 
 ## G. Angle-unit suffixes (a language-surface question, 2026-10-19)
 
@@ -508,6 +613,12 @@ grammar work this needs, all of it open:
   `1/7◌` and `a/(b)◌` both. The message suggests `(a/b)◌`.
 - **The result sort is `Angle`** (the numeric-sorts plan,
   `agent-plans/2026-07-29-numeric-sorts.md`).
+- **The other GRAMMAR_SPEC sections:** §1.3 (two new tokens; today a stray
+  `°` is a lex error), the §4 precedence table (a postfix-unit row above
+  unary), the §6 glued list, and §9.1's pass classification for the divisor
+  error.
+- **`frac◌` is refused.** The operand is a `NUM` or a parenthesized
+  expression, not a name. The message points to `turns(frac)` or `(frac)◌`.
 - **One code point.** The lexer takes exactly ONE suffix code point and never
   the combining marks that follow it.
 - **All three parsers and `same_source_equiv`.** The Python RD parser, the PEG
@@ -667,3 +778,104 @@ The requests: 90°, 30°, 3/8 turn, one 7-fold step, 270°, half a 12-fold step,
 | 12 | `(1/7)◌` is a postfix operator, not a `%`-style suffix | §G: the grammar work list (rule, gluedness, divisor, sort, parsers, `fmath`) |
 | 13 | "every renderer" overstated; plane count underestimated | §C.4 `EQUAL` message reworded; §C.2 float prefilter |
 
+
+## I. Design review round 2 (PR #15) — what each finding changed
+
+Round 2 found 8 of the 13 round-1 findings CLOSED and 5 PARTLY closed, and the
+revision added 1 blocker and 4 major errors. The direction was ratified the
+same day (DECISIONS, the `B-ZFIGHT` direction entry).
+
+| # | Finding (short) | Change |
+|---|---|---|
+| 1 | BLOCKER: `sin` of a rational turn needs `i`, which is in `ℚ(ζ_N)` only when `4 \| N` | §C.2: `N = lcm(4, q, …)`; the degree examples become 48 and 720 |
+| 2 | near-parallel pairs were silent | §C.2 scope: `g` is the maximum separation over the overlap within `θ_max`; Q8 |
+| 3 | `g_exp` must be an interval from the face's exported node chain | §C.3: the interval with `q_eff`; the inversion reads the lower bound; §C.4 wording |
+| 4 | `MeshGL.face_id` groups by the kernel's coplanarity; Blender stamps one id per node | §C.6 and Part 3: per-face ids in the builders, a merged-face verdict; Part 3 needs a redesign |
+| 5 | the shadow semantics were under-specified | Part 2.1: discrete operations decide on the f64, continuous ones carry the shadow; Q9; the wire states `exp`/`ln`/`cosh` cross as `inexact` |
+| 6 | bare rational radians are decidable too | §C.2: one free transcendental per comparison, `π` or `w = e^{i/L}` |
+| 7 | the `UNDECIDED` condition as a validation rule | §C.2: UNDECIDED fires; §C.5 validation; APART is `\|ĝ\| > p` |
+| 8 | which bound the advisory inverts | §C.3: the lower bound |
+| 9 | "no target" contradicted itself | §C.4: report floor only; no "most conservative model" |
+| 10 | near plane and depth format do not belong in `Profile` | §C.5: a render-target table keyed by profile name; EEVEE rasterizes |
+| 11 | the mesh-level fallback could not report a gap | §C.6: an exact float gap widened by a stated realizer error; mixed pairs |
+| 12 | canonical `K` elements hash | §C.2: a float prefilter only for near-parallel pairs and constructive values |
+| 13 | §G's grammar list was incomplete | §G: §1.3, §4, §6, §9.1; `frac◌` refused |
+| 14 | stale text and dates | dates corrected to 2026-10-19 (local); rider 7's summary; TODO caveats |
+
+## J. Measurements (2026-10-19)
+
+Each was run on `main` after #14, by an agent in its own scratch worktree. None
+of them changed the repository. The scripts and full outputs are in the session
+scratch area, so the numbers below are the record.
+
+### J.1 Part 0.2 on the corpus (Blender)
+
+- **Fixtures.** The degenerate-instancing audit: 36/40 with today's rule
+  (seeds 11, 23, 35, 39 fail), 40/40 with the variant. With the variant,
+  `test_geo.py` gives 186 passed, 0 failed. The variant kept today's exposure
+  test (the pair must face air); without it, buried faces fire too.
+- **Corpus** (294 assets built): today's rule fires on 3 parts in 3 assets
+  (`millipede_drone/legs`, `tower_crane/base_static`, `weld_probe/mixed`); the
+  variant fires on 15 parts in 12 assets, the 3 included.
+- **Real overlaps it adds:** `kerb_stripes`, `orbital_ring/pods` (overlap ratio
+  0.65 to 1.0), `studded_plate/studs`, `valve_stand/wheel__spokes`,
+  `draped_cable/clamps`, `iris_hatch` (cause not traced), and
+  `console/indicator_row`. The last one is RESEARCH item 4's "false positive",
+  and it is REAL: the lenses are 0.018 apart with radius 0.018.
+  `hanging_chain/chain_body` does not fire.
+- **Artifacts it adds:** `fracture_probe/tie_down`, `tie_up` and
+  `cooling_towers/tower_b__hazard_collar`, with overlap areas from `5e-33` to
+  `2.3e-8`. The smallest real overlap is `8.2e-6`. An area floor in between
+  would separate them, but it would be a tolerance.
+- **A contradiction:** on `tower_crane/yellow_super`, one 47-gon face overlaps
+  the UNION of two neighbours by `0.0162`, while `coincident_region` against
+  each neighbour alone returns `None`. An overlap with a union is bounded by
+  the sum of the pairwise overlaps, so one answer is wrong. The cross-part
+  rule that ships today uses `coincident_region`, so this is under
+  investigation as a possible shipped-code defect.
+- **Cost** of the within-part pass: 11 s → 253 s over the corpus; up to about
+  900 times on one asset (`junction_box_v2`, 0.02 s → 18 s).
+
+### J.2 Part 1: angles and field degree (static, 310 files)
+
+- **Transform angles (347 sites):** 72.9 % exact rational turns from the
+  source, 12.7 % rational through parameter defaults, 5.8 % bare radians
+  (20 sites), 8.6 % not statically known (`atan2`-derived tilts in
+  `tower_crane`, `harbor_crane`, `solar_tracker`; `yaw:free`; animated
+  channels; shape-argument angles).
+- **Near-miss decimals** among the bare radians: `hazard_pad_tile`'s
+  `rotz 0.785` (about `π/4`), `service_bot`'s `±3.14`, `radar_sentry`'s
+  `6.283` — the case §G's suffixes exist for.
+- **Joint ranges** are 42 % bare radians, but a range endpoint is a limit, not
+  a transform.
+- **Field degree** (computed WITHOUT the factor 4 of §C.2; double each value):
+  183 of 310 assets have `N = 1`, 281 have `N ≤ 12`, and the worst is
+  `gear_spinner_beacon` (`N = 400`, degree 160, so 320 with the factor 4). The
+  high values come from decimal coefficients (`tau*0.65`, `deg(35)`), not from
+  symmetry. No `rotate` axis needs a `√d`; 4 assets have a non-unit normal.
+- **Other transcendentals:** no `exp`, `ln`, `cosh` or `pow`. 18 `sqrt` sites
+  of non-squares are in lengths. `atan2` feeds 10 rotation sites.
+- **Blind spots:** shape-call parameter overrides, imported modules, normals
+  measured from geometry, and pose-time motion are not resolved.
+
+### J.3 Part 2: where values collapse to floats (both kernels, read in code)
+
+- **Parser:** Python drops the literal text (`parser_postfreeze.py`,
+  `val=float(t.val)`; `%` literals round twice). Rust keeps the text
+  (`ast.rs`, `Num(String)`) until evaluation.
+- **Shadowable:** constants, `deg`, `√`, arithmetic, every prim size,
+  transforms, and ring and radial steps (already exact `k/count` turns before
+  `× τ`). `phi` fits the algebraic tier.
+- **Inherently inexact:** §C.6's list.
+- **Language branch sites:** the language has no `if`. About 40 Python and 25
+  Rust call sites branch or count on a number, plus about 10 internal tolerance
+  branches that change structure (the revolve fold, the mirror cardinal test,
+  the halfspace arms, `_make_frame`'s reference axis). Rust's `eval_bin` has no
+  comparison arm; the checker folds `where` comparisons at the parameter
+  defaults (filed in TECH_DEBT).
+- **IR:** `Xf.mat` is the core change, plus prim sizes, `Revolve.angle` and
+  sector angles (to turns), group stamps, and joint pivot, axis and rest. A
+  MAJOR bump touches 104 wire goldens, the readers in both kernels, and the
+  IDE's bundled IR spec copy (whose example is already stale at
+  `"aitna_ir": 2`).
+- **Size and blockers:** Part 2 above.

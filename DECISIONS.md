@@ -4437,3 +4437,40 @@ must-understand header list (plan R17, open) is ratified first.
 The alternatives were separate majors per release, or unpublished intermediate
 revisions with a compatibility matrix. One boundary is simpler, and it gives a
 porter one contract to implement.
+
+## `B-ZFIGHT` answers with an exact gap from the denotation and a visibility model from a render target (DIRECTION RATIFIED by Alex 2026-10-19)
+
+The question `B-ZFIGHT` answers is "will this model show z-fight artifacts in
+the renderer I target". The answer has two owners. The denotation owns the
+gap: how far apart two co-facing surfaces are. The render target owns the
+threshold: the smallest separation it resolves at a view distance, including
+the precision of the exported positions. The rule before this decision decided
+coincidence on realized mesh floats and had no consumer model. Failure 1
+(`test_geo.py`, `ZF_DECAL`, fixed by #13) and failure 2 (the radial seeds)
+show that no rule that reads only the mesh can answer the question.
+
+The decision: the exact layer computes the gap from each face's GENERATING
+plane. That is the prim's face plane, mapped by the placing operations, and
+the exact layer never fits a plane to vertices. Each comparison ends EQUAL,
+APART with a proved interval, or UNDECIDED with a stated bound. The exact
+layer reads no tolerance. A render target, a separate input from the GLB
+consumer profile, supplies the visibility model. The advisory reports the gap
+and the view distance beyond which the target stops resolving it. A face with
+no generating plane carries inexact provenance and is reported as a
+mesh-level comparison.
+
+Not decided here: the number type, the exact value chain, plane provenance
+through booleans, the render-target input, and the advisory text. Each is a
+Part of `agent-plans/2026-10-19-zfight-visibility-precision.md` and is
+ratified on its own. Until Part 5 ships, the interim rule ("B-ZFIGHT
+coplanarity is an exact predicate") stays in force.
+
+**Ruled with it: the within-part rule does not change until it is designed
+(Alex, 2026-10-19).** The plan's Part 0.2 (positive in-plane overlap area
+inside one part) was measured on the corpus. It catches the radial fixtures
+(40/40) and finds real overlaps today's identity test misses (`kerb_stripes`,
+`orbital_ring`, `studded_plate`, `console`'s lenses). It also fires on boolean
+residue with overlap areas from `1e-33` to `2.3e-8`, which only a tolerance
+could separate from real overlap, and it costs about 23 times more over the
+corpus. So the rule is BLOCKED until it is designed to meet the goal of a
+useful authoring lint. The four radial `test_geo.py` seeds stay red until then.

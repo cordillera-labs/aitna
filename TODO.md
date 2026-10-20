@@ -75,12 +75,18 @@ not re-survey the rest of the work.
   decal: the reference's float32 transform ARITHMETIC (RESEARCH, "`B-ZFIGHT`
   reads a MESH…", item 5). Cause of the radial seeds: the exact doubled-face
   identity test.
-- **SHIPPED 2026-10-20:** Part 0.1, one float32 rounding per vertex (#13), and
+- **SHIPPED 2026-10-19:** Part 0.1, one float32 rounding per vertex (#13), and
   the `B-OVERLAP` contact-band fix it exposed (#14). `test_geo.py` is at 185
   passed, 1 failed: the radial seeds 11, 23, 35 and 39.
-- **Next, in order:** review round 2 on the revised plan; file the direction in
-  DECISIONS; the three measurements (Part 0.2 on the corpus, the Part 1 angle
-  and field-degree survey, the Part 2 float-collapse survey).
+- **Done the same day:** review round 2 (PR #15); the direction is RATIFIED
+  in DECISIONS; the three measurements are in the plan's §J.
+- **Part 0.2 is BLOCKED** (Alex): the within-part rule changes only once it is
+  designed as a useful authoring lint (plan Q11). The four radial seeds stay
+  red until then.
+- **In flight:** the investigation of the `coincident_region` contradiction on
+  `tower_crane/yellow_super` (plan §J.1), a possible defect in shipped code.
+- **Waits on a ruling:** Q10, the Part 2 approach (the numbers favour the
+  narrow shadow); then Q8, Q9 and Q2.
 - **Caveat on a queued ruling.** "Uniform f32 quantization", queued in the
   sections below, rests partly on the f32 mechanism that item 5 corrects.
   Re-measure the `mixed-precision` class now that Part 0.1 has shipped,
@@ -655,7 +661,7 @@ play at the top of this file before you re-open it.**
 `tower_crane` (3 rows, on a mesh divergence `mesh_equiv` pins); and
 `spaceship_patrol`'s `B-CARRY` row is the `f64-exactness` class.
 Also queued: uniform f32
-quantization; the
+quantization (re-measure first: the 2026-10-19 `B-ZFIGHT` section at the top); the
 B-ZFIGHT mesh-hygiene tier split; AF-22 triage; the joint-spelling
 decision now has its A/B evidence (seat-position control is the gap
 both candidates share).
@@ -732,7 +738,7 @@ tolerance fix (mast_platform's `platform` — below); the relief span-target
 WIRE ruling (four material fails, below); the joint-spelling eval round (blocks the
 AF-20 successor); Part B of the launch plan (the agent loop); the
 B-code portability triage. **Rulings queued for Alex:** uniform f32
-quantization; the B-ZFIGHT mesh-hygiene tier split; AF-22 triage.
+quantization (re-measure first: the 2026-10-19 `B-ZFIGHT` section at the top); the B-ZFIGHT mesh-hygiene tier split; AF-22 triage.
 **Ratified 2026-08-15:** the rotation-pivot package (see DECISIONS:
 origin default kept; `about:` point opt-in; `rotate(a, F)` frame form;
 `I-PIVOT` lint) — IMPLEMENTED in both kernels 2026-08-15, in tree for

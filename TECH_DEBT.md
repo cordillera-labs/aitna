@@ -2238,3 +2238,20 @@ event.
 class. A misspelled class is accepted silently. Found while registering
 `coincident-wall-depth`. **The exit:** one assertion at import that every
 pinned class is a key of `DIVERGENCE_REASONS`.
+
+## The Rust evaluator refuses a comparison operator the reference evaluates (2026-10-19)
+
+`rust/aitna-core/src/eval.rs::eval_bin` handles `+`, `-` and `*` in its
+numeric arm (division elsewhere) and returns
+`unsupported binary op '<op>'` for `<`, `<=`, `>`, `>=`, `==`. The Python
+evaluator returns `1.0` or `0.0` for a comparison (`evaluator.py`, `_ev_Bin`),
+and the checker types it `BOOL`. Measured: a part built with
+`move((p > 2, 0, 0))` realizes in Python and fails in `aitna realize` with
+`unsupported binary op '>'`. The corpus uses comparisons in `where` clauses,
+which the checker folds at the parameter defaults (`sem.rs` folds them too), so
+no corpus asset reaches the Rust arm today. Found by the float-collapse survey
+of `agent-plans/2026-10-19-zfight-visibility-precision.md` (§J.3).
+
+**The exit:** decide whether a comparison is a value outside `where` (then Rust
+evaluates it as Python does, with a conformance case) or only a `where`
+predicate (then the checker refuses it elsewhere, in both kernels).
