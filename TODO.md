@@ -45,10 +45,8 @@ table.
    implementations (six corpus leaves in three files; RESEARCH). Blender
    image datablocks keyed by (content, decode) with `sRGB`/`Non-Color`.
    Python gate and `texture_equiv --gate` green.
-   - **Still open:** run `blender --background --python aitna/bpy/test_geo.py`
-     on a machine with Blender 5.x (`test_one_image_two_decodes` is new and
-     unrun), and re-gold the Blender pixel baselines of the R14 assets and of
-     any image-on-scalar asset (the decode fix) as one reviewed change.
+   - ~~**Still open:** the Blender run and the R14 re-gold.~~ DONE 2026-10-20
+     (`16f2101`; see step 1 below).
 2. **Step 1 survey — DONE 2026-10-19** (plan §12.1). Both realizers bake
    instances, seats and stamp copies before the mapping; the IR cannot tell
    placement from modelling; `E` exists (`surface_chart`) but the finish path
@@ -80,15 +78,12 @@ table.
    - IR 4.0: the development switch is deleted; the wire goldens re-golded
      once; `ir.migrate_wire` / `AssetIR::migrate_from_3` upgrade a 3.x wire.
    **Still open on this thread:**
-   - **Blender (needs a machine with Blender 5.x):** run
-     `blender --background --python aitna/bpy/test_geo.py`. These tests are
-     new and unrun: `test_one_image_two_decodes`, `test_uv_projection_modes`,
-     `test_texture_space_follows_placement`, `test_mix_tree_nodes`. Every
-     `render.py`/`realize.py` change of this thread is unrun (the decode and
-     filter nodes, the `aitna_tex` attribute and its bbox properties, the
-     `mix` node graph, the field rename). Then re-gold the Blender pixel
-     baselines (R14 assets, image-on-scalar decode, placed textured copies
-     such as `solar_concentrator`, `reactor_lid`) as one reviewed change.
+   - ~~**Blender (needs a machine with Blender 5.x)**~~ DONE 2026-10-20 on the
+     merge with `main` (`166f072`): `test_geo.py` 190 passed, 1 failed (the
+     degenerate-instancing fixture, red on `main` too: the `B-ZFIGHT` plan's
+     Part 0.2 is BLOCKED); the four new tests pass; `test_rig_parity` passes.
+     The re-bake found one defect, fixed in `fa218db` (`finish.rs::tex_info`
+     did not follow R14; RESEARCH). The regold is `16f2101`.
    - **The authoring eval (needs the user):** run the `aitna-eval` skill to
      measure how often a cold agent writes the old key and whether the
      `E-ARG` message repairs it in one edit (plan §2.8); also a first look at
