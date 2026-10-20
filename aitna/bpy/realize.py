@@ -3116,6 +3116,92 @@ def tris_properly_cross(a, b):
     return False
 
 
+def _tt_sub(a, b):
+    return (a[0] - b[0], a[1] - b[1], a[2] - b[2])
+
+
+def _tt_cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def _tt_dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _tt_same_side(d):
+    return (d[0] > 0.0 and d[1] > 0.0 and d[2] > 0.0) or \
+        (d[0] < 0.0 and d[1] < 0.0 and d[2] < 0.0)
+
+
+def _tt_plane_interval(t, d, axis):
+    """The triangle's interval on the line where the two planes meet, read on
+    the dominant coordinate `axis` of the line direction, or `None`. The Rust
+    port is `review.rs::plane_interval`, step for step."""
+    if d[0] * d[1] > 0.0:
+        pick = 2
+    elif d[0] * d[2] > 0.0:
+        pick = 1
+    elif d[1] * d[2] > 0.0 or d[0] != 0.0:
+        pick = 0
+    elif d[1] != 0.0:
+        pick = 1
+    elif d[2] != 0.0:
+        pick = 2
+    else:
+        return None
+    p = (t[0][axis], t[1][axis], t[2][axis])
+    lo, hi = float("inf"), float("-inf")
+    for k in ((pick + 1) % 3, (pick + 2) % 3):
+        den = d[pick] - d[k]
+        if den == 0.0:
+            continue
+        x = p[pick] + (p[k] - p[pick]) * d[pick] / den
+        lo, hi = min(lo, x), max(hi, x)
+    return None if lo > hi else (lo, hi)
+
+
+def tris_meet(a, b):
+    """Do the two triangles MEET — is their closed intersection non-empty?
+    Moller's interval-overlap test, on the raw float coordinates. TOUCHING IS
+    MEETING: a triangle that touches the other along an edge or at a vertex
+    answers True. Two triangles COPLANAR within f64 resolution (the sine of the
+    angle between the planes at most 1e-12) answer False; a coplanar contact is
+    the job of the surface-distance tests, not of this one.
+
+    THIS IS THE `B-OVERLAP` CONTACT BAND'S PREDICATE, and it replaces
+    `BVHTree.overlap` there. Blender's own triangle test runs on f32 and drops
+    a touching contact arbitrarily, so a cap whose rim lies on the other part's
+    wall left the band and the depth's midpoint term never read the cap's deep
+    diagonals (`align_probe`, RESEARCH "The contact band must hold the triangles
+    that TOUCH"). The Rust port is `review.rs::tri_tri_intersect`, step for
+    step, so the two kernels compute one band."""
+    n2 = _tt_cross(_tt_sub(b[1], b[0]), _tt_sub(b[2], b[0]))
+    d2 = -_tt_dot(n2, b[0])
+    dv = (_tt_dot(n2, a[0]) + d2, _tt_dot(n2, a[1]) + d2, _tt_dot(n2, a[2]) + d2)
+    if _tt_same_side(dv):
+        return False
+    n1 = _tt_cross(_tt_sub(a[1], a[0]), _tt_sub(a[2], a[0]))
+    d1 = -_tt_dot(n1, a[0])
+    du = (_tt_dot(n1, b[0]) + d1, _tt_dot(n1, b[1]) + d1, _tt_dot(n1, b[2]) + d1)
+    if _tt_same_side(du):
+        return False
+    direc = _tt_cross(n1, n2)
+    scale = math.sqrt(_tt_dot(n1, n1)) * math.sqrt(_tt_dot(n2, n2))
+    if math.sqrt(_tt_dot(direc, direc)) <= 1e-12 * scale:
+        return False                    # coplanar within f64 resolution
+    # Rust's `max_by` keeps the LAST maximum on a tie; the `i` term does that.
+    axis = max(range(3), key=lambda i: (abs(direc[i]), i))
+    ia = _tt_plane_interval(a, dv, axis)
+    if ia is None:
+        return False
+    ib = _tt_plane_interval(b, du, axis)
+    if ib is None:
+        return False
+    return max(ia[0], ib[0]) <= min(ia[1], ib[1])
+
+
 def tri_soup(o, world=True):
     """`(verts, tris, BVHTree)` of one object's TRIANGLES — the mesh Blender's
     own `loop_triangles` gives, in world space (or the object's own frame when

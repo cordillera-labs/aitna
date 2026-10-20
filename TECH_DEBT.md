@@ -2163,30 +2163,36 @@ awaiting is honest where refusing would be needless. `GIF_GEOMETRY_BUDGET_MS`
 "a geometry-channel gif records real motion, not one repeated frame" pins
 `spectrum_ring` at 24 distinct frames.
 
-## `_overlap_depth` reads zero on coincident walls — `align_probe` (2026-10-19)
+## ~~`_overlap_depth` reads zero on coincident walls — `align_probe`~~ FIXED (2026-10-19)
 
 `align_probe`'s `stud_flat` and `stud_centred` are coaxial cylinders with the
 same radius. One spans `z ∈ [−0.01, 0.11]` and the other `z ∈ [−0.06, 0.06]`.
-Their volumes overlap over a length of `0.07`, and the deepest interior point is
-about the radius, `0.04`, from the surface. Rust's `overlap_depth` reports
-`0.0399`.
+Their volumes overlap over a length of `0.07`. Rust's `overlap_depth` reports
+`0.0399`. The reference reported `3.4e-4` before the single-rounding fix and no
+pair after it.
 
-The reference was already wrong before the single-rounding fix. Its depth was
-`3.4e-4`, about 100 times too small. It found any candidate at all only because
-the two studs' 48 rim coordinates were bit-identical. After the fix, 4 of the 48
-differ by at most `7.3e-18`: the closed form `r · cos(π/2)` on one stud against
-the `align` frame product on the other. `BVHTree.overlap` gives 12 triangle
-pairs, but `realize.py::_overlap_depth` finds no candidate strictly inside, and
-`B-OVERLAP` goes silent.
+**The cause, confirmed:** the CONTACT BAND, not the depth measure. The
+reference built the band from `BVHTree.overlap` (`render.py::overlap_pairs`,
+`bands`), and Blender's float32 triangle test drops a contact that only
+TOUCHES. Every vertex of each stud's cap lies on the other stud's wall, so each
+cap triangle touches the other wall and crosses nothing. `BVHTree.overlap`
+returned 12 wall-to-wall pairs and no cap triangle. Every band edge then lay on
+the other wall, and `on_surface` correctly rejected each midpoint. The deep cap
+diagonals never entered the midpoint term. The old `3.4e-4` was the same defect:
+the f32 test happened to admit a few rim triangles of the cap, and their short
+chord sits at the 48-gon's sagitta, `r · cos 3.75° · (1 − cos 7.5°) = 3.41e-4`.
 
-**The hypothesis, NOT confirmed:** the contact band's edges lie on the
-coincident wall, so `on_surface` rejects them, and the deep cap-diagonal
-midpoints never enter the band. Instrument `bands()` to confirm it.
-
-**Pinned** as the new class `coincident-wall-depth` in
-`grammar_freeze/geo_review_equiv.py` (animation rung). **The exit:** make the
-reference measure find the interior of an overlap whose walls coincide, as the
-port's does. Then delete the pin and the class.
+**The fix:** `bands` now uses `realize.py::tris_meet`, a step-for-step port of
+`review.rs::tri_tri_intersect`, behind a BVH range query. The two kernels
+compute one band predicate, and a touching triangle is in the band. The
+reference now reports `0.019957`. The gap to the port's `0.0399` is the
+triangulation, which DECISIONS already accepts ("What still cannot agree to the
+last digit"): the port fans the cap, so one diagonal runs through the axis and
+its midpoint sits at the apothem `0.03991`. Blender's cap triangulation has no
+such diagonal, and its deepest chord midpoint is `0.02` from the axis.
+RESEARCH, "The contact band must hold the triangles that TOUCH", has the
+measurement. The `coincident-wall-depth` pin and its class in
+`grammar_freeze/geo_review_equiv.py` are deleted.
 
 ## The committed goldens were baked on Blender 5.2.0; the review machine runs 5.2.2 (2026-10-19)
 

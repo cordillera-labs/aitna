@@ -69,6 +69,11 @@
           "stud_side",
           "stud_chained",
           0.019957197941659795
+        ],
+        [
+          "stud_flat",
+          "stud_centred",
+          0.01995717900637494
         ]
       ],
       "parts": [
