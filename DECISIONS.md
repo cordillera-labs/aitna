@@ -4596,8 +4596,20 @@ These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision
   not decidable anyway.
 - **Q5, curved coincident walls.** Parked in DEFERRED; the trigger is a corpus
   count of equal-radius coaxial walls above zero.
-- **Q6, angle units.** `turns(q)` is ratified as the ASCII twin of `deg`. The
-  `◌` suffix waits on the grammar ruling and an aitna-eval round.
+- **Q6, angle units.** `turns(q)` is ratified as the ASCII twin of `deg`.
+  **The `◌` suffix (U+25CC) is ratified too** (Alex: the two probe rounds of
+  §G.1 and §G.2 measured it enough). `°` and `◌` are glued POSTFIX unit
+  operators: the operand is a `NUM` or a parenthesized expression; they bind
+  tighter than every binary operator and prefix `-`; a unit operator in a
+  divisor is an error (`1/7◌`, with the message suggesting `(1/7)◌`); a name
+  operand is refused (`frac◌`); the lexer takes one suffix code point. The
+  canonical exact value is turns: `q°` is `q/360` turns. **Why `◌`:** a whole
+  circle with nothing marked reads as one full turn, it shows no direction
+  (a `mirror` cannot make it wrong), it is a base character that never
+  combines with the character before it, and `turns(q)` covers an
+  environment whose font lacks it. The spec work (GRAMMAR_SPEC §1.3, §3, §4,
+  §6, §9.1), the three parsers, `same_source_equiv`, and `cospi`/`sinpi` in
+  the `fmath` golden are still to do.
 - **Q11, the within-part rule: the direction only.** First, overlaps between
   the instances of one instancing operator, decided from the exact instance
   transforms; later, pairs from distinct generating planes. Boolean residue

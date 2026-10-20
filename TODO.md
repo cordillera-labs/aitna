@@ -97,8 +97,9 @@ not re-survey the rest of the work.
   targets: Unreal, Unity, Blender, Maya, the web), Q8, the rest of Q9, Q6
   (`turns(q)` only). Directions only: Q11 and Part 3. Parked: Q5. Deferred to
   Part 2: the uniform f32 quantization ruling and the Rust comparison gap.
-- **Waits on a ruling:** the `◌` suffix (after an aitna-eval round). Nothing
-  else blocks Part 1 or Part 2.
+- **The `◌` suffix is RATIFIED** (Q6, 2026-10-20), with `turns(q)`. To do:
+  the spec and conformance work listed in plan §G.
+- **Waits on a ruling:** nothing in this thread.
 - **Caveat on a queued ruling.** "Uniform f32 quantization", queued in the
   sections below, rests partly on the f32 mechanism that item 5 corrects.
   Re-measure the `mixed-precision` class now that Part 0.1 has shipped,

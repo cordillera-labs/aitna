@@ -597,9 +597,10 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   leaves coplanar faces is a compiler defect that its own advisory reports.
 - ~~**Q5.**~~ PARKED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): coaxial curved walls are in
   DEFERRED, with a corpus count as the trigger.
-- ~~**Q6.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): `turns(q)` is ratified now, as
-  the ASCII twin of `deg`; the `◌` suffix waits on the grammar ruling and an
-  aitna-eval round (§G).
+- ~~**Q6.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact
+  value layer and the `B-ZFIGHT` inputs"): `turns(q)` and the `◌` suffix are
+  both ratified, in the shape of §G. Their exactness needs Part 2; the
+  `cospi`/`sinpi` gain does not.
 - ~~**Q7.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): the regold commit lists each
   tie that changes an output; no advisory (§J.4).
 - ~~**Q12.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): a computation over realized mesh
@@ -631,7 +632,7 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
 
 ## G. Angle-unit suffixes (a language-surface question, 2026-10-19)
 
-**Status: `turns(q)` RATIFIED (Alex 2026-10-20, Q6). Alex LEANS to `◌` for the suffix (2026-10-19); the suffix is not ratified.** This
+**Status: RATIFIED by Alex 2026-10-20 (Q6): `turns(q)` and the `◌` suffix, in the shape below** (the postfix operators, gluedness, the divisor rule, the one-code-point rule). The spec and conformance changes listed below are still to do. This
 section is a side question. The exact layer does not need it.
 
 **Why it is here.** With Part 2, the exact layer reads the value chain, so it
@@ -697,7 +698,7 @@ monospace fonts that carry the glyph, of 7 on the survey machine.
 
 | Glyph | Mono | Result |
 |---|---|---|
-| `◌` DOTTED CIRCLE | 3 | **chosen (leaning).** A whole circle with nothing marked: `1◌` reads as one full turn. Shows no direction. |
+| `◌` DOTTED CIRCLE | 3 | **chosen (ratified 2026-10-20).** A whole circle with nothing marked: `1◌` reads as one full turn. Shows no direction. |
 | `◷` WHITE CIRCLE WITH UPPER RIGHT QUADRANT | 2 | runner-up. The marked quadrant invites `1◷` = a quarter turn; it can look like a clock dial (clockwise). |
 | `⌒` ARC | 2 | an arc of no defined size; looks like `~` at small sizes |
 | `◠`, `◜◝◞◟` | 2 | picture a fraction, so they read as a half or a quarter turn |
