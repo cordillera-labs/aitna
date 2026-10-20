@@ -2,7 +2,9 @@
 
 **Status: DIRECTION RATIFIED by Alex 2026-10-19** (DECISIONS, "`B-ZFIGHT`
 answers with an exact gap from the denotation and a visibility model from a
-render target"). **No Part below is ratified. Part 0.1 SHIPPED** (#13, with the
+render target"). **Part 2's approach is RATIFIED as a direction** (DECISIONS, "The value
+layer is EXACT; a float is a lowering", 2026-10-20). **No other Part is
+ratified. Part 0.1 SHIPPED** (#13, with the
 follow-up #14). **Part 0.2 is BLOCKED** until the within-part rule is designed
 to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2). Revised
 after design review round 1 (PR #11; §H) and round 2 (PR #15; §I), and with
@@ -449,30 +451,50 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   (`evaluator.py`'s `rotz` builds `G.Mat4.rot("z", self.eval(…))`;
   `eval.rs`'s `rotx|roty|rotz` arm calls `as_f64()` then `Mat4::rot`). The IR's
   `Xf` (`aitna/bpy/geo.py`) holds a `Mat4`, and the wire writes 16 floats.
-  Part 2 changes five things (Alex, 2026-10-19: direction agreed for 1 to 4):
-  1. **Each numeric value carries an exact SHADOW beside its f64.** The
-     language keeps its f64 semantics, so no program changes meaning. The
-     shadow is an exact value of §C.2 (a `K` element, or a constructive
-     expression), or INEXACT (§C.6). Two kinds of operation, two rules:
-     - **Discrete operations decide on the f64:** comparisons, `where`,
-       `floor`, `ceil`, `round`, `count:` and every `int(round(…))` count,
-       `min`/`max` selection, `abs`, indexing. Their exact output IS that
-       decision: the integer they produce, or the shadow of the argument they
-       selected. Example: `floor(L / pitch)` with an exact value 3 and an f64
-       `2.999…` gives 2, and the shadow is 2, not 3. If the exact comparison
-       disagrees with the f64 one, that is a TIE, which the review reports
-       (Q7). The language has no `if`; the Part 2 survey found about 40 such
-       call sites in Python and 25 in Rust, plus about 10 internal tolerance
-       branches that change structure (§J.3).
-     - **Continuous operations carry the shadow:** arithmetic, `sqrt`, the trig
-       of rational turns (`cospi`/`sinpi`), the transform builders.
-     - **Still to state** (Q9): the shadow of a `param_values` input (it
+  Part 2 changes five things. **Its approach is ratified (Q10, Alex
+  2026-10-20): the value layer is EXACT, and a float is a lowering** (DECISIONS,
+  "The value layer is EXACT; a float is a lowering"). An earlier draft put an
+  exact SHADOW beside an f64 value layer; that is superseded.
+  1. **Each numeric value IS its exact design value.** It is an exact value of
+     §C.2 (a `K` element, or a constructive expression), or an explicitly
+     INEXACT f64 (§C.6) where no exact form exists. The evaluator computes
+     with exact values; a backend lowers them to floats.
+     - **Discrete operations decide on the exact value:** comparisons,
+       `where`, `floor`, `ceil`, `round`, `count:` and every `int(round(…))`
+       count, `min`/`max` selection, `abs`, indexing. `floor(L / pitch)` is 3
+       when the design value is 3, even where today's f64 arithmetic gives
+       `2.999…` and 2. A program whose f64 arithmetic decided differently
+       therefore CHANGES MEANING; that is correct by the denotation, and the
+       corpus count of such ties is measured before implementation (§J.4). The
+       language has no `if`; the Part 2 survey found about 40 such call sites in
+       Python and 25 in Rust, plus about 10 internal tolerance branches that
+       change structure (§J.3).
+     - **On an INEXACT operand,** a discrete operation decides on the f64 and
+       its result is exact (an integer is exact), so inexactness does not
+       spread through counts.
+     - **The first scope is the algebraic tier:** literals, constants, field
+       arithmetic, transform parameters, prim sizes, ring and radial steps
+       (§J.2: about 86 % of the corpus's transform angles). Everything else is
+       INEXACT until it moves into an exact tier, one operation at a time.
+     - **Implementation shape.** Python: an `Exact` number class that does NOT
+       subclass `float`, so each of the 121 `float(…)` coercions in
+       `evaluator.py` becomes an explicit lowering point or raises. Rust:
+       `Val::Num(f64)` becomes `Val::Num(Exact)`, one type swap through the
+       same roughly 70 patterns and 86 `as_f64()` calls (§J.3). Constructive
+       values stay lazy until a lowering asks for digits.
+     - **Still to state** (Q9): the exact value of a `param_values` input (it
        arrives as a JSON f64: the decimal it prints, or the binary value?);
        the frames `map (faces …)` reads from a realized mesh (INEXACT);
-       animation (the review runs at the rest pose only); imports (the library
+       animation (the exact layer reads the rest pose); imports (the library
        IR and instance records carry the exact `Xf` chain); a canonical form
        for constructive trees (IR Invariant 4, determinism); and a depth cap
        that sends a runaway constructive tree to INEXACT.
+     - **The regold.** Lowering from exact values rounds once, where today's
+       arithmetic rounds at every step, so most goldens change bits once (IR
+       wire, mesh, review), as one deliberate regold. It also removes the f64
+       path noise behind the `f64-exactness` pin class (`0.1 + 0.2` against
+       `0.3`; `conveyor_tee`'s `3e-16`), because both kernels round the same
+       exact value.
   2. **Angles have a canonical exact form: TURNS,** an exact rational, when the
      angle is a rational multiple of a full turn (`(1/7)◌`, `45°`, `pi/4`,
      `frac * tau` with `frac` rational). Otherwise the shadow is a constructive
@@ -501,16 +523,13 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
      chain itself, so the lowering gets its own golden parity fixture.
 
   **The survey is done (§J.3).** It found about 80 Python and 85 Rust functions
-  to change, and two blocker candidates: Rust's value types
-  (`Val::Num(f64)`, `Val::Vec`, `Val::Frame`, `Val::FrameSet(Vec<Mat4>)`) have
-  no room for a shadow, and a Python `float` subclass would lose its shadow
-  SILENTLY at each of the 121 `float(…)` calls in `evaluator.py`. It names four
-  approaches, which Q10 decides: (a) fold exact values from the AST at review
-  time; (b) a separate exact evaluator keyed by source span and copy path;
-  (c) a NARROW shadow — literals, constants, field arithmetic, transform
-  parameters, prim sizes and ring steps — with everything else INEXACT; and
-  (d) recovering exact turns from the f64, which is unsound and listed only to
-  rule it out.
+  to change. It named four approaches, and Q10 chose a fifth (above): (a) fold
+  exact values from the AST at review time; (b) a separate exact evaluator
+  keyed by source span and copy path; (c) a narrow exact shadow beside the f64;
+  (d) recovering exact turns from the f64, which is unsound. Its two blocker
+  candidates were for a SHADOW (no room in Rust's `Val` types; a silent loss
+  through a Python `float` subclass). Under the ratified approach they become
+  the type swap and the explicit lowering points of item 1.
 - **Part 3 — plane provenance through placement and booleans. NEEDS A
   REDESIGN before it can be ratified** (round 2, finding 4). Each planar face
   of a prim, extrude cap, sweep end and loft cap gets its generating plane,
@@ -547,19 +566,20 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   and radius, but this plan does not design it.
 - **Q6.** Angle-unit suffixes (§G). Not a prerequisite of any Part except that
   their exactness needs Part 2.
-- **Q7.** Part 2.1's tie report: when an f64 comparison and its exact shadow
-  disagree, is that an advisory, an error, or silent? It changes program
-  meaning only if the language ever switches its comparisons to the exact
-  value, which this plan does not propose.
+- **Q7.** Under Q10's ruling a discrete operation decides on the exact value,
+  so a TIE is now a migration question: when today's f64 arithmetic and the
+  exact value decide differently, the program's meaning changes. Is that
+  reported once (a migration advisory, an entry in the regold), or silent?
+  §J.4 counts the cases.
 - **Q8.** `θ_max`, the angle bound for a NEARLY parallel pair (§C.2), and
   whether it comes from the render target (a grazing pair resolves differently
   per model) or is one constant.
 - **Q9.** The open shadow rules of Part 2.1: `param_values`, mesh-read frames,
   animation, imports, canonical constructive trees, the depth cap.
-- **Q10.** The Part 2 approach: (a) AST folding, (b) a separate exact
-  evaluator, or (c) a narrow shadow (§E, Part 2). Recommendation from the
-  numbers: (c), because §J.2 shows that literals, constants, field arithmetic,
-  transform parameters and ring steps cover most of the corpus.
+- ~~**Q10.**~~ RULED 2026-10-20 (Alex): the value layer is EXACT and a float is
+  a lowering — "the long-term direction of the language, in line with the
+  philosophy that the denotation is renderer-agnostic" (DECISIONS). The first
+  scope is the algebraic tier.
 - **Q11.** The design of the within-part rule (Part 0.2 is BLOCKED): what
   makes a doubled or overlapping face inside ONE part a useful authoring
   advisory, how it tells real overlap from boolean residue without a
@@ -879,3 +899,11 @@ scratch area, so the numbers below are the record.
   IDE's bundled IR spec copy (whose example is already stale at
   `"aitna_ir": 2`).
 - **Size and blockers:** Part 2 above.
+
+### J.4 Part 2 under the ratified approach: ties and cost (IN PROGRESS)
+
+Two measurements size the risk of the exact value layer before implementation:
+the corpus count of discrete operations whose exact result differs from
+today's f64 result, and the cost of exact evaluation on the slowest assets.
+Results go here.
+

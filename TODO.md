@@ -83,10 +83,12 @@ not re-survey the rest of the work.
 - **Part 0.2 is BLOCKED** (Alex): the within-part rule changes only once it is
   designed as a useful authoring lint (plan Q11). The four radial seeds stay
   red until then.
-- **In flight:** the investigation of the `coincident_region` contradiction on
-  `tower_crane/yellow_super` (plan §J.1), a possible defect in shipped code.
-- **Waits on a ruling:** Q10, the Part 2 approach (the numbers favour the
-  narrow shadow); then Q8, Q9 and Q2.
+- **FIXED:** the `coincident_region` contradiction on `tower_crane/yellow_super`
+  (plan §J.1) was a kernel bug in both kernels; #16. No shipped advisory
+  changed.
+- **Ruled 2026-10-20:** Q10. The value layer is EXACT and a float is a lowering
+  (DECISIONS). In flight: the tie count and the cost measurement (plan §J.4).
+- **Waits on a ruling:** Q7 (the tie migration), Q8, Q9 and Q2.
 - **Caveat on a queued ruling.** "Uniform f32 quantization", queued in the
   sections below, rests partly on the f32 mechanism that item 5 corrects.
   Re-measure the `mixed-precision` class now that Part 0.1 has shipped,

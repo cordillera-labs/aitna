@@ -4474,3 +4474,37 @@ residue with overlap areas from `1e-33` to `2.3e-8`, which only a tolerance
 could separate from real overlap, and it costs about 23 times more over the
 corpus. So the rule is BLOCKED until it is designed to meet the goal of a
 useful authoring lint. The four radial `test_geo.py` seeds stay red until then.
+
+## The value layer is EXACT; a float is a lowering (DIRECTION RATIFIED by Alex 2026-10-20)
+
+A numeric value in the language is its exact design value: a rational, an
+element of the number field of the `B-ZFIGHT` plan's algebraic tier, or an
+explicitly INEXACT value where no exact form exists (a sample, a solve, a
+quantity read from a realized mesh). The evaluator computes with exact values.
+A float appears only when a backend LOWERS the denotation: the realizer, the
+GLB writer, the renderer. Every lowering rounds the same exact value once, so
+two kernels that lower the same denotation store the same float.
+
+**Why.** The denotation is renderer-agnostic. A float is a property of one
+consumer's arithmetic, not of the form the program denotes, so a value layer
+that computes in f64 puts a backend's rounding inside the denotation. The same
+principle is ratified for curves ("The language denotes the EXACT curve —
+sampling is a realizer act"); this entry applies it to every number. It is the
+long-term direction of the language.
+
+**Chosen over** (`agent-plans/2026-10-19-zfight-visibility-precision.md`,
+Part 2, Q10): an exact SHADOW beside an f64 value layer, which keeps the
+kernels' f64 path noise and can only REPORT a discrete operation that decides
+differently from the design value; folding exact values from the AST at review
+time, which is a third interpreter that cannot see through instancing; and a
+separate exact evaluator, which doubles the evaluators in each kernel.
+
+**Consequences, each measured or ratified on its own.** A discrete operation
+(`floor`, `round`, a count, a comparison, `where`) decides on the exact value,
+so a program whose f64 arithmetic decided differently changes meaning; the
+corpus count of such ties is measured before implementation. Lowering from
+exact values changes the bits of most goldens once, as one deliberate regold.
+The cost of exact evaluation is measured before implementation. The first
+scope is the algebraic tier (literals, constants, field arithmetic, transform
+parameters, prim sizes, ring and radial steps); everything else is an explicit
+INEXACT value until it moves into an exact tier.
