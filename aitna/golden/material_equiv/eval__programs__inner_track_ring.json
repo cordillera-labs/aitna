@@ -6,7 +6,7 @@
     "guide_pads": {
       "slots": [
         {
-          "area": 0.159996317,
+          "area": 0.159996734,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.159996317
+      "total_area": 0.159996734
     },
     "torus_body": {
       "slots": [
         {
-          "area": 20.7925808,
+          "area": 20.7925807,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 20.7925808
+      "total_area": 20.7925807
     }
   },
   "shape": "inner_track_ring"

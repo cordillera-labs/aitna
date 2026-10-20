@@ -31,7 +31,7 @@
     "dish": {
       "slots": [
         {
-          "area": 1.28247863,
+          "area": 1.28247931,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 1.28247863
+      "total_area": 1.28247931
     },
     "head_assembly": {
       "slots": [
         {
-          "area": 1.5359002,
+          "area": 1.5358999,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 1.5359002
+      "total_area": 1.5358999
     },
     "pedestal": {
       "slots": [
         {
-          "area": 6.13362612,
+          "area": 6.13362548,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 6.13362612
+      "total_area": 6.13362548
     },
     "spindle": {
       "slots": [
         {
-          "area": 0.693407922,
+          "area": 0.693407919,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.693407922
+      "total_area": 0.693407919
     }
   },
   "shape": "scan_pylon_cluster"

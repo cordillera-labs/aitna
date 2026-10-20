@@ -6,8 +6,8 @@
     "arms__0__arm_assembly": {
       "slots": [
         {
-          "area": 0.195568854,
-          "area_fraction": 0.96373596,
+          "area": 0.192508848,
+          "area_fraction": 0.963180743,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 0.00735898309,
-          "area_fraction": 0.0362640395,
+          "area": 0.00735898514,
+          "area_fraction": 0.0368192571,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -50,13 +50,13 @@
           }
         }
       ],
-      "total_area": 0.202927837
+      "total_area": 0.199867833
     },
     "arms__1__arm_assembly": {
       "slots": [
         {
-          "area": 0.195568854,
-          "area_fraction": 0.963735961,
+          "area": 0.192508848,
+          "area_fraction": 0.963180743,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -75,8 +75,8 @@
           }
         },
         {
-          "area": 0.00735898308,
-          "area_fraction": 0.0362640395,
+          "area": 0.00735898508,
+          "area_fraction": 0.0368192568,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -99,12 +99,12 @@
           }
         }
       ],
-      "total_area": 0.202927837
+      "total_area": 0.199867833
     },
     "base": {
       "slots": [
         {
-          "area": 0.210620179,
+          "area": 0.210620195,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -124,12 +124,12 @@
           }
         }
       ],
-      "total_area": 0.210620179
+      "total_area": 0.210620195
     },
     "post": {
       "slots": [
         {
-          "area": 0.309355738,
+          "area": 0.309355756,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -149,7 +149,7 @@
           }
         }
       ],
-      "total_area": 0.309355738
+      "total_area": 0.309355756
     }
   },
   "shape": "hangar_lamp"

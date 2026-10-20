@@ -6,7 +6,7 @@
     "boiler": {
       "slots": [
         {
-          "area": 4.00595076,
+          "area": 4.00595095,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -26,13 +26,13 @@
           }
         }
       ],
-      "total_area": 4.00595076
+      "total_area": 4.00595095
     },
     "gauge__housing_body": {
       "slots": [
         {
-          "area": 0.0383889373,
-          "area_fraction": 0.936698853,
+          "area": 0.0383889477,
+          "area_fraction": 0.936699049,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -51,8 +51,8 @@
           }
         },
         {
-          "area": 0.00105600563,
-          "area_fraction": 0.025766779,
+          "area": 0.00105599563,
+          "area_fraction": 0.0257665334,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -71,8 +71,8 @@
           }
         },
         {
-          "area": 0.00153827936,
-          "area_fraction": 0.0375343685,
+          "area": 0.00153828146,
+          "area_fraction": 0.0375344172,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -91,12 +91,12 @@
           }
         }
       ],
-      "total_area": 0.0409832223
+      "total_area": 0.0409832248
     },
     "gauge__needle": {
       "slots": [
         {
-          "area": 0.000936002367,
+          "area": 0.000935999025,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -116,12 +116,12 @@
           }
         }
       ],
-      "total_area": 0.000936002367
+      "total_area": 0.000935999025
     },
     "gauge__pivot_hub": {
       "slots": [
         {
-          "area": 0.00100373298,
+          "area": 0.00100373145,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -141,7 +141,7 @@
           }
         }
       ],
-      "total_area": 0.00100373298
+      "total_area": 0.00100373145
     }
   },
   "shape": "gauge_pod"

@@ -6,7 +6,7 @@
     "readers": {
       "slots": [
         {
-          "area": 0.360695937,
+          "area": 0.360695967,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.360695937
+      "total_area": 0.360695967
     },
     "worktop": {
       "slots": [

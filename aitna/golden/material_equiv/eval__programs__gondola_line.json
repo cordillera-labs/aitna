@@ -6,7 +6,7 @@
     "cable": {
       "slots": [
         {
-          "area": 1.35992644,
+          "area": 1.35992642,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 1.35992644
+      "total_area": 1.35992642
     },
     "footing_left": {
       "slots": [
         {
-          "area": 0.685299852,
+          "area": 0.685299854,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.685299852
+      "total_area": 0.685299854
     },
     "footing_right": {
       "slots": [
         {
-          "area": 0.685299852,
+          "area": 0.685299854,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.685299852
+      "total_area": 0.685299854
     },
     "gondola": {
       "slots": [
         {
-          "area": 0.74329411,
+          "area": 0.741884425,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.74329411
+      "total_area": 0.741884425
     },
     "pylon_left": {
       "slots": [
         {
-          "area": 1.89848553,
+          "area": 1.89848555,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 1.89848553
+      "total_area": 1.89848555
     },
     "pylon_right": {
       "slots": [
         {
-          "area": 1.89848553,
+          "area": 1.89848555,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 1.89848553
+      "total_area": 1.89848555
     },
     "sheave_left": {
       "slots": [
         {
-          "area": 0.0790027966,
+          "area": 0.0790027336,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.0790027966
+      "total_area": 0.0790027336
     },
     "sheave_right": {
       "slots": [
         {
-          "area": 0.0790027966,
+          "area": 0.0790027336,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -201,7 +201,7 @@
           }
         }
       ],
-      "total_area": 0.0790027966
+      "total_area": 0.0790027336
     }
   },
   "shape": "gondola_line"

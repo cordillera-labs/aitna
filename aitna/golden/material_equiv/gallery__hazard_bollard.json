@@ -6,8 +6,8 @@
     "body": {
       "slots": [
         {
-          "area": 0.641390256,
-          "area_fraction": 0.247213123,
+          "area": 0.641390263,
+          "area_fraction": 0.247213128,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -37,8 +37,8 @@
           }
         },
         {
-          "area": 1.95309279,
-          "area_fraction": 0.752786877,
+          "area": 1.95309276,
+          "area_fraction": 0.752786872,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -71,12 +71,12 @@
           }
         }
       ],
-      "total_area": 2.59448305
+      "total_area": 2.59448302
     },
     "dome": {
       "slots": [
         {
-          "area": 0.718083286,
+          "area": 0.718083331,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -100,7 +100,7 @@
           }
         }
       ],
-      "total_area": 0.718083286
+      "total_area": 0.718083331
     }
   },
   "shape": "hazard_bollard"

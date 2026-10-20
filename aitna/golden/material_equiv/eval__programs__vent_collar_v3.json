@@ -6,7 +6,7 @@
     "bolt_ring": {
       "slots": [
         {
-          "area": 0.0932373913,
+          "area": 0.093237396,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0932373913
+      "total_area": 0.093237396
     },
     "collar_band": {
       "slots": [
@@ -56,7 +56,7 @@
     "fin_ring": {
       "slots": [
         {
-          "area": 0.125424006,
+          "area": 0.125424017,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.125424006
+      "total_area": 0.125424017
     }
   },
   "shape": "vent_collar_v3"

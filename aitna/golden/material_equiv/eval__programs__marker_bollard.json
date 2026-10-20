@@ -6,7 +6,7 @@
     "cap_disc": {
       "slots": [
         {
-          "area": 0.250171087,
+          "area": 0.250171076,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.250171087
+      "total_area": 0.250171076
     },
     "center_mark": {
       "slots": [
         {
-          "area": 0.029304147,
+          "area": 0.0293041469,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.029304147
+      "total_area": 0.0293041469
     },
     "post": {
       "slots": [
         {
-          "area": 0.73302276,
+          "area": 0.733022728,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.73302276
+      "total_area": 0.733022728
     }
   },
   "shape": "marker_bollard"

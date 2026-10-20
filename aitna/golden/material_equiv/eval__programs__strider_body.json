@@ -31,7 +31,7 @@
     "legs__0__0__shin": {
       "slots": [
         {
-          "area": 0.117552204,
+          "area": 0.117552205,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.117552204
+      "total_area": 0.117552205
     },
     "legs__0__1__shin": {
       "slots": [
         {
-          "area": 0.117552204,
+          "area": 0.117552205,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.117552204
+      "total_area": 0.117552205
     },
     "legs__1__0__shin": {
       "slots": [
         {
-          "area": 0.117552204,
+          "area": 0.117552205,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.117552204
+      "total_area": 0.117552205
     },
     "legs__1__1__shin": {
       "slots": [
         {
-          "area": 0.117552204,
+          "area": 0.117552205,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.117552204
+      "total_area": 0.117552205
     }
   },
   "shape": "strider_body"

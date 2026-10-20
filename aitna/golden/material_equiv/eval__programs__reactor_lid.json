@@ -6,7 +6,7 @@
     "handwheel": {
       "slots": [
         {
-          "area": 0.259907247,
+          "area": 0.259907251,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.259907247
+      "total_area": 0.259907251
     },
     "stem": {
       "slots": [
         {
-          "area": 0.0635921269,
+          "area": 0.0635921452,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -51,13 +51,13 @@
           }
         }
       ],
-      "total_area": 0.0635921269
+      "total_area": 0.0635921452
     },
     "vessel": {
       "slots": [
         {
-          "area": 2.18397866,
-          "area_fraction": 0.307571382,
+          "area": 2.18397868,
+          "area_fraction": 0.307571386,
           "name": "aitna_clay",
           "pbr": {
             "alpha": 1.0,
@@ -76,8 +76,8 @@
           }
         },
         {
-          "area": 2.73276402,
-          "area_fraction": 0.384857243,
+          "area": 2.73276395,
+          "area_fraction": 0.384857235,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -96,8 +96,8 @@
           }
         },
         {
-          "area": 2.18397861,
-          "area_fraction": 0.307571375,
+          "area": 2.18397863,
+          "area_fraction": 0.307571379,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -130,7 +130,7 @@
           }
         }
       ],
-      "total_area": 7.10072128
+      "total_area": 7.10072125
     }
   },
   "shape": "reactor_lid"

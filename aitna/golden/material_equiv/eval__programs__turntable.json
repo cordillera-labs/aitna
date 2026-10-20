@@ -31,7 +31,7 @@
     "bolt": {
       "slots": [
         {
-          "area": 0.0169403906,
+          "area": 0.016940391,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0169403906
+      "total_area": 0.016940391
     },
     "platter": {
       "slots": [
         {
-          "area": 0.561517622,
+          "area": 0.561517615,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.561517622
+      "total_area": 0.561517615
     }
   },
   "shape": "turntable"

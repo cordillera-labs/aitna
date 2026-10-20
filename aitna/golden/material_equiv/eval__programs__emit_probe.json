@@ -31,7 +31,7 @@
     "hidden": {
       "slots": [
         {
-          "area": 0.0311642102,
+          "area": 0.0311642153,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.0311642102
+      "total_area": 0.0311642153
     },
     "mast": {
       "slots": [
         {
-          "area": 0.210915917,
+          "area": 0.210915935,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.210915917
+      "total_area": 0.210915935
     }
   },
   "shape": "emit_probe"

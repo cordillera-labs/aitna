@@ -31,7 +31,7 @@
     "dome": {
       "slots": [
         {
-          "area": 0.516985745,
+          "area": 0.516985809,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -55,12 +55,12 @@
           }
         }
       ],
-      "total_area": 0.516985745
+      "total_area": 0.516985809
     },
     "feet": {
       "slots": [
         {
-          "area": 0.0728458065,
+          "area": 0.0728458073,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -80,12 +80,12 @@
           }
         }
       ],
-      "total_area": 0.0728458065
+      "total_area": 0.0728458073
     },
     "housing": {
       "slots": [
         {
-          "area": 1.56352719,
+          "area": 1.56352722,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -105,7 +105,7 @@
           }
         }
       ],
-      "total_area": 1.56352719
+      "total_area": 1.56352722
     }
   },
   "shape": "pulse_beacon"

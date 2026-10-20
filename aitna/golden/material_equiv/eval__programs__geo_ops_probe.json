@@ -6,7 +6,7 @@
     "cluster": {
       "slots": [
         {
-          "area": 0.270000097,
+          "area": 0.270000019,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.270000097
+      "total_area": 0.270000019
     },
     "faces_group": {
       "slots": [
         {
-          "area": 0.270000117,
+          "area": 0.269999828,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.270000117
+      "total_area": 0.269999828
     },
     "neck": {
       "slots": [
         {
-          "area": 0.314711759,
+          "area": 0.314711776,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.314711759
+      "total_area": 0.314711776
     },
     "post": {
       "slots": [
         {
-          "area": 0.190786476,
+          "area": 0.190786455,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.190786476
+      "total_area": 0.190786455
     },
     "singleton": {
       "slots": [
         {
-          "area": 0.135000121,
+          "area": 0.134999978,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.135000121
+      "total_area": 0.134999978
     },
     "skin_call": {
       "slots": [
         {
-          "area": 0.132000019,
+          "area": 0.131999983,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,12 +151,12 @@
           }
         }
       ],
-      "total_area": 0.132000019
+      "total_area": 0.131999983
     },
     "skin_default": {
       "slots": [
         {
-          "area": 0.16000001,
+          "area": 0.159999972,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -176,12 +176,12 @@
           }
         }
       ],
-      "total_area": 0.16000001
+      "total_area": 0.159999972
     },
     "skin_piped": {
       "slots": [
         {
-          "area": 0.132000011,
+          "area": 0.131999975,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -201,12 +201,12 @@
           }
         }
       ],
-      "total_area": 0.132000011
+      "total_area": 0.131999975
     },
     "skin_piped_default": {
       "slots": [
         {
-          "area": 0.160000065,
+          "area": 0.160000023,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -226,7 +226,7 @@
           }
         }
       ],
-      "total_area": 0.160000065
+      "total_area": 0.160000023
     },
     "slab_a": {
       "slots": [
@@ -306,7 +306,7 @@
     "tube_call": {
       "slots": [
         {
-          "area": 0.682876233,
+          "area": 0.682876143,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -326,12 +326,12 @@
           }
         }
       ],
-      "total_area": 0.682876233
+      "total_area": 0.682876143
     },
     "tube_default": {
       "slots": [
         {
-          "area": 0.856141175,
+          "area": 0.856141093,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -351,12 +351,12 @@
           }
         }
       ],
-      "total_area": 0.856141175
+      "total_area": 0.856141093
     },
     "tube_piped": {
       "slots": [
         {
-          "area": 0.682876274,
+          "area": 0.682876179,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -376,12 +376,12 @@
           }
         }
       ],
-      "total_area": 0.682876274
+      "total_area": 0.682876179
     },
     "tube_piped_default": {
       "slots": [
         {
-          "area": 0.856141141,
+          "area": 0.856141093,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -401,7 +401,7 @@
           }
         }
       ],
-      "total_area": 0.856141141
+      "total_area": 0.856141093
     }
   },
   "shape": "geo_ops_probe"

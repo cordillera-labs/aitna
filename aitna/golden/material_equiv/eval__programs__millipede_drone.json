@@ -6,7 +6,7 @@
     "head": {
       "slots": [
         {
-          "area": 0.103228344,
+          "area": 0.103228343,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.103228344
+      "total_area": 0.103228343
     },
     "legs": {
       "slots": [
         {
-          "area": 0.391871925,
+          "area": 0.391871914,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.391871925
+      "total_area": 0.391871914
     },
     "spine": {
       "slots": [
         {
-          "area": 0.806681025,
+          "area": 0.806681024,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.806681025
+      "total_area": 0.806681024
     }
   },
   "shape": "millipede_drone"

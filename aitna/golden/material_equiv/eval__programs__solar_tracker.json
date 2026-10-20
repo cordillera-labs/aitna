@@ -6,7 +6,7 @@
     "back_frame": {
       "slots": [
         {
-          "area": 0.192284357,
+          "area": 0.192284415,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.192284357
+      "total_area": 0.192284415
     },
     "feet": {
       "slots": [
         {
-          "area": 0.108302362,
+          "area": 0.108302364,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.108302362
+      "total_area": 0.108302364
     },
     "front_frame": {
       "slots": [
         {
-          "area": 0.192284355,
+          "area": 0.192284415,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.192284355
+      "total_area": 0.192284415
     },
     "panel": {
       "slots": [
@@ -106,7 +106,7 @@
     "ridge": {
       "slots": [
         {
-          "area": 0.128080096,
+          "area": 0.12808011,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.128080096
+      "total_area": 0.12808011
     },
     "stand": {
       "slots": [
         {
-          "area": 0.595891499,
+          "area": 0.5958916,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.595891499
+      "total_area": 0.5958916
     }
   },
   "shape": "solar_tracker"

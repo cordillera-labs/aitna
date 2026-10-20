@@ -7,7 +7,7 @@
       "slots": [
         {
           "area": 1.41231902,
-          "area_fraction": 0.808347267,
+          "area_fraction": 0.80834727,
           "name": "aitna_finish",
           "pbr": {
             "alpha": 1.0,
@@ -26,8 +26,8 @@
           }
         },
         {
-          "area": 0.254131598,
-          "area_fraction": 0.145453386,
+          "area": 0.254131593,
+          "area_fraction": 0.145453383,
           "name": "aitna_finish.002",
           "pbr": {
             "alpha": 1.0,
@@ -46,8 +46,8 @@
           }
         },
         {
-          "area": 0.0807180512,
-          "area_fraction": 0.0461993468,
+          "area": 0.0807180527,
+          "area_fraction": 0.0461993476,
           "name": "aitna_finish.003",
           "pbr": {
             "alpha": 1.0,
@@ -71,8 +71,8 @@
     "housing": {
       "slots": [
         {
-          "area": 0.176698073,
-          "area_fraction": 0.774913165,
+          "area": 0.17669807,
+          "area_fraction": 0.77491317,
           "name": "aitna_finish.001",
           "pbr": {
             "alpha": 1.0,
@@ -91,8 +91,8 @@
           }
         },
         {
-          "area": 0.0513249895,
-          "area_fraction": 0.225086835,
+          "area": 0.051324987,
+          "area_fraction": 0.22508683,
           "name": "aitna_finish.004",
           "pbr": {
             "alpha": 1.0,
@@ -115,7 +115,7 @@
           }
         }
       ],
-      "total_area": 0.228023063
+      "total_area": 0.228023057
     }
   },
   "shape": "control_pedestal"

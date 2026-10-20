@@ -6,7 +6,7 @@
     "antenna": {
       "slots": [
         {
-          "area": 0.0769539535,
+          "area": 0.0769539389,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,7 +26,7 @@
           }
         }
       ],
-      "total_area": 0.0769539535
+      "total_area": 0.0769539389
     },
     "foundation": {
       "slots": [
@@ -81,7 +81,7 @@
     "sensor_high": {
       "slots": [
         {
-          "area": 0.276682324,
+          "area": 0.276682338,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.276682324
+      "total_area": 0.276682338
     },
     "sensor_low": {
       "slots": [
         {
-          "area": 0.282931194,
+          "area": 0.282931239,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,7 +126,7 @@
           }
         }
       ],
-      "total_area": 0.282931194
+      "total_area": 0.282931239
     },
     "shaft": {
       "slots": [

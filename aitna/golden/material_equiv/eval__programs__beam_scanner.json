@@ -31,7 +31,7 @@
     "post_left": {
       "slots": [
         {
-          "area": 0.329598155,
+          "area": 0.329598167,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.329598155
+      "total_area": 0.329598167
     },
     "post_right": {
       "slots": [
         {
-          "area": 0.329598155,
+          "area": 0.329598166,
           "area_fraction": 1.0,
           "name": "aitna_finish.003",
           "pbr": {
@@ -76,12 +76,12 @@
           }
         }
       ],
-      "total_area": 0.329598155
+      "total_area": 0.329598166
     },
     "scanner__carriage": {
       "slots": [
         {
-          "area": 0.125150823,
+          "area": 0.125150779,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.125150823
+      "total_area": 0.125150779
     },
     "scanner__lens": {
       "slots": [
         {
-          "area": 0.011289559,
+          "area": 0.0112895561,
           "area_fraction": 1.0,
           "name": "aitna_finish.002",
           "pbr": {
@@ -130,12 +130,12 @@
           }
         }
       ],
-      "total_area": 0.011289559
+      "total_area": 0.0112895561
     },
     "scanner__neck": {
       "slots": [
         {
-          "area": 0.017574984,
+          "area": 0.0175749845,
           "area_fraction": 1.0,
           "name": "aitna_finish.001",
           "pbr": {
@@ -155,12 +155,12 @@
           }
         }
       ],
-      "total_area": 0.017574984
+      "total_area": 0.0175749845
     },
     "scanner__sensor_head": {
       "slots": [
         {
-          "area": 0.0610818881,
+          "area": 0.0610818871,
           "area_fraction": 1.0,
           "name": "aitna_finish",
           "pbr": {
@@ -180,7 +180,7 @@
           }
         }
       ],
-      "total_area": 0.0610818881
+      "total_area": 0.0610818871
     }
   },
   "shape": "beam_scanner"

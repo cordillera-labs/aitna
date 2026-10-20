@@ -6,7 +6,7 @@
     "cable_hose": {
       "slots": [
         {
-          "area": 0.687384911,
+          "area": 0.687384936,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.687384911
+      "total_area": 0.687384936
     },
     "cable_primary": {
       "slots": [
         {
-          "area": 0.419289979,
+          "area": 0.419289977,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,7 +51,7 @@
           }
         }
       ],
-      "total_area": 0.419289979
+      "total_area": 0.419289977
     },
     "cable_secondary": {
       "slots": [
@@ -81,7 +81,7 @@
     "clamps": {
       "slots": [
         {
-          "area": 0.0987906796,
+          "area": 0.0987907571,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -101,12 +101,12 @@
           }
         }
       ],
-      "total_area": 0.0987906796
+      "total_area": 0.0987907571
     },
     "post_left": {
       "slots": [
         {
-          "area": 0.566214816,
+          "area": 0.566214774,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -126,12 +126,12 @@
           }
         }
       ],
-      "total_area": 0.566214816
+      "total_area": 0.566214774
     },
     "post_right": {
       "slots": [
         {
-          "area": 0.566214816,
+          "area": 0.566214774,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -151,7 +151,7 @@
           }
         }
       ],
-      "total_area": 0.566214816
+      "total_area": 0.566214774
     }
   },
   "shape": "draped_cable"

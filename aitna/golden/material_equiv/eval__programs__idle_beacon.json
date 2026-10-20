@@ -6,7 +6,7 @@
     "cowl": {
       "slots": [
         {
-          "area": 0.223562194,
+          "area": 0.223562174,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -26,12 +26,12 @@
           }
         }
       ],
-      "total_area": 0.223562194
+      "total_area": 0.223562174
     },
     "lamp": {
       "slots": [
         {
-          "area": 0.179505897,
+          "area": 0.17950588,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -51,12 +51,12 @@
           }
         }
       ],
-      "total_area": 0.179505897
+      "total_area": 0.17950588
     },
     "stem": {
       "slots": [
         {
-          "area": 0.204024166,
+          "area": 0.204024164,
           "area_fraction": 1.0,
           "name": "aitna_clay",
           "pbr": {
@@ -76,7 +76,7 @@
           }
         }
       ],
-      "total_area": 0.204024166
+      "total_area": 0.204024164
     }
   },
   "shape": "idle_beacon"
