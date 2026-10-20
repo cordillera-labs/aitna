@@ -4508,3 +4508,70 @@ The cost of exact evaluation is measured before implementation. The first
 scope is the algebraic tier (literals, constants, field arithmetic, transform
 parameters, prim sizes, ring and radial steps); everything else is an explicit
 INEXACT value until it moves into an exact tier.
+
+## Rulings on the exact value layer and the `B-ZFIGHT` inputs (RATIFIED by Alex 2026-10-20)
+
+These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision.md`
+(§F). The plan keeps the evidence; this entry keeps the rulings.
+
+- **Q7, a tie in the migration.** A program whose f64 arithmetic decided
+  differently from the exact value changes meaning. The regold commit lists
+  each such change. No advisory reports it. **Why:** the corpus has no
+  language-level tie, its three internal ties each move toward the documented
+  intent (§J.4), and the repo has no outside authors yet. An advisory would
+  keep the f64 decision path alive in both kernels, which is the path the
+  exact value layer removes.
+- **Q12, inexact by design.** A computation over realized mesh data (a loop
+  per vertex or per triangle, such as the relief arrangement) is a LOWERING.
+  It computes in floats and decides exactly on those floats, as §C.6 already
+  does. Where a decision inside it has a documented intent (the equal-area
+  "ties go to the later span" rule), that decision uses a float filter in
+  front of an exact predicate. **Why:** the line follows "a float is a
+  lowering", and §J.4 puts 9.4× of the rational cost inside such loops.
+- **Q9, `param_values`.** A parameter value crosses the API as a rational
+  STRING, the same encoding as the IR wire's `rat` node. This change is part
+  of the plan's Part 2, not a later change. **Why:** a JSON number is an f64,
+  so a slider value of `0.1` would otherwise need a rule to recover the
+  author's decimal.
+- **Q9, frames.** A frame read from a realized mesh is INEXACT. A frame that
+  the IR names by an exact reference stays exact: an `@` anchor on a prim face,
+  for example, resolves from the exact prim parameters and the exact `Xf`
+  chain, not from the mesh.
+- **Q9, an undecidable discrete operation.** When a discrete operation gets a
+  constructive value it cannot decide (a value above the degree ceiling, or a
+  constructive value within `p` of the decision point), it decides on the f64
+  lowering of that value, as it does for an INEXACT operand.
+- **Q2, the constants.** The evaluation precision is `p = 2⁻⁶⁴`, absolute. The
+  degree ceiling is 512, provisional. The depth cap on a constructive tree is a
+  normative node count, the same in both kernels; Part 1 sets its value. With
+  no render target, the review reports a pair that fires on at least one
+  built-in target, and names that target. **Why:** with `p = 2⁻⁶⁴` the
+  validation `near < 2p · 2ᵇ` refuses no realistic target. A value above the
+  ceiling goes to the constructive tier, which still proves `APART`, so the
+  ceiling changes the precision of a message, not its verdict. The report floor
+  then comes from the target table and is not a free constant. The
+  measurements that can revise the ceiling are parked in DEFERRED.
+- **Q3, the render target is a setting of the IDE and the CLI, never source.**
+  The denotation is renderer-agnostic, so no source names a renderer. **An
+  export records the settings that made it:** the render target, the export
+  profile and the other export settings go into the export file as metadata
+  (in a GLB, the `extras` of `asset`). A format with no metadata field carries
+  them in a comment. The built-in targets and the default maximum view
+  distance stay open.
+- **Q4, intentional coplanarity is IMPLICIT in the authoring constructs.** An
+  author does not declare an intentional coplanar layer. The constructs that
+  imply coplanar geometry already carry the author's intent, and the compiler
+  resolves each one to a correct output:
+  - a mount seats by the seating-depth law, so the seated part does not lie
+    coplanar with its host;
+  - `emboss` and `engrave` raise or sink a relief by an authored depth;
+  - a flush decal is painted into the host's material, in source order, and
+    has no geometry of its own (operational semantics §3.9).
+
+  `B-ZFIGHT` therefore reports coplanarity that NO construct explains: two
+  parts that the author placed into one plane by hand. Where a construct
+  implies an order but its realization still leaves co-facing coplanar faces,
+  that is a defect of the compiler, and the construct's own advisory reports
+  it (for example `B-SEAT-APPROX` when the depth law declines). **Why:** a
+  declaration would make the author restate an intent that the construct
+  already states. A hidden offset is the ambiguous authoring §A reports.

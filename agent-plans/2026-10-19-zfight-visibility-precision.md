@@ -316,10 +316,19 @@ author can judge their own case:
 - **`UNDECIDED`:** "not decided; at most 2p apart", and the verdict of
   `g_exp⁻ = 0`.
 
-**With no render target:** the review reports `EQUAL` pairs, plus the gap of
-any pair below a fixed report floor (Q2). The report floor states a number. It
-does not judge it. There is no "most conservative model": the `Δ` curves of
-the models cross, so no model is conservative at every distance.
+**With no render target:** the review reports `EQUAL` pairs, plus each pair
+that fires on at least one built-in target, and names that target (ruled,
+Q2). The report floor is therefore the target table, not a free constant.
+There is no "most conservative model": the `Δ` curves of the models cross, so
+no model is conservative at every distance.
+
+**What the review does not report (ruled, Q4).** Intentional coplanarity is
+implicit in the authoring constructs, and the compiler resolves it: a mount
+seats by the seating-depth law, `emboss` and `engrave` move a relief by an
+authored depth, and a flush decal is painted into the host's material with no
+geometry. `B-ZFIGHT` reports coplanarity that no construct explains. A
+construct whose realization still leaves coplanar co-facing faces is a
+compiler defect, and the construct's own advisory reports it.
 
 ### C.5 How a render target reaches the review
 
@@ -342,6 +351,10 @@ review takes a RENDER TARGET, a separate input:
 - **Validation:** a target whose parameters break the `UNDECIDED` condition of
   §C.2 is refused.
 - **No target:** §C.4.
+- **The export records its settings (ruled, Q3).** The render target, the
+  export profile and the other export settings go into the export as metadata
+  (in a GLB, the `extras` of `asset`). A format with no metadata field carries
+  them in a comment.
 
 The spelling of the input, and which built-in targets ship, is Q3.
 
@@ -482,13 +495,16 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
        `Val::Num(f64)` becomes `Val::Num(Exact)`, one type swap through the
        same roughly 70 patterns and 86 `as_f64()` calls (§J.3). Constructive
        values stay lazy until a lowering asks for digits.
-     - **Still to state** (Q9): the exact value of a `param_values` input (it
-       arrives as a JSON f64: the decimal it prints, or the binary value?);
-       the frames `map (faces …)` reads from a realized mesh (INEXACT);
+     - **Ruled (Q9):** a `param_values` input crosses the API as a rational
+       STRING, part of this Part; a frame `map (faces …)` reads from a
+       realized mesh is INEXACT, and a frame the IR names exactly stays
+       exact; an undecidable discrete operation decides on the f64 lowering.
+       **Still to state** (Q9):
        animation (the exact layer reads the rest pose); imports (the library
        IR and instance records carry the exact `Xf` chain); a canonical form
-       for constructive trees (IR Invariant 4, determinism); and a depth cap
-       that sends a runaway constructive tree to INEXACT.
+       for constructive trees (IR Invariant 4, determinism). The depth cap
+       that sends a runaway constructive tree to INEXACT is ruled (Q2): a
+       normative node count that Part 1 sets.
      - **The regold.** Lowering from exact values rounds once, where today's
        arithmetic rounds at every step, so most goldens change bits once (IR
        wire, mesh, review), as one deliberate regold. It also removes the f64
@@ -551,36 +567,44 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
 ## F. Open questions (LIVE)
 
 - ~~**Q1.**~~ CLOSED 2026-10-19: Part 0.1 (#13) turned failure 1 green.
-- **Q2.** The values of `p`, the degree ceiling, and the report floor with no
-  render target.
-- **Q3.** The render-target input (§C.5): its spelling, the built-in targets,
-  and the default maximum view distance when a target does not state one.
-- **Q4.** The declaration of an intentional coplanar layer: engines draw an
-  intended coplanar layer, such as a decal, with depth bias or a decal
-  material. Aitna could let the author declare the layer, the export lowers it
-  to the target's mechanism, and the review stays silent for that pair. The
-  spelling and the per-target lowering are open. An author must not silence
-  the review with a hidden offset: that is the ambiguous authoring §A reports.
+- ~~**Q2.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): `p = 2⁻⁶⁴` absolute; the
+  degree ceiling is 512, provisional; the depth cap is a normative node count
+  that Part 1 sets; with no render target, the review reports a pair that
+  fires on at least one built-in target and names it. The measurements that
+  can revise the ceiling are in DEFERRED.
+- **Q3.** PARTLY RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): the render target is a
+  setting of the IDE and the CLI, never source, and an export records its
+  settings as metadata (§C.5). Still open: the built-in targets, and the
+  default maximum view distance when a target does not state one. The
+  recommendation for the second is the distance where the asset's extent
+  covers less than one pixel, from the target's resolution and field of view.
+- ~~**Q4.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): NO declaration. Intentional
+  coplanarity is implicit in the authoring constructs (mount, relief, decal),
+  and the compiler resolves each to a correct output. `B-ZFIGHT` reports
+  coplanarity that no construct explains. A construct whose realization still
+  leaves coplanar faces is a compiler defect that its own advisory reports.
 - **Q5.** Is a plane the only surface this needs? Two coaxial cylinder walls of
   equal radius z-fight too. The same exact layer applies to a cylinder's axis
   and radius, but this plan does not design it.
 - **Q6.** Angle-unit suffixes (§G). Not a prerequisite of any Part except that
   their exactness needs Part 2.
-- **Q7.** Under Q10's ruling a discrete operation decides on the exact value,
-  so a TIE is now a migration question: when today's f64 arithmetic and the
-  exact value decide differently, the program's meaning changes. Is that
-  reported once (a migration advisory, an entry in the regold), or silent?
-  §J.4 measured it: no language-level tie in the corpus; three internal ties
-  change outputs, all toward the documented intent. Recommendation: record
-  them in the regold commit; no advisory.
-- **Q12.** Which computations stay INEXACT by design, because they work on
-  mesh-scale data: the relief arrangement (`arrange.py::_conform`, 9.4× of the
-  rational cost) is the first candidate (§J.4).
+- ~~**Q7.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): the regold commit lists each
+  tie that changes an output; no advisory (§J.4).
+- ~~**Q12.**~~ RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): a computation over realized mesh
+  data is a lowering; it decides exactly on its floats. A decision with a
+  documented intent inside it (the relief's equal-area tie rule) uses a float
+  filter in front of an exact predicate.
 - **Q8.** `θ_max`, the angle bound for a NEARLY parallel pair (§C.2), and
   whether it comes from the render target (a grazing pair resolves differently
   per model) or is one constant.
-- **Q9.** The open shadow rules of Part 2.1: `param_values`, mesh-read frames,
-  animation, imports, canonical constructive trees, the depth cap.
+- **Q9.** PARTLY RULED 2026-10-20 (Alex) (DECISIONS, "Rulings on the exact value layer and the `B-ZFIGHT` inputs"): `param_values` cross the
+  API as rational strings, in Part 2; a frame read from a realized mesh is
+  INEXACT, and a frame the IR names exactly (an `@` anchor on a prim face)
+  stays exact; a discrete operation that cannot decide a constructive value
+  decides on its f64 lowering. Still open: animation (recommendation: the exact
+  layer reads the rest pose), imports (recommendation: the library IR carries
+  the exact `Xf` chain), and canonical constructive trees (recommendation: the
+  construction order, with no normalization beyond the algebraic tier).
 - ~~**Q10.**~~ RULED 2026-10-20 (Alex): the value layer is EXACT and a float is
   a lowering — "the long-term direction of the language, in line with the
   philosophy that the denotation is renderer-agnostic" (DECISIONS). The first
