@@ -412,7 +412,9 @@ before it, if it stays silent on extents.
    interim rule's evaluated-float comparison and delete this rider.
    **DESIGNED 2026-10-19** in
    [2026-10-19-zfight-visibility-precision.md](2026-10-19-zfight-visibility-precision.md):
-   the number type (rational plus constructive real, after Boehm 2020), the
+   the number type (an algebraic tier, exact arithmetic in a number field
+   `ℚ(ζ_N)(√d…)` with `4 | N`, plus a constructive-real fallback after Boehm
+   2020), the
    three comparison outcomes, and the consumer's visibility model. That plan
    also MEASURED the residue in the reference: the reference applies each
    transform in float32 arithmetic, so the residue is about `4e-9`, not

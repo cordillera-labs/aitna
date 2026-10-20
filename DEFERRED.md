@@ -1063,3 +1063,30 @@ Nothing exports LoD levels today, so nothing can be checked.
 **Trigger:** Aitna exports LoD levels (a GLB profile or a CLI option that writes
 more than one mesh resolution per part).
 
+
+## The measurements that can revise the `B-ZFIGHT` constants — PARKED, with triggers
+
+The constants are ruled (DECISIONS, "Rulings on the exact value layer and the
+`B-ZFIGHT` inputs", Q2): `p = 2⁻⁶⁴`, a degree ceiling of 512 (provisional),
+and a depth cap that Part 1 sets. Two measurements can revise them. Neither
+blocks Part 1 or Part 2, because a value above the ceiling still gets a
+correct verdict from the constructive tier.
+
+- **The count of comparisons each ceiling sends to the constructive tier.**
+  §J.2 counts transform SITES; this counts COMPARISONS, per ceiling value (64,
+  128, 256, 512). Trigger: Part 1's algebraic tier exists in one kernel.
+- **The cost of the constructive tier at `p = 2⁻⁶⁴`,** per plane, on the
+  corpus, with the chosen crate. Trigger: Part 1 chooses `hyperreal` or
+  `realistic`.
+
+A third trigger revisits the ceiling at once: a corpus asset whose field
+degree exceeds 512.
+
+## `B-ZFIGHT` on curved coincident walls (cylinders, cones, spheres) — PARKED
+
+Two coaxial cylinder walls of equal radius z-fight as two coplanar faces do.
+The exact layer of `agent-plans/2026-10-19-zfight-visibility-precision.md`
+applies to a cylinder's axis and radius, but the plan designs planes only
+(Q5, parked by Alex 2026-10-20). **Trigger:** a corpus count of equal-radius
+coaxial walls, or of other coincident surfaces of revolution, above zero.
+Count it when Part 3 gives faces their generating surface.
