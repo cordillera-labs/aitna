@@ -298,55 +298,13 @@ TOL_PROBE_REL = 1.0e-4          # times diag
 # pinned here by exact key so it cannot hide inside the FAIL count, and so a pin
 # that stops firing is itself reported. (rel, part, metric) -> why.
 # Expected first occupants: the SDF trio (see the docstring).
-# First occupants (2026-08-03, the P4 boolean port): the CONTACT-RETENTION
-# class. In `a ∪ b` where the operands share no volume and meet on a face of
-# positive area, Blender's f32 EXACT solver RETAINS the interior contact face
-# (two components, the wall still inside); the exact kernel dissolves it (one
-# solid). The retention is a single-precision accident, not a semantic: the
-# SAME source shape (`sensor_mast_array`'s `head`) bakes to 2 components in
-# one pose and 1 in the other, and no port-side rule reproduces both
-# (measured — a "concatenate when disjoint" law fixes one part and breaks
-# four others). The kernel's answer is the mathematically sound union, so the
-# pin excuses the reference's artifact, per metric: the integer topology on
-# all five parts, plus `probe_dist` on the two parts where a probe point
-# reads the retained interior wall itself (probe 60 of `lower_pod__pan_base`
-# sits 0.0056 above the z=1.44 contact plane — the golden records the wall's
-# distance to six figures). Volume and AABB stay gated on every one.
-_CONTACT_RETENTION = ("a ∪ b joined on a positive-area contact face with no "
-                      "shared volume — Blender's f32 EXACT solver retains the "
-                      "interior face, the exact kernel dissolves it")
-KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {
-    ("aitna/eval/programs/gondola_line.aitna", "gondola", "components"):
-        _CONTACT_RETENTION,
-    ("aitna/eval/programs/gondola_line.aitna", "gondola", "euler"):
-        _CONTACT_RETENTION,
-    ("aitna/eval/programs/hangar_lamp.aitna", "arms__0__arm_assembly",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/hangar_lamp.aitna", "arms__0__arm_assembly",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/hangar_lamp.aitna", "arms__1__arm_assembly",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/hangar_lamp.aitna", "arms__1__arm_assembly",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "mast",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "mast",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "lower_pod__pan_base",
-     "probe_dist"):
-        _CONTACT_RETENTION + " (probe 60 reads the retained wall)",
-    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
-     "components"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
-     "euler"): _CONTACT_RETENTION,
-    ("aitna/eval/programs/sensor_mast_array.aitna", "upper_pod__head",
-     "probe_dist"):
-        _CONTACT_RETENTION + " (probe 12 reads the retained wall)",
-}
+# The first occupants (2026-08-03, the P4 boolean port) were the
+# CONTACT-RETENTION class: in `a ∪ b` with a positive-area contact face and no
+# shared volume, Blender's f32 EXACT solver retained the interior face. All 14
+# pins went stale 2026-10-19, when the realizer started to store each
+# primitive vertex as one f32 rounding of its f64 position: the reference now
+# dissolves those faces, as the exact kernel does.
+KNOWN_DIVERGENCES: dict[tuple[str, str, str], str] = {}
 
 # Second wave (2026-08-03, the P5b bevel/merge port) — four reviewed classes,
 # each with its measured evidence in the P5b report, RESEARCH and TECH_DEBT.
@@ -446,9 +404,8 @@ _BEVEL_WAVE = {
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'dish', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'probe_dist'): _BEV_R1,
     ('aitna/eval/programs/scan_pylon_cluster.aitna', 'head_assembly', 'volume'): _BEV_R1,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'dish__pedestal', 'components'): _BEV_R2,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'dish__pedestal', 'euler'): _BEV_R2,
-    ('aitna/eval/programs/spaceship_patrol.aitna', 'dish__pedestal', 'volume'): _BEV_R2,
+    # `dish__pedestal` components/euler/volume (_BEV_R2) went stale 2026-10-19
+    # with the single-rounding realizer change; the three pins are deleted.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'probe_dist'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'gun__body', 'volume'): _BEV_R2,
     ('aitna/eval/programs/spaceship_patrol.aitna', 'hull_body', 'aabb'): _BEV_R2,
