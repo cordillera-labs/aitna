@@ -1011,6 +1011,12 @@ fn boundary_edges(tris: &[[P2; 3]]) -> Vec<Edge> {
 /// A candidate abscissa that came from an interior edge of either kernel's
 /// triangulation passes the linear test and is dropped, which is the whole
 /// canonicality argument.
+///
+/// With both neighbours empty, `x` is a breakpoint exactly when `sx` is NOT
+/// empty: the closed meet has a lower-dimensional piece at `x` (a vertical
+/// shared edge, or a touching point). The piece has no area, but a slab whose
+/// mid-abscissa is `x` would read its interval as a trapezoid. Marking `x`
+/// splits only an EMPTY slab, so no probe and no area of a real region moves.
 fn is_breakpoint(
     sx: &[Span],
     left: &[Span],
@@ -1020,7 +1026,7 @@ fn is_breakpoint(
     rm: Option<&Rat>,
 ) -> bool {
     if left.is_empty() && right.is_empty() {
-        return false;
+        return !sx.is_empty(); // a zero-area piece of the meet at x
     }
     if left.len() != right.len() || sx.len() != left.len() {
         return true;
@@ -1156,11 +1162,7 @@ pub fn coincident_region(
         let right = if i < secs.len() { &secs[i] } else { &empty };
         let lm = if i > 0 { Some(&mids[i - 1]) } else { None };
         let rm = if i < mids.len() { Some(&mids[i]) } else { None };
-        let sx = if left.is_empty() && right.is_empty() {
-            Vec::new()
-        } else {
-            section(&pa, &pb, &fa, &fb, &ba, &bb, x, bracket(x))
-        };
+        let sx = section(&pa, &pb, &fa, &fb, &ba, &bb, x, bracket(x));
         if is_breakpoint(&sx, left, right, x, lm, rm) {
             breaks.push(x.clone());
         }
