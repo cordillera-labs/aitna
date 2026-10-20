@@ -940,6 +940,46 @@ rest of the shape is checked — the binding is what makes the name RESOLVE — 
 the refusal reads a separate table (`_dof_only` / `shape_dof_only`): the joint DOF
 names that no value binding also carries.
 
+### `coincident_region`: a vertical shared edge at a slab mid-abscissa read as area
+
+Found 2026-10-19 while a within-part `B-ZFIGHT` variant was measured on the
+corpus. On `tower_crane::yellow_super`, plane key `(0, 4, 0, -1)`, a 47-gon
+face met the union of its two neighbours with a reported area of 0.0162. Each
+neighbour alone gave `None`. An exact Sutherland–Hodgman clip of every triangle
+pair in `fractions.Fraction` gave a true area of zero. The input was valid:
+every triangle keys to the plane, all wind the same way, and no part
+double-covers.
+
+The cause is in `_is_breakpoint` (`aitna/coplanar.py`) and its port
+`is_breakpoint` (`rust/aitna-core/src/exact2d.rs`). `_section` cuts the CLOSED
+meet `A ∩ B`, so it also sees the zero-area part of the meet. The faces touch
+along a vertical edge at frame abscissa `x = 12`, with `y ∈ [0.385, 0.565]`,
+and along two short slanted edges at `x ∈ [11.95, 11.955]` and
+`x ∈ [12.045, 12.05]`. The slanted contacts give point sections, so their ends
+are breakpoints. The candidate `x = 12` had empty sections on both sides, and
+the old test returned `False` for that case without a look at `sx`. The slab
+`[11.955, 12.045]` then had its mid-abscissa EXACTLY on the vertical edge (the
+two float32 ends are symmetric about 12). The section there is the edge itself,
+length 0.18, so the area loop added `0.09 × 0.18 = 0.0162` and put a probe on
+the edge.
+
+The fix: with both neighbours empty, `x` is a breakpoint exactly when `sx` is
+not empty, and `sx` is now computed at every candidate. The new break splits
+only an empty slab: a slab with area has a non-empty gap beside each of its
+candidates, because a candidate with one empty and one non-empty gap is already
+a break. So no probe or area of a real region moves. After the fix, the section
+at a slab mid-abscissa always equals the linear interpolation of the slab, and
+a positive-length vertical piece can exist only at a candidate abscissa (a
+vertical boundary edge has a triangle-vertex abscissa). The parity case
+`vertical_touch_mid_slab` in `grammar_freeze/coplanar_cases.json` is the
+minimal form: true area 0, and the old kernels on both sides reported 2.0.
+
+The trap for a reader: an upper bound such as "overlap with a union is at most
+the sum of the pairwise overlaps" is a good audit of this kernel. It caught a
+defect that needs three contacts in a symmetric layout. The shipped cross-part
+rule can hit the same defect, but only as an INVENTED region (a false
+`B-ZFIGHT` if the edge probe reads as exposed), never as a missed one.
+
 
 ---
 

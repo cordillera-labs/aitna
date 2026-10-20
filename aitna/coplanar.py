@@ -92,6 +92,14 @@ what DECISIONS asks for. A region of zero area yields fewer than two
 breakpoints, or only degenerate intervals, so it gives no probe and no advisory
 — a shared EDGE is not a z-fight.
 
+The cross-section is a section of the CLOSED meet, so it also sees the
+lower-dimensional part of `A ∩ B`. A shared edge that is VERTICAL in the frame
+gives a positive-length interval at its own abscissa, with empty sections on
+both sides. That abscissa is therefore a breakpoint too (`_is_breakpoint`).
+Without it, a slab whose mid-abscissa lands on the edge reads the edge as a
+trapezoid: `tower_crane` reported a region of area 0.0162 where the true area
+is zero (RESEARCH, "a vertical shared edge at a slab mid-abscissa").
+
 The same construction gives the area exactly, because the interval ends are
 linear across a slab: the mid-abscissa length IS the slab's average length. The
 advisory names it.
@@ -485,9 +493,16 @@ def _is_breakpoint(sx, left, right, x, lm, rm):
     from an interior edge of either kernel's triangulation passes the linear
     test and is dropped, so the surviving abscissae are a function of the
     REGION and not of the mesh.
+
+    With both neighbours empty, `x` is a breakpoint exactly when `sx` is NOT
+    empty: the closed meet has a lower-dimensional piece at `x` (a vertical
+    shared edge, or a touching point). The piece has no area, but a slab whose
+    mid-abscissa is `x` would read its interval as a trapezoid. Marking `x`
+    splits only an EMPTY slab — a slab with area has a non-empty gap beside
+    every candidate in it — so no probe and no area of a real region moves.
     """
     if not left and not right:
-        return False                     # outside the region on both sides
+        return bool(sx)                  # a zero-area piece of the meet at x
     if len(left) != len(right) or len(sx) != len(left):
         return True
     if lm is None or rm is None:
@@ -577,7 +592,7 @@ def coincident_region(key, tris_a, tris_b):
         right = secs[i] if i < len(secs) else []
         lm = mids[i - 1] if i > 0 else None
         rm = mids[i] if i < len(mids) else None
-        sx = (_section(pa, pb, ba, bb, x, _bracket(x)) if (left or right) else [])
+        sx = _section(pa, pb, ba, bb, x, _bracket(x))
         if _is_breakpoint(sx, left, right, x, lm, rm):
             breaks.append(x)
     if len(breaks) < 2:
