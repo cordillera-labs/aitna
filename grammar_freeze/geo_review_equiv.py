@@ -240,6 +240,18 @@ _CHUNK = 25          # assets per Blender process — `mesh_equiv.run_bake`'s re
 # that the port does not reproduce. Delete an entry the day its reason is fixed
 # — a pin that no longer fires is itself a gate failure (`stale_known`).
 DIVERGENCE_REASONS = {
+    "coincident-wall-depth":
+        "a REFERENCE defect, recorded in TECH_DEBT and not yet investigated: "
+        "`_overlap_depth` finds no interior candidate when a wall of one part "
+        "coincides with a wall of the other, so it reports no overlap for "
+        "solids that DO share volume. Measured on `align_probe` (2026-10-19): "
+        "`stud_flat` and `stud_centred` are coaxial cyl(0.04, 0.12) studs "
+        "with z ranges [-0.01, 0.11] and [-0.06, 0.06]. Their rim xy agree "
+        "on 44 of 48 vertices and differ by at most 7.3e-18 on the other "
+        "four. The denoted depth is about 0.04 (the radius); the port "
+        "measures 0.0399; the reference measured 3.4e-4 before the "
+        "single-rounding change (already about 100 times low) and is now "
+        "silent (`overlap_pairs` returns no pair).",
     "tangency":
         "a ZERO-CLEARANCE contact, which the two kernels resolve differently. "
         "The parts touch exactly — no interpenetration, and no VERTEX of "
@@ -317,7 +329,14 @@ DIVERGENCE_REASONS = {
         "coordinate coincidence (measured on `truss_probe`: box caps cancel "
         "the spurious normal component via two corners sharing local (x,z); "
         "the cyl cap and box caps at another thickness do not — RESEARCH, "
-        "the witness-sensitivity entry). Neither kernel is wrong, and neither "
+        "the witness-sensitivity entry). It also covers a STRICT comparison "
+        "at an exact design tie (measured on `block_and_tackle`, B-CARRY: "
+        "the `above` test asks block centre z > sheave centre z, and both "
+        "denote -7/5. The port computes -1.4 against -1.4 and is silent. The "
+        "reference stores the sheave z-min as f32(-1.58) = -1.5800000429153442 "
+        "and the block z-max, through the f32 `shell`, as -1.2739999294281006, "
+        "so it reads -1.399999976158142 > -1.4000000357627869 and fires). "
+        "Neither kernel is wrong, and neither "
         "answer is a thing to chase with a tolerance; the exit is the "
         "symbolic/analytic plane (the resolution-invariance plan, rider 7).",
     "region-boundary":
@@ -341,7 +360,13 @@ DIVERGENCE_REASONS = {
         "otherwise (24 verts, 44 tris, volume 0.056435999). The exit is "
         "UNIFORM f32 quantization of the realized mesh — a ratified-contract "
         "question with a deliberate corpus-wide regold (TECH_DEBT, the "
-        "mixed-precision entry), not a review-rule change.",
+        "mixed-precision entry), not a review-rule change. Measured again on "
+        "`draped_cable` (2026-10-19): the bracket-arm top and the clamp tops "
+        "both denote z = 0.92 (0.9 + 0.02 == 0.92 in f64). The reference "
+        "stores f32(0.92) = 0.9200000166893005 for both and fires; the port's "
+        "`post_left` (a union, so kernel-quantized) is at 0.9200000166893005 "
+        "and its `clamps` (a group, never in the kernel) at 0.92, so the port "
+        "keys two planes and is silent.",
     "mesh-not-solid":
         "the advisory reads the TRIANGLE SOUP a kernel emitted rather than the "
         "solid it denotes, so two kernels that agree on the solid can disagree "
@@ -383,8 +408,6 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
         'f64-exactness',
     ('aitna/eval/programs/conveyor_tee.aitna', 'B-ZFIGHT', ('right_cleats__6__cleat', 'right_rail_a')):
         'f64-exactness',
-    ('aitna/eval/programs/harbor_crane.aitna', 'B-ZFIGHT', ('machine_room', 'tower_column')):
-        'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__11__stud')):
         'f64-exactness',
     ('aitna/eval/programs/sphere_grid_probe.aitna', 'B-ZFIGHT', ('grid_studs__10__stud', 'grid_studs__8__stud')):
@@ -400,6 +423,12 @@ _KNOWN_STANDARD: dict[tuple[str, str, tuple[str, ...]], str] = {
     ('aitna/eval/programs/strider_mech.aitna', 'B-ZFIGHT', ('legs__1__shin', 'legs__1__shin_bone')):
         'f64-exactness',
     ('aitna/eval/programs/booster_tile.aitna', 'B-ZFIGHT', ('base_plate', 'border_recess')):
+        'mixed-precision',
+    # z = 0.92: reference 0.9200000166893005 on both parts; port
+    # 0.9200000166893005 on the union `post_*` and 0.92 on the group `clamps`.
+    ('aitna/eval/programs/draped_cable.aitna', 'B-ZFIGHT', ('clamps', 'post_left')):
+        'mixed-precision',
+    ('aitna/eval/programs/draped_cable.aitna', 'B-ZFIGHT', ('clamps', 'post_right')):
         'mixed-precision',
     ('aitna/eval/programs/iris_hatch.aitna', 'B-ZFIGHT', ('blade_ring', 'rim')):
         'region-boundary',
@@ -470,6 +499,16 @@ _KNOWN_ANIMATION_ONLY: dict[tuple[str, str, tuple[str, ...]], str] = {
     # the port. RESEARCH carries the measurement.
     ('aitna/eval/programs/spaceship_patrol.aitna', 'B-CARRY', ('gun__base',)):
         'f64-exactness',
+    # `block_and_tackle` `lower_block` on the `lower_sheave` rotor: the strict
+    # `above` test at the exact tie -7/5 against -7/5. The reference breaks it
+    # (-1.399999976158142 > -1.4000000357627869, from f32(-1.58) on the sheave
+    # z-min and the f32 `shell` on the block z-max); the port does not.
+    ('aitna/eval/programs/block_and_tackle.aitna', 'B-CARRY', ('lower_block',)):
+        'f64-exactness',
+    # `align_probe`: coaxial studs whose walls coincide to 7.3e-18. Denoted
+    # depth ~0.04, port 0.0399, reference silent (was 3.4e-4).
+    ('aitna/eval/programs/align_probe.aitna', 'B-OVERLAP', ('stud_centred', 'stud_flat')):
+        'coincident-wall-depth',
 }
 
 # Rows of `_KNOWN_STANDARD` the animation rung does NOT observe. A rung is a

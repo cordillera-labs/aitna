@@ -1,6 +1,14 @@
 {
   "advisories": [
     {
+      "code": "B-CARRY",
+      "joint": "lower_wheel_spin",
+      "parts": [
+        "lower_block"
+      ],
+      "suppressed": false
+    },
+    {
       "code": "B-CLASH",
       "parts": [
         "chain_falls__0__link_body",
@@ -1052,17 +1060,17 @@
         [
           "hook",
           "lower_block",
-          0.016000032721577802
-        ],
-        [
-          "upper_block",
-          "upper_axle",
-          0.009999998054699956
+          0.01600003272157781
         ],
         [
           "lower_axle",
           "lower_block",
-          0.009999998054699826
+          0.009999998054699795
+        ],
+        [
+          "upper_block",
+          "upper_axle",
+          0.009999998054699782
         ]
       ],
       "parts": [

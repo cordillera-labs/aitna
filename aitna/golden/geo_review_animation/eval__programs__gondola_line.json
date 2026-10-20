@@ -110,22 +110,22 @@
         [
           "pylon_left",
           "sheave_left",
-          0.08999991320897265
+          0.09000015121354557
         ],
         [
           "pylon_right",
           "sheave_right",
-          0.08999991320897265
+          0.09000015121354557
         ],
         [
           "pylon_left",
           "footing_left",
-          0.0750000014904996
+          0.07500000149049839
         ],
         [
           "pylon_right",
           "footing_right",
-          0.0750000014904996
+          0.07500000149049839
         ],
         [
           "pylon_left",
@@ -177,7 +177,7 @@
     }
   ],
   "eval_skips": [],
-  "islands": 9,
+  "islands": 8,
   "ok": true,
   "parts": [
     "cable",
