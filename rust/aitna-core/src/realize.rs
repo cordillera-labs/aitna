@@ -1382,16 +1382,35 @@ fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, Stri
     let full = (angle.abs() - 2.0 * core::f64::consts::PI).abs() < 1e-9;
     let nring = if full { steps } else { steps + 1 };
     let mut m = Mesh::new();
-    let rings: Vec<Vec<u32>> = (0..nring)
-        .map(|s| {
-            let a = angle * (s as f64) / (steps as f64);
-            let (c, si) = (libm::cos(a), libm::sin(a));
-            chain
-                .iter()
-                .map(|p| m.vert([p[0] * c - p[1] * si, p[0] * si + p[1] * c, p[2]]))
-                .collect()
-        })
+    // `use_merge_vertices`: a meridian point nearer the axis than the SCREW
+    // `merge_threshold` (its default, 0.01 stored as f32) is ONE vertex, snapped
+    // exactly onto the axis at `(0, 0, z)` and shared by every ring. Measured on
+    // Blender 5.2.2: r = 0.0099 merges, r = 0.0101 does not, and a small ring
+    // whose chord is under 0.01 does not merge (the merge is radial, not a merge
+    // by distance). A quad with one merged end is then a triangle, and a quad
+    // with two merged ends (a meridian edge ON the axis) has no face — Blender
+    // keeps it as a wire edge, which carries no triangle (RESEARCH, the SCREW
+    // on-axis merge entry).
+    let merge_r = f64::from(0.01f32);
+    let on_axis: Vec<bool> = chain
+        .iter()
+        .map(|p| p[0] * p[0] + p[1] * p[1] < merge_r * merge_r)
         .collect();
+    let mut rings: Vec<Vec<u32>> = Vec::with_capacity(nring);
+    for s in 0..nring {
+        let a = angle * (s as f64) / (steps as f64);
+        let (c, si) = (libm::cos(a), libm::sin(a));
+        let ring: Vec<u32> = chain
+            .iter()
+            .enumerate()
+            .map(|(k, p)| match (on_axis[k], rings.first()) {
+                (true, Some(r0)) => r0[k],
+                (true, None) => m.vert([0.0, 0.0, p[2]]),
+                (false, _) => m.vert([p[0] * c - p[1] * si, p[0] * si + p[1] * c, p[2]]),
+            })
+            .collect();
+        rings.push(ring);
+    }
     let nseg = if full { nring } else { nring - 1 };
     let nc = chain.len();
     let csteps = if chain_closed { nc } else { nc - 1 };
@@ -1399,7 +1418,12 @@ fn bm_revolve(prof: Option<&Geo>, angle: f64, steps: usize) -> Result<Mesh, Stri
         let (a, b) = (&rings[s], &rings[(s + 1) % nring]);
         for k in 0..csteps {
             let k1 = (k + 1) % nc;
-            m.face(&[a[k], a[k1], b[k1], b[k]]);
+            match (on_axis[k], on_axis[k1]) {
+                (true, true) => {}
+                (true, false) => m.face(&[a[k], a[k1], b[k1]]),
+                (false, true) => m.face(&[a[k], a[k1], b[k]]),
+                (false, false) => m.face(&[a[k], a[k1], b[k1], b[k]]),
+            }
         }
     }
     if !full && chain_closed {
@@ -2831,6 +2855,41 @@ mod tests {
             (v - want).abs() <= tol,
             "volume {v} vs want {want} (tol {tol})"
         );
+    }
+
+    /// The SCREW `use_merge_vertices` law, measured on Blender 5.2.2 at
+    /// `steps = 4` for the closed meridian (0,0,0)→(1,0,0)→(1,0,1)→(0,0,1): 10
+    /// vertices (two poles snapped onto the axis), a 4-triangle fan at each pole,
+    /// 4 quads on the wall, and NO face for the meridian edge on the axis. Before
+    /// the port, that edge lathed into zero-area triangles INSIDE the solid, and
+    /// the r49 `rusted_oil_drum::body` probe distances read them.
+    #[test]
+    fn revolve_merges_on_axis_meridian_points_like_screw() {
+        let prof = Geo::Path {
+            pts: serde_json::json!([
+                [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0],
+                [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
+            ]),
+            pieces: Vec::new(),
+        };
+        let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, 4).expect("revolve");
+        assert_eq!(m.pos.len(), 10, "vertices");
+        assert_eq!(m.tris.len(), 16, "triangles");
+        let poles: Vec<Vec3> = m.pos.iter().copied().filter(|p| p[0] == 0.0 && p[1] == 0.0).collect();
+        assert_eq!(poles, vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]);
+        for t in &m.tris {
+            assert!(t[0] != t[1] && t[1] != t[2] && t[0] != t[2], "degenerate triangle {t:?}");
+        }
+        // A point within the 0.01 merge radius snaps onto the axis; 0.0101 does not.
+        let near = |r: f64| Geo::Path {
+            pts: serde_json::json!([[r, 0.0, 0.0], [1.0, 0.0, 0.0]]),
+            pieces: Vec::new(),
+        };
+        let m = bm_revolve(Some(&near(0.0099)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
+        assert_eq!(m.pos.len(), 49);
+        assert_eq!(m.pos[0], [0.0, 0.0, 0.0]);
+        let m = bm_revolve(Some(&near(0.0101)), 2.0 * core::f64::consts::PI, 48).expect("revolve");
+        assert_eq!(m.pos.len(), 96);
     }
 
     #[test]

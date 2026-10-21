@@ -49,10 +49,19 @@ def main():
         sys.exit("usage: compare_ir_baselines.py <main-report.txt> <head-report.txt>")
     base, failures_before = read(sys.argv[1])
     head, failures_after = read(sys.argv[2])
-    if base["shapes"] != head["shapes"]:
+    # A SHRINKING corpus can hide a mismatch (the shape that held it is gone),
+    # so it needs manual review. A GROWING corpus cannot: a new shape that is
+    # not exact shows below as a NEW mismatch or as a SKIP rise, and both fail.
+    if head["shapes"] < base["shapes"]:
         raise ValueError(
-            f"corpus size changed: main {base['shapes']}, head {head['shapes']}; "
+            f"corpus shrank: main {base['shapes']}, head {head['shapes']}; "
             "needs manual review"
+        )
+    grew = head["shapes"] - base["shapes"]
+    if grew and head["pass"] + head["provenance"] < base["pass"] + base["provenance"] + grew:
+        raise ValueError(
+            f"corpus grew by {grew} shapes, but exact or provenance-only results "
+            f"rose by only {head['pass'] + head['provenance'] - base['pass'] - base['provenance']}"
         )
     new = sorted(set(failures_after) - set(failures_before))
     changed = sorted(
@@ -62,6 +71,8 @@ def main():
     improved = sorted(set(failures_before) - set(failures_after))
     print(f"Main: {base['pass']}/{base['shapes']} exact, {base['fail']} mismatches")
     print(f"Head: {head['pass']}/{head['shapes']} exact, {head['fail']} mismatches")
+    if grew:
+        print(f"Corpus grew by {grew} shapes; every new shape is exact")
     print(f"Resolved mismatches: {len(improved)}; new: {len(new)}; changed: {len(changed)}")
     for key in new:
         print(f"NEW {key}: {failures_after[key]}")

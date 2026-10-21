@@ -47,11 +47,13 @@ eval__programs__booster_tile.aitna ACCEPT
 eval__programs__bore_lamp_ring.aitna ACCEPT
 eval__programs__bore_roller_sleeve.aitna ACCEPT
 eval__programs__boundary_probe.aitna ACCEPT
+eval__programs__brushed_steel_panel.aitna ACCEPT
 eval__programs__bulkhead_grid.aitna ACCEPT
 eval__programs__bullseye_target.aitna ACCEPT
 eval__programs__buoy_cleats.aitna ACCEPT
 eval__programs__cabinet_lamp_unit.aitna ACCEPT
 eval__programs__camera_dolly.aitna ACCEPT
+eval__programs__camo_supply_crate.aitna ACCEPT
 eval__programs__cap_probe.aitna ACCEPT
 eval__programs__capstan_bollard.aitna ACCEPT
 eval__programs__cardreader_desk.aitna ACCEPT
@@ -67,6 +69,7 @@ eval__programs__chalice.aitna ACCEPT
 eval__programs__chamfered_hex_nut.aitna ACCEPT
 eval__programs__channel_probe.aitna ACCEPT
 eval__programs__checker_pad.aitna ACCEPT
+eval__programs__checker_tile_floor.aitna ACCEPT
 eval__programs__circle_rail_probe.aitna ACCEPT
 eval__programs__cobble_tile.aitna ACCEPT
 eval__programs__cone_grid_probe.aitna ACCEPT
@@ -134,6 +137,7 @@ eval__programs__hangar_lamp.aitna ACCEPT
 eval__programs__hanging_chain.aitna ACCEPT
 eval__programs__harbor_crane.aitna ACCEPT
 eval__programs__harbor_searchlight.aitna ACCEPT
+eval__programs__hazard_bollard.aitna ACCEPT
 eval__programs__hazard_pad_tile.aitna ACCEPT
 eval__programs__hazard_rail.aitna ACCEPT
 eval__programs__hexapod.aitna ACCEPT
@@ -225,6 +229,7 @@ eval__programs__ring_bare_probe.aitna ACCEPT
 eval__programs__ring_on_face_probe.aitna ACCEPT
 eval__programs__rivet_field_panel.aitna ACCEPT
 eval__programs__riveted_bulkhead.aitna ACCEPT
+eval__programs__rusted_oil_drum.aitna ACCEPT
 eval__programs__sample_probe.aitna ACCEPT
 eval__programs__scan_pylon_cluster.aitna ACCEPT
 eval__programs__scanner_pylon.aitna ACCEPT
@@ -310,6 +315,7 @@ eval__programs__weld_probe.aitna ACCEPT
 eval__programs__welder_arm.aitna ACCEPT
 eval__programs__where_probe.aitna ACCEPT
 eval__programs__work_lamp.aitna ACCEPT
+eval__programs__worn_tool_chest.aitna ACCEPT
 eval__showcase__banked_chicane.aitna ACCEPT
 eval__showcase__corkscrew.aitna ACCEPT
 eval__showcase__neon_loop.aitna ACCEPT

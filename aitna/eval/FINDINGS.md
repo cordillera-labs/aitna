@@ -2531,3 +2531,72 @@ steers "prefer shell". The static-AABB carve-out cannot fold a shelled
 operand, so it falls back to the old predicate. Filed with a proposed
 fix (a shelled outer silences the lint) and the missing "open one wall
 of a shelled box" cheatsheet recipe the r48 author asked for.
+
+## Round r49 — the texture surface after IR 4.0 (PR #10)
+
+2026-10-20, on PR #10's branch (`5a330b8`, merged with `main`). The round
+measures three things from the texture-sort plan: how often a cold author
+writes the pre-4.0 keys (`base_color:`, `colors:`), whether the `E-ARG`
+message repairs them in one edit, and a first look at `mix` and
+`pattern(…)` (§2.8). Six briefs name no construct. Six Sonnet authors read
+only the cheatsheet. Each asset was built in Blender and viewed in
+Workbench and in EEVEE (`AITNA_SHADED=1`), because a Workbench render shows
+a texture-driven `base_colour` as grey.
+
+| asset | valid | reached for | look |
+|---|---|---|---|
+| worn_tool_chest | ✅ | ONE `pattern(noise)` mask into `mix` on `base_colour:`, `roughness:` and `metallic:` — exactly the shared-mask design | ⚠ valid but wrong: the chest reads as one pink blend of red and grey, not red paint with bare patches |
+| checker_tile_floor | ✅ | a `checker` `colours:` leaf plus a second `checker` leaf with `range:` for gloss | ✅ measured: 10 squares per edge, so 5 cm squares |
+| rusted_oil_drum | ✅ | one noise mask into three `mix` channels | ⚠ valid but wrong: blue and rust brown blend to mauve over the whole drum |
+| brushed_steel_panel | ✅ (W-SHADOW-HEAD) | a `wave` leaf at `pitch: 0.0015` with a narrow `range:` on `roughness:` | ✅ (the grain is below the resolution of a 480 px render, as expected) |
+| camo_supply_crate | ✅ | a two-tone `noise` `colours:` leaf | ⚠ valid but wrong: one pale cream-khaki average, no blotches |
+| hazard_bollard | ✅ (W-SHADOW-HEAD) | stripes by geometry (six stacked bands, a `[yellow, black]` finish cycle), speckle by `dots` | ✅ |
+
+**The old keys: 0 of 6.** No author wrote `base_color:` or `colors:`;
+every author wrote `base_colour:` and `colours:` from the cheatsheet.
+**The fix loop:** a cold fixer got a program with three old keys and the
+verbatim checker output (`1:44 E-ARG [error] \`base_color\` is spelled
+\`base_colour\``, and two more). It made exactly the three edits, did not
+need the cheatsheet, and called the text actionable. The re-check is clean.
+The R10 rename and its message pass.
+
+**`mix` passes discovery.** Both briefs that need one field on several
+channels got one `mix` mask on all of them, cold. Nobody used `mix` where
+a plain leaf does the job.
+
+### The headline gap: no hard-edged mask (capability)
+
+Three of six assets are valid but wrong for ONE reason. A `noise` field
+stays near its middle value over most of a surface, so a two-tone `noise`,
+or a `noise` mask into `mix`, renders as an AVERAGE of the two values, not
+as patches. The worn chest's red `(0.75, 0.05, 0.04)` and grey at a 0.5 mask
+give `(0.62, 0.28, 0.29)`, which is the pink in the render. Two authors
+named the gap without being asked ("I found no way to threshold it into
+hard-edged blotches"), and one guessed `range: (-1, 2)` as a contrast boost.
+The language has no threshold today: `smoothstep` is step 2 of the
+texture-sort plan. Wear, rust and camouflage are among the most common
+material briefs there are, so this round is evidence for step 2's
+priority, not a cheatsheet defect.
+
+### Smaller findings
+
+- **Colour space (docs).** The cheatsheet never says that a colour tuple
+  is scene-linear (DECISIONS: all `Colour` arithmetic is scene-linear).
+  Authors write display-like values (`(0.27, 0.31, 0.15)` for olive), which
+  then render lighter and less saturated than intended.
+- **Grain direction (docs).** Two authors could not tell which way a
+  `wave` pattern's bands run on a face, or around a cylinder.
+- **Two leaves, one phase (docs).** The checker author could not tell
+  whether two `checker` leaves with the same `scale:` line up. They do; the
+  cheatsheet could say so, or point to `mix(…, mask: pattern(checker, …))`
+  as the spelling that makes the shared phase explicit.
+- **`W-SHADOW-HEAD` on a part named `cap` (2 of 6).** The lint fired as
+  designed; `cap` is a natural name for the top of a post or a button.
+- **The preview tool (not the language).** `render.py` leaves Blender's
+  default AgX view transform on, which desaturates further. With the
+  Standard transform the plain colours come back; the averaged textures do
+  not, which is how the round separated the two causes.
+
+No fix is applied in this round. The capability gap needs step 2, and the
+three docs findings are cheatsheet edits to make with that step's
+cheatsheet review.

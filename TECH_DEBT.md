@@ -799,11 +799,17 @@ error *text* is ungated in both directions.
 evaluator error text under a parity gate — until then the divergence costs an
 author one confusing message on a program that is refused either way.
 
-## `geo_aabb` is missing the `Geo::Group` arm
+## `aitna realize` does not show the wire `skips`
 
-`evaluator.py:1358` shares ONE union arm between `G.Group` and `G.Weld`; only
-the `Weld` half was ported. A bare `Group` host is unmeasurable in Rust where
-the reference measures it.
+`geom::geo_aabb` had no `Revolve` or `Loft` arm (the `Group` arm came
+earlier). The r49 `rusted_oil_drum` mount on a revolve dropped, and the
+CLI said nothing. The compile wire carried the `E-CAP` skip row. `aitna
+realize --json` has no `skips` field and writes nothing to stderr, so the
+mesh gate saw only parts at the origin. Rust now ports every `_geo_aabb`
+arm for a Geo variant it carries (RESEARCH, the `geo_aabb` coverage entry).
+
+**Exit:** carry the wire `skips` in the `aitna realize --json` envelope, or
+print them to stderr. Then a dropped seat is visible to the mesh gate.
 
 ## `apply_transform` does no arity checking
 
