@@ -5546,7 +5546,8 @@ Found while building Part 1 of `agent-plans/2026-10-19-zfight-visibility-precisi
    `from_json` readers resolve them in dependency order without recursion.
 5. **A recursive engine needs a stack in proportion to the tree's depth,
    and so does a recursive DROP.** The first engine recursed once per level
-   and needed 1 MB of release stack (8 MB debug) at the cap. It is now driven
+   and needed 1 MB of release stack (8 MB debug) at the first cap of 1024
+   nodes (the cap is 256 since Alex's ruling of 2026-10-20). It is now driven
    by an explicit stack of requests (plan §J.5), and the deepest trees measured
    at the cap pass on a 16 KB thread (release). Two traps on the way: a Rust `Rc` tree drops
    recursively by default (`Cr`, `Node` and `Folded` now unlink their

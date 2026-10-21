@@ -68,7 +68,7 @@ from . import exact_real as R
 
 P_BITS = 64
 DEGREE_CEILING = 512
-NODE_CAP = 1024
+NODE_CAP = 256
 EVAL_BITS = 128
 PRE_BITS = 72
 SYM_TERM_CAP = 4096

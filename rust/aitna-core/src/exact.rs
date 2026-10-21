@@ -26,8 +26,9 @@ pub const P_BITS: i32 = 64;
 /// The largest field degree the algebraic tier takes (ruled, Q2, provisional).
 pub const DEGREE_CEILING: u64 = 512;
 /// The node count above which a constructive tree is INEXACT (ruled, Q2;
-/// value set by Part 1 from the corpus, plan §J.5).
-pub const NODE_CAP: u64 = 1024;
+/// 256 ruled by Alex 2026-10-20 on PR #19, plan §J.5: a deeper tree can stall
+/// a compile, and the corpus maximum is 244).
+pub const NODE_CAP: u64 = 256;
 /// The precision at which the numeric step reads the difference.
 pub const EVAL_BITS: i32 = 128;
 /// The precision of the numeric step's first, coarse read.

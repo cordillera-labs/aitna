@@ -42,22 +42,22 @@ fn on_small_stack(f: impl FnOnce() + Send + 'static) {
 
 #[test]
 fn every_case_matches_the_python_kernel() {
-    // on a 64 KB thread: the fixture's `node_cap_deep` (340 nested cos) is the
+    // on a 64 KB thread: the fixture's `node_cap_deep` (85 nested cos) is the
     // deepest engine tree it holds
     on_small_stack(every_case);
 }
 
-/// The deepest tree under the cap: `cos(3/10)` under 1021 `neg`s, 1024 nodes
+/// The deepest tree under the cap: `cos(3/10)` under 253 `neg`s, 256 nodes
 /// in all. Built, parsed from `defs`, compared and dropped on a 64 KB thread.
 #[test]
 fn the_deepest_tree_under_the_cap_fits_a_small_stack() {
     on_small_stack(|| {
         let mut defs = serde_json::Map::new();
         defs.insert("e0".into(), serde_json::json!(["cos", ["rat", "3/10"]]));
-        for i in 0..1021 {
+        for i in 0..253 {
             defs.insert(format!("e{}", i + 1), serde_json::json!(["neg", format!("#e{i}")]));
         }
-        let a = exact::from_json(&Value::String("#e1021".into()), Some(&defs)).unwrap();
+        let a = exact::from_json(&Value::String("#e253".into()), Some(&defs)).unwrap();
         let b = exact::from_json(&serde_json::json!(["rat", "0"]), None).unwrap();
         let o = exact::compare(&a, &b).unwrap();
         assert_eq!(o.nodes, exact::NODE_CAP);
@@ -133,6 +133,7 @@ fn corpus_dump() {
     let mut fails = 0;
     let mut n = 0;
     let mut cost: Vec<f64> = Vec::new();
+    let (mut over_cap, mut max_nodes) = (0u64, 0u64);
     for c in doc["pairs"].as_array().unwrap() {
         let defs = c.get("defs").and_then(|d| d.as_object());
         let a = exact::from_json(&c["a"], defs).unwrap();
@@ -152,6 +153,10 @@ fn corpus_dump() {
         }
         if o.tier != "algebraic" {
             cost.push(dt);
+            max_nodes = max_nodes.max(o.nodes);
+            if o.nodes > exact::NODE_CAP {
+                over_cap += 1;
+            }
         }
         if std::env::var("AITNA_EXACT_DUMP_VERBOSE").is_ok() {
             eprintln!("{} {} {:.6} s", c["asset"], o.state.as_str(), dt);
@@ -160,6 +165,7 @@ fn corpus_dump() {
     }
     cost.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let total: f64 = cost.iter().sum();
+    eprintln!("constructive pairs above NODE_CAP ({}): {over_cap}; the largest has {max_nodes} nodes", exact::NODE_CAP);
     eprintln!(
         "pairs {n}, differ {fails}; constructive {} pairs, Rust seconds median {:.6} max {:.6} total {:.4}",
         cost.len(),

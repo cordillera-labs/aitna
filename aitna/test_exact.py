@@ -81,17 +81,17 @@ class _low_limit:
 
 
 def _small_stack():
-    """The deepest tree under the cap (`cos(3/10)` under 1021 `neg`s, 1024
+    """The deepest tree under the cap (`cos(3/10)` under 253 `neg`s, 256
     nodes) must pass with only 60 frames of recursion left: no walk recurses
     once per tree level (the Rust twin runs it on a 64 KB thread). The
     fixture's cases, `node_cap_deep` among them, run under the same limit in
     `main`."""
     defs = {"e0": ["cos", ["rat", "3/10"]]}
-    for i in range(1021):
+    for i in range(253):
         defs[f"e{i + 1}"] = ["neg", f"#e{i}"]
     try:
         with _low_limit():
-            o = X.compare(X.from_json("#e1021", defs), X.rat(0))
+            o = X.compare(X.from_json("#e253", defs), X.rat(0))
     except RecursionError:
         print("  FAIL  a walk recursed once per tree level")
         return 1

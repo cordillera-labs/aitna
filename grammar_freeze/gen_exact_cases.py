@@ -182,18 +182,18 @@ case("nested_trig", "cos nested 12 deep (hyperreal 0.13.0 does not terminate fro
 
 # ----------------------------------------------------------- node cap --
 _chain = {"d0": ["cos", r("3/10")]}
-for i in range(9):
+for i in range(7):
     _chain[f"d{i + 1}"] = ["mul", f"#d{i}", f"#d{i}"]
-case("node_cap_below", "cos(0.3)^256 as a doubling chain: 767 + 1 nodes, under NODE_CAP",
-     "#d8", r(0), defs=_chain)
-case("node_cap_above", "one more doubling: 1535 + 1 nodes, above NODE_CAP: INEXACT",
-     "#d9", r(0), defs=_chain)
+case("node_cap_below", "cos(0.3)^64 as a doubling chain: 191 + 1 nodes, under NODE_CAP",
+     "#d6", r(0), defs=_chain)
+case("node_cap_above", "one more doubling: 383 + 1 nodes, above NODE_CAP: INEXACT",
+     "#d7", r(0), defs=_chain)
 _deep = {"e0": r("3/10")}
-for i in range(340):
+for i in range(85):
     _deep[f"e{i + 1}"] = ["cos", ["add", f"#e{i}", r("1/7")]]
-case("node_cap_deep", "a chain of 340 nested cosines, 1020 nodes after the fold: a deep tree "
+case("node_cap_deep", "a chain of 85 nested cosines, 255 nodes after the fold: a deep tree "
      "under NODE_CAP, which both kernels must walk without exhausting a stack",
-     "#e340", r(0), defs=_deep)
+     "#e85", r(0), defs=_deep)
 
 # --------------------------------------------------------------- error --
 case("inverse_of_zero", "1 / (1/3 - 1/3) is outside the domain: an error in both kernels",

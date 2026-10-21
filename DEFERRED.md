@@ -1107,7 +1107,7 @@ more than one mesh resolution per part).
 
 The constants are ruled (DECISIONS, "Rulings on the exact value layer and the
 `B-ZFIGHT` inputs", Q2): `p = 2⁻⁶⁴`, a degree ceiling of 512 (provisional),
-and a node cap that Part 1 set to 1024. Neither measurement below blocks Part
+and a node cap of 256 (Part 1 set 1024; Alex ruled 256 on 2026-10-20, PR #19). Neither measurement below blocks Part
 2, because a value above the ceiling still gets a correct verdict from the
 constructive tier.
 

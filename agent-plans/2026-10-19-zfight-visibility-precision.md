@@ -481,7 +481,7 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   |---|---|---|---|
   | `P_BITS` | 64 | Q2 | `p = 2^-64`, absolute |
   | `DEGREE_CEILING` | 512 | Q2 (provisional) | the largest field degree of the algebraic tier |
-  | `NODE_CAP` | 1024 | Part 1 (§J.5) | above it, a constructive comparison is INEXACT |
+  | `NODE_CAP` | 256 | Alex, 2026-10-20 (PR #19; §J.5) | above it, a constructive comparison is INEXACT |
   | `EVAL_BITS` | 128 | Part 1 | the numeric step reads `a - b` to `2^-128` |
   | `PRE_BITS` | 72 | Part 1 | a coarse first read; it never changes the outcome of the read at 128 bits |
   | `SYM_TERM_CAP` | 4096 | Part 1 | the largest polynomial (and product of term counts) of the symbolic step |
@@ -1139,8 +1139,26 @@ maximum 244 (`truss_probe`).
 aitna-core --test exact_parity -- --ignored corpus_dump`: all 20 332 pairs get
 the same state, sign, tier, field degree and node count in both kernels.
 
-**`NODE_CAP = 1024`.** 4.2 times the corpus maximum (244). The cost of a tree
-at the cap, by its shape:
+**`NODE_CAP = 256`, RULED by Alex 2026-10-20 on PR #19.** Part 1 first set
+1024 (4.2 times the corpus maximum of 244). The ruling lowered it: at 1024 the
+deepest tree costs 44 s in Rust release and 79–87 s in Python, so one asset
+could stall a compile. At 256 the deepest tree costs 0.5 s and 0.9 s, and
+the corpus keeps its margin: the largest constructive tree still has 244
+nodes (counted as the cap counts, after the fold and once per use), so no
+corpus pair goes INEXACT, and all 20 332 pairs still agree between the
+kernels. The margin is 12 nodes (5 %); the DEFERRED re-measurement on Part
+2's real trees decides whether it is enough.
+
+| Tree at the cap of 256 | Python | Rust release | Rust debug |
+|---|---|---|---|
+| 254 nested `cos(x)` (256 nodes, the deepest and slowest tree at the cap; APART) | 0.86 s | 0.51 s | 2.4 s |
+| 85 nested `cos(x + 1/7)` (255 nodes, the fixture's `node_cap_deep`; APART) | 0.05 s | 0.05 s | 0.19 s |
+
+The two rows run on a 16 KB thread (release) and a 64 KB thread (debug), and
+with a Python recursion limit of 100.
+
+The cost of a tree at the FIRST cap of 1024, by its shape (the record behind
+the ruling):
 
 | Tree at the cap | Python | Rust (release) |
 |---|---|---|
@@ -1151,11 +1169,9 @@ at the cap, by its shape:
 | 1 022 nested `cos(x)` (1 024 nodes, the deepest and slowest tree at the cap; APART) | 79 s | 44 s |
 
 A deep chain is the expensive shape: each level asks its child for about 13
-more bits, so the innermost reads thousands of bits. 2048 would admit a chain
-that costs about 4 times more; a lower cap leaves too little margin over
-Part 2's real trees, which are not yet measured. Since the iterative
-evaluation below, the two deepest trees measured at the cap run on a 16 KB
-thread (release) and a 64 KB thread (debug).
+more bits, so the innermost reads thousands of bits, and the cost grows
+faster than the square of the depth (0.5 s at 254 levels, 44 s at 1 022, Rust
+release).
 
 **Iterative evaluation (2026-10-20, PR #19 review).** The first version of
 the engine recursed once per tree level, and a tree at the cap needed 1 MB of
@@ -1186,10 +1202,11 @@ gives 0 differences in 20 332 pairs. Measured on one machine, in sequence:
 The time did not improve: the cost is the big-integer arithmetic of the
 series, not the call overhead. In Python the generator driver costs about
 10 % on the deepest chain. The committed tests hold the result: the Rust
-fixture runs on a 64 KB thread, a 1 024-node `neg` chain (the deepest tree
-under the cap) is parsed, compared and dropped on a 64 KB thread, and the
-Python suite runs the fixture and that chain with 60 frames of recursion
-left.
+fixture runs on a 64 KB thread, a `neg` chain at the cap (the deepest tree
+under it; 1 024 nodes then, 256 since the ruling) is parsed, compared and
+dropped on a 64 KB thread, and the Python suite runs the fixture and that
+chain with 60 frames of recursion left. (The table above measured the cap of
+1024.)
 
 **The crate choice: neither.** Each candidate was graded on the operations of
 §C.2, the cost per plane and termination, with the same trees:
