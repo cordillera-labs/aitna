@@ -5151,6 +5151,45 @@ ok = shape {
   part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
 }
 """
+POS["clamp of an Ease is an Ease (the map lifted over time)"] = """
+ok = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: clamp(back.out, 0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+"""
+POS["smoothstep of a bound Ease, and the pipe form on an Ease"] = """
+ok = shape {
+  param k: ratio in 0..1 = 0
+  param j: ratio in 0..1 = 0
+  let soft: Ease = smoothstep(elastic.out, 0.2, 0.8)
+  let tame: Ease = back.out |> clamp(0, 1)
+  animate k period: 2 ease: soft
+  animate j period: 2 ease: tame
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, j, 0))
+}
+"""
+NEG["E-ARG smoothstep of an Ease with lo = hi"] = ("E-ARG", """
+bad = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: smoothstep(sine, 0.5, 0.5)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+""")
+NEG["E-ARG clamp of an Ease without its bounds"] = ("E-ARG", """
+bad = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: clamp(back.out, 0)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+""")
+NEG["E-SORT a bound of clamp on an Ease that is not a number"] = ("E-SORT", """
+bad = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: clamp(back.out, 0, sine)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+""")
 NEG["E-SORT a colour field times a colour field"] = ("E-SORT", """
 bad = shape {
   let c = texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)])

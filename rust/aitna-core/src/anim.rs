@@ -145,7 +145,8 @@ pub struct Advisory {
 /// The forms, mirroring `evaluator.py`'s `_ev_Name` / `_ev_FieldAcc` / `call`:
 /// a family name (`sine`, bare = its `.inOut` view), a family variant
 /// (`sine.inOut`), a constructor call (`bezier` / `steps` / `stops`), an algebra
-/// call (`reverse` / `remap` / `then`), a `let`-bound name (`punch_ease`), and
+/// call (`reverse` / `remap` / `clamp` / `smoothstep` / `then`, and the
+/// pipe form of the three maps), a `let`-bound name (`punch_ease`), and
 /// an imported module member (`fx.breathe`).
 pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
     if depth > 16 {
@@ -212,11 +213,19 @@ pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
                     Some(easing::stops(&vs))
                 }
                 "reverse" => Some(easing::reverse(eval_ease(pos.first()?, env, depth + 1)?)),
-                "remap" => {
+                // the scalar maps lifted over time (opsem §9, DECISIONS
+                // 2026-10-21): the Ease is first, then `lo` and `hi`.
+                "remap" | "clamp" | "smoothstep" => {
                     let e = eval_ease(pos.first()?, env, depth + 1)?;
                     let lo = num(env, pos.get(1)?)?;
                     let hi = num(env, pos.get(2)?)?;
-                    Some(easing::remap(e, lo, hi))
+                    match h.as_str() {
+                        "remap" => Some(easing::remap(e, lo, hi)),
+                        "clamp" => Some(easing::clamp(e, lo, hi)),
+                        // an edge of zero width has no ramp: the reference raises
+                        _ if lo == hi => None,
+                        _ => Some(easing::smoothstep(e, lo, hi)),
+                    }
                 }
                 "then" => {
                     let a = eval_ease(pos.first()?, env, depth + 1)?;
@@ -225,6 +234,22 @@ pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
                 }
                 _ => None,
             }
+        }
+        // `e |> clamp(0, 1)`: the pipe is the call with the subject inserted
+        // first (`evaluator.py` `_ev_Pipe`, the texture-head branch). Only the
+        // three maps take a piped subject, as in the reference.
+        ExprKind::Pipe(subj, right) => {
+            let ExprKind::Call { head, pos, named } = &right.kind else { return None };
+            let ExprKind::Name(h) = &head.kind else { return None };
+            if !matches!(h.as_str(), "remap" | "clamp" | "smoothstep") {
+                return None;
+            }
+            let mut p2 = Vec::with_capacity(pos.len() + 1);
+            p2.push((**subj).clone());
+            p2.extend(pos.iter().cloned());
+            let call = ExprKind::Call { head: head.clone(), pos: p2, named: named.clone() }
+                .spanned(node.span);
+            eval_ease(&call, env, depth + 1)
         }
         _ => None,
     }
@@ -1831,7 +1856,59 @@ mod tests {
         assert_eq!(a[0].code, "W-ANIM-DEAD");
     }
 
-    /// The trap `gear_spinner_beacon` sprang: `cyc` equal to the emitted key
+    /// `clamp` and `smoothstep` on an Ease, from source: the call form, the pipe
+    /// form through a bound `let`, and the samples the reference pins in
+    /// `test_eval.py::test_easing`.
+    #[test]
+    fn clamp_and_smoothstep_of_an_ease_match_the_reference() {
+        let src = "h = shape {\n  param a: ratio in 0..1 = 0\n  param b: ratio in 0..1 = 0\n  \
+                   param c: ratio in 0..1 = 0\n  let tame: Ease = back.out |> clamp(0, 1)\n  \
+                   part body = box((0, 0, 0), (1, 1, 1)) |> move((a, b, c))\n  \
+                   animate a once period: 2 ease: clamp(back.out, 0, 1)\n  \
+                   animate b once period: 2 ease: tame\n  \
+                   animate c once period: 2 ease: smoothstep(sine, 0.2, 0.8)\n}\n";
+        let prog = crate::parse(src).expect("fixture parses");
+        let body = prog
+            .into_iter()
+            .find_map(|st| match st.kind {
+                StmtKind::Shape { body, .. } => Some(body),
+                _ => None,
+            })
+            .expect("a shape");
+        let mut env = Env::from_body(&body);
+        let anims = shape_animations(&body, &mut env);
+        let ease = |n: &str| {
+            anims.iter().find(|a| a.name == n).and_then(|a| a.ease.clone()).expect("an ease")
+        };
+        let (ca, cb, cc) = (ease("a"), ease("b"), ease("c"));
+        let bo = crate::easing::family("back", "out").unwrap();
+        for i in 0..=20 {
+            let t = i as f64 / 20.0;
+            assert!(ca(t) <= 1.0, "clamp exceeds 1 at {t}");
+            if (0.0..=1.0).contains(&bo(t)) {
+                assert_eq!(ca(t), bo(t), "clamp moved an inside value at {t}");
+            }
+            assert_eq!(cb(t), ca(t), "the pipe form differs at {t}");
+        }
+        let pins: [(f64, Option<f64>, f64); 5] = [
+            (0.1, Some(0.40882797999999987), 0.0),
+            (0.3, Some(0.9071322600000001), 0.0003087241547401307),
+            (0.5, None, 0.4999999999999998),
+            (0.6, Some(1.0), 0.8521178897424413),
+            (0.9, Some(1.0), 1.0),
+        ];
+        // The maps add no rounding of their own, but the families do: the
+        // reference's `back` is `t ** 3` and this one is `t * t * t`, one ulp
+        // apart at t = 0.3 (RESEARCH). So the pins hold to 1e-15, not bit for bit.
+        for (t, cv, sv) in pins {
+            if let Some(cv) = cv {
+                assert!((ca(t) - cv).abs() <= 1e-15, "clamp at {t}: {} vs {cv}", ca(t));
+            }
+            assert!((cc(t) - sv).abs() <= 1e-15, "smoothstep at {t}: {} vs {sv}", cc(t));
+        }
+    }
+
+    /// The trap `gear_spinner_beacon` sprang:    /// The trap `gear_spinner_beacon` sprang: `cyc` equal to the emitted key
     /// count puts every key on the same phase, so a HEALTHY channel reads as
     /// constant. The test samples one CYCLE, so it does not.
     #[test]

@@ -4688,8 +4688,13 @@ raise the same refusal (`_tex_fn`, `tex_head`).
   `smoothstep(0.4, 0.6, t)` is an error for every `t`: a number first is
   `E-SORT`, and a texture in a bound is `E-SORT`. Accepting numbers would let an
   all-number GLSL-order call check clean with the wrong value.
-- **Open.** `clamp` and `smoothstep` on an Ease (the same lift, over time) need
-  both evaluators and a check of the Ease wire form. Not built yet.
+- **The same lift over time (shipped 2026-10-21).** `clamp(e, lo, hi)` and
+  `smoothstep(e, lo, hi)` on an Ease join `remap(e, lo, hi)`: the sort of the
+  first argument selects the lift in both checkers (`_inf_ease_map`,
+  `infer_ease_map`), and the curves are `easing.clamp` / `easing.smoothstep` in
+  both kernels. An Ease crosses the wire as a label (`ChannelRec.ease`), and
+  every consumer samples the curve before the wire, so the IR does not change.
+  Opsem §9.2 holds the denotation.
 
 ## `W-SHADOW-HEAD` fires on a capture, not on a name match (RATIFIED by Alex 2026-10-21)
 

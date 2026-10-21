@@ -1533,7 +1533,9 @@ let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave,
 # clamp(t, lo, hi)       t held inside [lo, hi].
 # remap(t, lo, hi)       lo + (hi − lo)·t — `range:` as an operation (remap of
 #                        `pattern(…)` IS the leaf with that `range:`); remap(t, 1, 0)
-#                        inverts a [0,1] mask. The same word rescales an Ease (§ ease).
+#                        inverts a [0,1] mask.
+# The same three words take an Ease first and shape it over time (§ ease):
+# `clamp(back.out, 0, 1)` is back.out without its overshoot.
 # The FIELD comes first and `lo`, `hi` are numbers: `smoothstep(0.4, 0.6, t)` (the GLSL
 # order) is E-SORT. The pipe form reads left to right: `t |> smoothstep(0.45, 0.55)`.
 # The field is a texture: a plain number or colour first is E-SORT. For a number, write
@@ -1840,6 +1842,12 @@ Constructors:
 Curve algebra (Ease → Ease):
   reverse(e)             # e(1−t) (mirror in time)
   remap(e, lo, hi)        # rescale the OUTPUT range to [lo,hi]
+  clamp(e, lo, hi)        # hold the OUTPUT inside [lo,hi]: clamp(back.out, 0, 1)
+                        #   removes the overshoot, keeps back.out where it is inside
+  smoothstep(e, lo, hi)   # S-curve of the OUTPUT from 0 (e ≤ lo) to 1 (e ≥ hi); lo ≠ hi
+                        # The Ease comes FIRST, as for a texture. The pipe form:
+                        #   let tame: Ease = back.out |> clamp(0, 1)
+                        #   (an `ease:` value takes no pipe — bind it with `let`)
   then(e1, e2)           # CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
                         #   e2 shapes 0.5→1 (meets smoothly; a MONOTONE 0→1 rise,
                         #   NOT an out-and-back). then(sine.in, sine.out) = smooth S.

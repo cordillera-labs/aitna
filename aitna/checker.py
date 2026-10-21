@@ -5836,6 +5836,37 @@ class Checker:
             return T(TEXTURE, TEX_TREE, *([pay] if pay else []))
         return T(TEXTURE, TEX_TREE, TEX_SCALAR)
 
+    def _inf_ease_map(self, e: A.Call) -> T:
+        """`remap | clamp | smoothstep (e, lo, hi)` with an Ease first: the
+        scalar map lifted over time (opsem §9). The caller already inferred
+        `e`. `lo` and `hi` are numbers; `smoothstep` with literal `lo == hi` is
+        E-ARG, as for a texture. The Rust twin is `sem.rs::infer_ease_map`."""
+        h = e.head
+        if len(e.pos) != 3 or e.named:
+            self.err("E-ARG", f"{h} takes an Ease and two numbers — "
+                     f"`{h}(e, lo, hi)`", e)
+        for v in e.named.values():
+            self.infer(v)
+        for v in e.pos[1:3]:
+            vt = self.infer(v)
+            if vt.sort not in NUMERIC and vt.sort != "Any":
+                self.err("E-SORT", f"`lo` and `hi` of {h} must be numbers, got "
+                         f"{vt.sort}", v)
+        for v in e.pos[3:]:
+            self.infer(v)
+        def lit(v):     # a literal or a negated literal, not a constant fold
+            if isinstance(v, A.Num):
+                return v.val
+            if (isinstance(v, A.Unary) and v.op == "neg"
+                    and isinstance(v.operand, A.Num)):
+                return -v.operand.val
+            return None
+        if (h == "smoothstep" and len(e.pos) >= 3 and lit(e.pos[1]) is not None
+                and lit(e.pos[1]) == lit(e.pos[2])):
+            self.err("E-ARG", "smoothstep needs lo ≠ hi — an edge of zero width "
+                     "has no ramp", e)
+        return T(EASE)
+
     def check_finish(self, st: A.FinishStmt):
         """`finish <region> with:<material> [uv:box|triplanar|generated]` binds a
         Material onto a part/region by name (§ materials). Geometry IR is untouched —
@@ -6461,19 +6492,22 @@ class Checker:
             for p in e.pos:
                 self.infer(p)
             return T(EASE)
-        if h == "remap" and e.pos:
-            # `remap` is one meaning on two sorts (plan §2.7): the Ease output
-            # rescale, and the texture remap `lo + (hi − lo)·t`. The sort of the
-            # first argument selects it. An unknown (`Any`) first argument (a `fn`
-            # parameter) selects neither, so the result is `Any` too.
+        if h in ("remap", "clamp", "smoothstep") and e.pos:
+            # each map is one meaning on two sorts (plan §2.7, DECISIONS
+            # 2026-10-21): a scalar map lifted over time (an Ease) or over the
+            # surface (a texture). The sort of the first argument selects the
+            # lift. An unknown (`Any`) first argument (a `fn` parameter) selects
+            # neither, so the result is `Any` too.
             t0 = self.infer(e.pos[0])
             if t0.sort not in (EASE, "Any"):
                 return self._inf_tex_fn(e, t0)
-            for p in e.pos[1:]:
-                self.infer(p)
             if t0.sort == "Any":
+                for p in e.pos[1:]:
+                    self.infer(p)
+                for v in e.named.values():
+                    self.infer(v)
                 return ANY
-            return T(EASE)
+            return self._inf_ease_map(e)
         if h in ("smoothstep", "clamp"):
             return self._inf_tex_fn(e)
         if h in ("reverse", "remap", "then"):
