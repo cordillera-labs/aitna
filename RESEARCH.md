@@ -5514,6 +5514,49 @@ an exact measure must keep the DEGENERATE incidences: touching is meeting.
 Blender's own triangle test is not that predicate, and coincident geometry is
 exactly where it fails. `test_geo.py`'s `check_coaxial_depth` pins the case.
 
+## The exact value layer's constructive engine: five things that bit Part 1 (2026-10-20)
+
+Found while building Part 1 of `agent-plans/2026-10-19-zfight-visibility-precision.md`
+(`aitna/exact_real.py`, `rust/aitna-core/src/exact_real.rs`; §J.5 has the numbers).
+
+1. **`hyperreal` 0.13.0 does not terminate on nested trigonometry, and the
+   hang is at CONSTRUCTION, not at evaluation.** `sin` nested 4 deep runs for
+   more than 100 s inside `Computable::sin` itself, and `cos` nested 5 deep
+   for more than 20 s; each constructor runs eager structural analysis of its
+   argument. Its `atan2` also decides the quadrant with `Computable::sign`,
+   which refines only to `2^-2000` and then reports zero. This is why Part 1
+   uses neither candidate crate.
+2. **A magnitude read at precision 0 makes a deep tree cost the SQUARE of its
+   depth.** `msd()` read `approx(0)`, which asks the children for digits; the
+   later, finer read computes them again. Each level starts one more pass, so
+   340 nested `cos` cost 44 s in Python. A STRUCTURAL bound (`|cos| <= 1`,
+   `|a + b| < 2^(max + 1)`, `|ab| < 2^(ma + mb)`, `_bound()`) answers without
+   digits: 2.6 s. `Inv` and `Ln` still read digits, because only digits give a
+   LOWER bound.
+3. **The digits depend on the ORDER of the requests.** A node's cache serves
+   a coarser request by rounding its finer approximation, and that rounding
+   can differ by 1 from a direct computation. So two kernels compute the same
+   integer `A` only if each node asks its children in the same order. The
+   Python and Rust engines are line-for-line ports for that reason, and a
+   shared node whose value must not depend on an earlier comparison (`Rat`,
+   `π`, `ln 2`) is never served from a finer cache.
+4. **A deep expression must use `defs` on JSON.** `serde_json` refuses a
+   literal nested more than 128 levels ("recursion limit exceeded"). The
+   fixture writes a deep tree as a chain of `"#name"` references, and both
+   `from_json` readers resolve them in dependency order without recursion.
+5. **A recursive engine needs a stack in proportion to the tree's depth,
+   and so does a recursive DROP.** The first engine recursed once per level
+   and needed 1 MB of release stack (8 MB debug) at the first cap of 1024
+   nodes (the cap is 256 since Alex's ruling of 2026-10-20). It is now driven
+   by an explicit stack of requests (plan §J.5), and the deepest trees measured
+   at the cap pass on a 16 KB thread (release). Two traps on the way: a Rust `Rc` tree drops
+   recursively by default (`Cr`, `Node` and `Folded` now unlink their
+   children into a work list in `Drop`), and the request ORDER must stay the
+   recursive order, or the digits change (item 3); the fixture's pinned
+   integers `A` caught that at once. The measurement script
+   `tools/measure_exact.py` still recurses in its own helpers and raises the
+   recursion limit for them; the API does not.
+
 ## A `test_eval.py` case that is not in `CASES` never runs, and can be red for months (2026-10-20)
 
 `aitna/bpy/test_eval.py` runs the functions named in its `CASES` tuple, not

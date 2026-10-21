@@ -34,6 +34,8 @@ Three layers:
   3c. B-ZFIGHT kernel — aitna.test_coplanar    (exact coplanarity + coincident
                                                 region == the Rust port, case
                                                 for case)
+  3d. exact values   — aitna.test_exact       (EQUAL/APART/UNDECIDED == the
+                                                Rust port, case for case)
   4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
 Exit code is nonzero if any layer fails.
 """
@@ -73,6 +75,7 @@ SUITES = (
     ("aitna.test_fmath", "fmath (byte-exact transcendentals)", []),
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),
     ("aitna.test_coplanar", "B-ZFIGHT exact kernel (differential)", []),
+    ("aitna.test_exact", "exact comparison API (parity fixture)", []),
     ("aitna.library_compat", "library compatibility",
      lambda argv: ["--with-blender"] if "--lib-geo" in argv else []),
 )

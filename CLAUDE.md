@@ -63,7 +63,8 @@ python3 -m aitna.tests --no-geo   # THE standard Python gate — runs run_tests,
                                   # test_eval, test_ir, test_ir_wire,
                                   # test_ir_wire_postfreeze, import_guard,
                                   # test_arrange, fmath, rigmath, coplanar,
-                                  # library_compat in one exit code (~58 s).
+                                  # exact, library_compat in one exit code
+                                  # (~65 s).
                                   # Do not substitute a subset: a suite left
                                   # out of a session's habit is how test_ir
                                   # silently broke (RESEARCH, the _INLINE_MOUNT

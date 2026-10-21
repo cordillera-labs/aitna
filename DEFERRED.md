@@ -1107,18 +1107,24 @@ more than one mesh resolution per part).
 
 The constants are ruled (DECISIONS, "Rulings on the exact value layer and the
 `B-ZFIGHT` inputs", Q2): `p = 2⁻⁶⁴`, a degree ceiling of 512 (provisional),
-and a depth cap that Part 1 sets. Two measurements can revise them. Neither
-blocks Part 1 or Part 2, because a value above the ceiling still gets a
-correct verdict from the constructive tier.
+and a node cap of 256 (Part 1 set 1024; Alex ruled 256 on 2026-10-20, PR #19). Neither measurement below blocks Part
+2, because a value above the ceiling still gets a correct verdict from the
+constructive tier.
 
-- **The count of comparisons each ceiling sends to the constructive tier.**
-  §J.2 counts transform SITES; this counts COMPARISONS, per ceiling value (64,
-  128, 256, 512). Trigger: Part 1's algebraic tier exists in one kernel.
-- **The cost of the constructive tier at `p = 2⁻⁶⁴`,** per plane, on the
-  corpus, with the chosen crate. Trigger: Part 1 chooses `hyperreal` or
-  `realistic`.
+**MEASURED 2026-10-20 by Part 1, on a proxy** (plan §J.5): the comparisons per
+ceiling are 250 at 64, 128, 256 and 512 alike, every one for a transcendental
+leaf and none for the degree (no pair exceeds field degree 12). The
+constructive cost per pair is 1.5 ms median, 46 ms maximum in Python and
+0.8 ms median, 14 ms maximum in Rust. The crate question closed: neither crate
+passed (§J.5). On these numbers the ceiling of 512 is not in question, and the
+entry STAYS PARKED only because the measurement read proxy trees (angles
+recovered from f64, 1 093 prims under unshadowed frames not seen).
 
-A third trigger revisits the ceiling at once: a corpus asset whose field
+- **Re-run `tools/measure_exact.py` on the exact value chain** (the count per
+  ceiling, the cost, and the node counts behind `NODE_CAP`). Trigger: Part 2
+  lands.
+
+A second trigger revisits the ceiling at once: a corpus asset whose field
 degree exceeds 512.
 
 ## `B-ZFIGHT` on curved coincident walls (cylinders, cones, spheres) — PARKED
