@@ -2201,6 +2201,12 @@ the root scope — a declared name (param / let / DOF) at any scope SHADOWS a
 constant of the same name (Env.lookup: locals → params → cache → defs → outer →
 CONSTS), so a program means what its author declared. Creating such a shadow is
 itself warned (W-NAME-CONST): a scope where `pi` isn't π taxes every later reader.
+An operation head is CAPTURED only by a binding a call can reach: a `fn` (the call
+`h(…)` runs it, `call()` → `_maybe_fn`) or a file-scope `shape` (the call instances
+it, `_resolved_subshape_call`, which `call()` tries first). W-SHADOW-HEAD fires on
+exactly those two forms when the name is an operation head, and its message names
+what the call does. A `part`/`let`/param/anchor/fn argument with a head's name
+captures nothing, so it does not fire (GRAMMAR_SPEC §1.4).
 
 **Five severity tiers** (wrong > probably-wrong > a-better-op > reconcile-intent > taste):
 

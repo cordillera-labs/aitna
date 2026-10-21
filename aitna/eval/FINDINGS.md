@@ -2656,7 +2656,9 @@ third.
   cap of a can, a post or a button. **Triaged 2026-10-21:** the lint stays,
   and `clamp` goes back on the list. The rename hid a real defect: a
   `part cap` made every `cap … on X` in its shape `E-SORT` (RESEARCH, FIXED
-  2026-10-21).
+  2026-10-21). **Re-triaged 2026-10-21:** the lint now fires only on a
+  capture (a `fn` or `shape` named after a head), so a `part cap` gets no
+  warning (DECISIONS.md).
 - **No sort name for a colour (docs).** The jerrycan author wrote
   `: Colour`, then removed it, because the cheatsheet documents no sort for
   an `(r, g, b)` tuple. The `Colour` sort is step 3 of the plan.

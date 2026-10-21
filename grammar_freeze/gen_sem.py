@@ -87,13 +87,15 @@ MODULE_CODES = ("E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DE
 SEM_CODES = ("E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-POLYGON-FLAT", "E-DECODE")
 
 # The WARNING rows. Unlike the error rows the corpus is NOT clean of these — real
-# idiomatic assets carry nudges (e.g. a `part hull` shadows the `hull` operator) —
+# idiomatic assets carry nudges (e.g. a `fn hull` captures the `hull` head) —
 # so `W_EXPECT` records each asset's FULL reference W-verdict (every W-code), and
 # `sem_parity.rs` filters both sides to the W-codes it has actually ported. New
 # W-slices grow that Rust-side set without regenerating W_EXPECT.
 
 # Boundary positives: (slug, source, code). Each must parse under the reference
-# and emit exactly the named SEMANTIC code. Kept minimal + syntactically
+# and emit exactly the named SEMANTIC code. The code `CLEAN` is a NEGATIVE: the
+# reference must emit no E-/W- row at all (`sem_parity.rs` asserts the same), so
+# a rule that must NOT fire is pinned as firmly as one that must. Kept minimal + syntactically
 # frozen-clean so both front ends accept them.
 BOUNDARY = [
     # E-NAME (name resolution)
@@ -296,22 +298,49 @@ BOUNDARY = [
      "d = shape {\n  fn clamp(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
      "W-SHADOW-HEAD"),
     # A `part cap` does not capture the `cap` selector: with its host, `cap … on
-    # X` IS the selector (the evaluator's `_finish_target` rule). The lint is the
-    # ONLY code — the old binding guard added an E-SORT ("got Solid") here.
+    # X` IS the selector (the evaluator's `_finish_target` rule). The program is
+    # CLEAN: the old binding guard added an E-SORT ("got Solid"), and the old
+    # name-match lint added a W-SHADOW-HEAD that described no capture.
     ("cap_selector_beside_part_named_cap",
      "d = shape {\n  part cap = cyl(0.1, 0.05)\n  part post = cyl(0.05, 0.3)\n"
      "  surface top = cap(at: end) on post\n"
      "  finish top with: material(base_colour: (0.8, 0.1, 0.1))\n}\n",
-     "W-SHADOW-HEAD"),
+     "CLEAN"),
     ("cap_selector_on_part_named_cap",
      "d = shape {\n  part cap = cyl(0.1, 0.05)\n  surface top = cap(at: end) on cap\n"
      "  finish top with: material(base_colour: (0.8, 0.1, 0.1))\n}\n",
-     "W-SHADOW-HEAD"),
-    # without a host, a bound `cap` is that binding, not the selector
+     "CLEAN"),
+    # the operand of `faces from cap(normal: …)` is the NAME `cap` with a face
+    # filter, so a bound `cap` is that binding there
     ("cap_binding_without_host",
      "d = shape {\n  let cap: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n"
      "  part a = cube((1, 1, 1)) ∪ cap\n"
      "  finish (faces from cap(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))\n}\n",
+     "CLEAN"),
+    # ... for EVERY head word, not `cap` alone: both evaluators peel the operand
+    # call to the name. The checker used to type the builtin (`cube` → E-ARG on
+    # `normal:`, `scale` → E-SORT) and refuse a program the evaluators build.
+    ("faces_from_let_named_cube",
+     "d = shape {\n  let cube: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n"
+     "  part a = sphere(1) ∪ cube\n"
+     "  finish (faces from cube(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))\n}\n",
+     "CLEAN"),
+    ("faces_from_part_named_scale",
+     "d = shape {\n  part scale = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n"
+     "  part a = sphere(1) ∪ scale\n"
+     "  finish (faces from scale(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))\n}\n",
+     "CLEAN"),
+    # Outside that operand a `cap(…)` call is the selector even beside a `let
+    # cap`; with no host it is refused, as both evaluators refuse it.
+    ("cap_call_without_host_beside_let_cap",
+     "d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}\n",
+     "E-SORT"),
+    # A local `shape` captures a call of its name: `cube(k: …)` INSTANCES it, so
+    # `k:` is a legal key. The lint is the ONLY code — the checker used to type
+    # the builtin `cube` and refuse `k:` with E-ARG.
+    ("shape_named_cube_instances_with_its_param",
+     "cube = shape {\n  param k: ratio in 0..1 = 0.5\n  part s = sphere(0.1 + k)\n}\n"
+     "d = shape {\n  part a = cube(k: 0.25)\n}\n",
      "W-SHADOW-HEAD"),
     ("tex_pitch_in_product_on_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"
@@ -665,9 +694,36 @@ BOUNDARY = [
     # rule is pinned here (common-subset) and by sem.rs unit tests instead.
     ("noncallable_applied", "a = cube(1)\nd = a(2)\n", "E-CALL"),
     # W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name shadow nudges).
-    # A member named an operator head / a constant / the block-result keyword
-    # wins in scope, so the built-in stops meaning what a reader expects.
-    ("shadow_operator_head", "s = shape {\n  part hull = cube(1)\n}\n", "W-SHADOW-HEAD"),
+    # A binding that captures an operator head / a member named a constant / the
+    # block-result keyword wins in scope, so the built-in stops meaning what a
+    # reader expects. W-SHADOW-HEAD fires on a CAPTURE (RATIFIED by Alex,
+    # 2026-10-21): only a `fn` (the call runs it) or a `shape` (the call
+    # instances it) captures a head; another form named after one stays CLEAN.
+    ("shadow_operator_head",
+     "s = shape {\n  fn hull(a: Solid): Solid = a\n  part b = hull(cube(1))\n}\n",
+     "W-SHADOW-HEAD"),
+    ("shadow_head_by_shape",
+     "hull = shape {\n  part s = sphere(0.2)\n}\nd = shape {\n  part a = hull()\n}\n",
+     "W-SHADOW-HEAD"),
+    ("shadow_head_by_block_fn",
+     "fn mk(): Solid = {\n  fn cube(s: Distance): Solid = sphere(s)\n  result cube(1)\n}\n"
+     "d = shape {\n  part a = mk()\n}\n",
+     "W-SHADOW-HEAD"),
+    ("part_named_head_captures_nothing",
+     "s = shape {\n  part hull = cube(1)\n  part b = hull([cube(0.5)])\n}\n", "CLEAN"),
+    ("anchor_named_head_captures_nothing",
+     "s = shape {\n  part b = cube(1)\n"
+     "  anchor clamp = frame(origin: (0, 0, 0.5), normal: (0, 0, 1), up: (0, 1, 0))\n}\n",
+     "CLEAN"),
+    ("let_named_head_captures_nothing",
+     "let cube = 0.2\ns = shape {\n  part p = sphere(cube)\n}\n", "CLEAN"),
+    ("arg_named_head_captures_nothing",
+     "fn f(hull: Distance): Solid = cyl(hull, 0.2)\ns = shape {\n  part b = f(0.3)\n}\n",
+     "CLEAN"),
+    ("block_let_named_head_captures_nothing",
+     "fn f(h: Distance): Solid = {\n  let ring = cyl(0.1, h)\n  result ring\n}\n"
+     "s = shape {\n  part b = f(0.5)\n}\n",
+     "CLEAN"),
     ("shadow_const_name",
      "s = shape {\n  param phi: angle = 0\n  part b = cube(1)\n}\n", "W-NAME-CONST"),
     ("shadow_result_keyword", "s = shape {\n  part result = cube(1)\n}\n", "W-RESULT-NAME"),
@@ -1071,6 +1127,14 @@ def build_artifacts() -> dict:
     for slug_name, src, code in BOUNDARY:
         name = f"{slug_name}.aitna"
         got = codes(src, slug_name)
+        if code == "CLEAN":
+            dirty = [c for c in got if c.startswith(("E-", "W-"))]
+            if dirty:
+                raise VerifyError(
+                    f"BOUNDARY [{slug_name}]: a CLEAN case emits {dirty}")
+            boundary_files[name] = src
+            manifest.append((name, code))
+            continue
         if code not in got:
             raise VerifyError(
                 f"BOUNDARY [{slug_name}]: reference did not emit {code} (got {got})")

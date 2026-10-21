@@ -39,7 +39,8 @@
 //! 5. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
 //!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
 //!    E-CALL / E-POLYGON-FLAT / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME /
-//!    W-RANGE / W-CONST / W-EASE). The lone E-CALL
+//!    W-RANGE / W-CONST / W-EASE). A `CLEAN` case is a NEGATIVE: the checker
+//!    must emit no E-/W- row for it. The lone E-CALL
 //!    boundary uses the glued `a(2)` form so both front ends parse it; the
 //!    corpus's own E-CALL (`parts_drawer`) is a pre-freeze reparse the frozen
 //!    grammar removes, so it is not a corpus verdict. W-CONST / W-EASE /
@@ -887,6 +888,7 @@ fn boundary_positives() {
                     | "E-PORT-DEFAULT"
                     | "E-PORT-MISSING"
                     | "E-PORT-SUBJECT"
+                    | "CLEAN"
             ),
             "unexpected boundary code {code:?}"
         );
@@ -896,6 +898,17 @@ fn boundary_positives() {
             .unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
         total += 1;
         let got: Vec<&str> = sem::check(&prog).iter().map(|d| d.code).collect();
+        // `CLEAN` is a NEGATIVE case: the reference emits no E-/W- row, and
+        // neither may the port (a rule that must NOT fire, e.g. W-SHADOW-HEAD on
+        // a part named after a head, which captures nothing).
+        if code == "CLEAN" {
+            let dirty: Vec<&&str> =
+                got.iter().filter(|c| c.starts_with("E-") || c.starts_with("W-")).collect();
+            if !dirty.is_empty() {
+                misses.push(format!("  [{name}] expected CLEAN, got {got:?}"));
+            }
+            continue;
+        }
         if !got.contains(&code) {
             misses.push(format!("  [{name}] expected {code}, got {got:?}"));
         }

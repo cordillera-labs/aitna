@@ -278,10 +278,16 @@ names, anim modes) — is **unreserved**. These contextual words have their
 special meaning only in the grammatical positions given below and are ordinary
 IDENTs everywhere else; a user binding shadows any unreserved word within its
 scope (declared-wins; the W-SHADOW/W-NAME-CONST/I-LABEL-NAME lints apply style
-pressure but never block). In call position only a `fn` binding shadows a head: a
-`part` or `let` is not callable. The `cap`/`caps` selector with its host (`cap … on X`,
-`caps X`) is the selector whatever `cap` is bound to; without a host, a bound `cap`
-is that binding.
+pressure but never block). In call position two binding forms capture a head: a
+`fn` (the call `h(…)` runs it) and a file-scope `shape` (the call instances it; a
+pipe `x |> h` never instances a shape). A `part`, `let`, param, anchor or fn
+argument is not callable, so a call `h(…)` in its scope is still the built-in. This
+holds for `cap`/`caps` too: `cap … on X` is the selector beside a `part cap`. The one
+position where a bound head word is the binding is the operand of
+`faces from h(normal: …)` (or `axis:`): that operand is the NAME `h` with a face
+filter, for every head. `W-SHADOW-HEAD` fires on a capture only: a `fn` or `shape`
+named after a head. A name match on another form describes no effect, so it does
+not fire.
 
 Two fixed word rules stay **symbol-blind** (they fire binding or no binding —
 §3.6; both warn W-SHADOW at a binding site, and neither word is cond-3, so
