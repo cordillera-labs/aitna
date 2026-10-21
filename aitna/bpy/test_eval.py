@@ -963,7 +963,7 @@ def test_chain_combinator():
     # fixed offset) and each copy's root joint is auto-wired to RIDE the previous
     # copy's leaf, the cross-copy `on`-link `place` deliberately omits.
     src = """
-segment = shape {
+vertebra = shape {
   param bend: angle in -1..1 = 0
   let pf: Frame = pivot((0, 0, 0), about: (1, 0, 0))
   part link = cyl(0.08, 0.5) |> move((0, 0, 0.25))
@@ -973,7 +973,7 @@ segment = shape {
 tentacle = shape {
   param phase: angle in 0..tau = 0
   fn gait(p: angle): angle = sin(p) * 0.5
-  part arm = chain(count: 4) of { i: index -> segment(bend: gait(phase - i * 0.6)) }
+  part arm = chain(count: 4) of { i: index -> vertebra(bend: gait(phase - i * 0.6)) }
 }
 """
     nodes = parse(src)
@@ -1545,6 +1545,89 @@ t = shape {
     d3 = E.dof_values(sd3, {"e": 1.0}, nodes3, ".")["raise"]
     ok("const-shadow: bare `e` is a free author name (no Euler in sight)",
        abs(d3 - 0.82) < 1e-9, str(d3))
+
+
+def test_callable_shadow_refused():
+    # E-SHADOW-HEAD at evaluation (RATIFIED by Alex, 2026-10-21): the evaluator
+    # refuses a CALLABLE binding named after a head with the checker's message,
+    # so no path picks the binding or the builtin by resolution order. Before
+    # this, `fn move` lost to the builtin in a pipe (`_xf_move` ran first), and
+    # `let cube = big` ran the fn only once the let had been read once.
+    tail = "s = shape {\n  part p = sphere(0.1)\n}\n"
+    cases = {
+        "fn": "fn cube(r: distance): Solid = sphere(r)\n" + tail,
+        "shape": "cube = shape {\n  part p = sphere(0.1)\n}\n" + tail,
+        "shape-body fn in a pipe":
+            "s = shape {\n  fn move(a: Solid, v: Vec3): Solid = a\n"
+            "  part b = cube(1) |> move((0, 0, 1))\n}\n",
+        "block fn": "fn mk(): Solid = {\n  fn cube(s: Distance): Solid = sphere(s)\n"
+                    "  result cube(1)\n}\ns = shape {\n  part a = mk()\n}\n",
+        "let of a fn": "fn big(r: distance): Solid = sphere(r)\nlet cube = big\n"
+                       "s = shape {\n  part p = cube(1)\n}\n",
+        "fn arg of a fn": "fn big(r: distance): Solid = sphere(r)\n"
+                          "fn apply(cube: Solid): Solid = cube(1)\n"
+                          "s = shape {\n  part a = apply(big)\n}\n",
+        "closure arg of a fn": "fn big(r: distance): Solid = sphere(r)\n"
+                               "fn small(r: distance): Solid = cyl(r, r)\n"
+                               "s = shape {\n  part a = map([big, small]) of { cube -> cube(1) }\n}\n",
+    }
+    for label, src in cases.items():
+        nodes = parse(src)
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "s")
+        try:
+            E.eval_shape(sd, {}, program=nodes, strict=True)
+            msg = ""
+        except E.EvalError as ex:
+            msg = str(ex)
+        ok(f"callable shadow: {label} is refused (E-SHADOW-HEAD)",
+           msg.startswith("E-SHADOW-HEAD: ") and "takes the name of the built-in" in msg,
+           msg or "evaluated")
+    # a NON-callable binding keeps the head name, and the call is the builtin
+    src = "s = shape {\n  part cap = cyl(0.1, 0.05)\n  let inset = 0.2\n" \
+          "  part q = cube(1) |> move((0, 0, inset))\n}\n"
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    parts = E.eval_shape(sd, {}, program=nodes, strict=True)
+    ok("callable shadow: a part and a let named after heads evaluate",
+       [p[0] for p in parts] == ["cap", "q"], str([p[0] for p in parts]))
+
+
+def test_ease_word_is_the_curve():
+    # An easing word at an Ease position is its curve, whatever binding has the
+    # name (RATIFIED by Alex, 2026-10-21). A `let quad = 0.3` used to replace
+    # `quad` in `ease: quad.out`, so the channel lost its ease. A `let` hop is not
+    # an Ease position: `ease: tame` reads the binding `tame`.
+    from .. import easing as _ez
+    head = "let quad = 0.3\nlet tame: Ease = back.out |> clamp(0, 1)\n" \
+           "s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n" \
+           "  animate k loop period: 2 ease: EASE\n}\n"
+    want = {
+        "quad.out": _ez.family("quad", "out"),
+        "quad": _ez.family("quad"),
+        "(quad |> clamp(0, 0.4))": _ez.clamp(_ez.family("quad"), 0, 0.4),
+        "clamp(quad.in, 0, 0.4)": _ez.clamp(_ez.family("quad", "in"), 0, 0.4),
+        "then(quad, sine)": _ez.then(_ez.family("quad"), _ez.family("sine")),
+        "tame": _ez.clamp(_ez.family("back", "out"), 0, 1),
+    }
+    for spelling, curve in want.items():
+        nodes = parse(head.replace("EASE", spelling))
+        sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+        got = E.shape_animations(sd, nodes, None)[0].get("ease")
+        same = got is not None and all(abs(got(t) - curve(t)) < 1e-12
+                                       for t in (0.1, 0.3, 0.5, 0.7, 0.9))
+        ok(f"ease word: `ease: {spelling}` is the curve beside `let quad`", same,
+           "no ease" if got is None else str([got(t) for t in (0.3, 0.7)]))
+    # the let hop: `tame`'s value `quad` scopes as usual, so it reads `let quad`
+    # (`anim.rs::an_easing_word_is_the_curve_only_at_an_ease_position` is the twin)
+    src = ("let quad: Ease = bezier(0.1, 0, 0.2, 1)\nlet tame: Ease = quad\n"
+           "s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"
+           "  animate k loop period: 2 ease: tame\n}\n")
+    nodes = parse(src)
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef))
+    got = E.shape_animations(sd, nodes, None)[0].get("ease")
+    bez = _ez.bezier(0.1, 0, 0.2, 1)
+    ok("ease word: a let hop reads the binding (`ease: tame` over `let quad`)",
+       got is not None and all(abs(got(t) - bez(t)) < 1e-12 for t in (0.2, 0.5, 0.8)))
 
 
 def test_animate_domain_preserved():
@@ -6886,6 +6969,8 @@ CASES = (
     test_revolve_flat_fold,
     test_dof_units_by_sort,
     test_const_shadowing_flip,
+    test_callable_shadow_refused,
+    test_ease_word_is_the_curve,
     test_mirror_normal_guard,
     test_mirror_oblique_householder,
     test_mirror_at,

@@ -59,6 +59,12 @@ pub enum ParseError {
     /// to any atom, so `(a/b)(x,y,z)` is a SUCCESSFUL parse to reject
     /// afterward, unlike `Juxtaposed`'s cases which are grammar failures).
     AppliedValue { span: Span, token: String },
+    /// A `|>` right after an `animate` clause value (`ease: back.out |>
+    /// clamp(0, 1)`). A clause value is ONE operand, so the statement ends
+    /// before the pipe. Parity twin of the reference's `parse_animate` check
+    /// (`parser_postfreeze.pipe_after_clause_msg`, the same text); `key` is the
+    /// clause label. See `pipe_after_clause` for the detection.
+    PipeAfterClause { span: Span, key: String },
 }
 
 impl ParseError {
@@ -80,6 +86,9 @@ impl ParseError {
         if with_body_block(&e, toks) {
             return ParseError::WithBlock { span };
         }
+        if let Some(key) = pipe_after_clause(&e, toks) {
+            return ParseError::PipeAfterClause { span, key };
+        }
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
         }
@@ -95,6 +104,7 @@ impl ParseError {
             ParseError::Juxtaposed { span, .. } => *span,
             ParseError::WithBlock { span } => *span,
             ParseError::AppliedValue { span, .. } => *span,
+            ParseError::PipeAfterClause { span, .. } => *span,
         }
     }
 
@@ -126,6 +136,18 @@ impl ParseError {
                 "unexpected {token}: a value can't take an argument list — \
                  arguments belong in the head's own parentheses, `head(a, b)`."
             ),
+            ParseError::PipeAfterClause { key, .. } => {
+                let eg = if key == "ease" {
+                    " — e.g. `ease: (back.out |> clamp(0, 1))` or `ease: clamp(back.out, 0, 1)`"
+                } else {
+                    ""
+                };
+                format!(
+                    "unexpected '|>' after the `{key}:` value — a clause value is one term, \
+                     and the statement ends before the pipe. Put the pipe in parentheses, \
+                     `{key}: (v |> f(…))`, or write the call, `{key}: f(v, …)`{eg}."
+                )
+            }
         }
     }
 }
@@ -138,7 +160,31 @@ impl std::fmt::Display for ParseError {
             ParseError::Juxtaposed { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::WithBlock { .. } => write!(f, "parse error: {}", self.message()),
             ParseError::AppliedValue { .. } => write!(f, "parse error: {}", self.message()),
+            ParseError::PipeAfterClause { .. } => write!(f, "parse error: {}", self.message()),
         }
+    }
+}
+
+/// A `|>` where the furthest parse failure lands, right after an `animate`
+/// clause value: scan back over the same logical line for the nearest label,
+/// and accept it when it is `period:`/`rate:`/`ease:` and the line starts with
+/// `animate`. The reference raises the same refusal inside `parse_animate`,
+/// right after it reads the clause value (`parser_postfreeze.py`).
+fn pipe_after_clause(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> Option<String> {
+    if !matches!(toks.get(e.location), Some(Tok::Op { op: Op::Pipe, .. })) {
+        return None;
+    }
+    let line_start = toks[..e.location]
+        .iter()
+        .rposition(|t| matches!(t, Tok::Newline))
+        .map_or(0, |i| i + 1);
+    let line = &toks[line_start..e.location];
+    if !matches!(line.first(), Some(Tok::Name("animate"))) {
+        return None;
+    }
+    match line.iter().rev().find(|t| matches!(t, Tok::Label(_))) {
+        Some(Tok::Label(k)) if matches!(*k, "period" | "rate" | "ease") => Some(k.to_string()),
+        _ => None,
     }
 }
 
@@ -1339,6 +1385,29 @@ mod tests {
     }
 
     // ---- located parse-error diagnostics (message + span for IDE use) ----
+
+    #[test]
+    fn a_pipe_after_a_clause_value_names_both_spellings() {
+        // The reference raises the same text in `parse_animate`
+        // (`parser_postfreeze.pipe_after_clause_msg`). The code stays E-PARSE.
+        let src = "s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n  \
+                   animate k loop period: 2 ease: back.out |> clamp(0, 1)\n}\n";
+        let err = parse(src).expect_err("a pipe after `ease:` must reject");
+        assert_eq!(err.code(), "E-PARSE");
+        assert_eq!(slice(src, err.span()), "|>");
+        let msg = err.message();
+        assert!(msg.contains("`ease: (back.out |> clamp(0, 1))`"), "{msg}");
+        assert!(msg.contains("`ease: clamp(back.out, 0, 1)`"), "{msg}");
+        // both spellings it names parse
+        for fixed in ["ease: (back.out |> clamp(0, 1))", "ease: clamp(back.out, 0, 1)"] {
+            assert!(parse(&src.replace("ease: back.out |> clamp(0, 1)", fixed)).is_ok());
+        }
+        // a pipe that ends a statement for another reason keeps the generic reject
+        let other = "s = shape {\n  part p = cube(1)\n  emit p |> move((0, 0, 1))\n}\n";
+        if let Err(e) = parse(other) {
+            assert!(!matches!(e, ParseError::PipeAfterClause { .. }), "{}", e.message());
+        }
+    }
 
     #[test]
     fn lex_error_carries_the_offending_char_span() {

@@ -1629,7 +1629,7 @@ tile = shape {
   }
 }
 
-panel = shape {
+board = shape {
   part rail = cube((1.2, 0.2, 0.05))
   part tiles = map(count: 2) of { row: index ->
     tile(row: row)
@@ -1742,7 +1742,7 @@ def test_instance_records_nested_distribution():
     # enclosing copy's path, so one stamp inside a nested distribution is
     # addressable by that path alone.
     nodes = parse(_INLINE_NESTED_DISTRIBUTION)
-    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "panel")
+    sd = next(n for n in nodes if isinstance(n, A.ShapeDef) and n.name == "board")
     a = ir.compile_ir(sd, {}, program=nodes, source="inline.aitna",
                       instance_records=True)
     got = [r.path for r in a.instance_records]

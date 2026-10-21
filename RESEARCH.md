@@ -5638,7 +5638,13 @@ sem boundary cases:
   on `normal:`, `scale` and `planar` gave `E-SORT`. Case `cap` was the one
   head with a special guard.
 
-Four splits are LEFT, because the intended rule is not clear. Each is a split
+**RESOLVED the same day** by the rule "A callable binding may not take a head's
+name" (DECISIONS.md, RATIFIED by Alex 2026-10-21): each of the four splits below
+needs a callable named after a head, and that binding is now `E-SHADOW-HEAD` in
+both checkers and refused in both evaluators. They stay here as the evidence for
+the rule.
+
+Four splits were LEFT, because the intended rule was not clear. Each is a split
 inside the evaluators, or between the evaluators and GRAMMAR_SPEC §1.4:
 
 1. **A pipe to a transform head.** With a `fn move` (or `scale`, `rotate`,
@@ -5669,7 +5675,13 @@ One capture of a VALUE is not covered by any lint: a binding named after an
 easing family (`let linear`, `let quad`; also `sine`, `cubic`, …) replaces the
 bare easing word, so `ease: linear` reads the binding (`_inf_Name` and
 `_ev_Name` both try the scope before `_easing.FAMILIES`). It is an `E-SORT`
-unless the binding is itself an Ease.
+unless the binding is itself an Ease. **RESOLVED:** an easing word at an Ease
+position is now its curve (DECISIONS.md, the easing-word sub-entry), and
+`W-EASE-WORD` names the binding it does not read. The survey missed one more
+split here: the Rust evaluator (`anim::eval_ease`) already read the family first,
+and through every `let` hop, so `ease: tame` over `let tame: Ease = quad` beside
+`let quad: Ease = bezier(…)` gave the `quad` family in Rust and the Bézier in the
+reference. A probe over the anim output, not the checker, is what shows it.
 
 ## The two kernels' `back` family is one ulp apart, so an Ease parity pin is 1e-15, not bit for bit (2026-10-21)
 
@@ -5687,7 +5699,30 @@ to 1e-15. The family itself is not changed here: a change moves Rust samples
 and needs the anim ratchet re-baked.
 
 A second surprise from the same work: an `ease:` argument on an `animate`
-line takes no pipe. `ease: back.out |> clamp(0, 1)` is `E-PARSE` ("unexpected
-'|>' after a complete statement"), because the statement ends at the colon
-argument. Bind the curve with `let tame: Ease = back.out |> clamp(0, 1)` and
-write `ease: tame`. The cheatsheet says so in the Ease block.
+line takes no BARE pipe. `ease: back.out |> clamp(0, 1)` is `E-PARSE`, because
+a clause value is one operand and the statement ends before the `|>`. A `let`
+is not needed: the parenthesized pipe `ease: (back.out |> clamp(0, 1))` and the
+call `ease: clamp(back.out, 0, 1)` both parse and check clean. (This entry first
+said "bind the curve with a `let`", which works but is not the only way.) Since
+2026-10-21 both parsers name the two spellings in the `E-PARSE` message
+(`parser_postfreeze.pipe_after_clause_msg`, `parser.rs::PipeAfterClause`), and
+the cheatsheet's Ease block shows them.
+
+## A per-node mark in `sem.rs` must survive the pipe clone and the second inference (2026-10-21)
+
+The easing-word rule marks the `Name` nodes at an Ease position, and the
+inference of a marked node types it `Ease`. The reference keys the mark by
+`id(node)`, and the Rust port first keyed it by `expr_id` (the node's address).
+Two Rust paths defeated that, and the reference has neither:
+
+- `infer_pipe` infers a CLONE of the piped subject (`p2.push(left.clone())`), so
+  `ease: (quad |> clamp(0, 0.4))` read `quad` through the scope. A clone keeps
+  its span, so `Sem::ease_words` keys by `(span.start, span.end)`.
+- `walk_member` inferred an `animate` statement's `ease:` value once, unmarked,
+  before `check_animate` inferred it again with the mark. The first pass
+  emitted the `E-SORT`. The `ease:` value is now inferred only in
+  `check_animate` (and in `walk_member` only when no shape body is open).
+
+**The lesson:** an `expr_id` key is safe only for a node the checker infers in
+place. Before a new per-node mark, grep for `.clone()` of the marked subtree and
+for a second `infer` of the same statement field.

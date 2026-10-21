@@ -36,6 +36,20 @@ STMT_KW = {"shape", "part", "anchor", "surface", "joint", "emit", "let", "fn",
            "emboss", "engrave"}
 ANIM_MODES = vocab.ANIM_MODES              # single source (vocab) — shared with the checker
 ANIM_KEYARGS = {"period", "rate", "ease"}   # colon args after the mode
+
+
+def pipe_after_clause_msg(key: str) -> str:
+    """The E-PARSE text for a `|>` right after a clause value (`ease: e |> f(…)`).
+    A clause value is ONE postfix term, so the statement ends before the pipe;
+    the message names the two spellings that parse. `parser.rs` (the
+    `PipeAfterClause` error) holds the same text."""
+    eg = (" — e.g. `ease: (back.out |> clamp(0, 1))` or `ease: clamp(back.out, 0, 1)`"
+          if key == "ease" else "")
+    return (f"unexpected '|>' after the `{key}:` value — a clause value is one term, and "
+            f"the statement ends before the pipe. Put the pipe in parentheses, "
+            f"`{key}: (v |> f(…))`, or write the call, `{key}: f(v, …)`{eg}.")
+
+
 # (No head registry: ANY Name head may take juxtaposed args — primitives,
 #  combinators, and user fns alike. A head with no args collapses back to a bare
 #  Name in parse_app. Greedy juxtaposition + keyword delimiters do the rest.)
@@ -313,6 +327,9 @@ class Parser:
             elif pk.kind == "KEYARG" and pk.val in ANIM_KEYARGS:
                 key = self.next().val
                 val = self.parse_postfix_or_block()
+                if self.at_sym("|>"):
+                    raise ParseError(pipe_after_clause_msg(key),
+                                     self.peek().line, self.peek().col)
                 if key == "period":
                     period = val
                 elif key == "rate":

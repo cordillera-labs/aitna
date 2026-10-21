@@ -149,22 +149,102 @@ pub struct Advisory {
 /// pipe form of the three maps), a `let`-bound name (`punch_ease`), and
 /// an imported module member (`fx.breathe`).
 pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
+    eval_ease_at(node, env, depth, true)
+}
+
+/// The Ease operands of the curve algebra, by head: the positional slots that
+/// are Ease positions (`easing.py::EASE_OPERANDS`).
+fn ease_operands(head: &str) -> &'static [usize] {
+    match head {
+        "reverse" | "remap" | "clamp" | "smoothstep" => &[0],
+        "then" => &[0, 1],
+        _ => &[],
+    }
+}
+
+/// The `Name` nodes of `node` (an `ease:` value) that are easing-family words
+/// at an Ease position (RATIFIED by Alex 2026-10-21): the root, and inside it
+/// the base of a `.in`/`.out`/`.inOut` view, the Ease operands of the curve
+/// algebra, and the subject of a pipe into one of the maps. A `let` hop is NOT
+/// an Ease position. Each word names its curve whatever binding has that name.
+/// The checker types each one `Ease` (`sem.rs`); [`eval_ease`] reads each one
+/// as its curve. Port of `easing.py::ease_position_words`.
+pub fn ease_position_words(node: &Expr) -> Vec<&Expr> {
+    fn walk<'e>(n: &'e Expr, out: &mut Vec<&'e Expr>) {
+        match &n.kind {
+            ExprKind::Name(id) if easing::FAMILIES.contains(&id.as_str()) => out.push(n),
+            ExprKind::Field(base, member) if easing::VARIANTS.contains(&member.as_str()) => {
+                walk(base, out)
+            }
+            ExprKind::Call { head, pos, .. } => {
+                if let ExprKind::Name(h) = &head.kind {
+                    for &i in ease_operands(h) {
+                        if let Some(p) = pos.get(i) {
+                            walk(p, out);
+                        }
+                    }
+                }
+            }
+            ExprKind::Pipe(subj, right) => {
+                let head = match &right.kind {
+                    ExprKind::Call { head, .. } => match &head.kind {
+                        ExprKind::Name(h) => Some(h.as_str()),
+                        _ => None,
+                    },
+                    ExprKind::Name(h) => Some(h.as_str()),
+                    _ => None,
+                };
+                if matches!(head, Some("remap" | "clamp" | "smoothstep")) {
+                    walk(subj, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(node, &mut out);
+    out
+}
+
+/// The W-EASE-WORD message (`easing.py::ease_word_msg` is the reference): an
+/// easing word at an Ease position, with a binding of that name in scope that
+/// the word does not read.
+pub fn ease_word_msg(name: &str, form: &str) -> String {
+    format!(
+        "`{name}` here is the easing curve `{name}`, not the {form} `{name}`: in `ease:` \
+         an easing word always names its curve. Rename the {form} (e.g. `{name}_k`) to \
+         keep the two apart."
+    )
+}
+
+/// [`eval_ease`] with `at_pos`: is `node` at an Ease position? There an easing
+/// word is its curve first. Below a `let` hop it is not: the name scopes as in
+/// the reference evaluator (a binding first, the family second), so
+/// `ease: tame` over `let tame: Ease = quad` reads a `let quad` when one exists.
+fn eval_ease_at(node: &Expr, env: &mut Env, depth: usize, at_pos: bool) -> Option<Ease> {
     if depth > 16 {
         return None; // a self-referential `let` — refuse rather than recurse
     }
     match &node.kind {
         ExprKind::Name(id) => {
-            if easing::FAMILIES.contains(&id.as_str()) {
+            let family = easing::FAMILIES.contains(&id.as_str());
+            if family && at_pos {
                 return easing::family(id, "inOut");
             }
-            let def = env.def_expr(id)?;
-            eval_ease(def, env, depth + 1)
+            match env.def_expr(id) {
+                Some(def) => eval_ease_at(def, env, depth + 1, false),
+                None if family => easing::family(id, "inOut"),
+                None => None,
+            }
         }
         ExprKind::Field(base, member) => {
-            // `sine.inOut` — a variant view off a family.
+            // `sine.inOut` — a variant view off a family. Below a `let` hop a
+            // binding of the family's name wins, and a variant view off it is
+            // no curve (the reference reads `.out` off the binding's value).
             if let ExprKind::Name(fam) = &base.kind {
                 if easing::FAMILIES.contains(&fam.as_str())
                     && easing::VARIANTS.contains(&member.as_str())
+                    && (at_pos || env.def_expr(fam).is_none())
                 {
                     return easing::family(fam, member);
                 }
@@ -173,7 +253,7 @@ pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
                     // The member's declaration lives in the module's file scope;
                     // its own free names resolve there, which for every corpus
                     // preset is a bare family or a constructor call.
-                    return eval_ease(&def.clone(), env, depth + 1);
+                    return eval_ease_at(&def.clone(), env, depth + 1, false);
                 }
             }
             None
@@ -212,11 +292,11 @@ pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
                     }
                     Some(easing::stops(&vs))
                 }
-                "reverse" => Some(easing::reverse(eval_ease(pos.first()?, env, depth + 1)?)),
+                "reverse" => Some(easing::reverse(eval_ease_at(pos.first()?, env, depth + 1, at_pos)?)),
                 // the scalar maps lifted over time (opsem §9, DECISIONS
                 // 2026-10-21): the Ease is first, then `lo` and `hi`.
                 "remap" | "clamp" | "smoothstep" => {
-                    let e = eval_ease(pos.first()?, env, depth + 1)?;
+                    let e = eval_ease_at(pos.first()?, env, depth + 1, at_pos)?;
                     let lo = num(env, pos.get(1)?)?;
                     let hi = num(env, pos.get(2)?)?;
                     match h.as_str() {
@@ -228,8 +308,8 @@ pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
                     }
                 }
                 "then" => {
-                    let a = eval_ease(pos.first()?, env, depth + 1)?;
-                    let b = eval_ease(pos.get(1)?, env, depth + 1)?;
+                    let a = eval_ease_at(pos.first()?, env, depth + 1, at_pos)?;
+                    let b = eval_ease_at(pos.get(1)?, env, depth + 1, at_pos)?;
                     Some(easing::then(a, b))
                 }
                 _ => None,
@@ -249,7 +329,7 @@ pub fn eval_ease(node: &Expr, env: &mut Env, depth: usize) -> Option<Ease> {
             p2.extend(pos.iter().cloned());
             let call = ExprKind::Call { head: head.clone(), pos: p2, named: named.clone() }
                 .spanned(node.span);
-            eval_ease(&call, env, depth + 1)
+            eval_ease_at(&call, env, depth + 1, at_pos)
         }
         _ => None,
     }
@@ -1905,6 +1985,45 @@ mod tests {
                 assert!((ca(t) - cv).abs() <= 1e-15, "clamp at {t}: {} vs {cv}", ca(t));
             }
             assert!((cc(t) - sv).abs() <= 1e-15, "smoothstep at {t}: {} vs {sv}", cc(t));
+        }
+    }
+
+    /// An easing word at an Ease position is its curve, whatever binding has its
+    /// name (RATIFIED by Alex 2026-10-21); a `let` hop is not an Ease position.
+    /// Before, this evaluator read a family first through EVERY hop, so
+    /// `ease: tame` over `let tame: Ease = quad` gave the `quad` family where the
+    /// reference read the `let quad` binding (`test_eval.py`,
+    /// `test_ease_word_is_the_curve`, holds the reference side).
+    #[test]
+    fn an_easing_word_is_the_curve_only_at_an_ease_position() {
+        let src = "h = shape {\n  param a: ratio in 0..1 = 0\n  param b: ratio in 0..1 = 0\n  \
+                   param c: ratio in 0..1 = 0\n  let quad: Ease = bezier(0.1, 0, 0.2, 1)\n  \
+                   let tame: Ease = quad\n  \
+                   part body = box((0, 0, 0), (1, 1, 1)) |> move((a, b, c))\n  \
+                   animate a once period: 2 ease: quad\n  \
+                   animate b once period: 2 ease: (quad.in |> clamp(0, 0.4))\n  \
+                   animate c once period: 2 ease: tame\n}\n";
+        let prog = crate::parse(src).expect("fixture parses");
+        let body = prog
+            .into_iter()
+            .find_map(|st| match st.kind {
+                StmtKind::Shape { body, .. } => Some(body),
+                _ => None,
+            })
+            .expect("a shape");
+        let mut env = Env::from_body(&body);
+        let anims = shape_animations(&body, &mut env);
+        let ease = |n: &str| {
+            anims.iter().find(|a| a.name == n).and_then(|a| a.ease.clone()).expect("an ease")
+        };
+        let quad = crate::easing::family("quad", "inOut").unwrap();
+        let quad_in = crate::easing::family("quad", "in").unwrap();
+        let bez = crate::easing::bezier(0.1, 0.0, 0.2, 1.0);
+        for i in 0..=10 {
+            let t = i as f64 / 10.0;
+            assert_eq!(ease("a")(t), quad(t), "`ease: quad` is the family at {t}");
+            assert_eq!(ease("b")(t), quad_in(t).clamp(0.0, 0.4), "the piped family at {t}");
+            assert_eq!(ease("c")(t), bez(t), "`ease: tame` reads `let quad` at {t}");
         }
     }
 

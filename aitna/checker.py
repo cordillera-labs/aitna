@@ -41,7 +41,7 @@ HARD = {"E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
         "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
         "E-PORT-VARIANT", "E-PORT-PLACED",
         "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT",
-        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC"}
+        "E-DECODE", "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD"}
 
 # F17: the cond-3 continuation words — reserved as BINDING NAMES (E-BIND). They
 # continue a statement across a newline (clause words) or are word-operator
@@ -56,39 +56,17 @@ _STAMP_HEADS = vocab.STAMP_HEADS
 
 # heads whose positional args (or topology labels) GENERATE geometry — a value
 # feeding one of these is baked at build time, so it can't be a runtime channel.
-_GEOM_PRIM_HEADS = {
-    "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace",
-    "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
-    "rect", "polyline", "catmull", "arc", "elbow",
-    "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill",
-    "hull", "skin", "panel", "inset", "section", "fracture",
-}
+_GEOM_PRIM_HEADS = vocab.GEOM_PRIM_HEADS
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
-# Built-in operator / combinator / selector heads a user CALLS (`hull […]`, `x |> sweep …`,
-# `planar on s …`). A `fn` or `shape` whose NAME equals one captures that head — a call
-# `name(…)` then runs the fn or instances the shape — so it earns W-SHADOW-HEAD. Another
-# binding form with that name captures nothing (`_HEAD_CAPTURE`). (Constant names are the
-# sibling W-NAME-CONST.)
-_OPERATOR_HEADS = (
-    _GEOM_PRIM_HEADS
-    | set(vocab.COMBINATOR_PARAMS) | set(vocab.PIPE_OP_PARAMS)
-    | set(vocab.SURFACE_SELECTORS)
-    | {
-        "cap", "caps",                                              # end-cap selector
-        "union", "intersect", "difference", "weld", "smoothmin",   # booleans
-        "mirror", "bevel", "round", "offset", "hull",              # solid ops
-        "faces", "edges",                                          # geometry selectors
-        "connect", "chain", "map", "place", "scatter",             # combinators
-        "move", "rotate", "rotx", "roty", "rotz", "scale",         # transforms
-        "segment", "annulus",                                      # anchor/profile ctors
-        "mix", "smoothstep", "clamp", "remap",                     # texture maps
-    }
-)
-
-# The binding forms that CAPTURE a head in call position (W-SHADOW-HEAD), with
-# what the call `name(…)` then does. Every other form is not callable.
-_HEAD_CAPTURE = {"fn": "runs this fn", "shape": "instances this shape"}
+# Built-in operator / combinator / selector heads a user CALLS (`hull([…])`, `x |>
+# sweep(…)`, `planar(…) on s`). A CALLABLE binding named after one is E-SHADOW-HEAD
+# (`_shadow_head`). The set lives in vocab.py, so the evaluator refuses the same
+# names. (Constant names are the sibling W-NAME-CONST.)
+_OPERATOR_HEADS = vocab.OPERATOR_HEADS
+# The DECLARATION forms that are callable: a call `name(…)` runs a `fn` and
+# instances a `shape`. Every other declaration form is not callable.
+_CALLABLE_KINDS = {"fn", "shape"}
 
 # statement type → the word used in a binding-name shadow message ("part 'hull' …")
 _STMT_KIND = {
@@ -461,6 +439,16 @@ class Checker:
         # top-level let name -> defining expr, so a bound range (`let dom = 0..π/2`)
         # referenced from a domain position resolves its endpoints (§3.6).
         self._top_lets: Dict[str, A.Node] = {}
+        # top-level fn name -> its statement, and one {name: stmt/expr} frame per open
+        # block for block-local fns and lets — read by the E-SHADOW-HEAD value rules
+        # (`_fn_stmt`, `_fn_valued`), which need a fn's parameters and a let's value.
+        self._top_fns: Dict[str, A.FnStmt] = {}
+        self._block_fns: List[Dict[str, A.FnStmt]] = []
+        self._block_lets: List[Dict[str, A.Node]] = []
+        # ids of the easing-word `Name` nodes at an Ease position of the `ease:`
+        # value being checked (`_easing.ease_position_words`); `_inf_Name` types
+        # each one `Ease` before it consults the scope.
+        self._ease_words: set = set()
 
     # -- diagnostics --
     def err(self, code, msg, node):
@@ -718,6 +706,7 @@ class Checker:
             elif isinstance(st, A.FnStmt):
                 self._flag_binding_shadows(st.name, st, "fn")
                 self.bind(st.name, "fn", self.ann_type(st.ret))
+                self._top_fns[st.name] = st
             elif isinstance(st, A.LetStmt):
                 self._flag_binding_shadows(st.name, st, "let")
                 self.bind(st.name, "let", ANY)
@@ -747,6 +736,7 @@ class Checker:
             elif isinstance(st, A.FnStmt):
                 self.check_fn(st)
             elif isinstance(st, A.LetStmt):
+                self._let_fn_shadow(st)
                 ty = self.infer(st.expr)
                 self.check_let_ann(st, ty)
                 self.scopes[0][st.name] = ("let", self._mint_let_sort(st, ty))
@@ -958,10 +948,13 @@ class Checker:
     # reasons about a builtin the program never calls. Keeping it as one predicate is
     # the point: it used to be an ad-hoc `lookup(h) is None` guard on `cap` alone, and
     # every other head-keyed rule silently disagreed with the evaluator.
-    # Two binding forms capture a head in call position: a `fn` (the call runs it)
-    # and a file-scope `shape` (the call instances it — the evaluator resolves a
-    # shape call before every other head, `call()` → `_resolved_subshape_call`).
-    # A `part`/`let`/param/anchor is not callable, so it captures nothing there.
+    # Two binding forms would capture a head in call position: a `fn` (the call
+    # runs it) and a file-scope `shape` (the call instances it — the evaluator
+    # resolves a shape call before every other head, `call()` →
+    # `_resolved_subshape_call`). Since 2026-10-21 both are E-SHADOW-HEAD when the
+    # name is an operation head, and both evaluators refuse them; this predicate
+    # still decides the typing after the refusal, and the shadowing of a NON-head
+    # word (`fn sin`). A `part`/`let`/param/anchor is not callable.
     def _head_shadowed(self, name: str) -> bool:
         b = self.lookup(name)
         if b is not None and b[0] in ("fn", "shape"):
@@ -985,17 +978,87 @@ class Checker:
         return h in _GEOM_PRIM_HEADS and not self._head_shadowed(h)
 
     def _shadow_head(self, name, node, kind):
-        # W-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21): the lint fires on a binding
-        # that CAPTURES a head, not on a name that only matches one. Only the two
-        # forms `_head_shadowed` accepts capture a call `name(…)`: a `fn` runs, a
-        # `shape` instances. A `part`/`let`/param/anchor/arg is not callable, so a
-        # call `name(…)` in its scope still means the built-in (DECISIONS.md).
-        if name not in _OPERATOR_HEADS or kind not in _HEAD_CAPTURE:
+        # E-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21): a CALLABLE binding may not
+        # take the name of a built-in head. The declaration forms are a `fn` (a call
+        # runs it) and a file-scope `shape` (a call instances it). The value forms —
+        # a `let` whose value is a fn, a parameter that receives one — are refused
+        # where the value is known (`_let_fn_shadow`, `_fn_arg_shadow`). A
+        # `part`/`let`/param/anchor is not callable: a call `name(…)` beside it is
+        # still the built-in, so it keeps the name with no diagnostic (DECISIONS.md).
+        if name in _OPERATOR_HEADS and kind in _CALLABLE_KINDS:
+            self.err("E-SHADOW-HEAD", vocab.shadow_head_msg(kind, name), node)
+
+    def _fn_valued(self, x, seen=None) -> bool:
+        """Is `x` a fn VALUE — a name bound to a `fn`, or to a `let` whose value is
+        one (transitively)? The Python evaluator binds such a value as a `FnVal`, so
+        a call through the name runs the fn (`_maybe_fn`)."""
+        if not isinstance(x, A.Name):
+            return False
+        seen = set() if seen is None else seen
+        if x.id in seen:
+            return False
+        seen.add(x.id)
+        b = self.lookup(x.id)
+        if b is None:
+            return False
+        if b[0] == "fn":
+            return True
+        if b[0] != "let":
+            return False
+        for frame in reversed(self._block_lets):
+            if x.id in frame:
+                return self._fn_valued(frame[x.id], seen)
+        ex = self._resolve_let_expr(x.id)
+        return ex is not None and self._fn_valued(ex, seen)
+
+    def _let_fn_shadow(self, st: A.LetStmt, kind: str = "let"):
+        """E-SHADOW-HEAD on a `let <head> = <fn>`: the let holds a fn, so it is
+        callable (`let cube = big` makes `cube(1)` run `big` in the evaluator)."""
+        if st.name in _OPERATOR_HEADS and self._fn_valued(st.expr):
+            self.err("E-SHADOW-HEAD", vocab.shadow_head_msg(kind, st.name), st)
+
+    def _fn_stmt(self, name):
+        """The `fn` statement a call `name(…)` resolves to: a block-local fn first,
+        then the current shape body, then file scope."""
+        for frame in reversed(self._block_fns):
+            if name in frame:
+                return frame[name]
+        if self._sd is not None:
+            for s in self._sd.body:
+                if isinstance(s, A.FnStmt) and s.name == name:
+                    return s
+        return self._top_fns.get(name)
+
+    def _closure_arg_shadow(self, e: A.Call, blk: A.Closure):
+        """E-SHADOW-HEAD on a closure binder named after a head that receives a fn
+        value: `map([big, small]) of { cube -> cube(1) }` binds each list element,
+        so the binder is callable. A list literal (or a `let` of one) is the one
+        provider whose elements can be fn values."""
+        if e.head != "map" or not e.pos or not blk.params:
             return
-        self.err("W-SHADOW-HEAD",
-                 f"{kind} '{name}' captures the built-in `{name}` head — in its scope "
-                 f"a call `{name}(…)` {_HEAD_CAPTURE[kind]}, not the built-in. "
-                 f"Rename it to what it is (e.g. `body`, `chassis`).", node)
+        pn = blk.params[0][0]
+        if pn not in _OPERATOR_HEADS:
+            return
+        dom = e.pos[0]
+        if isinstance(dom, A.Name):
+            b = self.lookup(dom.id)
+            dom = self._resolve_let_expr(dom.id) if b is not None and b[0] == "let" else None
+        if isinstance(dom, A.ListLit) and any(self._fn_valued(it) for it in dom.items):
+            self.err("E-SHADOW-HEAD", vocab.shadow_head_msg("closure arg", pn), blk)
+
+    def _fn_arg_shadow(self, e: A.Call, h: str):
+        """E-SHADOW-HEAD on a fn PARAMETER named after a head that receives a fn
+        value: inside the body the parameter is then callable. Arguments match the
+        evaluator's `call_fn` — a named argument first, else the positional slot."""
+        st = self._fn_stmt(h)
+        if st is None:
+            return
+        for i, (pn, _ann) in enumerate(st.params):
+            if pn not in _OPERATOR_HEADS:
+                continue
+            a = e.named.get(pn) if pn in e.named else (e.pos[i] if i < len(e.pos) else None)
+            if a is not None and self._fn_valued(a):
+                self.err("E-SHADOW-HEAD", vocab.shadow_head_msg("fn arg", pn), e)
 
     def _shadow_const(self, name, node, kind):
         # W-NAME-CONST: shadows a built-in constant (pi, tau, …, true/false).
@@ -1039,16 +1102,18 @@ class Checker:
 
     def _flag_binding_shadows(self, name, node, kind):
         """Every binding-name shadow lint for one declared `name` (`kind` labels it in
-        the message). The HARD reserved-word check fires always; the SHADOW lints are
-        SKIPPED for imported modules (`self.library`): a library's names aren't the
-        author's to rename, and a warning on code you didn't write is just confusing —
-        so those stop at the import boundary."""
+        the message). The HARD checks fire always — the reserved word (E-BIND) and the
+        callable head name (E-SHADOW-HEAD), so a library `fn cube` reaches its
+        importer as E-IMPORT. The SHADOW lints are SKIPPED for imported modules
+        (`self.library`): a library's names aren't the author's to rename, and a
+        warning on code you didn't write is just confusing — so those stop at the
+        import boundary."""
         if not name:
             return
         self._reserved_bind(name, node, kind)
+        self._shadow_head(name, node, kind)
         if self.library:
             return
-        self._shadow_head(name, node, kind)
         self._shadow_const(name, node, kind)
         self._shadow_result(name, node)
         self.flag_label_name(name, node)
@@ -2465,6 +2530,7 @@ class Checker:
                 self.err("E-CONSTR",
                          f"`where` must be a boolean predicate, got {ty.sort} (§11)", st)
         elif isinstance(st, A.LetStmt):
+            self._let_fn_shadow(st)
             ty = self.infer(st.expr)
             self.check_let_ann(st, ty)
             self.scopes[-1][st.name] = ("let", self._mint_let_sort(st, ty))
@@ -2570,7 +2636,20 @@ class Checker:
                 self.err("E-CONSTR",
                          f"animate '{st.name}': {label}: must be positive", node)
         if st.ease is not None:
-            ety = self.infer(st.ease)
+            # An easing word at an Ease position names its curve, not a binding
+            # of the same name (RATIFIED by Alex 2026-10-21; `easing.py`). When a
+            # binding of that name is in scope, the word does NOT read it, so
+            # W-EASE-WORD names the binding the author cannot reach here.
+            words = _easing.ease_position_words(st.ease)
+            for w in words:
+                b = self.lookup(w.id)
+                if b is not None:
+                    self.err("W-EASE-WORD", _easing.ease_word_msg(w.id, b[0]), w)
+            self._ease_words = {id(w) for w in words}
+            try:
+                ety = self.infer(st.ease)
+            finally:
+                self._ease_words = set()
             if ety.sort not in ("Any", EASE):
                 self.err("E-SORT",
                          f"animate '{st.name}': ease: must be an Ease curve "
@@ -4863,6 +4942,8 @@ class Checker:
     def _inf_Name(self, e: A.Name) -> Type:
         if e.id in ("x", "y", "z"):
             return T(SCALAR)   # axis specifier (mirror axis:x) — not a variable
+        if id(e) in self._ease_words:
+            return T(EASE)     # an easing word at an Ease position: the curve
         b = self.lookup(e.id)
         if b is not None:      # a DECLARED name shadows built-in constants —
             return b[1]        # same order as Env.lookup (W-NAME-CONST warns)
@@ -5183,17 +5264,26 @@ class Checker:
         # result expression whose type is the block's type. Parser guarantees
         # only LetStmt/FnStmt appear in stmts (no emittable nodes).
         self.push()
-        for st in e.stmts:
-            self._flag_binding_shadows(getattr(st, "name", None), st,
-                                       _STMT_KIND.get(type(st).__name__, "let"))
-            if isinstance(st, A.LetStmt):
-                ty = self.infer(st.expr)
-                self.check_let_ann(st, ty)
-                self.scopes[-1][st.name] = ("let", self._mint_let_sort(st, ty))
-            elif isinstance(st, A.FnStmt):
-                self.bind(st.name, "fn", self.ann_type(st.ret) if st.ret else ANY)
-                self.check_fn(st)
-        rty = self.infer(e.result)
+        self._block_fns.append({})
+        self._block_lets.append({})
+        try:
+            for st in e.stmts:
+                self._flag_binding_shadows(getattr(st, "name", None), st,
+                                           _STMT_KIND.get(type(st).__name__, "let"))
+                if isinstance(st, A.LetStmt):
+                    self._let_fn_shadow(st)
+                    ty = self.infer(st.expr)
+                    self.check_let_ann(st, ty)
+                    self.scopes[-1][st.name] = ("let", self._mint_let_sort(st, ty))
+                    self._block_lets[-1][st.name] = st.expr
+                elif isinstance(st, A.FnStmt):
+                    self.bind(st.name, "fn", self.ann_type(st.ret) if st.ret else ANY)
+                    self._block_fns[-1][st.name] = st
+                    self.check_fn(st)
+            rty = self.infer(e.result)
+        finally:
+            self._block_lets.pop()
+            self._block_fns.pop()
         self.pop()
         return rty
 
@@ -6155,7 +6245,10 @@ class Checker:
         # fn, which is how a VALID file reached a raw backend TypeError. Stated once
         # here rather than per-head (it used to be an ad-hoc `lookup(h) is None`
         # guard on `cap` alone, because `cap` is a common name — but so is `segment`).
-        # W-SHADOW-HEAD supplies the style pressure; the resolution never blocks.
+        # Since 2026-10-21 a callable named after a head is E-SHADOW-HEAD at its
+        # binding, and both evaluators refuse it. This resolution stays so that
+        # the rest of the check types the program as written: one refusal at the
+        # binding, not a cascade of sort errors at each call.
         # A local `shape` of the same name: the call INSTANCES it (the evaluator's
         # `call()` resolves `_resolved_subshape_call` before every head). A PIPE does
         # not: `apply_transform` never instances a shape, so `x |> h` keeps the head.
@@ -6164,6 +6257,7 @@ class Checker:
                 and h in self.shape_defs and not getattr(e, "_piped", False)):
             return self._inf_shape_call(e, h)
         if self._head_shadowed(h) and (_bound is None or _bound[0] != "shape"):
+            self._fn_arg_shadow(e, h)
             for p in e.pos:
                 self.infer(p)
             self._infer_named(e)
@@ -7551,6 +7645,7 @@ class Checker:
         blk = e.blocks.get("of")
         if blk is not None:
             if isinstance(blk, A.Closure):
+                self._closure_arg_shadow(e, blk)
                 ov = self._map_faces_edges_elem(e)
                 if ov is not None:
                     self._closure_elem_override[id(blk)] = ov

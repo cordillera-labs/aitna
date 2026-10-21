@@ -2137,6 +2137,8 @@ E-PARSE      malformed syntax / wrong delimiter for the role
 E-DELIM      right bracket, wrong meaning (vector vs list vs choice vs range)
 E-NAME       unresolved name / use-before-decl across the dep graph
 E-BIND       bare assignment, or wrong binding form for the value
+E-SHADOW-HEAD a callable binding (fn / shape / let of a fn / parameter that
+             receives a fn) named after a built-in operation head
 E-SORT       sort mismatch (Surface where Solid wanted, group typed Solid, …)
 E-ARG        wrong/unknown keyword for the op (e.g. `gap`/`spread` on a polar combinator)
 E-CAP        capability missing (surface on a smoothed solid; loft on open profile;
@@ -2201,12 +2203,17 @@ the root scope — a declared name (param / let / DOF) at any scope SHADOWS a
 constant of the same name (Env.lookup: locals → params → cache → defs → outer →
 CONSTS), so a program means what its author declared. Creating such a shadow is
 itself warned (W-NAME-CONST): a scope where `pi` isn't π taxes every later reader.
-An operation head is CAPTURED only by a binding a call can reach: a `fn` (the call
-`h(…)` runs it, `call()` → `_maybe_fn`) or a file-scope `shape` (the call instances
-it, `_resolved_subshape_call`, which `call()` tries first). W-SHADOW-HEAD fires on
-exactly those two forms when the name is an operation head, and its message names
-what the call does. A `part`/`let`/param/anchor/fn argument with a head's name
-captures nothing, so it does not fire (GRAMMAR_SPEC §1.4).
+An operation head is never captured (E-SHADOW-HEAD, RATIFIED by Alex 2026-10-21):
+a CALLABLE binding may not take a head's name. The callable forms are a `fn` (a
+call `h(…)` would run it, `call()` → `_maybe_fn`), a file-scope `shape` (a call
+would instance it, `_resolved_subshape_call`), a `let` whose value is a fn, and a
+fn or closure parameter that receives a fn. Both checkers refuse each one at its
+binding; both evaluators refuse the same bindings with the same message
+(`evaluator.py::_refuse_callable_head`, `eval.rs::refuse_callable_head`), so no
+evaluation path depends on which of the binding and the built-in a call resolves
+to. A `part`/`let` of a value/param/anchor/fn argument of a value with a head's
+name is not callable: a call `h(…)` in its scope is the built-in, and no
+diagnostic fires (GRAMMAR_SPEC §1.4).
 
 **Five severity tiers** (wrong > probably-wrong > a-better-op > reconcile-intent > taste):
 
@@ -2346,6 +2353,16 @@ animate elbow over -0.7..0.7 pingpong    ease: bezier(0.3, 0, 0.2, 1)
 ```
 
 - `ease:` defaults to `linear`; it must infer to `Ease` (else `E-SORT`).
+- An easing-family word at an **Ease position** names its curve, whatever binding
+  has its name (RATIFIED by Alex 2026-10-21; GRAMMAR_SPEC §1.4). The Ease
+  positions are the root of the `ease:` value and, inside it, the base of a
+  `.in`/`.out`/`.inOut` view, the first argument of `reverse`/`remap`/`clamp`/
+  `smoothstep`, both arguments of `then`, and the subject of a pipe into one of
+  the three maps. A `let` hop is not one: `ease: tame` reads `tame`, and `tame`'s
+  value scopes as usual. With a binding of the word in scope, `W-EASE-WORD`
+  names that binding. The value is one operand: `ease: e |> clamp(0, 1)` is
+  `E-PARSE`, and the message names the two spellings that parse,
+  `ease: (e |> clamp(0, 1))` and `ease: clamp(e, 0, 1)`.
 - `mode:` (`loop`/`pingpong`/`once`) defaults when omitted: an `angle`-kind
   channel loops a full turn; else a channel with a bounded domain ping-pongs;
   else it plays once. (`render.sweep_values` and `rigmath.sweep_value`,
@@ -2386,6 +2403,8 @@ E-SORT       ease: arg (or an Ease combinator operand) is not an Ease
 E-ANIM       period: and rate: given together (mutually exclusive)
 E-CONSTR     period:/rate: literal ≤ 0
 W-EASE       Bézier control x outside [0,1] (non-monotonic time) — lint, not error
+W-EASE-WORD  an easing word at an Ease position with a binding of its name in
+             scope — the word names the curve, so the binding is not read there
 W-ANIM-DEAD  an animated param reaches NO output (not referenced by any part /
              anchor / surface / joint coupled-DOF) — the channel is a silent
              no-op; feed it into a transform or a joint DOF

@@ -61,6 +61,10 @@ CHECKER = [
     ("emboss-no-depth", "foo = shape {\n  part g = cyl(1)\n  surface m = disc(0.1) on g @ (50%, 50%)\n  emboss m\n}",
      "E-RELIEF-NODEPTH",
      "RECOVERY-SENSITIVE: same rationale as finish; ReliefStmt keeps depth=None for the checker"),
+    ("callable-head-name", "fn cube(r: Distance): Solid = sphere(r)", "E-SHADOW-HEAD",
+     "SEMANTIC: a head name is unreserved (§1.4) — a part/let of a value may take it — so the "
+     "grammar cannot refuse the NAME; only the binding FORM decides, and for a `let` or a "
+     "parameter that form is the sort of its value (a fn), known after name resolution"),
 ]
 
 # SEMANTIC (checker layer, undecidable at parse — documented, not parser-audited;

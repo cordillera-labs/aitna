@@ -278,16 +278,21 @@ names, anim modes) — is **unreserved**. These contextual words have their
 special meaning only in the grammatical positions given below and are ordinary
 IDENTs everywhere else; a user binding shadows any unreserved word within its
 scope (declared-wins; the W-SHADOW/W-NAME-CONST/I-LABEL-NAME lints apply style
-pressure but never block). In call position two binding forms capture a head: a
-`fn` (the call `h(…)` runs it) and a file-scope `shape` (the call instances it; a
-pipe `x |> h` never instances a shape). A `part`, `let`, param, anchor or fn
-argument is not callable, so a call `h(…)` in its scope is still the built-in. This
-holds for `cap`/`caps` too: `cap … on X` is the selector beside a `part cap`. The one
-position where a bound head word is the binding is the operand of
-`faces from h(normal: …)` (or `axis:`): that operand is the NAME `h` with a face
-filter, for every head. `W-SHADOW-HEAD` fires on a capture only: a `fn` or `shape`
-named after a head. A name match on another form describes no effect, so it does
-not fire.
+pressure but never block) — with one exception for operation heads, below.
+
+**A callable binding may not take a head's name** (`E-SHADOW-HEAD`, RATIFIED by
+Alex 2026-10-21). The callable binding forms are a `fn` at any scope, a file-scope
+`shape`, a `let` whose value is a fn, and a fn or closure parameter that receives
+a fn. Each is an error at its binding site when its name is an operation head
+(`vocab.OPERATOR_HEADS`, `sem.rs::OPERATOR_HEADS`). Both evaluators refuse the
+same bindings, so a call `h(…)` and a pipe `x |> h` always mean the built-in. The
+rule fires in an imported module too, where it reaches the importer as
+`E-IMPORT`. A `part`, `let` of a value, param, anchor, surface, joint, joint DOF
+or import alias is not callable: it keeps the head's name, with no diagnostic, and
+a call `h(…)` in its scope is still the built-in. This holds for `cap`/`caps`
+too: `cap … on X` is the selector beside a `part cap`. The one position where a
+bound head word is the binding is the operand of `faces from h(normal: …)` (or
+`axis:`): that operand is the NAME `h` with a face filter, for every head.
 
 Two fixed word rules stay **symbol-blind** (they fire binding or no binding —
 §3.6; both warn W-SHADOW at a binding site, and neither word is cond-3, so
@@ -300,13 +305,28 @@ both remain bindable):
   because resolving it by lookup would need the symbol-table feedback §6
   forbids.
 
+A third word rule is symbol-blind in one position (RATIFIED by Alex
+2026-10-21): an **easing-family word** (`linear`, `sine`, `quad`, … and its
+`.in`/`.out`/`.inOut` view) at an **Ease position** always names its curve. The
+Ease positions are the root of an `animate … ease:` value and, inside it, the
+base of a variant view, the Ease operand of `reverse`/`remap`/`clamp`/
+`smoothstep` (the first argument), both operands of `then`, and the subject of a
+pipe into one of the three maps. A `let` hop is not an Ease position: `ease: tame`
+reads the binding `tame`, and its value scopes as usual. A binding of an easing
+word stays legal; when one is in scope at an Ease position, `W-EASE-WORD` names
+it, because the word does not read it there. `easing.py::ease_position_words`
+and `anim.rs::ease_position_words` hold the walk.
+
 Reserved words remain derivable as `atom ::= IDENT` in **expression**
 position (only *declaring* them is reserved): `f(shape)` parses and fails
 at name resolution with the E-BIND-style steer — keeping the diagnosis
 loud and specific rather than a raw parse error.
 
 > Forward-compatibility guarantee: because heads are unreserved, adding a
-> new builtin can never break an existing program.
+> new builtin can never break a program at the PARSE. It can break one at the
+> CHECK: a `fn` or `shape` named like the new head becomes `E-SHADOW-HEAD`.
+> A release that adds a head adds it to `OPERATOR_HEADS` and sweeps the corpus
+> for a callable of that name.
 
 ### 1.5 The `x`/`y`/`z` enum positions
 

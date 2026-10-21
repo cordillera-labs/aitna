@@ -953,6 +953,38 @@ impl<'a> Env<'a> {
         self.fn_file.get(name).map(Rc::clone)
     }
 
+    /// Is `e` a fn VALUE — a name of a user `fn`, or of a `let` whose value is
+    /// one (transitively)? This evaluator has no `Val::Fn`, so it reads the
+    /// syntax (`checker.py::_fn_valued` is the static twin).
+    fn fn_valued(&self, e: &Expr, depth: u32) -> bool {
+        if depth > 32 {
+            return false;
+        }
+        let ExprKind::Name(id) = &e.kind else { return false };
+        if self.maybe_fn(id).is_some() {
+            return true;
+        }
+        self.bound_def_expr(id).is_some_and(|d| self.fn_valued(d, depth + 1))
+    }
+
+    /// E-SHADOW-HEAD at a use (RATIFIED by Alex 2026-10-21): a call or a pipe of
+    /// a head name refuses a callable binding of that name — a user `fn`, or a
+    /// `let` whose value is a fn — rather than pick the builtin or the binding.
+    /// The compile refuses a `fn`/`shape` declaration earlier
+    /// ([`refuse_callable_decls`]); this covers every other entry point.
+    fn refuse_callable_shadow(&self, head: &str) -> Result<(), String> {
+        if crate::sem::OPERATOR_HEADS.binary_search(&head).is_err() {
+            return Ok(());
+        }
+        if self.maybe_fn(head).is_some() {
+            return refuse_callable_head("fn", head);
+        }
+        if self.bound_def_expr(head).is_some_and(|d| self.fn_valued(d, 0)) {
+            return refuse_callable_head("let", head);
+        }
+        Ok(())
+    }
+
     /// `call_fn` (`evaluator.py:598`). Arguments evaluate in the CALLER's scope,
     /// iterating the params in DECLARATION order — a named arg beats the positional
     /// slot, a missing one is a hard error (so *which* arg is reported depends on
@@ -974,6 +1006,19 @@ impl<'a> Env<'a> {
         let off = usize::from(subject.is_some());
         let mut scope: HashMap<String, Val> = HashMap::new();
         for (i, (pname, _ann)) in decl.params.iter().enumerate() {
+            // a parameter named after a head that receives a fn is callable in the
+            // body: refused (E-SHADOW-HEAD, `call_fn`). This evaluator has no fn
+            // value, so it reads the argument's syntax.
+            if crate::sem::OPERATOR_HEADS.binary_search(&pname.as_str()).is_ok() {
+                let arg = named
+                    .iter()
+                    .find(|(k, _)| k == pname)
+                    .map(|(_, e)| e)
+                    .or_else(|| if i >= off { pos.get(i - off) } else { None });
+                if arg.is_some_and(|a| self.fn_valued(a, 0)) {
+                    return refuse_callable_head("fn arg", pname);
+                }
+            }
             let v = if let Some((_, e)) = named.iter().find(|(k, _)| k == pname) {
                 self.eval(e)?
             } else if i == 0 && off == 1 {
@@ -1072,10 +1117,21 @@ impl<'a> Env<'a> {
         for st in &blk.locals {
             match &st.kind {
                 StmtKind::Let { name, value, .. } => {
+                    // a block-local `let <head> = <fn>` is callable: refused
+                    // (E-SHADOW-HEAD, `_ev_Block`)
+                    if crate::sem::OPERATOR_HEADS.binary_search(&name.as_str()).is_ok()
+                        && self.fn_valued(value, 0)
+                    {
+                        return refuse_callable_head("let", name);
+                    }
                     let v = self.eval(value)?;
                     self.locals.last_mut().unwrap().insert(name.clone(), v);
                 }
                 StmtKind::Fn { name, params, body, .. } => {
+                    // A block-local fn named after a head is refused (E-SHADOW-HEAD).
+                    if crate::sem::OPERATOR_HEADS.binary_search(&name.as_str()).is_ok() {
+                        return refuse_callable_head("fn", name);
+                    }
                     // A block-local fn closes over the SAME env (`FnVal(st, self)`),
                     // so it is never a file-scope fn.
                     let d = Rc::new(FnDecl {
@@ -1214,9 +1270,11 @@ impl<'a> Env<'a> {
                 // `let r: FrameSet = ring …` and `place`'s operand get their value.
                 // (`place`/`map` are excluded: both REQUIRE an `of` and raise without
                 // one, so a bare call keeps erroring exactly as the reference does.)
-                if matches!(name, "grid" | "linear" | "ring" | "radial")
-                    && self.maybe_fn(name).is_none()
-                {
+                // (No `maybe_fn(name)` guard: a user fn named after one of these
+                // heads is refused, E-SHADOW-HEAD, so the head is always the
+                // builtin here.)
+                if matches!(name, "grid" | "linear" | "ring" | "radial") {
+                    self.refuse_callable_shadow(name)?;
                     let mut skips = Vec::new();
                     let mats = crate::compile::combinator_stamps(e, self, &mut skips)?;
                     self.skips.append(&mut skips);
@@ -3131,6 +3189,9 @@ impl<'a> Env<'a> {
             ExprKind::Call { head, pos, named } => (head_name(head)?, pos, named),
             _ => return Err("pipe rhs must be a transform call".into()),
         };
+        // before the transform arms below run the builtin and hide a callable
+        // binding of the same name (E-SHADOW-HEAD)
+        self.refuse_callable_shadow(head)?;
         match head {
             "move" => {
                 let v = self.eval(&pos[0])?.v3()?;
@@ -3375,9 +3436,9 @@ impl<'a> Env<'a> {
             // A user fn used in a pipe (`apply_transform`, evaluator.py:1645): the
             // subject becomes positional arg 0. The reference checks the `_xf_*`
             // transforms first and the fn only after — matched here by testing it in
-            // the fallthrough arm. (The reference then falls through to the piped
-            // BUILD ops, which this match folds in above; a user fn named `extrude`
-            // would therefore lose here and win there. No corpus collision exists.)
+            // the fallthrough arm. The order no longer decides anything: a user fn
+            // named after a transform or build head (`fn extrude`) is refused
+            // above (E-SHADOW-HEAD), so a fn reaches this arm under its own name.
             other => {
                 if let Some(decl) = self.maybe_fn(other) {
                     return self.call_user_fn(other, &decl, Some(subj), pos, named);
@@ -3475,8 +3536,11 @@ impl<'a> Env<'a> {
         // A user `fn` (`call`, evaluator.py:533–555). Dispatch order is load-bearing:
         // a sibling/imported SHAPE of the same name WINS over a fn — that resolution
         // happens upstream (`compile.rs::part_instance`), never reaching here — while
-        // a fn WINS over every builtin, so a user `fn sin(...)`/`fn disc(...)` shadows
-        // the builtin. Hence: first thing in this function, ahead of the whole match.
+        // a fn WINS over the builtins it may shadow (a user `fn sin(...)`). A fn
+        // named after an operator head (`fn disc`) is refused instead
+        // (E-SHADOW-HEAD, `refuse_callable_shadow`). Hence: first thing in this
+        // function, ahead of the whole match.
+        self.refuse_callable_shadow(head)?;
         if let Some(decl) = self.maybe_fn(head) {
             return self.call_user_fn(head, &decl, None, pos, named);
         }
@@ -5124,6 +5188,33 @@ fn num_or_vec(op: &str, a: &Val, b: &Val, f: fn(f64, f64) -> f64) -> Result<Val,
 /// `chart_mark_coords`, `scatter_coords`. Byte-identical to the Python port
 /// (`evaluator.py`, `ERR_CHART_COORD_NONFINITE`) — same wording, so
 /// `same_source_equiv`/`fuzz_sem` compare surfaces cleanly.
+/// E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): the refusal of a
+/// CALLABLE binding named after a built-in head, as the checker refuses it, so
+/// no evaluation path depends on which of the two a call resolves to. The text
+/// is the checker's (`sem::shadow_head_msg`); the reference twin is
+/// `evaluator.py::_refuse_callable_head`.
+pub(crate) fn refuse_callable_head<T>(kind: &str, name: &str) -> Result<T, String> {
+    Err(format!("E-SHADOW-HEAD: {}", crate::sem::shadow_head_msg(kind, name)))
+}
+
+/// The declaration half of E-SHADOW-HEAD for one compile: a `fn` at file or
+/// shape scope, or a file-scope `shape`, named after a head. The compile calls
+/// it before any part evaluates, as the reference's `Env.__init__` refuses the
+/// same declarations, so a pipe arm, a finish target or a stamp never meets one.
+pub(crate) fn refuse_callable_decls(scopes: &[&[Stmt]]) -> Result<(), String> {
+    for st in scopes.iter().flat_map(|s| s.iter()) {
+        let (kind, name) = match &st.kind {
+            StmtKind::Fn { name, .. } => ("fn", name),
+            StmtKind::Shape { name, .. } => ("shape", name),
+            _ => continue,
+        };
+        if crate::sem::OPERATOR_HEADS.binary_search(&name.as_str()).is_ok() {
+            return refuse_callable_head(kind, name);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) const ERR_CHART_COORD_NONFINITE: &str =
     "a chart coordinate (u,v) must be finite — got NaN or an infinite value; check for an \
      overflow (e.g. a huge literal or product) feeding this coordinate";

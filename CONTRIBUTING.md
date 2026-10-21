@@ -210,8 +210,8 @@ Every step below exists because skipping it has silently cost us coverage:
    matching `sem_parity::corpus_matches_*_expect` sweep will fail. All three
    compare UNFILTERED in both directions, so an unrecorded row is a failure
    whether Rust emits it or not. Re-run `gen_sem.py` rather than hand-editing a
-   manifest; prefer renaming a local (e.g. away from an operator head, which
-   trips `W-SHADOW-HEAD`) over freezing an avoidable diagnostic.
+   manifest; prefer renaming a local (e.g. away from a constant name, which
+   trips `W-NAME-CONST`) over freezing an avoidable diagnostic.
 4b. **Audit the whole surface, not just the frozen tiers**:
    `PYTHONPATH=. AITNA_RUST_BIN=rust/target/release/aitna python3
    grammar_freeze/diag_surface.py` compares EVERY diagnostic code, counted, over

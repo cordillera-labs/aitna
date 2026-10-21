@@ -290,13 +290,13 @@ BOUNDARY = [
      "E-TEX-METRIC"),
     ("mix_shadow_head",
      "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
-     "W-SHADOW-HEAD"),
+     "E-SHADOW-HEAD"),
     ("smoothstep_shadow_head",
      "d = shape {\n  fn smoothstep(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
-     "W-SHADOW-HEAD"),
+     "E-SHADOW-HEAD"),
     ("clamp_shadow_head",
      "d = shape {\n  fn clamp(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
-     "W-SHADOW-HEAD"),
+     "E-SHADOW-HEAD"),
     # A `part cap` does not capture the `cap` selector: with its host, `cap … on
     # X` IS the selector (the evaluator's `_finish_target` rule). The program is
     # CLEAN: the old binding guard added an E-SORT ("got Solid"), and the old
@@ -335,13 +335,13 @@ BOUNDARY = [
     ("cap_call_without_host_beside_let_cap",
      "d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}\n",
      "E-SORT"),
-    # A local `shape` captures a call of its name: `cube(k: …)` INSTANCES it, so
-    # `k:` is a legal key. The lint is the ONLY code — the checker used to type
-    # the builtin `cube` and refuse `k:` with E-ARG.
-    ("shape_named_cube_instances_with_its_param",
+    # A local `shape` named after a head is E-SHADOW-HEAD (RATIFIED by Alex,
+    # 2026-10-21). The refusal is the ONLY code: the checker still types the call
+    # as the instance, so `k:` adds no E-ARG.
+    ("shape_named_cube_is_refused_alone",
      "cube = shape {\n  param k: ratio in 0..1 = 0.5\n  part s = sphere(0.1 + k)\n}\n"
      "d = shape {\n  part a = cube(k: 0.25)\n}\n",
-     "W-SHADOW-HEAD"),
+     "E-SHADOW-HEAD"),
     ("tex_pitch_in_product_on_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"
      "  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart\n}\n",
@@ -693,22 +693,65 @@ BOUNDARY = [
     # frozen grammar eliminates, so it can't be a corpus-reproduced verdict — the
     # rule is pinned here (common-subset) and by sem.rs unit tests instead.
     ("noncallable_applied", "a = cube(1)\nd = a(2)\n", "E-CALL"),
-    # W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name shadow nudges).
-    # A binding that captures an operator head / a member named a constant / the
-    # block-result keyword wins in scope, so the built-in stops meaning what a
-    # reader expects. W-SHADOW-HEAD fires on a CAPTURE (RATIFIED by Alex,
-    # 2026-10-21): only a `fn` (the call runs it) or a `shape` (the call
-    # instances it) captures a head; another form named after one stays CLEAN.
+    # E-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name rules). A
+    # CALLABLE binding may not take a head's name (E-SHADOW-HEAD, RATIFIED by
+    # Alex 2026-10-21): a `fn`, a `shape`, a `let` that holds a fn, a parameter
+    # that receives one. Another form named after a head is not callable and
+    # stays CLEAN. A member named a constant / the block-result keyword wins in
+    # scope, so the built-in stops meaning what a reader expects (W-).
+    ("let_holding_a_fn_named_after_head",
+     "fn big(r: Distance): Solid = sphere(r)\nlet cube = big\n"
+     "s = shape {\n  part p = cube(1)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("body_let_holding_a_fn_named_after_head",
+     "s = shape {\n  fn big(r: Distance): Solid = sphere(r)\n  let hull = big\n"
+     "  part p = hull(1)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("fn_arg_receiving_a_fn_named_after_head",
+     "fn big(r: Distance): Solid = sphere(r)\nfn apply(cube: Solid): Solid = cube(1)\n"
+     "s = shape {\n  part a = apply(big)\n}\n",
+     "E-SHADOW-HEAD"),
+    ("closure_arg_receiving_a_fn_named_after_head",
+     "fn big(r: Distance): Solid = sphere(r)\nfn small(r: Distance): Solid = cyl(r, r)\n"
+     "s = shape {\n  part a = map([big, small]) of { cube -> cube(1) }\n}\n",
+     "E-SHADOW-HEAD"),
+    ("fn_named_after_transform_head",
+     "fn move(a: Solid, v: Vec3): Solid = a\ns = shape {\n  part b = cube(1) |> move((0, 0, 1))\n}\n",
+     "E-SHADOW-HEAD"),
+    ("fn_arg_named_after_head_receiving_a_number",
+     "fn post(scale: Distance): Solid = cyl(0.1, 0.4) |> scale(scale)\n"
+     "s = shape {\n  part b = post(2)\n}\n",
+     "CLEAN"),
+    # An easing word at an Ease position is its curve, whatever binding has that
+    # name (RATIFIED by Alex 2026-10-21); W-EASE-WORD names the binding the word
+    # does not read. A non-easing name in `ease:` reads its binding, CLEAN.
+    ("ease_word_beside_let_of_its_name",
+     "let quad = 0.3\ns = shape {\n  param k: angle in 0..1 = 0.5\n"
+     "  part p = cube(0.1) |> rotz(k)\n  animate k loop period: 2 ease: quad.out\n}\n",
+     "W-EASE-WORD"),
+    ("ease_word_piped_beside_anchor_of_its_name",
+     "s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"
+     "  anchor back = planar(normal: (0, 0, -1)) on p\n"
+     "  animate k loop period: 2 ease: (back.out |> clamp(0, 1))\n}\n",
+     "W-EASE-WORD"),
+    ("ease_word_in_then_beside_ease_let",
+     "let sine: Ease = bezier(0.1, 0, 0.2, 1)\ns = shape {\n  param k: angle in 0..1 = 0.5\n"
+     "  part p = cube(0.1) |> rotz(k)\n  animate k loop period: 2 ease: then(sine, linear)\n}\n",
+     "W-EASE-WORD"),
+    ("ease_binding_with_a_non_easing_name",
+     "let tame: Ease = back.out |> clamp(0, 1)\ns = shape {\n  param k: angle in 0..1 = 0.5\n"
+     "  part p = cube(0.1) |> rotz(k)\n  animate k loop period: 2 ease: tame\n}\n",
+     "CLEAN"),
     ("shadow_operator_head",
      "s = shape {\n  fn hull(a: Solid): Solid = a\n  part b = hull(cube(1))\n}\n",
-     "W-SHADOW-HEAD"),
+     "E-SHADOW-HEAD"),
     ("shadow_head_by_shape",
      "hull = shape {\n  part s = sphere(0.2)\n}\nd = shape {\n  part a = hull()\n}\n",
-     "W-SHADOW-HEAD"),
+     "E-SHADOW-HEAD"),
     ("shadow_head_by_block_fn",
      "fn mk(): Solid = {\n  fn cube(s: Distance): Solid = sphere(s)\n  result cube(1)\n}\n"
      "d = shape {\n  part a = mk()\n}\n",
-     "W-SHADOW-HEAD"),
+     "E-SHADOW-HEAD"),
     ("part_named_head_captures_nothing",
      "s = shape {\n  part hull = cube(1)\n  part b = hull([cube(0.5)])\n}\n", "CLEAN"),
     ("anchor_named_head_captures_nothing",

@@ -38,7 +38,7 @@
 //!    `IMOUNT_EXPECT`/`IUNUSED_EXPECT` pair, which gated 2 of the 20 I-codes.
 //! 5. POSITIVE over the boundary cases — each `sem_cases/` fixture parses and the
 //!    checker emits the manifest's code (E-NAME / E-SORT / E-DOF / E-CAP / E-ARG /
-//!    E-CALL / E-POLYGON-FLAT / W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME /
+//!    E-CALL / E-POLYGON-FLAT / E-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME /
 //!    W-RANGE / W-CONST / W-EASE). A `CLEAN` case is a NEGATIVE: the checker
 //!    must emit no E-/W- row for it. The lone E-CALL
 //!    boundary uses the glued `a(2)` form so both front ends parse it; the
@@ -854,12 +854,13 @@ fn boundary_positives() {
                     | "E-BIND"
                     | "E-CALL"
                     | "E-POLYGON-FLAT"
-                    | "W-SHADOW-HEAD"
+                    | "E-SHADOW-HEAD"
                     | "W-NAME-CONST"
                     | "W-RESULT-NAME"
                     | "W-RANGE"
                     | "W-CONST"
                     | "W-EASE"
+                    | "W-EASE-WORD"
                     | "W-FRAMESET-PART"
                     | "W-PATH-PART"
                     | "W-DOF-UNITS"
@@ -899,7 +900,7 @@ fn boundary_positives() {
         total += 1;
         let got: Vec<&str> = sem::check(&prog).iter().map(|d| d.code).collect();
         // `CLEAN` is a NEGATIVE case: the reference emits no E-/W- row, and
-        // neither may the port (a rule that must NOT fire, e.g. W-SHADOW-HEAD on
+        // neither may the port (a rule that must NOT fire, e.g. E-SHADOW-HEAD on
         // a part named after a head, which captures nothing).
         if code == "CLEAN" {
             let dirty: Vec<&&str> =
@@ -1037,7 +1038,7 @@ fn structure_i_let_fires_on_duplicated_subexpr() {
 
 #[test]
 fn planar_csg_fires_on_equal_height_coaxial_cyls() {
-    let src = "ring = shape {\n  part b = cyl(2,1) ∖ cyl(1,1)\n}";
+    let src = "hoop = shape {\n  part b = cyl(2,1) ∖ cyl(1,1)\n}";
     assert_eq!(count_code(src, "I-PLANAR-CSG"), 1);
     // the flat-ring idiom is I-PLANAR-CSG's, never I-HOLLOW's.
     assert_eq!(count_code(src, "I-HOLLOW"), 0);
