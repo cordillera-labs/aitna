@@ -32,9 +32,13 @@
 //! result, a list element reached by an index. A leaf reached only by those
 //! paths takes the default, so the mixed-use error is never a false positive.
 //!
-//! The mask of `mix(a, b, mask: m)` is a SCALAR use of `m`, and `a` and `b`
-//! inherit the use of the `mix` node. `Walk::visit` follows a `mix` through a
-//! `let` alias and visits its three arguments.
+//! An OPERATION passes the use of its node to its operands, with two
+//! exceptions: the mask of `mix(a, b, mask: m)` and the field `t` of
+//! `smoothstep(t, lo, hi)` and `clamp(t, lo, hi)` are SCALAR uses, whatever the
+//! slot. `a` and `b` of `mix`, the field of `remap(t, lo, hi)` and both
+//! operands of the infix `*`, `+` and `-` inherit the use of their node.
+//! `Walk::visit` follows an operation through a `let` alias. A number operand
+//! records nothing.
 //!
 //! A leaf is keyed by the byte offset of its `texture` call (`Span::start`);
 //! the Python twin keys by `(line, col)`.
@@ -235,7 +239,7 @@ impl<'a, 'm> Walk<'a, 'm> {
         upto: usize,
         mut seen: HashSet<*const Expr>,
     ) {
-        // follow a `let` alias chain to a `mix` call
+        // follow a `let` alias chain to a texture operation
         let (mut cur, mut cur_upto) = (e, upto);
         while let ExprKind::Name(id) = &cur.kind {
             match lookup(scopes, cur_upto, id) {
@@ -250,14 +254,33 @@ impl<'a, 'm> Walk<'a, 'm> {
                 _ => break,
             }
         }
-        if let Some(("mix", pos, named)) = call_parts(cur) {
-            for a in pos.iter().take(2) {
-                self.visit_at(a, kind, scopes, cur_upto, seen.clone());
+        // A texture operation (plan step 2): its operands, each with its use.
+        // An Ease `remap` is also followed; it holds no image leaf.
+        if let ExprKind::Bin(op, l, r) = &cur.kind {
+            if matches!(op.as_str(), "*" | "+" | "-") {
+                self.visit_at(l, kind, scopes, cur_upto, seen.clone());
+                self.visit_at(r, kind, scopes, cur_upto, seen.clone());
+                return;
             }
-            if let Some((_, m)) = named.iter().find(|(k, _)| k == "mask") {
-                self.visit_at(m, SCALAR, scopes, cur_upto, seen.clone());
+        }
+        match call_parts(cur) {
+            Some(("mix", pos, named)) => {
+                for a in pos.iter().take(2) {
+                    self.visit_at(a, kind, scopes, cur_upto, seen.clone());
+                }
+                if let Some((_, m)) = named.iter().find(|(k, _)| k == "mask") {
+                    self.visit_at(m, SCALAR, scopes, cur_upto, seen.clone());
+                }
+                return;
             }
-            return;
+            Some((h @ ("smoothstep" | "clamp" | "remap"), pos, _)) => {
+                if let Some(t) = pos.first() {
+                    let k = if h == "remap" { kind } else { SCALAR };
+                    self.visit_at(t, k, scopes, cur_upto, seen.clone());
+                }
+                return;
+            }
+            _ => {}
         }
         match self.resolve(e, scopes, upto, &mut HashSet::new()) {
             Some(Target::Local(key)) => {

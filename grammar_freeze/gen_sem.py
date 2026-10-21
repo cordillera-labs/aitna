@@ -105,9 +105,9 @@ BOUNDARY = [
     ("extrude_solid", "d = extrude(cube(1))\n", "E-SORT"),
     ("prim_arg_vec_radius", "d = cyl((1,2,3), 2)\n", "E-SORT"),
     ("arith_solid_plus", "d = cube(1) + cube(2)\n", "E-SORT"),
-    # no arithmetic on a Texture or a Material yet (the texture-sort plan,
-    # step 0); before it `0.5 * t` checked as a Scalar
-    ("arith_texture_scale", "d = 0.5 * texture(pattern: noise, scale: 8)\n", "E-SORT"),
+    # step 0 refused every operator on a Texture; step 2 (ruling R5) defines
+    # `*`, `+`, `-`, and `/` and a unary `-` stay E-SORT
+    ("arith_texture_divide", "d = texture(pattern: noise, scale: 8) / 2\n", "E-SORT"),
     ("arith_texture_neg", "d = -texture(pattern: noise, scale: 8)\n", "E-SORT"),
     ("arith_material_plus",
      "d = material(roughness: 0.3) + material(roughness: 0.5)\n", "E-SORT"),
@@ -154,10 +154,84 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(base_colour: mix(cube(1), 0.5, mask: 0.5))\n}\n",
      "E-SORT"),
-    ("mix_arithmetic",
+    ("mix_divided",
      "d = shape {\n  part p = cube(1)\n"
-     "  finish p with: material(roughness: 0.5 * mix(0.2, 0.9, mask: pattern(noise, scale: 4)))\n}\n",
+     "  finish p with: material(roughness: mix(0.2, 0.9, mask: pattern(noise, scale: 4)) / 2)\n}\n",
      "E-SORT"),
+    # step 2 of the texture-sort plan: the payload rules of the lifted ring
+    # operations and of smoothstep / clamp / remap, and the remaining E-SORT
+    ("tex_mul_colour_by_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]) * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))\n}\n",
+     "E-SORT"),
+    ("tex_mul_tuple_by_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: (0.9, 0.5, 0.5) * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))\n}\n",
+     "E-SORT"),
+    ("tex_mul_image_by_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: texture(image: \"m.png\") * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))\n}\n",
+     "E-SORT"),
+    ("tex_add_scalar_and_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: 0.1 + texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))\n}\n",
+     "E-SORT"),
+    ("tex_mul_solid",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: pattern(noise, scale: 4) * cube(1))\n}\n",
+     "E-SORT"),
+    ("tex_smoothstep_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0.4, 0.6))\n}\n",
+     "E-SORT"),
+    ("tex_clamp_colour",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: clamp(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0, 1))\n}\n",
+     "E-SORT"),
+    ("tex_smoothstep_glsl_order",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(0.4, 0.6, pattern(noise, scale: 4)))\n}\n",
+     "E-SORT"),
+    ("tex_remap_bound_solid",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: remap(pattern(noise, scale: 4), 0, cube(1)))\n}\n",
+     "E-SORT"),
+    ("tex_smoothstep_zero_width",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(pattern(noise, scale: 4), 0.5, 0.5))\n}\n",
+     "E-ARG"),
+    ("tex_clamp_arity",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: clamp(pattern(noise, scale: 4), 0.5))\n}\n",
+     "E-ARG"),
+    ("tex_remap_named",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: remap(pattern(noise, scale: 4), 0, 1, lo: 0))\n}\n",
+     "E-ARG"),
+    ("tex_add_on_normal",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(normal: pattern(noise, scale: 4) + pattern(wave, scale: 3))\n}\n",
+     "E-TEX-CHANNEL"),
+    ("tex_smoothstep_on_emission",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(emission: smoothstep(pattern(noise, scale: 4), 0.4, 0.6))\n}\n",
+     "E-TEX-CHANNEL"),
+    ("tex_anim_factor",
+     "d = shape {\n  param k: ratio in 0..1 = 0.5\n  animate k period: 2\n  let n = pattern(noise, scale: 4)\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: k * n)\n}\n",
+     "W-ANIM-MATERIAL"),
+    ("tex_anim_smoothstep_edge",
+     "d = shape {\n  param k: ratio in 0..1 = 0.5\n  animate k period: 2\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(pattern(noise, scale: 4), k, 0.9))\n}\n",
+     "W-ANIM-MATERIAL"),
+    ("tex_decode_through_a_product",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: 0.8 * t, roughness: t + 0.1)\n}\n",
+     "E-DECODE"),
+    ("tex_decode_smoothstep_and_base_colour",
+     "d = shape {\n  let t = texture(image: \"a.png\")\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: mix((1, 0, 0), t, mask: smoothstep(t, 0.4, 0.6)))\n}\n",
+     "E-DECODE"),
     ("mix_missing_mask",
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: mix(0.2, 0.9))\n}\n",
@@ -189,6 +263,13 @@ BOUNDARY = [
     ("mix_shadow_head",
      "d = shape {\n  fn mix(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
      "W-SHADOW-HEAD"),
+    ("smoothstep_shadow_head",
+     "d = shape {\n  fn smoothstep(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
+     "W-SHADOW-HEAD"),
+    ("tex_pitch_in_product_on_spherical_chart",
+     "d = shape {\n  part b = sphere(1)\n"
+     "  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart\n}\n",
+     "E-TEX-METRIC"),
     ("boolean_surface_solid", "d = disc(1) ∪ cube(1)\n", "E-SORT"),
     ("thicken_solid", "d = thicken(cube(1))\n", "E-SORT"),
     ("shell_surface", "d = shell(disc(1))\n", "E-SORT"),

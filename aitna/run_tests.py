@@ -4802,17 +4802,18 @@ bad = shape {
 }
 """)
 
-# The texture-sort plan, step 0: no arithmetic on a Texture or a Material yet.
-# Before the gate `0.5 * t` fell through to the numeric case and checked as a
-# Scalar, so `roughness: 0.5 * t` checked clean and the evaluator dropped `t`.
-NEG["E-SORT a scalar times a Texture (no texture arithmetic yet)"] = ("E-SORT", """
-bad = shape {
+# The texture-sort plan, step 0 closed the hole where `0.5 * t` fell through to
+# the numeric case and checked as a Scalar (the evaluator dropped `t`). Step 2
+# (ruling R5) fills it: `*`, `+` and `-` are the lifted ring operations. `/` and
+# a unary `-` stay E-SORT, and a Material has no operator at all.
+POS["a scalar times a Texture (the lifted ring product, step 2)"] = """
+ok = shape {
   let t: Texture = texture(pattern: noise, scale: 8)
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(roughness: 0.5 * t)
 }
-""")
-NEG["E-SORT Texture + Texture (no texture arithmetic yet)"] = ("E-SORT", """
+"""
+NEG["E-TEX-CHANNEL Texture + Texture on normal (a composed tree)"] = ("E-TEX-CHANNEL", """
 bad = shape {
   let a = texture(pattern: noise, scale: 8)
   let b = texture(pattern: wave, scale: 3)
@@ -4820,10 +4821,16 @@ bad = shape {
   finish body with:material(normal: a + b)
 }
 """)
-NEG["E-SORT a negated Texture (no texture arithmetic yet)"] = ("E-SORT", """
+NEG["E-SORT a negated Texture (unary minus is not a texture operation)"] = ("E-SORT", """
 bad = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(roughness: -texture(pattern: noise, scale: 8))
+}
+""")
+NEG["E-SORT a Texture divided by a number"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: texture(pattern: noise, scale: 8) / 2)
 }
 """)
 NEG["E-SORT a Texture annotation over a Solid"] = ("E-SORT", """
@@ -5003,10 +5010,197 @@ bad = shape {
   finish body with:material(emission: m)
 }
 """)
-NEG["E-SORT arithmetic on a mix result"] = ("E-SORT", """
-bad = shape {
+POS["a scalar times a mix result (step 2)"] = """
+ok = shape {
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(roughness: 0.5 * mix(0.2, 0.9, mask: pattern(noise, scale: 4)))
+}
+"""
+
+# Step 2 of the texture-sort plan (§2.0, §2.5, R5): the lifted `*`, `+`, `-` and
+# the point functions `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)`, `remap(t, lo,
+# hi)`. The payload rules: `*` needs one resolved Scalar factor; `+`/`-` need
+# one payload; `smoothstep`/`clamp` demand a Scalar field; `remap` keeps the
+# payload; `lo` and `hi` are numbers.
+POS["ring operations and point functions on the three realized slots"] = """
+ok = shape {
+  let n: Texture = pattern(noise, scale: 4)
+  let hard: Texture = smoothstep(n, 0.45, 0.55)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(
+    base_colour: mix((0.75, 0.05, 0.04), (0.5, 0.52, 0.55), mask: hard),
+    roughness: 0.2 + 0.5 * hard,
+    metallic: clamp(remap(n, -0.5, 1.5), 0, 1))
+}
+"""
+POS["a scalar field scales a colour field; colours add"] = """
+ok = shape {
+  let c = texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)])
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: pattern(wave, scale: 6) * c + (0.1, 0.1, 0.1) - c * 0.2)
+}
+"""
+POS["a colour tuple times a scalar field; remap keeps a colour"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: remap((0.8, 0.2, 0.1) * pattern(noise, scale: 3), 0.1, 0.9))
+}
+"""
+POS["an image plus a number stays unresolved (the slot reads it)"] = """
+ok = shape {
+  let r = texture(image: "r.png")
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: r + 0.1, base_colour: (0.5, 0.5, 0.5))
+}
+"""
+POS["smoothstep of an image reads its luminance"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(texture(image: "m.png"), 0.3, 0.7))
+}
+"""
+POS["the texture heads take the field by a pipe"] = """
+ok = shape {
+  let n = pattern(noise, scale: 4)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: n |> smoothstep(0.4, 0.6) |> remap(0.2, 0.8))
+}
+"""
+POS["a bare finish with a composed texture"] = """
+ok = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with: (0.5 * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+"""
+POS["an Ease remap still checks as an Ease"] = """
+ok = shape {
+  param k: ratio in 0..1 = 0
+  animate k period: 2 ease: remap(bezier(0.4, 0, 0.2, 1), 0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((k, 0, 0))
+}
+"""
+NEG["E-SORT a colour field times a colour field"] = ("E-SORT", """
+bad = shape {
+  let c = texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)])
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: c * c)
+}
+""")
+NEG["E-SORT a colour tuple times a colour field (a tint)"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: (0.9, 0.5, 0.5) * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-SORT an image times a colour field"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: texture(image: "m.png") * texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-SORT a number plus a colour field"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: 0.1 + texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]))
+}
+""")
+NEG["E-SORT a Texture times a Solid"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: pattern(noise, scale: 4) * cube(1))
+}
+""")
+NEG["E-SORT smoothstep of a colour field"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0.4, 0.6))
+}
+""")
+NEG["E-SORT clamp of a colour field"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: clamp(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0, 1))
+}
+""")
+NEG["E-SORT smoothstep in the GLSL order (the field last)"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(0.4, 0.6, pattern(noise, scale: 4)))
+}
+""")
+NEG["E-SORT a bound of remap that is not a number"] = ("E-SORT", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: remap(pattern(noise, scale: 4), 0, cube(1)))
+}
+""")
+NEG["E-ARG smoothstep with a zero-width edge"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(pattern(noise, scale: 4), 0.5, 0.5))
+}
+""")
+NEG["E-ARG clamp with two arguments"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: clamp(pattern(noise, scale: 4), 0.5))
+}
+""")
+NEG["E-ARG remap with a named argument"] = ("E-ARG", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: remap(pattern(noise, scale: 4), 0, 1, lo: 0))
+}
+""")
+NEG["E-TEX-CHANNEL smoothstep on emission"] = ("E-TEX-CHANNEL", """
+bad = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(emission: smoothstep(pattern(noise, scale: 4), 0.4, 0.6))
+}
+""")
+NEG["E-TEX-METRIC pitch inside a product, spherical chart"] = ("E-TEX-METRIC", """
+d = shape {
+  part b = sphere(1)
+  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart
+}
+""")
+NEG["E-DECODE an image as a smoothstep field and as a base colour"] = ("E-DECODE", """
+d = shape {
+  let t = texture(image: "a.png")
+  part p = cube(1)
+  finish p with: material(base_colour: t, roughness: 0.4)
+  part q = cube(1)
+  finish q with: material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: smoothstep(t, 0.4, 0.6)))
+}
+""")
+NEG["E-DECODE an image through a product at two slot kinds"] = ("E-DECODE", """
+d = shape {
+  let t = texture(image: "a.png")
+  part p = cube(1)
+  finish p with: material(base_colour: 0.8 * t, roughness: t + 0.1)
+}
+""")
+LINT["animated factor on a texture (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+plate = shape {
+  param k: ratio in 0..1 = 0.5
+  animate k period: 2
+  let n = pattern(noise, scale: 4)
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: k * n)
+}
+""")
+LINT["animated smoothstep edge (W-ANIM-MATERIAL)"] = ("W-ANIM-MATERIAL", """
+plate = shape {
+  param k: ratio in 0..1 = 0.5
+  animate k period: 2
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(pattern(noise, scale: 4), k, 0.9))
+}
+""")
+LINT["a fn named smoothstep shadows the head (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+plate = shape {
+  fn smoothstep(a: Distance, b: Distance) = a + b
+  part body = box((0, 0, 0), (1, 1, 1))
 }
 """)
 NEG["E-ARG mix without mask"] = ("E-ARG", """

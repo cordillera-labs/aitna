@@ -1,0 +1,4 @@
+d = shape {
+  part b = sphere(1)
+  finish (spherical() on b) with: material(roughness: 0.5 * pattern(noise, pitch: 0.01)) uv:chart
+}
