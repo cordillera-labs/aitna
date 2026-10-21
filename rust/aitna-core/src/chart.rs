@@ -2348,3 +2348,62 @@ mod piece_coherence {
         assert!(v.get("pieces").is_none(), "pieces leaked onto the wire: {v}");
     }
 }
+
+#[cfg(test)]
+mod planar_on_lathe_and_loft_tests {
+    //! `planar on <solid>` charts a bounding-box face, so it needs a measurable
+    //! host. A revolve and a loft are measurable in the reference
+    //! (`evaluator.py:1676`, `:1687`). Before the fix, `geom::geo_aabb` returned
+    //! `None` for both, and an `attach … to:(planar(…) on <revolve>) @ (u,v)`
+    //! dropped its seat with an `E-CAP` skip row (r49 `rusted_oil_drum`).
+    use super::planar_on_solid;
+    use crate::geo::Geo;
+    use serde_json::json;
+
+    fn polyline(pts: serde_json::Value) -> Geo {
+        Geo::Path { pts, pieces: Vec::new() }
+    }
+
+    fn disc(r: f64) -> Geo {
+        Geo::Prim { kind: "disc".into(), params: json!({ "r": r }) }
+    }
+
+    #[test]
+    fn planar_top_of_a_closed_lathe_profile_is_charted() {
+        // A closed meridian in the XZ plane (x = radius, z = height).
+        let profile = polyline(json!([
+            [0.0, 0.0, 0.0], [0.3, 0.0, 0.0], [0.3, 0.0, 0.9],
+            [0.0, 0.0, 0.9], [0.0, 0.0, 0.0]
+        ]));
+        let body = Geo::Revolve {
+            profile: Some(Box::new(profile)),
+            angle: std::f64::consts::TAU,
+            axis: "z".into(),
+        };
+        let ch = planar_on_solid(&body, [0.0, 0.0, 1.0]);
+        assert!(ch.charted, "revolve host is uncharted: {}", ch.reason);
+        assert_eq!((ch.e_u, ch.e_v), (0.6, 0.6));
+        let (o, n, _, _) = ch.sample(0.5, 0.5);
+        assert_eq!(o, [0.0, 0.0, 0.9]);
+        assert_eq!(n, [0.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn planar_top_of_a_loft_is_charted() {
+        let top = Geo::Xf {
+            mat: serde_json::from_value(json!({
+                "$": "Mat4",
+                "m": [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0,
+                      0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0]
+            }))
+            .expect("mat"),
+            child: Some(Box::new(disc(0.2))),
+            place: false,
+        };
+        let loft = Geo::Loft { a: Some(Box::new(disc(0.5))), b: Some(Box::new(top)) };
+        let ch = planar_on_solid(&loft, [0.0, 0.0, 1.0]);
+        assert!(ch.charted, "loft host is uncharted: {}", ch.reason);
+        assert_eq!((ch.e_u, ch.e_v), (1.0, 1.0));
+        assert_eq!(ch.sample(0.5, 0.5).0, [0.0, 0.0, 1.0]);
+    }
+}

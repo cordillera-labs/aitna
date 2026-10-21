@@ -517,26 +517,12 @@ _FRACTURE_WAVE = {
 KNOWN_DIVERGENCES.update(_FRACTURE_WAVE)
 
 # --------------------------------------------------------------------------
-# sensor_dome (2026-08-06, the corpus zero-lint pass): the W-REVOLVE-FLAT
-# fix stood the sector profile up into XZ (`rotx(pi / 2)`) so `revolve(tau)`
-# sweeps a true hemisphere. One edge of that profile — apex (0,0,r) to
-# origin (0,0,0) — lies exactly ON the Z rotation axis, so its sweep is a
-# degenerate zero-area cap. Blender's SCREW modifier (`use_merge_vertices`)
-# merges each step's RING neighbours but does not collapse the N copies of
-# an axis-point into one vertex, leaving a small unwelded gap at the pole
-# (`closed: false`, one probe reading the gap: golden 0.0027, port 0.178).
-# The port's revolve welds the pole correctly (0 boundary edges, confirmed
-# by hand: every edge of the 1440-triangle mesh is shared by exactly 2
-# faces) — the reference is the one with the defect here, not the port.
-_REVOLVE_POLE_WELD = ("SCREW-modifier pole gap: a revolve profile edge on "
-                      "the rotation axis degenerates to a zero-area cap; "
-                      "Blender's SCREW leaves the N axis-point copies "
-                      "unwelded there, the port's revolve merges them — "
-                      "the port is the correct closed solid")
-KNOWN_DIVERGENCES.update({
-    ('aitna/eval/programs/sensor_dome.aitna', 'dome_body', 'probe_dist'):
-        _REVOLVE_POLE_WELD + " (probe 36 reads the pole gap)",
-})
+# sensor_dome (2026-08-06) carried a `dome_body probe_dist` pin here that
+# blamed a SCREW pole gap in the reference. The cause was in the PORT: its
+# revolve lathed the meridian edge ON the axis into zero-area triangles,
+# and probe 36 read them. Blender merges every point within 0.01 of the
+# axis into one vertex (RESEARCH, the SCREW on-axis merge entry);
+# `realize::bm_revolve` now does too, and the pin is gone (2026-10-20).
 
 # --------------------------------------------------------------------------
 # The pinch-gate wave (2026-08-06): `csg::gated()` stopped welding a pinch

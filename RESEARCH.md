@@ -832,6 +832,44 @@ when the normal is cardinal (exactly one nonzero component). A non-cardinal /
 oblique normal slides OFF the geometry → a loud E-CAP (model the slant as its own
 flat prim, or use `cap on X at:end`).
 
+### `geo_aabb` coverage: a missing arm is an `E-CAP` skip, not a refusal
+
+`planar on <solid>` charts the bounding-box face of the host, so the
+chart needs `geom::geo_aabb` to measure the host. A Geo variant with no arm
+returns `None`. `planar_on_solid` (`chart.rs`) then returns an uncharted
+chart ("planar host has no measurable extent"), and the attach pass turns
+that into an `E-CAP` row in the wire `skips`. The part stays at the origin,
+and the build continues. Rust had no `Revolve` arm and no `Loft` arm, so
+the r49 `rusted_oil_drum` bungs on `planar(normal:(0,0,1)) on body` (a
+revolve) dropped in Rust and seated in Python.
+
+Two facts make this class hard to see. `aitna realize --json` does not carry
+the skips (TECH_DEBT), so only `ir_equiv` names the cause. And the reference
+`Revolve` arm (`evaluator.py:1687`) reads neither `angle` nor `axis`: it
+always gives the full-turn box about Z. Port the arm as written; a partial
+revolve gets the full-turn box in both implementations. When you add a Geo
+variant, add its `_geo_aabb` arm in the same change.
+
+### The SCREW on-axis merge: a meridian edge on the axis has NO face
+
+The reference `Revolve` arm sets `use_merge_vertices = True` and leaves
+`merge_threshold` at its default, 0.01. Measured on Blender 5.2.2, the merge
+is RADIAL: a meridian point with r < 0.01 becomes one vertex at exactly
+`(0, 0, z)`, and every ring shares it. A point at r = 0.0101 does not merge.
+A small ring whose chord is under 0.01 does not merge, so this is not a
+merge by distance. A quad with one merged end becomes a triangle. A quad
+with two merged ends makes no face; Blender keeps a wire edge.
+
+The port lathed every point into each ring. For a closed meridian that runs
+down the axis (r49 `rusted_oil_drum`, `(0,0,0.86)→(0,0,0)`), that edge made
+a line of zero-area triangles INSIDE the solid. Volume, `closed` and genus
+did not see them. The unsigned `probe_dist` did: a probe 0.0675 from the
+axis read 0.0675 in Rust and 0.2228 in Blender. `realize::bm_revolve` now
+ports the merge, and its unit test records the measurement. The same
+mechanism was the `sensor_dome::dome_body` `probe_dist` pin in
+`mesh_equiv.py`. That pin blamed a reference pole gap; the fix retired it. Re-measure with
+a small `steps` count if the Blender version changes.
+
 ### Periodic full-span layout is ENDPOINT-EXCLUSIVE (or you get a silent doubled copy)
 
 On a periodic axis (cyl wall / full-revolve θ / closed rail) coord 0 ≡ 1, so an

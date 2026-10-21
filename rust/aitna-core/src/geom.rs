@@ -4,9 +4,11 @@
 //! `_aabb_intersect` / `_aabb_xform` helpers. Pure (no evaluator state), so the
 //! chart kernel and the placement classifier share one measurer.
 //!
-//! Only the Geo variants the Rust evaluator can currently build are matched; a
-//! kind the model does not yet carry (Revolve / Loft / Group / …) returns `None`,
-//! exactly as an unmeasurable host does in the reference.
+//! Every variant the reference's `_geo_aabb` measures is matched. Any other kind
+//! returns `None`, exactly as an unmeasurable host does in the reference. A
+//! variant that is missing here is NOT a refusal: the chart layer reads `None` as
+//! "uncharted" and the mount drops with an `E-CAP` skip row (RESEARCH.md, the
+//! `geo_aabb` coverage entry).
 
 use serde_json::Value;
 
@@ -233,6 +235,22 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
                 [lo[0], lo[1], 0.0f64.min(*height)],
                 [hi[0], hi[1], 0.0f64.max(*height)],
             ))
+        }
+        // A loft is skinned BETWEEN its two profiles, so the union of the two
+        // profile boxes bounds it (`evaluator.py:1676`).
+        Geo::Loft { a, b } => {
+            let ba = a.as_ref().and_then(|g| geo_aabb(g));
+            let bb = b.as_ref().and_then(|g| geo_aabb(g));
+            aabb_union(ba, bb)
+        }
+        // A solid of revolution about Z (the SCREW axis, `evaluator.py:1688`): the
+        // radial extent `r` is the largest |x| or |y| of the profile box, and the Z
+        // range is the profile's Z range. The reference reads neither `angle` nor
+        // `axis` here, so a partial revolve gets the full-turn box too.
+        Geo::Revolve { profile, .. } => {
+            let (lo, hi) = profile.as_ref().and_then(|p| geo_aabb(p))?;
+            let r = lo[0].abs().max(hi[0].abs()).max(lo[1].abs()).max(hi[1].abs());
+            Some(([-r, -r, lo[2]], [r, r, hi[2]]))
         }
         Geo::Sweep { rail, .. } => match rail.as_deref() {
             Some(Geo::Path { pts, .. }) => pts_aabb(pts),
