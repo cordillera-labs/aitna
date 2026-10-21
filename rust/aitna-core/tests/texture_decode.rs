@@ -207,6 +207,64 @@ fn a_texop_rides_the_wire_and_round_trips() {
     assert!(AssetIR::from_wire(&wire).is_ok());
 }
 
+// ---- step 2: the ring operations and the point functions ----
+// The Python twins are `test_ring_ops` in `aitna/bpy/test_eval.py` and
+// `_test_texop_wire` in `aitna/test_ir_wire.py`.
+
+#[test]
+fn the_ring_operations_evaluate_to_texops_and_nothing_folds() {
+    let n = "pattern(noise, scale: 4)";
+    let ir = one_finish(
+        &format!(
+            "material(base_colour: mix((1, 0, 0), (0, 0, 1), mask: smoothstep({n}, 0.45, 0.55)), \
+             roughness: 0.2 + 0.5 * (0.4 * {n}) - (0.1, 0.1, 0.1), \
+             metallic: {n} |> clamp(0, 1) |> remap(0.5, 0.4))"
+        ),
+        "",
+    );
+    let m = &ir.finishes[0]["material"];
+    let ss = &m["base_colour"]["args"][2];
+    assert_eq!(ss["op"], "smoothstep");
+    assert_eq!(ss["args"][0]["pattern"], "noise");
+    assert_eq!(ss["args"][1], serde_json::json!(0.45));
+    assert_eq!(ss["args"][2], serde_json::json!(0.55));
+    let r = &m["roughness"];
+    assert_eq!(r["op"], "sub");
+    assert_eq!(r["args"][1], serde_json::json!([0.1, 0.1, 0.1]));
+    assert_eq!(r["args"][0]["op"], "add");
+    assert_eq!(r["args"][0]["args"][0], serde_json::json!(0.2));
+    let prod = &r["args"][0]["args"][1];
+    assert_eq!(prod["op"], "mul");
+    assert_eq!(prod["args"][0], serde_json::json!(0.5));
+    assert_eq!(prod["args"][1]["op"], "mul", "two constant factors stay two nodes");
+    assert_eq!(prod["args"][1]["args"][0], serde_json::json!(0.4));
+    let mt = &m["metallic"];
+    assert_eq!(mt["op"], "remap");
+    assert_eq!(mt["args"][0]["op"], "clamp");
+    assert_eq!(mt["args"][1], serde_json::json!(0.5));
+    let wire = ir.try_to_wire().expect("serializes");
+    assert!(AssetIR::from_wire(&wire).is_ok());
+}
+
+#[test]
+fn a_zero_width_smoothstep_at_evaluation_skips_the_part() {
+    let src = "w = shape {\n  param k: ratio in 0..1 = 0.5\n  part p = cube(1)\n  \
+               finish p with:material(roughness: smoothstep(pattern(noise, scale: 4), k, 0.5))\n}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|s| match &s.kind {
+            StmtKind::Shape { body, .. } => Some(body),
+            _ => None,
+        })
+        .expect("shape");
+    let text = match compile_static("w", body, src, None, &BTreeMap::new(), &prog) {
+        Ok(ir) => format!("{:?}", ir.skips),
+        Err(e) => e,
+    };
+    assert!(text.contains("smoothstep needs lo ≠ hi"), "{text}");
+}
+
 /// A reader refuses a `TexOp` whose `op` it does not know, loudly and by name,
 /// never a fallback render (texture-sort plan §13). The Python twin is
 /// `_test_texop_wire` in `aitna/test_ir_wire.py`.

@@ -76,7 +76,8 @@ table.
    - R10: the corpus and docs write `base_colour:`/`colours:`; an old key is
      `E-ARG` naming the new key.
    - IR 4.0: the development switch is deleted; the wire goldens re-golded
-     once; `ir.migrate_wire` / `AssetIR::migrate_from_3` upgrade a 3.x wire.
+     once; `ir.migrate_wire` / `AssetIR::migrate` (then `migrate_from_3`)
+     upgrade a 3.x wire.
    **Still open on this thread:**
    - ~~**Blender (needs a machine with Blender 5.x)**~~ DONE 2026-10-20 on the
      merge with `main` (`166f072`): `test_geo.py` 190 passed, 1 failed (the
@@ -84,7 +85,8 @@ table.
      Part 0.2 is BLOCKED); the four new tests pass; `test_rig_parity` passes.
      The re-bake found one defect, fixed in `fa218db` (`finish.rs::tex_info`
      did not follow R14; RESEARCH). The regold is `16f2101`.
-   - **The authoring eval (needs the user):** run the `aitna-eval` skill to
+   - ~~**The authoring eval (needs the user):**~~ DONE as round r49
+     (`aitna/eval/FINDINGS.md`). The original item: run the `aitna-eval` skill to
      measure how often a cold agent writes the old key and whether the
      `E-ARG` message repairs it in one edit (plan §2.8); also a first look at
      `mix` and `pattern(...)` in the cheatsheet.
@@ -96,8 +98,21 @@ table.
    - TECH_DEBT: the static tree-size bound; `pitch:` inside a tree bakes per
      region in the GLB; the chart fit and decals read placed positions, not
      `p_tex`; JPEG in the Python reference and the CLI tree path.
-   - Step 2 (the ring operations `*`, `+`, `smoothstep`, `remap`, `clamp`) is
-     next in the plan; nothing in it is started.
+4. **Step 2 — BUILT 2026-10-20** (plan §12.3 has the item table, the
+   spellings and the judgement calls). The lifted `*`, `+`, `-` and
+   `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)`, `remap(t, lo, hi)` in both
+   checkers, both evaluators, both tree samplers, the GLB writer and the
+   Blender graph; IR 5.0 (six new `TexOp` operations take a major, by the
+   asset IR spec's rule); the cheatsheet's hard-mask recipe and the three r49
+   docs fixes; the corpus probe `tex_ring_probe`.
+   **Next on this thread:**
+   - **The authoring eval (needs the user):** re-run the wear, rust and
+     camouflage briefs of r49 against the step-2 cheatsheet; the measure is
+     whether a cold author reaches for `smoothstep` to make patches.
+   - The `wave` direction differs between Blender and the GLB on a face that
+     faces ±X under `uv:box` (TECH_DEBT, found in step 2).
+   - Step 3 (the `Colour` sort, the closure block) needs its own spelling
+     ratification; step 4 (time) waits on step 3.
 
 **Tracked, deferred:** milestone L (sparse `layer`, entry criteria in
 `DEFERRED.md`); solid textures (roadmap; declare a block of wood once, carve

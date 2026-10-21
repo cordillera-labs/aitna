@@ -570,16 +570,28 @@ TEXTURE_TREE_MAX_NODES = 256
 
 # The texture operations this IR knows (texture-sort plan §8, §13). A reader
 # refuses a `TexOp` whose `op` is not in this set, loudly and by name, so a new
-# operation never renders as a fallback. The Rust twin is `geo::TEX_OPS`.
-TEX_OPS = ("mix",)
+# operation never renders as a fallback, and so a new operation takes a new IR
+# major. `mix` is IR 4.0; the ring operations and the three point functions of
+# step 2 are IR 5.0. The Rust twin is `geo::TEX_OPS`.
+TEX_OPS = ("mix", "mul", "add", "sub", "smoothstep", "clamp", "remap")
+# The source spelling of each operation, for a message.
+TEX_OP_HEAD = {"mix": "mix", "mul": "*", "add": "+", "sub": "-",
+               "smoothstep": "smoothstep", "clamp": "clamp", "remap": "remap"}
+# The argument count of each operation on the wire: `mix` [a, b, m]; the infix
+# operations [a, b]; the point functions [t, lo, hi].
+TEX_OP_ARITY = {"mix": 3, "mul": 2, "add": 2, "sub": 2,
+                "smoothstep": 3, "clamp": 3, "remap": 3}
 
 
 @dataclass
 class TexOp:
     """An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)` is
-    `TexOp("mix", [a, b, m])`. Each arg is a `TextureDef`, a `TexOp`, a float (a
-    constant scalar) or a 3-tuple of floats (a constant colour). `TexOp` is an
-    IR 4.0 wire node; a reader refuses an `op` it does not know (`TEX_OPS`)."""
+    `TexOp("mix", [a, b, m])`; `a * b`, `a + b` and `a - b` are `TexOp("mul" |
+    "add" | "sub", [a, b])`; `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and
+    `remap(t, lo, hi)` are `TexOp(<head>, [t, lo, hi])`. Each texture arg is a
+    `TextureDef`, a `TexOp`, a float (a constant scalar) or a 3-tuple of floats
+    (a constant colour); `lo` and `hi` are floats. `TexOp` is an IR wire node; a
+    reader refuses an `op` it does not know (`TEX_OPS`)."""
     op: str = ""
     args: list = field(default_factory=list)
 

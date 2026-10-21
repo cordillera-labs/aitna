@@ -36,9 +36,13 @@ call result, a list element reached by an index. A leaf reached only by those
 paths has no recorded use, so it takes the default. The mixed-use error is
 therefore never a false positive; it can miss a use.
 
-The mask of `mix(a, b, mask: m)` is a SCALAR use of `m`, and `a` and `b` inherit
-the use of the `mix` node. `_Walk.node` visits the `mix` call as a root, and
-`_Walk.visit` follows a `mix` through a `let` alias.
+An OPERATION passes the use of its node to its operands, with two exceptions.
+The mask of `mix(a, b, mask: m)` is a SCALAR use of `m`, and so is the field `t`
+of `smoothstep(t, lo, hi)` and `clamp(t, lo, hi)`: each of those positions reads
+a scalar whatever the slot. `a` and `b` of `mix`, the field of `remap(t, lo,
+hi)` and both operands of the infix `*`, `+` and `-` inherit the use of their
+node. `_Walk.visit` follows an operation through a `let` alias. A number
+operand records nothing.
 
 Pure: no filesystem, no checker state. The Rust twin is
 `rust/aitna-core/src/texdecode.rs`; keep the two equivalent.
@@ -132,6 +136,15 @@ def _is_image_leaf(e) -> bool:
     return isinstance(e, A.Call) and e.head == "texture" and "image" in e.named
 
 
+def _is_tex_op(e) -> bool:
+    """A node that composes textures: a `mix`, `smoothstep`, `clamp` or `remap`
+    call, or an infix `*`, `+` or `-` (plan step 2). An Ease `remap` is also
+    followed; it holds no image leaf, so it records nothing."""
+    if isinstance(e, A.Call):
+        return e.head in ("mix", "smoothstep", "clamp", "remap")
+    return isinstance(e, A.Bin) and e.op in ("*", "+", "-")
+
+
 def _stated(call: A.Call) -> Optional[str]:
     d = call.named.get("decode")
     if isinstance(d, A.Name) and d.id in DECODES:
@@ -186,8 +199,8 @@ class _Walk:
                 break
             seen.add(id(ent))
             cur, cur_scope = ent, owner
-        if isinstance(cur, A.Call) and cur.head == "mix":
-            self.visit_mix(cur, kind, cur_scope, seen)
+        if _is_tex_op(cur):
+            self.visit_op(cur, kind, cur_scope, seen)
             return
         hit = self.resolve(e, scope, set())
         if hit is None:
@@ -200,12 +213,21 @@ class _Walk:
             name = e.name if isinstance(e, A.FieldAcc) else ""
             self.imported_scalar.append((elab, key, alias, name, e))
 
-    def visit_mix(self, call: A.Call, kind: str, scope: _Scope, seen: set):
-        for a in call.pos[:2]:
-            self.visit(a, kind, scope, seen)
-        m = call.named.get("mask")
-        if m is not None:
-            self.visit(m, SCALAR, scope, seen)
+    def visit_op(self, op, kind: str, scope: _Scope, seen: set):
+        """The operands of a texture operation (`_is_tex_op`), each with its use."""
+        if isinstance(op, A.Bin):
+            self.visit(op.left, kind, scope, seen)
+            self.visit(op.right, kind, scope, seen)
+            return
+        if op.head == "mix":
+            for a in op.pos[:2]:
+                self.visit(a, kind, scope, seen)
+            m = op.named.get("mask")
+            if m is not None:
+                self.visit(m, SCALAR, scope, seen)
+            return
+        if op.pos:
+            self.visit(op.pos[0], kind if op.head == "remap" else SCALAR, scope, seen)
 
     def with_value(self, v, scope: _Scope):
         """A `finish … with:` / relief `with:` value: a Texture is a COLOUR use;
@@ -227,7 +249,7 @@ class _Walk:
                         self.visit(v, COLOUR, scope)
                     elif k in SCALAR_CHANS:
                         self.visit(v, SCALAR, scope)
-            # a `mix` is reached through `visit` from the channel that reads it.
+            # an operation is reached through `visit` from the channel that reads it.
         elif isinstance(n, A.FinishStmt):
             self.with_value(n.material, scope)
         elif isinstance(n, A.ReliefStmt):

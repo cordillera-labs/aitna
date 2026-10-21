@@ -1440,7 +1440,10 @@ and a `finish` block reads as the paint list.
 ```
 # Materials are PBR (metallic-roughness), backend-agnostic. All channels colon-named
 # and optional: base_colour (rgb 0..1) metallic roughness emission emission_strength
-# transmission ior alpha normal. A colour channel may take a Texture instead of rgb;
+# transmission ior alpha normal. A colour tuple `(r,g,b)` is SCENE-LINEAR, not a display
+# (sRGB) value: all colour arithmetic is linear. A value picked on a display renders
+# lighter and less saturated; convert it first (display 0.5 is linear 0.21, display
+# 0.25 is linear 0.05). A colour channel may take a Texture instead of rgb;
 # roughness/metallic may ALSO take a grayscale Texture (channel-valued — a worn/patchy
 # PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
 # texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
@@ -1475,14 +1478,26 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # Textures: an image file OR a procedural pattern; `scale` = repeats across the region.
 # Patterns: checker · grid (tiles + thin lines) · dots (round dots on a field) · noise ·
 # gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
+# DIRECTION: a `wave` changes along ONE axis, the X of its texture space, so its bands
+# are slices of constant X (about `scale` bands across the region). Under uv:box (the
+# default) that is the part's own X: the bands run along Y on a top face and along Z on
+# a front face. A face that faces ±X shows no bands in Blender (the GLB export bakes
+# bands along Y there — TECH_DEBT). Under uv:chart on a cylinder wall, X is the angle
+# around the axis: the bands run PARALLEL to the axis, `scale` of them around the wall.
+# On a flat face under uv:chart, X is the face's own u (world X projected into the
+# face; world Y on a face that faces ±X).
+# PHASE: a pattern is a function of the texture coordinate alone, so two leaves with
+# the same pattern and the same `scale:` (or `pitch:`) on one region line up exactly
+# (a gloss checker over a colour checker). One mask with two ends says it in one place:
+# `mix(a, b, mask: pattern(checker, scale:8))`.
 # Channels: image: | pattern: (one of); scale: OR pitch: (one of — scale = repeats
 # across the region, pitch = metric repeat in meters for material grain);
 # colours:[base, accent] two-tones ANY pattern (base tone first; accent = the
 # line/dot/cell-edge/crest); range:(lo,hi) remaps the pattern's [0,1] output (ANY
 # channel — a grey-banded speckle on base_colour, a narrowed roughness swing, the
-# bump amplitude on normal:). `text` is not a texture. A texture is not a number:
-# `0.5 * t`, `a + b`, `-t` on a Texture (or a Material) is E-SORT — narrow a scalar
-# texture with `range:`, not arithmetic.
+# bump amplitude on normal:). `text` is not a texture. Textures also combine by
+# arithmetic and three functions (`*`, `+`, `-`, `smoothstep`, `clamp`, `remap` —
+# below); a Material takes no operator (E-SORT).
 # `pattern(kind, scale:8)` / `pattern(kind, pitch:0.01)` = the RAW [0,1] value of a
 # pattern, for a MASK. One positional kind word (same set as `pattern:` above); only
 # `scale:` OR `pitch:` after it (no `colours:`, no `range:` — those are `E-ARG`). It is
@@ -1492,17 +1507,53 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 let mask: Texture = pattern(wave, scale:8)
 # `mix(a, b, mask: m)` blends two textures by a scalar field: `a` where the mask is 0,
 # `b` where it is 1. `a` and `b` are textures, numbers (a constant scalar) or colours
-# `(r,g,b)`; they must agree (both colours or both scalars — write a scalar as a grey
-# colour `(g,g,g)` to mix it with a colour). The mask is a number, a colourless
+# `(r,g,b)`; they must agree (a `colours:` texture with a number or a scalar texture is
+# E-SORT — write the scalar as a grey colour `(g,g,g)`). The mask is a number, a colourless
 # pattern, `pattern(…)` or an image — a `colours:` texture as the mask is `E-SORT`.
 # Exactly two positional values and `mask:` (else `E-ARG`). The result is a Texture: it
 # goes to `base_colour:`, `roughness:` and `metallic:` (a colour at a scalar slot is
 # reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_colour:`.
-# On `normal:` or `emission:` it is `E-TEX-CHANNEL` (not realized yet). The tree is at
-# most 16 deep and 256 nodes.
+# On `normal:` or `emission:` a composed texture (any `mix` or operation below) is
+# `E-TEX-CHANNEL` (not realized yet). The tree is at most 16 deep and 256 nodes.
 # The GLB export bakes the whole tree over the part's region, so a `pitch:` leaf
-# INSIDE a `mix` repeats 1/pitch times per region there, not per metre (W-TEX-UNITS).
+# INSIDE a composed texture repeats 1/pitch times per region there, not per metre
+# (W-TEX-UNITS).
 let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))
+# Texture ARITHMETIC, point by point. `*`, `+`, `-` take textures, numbers and colours.
+#   a * b   needs one SCALAR factor: a number, a colourless pattern, `pattern(…)` or a
+#           scalar result — `0.5 * t`, `pattern(noise, scale:4) * tint`. A colour
+#           times a colour (a tint) is E-SORT, and so is an image or a tuple times a
+#           colour texture; `mix((0, 0, 0), colour, mask: image)` scales by an image.
+#   a + b, a - b   one payload: two colours or two scalars (a number with a `colours:`
+#           texture is E-SORT — write (g, g, g)). Nothing is clamped.
+#   `t / 2` and `-t` are E-SORT: write `0.5 * t` and `-1 * t`.
+# smoothstep(t, lo, hi)  the S-curve from 0 (where t ≤ lo) to 1 (where t ≥ hi). A
+#                        NARROW edge makes a hard-edged mask. lo ≠ hi (E-ARG); lo > hi
+#                        inverts it.
+# clamp(t, lo, hi)       t held inside [lo, hi].
+# remap(t, lo, hi)       lo + (hi − lo)·t — `range:` as an operation (remap of
+#                        `pattern(…)` IS the leaf with that `range:`); remap(t, 1, 0)
+#                        inverts a [0,1] mask. The same word rescales an Ease (§ ease).
+# The FIELD comes first and `lo`, `hi` are numbers: `smoothstep(0.4, 0.6, t)` (the GLSL
+# order) is E-SORT. The pipe form reads left to right: `t |> smoothstep(0.45, 0.55)`.
+# The field is a texture: a plain number or colour first is E-SORT. For a number, write
+# `min(max(x, lo), hi)` or `lo + (hi - lo) * x`; an animated value takes an Ease.
+# smoothstep and clamp read a scalar: an image reads as its luminance, a `colours:`
+# texture is E-SORT. remap keeps a colour a colour. Each result is a Texture for
+# base_colour:, roughness:, metallic: or a bare `with:` (parenthesize an infix
+# expression there: `finish p with: (0.5 * t)`).
+# A HARD MASK. A noise field stays near its middle value over most of a surface, so
+# `mix(a, b, mask: pattern(noise, …))` reads as ONE AVERAGE of a and b, not as patches.
+# Threshold the noise with a narrow smoothstep to get patches with hard edges:
+let patches: Texture = smoothstep(pattern(noise, scale:6), 0.48, 0.52)
+let worn_red: Material = material(
+  base_colour: mix((0.75, 0.05, 0.04), (0.5, 0.52, 0.55), mask: patches),  # paint, bare steel
+  roughness: 0.15 + 0.5 * patches,                                          # one mask drives
+  metallic: patches)                                                        # all three channels
+# COVERAGE: a noise field is a bell curve around 0.5 (spread about 0.07), so the edge
+# sets how much of the surface the mask covers. Edge at 0.45 → about 75 % · 0.50 →
+# 50 % · 0.55 → 20-25 % · 0.58 → about 10 % · 0.60 → 6-8 % · 0.62 → 3-4 %.
+# Widen the edge for a soft rim.
 let rust: Texture = texture(image:"textures/rust.png")
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so

@@ -1,0 +1,4 @@
+d = shape {
+  part p = cube(1)
+  finish p with: material(roughness: smoothstep(0.5, 0.4, 0.6))
+}

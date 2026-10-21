@@ -871,6 +871,53 @@ or `TexColour`; absent = unresolved) and `TexTree` on a composed value. A `TexCo
 mask is `E-SORT`; `a` and `b` of two different resolved payloads are `E-SORT`. A
 `TexTree` value at `normal:` or `emission:` is `E-TEX-CHANNEL`. The evaluator returns
 `TexOp("mix", [a, b, m])` and refuses a tree deeper than 16 or with more than 256 nodes.
+
+**The ring operations and the point functions** (texture-sort plan step 2, ruling R5). A
+Texture operand makes the infix `*`, `+` and `-` the lifted, point-by-point operations of
+the field algebra (`Texture{·, Scalar}` is a commutative ring, `Texture{·, Colour}` a
+module over it). Each operand is a Texture, a number (a constant Scalar) or a Vec3 (an
+unresolved constant); any other sort is `E-SORT`. Write `P(x)` for the payload facet of
+an operand (`S`, `C`, or `U` for unresolved). The checker types:
+
+| Expression | Payload rule | Refused |
+|---|---|---|
+| `a * b` | `S·S = S`; `S·P = P·S = P` for `P ∈ {C, U}` | no `S` operand (`C·C`, `C·U`, `U·U`): `E-SORT` |
+| `a + b`, `a - b` | `P ∘ P = P`; `C ∘ U = U ∘ C = C`; `S ∘ U = U ∘ S = U` | `S ∘ C`, `C ∘ S`: `E-SORT` |
+| `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` | `S`; a `U` field reads as its luminance `L` | a `C` field: `E-SORT` |
+| `remap(t, lo, hi)` | the payload of `t` | — |
+
+`S ∘ U = U` because the grey embedding `g(s) = (s, s, s)` is linear, so the consuming slot
+still resolves the sum either way. The `mix` ends follow the `+` row. `t / k` and a unary
+`-t` are `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
+argument and `lo`, `hi` are numbers: a Texture in either bound is `E-SORT`, and an arity
+other than three positionals, or any named argument, is `E-ARG`. `smoothstep` with two
+literal bounds that are equal is `E-ARG`. A pipe inserts the field: `t |> smoothstep(lo,
+hi)` is `smoothstep(t, lo, hi)`. `remap` is one meaning on two sorts: with an Ease first
+argument it is the Ease rescale (§9), with any other first argument the texture remap; an
+`Any` first argument types as `Any`. Every result carries `TexTree`, so `E-TEX-CHANNEL`
+applies at `normal:` and `emission:`.
+
+The evaluator returns `TexOp("mul" | "add" | "sub", [a, b])` and `TexOp("smoothstep" |
+"clamp" | "remap", [t, lo, hi])`, under the same size bound as `mix`. It folds nothing: a
+constant operand stays a plain number (or 3-tuple) node, so `0.5 * (0.4 * t)` is two
+`mul` nodes. `smoothstep` with `lo = hi` at evaluation (a bound from a param) raises.
+The denotation, per sample, with `L` the luminance of §2.9 of the plan and every operation
+per component unless stated:
+
+```
+mul(a, b) = a ⊙ b                    add(a, b) = a + b        sub(a, b) = a − b
+smoothstep(t, lo, hi) = g(u²(3 − 2u)),  u = clamp((L(t) − lo)/(hi − lo), 0, 1)
+clamp(t, lo, hi)      = g(min(max(L(t), lo), hi))
+remap(t, lo, hi)      = lo + (hi − lo)·t
+```
+
+The component product `⊙` is the module action, because the checker admits a product
+only with one `S` operand and every `S` node evaluates to a grey triple. `remap` uses the
+formula of a leaf's `range:`, so `remap(pattern(k, scale: s), lo, hi)` and
+`texture(pattern: k, scale: s, range: (lo, hi))` denote the same field. Only
+`smoothstep` and `clamp` bound a value. The decode elaboration (below) reads the field of
+`smoothstep` and `clamp` as a SCALAR use; every other operand inherits the use of its
+node.
 The sort algebra is otherwise unchanged — a Texture is a first-class value a channel can hold, as
 colour channels already do; the realizer wires it through the same `uv:` coords as base_colour.
 The keys are spelled `colour` (ruling R10): `base_color:` on `material` and `colors:` on
@@ -887,6 +934,8 @@ and at each entry of a `with: [ … ]` list; it is SCALAR at `metallic:`, `rough
 `normal:`. The walk follows a texture call, a `let` name (also an alias chain) and `alias.member`
 of an imported module. It records no use for any other expression (a `fn` parameter, a `fn`
 call result, an indexed list element), so the inference can miss a use and cannot invent one.
+An operation passes the use of its node to its operands, except the `mask:` of `mix` and the
+field of `smoothstep` and `clamp`, which are SCALAR uses.
 For each image leaf: a stated decode wins; all uses COLOUR give `srgb`; all uses SCALAR give
 `linear`; uses of both kinds are `E-DECODE` at the leaf; no use in the file gives `srgb`
 (DEFAULTED). The inference reads one file only, so a library value never changes meaning with
@@ -2320,8 +2369,9 @@ E-DECODE     an image leaf has no determined decode: it is read as a colour AND
              as a scalar with no `decode:` stated, or an importing file reads a
              library image with no stated decode at a scalar slot (§ appearance,
              "The image leaf")
-E-TEX-CHANNEL  a composed texture (a `mix` result) is at `normal:` or `emission:`.
-             Step 1 of the texture sort realizes composed textures at `base_colour:`,
+E-TEX-CHANNEL  a composed texture (a `mix`, `smoothstep`, `clamp` or `remap`
+             result, or a texture `*`, `+`, `-`) is at `normal:` or `emission:`.
+             The texture sort realizes composed textures at `base_colour:`,
              `roughness:` and `metallic:` only.
 E-TEX-METRIC  a `pitch:` texture (it repeats per metre) is under a `uv:chart`
              finish on a conical or a spherical surface, whose chart has no metric
@@ -2336,7 +2386,10 @@ W-ANIM-PERIOD  a `loop`/`pingpong` channel (declared or default-resolved, §9.3)
              silence this. A `once` channel plays its domain exactly once
              regardless of period, so it never fires this.
 W-ANIM-MATERIAL  an animated param reaches an argument of a `texture(...)`
-             leaf, a `pattern(...)` or a `mix(...)`. No realizer animates a texture leaf, so every export
+             leaf, a `pattern(...)`, a `mix(...)`, a `smoothstep`, `clamp` or
+             `remap`, or an operand of a texture `*`, `+`, `-` (a side holds a
+             texture head, or names a `let` of the body that does). No realizer
+             animates a texture leaf, so every export
              freezes it at the param's default. The realize review uses the
              same code for a material channel that an export does not carry.
 ```

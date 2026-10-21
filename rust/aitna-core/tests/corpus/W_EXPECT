@@ -1,8 +1,11 @@
 eval__programs__airlock_keypad.aitna W-RANGE
+eval__programs__beam_scanner.aitna W-SHADOW-HEAD
 eval__programs__brushed_steel_panel.aitna W-SHADOW-HEAD
 eval__programs__desk_fan.aitna W-ANIM-PERIOD
+eval__programs__gantry_dolly.aitna W-SHADOW-HEAD
 eval__programs__hazard_bollard.aitna W-SHADOW-HEAD
 eval__programs__keypad_grid_probe.aitna W-RANGE
 eval__programs__mast_platform.aitna W-SHADOW-HEAD
 eval__programs__solar_tracker.aitna W-SHADOW-HEAD
 eval__programs__valve_stand.aitna W-ANIM-PERIOD,W-RANGE
+eval__programs__woodland_camo_jerrycan.aitna W-SHADOW-HEAD

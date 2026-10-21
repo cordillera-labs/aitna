@@ -70,6 +70,7 @@ eval__programs__chamfered_hex_nut.aitna ACCEPT
 eval__programs__channel_probe.aitna ACCEPT
 eval__programs__checker_pad.aitna ACCEPT
 eval__programs__checker_tile_floor.aitna ACCEPT
+eval__programs__chipped_fire_extinguisher.aitna ACCEPT
 eval__programs__circle_rail_probe.aitna ACCEPT
 eval__programs__cobble_tile.aitna ACCEPT
 eval__programs__cone_grid_probe.aitna ACCEPT
@@ -130,6 +131,7 @@ eval__programs__gimbal_lamp.aitna ACCEPT
 eval__programs__glowing_bore_bushing.aitna ACCEPT
 eval__programs__gondola_line.aitna ACCEPT
 eval__programs__grid_bare_probe.aitna ACCEPT
+eval__programs__grimy_workbench.aitna ACCEPT
 eval__programs__gripper.aitna ACCEPT
 eval__programs__guard_rail.aitna ACCEPT
 eval__programs__halo_ring.aitna ACCEPT
@@ -230,6 +232,8 @@ eval__programs__ring_on_face_probe.aitna ACCEPT
 eval__programs__rivet_field_panel.aitna ACCEPT
 eval__programs__riveted_bulkhead.aitna ACCEPT
 eval__programs__rusted_oil_drum.aitna ACCEPT
+eval__programs__rusty_water_tank.aitna ACCEPT
+eval__programs__rusty_water_tank_v2.aitna ACCEPT
 eval__programs__sample_probe.aitna ACCEPT
 eval__programs__scan_pylon_cluster.aitna ACCEPT
 eval__programs__scanner_pylon.aitna ACCEPT
@@ -285,6 +289,7 @@ eval__programs__tex_flow_probe.aitna ACCEPT
 eval__programs__tex_grain_probe.aitna ACCEPT
 eval__programs__tex_image_probe.aitna ACCEPT
 eval__programs__tex_patterns_probe.aitna ACCEPT
+eval__programs__tex_ring_probe.aitna ACCEPT
 eval__programs__tex_uv_probe.aitna ACCEPT
 eval__programs__tilted_mount.aitna ACCEPT
 eval__programs__tower_crane.aitna ACCEPT
@@ -314,6 +319,7 @@ eval__programs__weather_station.aitna ACCEPT
 eval__programs__weld_probe.aitna ACCEPT
 eval__programs__welder_arm.aitna ACCEPT
 eval__programs__where_probe.aitna ACCEPT
+eval__programs__woodland_camo_jerrycan.aitna ACCEPT
 eval__programs__work_lamp.aitna ACCEPT
 eval__programs__worn_tool_chest.aitna ACCEPT
 eval__showcase__banked_chicane.aitna ACCEPT

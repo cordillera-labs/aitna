@@ -1091,6 +1091,43 @@ pub enum TexNode {
     Image(Arc<ImageGrid>, Filter),
     /// `mix(a, b, m)(x, y) = a + L(m)·(b − a)`, per component.
     Mix(Box<TexNode>, Box<TexNode>, Box<TexNode>),
+    /// `a * b`, per component. The checker admits a product only with one
+    /// SCALAR factor, and a scalar node samples a grey triple, so the
+    /// component product IS the module action `s·c` (plan §2.3).
+    Mul(Box<TexNode>, Box<TexNode>),
+    /// `a + b`, per component.
+    Add(Box<TexNode>, Box<TexNode>),
+    /// `a − b`, per component.
+    Sub(Box<TexNode>, Box<TexNode>),
+    /// `smoothstep(t, lo, hi)`: `u = clamp((L(t) − lo)/(hi − lo), 0, 1)`, then
+    /// the grey `u·u·(3 − 2u)`. `lo ≠ hi`.
+    Smoothstep(Box<TexNode>, f64, f64),
+    /// `clamp(t, lo, hi)`: the grey `min(max(L(t), lo), hi)`.
+    Clamp(Box<TexNode>, f64, f64),
+    /// `remap(t, lo, hi)`: `lo + (hi − lo)·t`, per component — the formula of
+    /// a leaf's `range:`, so `remap(pattern(p), lo, hi)` and the leaf with
+    /// `range: (lo, hi)` sample the same.
+    Remap(Box<TexNode>, f64, f64),
+}
+
+impl TexNode {
+    /// The texture operands of a node (an operation's tree arguments; a leaf
+    /// and a constant have none).
+    pub fn children(&self) -> Vec<&TexNode> {
+        match self {
+            TexNode::Const(_) | TexNode::Leaf(_) | TexNode::Image(..) => Vec::new(),
+            TexNode::Mix(a, b, m) => vec![a, b, m],
+            TexNode::Mul(a, b) | TexNode::Add(a, b) | TexNode::Sub(a, b) => vec![a, b],
+            TexNode::Smoothstep(t, ..) | TexNode::Clamp(t, ..) | TexNode::Remap(t, ..) => vec![t],
+        }
+    }
+
+    /// True when the tree holds a leaf (a pattern or an image); a tree with
+    /// none has the same value at every point.
+    pub fn has_leaf(&self) -> bool {
+        matches!(self, TexNode::Leaf(_) | TexNode::Image(..))
+            || self.children().iter().any(|c| c.has_leaf())
+    }
 }
 
 /// The deepest tree [`node_from_value`] accepts. It bounds the recursion of the
@@ -1196,14 +1233,42 @@ impl TreeBuilder<'_> {
                 Some("TexOp") => {
                     let op = o.get("op").and_then(Value::as_str).unwrap_or("");
                     let args = o.get("args").and_then(Value::as_array);
-                    match (op, args) {
-                        ("mix", Some(a)) if a.len() == 3 => Ok(TexNode::Mix(
-                            Box::new(self.node(&a[0], depth + 1)?),
-                            Box::new(self.node(&a[1], depth + 1)?),
-                            Box::new(self.node(&a[2], depth + 1)?),
-                        )),
-                        ("mix", _) => Err("the texture operation `mix` takes 3 arguments".into()),
-                        _ => Err(format!("unknown texture operation `{op}`")),
+                    let arity = match op {
+                        "mix" | "smoothstep" | "clamp" | "remap" => 3,
+                        "mul" | "add" | "sub" => 2,
+                        _ => return Err(format!("unknown texture operation `{op}`")),
+                    };
+                    let a = match args {
+                        Some(a) if a.len() == arity => a,
+                        _ => {
+                            return Err(format!(
+                                "the texture operation `{op}` takes {arity} arguments"
+                            ))
+                        }
+                    };
+                    let mut kid = |i: usize| self.node(&a[i], depth + 1).map(Box::new);
+                    match op {
+                        "mix" => Ok(TexNode::Mix(kid(0)?, kid(1)?, kid(2)?)),
+                        "mul" => Ok(TexNode::Mul(kid(0)?, kid(1)?)),
+                        "add" => Ok(TexNode::Add(kid(0)?, kid(1)?)),
+                        "sub" => Ok(TexNode::Sub(kid(0)?, kid(1)?)),
+                        _ => {
+                            let t = kid(0)?;
+                            let num = |v: &Value| {
+                                v.as_f64().ok_or_else(|| {
+                                    format!("the bounds of the texture operation `{op}` must be numbers")
+                                })
+                            };
+                            let (lo, hi) = (num(&a[1])?, num(&a[2])?);
+                            match op {
+                                "smoothstep" if lo == hi => {
+                                    Err("the texture operation `smoothstep` needs lo ≠ hi".into())
+                                }
+                                "smoothstep" => Ok(TexNode::Smoothstep(t, lo, hi)),
+                                "clamp" => Ok(TexNode::Clamp(t, lo, hi)),
+                                _ => Ok(TexNode::Remap(t, lo, hi)),
+                            }
+                        }
                     }
                 }
                 other => Err(format!(
@@ -1317,8 +1382,13 @@ pub fn tree_leaves(v: &Value) -> Vec<&Value> {
 }
 
 /// The value of a texture expression at the region coordinate `(x, y)`, as
-/// linear RGB. `mix` does not clamp.
+/// linear RGB. Only `smoothstep` and `clamp` bound a value; `mix`, the ring
+/// operations and `remap` do not clamp.
 pub fn sample_node(n: &TexNode, x: f64, y: f64) -> [f64; 3] {
+    let zip = |a: &TexNode, b: &TexNode, f: fn(f64, f64) -> f64| {
+        let (a, b) = (sample_node(a, x, y), sample_node(b, x, y));
+        [f(a[0], b[0]), f(a[1], b[1]), f(a[2], b[2])]
+    };
     match n {
         TexNode::Const(c) => *c,
         TexNode::Leaf(spec) => sample(spec, x, y),
@@ -1327,6 +1397,25 @@ pub fn sample_node(n: &TexNode, x: f64, y: f64) -> [f64; 3] {
             let (a, b) = (sample_node(a, x, y), sample_node(b, x, y));
             let l = luminance(sample_node(m, x, y));
             mix3(a, b, l)
+        }
+        TexNode::Mul(a, b) => zip(a, b, |p, q| p * q),
+        TexNode::Add(a, b) => zip(a, b, |p, q| p + q),
+        TexNode::Sub(a, b) => zip(a, b, |p, q| p - q),
+        TexNode::Smoothstep(t, lo, hi) => {
+            let u = ((luminance(sample_node(t, x, y)) - lo) / (hi - lo)).clamp(0.0, 1.0);
+            [u * u * (3.0 - 2.0 * u); 3]
+        }
+        // `min(max(v, lo), hi)`, Blender's Clamp MINMAX: defined for `lo > hi`
+        // (it gives `hi`), where `f64::clamp` would panic.
+        #[allow(clippy::manual_clamp)]
+        TexNode::Clamp(t, lo, hi) => [luminance(sample_node(t, x, y)).max(*lo).min(*hi); 3],
+        TexNode::Remap(t, lo, hi) => {
+            let c = sample_node(t, x, y);
+            [
+                lo + (hi - lo) * c[0],
+                lo + (hi - lo) * c[1],
+                lo + (hi - lo) * c[2],
+            ]
         }
     }
 }
@@ -2055,6 +2144,85 @@ mod tree_tests {
         }
     }
 
+    fn op_of(op: &str, args: Vec<Value>) -> Value {
+        json!({"$": "TexOp", "op": op, "args": args})
+    }
+
+    /// Step 2 (plan §2.0): each operation is its formula, point by point.
+    #[test]
+    fn the_ring_operations_and_point_functions_are_their_formulas() {
+        let c = json!({"$": "TextureDef", "pattern": "checker", "scale": 4.0,
+                       "colours": [[0.9, 0.1, 0.2], [0.2, 0.8, 0.3]]});
+        let n = noise();
+        let (nc, nn) = (build(&c), build(&n));
+        let mul = build(&op_of("mul", vec![json!(0.5), c.clone()]));
+        let add = build(&op_of("add", vec![json!([0.1, 0.2, 0.3]), c.clone()]));
+        let sub = build(&op_of("sub", vec![json!(1), n.clone()]));
+        let ss = build(&op_of(
+            "smoothstep",
+            vec![n.clone(), json!(0.45), json!(0.55)],
+        ));
+        let cl = build(&op_of("clamp", vec![n.clone(), json!(0.4), json!(0.6)]));
+        let rm = build(&op_of("remap", vec![c.clone(), json!(0.2), json!(0.8)]));
+        for (x, y) in points() {
+            let (vc, vn) = (sample_node(&nc, x, y), sample_node(&nn, x, y));
+            let l = luminance(vn);
+            assert_eq!(sample_node(&mul, x, y), vc.map(|k| 0.5 * k));
+            let want = [0.1 + vc[0], 0.2 + vc[1], 0.3 + vc[2]];
+            assert_eq!(sample_node(&add, x, y), want);
+            assert_eq!(sample_node(&sub, x, y), vn.map(|k| 1.0 - k));
+            let u = ((l - 0.45) / (0.55 - 0.45)).clamp(0.0, 1.0);
+            assert_eq!(sample_node(&ss, x, y), [u * u * (3.0 - 2.0 * u); 3]);
+            assert_eq!(sample_node(&cl, x, y), [l.clamp(0.4, 0.6); 3]);
+            assert_eq!(sample_node(&rm, x, y), vc.map(|k| 0.2 + (0.8 - 0.2) * k));
+        }
+    }
+
+    /// `smoothstep` is the hard mask r49 lacked: a narrow edge puts most of a
+    /// noise field at 0 or 1, where the raw field sits near its middle.
+    #[test]
+    fn a_narrow_smoothstep_makes_a_hard_mask() {
+        let n = noise();
+        let ss = build(&op_of(
+            "smoothstep",
+            vec![n.clone(), json!(0.48), json!(0.52)],
+        ));
+        let raw = build(&n);
+        let (mut hard, mut mid) = (0, 0);
+        let pts = points();
+        for &(x, y) in &pts {
+            let v = sample_node(&ss, x, y)[0];
+            if !(0.01..=0.99).contains(&v) {
+                hard += 1;
+            }
+            if (0.3..=0.7).contains(&sample_node(&raw, x, y)[0]) {
+                mid += 1;
+            }
+        }
+        assert!(
+            hard * 10 >= pts.len() * 7,
+            "{hard} of {} at 0 or 1",
+            pts.len()
+        );
+        assert!(mid * 2 >= pts.len(), "the raw noise sits mid-range: {mid}");
+    }
+
+    /// `remap` of the raw field equals the leaf with that `range:` (plan §13).
+    #[test]
+    fn remap_of_the_raw_field_is_the_range_leaf() {
+        for pat in ["wave", "noise", "checker", "voronoi"] {
+            let raw = json!({"$": "TextureDef", "pattern": pat, "scale": 6.0,
+                             "colours": [], "range": [0.0, 1.0]});
+            let ranged = json!({"$": "TextureDef", "pattern": pat, "scale": 6.0,
+                                "colours": [], "range": [0.22, 0.4]});
+            let rm = build(&op_of("remap", vec![raw, json!(0.22), json!(0.4)]));
+            let leaf = build(&ranged);
+            for (x, y) in points() {
+                assert_eq!(sample_node(&rm, x, y), sample_node(&leaf, x, y), "{pat}");
+            }
+        }
+    }
+
     #[test]
     fn each_leaf_keeps_its_own_frequency() {
         let slow = json!({"$": "TextureDef", "pattern": "checker", "scale": 2.0,
@@ -2330,11 +2498,20 @@ mod tree_tests {
     #[test]
     fn a_bad_tree_is_an_error_that_names_the_cause() {
         let e = node_from_value(
-            &json!({"$": "TexOp", "op": "smoothstep", "args": [0, 1, 0.5]}),
+            &json!({"$": "TexOp", "op": "hadamard", "args": [0, 1]}),
             None,
         )
         .unwrap_err();
-        assert!(e.contains("smoothstep"), "{e}");
+        assert!(e.contains("hadamard"), "{e}");
+        let e =
+            node_from_value(&json!({"$": "TexOp", "op": "mul", "args": [0]}), None).unwrap_err();
+        assert!(e.contains("2 arguments"), "{e}");
+        let e = node_from_value(
+            &json!({"$": "TexOp", "op": "smoothstep", "args": [0.5, 0.3, 0.3]}),
+            None,
+        )
+        .unwrap_err();
+        assert!(e.contains("lo ≠ hi"), "{e}");
         let e =
             node_from_value(&json!({"$": "TexOp", "op": "mix", "args": [0, 1]}), None).unwrap_err();
         assert!(e.contains("3 arguments"), "{e}");

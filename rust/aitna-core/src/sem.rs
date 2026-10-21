@@ -3453,12 +3453,11 @@ impl Sem {
             return;
         }
         // 7b. W-ANIM-MATERIAL — the channel reaches a `texture(...)` leaf.
-        if let Some(head) = anim_reaches_texture(body, &tainted) {
-            let noun = if head == "texture" { "leaf" } else { "texture" };
+        if let Some(what) = anim_reaches_texture(body, &tainted) {
             self.err(
                 "W-ANIM-MATERIAL",
                 format!(
-                    "animate '{st_name}' reaches a `{head}(...)` {noun} — no realizer \
+                    "animate '{st_name}' reaches {what} — no realizer \
                      animates a texture, so every export freezes it at the param's \
                      default. Drive an animatable channel (emission, emission_strength, \
                      flow) or a transform instead, or leave the texture static."
@@ -5141,13 +5140,17 @@ impl Sem {
                     "texture" | "pattern" => {
                         named.iter().any(|(k, _)| k == "pitch").then_some(e.span.start)
                     }
-                    "material" | "mix" => pos
+                    "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
                         .chain(named.iter().map(|(_, v)| v))
                         .find_map(|a| self.pitch_leaf(a, depth + 1)),
                     _ => None,
                 }
             }
+            // the lifted ring operations (plan step 2) hold a texture tree too
+            ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*") => self
+                .pitch_leaf(l, depth + 1)
+                .or_else(|| self.pitch_leaf(r, depth + 1)),
             _ => None,
         }
     }
@@ -6864,14 +6867,56 @@ impl Sem {
         Type::new(ANY)
     }
 
+    /// `checker.py::_tex_payload_of`: `(ok, payload)` of one texture operand
+    /// of a known type. A Texture gives its payload facet (`None` = unresolved);
+    /// a number lifts to a constant Scalar; a tuple lifts to an unresolved
+    /// constant (plan §2.5). `Any` is permissive and unresolved.
+    fn tex_payload_of(t: &Type) -> (bool, Option<&'static str>) {
+        if t.sort == TEXTURE {
+            let pay = if t.facets.contains(TEX_SCALAR) {
+                Some(TEX_SCALAR)
+            } else if t.facets.contains(TEX_COLOUR) {
+                Some(TEX_COLOUR)
+            } else {
+                None
+            };
+            return (true, pay);
+        }
+        if is_numeric(&t.sort) {
+            return (true, Some(TEX_SCALAR));
+        }
+        (t.sort == VEC || t.sort == ANY, None)
+    }
+
+    /// `checker.py::_tex_sum_payload`: the payload of `a + b`, `a - b` and of
+    /// the two ends of `mix`, for two payloads that do not conflict. Equal
+    /// payloads keep it; a Colour fixes an unresolved partner; a Scalar does
+    /// not, because the grey embedding `g` is linear.
+    fn tex_sum_payload(a: Option<&'static str>, b: Option<&'static str>) -> Option<&'static str> {
+        if a == b {
+            a
+        } else if a == Some(TEX_COLOUR) || b == Some(TEX_COLOUR) {
+            Some(TEX_COLOUR)
+        } else {
+            None
+        }
+    }
+
+    /// A composed texture type with the payload `res` (`None` = unresolved).
+    fn tex_tree(res: Option<&'static str>) -> Type {
+        let mut facets = vec![TEX_TREE];
+        facets.extend(res);
+        Type::new(TEXTURE).with_facets(facets)
+    }
+
     /// `checker.py::_appearance_arith` — `+ - * /` (and unary `-`) with a
-    /// Texture or Material operand. The language defines no arithmetic on
-    /// these sorts yet, so the checker refuses it. Before this gate the
-    /// operator fell through to the numeric case: `0.5 * t` checked as a
-    /// Scalar, and the evaluator dropped the texture (the texture-sort plan,
-    /// step 0). The return is the appearance operand's own type, so a channel
-    /// that reads the result does not cascade a second diagnostic.
-    fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type) -> Option<Type> {
+    /// Texture or Material operand. Texture (plan §2.3, §2.5, ruling R5; step
+    /// 2): `*`, `+` and `-` are the lifted ring operations. `*` needs one
+    /// RESOLVED Scalar factor; `+` and `-` need two payloads that agree. `/`
+    /// and unary `-` are not texture operations. Material: no operator is
+    /// defined. A refusal returns the appearance operand's own sort, so a
+    /// channel that reads the result does not cascade.
+    fn appearance_arith(&mut self, op: &str, lt: &Type, rt: &Type, unary: bool) -> Option<Type> {
         let appearance = |t: &Type| t.sort == TEXTURE || t.sort == MATERIAL;
         let sort = if appearance(lt) {
             lt.sort.clone()
@@ -6880,20 +6925,78 @@ impl Sem {
         } else {
             return None;
         };
-        let msg = if sort == TEXTURE {
-            format!(
-                "'{op}' isn't defined on a Texture — the language has no texture \
-                 arithmetic yet; give the channel one `texture(...)`, and use \
-                 `range:` to set the values a colourless pattern spans"
-            )
+        if sort == MATERIAL {
+            self.err(
+                "E-SORT",
+                format!(
+                    "'{op}' isn't defined on a Material — a material is a record of \
+                     channels, not a number; set each channel in one `material(...)`"
+                ),
+            );
+            return Some(Type::new(&sort));
+        }
+        if unary {
+            self.err(
+                "E-SORT",
+                "unary `-` isn't defined on a Texture — write `-1 * t` for the negated \
+                 field, or `remap(t, 1, 0)` to invert a [0,1] mask"
+                    .into(),
+            );
+            return Some(Type::new(TEXTURE));
+        }
+        if op == "/" {
+            self.err(
+                "E-SORT",
+                "'/' isn't defined on a Texture — multiply by the reciprocal instead: `0.5 * t`"
+                    .into(),
+            );
+            return Some(Type::new(TEXTURE));
+        }
+        let ((lok, lp), (rok, rp)) = (Self::tex_payload_of(lt), Self::tex_payload_of(rt));
+        if !(lok && rok) {
+            let other = if !rok { &rt.sort } else { &lt.sort };
+            self.err(
+                "E-SORT",
+                format!(
+                    "'{op}' combines a Texture with {other} — a texture operand is a \
+                     Texture, a number or a colour (r,g,b)"
+                ),
+            );
+            return Some(Type::new(TEXTURE));
+        }
+        let res = if op == "*" {
+            if lp == Some(TEX_SCALAR) {
+                rp
+            } else if rp == Some(TEX_SCALAR) {
+                lp
+            } else {
+                self.err(
+                    "E-SORT",
+                    "'*' on textures needs one SCALAR factor — a number, a colourless \
+                     pattern, `pattern(…)`, or a scalar texture. A colour times a colour \
+                     (a tint) is not defined yet, and an image or a colour tuple has no \
+                     scalar reading here: to scale a colour by an image, write \
+                     `mix((0, 0, 0), colour, mask: image)`"
+                        .into(),
+                );
+                return Some(Self::tex_tree(None));
+            }
         } else {
-            format!(
-                "'{op}' isn't defined on a Material — a material is a record of \
-                 channels, not a number; set each channel in one `material(...)`"
-            )
+            if let (Some(a), Some(b)) = (lp, rp) {
+                if a != b {
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "'{op}' on textures needs two operands of one payload: one is a \
+                             colour and one a scalar; write the scalar as a grey colour (g, g, g)"
+                        ),
+                    );
+                    return Some(Self::tex_tree(None));
+                }
+            }
+            Self::tex_sum_payload(lp, rp)
         };
-        self.err("E-SORT", msg);
-        Some(Type::new(&sort))
+        Some(Self::tex_tree(res))
     }
 
     /// `_inf_Unary` (4067): `neg` keeps the operand's numeric type; `∂`
@@ -6902,7 +7005,7 @@ impl Sem {
     fn infer_unary(&mut self, op: &str, x: &Expr) -> Type {
         let t = self.infer(x);
         match op {
-            "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY)).unwrap_or(t),
+            "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY), true).unwrap_or(t),
             "∂" | "boundary" => match t.sort.as_str() {
                 s if s == SOLID => Type::new(SURFACE).with_facets([CLOSED, INCIDENT]),
                 s if s == SURFACE => {
@@ -6974,7 +7077,7 @@ impl Sem {
             if lr || rr {
                 return self.infer_range_arith(op, &lt, &rt, lr, rr);
             }
-            if let Some(appearance) = self.appearance_arith(op, &lt, &rt) {
+            if let Some(appearance) = self.appearance_arith(op, &lt, &rt, false) {
                 return appearance;
             }
             // arithmetic over numerics — KIND ARITHMETIC (opsem §3.8 "DOF units
@@ -8006,10 +8109,13 @@ impl Sem {
         // word within its scope"): a user `fn` of the same name IS the call, for
         // ANY head — the evaluator resolves `_maybe_fn` before every primitive /
         // combinator / math head, so resolving the builtin here would make the two
-        // front ends disagree about what a program means. `cap`/`caps` keep the
-        // wider guard: a `let cap = …` shadows the selector too.
+        // front ends disagree about what a program means. `cap`/`caps` follow the
+        // evaluator's rule, by syntax: with its host (`cap … on X`, `caps X`) it IS
+        // the selector, whatever `cap` is bound to; without one, a bound `cap` is
+        // that binding (`faces from cap(…)` on a `let cap`).
+        let cap_host = Self::clause(clauses, "on").is_some() || (h == "caps" && !pos.is_empty());
         let shadowed = self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false)
-            || (matches!(h, "cap" | "caps") && self.lookup(h).is_some());
+            || (matches!(h, "cap" | "caps") && !cap_host && self.lookup(h).is_some());
         if !shadowed {
             if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
                 return ty;
@@ -8193,6 +8299,25 @@ impl Sem {
                 }
                 Type::new(EASE)
             }
+            // `remap` is one meaning on two sorts (plan §2.7): the Ease output
+            // rescale and the texture remap. The sort of the first argument
+            // selects it; an unknown (`Any`) first argument selects neither.
+            "remap" if !pos.is_empty() => {
+                let t0 = self.infer(&pos[0]);
+                if t0.sort != EASE && t0.sort != ANY {
+                    self.infer_tex_fn(h, pos, named, Some(t0))
+                } else {
+                    for p in pos.iter().skip(1) {
+                        self.infer(p);
+                    }
+                    if t0.sort == ANY {
+                        Type::new(ANY)
+                    } else {
+                        Type::new(EASE)
+                    }
+                }
+            }
+            "smoothstep" | "clamp" => self.infer_tex_fn(h, pos, named, None),
             "reverse" | "remap" | "then" => {
                 for (ix, p) in pos.iter().enumerate() {
                     let pt = self.infer(p);
@@ -9779,20 +9904,7 @@ impl Sem {
     /// Scalar; a tuple lifts to an unresolved constant.
     fn tex_arg_payload(&mut self, v: &Expr) -> (bool, Option<&'static str>) {
         let t = self.infer(v);
-        if t.sort == TEXTURE {
-            let pay = if t.facets.contains(TEX_SCALAR) {
-                Some(TEX_SCALAR)
-            } else if t.facets.contains(TEX_COLOUR) {
-                Some(TEX_COLOUR)
-            } else {
-                None
-            };
-            return (true, pay);
-        }
-        if is_numeric(&t.sort) {
-            return (true, Some(TEX_SCALAR));
-        }
-        (t.sort == VEC || t.sort == ANY, None)
+        Self::tex_payload_of(&t)
     }
 
     /// `_inf_mix`: `mix(a, b, mask: m)` — the lerp of two textures by a scalar
@@ -9839,19 +9951,127 @@ impl Sem {
         }
         let mut res = None;
         if ends.len() == 2 {
+            res = Self::tex_sum_payload(ends[0], ends[1]);
             if let (Some(a), Some(b)) = (ends[0], ends[1]) {
                 if a != b {
                     self.err(
                         "E-SORT",
                         "mix a and b must have the same payload: one is a colour and one a scalar; write the scalar as a grey colour (g, g, g)".into(),
                     );
+                    res = Some(a);
                 }
             }
-            res = ends[0].or(ends[1]);
         }
-        let mut facets = vec![TEX_TREE];
-        facets.extend(res);
-        Type::new(TEXTURE).with_facets(facets)
+        Self::tex_tree(res)
+    }
+
+    /// `_inf_tex_fn`: `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and
+    /// `remap(t, lo, hi)` — the point-by-point functions of plan §2.0 (step 2).
+    /// The field comes first; `lo` and `hi` are numbers. `smoothstep` and
+    /// `clamp` demand a Scalar field (an unresolved field reads as its
+    /// luminance, a Colour field is E-SORT); `remap` keeps the payload of its
+    /// field. `t0` is the type of the field when the caller already inferred it.
+    fn infer_tex_fn(
+        &mut self,
+        h: &str,
+        pos: &[Expr],
+        named: &[(String, Expr)],
+        t0: Option<Type>,
+    ) -> Type {
+        if pos.len() != 3 || !named.is_empty() {
+            self.err("E-ARG", format!("{h} takes a field and two numbers — `{h}(t, lo, hi)`"));
+        }
+        for (_, v) in named {
+            self.infer(v);
+        }
+        let Some(first) = pos.first() else {
+            return Self::tex_tree(None);
+        };
+        let t0 = match t0 {
+            Some(t) => t,
+            None => self.infer(first),
+        };
+        // a number or an (r,g,b) colour is ONE value, not a field: the map of it is
+        // a constant (FIELD FIRST, DECISIONS 2026-10-21). Refused after the bounds,
+        // so the GLSL order earns only its own message.
+        let constant = is_numeric(&t0.sort) || t0.sort == VEC;
+        let (ok, pay) = Self::tex_payload_of(&t0);
+        if !ok {
+            self.err_at(first.span, "E-SORT", format!("the field of {h} must be a texture"));
+        } else if pay == Some(TEX_COLOUR) && h != "remap" {
+            self.err_at(
+                first.span,
+                "E-SORT",
+                format!(
+                    "the field of {h} must be a scalar field — a pattern without colours:, \
+                     pattern(…), an image, or a number; an operation never converts a \
+                     coloured texture"
+                ),
+            );
+        }
+        let mut order = false;
+        for v in pos.iter().skip(1).take(2) {
+            let vt = self.infer(v);
+            if vt.sort == TEXTURE {
+                order = true;
+                self.err_at(
+                    v.span,
+                    "E-SORT",
+                    format!(
+                        "{h} takes the field FIRST and then two numbers — `{h}(t, lo, hi)`; \
+                         `lo` and `hi` are numbers, not textures"
+                    ),
+                );
+            } else if !is_numeric(&vt.sort) && vt.sort != ANY {
+                self.err_at(
+                    v.span,
+                    "E-SORT",
+                    format!("`lo` and `hi` of {h} must be numbers, got {}", vt.sort),
+                );
+            }
+        }
+        if constant && !order {
+            let hint = match h {
+                "clamp" => "Write `min(max(x, lo), hi)` for a number.",
+                "remap" => "Write `lo + (hi - lo) * x` for a number.",
+                _ => "A param that varies has its own domain; an animated value takes an Ease (`sine`).",
+            };
+            self.err_at(
+                first.span,
+                "E-SORT",
+                format!(
+                    "the field of {h} must be a texture — a number or a colour (r,g,b) is \
+                     one value, so {h} of it is a constant. {hint}"
+                ),
+            );
+        }
+        for v in pos.iter().skip(3) {
+            self.infer(v);
+        }
+        // a literal or a negated literal, not a constant fold
+        let lit = |e: &Expr| match &e.kind {
+            ExprKind::Num(s) => const_num(s),
+            ExprKind::Unary(op, inner) if op == "neg" || op == "-" => match &inner.kind {
+                ExprKind::Num(s) => const_num(s).map(|v| -v),
+                _ => None,
+            },
+            _ => None,
+        };
+        if h == "smoothstep" && pos.len() >= 3 {
+            if let (Some(lo), Some(hi)) = (lit(&pos[1]), lit(&pos[2])) {
+                if lo == hi {
+                    self.err(
+                        "E-ARG",
+                        "smoothstep needs lo ≠ hi — an edge of zero width has no ramp".into(),
+                    );
+                }
+            }
+        }
+        if h == "remap" {
+            Self::tex_tree(pay)
+        } else {
+            Self::tex_tree(Some(TEX_SCALAR))
+        }
     }
 
     /// `_inf_charted_embed` (checker.py 480): a `disc/quad … on <face>` charted
@@ -10297,15 +10517,15 @@ const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"
 /// member / fn arg named one of these reads as a call to that head in scope, so
 /// it earns a `W-SHADOW-HEAD` nudge. Frozen from the reference union; kept sorted.
 const OPERATOR_HEADS: &[&str] = &[
-    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "cone",
+    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "clamp", "cone",
     "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow",
     "extrude",
     "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
     "loft", "map", "mirror", "mix", "move", "ngon", "offset", "panel", "place", "planar", "plane",
-    "polygon", "polyline", "prism", "quad", "radial", "rect", "revolve", "ring", "rotate", "rotx",
-    "roty", "rotz", "round", "scale", "scatter", "section", "sector", "segment", "shell", "skin",
-    "smoothmin", "sphere", "spherical", "square", "superfrustum", "sweep", "thicken", "tubular",
-    "union", "weld",
+    "polygon", "polyline", "prism", "quad", "radial", "rect", "remap", "revolve", "ring", "rotate",
+    "rotx", "roty", "rotz", "round", "scale", "scatter", "section", "sector", "segment", "shell",
+    "skin", "smoothmin", "smoothstep", "sphere", "spherical", "square", "superfrustum", "sweep",
+    "thicken", "tubular", "union", "weld",
 ];
 
 /// Material channel names (`checker.MATERIAL_CHANS`).
@@ -11971,6 +12191,7 @@ fn head_shadowed_in(body: &[Stmt], name: &str) -> bool {
 /// offset), so before this lint the channel checked clean and every export
 /// froze the leaf (the texture-sort plan, step 0 and §7).
 fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<String> {
+    const HEADS: &[&str] = &["texture", "pattern", "mix", "smoothstep", "clamp", "remap"];
     let mut roots: Vec<&Expr> = Vec::new();
     for s in body {
         match &s.kind {
@@ -11980,21 +12201,79 @@ fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<Stri
             _ => {}
         }
     }
-    for root in roots {
+    let head_of = |call: &Expr| match &call.kind {
+        ExprKind::Call { head, .. } => match &head.kind {
+            ExprKind::Name(h) if HEADS.contains(&h.as_str()) => Some(h.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    for root in &roots {
         let mut calls = Vec::new();
         walk_calls(root, &mut calls);
         for call in calls {
-            let ExprKind::Call { head, pos, named } = &call.kind else {
+            let ExprKind::Call { pos, named, .. } = &call.kind else {
                 continue;
             };
-            if let ExprKind::Name(h) = &head.kind {
-                if matches!(h.as_str(), "texture" | "pattern" | "mix")
-                    && pos
-                        .iter()
-                        .chain(named.iter().map(|(_, v)| v))
-                        .any(|a| refs_any(a, tainted))
+            if let Some(h) = head_of(call) {
+                if pos
+                    .iter()
+                    .chain(named.iter().map(|(_, v)| v))
+                    .any(|a| refs_any(a, tainted))
                 {
-                    return Some(h.clone());
+                    let noun = if h == "texture" { "leaf" } else { "texture" };
+                    return Some(format!("a `{h}(...)` {noun}"));
+                }
+            }
+        }
+    }
+    // The lifted `*`, `+`, `-` (plan step 2): `k * t` with an animated `k` and a
+    // texture `t`. A side is a texture when it holds a texture head, or names a
+    // `let` of this body that does (the closure over the `let`s).
+    let has_head = |e: &Expr| {
+        let mut calls = Vec::new();
+        walk_calls(e, &mut calls);
+        calls.iter().any(|c| head_of(c).is_some())
+    };
+    let lets: Vec<(&String, &Expr)> = body
+        .iter()
+        .filter_map(|s| match &s.kind {
+            StmtKind::Let { name, value, .. } => Some((name, value)),
+            _ => None,
+        })
+        .collect();
+    let mut texnames: HashSet<String> = HashSet::new();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        for (name, ex) in &lets {
+            if !texnames.contains(*name) && (has_head(ex) || refs_any(ex, &texnames)) {
+                texnames.insert((*name).clone());
+                changed = true;
+            }
+        }
+    }
+    let texish = |e: &Expr| has_head(e) || refs_any(e, &texnames);
+    fn bins<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
+        if matches!(&e.kind, ExprKind::Bin(..)) {
+            out.push(e);
+        }
+        let mut kids = Vec::new();
+        expr_children(e, &mut kids);
+        for c in kids {
+            bins(c, out);
+        }
+    }
+    for root in &roots {
+        let mut found = Vec::new();
+        bins(root, &mut found);
+        for b in found {
+            if let ExprKind::Bin(op, l, r) = &b.kind {
+                if matches!(op.as_str(), "+" | "-" | "*")
+                    && (texish(l) || texish(r))
+                    && refs_any(b, tainted)
+                {
+                    return Some(format!("a texture `{op}`"));
                 }
             }
         }
@@ -15693,19 +15972,48 @@ mod tests {
         assert_eq!(codes(src), vec!["E-DOF", "W-ANIM-PERIOD"]);
     }
 
-    // The texture-sort plan, step 0 — the holes the checker closes with no new
-    // syntax. Each mirrors a `run_tests.py` case of the same name.
+    // The texture-sort plan, step 0 closed `0.5 * t` checking as a Scalar; step
+    // 2 (R5) makes `*`, `+`, `-` the lifted ring operations. `/` and a unary
+    // `-` stay E-SORT. Each mirrors a `run_tests.py` case.
     #[test]
-    fn texture_arithmetic_is_a_sort_error() {
-        let scaled = "s = shape {\n  \
-                      let t: Texture = texture(pattern: noise, scale: 8)\n  \
-                      part body = box((0, 0, 0), (1, 1, 1))\n  \
-                      finish body with:material(roughness: 0.5 * t)\n}\n";
-        assert_eq!(codes(scaled), vec!["E-SORT"]);
-        let negated = "s = shape {\n  \
-                       part body = box((0, 0, 0), (1, 1, 1))\n  \
-                       finish body with:material(roughness: -texture(pattern: noise, scale: 8))\n}\n";
-        assert_eq!(codes(negated), vec!["E-SORT"]);
+    fn texture_ring_operations_and_their_refusals() {
+        let shape = |chan: &str| {
+            format!(
+                "s = shape {{\n  let t: Texture = texture(pattern: noise, scale: 8)\n  \
+                 let c = texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)])\n  \
+                 part body = box((0, 0, 0), (1, 1, 1))\n  \
+                 finish body with:material({chan})\n}}\n"
+            )
+        };
+        let clean = [
+            "roughness: 0.5 * t",
+            "roughness: 0.2 + 0.5 * t - 0.1",
+            "base_colour: t * c + (0.1, 0.1, 0.1)",
+            "base_colour: (0.8, 0.2, 0.1) * t",
+            "roughness: smoothstep(t, 0.4, 0.6)",
+            "roughness: clamp(remap(t, -0.5, 1.5), 0, 1)",
+            "base_colour: remap(c, 0.2, 0.8)",
+            "roughness: t |> smoothstep(0.4, 0.6)",
+            "base_colour: mix(c, (0, 0, 0), mask: smoothstep(t, 0.45, 0.55))",
+        ];
+        for chan in clean {
+            assert!(codes(&shape(chan)).is_empty(), "{chan}: {:?}", codes(&shape(chan)));
+        }
+        let refused = [
+            ("roughness: -t", "E-SORT"),
+            ("roughness: t / 2", "E-SORT"),
+            ("base_colour: c * c", "E-SORT"),
+            ("base_colour: (0.9, 0.5, 0.5) * c", "E-SORT"),
+            ("base_colour: 0.1 + c", "E-SORT"),
+            ("roughness: smoothstep(c, 0.4, 0.6)", "E-SORT"),
+            ("roughness: smoothstep(0.4, 0.6, t)", "E-SORT"),
+            ("roughness: smoothstep(t, 0.5, 0.5)", "E-ARG"),
+            ("roughness: clamp(t, 0.5)", "E-ARG"),
+            ("normal: t + t", "E-TEX-CHANNEL"),
+        ];
+        for (chan, code) in refused {
+            assert_eq!(codes(&shape(chan)), vec![code], "{chan}");
+        }
     }
 
     #[test]

@@ -481,10 +481,14 @@ def _tex_scalar_socket(nt, tex, bdir, uv_mode="box", uv_name=None):
     return bw.outputs["Val"]
 
 
-# The label every `mix` node of a composed texture carries. `material_equiv.
-# _texture_info` reads a Mix node with this label as the kind `tree`, the record
-# `finish.rs::channel` writes for a `TexOp` channel.
-TEX_TREE_LABEL = "aitna_tex_mix"
+# The label every `mix` node of a composed texture carries. Each other operation
+# node carries `TEX_TREE_PREFIX + op` (`aitna_tex_mul`, `aitna_tex_smoothstep`,
+# …). `material_equiv._texture_info` reads ANY node whose label has this prefix
+# as the kind `tree`, the record `finish.rs::channel` writes for every `TexOp`
+# channel, so a new operation node needs no new record (RESEARCH, "a fourth
+# copy": the record describes this graph).
+TEX_TREE_PREFIX = "aitna_tex_"
+TEX_TREE_LABEL = TEX_TREE_PREFIX + "mix"
 
 
 def _is_tex(v):
@@ -521,9 +525,11 @@ def _tex_tree_color_socket(nt, t, bdir, uv_mode="box", uv_name=None, decode="srg
     if isinstance(t, (tuple, list)) and len(t) == 3:
         return _rgb_node(nt, t)
     if isinstance(t, G.TexOp):
-        if t.op != "mix" or len(t.args) != 3:
+        if G.TEX_OP_ARITY.get(t.op) != len(t.args):
             raise ValueError(f"the texture operation `{t.op}` with {len(t.args)} "
                              f"arguments has no Blender graph")
+        if t.op != "mix":
+            return _tex_op_socket(nt, t, bdir, uv_mode, uv_name, decode)
         a = _tex_tree_color_socket(nt, t.args[0], bdir, uv_mode, uv_name, decode)
         b = _tex_tree_color_socket(nt, t.args[1], bdir, uv_mode, uv_name, decode)
         m = _tex_tree_color_socket(nt, t.args[2], bdir, uv_mode, uv_name, "linear")
@@ -544,6 +550,69 @@ def _tex_tree_color_socket(nt, t, bdir, uv_mode="box", uv_name=None, decode="srg
         return out
     raise ValueError(f"a texture expression node of type {type(t).__name__} "
                      f"has no Blender graph")
+
+
+# The Vector Math operation of each infix texture operation (plan step 2).
+_TEX_VECTOR_OPS = {"mul": "MULTIPLY", "add": "ADD", "sub": "SUBTRACT"}
+
+
+def _tex_op_socket(nt, t, bdir, uv_mode, uv_name, decode):
+    """The colour socket of one step-2 operation (`texbake::sample_node` is the
+    Rust twin of each formula). `mul`, `add` and `sub` are a Vector Math node,
+    per component. `remap(t, lo, hi)` is Vector Math MULTIPLY_ADD, `t·(hi −
+    lo) + lo` per component. `smoothstep` and `clamp` read `L(t)` (RGBToBW, R3)
+    and output a float, which a colour input reads as the grey `(v, v, v)`:
+    `smoothstep` is a Map Range in SMOOTHSTEP mode from `[lo, hi]` to `[0, 1]`
+    (its factor is clamped to [0, 1] first), and `clamp` is a Clamp node in
+    MINMAX mode, `min(max(v, lo), hi)`. Each node carries the label
+    `TEX_TREE_PREFIX + op`. An operand inherits the slot's fallback decode, but
+    the field of `smoothstep` and `clamp` falls back to `linear`: it is a
+    scalar use (`texdecode`)."""
+    op = t.op
+    label = TEX_TREE_PREFIX + op
+    if op in _TEX_VECTOR_OPS:
+        a = _tex_tree_color_socket(nt, t.args[0], bdir, uv_mode, uv_name, decode)
+        b = _tex_tree_color_socket(nt, t.args[1], bdir, uv_mode, uv_name, decode)
+        node = nt.nodes.new("ShaderNodeVectorMath")
+        node.operation = _TEX_VECTOR_OPS[op]
+        node.label = label
+        nt.links.new(a, node.inputs[0])
+        nt.links.new(b, node.inputs[1])
+        return node.outputs["Vector"]
+    lo, hi = float(t.args[1]), float(t.args[2])
+    if op == "remap":
+        c = _tex_tree_color_socket(nt, t.args[0], bdir, uv_mode, uv_name, decode)
+        node = nt.nodes.new("ShaderNodeVectorMath")
+        node.operation = "MULTIPLY_ADD"
+        node.label = label
+        nt.links.new(c, node.inputs[0])
+        node.inputs[1].default_value = (hi - lo, hi - lo, hi - lo)
+        node.inputs[2].default_value = (lo, lo, lo)
+        return node.outputs["Vector"]
+    c = _tex_tree_color_socket(nt, t.args[0], bdir, uv_mode, uv_name, "linear")
+    bw = nt.nodes.new("ShaderNodeRGBToBW")
+    nt.links.new(c, bw.inputs["Color"])
+    if op == "smoothstep":
+        node = nt.nodes.new("ShaderNodeMapRange")
+        node.data_type = "FLOAT"
+        node.interpolation_type = "SMOOTHSTEP"
+        node.clamp = True
+        node.inputs["From Min"].default_value = lo
+        node.inputs["From Max"].default_value = hi
+        node.inputs["To Min"].default_value = 0.0
+        node.inputs["To Max"].default_value = 1.0
+        node.label = label
+        nt.links.new(bw.outputs["Val"], node.inputs["Value"])
+        return node.outputs["Result"]
+    if op == "clamp":
+        node = nt.nodes.new("ShaderNodeClamp")
+        node.clamp_type = "MINMAX"
+        node.inputs["Min"].default_value = lo
+        node.inputs["Max"].default_value = hi
+        node.label = label
+        nt.links.new(bw.outputs["Val"], node.inputs["Value"])
+        return node.outputs["Result"]
+    raise ValueError(f"the texture operation `{op}` has no Blender graph")
 
 
 def _tex_tree_scalar_socket(nt, t, bdir, uv_mode="box", uv_name=None):

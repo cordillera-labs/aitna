@@ -4662,3 +4662,31 @@ These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision
 - **The Rust comparison gap** closes in Part 2: a comparison is a discrete
   operation on an exact value, and `eval_bin` evaluates it as the reference
   does.
+
+## The texture maps take a FIELD first; a constant is refused (RATIFIED by Alex 2026-10-21)
+
+`smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and `remap(t, lo, hi)` are scalar
+maps lifted point by point over a field. The first argument is the field, and
+the result has its sort. A number or an `(r, g, b)` colour in first position is
+`E-SORT` in both checkers (`_inf_tex_fn`, `infer_tex_fn`), and both evaluators
+raise the same refusal (`_tex_fn`, `tex_head`).
+
+- **Why the constant is refused.** The map of one value is a constant, so the
+  call does no work. A number that varies already has a construct that owns
+  its variation: a `param` declares its domain (a `remap` over a param is a
+  linked-parameter problem, one driver for several values), and an animated
+  value takes an Ease. The scalar spellings stay available: `min(max(x, lo),
+  hi)` and `lo + (hi - lo) * x`.
+- **Why the field stays first.** Every surveyed tool puts the value first for
+  `clamp` and for remap (`fit` in VEX, Map Range in Blender, Remap in Unity and
+  Unreal). For `smoothstep`, the shading languages put the edges first (GLSL,
+  HLSL, OSL, Metal, WGSL, VEX `smooth`, Godot); Blender's Map Range in Smooth
+  Step mode puts the value first. One rule for the three maps, the Ease
+  `remap(e, lo, hi)` and the pipe form `t |> smoothstep(lo, hi)` outweighs the
+  habit for one function.
+- **What the refusal buys.** With a constant refused, the GLSL order
+  `smoothstep(0.4, 0.6, t)` is an error for every `t`: a number first is
+  `E-SORT`, and a texture in a bound is `E-SORT`. Accepting numbers would let an
+  all-number GLSL-order call check clean with the wrong value.
+- **Open.** `clamp` and `smoothstep` on an Ease (the same lift, over time) need
+  both evaluators and a check of the Ease wire form. Not built yet.

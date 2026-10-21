@@ -1,0 +1,38 @@
+{
+  "advisories": [
+    {
+      "code": "B-LOOSE",
+      "parts": [
+        "body",
+        "legs"
+      ],
+      "suppressed": false
+    },
+    {
+      "code": "B-OVERLAP",
+      "pairs": [
+        [
+          "body",
+          "legs",
+          0.04999999711296099
+        ]
+      ],
+      "parts": [
+        "body",
+        "legs"
+      ],
+      "suppressed": false
+    }
+  ],
+  "eval_skips": [],
+  "islands": 5,
+  "ok": true,
+  "parts": [
+    "body",
+    "legs"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/rusty_water_tank_v2.aitna",
+  "shape": "rusty_water_tank_v2",
+  "tier": "animation"
+}

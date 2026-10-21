@@ -1063,16 +1063,8 @@ fn add_digests(v: &mut serde_json::Value, digests: &[(String, String)], depth: u
 /// channel writes a factor and no texture (plan §8.1). `None` when a leaf is
 /// present.
 fn tree_const(n: &aitna_core::texbake::TexNode) -> Option<[f64; 3]> {
-    use aitna_core::texbake::TexNode;
-    match n {
-        TexNode::Const(c) => Some(*c),
-        TexNode::Leaf(_) | TexNode::Image(..) => None,
-        TexNode::Mix(a, b, m) => {
-            let (a, b) = (tree_const(a)?, tree_const(b)?);
-            let l = aitna_core::texbake::luminance(tree_const(m)?);
-            Some([0, 1, 2].map(|k| a[k] + l * (b[k] - a[k])))
-        }
-    }
+    // A tree with no leaf has one value: sample it anywhere.
+    (!n.has_leaf()).then(|| aitna_core::texbake::sample_node(n, 0.0, 0.0))
 }
 
 /// The bake resolution of a tree: the largest of each pattern leaf's
@@ -1085,7 +1077,8 @@ fn tree_px(n: &aitna_core::texbake::TexNode, texture_size: Option<u32>) -> Optio
         TexNode::Const(_) => None,
         TexNode::Leaf(s) => Some(texture_size.unwrap_or_else(|| texbake::auto_resolution(s))),
         TexNode::Image(g, _) => Some(g.w.max(g.h)),
-        TexNode::Mix(a, b, m) => [a, b, m]
+        _ => n
+            .children()
             .into_iter()
             .filter_map(|c| tree_px(c, texture_size))
             .max(),

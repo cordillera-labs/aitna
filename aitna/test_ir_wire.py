@@ -213,6 +213,30 @@ def _test_texop_wire():
     print("  ok    a TexOp round-trips" if same
           else f"  FAIL  round trip: {back.roughness!r} / {back.metallic!r}")
     fails += 0 if same else 1
+    # step 2: every operation round-trips, and its constants stay plain numbers
+    a2 = _image_wire('base_colour: mix((1, 0, 0), (0, 0, 1), mask: smoothstep('
+                     'pattern(noise, scale: 4), 0.45, 0.55)), roughness: 0.2 + 0.5 * '
+                     'pattern(noise, scale: 4) - 0.1, metallic: clamp(remap(pattern('
+                     'wave, scale: 6), -0.5, 1.5), 0, 1)')
+    w2 = ir.asset_to_json(a2)
+    m2 = w2["finishes"][0]["material"]
+    ops = []
+
+    def walk(v):
+        if isinstance(v, dict) and v.get("$") == "TexOp":
+            ops.append(v["op"])
+            for x in v["args"]:
+                walk(x)
+    for k in ("base_colour", "roughness", "metallic"):
+        walk(m2[k])
+    back2 = ir.geo_from_json(json.loads(json.dumps(ir.geo_to_json(a2.finishes[0].material))))
+    same2 = (back2 == a2.finishes[0].material
+             and sorted(set(ops)) == ["add", "clamp", "mix", "mul", "remap", "smoothstep", "sub"]
+             and m2["roughness"]["args"][1] == 0.1
+             and m2["metallic"]["args"][1:] == [0.0, 1.0])
+    print("  ok    the step-2 operations round-trip, constants as plain numbers" if same2
+          else f"  FAIL  step-2 round trip: ops {ops} / {m2}")
+    fails += 0 if same2 else 1
     # an unknown operation: a loud refusal that names it, never a fallback
     bad = json.loads(json.dumps(w))
     bad["finishes"][0]["material"]["roughness"]["op"] = "screen"
@@ -251,20 +275,23 @@ def _test_image_leaf_wire():
 
 
 def _test_wire_major():
-    """The release wire is 4.0 (R16). A 4.0 reader refuses a 3.x wire at the
-    header and names the migration."""
+    """The wire is 5.0 (texture-sort plan step 2: six new `TexOp` operations).
+    A 5.0 reader refuses a 3.x and a 4.x wire at the header and names the
+    migration."""
     fails = 0
-    if (ir.IR_MAJOR, ir.IR_MINOR) != (4, 0):
-        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 4.0"); return 1
-    old = json.load(open(os.path.join(MIGRATION, "hinge_walker.ir.json")))
-    try:
-        ir.asset_from_json(old)
-        print("  FAIL  a 4.0 reader accepted a 3.x wire"); fails += 1
-    except ValueError as ex:
-        if "migrate_wire" in str(ex):
-            print("  ok    a 4.0 reader refuses a 3.x wire and names migrate_wire")
-        else:
-            print(f"  FAIL  the 3.x refusal does not name the migration: {ex}"); fails += 1
+    if (ir.IR_MAJOR, ir.IR_MINOR) != (5, 0):
+        print(f"  FAIL  the wire is {ir.IR_MAJOR}.{ir.IR_MINOR}, not 5.0"); return 1
+    for d, label in ((MIGRATION, "3.x"), (MIGRATION_4, "4.x")):
+        old = json.load(open(os.path.join(d, "hinge_walker.ir.json")))
+        try:
+            ir.asset_from_json(old)
+            print(f"  FAIL  a 5.0 reader accepted a {label} wire"); fails += 1
+        except ValueError as ex:
+            if "migrate_wire" in str(ex):
+                print(f"  ok    a 5.0 reader refuses a {label} wire and names migrate_wire")
+            else:
+                print(f"  FAIL  the {label} refusal does not name the migration: {ex}")
+                fails += 1
     return fails
 
 
@@ -273,6 +300,14 @@ def _test_wire_major():
 # row is (fixture, source asset, the golden suite that compiled it). They are
 # frozen: nothing regenerates them.
 MIGRATION = os.path.join(HERE, "golden", "ir_wire_3x_fixtures")
+# The 4.x → 5.0 MIGRATION fixtures: two 4.0 wire goldens copied, byte for byte,
+# from the commit before the 5.0 release. 5.0 only added `TexOp` operations, so
+# each migrated fixture must EQUAL the fresh 5.0 compile, with nothing removed.
+MIGRATION_4 = os.path.join(HERE, "golden", "ir_wire_4x_fixtures")
+MIGRATION_4_FIXTURES = [
+    ("hinge_walker.ir.json", "aitna/assets/lib/hinge_walker.aitna", "ir_wire"),
+    ("tex_image_probe.ir.json", "aitna/eval/programs/tex_image_probe.aitna", "postfreeze"),
+]
 MIGRATION_FIXTURES = [
     ("hazard_bollard.ir.json", "aitna/gallery/hazard_bollard.aitna", "ir_wire"),
     ("hinge_walker.ir.json", "aitna/assets/lib/hinge_walker.aitna", "ir_wire"),
@@ -335,11 +370,28 @@ def _test_migration():
             continue
         print(f"  ok    migration {fx}: 3.x -> 4.0 equals the fresh compile "
               f"(less place marks and unstated-channel nulls)")
-    try:
-        ir.migrate_wire({"aitna_ir": 4, "aitna_ir_minor": 0})
-        print("  FAIL  migrate_wire accepted a 4.0 wire"); fails += 1
-    except ValueError:
-        print("  ok    migrate_wire refuses a wire that is not 3.x")
+    for fx, rel, route in MIGRATION_4_FIXTURES:
+        old = json.load(open(os.path.join(MIGRATION_4, fx)))
+        if old.get("aitna_ir") != 4:
+            print(f"  FAIL  migration fixture {fx} is not a 4.x wire"); fails += 1
+            continue
+        got = ir.migrate_wire(old)
+        if route == "ir_wire":
+            fresh, _ = _wire(rel)
+        else:
+            twin = "rust/aitna-core/tests/corpus/" + rel[len("aitna/"):].replace("/", "__")
+            fresh, _ = PF._wire(rel, twin)
+        if got != fresh or old.get("aitna_ir") != 4:
+            print(f"  FAIL  migration 4.x {fx}: the migrated wire differs from the fresh "
+                  f"compile (or the input changed)"); fails += 1
+            continue
+        print(f"  ok    migration {fx}: 4.x -> 5.0 equals the fresh compile")
+    for bad in ({"aitna_ir": 5, "aitna_ir_minor": 0}, {"aitna_ir": 2, "aitna_ir_minor": 2}):
+        try:
+            ir.migrate_wire(bad)
+            print(f"  FAIL  migrate_wire accepted a {bad['aitna_ir']}.x wire"); fails += 1
+        except ValueError:
+            print(f"  ok    migrate_wire refuses a {bad['aitna_ir']}.x wire")
     return fails
 
 

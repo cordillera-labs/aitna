@@ -412,7 +412,10 @@ class Env:
 
     def _ev_Unary(self, n: A.Unary):
         if n.op == "neg":
-            return -self.eval(n.operand)
+            v = self.eval(n.operand)
+            if isinstance(v, (G.TextureDef, G.TexOp)):
+                raise EvalError("unary `-` isn't defined on a Texture")
+            return -v
         if n.op == "√":
             return math.sqrt(self.eval(n.operand))
         if n.op == "∂":
@@ -439,6 +442,8 @@ class Env:
         if op == "bare=":
             return self.eval(n.right)
         a, b = self.eval(n.left), self.eval(n.right)
+        if isinstance(a, (G.TextureDef, G.TexOp)) or isinstance(b, (G.TextureDef, G.TexOp)):
+            return self._tex_bin(op, a, b)
         if op == "+":
             return self._num_or_vec(op, a, b, lambda x, y: x + y)
         if op == "-":
@@ -450,6 +455,39 @@ class Env:
         if op in ("<", ">", "<=", ">=", "==", "!="):
             return float(eval(f"a {op} b", {"a": a, "b": b}))
         raise EvalError(f"unsupported binary op '{op}'")
+
+    # The infix texture operations (plan §2.3, R5; step 2) and their wire `op`.
+    _TEX_BIN_OPS = {"*": "mul", "+": "add", "-": "sub"}
+
+    def _tex_bin(self, op, a, b):
+        """`a * b`, `a + b`, `a - b` with a texture operand → `TexOp("mul" |
+        "add" | "sub", [a, b])`. The operands stay as they are: a number is a
+        float and a tuple a 3-tuple. Nothing folds (a constant operand is a plain
+        value node on the wire)."""
+        name = self._TEX_BIN_OPS.get(op)
+        if name is None:
+            raise EvalError(f"'{op}' isn't defined on a Texture")
+        return self._tex_op(name, [self._tex_arg(a), self._tex_arg(b)])
+
+    def _tex_arg(self, v):
+        """One operand of a texture operation, as the `TexOp` holds it."""
+        if isinstance(v, (G.TextureDef, G.TexOp)):
+            return v
+        if isinstance(v, (tuple, list)):
+            return self._v3(v)
+        return float(v)
+
+    def _tex_op(self, name, args):
+        """`TexOp(name, args)`, after the size bound of plan §8.3, which is checked
+        here, where the tree exists."""
+        t = G.TexOp(name, args)
+        depth, nodes = G.tex_tree_size(t)
+        if depth > G.TEXTURE_TREE_MAX_DEPTH or nodes > G.TEXTURE_TREE_MAX_NODES:
+            raise EvalError(
+                f"{G.TEX_OP_HEAD.get(name, name)}: the texture tree is too large — "
+                f"depth {depth} (limit {G.TEXTURE_TREE_MAX_DEPTH}), {nodes} nodes "
+                f"(limit {G.TEXTURE_TREE_MAX_NODES})")
+        return t
 
     @staticmethod
     def _num_or_vec(op, a, b, f):
@@ -715,8 +753,13 @@ class Env:
         if h == "reverse":
             return _easing.reverse(self.eval(n.pos[0]))
         if h == "remap":
-            return _easing.remap(self.eval(n.pos[0]),
-                                 float(self.eval(n.pos[1])), float(self.eval(n.pos[2])))
+            # one meaning on two sorts (plan §2.7): an Ease's output rescale, or
+            # the texture remap `lo + (hi − lo)·t`. The first argument selects it.
+            v0 = self.eval(n.pos[0])
+            if isinstance(v0, _easing.Ease):
+                return _easing.remap(v0, float(self.eval(n.pos[1])),
+                                     float(self.eval(n.pos[2])))
+            return self._tex_fn("remap", v0, n)
         if h == "then":
             return _easing.then(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
@@ -957,23 +1000,29 @@ class Env:
 
     def _call_mix(self, n: A.Call):
         # `mix(a, b, mask: m)` → `TexOp("mix", [a, b, m])`. A number arg is a float
-        # and a tuple a 3-tuple of floats. The size bound of plan §8.3 is checked
-        # here, where the tree exists.
-        def arg(node):
-            v = self.eval(node)
-            if isinstance(v, (G.TextureDef, G.TexOp)):
-                return v
-            if isinstance(v, (tuple, list)):
-                return self._v3(v)
-            return float(v)
-        t = G.TexOp("mix", [arg(n.pos[0]), arg(n.pos[1]), arg(n.named["mask"])])
-        depth, nodes = G.tex_tree_size(t)
-        if depth > G.TEXTURE_TREE_MAX_DEPTH or nodes > G.TEXTURE_TREE_MAX_NODES:
-            raise EvalError(
-                f"mix: the texture tree is too large — depth {depth} (limit "
-                f"{G.TEXTURE_TREE_MAX_DEPTH}), {nodes} nodes (limit "
-                f"{G.TEXTURE_TREE_MAX_NODES})")
-        return t
+        # and a tuple a 3-tuple of floats.
+        return self._tex_op("mix", [self._tex_arg(self.eval(n.pos[0])),
+                                    self._tex_arg(self.eval(n.pos[1])),
+                                    self._tex_arg(self.eval(n.named["mask"]))])
+
+    def _tex_fn(self, name, field, n: A.Call):
+        """`smoothstep | clamp | remap (t, lo, hi)` → `TexOp(name, [t, lo, hi])`
+        (plan step 2). `field` is the evaluated `t`; `lo` and `hi` are floats.
+        `smoothstep` refuses `lo == hi`: an edge of zero width has no ramp. A
+        number or a tuple is one value, not a field, so it is refused (FIELD
+        FIRST, DECISIONS 2026-10-21) — the checker's E-SORT, at evaluation."""
+        if isinstance(field, (int, float, tuple, list)):
+            raise EvalError(f"E-SORT: the field of {name} must be a texture")
+        lo, hi = float(self.eval(n.pos[1])), float(self.eval(n.pos[2]))
+        if name == "smoothstep" and lo == hi:
+            raise EvalError("smoothstep needs lo ≠ hi — an edge of zero width has no ramp")
+        return self._tex_op(name, [self._tex_arg(field), lo, hi])
+
+    def _call_smoothstep(self, n: A.Call):
+        return self._tex_fn("smoothstep", self.eval(n.pos[0]), n)
+
+    def _call_clamp(self, n: A.Call):
+        return self._tex_fn("clamp", self.eval(n.pos[0]), n)
 
     def _call_sphere(self, n: A.Call):
         return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})
@@ -2066,6 +2115,11 @@ class Env:
             newpos = [_Lit(subj)] + list(call.pos)
             return self.call_fn(fn, A.Call(call.line, call.col, head=h,
                                            pos=newpos, named=call.named))
+        # the texture heads read their subject first (`t |> smoothstep(lo, hi)`,
+        # plan step 2): the pipe is the call with the subject inserted
+        if h in ("mix", "smoothstep", "clamp", "remap"):
+            return self.eval(A.Call(call.line, call.col, head=h,
+                                    pos=[_Lit(subj)] + list(call.pos), named=call.named))
         # build ops that read as transforms
         bld = getattr(self, "_call_" + h, None)
         if bld is not None and h in ("extrude", "revolve", "thicken", "shell", "offset",

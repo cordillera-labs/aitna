@@ -2247,6 +2247,8 @@ Plan section 8.3 asks the checker to refuse a composed texture deeper than a spe
 
 **The exit:** a static check on the tree that a literal `mix` nest forms, once step 2 adds more operations and the corpus maximum is measured. The evaluator bound stays as the backstop.
 
+Step 2 (2026-10-20) added six operations under the same evaluator bound (`_tex_op`, `eval.rs::tex_op`), and the message names the operation's source spelling (`*: the texture tree is too large …`). The corpus maximum is not measured yet: the deepest corpus tree is `tex_ring_probe`'s roughness (a pipe of `remap` and `clamp` over a leaf, depth 3).
+
 ## A JPEG image inside a composed texture is refused by the core and the Python reference (2026-10-19)
 
 Step 1 of the texture-sort plan (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md`,
@@ -2399,3 +2401,27 @@ fourth, the engine's recursion, is CLOSED: see item 2).
    placement (plan §J.5). **The exit:** re-run it on Part 2's exact value
    chain (DEFERRED, "The measurements that can revise the `B-ZFIGHT`
    constants").
+
+## A procedural pattern under `uv:box` is a 3-D field in Blender and a per-face 2-D field in the GLB (2026-10-20)
+
+Found while the cheatsheet gained the `wave` direction (texture-sort plan, step 2;
+round r49 asked which way the bands run). Blender samples a procedural pattern
+under `uv:box` at the 3-D `Generated` coordinate (`render.py::_tex_color_socket`),
+so a `wave` (`bands_direction = "X"`) depends on the part's X alone: on a face
+that faces ±X, X is constant and the face shows ONE value. The GLB bakes the
+pattern over a 2-D region coordinate and projects each triangle by dropping its
+dominant normal axis (`texbake::box_project`): a ±X face takes `(y, z)`, so the
+GLB shows bands that vary along Y there. The ±Y and ±Z faces agree, because
+their projections keep X as `u`. The EEVEE render of the step-2 probe shows the
+Blender half (a block whose ±X face is plain). The same split affects every
+two-dimensional pattern (`checker`, `grid`, `dots`, `voronoi`, `noise`) on every
+face, as a shift or a change of section: a 3-D checker on a face `z = c` is
+not the 2-D checker of `(x, y)`. No gate sees it: `texture_equiv` grades the
+Rust bake against a Python twin in region space, and `material_equiv` grades a
+record that names the pattern, not its pixels.
+
+**The exit:** one projection law in the spec for a procedural pattern under
+`uv:box`, and both realizers on it. Either Blender samples the 2-D box
+projection (a Texture Coordinate node per axis, as the image path already
+does), or the GLB bakes a 3-D field per face. The plan's mapping law (§2.2)
+names `box` as a pullback with one face per point, which is the 2-D reading.

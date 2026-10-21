@@ -1,0 +1,4 @@
+d = shape {
+  part p = cube(1)
+  finish p with: material(roughness: remap(pattern(noise, scale: 4), 0, cube(1)))
+}

@@ -722,6 +722,13 @@ def _texture_info(sock, depth: int = 0) -> dict:
     node = sock.links[0].from_node
     idn = node.bl_idname
 
+    if getattr(node, "label", "").startswith("aitna_tex_"):
+        # a composed texture (`render.py::_tex_tree_color_socket`, TEX_TREE_PREFIX):
+        # every operation node carries the prefix. No one-leaf summary: the kind
+        # `finish.rs::channel` writes for every `TexOp`. It is read BEFORE the
+        # MULTIPLY_ADD and MapRange arms, which a `remap` or `smoothstep` node
+        # would otherwise match as a leaf's `range:` or as `dots`.
+        return {"kind": "tree", "scale": None, "colors": None}
     if idn == "ShaderNodeVectorMath" and getattr(node, "operation", "") == "MULTIPLY_ADD":
         d = list(node.inputs[1].default_value)[0]
         lo = list(node.inputs[2].default_value)[0]
@@ -736,10 +743,6 @@ def _texture_info(sock, depth: int = 0) -> dict:
         inner = _texture_info(node.inputs["Value"], depth + 1)
         inner["kind"] = "dots"
         return inner
-    if idn == "ShaderNodeMix" and getattr(node, "label", "") == "aitna_tex_mix":
-        # a composed texture (`render.py::_tex_tree_color_socket`, TEX_TREE_LABEL):
-        # no one-leaf summary, the kind `finish.rs::channel` writes for a `TexOp`
-        return {"kind": "tree", "scale": None, "colors": None}
     if idn == "ShaderNodeMix":
         a = next((s for s in node.inputs if s.name == "A" and s.type == "RGBA"), None)
         b = next((s for s in node.inputs if s.name == "B" and s.type == "RGBA"), None)

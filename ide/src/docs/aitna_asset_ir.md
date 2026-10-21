@@ -86,7 +86,7 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 `asset_to_json(ir) → dict` / `asset_from_json(dict) → AssetIR`. Envelope:
 
 ```json
-{ "aitna_ir": 4, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
+{ "aitna_ir": 5, "aitna_ir_minor": 0, "shape": "...", "source": "...", "param_values": {...},
   "params": {...}, "channels": [...], "drivers": {...}, "parts": [...],
   "anchors": [...], "joints": [...], "instances": [...], "edges": [...], "finishes": [...],
   "skips": [...] }
@@ -125,7 +125,12 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   reader would drop a composed channel, ignore a decode, misread a `null`
   channel, and texture a placed copy in the wrong space: each is a mis-render,
   so the reader must reject on the major. See "Texture and material values"
-  below, which also gives the explicit 3.x → 4.0 migration.
+  below, which also gives the explicit 3.x → 4.0 migration. **5.0** the
+  texture-sort step 2: `TexOp` gains six operations (`mul`, `add`, `sub`,
+  `smoothstep`, `clamp`, `remap`). MAJOR because a 4.0 reader refuses a `TexOp`
+  whose `op` it does not know, so it cannot accept any minor that holds one (the
+  rule in item 2 below). No field changes: a 4.0 wire is a 5.0 wire under a new
+  header.
 - **Geo payloads** are tagged nodes: `{"$": "Prim", "kind": "box", ...}`.
   Every dataclass in `aitna/bpy/geo.py` participates automatically (the codec
   discovers them by introspection); `Mat4` serializes as
@@ -269,7 +274,8 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
 - **Texture and material values** (wire 4.0). The texture-sort release
   (`agent-plans/2026-10-18-texture-sort-and-mapping-law.md` §8, ruling R16)
   makes five incompatible changes in ONE major. A 3.x reader refuses a 4.0 wire
-  at the header, and a 4.0 reader refuses a 3.x wire at the header.
+  at the header, and a 4.0 reader refuses a 3.x wire at the header. Wire 5.0
+  (the plan's step 2) adds the operations of item 2 and changes nothing else.
 
   1. **The `colour` keys (R10).** The `MaterialDef` channel is `base_colour`
      (3.x: `base_color`), and the `TextureDef` field is `colours` (3.x:
@@ -285,11 +291,27 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      `mix(a, b, mask: m)` writes its three operands in that order. Each
      argument is a `TextureDef`, a `TexOp`, a number (a constant scalar) or a
      3-element array (a constant colour). The wire is a TREE: a mask that two
-     channels share appears once in each channel. `mix` is the only `op` in
-     4.0 (`geo.TEX_OPS`, `geo::TEX_OPS`). A reader REFUSES a `TexOp` whose
-     `op` it does not know, and the refusal names the op; it never renders a
-     fallback (`ir.geo_from_json`, `AssetIR::from_wire`). A new operation
-     therefore takes a new major.
+     channels share appears once in each channel. The operations
+     (`geo.TEX_OPS`, `geo::TEX_OPS`):
+
+     | `op` | `args` | source | since |
+     |---|---|---|---|
+     | `mix` | `[a, b, m]` | `mix(a, b, mask: m)` | 4.0 |
+     | `mul` | `[a, b]` | `a * b` | 5.0 |
+     | `add` | `[a, b]` | `a + b` | 5.0 |
+     | `sub` | `[a, b]` | `a - b` | 5.0 |
+     | `smoothstep` | `[t, lo, hi]` | `smoothstep(t, lo, hi)` | 5.0 |
+     | `clamp` | `[t, lo, hi]` | `clamp(t, lo, hi)` | 5.0 |
+     | `remap` | `[t, lo, hi]` | `remap(t, lo, hi)` | 5.0 |
+
+     `lo` and `hi` are numbers. The writer folds no constant: every number of
+     the source expression is its own value node, so `0.5 * (0.4 * t)` is two
+     `mul` nodes, never one with `0.2`. The per-sample meaning of each `op` is
+     operational semantics § appearance ("The ring operations and the point
+     functions"); `texbake::sample_node` and `grammar_freeze/texture_equiv.py`
+     implement it. A reader REFUSES a `TexOp` whose `op` it does not know, and
+     the refusal names the op; it never renders a fallback (`ir.geo_from_json`,
+     `AssetIR::from_wire`). A new operation therefore takes a new major.
   3. **`decode` and `filter` on a `TextureDef`.** Both fields are always
      written. `decode` is the ELABORATED decode of an image leaf: `"srgb"` or
      `"linear"`, stated by the author or inferred from the leaf's uses in its
@@ -317,8 +339,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
      a placement carries the grain with the copy (R13), and a modelling
      transform does not (R18).
 
-  **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate_from_3`)
-  upgrades a 3.x wire to 4.0 on an explicit call. It writes the 4.0 header,
+  **Migration.** `ir.migrate_wire(data)` (Rust: `AssetIR::migrate`) upgrades
+  a 3.x or a 4.x wire to the current wire on an explicit call. A 4.x wire
+  takes the new header and nothing else, because 5.0 only added operations.
+  For a 3.x wire it writes the current header,
   renames the two keys, and gives each `TextureDef` `filter: "linear"` and a
   `decode`: the decode its channel implies for an image leaf (`base_colour`
   and `emission` read `srgb`, a scalar channel reads `linear`; an image
@@ -331,8 +355,10 @@ Edge kinds (same vocabulary as the evaluator's assembly graph): `attach`,
   3.x reader did. The migration test (`aitna/test_ir_wire.py::_test_migration`,
   `rust/aitna-core/tests/wire_migration.rs`) holds three frozen 3.x fixtures
   in `aitna/golden/ir_wire_3x_fixtures/`. Each migrated fixture must equal the
-  fresh 4.0 compile of the same asset after two removals: every `place` mark,
+  fresh compile of the same asset after two removals: every `place` mark,
   and every `null` of an unstated channel (the 4.0 material is completed).
+  It also holds two frozen 4.0 fixtures in `aitna/golden/ir_wire_4x_fixtures/`;
+  each migrated 4.0 fixture must EQUAL the fresh 5.0 compile.
 - **Seat hosts.** A seat places one part on a host part. `PartNode.attach_parent`
   names the host of the seat that survives relation resolution. The recorder does
   not depend on the statement that produced the seat. Three producers exist:

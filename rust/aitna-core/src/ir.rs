@@ -35,8 +35,15 @@ use serde_json::Value;
 // `geo::complete_json`. (5) An `Xf` that PLACES its child carries
 // `"place": true` (R13, R18). A 3.x reader would drop a `TexOp` channel, ignore
 // a decode, misread a `null` channel and texture a placed copy in the wrong
-// space, so it must reject, not mis-render. [`AssetIR::migrate_from_3`]
-// upgrades a 3.x wire on request.
+// space, so it must reject, not mis-render. [`AssetIR::migrate`] upgrades a
+// 3.x wire on request.
+// v5 (texture-sort plan step 2, §8 "After 4.0"): `TexOp` gains six operations
+// — `mul`, `add` and `sub` (the lifted `*`, `+`, `-`, args [a, b]) and
+// `smoothstep`, `clamp` and `remap` (args [t, lo, hi]). A 4.0 reader REFUSES a
+// `TexOp` whose `op` it does not know, so it cannot accept any minor that holds
+// one: a new operation takes a new major. No other field changes, so a 4.0
+// wire IS a 5.0 wire under a new header; [`AssetIR::migrate`] upgrades 3.x and
+// 4.x alike.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -45,8 +52,9 @@ use serde_json::Value;
 // v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
-pub const IR_MAJOR: u32 = 4;
+pub const IR_MAJOR: u32 = 5;
 /// Wire minor — an additive optional field bumps this.
+/// 5.0: BREAKING — the six `TexOp` operations above.
 /// 4.0: BREAKING — the five texture-sort changes above (R16).
 /// 3.2: a SOLITARY relief's `MeshData` carries per-face `spans`, and a
 /// relief-sugar finish TARGET carries the relief statement's span in the same
@@ -98,7 +106,7 @@ const SLOT_DECODE: &[(&str, &str)] = &[
     ("normal", "linear"),
 ];
 
-/// One node of [`AssetIR::migrate_from_3`]. `chan` is the MaterialDef channel
+/// One node of the 3.x step of [`AssetIR::migrate`]. `chan` is the MaterialDef channel
 /// that holds `v`, when one does.
 fn migrate_node(v: &Value, chan: Option<&str>) -> Value {
     match v {
@@ -453,10 +461,10 @@ impl AssetIR {
     pub fn from_wire(text: &str) -> Result<AssetIR, String> {
         let ir: AssetIR = serde_json::from_str(text).map_err(|e| e.to_string())?;
         if ir.aitna_ir != IR_MAJOR {
-            let hint = if ir.aitna_ir == 3 {
-                " — `AssetIR::migrate_from_3` upgrades a 3.x wire"
+            let hint = if ir.aitna_ir == 3 || ir.aitna_ir == 4 {
+                format!(" — `AssetIR::migrate` upgrades a {}.x wire", ir.aitna_ir)
             } else {
-                ""
+                String::new()
             };
             return Err(format!(
                 "from_wire: wire major {}, this reader speaks aitna_ir {IR_MAJOR}.x{hint}",
@@ -472,9 +480,12 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x wire `v`, upgraded to a 4.0 wire. The twin of `ir.migrate_wire`:
+    /// A 3.x or 4.x wire `v`, upgraded to the current wire (5.0). The twin of
+    /// `ir.migrate_wire`. A 4.x wire gets the new header and nothing else: 5.0
+    /// only added `TexOp` operations, so every 4.0 value means the same in 5.0.
+    /// A 3.x wire takes the 4.0 changes first:
     ///
-    /// - the header becomes 4.0;
+    /// - the header becomes the current one;
     /// - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
     ///   `TextureDef.colors` becomes `colours`;
     /// - each `TextureDef` gets `filter: "linear"` (the only filter 3.x could
@@ -487,16 +498,21 @@ impl AssetIR {
     /// - no `Xf` gets a `place` mark: 3.x did not record placement, so a
     ///   migrated file reads every transform as modelling, as the 3.x reader did.
     ///
-    /// Readers still refuse a 3.x wire at the header (R16); migration is an
-    /// explicit call. A wire that is not 3.x is an error.
-    pub fn migrate_from_3(v: &Value) -> Result<Value, String> {
-        if v.get("aitna_ir").and_then(Value::as_u64) != Some(3) {
+    /// Readers still refuse a 3.x or 4.x wire at the header (R16); migration is
+    /// an explicit call. A wire that is not 3.x or 4.x is an error.
+    pub fn migrate(v: &Value) -> Result<Value, String> {
+        let major = v.get("aitna_ir").and_then(Value::as_u64);
+        if major != Some(3) && major != Some(4) {
             return Err(format!(
-                "migrate_from_3: wire major {}; this migration reads 3.x only",
+                "migrate: wire major {}; this migration reads 3.x and 4.x only",
                 v.get("aitna_ir").unwrap_or(&Value::Null)
             ));
         }
-        let mut out = migrate_node(v, None);
+        let mut out = if major == Some(4) {
+            v.clone()
+        } else {
+            migrate_node(v, None)
+        };
         out["aitna_ir"] = Value::from(IR_MAJOR);
         out["aitna_ir_minor"] = Value::from(IR_MINOR);
         Ok(out)

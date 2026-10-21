@@ -6583,7 +6583,8 @@ def _texdecode_of(nodes):
 def test_mix_head():
     """`mix(a, b, mask: m)` evaluates to `TexOp("mix", [a, b, m])` (plan §8, R16)."""
     def leaf(expr):
-        return E.eval_shape(_shape(f"t = shape {{\n  part p = {expr}\n}}"), {})[0][1]
+        return E.eval_shape(_shape(f"t = shape {{\n  part p = {expr}\n}}"), {},
+                            strict=True)[0][1]
 
     t = leaf("mix((1, 0, 0), (0, 0, 1), mask: pattern(wave, scale: 8))")
     ok("mix head: a TexOp named mix with three args",
@@ -6621,6 +6622,66 @@ def test_mix_head():
     except E.EvalError as ex:
         raised = "nodes" in str(ex)
     ok("mix head: a tree of over 256 nodes is refused", raised)
+
+
+def test_ring_ops():
+    """Step 2 (plan §2.0, R5): `*`, `+`, `-` on a texture are `TexOp("mul" |
+    "add" | "sub", [a, b])`; `smoothstep`, `clamp`, `remap` are `TexOp(<head>,
+    [t, lo, hi])`. Every constant stays a plain value node: nothing folds."""
+    def leaf(expr, pre=""):
+        return E.eval_shape(_shape(f"t = shape {{\n{pre}  part p = {expr}\n}}"), {},
+                            strict=True)[0][1]
+
+    n = "pattern(noise, scale: 4)"
+    t = leaf(f"0.5 * {n}")
+    ok("ring ops: a number times a texture is mul [0.5, leaf]",
+       isinstance(t, G.TexOp) and t.op == "mul" and t.args[0] == 0.5
+       and isinstance(t.args[0], float) and isinstance(t.args[1], G.TextureDef), f"{t!r}")
+    t = leaf(f"0.2 + 0.5 * {n} - (0.1, 0.1, 0.1)")
+    ok("ring ops: + and - nest left to right, a tuple stays a tuple",
+       t.op == "sub" and t.args[1] == (0.1, 0.1, 0.1) and t.args[0].op == "add"
+       and t.args[0].args[0] == 0.2 and t.args[0].args[1].op == "mul", f"{t!r}")
+    t = leaf(f"(0.5 * 0.4) * {n}")
+    ok("ring ops: a pure number expression is the numeric layer's value",
+       t.op == "mul" and t.args[0] == 0.5 * 0.4)
+    t = leaf(f"0.5 * (0.4 * {n})")
+    ok("ring ops: two constant factors stay two nodes (no fold)",
+       t.op == "mul" and t.args[0] == 0.5 and t.args[1].op == "mul"
+       and t.args[1].args[0] == 0.4)
+    for head in ("smoothstep", "clamp", "remap"):
+        t = leaf(f"{head}({n}, 0.25, 0.75)")
+        ok(f"ring ops: {head} is TexOp({head}, [t, lo, hi])",
+           t.op == head and isinstance(t.args[0], G.TextureDef)
+           and t.args[1:] == [0.25, 0.75], f"{t!r}")
+    for head, field in (("remap", "0.5"), ("clamp", "(0.2, 0.4, 0.6)"),
+                        ("smoothstep", "0.5")):
+        raised = ""
+        try:
+            leaf(f"{head}({field}, 0, 0.4)")
+        except E.EvalError as ex:
+            raised = str(ex)
+        ok(f"ring ops: {head} of a constant {field} is refused (field first)",
+           raised == f"E-SORT: the field of {head} must be a texture", raised)
+    t = leaf(f"{n} |> smoothstep(0.4, 0.6) |> remap(0.2, 0.8)")
+    ok("ring ops: a pipe inserts the field first",
+       t.op == "remap" and t.args[0].op == "smoothstep"
+       and isinstance(t.args[0].args[0], G.TextureDef), f"{t!r}")
+    raised = ""
+    try:
+        leaf(f"smoothstep({n}, k, 0.5)", pre="  param k: ratio in 0..1 = 0.5\n")
+    except E.EvalError as ex:
+        raised = str(ex)
+    ok("ring ops: smoothstep with lo == hi at evaluation is refused",
+       "lo ≠ hi" in raised, raised)
+    e = n
+    for _ in range(16):
+        e = f"(0.5 * {e})"
+    raised = ""
+    try:
+        leaf(e)
+    except E.EvalError as ex:
+        raised = str(ex)
+    ok("ring ops: the size bound names the operator", raised.startswith("*:"), raised)
 
 
 def test_rotation_pivot_about():
@@ -6801,6 +6862,8 @@ CASES = (
     test_rotation_pivot_about,
     test_pattern_head,
     test_texture_decode,
+    test_mix_head,
+    test_ring_ops,
 )
 
 

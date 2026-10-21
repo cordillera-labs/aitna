@@ -2600,3 +2600,74 @@ priority, not a cheatsheet defect.
 No fix is applied in this round. The capability gap needs step 2, and the
 three docs findings are cheatsheet edits to make with that step's
 cheatsheet review.
+
+## Round r50 — the texture ring operations (texture-sort step 2, PR #20)
+
+2026-10-21, on PR #20's branch. The round tests whether step 2 closes the
+r49 headline gap: a `noise` field averages to its middle value, so wear,
+rust and camouflage rendered as one blend. Four briefs name no construct:
+three ask for patches with hard edges, and one asks for a partial darkening
+that keeps the colour under it. Four Sonnet authors read only the
+cheatsheet. Each asset was rendered in EEVEE (`AITNA_SHADED=1`) and viewed.
+
+| asset | valid | reached for | look |
+|---|---|---|---|
+| chipped_fire_extinguisher | ✅ | one `smoothstep(pattern(noise, scale:20), 0.62, 0.635)` mask into `mix` on `base_colour:`, and as `roughness:` and `metallic:` | ✅ red paint with small, crisp chips; the paint dominates |
+| rusty_water_tank | ✅ | `smoothstep(…, 0.54, 0.56)` into `mix` and `roughness:` | ✅ crisp rust patches over about a quarter of the surface |
+| woodland_camo_jerrycan | ✅ (W-SHADOW-HEAD) | two `smoothstep` masks at two scales, nested `mix` for three colours | ✅ distinct green, tan and black blotches with hard edges |
+| grimy_workbench | ✅ | a wide `smoothstep` mask, `grain * (1 - 0.6 * mask)`, `0.5 + 0.4 * mask` | ✅ the grain shows through soft darker areas (faint) |
+| rusty_water_tank_v2 (re-run) | ✅ | the coverage table: edge 0.52 for "about a third" | ✅ rust over about a third, crisp edges |
+
+**The r49 gap is closed: 3 of 3 hard-edge briefs pass, cold.** Every author
+found `smoothstep` from the hard-mask recipe, drove all channels from one
+mask, and wrote the field first. The grimy workbench author also used `*`,
+`+` and `-` on fields without a hint. No author wrote GLSL argument order,
+`/` or unary `-` on a texture.
+
+### The finding: the edge value has no stated meaning (docs, fixed)
+
+Two of four authors guessed which `smoothstep` edge gives a stated coverage
+("a small part", "roughly a third"). The cheatsheet said only "raise the edge
+(0.48..0.52 → 0.62..0.66) for less bare steel", and that example is
+misleading: at 0.62..0.66 only about 2 % of the surface is steel. The noise
+field is a bell curve around 0.5 with a spread of about 0.07. Measured on
+`texture_equiv`'s sampler at scales 5, 6 and 20, and in Blender (EEVEE, a
+black-and-white plate, the share of white pixels against an all-white
+plate):
+
+| edge | sampler | Blender |
+|---|---|---|
+| 0.45 | 77 % | 79 % |
+| 0.50 | 49–52 % | 52 % |
+| 0.55 | 21–24 % | 25 % |
+| 0.58 | 11 % | 13 % |
+| 0.60 | 6–8 % | 6 % |
+| 0.62 | 3–4 % | 3 % |
+
+**Fix:** the hard-mask recipe in the cheatsheet now carries this coverage
+table. **Re-run:** a fresh cold author on the rust brief read the table,
+interpolated to 0.52 for "about a third", and the render shows about a
+third.
+
+### Smaller findings
+
+- **`W-SHADOW-HEAD` on a part named `cap` (3 of 10 assets over r49 and
+  r50).** The lint fires as designed, but `cap` is the natural name for the
+  cap of a can, a post or a button. **Triaged 2026-10-21:** the lint stays,
+  and `clamp` goes back on the list. The rename hid a real defect: a
+  `part cap` made every `cap … on X` in its shape `E-SORT` (RESEARCH, FIXED
+  2026-10-21).
+- **No sort name for a colour (docs).** The jerrycan author wrote
+  `: Colour`, then removed it, because the cheatsheet documents no sort for
+  an `(r, g, b)` tuple. The `Colour` sort is step 3 of the plan.
+- **Two noise scales, one seed (docs).** The jerrycan author could not tell
+  whether `pattern(noise, scale:3)` and `pattern(noise, scale:7)` are
+  independent. The render shows them as distinct blotches. The cheatsheet
+  says that two leaves with the same pattern and `scale:` share a phase, but
+  not what different scales do.
+- **`scale:` on noise (docs).** One author could not tell whether `scale:`
+  is a repeat count over the region or a metric size. The `pitch:` rule
+  answers it, but the hard-mask recipe does not point to it.
+- **Pale colours.** The tank's `(0.50, 0.72, 0.52)` renders almost white.
+  The scene-linear note is in the cheatsheet now; authors still write
+  display-like values. Watch in the next round.

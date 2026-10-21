@@ -1704,6 +1704,33 @@ mod tests {
     }
 
     #[test]
+    fn a_part_named_cap_does_not_capture_the_cap_selector() {
+        // With its host, `cap … on X` IS the selector, whatever `cap` is bound
+        // to (`_finish_target`). Renaming the part must not move a finish.
+        let src = |n: &str| {
+            format!(
+                "probe = shape {{\n  \
+                 part {n} = cyl(0.1, 0.05)\n  \
+                 part post = cyl(0.05, 0.3)\n  \
+                 finish (cap(at: end) on {n}) with:material(base_colour: (1, 0, 0))\n  \
+                 finish (cap(at: end) on post) with:material(base_colour: (1, 0, 0))\n}}\n"
+            )
+        };
+        let named = resolve_source(&src("cap"), "probe");
+        let renamed = resolve_source(&src("lid"), "probe");
+        let areas = |g: &Vec<(String, Vec<String>, Vec<f64>)>| {
+            g.iter().map(|p| p.2.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(areas(&named), areas(&renamed));
+        let disc = std::f64::consts::PI * 0.1 * 0.1;
+        assert!(
+            (named[0].2[1] - disc).abs() < 0.01 * disc,
+            "the end cap of the part named `cap` is a disc of radius 0.1, got {}",
+            named[0].2[1]
+        );
+    }
+
+    #[test]
     fn a_normal_narrows_a_provenance_region() {
         // `faces from X normal:N` is the provenance set INTERSECTED with the
         // normal family (`render.py::_select_polys`, the `provenance` arm). The
