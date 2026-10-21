@@ -1229,4 +1229,27 @@ ASSETS = [
     ("hazard_bollard", "static",
      "A short round traffic bollard banded in yellow and black stripes around "
      "its height, standing on a grey concrete footing with a speckled surface."),
+    # ---- r50: texture-sort step 2 (PR #20) — hard-edged masks over a noise
+    # field (wear, rust, camouflage: r49's valid-but-wrong cases), a three-tone
+    # blend, and a partial darkening; constructs unnamed (no smoothstep/clamp/
+    # remap/mix/mask/pattern/`*`) ----
+    ("chipped_fire_extinguisher", "static",
+     "A wall-mounted fire extinguisher: a tall cylinder with a domed top, a "
+     "valve head with a squeeze lever, and a hose. The glossy red paint is "
+     "chipped down to shiny bare metal in small, crisp-edged chips; the red "
+     "paint dominates and the chips cover only a small part of the body."),
+    ("rusty_water_tank", "static",
+     "A squat cylindrical water tank on four short legs, painted pale green. "
+     "Rust-brown patches with clearly defined edges break through the paint "
+     "over roughly a third of the surface; the rust is rough and dull and the "
+     "paint is smooth."),
+    ("woodland_camo_jerrycan", "static",
+     "A fuel jerrycan with a three-bar carry handle and a spout cap, painted in "
+     "a three-colour woodland camouflage: distinct, sharp-edged blotches of "
+     "dark green, brown and black."),
+    ("grimy_workbench", "static",
+     "A sturdy workbench with a thick light-wood top, four legs and a lower "
+     "shelf. The top is darkened by grime in soft, uneven areas: where it is "
+     "grimy the wood is darker and rougher, but its grain colour still shows "
+     "through rather than being painted over."),
 ]

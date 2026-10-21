@@ -1,0 +1,15 @@
+{
+  "advisories": [],
+  "eval_skips": [],
+  "islands": 6,
+  "ok": true,
+  "parts": [
+    "legs",
+    "shelf",
+    "top"
+  ],
+  "pieces": 1,
+  "rel": "aitna/eval/programs/grimy_workbench.aitna",
+  "shape": "grimy_workbench",
+  "tier": "standard"
+}
