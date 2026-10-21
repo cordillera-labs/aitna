@@ -45,16 +45,16 @@ pub enum Op {
     EqEq,
     Ne,
     At,
-    Range,    // ..
-    Arrow,    // ->
-    Pipe,     // |>  (also the ▷ / ⧐ twins)
-    Cup,      // ∪  union
-    Cap,      // ∩  intersect
+    Range,   // ..
+    Arrow,   // ->
+    Pipe,    // |>  (also the ▷ / ⧐ twins)
+    Cup,     // ∪  union
+    Cap,     // ∩  intersect
     Setminus, // ∖  difference
-    Empty,    // ∅
+    Empty,   // ∅
     PartialD, // ∂
-    Sqrt,     // √
-    Bullet,   // •
+    Sqrt,    // √
+    Bullet,  // •
 }
 
 impl Op {

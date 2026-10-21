@@ -60,16 +60,11 @@ fn copy_without(out: &mut Mesh, r: &Regions, src: &Mesh, skip: usize) -> Vec<u32
         if r.of_tri[i] as usize == skip {
             continue;
         }
-        out.push_tri_from(
-            [t[0] + base, t[1] + base, t[2] + base],
-            src,
-            r.src[i] as usize,
-        );
+        out.push_tri_from([t[0] + base, t[1] + base, t[2] + base], src, r.src[i] as usize);
     }
-    r.regions[skip]
-        .loops
-        .first()
-        .map_or(Vec::new(), |lp| lp.iter().map(|&v| v + base).collect())
+    r.regions[skip].loops.first().map_or(Vec::new(), |lp| {
+        lp.iter().map(|&v| v + base).collect()
+    })
 }
 
 /// Bridge two closed solids into ONE watertight solid.
@@ -219,10 +214,7 @@ mod tests {
                 *count.entry(k).or_default() += 1;
             }
         }
-        assert!(
-            count.values().all(|&c| c == 2),
-            "the bridge is not watertight"
-        );
+        assert!(count.values().all(|&c| c == 2), "the bridge is not watertight");
         assert_eq!(r.pos.len(), 192);
         assert_eq!(r.tris.len(), 380);
         assert!((m.signed_volume() - 0.613995188).abs() < 1e-6);

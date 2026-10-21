@@ -173,11 +173,8 @@ fn call_head(e: &Expr) -> Option<&str> {
 /// its id (the bare-shape-name mint needs a `shape_names` table, which the core
 /// never passes, so that branch is inert here).
 pub(crate) fn attach_subject_names(body: &[Stmt]) -> HashMap<usize, String> {
-    let declared: std::collections::HashSet<String> = body
-        .iter()
-        .filter_map(declared_name)
-        .map(str::to_string)
-        .collect();
+    let declared: std::collections::HashSet<String> =
+        body.iter().filter_map(declared_name).map(str::to_string).collect();
     let mut taken = declared;
     let mut out: HashMap<usize, String> = HashMap::new();
 
@@ -197,9 +194,7 @@ pub(crate) fn attach_subject_names(body: &[Stmt]) -> HashMap<usize, String> {
         // subject = the attach's `subject`, or a `by:`-mount joint's `of`.
         let subj: &Expr = match &st.kind {
             StmtKind::Attach { subject, .. } => subject,
-            StmtKind::Joint {
-                of, by: Some(_), ..
-            } => of,
+            StmtKind::Joint { of, by: Some(_), .. } => of,
             _ => continue,
         };
         match &subj.kind {
@@ -231,11 +226,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
     let part_names: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named {
-                tag: NamedTag::Part,
-                name,
-                ..
-            } => Some(name.as_str()),
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
             _ => None,
         })
         .collect();
@@ -246,8 +237,8 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
     let mut order: Vec<String> = Vec::new();
     let mut by_part: HashMap<String, Vec<RelationRecord>> = HashMap::new();
     let push_rec = |order: &mut Vec<String>,
-                    by_part: &mut HashMap<String, Vec<RelationRecord>>,
-                    rec: RelationRecord| {
+                        by_part: &mut HashMap<String, Vec<RelationRecord>>,
+                        rec: RelationRecord| {
         if !by_part.contains_key(&rec.part) {
             order.push(rec.part.clone());
         }
@@ -256,20 +247,8 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
 
     for (idx, st) in body.iter().enumerate() {
         // dependents: a joint that rides another via `on <Name>`.
-        if let StmtKind::Joint {
-            name,
-            on:
-                Some(Expr {
-                    kind: ExprKind::Name(host),
-                    ..
-                }),
-            ..
-        } = &st.kind
-        {
-            dependents
-                .entry(host.clone())
-                .or_default()
-                .insert(name.clone());
+        if let StmtKind::Joint { name, on: Some(Expr { kind: ExprKind::Name(host), .. }), .. } = &st.kind {
+            dependents.entry(host.clone()).or_default().insert(name.clone());
         }
         // by_part: attach subjects, then joint subjects (by name-of or by:-mint).
         if let StmtKind::Attach { to, .. } = &st.kind {
@@ -289,10 +268,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                     out.csg_host_attaches.push((part.clone(), idx));
                 }
             }
-        } else if let StmtKind::Joint {
-            name, of, to, by, ..
-        } = &st.kind
-        {
+        } else if let StmtKind::Joint { name, of, to, by, .. } = &st.kind {
             let part = match &of.kind {
                 ExprKind::Name(id) => Some(id.clone()),
                 _ => subj_names.get(&idx).cloned(),
@@ -419,11 +395,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                 }
                 out.attach_parent.insert(
                     part.clone(),
-                    if hosts.len() == 1 {
-                        Some(hosts[0].clone())
-                    } else {
-                        None
-                    },
+                    if hosts.len() == 1 { Some(hosts[0].clone()) } else { None },
                 );
                 if hosts.is_empty() {
                     let mut hidden: Vec<String> =
@@ -432,11 +404,8 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
                             .collect();
                     hidden.sort();
                     if hidden.len() == 1 {
-                        out.opaque_attach_warnings.push((
-                            part.clone(),
-                            rec.index,
-                            hidden.remove(0),
-                        ));
+                        out.opaque_attach_warnings
+                            .push((part.clone(), rec.index, hidden.remove(0)));
                     }
                 }
                 break;
@@ -485,11 +454,7 @@ pub fn analyze_shape_relations(body: &[Stmt]) -> RelationAnalysis {
             out.attach_parent_order.push(part.clone());
             out.attach_parent.insert(
                 part.clone(),
-                if hosts.len() == 1 {
-                    Some(hosts[0].clone())
-                } else {
-                    None
-                },
+                if hosts.len() == 1 { Some(hosts[0].clone()) } else { None },
             );
         }
     }
@@ -658,11 +623,7 @@ fn base_call_head(e: &Expr) -> Option<&str> {
 
 /// A named arg of `base_call(e)` (Python `node.named[key]` / `key in node.named`).
 fn call_named<'a>(e: &'a Expr, key: &str) -> Option<&'a Expr> {
-    if let Some(Expr {
-        kind: ExprKind::Call { named, .. },
-        ..
-    }) = base_call(e)
-    {
+    if let Some(Expr { kind: ExprKind::Call { named, .. }, .. }) = base_call(e) {
         for (k, v) in named {
             if k == key {
                 return Some(v);
@@ -675,10 +636,7 @@ fn call_named<'a>(e: &'a Expr, key: &str) -> Option<&'a Expr> {
 /// The positional args of `base_call(e)` (Python `node.pos`).
 fn call_pos(e: &Expr) -> &[Expr] {
     match base_call(e) {
-        Some(Expr {
-            kind: ExprKind::Call { pos, .. },
-            ..
-        }) => pos,
+        Some(Expr { kind: ExprKind::Call { pos, .. }, .. }) => pos,
         _ => &[],
     }
 }
@@ -686,10 +644,7 @@ fn call_pos(e: &Expr) -> &[Expr] {
 /// All named-arg values of `base_call(e)` (Python `node.named.values()`).
 fn call_named_values(e: &Expr) -> Vec<&Expr> {
     match base_call(e) {
-        Some(Expr {
-            kind: ExprKind::Call { named, .. },
-            ..
-        }) => named.iter().map(|(_, v)| v).collect(),
+        Some(Expr { kind: ExprKind::Call { named, .. }, .. }) => named.iter().map(|(_, v)| v).collect(),
         _ => Vec::new(),
     }
 }
@@ -732,11 +687,7 @@ pub fn seat_host_parts(body: &[Stmt], to: Option<&Expr>) -> HashSet<String> {
     let part_names: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named {
-                tag: NamedTag::Part,
-                name,
-                ..
-            } => Some(name.as_str()),
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
             _ => None,
         })
         .collect();
@@ -902,35 +853,23 @@ pub fn stamped_host_parts(body: &[Stmt]) -> HashMap<String, HashSet<String>> {
     let part_names: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named {
-                tag: NamedTag::Part,
-                name,
-                ..
-            } => Some(name.as_str()),
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
             _ => None,
         })
         .collect();
     let mut out: HashMap<String, HashSet<String>> = HashMap::new();
     for st in body {
-        let StmtKind::Named {
-            tag: NamedTag::Part,
-            name,
-            value,
-        } = &st.kind
-        else {
+        let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind else {
             continue;
         };
         let call = unwrap_stamp_call(value);
-        let Some(head) = base_call_head(call) else {
-            continue;
-        };
+        let Some(head) = base_call_head(call) else { continue };
         if !STAMP_HOST_HEADS.contains(&head) {
             continue;
         }
-        let Some(host) = clause_arg(call, "on") else {
-            continue;
-        };
-        let hosts = attach_hidden_host_parts(&part_names, &dm, Some(host), &mut HashSet::new());
+        let Some(host) = clause_arg(call, "on") else { continue };
+        let hosts =
+            attach_hidden_host_parts(&part_names, &dm, Some(host), &mut HashSet::new());
         if !hosts.is_empty() {
             out.insert(name.clone(), hosts);
         }
@@ -952,28 +891,17 @@ pub fn distribution_site_hosts(body: &[Stmt]) -> HashMap<String, String> {
     let part_names: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named {
-                tag: NamedTag::Part,
-                name,
-                ..
-            } => Some(name.as_str()),
+            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
             _ => None,
         })
         .collect();
     let mut out: HashMap<String, String> = HashMap::new();
     for st in body {
-        let StmtKind::Named {
-            tag: NamedTag::Part,
-            name,
-            value,
-        } = &st.kind
-        else {
+        let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind else {
             continue;
         };
         let call = unwrap_stamp_call(value);
-        let Some(head) = base_call_head(call) else {
-            continue;
-        };
+        let Some(head) = base_call_head(call) else { continue };
         let evidence = if STAMP_HOST_HEADS.contains(&head) {
             clause_arg(call, "on")
         } else if head == "place" {
@@ -982,7 +910,8 @@ pub fn distribution_site_hosts(body: &[Stmt]) -> HashMap<String, String> {
             None
         };
         let Some(evidence) = evidence else { continue };
-        let hosts = attach_hidden_host_parts(&part_names, &dm, Some(evidence), &mut HashSet::new());
+        let hosts =
+            attach_hidden_host_parts(&part_names, &dm, Some(evidence), &mut HashSet::new());
         if hosts.len() == 1 {
             out.insert(name.clone(), hosts.into_iter().next().unwrap());
         }
@@ -1045,12 +974,7 @@ fn attach_hidden_host_parts(
                 // as [`attach_host_parts`] already does.
                 let mut hosts = HashSet::new();
                 for arg in clause_args(node) {
-                    hosts.extend(attach_hidden_host_parts(
-                        parts,
-                        dm,
-                        Some(arg),
-                        &mut seen.clone(),
-                    ));
+                    hosts.extend(attach_hidden_host_parts(parts, dm, Some(arg), &mut seen.clone()));
                 }
                 return hosts;
             }
@@ -1060,28 +984,13 @@ fn attach_hidden_host_parts(
             }
             let mut hosts = HashSet::new();
             for arg in call_pos(node) {
-                hosts.extend(attach_hidden_host_parts(
-                    parts,
-                    dm,
-                    Some(arg),
-                    &mut seen.clone(),
-                ));
+                hosts.extend(attach_hidden_host_parts(parts, dm, Some(arg), &mut seen.clone()));
             }
             for arg in call_named_values(node) {
-                hosts.extend(attach_hidden_host_parts(
-                    parts,
-                    dm,
-                    Some(arg),
-                    &mut seen.clone(),
-                ));
+                hosts.extend(attach_hidden_host_parts(parts, dm, Some(arg), &mut seen.clone()));
             }
             for arg in clause_args(node) {
-                hosts.extend(attach_hidden_host_parts(
-                    parts,
-                    dm,
-                    Some(arg),
-                    &mut seen.clone(),
-                ));
+                hosts.extend(attach_hidden_host_parts(parts, dm, Some(arg), &mut seen.clone()));
             }
             hosts
         }
@@ -1259,17 +1168,9 @@ mod tests {
     fn helper_base_call_and_clause_nav() {
         // `frame(a) on h` == Clause{on, head: frame(a), arg: h}
         let e = clause("on", call("frame", vec![name("a")], vec![]), name("h"));
-        assert!(matches!(
-            base_call(&e),
-            Some(Expr {
-                kind: ExprKind::Call { .. },
-                ..
-            })
-        ));
+        assert!(matches!(base_call(&e), Some(Expr { kind: ExprKind::Call { .. }, .. })));
         assert_eq!(base_call_head(&e), Some("frame"));
-        assert!(
-            matches!(clause_arg(&e, "on"), Some(Expr { kind: ExprKind::Name(n), .. }) if n == "h")
-        );
+        assert!(matches!(clause_arg(&e, "on"), Some(Expr { kind: ExprKind::Name(n), .. }) if n == "h"));
         assert!(clause_arg(&e, "from").is_none());
         assert_eq!(clause_args(&e).len(), 1);
         assert!(of_blocks(&e).is_empty());
@@ -1304,9 +1205,7 @@ mod tests {
         let inner = clause("on", call("grid", vec![], vec![]), name("host"));
         let e = clause("of", inner, closure_of(name("key")));
         assert_eq!(base_call_head(&e), Some("grid"));
-        assert!(
-            matches!(clause_arg(&e, "on"), Some(Expr { kind: ExprKind::Name(n), .. }) if n == "host")
-        );
+        assert!(matches!(clause_arg(&e, "on"), Some(Expr { kind: ExprKind::Name(n), .. }) if n == "host"));
         assert_eq!(of_blocks(&e).len(), 1);
         // clause_args = [host] (the of-block is excluded).
         let ca = clause_args(&e);

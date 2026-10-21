@@ -30,7 +30,8 @@ pub type Quat = [f64; 4];
 
 /// The joint kind — a hinge/slide/travel/spin distinction. `spin` shares the
 /// hinge frame law (rotation about an axis); only hinge/slide/travel differ.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub enum JointKind {
     Hinge,
     Spin,
@@ -59,7 +60,8 @@ impl From<&str> for JointKind {
 
 /// A joint node — the pose-relevant subset of the IR `JointNode` (the rest of
 /// the IR record is metadata the pose math never reads).
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct Joint {
     pub id: String,
     pub kind: JointKind,
@@ -261,7 +263,9 @@ pub fn joint_worlds(joints: &[Joint], dofs: &HashMap<String, f64>) -> HashMap<St
         let dof = dofs.get(name).copied().unwrap_or(j.rest);
         let loc = joint_local(j, dof);
         let w = match &j.parent {
-            Some(p) if by.contains_key(p.as_str()) && !stack.contains(&p.as_str()) => {
+            Some(p)
+                if by.contains_key(p.as_str()) && !stack.contains(&p.as_str()) =>
+            {
                 let parent = by[p.as_str()];
                 let mut next: Vec<&str> = stack.to_vec();
                 next.push(name);
@@ -304,10 +308,7 @@ pub fn part_worlds(
             out.insert(part.clone(), *w);
         } else {
             let p = j.pivot;
-            out.insert(
-                part.clone(),
-                w.matmul(&Mat4::translate([-p[0], -p[1], -p[2]])),
-            );
+            out.insert(part.clone(), w.matmul(&Mat4::translate([-p[0], -p[1], -p[2]])));
         }
     }
     out
@@ -318,7 +319,8 @@ pub fn part_worlds(
 // --------------------------------------------------------------------------- //
 
 /// Channel metadata for a driver sweep.
-#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, Default)]
+#[derive(serde::Serialize, serde::Deserialize)]
 pub struct ChannelMeta {
     pub kind: Option<String>,
     /// `(lo, hi)` domain, or `None` to default per kind.

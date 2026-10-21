@@ -16,11 +16,7 @@ fn bin() -> Command {
 /// Write `src` to a temp file and return its path (kept alive by the caller).
 fn tmp_src(name: &str, src: &str) -> std::path::PathBuf {
     let mut p = std::env::temp_dir();
-    p.push(format!(
-        "aitna_check_test_{}_{}.aitna",
-        std::process::id(),
-        name
-    ));
+    p.push(format!("aitna_check_test_{}_{}.aitna", std::process::id(), name));
     let mut f = std::fs::File::create(&p).unwrap();
     f.write_all(src.as_bytes()).unwrap();
     p

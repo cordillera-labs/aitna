@@ -236,10 +236,7 @@ fn the_ring_operations_evaluate_to_texops_and_nothing_folds() {
     let prod = &r["args"][0]["args"][1];
     assert_eq!(prod["op"], "mul");
     assert_eq!(prod["args"][0], serde_json::json!(0.5));
-    assert_eq!(
-        prod["args"][1]["op"], "mul",
-        "two constant factors stay two nodes"
-    );
+    assert_eq!(prod["args"][1]["op"], "mul", "two constant factors stay two nodes");
     assert_eq!(prod["args"][1]["args"][0], serde_json::json!(0.4));
     let mt = &m["metallic"];
     assert_eq!(mt["op"], "remap");

@@ -65,10 +65,7 @@ fn corpus_accept_reject_parity() {
         }
     }
 
-    assert!(
-        total > 200,
-        "expected the full corpus, found only {total} fixtures"
-    );
+    assert!(total > 200, "expected the full corpus, found only {total} fixtures");
     if !mismatches.is_empty() {
         panic!(
             "{}/{} conformance mismatches vs grammar_peg.py:\n{}",

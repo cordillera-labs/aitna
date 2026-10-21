@@ -106,7 +106,8 @@ fn corpus_accepts() -> Vec<(String, String)> {
 /// The E-SORT/E-DOF/E-CAP/E-ARG codes `sem::check` emits for `src`, sorted
 /// (compared as a multiset against the reference's).
 fn sem_codes(name: &str, src: &str) -> Vec<String> {
-    let prog = parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+    let prog =
+        parse(src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
     let mut codes: Vec<String> = sem::check(&prog)
         .into_iter()
         .filter(|d| matches!(d.code, "E-SORT" | "E-DOF" | "E-CAP" | "E-ARG" | "E-DECODE"))
@@ -122,8 +123,8 @@ fn corpus_is_ename_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let diags = sem::check(&prog);
         let ename: Vec<&str> = diags
@@ -135,10 +136,7 @@ fn corpus_is_ename_clean() {
             dirty.push(format!("  [{name}] {ename:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !dirty.is_empty() {
         panic!(
             "{}/{} corpus assets are NOT E-NAME-clean (reference says they should be):\n{}",
@@ -183,10 +181,7 @@ fn corpus_matches_sem_expect() {
             diverged.push(format!("  [{name}] got {got:?}, reference {want:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !diverged.is_empty() {
         panic!(
             "{}/{} corpus assets diverge from the reference E-SORT/E-DOF verdict:\n{}",
@@ -253,8 +248,8 @@ fn corpus_matches_w_expect() {
     let mut diverged: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
         checked += 1;
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         let mut got: Vec<String> = sem::check(&prog)
             .into_iter()
             .filter(|d| d.code.starts_with("W-"))
@@ -266,10 +261,7 @@ fn corpus_matches_w_expect() {
             diverged.push(format!("  [{name}] got {got:?}, reference {want:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !diverged.is_empty() {
         panic!(
             "{}/{} corpus assets diverge from the reference WARNING verdict:\n{}",
@@ -297,8 +289,8 @@ fn corpus_is_relation_hard_error_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let diags = sem::check(&prog);
         let hard: Vec<&str> = diags
@@ -325,10 +317,7 @@ fn corpus_is_relation_hard_error_clean() {
             dirty.push(format!("  [{name}] hard={hard:?} stray_w={stray_w:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !dirty.is_empty() {
         panic!(
             "{} corpus asset(s) emit a relation hard error / stray W-REL-OVERRIDE \
@@ -368,8 +357,8 @@ fn corpus_is_port_spelling_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let hits: Vec<&str> = sem::check(&prog)
             .iter()
@@ -380,10 +369,7 @@ fn corpus_is_port_spelling_clean() {
             dirty.push(format!("  [{name}] {hits:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !dirty.is_empty() {
         panic!(
             "{} corpus asset(s) emit a D9 port-spelling error (all should be clean):\n{}",
@@ -426,8 +412,8 @@ fn corpus_is_animate_channel_clean() {
     let mut dirty: Vec<String> = Vec::new();
     let mut over_seen: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let diags = sem::check(&prog);
         let hits: Vec<&str> = diags
@@ -436,8 +422,8 @@ fn corpus_is_animate_channel_clean() {
             .map(|d| d.code)
             .collect();
         // I-RIG is expected ONLY on iris_hatch; anywhere else is a leak.
-        let stray_irig =
-            diags.iter().any(|d| d.code == "I-RIG") && name != "eval__programs__iris_hatch.aitna";
+        let stray_irig = diags.iter().any(|d| d.code == "I-RIG")
+            && name != "eval__programs__iris_hatch.aitna";
         if diags.iter().any(|d| d.code == "I-ANIM-OVER") {
             over_seen.push(name.clone());
         }
@@ -445,10 +431,7 @@ fn corpus_is_animate_channel_clean() {
             dirty.push(format!("  [{name}] hard={hits:?} stray_irig={stray_irig}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !dirty.is_empty() {
         panic!(
             "{} corpus asset(s) emit a stray check_animate channel code \
@@ -483,17 +466,14 @@ fn corpus_is_where_rest_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         if sem::check(&prog).iter().any(|d| d.code == "W-WHERE-REST") {
             dirty.push(format!("  [{name}]"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     assert!(
         dirty.is_empty(),
         "{} corpus asset(s) spuriously emit W-WHERE-REST (reference emits it nowhere):\n{}",
@@ -517,17 +497,14 @@ fn corpus_is_travel_seg_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         if sem::check(&prog).iter().any(|d| d.code == "I-TRAVEL-SEG") {
             dirty.push(format!("  [{name}]"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     assert!(
         dirty.is_empty(),
         "{} corpus asset(s) spuriously emit I-TRAVEL-SEG (reference emits it nowhere):\n{}",
@@ -555,8 +532,8 @@ fn corpus_is_binding_cycle_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let diags = sem::check(&prog);
         let hits: Vec<&str> = diags
@@ -570,10 +547,7 @@ fn corpus_is_binding_cycle_clean() {
             dirty.push(format!("  [{name}] {hits:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     assert!(
         dirty.is_empty(),
         "{} corpus asset(s) spuriously emit a binding-cycle E-CONSTR (reference emits it \
@@ -599,8 +573,8 @@ fn corpus_is_where_predicate_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let diags = sem::check(&prog);
         let hits: Vec<&str> = diags
@@ -612,10 +586,7 @@ fn corpus_is_where_predicate_clean() {
             dirty.push(format!("  [{name}] {hits:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     assert!(
         dirty.is_empty(),
         "{} corpus asset(s) spuriously emit a where-predicate E-CONSTR (reference emits it \
@@ -644,8 +615,8 @@ fn corpus_is_param_default_domain_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let diags = sem::check(&prog);
         let hits: Vec<&str> = diags
@@ -660,10 +631,7 @@ fn corpus_is_param_default_domain_clean() {
             dirty.push(format!("  [{name}] {hits:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     assert!(
         dirty.is_empty(),
         "{} corpus asset(s) spuriously emit a default-in-domain E-CONSTR (reference emits it \
@@ -694,8 +662,8 @@ fn corpus_is_instance_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let hits: Vec<&str> = sem::check(&prog)
             .iter()
@@ -706,10 +674,7 @@ fn corpus_is_instance_clean() {
             dirty.push(format!("  [{name}] {hits:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     assert!(
         dirty.is_empty(),
         "{} corpus asset(s) spuriously emit E-INSTANCE/I-INERT (reference emits neither):\n{}",
@@ -784,8 +749,8 @@ fn corpus_matches_i_expect() {
     let mut want_total = 0usize;
     let mut diverged: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         let mut got: BTreeMap<String, usize> = BTreeMap::new();
         for d in sem::check(&prog) {
@@ -807,10 +772,7 @@ fn corpus_matches_i_expect() {
             diverged.push(format!("  [{name}] got {got:?}, reference {want:?}"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     if !diverged.is_empty() {
         panic!(
             "{}/{} corpus assets diverge from the reference INFO verdict:\n{}",
@@ -840,17 +802,14 @@ fn corpus_is_carry_clean() {
     let mut checked = 0usize;
     let mut dirty: Vec<String> = Vec::new();
     for (name, src) in corpus_accepts() {
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         checked += 1;
         if sem::check(&prog).iter().any(|d| d.code == "I-CARRY") {
             dirty.push(format!("  [{name}]"));
         }
     }
-    assert!(
-        checked > 200,
-        "expected the full corpus, checked only {checked}"
-    );
+    assert!(checked > 200, "expected the full corpus, checked only {checked}");
     assert!(
         dirty.is_empty(),
         "{} corpus asset(s) spuriously emit I-CARRY (reference emits it nowhere):\n{}",
@@ -933,8 +892,8 @@ fn boundary_positives() {
         );
         let src = fs::read_to_string(dir.join(name))
             .unwrap_or_else(|e| panic!("cannot read fixture {name}: {e}"));
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
         total += 1;
         let got: Vec<&str> = sem::check(&prog).iter().map(|d| d.code).collect();
         if !got.contains(&code) {
@@ -964,9 +923,8 @@ fn boundary_positives() {
 #[test]
 fn module_positives() {
     // The rows `sem::check` implements — mirror `gen_sem.MODULE_CODES`.
-    const MODULE_CODES: &[&str] = &[
-        "E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE",
-    ];
+    const MODULE_CODES: &[&str] =
+        &["E-NAME", "E-IMPORT", "E-SORT", "E-DOF", "E-CAP", "E-ARG", "E-DECODE"];
     let dir = manifest_dir().join("tests/sem_modules");
     let manifest = fs::read_to_string(dir.join("MANIFEST"))
         .expect("sem_modules/MANIFEST missing — run grammar_freeze/gen_sem.py");
@@ -990,8 +948,8 @@ fn module_positives() {
         };
         let src = fs::read_to_string(dir.join(name))
             .unwrap_or_else(|e| panic!("cannot read module fixture {name}: {e}"));
-        let prog =
-            parse(&src).unwrap_or_else(|e| panic!("module fixture {name} failed to parse: {e}"));
+        let prog = parse(&src)
+            .unwrap_or_else(|e| panic!("module fixture {name} failed to parse: {e}"));
         total += 1;
         let mut got: Vec<String> = sem::check_in(&prog, &dir)
             .into_iter()
@@ -1004,10 +962,7 @@ fn module_positives() {
         }
     }
 
-    assert!(
-        total >= 6,
-        "expected the module entry programs, found {total}"
-    );
+    assert!(total >= 6, "expected the module entry programs, found {total}");
     if !misses.is_empty() {
         panic!(
             "{}/{} module entries diverge from the reference verdict:\n{}",
@@ -1099,29 +1054,17 @@ fn s_bevel_is_style_gated() {
     let src = "b = shape {\n  part body = cube(1)\n}";
     let prog = parse(src).expect("parse");
     // default: style rules off — nothing.
-    assert_eq!(
-        sem::check(&prog)
-            .iter()
-            .filter(|d| d.code == "S-BEVEL")
-            .count(),
-        0
-    );
+    assert_eq!(sem::check(&prog).iter().filter(|d| d.code == "S-BEVEL").count(), 0);
     // styles enabled: the chamfer suggestion fires.
     assert_eq!(
-        sem::check_styled(&prog, &["all"])
-            .iter()
-            .filter(|d| d.code == "S-BEVEL")
-            .count(),
+        sem::check_styled(&prog, &["all"]).iter().filter(|d| d.code == "S-BEVEL").count(),
         1
     );
     // a chamfered solid is clean even with styles on.
     let beveled = "b = shape {\n  part body = cube(1) |> bevel(0.1)\n}";
     let bprog = parse(beveled).expect("parse");
     assert_eq!(
-        sem::check_styled(&bprog, &["all"])
-            .iter()
-            .filter(|d| d.code == "S-BEVEL")
-            .count(),
+        sem::check_styled(&bprog, &["all"]).iter().filter(|d| d.code == "S-BEVEL").count(),
         0
     );
 }
@@ -1135,10 +1078,7 @@ fn style_count(src: &str, code: &str) -> usize {
         0,
         "{code} leaked into the DEFAULT (style-off) path"
     );
-    sem::check_styled(&prog, &["all"])
-        .iter()
-        .filter(|d| d.code == code)
-        .count()
+    sem::check_styled(&prog, &["all"]).iter().filter(|d| d.code == code).count()
 }
 
 /// S-NAMING — a `part`/`let`/`param` with a single/double-letter name. Confirmed
@@ -1199,10 +1139,7 @@ fn namedargs_msgs(src: &str) -> Vec<String> {
 fn s_namedargs_member_computed_callee() {
     // 2 real args — no longer fires (was an off-by-one that counted the callee).
     assert_eq!(
-        style_count(
-            "widget = shape {\n  part body = radar.scanner(1, 2)\n}",
-            "S-NAMEDARGS"
-        ),
+        style_count("widget = shape {\n  part body = radar.scanner(1, 2)\n}", "S-NAMEDARGS"),
         0,
     );
     assert_eq!(
@@ -1220,25 +1157,16 @@ fn s_namedargs_member_computed_callee() {
         "member callee message: {}",
         member[0],
     );
-    assert!(
-        !member[0].contains("@apply"),
-        "sentinel leaked: {}",
-        member[0]
-    );
-    let computed = namedargs_msgs(
-        "widget = shape {\n  let fns = [cube, cube]\n  part body = fns[0](1, 2, 3)\n}",
-    );
+    assert!(!member[0].contains("@apply"), "sentinel leaked: {}", member[0]);
+    let computed =
+        namedargs_msgs("widget = shape {\n  let fns = [cube, cube]\n  part body = fns[0](1, 2, 3)\n}");
     assert_eq!(computed.len(), 1);
     assert!(
         computed[0].starts_with("'fns[0]' is called with 3 positional args"),
         "computed callee message: {}",
         computed[0],
     );
-    assert!(
-        !computed[0].contains("@apply"),
-        "sentinel leaked: {}",
-        computed[0]
-    );
+    assert!(!computed[0].contains("@apply"), "sentinel leaked: {}", computed[0]);
 }
 
 /// S-CONSTS — a literal within 5e-3 of a named constant (pi).
@@ -1337,8 +1265,7 @@ fn ordinal_binder_follows_its_provider() {
 /// `polyline [(x,y,z)]` bracket confusion keeps its own message.
 #[test]
 fn e_arg_subscripting_is_refused() {
-    let group =
-        "w = shape {\n  part bolts = place(ring(count: 3, radius: 0.5)) of { cyl(0.02, 0.05) }\n  \
+    let group = "w = shape {\n  part bolts = place(ring(count: 3, radius: 0.5)) of { cyl(0.02, 0.05) }\n  \
                  part one = bolts[0]\n}";
     assert_eq!(count_code(group, "E-ARG"), 1);
     let edges = "w = shape {\n  part body = cube(1)\n  \
@@ -1382,11 +1309,7 @@ fn e_arg_a_replicator_body_must_ride_of() {
         "mirror(axis: x) of [a, a]",
     ] {
         let src = format!("{body}{legal}\n}}");
-        assert_eq!(
-            count_code(&src, "E-ARG"),
-            0,
-            "the domain slot must stay legal: {legal}"
-        );
+        assert_eq!(count_code(&src, "E-ARG"), 0, "the domain slot must stay legal: {legal}");
     }
 }
 
@@ -1529,7 +1452,7 @@ fn advisory_i_fillet_fires_on_deprecated_k_alias_for_elbow() {
         part p = sweep(disc(0.05)) along r\n}";
     assert_eq!(count_code(k_src, "I-FILLET"), 1);
     assert_eq!(count_code(k_src, "E-ARG"), 0); // k: is I-FILLET, NOT an unknown arg
-                                               // canonical `fillet:` spelling → no nudge, no error.
+    // canonical `fillet:` spelling → no nudge, no error.
     let f_src = "elbow_rig2 = shape {\n  \
         let r: Path = elbow(from:(0,0,0), via:(0,0,1), to:(1,0,1), fillet:0.2)\n  \
         part p = sweep(disc(0.05)) along r\n}";
@@ -1615,10 +1538,7 @@ fn reinferred_duplicate_ename_is_deduped_once() {
         .iter()
         .filter(|d| d.code == "E-NAME" && d.msg.contains("breathe"))
         .count();
-    assert_eq!(
-        n, 1,
-        "the re-inferred module-member E-NAME must appear once"
-    );
+    assert_eq!(n, 1, "the re-inferred module-member E-NAME must appear once");
 }
 
 /// Two like-kind slide joints each report their own W-DOF-UNITS (per-joint span),

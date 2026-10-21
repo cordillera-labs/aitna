@@ -68,8 +68,16 @@ pub fn aabb_union(a: Option<Aabb>, b: Option<Aabb>) -> Option<Aabb> {
         (None, b) => b,
         (a, None) => a,
         (Some(a), Some(b)) => Some((
-            [a.0[0].min(b.0[0]), a.0[1].min(b.0[1]), a.0[2].min(b.0[2])],
-            [a.1[0].max(b.1[0]), a.1[1].max(b.1[1]), a.1[2].max(b.1[2])],
+            [
+                a.0[0].min(b.0[0]),
+                a.0[1].min(b.0[1]),
+                a.0[2].min(b.0[2]),
+            ],
+            [
+                a.1[0].max(b.1[0]),
+                a.1[1].max(b.1[1]),
+                a.1[2].max(b.1[2]),
+            ],
         )),
     }
 }
@@ -81,8 +89,16 @@ pub fn aabb_intersect(a: Option<Aabb>, b: Option<Aabb>) -> Option<Aabb> {
         (None, b) => b,
         (a, None) => a,
         (Some(a), Some(b)) => {
-            let lo = [a.0[0].max(b.0[0]), a.0[1].max(b.0[1]), a.0[2].max(b.0[2])];
-            let hi = [a.1[0].min(b.1[0]), a.1[1].min(b.1[1]), a.1[2].min(b.1[2])];
+            let lo = [
+                a.0[0].max(b.0[0]),
+                a.0[1].max(b.0[1]),
+                a.0[2].max(b.0[2]),
+            ];
+            let hi = [
+                a.1[0].min(b.1[0]),
+                a.1[1].min(b.1[1]),
+                a.1[2].min(b.1[2]),
+            ];
             if (0..3).any(|i| lo[i] > hi[i]) {
                 None
             } else {
@@ -100,7 +116,9 @@ fn aabb_xform(mat: &Mat4, bb: Option<Aabb>) -> Option<Aabb> {
     for &x in &[lo[0], hi[0]] {
         for &y in &[lo[1], hi[1]] {
             for &z in &[lo[2], hi[2]] {
-                corners.push(Value::from(mat.xform_point([x, y, z]).to_vec()));
+                corners.push(Value::from(
+                    mat.xform_point([x, y, z]).to_vec(),
+                ));
             }
         }
     }
@@ -231,11 +249,7 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
         // `axis` here, so a partial revolve gets the full-turn box too.
         Geo::Revolve { profile, .. } => {
             let (lo, hi) = profile.as_ref().and_then(|p| geo_aabb(p))?;
-            let r = lo[0]
-                .abs()
-                .max(hi[0].abs())
-                .max(lo[1].abs())
-                .max(hi[1].abs());
+            let r = lo[0].abs().max(hi[0].abs()).max(lo[1].abs()).max(hi[1].abs());
             Some(([-r, -r, lo[2]], [r, r, hi[2]]))
         }
         Geo::Sweep { rail, .. } => match rail.as_deref() {

@@ -1261,9 +1261,9 @@ impl TreeBuilder<'_> {
                             };
                             let (lo, hi) = (num(&a[1])?, num(&a[2])?);
                             match op {
-                                "smoothstep" if lo == hi => {
-                                    Err("the texture operation `smoothstep` needs lo ≠ hi".into())
-                                }
+                                "smoothstep" if lo == hi => Err(
+                                    "the texture operation `smoothstep` needs lo ≠ hi".into(),
+                                ),
                                 "smoothstep" => Ok(TexNode::Smoothstep(t, lo, hi)),
                                 "clamp" => Ok(TexNode::Clamp(t, lo, hi)),
                                 _ => Ok(TexNode::Remap(t, lo, hi)),
@@ -2158,10 +2158,7 @@ mod tree_tests {
         let mul = build(&op_of("mul", vec![json!(0.5), c.clone()]));
         let add = build(&op_of("add", vec![json!([0.1, 0.2, 0.3]), c.clone()]));
         let sub = build(&op_of("sub", vec![json!(1), n.clone()]));
-        let ss = build(&op_of(
-            "smoothstep",
-            vec![n.clone(), json!(0.45), json!(0.55)],
-        ));
+        let ss = build(&op_of("smoothstep", vec![n.clone(), json!(0.45), json!(0.55)]));
         let cl = build(&op_of("clamp", vec![n.clone(), json!(0.4), json!(0.6)]));
         let rm = build(&op_of("remap", vec![c.clone(), json!(0.2), json!(0.8)]));
         for (x, y) in points() {
@@ -2183,10 +2180,7 @@ mod tree_tests {
     #[test]
     fn a_narrow_smoothstep_makes_a_hard_mask() {
         let n = noise();
-        let ss = build(&op_of(
-            "smoothstep",
-            vec![n.clone(), json!(0.48), json!(0.52)],
-        ));
+        let ss = build(&op_of("smoothstep", vec![n.clone(), json!(0.48), json!(0.52)]));
         let raw = build(&n);
         let (mut hard, mut mid) = (0, 0);
         let pts = points();
@@ -2199,11 +2193,7 @@ mod tree_tests {
                 mid += 1;
             }
         }
-        assert!(
-            hard * 10 >= pts.len() * 7,
-            "{hard} of {} at 0 or 1",
-            pts.len()
-        );
+        assert!(hard * 10 >= pts.len() * 7, "{hard} of {} at 0 or 1", pts.len());
         assert!(mid * 2 >= pts.len(), "the raw noise sits mid-range: {mid}");
     }
 
@@ -2503,8 +2493,8 @@ mod tree_tests {
         )
         .unwrap_err();
         assert!(e.contains("hadamard"), "{e}");
-        let e =
-            node_from_value(&json!({"$": "TexOp", "op": "mul", "args": [0]}), None).unwrap_err();
+        let e = node_from_value(&json!({"$": "TexOp", "op": "mul", "args": [0]}), None)
+            .unwrap_err();
         assert!(e.contains("2 arguments"), "{e}");
         let e = node_from_value(
             &json!({"$": "TexOp", "op": "smoothstep", "args": [0.5, 0.3, 0.3]}),

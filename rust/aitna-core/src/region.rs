@@ -233,10 +233,7 @@ pub fn merge(m: &Mesh) -> Regions {
     }
 
     // seeds: largest area first, ties by triangle index — deterministic.
-    let areas: Vec<f64> = tris
-        .iter()
-        .map(|&t| norm(tri_area_normal(&pos, t)))
-        .collect();
+    let areas: Vec<f64> = tris.iter().map(|&t| norm(tri_area_normal(&pos, t))).collect();
     let mut order: Vec<usize> = (0..n).collect();
     order.sort_by(|&i, &j| {
         areas[j]
@@ -291,14 +288,12 @@ pub fn merge(m: &Mesh) -> Regions {
         let mut dsum = 0.0;
         for &i in &members {
             let w = areas[i];
-            let c = tris[i].iter().fold([0.0; 3], |acc: Vec3, &v| {
-                let p = pos[v as usize];
-                [
-                    acc[0] + p[0] / 3.0,
-                    acc[1] + p[1] / 3.0,
-                    acc[2] + p[2] / 3.0,
-                ]
-            });
+            let c = tris[i]
+                .iter()
+                .fold([0.0; 3], |acc: Vec3, &v| {
+                    let p = pos[v as usize];
+                    [acc[0] + p[0] / 3.0, acc[1] + p[1] / 3.0, acc[2] + p[2] / 3.0]
+                });
             wsum += w;
             dsum += w * dot(normal, c);
         }
@@ -491,11 +486,7 @@ mod tests {
         let r = merge(&bm_cone(1.0, 1.0, 2.0, seg));
         // two caps + `seg` side quads
         assert_eq!(r.regions.len(), seg + 2);
-        let caps: Vec<&Region> = r
-            .regions
-            .iter()
-            .filter(|g| g.loops[0].len() == seg)
-            .collect();
+        let caps: Vec<&Region> = r.regions.iter().filter(|g| g.loops[0].len() == seg).collect();
         assert_eq!(caps.len(), 2);
         let fe = r.face_edges();
         // 2 * seg rim edges at 90 degrees, plus `seg` vertical edges at 2pi/seg

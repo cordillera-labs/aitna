@@ -15,7 +15,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use aitna_core::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
+use aitna_core::ast::{Block, Domain, Dof, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use serde_json::{json, Value};
 
 fn corpus_dir() -> PathBuf {
@@ -58,7 +58,8 @@ fn cx(e: &Expr) -> Value {
         ExprKind::Subscript(b, i) => json!(["subscript", cx(b), cx(i)]),
         ExprKind::Call { head, pos, named } => {
             let pos: Vec<Value> = pos.iter().map(cx).collect();
-            let mut nv: Vec<(String, &Expr)> = named.iter().map(|(k, v)| (k.clone(), v)).collect();
+            let mut nv: Vec<(String, &Expr)> =
+                named.iter().map(|(k, v)| (k.clone(), v)).collect();
             nv.sort_by(|a, b| a.0.cmp(&b.0));
             let named: Vec<Value> = nv.iter().map(|(k, v)| json!([k, cx(v)])).collect();
             json!(["call", cx(head), pos, named])
@@ -115,12 +116,7 @@ fn tag_str(t: NamedTag) -> &'static str {
 fn cs(s: &Stmt) -> Value {
     match &s.kind {
         StmtKind::Let { name, ann, value } => json!(["let", name, ostr(ann), cx(value)]),
-        StmtKind::Fn {
-            name,
-            params,
-            ret,
-            body,
-        } => json!(["fn", name, params, ret, cx(body)]),
+        StmtKind::Fn { name, params, ret, body } => json!(["fn", name, params, ret, cx(body)]),
         StmtKind::Param {
             name,
             kind,
@@ -224,11 +220,7 @@ fn accept_fixtures() -> Vec<String> {
 #[test]
 fn ast_matches_reference_tree() {
     let names = accept_fixtures();
-    assert!(
-        names.len() > 100,
-        "expected a populated corpus, got {}",
-        names.len()
-    );
+    assert!(names.len() > 100, "expected a populated corpus, got {}", names.len());
 
     let mut mismatches = Vec::new();
     let mut checked = 0usize;

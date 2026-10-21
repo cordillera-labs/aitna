@@ -624,8 +624,7 @@ mod tests {
 
     #[test]
     fn unnamed_operand_returns_one_leaf_positional_span() {
-        let source =
-            "s = shape {\n  part body = cube(1) ∪ (cyl(0.18, 1.4) |> move((0, 0, 0)))\n}\n";
+        let source = "s = shape {\n  part body = cube(1) ∪ (cyl(0.18, 1.4) |> move((0, 0, 0)))\n}\n";
         let got = synth(source, "body", [0.18, 0.0, 0.62]);
         let isolable: Vec<_> = got.iter().filter(|c| c.kind == "isolable").collect();
         assert_eq!(isolable.len(), 1, "{got:?}");

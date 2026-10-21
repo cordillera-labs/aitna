@@ -120,10 +120,7 @@ fn children(g: &Geo) -> Vec<&Geo> {
         }
         Geo::Group { items, stamps, .. } => items.iter().chain(stamps.iter()).collect(),
         Geo::Weld { items, .. } => items.iter().collect(),
-        Geo::Smin { a, b, .. }
-        | Geo::Op { a, b, .. }
-        | Geo::Loft { a, b }
-        | Geo::Bridge { a, b } => {
+        Geo::Smin { a, b, .. } | Geo::Op { a, b, .. } | Geo::Loft { a, b } | Geo::Bridge { a, b } => {
             let mut v = one(a);
             v.extend(one(b));
             v
@@ -171,9 +168,7 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
         Geo::Weld { fillet, .. } => h.f64(*fillet),
         Geo::Smin { k, .. } => h.f64(*k),
         Geo::Offset { distance, .. } => h.f64(*distance),
-        Geo::Bevel {
-            width, segments, ..
-        } => {
+        Geo::Bevel { width, segments, .. } => {
             h.f64(*width);
             h.u64(*segments as u64);
         }
@@ -211,11 +206,7 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
             h.f64(*seed);
         }
         Geo::Shell { thickness, .. } => h.f64(*thickness),
-        Geo::MeshData {
-            verts,
-            faces,
-            spans,
-        } => {
+        Geo::MeshData { verts, faces, spans } => {
             h.value(verts);
             h.value(faces);
             h.value(spans);
@@ -243,15 +234,7 @@ fn hash_own(g: &Geo, h: &mut Fnv) {
                 mid: _,
             } = crate::geo::complete(g)
             {
-                for v in [
-                    &base_color,
-                    &metallic,
-                    &roughness,
-                    &emission,
-                    &normal,
-                    &flow,
-                    &name,
-                ] {
+                for v in [&base_color, &metallic, &roughness, &emission, &normal, &flow, &name] {
                     h.value(v);
                 }
                 for x in [&emission_strength, &transmission, &ior, &alpha, &flow_width] {
@@ -579,11 +562,7 @@ pub fn side(m: &Mesh, front: bool) -> Vec<usize> {
         }
     }
     let ax = (0..3)
-        .max_by(|&i, &j| {
-            sums[i]
-                .partial_cmp(&sums[j])
-                .unwrap_or(std::cmp::Ordering::Equal)
-        })
+        .max_by(|&i, &j| sums[i].partial_cmp(&sums[j]).unwrap_or(std::cmp::Ordering::Equal))
         .filter(|_| sums.iter().any(|&s| s != 0.0))
         .unwrap_or(2);
     let broad: Vec<usize> = (0..m.tris.len())
@@ -742,10 +721,7 @@ mod tests {
     /// property the whole layer exists to give a `finish` selector.
     #[test]
     fn a_realized_boolean_resolves_by_provenance() {
-        let boxy = prim(
-            "box",
-            json!({"min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0]}),
-        );
+        let boxy = prim("box", json!({"min": [-1.0, -1.0, -1.0], "max": [1.0, 1.0, 1.0]}));
         let bore = prim("cyl", json!({"r": 0.5, "h": 4.0}));
         let g = Geo::Op {
             op: "diff".into(),
@@ -756,11 +732,7 @@ mod tests {
         let wall = faces_from(&m, &bore);
         let shell = faces_from(&m, &boxy);
         assert!(!wall.is_empty() && !shell.is_empty());
-        assert_eq!(
-            wall.len() + shell.len(),
-            m.tris.len(),
-            "every triangle is claimed"
-        );
+        assert_eq!(wall.len() + shell.len(), m.tris.len(), "every triangle is claimed");
         assert!(!has_unclaimed(&m));
         // the bore wall is the set of triangles within the bore radius.
         for &i in &wall {

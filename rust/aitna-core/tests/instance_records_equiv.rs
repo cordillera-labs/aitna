@@ -108,9 +108,7 @@ fn instance_records_match_the_reference() {
 
     for (rel, shapes) in &refs {
         let abs = root.join(rel);
-        let Ok(src) = std::fs::read_to_string(&abs) else {
-            continue;
-        };
+        let Ok(src) = std::fs::read_to_string(&abs) else { continue };
         let Ok(prog) = aitna_core::parse(&src) else {
             // Neither side compiles what neither side parses; `same_source_equiv`
             // owns the parse verdict.
@@ -145,9 +143,7 @@ fn instance_records_match_the_reference() {
                 Ok(a) => a,
                 Err(e) => {
                     skip += 1;
-                    *skip_reasons
-                        .entry(e.chars().take(70).collect())
-                        .or_default() += 1;
+                    *skip_reasons.entry(e.chars().take(70).collect()).or_default() += 1;
                     continue;
                 }
             };
@@ -166,10 +162,7 @@ fn instance_records_match_the_reference() {
                     graded_nested = true;
                 }
             } else {
-                fails.push(format!(
-                    "{rel}::{shape}: {}",
-                    first_diff(want_wire, &got_wire)
-                ));
+                fails.push(format!("{rel}::{shape}: {}", first_diff(want_wire, &got_wire)));
             }
         }
     }
@@ -231,32 +224,15 @@ fn the_overlay_is_opt_in_and_the_default_wire_is_untouched() {
     let params: BTreeMap<String, f64> = BTreeMap::new();
 
     let plain = aitna_core::compile::compile_static_in_with_resolver(
-        "solar_concentrator",
-        body,
-        &src,
-        Some(rel),
-        &params,
-        &prog,
-        abs.parent(),
-        &resolver,
+        "solar_concentrator", body, &src, Some(rel), &params, &prog, abs.parent(), &resolver,
     )
     .expect("plain compile");
     let mut rich = aitna_core::compile::compile_static_recorded(
-        "solar_concentrator",
-        body,
-        &src,
-        Some(rel),
-        &params,
-        &prog,
-        abs.parent(),
-        &resolver,
+        "solar_concentrator", body, &src, Some(rel), &params, &prog, abs.parent(), &resolver,
     )
     .expect("recorded compile");
 
-    assert!(
-        plain.instance_records.is_empty(),
-        "the default compile records nothing"
-    );
+    assert!(plain.instance_records.is_empty(), "the default compile records nothing");
     assert_eq!(
         rich.instance_records.len(),
         45,

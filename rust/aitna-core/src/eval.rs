@@ -271,10 +271,7 @@ pub enum Val {
     /// INLINE `by:(axis(...))` (no named `anchor`) reaches `source_handle` the
     /// same way a named `axis` anchor does (`compile::eval_anchor`'s `"axis"`
     /// arm) — see RESEARCH.md, the by:-inline-axis kernel-divergence entry.
-    Axis {
-        origin: [f64; 3],
-        dir: [f64; 3],
-    },
+    Axis { origin: [f64; 3], dir: [f64; 3] },
 }
 
 impl Val {
@@ -299,10 +296,7 @@ impl Val {
         match self {
             Val::Num(n) => Ok([*n, *n, *n]),
             Val::Vec(t) if t.len() == 3 => Ok([t[0], t[1], t[2]]),
-            Val::Vec(t) => Err(format!(
-                "a vector has exactly 3 components — got {}",
-                t.len()
-            )),
+            Val::Vec(t) => Err(format!("a vector has exactly 3 components — got {}", t.len())),
             Val::Frame { origin, .. } => Ok(*origin),
             _ => Err(format!("expected a vector, got {self:?}")),
         }
@@ -425,9 +419,7 @@ impl MidScope {
             // different scope are untouched, so nothing collides.
             MID_MINT.with(|m| m.borrow_mut().retain(|(sc, ..), _| !sc.starts_with(&scope)));
         }
-        MidScope {
-            keyed: key.is_some(),
-        }
+        MidScope { keyed: key.is_some() }
     }
 }
 
@@ -615,19 +607,10 @@ impl<'a> Env<'a> {
                 // A `fn` is a VALUE binding in the reference (`VALUE_DEFS`,
                 // evaluator.py:77) but never a resolvable *value* here — no corpus
                 // fn is passed around as one — so it lands in its own table.
-                StmtKind::Fn {
-                    name,
-                    params: ps,
-                    body: b,
-                    ..
-                } => {
+                StmtKind::Fn { name, params: ps, body: b, .. } => {
                     fns.insert(
                         name.clone(),
-                        Rc::new(FnDecl {
-                            params: ps.clone(),
-                            body: b.clone(),
-                            file: false,
-                        }),
+                        Rc::new(FnDecl { params: ps.clone(), body: b.clone(), file: false }),
                     );
                 }
                 _ => {}
@@ -689,25 +672,16 @@ impl<'a> Env<'a> {
     /// Register one imported module's top-level bindings under its alias, so
     /// `alias.fn(…)` resolves (see [`Env::mod_scopes`]).
     pub fn add_module(&mut self, alias: &str, nodes: &'a [Stmt]) {
-        let mut sc = ModScope {
-            nodes,
-            ..ModScope::default()
-        };
+        let mut sc = ModScope { nodes, ..ModScope::default() };
         for st in nodes {
             match &st.kind {
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                     sc.defs.insert(name.clone(), value);
                 }
-                StmtKind::Fn {
-                    name, params, body, ..
-                } => {
+                StmtKind::Fn { name, params, body, .. } => {
                     sc.fns.insert(
                         name.clone(),
-                        Rc::new(FnDecl {
-                            params: params.clone(),
-                            body: body.clone(),
-                            file: true,
-                        }),
+                        Rc::new(FnDecl { params: params.clone(), body: body.clone(), file: true }),
                     );
                 }
                 _ => {}
@@ -761,16 +735,10 @@ impl<'a> Env<'a> {
                 // A top-level `fn` is reached only after the shape body's own
                 // (`_maybe_fn`'s `outer` fallthrough, evaluator.py:594), so it lives
                 // in a separate table rather than shadowing `fn_scopes[0]`.
-                StmtKind::Fn {
-                    name, params, body, ..
-                } => {
+                StmtKind::Fn { name, params, body, .. } => {
                     self.fn_file.insert(
                         name.clone(),
-                        Rc::new(FnDecl {
-                            params: params.clone(),
-                            body: body.clone(),
-                            file: true,
-                        }),
+                        Rc::new(FnDecl { params: params.clone(), body: body.clone(), file: true }),
                     );
                 }
                 _ => {}
@@ -876,7 +844,9 @@ impl<'a> Env<'a> {
             .cache
             .keys()
             .filter(|n| self.derived.contains(*n))
-            .filter(|n| self.deps.get(*n).is_some_and(|d| !d.is_disjoint(moved)))
+            .filter(|n| {
+                self.deps.get(*n).is_some_and(|d| !d.is_disjoint(moved))
+            })
             .cloned()
             .collect();
         for name in stale {
@@ -1059,12 +1029,7 @@ impl<'a> Env<'a> {
         let mod_file = sc.src.clone().map(|src| (src, sc.path.clone()));
         // The module's own decode elaboration, for the duration of the call.
         let mod_tex = sc.tex.take().unwrap_or_else(|| {
-            Rc::new(crate::texdecode::elaborate(
-                sc.nodes,
-                &HashMap::new(),
-                "",
-                None,
-            ))
+            Rc::new(crate::texdecode::elaborate(sc.nodes, &HashMap::new(), "", None))
         });
         let saved_tex = self.tex_cur.replace(mod_tex);
         let _rec_file = mod_file
@@ -1110,9 +1075,7 @@ impl<'a> Env<'a> {
                     let v = self.eval(value)?;
                     self.locals.last_mut().unwrap().insert(name.clone(), v);
                 }
-                StmtKind::Fn {
-                    name, params, body, ..
-                } => {
+                StmtKind::Fn { name, params, body, .. } => {
                     // A block-local fn closes over the SAME env (`FnVal(st, self)`),
                     // so it is never a file-scope fn.
                     let d = Rc::new(FnDecl {
@@ -1204,7 +1167,9 @@ impl<'a> Env<'a> {
                     // through UNCHANGED; the checker forbids `∂` of a closed shell
                     // (no single boundary), so this is not a silent no-op.
                     "∂" => match v {
-                        Val::Geo(g) if matches!(*g, Geo::SurfaceSel { .. } | Geo::Faces { .. }) => {
+                        Val::Geo(g)
+                            if matches!(*g, Geo::SurfaceSel { .. } | Geo::Faces { .. }) =>
+                        {
                             Ok(Val::Geo(Box::new(Geo::Edges {
                                 child: Some(g),
                                 by: "boundary".into(),
@@ -1222,10 +1187,9 @@ impl<'a> Env<'a> {
             // A range `lo..hi` evaluates to its 2-tuple of bounds (mirrors
             // `evaluator.py::_domain_range` for a literal `A.Range`), so a domain
             // node — a bare `lo..hi` or a name bound to one — reads as `(lo, hi)`.
-            ExprKind::Range(lo, hi) => Ok(Val::Vec(vec![
-                self.eval(lo)?.as_f64()?,
-                self.eval(hi)?.as_f64()?,
-            ])),
+            ExprKind::Range(lo, hi) => {
+                Ok(Val::Vec(vec![self.eval(lo)?.as_f64()?, self.eval(hi)?.as_f64()?]))
+            }
             ExprKind::Pipe(l, r) => {
                 let subj = self.eval(l)?;
                 self.apply_transform(subj, r)
@@ -1237,11 +1201,8 @@ impl<'a> Env<'a> {
                 // binding even when the importer shadows the name.
                 if let ExprKind::Field(base, member) = &head.kind {
                     if let ExprKind::Name(alias) = &base.kind {
-                        if let Some(decl) = self
-                            .mod_scopes
-                            .get(alias)
-                            .and_then(|m| m.fns.get(member))
-                            .cloned()
+                        if let Some(decl) =
+                            self.mod_scopes.get(alias).and_then(|m| m.fns.get(member)).cloned()
                         {
                             return self.call_module_fn(alias, member, &decl, None, pos, named);
                         }
@@ -1284,12 +1245,7 @@ impl<'a> Env<'a> {
             ExprKind::Field(base, member) => {
                 if let ExprKind::Name(id) = &base.kind {
                     match self.inst_ports.get(id).and_then(|r| r.get(member)) {
-                        Some(crate::compile::AnchorGeom::Frame {
-                            origin,
-                            normal,
-                            up,
-                            right,
-                        }) => {
+                        Some(crate::compile::AnchorGeom::Frame { origin, normal, up, right }) => {
                             return Ok(Val::Frame {
                                 origin: *origin,
                                 normal: *normal,
@@ -1391,10 +1347,7 @@ impl<'a> Env<'a> {
                             return Ok(make_frame_val(o, d));
                         }
                     }
-                    return Ok(make_frame_val(
-                        crate::geom::geo_centroid(g),
-                        [0.0, 0.0, 1.0],
-                    ));
+                    return Ok(make_frame_val(crate::geom::geo_centroid(g), [0.0, 0.0, 1.0]));
                 }
                 return Err(
                     "`@ centroid`/`@ axis` on a non-geo value is outside the chart slice".into(),
@@ -1537,11 +1490,7 @@ impl<'a> Env<'a> {
     /// `_relief_owner` (`evaluator.py:3736`): the PART a mark's host chain lands on.
     /// Walk `subject` → its mark defn → the mark's `on <face>` host → chase name
     /// bindings + `on`-clause hosts to a declared part (max 16 hops).
-    fn relief_owner(
-        &self,
-        subject: &Expr,
-        part_names: &std::collections::HashSet<&str>,
-    ) -> Option<String> {
+    fn relief_owner(&self, subject: &Expr, part_names: &std::collections::HashSet<&str>) -> Option<String> {
         let mut node = subject;
         for _ in 0..16 {
             match &node.kind {
@@ -1714,7 +1663,8 @@ impl<'a> Env<'a> {
         for i in 0..recs.len() {
             for j in (i + 1)..recs.len() {
                 if recs[i].owner == recs[j].owner
-                    && relief::fp_relation(&recs[i].fp, &recs[j].fp) == relief::Relation::Coincident
+                    && relief::fp_relation(&recs[i].fp, &recs[j].fp)
+                        == relief::Relation::Coincident
                 {
                     return Err(
                         "E-CAP: the outlines of two marks run together — coincident \
@@ -1791,7 +1741,10 @@ impl<'a> Env<'a> {
     /// 2-D frame (the SAME host surface value, or coplanar flat faces); the exact
     /// footprint arrangement produces ≤2 solids for the whole group (a RAISED union
     /// and a CUT difference), each a `MeshData` lifted back through the chart.
-    fn apply_relief_group(recs: &[GroupRec], g: &[usize]) -> Result<Vec<ReliefWrap>, String> {
+    fn apply_relief_group(
+        recs: &[GroupRec],
+        g: &[usize],
+    ) -> Result<Vec<ReliefWrap>, String> {
         use relief::Fp2d;
         let m0 = &recs[g[0]];
         let owner = m0.owner.clone();
@@ -1905,7 +1858,8 @@ impl<'a> Env<'a> {
             }
         }
         let maxdepth = fps2d.iter().map(|f| f.dz.abs()).fold(0.0_f64, f64::max);
-        let sink = 2.0 * sag + (relief::COINCIDENCE_EPS_FRAC * span2d).max(0.05 * maxdepth);
+        let sink = 2.0 * sag
+            + (relief::COINCIDENCE_EPS_FRAC * span2d).max(0.05 * maxdepth);
 
         let (raised, cut) = relief::region_meshes(&fps2d, span2d, sink, subdiv);
 
@@ -2000,7 +1954,8 @@ impl<'a> Env<'a> {
         if word == "from" {
             match &head.kind {
                 ExprKind::Name(id) if id == "edges" => return self.eval_edges(arg, &[]),
-                ExprKind::Call { head: h, named, .. } if matches!(&h.kind, ExprKind::Name(n) if n == "edges") =>
+                ExprKind::Call { head: h, named, .. }
+                    if matches!(&h.kind, ExprKind::Name(n) if n == "edges") =>
                 {
                     let named = named.clone();
                     return self.eval_edges(arg, &named);
@@ -2014,9 +1969,7 @@ impl<'a> Env<'a> {
         // `connect(...)` head, so unwrap it here and hand both to the same code the
         // bare `connect a b` call form uses.
         if word == "with" {
-            if let (Some("connect"), ExprKind::Call { pos, .. }) =
-                (clause_head_name(head), &head.kind)
-            {
+            if let (Some("connect"), ExprKind::Call { pos, .. }) = (clause_head_name(head), &head.kind) {
                 let pos = pos.clone();
                 return self.eval_connect(&pos, Some(arg));
             }
@@ -2035,17 +1988,9 @@ impl<'a> Env<'a> {
         // The AST nests as `Clause{of, head: Clause{on, head: Call{scatter}, arg: S},
         // arg: closure}`, so the `of` head is itself an `on`-clause on a scatter call.
         if word == "of" {
-            if let ExprKind::Clause {
-                word: iw,
-                head: ihead,
-                arg: surf,
-            } = &head.kind
-            {
+            if let ExprKind::Clause { word: iw, head: ihead, arg: surf } = &head.kind {
                 if iw == "on" {
-                    if let ExprKind::Call {
-                        head: sh, named, ..
-                    } = &ihead.kind
-                    {
+                    if let ExprKind::Call { head: sh, named, .. } = &ihead.kind {
                         if matches!(&sh.kind, ExprKind::Name(n) if n == "scatter") {
                             return self.eval_scatter(named, surf, arg);
                         }
@@ -2155,9 +2100,7 @@ impl<'a> Env<'a> {
                 })));
             }
         }
-        Err(format!(
-            "unsupported clause `{word}` in the static geo subset"
-        ))
+        Err(format!("unsupported clause `{word}` in the static geo subset"))
     }
 
     /// `_call_connect` (`evaluator.py:1610`): span one strut per index-paired frame
@@ -2178,17 +2121,9 @@ impl<'a> Env<'a> {
         };
         let (mut shape, mut thick) = ("box", 0.08);
         if let Some(w) = with_arg {
-            if let ExprKind::Call {
-                head, pos: wpos, ..
-            } = &w.kind
-            {
+            if let ExprKind::Call { head, pos: wpos, .. } = &w.kind {
                 if matches!(&head.kind, ExprKind::Name(n) if n == "strut") && !wpos.is_empty() {
-                    if let ExprKind::Call {
-                        head: sh,
-                        pos: spos,
-                        ..
-                    } = &wpos[0].kind
-                    {
+                    if let ExprKind::Call { head: sh, pos: spos, .. } = &wpos[0].kind {
                         shape = match &sh.kind {
                             ExprKind::Name(n) if n == "cyl" => "cyl",
                             _ => "box",
@@ -2206,11 +2141,7 @@ impl<'a> Env<'a> {
             .zip(fb.iter())
             .map(|(ma, mb)| strut_geo(frame_origin(ma), frame_origin(mb), thick, shape))
             .collect();
-        Ok(Val::Geo(Box::new(Geo::Group {
-            items,
-            rig: None,
-            stamps: vec![],
-        })))
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
     }
 
     /// `_selector_normal` (`evaluator.py:1793`): the cardinal normal a face-detail
@@ -2286,21 +2217,13 @@ impl<'a> Env<'a> {
                     ));
                 }
             }
-            return Ok(Val::Geo(Box::new(Geo::Group {
-                items,
-                rig: None,
-                stamps: vec![],
-            })));
+            return Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })));
         }
         let count = (self.named_num(named, "count", 16.0)?.round_ties_even() as i64).max(1);
         let seed = self.named_num(named, "seed", 0.0)?;
         // `poisson` keeps its own seed distribution; ANY other non-grid word (incl.
         // `voronoi`) draws the `voronoi` relaxed seeds.
-        let seed_dist = if dist == "poisson" {
-            "poisson"
-        } else {
-            "voronoi"
-        };
+        let seed_dist = if dist == "poisson" { "poisson" } else { "voronoi" };
         let seeds = scatter_coords(count, 1.0, seed, seed_dist)?;
         for cell in voronoi_cells(&seeds, (0.0, 0.0, 1.0, 1.0)) {
             let world: Vec<(f64, f64)> = cell
@@ -2312,11 +2235,7 @@ impl<'a> Env<'a> {
                 items.push(face_poly_prism(&inset, axis, u, v, plane, sign, depth));
             }
         }
-        Ok(Val::Geo(Box::new(Geo::Group {
-            items,
-            rig: None,
-            stamps: vec![],
-        })))
+        Ok(Val::Geo(Box::new(Geo::Group { items, rig: None, stamps: vec![] })))
     }
 
     /// `_call_mirror` (`evaluator.py:3857`), the non-rigged (raw-geo) tier: a
@@ -2494,12 +2413,7 @@ impl<'a> Env<'a> {
         for (idx, f) in mats.iter().enumerate() {
             let mut prov = match &rec_file {
                 Some(file) => crate::compile::record_provider(
-                    head,
-                    rec_params,
-                    idx as i64,
-                    file,
-                    mats.len(),
-                    frame_placed,
+                    head, rec_params, idx as i64, file, mats.len(), frame_placed,
                 ),
                 None => Default::default(),
             };
@@ -2721,10 +2635,7 @@ impl<'a> Env<'a> {
         let surf = self.eval(surf_expr)?.geo()?;
         let ch = chart::surface_chart(&surf);
         if !ch.charted {
-            return Err(format!(
-                "E-CAP: cannot scatter on this surface — {}",
-                ch.reason
-            ));
+            return Err(format!("E-CAP: cannot scatter on this surface — {}", ch.reason));
         }
         // count:int(round(12)); density clamped [0,1]; seed is a FLOAT (hash arg).
         let count = self.named_num(named, "count", 12.0)?.round_ties_even() as i64;
@@ -2865,12 +2776,7 @@ impl<'a> Env<'a> {
     }
 
     /// A named scalar arg by colon-key (`self.named(n, key, default)`), evaluated.
-    fn named_num(
-        &mut self,
-        named: &[(String, Expr)],
-        key: &str,
-        default: f64,
-    ) -> Result<f64, String> {
+    fn named_num(&mut self, named: &[(String, Expr)], key: &str, default: f64) -> Result<f64, String> {
         match named.iter().find(|(k, _)| k == key).map(|(_, e)| e) {
             Some(e) => self.eval(e)?.as_f64(),
             None => Ok(default),
@@ -2976,10 +2882,7 @@ impl<'a> Env<'a> {
     fn cap_end(&mut self, named: &[(String, Expr)]) -> Result<String, String> {
         let at = named.iter().find(|(k, _)| k == "at").map(|(_, e)| e);
         Ok(match at {
-            Some(Expr {
-                kind: ExprKind::Name(id),
-                ..
-            }) => {
+            Some(Expr { kind: ExprKind::Name(id), .. }) => {
                 if id == "start" || id == "begin" {
                     "start".into()
                 } else {
@@ -3065,7 +2968,10 @@ impl<'a> Env<'a> {
         Ok(json!([
             [n_out[0], n_out[1], n_out[2]],
             [p[0], p[1], p[2]],
-            [[bmin[0], bmin[1], bmin[2]], [bmax[0], bmax[1], bmax[2]]]
+            [
+                [bmin[0], bmin[1], bmin[2]],
+                [bmax[0], bmax[1], bmax[2]]
+            ]
         ]))
     }
 
@@ -3357,11 +3263,7 @@ impl<'a> Env<'a> {
             // environment (so `dist:` bound to a string variable falls back to the
             // default). `seed` is `float(...)` in the reference, hence f64.
             "fracture" => {
-                let dist = match named
-                    .iter()
-                    .find(|(k, _)| k == "dist")
-                    .map(|(_, e)| &e.kind)
-                {
+                let dist = match named.iter().find(|(k, _)| k == "dist").map(|(_, e)| &e.kind) {
                     Some(ExprKind::Name(id)) => id.clone(),
                     _ => "grid".to_string(),
                 };
@@ -3447,13 +3349,7 @@ impl<'a> Env<'a> {
             // child, so it is a resting pose, not tree membership.
             "align" => {
                 let tgt = self.eval(&pos[0])?;
-                let Val::Frame {
-                    origin,
-                    normal,
-                    up,
-                    right,
-                } = tgt
-                else {
+                let Val::Frame { origin, normal, up, right } = tgt else {
                     return Err(
                         "E-SORT: `align` needs a Frame (e.g. `surf @ (u,v)`, `pivot`, \
                          `part @ center`); for a plain translate use `move`"
@@ -3472,14 +3368,8 @@ impl<'a> Env<'a> {
                 // column (`-dot3(x, (0,0,0))`), so the product is NOT simply
                 // `frame_mat(tgt)` — the matmul launders a `-0.0` frame origin into
                 // `+0.0`. Spell both matrices out and multiply, in this order.
-                let src = (
-                    [0.0, 0.0, 0.0],
-                    [0.0, 0.0, 1.0],
-                    [0.0, 1.0, 0.0],
-                    [1.0, 0.0, 0.0],
-                );
-                let mat = frame_mat(origin, normal, up, right)
-                    .matmul(&frame_inv(src.0, src.1, src.2, src.3));
+                let src = ([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [1.0, 0.0, 0.0]);
+                let mat = frame_mat(origin, normal, up, right).matmul(&frame_inv(src.0, src.1, src.2, src.3));
                 Ok(apply_mat(subj, mat))
             }
             // A user fn used in a pipe (`apply_transform`, evaluator.py:1645): the
@@ -3559,13 +3449,7 @@ impl<'a> Env<'a> {
         })))
     }
 
-    fn parg(
-        &mut self,
-        pos: &[Expr],
-        named: &[(String, Expr)],
-        i: usize,
-        name: &str,
-    ) -> Result<Val, String> {
+    fn parg(&mut self, pos: &[Expr], named: &[(String, Expr)], i: usize, name: &str) -> Result<Val, String> {
         if i < pos.len() {
             return self.eval(&pos[i]);
         }
@@ -3811,13 +3695,7 @@ impl<'a> Env<'a> {
                     .collect();
                 let pieces = crate::pathmath::catmull_pieces(&ctrl)
                     .into_iter()
-                    .map(|(c0, c1, c2, c3, end)| Piece::Cubic {
-                        c0,
-                        c1,
-                        c2,
-                        c3,
-                        end,
-                    })
+                    .map(|(c0, c1, c2, c3, end)| Piece::Cubic { c0, c1, c2, c3, end })
                     .collect();
                 Ok(Val::Geo(Box::new(Geo::Path {
                     pts: json!(pts),
@@ -3850,7 +3728,11 @@ impl<'a> Env<'a> {
                     None => 0.0,
                 };
                 if fillet <= 0.0 {
-                    let pts = json!([[a[0], a[1], a[2]], [b[0], b[1], b[2]], [c[0], c[1], c[2]],]);
+                    let pts = json!([
+                        [a[0], a[1], a[2]],
+                        [b[0], b[1], b[2]],
+                        [c[0], c[1], c[2]],
+                    ]);
                     return Ok(Val::Geo(Box::new(Geo::Path {
                         pts,
                         pieces: vec![Piece::Line { a, b }, Piece::Line { a: b, b: c }],
@@ -4183,11 +4065,10 @@ impl<'a> Env<'a> {
                 let mut normal = [0.0, 0.0, 1.0];
                 if let Some(pl) = pos.first() {
                     match &pl.kind {
-                        ExprKind::Call {
-                            head, named: pn, ..
-                        } if matches!(&head.kind, ExprKind::Name(n) if n == "plane") => {
-                            if let Some(e) = pn.iter().find(|(k, _)| k == "normal").map(|(_, e)| e)
-                            {
+                        ExprKind::Call { head, named: pn, .. }
+                            if matches!(&head.kind, ExprKind::Name(n) if n == "plane") =>
+                        {
+                            if let Some(e) = pn.iter().find(|(k, _)| k == "normal").map(|(_, e)| e) {
                                 normal = self.eval(e)?.v3()?;
                             }
                             if let Some(e) = pn.iter().find(|(k, _)| k == "at").map(|(_, e)| e) {
@@ -4196,12 +4077,7 @@ impl<'a> Env<'a> {
                         }
                         // a Frame/axis anchor → origin + normal
                         _ => {
-                            if let Ok(Val::Frame {
-                                origin,
-                                normal: nrm,
-                                ..
-                            }) = self.eval(pl)
-                            {
+                            if let Ok(Val::Frame { origin, normal: nrm, .. }) = self.eval(pl) {
                                 point = origin;
                                 normal = nrm;
                             }
@@ -4225,11 +4101,7 @@ impl<'a> Env<'a> {
                 let (nx, ny, nz) = (normal[0], normal[1], normal[2]);
                 let nn = {
                     let m = (nx * nx + ny * ny + nz * nz).sqrt();
-                    if m == 0.0 {
-                        1.0
-                    } else {
-                        m
-                    }
+                    if m == 0.0 { 1.0 } else { m }
                 };
                 let (nx, ny, nz) = (nx / nn, ny / nn, nz / nn);
                 let d = nz.clamp(-1.0, 1.0);
@@ -4244,41 +4116,25 @@ impl<'a> Env<'a> {
                 Ok(apply_mat(Val::Geo(Box::new(slab)), xf))
             }
             // Scalar math builtins (a coupled DOF like `sin(swing) * 0.4`).
-            "sin" => Ok(Val::Num(libm::sin(
-                self.parg(pos, named, 0, "x")?.as_f64()?,
-            ))),
-            "cos" => Ok(Val::Num(libm::cos(
-                self.parg(pos, named, 0, "x")?.as_f64()?,
-            ))),
-            "tan" => Ok(Val::Num(libm::tan(
-                self.parg(pos, named, 0, "x")?.as_f64()?,
-            ))),
+            "sin" => Ok(Val::Num(libm::sin(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            "cos" => Ok(Val::Num(libm::cos(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            "tan" => Ok(Val::Num(libm::tan(self.parg(pos, named, 0, "x")?.as_f64()?))),
             "abs" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.abs())),
             // `floor`/`ceil` round toward -inf / +inf and are EXACT on a double —
             // the explicit escape hatch for integer-ish work, since `Index` is a
             // KIND rather than an integer type (DECISIONS.md 2026-08-13).
             "floor" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.floor())),
             "ceil" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.ceil())),
-            "sqrt" => Ok(Val::Num(sqrt_checked(
-                self.parg(pos, named, 0, "x")?.as_f64()?,
-            )?)),
-            "asin" => Ok(Val::Num(libm::asin(
-                self.parg(pos, named, 0, "x")?.as_f64()?,
-            ))),
-            "acos" => Ok(Val::Num(libm::acos(
-                self.parg(pos, named, 0, "x")?.as_f64()?,
-            ))),
-            "atan" => Ok(Val::Num(libm::atan(
-                self.parg(pos, named, 0, "x")?.as_f64()?,
-            ))),
+            "sqrt" => Ok(Val::Num(sqrt_checked(self.parg(pos, named, 0, "x")?.as_f64()?)?)),
+            "asin" => Ok(Val::Num(libm::asin(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            "acos" => Ok(Val::Num(libm::acos(self.parg(pos, named, 0, "x")?.as_f64()?))),
+            "atan" => Ok(Val::Num(libm::atan(self.parg(pos, named, 0, "x")?.as_f64()?))),
             // `deg` is `math.radians` (`vocab.py:56`) — degrees IN, radians out.
             // CPython's `m_radians` folds the constant FIRST (`x * (Py_MATH_PI /
             // 180.0)`); `f64::to_radians` is defined the same way (`const
             // RADS_PER_DEG: f64 = PI / 180.0; self * RADS_PER_DEG`). Writing
             // `x * PI / 180.0` instead is a DIFFERENT double — do not.
-            "deg" => Ok(Val::Num(
-                self.parg(pos, named, 0, "x")?.as_f64()?.to_radians(),
-            )),
+            "deg" => Ok(Val::Num(self.parg(pos, named, 0, "x")?.as_f64()?.to_radians())),
             // `atan2(y, x)` — 0-ULP identical Rust↔CPython (RESEARCH.md:711).
             "atan2" => {
                 let y = self.parg(pos, named, 0, "y")?.as_f64()?;
@@ -4409,10 +4265,7 @@ impl<'a> Env<'a> {
             "texture" => {
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
                 let pattern = match g("pattern") {
-                    Some(Expr {
-                        kind: ExprKind::Name(id),
-                        ..
-                    }) => json!(id),
+                    Some(Expr { kind: ExprKind::Name(id), .. }) => json!(id),
                     _ => Value::Null,
                 };
                 let image = match g("image") {
@@ -4435,22 +4288,13 @@ impl<'a> Env<'a> {
                 // this the arm matched only a literal `[…]`, and a bound list
                 // became empty, so the pattern lost its two tones.
                 let mut colors_expr = g("colours");
-                while let Some(Expr {
-                    kind: ExprKind::Name(id),
-                    ..
-                }) = colors_expr
-                {
-                    let Some(bound) = self.bound_def_expr(id) else {
-                        break;
-                    };
+                while let Some(Expr { kind: ExprKind::Name(id), .. }) = colors_expr {
+                    let Some(bound) = self.bound_def_expr(id) else { break };
                     self.note_dep(id);
                     colors_expr = Some(bound);
                 }
                 let colors = match colors_expr {
-                    Some(Expr {
-                        kind: ExprKind::List(items),
-                        ..
-                    }) => {
+                    Some(Expr { kind: ExprKind::List(items), .. }) => {
                         let mut out = Vec::with_capacity(items.len());
                         for it in items {
                             let c = self.eval(it)?.v3()?;
@@ -4472,16 +4316,9 @@ impl<'a> Env<'a> {
                 let (decode, filter) = if image.is_null() {
                     (Value::Null, "linear".to_string())
                 } else {
-                    let d = self
-                        .tex_elab()
-                        .leaves
-                        .get(&span.start)
-                        .map_or("srgb", |l| l.decode);
+                    let d = self.tex_elab().leaves.get(&span.start).map_or("srgb", |l| l.decode);
                     let f = match g("filter") {
-                        Some(Expr {
-                            kind: ExprKind::Name(id),
-                            ..
-                        }) if id == "nearest" => "nearest",
+                        Some(Expr { kind: ExprKind::Name(id), .. }) if id == "nearest" => "nearest",
                         _ => "linear",
                     };
                     (json!(d), f.to_string())
@@ -4502,10 +4339,7 @@ impl<'a> Env<'a> {
             // range `(0,1)`. The kind is an ENUM word read literally from the AST.
             "pattern" => {
                 let pattern = match pos.first() {
-                    Some(Expr {
-                        kind: ExprKind::Name(id),
-                        ..
-                    }) => json!(id),
+                    Some(Expr { kind: ExprKind::Name(id), .. }) => json!(id),
                     _ => Value::Null,
                 };
                 let scale = match named.iter().find(|(n, _)| n == "scale") {
@@ -4684,17 +4518,15 @@ fn scan_cut<'a>(e: &'a Expr, cname: &str) -> Option<(Option<&'a Expr>, bool)> {
                     return Some((Some(host), true));
                 }
             }
-        } else if op == "∖" && matches!(&r.kind, ExprKind::Name(id) if id == cname) {
+        } else if op == "∖" && matches!(&r.kind, ExprKind::Name(id) if id == cname)
+        {
             return Some((Some(l.as_ref()), false)); // host ∖ cutter only
         }
     }
     let kids: Vec<&Expr> = match &e.kind {
         ExprKind::Unary(_, x) => vec![x],
-        ExprKind::Bin(_, l, r)
-        | ExprKind::Range(l, r)
-        | ExprKind::At(l, r)
-        | ExprKind::Pipe(l, r)
-        | ExprKind::Subscript(l, r) => vec![l, r],
+        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r) | ExprKind::At(l, r)
+        | ExprKind::Pipe(l, r) | ExprKind::Subscript(l, r) => vec![l, r],
         ExprKind::Field(b, _) => vec![b],
         ExprKind::Call { head, pos, named } => {
             let mut v = vec![head.as_ref()];
@@ -4718,10 +4550,7 @@ fn scan_cut<'a>(e: &'a Expr, cname: &str) -> Option<(Option<&'a Expr>, bool)> {
 /// node read literally, never resolved as a binding) → its id, else `default`.
 fn enum_word(named: &[(String, Expr)], key: &str, default: &str) -> String {
     match named.iter().find(|(k, _)| k == key).map(|(_, e)| e) {
-        Some(Expr {
-            kind: ExprKind::Name(id),
-            ..
-        }) => id.clone(),
+        Some(Expr { kind: ExprKind::Name(id), .. }) => id.clone(),
         _ => default.to_string(),
     }
 }
@@ -4796,17 +4625,10 @@ fn strut_geo(p: [f64; 3], q: [f64; 3], t: f64, shape: &str) -> Geo {
     let d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
     let l = crate::pathmath::neumaier_sum(d.iter().map(|c| c * c)).sqrt();
     let l = if l == 0.0 { 1e-4 } else { l };
-    let mid = [
-        (p[0] + q[0]) / 2.0,
-        (p[1] + q[1]) / 2.0,
-        (p[2] + q[2]) / 2.0,
-    ];
+    let mid = [(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0, (p[2] + q[2]) / 2.0];
     let mat = Mat4::translate(mid).matmul(&align_z(d));
     let prim = if shape == "cyl" {
-        Geo::Prim {
-            kind: "cyl".into(),
-            params: json!({ "r": t / 2.0, "h": l }),
-        }
+        Geo::Prim { kind: "cyl".into(), params: json!({ "r": t / 2.0, "h": l }) }
     } else {
         Geo::Prim {
             kind: "box".into(),
@@ -4962,14 +4784,8 @@ fn face_poly_prism(
     depth: f64,
 ) -> Geo {
     let arr: Vec<Value> = pts.iter().map(|&(px, py)| json!([px, py, 0.0])).collect();
-    let prof = Geo::Prim {
-        kind: "polygon".into(),
-        params: json!({ "pts": arr }),
-    };
-    let prism = Geo::Extrude {
-        profile: Some(Box::new(prof)),
-        height: depth,
-    };
+    let prof = Geo::Prim { kind: "polygon".into(), params: json!({ "pts": arr }) };
+    let prism = Geo::Extrude { profile: Some(Box::new(prof)), height: depth };
     let mut col = [[0.0f64; 3]; 3];
     col[0][u] = 1.0;
     col[1][v] = 1.0;
@@ -5080,12 +4896,7 @@ fn clamp01(x: f64) -> f64 {
 /// (the charted `scatter` path) or a world AABB lerp (`panel`/`fracture`'s
 /// `dist:voronoi`/`dist:poisson`, which never touch a `Chart` at all) — one guard
 /// covers both, matching `evaluator.py::_scatter_coords`.
-fn scatter_coords(
-    count: i64,
-    density: f64,
-    seed: f64,
-    dist: &str,
-) -> Result<Vec<(f64, f64)>, String> {
+fn scatter_coords(count: i64, density: f64, seed: f64, dist: &str) -> Result<Vec<(f64, f64)>, String> {
     let coords = match dist {
         "poisson" => poisson_coords(count, density, seed),
         "voronoi" => voronoi_coords(count, density, seed),
@@ -5253,8 +5064,7 @@ fn parse_num(s: &str) -> Result<f64, String> {
             .map(|n| n / 100.0)
             .map_err(|e| format!("bad number {s:?}: {e}"));
     }
-    s.parse::<f64>()
-        .map_err(|e| format!("bad number {s:?}: {e}"))
+    s.parse::<f64>().map_err(|e| format!("bad number {s:?}: {e}"))
 }
 
 /// `_num_or_vec`: broadcast `f` over scalar/vector operands for `+`/`-`/`*`.
@@ -5329,11 +5139,7 @@ pub(crate) fn require_finite_uv(u: f64, v: f64) -> Result<(), String> {
 /// carries the `ValueError:` prefix so `ref_eval_skip` degrades the part.
 pub(crate) const ERR_SQRT_DOMAIN: &str = "ValueError: math domain error";
 fn sqrt_checked(x: f64) -> Result<f64, String> {
-    if x < 0.0 {
-        Err(ERR_SQRT_DOMAIN.to_string())
-    } else {
-        Ok(x.sqrt())
-    }
+    if x < 0.0 { Err(ERR_SQRT_DOMAIN.to_string()) } else { Ok(x.sqrt()) }
 }
 
 /// The message CPython raises for `x / 0.0` — the reference lets it propagate and
@@ -5390,22 +5196,14 @@ fn tex_op(op: &str, args: Vec<Value>) -> Result<Val, String> {
 /// (DECISIONS.md 2026-08-02 "Vector arithmetic: the documented table is the
 /// language").
 fn num_or_vec_div(a: &Val, b: &Val) -> Result<Val, String> {
-    let div = |x: f64, y: f64| {
-        if y == 0.0 {
-            Err(ERR_DIV_ZERO.to_string())
-        } else {
-            Ok(x / y)
-        }
-    };
+    let div = |x: f64, y: f64| if y == 0.0 { Err(ERR_DIV_ZERO.to_string()) } else { Ok(x / y) };
     match (a, b) {
         (Val::Vec(_), Val::Vec(_)) => Err("E-SORT: '/' has no component-wise Vec ÷ Vec \
              division — scale with `Vec ÷ Scalar`, or build the tuple explicitly (§3.3)"
             .to_string()),
-        (Val::Vec(x), Val::Num(y)) => x
-            .iter()
-            .map(|u| div(*u, *y))
-            .collect::<Result<Vec<_>, _>>()
-            .map(Val::Vec),
+        (Val::Vec(x), Val::Num(y)) => {
+            x.iter().map(|u| div(*u, *y)).collect::<Result<Vec<_>, _>>().map(Val::Vec)
+        }
         (Val::Num(_), Val::Vec(_)) => Err("E-SORT: '/' can't divide a scalar by a Vec — \
              divide a Vec by a scalar (`v / k`), not a scalar by a Vec (§3.3)"
             .to_string()),
@@ -5477,22 +5275,10 @@ fn frame_inv(origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3]) 
     let dot = |a: [f64; 3]| a[0] * origin[0] + a[1] * origin[1] + a[2] * origin[2];
     Mat4 {
         m: [
-            x[0],
-            x[1],
-            x[2],
-            -dot(x), //
-            y[0],
-            y[1],
-            y[2],
-            -dot(y), //
-            z[0],
-            z[1],
-            z[2],
-            -dot(z), //
-            0.0,
-            0.0,
-            0.0,
-            1.0,
+            x[0], x[1], x[2], -dot(x), //
+            y[0], y[1], y[2], -dot(y), //
+            z[0], z[1], z[2], -dot(z), //
+            0.0, 0.0, 0.0, 1.0,
         ],
     }
 }
@@ -5608,10 +5394,7 @@ fn revolve_or_fold(prof: Geo, angle: f64) -> Geo {
         let g = |k: &str| params.get(k).and_then(Value::as_f64).unwrap_or(0.0);
         let (a0, a1, rr) = (g("a0"), g("a1"), g("r"));
         if (a1 - a0) + angle >= std::f64::consts::TAU - 1e-9 {
-            Geo::Prim {
-                kind: "disc".to_string(),
-                params: json!({ "r": rr }),
-            }
+            Geo::Prim { kind: "disc".to_string(), params: json!({ "r": rr }) }
         } else {
             Geo::Prim {
                 kind: "sector".to_string(),
@@ -5687,10 +5470,7 @@ mod fold_tests {
     use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
     fn disc(r: f64) -> Geo {
-        Geo::Prim {
-            kind: "disc".into(),
-            params: json!({ "r": r }),
-        }
+        Geo::Prim { kind: "disc".into(), params: json!({ "r": r }) }
     }
     fn xf(mat: Mat4, child: Geo) -> Geo {
         Geo::Xf {
@@ -5773,27 +5553,11 @@ mod norm_tests {
     fn fnorm3_is_neumaier_compensated() {
         // (0.05, 0.12, 0.16): naive and compensated sums-of-squares disagree by 1 ULP.
         let got = fnorm3([0.05, 0.12, 0.16]);
-        let compensated: [f64; 3] = [
-            0.242_535_625_036_332_97,
-            0.582_085_500_087_199_1,
-            0.776_114_000_116_265_5,
-        ];
-        let naive: [f64; 3] = [
-            0.242_535_625_036_333_02,
-            0.582_085_500_087_199_2,
-            0.776_114_000_116_265_6,
-        ];
+        let compensated: [f64; 3] = [0.242_535_625_036_332_97, 0.582_085_500_087_199_1, 0.776_114_000_116_265_5];
+        let naive: [f64; 3] = [0.242_535_625_036_333_02, 0.582_085_500_087_199_2, 0.776_114_000_116_265_6];
         for i in 0..3 {
-            assert_eq!(
-                got[i].to_bits(),
-                compensated[i].to_bits(),
-                "component {i}: not the reference (compensated) value"
-            );
-            assert_ne!(
-                compensated[i].to_bits(),
-                naive[i].to_bits(),
-                "the discriminator stopped discriminating"
-            );
+            assert_eq!(got[i].to_bits(), compensated[i].to_bits(), "component {i}: not the reference (compensated) value");
+            assert_ne!(compensated[i].to_bits(), naive[i].to_bits(), "the discriminator stopped discriminating");
         }
     }
 }
@@ -5818,20 +5582,11 @@ mod degenerate_tests {
 
     #[test]
     fn division_by_zero_raises_the_reference_message() {
-        assert_eq!(
-            div_err(&Val::Num(1.0), &Val::Num(0.0)).as_deref(),
-            Some(ERR_DIV_ZERO)
-        );
+        assert_eq!(div_err(&Val::Num(1.0), &Val::Num(0.0)).as_deref(), Some(ERR_DIV_ZERO));
         // -0.0 divisor raises too (python `y == 0.0` covers -0.0)
-        assert_eq!(
-            div_err(&Val::Num(1.0), &Val::Num(-0.0)).as_deref(),
-            Some(ERR_DIV_ZERO)
-        );
+        assert_eq!(div_err(&Val::Num(1.0), &Val::Num(-0.0)).as_deref(), Some(ERR_DIV_ZERO));
         // vec / 0 raises on the FIRST component, in output order
-        assert_eq!(
-            div_err(&Val::Vec(vec![2.0, 4.0]), &Val::Num(0.0)).as_deref(),
-            Some(ERR_DIV_ZERO)
-        );
+        assert_eq!(div_err(&Val::Vec(vec![2.0, 4.0]), &Val::Num(0.0)).as_deref(), Some(ERR_DIV_ZERO));
         // a good division still divides
         assert_eq!(div_num(6.0, 2.0), 3.0);
     }
@@ -5867,14 +5622,8 @@ mod chart_coord_tests {
 
     #[test]
     fn refuses_nan_and_both_infinities() {
-        assert_eq!(
-            require_finite_uv(f64::NAN, 0.5).err().as_deref(),
-            Some(ERR_CHART_COORD_NONFINITE)
-        );
-        assert_eq!(
-            require_finite_uv(0.5, f64::NAN).err().as_deref(),
-            Some(ERR_CHART_COORD_NONFINITE)
-        );
+        assert_eq!(require_finite_uv(f64::NAN, 0.5).err().as_deref(), Some(ERR_CHART_COORD_NONFINITE));
+        assert_eq!(require_finite_uv(0.5, f64::NAN).err().as_deref(), Some(ERR_CHART_COORD_NONFINITE));
         assert_eq!(
             require_finite_uv(f64::INFINITY, 0.5).err().as_deref(),
             Some(ERR_CHART_COORD_NONFINITE)
@@ -5914,8 +5663,7 @@ mod chart_coord_tests {
         // existing, unrelated divergence, out of this fix's scope (see
         // RESEARCH.md). This just confirms the call path stays finite (and
         // hence `Ok`) either way; the guard exists for future call paths.
-        let coords =
-            scatter_coords(5, 1.0, f64::NAN, "jittered").expect("saturates, does not error");
+        let coords = scatter_coords(5, 1.0, f64::NAN, "jittered").expect("saturates, does not error");
         assert!(coords.iter().all(|&(u, v)| u.is_finite() && v.is_finite()));
     }
 }

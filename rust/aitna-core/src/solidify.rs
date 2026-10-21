@@ -164,10 +164,7 @@ fn even_scales(m: &Mesh, vn: &[Vec3]) -> Vec<f64> {
             let e0 = sub(m.pos[t[(k + 2) % 3] as usize], p);
             let e1 = sub(m.pos[t[(k + 1) % 3] as usize], p);
             let ang = angle_between(e0, e1);
-            match planes[i]
-                .iter_mut()
-                .find(|(n, _)| dot(*n, fnrm) > 1.0 - 1e-9)
-            {
+            match planes[i].iter_mut().find(|(n, _)| dot(*n, fnrm) > 1.0 - 1e-9) {
                 Some(slot) => slot.1 += ang,
                 None => planes[i].push((fnrm, ang)),
             }
@@ -354,11 +351,7 @@ mod tests {
         let m = solidify(&bm_quad(2.0, 2.0), 0.5, false);
         let (lo, hi) = bbox(&m);
         assert!((lo[2] - 0.0).abs() < 1e-12 && (hi[2] - 0.5).abs() < 1e-12);
-        assert!(
-            (m.signed_volume() - 2.0).abs() < 1e-12,
-            "{}",
-            m.signed_volume()
-        );
+        assert!((m.signed_volume() - 2.0).abs() < 1e-12, "{}", m.signed_volume());
     }
 
     /// A NEGATIVE height puts the slab on the other side and keeps the winding
@@ -368,11 +361,7 @@ mod tests {
         let m = solidify(&bm_quad(2.0, 2.0), -0.5, false);
         let (lo, hi) = bbox(&m);
         assert!((lo[2] + 0.5).abs() < 1e-12 && hi[2].abs() < 1e-12);
-        assert!(
-            (m.signed_volume() - 2.0).abs() < 1e-12,
-            "{}",
-            m.signed_volume()
-        );
+        assert!((m.signed_volume() - 2.0).abs() < 1e-12, "{}", m.signed_volume());
     }
 
     /// A closed cube shells OUTWARD, and even thickness puts the outer surface
@@ -386,11 +375,7 @@ mod tests {
         assert!((hi[0] - 1.2).abs() < 1e-9, "{:?}", hi);
         let simple = solidify(&cube, 0.2, false);
         let (_, hi2) = bbox(&simple);
-        assert!(
-            (hi2[0] - (1.0 + 0.2 / 3.0f64.sqrt())).abs() < 1e-9,
-            "{:?}",
-            hi2
-        );
+        assert!((hi2[0] - (1.0 + 0.2 / 3.0f64.sqrt())).abs() < 1e-9, "{:?}", hi2);
         // the shell is a closed body with a cavity: outer minus inner.
         assert!((even.signed_volume() - (2.4f64.powi(3) - 8.0)).abs() < 1e-9);
     }
@@ -458,11 +443,9 @@ mod tests {
         for p in &s.pos {
             cap.vert(*p);
         }
-        for t in s
-            .tris
-            .iter()
-            .filter(|t| t.iter().all(|&i| s.pos[i as usize][2] > 0.3))
-        {
+        for t in s.tris.iter().filter(|t| {
+            t.iter().all(|&i| s.pos[i as usize][2] > 0.3)
+        }) {
             cap.tris.push(*t);
         }
         let m = surface_offset(&cap, 0.25);

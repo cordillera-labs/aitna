@@ -33,7 +33,8 @@ use aitna_core::{checker, parse, sem};
 /// crate's manifest dir (`rust/aitna-core`), same layout `sem_parity.rs`
 /// walks for `tests/corpus`.
 fn regressions_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../grammar_freeze/regressions")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../grammar_freeze/regressions")
 }
 
 /// Parse `REGRESSIONS_EXPECT`: `<slug> | py=CODE,CODE,... | rust=CODE,CODE,...`
@@ -59,16 +60,10 @@ fn load_golden() -> BTreeMap<String, (Vec<String>, Vec<String>)> {
         let rust = parts[2]
             .strip_prefix("rust=")
             .unwrap_or_else(|| panic!("bad rust= field: {line:?}"));
-        let mut py_codes: Vec<String> = py
-            .split(',')
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .collect();
-        let mut rust_codes: Vec<String> = rust
-            .split(',')
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .collect();
+        let mut py_codes: Vec<String> =
+            py.split(',').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect();
+        let mut rust_codes: Vec<String> =
+            rust.split(',').filter(|s| !s.is_empty()).map(|s| s.to_string()).collect();
         py_codes.sort();
         rust_codes.sort();
         out.insert(slug, (py_codes, rust_codes));
@@ -100,18 +95,15 @@ fn rust_codes(name: &str, src: &str) -> Vec<String> {
 #[test]
 fn regressions_match_golden() {
     let golden = load_golden();
-    assert!(
-        !golden.is_empty(),
-        "golden is empty — run gen_regressions.py"
-    );
+    assert!(!golden.is_empty(), "golden is empty — run gen_regressions.py");
 
     let dir = regressions_dir();
     let mut checked = 0usize;
     let mut diverged: Vec<String> = Vec::new();
     for (slug, (_py, want_rust)) in &golden {
         let path = dir.join(format!("{slug}.aitna"));
-        let src =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read fixture {slug}: {e}"));
+        let src = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read fixture {slug}: {e}"));
         checked += 1;
         let got = rust_codes(slug, &src);
         if &got != want_rust {
@@ -139,14 +131,11 @@ fn regressions_all_parse_clean() {
     let mut bad: Vec<String> = Vec::new();
     for slug in golden.keys() {
         let path = dir.join(format!("{slug}.aitna"));
-        let src =
-            fs::read_to_string(&path).unwrap_or_else(|e| panic!("cannot read fixture {slug}: {e}"));
+        let src = fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("cannot read fixture {slug}: {e}"));
         if parse(&src).is_err() {
             bad.push(slug.clone());
         }
     }
-    assert!(
-        bad.is_empty(),
-        "fixture(s) failed to parse under the Rust front end: {bad:?}"
-    );
+    assert!(bad.is_empty(), "fixture(s) failed to parse under the Rust front end: {bad:?}");
 }

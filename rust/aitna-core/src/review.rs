@@ -390,14 +390,7 @@ fn islands_of(mesh: &Mesh, owner: usize) -> Vec<Island> {
         }
         let (lo, hi) = aabb(&verts);
         let bvh = Bvh::build(&verts, &tris);
-        out.push(Island {
-            verts,
-            tris,
-            lo,
-            hi,
-            owner,
-            bvh,
-        });
+        out.push(Island { verts, tris, lo, hi, owner, bvh });
     }
     out
 }
@@ -435,10 +428,7 @@ fn contact_analysis(parts: &[(String, Mesh)]) -> (HashMap<String, HashSet<String
             if !surfaces_touch(&islands[i], &islands[j], eps) {
                 continue;
             }
-            let (a, b) = (
-                parts[islands[i].owner].0.clone(),
-                parts[islands[j].owner].0.clone(),
-            );
+            let (a, b) = (parts[islands[i].owner].0.clone(), parts[islands[j].owner].0.clone());
             touch.entry(a.clone()).or_default().insert(b.clone());
             touch.entry(b).or_default().insert(a);
         }
@@ -698,9 +688,7 @@ fn world_faces(mesh: &Mesh) -> Vec<Face> {
             mesh.pos[t[1] as usize],
             mesh.pos[t[2] as usize],
         ];
-        let Some(key) = face_plane(&tri) else {
-            continue;
-        };
+        let Some(key) = face_plane(&tri) else { continue };
         let c = [
             (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0,
             (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0,
@@ -722,14 +710,7 @@ fn solid_of(mesh: &Mesh) -> Island {
         .collect();
     let (lo, hi) = aabb(&verts);
     let bvh = Bvh::build(&verts, &tris);
-    Island {
-        verts,
-        tris,
-        lo,
-        hi,
-        owner: 0,
-        bvh,
-    }
+    Island { verts, tris, lo, hi, owner: 0, bvh }
 }
 
 /// `render.py::_inside` — ray parity. Cast `+Z` from `p`, count the crossings,
@@ -841,7 +822,8 @@ fn cross_part_zfight(
                 if seen.contains(&(pa, pb)) {
                     continue;
                 }
-                let Some((probes, area)) = coincident_region(key, &by_part[&pa], &by_part[&pb])
+                let Some((probes, area)) =
+                    coincident_region(key, &by_part[&pa], &by_part[&pb])
                 else {
                     continue;
                 };
@@ -883,21 +865,9 @@ fn face_key(f: &Face) -> FaceKey {
     // the two are equal, so the bit pattern must not tell them apart.
     let z = |x: f64| if x == 0.0 { 0.0f64 } else { x };
     let mut verts = [
-        [
-            z(f.tri[0][0]).to_bits(),
-            z(f.tri[0][1]).to_bits(),
-            z(f.tri[0][2]).to_bits(),
-        ],
-        [
-            z(f.tri[1][0]).to_bits(),
-            z(f.tri[1][1]).to_bits(),
-            z(f.tri[1][2]).to_bits(),
-        ],
-        [
-            z(f.tri[2][0]).to_bits(),
-            z(f.tri[2][1]).to_bits(),
-            z(f.tri[2][2]).to_bits(),
-        ],
+        [z(f.tri[0][0]).to_bits(), z(f.tri[0][1]).to_bits(), z(f.tri[0][2]).to_bits()],
+        [z(f.tri[1][0]).to_bits(), z(f.tri[1][1]).to_bits(), z(f.tri[1][2]).to_bits()],
+        [z(f.tri[2][0]).to_bits(), z(f.tri[2][1]).to_bits(), z(f.tri[2][2]).to_bits()],
     ];
     verts.sort_unstable();
     (f.key.clone(), verts)
@@ -1058,8 +1028,8 @@ fn seat_advisories(
             continue;
         }
         if tier < Tier::Animation {
-            let driven =
-                chan.contains(j.id.as_str()) || j.dof.as_deref().is_some_and(|d| chan.contains(d));
+            let driven = chan.contains(j.id.as_str())
+                || j.dof.as_deref().is_some_and(|d| chan.contains(d));
             if !driven {
                 continue;
             }
@@ -1400,8 +1370,8 @@ fn carry_advisories(
     let mut out = Vec::new();
     for j in &ir.joints {
         if tier < Tier::Animation {
-            let driven =
-                chan.contains(j.id.as_str()) || j.dof.as_deref().is_some_and(|d| chan.contains(d));
+            let driven = chan.contains(j.id.as_str())
+                || j.dof.as_deref().is_some_and(|d| chan.contains(d));
             if !driven {
                 continue;
             }
@@ -1460,7 +1430,12 @@ fn carry_advisories(
             }
             if j.kind == "hinge"
                 && !carries_a_chain(clo, chi, j, &ir.joints)
-                && line_hits_box(vec3_or_zero(&j.pivot), vec3_or_zero(&j.axis), clo, chi)
+                && line_hits_box(
+                    vec3_or_zero(&j.pivot),
+                    vec3_or_zero(&j.axis),
+                    clo,
+                    chi,
+                )
             {
                 let solid = solids.entry(ci).or_insert_with(|| solid_of(mesh));
                 if axisymmetric(mesh, solid, vec3_or_zero(&j.pivot), vec3_or_zero(&j.axis)) {
@@ -1716,7 +1691,12 @@ fn hidden_advisories(parts: &[(String, Mesh)], boxes: &[(Vec3, Vec3)]) -> Vec<Ad
                 solids[y] = Some(solid_of(&parts[y].1));
             }
             let sy = solids[y].as_ref().expect("just built");
-            if parts[x].1.pos.iter().all(|&v| classify(sy, v) == Side::In) {
+            if parts[x]
+                .1
+                .pos
+                .iter()
+                .all(|&v| classify(sy, v) == Side::In)
+            {
                 let (xn, yn) = (&parts[x].0, &parts[y].0);
                 out.push(Advisory {
                     code: "B-HIDDEN".into(),
@@ -1899,8 +1879,9 @@ fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
     // point 1.62 BELOW the ring inside it and reported a depth larger than the
     // whole ring. This port's own exact walk lost the same way on
     // `beam_scanner`.
-    let strict =
-        |p: Vec3| (0..3).all(|d| p[d] >= y.lo[d] && p[d] <= y.hi[d]) && classify(y, p) == Side::In;
+    let strict = |p: Vec3| {
+        (0..3).all(|d| p[d] >= y.lo[d] && p[d] <= y.hi[d]) && classify(y, p) == Side::In
+    };
     // Term 1 — the vertices of `x` strictly inside `y`.
     let mut ranked: Vec<(f64, Vec3)> = Vec::new();
     for &v in &x.verts {
@@ -1995,10 +1976,7 @@ fn overlap_depth(x: &Island, y: &Island, band: &HashSet<usize>) -> f64 {
 /// `cabinet` is index 6 of 8. The reference scans the same way
 /// (`render.py::overlap_pairs`, `islands_inside`).
 fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
-    islands_of(mesh, 0)
-        .into_iter()
-        .map(|isl| isl.verts)
-        .collect()
+    islands_of(mesh, 0).into_iter().map(|isl| isl.verts).collect()
 }
 
 /// Does any island of `verts` reach inside `solid`? Stops at the first vertex
@@ -2010,10 +1988,9 @@ fn island_verts(mesh: &Mesh) -> Vec<Vec<Vec3>> {
 /// [`overlap_depth`] then measures at ~0, which `eps` refuses. The verdict's
 /// own boundary law is exact and lives in that measure.
 fn islands_inside(verts: &[Vec<Vec3>], solid: &Island) -> bool {
-    verts
-        .iter()
-        .flatten()
-        .any(|&v| (0..3).all(|d| v[d] >= solid.lo[d] && v[d] <= solid.hi[d]) && inside(solid, v))
+    verts.iter().flatten().any(|&v| {
+        (0..3).all(|d| v[d] >= solid.lo[d] && v[d] <= solid.hi[d]) && inside(solid, v)
+    })
 }
 
 /// Do the two parts' world boxes meet? The guard on clause 2, so a containment
@@ -2107,7 +2084,8 @@ fn overlap_pairs(
                 solids[i].as_ref().expect("just built"),
                 solids[k].as_ref().expect("just built"),
             );
-            let depth = overlap_depth(si, sk, &band_i).max(overlap_depth(sk, si, &band_k));
+            let depth =
+                overlap_depth(si, sk, &band_i).max(overlap_depth(sk, si, &band_k));
             if depth > eps {
                 out.push((parts[i].0.clone(), parts[k].0.clone(), depth));
             }
@@ -2276,11 +2254,7 @@ fn finish_advisories(
     let mut errs: BTreeMap<String, String> = BTreeMap::new();
     let mut comps: Vec<(String, usize)> = Vec::new();
     if ir.finishes.is_empty() || locals.len() != parts.len() {
-        return FinishReview {
-            advisories: out,
-            errors: errs,
-            components: comps,
-        };
+        return FinishReview { advisories: out, errors: errs, components: comps };
     }
     let geo_of = |i: usize| &ir.parts[locals[i].0].geo;
     // `owned`: the named object, every namespaced copy under it, or — with no
@@ -2384,10 +2358,7 @@ fn finish_advisories(
                 // match — EXCEPT the one shape the reference refuses to bake: a
                 // DISTRIBUTED decal on a cylinder wall. There it paints nothing,
                 // reports `B-DECAL-DIST-CYL`, and `B-FINISH-EMPTY` follows.
-                let marks = d
-                    .get("marks")
-                    .and_then(|m| m.as_array())
-                    .map_or(0, Vec::len);
+                let marks = d.get("marks").and_then(|m| m.as_array()).map_or(0, Vec::len);
                 let wall = d.get("axis").is_some_and(|a| !a.is_null());
                 if marks == 0 || (marks > 1 && wall) {
                     continue;
@@ -2408,11 +2379,7 @@ fn finish_advisories(
         // `apply_finishes` reads the object it just painted. `export_name` is the
         // same substitution `obj_name` makes for every other code here.
         let sub = owner.map(export_name).unwrap_or_default();
-        let place = if sub.is_empty() {
-            "any part"
-        } else {
-            sub.as_str()
-        };
+        let place = if sub.is_empty() { "any part" } else { sub.as_str() };
         if painted > 0 && subkind == "planarplane" {
             comps.push((sub.clone(), ambiguous));
         }
@@ -2453,11 +2420,7 @@ fn finish_advisories(
             });
         }
     }
-    FinishReview {
-        advisories: out,
-        errors: errs,
-        components: comps,
-    }
+    FinishReview { advisories: out, errors: errs, components: comps }
 }
 
 // ------------------------------------------------------------- the driver --
@@ -2520,7 +2483,11 @@ pub fn review(ir: &AssetIR, body: &[Stmt], tier: Tier, declines: &[SeatDecline])
     let parented: HashSet<String> = ir
         .parts
         .iter()
-        .filter(|p| p.owner.as_deref().is_some_and(|o| joint_ids.contains(o)))
+        .filter(|p| {
+            p.owner
+                .as_deref()
+                .is_some_and(|o| joint_ids.contains(o))
+        })
         .map(|p| obj_name(&p.id))
         .collect();
     advisories.extend(carry_advisories(
@@ -2572,9 +2539,7 @@ struct UnionFind {
 
 impl UnionFind {
     fn new(n: usize) -> UnionFind {
-        UnionFind {
-            par: (0..n).collect(),
-        }
+        UnionFind { par: (0..n).collect() }
     }
     fn find(&mut self, mut a: usize) -> usize {
         while self.par[a] != a {
@@ -2897,9 +2862,7 @@ impl Bvh {
             if n.count > 0 {
                 for &t in &self.order[n.start..n.start + n.count] {
                     let tri = tri_of(island, t);
-                    let Some(nrm) = tri_unit_normal(tri) else {
-                        continue;
-                    };
+                    let Some(nrm) = tri_unit_normal(tri) else { continue };
                     let q = point_tri_closest(p, tri);
                     let d = sub(q, p);
                     let d2 = dot(d, d);
@@ -2957,20 +2920,11 @@ fn build_node(
         }
     }
     let me = nodes.len();
-    nodes.push(BvhNode {
-        lo,
-        hi,
-        start,
-        count,
-        left: 0,
-        right: 0,
-    });
+    nodes.push(BvhNode { lo, hi, start, count, left: 0, right: 0 });
     if count <= BVH_LEAF {
         return me;
     }
-    let axis = (0..3)
-        .max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b])))
-        .unwrap();
+    let axis = (0..3).max_by(|&a, &b| (hi[a] - lo[a]).total_cmp(&(hi[b] - lo[b]))).unwrap();
     let slice = &mut order[start..start + count];
     slice.sort_by(|&a, &b| {
         let ca = boxes[a].0[axis] + boxes[a].1[axis];
@@ -3449,13 +3403,21 @@ fn box_dist2(lo: Vec3, hi: Vec3, p: Vec3) -> f64 {
 fn tri_tri_intersect(a: [Vec3; 3], b: [Vec3; 3]) -> bool {
     let n2 = cross(sub(b[1], b[0]), sub(b[2], b[0]));
     let d2 = -dot(n2, b[0]);
-    let dv = [dot(n2, a[0]) + d2, dot(n2, a[1]) + d2, dot(n2, a[2]) + d2];
+    let dv = [
+        dot(n2, a[0]) + d2,
+        dot(n2, a[1]) + d2,
+        dot(n2, a[2]) + d2,
+    ];
     if same_side(dv) {
         return false;
     }
     let n1 = cross(sub(a[1], a[0]), sub(a[2], a[0]));
     let d1 = -dot(n1, a[0]);
-    let du = [dot(n1, b[0]) + d1, dot(n1, b[1]) + d1, dot(n1, b[2]) + d1];
+    let du = [
+        dot(n1, b[0]) + d1,
+        dot(n1, b[1]) + d1,
+        dot(n1, b[2]) + d1,
+    ];
     if same_side(du) {
         return false;
     }
@@ -3472,9 +3434,7 @@ fn tri_tri_intersect(a: [Vec3; 3], b: [Vec3; 3]) -> bool {
     if dot(dir, dir).sqrt() <= 1e-12 * scale {
         return false; // coplanar within f64 resolution — see the docstring
     }
-    let axis = (0..3)
-        .max_by(|&i, &j| dir[i].abs().total_cmp(&dir[j].abs()))
-        .unwrap();
+    let axis = (0..3).max_by(|&i, &j| dir[i].abs().total_cmp(&dir[j].abs())).unwrap();
     let Some((a0, a1)) = plane_interval(a, dv, axis) else {
         return false;
     };
@@ -3626,11 +3586,7 @@ mod tests {
         let a = [
             [0.45, -0.126_936_534_446_597_6, 0.352_598_171_358_604_7],
             [0.45, -0.142_803_601_252_422_3, 0.340_422_942_778_430_3],
-            [
-                0.450_000_000_000_000_07,
-                -0.127_279_220_613_578_55,
-                0.322_720_779_386_421_46,
-            ],
+            [0.450_000_000_000_000_07, -0.127_279_220_613_578_55, 0.322_720_779_386_421_46],
         ];
         let b = [
             [0.45, -0.22, 0.230_000_419_616_699_26],
@@ -3650,10 +3606,7 @@ mod tests {
         let out = zfight_advisories(&parts);
         assert_eq!(out.len(), 1);
         assert_eq!(out[0].code, "B-ZFIGHT");
-        assert_eq!(
-            out[0].parts,
-            vec!["floor".to_string(), "stripe".to_string()]
-        );
+        assert_eq!(out[0].parts, vec!["floor".to_string(), "stripe".to_string()]);
     }
 
     #[test]
@@ -3675,10 +3628,7 @@ mod tests {
         // A degenerate `mirror`: the same solid dropped twice in place. Every
         // face has a co-facing twin at the same spot, and the outer ones are
         // exposed.
-        let doubled = concat(
-            bm_box([0.0; 3], [1.0, 1.0, 1.0]),
-            bm_box([0.0; 3], [1.0, 1.0, 1.0]),
-        );
+        let doubled = concat(bm_box([0.0; 3], [1.0, 1.0, 1.0]), bm_box([0.0; 3], [1.0, 1.0, 1.0]));
         let parts = vec![("twin".to_string(), doubled)];
         let out = zfight_advisories(&parts);
         assert_eq!(out.len(), 1);
@@ -3803,17 +3753,9 @@ mod tests {
         // The `cooling_towers` incidence itself, in raw coordinates: the query
         // sits 8.09e-34 (in determinant units) off the housing's seam edge.
         // `orient2d` must report that sign, not zero and not the other one.
-        let a = [
-            -3.076536686473018,
-            -9.373040810652597e-18,
-            8.944775906502256,
-        ];
+        let a = [-3.076536686473018, -9.373040810652597e-18, 8.944775906502256];
         let b = [-3.1111140466039204, -1.36075461513801e-17, 8.92629392246051];
-        let q = [
-            -3.106066017177982,
-            -1.2989340843532398e-17,
-            8.866066017177982,
-        ];
+        let q = [-3.106066017177982, -1.2989340843532398e-17, 8.866066017177982];
         assert!(orient2d(a, b, q) > 0.0);
         assert!(orient2d(b, a, q) < 0.0);
         // Exactly collinear stays exactly zero, whatever the rounding.
@@ -3832,15 +3774,17 @@ mod tests {
         // tessellation's business and is not asserted.
         let mut rng = 0x2026_0815_u64;
         let mut next = move || {
-            rng = rng
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
+            rng = rng.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
             ((rng >> 11) as f64) / ((1u64 << 53) as f64)
         };
         let sphere = bm_sphere(1.0);
         let solid = solid_of(&sphere);
         for _ in 0..400 {
-            let p = [next() * 6.0 - 3.0, next() * 6.0 - 3.0, next() * 6.0 - 3.0];
+            let p = [
+                next() * 6.0 - 3.0,
+                next() * 6.0 - 3.0,
+                next() * 6.0 - 3.0,
+            ];
             let r = libm::sqrt(p[0] * p[0] + p[1] * p[1] + p[2] * p[2]);
             if r < 0.9 {
                 assert!(inside(&solid, p), "{p:?} at r={r} is inside");
@@ -3856,10 +3800,7 @@ mod tests {
             if rho > 0.85 {
                 continue; // the ray would graze the silhouette, not cross it
             }
-            assert!(
-                inside(&solid, [v[0], v[1], 0.0]),
-                "the equator plane at {v:?}"
-            );
+            assert!(inside(&solid, [v[0], v[1], 0.0]), "the equator plane at {v:?}");
             assert!(!inside(&solid, [v[0], v[1], 2.0]), "clear above at {v:?}");
             assert!(!inside(&solid, [v[0], v[1], -2.0]), "clear below at {v:?}");
         }
@@ -3916,7 +3857,10 @@ mod tests {
     #[test]
     fn a_second_skip_for_one_part_collapses() {
         // The reference keys `(shape, part)` in a dict, so the LAST note wins.
-        let rows = vec!["s:p: first".to_string(), "s:p: second".to_string()];
+        let rows = vec![
+            "s:p: first".to_string(),
+            "s:p: second".to_string(),
+        ];
         let out = drop_advisories(&rows);
         assert_eq!(out.len(), 1);
         assert!(out[0].msg.ends_with("second"));
@@ -3975,10 +3919,7 @@ mod tests {
             "",
         );
         assert!(seat_advisories(&ir, &parts, &boxes, Tier::Standard).is_empty());
-        assert_eq!(
-            seat_advisories(&ir, &parts, &boxes, Tier::Animation).len(),
-            1
-        );
+        assert_eq!(seat_advisories(&ir, &parts, &boxes, Tier::Animation).len(), 1);
     }
 
     #[test]
@@ -4019,9 +3960,8 @@ mod tests {
             ),
         ];
         let (touch, _, _) = contact_analysis(&parts);
-        let comp: HashMap<String, usize> = [("a".to_string(), 0), ("b".to_string(), 0)]
-            .into_iter()
-            .collect();
+        let comp: HashMap<String, usize> =
+            [("a".to_string(), 0), ("b".to_string(), 0)].into_iter().collect();
         assert!(loose_advisories(&parts, &touch, &HashSet::new(), &comp).is_empty());
         // An articulated part on either side is exempt too.
         let artic: HashSet<String> = ["b".to_string()].into_iter().collect();
@@ -4069,9 +4009,8 @@ mod tests {
             ("host".to_string(), bm_box(a.0, a.1)),
             ("detail".to_string(), bm_box(b.0, b.1)),
         ];
-        let related: HashSet<[String; 2]> = [["detail".to_string(), "host".to_string()]]
-            .into_iter()
-            .collect();
+        let related: HashSet<[String; 2]> =
+            [["detail".to_string(), "host".to_string()]].into_iter().collect();
         assert!(seam_advisories(&parts, &[a, b], &HashSet::new(), &related).is_empty());
         // An articulated part is the caller's exclusion, and it silences the rule too.
         let artic: HashSet<String> = ["detail".to_string()].into_iter().collect();
@@ -4139,10 +4078,7 @@ mod tests {
         // `base` is.
         let mut got: Vec<&str> = related.iter().map(String::as_str).collect();
         got.sort_unstable();
-        assert_eq!(
-            got,
-            ["base", "middle", "middle__body", "roof", "roof__body"]
-        );
+        assert_eq!(got, ["base", "middle", "middle__body", "roof", "roof__body"]);
         assert_eq!(comp["middle__body"], comp["roof__body"]);
         assert_eq!(comp["middle__body"], comp["base"]);
 
@@ -4253,10 +4189,7 @@ mod tests {
         // A 0.3 bite: the upper box sinks 0.3 into the lower one.
         let parts = vec![
             ("lower".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0])),
-            (
-                "upper".to_string(),
-                bm_box([0.2, 0.2, 0.7], [0.8, 0.8, 1.7]),
-            ),
+            ("upper".to_string(), bm_box([0.2, 0.2, 0.7], [0.8, 0.8, 1.7])),
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
         let pairs = overlap_pairs(&parts, &diags, &no_artic(), &no_comp());
@@ -4281,10 +4214,7 @@ mod tests {
         // interpenetration, and contact is the correct authored relation.
         let parts = vec![
             ("lower".to_string(), bm_box([0.0; 3], [1.0, 1.0, 1.0])),
-            (
-                "upper".to_string(),
-                bm_box([0.2, 0.2, 1.0], [0.8, 0.8, 2.0]),
-            ),
+            ("upper".to_string(), bm_box([0.2, 0.2, 1.0], [0.8, 0.8, 2.0])),
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 1.0]); 2];
         assert!(overlap_pairs(&parts, &diags, &no_artic(), &no_comp()).is_empty());
@@ -4298,21 +4228,12 @@ mod tests {
     #[test]
     fn a_bar_flush_on_a_plate_and_over_its_rim_is_not_b_overlap() {
         let parts = vec![
-            (
-                "plate".to_string(),
-                bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 0.104]),
-            ),
-            (
-                "bar".to_string(),
-                bm_box([0.9, 0.4, 0.104], [1.3, 0.6, 0.112]),
-            ),
+            ("plate".to_string(), bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 0.104])),
+            ("bar".to_string(), bm_box([0.9, 0.4, 0.104], [1.3, 0.6, 0.112])),
         ];
         let diags = vec![dist([0.0; 3], [1.0, 1.0, 0.104]); 2];
         let pairs = overlap_pairs(&parts, &diags, &no_artic(), &no_comp());
-        assert!(
-            pairs.is_empty(),
-            "flush contact over a rim is depth 0: {pairs:?}"
-        );
+        assert!(pairs.is_empty(), "flush contact over a rim is depth 0: {pairs:?}");
     }
 
     /// Clause 2 of the candidate filter, the `softened_console` shape: a part
@@ -4325,11 +4246,11 @@ mod tests {
         let inner = bm_box([0.5, 0.5, 0.5], [1.5, 1.5, 1.5]);
         let so = solid_of(&outer);
         let si = solid_of(&inner);
-        let crossing = so.bvh.as_ref().expect("outer has triangles").overlaps(
-            &so,
-            si.bvh.as_ref().expect("inner has triangles"),
-            &si,
-        );
+        let crossing = so
+            .bvh
+            .as_ref()
+            .expect("outer has triangles")
+            .overlaps(&so, si.bvh.as_ref().expect("inner has triangles"), &si);
         assert!(!crossing, "clause 1 sees no surface crossing here");
 
         let diags = vec![dist([0.0; 3], [2.0, 2.0, 2.0]), dist([0.5; 3], [1.5; 3])];
@@ -4339,10 +4260,7 @@ mod tests {
         ];
         let pairs = overlap_pairs(&parts, &diags, &no_artic(), &no_comp());
         assert_eq!(pairs.len(), 1, "containment is a candidate: {pairs:?}");
-        assert_eq!(
-            (pairs[0].0.as_str(), pairs[0].1.as_str()),
-            ("outer", "inner")
-        );
+        assert_eq!((pairs[0].0.as_str(), pairs[0].1.as_str()), ("outer", "inner"));
         assert!(
             (pairs[0].2 - 0.5).abs() < 1e-6,
             "the depth is the 0.5 burial, measured {}",
@@ -4379,10 +4297,7 @@ mod tests {
         let plate = bm_box([-4.0, -4.0, -0.5], [4.0, 4.0, 0.5]);
         let bar = bm_box([-0.2, -0.2, -3.0], [0.2, 0.2, 3.0]);
         let parts = vec![("plate".to_string(), plate), ("bar".to_string(), bar)];
-        let diags = vec![
-            dist([-4.0, -4.0, -0.5], [4.0, 4.0, 0.5]),
-            dist([-0.2, -0.2, -3.0], [0.2, 0.2, 3.0]),
-        ];
+        let diags = vec![dist([-4.0, -4.0, -0.5], [4.0, 4.0, 0.5]), dist([-0.2, -0.2, -3.0], [0.2, 0.2, 3.0])];
         let pairs = overlap_pairs(&parts, &diags, &no_artic(), &no_comp());
         assert_eq!(pairs.len(), 1);
         assert!(pairs[0].2 > 0.1, "the bar sinks through the plate");
@@ -4433,19 +4348,10 @@ mod tests {
         assert!(tri_carries(t, t[0]), "a vertex");
         assert!(tri_carries(t, t[1]), "a vertex");
         assert!(tri_carries(t, [1.0, 0.0, 0.5]), "the midpoint of an edge");
-        assert!(
-            tri_carries(t, [1.0, 1.0, 1.0]),
-            "the midpoint of the far edge"
-        );
+        assert!(tri_carries(t, [1.0, 1.0, 1.0]), "the midpoint of the far edge");
         assert!(tri_carries(t, [0.5, 0.5, 0.5]), "the interior");
-        assert!(
-            !tri_carries(t, [3.0, 0.0, 1.5]),
-            "in the plane, past the edge"
-        );
-        assert!(
-            !tri_carries(t, [-1.0, 0.0, -0.5]),
-            "in the plane, behind a vertex"
-        );
+        assert!(!tri_carries(t, [3.0, 0.0, 1.5]), "in the plane, past the edge");
+        assert!(!tri_carries(t, [-1.0, 0.0, -0.5]), "in the plane, behind a vertex");
         // One ULP off the plane is off the plane. `1e-300` would not be: it
         // rounds away in the addition itself, which is the reason the test is
         // on the coordinates and not on a distance.
@@ -4474,12 +4380,7 @@ mod tests {
         // coplanar and the filtered determinant must not invent a sign.
         let s = 1e-17;
         assert_eq!(
-            orient3d(
-                [1.0, 1.0, 0.0],
-                [1.0 + s, 1.0, 0.0],
-                [1.0, 1.0 + s, 0.0],
-                [3.0, 4.0, 0.0]
-            ),
+            orient3d([1.0, 1.0, 0.0], [1.0 + s, 1.0, 0.0], [1.0, 1.0 + s, 0.0], [3.0, 4.0, 0.0]),
             0.0
         );
     }
@@ -4573,10 +4474,7 @@ mod tests {
         let host = bm_box([0.0; 3], [4.0, 4.0, 1.0]);
         let stud = bm_box([1.0, 1.0, 0.7], [2.0, 2.0, 2.0]);
         let straight = depth_of(&host, &stud);
-        assert!(
-            straight > 0.29 && straight < 0.31,
-            "0.3 deep, got {straight}"
-        );
+        assert!(straight > 0.29 && straight < 0.31, "0.3 deep, got {straight}");
         let flip = |m: &Mesh| {
             let n = m.pos.len() as u32;
             let mut out = m.clone();
@@ -4606,11 +4504,7 @@ mod tests {
     fn concat(mut a: Mesh, b: Mesh) -> Mesh {
         let base = a.pos.len() as u32;
         a.pos.extend(b.pos);
-        a.tris.extend(
-            b.tris
-                .iter()
-                .map(|t| [t[0] + base, t[1] + base, t[2] + base]),
-        );
+        a.tris.extend(b.tris.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
         a
     }
 
@@ -4719,9 +4613,7 @@ mod tests {
         let a = &fin.advisories[0];
         assert_eq!(a.code, "B-FINISH-EMPTY");
         assert_eq!(a.parts, vec!["plate".to_string()]);
-        assert!(a
-            .msg
-            .contains("the normal region of 'plate' matched no faces"));
+        assert!(a.msg.contains("the normal region of 'plate' matched no faces"));
         assert!(a.msg.contains("OFF-AXIS"));
     }
 
@@ -4734,10 +4626,7 @@ mod tests {
                 "target": ["region", "rail", {"kind": "tubular", "caps": []}]}"#,
         );
         let fin = finish_advisories(&ir, &parts, &locals);
-        assert!(
-            fin.advisories.is_empty(),
-            "a refusal is not an authoring defect"
-        );
+        assert!(fin.advisories.is_empty(), "a refusal is not an authoring defect");
         assert_eq!(fin.errors.len(), 1);
         assert!(fin.errors["rail"].contains("tubular"));
     }
@@ -4751,7 +4640,8 @@ mod tests {
                 "target": ["part", "plate"]}"#,
         );
         let fin = finish_advisories(&ir, &parts, &locals);
-        assert!(fin.advisories.is_empty() && fin.errors.is_empty() && fin.components.is_empty());
+        assert!(fin.advisories.is_empty() && fin.errors.is_empty()
+                && fin.components.is_empty());
     }
 
     #[test]

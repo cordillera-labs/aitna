@@ -140,14 +140,7 @@ pub fn piece_point(pc: &Piece, t: f64) -> Vec3 {
                 ]
             }
         }
-        Piece::Arc {
-            center,
-            radius,
-            a0,
-            a1,
-            u,
-            v,
-        } => {
+        Piece::Arc { center, radius, a0, a1, u, v } => {
             let th = a0 + (a1 - a0) * t;
             let (co, si) = (libm::cos(th), libm::sin(th));
             [
@@ -170,13 +163,7 @@ pub fn piece_point(pc: &Piece, t: f64) -> Vec3 {
                 ]
             }
         }
-        Piece::Cubic {
-            c0,
-            c1,
-            c2,
-            c3,
-            end,
-        } => {
+        Piece::Cubic { c0, c1, c2, c3, end } => {
             if t == 0.0 {
                 *c0
             } else if t == 1.0 {
@@ -198,14 +185,7 @@ pub fn piece_point(pc: &Piece, t: f64) -> Vec3 {
 pub fn piece_deriv(pc: &Piece, t: f64) -> Vec3 {
     match pc {
         Piece::Line { a, b } => sub(*b, *a),
-        Piece::Arc {
-            radius,
-            a0,
-            a1,
-            u,
-            v,
-            ..
-        } => {
+        Piece::Arc { radius, a0, a1, u, v, .. } => {
             let dth = a1 - a0;
             let th = a0 + dth * t;
             let (co, si) = (libm::cos(th), libm::sin(th));
@@ -720,11 +700,7 @@ pub fn path_sample_at(got: Option<(Vec<Piece>, Mat4)>, t: f64) -> Option<(Vec3, 
         mat.xform_point(piece_start(&pieces[0])),
         mat.xform_point(piece_end(&pieces[pieces.len() - 1])),
     ) < CLOSED_EPS;
-    let t = if closed {
-        t.rem_euclid(1.0)
-    } else {
-        t.clamp(0.0, 1.0)
-    };
+    let t = if closed { t.rem_euclid(1.0) } else { t.clamp(0.0, 1.0) };
     let target = t * total;
     let mut acc = 0.0;
     for (pc, &li) in pieces.iter().zip(lens.iter()) {
@@ -797,14 +773,7 @@ pub fn piece_linear_range(pc: &Piece, n: Vec3, offset: f64) -> (f64, f64) {
     let f = |t: f64| dot(n, piece_point(pc, t)) + offset;
     let mut cands = vec![0.0_f64, 1.0_f64];
     match pc {
-        Piece::Arc {
-            radius,
-            a0,
-            a1,
-            u,
-            v,
-            ..
-        } => {
+        Piece::Arc { radius, a0, a1, u, v, .. } => {
             // f(θ) = n·c + radius·((n·u)·cos θ + (n·v)·sin θ) = C + R·cos(θ − φ)
             let cu = radius * dot(n, *u);
             let cv = radius * dot(n, *v);

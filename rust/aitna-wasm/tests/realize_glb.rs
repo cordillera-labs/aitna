@@ -26,17 +26,9 @@ struct Glb {
 /// Split a GLB container and validate its framing (header magic/version,
 /// chunk types, total length).
 fn parse_glb(bytes: &[u8]) -> Glb {
-    assert!(
-        bytes.len() >= 28,
-        "too short for a GLB: {} bytes",
-        bytes.len()
-    );
+    assert!(bytes.len() >= 28, "too short for a GLB: {} bytes", bytes.len());
     assert_eq!(&bytes[0..4], b"glTF", "magic");
-    assert_eq!(
-        u32::from_le_bytes(bytes[4..8].try_into().unwrap()),
-        2,
-        "version"
-    );
+    assert_eq!(u32::from_le_bytes(bytes[4..8].try_into().unwrap()), 2, "version");
     let total = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
     assert_eq!(total, bytes.len(), "declared length");
     let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
@@ -45,17 +37,9 @@ fn parse_glb(bytes: &[u8]) -> Glb {
     let doc: Value = serde_json::from_slice(json).expect("JSON chunk parses");
     let bin_hdr = 20 + json_len;
     let bin_len = u32::from_le_bytes(bytes[bin_hdr..bin_hdr + 4].try_into().unwrap()) as usize;
-    assert_eq!(
-        &bytes[bin_hdr + 4..bin_hdr + 8],
-        b"BIN\0",
-        "second chunk type"
-    );
+    assert_eq!(&bytes[bin_hdr + 4..bin_hdr + 8], b"BIN\0", "second chunk type");
     let bin = bytes[bin_hdr + 8..bin_hdr + 8 + bin_len].to_vec();
-    assert_eq!(
-        bin_hdr + 8 + bin_len,
-        bytes.len(),
-        "BIN chunk ends the file"
-    );
+    assert_eq!(bin_hdr + 8 + bin_len, bytes.len(), "BIN chunk ends the file");
     Glb { doc, bin }
 }
 
@@ -73,9 +57,7 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
     let nodes = doc["nodes"].as_array().unwrap();
     let mut out = Vec::new();
     for n in nodes {
-        let Some(mi) = n["mesh"].as_u64() else {
-            continue;
-        };
+        let Some(mi) = n["mesh"].as_u64() else { continue };
         let mesh = &doc["meshes"][mi as usize];
         let prim = &mesh["primitives"][0];
         let pos = &doc["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize];
@@ -93,10 +75,7 @@ fn glb_parts(g: &Glb) -> Vec<(String, usize, usize)> {
             assert_eq!(len, acc["count"].as_u64().unwrap() as usize * elem);
         }
         let idx_count = idx["count"].as_u64().unwrap() as usize;
-        assert!(
-            idx_count.is_multiple_of(3),
-            "triangle indices come in triples"
-        );
+        assert!(idx_count.is_multiple_of(3), "triangle indices come in triples");
         out.push((
             n["name"].as_str().unwrap().to_string(),
             pos["count"].as_u64().unwrap() as usize,
@@ -225,16 +204,7 @@ fn fracture_probe_carries_skip_reasons() {
     let names: Vec<String> = glb_parts(&glb).into_iter().map(|(n, _, _)| n).collect();
     assert_eq!(
         names,
-        [
-            "bare",
-            "diced",
-            "shards",
-            "shards_poisson",
-            "tie_down",
-            "tie_up",
-            "floored",
-            "fractional"
-        ]
+        ["bare", "diced", "shards", "shards_poisson", "tie_down", "tie_up", "floored", "fractional"]
     );
 }
 
@@ -249,10 +219,7 @@ fn whole_asset_failures_are_envelopes() {
 
     let out = aitna_wasm::realize_glb("fn f(x) = x\n", "lib.aitna", "", None, None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
-    assert!(review["error"]
-        .as_str()
-        .unwrap()
-        .contains("no top-level shape"));
+    assert!(review["error"].as_str().unwrap().contains("no top-level shape"));
 }
 
 /// `params_json` binds geometry params like `/api/glb`'s `params`, and the
@@ -267,10 +234,7 @@ fn params_bind_and_entry_follows_stem() {
     let glb = parse_glb(&out.glb());
     let pos = first_positions_zup(&glb);
     let max_x = pos.iter().map(|p| p[0]).fold(f32::NEG_INFINITY, f32::max);
-    assert!(
-        (max_x - 0.25).abs() < 1e-6,
-        "param w=0.5 → half-extent 0.25, got {max_x}"
-    );
+    assert!((max_x - 0.25).abs() < 1e-6, "param w=0.5 → half-extent 0.25, got {max_x}");
     // bad params JSON is an envelope too — the entry never throws.
     let bad = aitna_wasm::realize_glb(src, "dir/sized.aitna", "not json", None, None);
     assert!(bad.glb().is_empty());
@@ -299,20 +263,10 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
         let view = &doc["bufferViews"][img["bufferView"].as_u64().unwrap() as usize];
         let off = view["byteOffset"].as_u64().unwrap() as usize;
         let len = view["byteLength"].as_u64().unwrap() as usize;
-        assert!(
-            off + len <= glb.bin.len(),
-            "the image sits inside the BIN chunk"
-        );
-        assert_eq!(
-            &glb.bin[off..off + 4],
-            &[0x89, b'P', b'N', b'G'],
-            "a real PNG"
-        );
+        assert!(off + len <= glb.bin.len(), "the image sits inside the BIN chunk");
+        assert_eq!(&glb.bin[off..off + 4], &[0x89, b'P', b'N', b'G'], "a real PNG");
         assert_eq!(img["mimeType"], "image/png");
-        assert!(
-            off.is_multiple_of(4),
-            "every bufferView offset stays 4-byte aligned"
-        );
+        assert!(off.is_multiple_of(4), "every bufferView offset stays 4-byte aligned");
     }
     for t in textures {
         assert!((t["source"].as_u64().unwrap() as usize) < images.len());
@@ -344,9 +298,7 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
     // a textured part is UN-INDEXED: one position per triangle corner, and a
     // TEXCOORD_0 of the same length.
     for n in doc["nodes"].as_array().unwrap() {
-        let Some(mi) = n["mesh"].as_u64() else {
-            continue;
-        };
+        let Some(mi) = n["mesh"].as_u64() else { continue };
         let prim = &doc["meshes"][mi as usize]["primitives"][0];
         let pos = &doc["accessors"][prim["attributes"]["POSITION"].as_u64().unwrap() as usize];
         let uv_i = prim["attributes"]["TEXCOORD_0"]
@@ -356,10 +308,7 @@ fn a_textured_asset_embeds_its_rasters_and_a_uv_set() {
         assert_eq!(uv["type"], "VEC2");
         assert_eq!(uv["count"], pos["count"], "one UV per position");
         let idx = &doc["accessors"][prim["indices"].as_u64().unwrap() as usize];
-        assert_eq!(
-            idx["count"], pos["count"],
-            "un-indexed: one corner per index"
-        );
+        assert_eq!(idx["count"], pos["count"], "un-indexed: one corner per index");
     }
 }
 
@@ -427,17 +376,11 @@ fn a_stacked_decal_reaches_the_glb_with_its_own_raster() {
         serde_json::json!([1.0, 1.0, 1.0, 1.0]),
         "the raster IS the colour"
     );
-    let t = m["pbrMetallicRoughness"]["baseColorTexture"]["index"]
-        .as_u64()
-        .unwrap() as usize;
+    let t = m["pbrMetallicRoughness"]["baseColorTexture"]["index"].as_u64().unwrap() as usize;
     let img = &doc["images"][doc["textures"][t]["source"].as_u64().unwrap() as usize];
     let view = &doc["bufferViews"][img["bufferView"].as_u64().unwrap() as usize];
     let off = view["byteOffset"].as_u64().unwrap() as usize;
-    assert_eq!(
-        &glb.bin[off..off + 4],
-        &[0x89, b'P', b'N', b'G'],
-        "a real PNG"
-    );
+    assert_eq!(&glb.bin[off..off + 4], &[0x89, b'P', b'N', b'G'], "a real PNG");
     // Every mesh corner this material claims must carry a TEXCOORD_0 — a
     // vertex with no UV set would sample nothing.
     let mi = mats.iter().position(|x| std::ptr::eq(x, m)).unwrap() as u64;
@@ -481,13 +424,7 @@ fn realize_clips(name: &str, clips: &[(&str, &[&str])]) -> (Glb, Value) {
         .iter()
         .map(|(n, cs)| serde_json::json!({ "name": n, "channels": cs }))
         .collect();
-    let out = aitna_wasm::realize_glb(
-        &src,
-        name,
-        "",
-        Some(serde_json::json!(spec).to_string()),
-        None,
-    );
+    let out = aitna_wasm::realize_glb(&src, name, "", Some(serde_json::json!(spec).to_string()), None);
     let review: Value = serde_json::from_str(&out.review()).unwrap();
     (parse_glb(&out.glb()), review)
 }
@@ -535,9 +472,11 @@ fn glb_animations(g: &Glb) -> Vec<(String, Vec<AnimRow>)> {
 fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../aitna/eval/programs/solar_concentrator.aitna");
-    let src =
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-    let out = aitna_wasm::realize_glb(&src, "solar_concentrator.aitna", "", None, None);
+    let src = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let out = aitna_wasm::realize_glb(
+        &src, "solar_concentrator.aitna", "", None, None,
+    );
     let glb = parse_glb(&out.glb());
     let animation = &glb.doc["animations"][0];
     let mut rotation_tracks = 0;
@@ -564,10 +503,7 @@ fn solar_rotation_keys_stay_in_one_quaternion_hemisphere() {
         }
     }
     assert_eq!(rotation_tracks, 72);
-    assert!(
-        worst >= -1e-6,
-        "opposite quaternion keys remain (min dot {worst})"
-    );
+    assert!(worst >= -1e-6, "opposite quaternion keys remain (min dot {worst})");
 }
 
 /// With no clip list the writer emits the ONE whole-asset loop it always has:
@@ -583,10 +519,7 @@ fn no_clip_list_still_emits_the_one_named_loop() {
         "no one-key rest-hold track in the single-loop mode: {:?}",
         anims[0].1
     );
-    assert!(
-        review["animation"]["clips"].is_null(),
-        "no clip list, no clip report"
-    );
+    assert!(review["animation"]["clips"].is_null(), "no clip list, no clip report");
 }
 
 /// Each `--clip` becomes one glTF animation of that NAME. Its member channels
@@ -596,19 +529,11 @@ fn no_clip_list_still_emits_the_one_named_loop() {
 fn each_named_clip_is_one_animation_of_that_name() {
     let (glb, review) = realize_clips(
         "eval__programs__radar_sentry.aitna",
-        &[
-            ("scan", &["yaw"]),
-            ("nod", &["tilt"]),
-            ("both", &["yaw", "tilt"]),
-        ],
+        &[("scan", &["yaw"]), ("nod", &["tilt"]), ("both", &["yaw", "tilt"])],
     );
     let anims = glb_animations(&glb);
     let names: Vec<&str> = anims.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(
-        names,
-        ["scan", "nod", "both"],
-        "declaration order, exact names"
-    );
+    assert_eq!(names, ["scan", "nod", "both"], "declaration order, exact names");
 
     assert_eq!(
         anims[0].1,
@@ -694,20 +619,11 @@ fn a_clip_loops_over_its_own_members_timebase() {
         ],
     );
     let clips = review["animation"]["clips"].as_array().unwrap();
-    let by = |n: &str| {
-        clips
-            .iter()
-            .find(|c| c["name"] == n)
-            .expect("the clip")
-            .clone()
-    };
+    let by = |n: &str| clips.iter().find(|c| c["name"] == n).expect("the clip").clone();
     let all = by("all")["duration"].as_f64().unwrap();
     for n in ["travel", "reach"] {
         let d = by(n)["duration"].as_f64().unwrap();
-        assert!(
-            d <= all,
-            "{n}: a member subset cannot loop longer than the whole rig"
-        );
+        assert!(d <= all, "{n}: a member subset cannot loop longer than the whole rig");
     }
 }
 
@@ -781,14 +697,8 @@ fn assert_profile_conformant(doc: &Value, target: &str) {
             "KHR_materials_emissive_strength" => p.emissive_strength,
             _ => false,
         };
-        assert!(
-            allowed,
-            "{target}: uses {e}, which the profile does not allow"
-        );
-        assert!(
-            declared.contains(e),
-            "{target}: uses {e} without declaring it"
-        );
+        assert!(allowed, "{target}: uses {e}, which the profile does not allow");
+        assert!(declared.contains(e), "{target}: uses {e} without declaring it");
     }
     for d in &declared {
         assert!(used.contains(d), "{target}: declares {d} and never uses it");
@@ -823,36 +733,17 @@ fn digest(bytes: &[u8]) -> (usize, u64) {
 fn the_generic_output_is_byte_identical_to_the_output_before_profiles() {
     // (asset, byte length, FNV-1a 64 of the whole GLB)
     let want: &[(&str, usize, u64)] = &[
-        (
-            "eval__programs__weld_probe.aitna",
-            1_518_688,
-            0xc387_addd_d8f5_063b,
-        ),
-        (
-            "eval__programs__hologram_conduit_cube.aitna",
-            113_180,
-            0xc66a_68a4_9dbe_b7aa,
-        ),
-        (
-            "eval__programs__tex_flow_probe.aitna",
-            5_236,
-            0x3a69_7348_76e1_7693,
-        ),
+        ("eval__programs__weld_probe.aitna", 1_518_688, 0xc387_addd_d8f5_063b),
+        ("eval__programs__hologram_conduit_cube.aitna", 113_180, 0xc66a_68a4_9dbe_b7aa),
+        ("eval__programs__tex_flow_probe.aitna", 5_236, 0x3a69_7348_76e1_7693),
     ];
     for (asset, len, hash) in want {
         let src = corpus(asset);
         let none = aitna_wasm::realize_glb(&src, asset, "", None, None).glb();
-        let generic = aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
-        assert_eq!(
-            digest(&none),
-            digest(&generic),
-            "{asset}: no target == generic"
-        );
-        assert_eq!(
-            digest(&none),
-            (*len, *hash),
-            "{asset}: the generic bytes moved"
-        );
+        let generic =
+            aitna_wasm::realize_glb(&src, asset, "", None, Some("generic".into())).glb();
+        assert_eq!(digest(&none), digest(&generic), "{asset}: no target == generic");
+        assert_eq!(digest(&none), (*len, *hash), "{asset}: the generic bytes moved");
     }
 }
 
@@ -866,10 +757,7 @@ fn generic_declares_no_pointer_extension() {
     let used = extensions_in(&glb.doc);
     assert!(!used.contains("KHR_animation_pointer"), "{used:?}");
     assert!(!used.contains("KHR_texture_transform"), "{used:?}");
-    assert!(
-        glb.doc["animations"].is_null(),
-        "no animation: the rig itself does not move"
-    );
+    assert!(glb.doc["animations"].is_null(), "no animation: the rig itself does not move");
     assert_eq!(review["target"]["profile"], "generic");
     assert_eq!(review["target"]["pointer_channels"], 0);
     let mats = glb.doc["materials"].as_array().unwrap();
@@ -877,10 +765,7 @@ fn generic_declares_no_pointer_extension() {
         .iter()
         .position(|m| !m["extras"]["aitna_texture"]["aitna_flow"].is_null())
         .expect("the flow record ships");
-    assert!(
-        mats[mi]["emissiveTexture"]["index"].is_u64(),
-        "the baked snapshot ships"
-    );
+    assert!(mats[mi]["emissiveTexture"]["index"].is_u64(), "the baked snapshot ships");
     // CLAMP_TO_EDGE (sampler 1) — a static snapshot must not restart mid-part.
     let t = mats[mi]["emissiveTexture"]["index"].as_u64().unwrap() as usize;
     assert_eq!(glb.doc["textures"][t]["sampler"], 1);
@@ -905,11 +790,7 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
             _ => None,
         })
         .collect();
-    let stem = std::path::Path::new(path)
-        .file_stem()
-        .unwrap()
-        .to_string_lossy()
-        .to_string();
+    let stem = std::path::Path::new(path).file_stem().unwrap().to_string_lossy().to_string();
     let (name, body) = shapes
         .iter()
         .find(|(n, _)| *n == stem)
@@ -919,14 +800,7 @@ fn material_clip(src: &str, path: &str) -> aitna_core::anim::MaterialClip {
     let resolver = aitna_core::modules::Resolver::default();
     let params = std::collections::BTreeMap::new();
     let ir = aitna_core::compile::compile_static_in_with_resolver(
-        name,
-        body,
-        src,
-        Some(path),
-        &params,
-        &prog,
-        None,
-        &resolver,
+        name, body, src, Some(path), &params, &prog, None, &resolver,
     )
     .expect("the fixture compiles");
     aitna_core::anim::bake_material_clip(
@@ -960,10 +834,7 @@ fn pointer_channels(g: &Glb, anim: &str) -> Vec<(String, Vec<f32>)> {
         .iter()
         .map(|c| {
             assert_eq!(c["target"]["path"], "pointer");
-            assert!(
-                c["target"]["node"].is_null(),
-                "a pointer channel names no node"
-            );
+            assert!(c["target"]["node"].is_null(), "a pointer channel names no node");
             let ptr = c["target"]["extensions"]["KHR_animation_pointer"]["pointer"]
                 .as_str()
                 .expect("the pointer string")
@@ -1009,11 +880,7 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
     assert!(used.contains("KHR_texture_transform"), "{used:?}");
 
     let chans = pointer_channels(&glb, "material");
-    assert_eq!(
-        chans.len(),
-        1,
-        "one channel: the band moves, nothing else does"
-    );
+    assert_eq!(chans.len(), 1, "one channel: the band moves, nothing else does");
     let (ptr, vals) = &chans[0];
     let mi = glb.doc["materials"]
         .as_array()
@@ -1034,19 +901,14 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
         serde_json::json!([0.0, 0.0])
     );
     // REPEAT (sampler 0): the band leaves one edge and re-enters the other.
-    let t = glb.doc["materials"][mi]["emissiveTexture"]["index"]
-        .as_u64()
-        .unwrap() as usize;
+    let t = glb.doc["materials"][mi]["emissiveTexture"]["index"].as_u64().unwrap() as usize;
     assert_eq!(glb.doc["textures"][t]["sampler"], 0);
 
     // The sampler data IS the channel math's, not a re-derivation of it.
     let mc = material_clip(&corpus(asset), asset);
     let mid = mc.mats.keys().next().expect("one material").clone();
-    let flow: Vec<f64> = mc
-        .samples(&mid)
-        .iter()
-        .map(|s| s.flow.expect("a flow value"))
-        .collect();
+    let flow: Vec<f64> =
+        mc.samples(&mid).iter().map(|s| s.flow.expect("a flow value")).collect();
     assert_eq!(vals.len(), 2 * flow.len(), "one VEC2 per key");
     let mut acc = 0.0f64;
     for i in 0..flow.len() {
@@ -1067,10 +929,7 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
         );
         assert_eq!(vals[2 * i + 1], 0.0, "the band travels along u only");
     }
-    assert!(
-        acc.abs() > 0.99,
-        "one full cycle of travel over the loop: {acc}"
-    );
+    assert!(acc.abs() > 0.99, "one full cycle of travel over the loop: {acc}");
 
     // The time axis is the APPEARANCE clip's own loop.
     let a = glb.doc["animations"]
@@ -1086,24 +945,15 @@ fn babylon_lowers_the_flow_band_to_an_animated_texture_transform() {
         assert!((*got as f64 - want).abs() < 1e-6);
     }
     assert_eq!(review["target"]["pointer_channels"], 1);
-    assert_eq!(
-        review["target"]["materials_animated"],
-        serde_json::json!(["aitna_finish"])
-    );
+    assert_eq!(review["target"]["materials_animated"], serde_json::json!(["aitna_finish"]));
     // The report states the appearance clip's OWN loop — a consumer plays it
     // alongside the node clip, whose duration is a different number.
-    assert_eq!(
-        review["target"]["material_clip"]["channels"],
-        serde_json::json!(["phase"])
-    );
+    assert_eq!(review["target"]["material_clip"]["channels"], serde_json::json!(["phase"]));
     assert_eq!(review["target"]["material_clip"]["duration"], mc.duration);
     assert_eq!(review["target"]["material_clip"]["keys"], mc.times.len());
     // The "not exported" advisory must NOT fire: this target carries the motion.
     let notes = review["advisories"].as_array().cloned().unwrap_or_default();
-    assert!(
-        notes.iter().all(|a| a["code"] != "W-ANIM-MATERIAL"),
-        "{notes:?}"
-    );
+    assert!(notes.iter().all(|a| a["code"] != "W-ANIM-MATERIAL"), "{notes:?}");
 }
 
 /// Godot 4.4 imports pointer channels but fails to resolve a UV-offset one
@@ -1155,11 +1005,8 @@ fn babylon_lowers_an_emissive_pulse_to_a_strength_channel() {
     );
     let mc = material_clip(BEACON, "beacon.aitna");
     let mid = mc.mats.keys().next().expect("one material").clone();
-    let want: Vec<f64> = mc
-        .samples(&mid)
-        .iter()
-        .map(|s| s.strength.expect("a strength"))
-        .collect();
+    let want: Vec<f64> =
+        mc.samples(&mid).iter().map(|s| s.strength.expect("a strength")).collect();
     assert_eq!(vals.len(), want.len());
     for (got, w) in vals.iter().zip(&want) {
         assert!((*got as f64 - w).abs() < 1e-4, "{got} vs {w}");
@@ -1178,10 +1025,7 @@ fn generic_leaves_an_emissive_pulse_static_and_says_so() {
     let (glb, review) = realize_src(BEACON, "beacon.aitna", None);
     assert!(glb.doc["animations"].is_null());
     let notes = review["advisories"].as_array().cloned().unwrap_or_default();
-    assert!(
-        notes.iter().any(|a| a["code"] == "W-ANIM-MATERIAL"),
-        "{notes:?}"
-    );
+    assert!(notes.iter().any(|a| a["code"] == "W-ANIM-MATERIAL"), "{notes:?}");
 }
 
 /// An unknown `--target` is refused LOUDLY, with the valid list — never a
@@ -1244,11 +1088,7 @@ fn uv_modes_src(texture: &str) -> String {
 /// three slots, and the triplanar one reports the blend it loses.
 #[test]
 fn an_image_material_splits_by_projection_and_reports_the_lost_blend() {
-    let (glb, review) = realize_src(
-        &uv_modes_src(&format!("texture(image: \"{PX}\")")),
-        "uvm",
-        None,
-    );
+    let (glb, review) = realize_src(&uv_modes_src(&format!("texture(image: \"{PX}\")")), "uvm", None);
     let names: Vec<&str> = glb.doc["materials"]
         .as_array()
         .unwrap()
@@ -1258,21 +1098,15 @@ fn an_image_material_splits_by_projection_and_reports_the_lost_blend() {
         .collect();
     assert_eq!(names.len(), 3, "one slot per projection: {names:?}");
     let notes = review["advisories"].as_array().cloned().unwrap_or_default();
-    assert!(
-        notes.iter().any(|a| a["code"] == "W-UV-TRIPLANAR"),
-        "{notes:?}"
-    );
+    assert!(notes.iter().any(|a| a["code"] == "W-UV-TRIPLANAR"), "{notes:?}");
 }
 
 /// A PROCEDURAL material samples one 3-D field in every mode, so the three
 /// finishes share one slot and nothing is lost.
 #[test]
 fn a_procedural_material_keeps_one_slot_in_every_projection() {
-    let (glb, review) = realize_src(
-        &uv_modes_src("texture(pattern: checker, scale: 4)"),
-        "uvm",
-        None,
-    );
+    let (glb, review) =
+        realize_src(&uv_modes_src("texture(pattern: checker, scale: 4)"), "uvm", None);
     let names: Vec<&str> = glb.doc["materials"]
         .as_array()
         .unwrap()
@@ -1282,10 +1116,7 @@ fn a_procedural_material_keeps_one_slot_in_every_projection() {
         .collect();
     assert_eq!(names.len(), 1, "{names:?}");
     let notes = review["advisories"].as_array().cloned().unwrap_or_default();
-    assert!(
-        notes.iter().all(|a| a["code"] != "W-UV-TRIPLANAR"),
-        "{notes:?}"
-    );
+    assert!(notes.iter().all(|a| a["code"] != "W-UV-TRIPLANAR"), "{notes:?}");
 }
 
 // --------------------------------------------------------------------------- //
@@ -1312,10 +1143,7 @@ fn a_pitch_grain_repeats_per_metre_on_parts_of_any_size() {
         .iter()
         .find(|m| !m["pbrMetallicRoughness"]["metallicRoughnessTexture"].is_null())
         .expect("a textured material");
-    assert_eq!(
-        mat["pbrMetallicRoughness"]["metallicRoughnessTexture"]["texCoord"],
-        1
-    );
+    assert_eq!(mat["pbrMetallicRoughness"]["metallicRoughnessTexture"]["texCoord"], 1);
     // checker: 2 cells per tile, so the tile is 2 × 0.1 = 0.2 m
     let tile = 0.2;
     for (name, size) in [("small", 1.0), ("large", 2.0)] {
@@ -1372,11 +1200,7 @@ fn advisory_codes(review: &Value) -> Vec<String> {
 /// keeps the two LINEAR samplers and nothing else, so existing bytes hold.
 #[test]
 fn a_nearest_image_leaf_writes_a_nearest_sampler() {
-    let (glb, _) = realize_src(
-        &image_leaf_src("base_colour", ", filter: nearest"),
-        "il",
-        None,
-    );
+    let (glb, _) = realize_src(&image_leaf_src("base_colour", ", filter: nearest"), "il", None);
     assert_eq!(glb.doc["samplers"].as_array().unwrap().len(), 4);
     assert_eq!(sampler_of(&glb, 0)["magFilter"], 9728);
     let (glb, _) = realize_src(&image_leaf_src("base_colour", ""), "il", None);
@@ -1388,11 +1212,7 @@ fn a_nearest_image_leaf_writes_a_nearest_sampler() {
 /// filter too.
 #[test]
 fn a_nearest_filter_reaches_the_packed_and_normal_textures() {
-    let (glb, _) = realize_src(
-        &image_leaf_src("roughness", ", filter: nearest"),
-        "il",
-        None,
-    );
+    let (glb, _) = realize_src(&image_leaf_src("roughness", ", filter: nearest"), "il", None);
     let t = glb.doc["materials"]
         .as_array()
         .unwrap()
@@ -1415,24 +1235,10 @@ fn a_nearest_filter_reaches_the_packed_and_normal_textures() {
 #[test]
 fn a_decode_off_the_gltf_slot_reports_w_tex_decode() {
     let (_, review) = realize_src(&image_leaf_src("roughness", ", decode: srgb"), "il", None);
-    assert!(
-        advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()),
-        "{review}"
-    );
-    let (_, review) = realize_src(
-        &image_leaf_src("base_colour", ", decode: linear"),
-        "il",
-        None,
-    );
-    assert!(
-        advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()),
-        "{review}"
-    );
-    for (chan, keys) in [
-        ("roughness", ""),
-        ("base_colour", ""),
-        ("base_colour", ", decode: srgb"),
-    ] {
+    assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
+    let (_, review) = realize_src(&image_leaf_src("base_colour", ", decode: linear"), "il", None);
+    assert!(advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()), "{review}");
+    for (chan, keys) in [("roughness", ""), ("base_colour", ""), ("base_colour", ", decode: srgb")] {
         let (_, review) = realize_src(&image_leaf_src(chan, keys), "il", None);
         assert!(
             !advisory_codes(&review).contains(&"W-TEX-DECODE".to_string()),
@@ -1659,7 +1465,11 @@ fn a_missing_image_in_a_tree_reports_w_tex_tree_and_shows_the_marker() {
 #[test]
 fn the_extras_record_holds_the_tree_and_a_digest_for_a_path_leaf() {
     let dir = temp_dir("digest");
-    let png = aitna_core::png::encode_rgb8(2, 2, &[0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0]);
+    let png = aitna_core::png::encode_rgb8(
+        2,
+        2,
+        &[0, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0],
+    );
     std::fs::write(dir.join("mask.png"), &png).unwrap();
     let src = "dg = shape {\n  \
                part a = box((0, 0, 0), (1, 1, 1))\n  \

@@ -255,11 +255,7 @@ pub fn decide_units(
     if kd.is_some_and(|k| ABS_KINDS.contains(&k)) {
         return ("absolute", k);
     }
-    let units = if jkind == "slide" {
-        "absolute"
-    } else {
-        "fraction"
-    };
+    let units = if jkind == "slide" { "absolute" } else { "fraction" };
     let kind = match kd {
         None | Some("unitless") => None,
         _ => k,
@@ -311,10 +307,7 @@ mod tests {
             dof_expr_kind(&body, dof_expr(&body), 0).as_deref(),
             Some("ratio")
         );
-        assert_eq!(
-            decide_units("slide", None, dof_expr(&body), &body).0,
-            "fraction"
-        );
+        assert_eq!(decide_units("slide", None, dof_expr(&body), &body).0, "fraction");
     }
 
     #[test]
@@ -333,10 +326,7 @@ mod tests {
             dof_expr_kind(&body, dof_expr(&body), 0).as_deref(),
             Some("distance")
         );
-        assert_eq!(
-            decide_units("slide", None, dof_expr(&body), &body).0,
-            "absolute"
-        );
+        assert_eq!(decide_units("slide", None, dof_expr(&body), &body).0, "absolute");
     }
 
     #[test]
@@ -361,14 +351,8 @@ mod tests {
     fn slide_default_is_absolute_travel_default_is_fraction() {
         // An undecidable/absent kind keeps the historic default per joint kind.
         let empty: Vec<Stmt> = Vec::new();
-        assert_eq!(
-            decide_units("slide", None, None, &empty),
-            ("absolute", None)
-        );
-        assert_eq!(
-            decide_units("travel", None, None, &empty),
-            ("fraction", None)
-        );
+        assert_eq!(decide_units("slide", None, None, &empty), ("absolute", None));
+        assert_eq!(decide_units("travel", None, None, &empty), ("fraction", None));
     }
 
     /// agent-plans/2026-07-29-numeric-sorts.md Phase B (numeric-sort enforcement slice, ratified

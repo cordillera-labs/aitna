@@ -21,8 +21,8 @@
 //! direction can differ, and every corpus consumer sweeps a `disc` profile,
 //! whose tube is invariant under both.
 
-use crate::geo::Geo;
 use crate::mat4::{Mat4, Vec3};
+use crate::geo::Geo;
 use crate::realize::Mesh;
 use crate::region::{self, Regions};
 use std::collections::HashMap;
@@ -179,9 +179,7 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
     let child = child.as_deref();
     let vecv = vec.map(|v| [v[0], v[1], v[2]]);
     if by == "boundary" {
-        let Some(sel) = child else {
-            return Ok(Vec::new());
-        };
+        let Some(sel) = child else { return Ok(Vec::new()) };
         let Some(host) = face_host(sel) else {
             return Ok(Vec::new());
         };
@@ -190,7 +188,8 @@ fn raw_segments(g: &Geo, mat: &Mat4) -> Result<Vec<(Vec3, Vec3)>, String> {
         };
         let r = region::merge(&m);
         let chosen = selected_regions(sel, &r);
-        let inset: std::collections::HashSet<u32> = chosen.iter().map(|&i| i as u32).collect();
+        let inset: std::collections::HashSet<u32> =
+            chosen.iter().map(|&i| i as u32).collect();
         // The topological boundary of the SELECTED region set: an edge with
         // exactly ONE selected region on it.
         let mut out = Vec::new();
@@ -247,8 +246,8 @@ fn assemble(segs: &[(Vec3, Vec3)]) -> Vec<Vec<Vec3>> {
     let ord = |a: [i64; 3], b: [i64; 3]| if a <= b { (a, b) } else { (b, a) };
     let mut paths: Vec<Vec<Vec3>> = Vec::new();
     let trace = |start: [i64; 3],
-                 next: [i64; 3],
-                 used: &mut std::collections::HashSet<([i64; 3], [i64; 3])>|
+                     next: [i64; 3],
+                     used: &mut std::collections::HashSet<([i64; 3], [i64; 3])>|
      -> Vec<[i64; 3]> {
         let mut chain = vec![start, next];
         used.insert(ord(start, next));

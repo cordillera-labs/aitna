@@ -154,26 +154,10 @@ pub const SEAT_BISECT_STEPS: usize = 64;
 #[derive(Clone, Debug, PartialEq)]
 pub enum SeatHost {
     Plane,
-    Cylinder {
-        r: f64,
-        sigma: f64,
-    },
-    Sphere {
-        r: f64,
-        sigma: f64,
-    },
-    Cone {
-        r0: f64,
-        dr: f64,
-        h: f64,
-        sigma: f64,
-    },
-    Revolve {
-        pieces: Vec<Piece>,
-        sigma: f64,
-        v0: f64,
-        v1: f64,
-    },
+    Cylinder { r: f64, sigma: f64 },
+    Sphere { r: f64, sigma: f64 },
+    Cone { r0: f64, dr: f64, h: f64, sigma: f64 },
+    Revolve { pieces: Vec<Piece>, sigma: f64, v0: f64, v1: f64 },
 }
 
 impl SeatHost {
@@ -192,12 +176,7 @@ impl SeatHost {
             },
             // every stored coefficient scales; `û`/`v̂` are unit and do not, and
             // an arc-length FRACTION is scale-invariant (opsem §5.4).
-            SeatHost::Revolve {
-                pieces,
-                sigma,
-                v0,
-                v1,
-            } => SeatHost::Revolve {
+            SeatHost::Revolve { pieces, sigma, v0, v1 } => SeatHost::Revolve {
                 pieces: pieces.iter().map(|p| piece_scaled(p, s)).collect(),
                 sigma,
                 v0,
@@ -219,12 +198,7 @@ impl SeatHost {
                 h: h * (v1 - v0),
                 sigma,
             },
-            SeatHost::Revolve {
-                pieces,
-                sigma,
-                v0: s0,
-                v1: s1,
-            } => SeatHost::Revolve {
+            SeatHost::Revolve { pieces, sigma, v0: s0, v1: s1 } => SeatHost::Revolve {
                 pieces,
                 sigma,
                 v0: s0 + (s1 - s0) * v0,
@@ -240,14 +214,7 @@ fn piece_scaled(pc: &Piece, s: f64) -> Piece {
     let m = |p: [f64; 3]| [p[0] * s, p[1] * s, p[2] * s];
     match *pc {
         Piece::Line { a, b } => Piece::Line { a: m(a), b: m(b) },
-        Piece::Arc {
-            center,
-            radius,
-            a0,
-            a1,
-            u,
-            v,
-        } => Piece::Arc {
+        Piece::Arc { center, radius, a0, a1, u, v } => Piece::Arc {
             center: m(center),
             radius: radius * s,
             a0,
@@ -260,13 +227,7 @@ fn piece_scaled(pc: &Piece, s: f64) -> Piece {
             p1: m(p1),
             p2: m(p2),
         },
-        Piece::Cubic {
-            c0,
-            c1,
-            c2,
-            c3,
-            end,
-        } => Piece::Cubic {
+        Piece::Cubic { c0, c1, c2, c3, end } => Piece::Cubic {
             c0: m(c0),
             c1: m(c1),
             c2: m(c2),
@@ -414,12 +375,7 @@ struct RevolveCtx<'a> {
 /// EVERY roll of the seat, so the window it cuts cannot lose a corner's hit.
 fn revolve_ctx(host: &SeatHost, v: f64, w: f64) -> Option<RevolveCtx<'_>> {
     let (pieces, sigma, v0, v1) = match host {
-        SeatHost::Revolve {
-            pieces,
-            sigma,
-            v0,
-            v1,
-        } => (pieces, *sigma, *v0, *v1),
+        SeatHost::Revolve { pieces, sigma, v0, v1 } => (pieces, *sigma, *v0, *v1),
         _ => return None,
     };
     let lens: Vec<f64> = pieces.iter().map(curve::piece_length).collect();
@@ -547,14 +503,7 @@ fn sign_of(x: f64) -> i32 {
 fn mono_sign(pc: &Piece, a: f64, b: f64) -> Option<i32> {
     match *pc {
         Piece::Line { a: pa, b: pb } => Some(sign_of(pb[0] - pa[0])),
-        Piece::Arc {
-            radius,
-            a0,
-            a1,
-            u,
-            v,
-            ..
-        } => {
+        Piece::Arc { radius, a0, a1, u, v, .. } => {
             // r′ ∝ radius·(a1 − a0)·(−sin θ·u_x + cos θ·v_x). Its zeros are π
             // apart, so a bracket shorter than π holds at most one — two ends of
             // one sign then prove no zero inside.
@@ -584,7 +533,9 @@ fn mono_sign(pc: &Piece, a: f64, b: f64) -> Option<i32> {
             let bx = p2[0] - 2.0 * p1[0] + p0[0];
             poly_sign(&[2.0 * ax, 2.0 * bx], a, b)
         }
-        Piece::Cubic { c1, c2, c3, .. } => poly_sign(&[c1[0], 2.0 * c2[0], 3.0 * c3[0]], a, b),
+        Piece::Cubic { c1, c2, c3, .. } => {
+            poly_sign(&[c1[0], 2.0 * c2[0], 3.0 * c3[0]], a, b)
+        }
     }
 }
 
@@ -729,12 +680,7 @@ fn revolve_hits(
             // change — and a revolve of ONE Line seats bit-identically to the
             // tier-1 cone of the same geometry.
             let g = match seat_g(
-                &SeatHost::Cone {
-                    r0,
-                    dr,
-                    h: dz,
-                    sigma: ctx.sigma,
-                },
+                &SeatHost::Cone { r0, dr, h: dz, sigma: ctx.sigma },
                 ctx.t_c,
                 x,
                 y,
@@ -922,11 +868,7 @@ fn poly_roots(c: &[f64], lo: f64, hi: f64, f: Option<&dyn Fn(f64) -> f64>) -> Ve
     }
     let deriv = p_deriv(&c);
     let mut pts = vec![lo];
-    pts.extend(
-        poly_roots(&deriv, lo, hi, None)
-            .into_iter()
-            .filter(|t| lo < *t && *t < hi),
-    );
+    pts.extend(poly_roots(&deriv, lo, hi, None).into_iter().filter(|t| lo < *t && *t < hi));
     pts.push(hi);
     let fv: Vec<f64> = pts.iter().map(|t| p_eval(&c, *t)).collect();
     let mut out: Vec<f64> = Vec::new();
@@ -962,10 +904,9 @@ fn poly_roots(c: &[f64], lo: f64, hi: f64, f: Option<&dyn Fn(f64) -> f64>) -> Ve
 /// non-`Arc` piece. A `Cubic` gives its rows directly; a `QuadBez` converts.
 fn piece_rows(pc: &Piece) -> (Vec<f64>, Vec<f64>) {
     match *pc {
-        Piece::Cubic { c0, c1, c2, c3, .. } => (
-            vec![c0[0], c1[0], c2[0], c3[0]],
-            vec![c0[2], c1[2], c2[2], c3[2]],
-        ),
+        Piece::Cubic { c0, c1, c2, c3, .. } => {
+            (vec![c0[0], c1[0], c2[0], c3[0]], vec![c0[2], c1[2], c2[2], c3[2]])
+        }
         Piece::QuadBez { p0, p1, p2 } => (
             vec![p0[0], 2.0 * (p1[0] - p0[0]), p0[0] - 2.0 * p1[0] + p2[0]],
             vec![p0[2], 2.0 * (p1[2] - p0[2]), p0[2] - 2.0 * p1[2] + p2[2]],
@@ -977,23 +918,12 @@ fn piece_rows(pc: &Piece) -> (Vec<f64>, Vec<f64>) {
 /// `chart._residual_poly` — the residual polynomial `P` (opsem §5.4). Arm A
 /// multiplies the residual by the positive constant `d_Z·d_Z`, which keeps
 /// every sign; arm B takes the residual as it stands.
-fn residual_poly(
-    pr: &[f64],
-    pz: &[f64],
-    x: f64,
-    px: f64,
-    pz_: f64,
-    d_x: f64,
-    d_z: f64,
-) -> Vec<f64> {
+fn residual_poly(pr: &[f64], pz: &[f64], x: f64, px: f64, pz_: f64, d_x: f64, d_z: f64) -> Vec<f64> {
     if d_z == 0.0 {
         return p_add(pz, &[-pz_]);
     }
     let w = p_add(&p_scale(pz, d_x), &[d_z * px - d_x * pz_]);
-    let r = p_add(
-        &p_scale(&p_mul(pr, pr), d_z * d_z),
-        &p_scale(&p_mul(&w, &w), -1.0),
-    );
+    let r = p_add(&p_scale(&p_mul(pr, pr), d_z * d_z), &p_scale(&p_mul(&w, &w), -1.0));
     p_add(&r, &[-(d_z * d_z) * (x * x)])
 }
 
@@ -1001,13 +931,7 @@ fn residual_poly(
 /// positive factor `(1 + u²)²` — a degree-4 row in `u` (degree 2 in arm B).
 fn arc_poly(pc: &Piece, x: f64, px: f64, pz: f64, d_x: f64, d_z: f64) -> Vec<f64> {
     let (center, radius, u, v) = match *pc {
-        Piece::Arc {
-            center,
-            radius,
-            u,
-            v,
-            ..
-        } => (center, radius, u, v),
+        Piece::Arc { center, radius, u, v, .. } => (center, radius, u, v),
         _ => unreachable!("not an Arc"),
     };
     let (a0, a1, a2) = (center[0], radius * u[0], radius * v[0]);
@@ -1262,22 +1186,10 @@ pub fn frame_mat(f: &Frame) -> Mat4 {
     let (x, y, z) = (norm3(f.right), norm3(f.up), norm3(f.normal));
     Mat4 {
         m: [
-            x[0],
-            y[0],
-            z[0],
-            f.origin[0], //
-            x[1],
-            y[1],
-            z[1],
-            f.origin[1], //
-            x[2],
-            y[2],
-            z[2],
-            f.origin[2], //
-            0.0,
-            0.0,
-            0.0,
-            1.0,
+            x[0], y[0], z[0], f.origin[0], //
+            x[1], y[1], z[1], f.origin[1], //
+            x[2], y[2], z[2], f.origin[2], //
+            0.0, 0.0, 0.0, 1.0,
         ],
     }
 }
@@ -1302,22 +1214,10 @@ pub fn frame_inv(f: &Frame) -> Mat4 {
     let (x, y, z) = (norm3(f.right), norm3(f.up), norm3(f.normal));
     Mat4 {
         m: [
-            x[0],
-            x[1],
-            x[2],
-            -dot3(x, f.origin), //
-            y[0],
-            y[1],
-            y[2],
-            -dot3(y, f.origin), //
-            z[0],
-            z[1],
-            z[2],
-            -dot3(z, f.origin), //
-            0.0,
-            0.0,
-            0.0,
-            1.0,
+            x[0], x[1], x[2], -dot3(x, f.origin), //
+            y[0], y[1], y[2], -dot3(y, f.origin), //
+            z[0], z[1], z[2], -dot3(z, f.origin), //
+            0.0, 0.0, 0.0, 1.0,
         ],
     }
 }
@@ -1467,6 +1367,7 @@ pub fn subject_port<'a, T>(anchors: &'a BTreeMap<String, T>, port: &str) -> Resu
     ))
 }
 
+
 /// `_attach_mat` (`evaluator.py:1151`) — **the solver**. Returns the world
 /// transform that seats the subject: `frame_mat(tgt) · frame_inv(src)`.
 ///
@@ -1506,11 +1407,7 @@ pub fn attach_mat(
     };
     let tgt = attach_target_frame(tgt, roll, flip, relieve)?;
     let m = frame_mat(&tgt).matmul(&frame_inv(&src));
-    Ok(seat_push(
-        m,
-        tgt.normal,
-        seat_depth(raw, host.as_ref(), &tgt),
-    ))
+    Ok(seat_push(m, tgt.normal, seat_depth(raw, host.as_ref(), &tgt)))
 }
 
 /// §D.1's inset for one seat, or 0 where any of the three conditions fails: the
@@ -1603,11 +1500,7 @@ mod tests {
     /// Cardinal and 45° axes agree between the two summations, so a suite built only from those
     /// discriminates nothing.
     const NORM_WITNESS_IN: V3 = [0.5859537450399053, -0.8117530875415631, -0.393197474750949];
-    const NORM_WITNESS_OUT: V3 = [
-        0.5447753718925048,
-        -0.7547064830522199,
-        -0.36556520433204853,
-    ];
+    const NORM_WITNESS_OUT: V3 = [0.5447753718925048, -0.7547064830522199, -0.36556520433204853];
     /// What a NAIVE sum would have produced for `NORM_WITNESS_IN`.
     const NORM_WITNESS_NAIVE: V3 = [0.5447753718925047, -0.7547064830522198, -0.3655652043320485];
     const NORM_PLAIN: V3 = [0.23076923076923078, 0.3076923076923077, 0.9230769230769231];
@@ -1651,27 +1544,15 @@ mod tests {
     /// Takes the `+X` reference because the test is `abs(n[2]) < 0.9`.
     const MF_NEG_Y_OUT: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
-        normal: [
-            0.06619033923214952,
-            0.09928550884822426,
-            -0.9928550884822427,
-        ],
-        up: [
-            0.9978070149043515,
-            -0.006586184916860406,
-            0.06586184916860408,
-        ],
+        normal: [0.06619033923214952, 0.09928550884822426, -0.9928550884822427],
+        up: [0.9978070149043515, -0.006586184916860406, 0.06586184916860408],
         right: [-0.0, 0.9950371902099892, 0.0995037190209989],
     };
     /// What DROPPING the `abs()` would have produced (`-0.9928… < 0.9` is true, so the `+Z`
     /// reference is taken instead).
     const MF_NEG_Y_NO_ABS: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
-        normal: [
-            0.06619033923214952,
-            0.09928550884822426,
-            -0.9928550884822427,
-        ],
+        normal: [0.06619033923214952, 0.09928550884822426, -0.9928550884822427],
         up: [0.5507369124043172, 0.8261053686064758, 0.1193263310209354],
         right: [-0.8320502943378436, 0.5547001962252291, 0.0],
     };
@@ -1698,11 +1579,7 @@ mod tests {
         origin: [1.0, 2.0, 3.0],
         normal: [0.08889132764189396, -0.5037175233040658, 0.8592828338716416],
         up: [0.2923764776346499, 0.8378895066511679, 0.46093076483330714],
-        right: [
-            0.9521629730230097,
-            -0.21026134062228433,
-            -0.22175626584992633,
-        ],
+        right: [0.9521629730230097, -0.21026134062228433, -0.22175626584992633],
     };
     /// `up` just OUTSIDE the strict `< 1e-9` degeneracy test (L1 == 1e-9).
     const MF_UP_NEAR: Frame = Frame {
@@ -1743,47 +1620,29 @@ mod tests {
     };
 
     const FM_ID: [f64; 16] = [
-        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
     ];
     /// Note the `-0.0` translation column — `-dot3(axis, (0,0,0))`.
     const FI_ID: [f64; 16] = [
-        1.0, 0.0, 0.0, -0.0, 0.0, 1.0, 0.0, -0.0, 0.0, 0.0, 1.0, -0.0, 0.0, 0.0, 0.0, 1.0,
+        1.0, 0.0, 0.0, -0.0,
+        0.0, 1.0, 0.0, -0.0,
+        0.0, 0.0, 1.0, -0.0,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const FM_T: [f64; 16] = [
-        0.9847835588179369,
-        -0.14933075420669598,
-        0.08889132764189397,
-        1.5,
-        0.17378533390904768,
-        0.8462076071712773,
-        -0.5037175233040659,
-        -2.25,
-        -0.0,
-        0.5115007442942001,
-        0.8592828338716417,
-        0.125,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        0.9847835588179369, -0.14933075420669598, 0.08889132764189397, 1.5,
+        0.17378533390904768, 0.8462076071712773, -0.5037175233040659, -2.25,
+        -0.0, 0.5115007442942001, 0.8592828338716417, 0.125,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const FI_T: [f64; 16] = [
-        0.9847835588179369,
-        0.17378533390904768,
-        -0.0,
-        -1.086158336931548,
-        -0.14933075420669598,
-        0.8462076071712773,
-        0.5115007442942001,
-        2.064025654408643,
-        0.08889132764189397,
-        -0.5037175233040659,
-        0.8592828338716417,
-        -1.3741117731309447,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        0.9847835588179369, 0.17378533390904768, -0.0, -1.086158336931548,
+        -0.14933075420669598, 0.8462076071712773, 0.5115007442942001, 2.064025654408643,
+        0.08889132764189397, -0.5037175233040659, 0.8592828338716417, -1.3741117731309447,
+        0.0, 0.0, 0.0, 1.0,
     ];
 
     /// `angle == 1e-12` is NOT `< 1e-12`, so it rotates.
@@ -1791,11 +1650,7 @@ mod tests {
         origin: [1.0, 2.0, 3.0],
         normal: [0.08889132764189396, -0.5037175233040658, 0.8592828338716416],
         up: [-0.14933075420768077, 0.8462076071711034, 0.5115007442942001],
-        right: [
-            0.9847835588177876,
-            0.1737853339098939,
-            5.115007442942002e-13,
-        ],
+        right: [0.9847835588177876, 0.1737853339098939, 5.115007442942002e-13],
     };
     const ROLL_07: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
@@ -1806,11 +1661,7 @@ mod tests {
     const ROLL_PI: Frame = Frame {
         origin: [1.0, 2.0, 3.0],
         normal: [0.08889132764189396, -0.5037175233040658, 0.8592828338716416],
-        up: [
-            0.14933075420669584,
-            -0.8462076071712774,
-            -0.5115007442942001,
-        ],
+        up: [0.14933075420669584, -0.8462076071712774, -0.5115007442942001],
         right: [-0.9847835588179369, -0.17378533390904755, 0.0],
     };
 
@@ -1823,16 +1674,8 @@ mod tests {
     };
     const MATE_T: Frame = Frame {
         origin: [1.5, -2.25, 0.125],
-        normal: [
-            -0.08889132764189396,
-            0.5037175233040658,
-            -0.8592828338716416,
-        ],
-        up: [
-            0.14933075420669598,
-            -0.8462076071712773,
-            -0.5115007442942001,
-        ],
+        normal: [-0.08889132764189396, 0.5037175233040658, -0.8592828338716416],
+        up: [0.14933075420669598, -0.8462076071712773, -0.5115007442942001],
         right: [0.9847835588179369, 0.17378533390904768, -0.0],
     };
 
@@ -1886,139 +1729,64 @@ mod tests {
     };
 
     const AM_NO_BY: [f64; 16] = [
-        -1.0, 0.0, 0.0, 4.0, 0.0, 0.0, 1.0, -1.0, 0.0, 1.0, 0.0, 2.5, 0.0, 0.0, 0.0, 1.0,
+        -1.0, 0.0, 0.0, 4.0,
+        0.0, 0.0, 1.0, -1.0,
+        0.0, 1.0, 0.0, 2.5,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_BY_FRAME: [f64; 16] = [
-        -0.9847835588179369,
-        -0.17378533390904768,
-        0.0,
-        5.086158336931548,
-        -0.08889132764189397,
-        0.5037175233040659,
-        -0.8592828338716417,
-        0.3741117731309447,
-        0.14933075420669598,
-        -0.8462076071712773,
-        -0.5115007442942001,
-        0.43597434559135717,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        -0.9847835588179369, -0.17378533390904768, 0.0, 5.086158336931548,
+        -0.08889132764189397, 0.5037175233040659, -0.8592828338716417, 0.3741117731309447,
+        0.14933075420669598, -0.8462076071712773, -0.5115007442942001, 0.43597434559135717,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_BY_AXIS: [f64; 16] = [
-        -0.9847835588179369,
-        -0.17378533390904768,
-        0.0,
-        5.332354226636032,
-        0.08889132764189397,
-        -0.5037175233040659,
-        0.8592828338716417,
-        -2.6593047826486873,
-        -0.14933075420669598,
-        0.8462076071712773,
-        0.5115007442942001,
-        -0.5775866930184588,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        -0.9847835588179369, -0.17378533390904768, 0.0, 5.332354226636032,
+        0.08889132764189397, -0.5037175233040659, 0.8592828338716417, -2.6593047826486873,
+        -0.14933075420669598, 0.8462076071712773, 0.5115007442942001, -0.5775866930184588,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_BY_POINT: [f64; 16] = [
-        -1.0, 0.0, 0.0, 5.5, 0.0, 0.0, 1.0, -1.125, 0.0, 1.0, 0.0, 4.75, 0.0, 0.0, 0.0, 1.0,
+        -1.0, 0.0, 0.0, 5.5,
+        0.0, 0.0, 1.0, -1.125,
+        0.0, 1.0, 0.0, 4.75,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_NO_BY_AXIS_TGT: [f64; 16] = [
-        -0.894427190999916,
-        0.40049474354098635,
-        0.19900743804199786,
-        4.0,
-        0.447213595499958,
-        0.8009894870819727,
-        0.3980148760839957,
-        -1.0,
-        0.0,
-        0.44499415948998483,
-        -0.8955334711889903,
-        2.5,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        -0.894427190999916, 0.40049474354098635, 0.19900743804199786, 4.0,
+        0.447213595499958, 0.8009894870819727, 0.3980148760839957, -1.0,
+        0.0, 0.44499415948998483, -0.8955334711889903, 2.5,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_BY_FRAME_AXIS_TGT: [f64; 16] = [
-        -0.8387010455258003,
-        -0.3940964928521419,
-        -0.37585703472939236,
-        4.418316588712555,
-        0.5246408895894692,
-        -0.3995971655911539,
-        -0.7517140694587847,
-        -2.5920906982819516,
-        0.14605647265595734,
-        -0.8276533450504251,
-        0.5419016951644846,
-        0.3509575527570469,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        -0.8387010455258003, -0.3940964928521419, -0.37585703472939236, 4.418316588712555,
+        0.5246408895894692, -0.3995971655911539, -0.7517140694587847, -2.5920906982819516,
+        0.14605647265595734, -0.8276533450504251, 0.5419016951644846, 0.3509575527570469,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_ROLL: [f64; 16] = [
-        -0.6570024980196157,
-        -0.678060262519782,
-        -0.3295178265095672,
-        3.50105788467361,
-        -0.08889132764189397,
-        0.5037175233040659,
-        -0.8592828338716417,
-        0.3741117731309447,
-        0.7486294473676857,
-        -0.5352596912789364,
-        -0.39121734806361985,
-        0.22162369207881738,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        -0.6570024980196157, -0.678060262519782, -0.3295178265095672, 3.50105788467361,
+        -0.08889132764189397, 0.5037175233040659, -0.8592828338716417, 0.3741117731309447,
+        0.7486294473676857, -0.5352596912789364, -0.39121734806361985, 0.22162369207881738,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_FLIP: [f64; 16] = [
-        0.9847835588179369,
-        0.17378533390904757,
-        -6.264077492613809e-17,
-        2.913841663068452,
-        -0.08889132764189397,
-        0.5037175233040659,
-        -0.8592828338716417,
-        0.3741117731309447,
-        -0.14933075420669586,
-        0.8462076071712773,
-        0.5115007442942001,
-        4.564025654408643,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        0.9847835588179369, 0.17378533390904757, -6.264077492613809e-17, 2.913841663068452,
+        -0.08889132764189397, 0.5037175233040659, -0.8592828338716417, 0.3741117731309447,
+        -0.14933075420669586, 0.8462076071712773, 0.5115007442942001, 4.564025654408643,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_ROLL_FLIP: [f64; 16] = [
-        0.6570024980196156,
-        0.6780602625197821,
-        0.32951782650956724,
-        4.498942115326391,
-        -0.08889132764189397,
-        0.5037175233040659,
-        -0.8592828338716417,
-        0.3741117731309447,
-        -0.7486294473676858,
-        0.5352596912789362,
-        0.3912173480636198,
-        4.7783763079211825,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        0.6570024980196156, 0.6780602625197821, 0.32951782650956724, 4.498942115326391,
+        -0.08889132764189397, 0.5037175233040659, -0.8592828338716417, 0.3741117731309447,
+        -0.7486294473676858, 0.5352596912789362, 0.3912173480636198, 4.7783763079211825,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const AM_IDENTITY: [f64; 16] = [
-        1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        1.0, 0.0, 0.0, 0.0,
+        0.0, 1.0, 0.0, 0.0,
+        0.0, 0.0, 1.0, 0.0,
+        0.0, 0.0, 0.0, 1.0,
     ];
     const ATF_AXIS_TGT: Frame = Frame {
         origin: [4.0, -1.0, 2.5],
@@ -2043,22 +1811,10 @@ mod tests {
     /// of the reference's compensated `sum()`. It differs — that difference is
     /// what `mat4_matmul_is_compensated` pins `Mat4::matmul` away from.
     const AM_BY_FRAME_AXIS_TGT_NAIVE: [f64; 16] = [
-        -0.8387010455258003,
-        -0.3940964928521419,
-        -0.37585703472939236,
-        4.418316588712555,
-        0.5246408895894692,
-        -0.3995971655911538,
-        -0.7517140694587847,
-        -2.592090698281952,
-        0.14605647265595734,
-        -0.8276533450504251,
-        0.5419016951644846,
-        0.350957552757047,
-        0.0,
-        0.0,
-        0.0,
-        1.0,
+        -0.8387010455258003, -0.3940964928521419, -0.37585703472939236, 4.418316588712555,
+        0.5246408895894692, -0.3995971655911538, -0.7517140694587847, -2.592090698281952,
+        0.14605647265595734, -0.8276533450504251, 0.5419016951644846, 0.350957552757047,
+        0.0, 0.0, 0.0, 1.0,
     ];
 
     // ─────────────────────────── helpers ───────────────────────────
@@ -2179,10 +1935,7 @@ mod tests {
     /// `norm3` ten lines above — fails here.
     #[test]
     fn dot3_is_naive_not_compensated() {
-        assert_eq!(
-            dot3(DOT_DISC_A, DOT_DISC_B).to_bits(),
-            DOT_DISC_NAIVE.to_bits()
-        );
+        assert_eq!(dot3(DOT_DISC_A, DOT_DISC_B).to_bits(), DOT_DISC_NAIVE.to_bits());
         assert_ne!(
             DOT_DISC_NAIVE.to_bits(),
             DOT_DISC_COMP.to_bits(),
@@ -2207,10 +1960,7 @@ mod tests {
     #[test]
     fn make_frame_transverse_pick_is_strict_at_0_9() {
         assert!(MF_AT_IN[2].abs() >= 0.9 && MF_BELOW_IN[2].abs() < 0.9);
-        bits_frame(
-            &make_frame([1.0, 2.0, 3.0], MF_AT_IN, None).unwrap(),
-            &MF_AT_OUT,
-        );
+        bits_frame(&make_frame([1.0, 2.0, 3.0], MF_AT_IN, None).unwrap(), &MF_AT_OUT);
         bits_frame(
             &make_frame([1.0, 2.0, 3.0], MF_BELOW_IN, None).unwrap(),
             &MF_BELOW_OUT,
@@ -2416,10 +2166,7 @@ mod tests {
     #[test]
     fn coerce_source_frame_handles() {
         // a Frame passes through untouched — NOT re-normalized
-        bits_frame(
-            &coerce_source_frame(&SourceHandle::Frame(F_T)).unwrap(),
-            &F_T,
-        );
+        bits_frame(&coerce_source_frame(&SourceHandle::Frame(F_T)).unwrap(), &F_T);
         // an axis → a frame at the pivot with the axis as its normal
         bits_frame(
             &coerce_source_frame(&SourceHandle::Axis {
@@ -2465,10 +2212,7 @@ mod tests {
         assert_eq!(*subject_port(&anchors, "foot").unwrap(), 7);
         // an exact key wins even though it also looks like a stamp name
         assert_eq!(*subject_port(&anchors, "0__hip").unwrap(), 1);
-        assert_eq!(
-            subject_port(&anchors, "nope").unwrap_err(),
-            ERR_PORT_LIST_REF
-        );
+        assert_eq!(subject_port(&anchors, "nope").unwrap_err(), ERR_PORT_LIST_REF);
     }
 
     /// A subject that is not a rigged group has `anchors = {}`.
@@ -2487,10 +2231,7 @@ mod tests {
 
     #[test]
     fn attach_target_frame_axis_coaligns_the_line() {
-        bits_frame(
-            &attach_target_frame(&TGT_AXIS, None, false, no_relief).unwrap(),
-            &ATF_AXIS_TGT,
-        );
+        bits_frame(&attach_target_frame(&TGT_AXIS, None, false, no_relief).unwrap(), &ATF_AXIS_TGT);
     }
 
     /// A Surface sample seats as `("frame", o, nrm, t_v, t_u)` — `up` is the
@@ -2507,13 +2248,7 @@ mod tests {
             seat: None,
             v: 0.0,
         };
-        let f = attach_target_frame(
-            &MateTarget::Surface(Some(s.clone())),
-            None,
-            false,
-            no_relief,
-        )
-        .unwrap();
+        let f = attach_target_frame(&MateTarget::Surface(Some(s.clone())), None, false, no_relief).unwrap();
         bits_frame(&f, &SURF_FRAME);
         bits3(f.up, s.t_v);
         bits3(f.right, s.t_u);
@@ -2533,7 +2268,8 @@ mod tests {
     #[test]
     fn attach_target_frame_relieves_the_surface_origin() {
         // one containing emboss footprint of depth 0.05: o + n * 0.05
-        let emboss = |o: V3, n: V3| [o[0] + n[0] * 0.05, o[1] + n[1] * 0.05, o[2] + n[2] * 0.05];
+        let emboss =
+            |o: V3, n: V3| [o[0] + n[0] * 0.05, o[1] + n[1] * 0.05, o[2] + n[2] * 0.05];
         let s = SurfaceSample {
             origin: [0.25, 1.5, -3.0],
             normal: [0.0, 0.0, 1.0],
@@ -2584,25 +2320,13 @@ mod tests {
     #[test]
     fn attach_target_frame_flip_adds_pi_to_roll() {
         let t = MateTarget::Frame(TGT_FRAME);
-        bits_frame(
-            &attach_target_frame(&t, Some(0.7), false, no_relief).unwrap(),
-            &ATF_ROLL,
-        );
-        bits_frame(
-            &attach_target_frame(&t, Some(0.7), true, no_relief).unwrap(),
-            &ATF_ROLL_FLIP,
-        );
+        bits_frame(&attach_target_frame(&t, Some(0.7), false, no_relief).unwrap(), &ATF_ROLL);
+        bits_frame(&attach_target_frame(&t, Some(0.7), true, no_relief).unwrap(), &ATF_ROLL_FLIP);
         assert_ne!(ATF_ROLL.up, ATF_ROLL_FLIP.up);
         // an absent `roll:` is 0.0, and a roll under the early-out threshold
         // leaves the target frame bit-identical
-        bits_frame(
-            &attach_target_frame(&t, None, false, no_relief).unwrap(),
-            &TGT_FRAME,
-        );
-        bits_frame(
-            &attach_target_frame(&t, Some(1e-13), false, no_relief).unwrap(),
-            &TGT_FRAME,
-        );
+        bits_frame(&attach_target_frame(&t, None, false, no_relief).unwrap(), &TGT_FRAME);
+        bits_frame(&attach_target_frame(&t, Some(1e-13), false, no_relief).unwrap(), &TGT_FRAME);
     }
 
     // ────────────────────── _attach_mat, the solver ──────────────────────
@@ -2766,20 +2490,9 @@ mod tests {
 
     const HOST_CYL: SeatHost = SeatHost::Cylinder { r: 0.5, sigma: 1.0 };
     const HOST_SPH: SeatHost = SeatHost::Sphere { r: 0.5, sigma: 1.0 };
-    const HOST_BORE: SeatHost = SeatHost::Cylinder {
-        r: 0.4,
-        sigma: -1.0,
-    };
-    const HOST_CONE: SeatHost = SeatHost::Cone {
-        r0: 0.5,
-        dr: -0.25,
-        h: 2.0,
-        sigma: 1.0,
-    };
-    const HOST_POST: SeatHost = SeatHost::Cylinder {
-        r: 0.05,
-        sigma: 1.0,
-    };
+    const HOST_BORE: SeatHost = SeatHost::Cylinder { r: 0.4, sigma: -1.0 };
+    const HOST_CONE: SeatHost = SeatHost::Cone { r0: 0.5, dr: -0.25, h: 2.0, sigma: 1.0 };
+    const HOST_POST: SeatHost = SeatHost::Cylinder { r: 0.05, sigma: 1.0 };
 
     const G_CYL: f64 = 0.010102051443364402;
     const G_SPH: f64 = 0.05278640450004207;
@@ -2846,12 +2559,7 @@ mod tests {
     /// the sagitta exactly — not approximately.
     #[test]
     fn seat_g_cone_reduces_to_the_cylinder_at_zero_taper() {
-        let straight = SeatHost::Cone {
-            r0: 0.5,
-            dr: 0.0,
-            h: 2.0,
-            sigma: 1.0,
-        };
+        let straight = SeatHost::Cone { r0: 0.5, dr: 0.0, h: 2.0, sigma: 1.0 };
         bits1(seat_g(&straight, 0.5, 0.1, 0.2).unwrap(), G_CYL);
     }
 
@@ -2870,18 +2578,9 @@ mod tests {
     /// and the up-slope root on a cone.
     #[test]
     fn seat_inset_takes_the_corner_maximum() {
-        bits1(
-            seat_inset(&HOST_CYL, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
-            G_CYL,
-        );
-        bits1(
-            seat_inset(&HOST_SPH, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
-            G_SPH,
-        );
-        bits1(
-            seat_inset(&HOST_CONE, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
-            G_CONE_UP,
-        );
+        bits1(seat_inset(&HOST_CYL, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), G_CYL);
+        bits1(seat_inset(&HOST_SPH, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), G_SPH);
+        bits1(seat_inset(&HOST_CONE, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), G_CONE_UP);
     }
 
     /// A quarter turn of the seat swaps which half-extent runs across the axis,
@@ -2899,18 +2598,9 @@ mod tests {
     /// All three return `+0.0`, so the seat matrix is untouched.
     #[test]
     fn seat_inset_zero_arms() {
-        bits1(
-            seat_inset(&SeatHost::Plane, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
-            0.0,
-        );
-        bits1(
-            seat_inset(&HOST_BORE, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
-            0.0,
-        );
-        bits1(
-            seat_inset(&HOST_POST, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0),
-            0.0,
-        );
+        bits1(seat_inset(&SeatHost::Plane, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
+        bits1(seat_inset(&HOST_BORE, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
+        bits1(seat_inset(&HOST_POST, 0.5, 0.1, 0.2, 1.0, 0.0, 0.0, 1.0), 0.0);
     }
 
     // ─────────────────── the seat inset, TIER 2 (opsem §5.4) ───────────────
@@ -3040,18 +2730,9 @@ mod tests {
     fn tier2_gate_refuses_a_non_convex_window() {
         let host = SeatHost::Revolve {
             pieces: vec![
-                Piece::Line {
-                    a: [0.5, 0.0, 0.0],
-                    b: [0.4, 0.0, 0.5],
-                },
-                Piece::Line {
-                    a: [0.4, 0.0, 0.5],
-                    b: [0.36, 0.0, 1.0],
-                },
-                Piece::Line {
-                    a: [0.36, 0.0, 1.0],
-                    b: [0.2, 0.0, 1.5],
-                },
+                Piece::Line { a: [0.5, 0.0, 0.0], b: [0.4, 0.0, 0.5] },
+                Piece::Line { a: [0.4, 0.0, 0.5], b: [0.36, 0.0, 1.0] },
+                Piece::Line { a: [0.36, 0.0, 1.0], b: [0.2, 0.0, 1.5] },
             ],
             sigma: 1.0,
             v0: 0.0,
