@@ -146,6 +146,15 @@ not re-survey the rest of the work.
   before that ruling is taken. Quantizing Rust's final mesh would NOT make Rust miss the decal.
 - **CI:** #12 (merged) stops the Debian package build on ordinary PRs into
   `main` and skips the workflow on docs-only PRs.
+- **Part 1, the number type, IMPLEMENTED 2026-10-20 (not ratified)** on
+  branch `worktree-agent-acdd5805cb7f00110`: the algebraic tier, the
+  constructive engine and the EQUAL/APART/UNDECIDED API in both kernels
+  (`aitna/exact*.py`, `rust/aitna-core/src/exact*.rs`), the parity fixture
+  `grammar_freeze/exact_cases.json` (in the Python gate as `aitna.test_exact`,
+  and `tests/exact_parity.rs`), and `tools/measure_exact.py`. Plan §E Part 1
+  lists the judgement calls; §J.5 the measurements. Nothing calls the module
+  yet. **Next:** review of Part 1; then Part 2 (it waits for the texture-sort
+  step 2 track to merge as well).
 
 ---
 

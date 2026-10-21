@@ -43,6 +43,13 @@ pub mod eval;
 /// Exact coplanarity and the exact coincident region — the shared kernel of
 /// `B-ZFIGHT`, ported from `aitna/coplanar.py`.
 pub mod exact2d;
+/// The exact comparison of two values (EQUAL / APART / UNDECIDED), the API of
+/// the `B-ZFIGHT` exact layer's Part 1.
+pub mod exact;
+/// The algebraic tier: exact arithmetic in `Q(zeta_N)(sqrt p ...)`.
+pub mod exact_field;
+/// Constructive reals: the numeric engine of the exact value layer.
+pub mod exact_real;
 /// The finish manifest, resolved onto realized meshes — material slots, their
 /// PBR records, and the slot each triangle carries.
 pub mod finish;
