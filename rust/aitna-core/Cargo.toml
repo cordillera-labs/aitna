@@ -36,6 +36,21 @@ libm = { version = "0.2.16", default-features = false }
 # The `parallel` feature (rayon) stays OFF: single-threaded is the ratified
 # build shape, because a shared-memory wasm bundle needs COOP+COEP hosting.
 manifold-rust = { version = "0.9.2", default-features = false }
+# num-bigint / num-rational / num-integer / num-traits are the exact integers
+# and rationals of the exact value layer (`src/exact_field.rs`, the number
+# field; `src/exact_real.rs`, the constructive reals). `exact2d::Int` covers
+# only the cross products of `B-ZFIGHT`'s plane keys: it has no general
+# division, no square root and no fast multiply, and the field's rationals and
+# the engine's 128-bit-plus fixed point need all three. Neither constructive
+# crate the B-ZFIGHT plan named was adopted (plan §J.5: `hyperreal` 0.13.0 does
+# not terminate on nested trigonometry, `realistic` 0.8.2 has no `atan2`), so
+# the engine is a port of the Python twin on these integers. Pure Rust, no
+# default features beyond `std`, so they build for wasm32-unknown-unknown.
+# MIT OR Apache-2.0 — compatible with this workspace.
+num-bigint = "0.4.8"
+num-integer = "0.1.47"
+num-rational = "0.4.2"
+num-traits = "0.2.19"
 peg = "0.8"
 # serde is REQUIRED, not a feature: the lean (no-serde) tier was retired
 # 2026-08-02 (DECISIONS, "The lean build tier is retired") — wire 3.0 made the
