@@ -444,10 +444,13 @@ pub enum Geo {
     },
 
     /// An operation on textures (texture-sort plan §8, R16): `mix(a, b, mask: m)`
-    /// is `TexOp { op: "mix", args: [a, b, m] }`. Each arg is a `TextureDef`, a
-    /// `TexOp`, a number (a constant scalar) or a 3-array (a constant colour).
-    /// An IR 4.0 wire node; a reader refuses an `op` that is not in
-    /// [`TEX_OPS`]. Rides a channel `Value` like `TextureDef`. The Python twin
+    /// is `TexOp { op: "mix", args: [a, b, m] }`; `a * b`, `a + b` and `a - b`
+    /// are `TexOp { op: "mul" | "add" | "sub", args: [a, b] }`; `smoothstep(t,
+    /// lo, hi)`, `clamp(t, lo, hi)` and `remap(t, lo, hi)` are `TexOp { op:
+    /// <head>, args: [t, lo, hi] }`. Each texture arg is a `TextureDef`, a
+    /// `TexOp`, a number (a constant scalar) or a 3-array (a constant colour);
+    /// `lo` and `hi` are numbers.
+    /// An IR wire node; a reader refuses an `op` that is not in [`TEX_OPS`]. Rides a channel `Value` like `TextureDef`. The Python twin
     /// is `geo.TexOp`.
     TexOp {
         op: String,
@@ -527,8 +530,21 @@ pub const TEXTURE_TREE_MAX_NODES: usize = 256;
 
 /// The texture operations this IR knows (texture-sort plan §8, §13). A reader
 /// refuses a `TexOp` whose `op` is not in this set, loudly and by name, so a
-/// new operation never renders as a fallback. The Python twin is `geo.TEX_OPS`.
-pub const TEX_OPS: &[&str] = &["mix"];
+/// new operation never renders as a fallback, and so a new operation takes a
+/// new IR major. `mix` is IR 4.0; the ring operations and the three point
+/// functions of step 2 are IR 5.0. The Python twin is `geo.TEX_OPS`.
+pub const TEX_OPS: &[&str] = &["mix", "mul", "add", "sub", "smoothstep", "clamp", "remap"];
+
+/// The source spelling of a texture operation, for a message
+/// (`geo.TEX_OP_HEAD`).
+pub fn tex_op_head(op: &str) -> &str {
+    match op {
+        "mul" => "*",
+        "add" => "+",
+        "sub" => "-",
+        other => other,
+    }
+}
 
 /// `(depth, nodes)` of a texture tree in JSON form. A leaf, a constant and an op
 /// each count one node; a leaf has depth 1. The Python twin is `geo.tex_tree_size`.

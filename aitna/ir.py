@@ -22,6 +22,7 @@ Pure Python, no bpy: importable in any runtime (CLI, tests, a web service).
 """
 from __future__ import annotations
 
+import copy
 import dataclasses
 import os
 from dataclasses import dataclass, field
@@ -68,8 +69,16 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # of them correctly: it would drop a `TexOp` channel, ignore a decode, misread a
 # `null` channel, and texture a placed copy in the wrong space. It must reject,
 # not mis-render. `migrate_wire` upgrades a 3.x wire to 4.0 on request.
-IR_MAJOR = 4
-IR_MINOR = 0   # 4.0: BREAKING — the five changes above.
+# v5 (texture-sort plan step 2, §8 "After 4.0"): `TexOp` gains six operations —
+# `mul`, `add` and `sub` (the lifted `*`, `+`, `-`, args [a, b]) and
+# `smoothstep`, `clamp` and `remap` (args [t, lo, hi]). A 4.0 reader REFUSES a
+# `TexOp` whose `op` it does not know, so a 4.0 reader cannot accept any minor
+# that holds one: a new operation takes a new major (`aitna_asset_ir.md`,
+# "Texture and material values"). No other field changes, so a 4.0 wire IS a
+# 5.0 wire under a new header, and `migrate_wire` upgrades 3.x and 4.x alike.
+IR_MAJOR = 5
+IR_MINOR = 0   # 5.0: BREAKING — the six `TexOp` operations above.
+#              4.0: BREAKING — the five texture-sort changes above (R16).
 #              3.2: additive — a SOLITARY relief's `MeshData` carries per-face
 #              `spans`, and a relief-sugar finish TARGET carries the relief
 #              statement's span in the same field. The identity the opsem §3.9
@@ -1515,10 +1524,11 @@ def canonical_material_ids(finishes: List["G.Finish"]) -> List["G.Finish"]:
 # ---------------------------------------------------------------------------
 #  Wire format
 # ---------------------------------------------------------------------------
-# The 3.x → 4.0 migration (texture-sort plan §13). A 3.x wire names the R10 keys
-# with their old spelling, and its image leaves carry no decode: the 3.x wire
-# could carry an image only when its decode was the one its slot implies. The
-# Rust twin is `AssetIR::migrate_from_3`.
+# The migration to the current wire (texture-sort plan §13). A 3.x wire names the
+# R10 keys with their old spelling, and its image leaves carry no decode: the 3.x
+# wire could carry an image only when its decode was the one its slot implies. A
+# 4.x wire needs only the new header (5.0 added operations and changed no field).
+# The Rust twin is `AssetIR::migrate`.
 _RENAMED_WIRE_KEYS = {"MaterialDef": ("base_color", "base_colour"),
                       "TextureDef": ("colors", "colours")}
 # The decode each MaterialDef channel implies for an image leaf: a colour slot
@@ -1528,9 +1538,12 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 
 def migrate_wire(data: dict) -> dict:
-    """A 3.x wire `data`, upgraded to a 4.0 wire. A new dict; `data` is not changed.
+    """A 3.x or 4.x wire `data`, upgraded to the current wire (5.0). A new dict;
+    `data` is not changed. A 4.x wire gets the new header and nothing else: 5.0
+    only added `TexOp` operations, so every 4.0 value means the same in 5.0. A
+    3.x wire takes the 4.0 changes first:
 
-    - The header becomes 4.0.
+    - The header becomes the current one.
     - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
       `TextureDef.colors` becomes `colours`.
     - Each `TextureDef` gets `filter: "linear"` (the only filter 3.x could carry)
@@ -1545,11 +1558,17 @@ def migrate_wire(data: dict) -> dict:
       the 3.x reader did (the grain of a placed copy follows the world, not the
       copy; R13).
 
-    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x wire at the header
-    (R16); migration is an explicit call. A wire that is not 3.x raises."""
-    if data.get("aitna_ir") != 3:
-        raise ValueError(f"migrate_wire: wire major {data.get('aitna_ir')!r}; "
-                         f"this migration reads 3.x only")
+    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x or 4.x wire at the
+    header (R16); migration is an explicit call. A wire that is not 3.x or 4.x
+    raises."""
+    major = data.get("aitna_ir")
+    if major not in (3, 4) or isinstance(major, bool):
+        raise ValueError(f"migrate_wire: wire major {major!r}; "
+                         f"this migration reads 3.x and 4.x only")
+    if major == 4:
+        out = copy.deepcopy(data)
+        out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
+        return out
 
     def walk(v, chan=None):
         if isinstance(v, list):
@@ -1720,8 +1739,8 @@ def _rec_from(cls, d: dict):
 def asset_from_json(data: dict) -> AssetIR:
     major = data.get("aitna_ir")
     if major != IR_MAJOR:
-        hint = (" — `migrate_wire` upgrades a 3.x wire"
-                if major == 3 else "")
+        hint = (f" — `migrate_wire` upgrades a {major}.x wire"
+                if major in (3, 4) else "")
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
             f"{IR_MAJOR}.x (a different major is a breaking change){hint}")

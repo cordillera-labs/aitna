@@ -408,6 +408,12 @@ ASSETS = [
         "aitna/eval/programs/tex_image_probe.aitna",
         "rust/aitna-core/tests/corpus/eval__programs__tex_image_probe.aitna",
     ),
+    # `tex_ring_probe`: texture-sort step 2 — the lifted `*`, `+`, `-` and
+    # `smoothstep` / `clamp` / `remap`, one hard mask on three channels, a pipe.
+    (
+        "aitna/eval/programs/tex_ring_probe.aitna",
+        "rust/aitna-core/tests/corpus/eval__programs__tex_ring_probe.aitna",
+    ),
     # `tex_flow_probe`: `flow` + `flow_width` — the travelling-emissive trace,
     # SCALAR MaterialDef channels (not texture channels) carried as plain numbers.
     (
@@ -1055,26 +1061,29 @@ def check_version_gate() -> int:
     every travel joint at the identity — the part silently at the shape origin.
     The 4.0 release (R16) renamed the colour keys, added `TexOp`, the image
     `decode`/`filter`, nullable channels and the `Xf.place` mark, so a 4.0
-    reader refuses a 3.x wire too. The major gate turns each into a refusal."""
+    reader refuses a 3.x wire too. The 5.0 release (texture-sort step 2) added
+    six `TexOp` operations, which a 4.0 reader refuses by name, so a 5.0 reader
+    refuses a 4.x wire. The major gate turns each into a refusal."""
     fails = 0
-    if ir.IR_MAJOR != 4 or ir.IR_MINOR != 0:
-        print(f"  FAIL  version: the shipped wire is 4.0 (the texture-sort "
-              f"release), not {ir.IR_MAJOR}.{ir.IR_MINOR}")
+    if ir.IR_MAJOR != 5 or ir.IR_MINOR != 0:
+        print(f"  FAIL  version: the shipped wire is 5.0 (texture-sort step 2), "
+              f"not {ir.IR_MAJOR}.{ir.IR_MINOR}")
         fails += 1
     if any(f.name == "path" for f in dataclasses.fields(ir.JointNode)):
         print("  FAIL  version: JointNode still carries a sampled `path`")
         fails += 1
     for stale in ({"aitna_ir": 2, "aitna_ir_minor": 2, "shape": "x", "joints": []},
-                  {"aitna_ir": 3, "aitna_ir_minor": 2, "shape": "x", "joints": []}):
+                  {"aitna_ir": 3, "aitna_ir_minor": 2, "shape": "x", "joints": []},
+                  {"aitna_ir": 4, "aitna_ir_minor": 0, "shape": "x", "joints": []}):
         try:
             ir.asset_from_json(stale)
             print(f"  FAIL  version: a v{stale['aitna_ir']}.{stale['aitna_ir_minor']} "
-                  f"wire was ACCEPTED by the v4 reader")
+                  f"wire was ACCEPTED by the v5 reader")
             fails += 1
         except ValueError:
             pass
     if not fails:
-        print("  ok    version: wire 4.0, `path` gone, a v2 or v3 wire is refused")
+        print("  ok    version: wire 5.0, `path` gone, a v2, v3 or v4 wire is refused")
     return fails
 
 

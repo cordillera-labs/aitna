@@ -1152,6 +1152,9 @@ impl<'a> Env<'a> {
             ExprKind::Unary(op, x) => {
                 let v = self.eval(x)?;
                 match op.as_str() {
+                    "-" | "neg" if is_texture_val(&v) => {
+                        Err("unary `-` isn't defined on a Texture".to_string())
+                    }
                     "-" | "neg" => Ok(Val::Num(-v.as_f64()?)),
                     // `√ x` → `math.sqrt` (`_ev_Unary`, evaluator.py:304). The
                     // prefix-glyph spelling of the `sqrt` builtin; IEEE-exact on the
@@ -3022,6 +3025,17 @@ impl<'a> Env<'a> {
         // scalar/vector arithmetic (num_or_vec)
         let a = self.eval(l)?;
         let b = self.eval(r)?;
+        // The infix texture operations (plan §2.3, R5; step 2): a texture operand
+        // makes `*`, `+`, `-` a `TexOp` (`_tex_bin`). Nothing folds.
+        if is_texture_val(&a) || is_texture_val(&b) {
+            let name = match op {
+                "*" => "mul",
+                "+" => "add",
+                "-" => "sub",
+                _ => return Err(format!("'{op}' isn't defined on a Texture")),
+            };
+            return tex_op(name, vec![tex_arg(a)?, tex_arg(b)?]);
+        }
         // Division is the one arithmetic op that can RAISE: the reference is Python
         // `x / y`, which throws `ZeroDivisionError` on a zero divisor (`_num_or_vec`,
         // evaluator.py:340). A bare `x / y` in Rust would instead yield `inf`/`NaN`
@@ -3368,9 +3382,47 @@ impl<'a> Env<'a> {
                 if let Some(decl) = self.maybe_fn(other) {
                     return self.call_user_fn(other, &decl, Some(subj), pos, named);
                 }
+                // the texture heads read their subject first (`t |> smoothstep(lo,
+                // hi)`, plan step 2): the pipe is the call with the subject inserted
+                if matches!(other, "mix" | "smoothstep" | "clamp" | "remap") {
+                    return self.tex_head(other, subj, pos, named);
+                }
                 Err(format!("unsupported transform '{other}'"))
             }
         }
+    }
+
+    /// A texture head with its first operand already evaluated (`first`) and
+    /// the rest as source: `mix(first, b, mask: m)` or `<h>(first, lo, hi)`.
+    /// The call form and the pipe form both land here.
+    fn tex_head(
+        &mut self,
+        h: &str,
+        first: Val,
+        rest: &[Expr],
+        named: &[(String, Expr)],
+    ) -> Result<Val, String> {
+        if h == "mix" {
+            let mask = named.iter().find(|(n, _)| n == "mask").map(|(_, e)| e);
+            let (Some(b), Some(m)) = (rest.first(), mask) else {
+                return Err("mix takes two positional values and `mask:`".to_string());
+            };
+            let b = self.eval(b)?;
+            let m = self.eval(m)?;
+            return tex_op("mix", vec![tex_arg(first)?, tex_arg(b)?, tex_arg(m)?]);
+        }
+        if h == "remap" && !matches!(first, Val::Num(_) | Val::Vec(_)) && !is_texture_val(&first) {
+            return Err("unsupported head 'remap'".to_string());
+        }
+        let (Some(lo), Some(hi)) = (rest.first(), rest.get(1)) else {
+            return Err(format!("{h} takes a field and two numbers"));
+        };
+        let lo = self.eval(lo)?.as_f64()?;
+        let hi = self.eval(hi)?.as_f64()?;
+        if h == "smoothstep" && lo == hi {
+            return Err("smoothstep needs lo ≠ hi — an edge of zero width has no ramp".to_string());
+        }
+        tex_op(h, vec![tex_arg(first)?, json!(lo), json!(hi)])
     }
 
     /// A primitive/builtin argument by position or colon-name (`_parg`).
@@ -4314,38 +4366,20 @@ impl<'a> Env<'a> {
             // 3-array. The size bound of plan §8.3 is checked here, where the tree
             // exists.
             "mix" => {
-                let mut args = Vec::with_capacity(3);
                 let mask = named.iter().find(|(n, _)| n == "mask").map(|(_, e)| e);
-                let (Some(a), Some(b), Some(m)) = (pos.first(), pos.get(1), mask) else {
+                let (Some(a), Some(_), Some(_)) = (pos.first(), pos.get(1), mask) else {
                     return Err("mix takes two positional values and `mask:`".to_string());
                 };
-                for e in [a, b, m] {
-                    args.push(match self.eval(e)? {
-                        Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string())?,
-                        Val::Num(n) => json!(n),
-                        v => {
-                            let c = v.v3()?;
-                            json!([c[0], c[1], c[2]])
-                        }
-                    });
-                }
-                let t = Geo::TexOp {
-                    op: "mix".to_string(),
-                    args,
-                };
-                let (depth, nodes) = crate::geo::tex_tree_size(
-                    &serde_json::to_value(&t).map_err(|x| x.to_string())?,
-                );
-                if depth > crate::geo::TEXTURE_TREE_MAX_DEPTH
-                    || nodes > crate::geo::TEXTURE_TREE_MAX_NODES
-                {
-                    return Err(format!(
-                        "mix: the texture tree is too large — depth {depth} (limit {}), {nodes} nodes (limit {})",
-                        crate::geo::TEXTURE_TREE_MAX_DEPTH,
-                        crate::geo::TEXTURE_TREE_MAX_NODES
-                    ));
-                }
-                Ok(Val::Geo(Box::new(t)))
+                let a = self.eval(a)?;
+                self.tex_head("mix", a, &pos[1..], named)
+            }
+            // `smoothstep | clamp | remap (t, lo, hi)` (`_tex_fn`, plan step 2):
+            // `TexOp { op: <head>, args: [t, lo, hi] }`. `remap` of an Ease is the
+            // reference's Ease rescale, which this evaluator does not hold as a
+            // value, so a non-texture field keeps the old refusal.
+            "smoothstep" | "clamp" | "remap" if !pos.is_empty() => {
+                let t = self.eval(&pos[0])?;
+                self.tex_head(head, t, &pos[1..], named)
             }
             // `connect <a> <b>` with NO `with` clause — the truss defaults
             // (`box`, 0.08). The `with strut …` spelling arrives as a clause and
@@ -5113,6 +5147,46 @@ fn sqrt_checked(x: f64) -> Result<f64, String> {
 /// must carry the `ZeroDivisionError:` prefix verbatim (`ref_eval_skip` passes it
 /// through). Any sign of zero divides-by-zero (Python `y == 0.0` covers `-0.0`).
 pub(crate) const ERR_DIV_ZERO: &str = "ZeroDivisionError: float division by zero";
+
+/// True for a texture value: one leaf (`TextureDef`) or a composed texture
+/// (`TexOp`).
+fn is_texture_val(v: &Val) -> bool {
+    matches!(v, Val::Geo(g) if matches!(**g, Geo::TextureDef { .. } | Geo::TexOp { .. }))
+}
+
+/// One operand of a texture operation as the `TexOp` holds it (`_tex_arg`): a
+/// texture rides as its geo Value, a number as a float and a tuple as a
+/// 3-array.
+fn tex_arg(v: Val) -> Result<Value, String> {
+    Ok(match v {
+        Val::Geo(g) => serde_json::to_value(&*g).map_err(|x| x.to_string())?,
+        Val::Num(n) => json!(n),
+        v => {
+            let c = v.v3()?;
+            json!([c[0], c[1], c[2]])
+        }
+    })
+}
+
+/// `TexOp { op, args }` after the size bound of plan §8.3, which is checked
+/// here, where the tree exists (`_tex_op`).
+fn tex_op(op: &str, args: Vec<Value>) -> Result<Val, String> {
+    let t = Geo::TexOp {
+        op: op.to_string(),
+        args,
+    };
+    let (depth, nodes) =
+        crate::geo::tex_tree_size(&serde_json::to_value(&t).map_err(|x| x.to_string())?);
+    if depth > crate::geo::TEXTURE_TREE_MAX_DEPTH || nodes > crate::geo::TEXTURE_TREE_MAX_NODES {
+        return Err(format!(
+            "{}: the texture tree is too large — depth {depth} (limit {}), {nodes} nodes (limit {})",
+            crate::geo::tex_op_head(op),
+            crate::geo::TEXTURE_TREE_MAX_DEPTH,
+            crate::geo::TEXTURE_TREE_MAX_NODES
+        ));
+    }
+    Ok(Val::Geo(Box::new(t)))
+}
 
 /// Division twin of [`num_or_vec`] that RAISES on a zero divisor exactly where the
 /// reference's Python `/` does: componentwise, the FIRST zero divisor in output
