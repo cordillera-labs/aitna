@@ -27,7 +27,7 @@ VARIANTS = {"in", "out", "inOut"}
 # forward-then-back curve is `then e (reverse e)`.  The two-curve concat is
 # `then` (not `chain` — that head is reserved for the geometry chain combinator).
 CONSTRUCTORS = {"bezier", "steps", "stops"}
-ALGEBRA = {"reverse", "remap", "then"}
+ALGEBRA = {"reverse", "remap", "then", "clamp", "smoothstep"}
 
 
 # ----- the `in` form of each family on t∈[0,1] -----------------------------
@@ -158,6 +158,23 @@ def reverse(e: Ease) -> Ease:
 
 def remap(e: Ease, lo: float, hi: float) -> Ease:
     return Ease(lambda t: lo + (hi - lo) * e(t))
+
+
+def clamp(e: Ease, lo: float, hi: float) -> Ease:
+    """`e` with its OUTPUT held inside [lo, hi]: `min(max(e(t), lo), hi)`. The
+    texture `clamp` lifted over time, so `clamp(back.out, 0, 1)` removes the
+    overshoot and keeps `back.out` wherever it is already inside."""
+    return Ease(lambda t: min(max(e(t), lo), hi))
+
+
+def smoothstep(e: Ease, lo: float, hi: float) -> Ease:
+    """The Hermite edge of `e`'s OUTPUT: `u²(3 − 2u)` with
+    `u = clamp((e(t) − lo)/(hi − lo), 0, 1)`. The texture `smoothstep` lifted
+    over time. The caller refuses `lo == hi` (an edge of zero width)."""
+    def fn(t):
+        u = min(max((e(t) - lo) / (hi - lo), 0.0), 1.0)
+        return u * u * (3 - 2 * u)
+    return Ease(fn)
 
 
 def then(a: Ease, b: Ease) -> Ease:

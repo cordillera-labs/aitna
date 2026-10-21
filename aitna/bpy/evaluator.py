@@ -752,14 +752,18 @@ class Env:
             return _easing.stops(vals)
         if h == "reverse":
             return _easing.reverse(self.eval(n.pos[0]))
-        if h == "remap":
-            # one meaning on two sorts (plan §2.7): an Ease's output rescale, or
-            # the texture remap `lo + (hi − lo)·t`. The first argument selects it.
+        if h in ("remap", "clamp", "smoothstep"):
+            # one map on two sorts (plan §2.7, DECISIONS 2026-10-21): a scalar map
+            # lifted over time (an Ease) or over the surface (a texture). The
+            # first argument selects the lift; the result has its sort.
             v0 = self.eval(n.pos[0])
             if isinstance(v0, _easing.Ease):
-                return _easing.remap(v0, float(self.eval(n.pos[1])),
-                                     float(self.eval(n.pos[2])))
-            return self._tex_fn("remap", v0, n)
+                lo, hi = float(self.eval(n.pos[1])), float(self.eval(n.pos[2]))
+                if h == "smoothstep" and lo == hi:
+                    raise EvalError("smoothstep needs lo ≠ hi — an edge of zero "
+                                    "width has no ramp")
+                return getattr(_easing, h)(v0, lo, hi)
+            return self._tex_fn(h, v0, n)
         if h == "then":
             return _easing.then(self.eval(n.pos[0]), self.eval(n.pos[1]))
         # primitive / combinator / build op
@@ -1017,12 +1021,6 @@ class Env:
         if name == "smoothstep" and lo == hi:
             raise EvalError("smoothstep needs lo ≠ hi — an edge of zero width has no ramp")
         return self._tex_op(name, [self._tex_arg(field), lo, hi])
-
-    def _call_smoothstep(self, n: A.Call):
-        return self._tex_fn("smoothstep", self.eval(n.pos[0]), n)
-
-    def _call_clamp(self, n: A.Call):
-        return self._tex_fn("clamp", self.eval(n.pos[0]), n)
 
     def _call_sphere(self, n: A.Call):
         return G.Prim("sphere", {"r": float(self._pargs(n, "sphere")["radius"])})

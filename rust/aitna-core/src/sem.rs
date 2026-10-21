@@ -8299,22 +8299,24 @@ impl Sem {
                 }
                 Type::new(EASE)
             }
-            // `remap` is one meaning on two sorts (plan §2.7): the Ease output
-            // rescale and the texture remap. The sort of the first argument
-            // selects it; an unknown (`Any`) first argument selects neither.
-            "remap" if !pos.is_empty() => {
+            // each map is one meaning on two sorts (plan §2.7, DECISIONS
+            // 2026-10-21): a scalar map lifted over time (an Ease) or over the
+            // surface (a texture). The sort of the first argument selects the
+            // lift; an unknown (`Any`) first argument selects neither.
+            "remap" | "clamp" | "smoothstep" if !pos.is_empty() => {
                 let t0 = self.infer(&pos[0]);
                 if t0.sort != EASE && t0.sort != ANY {
                     self.infer_tex_fn(h, pos, named, Some(t0))
-                } else {
+                } else if t0.sort == ANY {
                     for p in pos.iter().skip(1) {
                         self.infer(p);
                     }
-                    if t0.sort == ANY {
-                        Type::new(ANY)
-                    } else {
-                        Type::new(EASE)
+                    for (_, v) in named {
+                        self.infer(v);
                     }
+                    Type::new(ANY)
+                } else {
+                    self.infer_ease_map(h, pos, named)
                 }
             }
             "smoothstep" | "clamp" => self.infer_tex_fn(h, pos, named, None),
@@ -9963,6 +9965,51 @@ impl Sem {
             }
         }
         Self::tex_tree(res)
+    }
+
+    /// `_inf_ease_map`: `remap | clamp | smoothstep (e, lo, hi)` with an Ease
+    /// first — the scalar map lifted over time (opsem §9). The caller already
+    /// inferred `e`. `lo` and `hi` are numbers; `smoothstep` with literal
+    /// `lo == hi` is E-ARG, as for a texture.
+    fn infer_ease_map(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)]) -> Type {
+        if pos.len() != 3 || !named.is_empty() {
+            self.err("E-ARG", format!("{h} takes an Ease and two numbers — `{h}(e, lo, hi)`"));
+        }
+        for (_, v) in named {
+            self.infer(v);
+        }
+        for v in pos.iter().skip(1).take(2) {
+            let vt = self.infer(v);
+            if !is_numeric(&vt.sort) && vt.sort != ANY {
+                self.err_at(
+                    v.span,
+                    "E-SORT",
+                    format!("`lo` and `hi` of {h} must be numbers, got {}", vt.sort),
+                );
+            }
+        }
+        for v in pos.iter().skip(3) {
+            self.infer(v);
+        }
+        let lit = |e: &Expr| match &e.kind {
+            ExprKind::Num(s) => const_num(s),
+            ExprKind::Unary(op, inner) if op == "neg" || op == "-" => match &inner.kind {
+                ExprKind::Num(s) => const_num(s).map(|v| -v),
+                _ => None,
+            },
+            _ => None,
+        };
+        if h == "smoothstep" && pos.len() >= 3 {
+            if let (Some(lo), Some(hi)) = (lit(&pos[1]), lit(&pos[2])) {
+                if lo == hi {
+                    self.err(
+                        "E-ARG",
+                        "smoothstep needs lo ≠ hi — an edge of zero width has no ramp".into(),
+                    );
+                }
+            }
+        }
+        Type::new(EASE)
     }
 
     /// `_inf_tex_fn`: `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and

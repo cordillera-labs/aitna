@@ -32,7 +32,7 @@ pub const VARIANTS: &[&str] = &["in", "out", "inOut"];
 pub const CONSTRUCTORS: &[&str] = &["bezier", "steps", "stops"];
 
 /// The pure curve algebra (`Ease → Ease`).
-pub const ALGEBRA: &[&str] = &["reverse", "remap", "then"];
+pub const ALGEBRA: &[&str] = &["reverse", "remap", "then", "clamp", "smoothstep"];
 
 const C1: f64 = 1.70158; // back overshoot
 const C3: f64 = C1 + 1.0;
@@ -187,6 +187,32 @@ pub fn reverse(e: Ease) -> Ease {
 /// `e` rescaled into `[lo, hi]`.
 pub fn remap(e: Ease, lo: f64, hi: f64) -> Ease {
     Rc::new(move |t: f64| lo + (hi - lo) * e(t))
+}
+
+/// `e` with its OUTPUT held inside `[lo, hi]`: `min(max(e(t), lo), hi)`. The
+/// texture `clamp` lifted over time; `clamp(back.out, 0, 1)` removes the
+/// overshoot. `max` comes first, so `lo > hi` gives `hi` in both kernels.
+pub fn clamp(e: Ease, lo: f64, hi: f64) -> Ease {
+    Rc::new(move |t: f64| {
+        // Python's `max(v, lo)` and `min(v, hi)`, branch for branch, so the
+        // sign of a zero agrees too.
+        let v = e(t);
+        let v = if lo > v { lo } else { v };
+        if hi < v {
+            hi
+        } else {
+            v
+        }
+    })
+}
+
+/// The Hermite edge of `e`'s OUTPUT: `u²(3 − 2u)`, with
+/// `u = clamp((e(t) − lo)/(hi − lo), 0, 1)`. The caller refuses `lo == hi`.
+pub fn smoothstep(e: Ease, lo: f64, hi: f64) -> Ease {
+    Rc::new(move |t: f64| {
+        let u = ((e(t) - lo) / (hi - lo)).clamp(0.0, 1.0);
+        u * u * (3.0 - 2.0 * u)
+    })
 }
 
 /// Two curves as ONE continuous progression: `a` shapes output `0 → 0.5` over
