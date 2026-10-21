@@ -1204,7 +1204,7 @@ def test_instanced_idle_channel():
 # bind pose) and each rides the previous via an auto-wired `on`-link, so a single
 # `phase` curls the whole tentacle and the deflection COMPOUNDS toward the tip.
 TENTACLE = """
-segment = shape {
+vertebra = shape {
   param bend: angle in -1..1 = 0
   let pf: Frame = pivot((0, 0, 0), about: (1, 0, 0))
   part link = cyl(0.08, 0.5) |> move((0, 0, 0.25))
@@ -1215,7 +1215,7 @@ tentacle = shape {
   param phase: angle in 0..tau = 0
   fn gait(p: angle): angle = sin(p) * 0.5
   animate phase loop
-  part arm = chain(count: 5) of { i: index -> segment(bend: gait(phase - i * 0.6)) }
+  part arm = chain(count: 5) of { i: index -> vertebra(bend: gait(phase - i * 0.6)) }
 }
 """
 
@@ -3483,7 +3483,7 @@ def test_material_cycle_anim():
     import bpy
     from aitna.parser_postfreeze import parse as _parse
     src = """
-panel = shape {
+board = shape {
   param wave: ratio in 0..1 = 0
   let tile = cube(0.2)
   part bank = radial(count: 4, radius: 0.6) of { tile }
@@ -3492,7 +3492,7 @@ panel = shape {
 }
 """
     try:
-        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "panel"
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "board"
         nodes = _parse(src)
         sd = next(n for n in nodes if n.__class__.__name__ == "ShapeDef")
         objs, rig = Rnd.build(nodes, {})
@@ -3542,14 +3542,14 @@ def test_cycle_survives_transform():
     # Regression for the indicator-console eval finding (unwrap_group).
     from aitna.parser_postfreeze import parse as _parse
     src = """
-panel = shape {
+board = shape {
   let tile = cube(0.1)
   part bank = (linear(count: 4, offset: (0.3, 0, 0)) of { tile }) |> move((0, 0, 0.5))
   finish bank with:[material(base_colour: (0.9, 0.1, 0.1)), material(base_colour: (0.1, 0.9, 0.1)), material(base_colour: (0.1, 0.1, 0.9))]
 }
 """
     try:
-        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "panel"
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "board"
         objs, _ = Rnd.build(_parse(src), {})
         bank = {o.name: o for o in objs}["bank"]
         slots = {m.name for m in bank.data.materials if m and m.name != "aitna_clay"}
@@ -3581,14 +3581,14 @@ def test_periodic_mount_wraps():
     import math as _m
     from aitna.parser_postfreeze import parse as _parse
     src = """
-ring = shape {
+hoop = shape {
   let torus = sweep(disc(0.08)) along circle(1.2)
   part ringbody = torus
   part pods = linear(count: 12, spread: 100% / 12, at: (0, 0.5)) on (tubular on torus) of { box((-0.04, -0.04, 0), (0.04, 0.04, 0.14)) }
 }
 """
     try:
-        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "ring"
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "hoop"
         objs, _ = Rnd.build(_parse(src), {})
         pods = next((o for o in objs if o.name == "pods"), None)
         if pods is None:

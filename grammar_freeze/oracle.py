@@ -68,6 +68,7 @@ BOUNDARY = [
     ('emboss needs depth:',  'foo = shape {\n  part g = cyl(1)\n  emboss g\n}', 'E-RELIEF-NODEPTH'),
     ('B1 bare range chain',  'd = 1..2..3', 'E-RANGE-CHAIN'),
     ('F17 clause-word bind', 'foo = shape {\n  let on = 5\n  part g = cyl(1)\n}', 'E-BIND'),
+    ('callable head name',   'fn cube(r: Distance): Solid = sphere(r)', 'E-SHADOW-HEAD'),
 ]
 
 

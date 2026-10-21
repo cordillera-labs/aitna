@@ -48,7 +48,8 @@
 //! E-POLYGON-FLAT (a `polygon` point with a non-zero/non-literal z — `polygon`
 //! FORCES z to 0, so such a point cannot have meant what it says; refused
 //! outright, not just warned — a literal `(x,y,0)` or a bare 2-tuple stays
-//! legal), plus the WARNING nudges W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME
+//! legal), E-SHADOW-HEAD (a callable binding named after a head), plus the
+//! WARNING nudges W-NAME-CONST / W-RESULT-NAME
 //! (binding-name shadows), W-RANGE (a param/DOF domain endpoint outside its
 //! kind's natural band, or a material unit channel outside [0,1]), W-CONST (a
 //! param pinned to a single value — steer to `let`; param statements only, not
@@ -92,8 +93,8 @@
 //!
 //! ## Scope
 //!
-//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL / E-POLYGON-FLAT + the
-//! warning nudges (W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME shadows,
+//! E-NAME / E-SORT / E-DOF / E-CAP / E-ARG / E-CALL / E-POLYGON-FLAT /
+//! E-SHADOW-HEAD + the warning nudges (W-NAME-CONST / W-RESULT-NAME shadows,
 //! W-RANGE domain bands, W-CONST pinned-domain, W-EASE bezier time),
 //! plus the **module system**: with a
 //! filesystem root ([`check_in`]) an `import` resolves, loads, and recursively
@@ -242,7 +243,7 @@ pub fn severity(code: &str) -> &'static str {
         "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
         "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
         "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT", "E-DECODE",
-        "E-TEX-CHANNEL", "E-TEX-METRIC",
+        "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -551,7 +552,7 @@ const HARD: &[&str] = &[
     "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
     "E-PORT-VARIANT", "E-PORT-PLACED",
     "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
-    "E-TEX-CHANNEL", "E-TEX-METRIC",
+    "E-TEX-CHANNEL", "E-TEX-METRIC", "E-SHADOW-HEAD",
 ];
 
 struct Sem {
@@ -591,6 +592,20 @@ struct Sem {
     /// The file's top-level `let` expressions, by name (`checker.py`
     /// `_top_lets`): the fallback of [`Sem::tex_let_expr`].
     top_lets: HashMap<String, Expr>,
+    /// The file's top-level `fn` parameter names, by fn name, and one frame per
+    /// open closure/block body for its local `fn`s (parameter names) and `let`s
+    /// (values). The E-SHADOW-HEAD value rules read them (`fn_valued`,
+    /// `fn_params`) — the port of `checker.py::_top_fns` / `_block_fns` /
+    /// `_block_lets`.
+    top_fns: HashMap<String, Vec<String>>,
+    block_fns: Vec<HashMap<String, Vec<String>>>,
+    block_lets: Vec<HashMap<String, Expr>>,
+    /// The source spans of the easing-word `Name`s at an Ease position of the
+    /// `ease:` value being checked (`anim::ease_position_words`): `infer` types
+    /// each one `Ease` before it consults the scope (`checker.py::_ease_words`).
+    /// A span, not an `expr_id`: `infer_pipe` infers a CLONE of the piped
+    /// subject, and a clone keeps the span but not the address.
+    ease_words: HashSet<(u32, u32)>,
     /// The names of ALL joints declared in the current shape body (`checker.py`
     /// `_joint_names`, 842) — the set a `joint … on <j>` "rides" clause must name.
     /// Every declared joint, not just the surviving ones (a bare `spin`'s DOF
@@ -687,6 +702,10 @@ impl Sem {
             shape_defs: HashMap::new(),
             shape_body: None,
             top_lets: HashMap::new(),
+            top_fns: HashMap::new(),
+            block_fns: Vec::new(),
+            block_lets: Vec::new(),
+            ease_words: HashSet::new(),
             shape_joint_names: HashSet::new(),
             shape_dof_only: HashMap::new(),
             elem_override: HashMap::new(),
@@ -861,8 +880,15 @@ impl Sem {
     /// pass 2 checks each statement, re-binding lets with their inferred type.
     fn run(&mut self, stmts: &[Stmt]) {
         for st in stmts {
-            if let StmtKind::Let { name, value, .. } = &st.kind {
-                self.top_lets.insert(name.clone(), value.clone());
+            match &st.kind {
+                StmtKind::Let { name, value, .. } => {
+                    self.top_lets.insert(name.clone(), value.clone());
+                }
+                StmtKind::Fn { name, params, .. } => {
+                    self.top_fns
+                        .insert(name.clone(), params.iter().map(|(p, _)| p.clone()).collect());
+                }
+                _ => {}
             }
         }
         // pass 1 — pre-bind top-level names
@@ -928,6 +954,8 @@ impl Sem {
                 StmtKind::Shape { body, .. } => self.check_shape(body),
                 StmtKind::Fn { name, params, body, .. } => self.check_fn(name, params, body),
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
+                    self.cur_span = st.span;
+                    self.let_fn_shadow(name, value);
                     let ty = self.infer(value);
                     let ann = if let StmtKind::Let { ann, .. } = &st.kind {
                         self.check_let_ann(name, ann, &ty);
@@ -3557,7 +3585,20 @@ impl Sem {
             }
         }
         if let Some(ease) = ease {
+            // An easing word at an Ease position names its curve, not a binding of
+            // the same name (RATIFIED by Alex 2026-10-21). With such a binding in
+            // scope, W-EASE-WORD names the binding the word does not read. Port of
+            // the `checker.py::check_animate` block.
+            let words = crate::anim::ease_position_words(ease);
+            for w in &words {
+                let ExprKind::Name(id) = &w.kind else { continue };
+                if let Some((form, _)) = self.lookup(id) {
+                    self.err_at(w.span, "W-EASE-WORD", crate::anim::ease_word_msg(id, form));
+                }
+            }
+            self.ease_words = words.iter().map(|w| (w.span.start, w.span.end)).collect();
             let ety = self.infer(ease);
+            self.ease_words.clear();
             if ety.sort != ANY && ety.sort != EASE {
                 self.err(
                     "E-SORT",
@@ -3923,34 +3964,26 @@ impl Sem {
     /// Binding-name shadow nudges (`_flag_binding_shadows`, minus the hard
     /// reserved-word check and the `I-LABEL-NAME` info row — other rows). Applied
     /// at every author binding site (`kind` labels it in the message): shape
-    /// members, joint DOFs, fn/closure args, block locals. A name that shadows a
-    /// built-in operator (`W-SHADOW-HEAD`), a constant (`W-NAME-CONST`), or the
-    /// block-result keyword (`W-RESULT-NAME`) wins in scope, so the built-in no
-    /// longer means what a reader expects there. Imported modules are skipped in
-    /// the reference (a library's names aren't the author's to rename); Rust drops
+    /// members, joint DOFs, fn/closure args, block locals. A `fn`/`shape` named
+    /// after a built-in operator is refused (`E-SHADOW-HEAD`, an error, so it also
+    /// fires in an imported module and reaches the importer as `E-IMPORT`). A name
+    /// that shadows a constant (`W-NAME-CONST`) or the block-result keyword
+    /// (`W-RESULT-NAME`) wins in scope, so the built-in no longer means what a
+    /// reader expects there. Imported modules are skipped for the warnings in the
+    /// reference (a library's names aren't the author's to rename); Rust drops
     /// sub-module warnings at the import boundary already, so no flag is needed.
     fn flag_binding_shadows(&mut self, name: &str, kind: &str) {
         if name.is_empty() {
             return;
         }
-        // W-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21) fires on a binding that
-        // CAPTURES a head, not on a name that only matches one: only a `fn` (the call
-        // runs it) and a `shape` (the call instances it) capture a call `name(…)`.
-        // Port of `checker.py::_shadow_head` / `_HEAD_CAPTURE`.
-        let capture = match kind {
-            "fn" => Some("runs this fn"),
-            "shape" => Some("instances this shape"),
-            _ => None,
-        };
-        if let Some(does) = capture.filter(|_| OPERATOR_HEADS.contains(&name)) {
-            self.err(
-                "W-SHADOW-HEAD",
-                format!(
-                    "{kind} '{name}' captures the built-in `{name}` head — in its scope \
-                     a call `{name}(…)` {does}, not the built-in. Rename it to what it is \
-                     (e.g. `body`, `chassis`)."
-                ),
-            );
+        // E-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21): a CALLABLE binding may not
+        // take the name of a built-in head. The declaration forms are a `fn` (a call
+        // runs it) and a `shape` (a call instances it); the value forms are refused
+        // where the value is known (`let_fn_shadow`, `fn_arg_shadow`,
+        // `closure_arg_shadow`). A part/let/param/anchor is not callable and keeps
+        // the name. Port of `checker.py::_shadow_head`.
+        if matches!(kind, "fn" | "shape") && OPERATOR_HEADS.contains(&name) {
+            self.err("E-SHADOW-HEAD", shadow_head_msg(kind, name));
         }
         if CONSTS.contains(&name) || BOOLS.contains(&name) {
             self.err(
@@ -3985,6 +4018,97 @@ impl Sem {
                      (e.g. `{name}_value`, or name what it is)."
                 ),
             );
+        }
+    }
+
+    /// Is `x` a fn VALUE — a name bound to a `fn`, or to a `let` whose value is
+    /// one (transitively)? Port of `checker.py::_fn_valued`; the depth bound
+    /// plays the part of the reference's `seen` set on a `let` cycle.
+    fn fn_valued(&self, x: &Expr, depth: u32) -> bool {
+        if depth > 32 {
+            return false;
+        }
+        let ExprKind::Name(id) = &x.kind else { return false };
+        match self.lookup(id) {
+            Some(("fn", _)) => true,
+            Some(("let", _)) => {
+                let ex = self
+                    .block_lets
+                    .iter()
+                    .rev()
+                    .find_map(|f| f.get(id).cloned())
+                    .or_else(|| self.resolve_let_expr(id))
+                    .or_else(|| self.top_lets.get(id).cloned());
+                ex.is_some_and(|e| self.fn_valued(&e, depth + 1))
+            }
+            _ => false,
+        }
+    }
+
+    /// E-SHADOW-HEAD on a `let <head> = <fn>`: the let holds a fn, so it is
+    /// callable. Port of `checker.py::_let_fn_shadow`.
+    fn let_fn_shadow(&mut self, name: &str, value: &Expr) {
+        if OPERATOR_HEADS.contains(&name) && self.fn_valued(value, 0) {
+            self.err("E-SHADOW-HEAD", shadow_head_msg("let", name));
+        }
+    }
+
+    /// The parameter names of the `fn` a call `name(…)` resolves to: a block-local
+    /// fn first, then the current shape body, then file scope
+    /// (`checker.py::_fn_stmt`).
+    fn fn_params(&self, name: &str) -> Option<Vec<String>> {
+        if let Some(ps) = self.block_fns.iter().rev().find_map(|f| f.get(name)) {
+            return Some(ps.clone());
+        }
+        let in_body = self.shape_body.as_ref().and_then(|b| {
+            b.iter().find_map(|st| match &st.kind {
+                StmtKind::Fn { name: n, params, .. } if n == name => {
+                    Some(params.iter().map(|(p, _)| p.clone()).collect())
+                }
+                _ => None,
+            })
+        });
+        in_body.or_else(|| self.top_fns.get(name).cloned())
+    }
+
+    /// E-SHADOW-HEAD on a fn PARAMETER named after a head that receives a fn
+    /// value: inside the body the parameter is then callable. Arguments match
+    /// the evaluator's `call_fn` — a named argument first, else the positional
+    /// slot. Port of `checker.py::_fn_arg_shadow`.
+    fn fn_arg_shadow(&mut self, h: &str, pos: &[Expr], named: &[(String, Expr)], span: Span) {
+        let Some(params) = self.fn_params(h) else { return };
+        for (i, pn) in params.iter().enumerate() {
+            if !OPERATOR_HEADS.contains(&pn.as_str()) {
+                continue;
+            }
+            let arg = named.iter().find(|(k, _)| k == pn).map(|(_, e)| e).or_else(|| pos.get(i));
+            if arg.is_some_and(|a| self.fn_valued(a, 0)) {
+                self.err_at(span, "E-SHADOW-HEAD", shadow_head_msg("fn arg", pn));
+            }
+        }
+    }
+
+    /// E-SHADOW-HEAD on a closure binder named after a head that receives a fn
+    /// value: `map([big, small]) of { cube -> cube(1) }` binds each element. A
+    /// list literal (or a `let` of one) is the one provider whose elements can
+    /// be fn values. Port of `checker.py::_closure_arg_shadow`.
+    fn closure_arg_shadow(&mut self, h: &str, pos: &[Expr], clo: &Expr) {
+        let ExprKind::Closure { params, .. } = &clo.kind else { return };
+        let (Some((pn, _)), Some(dom)) = (params.first(), pos.first()) else { return };
+        if h != "map" || !OPERATOR_HEADS.contains(&pn.as_str()) {
+            return;
+        }
+        let dom = match &dom.kind {
+            ExprKind::Name(id) if matches!(self.lookup(id), Some((form, _)) if form == "let") => {
+                self.resolve_let_expr(id).or_else(|| self.top_lets.get(id).cloned())
+            }
+            ExprKind::Name(_) => None,
+            _ => Some(dom.clone()),
+        };
+        if let Some(Expr { kind: ExprKind::List(items), .. }) = dom {
+            if items.iter().any(|it| self.fn_valued(it, 0)) {
+                self.err_at(clo.span, "E-SHADOW-HEAD", shadow_head_msg("closure arg", pn));
+            }
         }
     }
 
@@ -4478,6 +4602,10 @@ impl Sem {
         self.cur_span = st.span;
         match &st.kind {
             StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
+                self.let_fn_shadow(name, value);
+                if let Some(frame) = self.block_lets.last_mut() {
+                    frame.insert(name.clone(), value.clone());
+                }
                 let ty = self.infer(value);
                 let ann = if let StmtKind::Let { ann, .. } = &st.kind {
                     self.check_let_ann(name, ann, &ty);
@@ -4611,6 +4739,9 @@ impl Sem {
                 // name, so a fn referenced as a value keeps its declared sort
                 // (`fn mk(): Solid = …` then `let s: Path = mk` → E-SORT).
                 self.bind(name, "fn", ann_type(ret.as_deref()));
+                if let Some(frame) = self.block_fns.last_mut() {
+                    frame.insert(name.clone(), params.iter().map(|(p, _)| p.clone()).collect());
+                }
                 self.check_fn(name, params, body);
             }
             StmtKind::Where(e) => {
@@ -5000,8 +5131,16 @@ impl Sem {
                 }
             }
             StmtKind::Animate { name, mode, domain, period, rate, ease } => {
-                for e in [domain, period, rate, ease].into_iter().flatten() {
+                for e in [domain, period, rate].into_iter().flatten() {
                     self.infer(e);
+                }
+                // `check_animate` infers the `ease:` value itself, with its Ease
+                // positions marked (`ease_words`); a second, unmarked inference
+                // here would read an easing word through a binding of its name.
+                if self.shape_body.is_none() {
+                    if let Some(e) = ease {
+                        self.infer(e);
+                    }
                 }
                 // `check_animate` (checker.py 2235): the per-channel diagnostics
                 // (E-DELIM / W-ANIM-DEAD / E-NAME / E-ANIM / W-DETACH / I-RIG). It
@@ -6764,6 +6903,9 @@ impl Sem {
                 }
                 ty
             }
+            // an easing word at an Ease position names its curve, before the scope
+            // is consulted (`checker.py::_inf_Name`, RATIFIED by Alex 2026-10-21)
+            ExprKind::Name(_) if self.ease_words.contains(&(e.span.start, e.span.end)) => Type::new(EASE),
             ExprKind::Name(id) => self.infer_name(id),
             ExprKind::Unary(op, x) => self.infer_unary(op, x),
             ExprKind::Bin(op, l, r) => self.infer_bin(op, l, r),
@@ -7629,12 +7771,16 @@ impl Sem {
                 self.bind(p, "param", Type::new(ANY));
             }
         }
+        self.block_fns.push(HashMap::new());
+        self.block_lets.push(HashMap::new());
         for st in &body.locals {
             self.cur_span = st.span;
             self.flag_binding_shadows(member_name(st), member_kind(st));
             self.walk_member(st);
         }
         let ty = self.infer(&body.result);
+        self.block_lets.pop();
+        self.block_fns.pop();
         self.pop();
         ty
     }
@@ -8173,6 +8319,9 @@ impl Sem {
                 return group_of(Type::new(ANY), &[]);
             }
             // fn: a genuine call — recurse args, return the binding's type.
+            if form == "fn" {
+                self.fn_arg_shadow(h, pos, named, head.span);
+            }
             self.infer_call_args(pos, named, clauses, &[]);
             if form == "fn" {
                 return ty;
@@ -9562,6 +9711,7 @@ impl Sem {
             }
             Some(e) => {
                 let e = e.clone();
+                self.closure_arg_shadow(h, pos, &e);
                 // The PROVIDER decides what a binder names (DECISIONS.md
                 // 2026-08-12): a count or frame distribution supplies the ORDINAL,
                 // a value collection supplies the element. Mark the closure so
@@ -10604,16 +10754,17 @@ const RIG_PRESERVING_UNARY: &[&str] = &["double_sided", "offset", "bevel", "roun
 /// later W-slices land, W-DETACH / I-RIG).
 const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"];
 
-/// Every built-in operator / combinator / selector head a binding must not
-/// shadow (`checker._OPERATOR_HEADS`, the union of `_GEOM_PRIM_HEADS`,
-/// `COMBINATOR_PARAMS`, `PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, plus the explicit
-/// boolean / solid-op / selector / combinator / transform literals). A shape
-/// member / fn arg named one of these reads as a call to that head in scope, so
-/// it earns a `W-SHADOW-HEAD` nudge. Frozen from the reference union; kept sorted.
-const OPERATOR_HEADS: &[&str] = &[
-    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "clamp", "cone",
-    "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow",
-    "extrude",
+/// Every built-in operator / combinator / selector head a user calls
+/// (`vocab.OPERATOR_HEADS`, the union of `GEOM_PRIM_HEADS`, `COMBINATOR_PARAMS`,
+/// `PIPE_OP_PARAMS`, `SURFACE_SELECTORS`, plus the explicit boolean / solid-op /
+/// selector / combinator / transform literals). A CALLABLE binding may not take
+/// one of these names: E-SHADOW-HEAD in this checker, and a refusal in the
+/// evaluator (`eval.rs::refuse_callable_head`). Frozen from the reference union;
+/// kept sorted. `run_tests.py` compares the two sets.
+pub(crate) const OPERATOR_HEADS: &[&str] = &[
+    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "chain", "circle",
+    "clamp", "cone", "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc",
+    "edges", "elbow", "extrude",
     "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
     "loft", "map", "mirror", "mix", "move", "ngon", "offset", "panel", "place", "planar", "plane",
     "polygon", "polyline", "prism", "quad", "radial", "rect", "remap", "revolve", "ring", "rotate",
@@ -10621,6 +10772,17 @@ const OPERATOR_HEADS: &[&str] = &[
     "skin", "smoothmin", "smoothstep", "sphere", "spherical", "square", "superfrustum", "sweep",
     "thicken", "tubular", "union", "weld",
 ];
+
+/// The E-SHADOW-HEAD message: one text for both checkers and both evaluators
+/// (`vocab.py::shadow_head_msg` is the reference). `kind` names the binding form.
+pub(crate) fn shadow_head_msg(kind: &str, name: &str) -> String {
+    format!(
+        "{kind} '{name}' takes the name of the built-in `{name}` head. A callable binding \
+         may not do that: a call `{name}(…)` always means the built-in. Rename it to what \
+         it is (e.g. `body`, `chassis`)."
+    )
+}
+
 
 /// Material channel names (`checker.MATERIAL_CHANS`).
 const MATERIAL_CHANS: &[&str] = &[
@@ -13890,7 +14052,7 @@ mod tests {
             "}\n"
         ));
         assert!(cs.contains(&"E-SORT"), "expected E-SORT, got {cs:?}");
-        assert!(cs.contains(&"W-SHADOW-HEAD"), "expected the nudge too, got {cs:?}");
+        assert!(cs.contains(&"E-SHADOW-HEAD"), "expected the refusal too, got {cs:?}");
     }
 
     // --- I-FN (`checker.suggest_structure`) ------------------------------------
@@ -14002,7 +14164,7 @@ mod tests {
             "}\n"
         ));
         assert!(!cs.contains(&"E-ANIM"), "E-ANIM must not fire, got {cs:?}");
-        assert!(cs.contains(&"W-SHADOW-HEAD"), "expected the nudge, got {cs:?}");
+        assert!(cs.contains(&"E-SHADOW-HEAD"), "expected the refusal, got {cs:?}");
     }
 
     #[test]
@@ -14197,12 +14359,12 @@ mod tests {
         );
     }
 
-    // ---- W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name nudges) ----
+    // ---- E-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name rules) ----
 
-    // W-SHADOW-HEAD fires on a binding that CAPTURES a head (RATIFIED by Alex,
-    // 2026-10-21): a `fn` (the call runs it) or a `shape` (the call instances
-    // it). A part, let, arg or joint DOF is not callable, so a name match alone
-    // captures nothing — a call `hull(…)` beside `part hull` is still the builtin.
+    // E-SHADOW-HEAD refuses a CALLABLE binding named after a head (RATIFIED by
+    // Alex, 2026-10-21): a `fn`, a `shape`, a `let` that holds a fn, a parameter
+    // that receives one. A part, let, arg or joint DOF is not callable, so the
+    // name stays legal — a call `hull(…)` beside `part hull` is still the builtin.
     #[test]
     fn member_named_operator_head_captures_nothing() {
         assert!(codes("s = shape {\n  part hull = cube(1)\n  part b = hull([cube(0.5)])\n}")
@@ -14218,32 +14380,94 @@ mod tests {
     fn fn_and_shape_named_operator_head_capture_it() {
         assert_eq!(
             codes("s = shape {\n  fn hull(a: Solid): Solid = a\n  part b = hull(cube(1))\n}"),
-            vec!["W-SHADOW-HEAD"]
+            vec!["E-SHADOW-HEAD"]
         );
         assert_eq!(
             codes("hull = shape {\n  part s = sphere(0.2)\n}\nd = shape {\n  part a = hull()\n}"),
-            vec!["W-SHADOW-HEAD"]
+            vec!["E-SHADOW-HEAD"]
         );
         // the message names what the binding captures, identically in both kernels
         let prog = parse("fn cube(r: distance): Solid = sphere(r)").expect("parses");
         let hit = check(&prog)
             .into_iter()
-            .find(|d| d.code == "W-SHADOW-HEAD")
-            .expect("W-SHADOW-HEAD emitted");
+            .find(|d| d.code == "E-SHADOW-HEAD")
+            .expect("E-SHADOW-HEAD emitted");
         assert_eq!(
             hit.msg,
-            "fn 'cube' captures the built-in `cube` head — in its scope a call `cube(…)` \
-             runs this fn, not the built-in. Rename it to what it is (e.g. `body`, `chassis`)."
+            "fn 'cube' takes the name of the built-in `cube` head. A callable binding may \
+             not do that: a call `cube(…)` always means the built-in. Rename it to what it \
+             is (e.g. `body`, `chassis`)."
         );
     }
 
     #[test]
-    fn a_shape_named_after_a_head_instances_with_its_params() {
-        // the call INSTANCES the shape (the evaluator resolves a shape call before
-        // every head), so `k:` is a legal key — the builtin `cube` refused it.
+    fn operator_heads_are_sorted_for_binary_search() {
+        // `eval.rs` reads the set with `binary_search`
+        assert!(OPERATOR_HEADS.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn a_fn_value_under_a_head_name_is_refused() {
+        // the VALUE forms of a callable: a let that holds a fn (directly, through
+        // another let, at file, shape or block scope) and a parameter or closure
+        // binder that receives one (`checker.py::_let_fn_shadow` and twins)
+        let big = "fn big(r: distance): Solid = sphere(r)\n";
+        for src in [
+            format!("{big}let cube = big\ns = shape {{\n  part p = cube(1)\n}}"),
+            format!("{big}let maker = big\nlet cube = maker\ns = shape {{\n  part p = sphere(1)\n}}"),
+            "s = shape {\n  fn big(r: distance): Solid = sphere(r)\n  let hull = big\n  \
+             part p = hull(1)\n}"
+                .to_string(),
+            format!("{big}fn mk(): Solid = {{\n  let cube = big\n  result cube(1)\n}}\n\
+                     s = shape {{\n  part a = mk()\n}}"),
+            format!("{big}fn apply(cube: Solid): Solid = cube(1)\ns = shape {{\n  part a = apply(big)\n}}"),
+            format!("{big}fn small(r: distance): Solid = cyl(r, r)\ns = shape {{\n  \
+                     part a = map([big, small]) of {{ cube -> cube(1) }}\n}}"),
+        ] {
+            let ew: Vec<&str> = codes(&src).into_iter().filter(|c| !c.starts_with("I-")).collect();
+            assert_eq!(ew, vec!["E-SHADOW-HEAD"], "{src}");
+        }
+        // a let or a parameter that holds a NUMBER is not callable
+        assert!(codes("let inset = 0.2\ns = shape {\n  part b = cube(1) |> move((0, 0, inset))\n}")
+            .is_empty());
+        assert!(codes(
+            "fn post(scale: distance): Solid = cyl(0.1, 0.4) |> scale(scale)\n\
+             s = shape {\n  part b = post(2)\n}"
+        )
+        .is_empty());
+    }
+
+    #[test]
+    fn an_easing_word_in_ease_is_the_curve() {
+        // RATIFIED by Alex 2026-10-21: an easing word at an Ease position is its
+        // curve whatever binding has its name; W-EASE-WORD names that binding.
+        // Before, `let quad = 0.3` made `ease: quad.out` an E-SORT.
+        let shape = |ease: &str| {
+            format!(
+                "s = shape {{\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n  \
+                 animate k loop period: 2 ease: {ease}\n}}"
+            )
+        };
+        for ease in ["quad.out", "quad", "(quad |> clamp(0, 0.4))", "clamp(quad.in, 0, 0.4)",
+                     "then(quad, sine)", "reverse(quad)"] {
+            let src = format!("let quad = 0.3\n{}", shape(ease));
+            assert_eq!(codes(&src), vec!["W-EASE-WORD"], "{ease}");
+        }
+        // a non-easing name in `ease:` reads its binding, and a let hop is not an
+        // Ease position: `tame`'s own value scopes as usual
+        let tame = format!("let tame: Ease = back.out |> clamp(0, 1)\n{}", shape("tame"));
+        assert!(codes(&tame).is_empty());
+        // a binding of an easing name that `ease:` never reads gets nothing
+        assert!(codes(&format!("let back = 0.3\n{}", shape("sine.inOut"))).is_empty());
+    }
+
+    #[test]
+    fn a_shape_named_after_a_head_is_refused_alone() {
+        // E-SHADOW-HEAD is the ONE code: the checker still types the call as the
+        // instance, so `k:` adds no E-ARG on top of the refusal.
         let src = "cube = shape {\n  param k: ratio in 0..1 = 0.5\n  part s = sphere(0.1 + k)\n}\n\
                    d = shape {\n  part a = cube(k: 0.25)\n}";
-        assert_eq!(codes(src), vec!["W-SHADOW-HEAD"]);
+        assert_eq!(codes(src), vec!["E-SHADOW-HEAD"]);
         // a pipe never instances a shape: `x |> mirror` stays the builtin head
         let piped = "mirror = shape {\n  part s = sphere(0.2)\n}\nd = shape {\n  \
                      part a = cube(1) |> mirror(x)\n}";
@@ -14276,7 +14500,7 @@ mod tests {
         let src = "s = shape {\n  param a: angle in 0..1 = 0\n  part b = cyl(1, 2)\n  \
                    anchor pin = axis(segment((0,0,0), (0,0,1)))\n  \
                    joint sw = hinge b to:pin -> round = a\n}";
-        assert!(!codes(src).contains(&"W-SHADOW-HEAD"));
+        assert!(!codes(src).contains(&"E-SHADOW-HEAD"));
     }
 
     #[test]
@@ -14305,8 +14529,9 @@ mod tests {
         // runs at "top-level statements", and neither kernel did it. No
         // DECISIONS/DEFERRED entry ever argued for an exemption. Both kernels now
         // run it, so the code matches the documented invariant.
-        // a top-level `hull = …` is a `let`: it captures no head (W-SHADOW-HEAD
-        // fires on a capture, RATIFIED by Alex 2026-10-21), so the battery is clean
+        // A top-level `hull = …` is a `let` of a Solid: it is not callable, so
+        // E-SHADOW-HEAD (RATIFIED by Alex 2026-10-21) does not fire and the
+        // battery is clean.
         assert!(codes("hull = cube(1)").is_empty());
         assert_eq!(codes("phi = cube(1)"), vec!["W-NAME-CONST"]);
         // a name that shadows nothing is still clean
@@ -15581,18 +15806,18 @@ mod tests {
         assert!(codes(&format!("let cube = 0.2\n{tail}")).is_empty());
         assert_eq!(
             codes(&format!("fn cube(r: distance): Solid = sphere(r)\n{tail}")),
-            vec!["W-SHADOW-HEAD"]
+            vec!["E-SHADOW-HEAD"]
         );
         assert_eq!(
             codes("cube = shape {\n  part p = sphere(0.1)\n}"),
-            vec!["W-SHADOW-HEAD"]
+            vec!["E-SHADOW-HEAD"]
         );
         assert_eq!(codes(&format!("let tau = 0.2\n{tail}")), vec!["W-NAME-CONST"]);
         // the same forms inside a shape body: parity, not drift
         assert!(codes("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}").is_empty());
         assert_eq!(
             codes("s = shape {\n  fn cube(r: distance): Solid = sphere(r)\n  part p = cube(0.1)\n}"),
-            vec!["W-SHADOW-HEAD"]
+            vec!["E-SHADOW-HEAD"]
         );
         // a name that shadows nothing stays clean at BOTH scopes
         assert!(codes(&format!("let wall = 0.2\n{tail}")).is_empty());

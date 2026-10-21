@@ -312,3 +312,45 @@ def surface_selector(head):
 # dispatches each to a `_call_<head>`.  (test_vocab_single_source guards the match —
 # this set caught the `arc`/`elbow` drift: checker-VALID but no evaluator builder.)
 PATH_HEADS = {"polyline", "catmull", "arc", "elbow"}
+
+
+# Geometry-GENERATING heads (a call makes a Solid/Surface/Path). The checker reads
+# it for geometry taint and port analysis; it is one part of OPERATOR_HEADS below.
+GEOM_PRIM_HEADS = {
+    "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace",
+    "disc", "quad", "square", "ngon", "polygon", "plane", "sector", "circle",
+    "rect", "polyline", "catmull", "arc", "elbow",
+    "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill",
+    "hull", "skin", "panel", "inset", "section", "fracture",
+}
+
+# The built-in operator / combinator / selector heads a user CALLS (`hull([…])`,
+# `x |> sweep(…)`, `planar(…) on s`). A CALLABLE binding may not take one of these
+# names (E-SHADOW-HEAD, RATIFIED by Alex 2026-10-21): a `fn`, a file-scope `shape`,
+# a `let` whose value is a fn, or a parameter that receives a fn. A non-callable
+# binding (`part cap`, `anchor clamp`, `let inset = 0.2`) keeps the name, because
+# a call `cap(…)` beside it still means the built-in. `sem.rs::OPERATOR_HEADS` in
+# the Rust core holds the same set.
+OPERATOR_HEADS = frozenset(
+    GEOM_PRIM_HEADS
+    | set(COMBINATOR_PARAMS) | set(PIPE_OP_PARAMS)
+    | set(SURFACE_SELECTORS)
+    | {
+        "cap", "caps",                                              # end-cap selector
+        "union", "intersect", "difference", "weld", "smoothmin",   # booleans
+        "mirror", "bevel", "round", "offset", "hull",              # solid ops
+        "faces", "edges",                                          # geometry selectors
+        "connect", "chain", "map", "place", "scatter",             # combinators
+        "move", "rotate", "rotx", "roty", "rotz", "scale",         # transforms
+        "segment", "annulus",                                      # anchor/profile ctors
+        "mix", "smoothstep", "clamp", "remap",                     # texture maps
+    }
+)
+
+
+def shadow_head_msg(kind, name):
+    """The E-SHADOW-HEAD message: one text for both checkers and both evaluators
+    (`sem.rs::shadow_head_msg` is the Rust twin). `kind` names the binding form."""
+    return (f"{kind} '{name}' takes the name of the built-in `{name}` head. A callable "
+            f"binding may not do that: a call `{name}(…)` always means the built-in. "
+            f"Rename it to what it is (e.g. `body`, `chassis`).")

@@ -4698,6 +4698,12 @@ raise the same refusal (`_tex_fn`, `tex_head`).
 
 ## `W-SHADOW-HEAD` fires on a capture, not on a name match (RATIFIED by Alex 2026-10-21)
 
+> **Superseded in part the same day** by "A callable binding may not take a
+> head's name" (below). The part that stands: a NON-callable binding named after
+> a head captures nothing and gets no diagnostic. The part that goes: a callable
+> binding no longer captures the head with a warning. It is `E-SHADOW-HEAD`, and
+> `W-SHADOW-HEAD` no longer exists.
+
 The lint fires on a binding exactly when the binding captures an operation head
 (`checker.py::_shadow_head`, `sem.rs::flag_binding_shadows`). Two forms capture:
 a `fn` (a call `h(…)` runs it) and a file-scope `shape` (a call `h(…)` instances
@@ -4717,4 +4723,80 @@ it). The message names which, identically in both kernels.
 - **Not covered.** A value binding named after an easing family (`let linear`,
   `let quad`) captures the bare easing word (`ease: linear`) in both kernels.
   That is a capture of a value, not of a head, and no lint names it yet
-  (RESEARCH, the capture survey entry).
+  (RESEARCH, the capture survey entry). Resolved by the entry below: the
+  easing word is symbol-blind in an Ease position.
+
+## A callable binding may not take a head's name (RATIFIED by Alex 2026-10-21)
+
+A CALLABLE binding named after an operation head is `E-SHADOW-HEAD`, an error at
+its binding site in both checkers (`checker.py::_shadow_head` and its value twins,
+`sem.rs::flag_binding_shadows` and twins). Both evaluators refuse the same
+bindings with the same message (`vocab.shadow_head_msg`, `sem::shadow_head_msg`).
+This SUPERSEDES the declared-wins-for-callables part of the `W-SHADOW-HEAD`
+entry above. A non-callable binding keeps a head's name with no diagnostic, as
+that entry ruled. The head set is `vocab.OPERATOR_HEADS` = `sem.rs::OPERATOR_HEADS`
+(`run_tests.py` compares them; Rust lacked `chain` until this change).
+
+- **Why.** The capture survey (RESEARCH, "Which binding captures a head") found
+  that every checker/evaluator split it left open exists only because a `fn` or
+  `shape` can take a head's name: a pipe runs the built-in while a call runs the
+  fn; a finish target reads the selector while a mount runs `fn cap`; a fn passed
+  as a value runs in one evaluator and not the other; a Rust stamp ignores `fn
+  ring`. No corpus asset and no `aitna/assets/lib` module has a callable named
+  after a head (swept before the change), so the rule removes the splits and
+  costs no program.
+- **The callable forms.** A `fn` at any scope and a file-scope `shape` (the
+  declarations); a `let` whose value is a fn, directly or through another `let`;
+  a fn parameter that receives a fn at a call; a `map` closure binder over a list
+  literal of fns (the values). The Python evaluator calls through each one
+  (`_maybe_fn` reads a `FnVal`). A library callable is refused in the library,
+  and the importer sees `E-IMPORT`: the rule is HARD, so it does not stop at the
+  import boundary as the warnings do.
+- **The evaluators.** `evaluator.py::_refuse_callable_head` and
+  `eval.rs::refuse_callable_head` raise `E-SHADOW-HEAD: <message>`. The Python
+  evaluator refuses a `fn`/`shape` declaration when it builds a scope
+  (`Env.__init__`, `_ev_Block`), a fn value when a `let` or a parameter takes it
+  (`_resolve_def`, `call_fn`), and a binder holding one at a call or a pipe
+  (`_maybe_fn`, `apply_transform`). The Rust compile refuses a declaration before
+  any part evaluates (`refuse_callable_decls`), and `eval_call`,
+  `apply_transform` and `call_user_fn` refuse at a use
+  (`refuse_callable_shadow`). The Rust evaluator has no fn value, so it reads the
+  syntax (`Env::fn_valued`). One form keeps another refusal there: a list of fn
+  names does not evaluate at all (`cannot evaluate List`), so the closure-binder
+  form fails before a binder exists. The Rust `maybe_fn(name).is_none()` guard on the
+  `grid`/`linear`/`ring`/`radial` stamp path is deleted: no user fn can have
+  those names now.
+- **Kept.** The checker's DECLARED-WINS typing of a call (`_head_shadowed`)
+  stays: after the refusal, the check types the program as written, so one error
+  at the binding does not cascade into sort errors at each call. The evaluators'
+  `_maybe_fn`-before-builtins order stays, because a fn named after a NON-head
+  word (`fn sin`) still shadows it.
+- **The forward-compatibility cost.** A new head can now break a program that has
+  a fn of that name, at the check (GRAMMAR_SPEC §1.4 says so). A release that
+  adds a head sweeps the corpus for a callable of the name.
+
+### Easing words are symbol-blind in an Ease position (RATIFIED by Alex 2026-10-21)
+
+An easing-family word at an Ease position names its curve whatever binding has
+its name: the root of an `ease:` value and, inside it, the base of a variant
+view, the Ease operand(s) of `reverse`/`remap`/`clamp`/`smoothstep`/`then`, and
+the subject of a pipe into one of the maps (`easing.py::ease_position_words`,
+`anim.rs::ease_position_words`). Before, `let quad = 0.3` made `ease: quad.out`
+an `E-SORT` in both checkers and an absent ease in the Python evaluator.
+
+- **A `let` hop is not an Ease position.** `ease: tame` reads `tame`, and
+  `tame`'s value scopes as usual. So the rule is local to the `ease:` syntax, and
+  `clamp(linear, …)` in a material channel still reads a texture named `linear`.
+  The Rust evaluator read the family first through EVERY hop
+  (`anim::eval_ease`); it now does so at an Ease position only
+  (`eval_ease_at`), and reads a binding first below a hop, as the reference does.
+- **The binding gets a warning only where it loses.** `W-EASE-WORD` fires at an
+  easing word in an Ease position when a binding of that name is in scope: the
+  binding exists and the word does not read it. A binding of an easing name that
+  no `ease:` reads (`gauge_pod`'s `anchor back`) gets nothing — a warning at
+  every such binding would flag names that have no conflict. The binding-site
+  form (warn on every `let quad`) was rejected for that reason.
+- **The pipe hint.** `ease: back.out |> clamp(0, 1)` stays `E-PARSE` (a clause
+  value is one operand), and both parsers name the two spellings that parse:
+  `ease: (back.out |> clamp(0, 1))` and `ease: clamp(back.out, 0, 1)`
+  (`parser_postfreeze.pipe_after_clause_msg`, `parser.rs::PipeAfterClause`).

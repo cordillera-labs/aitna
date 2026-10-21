@@ -1266,6 +1266,11 @@ pub fn compile_static_in_with_resolver<'a>(
     // (`seat_declines`, and `eval_shape` vs `eval_assembly` in the reference).
     let _seat_depth = crate::seat_declines::enter();
     let imports = Imports::load(program, base_dir, resolver);
+    // E-SHADOW-HEAD: a `fn`/`shape` named after a head, in this file, this shape
+    // or an imported module, refuses the compile before anything evaluates.
+    let mut decl_scopes: Vec<&[Stmt]> = vec![program, body];
+    decl_scopes.extend(imports.modules.values().map(|m| m.nodes.as_slice()));
+    crate::eval::refuse_callable_decls(&decl_scopes)?;
     let home = ShapeHome { program, src, source, base_dir, resolver };
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
     let mut env = Env::from_body_with_params(body, binding.clone());
@@ -8302,6 +8307,53 @@ mod tests {
         assert_eq!(byte_to_linecol(n, 2), (1, 3)); // \r is a column on line 1
         assert_eq!(byte_to_linecol(n, 4), (2, 1)); // c — first col of line 2
         assert_eq!(byte_to_linecol(n, 5), (2, 2)); // d
+    }
+
+    /// E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): the compile
+    /// refuses a callable named after a head with the checker's message, as
+    /// `evaluator.py::_refuse_callable_head` does — so no path picks the binding
+    /// or the builtin by resolution order. A `fn move` used to lose to the
+    /// builtin in a pipe, and a block-local `fn ring` to the stamp path.
+    #[test]
+    fn a_callable_named_after_a_head_refuses_the_compile() {
+        use crate::ast::StmtKind;
+        use crate::compile::compile_static;
+        let compile = |src: &str| {
+            let prog = crate::parse(src).unwrap();
+            let body = prog
+                .iter()
+                .find_map(|s| match &s.kind {
+                    StmtKind::Shape { name, body } if name == "s" => Some(body),
+                    _ => None,
+                })
+                .unwrap();
+            compile_static("s", body, src, None, &std::collections::BTreeMap::new(), &prog)
+                .map(|_| ())
+        };
+        let tail = "s = shape {\n  part p = sphere(0.1)\n}\n";
+        let big = "fn big(r: distance): Solid = sphere(r)\n";
+        for (kind, src) in [
+            ("fn", format!("fn cube(r: distance): Solid = sphere(r)\n{tail}")),
+            ("shape", format!("cube = shape {{\n  part p = sphere(0.1)\n}}\n{tail}")),
+            ("fn", "s = shape {\n  fn move(a: Solid, v: Vec3): Solid = a\n  \
+                    part b = cube(1) |> move((0, 0, 1))\n}\n"
+                .to_string()),
+            ("fn", "fn mk(): Solid = {\n  fn ring(r: distance): Solid = cyl(r, 0.1)\n  \
+                    result ring(0.1)\n}\ns = shape {\n  part a = mk()\n}\n"
+                .to_string()),
+            ("let", format!("{big}let cube = big\ns = shape {{\n  part p = cube(1)\n}}\n")),
+            ("fn arg", format!("{big}fn apply(cube: Solid): Solid = cube(1)\n\
+                                s = shape {{\n  part a = apply(big)\n}}\n")),
+        ] {
+            let err = compile(&src).expect_err("refused");
+            let want = format!("E-SHADOW-HEAD: {kind} '");
+            assert!(err.starts_with(&want), "{src}\n→ {err}");
+            assert!(err.contains("takes the name of the built-in"), "{err}");
+        }
+        // a part and a let named after heads are not callable: the compile runs
+        assert!(compile("s = shape {\n  part cap = cyl(0.1, 0.05)\n  let inset = 0.2\n  \
+                         part q = cube(1) |> move((0, 0, inset))\n}\n")
+        .is_ok());
     }
 
     /// C2 resolver branches no static golden exercises yet (they gate live once

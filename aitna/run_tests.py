@@ -332,7 +332,7 @@ detailed = shape {
 """
 
 POS["material_cycle"] = """
-panel = shape {
+console = shape {
   let steel: Material = material(base_colour: (0.6, 0.62, 0.66), metallic: 1)
   let amber: Material = material(base_colour: (0.9, 0.6, 0.1))
   part pods = place(ring(count: 8, radius: 1)) of { cyl(0.18, 0.4) }
@@ -529,7 +529,7 @@ ribbon = shape {
 """
 
 POS["mount_grid_on_disc"] = """
-panel = shape {
+console = shape {
   # a Cartesian grid mounted on a flat face; spread = normalized pitch
   part pads = grid(rows: 2, cols: 3, spread: (0.4, 0.4)) on disc(1) of { sphere(0.05) }
 }
@@ -557,7 +557,7 @@ dial = shape {
 """
 
 POS["attach_to_face_center_keyword"] = """
-box = shape {
+lidbox = shape {
   part plate = cube((1, 1, 0.1))
   part cover = box((-0.2, -0.1, 0), (0.2, 0.1, 0.05))
   # `face @ center` is the chart-centre seat, same Frame as `@ (0.5,0.5)`
@@ -764,8 +764,8 @@ gizmo = shape {
   result body |> bevel(0.01)
 }
   # brace-less fn still valid (single expression, no result keyword)
-  fn cap(r: distance): Surface = disc(r)
-  part lid = cap(0.5) |> extrude(0.05)
+  fn lid_disc(r: distance): Surface = disc(r)
+  part lid = lid_disc(0.5) |> extrude(0.05)
   # `result` is reserved ONLY inside a {} body — a free identifier elsewhere
   let result: angle = tau / 4
   part spun = cube(1) |> rotz(result)
@@ -1425,7 +1425,7 @@ asset = shape {
 
 # `cap on <solid> at:start|end` (+ `caps <solid>`) — end cap(s) of the profile-along-
 # an-axis family, named by construction; host validated as a Solid, no FACES facet
-# needed (loft/sweep withhold it — the gap `cap` closes). A user `fn cap(…)` shadows it.
+# needed (loft/sweep withhold it — the gap `cap` closes). A user `fn cap(…)` is E-SHADOW-HEAD.
 POS["cap_selector_family"] = """
 rig = shape {
   let red: Material = material(base_colour: (0.8, 0.2, 0.2))
@@ -1445,11 +1445,11 @@ rig = shape {
 # A `part cap` does not capture the `cap` selector: with a host, `cap … on X` IS
 # the selector (the evaluator's `_finish_target` rule), on the part named `cap`
 # and on another part. The old guard on the binding made both E-SORT.
-# A local `shape` named after a head captures the call: `cube(k: …)` INSTANCES
-# the shape (the evaluator resolves a shape call before every head), so its
-# param is a legal key. The checker used to type the builtin `cube` and refuse
-# `k:` with E-ARG while both evaluators built the instance.
-POS["shape_named_cube_instances_with_its_param"] = """
+# A local `shape` named after a head is E-SHADOW-HEAD (RATIFIED by Alex 2026-10-21):
+# a call `cube(k: …)` must mean the built-in. The checker still types the call
+# as the instance (DECLARED-WINS), so the refusal is the ONE error — no E-ARG
+# on `k:` cascades from it.
+NEG["E-SHADOW-HEAD a shape named cube"] = ("E-SHADOW-HEAD", """
 cube = shape {
   param k: ratio in 0..1 = 0.5
   part s = sphere(0.1 + k)
@@ -1457,7 +1457,7 @@ cube = shape {
 rig = shape {
   part a = cube(k: 0.25)
 }
-"""
+""")
 
 # `faces from X(normal: …)`: the operand is the NAME X with a face filter, for
 # every head word — the evaluator peels the call to the name. A `let cube`
@@ -2679,7 +2679,7 @@ beacon = shape {
 # a finish CYCLE whose entries reference an animated param is a valid material channel
 # too (button instrument panel — each lamp pulses on its own phase).
 POS["material_cycle_anim"] = """
-panel = shape {
+console = shape {
   param wave: ratio in 0..1 = 0
   let tile = cube(0.2)
   part bank = radial(count: 4, radius: 0.6) of { tile }
@@ -2695,11 +2695,11 @@ washer = shape {
 }
 """)
 LINT["annulus revolved about Z is the soup landmine (W-REVOLVE-FLAT)"] = ("W-REVOLVE-FLAT", """
-ring = shape {
+hoop = shape {
   part r = annulus(0.07, 0.32) |> revolve(3.43)
 }
 """)
-LINT["a shape named after a head captures the call (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+NEG["a shape named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 hull = shape {
   part s = sphere(0.2)
 }
@@ -2707,7 +2707,7 @@ asset = shape {
   part a = hull()
 }
 """)
-LINT["a block-local fn named after a head captures it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+NEG["a block-local fn named after a head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 asset = shape {
   fn stack(h: distance): Solid = {
   fn ring(r: distance): Solid = cyl(r, h)
@@ -2717,10 +2717,99 @@ asset = shape {
 }
 """)
 
-LINT["fn named after the segment anchor ctor shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+NEG["fn named after the segment anchor ctor is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 asset = shape {
   fn segment(r: distance, h: distance): Solid = cyl(r, h)
   part stage = segment(0.3, 0.8)
+}
+""")
+# The VALUE forms of a callable: a `let` whose value is a fn, and a parameter
+# that receives one. The Python evaluator calls through either (`_maybe_fn`
+# reads a `FnVal`), so each is callable and refused like a `fn` declaration.
+NEG["a file-scope let that holds a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+let cube = big
+asset = shape {
+  part p = cube(1)
+}
+""")
+NEG["a shape-body let that holds a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+asset = shape {
+  fn big(r: distance): Solid = sphere(r)
+  let hull = big
+  part p = hull(1)
+}
+""")
+NEG["a let that holds a fn through another let is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+let maker = big
+let cube = maker
+asset = shape {
+  part p = sphere(0.1)
+}
+""")
+NEG["a block-local let that holds a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+fn mk(): Solid = {
+  let cube = big
+  result cube(1)
+}
+asset = shape {
+  part a = mk()
+}
+""")
+NEG["a fn parameter that receives a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+fn apply(cube: Solid): Solid = cube(1)
+asset = shape {
+  part a = apply(big)
+}
+""")
+NEG["a closure binder that receives a fn is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn big(r: distance): Solid = sphere(r)
+fn small(r: distance): Solid = cyl(r, r)
+asset = shape {
+  part a = map([big, small]) of { cube -> cube(1) }
+}
+""")
+NEG["a file-scope fn piped as a transform head is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
+fn move(a: Solid, v: Vec3): Solid = a
+asset = shape {
+  part b = cube(1) |> move((0, 0, 1))
+}
+""")
+# Easing words in an Ease position (RATIFIED by Alex, 2026-10-21): the word is the
+# curve, whatever binding has that name. W-EASE-WORD names the binding that the
+# word does not read; the program still checks (the curve is an Ease).
+LINT["an easing word in ease: beside a let of its name (W-EASE-WORD)"] = ("W-EASE-WORD", """
+let quad = 0.3
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: quad.out
+}
+""")
+LINT["an easing word piped in ease: beside an anchor of its name (W-EASE-WORD)"] = ("W-EASE-WORD", """
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  anchor back = planar(normal: (0, 0, -1)) on p
+  animate k loop period: 2 ease: (back.out |> clamp(0, 1))
+}
+""")
+LINT["an Ease let named after a family is not read in ease: (W-EASE-WORD)"] = ("W-EASE-WORD", """
+let sine: Ease = bezier(0.1, 0, 0.2, 1)
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: then(sine, linear)
+}
+""")
+NEG["E-PARSE a pipe after the ease: value"] = ("E-PARSE", """
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: back.out |> clamp(0, 1)
 }
 """)
 
@@ -2819,7 +2908,7 @@ lever = shape {
 }
 """)
 LINT["bare ring part renders nothing (W-FRAMESET-PART)"] = ("W-FRAMESET-PART", """
-panel = shape {
+console = shape {
   part windows = ring(count: 6, radius: 1)
 }
 """)
@@ -3258,7 +3347,7 @@ t = shape {
 
 NOTICE = {}
 NOTICE["duplicate finish target (N-FINISH-OVERRIDE)"] = ("N-FINISH-OVERRIDE", """
-panel = shape {
+console = shape {
   part p = cube(1)
   let a: Material = material(roughness: 0.3)
   let b: Material = material(roughness: 0.6)
@@ -3267,7 +3356,7 @@ panel = shape {
 }
 """)
 NOTICE["array of one (N-SINGLETON-ARRAY)"] = ("N-SINGLETON-ARRAY", """
-panel = shape {
+console = shape {
   part p = linear(count: 1, offset: (0.2, 0, 0)) of { cube(0.2) }
 }
 """)
@@ -3280,7 +3369,7 @@ tube = shape {
 }
 """)
 NOTICE["material list longer than array (N-MATERIAL-COUNT)"] = ("N-MATERIAL-COUNT", """
-panel = shape {
+console = shape {
   let a: Material = material(roughness: 0.3)
   part buttons = linear(count: 3, offset: (0.25, 0, 0)) of { cube(0.18) }
   finish buttons with:[a, a, a, a]
@@ -3735,35 +3824,35 @@ t = shape {
 }
 """)
 
-# W-SHADOW-HEAD fires on a binding that CAPTURES a head (RATIFIED by Alex,
-# 2026-10-21): a `fn` or a `shape`. A part, let, anchor or fn arg is not callable,
-# so a name match alone captures nothing and stays clean (the NO_LINT cases).
-NO_LINT["a part named after a combinator head captures nothing"] = ("W-SHADOW-HEAD", """
+# E-SHADOW-HEAD refuses a CALLABLE binding named after a head (RATIFIED by Alex,
+# 2026-10-21). A part, let, anchor or fn arg is not callable: a call `h(…)` beside
+# it is still the built-in, so the name stays legal and clean (the NO_LINT cases).
+NO_LINT["a part named after a combinator head captures nothing"] = ("E-SHADOW-HEAD", """
 asset = shape {
   part hull = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
   part keel = hull([cube(0.1), sphere(0.05) |> move((0, 0, 0.2))])
 }
 """)
-NO_LINT["a part named cap keeps the cap selector"] = ("W-SHADOW-HEAD", """
+NO_LINT["a part named cap keeps the cap selector"] = ("E-SHADOW-HEAD", """
 asset = shape {
   part cap = cyl(0.1, 0.05)
   finish (cap(at: end) on cap) with: material(base_colour: (0.8, 0.1, 0.1))
 }
 """)
-NO_LINT["an anchor named clamp captures nothing"] = ("W-SHADOW-HEAD", """
+NO_LINT["an anchor named clamp captures nothing"] = ("E-SHADOW-HEAD", """
 asset = shape {
   part arm = cube(0.2)
   anchor clamp = frame(origin: (0, 0, 0.1), normal: (0, 0, 1), up: (0, 1, 0))
 }
 """)
-NO_LINT["a fn param named after a head captures nothing"] = ("W-SHADOW-HEAD", """
+NO_LINT["a fn param named after a head captures nothing"] = ("E-SHADOW-HEAD", """
 asset = shape {
   fn f(hull: distance): Solid = cyl(hull, 0.2)
   part b = f(0.3)
 }
 """)
 
-NO_LINT["a block-local let named after a head captures nothing"] = ("W-SHADOW-HEAD", """
+NO_LINT["a block-local let named after a head captures nothing"] = ("E-SHADOW-HEAD", """
 asset = shape {
   fn stack(h: distance): Solid = { 
   let ring = cyl(0.1, h)
@@ -3773,7 +3862,35 @@ asset = shape {
 }
 """)
 
-NO_LINT["a descriptive part name does not trip W-SHADOW-HEAD"] = ("W-SHADOW-HEAD", """
+NO_LINT["a let of a number named after a head is not callable"] = ("E-SHADOW-HEAD", """
+let inset = 0.2
+asset = shape {
+  part b = cube(1) |> move((0, 0, inset))
+}
+""")
+NO_LINT["a fn parameter named after a head that receives a number"] = ("E-SHADOW-HEAD", """
+fn post(scale: distance): Solid = cyl(0.1, 0.4) |> scale(scale)
+asset = shape {
+  part b = post(2)
+}
+""")
+NO_LINT["a non-easing name in ease: reads the binding"] = ("W-EASE-WORD", """
+let tame: Ease = back.out |> clamp(0, 1)
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  animate k loop period: 2 ease: tame
+}
+""")
+NO_LINT["an easing-named anchor that ease: never reads"] = ("W-EASE-WORD", """
+asset = shape {
+  param k: angle in 0..1 = 0.5
+  part p = cube(0.1) |> rotz(k)
+  anchor back = planar(normal: (0, 0, -1)) on p
+  animate k loop period: 2 ease: sine.inOut
+}
+""")
+NO_LINT["a descriptive part name does not trip E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 asset = shape {
   part body = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
 }
@@ -3866,7 +3983,7 @@ halo = shape {
 }
 """)
 NO_LINT["tipped off-axis revolve is a true ring — no band improvement to offer"] = ("I-REVOLVE-BAND", """
-ring = shape {
+hoop = shape {
   part r = quad(0.2, 0.4) |> rotx(pi / 2) |> move((0.6, 0, 0)) |> revolve(tau)
 }
 """)
@@ -5308,7 +5425,7 @@ plate = shape {
   finish body with:material(roughness: smoothstep(pattern(noise, scale: 4), k, 0.9))
 }
 """)
-LINT["a fn named clamp shadows the head (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+NEG["a fn named clamp is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 plate = shape {
   fn clamp(a: Distance, b: Distance) = a + b
   part body = box((0, 0, 0), (1, 1, 1))
@@ -5333,7 +5450,7 @@ plate = shape {
   finish body with:material(roughness: smoothstep(0.5, 0.4, 0.6))
 }
 """)
-LINT["a fn named smoothstep shadows the head (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+NEG["a fn named smoothstep is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 plate = shape {
   fn smoothstep(a: Distance, b: Distance) = a + b
   part body = box((0, 0, 0), (1, 1, 1))
@@ -5399,7 +5516,7 @@ d = shape {
   finish (spherical() on b) with: material(roughness: texture(pattern: noise, scale: 4)) uv:chart
 }
 """
-LINT["fn named mix shadows the texture head (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+NEG["fn named mix is E-SHADOW-HEAD"] = ("E-SHADOW-HEAD", """
 plate = shape {
   fn mix(a: distance, b: distance) = a + b
   part body = box((0, 0, 0), (1, 1, 1))
@@ -6455,15 +6572,15 @@ h = shape {
         _tail = "s = shape {\n  part p = sphere(0.1)\n}"
         _sh_cases = [
             # a `let` is not callable: it captures no head, so it stays clean
-            # (W-SHADOW-HEAD fires on a capture — RATIFIED by Alex, 2026-10-21)
+            # (E-SHADOW-HEAD refuses a callable only — RATIFIED by Alex, 2026-10-21)
             ("let cube = 0.2\n" + _tail,            []),
-            ("fn cube(r: distance): Solid = sphere(r)\n" + _tail, ["W-SHADOW-HEAD"]),
-            ("cube = shape {\n  part p = sphere(0.1)\n}", ["W-SHADOW-HEAD"]),
+            ("fn cube(r: distance): Solid = sphere(r)\n" + _tail, ["E-SHADOW-HEAD"]),
+            ("cube = shape {\n  part p = sphere(0.1)\n}", ["E-SHADOW-HEAD"]),
             ("let tau = 0.2\n" + _tail,             ["W-NAME-CONST"]),
             # the same names inside a shape body already warned — parity, not drift
             ("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}", []),
             ("s = shape {\n  fn cube(r: distance): Solid = sphere(r)\n  part p = cube(0.1)\n}",
-             ["W-SHADOW-HEAD"]),
+             ["E-SHADOW-HEAD"]),
             # a name that shadows nothing stays clean at BOTH scopes
             ("let wall = 0.2\n" + _tail,            []),
         ]
@@ -6478,6 +6595,56 @@ h = shape {
     except Exception as _e:
         nfail += 1
         fails.append(("file-scope shadow battery", repr(_e)))
+
+    # E-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21) — the checks a NEG table row
+    # cannot state: a library callable reaches its importer as E-IMPORT; the head
+    # set is one set in both kernels; the `|>`-after-a-clause parse hint names
+    # both spellings that parse.
+    try:
+        from .checker import check_file as _cf_sh, check_text as _ct_sh2
+        import re as _re_sh
+        from . import vocab as _vocab_sh
+        _sh2 = []
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "lib"))
+            with open(os.path.join(d, "lib", "kit.aitna"), "w") as f:
+                f.write("fn cube(r: distance): Solid = sphere(r)\n")
+            main = os.path.join(d, "main.aitna")
+            with open(main, "w") as f:
+                f.write('import "lib/kit" as kit\ns = shape {\n  part p = kit.cube(0.1)\n}\n')
+            r = _cf_sh(main)
+            imp = [x for x in r.diagnostics if x.code == "E-IMPORT"]
+            _sh2.append(("a library fn named after a head is E-IMPORT in the importer",
+                         bool(imp) and "E-SHADOW-HEAD" in imp[0].msg,
+                         [(x.code, x.msg[:70]) for x in r.diagnostics]))
+        rs_src = open(os.path.join(os.path.dirname(__file__), "..", "rust", "aitna-core",
+                                   "src", "sem.rs")).read()
+        blk = rs_src[rs_src.index("pub(crate) const OPERATOR_HEADS"):]
+        rs_heads = _re_sh.findall(r'"([^"]+)"', blk[:blk.index("];")])
+        _sh2.append(("sem.rs OPERATOR_HEADS is vocab.OPERATOR_HEADS, sorted",
+                     set(rs_heads) == set(_vocab_sh.OPERATOR_HEADS) and rs_heads == sorted(rs_heads),
+                     sorted(set(rs_heads) ^ set(_vocab_sh.OPERATOR_HEADS))))
+        anim = ("s = shape {\n  param k: angle in 0..1 = 0.5\n  part p = cube(0.1) |> rotz(k)\n"
+                "  animate k loop period: 2 ease: back.out |> clamp(0, 1)\n}\n")
+        r = _ct_sh2(anim, "t")
+        msg = next((x.msg for x in r.diagnostics if x.code == "E-PARSE"), "")
+        _sh2.append(("a pipe after `ease:` names both spellings that parse",
+                     "`ease: (back.out |> clamp(0, 1))`" in msg
+                     and "`ease: clamp(back.out, 0, 1)`" in msg, msg))
+        for fixed in ("ease: (back.out |> clamp(0, 1))", "ease: clamp(back.out, 0, 1)"):
+            r = _ct_sh2(anim.replace("ease: back.out |> clamp(0, 1)", fixed), "t")
+            _sh2.append((f"`{fixed}` checks clean",
+                         not [x for x in r.diagnostics if x.code[:2] in ("E-", "W-")],
+                         [x.code for x in r.diagnostics]))
+        for label, good, rep in _sh2:
+            if good:
+                npass += 1
+            else:
+                nfail += 1
+                fails.append((f"E-SHADOW-HEAD {label}", repr(rep)))
+    except Exception as _e:
+        nfail += 1
+        fails.append(("E-SHADOW-HEAD battery", repr(_e)))
 
     # AF-29 (2026-08-17): a SEAT subject must name a PART. Both sites used to
     # test the AST node kind alone, so `attach n …` / `hinge n …` on a `let`

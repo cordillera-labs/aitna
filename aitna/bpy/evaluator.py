@@ -108,6 +108,15 @@ class EvalError(Exception):
     pass
 
 
+def _refuse_callable_head(kind: str, name: str):
+    """E-SHADOW-HEAD at evaluation (RATIFIED by Alex 2026-10-21): a CALLABLE
+    binding named after a built-in head is refused, as the checker refuses it,
+    so no evaluation path depends on which of the two a call resolves to. The
+    Rust twin is `eval.rs::refuse_callable_head`."""
+    if name in _vocab.OPERATOR_HEADS:
+        raise EvalError(f"E-SHADOW-HEAD: {_vocab.shadow_head_msg(kind, name)}")
+
+
 def _line_pieces(pts):
     """The exact pieces of a polyline: one `G.Line` per consecutive pair.
 
@@ -164,6 +173,13 @@ class Env:
         self._loadcache = _loadcache if _loadcache is not None else {}
         self.defs: Dict[str, A.Node] = {}
         for st in body:
+            # a `fn` or `shape` named after a head is refused before anything in
+            # this scope evaluates (E-SHADOW-HEAD) — so a pipe, a finish target or
+            # a stamp never meets one, whatever order it resolves heads in.
+            if isinstance(st, A.FnStmt):
+                _refuse_callable_head("fn", st.name)
+            elif isinstance(st, A.ShapeDef):
+                _refuse_callable_head("shape", st.name)
             if isinstance(st, VALUE_DEFS):
                 self.defs[st.name] = st
         # imported modules in THIS scope, alias -> module Env (lazy file load)
@@ -174,6 +190,10 @@ class Env:
         self.cache: Dict[str, Any] = {}
         self._tex = None              # the file's decode elaboration, built on demand
         self.locals: List[Dict[str, Any]] = []
+        # ids of the easing-word `Name` nodes at an Ease position of the `ease:`
+        # value under evaluation (`_easing.ease_position_words`): `_ev_Name`
+        # reads each one as its curve before it consults the scope.
+        self._ease_words: set = set()
         self._resolving: set = set()
         # Memo dependency record: name -> the set of THIS scope's def names its
         # evaluation touched, transitively. `_resolve_def` fills it; the seat
@@ -302,7 +322,10 @@ class Env:
                     val = self.eval(st.default) if st.default is not None else 0.0
                 self.cache[name] = val
             elif isinstance(st, A.LetStmt):
-                self.cache[name] = self.eval(st.expr)
+                val = self.eval(st.expr)
+                if isinstance(val, FnVal):
+                    _refuse_callable_head("let", name)
+                self.cache[name] = val
             elif isinstance(st, A.FnStmt):
                 self.cache[name] = FnVal(st, self)
             elif isinstance(st, A.PartStmt):
@@ -344,7 +367,20 @@ class Env:
     def _ev_Str(self, n: A.Str):
         return n.val
 
+    def eval_ease(self, node):
+        """Evaluate an `ease:` value. An easing word at an Ease position is its
+        curve whatever binding has that name (`_easing.ease_position_words`,
+        RATIFIED by Alex 2026-10-21); every other name scopes as usual."""
+        prev = self._ease_words
+        self._ease_words = {id(w) for w in _easing.ease_position_words(node)}
+        try:
+            return self.eval(node)
+        finally:
+            self._ease_words = prev
+
     def _ev_Name(self, n: A.Name):
+        if id(n) in self._ease_words:
+            return _easing.family(n.id)
         try:
             return self.lookup(n.id)
         except EvalError:
@@ -537,8 +573,12 @@ class Env:
         try:
             for st in n.stmts:
                 if isinstance(st, A.LetStmt):
-                    scope[st.name] = self.eval(st.expr)
+                    val = self.eval(st.expr)
+                    if isinstance(val, FnVal):
+                        _refuse_callable_head("let", st.name)
+                    scope[st.name] = val
                 elif isinstance(st, A.FnStmt):
+                    _refuse_callable_head("fn", st.name)
                     scope[st.name] = FnVal(st, self)
             return self.eval(n.result)
         finally:
@@ -775,7 +815,21 @@ class Env:
     def _maybe_fn(self, name: str):
         for sc in reversed(self.locals):
             if name in sc and isinstance(sc[name], FnVal):
+                # a binder that received a fn value (a closure arg over a list
+                # of fns) is callable: refused under a head name (E-SHADOW-HEAD)
+                _refuse_callable_head("closure arg", name)
                 return sc[name]
+        if (name in _vocab.OPERATOR_HEADS and name not in self.cache
+                and isinstance(self.defs.get(name), A.LetStmt)):
+            # a `let <head> = <fn>` not resolved yet: resolve it now, so that
+            # `_resolve_def` refuses a fn value (E-SHADOW-HEAD) before a call of
+            # that name could read the built-in. Any other failure of the let
+            # stays where it was: with the read that needs the value.
+            try:
+                self.lookup(name)
+            except EvalError as ex:
+                if str(ex).startswith("E-SHADOW-HEAD"):
+                    raise
         if name in self.defs and isinstance(self.defs[name], A.FnStmt):
             return self.lookup(name)
         if name in self.cache and isinstance(self.cache[name], FnVal):
@@ -795,6 +849,8 @@ class Env:
                 scope[pname] = self.eval(n.pos[i])
             else:
                 raise EvalError(f"fn '{fn.stmt.name}' missing arg '{pname}'")
+            if isinstance(scope[pname], FnVal):
+                _refuse_callable_head("fn arg", pname)
         # … but the BODY evaluates in the fn's defining scope (its closure env),
         # so an imported fn resolves its own module's siblings, not the caller's.
         # For a same-scope fn this `env` is `self`, so behaviour is unchanged.
@@ -2097,6 +2153,12 @@ class Env:
         if not isinstance(call, A.Call):
             raise EvalError("pipe rhs must be a transform call")
         h = call.head
+        if h in _vocab.OPERATOR_HEADS:
+            # a binder holding a fn under a head name is refused here too
+            # (`_maybe_fn` raises E-SHADOW-HEAD), before `_xf_*` could run the
+            # built-in and hide it. A `fn` or `shape` of that name never got this
+            # far: `Env.__init__` refused it.
+            self._maybe_fn(h)
         meth = getattr(self, "_xf_" + h, None)
         if meth is not None:
             # arity from the SAME single source the checker uses (vocab.TRANSFORM_SIG),
@@ -6993,7 +7055,7 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
             # shaping curve: evaluate the Ease expr to a callable applied per-frame
             if st.ease is not None:
                 try:
-                    entry["ease"] = env.eval(st.ease)
+                    entry["ease"] = env.eval_ease(st.ease)
                 except EvalError:
                     pass
             out.append(entry)
@@ -7003,7 +7065,7 @@ def shape_animations(sd: A.ShapeDef, program=None, base_dir=None) -> List[dict]:
 def eval_ease(sd: A.ShapeDef, node, program=None, base_dir=None):
     """Evaluate an Ease expression to its callable [0,1]→ℝ (standalone helper)."""
     return Env(sd, {}, base_dir=base_dir,
-               outer=_file_scope(program, base_dir)).eval(node)
+               outer=_file_scope(program, base_dir)).eval_ease(node)
 
 
 def shape_params(sd: A.ShapeDef, program=None, base_dir=None) -> Dict[str, dict]:

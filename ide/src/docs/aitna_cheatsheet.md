@@ -1847,13 +1847,21 @@ Curve algebra (Ease → Ease):
   smoothstep(e, lo, hi)   # S-curve of the OUTPUT from 0 (e ≤ lo) to 1 (e ≥ hi); lo ≠ hi
                         # The Ease comes FIRST, as for a texture. The pipe form:
                         #   let tame: Ease = back.out |> clamp(0, 1)
-                        #   (an `ease:` value takes no pipe — bind it with `let`)
+                        #   An `ease:` value is ONE term: write the pipe in
+                        #   parentheses, `ease: (back.out |> clamp(0, 1))`, or
+                        #   the call, `ease: clamp(back.out, 0, 1)`.
+                        #   A bare `ease: back.out |> clamp(0, 1)` is E-PARSE.
   then(e1, e2)           # CONTINUOUS accel-then-decel: e1 shapes output 0→0.5,
                         #   e2 shapes 0.5→1 (meets smoothly; a MONOTONE 0→1 rise,
                         #   NOT an out-and-back). then(sine.in, sine.out) = smooth S.
                         #   (named `then`, not `chain` — `chain` is geometry.)
 Bind it like any value:  let punch: Ease = bezier(0.9, 0, 1, 0.3)
 Presets:  import "lib/idles" as fx  →  ease: fx.breathe   # a preset IS an imported Ease let
+Easing words in `ease:` ALWAYS name the curve:
+  let quad = 0.3 … ease: quad.out          # the quad family, not the let (W-EASE-WORD)
+  ease: tame                               # a non-easing name reads its binding
+  # Do not name a binding after an easing family (`quad`, `back`, `sine`, …) if
+  # `ease:` must read it: there the word is the curve. Name it what it is.
 ```
 (Ease shapes a channel's PROGRESS; with `pingpong` the eased forward stroke is
 mirrored for the return. For an animated *scale factor* use the `scale` kind, not
@@ -1974,13 +1982,17 @@ service_arm = shape {
 - `joint j = hinge a to:anchor` with no DOF clause → a joint MUST account for its freed DOF: an independent `-> name: kind in domain rest: default`, OR a coupled `-> name = expr` derived off a driver param (e.g. two gripper fingers `-> s = grip`). Coupling = one rig knob drives many joints, and fewer search DOF.
 - `hinge` over a Path / `slide` over an `axis(…)` → the ladder is by sort: hinge rotates ABOUT an Axis (`axis(segment(…))`), slide moves ALONG a Path rail (`segment(…)`); a Frame serves either (pivot=origin, axis=normal).
 - unresolved names → every name must be a `param`/`let`/`part`/`fn`/anchor/surface in scope.
+- `fn cube(…)`, `ring = shape {…}`, `let hull = my_fn` → `E-SHADOW-HEAD`: a CALLABLE binding (a `fn`, a file-scope `shape`, a `let` that holds a fn, a parameter that receives one) may not take the name of a built-in head. A call `cube(…)` always means the built-in; rename the fn to what it is (`fn stud(…)`). A NON-callable binding keeps the name with no diagnostic: `part cap`, `anchor clamp`, `let inset = 0.2` — and `cap(at: end) on X` beside a `part cap` is still the selector.
+- `animate … ease: back.out |> clamp(0, 1)` → `E-PARSE`: an `ease:` value is one term. Write `ease: (back.out |> clamp(0, 1))` or `ease: clamp(back.out, 0, 1)`.
 
 Diagnostics have **five tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,
 `E-DOF`, `E-CONSTR`, `E-ANIM` animate-a-geometry-param, …) › **warn** `W-*`
 (legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param,
-`W-NAME-CONST`/`W-SHADOW-HEAD`/`W-RESULT-NAME` a binding whose name is a built-in
-constant / an operator or combinator head / the `result` block keyword — the
-declaration shadows that builtin in scope, so rename it to what it is,
+`W-NAME-CONST`/`W-RESULT-NAME` a binding whose name is a built-in constant / the
+`result` block keyword — the declaration shadows that builtin in scope, so rename
+it to what it is, `W-EASE-WORD` an easing word in `ease:` (`quad`, `back.out`)
+with a binding of that name in scope — in `ease:` the word is always the curve,
+so the binding is not read there; rename the binding,
 `W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
 limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead) ›
 `E-INSTANCE` a jointed sub-shape instanced in a form that can't replicate its rig
