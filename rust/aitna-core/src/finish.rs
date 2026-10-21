@@ -50,7 +50,11 @@ pub fn projection_mode(mdef: &Value, uv: Option<&str>) -> &'static str {
         .iter()
         .filter_map(|k| mdef.get(*k))
         .flat_map(crate::texbake::tree_leaves)
-        .any(|t| t.get("image").and_then(Value::as_str).is_some_and(|s| !s.is_empty()));
+        .any(|t| {
+            t.get("image")
+                .and_then(Value::as_str)
+                .is_some_and(|s| !s.is_empty())
+        });
     match uv {
         Some("generated") if reads_image => "generated",
         Some("triplanar") if reads_image => "triplanar",
@@ -1361,7 +1365,11 @@ pub fn apply_finishes(
         let cyc: Vec<usize> = f
             .get("cycle")
             .and_then(Value::as_array)
-            .map(|a| a.iter().map(|m| table.get(m, projection_mode(m, uv))).collect())
+            .map(|a| {
+                a.iter()
+                    .map(|m| table.get(m, projection_mode(m, uv)))
+                    .collect()
+            })
             .unwrap_or_default();
 
         if kind == "all" {

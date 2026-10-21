@@ -105,7 +105,12 @@ fn disc_grid(r: f64, k: i64) -> ProfileGrid {
     }
     for j in 1..kk {
         for i in 0..M {
-            faces.push(vec![idx(j, i), idx(j + 1, i), idx(j + 1, i + 1), idx(j, i + 1)]);
+            faces.push(vec![
+                idx(j, i),
+                idx(j + 1, i),
+                idx(j + 1, i + 1),
+                idx(j, i + 1),
+            ]);
         }
     }
     let boundary: Vec<usize> = (0..M).map(|i| idx(kk, i)).collect();
@@ -130,7 +135,12 @@ fn quad_grid(w: f64, h: f64, nu: i64, nv: i64) -> ProfileGrid {
     let mut faces: Vec<Vec<usize>> = Vec::new();
     for j in 0..nv {
         for i in 0..nu {
-            faces.push(vec![idx(i, j), idx(i + 1, j), idx(i + 1, j + 1), idx(i, j + 1)]);
+            faces.push(vec![
+                idx(i, j),
+                idx(i + 1, j),
+                idx(i + 1, j + 1),
+                idx(i, j + 1),
+            ]);
         }
     }
     let mut boundary: Vec<usize> = Vec::new();
@@ -530,10 +540,7 @@ fn outline_abs_extent(out: &Outline) -> (f64, f64) {
 /// constant already lies in the slab.
 fn seg_meets_rect(p: [f64; 2], q: [f64; 2], hw: f64, hh: f64) -> bool {
     let (mut t0, mut t1) = (0.0f64, 1.0f64);
-    for (d, s, lo, hi) in [
-        (q[0] - p[0], p[0], -hw, hw),
-        (q[1] - p[1], p[1], -hh, hh),
-    ] {
+    for (d, s, lo, hi) in [(q[0] - p[0], p[0], -hw, hw), (q[1] - p[1], p[1], -hh, hh)] {
         if d == 0.0 {
             if s < lo || s > hi {
                 return false;
@@ -656,9 +663,10 @@ fn fp_run_together(b: &Footprint, out_a: &Outline, m: f64) -> bool {
         });
     }
     let eb = rect_edges(b.hw, b.hh);
-    edges_of(&out_a.corners)
-        .into_iter()
-        .any(|(pa, qa)| eb.into_iter().any(|(pb, qb)| segs_run_together(pa, qa, pb, qb, m)))
+    edges_of(&out_a.corners).into_iter().any(|(pa, qa)| {
+        eb.into_iter()
+            .any(|(pb, qb)| segs_run_together(pa, qa, pb, qb, m))
+    })
 }
 
 /// `_fp_slab_clear`: does the WHOLE of footprint `a` sit clear of `b`'s tangent
@@ -779,7 +787,9 @@ pub struct Fp2d {
 /// `_rot` (`arrange.py:39`).
 fn rot(pts: &[P2], a: f64) -> Vec<P2> {
     let (c, s) = (libm::cos(a), libm::sin(a));
-    pts.iter().map(|&(x, y)| (c * x - s * y, c * y + s * x)).collect()
+    pts.iter()
+        .map(|&(x, y)| (c * x - s * y, c * y + s * x))
+        .collect()
 }
 
 /// `_shoelace` (`arrange.py:44`): explicit `s += …` running total → NAIVE fold
@@ -857,13 +867,23 @@ struct Weld {
 }
 impl Weld {
     fn new(tol: f64) -> Weld {
-        Weld { tol, grid: std::collections::HashMap::new() }
+        Weld {
+            tol,
+            grid: std::collections::HashMap::new(),
+        }
     }
     fn get(&mut self, p: P2) -> P2 {
         let k = (py_round_i64(p.0 / self.tol), py_round_i64(p.1 / self.tol));
         const NB: [(i64, i64); 9] = [
-            (0, 0), (1, 0), (-1, 0), (0, 1), (0, -1),
-            (1, 1), (1, -1), (-1, 1), (-1, -1),
+            (0, 0),
+            (1, 0),
+            (-1, 0),
+            (0, 1),
+            (0, -1),
+            (1, 1),
+            (1, -1),
+            (-1, 1),
+            (-1, -1),
         ];
         for (dx, dy) in NB {
             if let Some(&q) = self.grid.get(&(k.0 + dx, k.1 + dy)) {
@@ -893,11 +913,7 @@ fn split_segments(fps: &[Fp2d], tol: f64) -> Vec<Seg> {
             if raw[i].2 == raw[j].2 {
                 continue;
             }
-            if let Some(hit) = isect(
-                (raw[i].0, raw[i].1),
-                (raw[j].0, raw[j].1),
-                tol,
-            ) {
+            if let Some(hit) = isect((raw[i].0, raw[i].1), (raw[j].0, raw[j].1), tol) {
                 cuts[i].push(hit.0);
                 cuts[j].push(hit.1);
             }
@@ -972,7 +988,11 @@ fn arrangement(
     let rfps: Vec<Fp2d> = fps
         .iter()
         .zip(&rpolys)
-        .map(|(fp, rp)| Fp2d { poly: rp.clone(), dz: fp.dz, spans: fp.spans.clone() })
+        .map(|(fp, rp)| Fp2d {
+            poly: rp.clone(),
+            dz: fp.dz,
+            spans: fp.spans.clone(),
+        })
         .collect();
     let segs = split_segments(&rfps, tol);
 
@@ -1004,8 +1024,7 @@ fn arrangement(
             .cloned()
             .collect();
         // stable sort by y at xm (Python computes the key once per element).
-        let keyed: Vec<(f64, Seg)> =
-            active.iter().map(|s| (y_at(s.0, s.1, xm), *s)).collect();
+        let keyed: Vec<(f64, Seg)> = active.iter().map(|s| (y_at(s.0, s.1, xm), *s)).collect();
         let mut keyed = keyed;
         keyed.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         active = keyed.into_iter().map(|(_, s)| s).collect();
@@ -1037,8 +1056,16 @@ fn arrangement(
         }
         for k in 0..active.len() {
             let s = &active[k];
-            let below = if k > 0 { labels[k - 1].clone() } else { Vec::new() };
-            let above = if k < active.len() - 1 { labels[k].clone() } else { Vec::new() };
+            let below = if k > 0 {
+                labels[k - 1].clone()
+            } else {
+                Vec::new()
+            };
+            let above = if k < active.len() - 1 {
+                labels[k].clone()
+            } else {
+                Vec::new()
+            };
             if below != above {
                 let a = (x0, y_at(s.0, s.1, x0));
                 let b = (x1, y_at(s.0, s.1, x1));
@@ -1296,10 +1323,18 @@ pub fn region_meshes(
                 (Some(rb), Some(ra)) => rb.min(ra),
                 _ => -sink,
             };
-            let z1 = [rb, ra].into_iter().flatten().fold(f64::NEG_INFINITY, f64::max);
+            let z1 = [rb, ra]
+                .into_iter()
+                .flatten()
+                .fold(f64::NEG_INFINITY, f64::max);
             if z1 > z0 {
                 raised.push((
-                    vec![(a.0, a.1, z0), (b.0, b.1, z0), (b.0, b.1, z1), (a.0, a.1, z1)],
+                    vec![
+                        (a.0, a.1, z0),
+                        (b.0, b.1, z0),
+                        (b.0, b.1, z1),
+                        (a.0, a.1, z1),
+                    ],
                     span.clone(),
                 ));
             }
@@ -1315,7 +1350,12 @@ pub fn region_meshes(
             };
             if z1 > z0 {
                 cut.push((
-                    vec![(a.0, a.1, z0), (b.0, b.1, z0), (b.0, b.1, z1), (a.0, a.1, z1)],
+                    vec![
+                        (a.0, a.1, z0),
+                        (b.0, b.1, z0),
+                        (b.0, b.1, z1),
+                        (a.0, a.1, z1),
+                    ],
                     span,
                 ));
             }
@@ -1450,7 +1490,10 @@ mod tests {
         let mut tilted = quad(0.4, 0.0, 0.2, 0.2);
         tilted.tu = [libm::cos(th), libm::sin(th), 0.0];
         tilted.tv = [-libm::sin(th), libm::cos(th), 0.0];
-        assert_eq!(rel(&quad(0.0, 0.0, 0.2, 0.2), &tilted), Relation::Coincident);
+        assert_eq!(
+            rel(&quad(0.0, 0.0, 0.2, 0.2), &tilted),
+            Relation::Coincident
+        );
 
         // degenerate branch: a zero-size footprint has no positive-length stretch
         assert_eq!(
@@ -1464,7 +1507,10 @@ mod tests {
         assert_eq!(rel(&quad(0.0, 0.0, 0.2, 0.2), &lifted), Relation::Disjoint);
 
         // planes NOT parallel (1° apart, inside the face gate): the slab decides
-        let (c, s) = (libm::cos(1.0f64.to_radians()), libm::sin(1.0f64.to_radians()));
+        let (c, s) = (
+            libm::cos(1.0f64.to_radians()),
+            libm::sin(1.0f64.to_radians()),
+        );
         let mut tip = quad(0.0, 0.0, 0.2, 0.2);
         tip.n = [0.0, -s, c];
         tip.tv = [0.0, c, s];

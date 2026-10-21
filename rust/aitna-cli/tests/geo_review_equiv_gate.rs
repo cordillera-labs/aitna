@@ -60,12 +60,17 @@ fn repo_root() -> PathBuf {
 fn gate_at(tier: &str) {
     let root = repo_root();
     let mut cmd = Command::new("python3");
-    cmd.args(["grammar_freeze/geo_review_equiv.py", "--gate", "--tier", tier])
-        .current_dir(&root)
-        .env("PYTHONPATH", &root)
-        // The binary cargo just built for THIS test run — so the differential
-        // can never grade a stale binary.
-        .env("AITNA_RUST_BIN", env!("CARGO_BIN_EXE_aitna"));
+    cmd.args([
+        "grammar_freeze/geo_review_equiv.py",
+        "--gate",
+        "--tier",
+        tier,
+    ])
+    .current_dir(&root)
+    .env("PYTHONPATH", &root)
+    // The binary cargo just built for THIS test run — so the differential
+    // can never grade a stale binary.
+    .env("AITNA_RUST_BIN", env!("CARGO_BIN_EXE_aitna"));
 
     let out = match cmd.output() {
         Ok(o) => o,

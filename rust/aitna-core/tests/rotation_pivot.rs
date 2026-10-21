@@ -23,7 +23,12 @@ fn parts(src: &str) -> Vec<(String, Geo)> {
     let mut env = Env::from_body(body);
     let mut out = Vec::new();
     for st in body {
-        if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
+        if let StmtKind::Named {
+            tag: NamedTag::Part,
+            name,
+            value,
+        } = &st.kind
+        {
             let g = env.eval(value).expect("eval").geo().expect("geometry");
             out.push((name.clone(), g));
         }
@@ -60,14 +65,20 @@ fn about_center_measures_the_subjects_own_centroid() {
         "t = shape { part p = cube(0.2) |> move((0.4, 0, 0)) \
          |> move((-0.4, 0, 0)) |> rotz(0.3) |> move((0.4, 0, 0)) }",
     );
-    assert_eq!(a, b, "about: center must equal the manual centroid idiom exactly");
+    assert_eq!(
+        a, b,
+        "about: center must equal the manual centroid idiom exactly"
+    );
 }
 
 #[test]
 fn about_origin_is_the_default_spelled_out() {
     let a = part("t = shape { part p = cube(0.2) |> rotz(0.3, about: origin) }");
     let b = part("t = shape { part p = cube(0.2) |> rotz(0.3) }");
-    assert_eq!(a, b, "about: origin must be byte-identical to today's default");
+    assert_eq!(
+        a, b,
+        "about: origin must be byte-identical to today's default"
+    );
     // a point expression that IS the origin stays the default path too
     let c = part("t = shape { part p = cube(0.2) |> rotx(0.4, about: (0, 0, 0)) }");
     let d = part("t = shape { part p = cube(0.2) |> rotx(0.4) }");
@@ -84,7 +95,10 @@ fn rotate_frame_form_pivots_on_the_frames_axis_line() {
         "t = shape { part p = cube(0.2) |> move((-0.2, 0, 0)) \
          |> rotate(0.7, (0, 1, 0)) |> move((0.2, 0, 0)) }",
     );
-    assert_eq!(a, b, "rotate(a, F) must equal the manual axis idiom about F.origin");
+    assert_eq!(
+        a, b,
+        "rotate(a, F) must equal the manual axis idiom about F.origin"
+    );
 }
 
 #[test]
@@ -103,7 +117,12 @@ fn frame_form_refuses_a_second_pivot_and_center_needs_geometry() {
         .unwrap();
     let mut env = Env::from_body(body);
     for st in body {
-        if let StmtKind::Named { tag: NamedTag::Part, value, .. } = &st.kind {
+        if let StmtKind::Named {
+            tag: NamedTag::Part,
+            value,
+            ..
+        } = &st.kind
+        {
             let err = env.eval(value).expect_err("two pivots must refuse");
             assert!(err.contains("already pivots"), "{err}");
         }

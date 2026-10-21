@@ -280,7 +280,10 @@ pub fn bevel(
     let mut cycles: Vec<Vec<usize>> = Vec::new();
     for v in &vs {
         let idxs = &by_v[v];
-        if !idxs.iter().any(|&i| corners[i].bev_prev || corners[i].bev_next) {
+        if !idxs
+            .iter()
+            .any(|&i| corners[i].bev_prev || corners[i].bev_next)
+        {
             continue;
         }
         let start = *idxs.iter().min().unwrap();
@@ -683,7 +686,10 @@ pub fn bevel(
         for k in 0..lp.len() {
             newell = add(
                 newell,
-                cross(out.pos[lp[k] as usize], out.pos[lp[(k + 1) % lp.len()] as usize]),
+                cross(
+                    out.pos[lp[k] as usize],
+                    out.pos[lp[(k + 1) % lp.len()] as usize],
+                ),
             );
         }
         if dot(newell, nsum) < 0.0 {
@@ -1266,10 +1272,7 @@ fn emit_round_corner(out: &mut Mesh, lp: &[u32], planes: &[(Vec3, f64)], w: f64,
     // and an unchecked blend collapses to a hole when the ring spans a full
     // hemisphere.
     let mut c = incentre(planes, w, cen);
-    let fits = |c: Vec3| -> bool {
-        pts.iter()
-            .all(|p| (norm(sub(*p, c)) - w).abs() <= 0.02 * w)
-    };
+    let fits = |c: Vec3| -> bool { pts.iter().all(|p| (norm(sub(*p, c)) - w).abs() <= 0.02 * w) };
     if !fits(c) {
         if let Some(f) = sphere_fit(&pts) {
             c = f;
@@ -1281,9 +1284,7 @@ fn emit_round_corner(out: &mut Mesh, lp: &[u32], planes: &[(Vec3, f64)], w: f64,
         apex = add(apex, *d);
     }
     let apex = unit(apex);
-    let ok = fits(c)
-        && norm(apex) > 0.5
-        && dirs.iter().all(|d| dot(*d, apex) > 0.1);
+    let ok = fits(c) && norm(apex) > 0.5 && dirs.iter().all(|d| dot(*d, apex) > 0.1);
     if !ok {
         // Not a spherical cap — fan from the ring's centroid. A fan uses every
         // boundary edge exactly once whatever the ring's shape, which an
@@ -1596,7 +1597,11 @@ mod tests {
             .tris
             .iter()
             .filter_map(|t| {
-                let tri = [bc.pos[t[0] as usize], bc.pos[t[1] as usize], bc.pos[t[2] as usize]];
+                let tri = [
+                    bc.pos[t[0] as usize],
+                    bc.pos[t[1] as usize],
+                    bc.pos[t[2] as usize],
+                ];
                 if tri.iter().any(|p| (p[2] - 1.0).abs() > 1.0e-9) {
                     return None;
                 }
@@ -1608,7 +1613,11 @@ mod tests {
             .tris
             .iter()
             .filter_map(|t| {
-                let tri = [cube.pos[t[0] as usize], cube.pos[t[1] as usize], cube.pos[t[2] as usize]];
+                let tri = [
+                    cube.pos[t[0] as usize],
+                    cube.pos[t[1] as usize],
+                    cube.pos[t[2] as usize],
+                ];
                 if tri.iter().any(|p| (p[2] - 1.0).abs() > 1.0e-9) {
                     return None;
                 }
@@ -1628,7 +1637,10 @@ mod tests {
         let a = bevel(&cube, 1.5, 1, None).unwrap();
         let b = bevel(&cube, 1.0, 1, None).unwrap();
         assert!((a.signed_volume() - b.signed_volume()).abs() < 1e-12);
-        assert!(a.pos.iter().all(|p| p.iter().all(|&x| x.abs() < 1.0 + 1e-12)));
+        assert!(a
+            .pos
+            .iter()
+            .all(|p| p.iter().all(|&x| x.abs() < 1.0 + 1e-12)));
         assert!(approx_has(&a, [0.0, 0.0, 1.0]));
 
         let bar = bm_box([-0.09, -0.03, -0.004], [0.09, 0.03, 0.004]);
@@ -1658,7 +1670,10 @@ mod tests {
         let u = crate::csg::boolean(&head, &shank, "union")
             .unwrap()
             .expect("the bolt union");
-        assert!(crate::csg::operand_passes_gate(&u), "the union itself is sound");
+        assert!(
+            crate::csg::operand_passes_gate(&u),
+            "the union itself is sound"
+        );
         let b = bevel(&u, 0.004, 1, None).unwrap();
         assert!(
             crate::csg::operand_passes_gate(&b),
@@ -1686,7 +1701,9 @@ mod tests {
         let a = bm_box([0.0, -0.09, -0.07], [2.55, 0.09, 0.07]);
         let b = bm_box([0.1, -0.13, -0.02], [1.55, 0.13, 0.12]);
         let c = bm_box([2.35, -0.12, -0.1], [2.72, 0.12, 0.16]);
-        let u = crate::csg::fold_union(&[a, b, c]).unwrap().expect("the boom");
+        let u = crate::csg::fold_union(&[a, b, c])
+            .unwrap()
+            .expect("the boom");
         let r = bevel(&u, 0.03, 4, None).unwrap();
         assert!(is_watertight(&r), "the boom stays closed through the round");
     }
@@ -1714,5 +1731,3 @@ mod tests {
         assert!((b.signed_volume() - (8.0 - 4.0 * (w * w / 2.0) * 2.0)).abs() < 1e-12);
     }
 }
-
-

@@ -1261,10 +1261,7 @@ pub fn convex_cell(lo: Vec3, hi: Vec3, planes: &[(Vec3, Vec3)]) -> Option<Mesh> 
 fn cap_loop(cut: &[Vec3], no: Vec3) -> Option<Vec<Vec3>> {
     let mut pts: Vec<Vec3> = Vec::new();
     for &p in cut {
-        if !pts
-            .iter()
-            .any(|q| crate::vecnorm::dist3(*q, p) < 1e-9)
-        {
+        if !pts.iter().any(|q| crate::vecnorm::dist3(*q, p) < 1e-9) {
             pts.push(p);
         }
     }
@@ -1334,7 +1331,11 @@ mod tests {
         let u = boolean(&a, &b, "union").unwrap().unwrap();
         assert_eq!(u.prov.len(), u.tris.len(), "one id per triangle");
         let g = prov_groups(&u);
-        assert!(g.contains_key(&ID_A) && g.contains_key(&ID_B), "{:?}", g.keys());
+        assert!(
+            g.contains_key(&ID_A) && g.contains_key(&ID_B),
+            "{:?}",
+            g.keys()
+        );
         // `a`'s own face at x = 0 belongs to `a`; `b`'s at x = 1.5 belongs to `b`.
         for c in &g[&ID_A] {
             assert!(c[0] < 1.0 + 1e-6, "an `a` face at x={}", c[0]);
@@ -1342,7 +1343,11 @@ mod tests {
         for c in &g[&ID_B] {
             assert!(c[0] > 0.5 - 1e-6, "a `b` face at x={}", c[0]);
         }
-        assert!(!g.contains_key(&PROV_UNSET), "no unclaimed face: {:?}", g.keys());
+        assert!(
+            !g.contains_key(&PROV_UNSET),
+            "no unclaimed face: {:?}",
+            g.keys()
+        );
     }
 
     #[test]
@@ -1357,14 +1362,25 @@ mod tests {
         let d = boolean(&a, &b, "diff").unwrap().unwrap();
         assert!((d.signed_volume() - 0.5).abs() < 1e-6);
         let g = prov_groups(&d);
-        assert!(g.contains_key(&ID_B), "the cut wall is the cutter's: {:?}", g.keys());
+        assert!(
+            g.contains_key(&ID_B),
+            "the cut wall is the cutter's: {:?}",
+            g.keys()
+        );
         for c in &g[&ID_B] {
-            assert!((c[0] - 0.5).abs() < 1e-6, "a cutter face off the wall: {c:?}");
+            assert!(
+                (c[0] - 0.5).abs() < 1e-6,
+                "a cutter face off the wall: {c:?}"
+            );
         }
         for c in &g[&ID_A] {
             assert!(c[0] < 0.5 + 1e-6, "an `a` face past the wall: {c:?}");
         }
-        assert!(!g.contains_key(&PROV_UNSET), "no unclaimed face: {:?}", g.keys());
+        assert!(
+            !g.contains_key(&PROV_UNSET),
+            "no unclaimed face: {:?}",
+            g.keys()
+        );
     }
 
     #[test]
@@ -1372,7 +1388,10 @@ mod tests {
         let a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
         let b = bm_box([0.5, 0.0, 0.0], [1.5, 1.0, 1.0]);
         let u = boolean(&a, &b, "union").unwrap().unwrap();
-        assert!(u.prov.is_empty(), "no operand carried a layer, so neither does the result");
+        assert!(
+            u.prov.is_empty(),
+            "no operand carried a layer, so neither does the result"
+        );
     }
 
     #[test]
@@ -1393,9 +1412,17 @@ mod tests {
         let a = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
         let b = bm_box([0.5, 0.0, 0.0], [1.5, 1.0, 1.0]);
         let u = boolean(&a, &b, "union").unwrap().unwrap();
-        assert!((u.signed_volume() - 1.5).abs() < 1e-6, "{}", u.signed_volume());
+        assert!(
+            (u.signed_volume() - 1.5).abs() < 1e-6,
+            "{}",
+            u.signed_volume()
+        );
         let i = boolean(&a, &b, "intersect").unwrap().unwrap();
-        assert!((i.signed_volume() - 0.5).abs() < 1e-6, "{}", i.signed_volume());
+        assert!(
+            (i.signed_volume() - 0.5).abs() < 1e-6,
+            "{}",
+            i.signed_volume()
+        );
     }
 
     #[test]
@@ -1431,8 +1458,14 @@ mod tests {
         // indices, so the pinch stays a pinch and the operand goes through.
         let mut pinch = bm_box([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
         pinch.extend(&bm_box([1.0, 1.0, 0.0], [2.0, 2.0, 1.0]));
-        assert!(closed_and_oriented(&weld(&pinch)).is_err(), "the weld pinches");
-        assert!(closed_and_oriented(&gated(&pinch)).is_ok(), "the gate does not");
+        assert!(
+            closed_and_oriented(&weld(&pinch)).is_err(),
+            "the weld pinches"
+        );
+        assert!(
+            closed_and_oriented(&gated(&pinch)).is_ok(),
+            "the gate does not"
+        );
 
         // A mesh that is NOT index-shared where it must be still welds: drop the
         // second box's own copy of the shared corner and the concatenation has a
@@ -1446,8 +1479,14 @@ mod tests {
             }
             soup.tris.push([base, base + 1, base + 2]);
         }
-        assert!(closed_and_oriented(&soup).is_err(), "a soup has only boundary");
-        assert!(closed_and_oriented(&gated(&soup)).is_ok(), "the weld closes it");
+        assert!(
+            closed_and_oriented(&soup).is_err(),
+            "a soup has only boundary"
+        );
+        assert!(
+            closed_and_oriented(&gated(&soup)).is_ok(),
+            "the weld closes it"
+        );
     }
 
     #[test]
@@ -1482,7 +1521,10 @@ mod tests {
         for p in b.pos.iter_mut() {
             p[0] += 1.0;
         }
-        let m = planar_boolean(&a, &b, "intersect").unwrap().unwrap().unwrap();
+        let m = planar_boolean(&a, &b, "intersect")
+            .unwrap()
+            .unwrap()
+            .unwrap();
         // 1 × 2 overlap, still flat.
         let area: f64 = m
             .tris
@@ -1520,7 +1562,11 @@ mod tests {
             &[([1.0, 0.0, 0.0], [1.0, 0.0, 0.0])],
         )
         .unwrap();
-        assert!((c.signed_volume() - 1.0).abs() < 1e-12, "{}", c.signed_volume());
+        assert!(
+            (c.signed_volume() - 1.0).abs() < 1e-12,
+            "{}",
+            c.signed_volume()
+        );
         // and it must be a legal boolean operand: closed, wound outward.
         check_operand(&weld(&c), "cell").unwrap();
     }
@@ -1554,7 +1600,11 @@ mod tests {
             .map(|i| bm_box([i as f64 * 0.5, 0.0, 0.0], [i as f64 * 0.5 + 1.0, 1.0, 1.0]))
             .collect();
         let m = fold_union(&boxes).unwrap().unwrap();
-        assert!((m.signed_volume() - 2.0).abs() < 1e-6, "{}", m.signed_volume());
+        assert!(
+            (m.signed_volume() - 2.0).abs() < 1e-6,
+            "{}",
+            m.signed_volume()
+        );
     }
 }
 
@@ -1585,9 +1635,19 @@ mod cavity_tests {
         assert_eq!(islands.len(), 3, "outer + cavity + cube");
         let mut vols: Vec<f64> = islands.iter().map(|i| island_volume(&out, i)).collect();
         vols.sort_by(f64::total_cmp);
-        assert!(vols[0] < 0.0, "the cavity island must stay negative: {vols:?}");
-        assert!((vols[0] + 1.0).abs() < 1e-5, "cavity is the unit cube: {vols:?}");
-        assert!((out.signed_volume() - 7.064).abs() < 1e-4, "{}", out.signed_volume());
+        assert!(
+            vols[0] < 0.0,
+            "the cavity island must stay negative: {vols:?}"
+        );
+        assert!(
+            (vols[0] + 1.0).abs() < 1e-5,
+            "cavity is the unit cube: {vols:?}"
+        );
+        assert!(
+            (out.signed_volume() - 7.064).abs() < 1e-4,
+            "{}",
+            out.signed_volume()
+        );
     }
 
     #[test]
@@ -1601,7 +1661,14 @@ mod cavity_tests {
         assert_eq!(islands.len(), 2, "outer + cavity");
         let mut vols: Vec<f64> = islands.iter().map(|i| island_volume(&out, i)).collect();
         vols.sort_by(f64::total_cmp);
-        assert!(vols[0] < 0.0, "the subtract cavity must be negative: {vols:?}");
-        assert!((out.signed_volume() - 7.0).abs() < 1e-9, "{}", out.signed_volume());
+        assert!(
+            vols[0] < 0.0,
+            "the subtract cavity must be negative: {vols:?}"
+        );
+        assert!(
+            (out.signed_volume() - 7.0).abs() < 1e-9,
+            "{}",
+            out.signed_volume()
+        );
     }
 }

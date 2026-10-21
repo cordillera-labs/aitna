@@ -66,7 +66,11 @@ impl ParseError {
     /// lexed stream) to a byte-span error, using the parallel byte-span slice the
     /// lexer produced. At end-of-input there is no token at `location`, so the
     /// span collapses to a zero-width point at the end of the last token.
-    fn from_peg(e: peg::error::ParseError<usize>, toks: &[Tok], spans: &[(u32, u32)]) -> ParseError {
+    fn from_peg(
+        e: peg::error::ParseError<usize>,
+        toks: &[Tok],
+        spans: &[(u32, u32)],
+    ) -> ParseError {
         let span = match spans.get(e.location) {
             Some(&(start, end)) => Span { start, end },
             None => {
@@ -83,7 +87,10 @@ impl ParseError {
         if let Some(token) = juxtaposed_token(&e, toks) {
             return ParseError::Juxtaposed { span, token };
         }
-        ParseError::Parse { span, expected: e.expected.to_string() }
+        ParseError::Parse {
+            span,
+            expected: e.expected.to_string(),
+        }
     }
 
     /// The source span the failure points at — a lex error spans the bad
@@ -151,7 +158,10 @@ impl std::fmt::Display for ParseError {
 /// spelling, not the grammar's first-set.
 fn with_body_block(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> bool {
     matches!(toks.get(e.location), Some(Tok::Name("with")))
-        && matches!(toks.get(e.location + 1), Some(Tok::Op { op: Op::LBrace, .. }))
+        && matches!(
+            toks.get(e.location + 1),
+            Some(Tok::Op { op: Op::LBrace, .. })
+        )
 }
 
 /// The union of every top-level and shape-body statement keyword — mirrors
@@ -161,8 +171,8 @@ fn with_body_block(e: &peg::error::ParseError<usize>, toks: &[Tok]) -> bool {
 /// completeness is the same corpus/adversarial sweep run for both sides (see
 /// TECH_DEBT.md's pre/post-freeze-split entry and this commit's report).
 const STMT_KW: &[&str] = &[
-    "shape", "part", "anchor", "surface", "joint", "emit", "let", "fn", "import",
-    "param", "where", "attach", "animate", "finish", "emboss", "engrave",
+    "shape", "part", "anchor", "surface", "joint", "emit", "let", "fn", "import", "param", "where",
+    "attach", "animate", "finish", "emboss", "engrave",
 ];
 
 /// If the furthest parse failure is EXACTLY the "a complete operand, nothing
@@ -296,7 +306,10 @@ fn applied_value_bracket_token(
         i -= 1;
         match toks.get(i)? {
             Tok::Op { op: Op::RBrack, .. } => depth += 1,
-            Tok::Op { op: Op::LBrack, glued } => {
+            Tok::Op {
+                op: Op::LBrack,
+                glued,
+            } => {
                 if depth == 0 {
                     if !glued {
                         return None;
@@ -327,8 +340,11 @@ fn applied_value_bracket_token(
 fn is_applicable_head(e: &Expr) -> bool {
     matches!(
         &e.kind,
-        ExprKind::Name(_) | ExprKind::Field(..) | ExprKind::Subscript(..)
-            | ExprKind::Call { .. } | ExprKind::At(..)
+        ExprKind::Name(_)
+            | ExprKind::Field(..)
+            | ExprKind::Subscript(..)
+            | ExprKind::Call { .. }
+            | ExprKind::At(..)
     )
 }
 
@@ -357,7 +373,9 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
     match &s.kind {
         StmtKind::Let { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Fn { body, .. } => walk_expr_for_applied_value(body, hits),
-        StmtKind::Param { domain, default, .. } => {
+        StmtKind::Param {
+            domain, default, ..
+        } => {
             if let Some(d) = domain {
                 walk_domain_for_applied_value(d, hits);
             }
@@ -369,13 +387,20 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
         StmtKind::Named { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Def { value, .. } => walk_expr_for_applied_value(value, hits),
         StmtKind::Emit(e) => walk_expr_for_applied_value(e, hits),
-        StmtKind::Finish { subject, material, .. } => {
+        StmtKind::Finish {
+            subject, material, ..
+        } => {
             walk_expr_for_applied_value(subject, hits);
             if let Some(e) = material {
                 walk_expr_for_applied_value(e, hits);
             }
         }
-        StmtKind::Relief { subject, depth, material, .. } => {
+        StmtKind::Relief {
+            subject,
+            depth,
+            material,
+            ..
+        } => {
             walk_expr_for_applied_value(subject, hits);
             if let Some(e) = depth {
                 walk_expr_for_applied_value(e, hits);
@@ -384,13 +409,27 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
                 walk_expr_for_applied_value(e, hits);
             }
         }
-        StmtKind::Attach { subject, to, by, at, roll, .. } => {
+        StmtKind::Attach {
+            subject,
+            to,
+            by,
+            at,
+            roll,
+            ..
+        } => {
             walk_expr_for_applied_value(subject, hits);
             for e in [to, by, at, roll].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
             }
         }
-        StmtKind::Joint { of, on, to, by, dof, .. } => {
+        StmtKind::Joint {
+            of,
+            on,
+            to,
+            by,
+            dof,
+            ..
+        } => {
             walk_expr_for_applied_value(of, hits);
             for e in [on, to, by].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
@@ -399,7 +438,13 @@ fn walk_stmt_for_applied_value(s: &Stmt, hits: &mut Vec<u32>) {
                 walk_dof_for_applied_value(d, hits);
             }
         }
-        StmtKind::Animate { domain, period, rate, ease, .. } => {
+        StmtKind::Animate {
+            domain,
+            period,
+            rate,
+            ease,
+            ..
+        } => {
             for e in [domain, period, rate, ease].into_iter().flatten() {
                 walk_expr_for_applied_value(e, hits);
             }
@@ -447,11 +492,16 @@ fn walk_block_for_applied_value(b: &Block, hits: &mut Vec<u32>) {
 
 fn walk_expr_for_applied_value(e: &Expr, hits: &mut Vec<u32>) {
     match &e.kind {
-        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_)
-        | ExprKind::Empty(_) | ExprKind::Name(_) => {}
+        ExprKind::Num(_)
+        | ExprKind::Str(_)
+        | ExprKind::Sort(_)
+        | ExprKind::Empty(_)
+        | ExprKind::Name(_) => {}
         ExprKind::Unary(_, x) => walk_expr_for_applied_value(x, hits),
-        ExprKind::Bin(_, l, r) | ExprKind::Range(l, r)
-        | ExprKind::At(l, r) | ExprKind::Pipe(l, r) => {
+        ExprKind::Bin(_, l, r)
+        | ExprKind::Range(l, r)
+        | ExprKind::At(l, r)
+        | ExprKind::Pipe(l, r) => {
             walk_expr_for_applied_value(l, hits);
             walk_expr_for_applied_value(r, hits);
         }
@@ -495,7 +545,10 @@ enum PostOp {
     },
     Subscript(Expr),
     Field(String),
-    Clause { word: String, arg: Expr },
+    Clause {
+        word: String,
+        arg: Expr,
+    },
 }
 
 /// A call argument, positional or named.
@@ -589,7 +642,10 @@ fn infix_span(spans: &[(u32, u32)], start: u32, hi: usize) -> Span {
     if spans.is_empty() || hi == 0 {
         return Span { start, end: start };
     }
-    Span { start, end: spans[(hi - 1).min(spans.len() - 1)].1 }
+    Span {
+        start,
+        end: spans[(hi - 1).min(spans.len() - 1)].1,
+    }
 }
 
 fn fold_range(spans: &[(u32, u32)], first: Expr, rest: Vec<(Expr, usize)>) -> Expr {
@@ -1176,7 +1232,10 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
     let mut extra: Vec<Stmt> = Vec::new();
     for st in body.iter_mut() {
         let at = st.span.start;
-        let StmtKind::Joint { name, kind, dof, .. } = &mut st.kind else {
+        let StmtKind::Joint {
+            name, kind, dof, ..
+        } = &mut st.kind
+        else {
             continue;
         };
         if kind != "spin" {
@@ -1197,7 +1256,12 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
                 });
                 Some(dof_name)
             }
-            Some(Dof::Param { name: dof_name, kind: dk, domain, .. }) => {
+            Some(Dof::Param {
+                name: dof_name,
+                kind: dk,
+                domain,
+                ..
+            }) => {
                 if dk.is_none() {
                     *dk = Some("angle".to_string());
                 }
@@ -1209,10 +1273,7 @@ fn desugar_spins(mut body: Vec<Stmt>) -> Vec<Stmt> {
             Some(Dof::Coupled { .. }) => None,
         };
         if let Some(dof_name) = auto_name {
-            if !dof_name.is_empty()
-                && !animated.contains(&dof_name)
-                && !animated.contains(name)
-            {
+            if !dof_name.is_empty() && !animated.contains(&dof_name) && !animated.contains(name) {
                 // The synthesized channel has a source POSITION but no source
                 // EXTENT: it sits on the joint that minted it, and no token
                 // range belongs to it. `end = 0` marks that, and no parsed
@@ -1287,14 +1348,21 @@ fn locate_applied_bracket(src: &str, from: u32) -> (Span, String) {
     while i < bytes.len() && bytes[i] != b'(' && bytes[i] != b'[' {
         i += 1;
     }
-    let span = Span { start: i as u32, end: (i + 1).min(bytes.len()) as u32 };
-    (span, format!("'{}'", &src[span.start as usize..span.end as usize]))
+    let span = Span {
+        start: i as u32,
+        end: (i + 1).min(bytes.len()) as u32,
+    };
+    (
+        span,
+        format!("'{}'", &src[span.start as usize..span.end as usize]),
+    )
 }
 
 /// Parse a complete post-freeze program into its statement list.
 pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
-    let stmts = aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
+    let stmts =
+        aitna::program(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     if let Some(from) = find_applied_value(&stmts) {
         let (span, token) = locate_applied_bracket(src, from);
         return Err(ParseError::AppliedValue { span, token });
@@ -1305,7 +1373,8 @@ pub fn parse(src: &str) -> Result<Vec<Stmt>, ParseError> {
 /// Parse a single post-freeze expression.
 pub fn parse_expr(src: &str) -> Result<Expr, ParseError> {
     let (toks, spans) = lex(src).map_err(ParseError::Lex)?;
-    let expr = aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
+    let expr =
+        aitna::single_expr(&toks, &spans).map_err(|e| ParseError::from_peg(e, &toks, &spans))?;
     let mut hits = Vec::new();
     walk_expr_for_applied_value(&expr, &mut hits);
     if let Some(from) = hits.into_iter().min() {
@@ -1320,7 +1389,13 @@ mod tests {
     use super::*;
 
     fn body(src: &str) -> Vec<Stmt> {
-        match parse(src).expect("parses").into_iter().next().expect("one shape").kind {
+        match parse(src)
+            .expect("parses")
+            .into_iter()
+            .next()
+            .expect("one shape")
+            .kind
+        {
             StmtKind::Shape { body, .. } => body,
             _ => panic!("not a shape"),
         }
@@ -1347,7 +1422,11 @@ mod tests {
         let err = parse(src).expect_err("illegal '?' must reject");
         assert_eq!(err.code(), "E-PARSE");
         assert_eq!(slice(src, err.span()), "?");
-        assert!(err.message().contains('?'), "msg names the bad char: {}", err.message());
+        assert!(
+            err.message().contains('?'),
+            "msg names the bad char: {}",
+            err.message()
+        );
     }
 
     #[test]
@@ -1356,13 +1435,20 @@ mod tests {
         let src = "shape t { part a = }";
         let err = parse(src).expect_err("missing RHS must reject");
         assert_eq!(err.code(), "E-PARSE");
-        assert!(err.message().starts_with("expected"), "msg: {}", err.message());
+        assert!(
+            err.message().starts_with("expected"),
+            "msg: {}",
+            err.message()
+        );
         // The span is LOCATED — a real, in-bounds token span, not the default
         // (0,0). (Its exact position is peg's max-failure point, which we take
         // as-is; the point of this test is that a span is produced at all.)
         let sp = err.span();
         assert!(sp.start <= sp.end, "well-formed span, got {sp:?}");
-        assert!(sp.end as usize <= src.len(), "span within source, got {sp:?}");
+        assert!(
+            sp.end as usize <= src.len(),
+            "span within source, got {sp:?}"
+        );
         assert!(
             !(sp.start == 0 && sp.end == 0),
             "reject span must be located, not default (0,0)"
@@ -1479,7 +1565,13 @@ mod tests {
             .iter()
             .find(|s| matches!(&s.kind, StmtKind::Animate { .. }))
             .expect("a synthesized animate");
-        assert_eq!(synth.span, Span { start: joint.span.start, end: 0 });
+        assert_eq!(
+            synth.span,
+            Span {
+                start: joint.span.start,
+                end: 0
+            }
+        );
     }
 
     #[test]
@@ -1492,7 +1584,9 @@ mod tests {
             StmtKind::Joint { kind, dof, .. } => {
                 assert_eq!(kind, "hinge");
                 match dof {
-                    Some(Dof::Param { name, kind, domain, .. }) => {
+                    Some(Dof::Param {
+                        name, kind, domain, ..
+                    }) => {
                         assert_eq!(name, "twirl");
                         assert_eq!(kind.as_deref(), Some("angle"));
                         assert!(domain.is_some(), "domain defaults to 0..tau");
@@ -1533,14 +1627,20 @@ mod tests {
         let b = body(
             "s = shape {\n  joint twirl = spin drum to:ax\n  animate twirl loop period: 2\n}\n",
         );
-        let animates = b.iter().filter(|s| matches!(&s.kind, StmtKind::Animate { .. })).count();
+        let animates = b
+            .iter()
+            .filter(|s| matches!(&s.kind, StmtKind::Animate { .. }))
+            .count();
         assert_eq!(animates, 1, "only the explicit animate survives");
     }
 
     // helper: the DOF of the single joint in a shape body.
     fn joint_dof(src: &str) -> Option<Dof> {
         match &body(src)[..] {
-            [Stmt { kind: StmtKind::Joint { dof, .. }, .. }] => dof.clone(),
+            [Stmt {
+                kind: StmtKind::Joint { dof, .. },
+                ..
+            }] => dof.clone(),
             b => panic!("expected exactly one joint, got {b:?}"),
         }
     }
@@ -1552,10 +1652,18 @@ mod tests {
         // unaccounted freed DOF (E-DOF downstream), but the `ratio` kind keeps
         // W-DOF-UNITS quiet.
         match joint_dof("s = shape {\n  joint ride = travel car to:track\n}\n") {
-            Some(Dof::Param { name, kind, domain, rest }) => {
+            Some(Dof::Param {
+                name,
+                kind,
+                domain,
+                rest,
+            }) => {
                 assert_eq!(name, "", "bare travel's DOF is anonymous");
                 assert_eq!(kind.as_deref(), Some("ratio"));
-                assert!(matches!(domain, Some(Domain::Range(_))), "domain defaults to 0..1");
+                assert!(
+                    matches!(domain, Some(Domain::Range(_))),
+                    "domain defaults to 0..1"
+                );
                 assert!(rest.is_none());
             }
             other => panic!("expected a defaulted param DOF, got {other:?}"),
@@ -1566,7 +1674,9 @@ mod tests {
     fn travel_param_dof_fills_missing_kind_and_domain() {
         // `-> t` (name only) → kind `ratio`, domain `0..1`.
         match joint_dof("s = shape {\n  joint ride = travel car to:track -> t\n}\n") {
-            Some(Dof::Param { name, kind, domain, .. }) => {
+            Some(Dof::Param {
+                name, kind, domain, ..
+            }) => {
                 assert_eq!(name, "t");
                 assert_eq!(kind.as_deref(), Some("ratio"));
                 assert!(matches!(domain, Some(Domain::Range(_))));
@@ -1577,7 +1687,10 @@ mod tests {
         match joint_dof("s = shape {\n  joint ride = travel car to:track -> t: ratio\n}\n") {
             Some(Dof::Param { kind, domain, .. }) => {
                 assert_eq!(kind.as_deref(), Some("ratio"));
-                assert!(matches!(domain, Some(Domain::Range(_))), "missing domain defaults");
+                assert!(
+                    matches!(domain, Some(Domain::Range(_))),
+                    "missing domain defaults"
+                );
             }
             other => panic!("expected a param DOF, got {other:?}"),
         }

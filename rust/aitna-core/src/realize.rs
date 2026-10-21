@@ -136,8 +136,7 @@ impl Mesh {
             _ => {
                 let pts: Vec<Vec3> = loop_.iter().map(|&i| self.pos[i as usize]).collect();
                 for t in triangulate(&pts) {
-                    self.tris
-                        .push([loop_[t[0]], loop_[t[1]], loop_[t[2]]]);
+                    self.tris.push([loop_[t[0]], loop_[t[1]], loop_[t[2]]]);
                 }
             }
         }
@@ -169,8 +168,12 @@ impl Mesh {
             }
         }
         self.pos.extend_from_slice(&other.pos);
-        self.tris
-            .extend(other.tris.iter().map(|t| [t[0] + base, t[1] + base, t[2] + base]));
+        self.tris.extend(
+            other
+                .tris
+                .iter()
+                .map(|t| [t[0] + base, t[1] + base, t[2] + base]),
+        );
     }
 
     /// The TEXTURE-SPACE positions a texture mapping reads (R18): `(pos, tris)`
@@ -587,9 +590,9 @@ fn ear_clip(pts: &[Vec3], nrm: Vec3) -> Vec<[usize; 3]> {
             if !convex_at(a, b, c) {
                 continue;
             }
-            let contains = left.iter().any(|&j| {
-                j != ia && j != ib && j != ic && point_in_tri(pts[j], a, b, c, nrm)
-            });
+            let contains = left
+                .iter()
+                .any(|&j| j != ia && j != ib && j != ic && point_in_tri(pts[j], a, b, c, nrm));
             if contains {
                 continue;
             }
@@ -1682,7 +1685,11 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
     let half = gap * 0.5;
     let mut cells: Vec<Mesh> = Vec::new();
     if dist == "grid" {
-        let (nx, ny, nz) = ((*nx).max(1) as usize, (*ny).max(1) as usize, (*nz).max(1) as usize);
+        let (nx, ny, nz) = (
+            (*nx).max(1) as usize,
+            (*ny).max(1) as usize,
+            (*nz).max(1) as usize,
+        );
         let d = [
             (hi[0] - lo[0]) / nx as f64,
             (hi[1] - lo[1]) / ny as f64,
@@ -1696,9 +1703,8 @@ fn fracture(src: &Mesh, g: &Geo) -> Result<Option<Mesh>, String> {
                     let mut c0 = [0.0f64; 3];
                     let mut c1 = [0.0f64; 3];
                     for a in 0..3 {
-                        c0[a] = lo[a]
-                            + ijk[a] as f64 * d[a]
-                            + if ijk[a] > 0 { half } else { -1e-3 };
+                        c0[a] =
+                            lo[a] + ijk[a] as f64 * d[a] + if ijk[a] > 0 { half } else { -1e-3 };
                         c1[a] = lo[a] + (ijk[a] + 1) as f64 * d[a]
                             - if ijk[a] < n[a] - 1 { half } else { -1e-3 };
                     }
@@ -2259,7 +2265,11 @@ fn realize_boolean_operand_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>,
             let mut all_leaves: Vec<&Geo> = Vec::new();
             let mut all_fillets: Vec<f64> = Vec::new();
             weld_leaves(g, &mut all_leaves, &mut all_fillets);
-            let r = all_fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
+            let r = all_fillets
+                .iter()
+                .copied()
+                .filter(|f| *f > 0.0)
+                .fold(0.0, f64::max);
             if r > 0.0 {
                 return realize_in(g, mat);
             }
@@ -2433,7 +2443,11 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             Ok(if any { Some(out) } else { None })
         }
 
-        Geo::MeshData { verts, faces, spans } => {
+        Geo::MeshData {
+            verts,
+            faces,
+            spans,
+        } => {
             let vs = points(verts);
             let mut m = Mesh::new();
             for v in &vs {
@@ -2450,7 +2464,12 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
                 for (i, face) in fa.iter().enumerate() {
                     let l: Vec<u32> = face
                         .as_array()
-                        .map(|a| a.iter().filter_map(|i| i.as_u64()).map(|i| i as u32).collect())
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(|i| i.as_u64())
+                                .map(|i| i as u32)
+                                .collect()
+                        })
                         .unwrap_or_default();
                     let pid = sp
                         .and_then(|s| s.get(i))
@@ -2671,7 +2690,11 @@ fn realize_dispatch(g: &Geo, mat: &Mat4) -> Result<Option<Mesh>, String> {
             for m in &objs {
                 base.extend(m);
             }
-            let r = fillets.iter().copied().filter(|f| *f > 0.0).fold(0.0, f64::max);
+            let r = fillets
+                .iter()
+                .copied()
+                .filter(|f| *f > 0.0)
+                .fold(0.0, f64::max);
             if r > 0.0 {
                 let out = crate::sdf::close(&base, r);
                 Ok(if out.tris.is_empty() { None } else { Some(out) })
@@ -2773,9 +2796,7 @@ pub fn sample_pieces(pieces: &[Piece]) -> Vec<Vec3> {
 fn rest_joint_local(j: &crate::rigmath::Joint) -> Mat4 {
     use crate::rigmath::{quat_to_mat4, track_z_y, JointKind};
     match j.kind {
-        JointKind::Travel => {
-            Mat4::translate(j.pivot).matmul(&quat_to_mat4(track_z_y(j.axis)))
-        }
+        JointKind::Travel => Mat4::translate(j.pivot).matmul(&quat_to_mat4(track_z_y(j.axis))),
         _ => crate::rigmath::joint_local(j, j.rest),
     }
 }
@@ -2838,7 +2859,10 @@ pub fn rest_part_worlds(
             out.insert(part.clone(), *w);
         } else {
             let p = j.pivot;
-            out.insert(part.clone(), w.matmul(&Mat4::translate([-p[0], -p[1], -p[2]])));
+            out.insert(
+                part.clone(),
+                w.matmul(&Mat4::translate([-p[0], -p[1], -p[2]])),
+            );
         }
     }
     out
@@ -2847,7 +2871,6 @@ pub fn rest_part_worlds(
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     fn closed_and_positive(m: &Mesh, want: f64, tol: f64) {
         let v = m.signed_volume();
@@ -2867,18 +2890,29 @@ mod tests {
     fn revolve_merges_on_axis_meridian_points_like_screw() {
         let prof = Geo::Path {
             pts: serde_json::json!([
-                [0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 1.0],
-                [0.0, 0.0, 1.0], [0.0, 0.0, 0.0]
+                [0.0, 0.0, 0.0],
+                [1.0, 0.0, 0.0],
+                [1.0, 0.0, 1.0],
+                [0.0, 0.0, 1.0],
+                [0.0, 0.0, 0.0]
             ]),
             pieces: Vec::new(),
         };
         let m = bm_revolve(Some(&prof), 2.0 * core::f64::consts::PI, 4).expect("revolve");
         assert_eq!(m.pos.len(), 10, "vertices");
         assert_eq!(m.tris.len(), 16, "triangles");
-        let poles: Vec<Vec3> = m.pos.iter().copied().filter(|p| p[0] == 0.0 && p[1] == 0.0).collect();
+        let poles: Vec<Vec3> = m
+            .pos
+            .iter()
+            .copied()
+            .filter(|p| p[0] == 0.0 && p[1] == 0.0)
+            .collect();
         assert_eq!(poles, vec![[0.0, 0.0, 0.0], [0.0, 0.0, 1.0]]);
         for t in &m.tris {
-            assert!(t[0] != t[1] && t[1] != t[2] && t[0] != t[2], "degenerate triangle {t:?}");
+            assert!(
+                t[0] != t[1] && t[1] != t[2] && t[0] != t[2],
+                "degenerate triangle {t:?}"
+            );
         }
         // A point within the 0.01 merge radius snaps onto the axis; 0.0101 does not.
         let near = |r: f64| Geo::Path {
@@ -2909,8 +2943,8 @@ mod tests {
     #[test]
     fn cone_apex_collapses_and_stays_outward() {
         let m = bm_cone(1.0, 0.0, 3.0, CYL_SEG);
-        let want = 0.5 * (CYL_SEG as f64) * libm::sin(2.0 * core::f64::consts::PI / 48.0) * 3.0
-            / 3.0;
+        let want =
+            0.5 * (CYL_SEG as f64) * libm::sin(2.0 * core::f64::consts::PI / 48.0) * 3.0 / 3.0;
         closed_and_positive(&m, want, 1e-9);
     }
 
@@ -2926,7 +2960,10 @@ mod tests {
         // +Y and steps COUNTER-clockwise. Measured on Blender 5.2.
         let c = bm_cone(1.0, 1.0, 2.0, 4);
         assert!((c.pos[0][0] - 0.0).abs() < 1e-12 && (c.pos[0][1] - 1.0).abs() < 1e-12);
-        assert!(c.pos[1][0] > 0.99, "cone ring 2nd vertex is at +X (clockwise)");
+        assert!(
+            c.pos[1][0] > 0.99,
+            "cone ring 2nd vertex is at +X (clockwise)"
+        );
         let d = bm_disc(1.0, 4);
         assert!((d.pos[0][1] - 1.0).abs() < 1e-12);
         assert!(d.pos[1][0] < -0.99, "circle 2nd vertex is at −X (ccw)");
@@ -2946,7 +2983,11 @@ mod tests {
         let m = bm_polygon(&pts);
         let mut area = 0.0;
         for t in &m.tris {
-            let (a, b, c) = (m.pos[t[0] as usize], m.pos[t[1] as usize], m.pos[t[2] as usize]);
+            let (a, b, c) = (
+                m.pos[t[0] as usize],
+                m.pos[t[1] as usize],
+                m.pos[t[2] as usize],
+            );
             area += 0.5 * cross(sub(b, a), sub(c, a))[2].abs();
         }
         assert!((area - 3.0).abs() < 1e-12, "L-hexagon area {area}, want 3");
@@ -3065,16 +3106,31 @@ mod tests {
         // there — and the reference disagreed, because Blender's f32 storage
         // rounds the same coordinates flat. The refusal must not fire here.
         let pts = serde_json::json!([
-            [-0.12, -0.04, 0.0], [-0.08, -0.04, 0.0], [-0.04, 0.0, 0.0], [0.0, -0.02, 0.0],
-            [0.04, 0.0, 0.0], [0.08, -0.04, 0.0], [0.12, -0.04, 0.0], [0.12, 0.04, 0.0],
-            [0.08, 0.04, 0.0], [0.04, 0.02, 0.0], [0.0, 0.04, 0.0], [-0.04, 0.02, 0.0],
-            [-0.08, 0.04, 0.0], [-0.12, 0.04, 0.0]]);
+            [-0.12, -0.04, 0.0],
+            [-0.08, -0.04, 0.0],
+            [-0.04, 0.0, 0.0],
+            [0.0, -0.02, 0.0],
+            [0.04, 0.0, 0.0],
+            [0.08, -0.04, 0.0],
+            [0.12, -0.04, 0.0],
+            [0.12, 0.04, 0.0],
+            [0.08, 0.04, 0.0],
+            [0.04, 0.02, 0.0],
+            [0.0, 0.04, 0.0],
+            [-0.04, 0.02, 0.0],
+            [-0.08, 0.04, 0.0],
+            [-0.12, 0.04, 0.0]
+        ]);
         let prof = Geo::Prim {
             kind: "polygon".into(),
             params: serde_json::json!({ "pts": pts }),
         };
         let rail: Vec<Vec3> = vec![
-            [0.0, 0.0, 0.0], [2.0, 0.0, 0.0], [3.0, 0.0, 1.2], [5.0, 0.0, 1.2]];
+            [0.0, 0.0, 0.0],
+            [2.0, 0.0, 0.0],
+            [3.0, 0.0, 1.2],
+            [5.0, 0.0, 1.2],
+        ];
         assert!(bm_sweep(Some(&prof), &rail, true).is_ok());
     }
 
@@ -3089,9 +3145,8 @@ mod tests {
             b: Some(Box::new(disc_at(r1, h))),
         };
         let m = realize(&g).unwrap().unwrap();
-        let poly = |r: f64| {
-            0.5 * (CYL_SEG as f64) * r * r * libm::sin(2.0 * core::f64::consts::PI / 48.0)
-        };
+        let poly =
+            |r: f64| 0.5 * (CYL_SEG as f64) * r * r * libm::sin(2.0 * core::f64::consts::PI / 48.0);
         let (a0, a1) = (poly(r0), poly(r1));
         let want = h / 3.0 * (a0 + a1 + (a0 * a1).sqrt());
         let got = m.signed_volume();
@@ -3129,14 +3184,26 @@ mod tests {
         let want0 = [0.211824324324, 0.104054054054, -0.013682432432];
         let want8 = [-0.047916666667, 0.144444444444, 0.034375];
         for k in 0..3 {
-            assert!((v[0][k] - want0[k]).abs() < 5e-12, "voronoi seed 0: {:?}", v[0]);
-            assert!((v[8][k] - want8[k]).abs() < 5e-12, "voronoi seed 8: {:?}", v[8]);
+            assert!(
+                (v[0][k] - want0[k]).abs() < 5e-12,
+                "voronoi seed 0: {:?}",
+                v[0]
+            );
+            assert!(
+                (v[8][k] - want8[k]).abs() < 5e-12,
+                "voronoi seed 8: {:?}",
+                v[8]
+            );
         }
         let p = seeds3d(6, 0.0, "poisson", lo, hi);
         assert_eq!(p.len(), 6);
         let want = [0.294795539137, 0.042454309016, -0.057221747702];
         for k in 0..3 {
-            assert!((p[0][k] - want[k]).abs() < 5e-12, "poisson seed 0: {:?}", p[0]);
+            assert!(
+                (p[0][k] - want[k]).abs() < 5e-12,
+                "poisson seed 0: {:?}",
+                p[0]
+            );
         }
     }
 
@@ -3172,7 +3239,10 @@ mod tests {
 
     /// Wrap `leaves` in an unfilleted weld.
     fn weld_of(leaves: &[String]) -> Geo {
-        let src = format!(r#"{{"$":"Weld","fillet":0.0,"items":[{}]}}"#, leaves.join(","));
+        let src = format!(
+            r#"{{"$":"Weld","fillet":0.0,"items":[{}]}}"#,
+            leaves.join(",")
+        );
         serde_json::from_str(&src).expect("weld fixture")
     }
 
@@ -3230,8 +3300,14 @@ mod tests {
             serde_json::to_string(&blades).unwrap()
         );
         let rotor: Geo = serde_json::from_str(&src).expect("rotor fixture");
-        let m = realize(&rotor).expect("the rotor realizes").expect("non-empty");
-        assert!(m.signed_volume() > 4.0e-5, "hub ∪ blades: {}", m.signed_volume());
+        let m = realize(&rotor)
+            .expect("the rotor realizes")
+            .expect("non-empty");
+        assert!(
+            m.signed_volume() > 4.0e-5,
+            "hub ∪ blades: {}",
+            m.signed_volume()
+        );
     }
 
     /// The recognition NEGATIVE: one leaf moved along the extrusion axis leaves
@@ -3302,7 +3378,10 @@ mod tests {
         assert!(crate::csg::operand_passes_gate(&m));
         // a rigid frame moves no volume
         let v = m.signed_volume();
-        assert!((v - 3.6246e-5).abs() < 1e-8, "volume under a rigid frame: {v}");
+        assert!(
+            (v - 3.6246e-5).abs() < 1e-8,
+            "volume under a rigid frame: {v}"
+        );
     }
 
     // ----------------------------------------------------------------------- //

@@ -48,7 +48,7 @@ fn at_coord_range_greed() {
     assert!(accepts("z = (x @ b) * c"));
     assert!(accepts("z = x @ b @ c")); // left-assoc chain
     assert!(accepts("z = x @ 1..2..3")); // B1 permissive
-    // a bare `1..2..3` chains permissively too (checker rejects later)
+                                         // a bare `1..2..3` chains permissively too (checker rejects later)
     assert!(accepts("z = 1..2..3"));
 }
 

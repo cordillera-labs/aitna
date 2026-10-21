@@ -186,7 +186,10 @@ mod tests {
     fn godot_reads_pointer_but_not_the_uv_track() {
         let g = by_name("godot").expect("godot is a profile");
         assert!(g.animation_pointer && g.pointer_emissive);
-        assert!(!g.pointer_uv, "issue #104728 — a UV pointer track fails to import");
+        assert!(
+            !g.pointer_uv,
+            "issue #104728 — a UV pointer track fails to import"
+        );
         assert!(g.takes_pointer());
     }
 

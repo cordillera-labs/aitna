@@ -271,7 +271,6 @@ pub struct InstanceNode {
     pub source_ref: Option<SourceRef>,
 }
 
-
 /// Source provenance for one instance-record datum. Distinct from [`SourceRef`]:
 /// a record's `name` is NULL where the datum names no head — `place (<piped
 /// frames>)` has a frame span but no frame-generator name — and the reference

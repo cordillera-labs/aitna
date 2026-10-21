@@ -52,8 +52,7 @@ impl<'de> serde::Deserialize<'de> for Expr {
 }
 
 /// The kind of an expression node (the variants formerly on `Expr`).
-#[derive(Clone, Debug, PartialEq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum ExprKind {
     /// Numeric literal (verbatim text, e.g. `"0.36"`, `"25%"`).
     Num(String),
@@ -105,20 +104,21 @@ pub enum ExprKind {
     /// annotation — the frozen grammar previously discarded it, but it is
     /// load-bearing: a `Frame`-sorted stamp binder receives the copy's frame
     /// value (else the copy index), and E-PORT-PLACED keys on it.
-    Closure { params: Vec<(String, Option<String>)>, body: Box<Block> },
+    Closure {
+        params: Vec<(String, Option<String>)>,
+        body: Box<Block>,
+    },
 }
 
 /// A block body: zero or more locals then a result expression.
-#[derive(Clone, Debug, PartialEq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Block {
     pub locals: Vec<Stmt>,
     pub result: Box<Expr>,
 }
 
 /// A parameter/DOF domain.
-#[derive(Clone, Debug, PartialEq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Domain {
     /// A range domain (a `..` expression).
     Range(Expr),
@@ -127,8 +127,7 @@ pub enum Domain {
 }
 
 /// The kind tag distinguishing the three `KW NAME '=' expr` statements.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum NamedTag {
     Part,
     Anchor,
@@ -136,8 +135,7 @@ pub enum NamedTag {
 }
 
 /// A joint degree-of-freedom clause.
-#[derive(Clone, Debug, PartialEq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum Dof {
     /// Derived (coupled): `name = expr`.
     Coupled { name: String, expr: Expr },
@@ -194,8 +192,7 @@ impl<'de> serde::Deserialize<'de> for Stmt {
 
 /// A statement (top-level, shape body, or block local): the variants formerly
 /// on `Stmt`.
-#[derive(Clone, Debug, PartialEq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub enum StmtKind {
     Let {
         name: String,

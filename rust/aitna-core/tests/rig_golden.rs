@@ -13,10 +13,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use aitna_core::mat4::{Mat4, Vec3};
+use aitna_core::pathmath::sample_polyline;
 use aitna_core::rigmath::{
     joint_worlds, part_worlds, quat_to_mat4, track_z_y, Joint, JointKind, Quat,
 };
-use aitna_core::pathmath::sample_polyline;
 use serde_json::Value;
 
 /// Contract tolerance. The golden stores matrices rounded to 9 decimals and
@@ -69,9 +69,11 @@ fn load_fixture(asset: &str) -> (Vec<Joint>, HashMap<String, String>) {
             kind: JointKind::from(j["kind"].as_str().unwrap()),
             pivot: vec3(&j["pivot"]),
             axis: vec3(&j["axis"]),
-            path_pieces: j["path_pieces"]
-                .as_array()
-                .map(|ps| ps.iter().map(|p| serde_json::from_value(p.clone()).unwrap()).collect()),
+            path_pieces: j["path_pieces"].as_array().map(|ps| {
+                ps.iter()
+                    .map(|p| serde_json::from_value(p.clone()).unwrap())
+                    .collect()
+            }),
             parent: j["parent"].as_str().map(str::to_string),
             rest: j["rest"].as_f64().unwrap_or(0.0),
         })
@@ -130,7 +132,10 @@ fn sample_polyline_matches_golden() {
             worst = worst.max((tangent[k] - gt[k]).abs());
         }
     }
-    assert!(worst < TOL, "sample_polyline worst error {worst:e} >= {TOL:e}");
+    assert!(
+        worst < TOL,
+        "sample_polyline worst error {worst:e} >= {TOL:e}"
+    );
 }
 
 #[test]
@@ -154,11 +159,15 @@ fn asset_poses_match_golden() {
             let jw = joint_worlds(&joints, &dofs);
             let pw = part_worlds(&joints, &owner, &dofs);
             for (n, m) in b["joints"].as_object().unwrap() {
-                let got = jw.get(n).unwrap_or_else(|| panic!("{name}: joint {n} not posed"));
+                let got = jw
+                    .get(n)
+                    .unwrap_or_else(|| panic!("{name}: joint {n} not posed"));
                 worst_j = worst_j.max(mat_err(&got.m, &mat16(m)));
             }
             for (n, m) in b["parts"].as_object().unwrap() {
-                let got = pw.get(n).unwrap_or_else(|| panic!("{name}: part {n} not posed"));
+                let got = pw
+                    .get(n)
+                    .unwrap_or_else(|| panic!("{name}: part {n} not posed"));
                 worst_p = worst_p.max(mat_err(&got.m, &mat16(m)));
             }
         }

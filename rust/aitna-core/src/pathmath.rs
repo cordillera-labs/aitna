@@ -167,7 +167,11 @@ pub fn arc_points(center: Vec3, radius: f64, a0: f64, a1: f64, n: usize) -> Vec<
     (0..=n)
         .map(|i| {
             let ang = a0 + (a1 - a0) * (i as f64) / (n as f64);
-            [cx + radius * libm::cos(ang), cy + radius * libm::sin(ang), cz]
+            [
+                cx + radius * libm::cos(ang),
+                cy + radius * libm::sin(ang),
+                cz,
+            ]
         })
         .collect()
 }
@@ -306,7 +310,11 @@ mod tests {
             [2.91075, 0.0, 2.371875],
             [3.0, 0.0, 2.4],
         ];
-        assert_bits(&catmull_rom(&gondola_ctrl, 10), &gondola_want, "gondola_line rail");
+        assert_bits(
+            &catmull_rom(&gondola_ctrl, 10),
+            &gondola_want,
+            "gondola_line rail",
+        );
 
         #[rustfmt::skip]
         let gnarly_ctrl: [Vec3; 5] = [
@@ -336,7 +344,11 @@ mod tests {
 
         // Degenerate arms: < 2 control points pass through unchanged.
         assert!(catmull_rom(&[], 10).is_empty());
-        assert_bits(&catmull_rom(&[[1.0, 2.0, 3.0]], 10), &[[1.0, 2.0, 3.0]], "single");
+        assert_bits(
+            &catmull_rom(&[[1.0, 2.0, 3.0]], 10),
+            &[[1.0, 2.0, 3.0]],
+            "single",
+        );
     }
 
     /// REGRESSION GATE for the `math.dist` / Neumaier-`_unit` fix.

@@ -42,7 +42,11 @@ pub fn geo_hash(ir: &AssetIR) -> String {
         .map(|p| serde_json::json!([p.id, p.geo]))
         .collect();
     let mats: Vec<serde_json::Value> = ir.finishes.clone();
-    format!("{}{}", h24(&serde_json::Value::Array(geo)), h24(&serde_json::Value::Array(mats)))
+    format!(
+        "{}{}",
+        h24(&serde_json::Value::Array(geo)),
+        h24(&serde_json::Value::Array(mats))
+    )
 }
 
 fn h24(v: &serde_json::Value) -> String {
@@ -83,7 +87,11 @@ pub fn structured_drops(skips: &[String], source: &str) -> Vec<Drop> {
             Drop {
                 line: decl_line(part, &lines),
                 part: part.to_string(),
-                message: if msg.is_empty() { s.clone() } else { msg.to_string() },
+                message: if msg.is_empty() {
+                    s.clone()
+                } else {
+                    msg.to_string()
+                },
             }
         })
         .collect()
@@ -97,7 +105,9 @@ fn decl_line(part: &str, lines: &[&str]) -> usize {
         return rest.parse::<usize>().unwrap_or(1);
     }
     let want_attach = part.starts_with("attach ");
-    let Some(name) = part.split_whitespace().next_back() else { return 1 };
+    let Some(name) = part.split_whitespace().next_back() else {
+        return 1;
+    };
     for (i, ln) in lines.iter().enumerate() {
         let toks: Vec<&str> = ln.split_whitespace().collect();
         if toks.len() < 2 || toks[1].trim_end_matches(['=', '(', ':']) != name {
@@ -165,7 +175,14 @@ pub fn ir_envelope(
 ) -> Result<serde_json::Value, String> {
     let (name, body) = pick_shape(program, path, want_shape)?;
     let ir = crate::compile::compile_static_in_with_resolver(
-        name, body, src, Some(path), params, program, base_dir, resolver,
+        name,
+        body,
+        src,
+        Some(path),
+        params,
+        program,
+        base_dir,
+        resolver,
     )?;
     let asset = serde_json::to_value(&ir).map_err(|e| e.to_string())?;
     let hash = geo_hash(&ir);
@@ -197,7 +214,14 @@ pub fn instance_records_envelope(
 ) -> Result<serde_json::Value, String> {
     let (name, body) = pick_shape(program, path, want_shape)?;
     let ir = crate::compile::compile_static_recorded(
-        name, body, src, Some(path), params, program, base_dir, resolver,
+        name,
+        body,
+        src,
+        Some(path),
+        params,
+        program,
+        base_dir,
+        resolver,
     )?;
     let records = serde_json::to_value(&ir.instance_records).map_err(|e| e.to_string())?;
     Ok(serde_json::json!({ "shape": name, "records": records }))

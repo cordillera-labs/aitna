@@ -53,8 +53,15 @@ fn shape_body(prog: &[aitna_core::ast::Stmt], name: &str) -> Vec<aitna_core::ast
 fn af21_by_joint_reads_field_off_another_anchor() {
     let prog = aitna_core::parse(SRC).expect("AF-21 repro must parse");
     let body = shape_body(&prog, "p8");
-    let ir = compile_static("p8", &body, SRC, Some("af21_repro.aitna"), &BTreeMap::new(), &prog)
-        .unwrap_or_else(|e| panic!("AF-21 repro must compile — got: {e}"));
+    let ir = compile_static(
+        "p8",
+        &body,
+        SRC,
+        Some("af21_repro.aitna"),
+        &BTreeMap::new(),
+        &prog,
+    )
+    .unwrap_or_else(|e| panic!("AF-21 repro must compile — got: {e}"));
 
     // `track = axis(segment(deck.origin + (-1,0,0), deck.origin + (1,0,0)))`,
     // with `deck` at (0,0,0.1) (the top face centre of `base`, a 0.1-thick
@@ -98,10 +105,21 @@ fn af21_bare_joint_reads_field_off_another_anchor() {
     let src = SRC.replace(" by:(planar(normal: (0, 0, -1)) on car)", "");
     let prog = aitna_core::parse(&src).expect("AF-21 bare-joint variant must parse");
     let body = shape_body(&prog, "p8");
-    let ir = compile_static("p8", &body, &src, Some("af21_bare.aitna"), &BTreeMap::new(), &prog)
-        .unwrap_or_else(|e| panic!("AF-21 bare-joint variant must compile — got: {e}"));
+    let ir = compile_static(
+        "p8",
+        &body,
+        &src,
+        Some("af21_bare.aitna"),
+        &BTreeMap::new(),
+        &prog,
+    )
+    .unwrap_or_else(|e| panic!("AF-21 bare-joint variant must compile — got: {e}"));
 
-    let joint = ir.joints.iter().find(|j| j.id == "ride").expect("the bare joint must compile");
+    let joint = ir
+        .joints
+        .iter()
+        .find(|j| j.id == "ride")
+        .expect("the bare joint must compile");
     assert_eq!(joint.pivot, vec![0.0, 0.0, 0.1]);
     assert_eq!(joint.axis, vec![2.0, 0.0, 0.0]);
 }

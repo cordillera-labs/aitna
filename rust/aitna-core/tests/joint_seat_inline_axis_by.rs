@@ -27,7 +27,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use aitna_core::ast::StmtKind;
 use aitna_core::compile::compile_static;
-use aitna_core::realize::{rest_part_worlds, realize_value};
+use aitna_core::realize::{realize_value, rest_part_worlds};
 use aitna_core::rigmath::{Joint, JointKind};
 
 const SRC: &str = "\
@@ -86,7 +86,11 @@ fn car_aabb_at_rest(rest: f64) -> ([f64; 3], [f64; 3]) {
         .collect();
     let worlds = rest_part_worlds(&joints, &owner);
 
-    let car = ir.parts.iter().find(|p| p.id == "car").expect("car part must compile");
+    let car = ir
+        .parts
+        .iter()
+        .find(|p| p.id == "car")
+        .expect("car part must compile");
     let mut mesh = realize_value(&car.geo)
         .unwrap_or_else(|e| panic!("car must realize at rest={rest} — got: {e}"))
         .expect("car must have a mesh");
@@ -110,7 +114,10 @@ fn car_aabb_at_rest(rest: f64) -> ([f64; 3], [f64; 3]) {
 #[test]
 fn inline_axis_by_compiles_and_realizes() {
     let (lo, hi) = car_aabb_at_rest(0.5);
-    assert!(lo[0].is_finite() && hi[0].is_finite(), "car must realize a finite AABB");
+    assert!(
+        lo[0].is_finite() && hi[0].is_finite(),
+        "car must realize a finite AABB"
+    );
 }
 
 /// The posed AABB, pinned against the Python reference (measured by a
@@ -128,12 +135,33 @@ fn inline_axis_by_matches_reference_measured_aabb() {
         want_hi: [f64; 3],
     }
     let cases = [
-        Case { rest: 0.0, want_lo: [-0.06, -0.05, 0.10], want_hi: [0.06, 0.05, 0.16] },
-        Case { rest: 0.25, want_lo: [0.19, -0.05, 0.10], want_hi: [0.31, 0.05, 0.16] },
-        Case { rest: 0.5, want_lo: [0.44, -0.05, 0.10], want_hi: [0.56, 0.05, 0.16] },
-        Case { rest: 1.0, want_lo: [0.94, -0.05, 0.10], want_hi: [1.06, 0.05, 0.16] },
+        Case {
+            rest: 0.0,
+            want_lo: [-0.06, -0.05, 0.10],
+            want_hi: [0.06, 0.05, 0.16],
+        },
+        Case {
+            rest: 0.25,
+            want_lo: [0.19, -0.05, 0.10],
+            want_hi: [0.31, 0.05, 0.16],
+        },
+        Case {
+            rest: 0.5,
+            want_lo: [0.44, -0.05, 0.10],
+            want_hi: [0.56, 0.05, 0.16],
+        },
+        Case {
+            rest: 1.0,
+            want_lo: [0.94, -0.05, 0.10],
+            want_hi: [1.06, 0.05, 0.16],
+        },
     ];
-    for Case { rest, want_lo, want_hi } in cases {
+    for Case {
+        rest,
+        want_lo,
+        want_hi,
+    } in cases
+    {
         let (lo, hi) = car_aabb_at_rest(rest);
         for k in 0..3 {
             assert!(

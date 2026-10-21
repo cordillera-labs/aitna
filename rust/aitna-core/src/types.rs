@@ -162,8 +162,7 @@ use std::collections::BTreeSet;
 ///
 /// Facets are held in a `BTreeSet` so a `Type`'s string form is deterministic
 /// (sorted), matching the Python reference's `",".join(sorted(...))`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Type {
     /// The sort tag (one of the sort constants above).
     pub sort: String,
@@ -334,7 +333,11 @@ pub fn subtype(a: &Type, b: &Type) -> bool {
 /// Faithful port of `types.accepts`.
 pub fn accepts(want_sort: &str, want_facets: &[&str], got: &Type) -> bool {
     if got.sort == EMPTY {
-        return got.elem.as_ref().map(|e| e.sort == want_sort).unwrap_or(true);
+        return got
+            .elem
+            .as_ref()
+            .map(|e| e.sort == want_sort)
+            .unwrap_or(true);
     }
     if got.sort != want_sort {
         return false;
@@ -378,7 +381,10 @@ mod tests {
         // bare sort
         assert_eq!(t(SCALAR, &[]).to_string(), "Scalar");
         // faceted sort — sorted facet list
-        assert_eq!(t(SURFACE, &[PLANAR, CLOSED]).to_string(), "Surface{Closed,Planar}");
+        assert_eq!(
+            t(SURFACE, &[PLANAR, CLOSED]).to_string(),
+            "Surface{Closed,Planar}"
+        );
         // group with element
         assert_eq!(group_of(t(SOLID, &[]), &[]).to_string(), "Group(Solid)");
         assert_eq!(
@@ -408,7 +414,7 @@ mod tests {
         let poor = t(SURFACE, &[PLANAR]);
         assert!(subtype(&rich, &poor)); // rich has all of poor's facets
         assert!(!subtype(&poor, &rich)); // poor lacks Closed
-        // different sort never subtypes
+                                         // different sort never subtypes
         assert!(!subtype(&t(SOLID, &[]), &t(SURFACE, &[])));
     }
 

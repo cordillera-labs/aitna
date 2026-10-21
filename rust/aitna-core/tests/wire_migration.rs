@@ -107,5 +107,8 @@ fn a_5_0_reader_refuses_a_3x_or_4x_wire_and_names_the_migration() {
         let err = AssetIR::from_wire(&v.to_string()).expect_err("an old wire");
         assert!(err.contains("AssetIR::migrate"), "{err}");
     }
-    assert!(AssetIR::migrate(&load(FIXTURES[1].1)).is_err(), "a 5.0 wire does not migrate");
+    assert!(
+        AssetIR::migrate(&load(FIXTURES[1].1)).is_err(),
+        "a 5.0 wire does not migrate"
+    );
 }

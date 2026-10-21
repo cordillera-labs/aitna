@@ -241,7 +241,10 @@ mod tests {
 
     #[test]
     fn then_is_continuous_at_the_midpoint() {
-        let e = then(family("quad", "in").unwrap(), family("quad", "out").unwrap());
+        let e = then(
+            family("quad", "in").unwrap(),
+            family("quad", "out").unwrap(),
+        );
         close(e(0.0), 0.0);
         close(e(0.5), 0.5);
         close(e(1.0), 1.0);

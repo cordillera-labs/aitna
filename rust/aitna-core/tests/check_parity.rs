@@ -54,8 +54,8 @@ fn corpus_is_checker_clean() {
         }
         let src = fs::read_to_string(dir.join(name))
             .unwrap_or_else(|e| panic!("cannot read fixture {name}: {e}"));
-        let prog = parse(&src)
-            .unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
+        let prog =
+            parse(&src).unwrap_or_else(|e| panic!("ACCEPT fixture {name} failed to parse: {e}"));
         let diags = check(&prog);
         checked += 1;
         if !diags.is_empty() {
@@ -64,7 +64,10 @@ fn corpus_is_checker_clean() {
         }
     }
 
-    assert!(checked > 200, "expected the full corpus, checked only {checked}");
+    assert!(
+        checked > 200,
+        "expected the full corpus, checked only {checked}"
+    );
     if !dirty.is_empty() {
         panic!(
             "{}/{} corpus assets are NOT checker-clean (reference says they should be):\n{}",
@@ -99,8 +102,8 @@ fn boundary_codes_match_reference() {
             .unwrap_or_else(|e| panic!("cannot read fixture {name}: {e}"));
 
         // Permissive-parse contract: the boundary program must parse.
-        let prog = parse(&src)
-            .unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
+        let prog =
+            parse(&src).unwrap_or_else(|e| panic!("boundary fixture {name} failed to parse: {e}"));
         let got: Vec<&str> = check(&prog).iter().map(|d| d.code.label()).collect();
         total += 1;
         if !got.contains(&code) {

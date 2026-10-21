@@ -137,10 +137,20 @@ impl Lines {
     fn span(&self, src: &str, s: crate::token::Span) -> Span {
         let (line, col) = self.at(src, s.start);
         if s.end == 0 {
-            return Span { line, col, end_line: 0, end_col: 0 };
+            return Span {
+                line,
+                col,
+                end_line: 0,
+                end_col: 0,
+            };
         }
         let (end_line, end_col) = self.at(src, s.end);
-        Span { line, col, end_line, end_col }
+        Span {
+            line,
+            col,
+            end_line,
+            end_col,
+        }
     }
 }
 
@@ -222,7 +232,7 @@ fn leftmost_head(e: &Expr) -> Option<String> {
                     ExprKind::Name(s) => Some(s.clone()),
                     // `@apply`: the reference reads `pos[0]`, this crate the head.
                     _ => name_of(head),
-                }
+                };
             }
             ExprKind::Name(_) | ExprKind::Field(..) => return name_of(n),
             _ => return None,
@@ -409,7 +419,9 @@ pub fn build_outline(src: &str, prog: &[Stmt]) -> Outline {
                     }
                     m
                 }
-                StmtKind::Joint { name, kind, of, on, .. } => Member {
+                StmtKind::Joint {
+                    name, kind, of, on, ..
+                } => Member {
                     kind: "joint",
                     name: name.clone(),
                     span,
@@ -425,7 +437,9 @@ pub fn build_outline(src: &str, prog: &[Stmt]) -> Outline {
                     meta: mode.clone().unwrap_or_default(),
                     ..Member::default()
                 },
-                StmtKind::Finish { subject, material, .. } => Member {
+                StmtKind::Finish {
+                    subject, material, ..
+                } => Member {
                     kind: "finish",
                     name: name_of(subject)
                         .filter(|s| !s.is_empty())
@@ -438,7 +452,11 @@ pub fn build_outline(src: &str, prog: &[Stmt]) -> Outline {
             };
             members.push(m);
         }
-        shapes.push(ShapeOutline { name: name.clone(), span: lines.span(src, n.span), members });
+        shapes.push(ShapeOutline {
+            name: name.clone(),
+            span: lines.span(src, n.span),
+            members,
+        });
     }
     Outline { shapes }
 }

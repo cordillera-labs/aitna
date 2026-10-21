@@ -22,24 +22,48 @@ fn structured_edits_match_python() {
         .arg(repo.join("grammar_freeze/edit_ref.py"))
         .output()
         .expect("run Python edit oracle");
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let oracle: Value = serde_json::from_slice(&output.stdout).expect("oracle JSON");
 
     let mut failures = Vec::new();
     for case in oracle["success"].as_array().unwrap() {
-        let got = aitna_core::edit::edit_request(case["source"].as_str().unwrap(), case["op"].as_str().unwrap(), &case["body"]);
+        let got = aitna_core::edit::edit_request(
+            case["source"].as_str().unwrap(),
+            case["op"].as_str().unwrap(),
+            &case["body"],
+        );
         match got {
             Ok(got) if got == case["ok"] => {}
-            Ok(got) => failures.push(format!("{} success: want {}, got {got}", case["op"], case["ok"])),
+            Ok(got) => failures.push(format!(
+                "{} success: want {}, got {got}",
+                case["op"], case["ok"]
+            )),
             Err(error) => failures.push(format!("{} unexpectedly refused: {error}", case["op"])),
         }
     }
     for case in oracle["refusal"].as_array().unwrap() {
-        let got = aitna_core::edit::edit_request(case["source"].as_str().unwrap(), case["op"].as_str().unwrap(), &case["body"]);
-        if got.is_ok() { failures.push(format!("{} accepted a Python refusal: {got:?}", case["op"])); }
-        assert!(case.get("error").is_some(), "oracle must itself refuse: {case}");
+        let got = aitna_core::edit::edit_request(
+            case["source"].as_str().unwrap(),
+            case["op"].as_str().unwrap(),
+            &case["body"],
+        );
+        if got.is_ok() {
+            failures.push(format!("{} accepted a Python refusal: {got:?}", case["op"]));
+        }
+        assert!(
+            case.get("error").is_some(),
+            "oracle must itself refuse: {case}"
+        );
     }
-    assert!(failures.is_empty(), "edit mismatches:\n{}", failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "edit mismatches:\n{}",
+        failures.join("\n")
+    );
 }
 
 #[test]

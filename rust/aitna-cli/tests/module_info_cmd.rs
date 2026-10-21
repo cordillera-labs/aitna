@@ -69,7 +69,10 @@ fn envelope_carries_exports_and_sigs() {
     assert_eq!(v["parsed"], serde_json::json!(true));
     // Export map is typed (Material export present).
     assert_eq!(v["exports"]["steel"], serde_json::json!("Material"));
-    assert!(v["exports"]["arm"].is_string(), "shape exported with a type");
+    assert!(
+        v["exports"]["arm"].is_string(),
+        "shape exported with a type"
+    );
 
     // arm's drivable signature: param `spin` + independent DOF `tilt`, but NOT
     // the coupled DOF `b` (the reference's `dof_domain is not None` rule).
@@ -79,7 +82,11 @@ fn envelope_carries_exports_and_sigs() {
         .iter()
         .map(|x| x.as_str().unwrap())
         .collect();
-    assert_eq!(sig, vec!["spin", "tilt"], "coupled DOF `b` must be excluded");
+    assert_eq!(
+        sig,
+        vec!["spin", "tilt"],
+        "coupled DOF `b` must be excluded"
+    );
 }
 
 #[test]
@@ -105,7 +112,10 @@ fn exports_and_sigs_are_sorted() {
     let a = stdout.find("alpha").unwrap();
     let m = stdout.find("mid").unwrap();
     let z = stdout.find("zeta").unwrap();
-    assert!(a < m && m < z, "export keys must be emitted sorted: {stdout}");
+    assert!(
+        a < m && m < z,
+        "export keys must be emitted sorted: {stdout}"
+    );
 }
 
 #[test]
@@ -136,12 +146,17 @@ fn batch_dir_emits_ndjson_and_resolves_imports() {
     let mut by_path = std::collections::HashMap::new();
     for line in stdout.lines().filter(|l| !l.trim().is_empty()) {
         let v: serde_json::Value = serde_json::from_str(line).expect("each line is a JSON object");
-        let path = v["path"].as_str().expect("batch line has a path").to_string();
+        let path = v["path"]
+            .as_str()
+            .expect("batch line has a path")
+            .to_string();
         by_path.insert(path, v);
     }
     // Both files present, keyed by relative path.
     let mast = by_path.get("mast.aitna").expect("mast.aitna in stream");
-    let rig = by_path.get("lib/rig.aitna").expect("lib/rig.aitna in stream");
+    let rig = by_path
+        .get("lib/rig.aitna")
+        .expect("lib/rig.aitna in stream");
 
     // The import resolved cleanly (a bad import would surface E-IMPORT here).
     assert_eq!(mast["parsed"], serde_json::json!(true));

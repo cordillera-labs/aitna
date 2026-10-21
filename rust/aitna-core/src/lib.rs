@@ -36,9 +36,9 @@ pub mod csg;
 pub mod curve;
 /// Easing curves — the pure `[0,1] → ℝ` shapers an `animate … ease:` names.
 pub mod easing;
+pub mod edges;
 /// Checker-gated structured source edits for the static IDE.
 pub mod edit;
-pub mod edges;
 pub mod eval;
 /// Exact coplanarity and the exact coincident region — the shared kernel of
 /// `B-ZFIGHT`, ported from `aitna/coplanar.py`.
@@ -70,10 +70,6 @@ pub mod pathmath;
 pub mod png;
 /// Numeric-literal roles for the IDE hover annotation (`/api/probe`).
 pub mod probe;
-/// The build-time geometry review (`B-*` advisories).
-pub mod review;
-/// Span-exact direct-modelling rewrites for the static IDE.
-pub mod rewrite;
 /// The TARGET CONSUMER PROFILE table — what each glTF consumer verifiably
 /// reads, which is what a GLB writer lowers against.
 pub mod profile;
@@ -82,6 +78,10 @@ pub mod pyjson;
 pub mod realize;
 pub mod region;
 pub mod relations;
+/// The build-time geometry review (`B-*` advisories).
+pub mod review;
+/// Span-exact direct-modelling rewrites for the static IDE.
+pub mod rewrite;
 // relief builds on `chart`/`geo` and serialises through serde_json, so it belongs to
 // the same gated tier as them — ungated it silently broke the lean (no-feature) build.
 pub mod relief;

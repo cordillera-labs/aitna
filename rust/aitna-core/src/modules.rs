@@ -242,10 +242,7 @@ pub fn load(
         })?,
     };
     let nodes = parse(&src).map_err(|e| ImportFailure {
-        msg: format!(
-            "imported file '{}' failed to parse: {e}",
-            basename(path)
-        ),
+        msg: format!("imported file '{}' failed to parse: {e}", basename(path)),
     })?;
 
     stack.push(path.to_path_buf());
@@ -307,19 +304,34 @@ mod tests {
 
     #[test]
     fn resolve_path_appends_extension_and_is_absolute() {
-        assert_eq!(rp("lib/parts", "/proj/src"), Path::new("/proj/src/lib/parts.aitna"));
+        assert_eq!(
+            rp("lib/parts", "/proj/src"),
+            Path::new("/proj/src/lib/parts.aitna")
+        );
         // string-suffix semantics: a dotted stem still gets `.aitna` appended.
-        assert_eq!(rp("lib/a.b", "/proj/src"), Path::new("/proj/src/lib/a.b.aitna"));
+        assert_eq!(
+            rp("lib/a.b", "/proj/src"),
+            Path::new("/proj/src/lib/a.b.aitna")
+        );
         // an explicit `.aitna` is kept as-is.
-        assert_eq!(rp("lib/parts.aitna", "/proj/src"), Path::new("/proj/src/lib/parts.aitna"));
+        assert_eq!(
+            rp("lib/parts.aitna", "/proj/src"),
+            Path::new("/proj/src/lib/parts.aitna")
+        );
     }
 
     #[test]
     fn resolve_path_collapses_dot_dot() {
         // `..` is resolved lexically (no filesystem), so a missing file still
         // yields a stable, normalised path to report.
-        assert_eq!(rp("../lib/parts", "/proj/src/cases"), Path::new("/proj/src/lib/parts.aitna"));
-        assert_eq!(rp("./parts", "/proj/src"), Path::new("/proj/src/parts.aitna"));
+        assert_eq!(
+            rp("../lib/parts", "/proj/src/cases"),
+            Path::new("/proj/src/lib/parts.aitna")
+        );
+        assert_eq!(
+            rp("./parts", "/proj/src"),
+            Path::new("/proj/src/parts.aitna")
+        );
     }
 
     #[test]
@@ -331,7 +343,7 @@ mod tests {
     fn confinement_allows_inside_and_rejects_escape() {
         let root = Path::new("/proj/ws");
         let inside = root; // confine takes an already-normalised root
-        // a path under the root resolves...
+                           // a path under the root resolves...
         assert_eq!(
             resolve_path("lib/parts", Path::new("/proj/ws/src"), Some(inside)).unwrap(),
             Path::new("/proj/ws/src/lib/parts.aitna")
@@ -341,7 +353,10 @@ mod tests {
         assert!(esc.is_err(), "escape should be rejected, got {esc:?}");
         // a sibling directory sharing a prefix is NOT inside (component-wise).
         let sib = resolve_path("thing", Path::new("/proj/wsextra"), Some(inside));
-        assert!(sib.is_err(), "sibling prefix should be rejected, got {sib:?}");
+        assert!(
+            sib.is_err(),
+            "sibling prefix should be rejected, got {sib:?}"
+        );
     }
 
     #[test]

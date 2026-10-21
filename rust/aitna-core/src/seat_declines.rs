@@ -103,7 +103,10 @@ pub(crate) fn note(reason: &str) {
     };
     SINK.with(|s| {
         if let Some(rows) = s.borrow_mut().as_mut() {
-            rows.push(SeatDecline { part, reason: reason.to_string() });
+            rows.push(SeatDecline {
+                part,
+                reason: reason.to_string(),
+            });
         }
     });
 }

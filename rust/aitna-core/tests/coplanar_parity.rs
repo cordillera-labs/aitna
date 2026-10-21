@@ -68,7 +68,11 @@ fn the_exact_kernel_matches_the_reference_case_for_case() {
         let kb = face_plane(&b[0]).unwrap_or_else(|| panic!("{name}: face b has no plane"));
         assert_eq!(key_str(&ka), want_key(&case["key_a"]), "{name}: key_a");
         assert_eq!(key_str(&kb), want_key(&case["key_b"]), "{name}: key_b");
-        let got = if ka == kb { coincident_region(&ka, &a, &b) } else { None };
+        let got = if ka == kb {
+            coincident_region(&ka, &a, &b)
+        } else {
+            None
+        };
         let want = &case["region"];
         if want.is_null() {
             assert!(got.is_none(), "{name}: expected no region, got one");

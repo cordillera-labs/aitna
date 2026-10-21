@@ -20,8 +20,7 @@ use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::token::Span;
 
 /// A checker error code. Each maps to a HARD code in the Python reference.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Code {
     /// `E-RANGE-CHAIN` — a `..` whose low endpoint is itself a `..` (`1..2..3`).
     RangeChain,
@@ -65,8 +64,19 @@ pub struct Diagnostic {
 /// `_RESERVED_BIND` in `aitna/checker.py` (`boundary`/`empty` are deliberately
 /// NOT here — they are bindable, with a shadow lint the reference owns).
 const RESERVED_BIND: &[&str] = &[
-    "on", "of", "along", "from", "over", "in", "as", "reversed", "flip", "with",
-    "union", "intersect", "difference",
+    "on",
+    "of",
+    "along",
+    "from",
+    "over",
+    "in",
+    "as",
+    "reversed",
+    "flip",
+    "with",
+    "union",
+    "intersect",
+    "difference",
 ];
 
 /// Check one parsed program, returning every diagnostic (in source order).
@@ -123,14 +133,21 @@ impl Checker {
                 self.reserved_bind(name, "let", st.span);
                 self.walk_expr(value);
             }
-            StmtKind::Fn { name, params, body, .. } => {
+            StmtKind::Fn {
+                name, params, body, ..
+            } => {
                 self.reserved_bind(name, "fn", st.span);
                 for (p, _sort) in params {
                     self.reserved_bind(p, "fn arg", st.span);
                 }
                 self.walk_expr(body);
             }
-            StmtKind::Param { name, domain, default, .. } => {
+            StmtKind::Param {
+                name,
+                domain,
+                default,
+                ..
+            } => {
                 self.reserved_bind(name, "param", st.span);
                 if let Some(d) = domain {
                     self.walk_domain(d);
@@ -148,7 +165,9 @@ impl Checker {
                 self.walk_stmts(body);
             }
             StmtKind::Where(e) | StmtKind::Emit(e) => self.walk_expr(e),
-            StmtKind::Finish { subject, material, .. } => {
+            StmtKind::Finish {
+                subject, material, ..
+            } => {
                 self.walk_expr(subject);
                 if let Some(m) = material {
                     self.walk_expr(m);
@@ -163,7 +182,12 @@ impl Checker {
                     );
                 }
             }
-            StmtKind::Relief { kind, subject, depth, material } => {
+            StmtKind::Relief {
+                kind,
+                subject,
+                depth,
+                material,
+            } => {
                 self.walk_expr(subject);
                 if let Some(m) = material {
                     self.walk_expr(m);
@@ -183,13 +207,28 @@ impl Checker {
                     }
                 }
             }
-            StmtKind::Attach { subject, to, by, at, roll, .. } => {
+            StmtKind::Attach {
+                subject,
+                to,
+                by,
+                at,
+                roll,
+                ..
+            } => {
                 self.walk_expr(subject);
                 for e in [to, by, at, roll].into_iter().flatten() {
                     self.walk_expr(e);
                 }
             }
-            StmtKind::Joint { name, of, on, to, by, dof, .. } => {
+            StmtKind::Joint {
+                name,
+                of,
+                on,
+                to,
+                by,
+                dof,
+                ..
+            } => {
                 self.reserved_bind(name, "joint", st.span);
                 self.walk_expr(of);
                 for e in [on, to, by].into_iter().flatten() {
@@ -199,7 +238,13 @@ impl Checker {
                     self.walk_dof(d, st.span);
                 }
             }
-            StmtKind::Animate { domain, period, rate, ease, .. } => {
+            StmtKind::Animate {
+                domain,
+                period,
+                rate,
+                ease,
+                ..
+            } => {
                 for e in [domain, period, rate, ease].into_iter().flatten() {
                     self.walk_expr(e);
                 }
@@ -217,7 +262,9 @@ impl Checker {
                 self.reserved_bind(name, "joint DOF", span);
                 self.walk_expr(expr);
             }
-            Dof::Param { name, domain, rest, .. } => {
+            Dof::Param {
+                name, domain, rest, ..
+            } => {
                 self.reserved_bind(name, "joint DOF", span);
                 if let Some(dm) = domain {
                     self.walk_domain(dm);
@@ -389,16 +436,25 @@ mod tests {
         assert_eq!(slice("d = 1..2..3", Code::RangeChain), "1..2..3");
         // E-BIND anchors on the binding statement.
         assert_eq!(
-            slice("foo = shape {\n  let on = 5\n  part g = cyl(1)\n}", Code::Bind),
+            slice(
+                "foo = shape {\n  let on = 5\n  part g = cyl(1)\n}",
+                Code::Bind
+            ),
             "let on = 5"
         );
         // E-FINISH-NOWITH / E-RELIEF-NODEPTH anchor on the statement.
         assert_eq!(
-            slice("foo = shape {\n  part g = cyl(1)\n  finish g\n}", Code::FinishNoWith),
+            slice(
+                "foo = shape {\n  part g = cyl(1)\n  finish g\n}",
+                Code::FinishNoWith
+            ),
             "finish g"
         );
         assert_eq!(
-            slice("foo = shape {\n  part g = cyl(1)\n  emboss g\n}", Code::ReliefNoDepth),
+            slice(
+                "foo = shape {\n  part g = cyl(1)\n  emboss g\n}",
+                Code::ReliefNoDepth
+            ),
             "emboss g"
         );
     }

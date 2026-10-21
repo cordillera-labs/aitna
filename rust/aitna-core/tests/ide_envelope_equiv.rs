@@ -171,16 +171,22 @@ fn check_and_ir_envelopes_match_the_service() {
     let mut n = 0usize;
     let mut outlined = 0usize;
     for name in &names {
-        let Some(want) = refs.get(*name) else { continue };
+        let Some(want) = refs.get(*name) else {
+            continue;
+        };
         let (src, prog) = program(name);
         let Some(prog) = prog else {
             // A file neither side parses. The only contract is that they AGREE
             // on the rejection; the diagnostic text is `same_source_equiv`'s.
             if want["check"]["parsed"] != serde_json::json!(false) {
-                fails.push(format!("{name}: rust refused the parse, python accepted it"));
+                fails.push(format!(
+                    "{name}: rust refused the parse, python accepted it"
+                ));
             }
             if want["outline"]["outline"] != Value::Null {
-                fails.push(format!("{name}: outline — rust refused the parse, python built a tree"));
+                fails.push(format!(
+                    "{name}: outline — rust refused the parse, python built a tree"
+                ));
             }
             continue;
         };
@@ -256,7 +262,11 @@ fn check_and_ir_envelopes_match_the_service() {
         same(
             name,
             "check.diagnostic codes",
-            &code_counts(want["check"]["diagnostics"].as_array().expect("diagnostics")),
+            &code_counts(
+                want["check"]["diagnostics"]
+                    .as_array()
+                    .expect("diagnostics"),
+            ),
             &code_counts(&diags),
             &mut fails,
         );
@@ -304,7 +314,13 @@ fn check_and_ir_envelopes_match_the_service() {
             }
             (Value::Null, Ok(mut got)) => {
                 for field in ["shape", "geo_hash", "drops"] {
-                    same(name, &format!("ir.{field}"), &want["ir"][field], &got[field], &mut fails);
+                    same(
+                        name,
+                        &format!("ir.{field}"),
+                        &want["ir"][field],
+                        &got[field],
+                        &mut fails,
+                    );
                 }
                 // `asset.source` is the one field that CANNOT agree: the service
                 // writes the absolute path under its `--root`, and the browser
@@ -359,7 +375,10 @@ fn tracks_envelope_matches_the_service() {
         );
     }
     assert!(fails.is_empty(), "{}", fails.join("\n"));
-    eprintln!("ide envelope: tracks agree on {} assets", TRACKS_SUBSET.len());
+    eprintln!(
+        "ide envelope: tracks agree on {} assets",
+        TRACKS_SUBSET.len()
+    );
 }
 
 /// `{code: [count, severity]}` over a diagnostic list.

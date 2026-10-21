@@ -85,7 +85,10 @@ fn fmath_matches_libm_bit_exact() {
         }
         let want = doc["cases"][i]["want"].as_str().expect("want");
         if !same(got, want) {
-            bad.push(format!("  {name}({}) = {got_hex}, golden {want}", args.join(", ")));
+            bad.push(format!(
+                "  {name}({}) = {got_hex}, golden {want}",
+                args.join(", ")
+            ));
         }
     }
 

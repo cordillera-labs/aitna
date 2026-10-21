@@ -27,9 +27,7 @@
 use std::process::ExitCode;
 
 fn usage() -> ExitCode {
-    eprintln!(
-        "usage: emit_glb FILE.aitna OUT.glb [--clip NAME=chan1,chan2 …] [--target PROFILE]"
-    );
+    eprintln!("usage: emit_glb FILE.aitna OUT.glb [--clip NAME=chan1,chan2 …] [--target PROFILE]");
     eprintln!("  --target: {}", aitna_core::profile::names().join(", "));
     ExitCode::FAILURE
 }
@@ -44,7 +42,9 @@ fn main() -> ExitCode {
     while i < args.len() {
         let a = args[i].as_str();
         if a == "--target" {
-            let Some(want) = args.get(i + 1) else { return usage() };
+            let Some(want) = args.get(i + 1) else {
+                return usage();
+            };
             // Refuse an unknown profile HERE, with the list — the caller must
             // not learn from a silently weaker file that its word was wrong.
             if aitna_core::profile::by_name(want).is_none() {
@@ -57,7 +57,9 @@ fn main() -> ExitCode {
             continue;
         }
         if a == "--clip" {
-            let Some(spec) = args.get(i + 1) else { return usage() };
+            let Some(spec) = args.get(i + 1) else {
+                return usage();
+            };
             let (name, chans) = spec.split_once('=').unwrap_or((spec.as_str(), ""));
             let channels: Vec<&str> = chans.split(',').filter(|c| !c.is_empty()).collect();
             clips.push(serde_json::json!({ "name": name, "channels": channels }));
@@ -104,11 +106,19 @@ fn main() -> ExitCode {
         // confirmed.
         let t = &v["target"];
         if let Some(p) = t["profile"].as_str() {
-            let exts: Vec<&str> =
-                t["extensions"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).collect();
+            let exts: Vec<&str> = t["extensions"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e.as_str())
+                .collect();
             eprintln!(
                 "target {p}: requires {}",
-                if exts.is_empty() { "core glTF 2.0 only".into() } else { exts.join(" + ") }
+                if exts.is_empty() {
+                    "core glTF 2.0 only".into()
+                } else {
+                    exts.join(" + ")
+                }
             );
             let n = t["pointer_channels"].as_u64().unwrap_or(0);
             if n > 0 {

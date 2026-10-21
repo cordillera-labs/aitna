@@ -123,22 +123,23 @@ use std::rc::Rc;
 
 use crate::ast::{Block, Dof, Domain, Expr, ExprKind, NamedTag, Stmt, StmtKind};
 use crate::modules;
-use crate::texdecode;
-use crate::token::Span;
-use crate::units;
 use crate::relations::{self, ReplacedKind};
 use crate::rigmath::DEFAULT_PERIOD;
+use crate::texdecode;
+use crate::token::Span;
+use crate::types::{
+    group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE, EDGES, EMPTY,
+    FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH, MATERIAL, ONESIDED, PATH,
+    PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID, SPINE, STRING, SURFACE, TEXTURE, TWOSIDED,
+    UNIFORM, VEC,
+};
+use crate::units;
 use crate::vecnorm::hypot2;
-use crate::types::{group_of, is_numeric, range_of, t, Type, ANY, AXIS, CLOSED, DISTANCE, EASE,
-                   EDGES, EMPTY, FACES, FIELD, FRAME, FRAMED, FRAMESET, GROUP, INCIDENT, LENGTH,
-                   MATERIAL, ONESIDED, PATH, PLANAR, POINT, RANGE, RATIO, RIGGED, SCALAR, SOLID,
-                   SPINE, STRING, SURFACE, TEXTURE, TWOSIDED, UNIFORM, VEC};
 
 /// A semantic diagnostic. Codes are the reference's strings (`"E-NAME"`, …) —
 /// the growing semantic code-set is kept as strings (matching `checker.py`)
 /// rather than an enum, so new rows add codes without churning a type.
-#[derive(Clone, Debug, PartialEq, Eq)]
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SemDiag {
     /// The wire code, identical to the Python `Diagnostic.code` string.
     pub code: &'static str,
@@ -235,14 +236,38 @@ pub fn check_styled(program: &[Stmt], styles: &[&str]) -> Vec<SemDiag> {
 /// it must classify `E-RANGE-CHAIN` as an error.
 pub fn severity(code: &str) -> &'static str {
     const HARD_SEV: &[&str] = &[
-        "E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+        "E-PARSE",
+        "E-DELIM",
+        "E-NAME",
+        "E-BIND",
+        "E-SORT",
+        "E-CAP",
+        "E-DOF",
         "E-DOF-DRIVER",
-        "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
-        "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
-        "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT",
-        "E-REL-CSG", "E-PORT-VARIANT", "E-PORT-PLACED", "E-FINISH-NOWITH",
-        "E-RELIEF-NODEPTH", "E-RANGE-CHAIN", "E-POLYGON-FLAT", "E-DECODE",
-        "E-TEX-CHANNEL", "E-TEX-METRIC",
+        "E-CONSTR",
+        "E-ANIM",
+        "E-ARG",
+        "E-IMPORT",
+        "E-INSTANCE",
+        "E-CALL",
+        "E-REL-OVERRIDE",
+        "E-REL-CYCLE",
+        "E-REL-AMBIG",
+        "E-PORT-DEFAULT",
+        "E-REL-SUBJECT",
+        "E-PORT-MISSING",
+        "E-PORT-SUBJECT",
+        "E-RESEAT",
+        "E-REL-CSG",
+        "E-PORT-VARIANT",
+        "E-PORT-PLACED",
+        "E-FINISH-NOWITH",
+        "E-RELIEF-NODEPTH",
+        "E-RANGE-CHAIN",
+        "E-POLYGON-FLAT",
+        "E-DECODE",
+        "E-TEX-CHANNEL",
+        "E-TEX-METRIC",
     ];
     if HARD_SEV.contains(&code) {
         "error"
@@ -438,13 +463,21 @@ pub fn module_surface_with(
     // `export_types` is populated by `run` only when `mod_ctx.is_some()` (this
     // path always is), matching the reference recording its export surface. The
     // drivable `shape_sigs` are populated unconditionally in the pre-bind pass.
-    let exports: BTreeMap<String, Type> = s.export_types.iter()
+    let exports: BTreeMap<String, Type> = s
+        .export_types
+        .iter()
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    let sigs: BTreeMap<String, BTreeSet<String>> = s.shape_sigs.iter()
+    let sigs: BTreeMap<String, BTreeSet<String>> = s
+        .shape_sigs
+        .iter()
         .map(|(k, v)| (k.clone(), v.iter().cloned().collect()))
         .collect();
-    ModuleSurface { exports, sigs, diags: s.diags }
+    ModuleSurface {
+        exports,
+        sigs,
+        diags: s.diags,
+    }
 }
 
 /// The `{member-name → export Type}` surface an imported module presents to its
@@ -544,14 +577,37 @@ struct ModuleCtx {
 /// only emits a subset today, but the full set keeps the gate faithful as rows
 /// land.
 const HARD: &[&str] = &[
-    "E-PARSE", "E-DELIM", "E-NAME", "E-BIND", "E-SORT", "E-CAP", "E-DOF",
+    "E-PARSE",
+    "E-DELIM",
+    "E-NAME",
+    "E-BIND",
+    "E-SORT",
+    "E-CAP",
+    "E-DOF",
     "E-DOF-DRIVER",
-    "E-CONSTR", "E-ANIM", "E-ARG", "E-IMPORT", "E-INSTANCE", "E-CALL",
-    "E-REL-OVERRIDE", "E-REL-CYCLE", "E-REL-AMBIG", "E-PORT-DEFAULT",
-    "E-REL-SUBJECT", "E-PORT-MISSING", "E-PORT-SUBJECT", "E-RESEAT", "E-REL-CSG",
-    "E-PORT-VARIANT", "E-PORT-PLACED",
-    "E-FINISH-NOWITH", "E-RELIEF-NODEPTH", "E-POLYGON-FLAT", "E-DECODE",
-    "E-TEX-CHANNEL", "E-TEX-METRIC",
+    "E-CONSTR",
+    "E-ANIM",
+    "E-ARG",
+    "E-IMPORT",
+    "E-INSTANCE",
+    "E-CALL",
+    "E-REL-OVERRIDE",
+    "E-REL-CYCLE",
+    "E-REL-AMBIG",
+    "E-PORT-DEFAULT",
+    "E-REL-SUBJECT",
+    "E-PORT-MISSING",
+    "E-PORT-SUBJECT",
+    "E-RESEAT",
+    "E-REL-CSG",
+    "E-PORT-VARIANT",
+    "E-PORT-PLACED",
+    "E-FINISH-NOWITH",
+    "E-RELIEF-NODEPTH",
+    "E-POLYGON-FLAT",
+    "E-DECODE",
+    "E-TEX-CHANNEL",
+    "E-TEX-METRIC",
 ];
 
 struct Sem {
@@ -916,7 +972,9 @@ impl Sem {
         for st in stmts {
             match &st.kind {
                 StmtKind::Shape { body, .. } => self.check_shape(body),
-                StmtKind::Fn { name, params, body, .. } => self.check_fn(name, params, body),
+                StmtKind::Fn {
+                    name, params, body, ..
+                } => self.check_fn(name, params, body),
                 StmtKind::Let { name, value, .. } | StmtKind::Def { name, value } => {
                     let ty = self.infer(value);
                     let ann = if let StmtKind::Let { ann, .. } = &st.kind {
@@ -993,7 +1051,12 @@ impl Sem {
         //    escapes an active import root.
         let loaded = {
             let mut c = ctx.borrow_mut();
-            let ModuleCtx { load_cache, load_stack, resolver, .. } = &mut *c;
+            let ModuleCtx {
+                load_cache,
+                load_stack,
+                resolver,
+                ..
+            } = &mut *c;
             modules::resolve_path(spec, &base, resolver.import_root.as_deref())
                 .and_then(|path| modules::load(&path, load_cache, load_stack, resolver))
         };
@@ -1025,10 +1088,7 @@ impl Sem {
         ctx.borrow_mut()
             .type_cache
             .insert(module.path.clone(), Export::new());
-        let mut sub = Sem::with_modules(
-            module.path.parent().map(Path::to_path_buf),
-            ctx.clone(),
-        );
+        let mut sub = Sem::with_modules(module.path.parent().map(Path::to_path_buf), ctx.clone());
         sub.run(&module.nodes);
         let exports = sub.export_types.clone();
         let sigs = sub.shape_sigs.clone();
@@ -1084,7 +1144,10 @@ impl Sem {
         // — right after the prebind loop, before any member is walked).
         let mut dof_only: HashMap<String, String> = HashMap::new();
         for st in body {
-            if let StmtKind::Joint { name, dof: Some(d), .. } = &st.kind {
+            if let StmtKind::Joint {
+                name, dof: Some(d), ..
+            } = &st.kind
+            {
                 let dof_name = match d {
                     Dof::Coupled { name, .. } | Dof::Param { name, .. } => name,
                 };
@@ -1207,7 +1270,11 @@ impl Sem {
             let named = match &st.kind {
                 StmtKind::Param { name, .. }
                 | StmtKind::Let { name, .. }
-                | StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name),
+                | StmtKind::Named {
+                    tag: NamedTag::Part,
+                    name,
+                    ..
+                } => Some(name),
                 _ => None,
             };
             if let Some(name) = named {
@@ -1228,7 +1295,12 @@ impl Sem {
                     );
                 }
             }
-            if let StmtKind::Let { name, ann: None, value } = &st.kind {
+            if let StmtKind::Let {
+                name,
+                ann: None,
+                value,
+            } = &st.kind
+            {
                 if nonobvious(value) {
                     // Same anchoring as S-NAMING — the binding statement's span
                     // (reference: `err(..., st)`, checker.py 1190).
@@ -1251,7 +1323,11 @@ impl Sem {
             if let Some(ex) = stmt_expr(st) {
                 self.style_walk(ex, &mut lit);
             }
-            if let StmtKind::Joint { dof: Some(Dof::Coupled { expr, .. }), .. } = &st.kind {
+            if let StmtKind::Joint {
+                dof: Some(Dof::Coupled { expr, .. }),
+                ..
+            } = &st.kind
+            {
                 self.style_walk(expr, &mut lit);
             }
         }
@@ -1394,7 +1470,12 @@ impl Sem {
         // const-folded, plus every `let` body for lazy resolution.
         let mut env: HashMap<&str, f64> = HashMap::new();
         for st in body {
-            if let StmtKind::Param { name, default: Some(d), .. } = &st.kind {
+            if let StmtKind::Param {
+                name,
+                default: Some(d),
+                ..
+            } = &st.kind
+            {
                 if let Some(v) = self.const_fold(d) {
                     env.insert(name.as_str(), v);
                 }
@@ -1441,7 +1522,12 @@ impl Sem {
         // const-folded, plus `let` bodies. Shared with W-WHERE-REST.
         let mut env: HashMap<&str, f64> = HashMap::new();
         for st in body {
-            if let StmtKind::Param { name, default: Some(d), .. } = &st.kind {
+            if let StmtKind::Param {
+                name,
+                default: Some(d),
+                ..
+            } = &st.kind
+            {
                 if let Some(v) = self.const_fold(d) {
                     env.insert(name.as_str(), v);
                 }
@@ -1460,7 +1546,11 @@ impl Sem {
         for st in body {
             match &st.kind {
                 StmtKind::Let { name, value, .. }
-                | StmtKind::Named { tag: NamedTag::Anchor, name, value } => {
+                | StmtKind::Named {
+                    tag: NamedTag::Anchor,
+                    name,
+                    value,
+                } => {
                     path_lets.insert(name.as_str(), value);
                 }
                 _ => {}
@@ -1501,7 +1591,11 @@ impl Sem {
             // sample the path into a point list + whether it's a closed loop.
             let (samples, closed): (Vec<[f64; 3]>, bool);
             if hname == "polyline" || hname == "catmull" {
-                let Some(Expr { kind: ExprKind::List(items), .. }) = pos.first() else {
+                let Some(Expr {
+                    kind: ExprKind::List(items),
+                    ..
+                }) = pos.first()
+                else {
                     continue;
                 };
                 // a point may be a `let`/`anchor`-bound name (the loop-pin idiom).
@@ -1574,7 +1668,11 @@ impl Sem {
                 continue;
             };
             let pdef_expr = body.iter().find_map(|s| match &s.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } if name == part => Some(value),
+                StmtKind::Named {
+                    tag: NamedTag::Part,
+                    name,
+                    value,
+                } if name == part => Some(value),
                 _ => None,
             });
             let Some(pdef_expr) = pdef_expr else {
@@ -1734,8 +1832,8 @@ impl Sem {
                     _ => None,
                 })
                 .unwrap_or("let");
-            let shadowed_param = params.contains(name)
-                && graph.get(name).is_some_and(|adj| adj.contains(&name));
+            let shadowed_param =
+                params.contains(name) && graph.get(name).is_some_and(|adj| adj.contains(&name));
             if shadowed_param {
                 // self-reference onto a shadowed param: the actionable fix is to
                 // rename, since the param value is now unreachable.
@@ -1920,9 +2018,11 @@ impl Sem {
         let part_sig: HashMap<&str, String> = body
             .iter()
             .filter_map(|st| match &st.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => {
-                    Some((name.as_str(), shape_sig(value)))
-                }
+                StmtKind::Named {
+                    tag: NamedTag::Part,
+                    name,
+                    value,
+                } => Some((name.as_str(), shape_sig(value))),
                 _ => None,
             })
             .collect();
@@ -1930,7 +2030,14 @@ impl Sem {
         // insertion-ordered dict) so the emitted member set is deterministic.
         let mut groups: Vec<(String, Vec<(&str, &str)>)> = Vec::new();
         for st in body {
-            let StmtKind::Joint { name, kind, of, dof, .. } = &st.kind else {
+            let StmtKind::Joint {
+                name,
+                kind,
+                of,
+                dof,
+                ..
+            } = &st.kind
+            else {
                 continue;
             };
             if !rel.surviving_joint_names.contains(name) {
@@ -1938,7 +2045,12 @@ impl Sem {
             }
             // uncoupled param with a domain (already coupled, or no independent
             // param to couple → skip).
-            let Some(Dof::Param { name: dof_name, kind: dof_kind, domain: Some(dom), .. }) = dof
+            let Some(Dof::Param {
+                name: dof_name,
+                kind: dof_kind,
+                domain: Some(dom),
+                ..
+            }) = dof
             else {
                 continue;
             };
@@ -1957,7 +2069,11 @@ impl Sem {
         }
         for (_, members) in &groups {
             if members.len() >= 2 {
-                let names = members.iter().map(|(n, _)| *n).collect::<Vec<_>>().join(", ");
+                let names = members
+                    .iter()
+                    .map(|(n, _)| *n)
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 let dof = members[0].1;
                 self.err(
                     "I-COUPLE",
@@ -2038,7 +2154,11 @@ impl Sem {
         let parts: Vec<(&str, &Expr)> = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+                StmtKind::Named {
+                    tag: NamedTag::Part,
+                    name,
+                    value,
+                } => Some((name.as_str(), value)),
                 _ => None,
             })
             .collect();
@@ -2113,7 +2233,10 @@ impl Sem {
                 hole_order.push(sig.clone());
                 Vec::new()
             });
-            hole_groups.get_mut(&sig).expect("just inserted").push((i, cols));
+            hole_groups
+                .get_mut(&sig)
+                .expect("just inserted")
+                .push((i, cols));
         }
         for sig in &hole_order {
             let members = &hole_groups[sig];
@@ -2148,9 +2271,14 @@ impl Sem {
             if heads.iter().any(|h| own_fns.contains(&h.as_str())) {
                 continue;
             }
-            let sigs: Vec<String> =
-                members.iter().map(|(i, _)| exact_sig(strip_move(parts[*i].1))).collect();
-            if sigs.iter().any(|s| sigs.iter().filter(|x| *x == s).count() >= 3) {
+            let sigs: Vec<String> = members
+                .iter()
+                .map(|(i, _)| exact_sig(strip_move(parts[*i].1)))
+                .collect();
+            if sigs
+                .iter()
+                .any(|s| sigs.iter().filter(|x| *x == s).count() >= 3)
+            {
                 continue; // ≥3 authored ALIKE — I-ARRAY's case, not this one
             }
             let cols: Vec<&Vec<String>> = members.iter().map(|(_, c)| c).collect();
@@ -2158,8 +2286,9 @@ impl Sem {
             if width == 0 || cols.iter().any(|c| c.len() != width) {
                 continue; // same holes ⇒ same arity; be safe
             }
-            let varying =
-                (0..width).filter(|&k| cols.iter().any(|c| c[k] != cols[0][k])).count();
+            let varying = (0..width)
+                .filter(|&k| cols.iter().any(|c| c[k] != cols[0][k]))
+                .count();
             if varying == 0 {
                 continue;
             }
@@ -2263,13 +2392,21 @@ impl Sem {
             let mut nodes: Vec<&Expr> = Vec::new();
             all_nodes(ex, &mut nodes);
             for n in nodes {
-                let ExprKind::Bin(op, l, r) = &n.kind else { continue };
+                let ExprKind::Bin(op, l, r) = &n.kind else {
+                    continue;
+                };
                 if op != "∖" || !is_bare_cyl(l) || !is_bare_cyl(r) {
                     continue;
                 }
                 let (
-                    Expr { kind: ExprKind::Call { pos: lp, .. }, .. },
-                    Expr { kind: ExprKind::Call { pos: rp, .. }, .. },
+                    Expr {
+                        kind: ExprKind::Call { pos: lp, .. },
+                        ..
+                    },
+                    Expr {
+                        kind: ExprKind::Call { pos: rp, .. },
+                        ..
+                    },
                 ) = (l.as_ref(), r.as_ref())
                 else {
                     continue;
@@ -2327,7 +2464,12 @@ impl Sem {
         let dm = defmap(body);
         let mut env: HashMap<&str, f64> = HashMap::new();
         for st in body {
-            if let StmtKind::Param { name, default: Some(d), .. } = &st.kind {
+            if let StmtKind::Param {
+                name,
+                default: Some(d),
+                ..
+            } = &st.kind
+            {
                 if let Some(v) = self.const_fold(d) {
                     env.insert(name.as_str(), v);
                 }
@@ -2346,13 +2488,17 @@ impl Sem {
             let mut nodes: Vec<&Expr> = Vec::new();
             all_nodes(ex, &mut nodes);
             for n in nodes {
-                let ExprKind::Bin(op, l, r) = &n.kind else { continue };
+                let ExprKind::Bin(op, l, r) = &n.kind else {
+                    continue;
+                };
                 if op != "∖" {
                     continue;
                 }
                 let (lc, _) = deref_prim(l, &dm);
                 let (rc, placed) = deref_prim(r, &dm);
-                let (Some(lc), Some(rc)) = (lc, rc) else { continue };
+                let (Some(lc), Some(rc)) = (lc, rc) else {
+                    continue;
+                };
                 let (Some(lh), Some(rh)) = (call_head(lc), call_head(rc)) else {
                     continue;
                 };
@@ -2361,10 +2507,18 @@ impl Sem {
                 }
                 // equal-height coaxial cylinders are the flat washer profile.
                 if lh == "cyl" {
-                    if let (Expr { kind: ExprKind::Call { pos: lp, .. }, .. }, Expr { kind: ExprKind::Call { pos: rp, .. }, .. }) = (lc, rc) {
-                        if lp.len() >= 2
-                            && rp.len() >= 2
-                            && exact_sig(&lp[1]) == exact_sig(&rp[1])
+                    if let (
+                        Expr {
+                            kind: ExprKind::Call { pos: lp, .. },
+                            ..
+                        },
+                        Expr {
+                            kind: ExprKind::Call { pos: rp, .. },
+                            ..
+                        },
+                    ) = (lc, rc)
+                    {
+                        if lp.len() >= 2 && rp.len() >= 2 && exact_sig(&lp[1]) == exact_sig(&rp[1])
                         {
                             continue;
                         }
@@ -2375,13 +2529,11 @@ impl Sem {
                     static_aabb(body, r, &env, &lets, 0),
                 ) {
                     // through-cut: the inner AABB reaches past the outer on some axis.
-                    let through = (0..3).any(|k| {
-                        i_lo[k] < o_lo[k] - HOLLOW_EPS || i_hi[k] > o_hi[k] + HOLLOW_EPS
-                    });
+                    let through = (0..3)
+                        .any(|k| i_lo[k] < o_lo[k] - HOLLOW_EPS || i_hi[k] > o_hi[k] + HOLLOW_EPS);
                     // off-centre: the AABB centers disagree on some axis.
                     let off_centre = (0..3).any(|k| {
-                        ((o_lo[k] + o_hi[k]) / 2.0 - (i_lo[k] + i_hi[k]) / 2.0).abs()
-                            > HOLLOW_EPS
+                        ((o_lo[k] + o_hi[k]) / 2.0 - (i_lo[k] + i_hi[k]) / 2.0).abs() > HOLLOW_EPS
                     });
                     if through || off_centre {
                         continue;
@@ -2457,7 +2609,12 @@ impl Sem {
     /// `_count_of_expr` (checker.py 1475): the literal element count an
     /// expression replicates (a combinator's count, a `place`'d frameset's
     /// count, `grid` rows×cols), following names and peeling pipes; else `None`.
-    fn count_of_expr(&self, expr: Option<&Expr>, dm: &HashMap<&str, &Expr>, depth: u32) -> Option<i64> {
+    fn count_of_expr(
+        &self,
+        expr: Option<&Expr>,
+        dm: &HashMap<&str, &Expr>,
+        depth: u32,
+    ) -> Option<i64> {
         let expr = expr?;
         if depth > 6 {
             return None;
@@ -2569,7 +2726,9 @@ impl Sem {
     /// `_const_vec` (checker.py 1624): the constant vector value of a `VecLit`,
     /// or `None` if any component isn't a compile-time constant.
     fn const_vec(&self, e: &Expr) -> Option<Vec<f64>> {
-        let ExprKind::Vec(items) = &e.kind else { return None };
+        let ExprKind::Vec(items) = &e.kind else {
+            return None;
+        };
         let mut out = Vec::with_capacity(items.len());
         for it in items {
             out.push(self.const_fold(it)?);
@@ -2580,7 +2739,9 @@ impl Sem {
     /// `_outer_move` (checker.py 1607): the constant translation of the outermost
     /// `|> move (…)` in a pipe chain, or `None` (no move / non-constant vector).
     fn outer_move(&self, e: &Expr) -> Option<Vec<f64>> {
-        let ExprKind::Pipe(l, r) = &e.kind else { return None };
+        let ExprKind::Pipe(l, r) = &e.kind else {
+            return None;
+        };
         if let ExprKind::Call { head, pos, .. } = &r.kind {
             if matches!(&head.kind, ExprKind::Name(n) if n == "move") && !pos.is_empty() {
                 if let Some(v) = self.const_vec(&pos[0]) {
@@ -2626,7 +2787,16 @@ impl Sem {
         // Explicit `on <joint>` parent chain: joint name → parent joint name.
         let mut onp: HashMap<&str, &str> = HashMap::new();
         for s in body {
-            if let StmtKind::Joint { name, on: Some(Expr { kind: ExprKind::Name(pid), .. }), .. } = &s.kind {
+            if let StmtKind::Joint {
+                name,
+                on:
+                    Some(Expr {
+                        kind: ExprKind::Name(pid),
+                        ..
+                    }),
+                ..
+            } = &s.kind
+            {
                 if rel.surviving_joint_names.contains(name) {
                     onp.insert(name.as_str(), pid.as_str());
                 }
@@ -2665,9 +2835,17 @@ impl Sem {
                     ExprKind::Name(id) => id.clone(),
                     _ => unreachable!("js is filtered to a Name `of`"),
                 };
-                let clo = to.as_ref().map(|e| ref_closure(body, e)).unwrap_or_default();
+                let clo = to
+                    .as_ref()
+                    .map(|e| ref_closure(body, e))
+                    .unwrap_or_default();
                 let sub = subtree(body, &tgt);
-                MInfo { name: name.clone(), tgt, sub, clo }
+                MInfo {
+                    name: name.clone(),
+                    tgt,
+                    sub,
+                    clo,
+                }
             })
             .collect();
         for i in 0..info.len() {
@@ -2731,9 +2909,15 @@ impl Sem {
         let js: Vec<(&str, &str)> = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Joint { name, of: Expr { kind: ExprKind::Name(tgt), .. }, .. }
-                    if rel.surviving_joint_names.contains(name) =>
-                {
+                StmtKind::Joint {
+                    name,
+                    of:
+                        Expr {
+                            kind: ExprKind::Name(tgt),
+                            ..
+                        },
+                    ..
+                } if rel.surviving_joint_names.contains(name) => {
                     Some((name.as_str(), tgt.as_str()))
                 }
                 _ => None,
@@ -2746,13 +2930,19 @@ impl Sem {
         let ats: Vec<&Stmt> = body
             .iter()
             .enumerate()
-            .filter(|(i, s)| matches!(&s.kind, StmtKind::Attach { .. }) && rel.surviving_attach.contains(i))
+            .filter(|(i, s)| {
+                matches!(&s.kind, StmtKind::Attach { .. }) && rel.surviving_attach.contains(i)
+            })
             .map(|(_, s)| s)
             .collect();
         let parts: Vec<(&str, &Expr)> = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => Some((name.as_str(), value)),
+                StmtKind::Named {
+                    tag: NamedTag::Part,
+                    name,
+                    value,
+                } => Some((name.as_str(), value)),
                 _ => None,
             })
             .collect();
@@ -2798,7 +2988,10 @@ impl Sem {
                 if structurally_carried(xname, &sub) {
                     continue;
                 }
-                let tocl = to.as_ref().map(|e| ref_closure(body, e)).unwrap_or_default();
+                let tocl = to
+                    .as_ref()
+                    .map(|e| ref_closure(body, e))
+                    .unwrap_or_default();
                 if tocl.contains(*tgt) {
                     self.err(
                         "I-CARRY",
@@ -2855,7 +3048,11 @@ impl Sem {
             .collect();
         for st in body {
             let (pname, value) = match &st.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, value } => (name, value),
+                StmtKind::Named {
+                    tag: NamedTag::Part,
+                    name,
+                    value,
+                } => (name, value),
                 _ => continue,
             };
             // the stamping call under any pipe (`while isinstance(call, A.Pipe):
@@ -2866,7 +3063,10 @@ impl Sem {
             }
             let (head_call, pos, _named, clauses) = peel_clauses(cur);
             let head = match head_call {
-                Some(Expr { kind: ExprKind::Call { head, .. }, .. }) => match &head.kind {
+                Some(Expr {
+                    kind: ExprKind::Call { head, .. },
+                    ..
+                }) => match &head.kind {
                     ExprKind::Name(h) => h.as_str(),
                     _ => continue,
                 },
@@ -2894,7 +3094,11 @@ impl Sem {
             // E-INSTANCE: `map (place …) of {…}` — a FrameSet where a count is
             // expected (`call.pos[0]` is itself a stamp call).
             if head == "map" {
-                if let Some(Expr { kind: ExprKind::Call { head: p0, .. }, .. }) = pos.first() {
+                if let Some(Expr {
+                    kind: ExprKind::Call { head: p0, .. },
+                    ..
+                }) = pos.first()
+                {
                     if let ExprKind::Name(src) = &p0.kind {
                         if self.is_stamp_head(src.as_str(), false) {
                             self.err(
@@ -3002,9 +3206,12 @@ impl Sem {
         let handles = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Joint { name: jn, kind: jkind, dof, .. }
-                    if rel.surviving_joint_names.contains(jn) =>
-                {
+                StmtKind::Joint {
+                    name: jn,
+                    kind: jkind,
+                    dof,
+                    ..
+                } if rel.surviving_joint_names.contains(jn) => {
                     let dof_name = match dof {
                         Some(Dof::Coupled { name, .. }) | Some(Dof::Param { name, .. }) => {
                             Some(name.clone())
@@ -3025,7 +3232,12 @@ impl Sem {
         // for an import (`checker._rig_interface`, checker.py 913-919).
         let mut instances: Vec<String> = Vec::new();
         for s in body {
-            if let StmtKind::Named { tag: NamedTag::Part, value, .. } = &s.kind {
+            if let StmtKind::Named {
+                tag: NamedTag::Part,
+                value,
+                ..
+            } = &s.kind
+            {
                 for r in self.part_subshape_refs(value) {
                     if self.ref_rigged(&r, &mut HashSet::new()) {
                         instances.push(match &r.0 {
@@ -3036,7 +3248,11 @@ impl Sem {
                 }
             }
         }
-        Some(RigIface { rigged: (), handles, instances })
+        Some(RigIface {
+            rigged: (),
+            handles,
+            instances,
+        })
     }
 
     /// `_handle_cyclic` (checker.py 920) — is this DOF a free axle rather than a
@@ -3050,11 +3266,13 @@ impl Sem {
         let (kind, domain) = match dof {
             Some(Dof::Param { kind, domain, .. }) => (kind.clone(), domain.clone()),
             Some(Dof::Coupled { expr, .. }) => {
-                let ExprKind::Name(driver) = &expr.kind else { return false };
+                let ExprKind::Name(driver) = &expr.kind else {
+                    return false;
+                };
                 let found = body.iter().find_map(|m| match &m.kind {
-                    StmtKind::Param { name, kind, domain, .. } if name == driver => {
-                        Some((kind.clone(), domain.clone()))
-                    }
+                    StmtKind::Param {
+                        name, kind, domain, ..
+                    } if name == driver => Some((kind.clone(), domain.clone())),
                     _ => None,
                 });
                 match found {
@@ -3067,8 +3285,12 @@ impl Sem {
         if kind.as_deref() != Some("angle") {
             return false;
         }
-        let Some(Domain::Range(e)) = domain else { return false };
-        let Some((Some(lo), Some(hi))) = self.range_bounds(&e, 0) else { return false };
+        let Some(Domain::Range(e)) = domain else {
+            return false;
+        };
+        let Some((Some(lo), Some(hi))) = self.range_bounds(&e, 0) else {
+            return false;
+        };
         ((hi - lo) - 2.0 * std::f64::consts::PI).abs() < 1e-6
     }
 
@@ -3086,7 +3308,11 @@ impl Sem {
             return true;
         }
         body.iter().any(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, value, .. } => self
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                value,
+                ..
+            } => self
                 .part_subshape_refs(value)
                 .iter()
                 .any(|r| self.ref_rigged(r, seen)),
@@ -3103,7 +3329,10 @@ impl Sem {
                 .shape_defs
                 .get(&r.1)
                 .is_some_and(|sub| self.shape_rigged(&r.1, sub, seen)),
-            Some(a) => self.module_rigs.get(a).is_some_and(|m| m.contains_key(&r.1)),
+            Some(a) => self
+                .module_rigs
+                .get(a)
+                .is_some_and(|m| m.contains_key(&r.1)),
         }
     }
 
@@ -3118,7 +3347,10 @@ impl Sem {
         }
         let (head_call, _pos, _named, clauses) = peel_clauses(cur);
         let head = match head_call {
-            Some(Expr { kind: ExprKind::Call { head, .. }, .. }) => match &head.kind {
+            Some(Expr {
+                kind: ExprKind::Call { head, .. },
+                ..
+            }) => match &head.kind {
                 ExprKind::Name(h) => Some(h.as_str()),
                 _ => None,
             },
@@ -3234,9 +3466,15 @@ impl Sem {
     ) -> Option<(Vec<String>, Expr, FnScope, Option<String>)> {
         let find = |stmts: &[Stmt]| -> Option<(Vec<String>, Expr)> {
             stmts.iter().find_map(|s| match &s.kind {
-                StmtKind::Fn { name: n, params, body, .. } if n == name => {
-                    Some((params.iter().map(|(p, _)| p.clone()).collect(), body.clone()))
-                }
+                StmtKind::Fn {
+                    name: n,
+                    params,
+                    body,
+                    ..
+                } if n == name => Some((
+                    params.iter().map(|(p, _)| p.clone()).collect(),
+                    body.clone(),
+                )),
                 _ => None,
             })
         };
@@ -3268,12 +3506,23 @@ impl Sem {
             FnScope::Module(m) => m.imports.get(alias).cloned()?,
         };
         let (params, body) = module.nodes.iter().find_map(|s| match &s.kind {
-            StmtKind::Fn { name: n, params, body, .. } if n == name => {
-                Some((params.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(), body.clone()))
-            }
+            StmtKind::Fn {
+                name: n,
+                params,
+                body,
+                ..
+            } if n == name => Some((
+                params.iter().map(|(p, _)| p.clone()).collect::<Vec<_>>(),
+                body.clone(),
+            )),
             _ => None,
         })?;
-        Some((params, body, FnScope::Module(module), Some(alias.to_string())))
+        Some((
+            params,
+            body,
+            FnScope::Module(module),
+            Some(alias.to_string()),
+        ))
     }
 
     /// `check_anim_composition` (checker.py 2316) — W-ANIM-MULTI. Two or more
@@ -3373,7 +3622,11 @@ impl Sem {
         for s in body {
             if let StmtKind::Joint { name, dof, .. } = &s.kind {
                 let surviving = rel.surviving_joint_names.contains(name);
-                let bucket = if surviving { &mut joint_chan } else { &mut dead_joint_chan };
+                let bucket = if surviving {
+                    &mut joint_chan
+                } else {
+                    &mut dead_joint_chan
+                };
                 bucket.insert(name.as_str());
                 if let Some(d) = dof {
                     let dof_name = match d {
@@ -3517,7 +3770,11 @@ impl Sem {
             let Some(node) = node else { continue };
             let ty = self.infer(node);
             if ty.sort != ANY && !is_numeric(&ty.sort) {
-                let unit = if label == "period" { "seconds" } else { "cycles/sec" };
+                let unit = if label == "period" {
+                    "seconds"
+                } else {
+                    "cycles/sec"
+                };
                 self.err(
                     "E-SORT",
                     format!(
@@ -3609,22 +3866,27 @@ impl Sem {
     /// `_channel_domain` (checker.py 2149) — the DECLARED `(lo, hi)` domain of an
     /// animate channel `name`: a param's range, or a SURVIVING joint's DOF range
     /// (by joint name or DOF name). `None` if not a constant range.
-    fn channel_domain(
-        &self,
-        name: &str,
-        body: &[Stmt],
-    ) -> Option<(Option<f64>, Option<f64>)> {
+    fn channel_domain(&self, name: &str, body: &[Stmt]) -> Option<(Option<f64>, Option<f64>)> {
         let rel = relations::analyze_shape_relations(body);
         for s in body {
             match &s.kind {
-                StmtKind::Param { name: pn, domain: Some(Domain::Range(e)), .. } if pn == name => {
+                StmtKind::Param {
+                    name: pn,
+                    domain: Some(Domain::Range(e)),
+                    ..
+                } if pn == name => {
                     if let Some(rb) = self.range_bounds(e, 0) {
                         return Some(rb);
                     }
                 }
                 StmtKind::Joint {
                     name: jn,
-                    dof: Some(Dof::Param { name: dn, domain: Some(Domain::Range(e)), .. }),
+                    dof:
+                        Some(Dof::Param {
+                            name: dn,
+                            domain: Some(Domain::Range(e)),
+                            ..
+                        }),
                     ..
                 } if rel.surviving_joint_names.contains(jn) && (jn == name || dn == name) => {
                     if let Some(rb) = self.range_bounds(e, 0) {
@@ -3650,8 +3912,11 @@ impl Sem {
         }
         let rel = relations::analyze_shape_relations(body);
         for s in body {
-            if let StmtKind::Joint { name: jn, dof: Some(Dof::Param { name: dn, kind, .. }), .. } =
-                &s.kind
+            if let StmtKind::Joint {
+                name: jn,
+                dof: Some(Dof::Param { name: dn, kind, .. }),
+                ..
+            } = &s.kind
             {
                 if rel.surviving_joint_names.contains(jn) && (jn == name || dn == name) {
                     return kind.clone();
@@ -3737,13 +4002,22 @@ impl Sem {
         // (name, period_seconds) over the qualifying animate stmts, in order.
         let mut chans: Vec<(String, f64)> = Vec::new();
         for st in body {
-            let StmtKind::Animate { name, period, rate, .. } = &st.kind else {
+            let StmtKind::Animate {
+                name, period, rate, ..
+            } = &st.kind
+            else {
                 continue;
             };
             let p = match period {
-                Some(Expr { kind: ExprKind::Num(s), .. }) => const_num(s),
+                Some(Expr {
+                    kind: ExprKind::Num(s),
+                    ..
+                }) => const_num(s),
                 _ => match rate {
-                    Some(Expr { kind: ExprKind::Num(s), .. }) => match const_num(s) {
+                    Some(Expr {
+                        kind: ExprKind::Num(s),
+                        ..
+                    }) => match const_num(s) {
                         Some(r) if r > 0.0 => Some(1.0 / r),
                         _ => None,
                     },
@@ -3761,8 +4035,10 @@ impl Sem {
         }
         // T = lcm(numerators) / gcd(denominators) over each period's rational
         // (Python's `Fraction(p).limit_denominator(1000)`).
-        let fr: Vec<(i128, i128)> =
-            chans.iter().map(|(_, p)| limit_denominator_1000(*p)).collect();
+        let fr: Vec<(i128, i128)> = chans
+            .iter()
+            .map(|(_, p)| limit_denominator_1000(*p))
+            .collect();
         let mut num: i128 = 1;
         let mut den: i128 = 0;
         for &(n, d) in &fr {
@@ -3825,7 +4101,13 @@ impl Sem {
     ///   units).
     fn check_dof_units(&mut self, body: &[Stmt]) {
         for st in body {
-            let StmtKind::Joint { name, kind: jkind, dof, .. } = &st.kind else {
+            let StmtKind::Joint {
+                name,
+                kind: jkind,
+                dof,
+                ..
+            } = &st.kind
+            else {
                 continue;
             };
             // Anchor this joint's DOF diagnostics at its own statement — two
@@ -3890,9 +4172,7 @@ impl Sem {
                         ),
                     );
                 }
-                Some(kind)
-                    if kind != "ratio" && kind != "distance" && kind != "length" =>
-                {
+                Some(kind) if kind != "ratio" && kind != "distance" && kind != "length" => {
                     // typed but railless (kind not in RATIO_KINDS + ABS_KINDS).
                     self.err(
                         "W-DOF-UNITS",
@@ -4044,8 +4324,7 @@ impl Sem {
     /// `prim_kind ∈ {disc, quad}` covers the heads disc/quad + circle/rect/square/
     /// plane (their `PRIM_HEAD_ALIASES`).
     fn is_charted_binding(&self, name: &str) -> bool {
-        let is_dq =
-            |k: &str| matches!(k, "disc" | "quad" | "circle" | "rect" | "square" | "plane");
+        let is_dq = |k: &str| matches!(k, "disc" | "quad" | "circle" | "rect" | "square" | "plane");
         let Some(body) = self.shape_body.as_ref() else {
             return false;
         };
@@ -4081,7 +4360,10 @@ impl Sem {
         }
         if matches!(h, "grid" | "linear" | "ring" | "radial") {
             // distributed mark: `of { <disc/quad> }`
-            if of_block_result(e).and_then(ref_call_head).is_some_and(is_dq) {
+            if of_block_result(e)
+                .and_then(ref_call_head)
+                .is_some_and(is_dq)
+            {
                 return true;
             }
             // distributed mark cycle: `of [<disc/quad>, …]`
@@ -4156,10 +4438,7 @@ impl Sem {
                 "E-SORT",
                 format!("'{name}' annotated Group but RHS is a welded Solid (§6)"),
             );
-        } else if geo.contains(&want)
-            && ty.sort != crate::types::EMPTY
-            && ty.sort != want
-        {
+        } else if geo.contains(&want) && ty.sort != crate::types::EMPTY && ty.sort != want {
             self.err(
                 "E-SORT",
                 format!("'{name}' annotated {ann} but RHS is {}", ty.sort),
@@ -4185,10 +4464,7 @@ impl Sem {
                     ),
                 );
             }
-        } else if is_numeric(want)
-            && !is_numeric(&ty.sort)
-            && ty.sort != crate::types::EMPTY
-        {
+        } else if is_numeric(want) && !is_numeric(&ty.sort) && ty.sort != crate::types::EMPTY {
             self.err(
                 "E-SORT",
                 format!("'{name}' annotated {ann} (numeric) but RHS is {}", ty.sort),
@@ -4480,7 +4756,10 @@ impl Sem {
                         {
                             self.err(
                                 "E-SORT",
-                                format!("anchor '{name}' must be Frame/Axis/Path/Surface, got {}", ty.sort),
+                                format!(
+                                    "anchor '{name}' must be Frame/Axis/Path/Surface, got {}",
+                                    ty.sort
+                                ),
                             );
                         } else if ty.sort == SURFACE && ty.has(CLOSED) {
                             // W1 (seating §D.1, checker.py AnchorStmt arm): a
@@ -4503,7 +4782,10 @@ impl Sem {
                         {
                             self.err(
                                 "E-SORT",
-                                format!("surface '{name}' must denote a Surface region, got {}", ty.sort),
+                                format!(
+                                    "surface '{name}' must denote a Surface region, got {}",
+                                    ty.sort
+                                ),
                             );
                         }
                     }
@@ -4564,7 +4846,12 @@ impl Sem {
                 }
                 self.bind(name, named_form(*tag), ty);
             }
-            StmtKind::Param { name, kind, domain, default } => {
+            StmtKind::Param {
+                name,
+                kind,
+                domain,
+                default,
+            } => {
                 if let Some(d) = domain {
                     self.walk_domain(d);
                 }
@@ -4586,7 +4873,12 @@ impl Sem {
                     Type::new(kind.as_deref().map_or(SCALAR, param_kind_sort)),
                 );
             }
-            StmtKind::Fn { name, params, body, ret } => {
+            StmtKind::Fn {
+                name,
+                params,
+                body,
+                ret,
+            } => {
                 // Re-bind to the annotated return sort (not `Any`), matching the
                 // prebind pass and the reference: `check_fn` never rebinds the fn
                 // name, so a fn referenced as a value keeps its declared sort
@@ -4603,17 +4895,18 @@ impl Sem {
                 if ty.sort != crate::types::BOOL && ty.sort != ANY {
                     self.err(
                         "E-CONSTR",
-                        format!(
-                            "`where` must be a boolean predicate, got {} (§11)",
-                            ty.sort
-                        ),
+                        format!("`where` must be a boolean predicate, got {} (§11)", ty.sort),
                     );
                 }
             }
             StmtKind::Emit(e) => {
                 self.infer(e);
             }
-            StmtKind::Finish { subject, material, uv } => {
+            StmtKind::Finish {
+                subject,
+                material,
+                uv,
+            } => {
                 // `check_finish` (4538): `finish all` — `all` is a shape-wide region
                 // keyword, not a reference. Else the target must be a Solid/Surface/
                 // Group region (E-SORT), and `with:` a Material/Texture (or a list).
@@ -4654,7 +4947,10 @@ impl Sem {
                             {
                                 self.err(
                                     "E-SORT",
-                                    format!("finish `with:` must be a Material or Texture, got {}", mt.sort),
+                                    format!(
+                                        "finish `with:` must be a Material or Texture, got {}",
+                                        mt.sort
+                                    ),
                                 );
                             }
                         }
@@ -4675,7 +4971,12 @@ impl Sem {
                     }
                 }
             }
-            StmtKind::Relief { kind, subject, depth, material } => {
+            StmtKind::Relief {
+                kind,
+                subject,
+                depth,
+                material,
+            } => {
                 // `check_relief` (4611): depth None → E-RELIEF-NODEPTH (other row).
                 // A non-NAMED target is E-SORT; a bound-but-not-charted target is
                 // E-SORT and returns; else the depth must be numeric and a present
@@ -4754,7 +5055,8 @@ impl Sem {
                     // const-fold (matches the reference's `A.Num` / `neg` gate).
                     let lit = match &d.kind {
                         ExprKind::Num(s) => const_num(s),
-                        ExprKind::Unary(op, inner) if op == "neg" || op == "-" => match &inner.kind {
+                        ExprKind::Unary(op, inner) if op == "neg" || op == "-" => match &inner.kind
+                        {
                             ExprKind::Num(s) => const_num(s).map(|v| -v),
                             _ => None,
                         },
@@ -4798,12 +5100,22 @@ impl Sem {
                     if !matches!(mt.sort.as_str(), s if s == MATERIAL || s == TEXTURE || s == ANY) {
                         self.err(
                             "E-SORT",
-                            format!("{kind} `with:` must be a Material or Texture, got {}", mt.sort),
+                            format!(
+                                "{kind} `with:` must be a Material or Texture, got {}",
+                                mt.sort
+                            ),
                         );
                     }
                 }
             }
-            StmtKind::Attach { subject, to, at, roll, by, .. } => {
+            StmtKind::Attach {
+                subject,
+                to,
+                at,
+                roll,
+                by,
+                ..
+            } => {
                 // `check_attach` (3832) resolves the subject, applies the CHARTED
                 // (E-CAP) / non-part-or-call (E-REL-SUBJECT) / missing-`to:` (E-DOF)
                 // guards, runs the D9 port-spelling law (`_check_port_spellings`),
@@ -4825,7 +5137,8 @@ impl Sem {
                         "E-REL-SUBJECT",
                         "attach subject must be a named part or an instance call \
                          (`attach beacon(dome_r:0.2) to:… by:foot`); bind other forms first: \
-                         `part b = …` … `attach b …`".into(),
+                         `part b = …` … `attach b …`"
+                            .into(),
                     );
                 } else {
                     let subj_label = match &subject.kind {
@@ -4840,7 +5153,9 @@ impl Sem {
                         return;
                     }
                     match to {
-                        None => self.err("E-DOF", "attach needs a `to:` target anchor (§10)".into()),
+                        None => {
+                            self.err("E-DOF", "attach needs a `to:` target anchor (§10)".into())
+                        }
                         Some(toe) => {
                             self.infer(toe);
                             if !self.check_port_spellings(
@@ -4856,7 +5171,16 @@ impl Sem {
                     }
                 }
             }
-            StmtKind::Joint { name, kind, of, on, to, by, reversed, dof } => {
+            StmtKind::Joint {
+                name,
+                kind,
+                of,
+                on,
+                to,
+                by,
+                reversed,
+                dof,
+            } => {
                 // `check_joint` (3357) resolves `of`, `to`, `on`; `by:` is a port
                 // name (like attach), never resolved locally.
                 self.infer(of);
@@ -4875,8 +5199,17 @@ impl Sem {
                 if by.is_some() && *kind == *"travel" {
                     // gate 1: `check_joint_dof` emits the E-DOF and returns before
                     // the tail; no port-spelling (the reference returns at gate 1).
-                    self.check_joint_dof(name, kind, to.as_ref(), by.as_ref(), *reversed, dof.as_ref());
-                } else if by.is_some() && !matches!(&of.kind, ExprKind::Name(_) | ExprKind::Call { .. }) {
+                    self.check_joint_dof(
+                        name,
+                        kind,
+                        to.as_ref(),
+                        by.as_ref(),
+                        *reversed,
+                        dof.as_ref(),
+                    );
+                } else if by.is_some()
+                    && !matches!(&of.kind, ExprKind::Name(_) | ExprKind::Call { .. })
+                {
                     // gate 2: a `by:` mount subject that isn't a Name/Call.
                     self.err(
                         "E-REL-SUBJECT",
@@ -4913,12 +5246,8 @@ impl Sem {
                     // with a shape-dotted `to:` port earns BOTH E-DOF and the port
                     // error). Emit order differs (gate 4 after gate 5), but no parity
                     // guard is order-sensitive and this corner is corpus-absent.
-                    let port_hit = self.check_port_spellings(
-                        of,
-                        &subj_label,
-                        to.as_ref(),
-                        by.as_ref(),
-                    );
+                    let port_hit =
+                        self.check_port_spellings(of, &subj_label, to.as_ref(), by.as_ref());
                     if port_hit {
                         if *reversed && *kind == *"travel" {
                             self.err(
@@ -4957,16 +5286,22 @@ impl Sem {
                                              joint it rides"
                                         ),
                                     ),
-                                Some(on_name) if on_name == name => self.err(
-                                    "E-NAME",
-                                    format!("joint '{name}' cannot ride itself"),
-                                ),
+                                Some(on_name) if on_name == name => {
+                                    self.err("E-NAME", format!("joint '{name}' cannot ride itself"))
+                                }
                                 _ => {}
                             }
                         }
                         // the joint-kind ↔ anchor-sort law (E-DOF / E-SORT) + freed-DOF
                         // accounting (includes gate 4 for the non-short-circuit path).
-                        self.check_joint_dof(name, kind, to.as_ref(), by.as_ref(), *reversed, dof.as_ref());
+                        self.check_joint_dof(
+                            name,
+                            kind,
+                            to.as_ref(),
+                            by.as_ref(),
+                            *reversed,
+                            dof.as_ref(),
+                        );
                     }
                 }
                 // Bind the joint's DOF name so later members resolve it (the
@@ -4980,7 +5315,14 @@ impl Sem {
                     self.walk_dof(d);
                 }
             }
-            StmtKind::Animate { name, mode, domain, period, rate, ease } => {
+            StmtKind::Animate {
+                name,
+                mode,
+                domain,
+                period,
+                rate,
+                ease,
+            } => {
                 for e in [domain, period, rate, ease].into_iter().flatten() {
                     self.infer(e);
                 }
@@ -5011,7 +5353,12 @@ impl Sem {
                 self.infer(expr);
                 self.bind(name, "dof", Type::new(SCALAR));
             }
-            Dof::Param { name, kind, domain, rest } => {
+            Dof::Param {
+                name,
+                kind,
+                domain,
+                rest,
+            } => {
                 if let Some(dm) = domain {
                     self.walk_domain(dm);
                 }
@@ -5081,7 +5428,9 @@ impl Sem {
             return;
         }
         let Some(m) = material else { return };
-        let Some(head) = self.chart_head(subject, 0) else { return };
+        let Some(head) = self.chart_head(subject, 0) else {
+            return;
+        };
         if head != "conical" && head != "spherical" {
             return;
         }
@@ -5103,7 +5452,8 @@ impl Sem {
         if matches!(self.lookup(name), Some((form, _)) if form != "let" && form != "import") {
             return None;
         }
-        self.resolve_let_expr(name).or_else(|| self.top_lets.get(name).cloned())
+        self.resolve_let_expr(name)
+            .or_else(|| self.top_lets.get(name).cloned())
     }
 
     fn chart_head(&self, e: &Expr, depth: u32) -> Option<String> {
@@ -5111,7 +5461,9 @@ impl Sem {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.chart_head(&r, depth + 1)),
+            ExprKind::Name(n) => self
+                .tex_let_expr(n)
+                .and_then(|r| self.chart_head(&r, depth + 1)),
             ExprKind::Clause { word, head, .. } if word == "on" => match &head.kind {
                 ExprKind::Call { head: h, .. } => match &h.kind {
                     ExprKind::Name(n) => Some(n.clone()),
@@ -5129,7 +5481,9 @@ impl Sem {
             return None;
         }
         match &e.kind {
-            ExprKind::Name(n) => self.tex_let_expr(n).and_then(|r| self.pitch_leaf(&r, depth + 1)),
+            ExprKind::Name(n) => self
+                .tex_let_expr(n)
+                .and_then(|r| self.pitch_leaf(&r, depth + 1)),
             ExprKind::List(items) => items.iter().find_map(|it| self.pitch_leaf(it, depth + 1)),
             ExprKind::Call { head, pos, named } => {
                 let h = match &head.kind {
@@ -5137,9 +5491,10 @@ impl Sem {
                     _ => return None,
                 };
                 match h {
-                    "texture" | "pattern" => {
-                        named.iter().any(|(k, _)| k == "pitch").then_some(e.span.start)
-                    }
+                    "texture" | "pattern" => named
+                        .iter()
+                        .any(|(k, _)| k == "pitch")
+                        .then_some(e.span.start),
                     "material" | "mix" | "smoothstep" | "clamp" | "remap" => pos
                         .iter()
                         .chain(named.iter().map(|(_, v)| v))
@@ -5161,7 +5516,9 @@ impl Sem {
         }
         let body = self.shape_body.as_ref()?;
         body.iter().find_map(|st| match &st.kind {
-            StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value } if n == name => {
+            StmtKind::Let { name: n, value, .. } | StmtKind::Def { name: n, value }
+                if n == name =>
+            {
                 Some(value.clone())
             }
             _ => None,
@@ -5178,9 +5535,7 @@ impl Sem {
             return None;
         }
         match &e.kind {
-            ExprKind::Range(lo, hi) => {
-                Some((self.const_fold(lo), self.const_fold(hi)))
-            }
+            ExprKind::Range(lo, hi) => Some((self.const_fold(lo), self.const_fold(hi))),
             ExprKind::Name(id) => {
                 let inner = self.resolve_let_expr(id)?;
                 self.range_bounds(&inner, depth + 1)
@@ -5192,12 +5547,13 @@ impl Sem {
             ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
                 let lb = self.range_bounds(l, depth + 1);
                 let rb = self.range_bounds(r, depth + 1);
-                let pair = |a: Option<f64>, b: Option<f64>, f: &dyn Fn(f64, f64) -> Option<f64>| {
-                    match (a, b) {
+                let pair =
+                    |a: Option<f64>, b: Option<f64>, f: &dyn Fn(f64, f64) -> Option<f64>| match (
+                        a, b,
+                    ) {
                         (Some(a), Some(b)) => f(a, b),
                         _ => None,
-                    }
-                };
+                    };
                 match (&lb, &rb) {
                     // R ± R — endpoint-wise
                     (Some(lb), Some(rb)) if op == "+" || op == "-" => {
@@ -5276,7 +5632,13 @@ impl Sem {
     /// `check_param_domain` — `check_joint` synthesizes a `ParamStmt` carrying the
     /// DOF's default and calls it directly, so BOTH a param AND a joint DOF reach
     /// the default-in-domain check. (The `_kind_hard` math E-CONSTR is not ported.)
-    fn check_param_range(&mut self, name: &str, kind: &str, domain: Option<&Domain>, default: Option<&Expr>) {
+    fn check_param_range(
+        &mut self,
+        name: &str,
+        kind: &str,
+        domain: Option<&Domain>,
+        default: Option<&Expr>,
+    ) {
         let mut bounds: Vec<(&'static str, f64)> = Vec::new();
         match domain {
             Some(Domain::Range(e)) => {
@@ -5431,15 +5793,18 @@ impl Sem {
     /// explicit literal zero (`(x,y,0)`) and a bare 2-tuple are both fine —
     /// only a z the checker cannot prove is zero trips this.
     fn polygon_dropped_z(&self, pos: &[Expr]) -> bool {
-        let Some(Expr { kind: ExprKind::List(items), .. }) = pos.first() else {
+        let Some(Expr {
+            kind: ExprKind::List(items),
+            ..
+        }) = pos.first()
+        else {
             return false;
         };
         for pt in items {
             if let ExprKind::Vec(comps) = &pt.kind {
                 if comps.len() >= 3 {
                     let z = &comps[2];
-                    let flat_zero =
-                        matches!(&z.kind, ExprKind::Num(s) if const_num(s).is_some_and(|v| v.abs() < 1e-12));
+                    let flat_zero = matches!(&z.kind, ExprKind::Num(s) if const_num(s).is_some_and(|v| v.abs() < 1e-12));
                     if !flat_zero {
                         return true;
                     }
@@ -5516,8 +5881,7 @@ impl Sem {
                             Some(d) => off = (off.0 + d.0, off.1 + d.1),
                             None => certain = false,
                         }
-                    } else if head == Some("scale") && (off.0.abs() > 1e-9 || off.1.abs() > 1e-9)
-                    {
+                    } else if head == Some("scale") && (off.0.abs() > 1e-9 || off.1.abs() > 1e-9) {
                         certain = false; // scaling relocates an off-axis profile
                     }
                     return self.revolve_flat_base(left, depth + 1, off, certain);
@@ -5563,7 +5927,11 @@ impl Sem {
                         StmtKind::Let { name, value, .. } if name == id => {
                             return self.revolve_flat_base(value, depth + 1, off, certain);
                         }
-                        StmtKind::Named { tag: NamedTag::Part, name, value } if name == id => {
+                        StmtKind::Named {
+                            tag: NamedTag::Part,
+                            name,
+                            value,
+                        } if name == id => {
                             return self.revolve_flat_base(value, depth + 1, off, certain);
                         }
                         _ => {}
@@ -5602,10 +5970,14 @@ impl Sem {
             // full turn? (no explicit angle, a literal `tau`, or ~6.28).
             let full = match pos.get(1) {
                 None => true,
-                Some(Expr { kind: ExprKind::Name(n), .. }) if n == "tau" => true,
-                Some(Expr { kind: ExprKind::Num(s), .. }) => {
-                    const_num(s).is_some_and(|v| (v - std::f64::consts::TAU).abs() < 1e-2)
-                }
+                Some(Expr {
+                    kind: ExprKind::Name(n),
+                    ..
+                }) if n == "tau" => true,
+                Some(Expr {
+                    kind: ExprKind::Num(s),
+                    ..
+                }) => const_num(s).is_some_and(|v| (v - std::f64::consts::TAU).abs() < 1e-2),
                 _ => false,
             };
             let example = if full
@@ -5673,11 +6045,11 @@ impl Sem {
                 if let ExprKind::Name(bid) = &base.kind {
                     if let Some(body) = self.instance_shape_def(bid) {
                         if let Some(srt) = body.iter().find_map(|m| match &m.kind {
-                            StmtKind::Named { tag: NamedTag::Anchor, name: an, value }
-                                if an == name =>
-                            {
-                                anchor_decl_sort(value)
-                            }
+                            StmtKind::Named {
+                                tag: NamedTag::Anchor,
+                                name: an,
+                                value,
+                            } if an == name => anchor_decl_sort(value),
                             _ => None,
                         }) {
                             return Some(if srt == AXIS || srt == PATH {
@@ -5766,11 +6138,11 @@ impl Sem {
             if let Some(ExprKind::Name(subj_id)) = subject.map(|s| &s.kind) {
                 if let Some(body) = self.instance_shape_def(subj_id) {
                     if let Some(a) = body.iter().find_map(|m| match &m.kind {
-                        StmtKind::Named { tag: NamedTag::Anchor, name, value }
-                            if name == by_id =>
-                        {
-                            Some(value)
-                        }
+                        StmtKind::Named {
+                            tag: NamedTag::Anchor,
+                            name,
+                            value,
+                        } if name == by_id => Some(value),
                         _ => None,
                     }) {
                         return Self::decl_expr_is_face_projection(a);
@@ -5851,7 +6223,11 @@ impl Sem {
     fn instance_shape_def(&self, part_name: &str) -> Option<Vec<Stmt>> {
         let body = self.shape_body.as_ref()?;
         let value = body.iter().find_map(|m| match &m.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, value } if name == part_name => Some(value),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                value,
+            } if name == part_name => Some(value),
             _ => None,
         })?;
         // unwrap pipes: `X() |> move(…)` — ports ride pipes.
@@ -5910,7 +6286,8 @@ impl Sem {
         if adim >= 3 {
             self.err(
                 "E-SORT",
-                "attach `to:` must be an anchor — a Frame, a Path, or a Surface — NOT a Solid".into(),
+                "attach `to:` must be an anchor — a Frame, a Path, or a Surface — NOT a Solid"
+                    .into(),
             );
         } else if adim == 1 {
             self.err(
@@ -5968,7 +6345,9 @@ impl Sem {
         if reversed && kind == "travel" {
             self.err(
                 "E-DOF",
-                format!("joint '{name}': `reversed` flips a rotation/slide sense — travel has none"),
+                format!(
+                    "joint '{name}': `reversed` flips a rotation/slide sense — travel has none"
+                ),
             );
         }
         let asort = to.and_then(|e| self.anchor_type(e)).map(|ty| ty.sort);
@@ -6090,7 +6469,11 @@ impl Sem {
             // never binds that name and the joint would freeze at rest. Fires here,
             // in the reference's `elif has_derived` arm — BEFORE `walk_dof` infers
             // the expression, so the diagnostic order matches.
-            if let Some(Dof::Coupled { name: dof_name, expr }) = dof {
+            if let Some(Dof::Coupled {
+                name: dof_name,
+                expr,
+            }) = dof
+            {
                 let mut refd = HashSet::new();
                 refd_names(expr, &mut refd);
                 let mut offenders: Vec<&String> = refd
@@ -6114,12 +6497,19 @@ impl Sem {
             }
         } else if has_param {
             // the DOF domain must be a Range (3480).
-            if let Some(Dof::Param { domain: Some(Domain::Range(e)), .. }) = dof {
+            if let Some(Dof::Param {
+                domain: Some(Domain::Range(e)),
+                ..
+            }) = dof
+            {
                 let dt = self.infer(e);
                 if dt.sort != RANGE && dt.sort != ANY && dt.sort != crate::types::EMPTY {
                     self.err(
                         "E-SORT",
-                        format!("joint '{name}': DOF domain must be a range (`lo..hi`), got {}", dt.sort),
+                        format!(
+                            "joint '{name}': DOF domain must be a range (`lo..hi`), got {}",
+                            dt.sort
+                        ),
                     );
                 }
             }
@@ -6210,7 +6600,11 @@ impl Sem {
             Some(b) => b
                 .iter()
                 .filter_map(|s| match &s.kind {
-                    StmtKind::Named { tag: NamedTag::Anchor, name, .. } => Some(name.clone()),
+                    StmtKind::Named {
+                        tag: NamedTag::Anchor,
+                        name,
+                        ..
+                    } => Some(name.clone()),
                     _ => None,
                 })
                 .collect(),
@@ -6223,7 +6617,11 @@ impl Sem {
     fn anchor_static_kind(&self, shape_name: &str, port: &str) -> Option<&'static str> {
         let body = self.shape_defs.get(shape_name)?;
         let a = body.iter().find_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Anchor, name, value } if name == port => Some(value),
+            StmtKind::Named {
+                tag: NamedTag::Anchor,
+                name,
+                value,
+            } if name == port => Some(value),
             _ => None,
         })?;
         let ExprKind::Call { head, .. } = &a.kind else {
@@ -6255,7 +6653,11 @@ impl Sem {
     /// resolves ports (empty, always) but has no shape body at all: a caller
     /// steering a missing-port fix must not suggest declaring an anchor there
     /// (defect (a), r47).
-    fn subject_static_ports(&self, subject: &Expr, sd: Option<&[Stmt]>) -> (Option<Vec<String>>, bool, bool) {
+    fn subject_static_ports(
+        &self,
+        subject: &Expr,
+        sd: Option<&[Stmt]>,
+    ) -> (Option<Vec<String>>, bool, bool) {
         // anonymous instance-call subject — ports come from the shape head.
         if let ExprKind::Call { head, .. } = &subject.kind {
             if let ExprKind::Name(h) = &head.kind {
@@ -6278,7 +6680,11 @@ impl Sem {
             return (None, false, false);
         };
         let pd = body.iter().find_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, value } if name == base => Some(value),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                value,
+            } if name == base => Some(value),
             _ => None,
         });
         let Some(mut e) = pd else {
@@ -6306,9 +6712,11 @@ impl Sem {
                             let ports = sd2
                                 .iter()
                                 .filter_map(|s| match &s.kind {
-                                    StmtKind::Named { tag: NamedTag::Anchor, name, .. } => {
-                                        Some(name.clone())
-                                    }
+                                    StmtKind::Named {
+                                        tag: NamedTag::Anchor,
+                                        name,
+                                        ..
+                                    } => Some(name.clone()),
                                     _ => None,
                                 })
                                 .collect();
@@ -6381,7 +6789,11 @@ impl Sem {
             return false;
         };
         let Some(mut e) = body.iter().find_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, value } if name == base => Some(value),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                value,
+            } if name == base => Some(value),
             _ => None,
         }) else {
             return false;
@@ -6423,7 +6835,11 @@ impl Sem {
         };
         let body = sd?;
         let mut e = body.iter().find_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, value } if name == base => Some(value),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                value,
+            } if name == base => Some(value),
             _ => None,
         })?;
         while let ExprKind::Pipe(l, _) = &e.kind {
@@ -6467,12 +6883,13 @@ impl Sem {
         let Some(h) = peeled_head(e) else {
             return false;
         };
-        let is_part = body.iter().any(|s| matches!(&s.kind, StmtKind::Named { tag: NamedTag::Part, name, .. } if name == h));
+        let is_part = body.iter().any(
+            |s| matches!(&s.kind, StmtKind::Named { tag: NamedTag::Part, name, .. } if name == h),
+        );
         if is_part {
             return true;
         }
-        self.shape_defs.contains_key(h)
-            && matches!(self.lookup(h), None | Some(("shape", _)))
+        self.shape_defs.contains_key(h) && matches!(self.lookup(h), None | Some(("shape", _)))
     }
 
     /// `_check_port_spellings` (3733): the D9 law shared by `attach` and
@@ -6518,7 +6935,11 @@ impl Sem {
             return true;
         }
         // D9.1: bare `by:` resolves in the SUBJECT's ports only — never host scope.
-        if let Some(Expr { kind: ExprKind::Name(by_id), .. }) = by_e {
+        if let Some(Expr {
+            kind: ExprKind::Name(by_id),
+            ..
+        }) = by_e
+        {
             // Frame-placed family: identity stamp maps, per-copy seat cannot
             // separate the copies (mirrors the evaluator's loud error).
             if self.subject_frame_placed(subject, sd) {
@@ -6545,7 +6966,11 @@ impl Sem {
                     let listing = per
                         .iter()
                         .map(|(v, ps)| {
-                            let pl = if ps.is_empty() { "(none)".to_string() } else { ps.join(", ") };
+                            let pl = if ps.is_empty() {
+                                "(none)".to_string()
+                            } else {
+                                ps.join(", ")
+                            };
                             format!("'{v}': {pl}")
                         })
                         .collect::<Vec<_>>()
@@ -6563,8 +6988,7 @@ impl Sem {
                     .iter()
                     .map(|v| (v.clone(), self.anchor_static_kind(v, by_id)))
                     .collect();
-                let known: HashSet<&'static str> =
-                    kinds.iter().filter_map(|(_, k)| *k).collect();
+                let known: HashSet<&'static str> = kinds.iter().filter_map(|(_, k)| *k).collect();
                 if known.len() > 1 {
                     let listing = kinds
                         .iter()
@@ -6591,11 +7015,11 @@ impl Sem {
                 // them at the actual binding instead of the generic fork.
                 let anchor_st = sd.and_then(|b| {
                     b.iter().find_map(|s| match &s.kind {
-                        StmtKind::Named { tag: NamedTag::Anchor, name, value }
-                            if name == by_id =>
-                        {
-                            Some(value)
-                        }
+                        StmtKind::Named {
+                            tag: NamedTag::Anchor,
+                            name,
+                            value,
+                        } if name == by_id => Some(value),
                         _ => None,
                     })
                 });
@@ -6622,7 +7046,8 @@ impl Sem {
                 } else {
                     "the subject is a raw part, not a shape instance — it has no shape body to \
                      declare a port in. Use an inline selector instead \
-                     (`by:(planar on <part> … @ center)`).".to_string()
+                     (`by:(planar on <part> … @ center)`)."
+                        .to_string()
                 };
                 self.err(
                     "E-PORT-MISSING",
@@ -6638,9 +7063,14 @@ impl Sem {
         // an unrelated B's frame contradicts "by: is about the subject". An
         // anonymous instance-call subject has no dotted spelling: bare `by:` is its
         // only port form.
-        if let Some(Expr { kind: ExprKind::Field(by_base, by_name), .. }) = by_e {
+        if let Some(Expr {
+            kind: ExprKind::Field(by_base, by_name),
+            ..
+        }) = by_e
+        {
             if let ExprKind::Name(base_id) = &by_base.kind {
-                let subject_is_same = matches!(&subject.kind, ExprKind::Name(sid) if sid == base_id);
+                let subject_is_same =
+                    matches!(&subject.kind, ExprKind::Name(sid) if sid == base_id);
                 if !subject_is_same {
                     let b = self.lookup(base_id);
                     let is_part = matches!(&b, Some(("part", _)));
@@ -6649,7 +7079,9 @@ impl Sem {
                     if is_part || is_instanceish_let {
                         let (ports, resolvable, _) = self.subject_static_ports(subject, sd);
                         let hint = match (resolvable, &ports) {
-                            (true, Some(p)) if !p.is_empty() => format!(" (its ports: {})", p.join(", ")),
+                            (true, Some(p)) if !p.is_empty() => {
+                                format!(" (its ports: {})", p.join(", "))
+                            }
                             _ => String::new(),
                         };
                         self.err(
@@ -6733,9 +7165,7 @@ impl Sem {
             // `50%..80%`'s Range element tagged Scalar in Rust, Ratio in
             // Python); ratified single-source: general `infer()` mints it, and
             // `leaf_sort` below no longer needs its own special case.
-            ExprKind::Num(s) => {
-                Type::new(if s.ends_with('%') { RATIO } else { SCALAR })
-            }
+            ExprKind::Num(s) => Type::new(if s.ends_with('%') { RATIO } else { SCALAR }),
             ExprKind::Str(_) => Type::new(crate::types::STRING),
             ExprKind::Sort(_) => Type::new(ANY),
             ExprKind::Empty(s) => {
@@ -6792,9 +7222,15 @@ impl Sem {
             ExprKind::Clause { .. } => {
                 let (head, _pos, _named, clauses) = peel_clauses(e);
                 match head {
-                    Some(Expr { kind: ExprKind::Call { head: h, pos: p, named: n }, .. }) => {
-                        self.infer_call(h, p, n, &clauses)
-                    }
+                    Some(Expr {
+                        kind:
+                            ExprKind::Call {
+                                head: h,
+                                pos: p,
+                                named: n,
+                            },
+                        ..
+                    }) => self.infer_call(h, p, n, &clauses),
                     // a clause on a bare head (`scatter on S`) — treat the head
                     // Name as the call head with no positional args.
                     Some(h) => self.infer_call_expr(h, &[], &[], &clauses),
@@ -7005,7 +7441,9 @@ impl Sem {
     fn infer_unary(&mut self, op: &str, x: &Expr) -> Type {
         let t = self.infer(x);
         match op {
-            "neg" | "-" => self.appearance_arith("-", &t, &Type::new(ANY), true).unwrap_or(t),
+            "neg" | "-" => self
+                .appearance_arith("-", &t, &Type::new(ANY), true)
+                .unwrap_or(t),
             "∂" | "boundary" => match t.sort.as_str() {
                 s if s == SOLID => Type::new(SURFACE).with_facets([CLOSED, INCIDENT]),
                 s if s == SURFACE => {
@@ -7063,7 +7501,11 @@ impl Sem {
                 "E-CAP",
                 "a charted mark is not a free operand — it lives in its host's chart; `emboss`/`engrave` it into the host instead".into(),
             );
-            return if lt.has(crate::types::CHARTED) { lt } else { rt };
+            return if lt.has(crate::types::CHARTED) {
+                lt
+            } else {
+                rt
+            };
         }
         // a boolean set op (symbol or word form).
         if let Some(sym) = boolean_op(op) {
@@ -7286,7 +7728,11 @@ impl Sem {
     /// `require_solid` (4379): a boolean operand must be a Solid.
     fn require_solid(&mut self, ty: &Type, op: &str, span: Span) {
         if !matches!(ty.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY) {
-            self.err_at(span, "E-SORT", format!("'{op}' needs Solid operands, got {}", ty.sort));
+            self.err_at(
+                span,
+                "E-SORT",
+                format!("'{op}' needs Solid operands, got {}", ty.sort),
+            );
         }
     }
 
@@ -7300,7 +7746,10 @@ impl Sem {
             self.err_at(
                 span,
                 "E-SORT",
-                format!("'{op}' on surfaces needs Planar Surface operands, got {}", ty.sort),
+                format!(
+                    "'{op}' on surfaces needs Planar Surface operands, got {}",
+                    ty.sort
+                ),
             );
         } else if !ty.has(PLANAR) {
             self.err_at(
@@ -7313,8 +7762,16 @@ impl Sem {
 
     /// `_inf_range_arith` (4329): `+ - * /` where at least one operand is a Range.
     fn infer_range_arith(&mut self, op: &str, lt: &Type, rt: &Type, lr: bool, rr: bool) -> Type {
-        let le = lt.elem.as_deref().cloned().unwrap_or_else(|| Type::new(SCALAR));
-        let re = rt.elem.as_deref().cloned().unwrap_or_else(|| Type::new(SCALAR));
+        let le = lt
+            .elem
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| Type::new(SCALAR));
+        let re = rt
+            .elem
+            .as_deref()
+            .cloned()
+            .unwrap_or_else(|| Type::new(SCALAR));
         match op {
             "+" | "-" => {
                 if lr && rr {
@@ -7344,7 +7801,10 @@ impl Sem {
                     return range_of(Some(le));
                 }
                 let other = if lr { rt } else { lt };
-                if !is_numeric(&other.sort) && other.sort != ANY && other.sort != crate::types::EMPTY {
+                if !is_numeric(&other.sort)
+                    && other.sort != ANY
+                    && other.sort != crate::types::EMPTY
+                {
                     self.err(
                         "E-SORT",
                         format!("'*' scales a range by a scalar — got a {}", other.sort),
@@ -7395,7 +7855,8 @@ impl Sem {
             } else if is_range_coord {
                 self.err(
                     "E-ARG",
-                    "a charted mark anchors at a POINT — `@ (u%,v%)` (or `@ center`), not a range".into(),
+                    "a charted mark anchors at a POINT — `@ (u%,v%)` (or `@ center`), not a range"
+                        .into(),
                 );
             } else if !matches!(&coord.kind, ExprKind::Name(c) if c == "center" || c == "centre") {
                 self.infer(coord);
@@ -7486,9 +7947,10 @@ impl Sem {
                 let mut p2 = vec![left.clone()];
                 p2.extend(pos.iter().cloned());
                 match head {
-                    Some(Expr { kind: ExprKind::Call { head: h, .. }, .. }) => {
-                        self.infer_call(h, &p2, named, &clauses)
-                    }
+                    Some(Expr {
+                        kind: ExprKind::Call { head: h, .. },
+                        ..
+                    }) => self.infer_call(h, &p2, named, &clauses),
                     Some(h) => self.infer_call_expr(h, &p2, &[], &clauses),
                     None => {
                         self.infer(left);
@@ -7657,7 +8119,12 @@ impl Sem {
         named: &[(String, Expr)],
         clauses: &[(String, Expr)],
     ) -> Type {
-        if let ExprKind::Call { head: h, pos: p, named: n } = &head.kind {
+        if let ExprKind::Call {
+            head: h,
+            pos: p,
+            named: n,
+        } = &head.kind
+        {
             // a call applied further (rare) — flatten one level
             let base = self.infer_call(h, p, n, &[]);
             for a in pos {
@@ -7702,9 +8169,7 @@ impl Sem {
                 // member isn't a resolved imported shape.
                 if let ExprKind::Field(base, mname) = &head.kind {
                     if let ExprKind::Name(alias) = &base.kind {
-                        if let Some(sig) =
-                            self.module_sigs.get(alias).and_then(|m| m.get(mname))
-                        {
+                        if let Some(sig) = self.module_sigs.get(alias).and_then(|m| m.get(mname)) {
                             let sig = sig.clone();
                             for (k, _) in named {
                                 if !sig.contains(k) {
@@ -7753,14 +8218,22 @@ impl Sem {
             for (k, _) in named {
                 if !cparams.contains(&k.as_str()) {
                     if matches!(h, "ring" | "radial") && matches!(k.as_str(), "gap" | "spread") {
-                        self.err_at(head.span, "E-ARG", format!("`{h}` spaces by `radius`+`count`, not `{k}` (§3.8)"));
+                        self.err_at(
+                            head.span,
+                            "E-ARG",
+                            format!("`{h}` spaces by `radius`+`count`, not `{k}` (§3.8)"),
+                        );
                     } else {
                         let allowed = if cparams.is_empty() {
                             "none (positional only)".to_string()
                         } else {
                             cparams.join(", ")
                         };
-                        self.err_at(head.span, "E-ARG", format!("`{h}` has no argument `{k}:` (takes: {allowed})"));
+                        self.err_at(
+                            head.span,
+                            "E-ARG",
+                            format!("`{h}` has no argument `{k}:` (takes: {allowed})"),
+                        );
                     }
                 }
             }
@@ -7777,7 +8250,10 @@ impl Sem {
         // (evaluated once, in the outer scope) cannot name it. Byte-identical to
         // checker.py's gate; the evaluator (`_stamp_by_port`) carries the same
         // contract at runtime.
-        if matches!(h, "place" | "grid" | "linear" | "ring" | "radial" | "scatter" | "map") {
+        if matches!(
+            h,
+            "place" | "grid" | "linear" | "ring" | "radial" | "scatter" | "map"
+        ) {
             if let Some((_, v)) = named.iter().find(|(k, _)| k == "by") {
                 if !matches!(&v.kind, ExprKind::Name(_)) {
                     self.err_at(
@@ -7846,8 +8322,14 @@ impl Sem {
         // 2-tuple gap legal WITHOUT layers:, 3-tuple legal WITH layers: — gate
         // on `layers:`, never delete outright.
         if h == "grid" && Self::clause(clauses, "on").is_none() {
-            let gnode = pos.get(2).or_else(|| named.iter().find(|(n, _)| n == "gap").map(|(_, v)| v));
-            if let Some(Expr { kind: ExprKind::Vec(items), .. }) = gnode {
+            let gnode = pos
+                .get(2)
+                .or_else(|| named.iter().find(|(n, _)| n == "gap").map(|(_, v)| v));
+            if let Some(Expr {
+                kind: ExprKind::Vec(items),
+                ..
+            }) = gnode
+            {
                 if items.len() >= 3 {
                     self.err_at(
                         head.span,
@@ -7893,7 +8375,9 @@ impl Sem {
         // uniform sort-mismatch severity throughout (no separate warn-only
         // tier exists for a "reversed" confusion anywhere else in this file;
         // ports checker.py `_inf_Call`).
-        if matches!(h, "grid" | "linear" | "ring" | "radial") && Self::clause(clauses, "on").is_none() {
+        if matches!(h, "grid" | "linear" | "ring" | "radial")
+            && Self::clause(clauses, "on").is_none()
+        {
             if let Some((_, anode)) = named.iter().find(|(n, _)| n == "at") {
                 // STRICT-VECTOR-ARITY decision 3 (DECISIONS.md 2026-07-29): a
                 // 2-tuple bare `at:` is now REFUSED — AMENDS the prior
@@ -7953,7 +8437,11 @@ impl Sem {
                     .find(|(n, _)| n == "gap")
                     .or_else(|| named.iter().find(|(n, _)| n == "spread"))
                     .map(|(_, v)| v);
-                if let Some(Expr { kind: ExprKind::Vec(items), .. }) = gnode2 {
+                if let Some(Expr {
+                    kind: ExprKind::Vec(items),
+                    ..
+                }) = gnode2
+                {
                     if items.len() >= 3 {
                         self.err_at(
                             head.span,
@@ -7965,7 +8453,9 @@ impl Sem {
             }
             if h == "linear" {
                 for key in ["offset", "gap", "spread"] {
-                    let Some((_, onode)) = named.iter().find(|(n, _)| n == key) else { continue };
+                    let Some((_, onode)) = named.iter().find(|(n, _)| n == key) else {
+                        continue;
+                    };
                     if let ExprKind::Vec(items) = &onode.kind {
                         let bad = items.len() >= 3
                             || items.iter().any(|it| {
@@ -8012,9 +8502,15 @@ impl Sem {
         // conservative, avoids nagging a half-converted tuple). Bare mode
         // never reaches here (`charted` gates the whole block).
         if charted {
-            let keys: &[&str] = if matches!(h, "grid" | "linear") { &["at", "spread"] } else { &["at"] };
+            let keys: &[&str] = if matches!(h, "grid" | "linear") {
+                &["at", "spread"]
+            } else {
+                &["at"]
+            };
             for key in keys {
-                let Some((_, vnode)) = named.iter().find(|(n, _)| n == key) else { continue };
+                let Some((_, vnode)) = named.iter().find(|(n, _)| n == key) else {
+                    continue;
+                };
                 if self.numeric_leaf_sorts(vnode).iter().any(|s| s == DISTANCE) {
                     self.err_at(
                         head.span,
@@ -8111,7 +8607,10 @@ impl Sem {
         // combinator / math head, so resolving the builtin here would make the two
         // front ends disagree about what a program means. `cap`/`caps` keep the
         // wider guard: a `let cap = …` shadows the selector too.
-        let shadowed = self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false)
+        let shadowed = self
+            .lookup(h)
+            .map(|(form, _)| form == "fn")
+            .unwrap_or(false)
             || (matches!(h, "cap" | "caps") && self.lookup(h).is_some());
         if !shadowed {
             if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
@@ -8190,7 +8689,11 @@ impl Sem {
         }
 
         // Unknown head — a typo or an undefined fn/shape.
-        self.err_at(head.span, "E-NAME", format!("unknown operator or function '{h}'"));
+        self.err_at(
+            head.span,
+            "E-NAME",
+            format!("unknown operator or function '{h}'"),
+        );
         self.infer_call_args(pos, named, clauses, &[]);
         Type::new(ANY)
     }
@@ -8224,7 +8727,11 @@ impl Sem {
         named: &[(String, Expr)],
         clauses: &[(String, Expr)],
     ) -> Option<Type> {
-        let skip_named: &[&str] = if h == "double_sided" { &["front", "back"] } else { &[] };
+        let skip_named: &[&str] = if h == "double_sided" {
+            &["front", "back"]
+        } else {
+            &[]
+        };
 
         // group functor-map (§3.5): a per-element unary op over a Group{Uniform}
         // re-types on the element and re-wraps; a heterogeneous group is E-SORT.
@@ -8270,7 +8777,11 @@ impl Sem {
                 // W-EASE: a literal control-point TIME (x1 at index 0, x2 at index
                 // 2) outside [0,1] should stay monotonic (checker.py 4783-4788).
                 for ix in [0usize, 2usize] {
-                    if let Some(Expr { kind: ExprKind::Num(s), .. }) = pos.get(ix) {
+                    if let Some(Expr {
+                        kind: ExprKind::Num(s),
+                        ..
+                    }) = pos.get(ix)
+                    {
                         if let Some(v) = const_num(s) {
                             if !(0.0..=1.0).contains(&v) {
                                 self.err(
@@ -8397,7 +8908,10 @@ impl Sem {
                 // shapes): the wrong shape is E-ARG, then the points are sort-checked.
                 if matches!(h, "polyline" | "catmull") {
                     match pos {
-                        [Expr { kind: ExprKind::List(items), .. }] => {
+                        [Expr {
+                            kind: ExprKind::List(items),
+                            ..
+                        }] => {
                             if items.len() < 2 {
                                 self.err(
                                     "E-ARG",
@@ -8410,7 +8924,10 @@ impl Sem {
                                 {
                                     self.err(
                                         "E-SORT",
-                                        format!("{h} points must be (x,y,z) vectors, got {}", st.sort),
+                                        format!(
+                                            "{h} points must be (x,y,z) vectors, got {}",
+                                            st.sort
+                                        ),
                                     );
                                 }
                             }
@@ -8434,7 +8951,9 @@ impl Sem {
                         if !matches!(k.as_str(), "from" | "via" | "to" | "fillet" | "k") {
                             self.err(
                                 "E-ARG",
-                                format!("`elbow` has no argument `{k}:` (takes: from, via, to, fillet)"),
+                                format!(
+                                    "`elbow` has no argument `{k}:` (takes: from, via, to, fillet)"
+                                ),
                             );
                         }
                     }
@@ -8476,7 +8995,10 @@ impl Sem {
                 {
                     self.err(
                         "E-SORT",
-                        format!("path(…) coerces an Axis to a translation Path — got {}", at.sort),
+                        format!(
+                            "path(…) coerces an Axis to a translation Path — got {}",
+                            at.sort
+                        ),
                     );
                 }
                 t(PATH, &[FRAMED])
@@ -8571,7 +9093,10 @@ impl Sem {
                     {
                         self.err(
                             "E-SORT",
-                            format!("`align` needs a Frame, got {}. For a plain translate use `move`", at.sort),
+                            format!(
+                                "`align` needs a Frame, got {}. For a plain translate use `move`",
+                                at.sort
+                            ),
                         );
                     }
                 }
@@ -8594,9 +9119,7 @@ impl Sem {
                 }
                 // `rotate(a, F, about: p)` states two pivots — the Frame already
                 // carries one (its origin). Refuse the conflict statically.
-                let axis_is_frame = h == "rotate"
-                    && argts.len() > 1
-                    && argts[1].sort == FRAME;
+                let axis_is_frame = h == "rotate" && argts.len() > 1 && argts[1].sort == FRAME;
                 let has_about = named.iter().any(|(k, _)| k == "about");
                 if axis_is_frame && has_about {
                     self.err(
@@ -8660,8 +9183,8 @@ impl Sem {
                 }
             }
             // ---- scalar math ----
-            "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs"
-            | "floor" | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
+            "deg" | "cos" | "sin" | "tan" | "asin" | "acos" | "atan" | "sqrt" | "abs" | "floor"
+            | "ceil" | "atan2" | "min" | "max" | "mod" | "hash" | "rand" => {
                 let argts: Vec<Type> = pos.iter().map(|p| self.infer(p)).collect();
                 // arity from the SAME source the evaluator dispatches from
                 // (`vocab.MATH1` = 1-arg, `MATH2` = 2+, `MATHV` = variadic range).
@@ -8670,19 +9193,30 @@ impl Sem {
                     self.err("E-ARG", format!("`{h}` takes 1 scalar arg, got {n}"));
                 } else if MATH2.contains(&h) && n < 2 {
                     let hint = if n == 1 {
-                        format!(" — a space makes `(a,b)` ONE vector arg; write it glued: `{h}(a,b)`")
+                        format!(
+                            " — a space makes `(a,b)` ONE vector arg; write it glued: `{h}(a,b)`"
+                        )
                     } else {
                         String::new()
                     };
-                    self.err("E-ARG", format!("`{h}` takes 2+ scalar args, got {n}{hint}"));
+                    self.err(
+                        "E-ARG",
+                        format!("`{h}` takes 2+ scalar args, got {n}{hint}"),
+                    );
                 } else if let Some((lo, hi)) = mathv_arity(h) {
                     if !(lo <= n && n <= hi) {
-                        self.err("E-ARG", format!("`{h}` takes {lo}–{hi} scalar args, got {n}"));
+                        self.err(
+                            "E-ARG",
+                            format!("`{h}` takes {lo}–{hi} scalar args, got {n}"),
+                        );
                     }
                 }
                 for pt in &argts {
                     if pt.sort != ANY && pt.sort != crate::types::EMPTY && !is_numeric(&pt.sort) {
-                        self.err("E-SORT", format!("`{h}` takes scalar args, got {}", pt.sort));
+                        self.err(
+                            "E-SORT",
+                            format!("`{h}` takes scalar args, got {}", pt.sort),
+                        );
                         break;
                     }
                 }
@@ -8691,12 +9225,18 @@ impl Sem {
             // ---- bevel ----
             "bevel" => {
                 let subj = self.parg(pos, 0);
-                let sel = if pos.len() > 1 { Some(self.parg(pos, 1)) } else { None };
+                let sel = if pos.len() > 1 {
+                    Some(self.parg(pos, 1))
+                } else {
+                    None
+                };
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
                 self.infer_named_and_clauses(named, clauses, &[]);
-                let selective = sel.as_ref().is_some_and(|s| s.sort == PATH || s.sort == GROUP);
+                let selective = sel
+                    .as_ref()
+                    .is_some_and(|s| s.sort == PATH || s.sort == GROUP);
                 if let Some(sel) = &sel {
                     if !matches!(sel.sort.as_str(), s if s == PATH || s == GROUP || s == SCALAR || s == ANY || s == crate::types::EMPTY)
                         && !is_numeric(&sel.sort)
@@ -8727,7 +9267,10 @@ impl Sem {
                         self.err("E-CAP", "extrude needs a Planar Surface".into());
                     } else if !matches!(subj.sort.as_str(), s if s == SURFACE || s == ANY || s == crate::types::EMPTY)
                     {
-                        self.err("E-SORT", format!("extrude needs a Surface or a Path, got {}", subj.sort));
+                        self.err(
+                            "E-SORT",
+                            format!("extrude needs a Surface or a Path, got {}", subj.sort),
+                        );
                     }
                     t(SOLID, &[FIELD, FACES, EDGES])
                 }
@@ -8739,7 +9282,10 @@ impl Sem {
                 }
                 if !matches!(subj.sort.as_str(), s if s == SURFACE || s == ANY || s == crate::types::EMPTY)
                 {
-                    self.err("E-SORT", format!("thicken needs a Surface, got {}", subj.sort));
+                    self.err(
+                        "E-SORT",
+                        format!("thicken needs a Surface, got {}", subj.sort),
+                    );
                 }
                 t(SOLID, &[FIELD, FACES, EDGES])
             }
@@ -8752,13 +9298,20 @@ impl Sem {
                     self.err("E-SORT", "shell hollows a Solid; a Surface has no interior — use `thicken` or `offset`".into());
                 } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
                 {
-                    self.err("E-SORT", format!("shell needs a Solid (to hollow), got {}", subj.sort));
+                    self.err(
+                        "E-SORT",
+                        format!("shell needs a Solid (to hollow), got {}", subj.sort),
+                    );
                 }
                 subj
             }
             "offset" | "round" => {
                 let subj = self.parg(pos, 0);
-                let sel = if pos.len() > 1 { Some(self.parg(pos, 1)) } else { None };
+                let sel = if pos.len() > 1 {
+                    Some(self.parg(pos, 1))
+                } else {
+                    None
+                };
                 for p in pos.iter().skip(1) {
                     self.infer(p);
                 }
@@ -8776,7 +9329,10 @@ impl Sem {
                     self.err("E-CAP", "round of a Surface needs it Planar — a curved sheet has no in-plane edges to fillet; to thicken use `thicken`/`shell`".into());
                 } else if !matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE || s == ANY || s == crate::types::EMPTY)
                 {
-                    self.err("E-SORT", format!("{h} needs a Solid or Surface, got {}", subj.sort));
+                    self.err(
+                        "E-SORT",
+                        format!("{h} needs a Solid or Surface, got {}", subj.sort),
+                    );
                 }
                 subj
             }
@@ -8833,7 +9389,13 @@ impl Sem {
                 for (x, nm) in [(&a, "first"), (&b, "second")] {
                     if !matches!(x.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
                     {
-                        self.err("E-SORT", format!("bridge needs two built solids (got {} as the {nm} arg)", x.sort));
+                        self.err(
+                            "E-SORT",
+                            format!(
+                                "bridge needs two built solids (got {} as the {nm} arg)",
+                                x.sort
+                            ),
+                        );
                     }
                 }
                 t(SOLID, &[FIELD])
@@ -8844,7 +9406,9 @@ impl Sem {
                     .find(|(k, _)| k == "profile")
                     .map(|(_, v)| v)
                     .or_else(|| pos.first());
-                let pt = prof.map(|p| self.infer(p)).unwrap_or_else(|| Type::new(ANY));
+                let pt = prof
+                    .map(|p| self.infer(p))
+                    .unwrap_or_else(|| Type::new(ANY));
                 if let Some(rail) = Self::clause(clauses, "along") {
                     let rt = self.infer(rail);
                     if rt.sort == PATH && !rt.has(FRAMED) {
@@ -8926,7 +9490,10 @@ impl Sem {
                     let subj = self.parg(pos, 0);
                     self.infer_named_and_clauses(named, clauses, &[]);
                     if subj.sort == SOLID && !subj.has(FACES) {
-                        self.err("E-CAP", "faces needs a Solid with Faces (a smoothed solid has none)".into());
+                        self.err(
+                            "E-CAP",
+                            "faces needs a Solid with Faces (a smoothed solid has none)".into(),
+                        );
                     }
                     group_of(t(SURFACE, &[ONESIDED, EDGES, INCIDENT]), &[])
                 }
@@ -8934,7 +9501,8 @@ impl Sem {
             "edges" => {
                 let subj = self.parg(pos, 0);
                 self.infer_named_and_clauses(named, clauses, &[]);
-                if matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE) && !subj.has(EDGES) {
+                if matches!(subj.sort.as_str(), s if s == SOLID || s == SURFACE) && !subj.has(EDGES)
+                {
                     self.err("E-CAP", "edges needs Edges".into());
                 }
                 let incident = subj.sort == SOLID || subj.has(INCIDENT);
@@ -8949,7 +9517,14 @@ impl Sem {
                 let host = Self::clause(clauses, "on").cloned();
                 self.infer_named_and_clauses(named, clauses, skip_named);
                 // `facing:` is an enum word (inward | outward), read literally.
-                if let Some((_, Expr { kind: ExprKind::Name(id), .. })) = named.iter().find(|(k, _)| k == "facing") {
+                if let Some((
+                    _,
+                    Expr {
+                        kind: ExprKind::Name(id),
+                        ..
+                    },
+                )) = named.iter().find(|(k, _)| k == "facing")
+                {
                     if id != "inward" && id != "outward" {
                         self.err(
                             "E-ARG",
@@ -8964,7 +9539,10 @@ impl Sem {
                     let ht = self.infer(&host);
                     if !matches!(ht.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
                     {
-                        self.err("E-SORT", format!("`{h} on …` selects a curved face of a Solid"));
+                        self.err(
+                            "E-SORT",
+                            format!("`{h} on …` selects a curved face of a Solid"),
+                        );
                     }
                 } else {
                     self.err("E-SORT", format!("`{h}` needs `on <solid>`"));
@@ -9008,7 +9586,10 @@ impl Sem {
                 } else if sorts.len() > 1 {
                     self.err(
                         "E-SORT",
-                        format!("weld needs a UNIFORM group — got a mix of {}", sorts.iter().cloned().collect::<Vec<_>>().join(", ")),
+                        format!(
+                            "weld needs a UNIFORM group — got a mix of {}",
+                            sorts.iter().cloned().collect::<Vec<_>>().join(", ")
+                        ),
                     );
                     t(SOLID, &[FIELD, FACES, EDGES])
                 } else {
@@ -9019,11 +9600,17 @@ impl Sem {
                         }
                         t(SURFACE, &[PLANAR, ONESIDED, EDGES])
                     } else if s != SOLID {
-                        self.err("E-SORT", format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"));
+                        self.err(
+                            "E-SORT",
+                            format!("weld ∪-folds solids or coplanar planar surfaces, not {s}"),
+                        );
                         t(SOLID, &[FIELD, FACES, EDGES])
                     } else if rounded {
                         if ops.iter().any(|o| o.sort == SOLID && !o.has(FIELD)) {
-                            self.err("E-CAP", "a rounded weld (`fillet:`) needs Field elements".into());
+                            self.err(
+                                "E-CAP",
+                                "a rounded weld (`fillet:`) needs Field elements".into(),
+                            );
                         }
                         t(SOLID, &[FIELD])
                     } else {
@@ -9056,7 +9643,9 @@ impl Sem {
                 t(SURFACE, &[PLANAR, ONESIDED, EDGES])
             }
             "cap" | "caps" => {
-                let host = Self::clause(clauses, "on").cloned().or_else(|| pos.first().cloned());
+                let host = Self::clause(clauses, "on")
+                    .cloned()
+                    .or_else(|| pos.first().cloned());
                 for (k, v) in named {
                     if k == "at" {
                         if let ExprKind::Name(id) = &v.kind {
@@ -9112,9 +9701,19 @@ impl Sem {
             }
             "group" => {
                 let mut first: Option<Type> = None;
-                if let (1, Some(Expr { kind: ExprKind::List(items), .. })) = (pos.len(), pos.first()) {
+                if let (
+                    1,
+                    Some(Expr {
+                        kind: ExprKind::List(items),
+                        ..
+                    }),
+                ) = (pos.len(), pos.first())
+                {
                     let inner: Vec<Type> = items.iter().map(|x| self.infer(x)).collect();
-                    return Some(group_of(inner.into_iter().next().unwrap_or_else(|| Type::new(ANY)), &[]));
+                    return Some(group_of(
+                        inner.into_iter().next().unwrap_or_else(|| Type::new(ANY)),
+                        &[],
+                    ));
                 }
                 for p in pos {
                     let ptt = self.infer(p);
@@ -9135,7 +9734,7 @@ impl Sem {
             "scatter" | "fracture" => {
                 let skip: &[&str] = if h == "scatter" { &["by"] } else { &[] };
                 self.infer_call_args(pos, named, clauses, skip); // scatter `by:` is a per-copy port name (§C)
-                // `scatter … on S` mounts (checker.py 5574); `fracture` does not.
+                                                                 // `scatter … on S` mounts (checker.py 5574); `fracture` does not.
                 if h == "scatter" {
                     self.check_mount_host(named, clauses);
                 }
@@ -9145,7 +9744,11 @@ impl Sem {
                 // `chain` is a sequential fold — `of { seg }` (one body), NOT a
                 // per-copy `of [ … ]` kind cycle (a fold has no cycle semantics).
                 if h == "chain" {
-                    if let Some(Expr { kind: ExprKind::List(_), .. }) = Self::clause(clauses, "of") {
+                    if let Some(Expr {
+                        kind: ExprKind::List(_),
+                        ..
+                    }) = Self::clause(clauses, "of")
+                    {
                         self.err(
                             "E-ARG",
                             "chain takes `of { seg }` (one segment body), not a list — a fold has no per-copy kind cycle; use `of { i -> … }` for a computed segment, or `place`/`grid`/`linear` … `of [ … ]` to cycle kinds".into(),
@@ -9223,7 +9826,11 @@ impl Sem {
                 // here that is the `of` clause whose arg is an `Expr::Closure`, and
                 // the index is `blk.params[0][0]`.
                 if h == "map" {
-                    if let Some(Expr { kind: ExprKind::Closure { params, body }, .. }) = Self::clause(clauses, "of") {
+                    if let Some(Expr {
+                        kind: ExprKind::Closure { params, body },
+                        ..
+                    }) = Self::clause(clauses, "of")
+                    {
                         let idx = params.first().map(|(n, _)| n.as_str());
                         let referenced = idx.is_some_and(|id| {
                             let mut names = HashSet::new();
@@ -9252,8 +9859,8 @@ impl Sem {
             }
             "ring" => {
                 self.infer_call_args(pos, named, clauses, &["by"]); // `by:` is a per-copy port name (§C)
-                // Ported diagnostics from `_distributed_mark_type` (checker.py
-                // 521) — see the identical call in the `radial|grid|linear` arm.
+                                                                    // Ported diagnostics from `_distributed_mark_type` (checker.py
+                                                                    // 521) — see the identical call in the `radial|grid|linear` arm.
                 self.check_distributed_mark_diagnostics(clauses);
                 self.check_mount_host(named, clauses); // `ring … on S` mounts (checker.py 5604)
                 if Self::clause(clauses, "of").is_some() {
@@ -9331,7 +9938,10 @@ impl Sem {
         if !bad.is_empty() {
             self.err(
                 "E-SORT",
-                format!("'{head}' takes no named args (got {}:)", bad.iter().cloned().collect::<Vec<_>>().join(", ")),
+                format!(
+                    "'{head}' takes no named args (got {}:)",
+                    bad.iter().cloned().collect::<Vec<_>>().join(", ")
+                ),
             );
         }
         for (_, v) in named {
@@ -9408,13 +10018,20 @@ impl Sem {
         if let Some(&first) = dup.first() {
             self.err(
                 "E-ARG",
-                format!("'{h}': '{first}' is given both positionally and by name ({}).", prim_sig(h)),
+                format!(
+                    "'{h}': '{first}' is given both positionally and by name ({}).",
+                    prim_sig(h)
+                ),
             );
             return;
         }
         let total = pos.len() + named.len();
         if !(lo <= total && total <= hi) {
-            let want = if lo == hi { format!("{lo}") } else { format!("{lo}–{hi}") };
+            let want = if lo == hi {
+                format!("{lo}")
+            } else {
+                format!("{lo}–{hi}")
+            };
             self.err(
                 "E-ARG",
                 format!("'{h}' needs {want} arg(s) ({}); got {total}.", prim_sig(h)),
@@ -9458,7 +10075,10 @@ impl Sem {
                     if items.len() != 3 {
                         self.err(
                             "E-ARG",
-                            format!("'{h}' {name} is a 3-vector (x,y,z) — got {} component(s)", items.len()),
+                            format!(
+                                "'{h}' {name} is a 3-vector (x,y,z) — got {} component(s)",
+                                items.len()
+                            ),
                         );
                         return;
                     }
@@ -9469,18 +10089,28 @@ impl Sem {
                 continue;
             }
             let num_ok = is_numeric(&st);
-            let vec_ok = matches!(st.as_str(), s if s == VEC || s == POINT || s == FRAME || s == FRAMESET);
+            let vec_ok =
+                matches!(st.as_str(), s if s == VEC || s == POINT || s == FRAME || s == FRAMESET);
             match cat {
                 "num" if !num_ok => {
-                    self.err("E-SORT", format!("'{h}' {name} must be a number, got {st}."));
+                    self.err(
+                        "E-SORT",
+                        format!("'{h}' {name} must be a number, got {st}."),
+                    );
                     return;
                 }
                 "vec" if !vec_ok => {
-                    self.err("E-SORT", format!("'{h}' {name} must be a corner point (x,y,z), got {st}."));
+                    self.err(
+                        "E-SORT",
+                        format!("'{h}' {name} must be a corner point (x,y,z), got {st}."),
+                    );
                     return;
                 }
                 "num|vec" if !(num_ok || vec_ok) => {
-                    self.err("E-SORT", format!("'{h}' {name} must be a number or an (x,y,z) size, got {st}."));
+                    self.err(
+                        "E-SORT",
+                        format!("'{h}' {name} must be a number or an (x,y,z) size, got {st}."),
+                    );
                     return;
                 }
                 _ => {}
@@ -9503,7 +10133,10 @@ impl Sem {
     /// time here; `emit`'s `(code, span.start, msg)` dedup absorbs the repeat.
     fn block_elem(&mut self, h: &str, pos: &[Expr], clauses: &[(String, Expr)]) -> Type {
         match Self::clause(clauses, "of") {
-            Some(Expr { kind: ExprKind::List(items), .. }) => {
+            Some(Expr {
+                kind: ExprKind::List(items),
+                ..
+            }) => {
                 let items = items.clone();
                 let ts: Vec<Type> = items.iter().map(|x| self.infer(x)).collect();
                 ts.into_iter().next().unwrap_or_else(|| Type::new(ANY))
@@ -9515,7 +10148,8 @@ impl Sem {
                 // a value collection supplies the element. Mark the closure so
                 // `infer_closure` types its binder `Index`; `checker.py::_block_elem`
                 // does the same at the same chokepoint.
-                let ordinal = matches!(e.kind, ExprKind::Closure { .. }) && self.supplies_ordinal(h, pos);
+                let ordinal =
+                    matches!(e.kind, ExprKind::Closure { .. }) && self.supplies_ordinal(h, pos);
                 if ordinal {
                     self.closure_ordinal.insert(expr_id(&e));
                 }
@@ -9536,7 +10170,10 @@ impl Sem {
     /// `scatter` is excluded — it lays poses from a seeded chart and binds no
     /// ordinal at all.
     fn supplies_ordinal(&mut self, h: &str, pos: &[Expr]) -> bool {
-        if matches!(h, "mirror" | "place" | "ring" | "radial" | "grid" | "linear" | "chain") {
+        if matches!(
+            h,
+            "mirror" | "place" | "ring" | "radial" | "grid" | "linear" | "chain"
+        ) {
             return true;
         }
         if h != "map" {
@@ -9552,7 +10189,14 @@ impl Sem {
     }
 
     fn weld_operand_types(&mut self, pos: &[Expr]) -> Vec<Type> {
-        if let (1, Some(Expr { kind: ExprKind::List(items), .. })) = (pos.len(), pos.first()) {
+        if let (
+            1,
+            Some(Expr {
+                kind: ExprKind::List(items),
+                ..
+            }),
+        ) = (pos.len(), pos.first())
+        {
             return items.iter().map(|x| self.infer(x)).collect();
         }
         if pos.len() == 1 {
@@ -9626,13 +10270,22 @@ impl Sem {
             }
             if MATERIAL_COLOR_CHANS.contains(&k.as_str()) {
                 if !matches!(vt.sort.as_str(), s if s == VEC || s == TEXTURE || s == ANY) {
-                    self.err("E-SORT", format!("material '{k}' must be a colour (r,g,b) or a Texture, got {}", vt.sort));
+                    self.err(
+                        "E-SORT",
+                        format!(
+                            "material '{k}' must be a colour (r,g,b) or a Texture, got {}",
+                            vt.sort
+                        ),
+                    );
                 }
                 // W-RANGE: linear-rgb components should sit in [0,1].
                 self.warn_color_range(v, k);
             } else if MATERIAL_TEX_CHANS.contains(&k.as_str()) {
                 if !matches!(vt.sort.as_str(), s if s == TEXTURE || s == ANY) {
-                    self.err("E-SORT", format!("material '{k}' must be a Texture, got {}", vt.sort));
+                    self.err(
+                        "E-SORT",
+                        format!("material '{k}' must be a Texture, got {}", vt.sort),
+                    );
                 }
             } else if MATERIAL_SCALAR_TEX_CHANS.contains(&k.as_str()) && vt.sort == TEXTURE {
                 // roughness/metallic driven by a grayscale texture — ok.
@@ -9643,7 +10296,10 @@ impl Sem {
                     } else {
                         "a number"
                     };
-                    self.err("E-SORT", format!("material '{k}' must be {kind}, got {}", vt.sort));
+                    self.err(
+                        "E-SORT",
+                        format!("material '{k}' must be {kind}, got {}", vt.sort),
+                    );
                 }
                 // W-RANGE: a unit-ratio channel given a literal outside [0,1].
                 if MATERIAL_UNIT_CHANS.contains(&k.as_str()) {
@@ -9730,7 +10386,11 @@ impl Sem {
         }
         // an INLINE image is a `data:` URI (base64) — validate its shape + payload
         // so a truncated/corrupt paste fails at check time, not silently at render.
-        if let Some(Expr { kind: ExprKind::Str(v), .. }) = img {
+        if let Some(Expr {
+            kind: ExprKind::Str(v),
+            ..
+        }) = img
+        {
             if let Some(after) = v.strip_prefix("data:") {
                 if !(after.starts_with("image/") && v.contains(";base64,")) {
                     self.err(
@@ -9789,7 +10449,8 @@ impl Sem {
             if !matches!(&rv.kind, ExprKind::Vec(items) if items.len() == 2) {
                 self.err(
                     "E-ARG",
-                    "texture range: must be a 2-tuple (lo,hi) remapping the pattern's [0,1] output".into(),
+                    "texture range: must be a 2-tuple (lo,hi) remapping the pattern's [0,1] output"
+                        .into(),
                 );
             }
         }
@@ -9807,8 +10468,13 @@ impl Sem {
     /// `texture(image: …)` — enum words read literally, on an image leaf only
     /// (texture-sort plan §2.6, R6 and R15).
     fn check_tex_image_keys(&mut self, named: &[(String, Expr)], image_leaf: bool) {
-        for (key, words) in [("decode", ["srgb", "linear"]), ("filter", ["linear", "nearest"])] {
-            let Some((_, v)) = named.iter().find(|(k, _)| k == key) else { continue };
+        for (key, words) in [
+            ("decode", ["srgb", "linear"]),
+            ("filter", ["linear", "nearest"]),
+        ] {
+            let Some((_, v)) = named.iter().find(|(k, _)| k == key) else {
+                continue;
+            };
             if !image_leaf {
                 self.err_at(
                     v.span,
@@ -9836,8 +10502,12 @@ impl Sem {
         }
         if let Some(pv) = get("pitch") {
             if !matches!(self.infer(pv).sort.as_str(), s if is_numeric(s) || s == ANY) {
-                self.err("E-SORT", format!("{head} pitch: must be a length in meters"));
-            } else if matches!(&pv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false)) {
+                self.err(
+                    "E-SORT",
+                    format!("{head} pitch: must be a length in meters"),
+                );
+            } else if matches!(&pv.kind, ExprKind::Num(s) if s.parse::<f64>().map(|x| x <= 0.0).unwrap_or(false))
+            {
                 self.err(
                     "E-ARG",
                     format!("{head} pitch: must be positive — it is the metric repeat length (e.g. `pitch:0.01` = one repeat per cm)"),
@@ -9976,7 +10646,10 @@ impl Sem {
         t0: Option<Type>,
     ) -> Type {
         if pos.len() != 3 || !named.is_empty() {
-            self.err("E-ARG", format!("{h} takes a field and two numbers — `{h}(t, lo, hi)`"));
+            self.err(
+                "E-ARG",
+                format!("{h} takes a field and two numbers — `{h}(t, lo, hi)`"),
+            );
         }
         for (_, v) in named {
             self.infer(v);
@@ -10110,7 +10783,10 @@ impl Sem {
             } else if !(ht.sort == SURFACE || ht.sort == ANY || ht.sort == crate::types::EMPTY) {
                 self.err(
                     "E-SORT",
-                    format!("`{h} … on S` embeds in a Surface's chart; got {} (§3.9)", ht.sort),
+                    format!(
+                        "`{h} … on S` embeds in a Surface's chart; got {} (§3.9)",
+                        ht.sort
+                    ),
                 );
             } else if ht.has(CLOSED) {
                 self.err(
@@ -10122,8 +10798,11 @@ impl Sem {
         }
         // a charted mark takes only `on <face>` (+ `@ (u%,v%)` outside the call);
         // any other clause/block is E-ARG.
-        let extra: BTreeSet<&str> =
-            clauses.iter().map(|(w, _)| w.as_str()).filter(|w| *w != "on").collect();
+        let extra: BTreeSet<&str> = clauses
+            .iter()
+            .map(|(w, _)| w.as_str())
+            .filter(|w| *w != "on")
+            .collect();
         if let Some(&first) = extra.iter().next() {
             self.err(
                 "E-ARG",
@@ -10181,7 +10860,12 @@ impl Sem {
 /// The Python `A.Call` view peeled from a Rust `Expr::Clause` chain: the
 /// innermost non-clause head, its positional args, its named args, and the
 /// clause `(word, arg)` pairs (outermost-first).
-type PeeledCall<'a> = (Option<&'a Expr>, &'a [Expr], &'a [(String, Expr)], Vec<(String, Expr)>);
+type PeeledCall<'a> = (
+    Option<&'a Expr>,
+    &'a [Expr],
+    &'a [(String, Expr)],
+    Vec<(String, Expr)>,
+);
 
 /// Peel an `Expr::Clause` chain into the [`PeeledCall`] view.
 ///
@@ -10364,7 +11048,11 @@ fn is_flat_prim(h: &str) -> bool {
 /// `Checker._move_xy` (checker.py 1926): the `(dx, dy)` of a `move` call whose
 /// first positional arg is a fully-literal `(x, y, …)` vector, else `None`.
 fn move_xy(pos: &[Expr]) -> Option<(f64, f64)> {
-    let Some(Expr { kind: ExprKind::Vec(items), .. }) = pos.first() else {
+    let Some(Expr {
+        kind: ExprKind::Vec(items),
+        ..
+    }) = pos.first()
+    else {
         return None;
     };
     if items.len() < 2 {
@@ -10398,8 +11086,16 @@ fn boolean_op(op: &str) -> Option<&'static str> {
 /// types — a tagged numeric kind wins over untagged Scalar; disagreeing tags
 /// collapse to Scalar.
 fn num_kind_join(lt: &Type, rt: &Type) -> Type {
-    let a = if is_numeric(&lt.sort) { Some(lt.sort.as_str()) } else { None };
-    let b = if is_numeric(&rt.sort) { Some(rt.sort.as_str()) } else { None };
+    let a = if is_numeric(&lt.sort) {
+        Some(lt.sort.as_str())
+    } else {
+        None
+    };
+    let b = if is_numeric(&rt.sort) {
+        Some(rt.sort.as_str())
+    } else {
+        None
+    };
     match (a, b) {
         (None, None) => Type::new(SCALAR),
         (None, Some(b)) => Type::new(b),
@@ -10454,7 +11150,18 @@ const NAMED_ENUM_KEYS: &[&str] = &[
 
 /// Named numeric constants usable as values (`vocab.CONSTS` keys).
 const CONSTS: &[&str] = &[
-    "pi", "π", "tau", "τ", "phi", "φ", "euler", "ℯ", "plastic", "supergolden", "varpi", "ϖ",
+    "pi",
+    "π",
+    "tau",
+    "τ",
+    "phi",
+    "φ",
+    "euler",
+    "ℯ",
+    "plastic",
+    "supergolden",
+    "varpi",
+    "ϖ",
 ];
 /// Boolean literals also accepted as names (`vocab.BOOLS`).
 const BOOLS: &[&str] = &["true", "false"];
@@ -10478,7 +11185,14 @@ const EASE_VARIANTS: &[&str] = &["in", "out", "inOut"];
 /// Per-element unary ops that functor-map over a `Group{Uniform}`
 /// (`checker.DISTRIBUTIVE_UNARY`).
 const DISTRIBUTIVE_UNARY: &[&str] = &[
-    "thicken", "shell", "extrude", "round", "revolve", "double_sided", "offset", "bevel",
+    "thicken",
+    "shell",
+    "extrude",
+    "round",
+    "revolve",
+    "double_sided",
+    "offset",
+    "bevel",
 ];
 /// The subset of [`DISTRIBUTIVE_UNARY`] that preserves the rig when mapped
 /// (`checker.RIG_PRESERVING_UNARY`).
@@ -10497,21 +11211,93 @@ const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"
 /// member / fn arg named one of these reads as a call to that head in scope, so
 /// it earns a `W-SHADOW-HEAD` nudge. Frozen from the reference union; kept sorted.
 const OPERATOR_HEADS: &[&str] = &[
-    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "cone",
-    "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow",
+    "annulus",
+    "arc",
+    "bevel",
+    "box",
+    "bridge",
+    "cap",
+    "caps",
+    "catmull",
+    "circle",
+    "cone",
+    "conical",
+    "connect",
+    "cube",
+    "cyl",
+    "cylindrical",
+    "difference",
+    "disc",
+    "edges",
+    "elbow",
     "extrude",
-    "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",
-    "loft", "map", "mirror", "mix", "move", "ngon", "offset", "panel", "place", "planar", "plane",
-    "polygon", "polyline", "prism", "quad", "radial", "rect", "remap", "revolve", "ring", "rotate",
-    "rotx", "roty", "rotz", "round", "scale", "scatter", "section", "sector", "segment", "shell",
-    "skin", "smoothmin", "smoothstep", "sphere", "spherical", "square", "superfrustum", "sweep",
-    "thicken", "tubular", "union", "weld",
+    "faces",
+    "fill",
+    "fracture",
+    "grid",
+    "halfspace",
+    "hull",
+    "inset",
+    "intersect",
+    "linear",
+    "loft",
+    "map",
+    "mirror",
+    "mix",
+    "move",
+    "ngon",
+    "offset",
+    "panel",
+    "place",
+    "planar",
+    "plane",
+    "polygon",
+    "polyline",
+    "prism",
+    "quad",
+    "radial",
+    "rect",
+    "remap",
+    "revolve",
+    "ring",
+    "rotate",
+    "rotx",
+    "roty",
+    "rotz",
+    "round",
+    "scale",
+    "scatter",
+    "section",
+    "sector",
+    "segment",
+    "shell",
+    "skin",
+    "smoothmin",
+    "smoothstep",
+    "sphere",
+    "spherical",
+    "square",
+    "superfrustum",
+    "sweep",
+    "thicken",
+    "tubular",
+    "union",
+    "weld",
 ];
 
 /// Material channel names (`checker.MATERIAL_CHANS`).
 const MATERIAL_CHANS: &[&str] = &[
-    "alpha", "base_colour", "emission", "emission_strength", "flow", "flow_width", "ior",
-    "metallic", "normal", "roughness", "transmission",
+    "alpha",
+    "base_colour",
+    "emission",
+    "emission_strength",
+    "flow",
+    "flow_width",
+    "ior",
+    "metallic",
+    "normal",
+    "roughness",
+    "transmission",
 ];
 /// The keys that R10 renamed (texture-sort plan §2.8; `checker.RENAMED_KEYS`).
 /// The rename is a hard switch with no alias: an old key is `E-ARG`, and the
@@ -10577,11 +11363,46 @@ const NAMED_VALUES: &[(f64, &str)] = &[
 /// `POSITIONAL_OK` (checker.py 300): heads whose positional argument order is
 /// canonical/documented, so S-NAMEDARGS skips them even with 3+ positional args.
 const POSITIONAL_OK: &[&str] = &[
-    "sphere", "cube", "box", "cyl", "cone", "prism", "superfrustum", "halfspace",
-    "disc", "quad", "square", "ngon", "plane", "circle", "rect", "annulus", "sector",
-    "move", "scale", "rotx", "roty", "rotz", "rotate", "point", "segment", "pivot",
-    "deg", "cos", "sin", "tan", "asin", "acos", "atan", "atan2", "sqrt", "abs", "min", "max",
-    "floor", "ceil",
+    "sphere",
+    "cube",
+    "box",
+    "cyl",
+    "cone",
+    "prism",
+    "superfrustum",
+    "halfspace",
+    "disc",
+    "quad",
+    "square",
+    "ngon",
+    "plane",
+    "circle",
+    "rect",
+    "annulus",
+    "sector",
+    "move",
+    "scale",
+    "rotx",
+    "roty",
+    "rotz",
+    "rotate",
+    "point",
+    "segment",
+    "pivot",
+    "deg",
+    "cos",
+    "sin",
+    "tan",
+    "asin",
+    "acos",
+    "atan",
+    "atan2",
+    "sqrt",
+    "abs",
+    "min",
+    "max",
+    "floor",
+    "ceil",
 ];
 
 // ============ taint / refgraph infrastructure (checker.py + refgraph.py) ============
@@ -10680,15 +11501,15 @@ pub(crate) fn expr_children<'a>(e: &'a Expr, out: &mut Vec<&'a Expr>) {
 /// FrameSet and stamp a body per frame. Distinct from [`REPL_HEADS`] (different
 /// membership — this set adds `map`/`linear`/`chain`/`scatter`, drops `mirror`/
 /// `radial_array`). `check_instances` keys instance detection on this set.
-const STAMP_HEADS: &[&str] =
-    &["place", "map", "ring", "radial", "linear", "grid", "chain", "scatter"];
+const STAMP_HEADS: &[&str] = &[
+    "place", "map", "ring", "radial", "linear", "grid", "chain", "scatter",
+];
 
 /// `instancing.RIG_PRESERVING_PIPES` (instancing.py 23): pipe heads that pose a
 /// value through a matrix and PRESERVE a `Group{rig}` — the rigid isometries
 /// (`vocab.RIGID_HEADS`) plus `scale`. Peeling stops at anything else (a fold /
 /// build collapses the group, dropping the rig), matching the evaluator.
-const RIG_PRESERVING_PIPES: &[&str] =
-    &["move", "rotx", "roty", "rotz", "rotate", "align", "scale"];
+const RIG_PRESERVING_PIPES: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align", "scale"];
 
 /// The fn-lookup context threaded through [`Sem::resolve_shape_call`] — the Rust
 /// analog of the reference's `_lookup_local_fn`/`_lookup_import_fn` closure pair
@@ -10812,7 +11633,11 @@ fn param_kind_sort_opt(kind: &str) -> Option<&'static str> {
     // silent (AUTHORING_ISSUES AF-28). The reference does the same normalization
     // in `Checker._param_kind_key`.
     let lowered = kind.to_ascii_lowercase();
-    let kind: &str = if PARAM_KIND_WORDS.contains(&kind) { kind } else { &lowered };
+    let kind: &str = if PARAM_KIND_WORDS.contains(&kind) {
+        kind
+    } else {
+        &lowered
+    };
     Some(match kind {
         "angle" => ANGLE,
         "distance" => DISTANCE,
@@ -10898,9 +11723,7 @@ fn ann_type(ann: Option<&str>) -> Type {
     let Some(ann_str) = ann else {
         return Type::new(ANY);
     };
-    let srt = ann_sort(ann_str).or_else(|| {
-        param_kind_sort_opt(ann_str).filter(|k| is_numeric(k))
-    });
+    let srt = ann_sort(ann_str).or_else(|| param_kind_sort_opt(ann_str).filter(|k| is_numeric(k)));
     let Some(srt) = srt else {
         return Type::new(ANY);
     };
@@ -10970,7 +11793,9 @@ fn subst(node: &Expr, env: &HashMap<String, Expr>, shadow: &HashSet<String>) -> 
             Box::new(subst(l, env, shadow)),
             Box::new(subst(r, env, shadow)),
         ),
-        ExprKind::Field(base, name) => ExprKind::Field(Box::new(subst(base, env, shadow)), name.clone()),
+        ExprKind::Field(base, name) => {
+            ExprKind::Field(Box::new(subst(base, env, shadow)), name.clone())
+        }
         ExprKind::Subscript(base, idx) => ExprKind::Subscript(
             Box::new(subst(base, env, shadow)),
             Box::new(subst(idx, env, shadow)),
@@ -10988,8 +11813,12 @@ fn subst(node: &Expr, env: &HashMap<String, Expr>, shadow: &HashSet<String>) -> 
             head: Box::new(subst(head, env, shadow)),
             arg: Box::new(subst(arg, env, shadow)),
         },
-        ExprKind::Vec(items) => ExprKind::Vec(items.iter().map(|x| subst(x, env, shadow)).collect()),
-        ExprKind::List(items) => ExprKind::List(items.iter().map(|x| subst(x, env, shadow)).collect()),
+        ExprKind::Vec(items) => {
+            ExprKind::Vec(items.iter().map(|x| subst(x, env, shadow)).collect())
+        }
+        ExprKind::List(items) => {
+            ExprKind::List(items.iter().map(|x| subst(x, env, shadow)).collect())
+        }
         ExprKind::Closure { params, body } => {
             let mut bound = shadow.clone();
             bound.extend(params.iter().map(|(p, _)| p.clone()));
@@ -10999,7 +11828,9 @@ fn subst(node: &Expr, env: &HashMap<String, Expr>, shadow: &HashSet<String>) -> 
             }
         }
         // atoms carry no sub-expression to rewrite
-        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) => node.kind.clone(),
+        ExprKind::Num(_) | ExprKind::Str(_) | ExprKind::Sort(_) | ExprKind::Empty(_) => {
+            node.kind.clone()
+        }
     }
     .bare()
 }
@@ -11023,7 +11854,12 @@ fn subst_block(block: &Block, env: &HashMap<String, Expr>, shadow: &HashSet<Stri
                 );
                 bound.insert(name.clone());
             }
-            StmtKind::Fn { name, params, ret, body } => {
+            StmtKind::Fn {
+                name,
+                params,
+                ret,
+                body,
+            } => {
                 let mut inner = bound.clone();
                 inner.extend(params.iter().map(|(p, _)| p.clone()));
                 locals.push(
@@ -11116,11 +11952,15 @@ fn dof_refs(d: &Dof, out: &mut HashSet<String>) {
 /// Recurses into a nested `Shape` body, as the generic reference walk would.
 fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
     match &st.kind {
-        StmtKind::Let { value, .. } | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } => {
+        StmtKind::Let { value, .. }
+        | StmtKind::Named { value, .. }
+        | StmtKind::Def { value, .. } => {
             refd_names(value, out);
         }
         StmtKind::Fn { body, .. } => refd_names(body, out),
-        StmtKind::Param { domain, default, .. } => {
+        StmtKind::Param {
+            domain, default, ..
+        } => {
             if let Some(d) = domain {
                 domain_refs(d, out);
             }
@@ -11129,25 +11969,46 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
             }
         }
         StmtKind::Where(e) | StmtKind::Emit(e) => refd_names(e, out),
-        StmtKind::Finish { subject, material, .. } => {
+        StmtKind::Finish {
+            subject, material, ..
+        } => {
             refd_names(subject, out);
             if let Some(m) = material {
                 refd_names(m, out);
             }
         }
-        StmtKind::Relief { subject, depth, material, .. } => {
+        StmtKind::Relief {
+            subject,
+            depth,
+            material,
+            ..
+        } => {
             refd_names(subject, out);
             for e in [depth, material].into_iter().flatten() {
                 refd_names(e, out);
             }
         }
-        StmtKind::Attach { subject, to, by, at, roll, .. } => {
+        StmtKind::Attach {
+            subject,
+            to,
+            by,
+            at,
+            roll,
+            ..
+        } => {
             refd_names(subject, out);
             for e in [to, by, at, roll].into_iter().flatten() {
                 refd_names(e, out);
             }
         }
-        StmtKind::Joint { of, on, to, by, dof, .. } => {
+        StmtKind::Joint {
+            of,
+            on,
+            to,
+            by,
+            dof,
+            ..
+        } => {
             refd_names(of, out);
             for e in [on, to, by].into_iter().flatten() {
                 refd_names(e, out);
@@ -11156,7 +12017,14 @@ fn collect_stmt_refs(st: &Stmt, out: &mut HashSet<String>) {
                 dof_refs(d, out);
             }
         }
-        StmtKind::Animate { name, domain, period, rate, ease, .. } => {
+        StmtKind::Animate {
+            name,
+            domain,
+            period,
+            rate,
+            ease,
+            ..
+        } => {
             if !name.is_empty() {
                 out.insert(name.clone()); // `animate <name> …` — target is a string
             }
@@ -11184,7 +12052,14 @@ pub(crate) fn double_sided_names(e: &Expr, out: &mut Vec<String>) {
     if let ExprKind::Call { head, named, .. } = &e.kind {
         if matches!(&head.kind, ExprKind::Name(h) if h == "double_sided") {
             for (k, v) in named {
-                if let (true, Expr { kind: ExprKind::Name(id), .. }) = (matches!(k.as_str(), "front" | "back"), v) {
+                if let (
+                    true,
+                    Expr {
+                        kind: ExprKind::Name(id),
+                        ..
+                    },
+                ) = (matches!(k.as_str(), "front" | "back"), v)
+                {
                     out.push(id.clone());
                 }
             }
@@ -11232,7 +12107,13 @@ pub(crate) type FnMap<'a> = HashMap<&'a str, (&'a [(String, Option<String>)], &'
 pub(crate) fn fnmap(body: &[Stmt]) -> FnMap<'_> {
     let mut m = HashMap::new();
     for s in body {
-        if let StmtKind::Fn { name, params, body: fb, .. } = &s.kind {
+        if let StmtKind::Fn {
+            name,
+            params,
+            body: fb,
+            ..
+        } = &s.kind
+        {
             m.insert(name.as_str(), (params.as_slice(), fb));
         }
     }
@@ -11273,11 +12154,7 @@ pub(crate) fn ref_closure(body: &[Stmt], e: &Expr) -> HashSet<String> {
 /// A `fn`'s own formals are NOT free names of its body — they are bound at the
 /// call site — so the walk subtracts them. A formal that shadows a shape `param`
 /// therefore cannot make the outer `param` look referenced (AF-24).
-pub(crate) fn ref_closure_thru_fns(
-    body: &[Stmt],
-    e: &Expr,
-    fns: &FnMap<'_>,
-) -> HashSet<String> {
+pub(crate) fn ref_closure_thru_fns(body: &[Stmt], e: &Expr, fns: &FnMap<'_>) -> HashSet<String> {
     let dm = defmap(body);
     let mut seen: HashSet<String> = HashSet::new();
     let mut frontier: Vec<String> = {
@@ -11294,7 +12171,9 @@ pub(crate) fn ref_closure_thru_fns(
     }
     loop {
         while let Some(f) = pending.pop() {
-            let Some((formals, fb)) = fns.get(f.as_str()) else { continue };
+            let Some((formals, fb)) = fns.get(f.as_str()) else {
+                continue;
+            };
             if !done_fns.insert(f) {
                 continue;
             }
@@ -11393,7 +12272,13 @@ fn param_rigid_drives(body: &[Stmt], seed: &str) -> (bool, bool) {
     // name → (params, body-expr) for every top-level fn.
     let mut fns: FnTable = HashMap::new();
     for s in body {
-        if let StmtKind::Fn { name, params, body: b, .. } = &s.kind {
+        if let StmtKind::Fn {
+            name,
+            params,
+            body: b,
+            ..
+        } = &s.kind
+        {
             fns.insert(name.as_str(), (params.as_slice(), b));
         }
     }
@@ -11403,7 +12288,11 @@ fn param_rigid_drives(body: &[Stmt], seed: &str) -> (bool, bool) {
     for s in body {
         match &s.kind {
             StmtKind::Let { value, .. }
-            | StmtKind::Named { tag: NamedTag::Part, value, .. } => {
+            | StmtKind::Named {
+                tag: NamedTag::Part,
+                value,
+                ..
+            } => {
                 rigid_scan(value, &top, &empty_stack, &fns, &mut found);
             }
             _ => {}
@@ -11456,7 +12345,8 @@ fn rigid_scan(
                                 st2.insert(head_s);
                                 for local in &blk.locals {
                                     match &local.kind {
-                                        StmtKind::Let { value, .. } | StmtKind::Def { value, .. } => {
+                                        StmtKind::Let { value, .. }
+                                        | StmtKind::Def { value, .. } => {
                                             rigid_scan(value, &inner, &st2, fns, found);
                                         }
                                         _ => {}
@@ -11496,10 +12386,41 @@ const ANIM_MODES: &[&str] = &["loop", "once", "pingpong"];
 /// (`checker._GEOM_PRIM_HEADS`): a value feeding one is baked at build time, so it
 /// can't be a runtime animation channel (→ E-ANIM).
 const GEOM_PRIM_HEADS: &[&str] = &[
-    "sphere", "cube", "cyl", "cone", "box", "prism", "superfrustum", "halfspace", "disc", "quad",
-    "square", "ngon", "polygon", "plane", "sector", "circle", "rect", "polyline", "catmull", "arc",
-    "elbow", "extrude", "revolve", "thicken", "shell", "sweep", "loft", "bridge", "fill", "hull",
-    "skin", "panel", "inset", "section", "fracture",
+    "sphere",
+    "cube",
+    "cyl",
+    "cone",
+    "box",
+    "prism",
+    "superfrustum",
+    "halfspace",
+    "disc",
+    "quad",
+    "square",
+    "ngon",
+    "polygon",
+    "plane",
+    "sector",
+    "circle",
+    "rect",
+    "polyline",
+    "catmull",
+    "arc",
+    "elbow",
+    "extrude",
+    "revolve",
+    "thicken",
+    "shell",
+    "sweep",
+    "loft",
+    "bridge",
+    "fill",
+    "hull",
+    "skin",
+    "panel",
+    "inset",
+    "section",
+    "fracture",
 ];
 /// Topology-count labels (`checker._GEOM_TOPO_LABELS`) — a NAMED arg feeding one of
 /// these is a geometry generator on ANY call head, not just a `_GEOM_PRIM_HEADS` one.
@@ -11569,9 +12490,9 @@ fn call_head(e: &Expr) -> Option<&str> {
 /// params, animates, and imports have no `.expr` and contribute nothing.
 fn stmt_expr(st: &Stmt) -> Option<&Expr> {
     match &st.kind {
-        StmtKind::Let { value, .. } | StmtKind::Named { value, .. } | StmtKind::Def { value, .. } => {
-            Some(value)
-        }
+        StmtKind::Let { value, .. }
+        | StmtKind::Named { value, .. }
+        | StmtKind::Def { value, .. } => Some(value),
         StmtKind::Where(e) | StmtKind::Emit(e) => Some(e),
         _ => None,
     }
@@ -11605,7 +12526,9 @@ fn has_head(e: &Expr, heads: &[&str]) -> bool {
     let mut nodes = Vec::new();
     all_nodes(e, &mut nodes);
     nodes.iter().any(|n| match &n.kind {
-        ExprKind::Call { head, .. } => matches!(&head.kind, ExprKind::Name(s) if heads.contains(&s.as_str())),
+        ExprKind::Call { head, .. } => {
+            matches!(&head.kind, ExprKind::Name(s) if heads.contains(&s.as_str()))
+        }
         ExprKind::Pipe(_, r) => call_head(r).is_some_and(|h| heads.contains(&h)),
         _ => false,
     })
@@ -11697,7 +12620,10 @@ fn deref_prim<'a>(mut n: &'a Expr, dm: &HashMap<&'a str, &'a Expr>) -> (Option<&
                 continue;
             }
         }
-        return (matches!(&base.kind, ExprKind::Call { .. }).then_some(base), placed);
+        return (
+            matches!(&base.kind, ExprKind::Call { .. }).then_some(base),
+            placed,
+        );
     }
     (None, placed)
 }
@@ -11842,8 +12768,8 @@ fn collect_dups<'a>(n: &'a Expr, counts: &mut HashMap<String, Vec<&'a Expr>>) {
         descend_fused_clause(n, counts);
         return;
     }
-    let substantial =
-        matches!(&n.kind, ExprKind::Pipe(..)) || matches!(&n.kind, ExprKind::Call { pos, .. } if !pos.is_empty());
+    let substantial = matches!(&n.kind, ExprKind::Pipe(..))
+        || matches!(&n.kind, ExprKind::Call { pos, .. } if !pos.is_empty());
     if substantial {
         let (nums, names) = leaf_profile(n);
         if nums > 0 || names > 1 {
@@ -11905,7 +12831,10 @@ fn render_expr(e: &Expr) -> String {
         ExprKind::Field(b, name) => format!("{}.{name}", render_expr(b)),
         ExprKind::Subscript(b, i) => format!("{}[{}]", render_expr(b), render_expr(i)),
         ExprKind::Vec(items) => {
-            format!("({})", items.iter().map(render_expr).collect::<Vec<_>>().join(", "))
+            format!(
+                "({})",
+                items.iter().map(render_expr).collect::<Vec<_>>().join(", ")
+            )
         }
         ExprKind::At(base, coord) => format!("{} @ {}", render_expr(base), render_expr(coord)),
         ExprKind::Clause { word, head, arg } if word == "on" => {
@@ -11921,8 +12850,16 @@ fn render_expr(e: &Expr) -> String {
             // the cheatsheet to repair the spelling).
             let mut args: Vec<String> = pos.iter().map(render_expr).collect();
             args.extend(named.iter().map(|(k, v)| format!("{k}:{}", render_expr(v))));
-            let s = if args.is_empty() { h } else { format!("{h}({})", args.join(", ")) };
-            if s.is_empty() { "…".into() } else { s }
+            let s = if args.is_empty() {
+                h
+            } else {
+                format!("{h}({})", args.join(", "))
+            };
+            if s.is_empty() {
+                "…".into()
+            } else {
+                s
+            }
         }
         _ => "…".into(),
     }
@@ -11953,14 +12890,20 @@ fn shape_sig(n: &Expr) -> String {
         ExprKind::Name(_) => "v".into(),
         ExprKind::Vec(_) => "vec".into(),
         ExprKind::List(items) => {
-            format!("[{}]", items.iter().map(shape_sig).collect::<Vec<_>>().join(","))
+            format!(
+                "[{}]",
+                items.iter().map(shape_sig).collect::<Vec<_>>().join(",")
+            )
         }
         ExprKind::Call { head, pos, .. } => {
             let h = match &head.kind {
                 ExprKind::Name(s) => s.clone(),
                 _ => shape_sig(head),
             };
-            format!("{h}({})", pos.iter().map(shape_sig).collect::<Vec<_>>().join(","))
+            format!(
+                "{h}({})",
+                pos.iter().map(shape_sig).collect::<Vec<_>>().join(",")
+            )
         }
         ExprKind::Pipe(l, r) => format!("{}|>{}", shape_sig(l), shape_sig(r)),
         ExprKind::Bin(op, l, r) => format!("({}{op}{})", shape_sig(l), shape_sig(r)),
@@ -11992,18 +12935,26 @@ fn exact_sig(n: &Expr) -> String {
         ExprKind::Num(s) => const_num(s).map_or_else(|| s.clone(), fmt_num),
         ExprKind::Name(id) => id.clone(),
         ExprKind::Vec(items) => {
-            format!("({})", items.iter().map(exact_sig).collect::<Vec<_>>().join(","))
+            format!(
+                "({})",
+                items.iter().map(exact_sig).collect::<Vec<_>>().join(",")
+            )
         }
         ExprKind::List(items) => {
-            format!("[{}]", items.iter().map(exact_sig).collect::<Vec<_>>().join(","))
+            format!(
+                "[{}]",
+                items.iter().map(exact_sig).collect::<Vec<_>>().join(",")
+            )
         }
         ExprKind::Call { head, pos, named } => {
             let h = match &head.kind {
                 ExprKind::Name(s) => s.clone(),
                 _ => exact_sig(head),
             };
-            let mut nv: Vec<String> =
-                named.iter().map(|(k, v)| format!("{k}:{}", exact_sig(v))).collect();
+            let mut nv: Vec<String> = named
+                .iter()
+                .map(|(k, v)| format!("{k}:{}", exact_sig(v)))
+                .collect();
             nv.sort();
             format!(
                 "{h}({}|{})",
@@ -12038,7 +12989,10 @@ fn exact_sig(n: &Expr) -> String {
 fn hole_sig(n: &Expr, lits: &mut Vec<String>) -> String {
     match &n.kind {
         ExprKind::Num(s) => {
-            lits.push(format!("num:{}", const_num(s).map_or_else(|| s.clone(), fmt_num)));
+            lits.push(format!(
+                "num:{}",
+                const_num(s).map_or_else(|| s.clone(), fmt_num)
+            ));
             "#".into()
         }
         ExprKind::Name(id) => {
@@ -12047,11 +13001,19 @@ fn hole_sig(n: &Expr, lits: &mut Vec<String>) -> String {
         }
         ExprKind::Vec(items) => format!(
             "({})",
-            items.iter().map(|x| hole_sig(x, lits)).collect::<Vec<_>>().join(",")
+            items
+                .iter()
+                .map(|x| hole_sig(x, lits))
+                .collect::<Vec<_>>()
+                .join(",")
         ),
         ExprKind::List(items) => format!(
             "[{}]",
-            items.iter().map(|x| hole_sig(x, lits)).collect::<Vec<_>>().join(",")
+            items
+                .iter()
+                .map(|x| hole_sig(x, lits))
+                .collect::<Vec<_>>()
+                .join(",")
         ),
         ExprKind::Call { head, pos, named } => {
             let h = match &head.kind {
@@ -12062,7 +13024,11 @@ fn hole_sig(n: &Expr, lits: &mut Vec<String>) -> String {
             // order on every member or the columns would not line up across parts.
             let mut keys: Vec<&(String, Expr)> = named.iter().collect();
             keys.sort_by(|a, b| a.0.cmp(&b.0));
-            let ps = pos.iter().map(|p| hole_sig(p, lits)).collect::<Vec<_>>().join(",");
+            let ps = pos
+                .iter()
+                .map(|p| hole_sig(p, lits))
+                .collect::<Vec<_>>()
+                .join(",");
             let nv = keys
                 .iter()
                 .map(|(k, v)| format!("{k}:{}", hole_sig(v, lits)))
@@ -12176,8 +13142,12 @@ fn anim_reaches_texture(body: &[Stmt], tainted: &HashSet<String>) -> Option<Stri
     for s in body {
         match &s.kind {
             StmtKind::Let { value, .. } => roots.push(value),
-            StmtKind::Finish { material: Some(m), .. }
-            | StmtKind::Relief { material: Some(m), .. } => roots.push(m),
+            StmtKind::Finish {
+                material: Some(m), ..
+            }
+            | StmtKind::Relief {
+                material: Some(m), ..
+            } => roots.push(m),
             _ => {}
         }
     }
@@ -12266,7 +13236,10 @@ fn first_geom_use<'a>(body: &'a [Stmt], tainted: &HashSet<String>) -> Option<&'a
     for s in body {
         match &s.kind {
             StmtKind::Let { value, .. } | StmtKind::Named { value, .. } => roots.push(value),
-            StmtKind::Joint { dof: Some(Dof::Coupled { expr, .. }), .. } => roots.push(expr),
+            StmtKind::Joint {
+                dof: Some(Dof::Coupled { expr, .. }),
+                ..
+            } => roots.push(expr),
             _ => {}
         }
     }
@@ -12370,7 +13343,12 @@ fn body_has_on_clause(e: &Expr) -> bool {
 fn taints_replication(body: &[Stmt], tainted: &HashSet<String>) -> bool {
     for s in body {
         let value = match &s.kind {
-            StmtKind::Let { value, .. } | StmtKind::Named { tag: NamedTag::Part, value, .. } => value,
+            StmtKind::Let { value, .. }
+            | StmtKind::Named {
+                tag: NamedTag::Part,
+                value,
+                ..
+            } => value,
             _ => continue,
         };
         if node_taints_repl(value, tainted) {
@@ -12413,9 +13391,14 @@ fn anim_reaches_output(body: &[Stmt], name: &str) -> bool {
             StmtKind::Named { value, .. } => {
                 used.extend(cl(value));
             }
-            StmtKind::Joint { name: jn, of, on, to, dof, .. }
-                if rel.surviving_joint_names.contains(jn) =>
-            {
+            StmtKind::Joint {
+                name: jn,
+                of,
+                on,
+                to,
+                dof,
+                ..
+            } if rel.surviving_joint_names.contains(jn) => {
                 if let Some(Dof::Coupled { expr, .. }) = dof {
                     used.extend(cl(expr));
                 }
@@ -12424,15 +13407,22 @@ fn anim_reaches_output(body: &[Stmt], name: &str) -> bool {
                     used.extend(cl(e));
                 }
             }
-            StmtKind::Attach { subject, to, by, at, roll, .. }
-                if !rel.dead_attach.contains(&idx) =>
-            {
+            StmtKind::Attach {
+                subject,
+                to,
+                by,
+                at,
+                roll,
+                ..
+            } if !rel.dead_attach.contains(&idx) => {
                 used.extend(cl(subject));
                 for e in [to, by, at, roll].into_iter().flatten() {
                     used.extend(cl(e));
                 }
             }
-            StmtKind::Finish { material: Some(m), .. } => {
+            StmtKind::Finish {
+                material: Some(m), ..
+            } => {
                 used.extend(cl(m));
             }
             _ => {}
@@ -12552,7 +13542,12 @@ fn pyg(x: f64) -> String {
     let body = if !(-4..P).contains(&exp) {
         let (mant, e) = es.split_once('e').unwrap();
         let ei: i32 = e.parse().unwrap();
-        format!("{}e{}{:02}", strip(mant), if ei < 0 { "-" } else { "+" }, ei.abs())
+        format!(
+            "{}e{}{:02}",
+            strip(mant),
+            if ei < 0 { "-" } else { "+" },
+            ei.abs()
+        )
     } else {
         let prec = (P - 1 - exp).max(0) as usize;
         strip(&format!("{a:.prec$}"))
@@ -12803,8 +13798,9 @@ fn b64_decode(s: &str) -> Option<Vec<u8>> {
 }
 
 /// `vocab.MATH1` — the one-scalar-arg math heads.
-const MATH1: &[&str] =
-    &["abs", "acos", "asin", "atan", "ceil", "cos", "deg", "floor", "sin", "sqrt", "tan"];
+const MATH1: &[&str] = &[
+    "abs", "acos", "asin", "atan", "ceil", "cos", "deg", "floor", "sin", "sqrt", "tan",
+];
 /// `vocab.MATH2` — the two-plus-scalar-arg math heads.
 const MATH2: &[&str] = &["atan2", "max", "min", "mod"];
 
@@ -13059,10 +14055,14 @@ fn static_aabb(
                 };
                 let (ca, sa) = (libm::cos(a), libm::sin(a));
                 let corners = [
-                    [lo[0], lo[1], lo[2]], [lo[0], lo[1], hi[2]],
-                    [lo[0], hi[1], lo[2]], [lo[0], hi[1], hi[2]],
-                    [hi[0], lo[1], lo[2]], [hi[0], lo[1], hi[2]],
-                    [hi[0], hi[1], lo[2]], [hi[0], hi[1], hi[2]],
+                    [lo[0], lo[1], lo[2]],
+                    [lo[0], lo[1], hi[2]],
+                    [lo[0], hi[1], lo[2]],
+                    [lo[0], hi[1], hi[2]],
+                    [hi[0], lo[1], lo[2]],
+                    [hi[0], lo[1], hi[2]],
+                    [hi[0], hi[1], lo[2]],
+                    [hi[0], hi[1], hi[2]],
                 ];
                 let mut rmin = [f64::INFINITY; 3];
                 let mut rmax = [f64::NEG_INFINITY; 3];
@@ -13151,11 +14151,11 @@ fn static_aabb(
         // an `anchor`/`surface` binding is NOT a part-geometry source here).
         ExprKind::Name(id) => body.iter().find_map(|s| match &s.kind {
             StmtKind::Let { name, value, .. }
-            | StmtKind::Named { tag: NamedTag::Part, name, value }
-                if name == id =>
-            {
-                static_aabb(body, value, env, lets, depth + 1)
-            }
+            | StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                value,
+            } if name == id => static_aabb(body, value, env, lets, depth + 1),
             _ => None,
         }),
         _ => None,
@@ -13304,7 +14304,9 @@ const TEXTURE_CHANS: &[&str] = &[
 const TEX_SCALAR: &str = "TexScalar";
 const TEX_COLOUR: &str = "TexColour";
 const TEX_TREE: &str = "TexTree";
-const TEXTURE_PATTERNS: &[&str] = &["checker", "grid", "noise", "gradient", "dots", "voronoi", "wave"];
+const TEXTURE_PATTERNS: &[&str] = &[
+    "checker", "grid", "noise", "gradient", "dots", "voronoi", "wave",
+];
 
 // ===================== small helpers =====================
 
@@ -13419,7 +14421,12 @@ fn shape_drivable(body: &[Stmt]) -> HashSet<String> {
             }
             StmtKind::Joint {
                 name,
-                dof: Some(Dof::Param { name: dof_name, domain: Some(_), .. }),
+                dof:
+                    Some(Dof::Param {
+                        name: dof_name,
+                        domain: Some(_),
+                        ..
+                    }),
                 ..
             } if rel.surviving_joint_names.contains(name) => {
                 set.insert(dof_name.clone());
@@ -13776,7 +14783,10 @@ mod tests {
             "}\n"
         ));
         assert!(cs.contains(&"E-SORT"), "expected E-SORT, got {cs:?}");
-        assert!(cs.contains(&"W-SHADOW-HEAD"), "expected the nudge too, got {cs:?}");
+        assert!(
+            cs.contains(&"W-SHADOW-HEAD"),
+            "expected the nudge too, got {cs:?}"
+        );
     }
 
     // --- I-FN (`checker.suggest_structure`) ------------------------------------
@@ -13798,7 +14808,11 @@ mod tests {
 
     #[test]
     fn ifn_fires_on_an_indexed_series_of_one_body() {
-        assert!(codes(IFN_SERIES).contains(&"I-FN"), "{:?}", codes(IFN_SERIES));
+        assert!(
+            codes(IFN_SERIES).contains(&"I-FN"),
+            "{:?}",
+            codes(IFN_SERIES)
+        );
     }
 
     #[test]
@@ -13806,7 +14820,11 @@ mod tests {
         // byte-for-byte with the Python reference (`suggest_structure`): the fn-name
         // suggestion is the shared prefix with its trailing `_` trimmed.
         let prog = parse(IFN_SERIES).expect("fixture parses");
-        let msg = check(&prog).into_iter().find(|d| d.code == "I-FN").expect("fires").msg;
+        let msg = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "I-FN")
+            .expect("fires")
+            .msg;
         assert_eq!(
             msg,
             "parts segment_0, segment_1, segment_2 are one body written 3× — they \
@@ -13888,7 +14906,10 @@ mod tests {
             "}\n"
         ));
         assert!(!cs.contains(&"E-ANIM"), "E-ANIM must not fire, got {cs:?}");
-        assert!(cs.contains(&"W-SHADOW-HEAD"), "expected the nudge, got {cs:?}");
+        assert!(
+            cs.contains(&"W-SHADOW-HEAD"),
+            "expected the nudge, got {cs:?}"
+        );
     }
 
     #[test]
@@ -14088,7 +15109,10 @@ mod tests {
     #[test]
     fn member_named_operator_head_is_shadow() {
         // `hull` is a built-in solid op; a part named it wins in scope.
-        assert_eq!(codes("s = shape {\n  part hull = cube(1)\n}"), vec!["W-SHADOW-HEAD"]);
+        assert_eq!(
+            codes("s = shape {\n  part hull = cube(1)\n}"),
+            vec!["W-SHADOW-HEAD"]
+        );
     }
 
     #[test]
@@ -14120,7 +15144,10 @@ mod tests {
 
     #[test]
     fn member_named_result_is_result_name() {
-        assert_eq!(codes("s = shape {\n  part result = cube(1)\n}"), vec!["W-RESULT-NAME"]);
+        assert_eq!(
+            codes("s = shape {\n  part result = cube(1)\n}"),
+            vec!["W-RESULT-NAME"]
+        );
     }
 
     #[test]
@@ -14164,10 +15191,7 @@ mod tests {
             vec!["E-SORT"]
         );
         // a matching annotation is clean.
-        assert!(esort(
-            "s = shape {\n  let x: Solid = cube(1)\n  part b = x\n}"
-        )
-        .is_empty());
+        assert!(esort("s = shape {\n  let x: Solid = cube(1)\n  part b = x\n}").is_empty());
     }
 
     #[test]
@@ -14205,7 +15229,9 @@ mod tests {
         // non-Surface host → E-SORT (`_check_mount`, checker.py 442). A Solid is
         // not a chartable face.
         assert_eq!(
-            esort("s = shape {\n  part b = grid(rows:2, cols:2) on cube((1,1,1)) of { cube(1) }\n}"),
+            esort(
+                "s = shape {\n  part b = grid(rows:2, cols:2) on cube((1,1,1)) of { cube(1) }\n}"
+            ),
             vec!["E-SORT"]
         );
         assert_eq!(
@@ -14253,7 +15279,9 @@ mod tests {
         // `<layout> on <annulus|sector>` — a flat Surface but holed / non-convex, so
         // its chart centre is in the void → E-CAP (checker.py 460).
         assert_eq!(
-            codes("s = shape {\n  part b = grid(rows:2, cols:2) on annulus(0.5, 1) of { cube(1) }\n}"),
+            codes(
+                "s = shape {\n  part b = grid(rows:2, cols:2) on annulus(0.5, 1) of { cube(1) }\n}"
+            ),
             vec!["E-CAP"]
         );
         assert_eq!(
@@ -14268,15 +15296,17 @@ mod tests {
         // tubular) → E-CAP (checker.py 465); the selector head is resolved through
         // the `on`-clause spine.
         assert_eq!(
-            codes("s = shape {\n  part b = grid(gap:0.1) on (conical on cyl(1, 2)) of { cube(1) }\n}"),
+            codes(
+                "s = shape {\n  part b = grid(gap:0.1) on (conical on cyl(1, 2)) of { cube(1) }\n}"
+            ),
             vec!["E-CAP"]
         );
         // a metric-capable selector (cylindrical) does NOT fire.
-        assert!(
-            codes("s = shape {\n  part b = grid(gap:0.1) on (cylindrical on cyl(1, 2)) of { cube(1) }\n}")
-                .iter()
-                .all(|c| *c != "E-CAP")
-        );
+        assert!(codes(
+            "s = shape {\n  part b = grid(gap:0.1) on (cylindrical on cyl(1, 2)) of { cube(1) }\n}"
+        )
+        .iter()
+        .all(|c| *c != "E-CAP"));
     }
 
     #[test]
@@ -14285,16 +15315,23 @@ mod tests {
         // loops (a Surface or a closed Path). An open curve lofted to a closed loop
         // is ill-posed → E-CAP (checker.py 5279). Surfaced by the fuzz_sem CSG lever.
         assert_eq!(codes("d = loft(arc(1, 0, 1), disc(1))"), vec!["E-CAP"]);
-        assert_eq!(codes("d = loft(circle(1), segment((0,0,0), (1,0,0)))"), vec!["E-CAP"]);
+        assert_eq!(
+            codes("d = loft(circle(1), segment((0,0,0), (1,0,0)))"),
+            vec!["E-CAP"]
+        );
         // matching topology is clean: two open Paths, or two closed loops.
         assert!(codes("d = loft(arc(1, 0, 1), segment((0,0,0), (1,0,0)))")
             .iter()
             .all(|c| *c != "E-CAP"));
-        assert!(codes("d = loft(disc(1), quad(1, 1))").iter().all(|c| *c != "E-CAP"));
-        // an Any/unknown operand tolerates (no false positive).
-        assert!(codes("s = shape {\n  fn mk() = arc(1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
+        assert!(codes("d = loft(disc(1), quad(1, 1))")
             .iter()
             .all(|c| *c != "E-CAP"));
+        // an Any/unknown operand tolerates (no false positive).
+        assert!(
+            codes("s = shape {\n  fn mk() = arc(1, 0, 1)\n  part b = loft(mk(), disc(1))\n}")
+                .iter()
+                .all(|c| *c != "E-CAP")
+        );
     }
 
     #[test]
@@ -14304,9 +15341,11 @@ mod tests {
         // from the one a boolean consumed → E-BIND (checker.py 5371).
         assert_eq!(codes("d = faces from cube(1)"), vec!["E-BIND"]);
         // a bound reference (a `let`) is clean — it names the operand.
-        assert!(codes("s = shape {\n  let cutter = cube(1)\n  part w = faces from cutter\n}")
-            .iter()
-            .all(|c| *c != "E-BIND"));
+        assert!(
+            codes("s = shape {\n  let cutter = cube(1)\n  part w = faces from cutter\n}")
+                .iter()
+                .all(|c| *c != "E-BIND")
+        );
         // an inline NON-Solid also trips the sort gate — E-BIND co-fires with E-SORT.
         let cs = codes("d = faces from disc(1)");
         assert!(cs.contains(&"E-BIND"), "expected E-BIND, got {cs:?}");
@@ -14315,27 +15354,43 @@ mod tests {
 
     #[test]
     fn ratio_outside_unit_band_is_wrange() {
-        assert_eq!(wrange("s = shape {\n  param r: ratio in -1..0 = 0\n  part b = cube(1)\n}"), vec!["W-RANGE"]);
+        assert_eq!(
+            wrange("s = shape {\n  param r: ratio in -1..0 = 0\n  part b = cube(1)\n}"),
+            vec!["W-RANGE"]
+        );
         // a ratio wholly inside [0,1] is clean.
-        assert!(wrange("s = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(1)\n}").is_empty());
+        assert!(
+            wrange("s = shape {\n  param r: ratio in 0..1 = 0.5\n  part b = cube(1)\n}").is_empty()
+        );
     }
 
     #[test]
     fn angle_beyond_tau_is_wrange() {
-        assert_eq!(wrange("s = shape {\n  param a: angle in 0..10 = 0\n  part b = cube(1)\n}"), vec!["W-RANGE"]);
+        assert_eq!(
+            wrange("s = shape {\n  param a: angle in 0..10 = 0\n  part b = cube(1)\n}"),
+            vec!["W-RANGE"]
+        );
         // exactly ±tau is fine (`0..tau`, the constant folds).
-        assert!(wrange("s = shape {\n  param a: angle in 0..tau = 0\n  part b = cube(1)\n}").is_empty());
+        assert!(
+            wrange("s = shape {\n  param a: angle in 0..tau = 0\n  part b = cube(1)\n}").is_empty()
+        );
     }
 
     #[test]
     fn nonpositive_scale_is_wrange() {
-        assert_eq!(wrange("s = shape {\n  param k: scale in -1..2 = 1\n  part b = cube(1)\n}"), vec!["W-RANGE"]);
+        assert_eq!(
+            wrange("s = shape {\n  param k: scale in -1..2 = 1\n  part b = cube(1)\n}"),
+            vec!["W-RANGE"]
+        );
     }
 
     #[test]
     fn degenerate_length_is_wrange() {
         // length lower bound 0 is degenerate — one nudge (upper bound 0.5 is fine).
-        assert_eq!(wrange("s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}"), vec!["W-RANGE"]);
+        assert_eq!(
+            wrange("s = shape {\n  param w: length in 0..0.5 = 0.1\n  part b = cube(1)\n}"),
+            vec!["W-RANGE"]
+        );
     }
 
     #[test]
@@ -14391,7 +15446,10 @@ mod tests {
 
     #[test]
     fn material_colour_out_of_range_is_wrange() {
-        assert_eq!(wrange("d = material(base_colour:(2, 0, 0))"), vec!["W-RANGE"]);
+        assert_eq!(
+            wrange("d = material(base_colour:(2, 0, 0))"),
+            vec!["W-RANGE"]
+        );
         assert!(wrange("d = material(base_colour:(0.6, 0.6, 0.65))").is_empty());
     }
 
@@ -14409,7 +15467,10 @@ mod tests {
             vec!["W-CONST"]
         );
         // 2+ choices vary — clean.
-        assert!(wconst("s = shape {\n  param a: angle in <0.5, 1.0> = 0.5\n  part b = cube(1)\n}\n").is_empty());
+        assert!(wconst(
+            "s = shape {\n  param a: angle in <0.5, 1.0> = 0.5\n  part b = cube(1)\n}\n"
+        )
+        .is_empty());
     }
 
     #[test]
@@ -14419,7 +15480,10 @@ mod tests {
             vec!["W-CONST"]
         );
         // a real range (distinct bounds) can vary — clean.
-        assert!(wconst("s = shape {\n  param a: angle in 0..1 = 0.5\n  part b = cube(1)\n}\n").is_empty());
+        assert!(
+            wconst("s = shape {\n  param a: angle in 0..1 = 0.5\n  part b = cube(1)\n}\n")
+                .is_empty()
+        );
     }
 
     #[test]
@@ -14439,7 +15503,10 @@ mod tests {
     /// SEM_CODES, so parity can't see it — these unit tests + the corpus
     /// cleanliness guard are the whole safety net.)
     fn constr(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "E-CONSTR").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "E-CONSTR")
+            .collect()
     }
 
     #[test]
@@ -14465,25 +15532,38 @@ mod tests {
     fn reversed_range_default_inside_is_clean() {
         // a reversed range (lo > hi) is a LEGAL value — judge membership by the
         // interval it spans: 0.5 ∈ [0, 1], so no E-CONSTR (guards over-emission).
-        assert!(constr("s = shape {\n  param r: ratio in 1..0 = 0.5\n  part b = cube(1)\n}\n").is_empty());
+        assert!(
+            constr("s = shape {\n  param r: ratio in 1..0 = 0.5\n  part b = cube(1)\n}\n")
+                .is_empty()
+        );
     }
 
     #[test]
     fn default_inside_domain_is_clean() {
-        assert!(constr("s = shape {\n  param r: ratio in 0..1 = 0.8\n  part b = cube(1)\n}\n").is_empty());
-        assert!(constr("s = shape {\n  param n: count in <1, 2, 3> = 2\n  part b = cube(1)\n}\n").is_empty());
+        assert!(
+            constr("s = shape {\n  param r: ratio in 0..1 = 0.8\n  part b = cube(1)\n}\n")
+                .is_empty()
+        );
+        assert!(
+            constr("s = shape {\n  param n: count in <1, 2, 3> = 2\n  part b = cube(1)\n}\n")
+                .is_empty()
+        );
     }
 
     #[test]
     fn non_literal_default_or_bounds_is_clean() {
         // a non-const-foldable default (references another param) can't be judged
         // at compile time — skip, don't guess. Same when a bound isn't literal.
-        assert!(constr("s = shape {\n  param lo: length in 0..2 = 1\n  \
-                        param w: length in 0..1 = lo\n  part b = cube(1)\n}\n")
-            .is_empty());
-        assert!(constr("s = shape {\n  param lo: length in 0..2 = 1\n  \
-                        param w: length in 0..lo = 1.5\n  part b = cube(1)\n}\n")
-            .is_empty());
+        assert!(constr(
+            "s = shape {\n  param lo: length in 0..2 = 1\n  \
+                        param w: length in 0..1 = lo\n  part b = cube(1)\n}\n"
+        )
+        .is_empty());
+        assert!(constr(
+            "s = shape {\n  param lo: length in 0..2 = 1\n  \
+                        param w: length in 0..lo = 1.5\n  part b = cube(1)\n}\n"
+        )
+        .is_empty());
     }
 
     #[test]
@@ -14534,7 +15614,10 @@ mod tests {
     // ---- E-POLYGON-FLAT (a `polygon` point with a refused non-zero z) ----
 
     fn epolyflat(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "E-POLYGON-FLAT").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "E-POLYGON-FLAT")
+            .collect()
     }
 
     #[test]
@@ -14555,22 +15638,34 @@ mod tests {
     // ---- W-REVOLVE-FLAT (a revolve of a flat XY-plane profile) ----
 
     fn wrevflat(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "W-REVOLVE-FLAT").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "W-REVOLVE-FLAT")
+            .collect()
     }
 
     fn irevband(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "I-REVOLVE-BAND").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "I-REVOLVE-BAND")
+            .collect()
     }
 
     #[test]
     fn centred_flat_prim_revolve_is_wrevflat() {
         // a bare flat prim on the axis lathes a flat washer.
-        assert_eq!(wrevflat("d = disc(1) |> revolve(tau)\n"), vec!["W-REVOLVE-FLAT"]);
+        assert_eq!(
+            wrevflat("d = disc(1) |> revolve(tau)\n"),
+            vec!["W-REVOLVE-FLAT"]
+        );
         assert_eq!(
             wrevflat("d = sector(1, 0, pi / 2) |> revolve(tau)\n"),
             vec!["W-REVOLVE-FLAT"]
         );
-        assert_eq!(wrevflat("d = quad(1, 2) |> revolve(tau)\n"), vec!["W-REVOLVE-FLAT"]);
+        assert_eq!(
+            wrevflat("d = quad(1, 2) |> revolve(tau)\n"),
+            vec!["W-REVOLVE-FLAT"]
+        );
     }
 
     #[test]
@@ -14626,7 +15721,10 @@ mod tests {
     // ---- W-FRAMESET-PART (a part whose sort is a FrameSet renders nothing) ----
 
     fn wframesetpart(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "W-FRAMESET-PART").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "W-FRAMESET-PART")
+            .collect()
     }
 
     #[test]
@@ -14642,10 +15740,9 @@ mod tests {
         // `ring … of { … }` STAMPS geometry per pose — a Group, not a bare
         // FrameSet — so it does NOT get the nudge (mirrors the reference's
         // `"of" in e.blocks or e.clause_expr.get("of")` guard).
-        assert!(wframesetpart(
-            "s = shape {\n  part b = ring(count:6) of { cube(1) }\n}\n"
-        )
-        .is_empty());
+        assert!(
+            wframesetpart("s = shape {\n  part b = ring(count:6) of { cube(1) }\n}\n").is_empty()
+        );
     }
 
     #[test]
@@ -14659,7 +15756,10 @@ mod tests {
     // ---- W-PATH-PART (a part whose sort is a Path renders to zero geometry) ----
 
     fn wpathpart(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "W-PATH-PART").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "W-PATH-PART")
+            .collect()
     }
 
     #[test]
@@ -14671,7 +15771,11 @@ mod tests {
             .into_iter()
             .find(|d| d.code == "W-PATH-PART")
             .expect("W-PATH-PART emitted");
-        assert!(hit.msg.contains("disc"), "expected the disc steer, got: {}", hit.msg);
+        assert!(
+            hit.msg.contains("disc"),
+            "expected the disc steer, got: {}",
+            hit.msg
+        );
     }
 
     #[test]
@@ -14683,7 +15787,11 @@ mod tests {
             .into_iter()
             .find(|d| d.code == "W-PATH-PART")
             .expect("W-PATH-PART emitted");
-        assert!(hit.msg.contains("quad"), "expected the quad steer, got: {}", hit.msg);
+        assert!(
+            hit.msg.contains("quad"),
+            "expected the quad steer, got: {}",
+            hit.msg
+        );
     }
 
     #[test]
@@ -14778,7 +15886,10 @@ mod tests {
 
     /// A joint's W-DOF-UNITS codes only.
     fn wdofunits(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "W-DOF-UNITS").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "W-DOF-UNITS")
+            .collect()
     }
 
     #[test]
@@ -14821,9 +15932,16 @@ mod tests {
         // `-> t` (name only) and `-> t: ratio` (no domain) both accept cleanly:
         // the domain default accounts for the freed DOF (no E-DOF) and the ratio
         // kind reads its units (no W-DOF-UNITS).
-        for tail in ["joint sw = travel b to:pin -> t\n}", "joint sw = travel b to:pin -> t: ratio\n}"] {
+        for tail in [
+            "joint sw = travel b to:pin -> t\n}",
+            "joint sw = travel b to:pin -> t: ratio\n}",
+        ] {
             let src = format!("{base}{tail}");
-            assert!(codes(&src).is_empty(), "clean travel: {tail} → {:?}", codes(&src));
+            assert!(
+                codes(&src).is_empty(),
+                "clean travel: {tail} → {:?}",
+                codes(&src)
+            );
         }
     }
 
@@ -14910,8 +16028,10 @@ mod tests {
         // `_inf_charted_embed` (checker.py 480) host/profile gates.
         // a mark on a whole Solid is not a face → E-SORT.
         assert_eq!(
-            esort("s = shape {\n  part b = cube(1)\n  \
-                   surface m = disc(0.1) on b @ (50%, 50%)\n}"),
+            esort(
+                "s = shape {\n  part b = cube(1)\n  \
+                   surface m = disc(0.1) on b @ (50%, 50%)\n}"
+            ),
             vec!["E-SORT"]
         );
         // a mark on a non-Surface (a Path) → E-SORT.
@@ -14920,15 +16040,25 @@ mod tests {
             vec!["E-SORT"]
         );
         // a non-disc/quad profile (annulus) → E-CAP.
-        let closed = codes("s = shape {\n  part b = cube(1)\n  \
+        let closed = codes(
+            "s = shape {\n  part b = cube(1)\n  \
                             surface top = planar(normal: (0, 0, 1)) on b\n  \
-                            surface m = annulus(0.1, 0.2) on top @ (50%, 50%)\n}");
-        assert!(closed.contains(&"E-CAP"), "annulus mark → E-CAP, got {closed:?}");
+                            surface m = annulus(0.1, 0.2) on top @ (50%, 50%)\n}",
+        );
+        assert!(
+            closed.contains(&"E-CAP"),
+            "annulus mark → E-CAP, got {closed:?}"
+        );
         // a closed shell (`∂ solid`) has no single chart → E-CAP.
-        let shell = codes("s = shape {\n  part b = cube(1)\n  \
+        let shell = codes(
+            "s = shape {\n  part b = cube(1)\n  \
                            surface sh = ∂ b\n  \
-                           surface m = disc(0.1) on sh @ (50%, 50%)\n}");
-        assert!(shell.contains(&"E-CAP"), "closed-shell mark → E-CAP, got {shell:?}");
+                           surface m = disc(0.1) on sh @ (50%, 50%)\n}",
+        );
+        assert!(
+            shell.contains(&"E-CAP"),
+            "closed-shell mark → E-CAP, got {shell:?}"
+        );
     }
 
     #[test]
@@ -14948,7 +16078,11 @@ mod tests {
         // reference, so `diag_surface` stays 0-divergent with no Rust edit.
         let panels = "s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
                       part panels = map(faces(blk)) of { f: Surface -> f |> thicken(0.01) }\n}";
-        assert!(codes(panels).is_empty(), "panelling idiom stays clean, got {:?}", codes(panels));
+        assert!(
+            codes(panels).is_empty(),
+            "panelling idiom stays clean, got {:?}",
+            codes(panels)
+        );
 
         let badges = "s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
                       surface badges = map(faces(blk)) of { f: Surface -> (disc(0.1) on f) @ center }\n}";
@@ -14962,13 +16096,22 @@ mod tests {
         // open edge — never a Closed loop.
         let rails = "s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
                      part rails = map(edges(blk)) of { e: Path -> sweep(disc(0.02)) along e }\n}";
-        assert!(codes(rails).is_empty(), "edge-chase idiom stays clean, got {:?}", codes(rails));
+        assert!(
+            codes(rails).is_empty(),
+            "edge-chase idiom stays clean, got {:?}",
+            codes(rails)
+        );
 
         // control: the gate keeps its teeth — a genuinely CLOSED shell (the
         // whole boundary, not one mapped face) still refuses.
-        let shell = codes("s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
-                           surface badge = (disc(0.1) on (∂ blk)) @ center\n}");
-        assert!(shell.contains(&"E-CAP"), "closed-shell mark still refuses, got {shell:?}");
+        let shell = codes(
+            "s = shape {\n  part blk = cube((0.5, 0.5, 0.5))\n  \
+                           surface badge = (disc(0.1) on (∂ blk)) @ center\n}",
+        );
+        assert!(
+            shell.contains(&"E-CAP"),
+            "closed-shell mark still refuses, got {shell:?}"
+        );
     }
 
     #[test]
@@ -14976,8 +16119,10 @@ mod tests {
         // `check_finish` (checker.py 4738): a `uv:` mode outside box/triplanar/
         // generated/chart is E-DELIM.
         assert_eq!(
-            codes("s = shape {\n  part b = cube(1)\n  \
-                   finish b with:material(name: \"m\") uv:wobble\n}"),
+            codes(
+                "s = shape {\n  part b = cube(1)\n  \
+                   finish b with:material(name: \"m\") uv:wobble\n}"
+            ),
             vec!["E-DELIM"]
         );
         // a valid mode is clean.
@@ -15008,14 +16153,22 @@ mod tests {
                      surface top = planar(normal: (0, 0, 1)) on sh\n  \
                      surface m = disc(0.2) on top @ (50%, 50%)\n  \
                      emboss m depth:0.1\n}";
-        assert!(codes(shell).contains(&"E-CAP"), "surface-shell host → E-CAP, got {:?}", codes(shell));
+        assert!(
+            codes(shell).contains(&"E-CAP"),
+            "surface-shell host → E-CAP, got {:?}",
+            codes(shell)
+        );
         // an ANIMATED depth param → E-ANIM.
         let anim = "s = shape {\n  param dd: distance in 0..1 = 0.2\n  \
                     animate dd over 0..1 period:1\n  part b = cube(1)\n  \
                     surface top = planar(normal: (0, 0, 1)) on b\n  \
                     surface m = disc(0.2) on top @ (50%, 50%)\n  \
                     emboss m depth:dd\n}";
-        assert!(codes(anim).contains(&"E-ANIM"), "animated depth → E-ANIM, got {:?}", codes(anim));
+        assert!(
+            codes(anim).contains(&"E-ANIM"),
+            "animated depth → E-ANIM, got {:?}",
+            codes(anim)
+        );
     }
 
     // ---------------- E-ARG (arity / channels / enum-word slots) ----------------
@@ -15026,7 +16179,7 @@ mod tests {
         assert_eq!(codes("d = cube(1, 2, 3)"), vec!["E-ARG"]); // needs 1
         assert_eq!(codes("d = cyl(radius:1, height:2, bogus:3)"), vec!["E-ARG"]); // unknown named
         assert_eq!(codes("d = cyl(1, radius:2)"), vec!["E-ARG"]); // radius given twice
-        // named + positional that DON'T collide, correct count — clean.
+                                                                  // named + positional that DON'T collide, correct count — clean.
         assert!(codes("d = cyl(radius:1, height:2)").is_empty());
         assert!(codes("d = cyl(1, 2)").is_empty());
     }
@@ -15045,11 +16198,20 @@ mod tests {
         assert_eq!(codes("d = material((1,1,1))"), vec!["E-ARG"]); // positional
         assert_eq!(codes("d = material(shininess:0.5)"), vec!["E-ARG"]); // unknown channel
         assert_eq!(codes("d = texture(scale:2)"), vec!["E-ARG"]); // no source
-        assert_eq!(codes("d = texture(image:\"x.png\", pattern:checker)"), vec!["E-ARG"]); // both
+        assert_eq!(
+            codes("d = texture(image:\"x.png\", pattern:checker)"),
+            vec!["E-ARG"]
+        ); // both
         assert_eq!(codes("d = texture(pattern:zigzag)"), vec!["E-ARG"]); // unknown pattern
-        assert_eq!(codes("d = texture(pattern:checker, pitch:0)"), vec!["E-ARG"]); // pitch <= 0
-        assert_eq!(codes("d = texture(pattern:noise, range:(0.1,0.2,0.3))"), vec!["E-ARG"]); // range not a pair
-        // valid channels — clean.
+        assert_eq!(
+            codes("d = texture(pattern:checker, pitch:0)"),
+            vec!["E-ARG"]
+        ); // pitch <= 0
+        assert_eq!(
+            codes("d = texture(pattern:noise, range:(0.1,0.2,0.3))"),
+            vec!["E-ARG"]
+        ); // range not a pair
+           // valid channels — clean.
         assert!(codes("d = material(base_colour:(0.6,0.6,0.65), roughness:0.4)").is_empty());
         assert!(codes("d = texture(pattern:checker, scale:8)").is_empty());
         // R10: an old `colour` key is E-ARG, and the message names the new key
@@ -15065,13 +16227,22 @@ mod tests {
         assert!(codes("d = pattern(wave, scale:8)").is_empty());
         assert!(codes("d = pattern(noise, pitch:0.01)").is_empty());
         assert!(codes("d = pattern(checker)").is_empty());
-        assert_eq!(codes("d = pattern(wave, scale:8, colours:[(1,0,0),(0,0,1)])"), vec!["E-ARG"]);
-        assert_eq!(codes("d = pattern(wave, scale:8, range:(0.2,0.4))"), vec!["E-ARG"]);
+        assert_eq!(
+            codes("d = pattern(wave, scale:8, colours:[(1,0,0),(0,0,1)])"),
+            vec!["E-ARG"]
+        );
+        assert_eq!(
+            codes("d = pattern(wave, scale:8, range:(0.2,0.4))"),
+            vec!["E-ARG"]
+        );
         assert_eq!(codes("d = pattern(scale:8)"), vec!["E-ARG"]); // no kind
         assert_eq!(codes("d = pattern(wave, noise)"), vec!["E-ARG"]); // two kinds
         assert_eq!(codes("d = pattern(swirl)"), vec!["E-ARG"]); // unknown kind
         assert_eq!(codes("d = pattern(8)"), vec!["E-SORT"]); // kind not a name
-        assert_eq!(codes("d = pattern(noise, scale:2, pitch:0.5)"), vec!["E-ARG"]);
+        assert_eq!(
+            codes("d = pattern(noise, scale:2, pitch:0.5)"),
+            vec!["E-ARG"]
+        );
         assert_eq!(codes("d = pattern(noise, pitch:0)"), vec!["E-ARG"]);
     }
 
@@ -15080,7 +16251,7 @@ mod tests {
         assert_eq!(codes("d = ring(count:6, wibble:2)"), vec!["E-ARG"]); // typo'd key
         assert_eq!(codes("d = radial(count:6, gap:2)"), vec!["E-ARG"]); // gap/spread hint
         assert_eq!(codes("d = panel(cube(1), 0.2)"), vec!["E-ARG"]); // positional past subject
-        // a good combinator key set — clean.
+                                                                     // a good combinator key set — clean.
         assert!(codes("d = ring(count:6, radius:2) of { cube(1) }").is_empty());
     }
 
@@ -15404,7 +16575,10 @@ mod tests {
     #[test]
     fn a_file_scope_binder_runs_the_shadow_battery() {
         let tail = "s = shape {\n  part p = sphere(0.1)\n}";
-        assert_eq!(codes(&format!("let cube = 0.2\n{tail}")), vec!["W-SHADOW-HEAD"]);
+        assert_eq!(
+            codes(&format!("let cube = 0.2\n{tail}")),
+            vec!["W-SHADOW-HEAD"]
+        );
         assert_eq!(
             codes(&format!("fn cube(r: distance): Solid = sphere(r)\n{tail}")),
             vec!["W-SHADOW-HEAD"]
@@ -15413,7 +16587,10 @@ mod tests {
             codes("cube = shape {\n  part p = sphere(0.1)\n}"),
             vec!["W-SHADOW-HEAD"]
         );
-        assert_eq!(codes(&format!("let tau = 0.2\n{tail}")), vec!["W-NAME-CONST"]);
+        assert_eq!(
+            codes(&format!("let tau = 0.2\n{tail}")),
+            vec!["W-NAME-CONST"]
+        );
         // the same name inside a shape body already warned — parity, not drift
         assert_eq!(
             codes("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}"),
@@ -15449,7 +16626,11 @@ mod tests {
             vec!["E-REL-SUBJECT"]
         );
         // a real part is fine …
-        assert!(codes(&src("  part lid = cube(0.2)\n", "attach lid to:(top) at:(0.5,0.5)")).is_empty());
+        assert!(codes(&src(
+            "  part lid = cube(0.2)\n",
+            "attach lid to:(top) at:(0.5,0.5)"
+        ))
+        .is_empty());
         assert!(codes(&src(
             "  part lid = cube(0.2)\n",
             "joint sw = hinge lid to:(piv) -> a: angle in -1..1 rest: 0"
@@ -15534,9 +16715,8 @@ mod tests {
     /// clean. Mirrors `run_tests.py`'s `_shape_cases` table.
     #[test]
     fn shape_annotation_is_the_geometric_union() {
-        let src = |rhs: &str| {
-            format!("t = shape {{\n  let v: Shape = {rhs}\n  part x = cube(0.1)\n}}")
-        };
+        let src =
+            |rhs: &str| format!("t = shape {{\n  let v: Shape = {rhs}\n  part x = cube(0.1)\n}}");
         for rhs in [
             "cube(0.2)",
             "disc(0.2)",
@@ -15556,7 +16736,10 @@ mod tests {
         }
         // The recursion: a `Group` is geometric only when its ELEMENT is. Both
         // bodies read `i`, so neither trips `I-UNIFORM` and `codes` stays clean.
-        assert!(codes(&src("map(count: 2) of { i: index -> cube(0.1) |> move((i*0.3,0,0)) }")).is_empty());
+        assert!(codes(&src(
+            "map(count: 2) of { i: index -> cube(0.1) |> move((i*0.3,0,0)) }"
+        ))
+        .is_empty());
         assert_eq!(
             codes(&src("map(count: 2) of { i: index -> i * 0.1 }")),
             vec!["E-SORT"]
@@ -15582,7 +16765,9 @@ mod tests {
         .is_empty());
         // a BARE fraction as radians still fires — the case the gate is for.
         assert_eq!(
-            codes("s = shape {\n  param f: ratio in 0..1 = 0.25\n  part p = cube(0.1) |> rotz(f)\n}"),
+            codes(
+                "s = shape {\n  param f: ratio in 0..1 = 0.25\n  part p = cube(0.1) |> rotz(f)\n}"
+            ),
             vec!["E-SORT"]
         );
         // a growth constant stays unitless — `f * phi` is still a Ratio, so the
@@ -15602,7 +16787,9 @@ mod tests {
     #[test]
     fn grid_gap_ratio_is_esort() {
         assert_eq!(
-            codes("s = shape {\n  part p = grid(rows:2, cols:2, gap:(50%, 0.3)) of { cube(0.05) }\n}"),
+            codes(
+                "s = shape {\n  part p = grid(rows:2, cols:2, gap:(50%, 0.3)) of { cube(0.05) }\n}"
+            ),
             vec!["E-SORT"]
         );
         let flat_host = "part base = box((-0.5,-0.5,-0.1), (0.5,0.5,0.1))\n  \
@@ -15637,11 +16824,15 @@ mod tests {
     #[test]
     fn rotation_angle_arg_kind_is_esort() {
         assert_eq!(
-            codes("s = shape {\n  param d: distance in 0..1 = 0.3\n  part p = cube(1) |> rotz(d)\n}"),
+            codes(
+                "s = shape {\n  param d: distance in 0..1 = 0.3\n  part p = cube(1) |> rotz(d)\n}"
+            ),
             vec!["E-SORT"]
         );
         assert_eq!(
-            codes("s = shape {\n  param l: length in 0.1..1 = 0.3\n  part p = cube(1) |> rotx(l)\n}"),
+            codes(
+                "s = shape {\n  param l: length in 0.1..1 = 0.3\n  part p = cube(1) |> rotx(l)\n}"
+            ),
             vec!["E-SORT"]
         );
         assert_eq!(
@@ -15727,7 +16918,7 @@ mod tests {
         assert_eq!(codes("d = min(1)"), vec!["E-ARG"]); // MATH2 → 2+ args
         assert_eq!(codes("e = bezier(0, 0, 1)"), vec!["E-ARG"]); // bezier → 4
         assert_eq!(codes("e = steps(1, 2)"), vec!["E-ARG"]); // steps → 1
-        // correct arities — clean.
+                                                             // correct arities — clean.
         assert!(codes("d = cube(1) |> move((0,0,1))").is_empty());
         assert!(codes("d = cos(1)").is_empty());
         assert!(codes("d = min(1, 2)").is_empty());
@@ -15738,7 +16929,10 @@ mod tests {
     fn selector_and_cap_enum_words_are_earg() {
         // the `on` host attaches under the post-freeze parser, so only the enum-word
         // E-ARG fires (no host E-SORT).
-        assert_eq!(codes("d = cylindrical(facing:sideways) on cyl(1,2)"), vec!["E-ARG"]);
+        assert_eq!(
+            codes("d = cylindrical(facing:sideways) on cyl(1,2)"),
+            vec!["E-ARG"]
+        );
         assert_eq!(codes("d = cap(cyl(1,2), at:middle)"), vec!["E-ARG"]);
         // the valid enum words — clean.
         assert!(codes("d = cylindrical(facing:inward) on cyl(1,2)").is_empty());
@@ -15750,7 +16944,7 @@ mod tests {
         assert_eq!(codes("d = polyline[(0,0,0)]"), vec!["E-ARG"]); // 1 point reads as index
         assert_eq!(codes("d = polyline((0,0,0), (1,1,1))"), vec!["E-ARG"]); // not a single list
         assert_eq!(codes("d = polyline([(0,0,0)])"), vec!["E-ARG"]); // < 2 points
-        // a proper single list of ≥2 points — clean.
+                                                                     // a proper single list of ≥2 points — clean.
         assert!(codes("d = polyline([(0,0,0), (1,1,1)])").is_empty());
     }
 
@@ -15771,11 +16965,20 @@ mod tests {
     #[test]
     fn inline_image_data_uri_shape_is_earg() {
         // a `data:` image that isn't a base64 IMAGE URI is E-ARG.
-        assert_eq!(codes("d = texture(image:\"data:text/plain,hello\")"), vec!["E-ARG"]);
+        assert_eq!(
+            codes("d = texture(image:\"data:text/plain,hello\")"),
+            vec!["E-ARG"]
+        );
         // malformed base64 payload.
-        assert_eq!(codes("d = texture(image:\"data:image/png;base64,@@@@\")"), vec!["E-ARG"]);
+        assert_eq!(
+            codes("d = texture(image:\"data:image/png;base64,@@@@\")"),
+            vec!["E-ARG"]
+        );
         // well-formed base64 but not PNG bytes (wrong magic).
-        assert_eq!(codes("d = texture(image:\"data:image/png;base64,AAAA\")"), vec!["E-ARG"]);
+        assert_eq!(
+            codes("d = texture(image:\"data:image/png;base64,AAAA\")"),
+            vec!["E-ARG"]
+        );
     }
 
     // ---- module system (`check_in`) --------------------------------------
@@ -15823,7 +17026,11 @@ mod tests {
         let src = std::fs::read_to_string(base.join("prog_bad_driver.aitna")).unwrap();
         let prog = parse(&src).unwrap();
         let diags = check_in(&prog, &base);
-        let m = &diags.iter().find(|d| d.code == "E-NAME").expect("E-NAME").msg;
+        let m = &diags
+            .iter()
+            .find(|d| d.code == "E-NAME")
+            .expect("E-NAME")
+            .msg;
         assert!(m.contains("r.scanner"), "message names the shape: {m}");
         assert!(m.contains("wibble"), "message names the bad key: {m}");
         assert!(m.contains("az"), "message lists the drivable set: {m}");
@@ -15841,7 +17048,10 @@ mod tests {
         let src = "# header\nlet w = 5\nimport \"nope_missing_xyz\" as m\nd = m.foo\n";
         let prog = parse(src).unwrap();
         let diags = check_in(&prog, &base);
-        let imp = diags.iter().find(|d| d.code == "E-IMPORT").expect("E-IMPORT");
+        let imp = diags
+            .iter()
+            .find(|d| d.code == "E-IMPORT")
+            .expect("E-IMPORT");
         // byte span slices to the whole `import "…" as m` statement on line 3.
         let slice = &src[imp.span.start as usize..imp.span.end as usize];
         assert_eq!(slice, "import \"nope_missing_xyz\" as m", "got {slice:?}");
@@ -15864,7 +17074,10 @@ mod tests {
             .iter()
             .map(|d| d.code)
             .collect();
-        assert!(codes.contains(&"E-IMPORT"), "escape must be E-IMPORT, got {codes:?}");
+        assert!(
+            codes.contains(&"E-IMPORT"),
+            "escape must be E-IMPORT, got {codes:?}"
+        );
     }
 
     /// [`check_in_with`] serving in-memory overlays: an import resolves from an
@@ -15875,7 +17088,10 @@ mod tests {
         let mut r = crate::modules::Resolver::default();
         r.add_overlay(base, "lib/parts", "tank = cyl(0.3, 1.0)\n");
         let prog = parse("import \"lib/parts\" as p\nd = p.tank\ne = p.nope\n").unwrap();
-        let codes: Vec<&str> = check_in_with(&prog, base, r).iter().map(|d| d.code).collect();
+        let codes: Vec<&str> = check_in_with(&prog, base, r)
+            .iter()
+            .map(|d| d.code)
+            .collect();
         // `p.tank` resolves from the overlay; only the unknown member is flagged.
         assert_eq!(codes, vec!["E-NAME"]);
     }
@@ -15883,7 +17099,10 @@ mod tests {
     // ---- I-ANIM-LCM (incommensurate animate periods) ----
 
     fn ianimlcm(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "I-ANIM-LCM").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "I-ANIM-LCM")
+            .collect()
     }
 
     /// `limit_denominator(1000)` matches CPython on the values the reference and
@@ -15977,7 +17196,11 @@ mod tests {
             "base_colour: mix(c, (0, 0, 0), mask: smoothstep(t, 0.45, 0.55))",
         ];
         for chan in clean {
-            assert!(codes(&shape(chan)).is_empty(), "{chan}: {:?}", codes(&shape(chan)));
+            assert!(
+                codes(&shape(chan)).is_empty(),
+                "{chan}: {:?}",
+                codes(&shape(chan))
+            );
         }
         let refused = [
             ("roughness: -t", "E-SORT"),
@@ -16028,7 +17251,11 @@ mod tests {
                     animate glow period: 1\n  \
                     part lamp = sphere(0.1)\n  \
                     finish lamp with:material(emission: (1, 0.2, 0.1), emission_strength: glow)\n}\n";
-        assert!(!codes(glow).contains(&"W-ANIM-MATERIAL"), "{:?}", codes(glow));
+        assert!(
+            !codes(glow).contains(&"W-ANIM-MATERIAL"),
+            "{:?}",
+            codes(glow)
+        );
     }
 
     #[test]
@@ -16119,7 +17346,10 @@ mod tests {
     // ---- W-ANIM-MULTI (2+ animated params each hand-driving a rigid transform) ----
 
     fn wanimmulti(src: &str) -> Vec<&'static str> {
-        codes(src).into_iter().filter(|c| *c == "W-ANIM-MULTI").collect()
+        codes(src)
+            .into_iter()
+            .filter(|c| *c == "W-ANIM-MULTI")
+            .collect()
     }
 
     #[test]
@@ -16231,10 +17461,16 @@ mod tests {
         let StmtKind::Def { value, .. } = &prog[0].kind else {
             panic!("expected a def");
         };
-        assert!(!refs_any(value, &names), "the head `rotz` must not count as a reference");
+        assert!(
+            !refs_any(value, &names),
+            "the head `rotz` must not count as a reference"
+        );
         let mut ref_a = HashSet::new();
         ref_a.insert("a".to_string());
-        assert!(refs_any(value, &ref_a), "the argument `a` must count as a reference");
+        assert!(
+            refs_any(value, &ref_a),
+            "the argument `a` must count as a reference"
+        );
     }
 
     // --- relation-resolution codes (check_relation_resolution) ---
@@ -16726,8 +17962,9 @@ mod tests {
         // `part p = … p …` SHADOWS `param p` and reads p: the reference lands the
         // reference on the part (not the param) → self-cycle, shadow-message
         // variant with a rename hint.
-        let msg = constr_msg("d = shape {\n  param p: ratio in 0..1 = 0.5\n  part p = cube(p)\n}\n")
-            .expect("fires");
+        let msg =
+            constr_msg("d = shape {\n  param p: ratio in 0..1 = 0.5\n  part p = cube(p)\n}\n")
+                .expect("fires");
         assert_eq!(
             msg,
             "`part p` shadows `param p` and references `p`, so it refers to itself (a cycle) — \
@@ -16739,10 +17976,10 @@ mod tests {
     fn bind_cycle_cross_kind_surface_fires() {
         // The namespace spans kinds: a `surface` that reads a `part` that reads
         // the surface is a cross-kind cycle (both are edges).
-        assert!(codes(
-            "d = shape {\n  surface s = p.side\n  part p = union(s, cube(1))\n}\n"
-        )
-        .contains(&"E-CONSTR"));
+        assert!(
+            codes("d = shape {\n  surface s = p.side\n  part p = union(s, cube(1))\n}\n")
+                .contains(&"E-CONSTR")
+        );
     }
 
     #[test]
@@ -17240,7 +18477,9 @@ mod tests {
             .into_iter()
             .find(|d| d.code == "I-INERT")
             .expect("fires through the wrapper");
-        assert!(msg.msg.starts_with("part 'legs': 'leg' is driven by an animated param"));
+        assert!(msg
+            .msg
+            .starts_with("part 'legs': 'leg' is driven by an animated param"));
     }
 
     #[test]
@@ -17263,7 +18502,9 @@ mod tests {
             animate az loop\n  \
             part legs = place((0, 0, 0), (1, 0, 0)) of { i: index -> r.leg(bend: az) }\n}\n";
         let prog = parse(entry).expect("entry parses");
-        assert!(!check_in_with(&prog, base, r).iter().any(|d| d.code == "I-INERT"));
+        assert!(!check_in_with(&prog, base, r)
+            .iter()
+            .any(|d| d.code == "I-INERT"));
     }
 
     // ===== D9 port-spelling law — parser-disjoint / unit-only codes =====
@@ -17447,7 +18688,11 @@ mod tests {
         let src = "widget = shape {\n  part w = cyl(1,2)\n  anchor foot = point((0,0,0))\n}\n\
                    s = shape {\n  part b = widget()\n  anchor seat = point((0,0,1))\n  \
                    attach b to:seat by:foot\n}\n";
-        assert!(codes(src).is_empty(), "valid by:port must not trip the D9 law: {:?}", codes(src));
+        assert!(
+            codes(src).is_empty(),
+            "valid by:port must not trip the D9 law: {:?}",
+            codes(src)
+        );
     }
 
     /// Negative: a part-dotted `by:b.foot` that names the SUBJECT itself (`b`) is

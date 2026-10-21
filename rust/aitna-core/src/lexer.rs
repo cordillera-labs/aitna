@@ -185,7 +185,15 @@ pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
                 continue;
             }
             let upper = word.chars().next().is_some_and(char::is_uppercase);
-            emit!(start, j, if upper { Tok::Sort(word) } else { Tok::Name(word) });
+            emit!(
+                start,
+                j,
+                if upper {
+                    Tok::Sort(word)
+                } else {
+                    Tok::Name(word)
+                }
+            );
             i = j;
             continue;
         }
@@ -202,7 +210,14 @@ pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
         }
         // ---- unicode pipe twins ----
         if c == '▷' || c == '⧐' {
-            emit!(start, i + 1, Tok::Op { op: Op::Pipe, glued: false });
+            emit!(
+                start,
+                i + 1,
+                Tok::Op {
+                    op: Op::Pipe,
+                    glued: false
+                }
+            );
             i += 1;
             continue;
         }
@@ -224,7 +239,10 @@ pub fn lex_raw(src: &str) -> Result<Vec<RawTok<'_>>, LexError> {
         return Err(LexError {
             ch: c,
             line,
-            span: Span { start: off, end: off + c.len_utf8() as u32 },
+            span: Span {
+                start: off,
+                end: off + c.len_utf8() as u32,
+            },
         });
     }
     Ok(toks)
@@ -247,8 +265,24 @@ fn is_trail_op(op: Op) -> bool {
     use Op::*;
     matches!(
         op,
-        Plus | Minus | Star | Slash | Range | At | Le | Ge | EqEq | Ne | Pipe | Eq | Arrow
-            | Comma | Colon | Cup | Cap | Setminus | Bullet
+        Plus | Minus
+            | Star
+            | Slash
+            | Range
+            | At
+            | Le
+            | Ge
+            | EqEq
+            | Ne
+            | Pipe
+            | Eq
+            | Arrow
+            | Comma
+            | Colon
+            | Cup
+            | Cap
+            | Setminus
+            | Bullet
     )
 }
 
@@ -256,8 +290,25 @@ fn is_lead_op(op: Op) -> bool {
     use Op::*;
     matches!(
         op,
-        Pipe | Arrow | Dot | Eq | Plus | Minus | Star | Slash | Range | At | Le | Ge | EqEq | Ne
-            | Comma | Colon | Cup | Cap | Setminus | Bullet
+        Pipe | Arrow
+            | Dot
+            | Eq
+            | Plus
+            | Minus
+            | Star
+            | Slash
+            | Range
+            | At
+            | Le
+            | Ge
+            | EqEq
+            | Ne
+            | Comma
+            | Colon
+            | Cup
+            | Cap
+            | Setminus
+            | Bullet
     )
 }
 
@@ -293,9 +344,7 @@ pub fn resolve_logical_lines<'a>(raw: &[RawTok<'a>]) -> Lexed<'a> {
             let prev = raw[idx - 1];
             let gap = cur.line as i64 - prev.line as i64;
             let innermost = stack.last().copied();
-            let suppress = if gap == 0
-                || matches!(innermost, Some(Op::LParen) | Some(Op::LBrack))
-            {
+            let suppress = if gap == 0 || matches!(innermost, Some(Op::LParen) | Some(Op::LBrack)) {
                 // same physical line, or inside a newline-suppressing bracket (cond 1)
                 true
             } else if gap >= 2 {
@@ -342,7 +391,7 @@ mod tests {
         assert_eq!(spans[0], (0, 4)); // the `cube` ident
         assert_eq!(toks[2], Tok::Num("1"));
         assert_eq!(spans[2], (5, 6)); // the `1` number
-        // spans must be non-zero-width for real tokens (offsets are real).
+                                      // spans must be non-zero-width for real tokens (offsets are real).
         assert!(spans[0].1 > spans[0].0);
     }
 
@@ -351,7 +400,10 @@ mod tests {
         // Two statements on separate lines get a synthesized Newline whose span
         // is zero-width at the end of the preceding token (`a` ends at byte 1).
         let (toks, spans) = lex("a\nb").expect("lexes");
-        let nl = toks.iter().position(|t| *t == Tok::Newline).expect("newline");
+        let nl = toks
+            .iter()
+            .position(|t| *t == Tok::Newline)
+            .expect("newline");
         assert_eq!(spans[nl], (1, 1)); // (prev_end, prev_end)
     }
 }

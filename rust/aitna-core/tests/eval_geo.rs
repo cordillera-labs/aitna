@@ -8,7 +8,6 @@
 //! each `part`, evaluate its expression, and compare the resulting `Geo` to the
 //! golden part's `geo` by id.
 
-
 use std::fs;
 use std::path::Path;
 
@@ -87,16 +86,24 @@ fn beacon_tower_part_geo_matches_golden() {
             let got = serde_json::to_value(&g).unwrap();
             match want.get(name) {
                 Some(w) if &got == w => {}
-                Some(w) => diffs.push(format!(
-                    "{name}: geo differs\n  want: {w}\n  got:  {got}"
-                )),
+                Some(w) => diffs.push(format!("{name}: geo differs\n  want: {w}\n  got:  {got}")),
                 None => diffs.push(format!("{name}: no golden part")),
             }
             checked += 1;
         }
     }
-    assert_eq!(checked, want.len(), "checked {checked} parts, golden has {}", want.len());
-    assert!(diffs.is_empty(), "{} part(s) diverged:\n{}", diffs.len(), diffs.join("\n"));
+    assert_eq!(
+        checked,
+        want.len(),
+        "checked {checked} parts, golden has {}",
+        want.len()
+    );
+    assert!(
+        diffs.is_empty(),
+        "{} part(s) diverged:\n{}",
+        diffs.len(),
+        diffs.join("\n")
+    );
 }
 
 /// Regression corpus: across ALL ir_wire goldens, every DIRECT part (an id with
@@ -109,8 +116,9 @@ fn beacon_tower_part_geo_matches_golden() {
 /// uses only these is IN SCOPE (must reproduce exactly); one using anything else
 /// (MeshData reliefs, Path/Sweep, …) is a not-yet-ported feature and is skipped
 /// even if the base expression happens to evaluate.
-const SUPPORTED_TAGS: &[&str] =
-    &["Prim", "Xf", "Bevel", "Op", "Extrude", "Mat4", "MeshData", "Group"];
+const SUPPORTED_TAGS: &[&str] = &[
+    "Prim", "Xf", "Bevel", "Op", "Extrude", "Mat4", "MeshData", "Group",
+];
 
 fn geo_in_scope(v: &Value) -> bool {
     match v {
@@ -168,7 +176,9 @@ fn evaluator_never_produces_wrong_geo() {
             .collect();
 
         let src = fs::read_to_string(
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/corpus").join(fixture),
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/corpus")
+                .join(fixture),
         )
         .unwrap();
         let prog = match aitna_core::parse(&src) {
@@ -188,12 +198,19 @@ fn evaluator_never_produces_wrong_geo() {
         let part_names: Vec<String> = body
             .iter()
             .filter_map(|s| match &s.kind {
-                StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.clone()),
+                StmtKind::Named {
+                    tag: NamedTag::Part,
+                    name,
+                    ..
+                } => Some(name.clone()),
                 _ => None,
             })
             .collect();
         let mut relief_map: HashMap<String, Vec<(String, Value)>> = HashMap::new();
-        if body.iter().any(|s| matches!(&s.kind, StmtKind::Relief { .. })) {
+        if body
+            .iter()
+            .any(|s| matches!(&s.kind, StmtKind::Relief { .. }))
+        {
             let wraps = env.eval_reliefs(&part_names, &src).expect("relief pass");
             for w in wraps {
                 let mesh = serde_json::to_value(&w.mesh).unwrap();
@@ -202,7 +219,12 @@ fn evaluator_never_produces_wrong_geo() {
         }
 
         for st in body {
-            if let StmtKind::Named { tag: NamedTag::Part, name, value } = &st.kind {
+            if let StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                value,
+            } = &st.kind
+            {
                 // only DIRECT parts (instanced `::` ids come from a later layer)
                 // whose golden geo is within the ported vocabulary
                 let Some(w) = want
@@ -291,7 +313,15 @@ fn beacon_tower_full_ir_matches_golden_modulo_provenance() {
 
     // Provenance (`source` + all `*_source_ref`) is stripped below, so pass a
     // `None` source here — this is the PRE-FREEZE structural gate.
-    let ir = compile_static("beacon_tower", body, &src, None, &std::collections::BTreeMap::new(), &prog).expect("compile");
+    let ir = compile_static(
+        "beacon_tower",
+        body,
+        &src,
+        None,
+        &std::collections::BTreeMap::new(),
+        &prog,
+    )
+    .expect("compile");
     let got = wire_json(&ir);
 
     let want_stripped = strip_prov(&golden);
@@ -318,10 +348,9 @@ fn beacon_tower_provenance_matches_postfreeze_golden_byte_exact() {
 
     // Repo-relative path the wire's `source` + every `source_ref.path` carry.
     let rel = "aitna/eval/programs/beacon_tower.aitna";
-    let golden = fs::read_to_string(
-        root().join("aitna/golden/ir_wire_postfreeze/beacon_tower.ir.json"),
-    )
-    .expect("post-freeze golden (run `python3 -m aitna.test_ir_wire_postfreeze --update`)");
+    let golden =
+        fs::read_to_string(root().join("aitna/golden/ir_wire_postfreeze/beacon_tower.ir.json"))
+            .expect("post-freeze golden (run `python3 -m aitna.test_ir_wire_postfreeze --update`)");
 
     // The SAME post-freeze twin bytes the golden was minted from, so codepoint
     // line/col agree by construction.
@@ -339,7 +368,15 @@ fn beacon_tower_provenance_matches_postfreeze_golden_byte_exact() {
         })
         .unwrap();
 
-    let ir = compile_static("beacon_tower", body, &src, Some(rel), &std::collections::BTreeMap::new(), &prog).expect("compile");
+    let ir = compile_static(
+        "beacon_tower",
+        body,
+        &src,
+        Some(rel),
+        &std::collections::BTreeMap::new(),
+        &prog,
+    )
+    .expect("compile");
     let got = ir.to_wire();
 
     if got != golden {
@@ -379,7 +416,15 @@ fn compile_twin(fixture: &str, shape: &str, source: Option<&str>) -> aitna_core:
             _ => None,
         })
         .expect("shape");
-    compile_static(shape, body, &src, source, &std::collections::BTreeMap::new(), &prog).expect("compile")
+    compile_static(
+        shape,
+        body,
+        &src,
+        source,
+        &std::collections::BTreeMap::new(),
+        &prog,
+    )
+    .expect("compile")
 }
 
 /// E1/C2 structural gate: `hazard_bollard` (2 params + bevel/prim geo, a
@@ -461,7 +506,11 @@ fn anchor_probe_provenance_matches_postfreeze_golden_byte_exact() {
     let golden =
         fs::read_to_string(root().join("aitna/golden/ir_wire_postfreeze/anchor_probe.ir.json"))
             .expect("post-freeze golden (run the postfreeze --update)");
-    let ir = compile_twin("eval__programs__anchor_probe.aitna", "anchor_probe", Some(rel));
+    let ir = compile_twin(
+        "eval__programs__anchor_probe.aitna",
+        "anchor_probe",
+        Some(rel),
+    );
     let got = ir.to_wire();
     if got != golden {
         let (a, b): (Vec<&str>, Vec<&str>) = (golden.lines().collect(), got.lines().collect());
@@ -488,7 +537,10 @@ fn anchor_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// `kind:"frame"` with every region_* field null.
 #[test]
 fn region_port_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__region_port_probe.aitna", "region_port_probe");
+    joint_struct_gate(
+        "eval__programs__region_port_probe.aitna",
+        "region_port_probe",
+    );
 }
 #[test]
 fn region_port_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -632,7 +684,10 @@ fn rect_rail_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// that a `circle` rail and a `disc` rim never drift apart.
 #[test]
 fn circle_rail_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__circle_rail_probe.aitna", "circle_rail_probe");
+    joint_struct_gate(
+        "eval__programs__circle_rail_probe.aitna",
+        "circle_rail_probe",
+    );
 }
 #[test]
 fn circle_rail_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -690,7 +745,15 @@ fn edge_tuples(ir: &aitna_core::ir::AssetIR) -> Vec<(String, String, String, Str
     let s = |o: &Option<String>| o.clone().unwrap_or_default();
     ir.edges
         .iter()
-        .map(|e| (e.kind.clone(), e.child.clone(), s(&e.parent), s(&e.part), s(&e.host_part)))
+        .map(|e| {
+            (
+                e.kind.clone(),
+                e.child.clone(),
+                s(&e.parent),
+                s(&e.part),
+                s(&e.host_part),
+            )
+        })
         .collect()
 }
 
@@ -708,7 +771,11 @@ fn assert_edges(ir: &aitna_core::ir::AssetIR, want: &[(&str, &str, &str, &str, &
             )
         })
         .collect();
-    assert_eq!(edge_tuples(ir), want, "instance joint-membership edges diverged");
+    assert_eq!(
+        edge_tuples(ir),
+        want,
+        "instance joint-membership edges diverged"
+    );
 }
 
 /// `part`-declared-instance flavour: `hydraulic_ram` — `slide rod_assy to:body.bore
@@ -724,10 +791,34 @@ fn hydraulic_ram_instance_mate_edges() {
             ("part-owner", "rod_assy", "extend", "rod_assy", ""),
             ("instance-part", "body::body", "body", "body::body", "body"),
             ("instance-parent", "rod_assy", "body", "", "rod_assy"),
-            ("instance-part", "rod_assy::collar", "rod_assy", "rod_assy::collar", "rod_assy"),
-            ("instance-part", "rod_assy::rod", "rod_assy", "rod_assy::rod", "rod_assy"),
-            ("part-owner", "rod_assy::collar", "extend", "rod_assy::collar", "rod_assy"),
-            ("part-owner", "rod_assy::rod", "extend", "rod_assy::rod", "rod_assy"),
+            (
+                "instance-part",
+                "rod_assy::collar",
+                "rod_assy",
+                "rod_assy::collar",
+                "rod_assy",
+            ),
+            (
+                "instance-part",
+                "rod_assy::rod",
+                "rod_assy",
+                "rod_assy::rod",
+                "rod_assy",
+            ),
+            (
+                "part-owner",
+                "rod_assy::collar",
+                "extend",
+                "rod_assy::collar",
+                "rod_assy",
+            ),
+            (
+                "part-owner",
+                "rod_assy::rod",
+                "extend",
+                "rod_assy::rod",
+                "rod_assy",
+            ),
         ],
     );
 }
@@ -737,21 +828,67 @@ fn hydraulic_ram_instance_mate_edges() {
 /// `part drawer = …`), harvested like a declared instance.
 #[test]
 fn parts_drawer_inline_instance_mate_edges() {
-    let ir = compile_twin("eval__programs__parts_drawer_v2.aitna", "parts_drawer", None);
+    let ir = compile_twin(
+        "eval__programs__parts_drawer_v2.aitna",
+        "parts_drawer",
+        None,
+    );
     assert_edges(
         &ir,
         &[
             ("attach", "drawer", "chest", "", ""),
             ("joint-parent", "pull", "", "drawer", ""),
             ("part-owner", "drawer", "pull", "drawer", ""),
-            ("instance-part", "chest::carcass", "chest", "chest::carcass", "chest"),
+            (
+                "instance-part",
+                "chest::carcass",
+                "chest",
+                "chest::carcass",
+                "chest",
+            ),
             ("instance-parent", "drawer", "chest", "", "drawer"),
-            ("instance-part", "drawer::body", "drawer", "drawer::body", "drawer"),
-            ("instance-part", "drawer::face", "drawer", "drawer::face", "drawer"),
-            ("instance-part", "drawer::handle", "drawer", "drawer::handle", "drawer"),
-            ("part-owner", "drawer::body", "pull", "drawer::body", "drawer"),
-            ("part-owner", "drawer::face", "pull", "drawer::face", "drawer"),
-            ("part-owner", "drawer::handle", "pull", "drawer::handle", "drawer"),
+            (
+                "instance-part",
+                "drawer::body",
+                "drawer",
+                "drawer::body",
+                "drawer",
+            ),
+            (
+                "instance-part",
+                "drawer::face",
+                "drawer",
+                "drawer::face",
+                "drawer",
+            ),
+            (
+                "instance-part",
+                "drawer::handle",
+                "drawer",
+                "drawer::handle",
+                "drawer",
+            ),
+            (
+                "part-owner",
+                "drawer::body",
+                "pull",
+                "drawer::body",
+                "drawer",
+            ),
+            (
+                "part-owner",
+                "drawer::face",
+                "pull",
+                "drawer::face",
+                "drawer",
+            ),
+            (
+                "part-owner",
+                "drawer::handle",
+                "pull",
+                "drawer::handle",
+                "drawer",
+            ),
         ],
     );
 }
@@ -777,7 +914,10 @@ fn finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// → `rotor::hub`/`rotor::vane` finishes (material eval + propagate + `_ns_finish`).
 #[test]
 fn inst_finish_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__inst_finish_probe.aitna", "inst_finish_probe");
+    joint_struct_gate(
+        "eval__programs__inst_finish_probe.aitna",
+        "inst_finish_probe",
+    );
 }
 #[test]
 fn inst_finish_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -904,7 +1044,10 @@ fn spectrum_ring_provenance_matches_postfreeze_golden_byte_exact() {
 /// `evaluator_never_produces_wrong_geo` direct-part sweep skips instance parts).
 #[test]
 fn keypad_grid_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__keypad_grid_probe.aitna", "keypad_grid_probe");
+    joint_struct_gate(
+        "eval__programs__keypad_grid_probe.aitna",
+        "keypad_grid_probe",
+    );
 }
 /// The chart layout is trig-free / sum-free (arithmetic axis posts + a `sqrt`
 /// tangent basis, θ=0) — byte-exact must pass regardless of libm.
@@ -926,7 +1069,10 @@ fn keypad_grid_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// full-IR gates COVER the baked `::` children (the direct-part sweep skips them).
 #[test]
 fn ring_on_face_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__ring_on_face_probe.aitna", "ring_on_face_probe");
+    joint_struct_gate(
+        "eval__programs__ring_on_face_probe.aitna",
+        "ring_on_face_probe",
+    );
 }
 /// The trig go/no-go: cos/sin are the ONLY transcendentals (no hypot/atan2/sum),
 /// proven bit-exact vs CPython on this platform — so byte-exact provenance must
@@ -969,7 +1115,10 @@ fn cyl_band_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// metric=false, periodic-u / POLES-v). Covers the baked `grid_studs`/`ring_studs`.
 #[test]
 fn sphere_grid_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__sphere_grid_probe.aitna", "sphere_grid_probe");
+    joint_struct_gate(
+        "eval__programs__sphere_grid_probe.aitna",
+        "sphere_grid_probe",
+    );
 }
 /// The go/no-go: sphere positions are sin/cos + `norm`(sqrt) only, E analytic — no
 /// hypot/dist/sum reaches a frame, so byte-exact provenance holds.
@@ -1010,7 +1159,10 @@ fn cone_grid_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// `math.dist`(vector_norm)/Neumaier on `seglen`, and naive `_len` on the frames.
 #[test]
 fn sweep_ribbon_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__sweep_ribbon_probe.aitna", "sweep_ribbon_probe");
+    joint_struct_gate(
+        "eval__programs__sweep_ribbon_probe.aitna",
+        "sweep_ribbon_probe",
+    );
 }
 /// Byte-exact: the ribbon's rail arc-length rides `vector_norm` (`math.dist`) +
 /// `neumaier_sum`; a naive `sqrt(Σsq)` / `f64::hypot` here diverges by 1 ULP.
@@ -1139,7 +1291,10 @@ fn planar_cut_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// point (0,0,0.2) (slab +Z face); tubular caps [((0,0,0),(0,0,−1)),…], rail 3 pts.
 #[test]
 fn region_finish_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__region_finish_probe.aitna", "region_finish_probe");
+    joint_struct_gate(
+        "eval__programs__region_finish_probe.aitna",
+        "region_finish_probe",
+    );
 }
 /// Byte-exact: the planarplane centre is arithmetic (cardinal bbox face); the tubular
 /// cap normals ride the NAIVE `_unit` (sqrt of a dot) — a `vector_norm` here diverges.
@@ -1277,7 +1432,11 @@ fn mirror_pair(head: &str) -> Result<Geo, String> {
     let part = body
         .iter()
         .find_map(|st| match &st.kind {
-            StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                value,
+                ..
+            } => Some(value),
             _ => None,
         })
         .expect("part");
@@ -1310,7 +1469,11 @@ fn mirror_of_a_list_cycles_the_part_per_side() {
         let part = body
             .iter()
             .find_map(|st| match &st.kind {
-                StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+                StmtKind::Named {
+                    tag: NamedTag::Part,
+                    value,
+                    ..
+                } => Some(value),
                 _ => None,
             })
             .expect("part");
@@ -1329,7 +1492,10 @@ fn mirror_of_a_list_cycles_the_part_per_side() {
         two[0]
     );
     // side 1 is the reflected SECOND entry — an `Xf(reflect, sphere)`.
-    let Geo::Xf { child: Some(child), .. } = &two[1] else {
+    let Geo::Xf {
+        child: Some(child), ..
+    } = &two[1]
+    else {
         panic!("side 1 must be an Xf(reflect, …): {:?}", two[1])
     };
     assert!(
@@ -1340,7 +1506,12 @@ fn mirror_of_a_list_cycles_the_part_per_side() {
     // one entry: `elems[i % len]` gives both sides the same body.
     let one = sides("[cube((0.2, 0.2, 0.2))]");
     assert_eq!(one.len(), 2);
-    let Geo::Xf { child: Some(child), .. } = &one[1] else { panic!("side 1 must be an Xf") };
+    let Geo::Xf {
+        child: Some(child), ..
+    } = &one[1]
+    else {
+        panic!("side 1 must be an Xf")
+    };
     assert!(matches!(&**child, Geo::Prim { kind, .. } if kind == "box"));
 
     // an EMPTY list picks no body — refuse, never emit a silent one-sided mirror.
@@ -1357,7 +1528,11 @@ fn mirror_of_a_list_cycles_the_part_per_side() {
     let part = body
         .iter()
         .find_map(|st| match &st.kind {
-            StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                value,
+                ..
+            } => Some(value),
             _ => None,
         })
         .expect("part");
@@ -1369,8 +1544,12 @@ fn reflect_mat(side: Geo) -> aitna_core::mat4::Mat4 {
     let Geo::Xf { mat, .. } = side else {
         panic!("mirrored side is not an Xf: {side:?}")
     };
-    let Geo::Mat4 { m } = *mat else { panic!("Xf mat is not a Mat4") };
-    aitna_core::mat4::Mat4 { m: m.try_into().expect("16 entries") }
+    let Geo::Mat4 { m } = *mat else {
+        panic!("Xf mat is not a Mat4")
+    };
+    aitna_core::mat4::Mat4 {
+        m: m.try_into().expect("16 entries"),
+    }
 }
 
 /// `mirror normal:(v)` accepts ANY plane orientation (Householder, 2026-07-28,
@@ -1383,7 +1562,10 @@ fn reflect_mat(side: Geo) -> aitna_core::mat4::Mat4 {
 fn mirror_zero_normal_refused_cardinal_bytes_kept_oblique_reflects() {
     // zero normal: the only refusal left
     let err = mirror_pair("mirror(normal: (0, 0, 0))").expect_err("zero normal must refuse");
-    assert!(err.contains("degenerate"), "wrong error for zero normal: {err}");
+    assert!(
+        err.contains("degenerate"),
+        "wrong error for zero normal: {err}"
+    );
 
     // cardinal: exact diagonal bytes, still improper
     let m = reflect_mat(mirror_pair("mirror(normal: (0, 0, -1))").expect("cardinal normal evals"));
@@ -1401,7 +1583,10 @@ fn mirror_zero_normal_refused_cardinal_bytes_kept_oblique_reflects() {
     let c = m.xform_point([0.5, 0.0, 0.3]);
     let want = [0.5 - 8.0 / 15.0, -8.0 / 15.0, 0.3 - 8.0 / 15.0];
     for (a, b) in c.iter().zip(want) {
-        assert!((a - b).abs() < 1e-9, "(1,1,1) reflection image wrong: {c:?}");
+        assert!(
+            (a - b).abs() < 1e-9,
+            "(1,1,1) reflection image wrong: {c:?}"
+        );
     }
     assert!(
         (m.linear_det() + 1.0).abs() < 1e-9,
@@ -1416,18 +1601,26 @@ fn mirror_zero_normal_refused_cardinal_bytes_kept_oblique_reflects() {
 /// det −1 (handedness flips, so the §3.2.1 pseudovector hinge law fires).
 #[test]
 fn mirror_oblique_normal_is_a_true_reflection() {
-    let m = reflect_mat(mirror_pair("mirror(normal: (1, 1, 0))").expect("oblique normal must evaluate"));
+    let m = reflect_mat(
+        mirror_pair("mirror(normal: (1, 1, 0))").expect("oblique normal must evaluate"),
+    );
     let c = m.xform_point([0.5, 0.0, 0.3]);
     assert!(
         (c[0]).abs() < 1e-9 && (c[1] + 0.5).abs() < 1e-9 && (c[2] - 0.3).abs() < 1e-9,
         "Householder image of the cube center is wrong: {c:?}"
     );
-    assert!(m.linear_det() < 0.0, "an oblique mirror must be improper (det<0)");
+    assert!(
+        m.linear_det() < 0.0,
+        "an oblique mirror must be improper (det<0)"
+    );
     // normal length must not matter (n is normalized first)
     let m2 = reflect_mat(mirror_pair("mirror(normal: (3, 3, 0))").expect("scaled normal evals"));
     let c2 = m2.xform_point([0.5, 0.0, 0.3]);
     for (a, b) in c.iter().zip(c2) {
-        assert!((a - b).abs() < 1e-12, "normal length changed the reflection: {c2:?}");
+        assert!(
+            (a - b).abs() < 1e-12,
+            "normal length changed the reflection: {c2:?}"
+        );
     }
 }
 
@@ -1437,9 +1630,7 @@ fn mirror_oblique_normal_is_a_true_reflection() {
 #[test]
 fn mirror_at_reflects_about_an_offset_plane() {
     // axis:x at:(0.4,0,0): x → 0.8 − x, so the cube center 0.5 lands at 0.3
-    let m = reflect_mat(
-        mirror_pair("mirror(axis: x, at: (0.4, 0, 0))").expect("axis + at evals"),
-    );
+    let m = reflect_mat(mirror_pair("mirror(axis: x, at: (0.4, 0, 0))").expect("axis + at evals"));
     let c = m.xform_point([0.5, 0.0, 0.3]);
     assert!(
         (c[0] - 0.3).abs() < 1e-9 && c[1].abs() < 1e-9 && (c[2] - 0.3).abs() < 1e-9,
@@ -1518,7 +1709,10 @@ fn grid_bare_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// 0.5 circle (`_frames_ring`, rot_z(th) roll, face_out). Both struct + prov gates.
 #[test]
 fn radial_bare_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__radial_bare_probe.aitna", "radial_bare_probe");
+    joint_struct_gate(
+        "eval__programs__radial_bare_probe.aitna",
+        "radial_bare_probe",
+    );
 }
 #[test]
 fn radial_bare_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -1659,7 +1853,10 @@ fn scatter_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// trips into a base_color TextureDef. Both struct + byte-exact prov gates.
 #[test]
 fn tex_patterns_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__tex_patterns_probe.aitna", "tex_patterns_probe");
+    joint_struct_gate(
+        "eval__programs__tex_patterns_probe.aitna",
+        "tex_patterns_probe",
+    );
 }
 #[test]
 fn tex_patterns_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -1676,7 +1873,10 @@ fn tex_patterns_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// (each a distinct pattern + params). Both struct + byte-exact prov gates.
 #[test]
 fn tex_channels_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__tex_channels_probe.aitna", "tex_channels_probe");
+    joint_struct_gate(
+        "eval__programs__tex_channels_probe.aitna",
+        "tex_channels_probe",
+    );
 }
 #[test]
 fn tex_channels_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -1775,8 +1975,15 @@ fn texture_reads_a_bound_colors_list() {
             _ => None,
         })
         .expect("shape");
-    let ir = compile_static("c1", body, src, None, &std::collections::BTreeMap::new(), &prog)
-        .expect("compile");
+    let ir = compile_static(
+        "c1",
+        body,
+        src,
+        None,
+        &std::collections::BTreeMap::new(),
+        &prog,
+    )
+    .expect("compile");
     let wire = wire_json(&ir);
     let colors: Vec<&Value> = wire["finishes"]
         .as_array()
@@ -1814,7 +2021,10 @@ fn tex_flow_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// dot product) — byte-exact regardless of libm.
 #[test]
 fn anchor_center_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__anchor_center_probe.aitna", "anchor_center_probe");
+    joint_struct_gate(
+        "eval__programs__anchor_center_probe.aitna",
+        "anchor_center_probe",
+    );
 }
 #[test]
 fn anchor_center_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -1938,7 +2148,10 @@ fn sqrt_glyph_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// No corpus asset uses `dist:voronoi`; this probe is its only coverage.
 #[test]
 fn scatter_dist_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate("eval__programs__scatter_dist_probe.aitna", "scatter_dist_probe");
+    joint_struct_gate(
+        "eval__programs__scatter_dist_probe.aitna",
+        "scatter_dist_probe",
+    );
 }
 #[test]
 fn scatter_dist_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -2498,7 +2711,11 @@ fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
     let part_names: Vec<String> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.clone()),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                ..
+            } => Some(name.clone()),
             _ => None,
         })
         .collect();
@@ -2507,7 +2724,12 @@ fn control_pedestal_center_seat_lands_on_the_relieved_surface() {
     // parts phase: every part expression is evaluated BEFORE the relief pass, so
     // the top-cap chart is still the original analytic host.
     for st in body {
-        if let StmtKind::Named { tag: NamedTag::Part, value, .. } = &st.kind {
+        if let StmtKind::Named {
+            tag: NamedTag::Part,
+            value,
+            ..
+        } = &st.kind
+        {
             let _ = env.eval(value);
         }
     }
@@ -2839,10 +3061,7 @@ fn oblique_mirror_probe_provenance_matches_postfreeze_golden_byte_exact() {
 /// translates. Here the whole ring rolls an eighth turn (45°/165°/285°).
 #[test]
 fn place_pipe_probe_full_ir_matches_golden_modulo_provenance() {
-    joint_struct_gate(
-        "eval__programs__place_pipe_probe.aitna",
-        "place_pipe_probe",
-    );
+    joint_struct_gate("eval__programs__place_pipe_probe.aitna", "place_pipe_probe");
 }
 #[test]
 fn place_pipe_probe_provenance_matches_postfreeze_golden_byte_exact() {
@@ -2897,10 +3116,8 @@ fn parts_drawer_instance_skip_matches_golden_modulo_provenance() {
 #[test]
 fn parts_drawer_replicates_the_subshape_skip_once_per_eval_pass() {
     let golden: Value = serde_json::from_str(
-        &fs::read_to_string(
-            root().join("aitna/golden/ir_wire_postfreeze/parts_drawer.ir.json"),
-        )
-        .unwrap(),
+        &fs::read_to_string(root().join("aitna/golden/ir_wire_postfreeze/parts_drawer.ir.json"))
+            .unwrap(),
     )
     .unwrap();
     let ir = compile_twin("eval__programs__parts_drawer.aitna", "parts_drawer", None);
@@ -2949,9 +3166,21 @@ fn flat_point_args_coerce_like_the_tuple_form() {
             .origin
             .clone()
     };
-    assert_eq!(origin("flat"), vec![1.0, 2.0, 3.0], "flat point(1, 2, 3) must coerce to (1, 2, 3), not broadcast (1, 1, 1)");
-    assert_eq!(origin("tup"), vec![1.0, 2.0, 3.0], "tuple point((1, 2, 3)) must stay (1, 2, 3)");
-    assert_eq!(origin("flat"), origin("tup"), "flat and tuple point forms must agree");
+    assert_eq!(
+        origin("flat"),
+        vec![1.0, 2.0, 3.0],
+        "flat point(1, 2, 3) must coerce to (1, 2, 3), not broadcast (1, 1, 1)"
+    );
+    assert_eq!(
+        origin("tup"),
+        vec![1.0, 2.0, 3.0],
+        "tuple point((1, 2, 3)) must stay (1, 2, 3)"
+    );
+    assert_eq!(
+        origin("flat"),
+        origin("tup"),
+        "flat and tuple point forms must agree"
+    );
 }
 
 /// FORWARD-COMPAT contract (TODO "bare grid SILENTLY DROPS the z of gap:";
@@ -2973,7 +3202,14 @@ fn bare_grid_nonliteral_3tuple_gap_raises_at_compile() {
                 _ => None,
             })
             .expect("shape");
-        compile_static("t", body, src, None, &std::collections::BTreeMap::new(), &prog)
+        compile_static(
+            "t",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
     }
     // a non-literal (let-bound) 3-tuple gap: sem is silent (can't size a Name),
     // compile raises the ARITY backstop.
@@ -3024,9 +3260,19 @@ fn seat_memo_invalidation_named_handle_agrees_with_inline() {
                 _ => None,
             })
             .expect("shape");
-        let ir = compile_static("t", body, src, None, &std::collections::BTreeMap::new(), &prog)
-            .expect("compile");
-        ir.joints.iter().map(|j| (j.id.clone(), j.pivot.clone())).collect()
+        let ir = compile_static(
+            "t",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .expect("compile");
+        ir.joints
+            .iter()
+            .map(|j| (j.id.clone(), j.pivot.clone()))
+            .collect()
     }
 
     // (1) the named twin of the inline witness: one `by:` mate, two spellings.
@@ -3071,7 +3317,11 @@ fn seat_memo_invalidation_named_handle_agrees_with_inline() {
          \x20 joint spin_it = spin unit to:(shelf_top @ center) -> a: angle in 0..tau rest: 0\n\
          }",
     );
-    assert_eq!(chained[0].1, vec![0.0, 0.0, 0.8], "the pivot walks the whole chain");
+    assert_eq!(
+        chained[0].1,
+        vec![0.0, 0.0, 0.8],
+        "the pivot walks the whole chain"
+    );
 }
 
 /// `pattern(<kind>, scale|pitch)` is the colourless texture leaf with the explicit
@@ -3093,7 +3343,11 @@ fn pattern_head_evaluates_to_the_raw_texture_leaf() {
         let value = body
             .iter()
             .find_map(|st| match &st.kind {
-                StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value),
+                StmtKind::Named {
+                    tag: NamedTag::Part,
+                    value,
+                    ..
+                } => Some(value),
                 _ => None,
             })
             .expect("part");
@@ -3109,7 +3363,10 @@ fn pattern_head_evaluates_to_the_raw_texture_leaf() {
     assert_eq!(short["colours"], serde_json::json!([]));
     // `pitch:` rides the same leaf; no `scale:` gives scale 1, as `texture` does.
     let metric = eval_part("pattern(noise, pitch: 0.01)");
-    assert_eq!(metric, eval_part("texture(pattern: noise, pitch: 0.01, range: (0, 1))"));
+    assert_eq!(
+        metric,
+        eval_part("texture(pattern: noise, pitch: 0.01, range: (0, 1))")
+    );
     assert_eq!(metric["pitch"], 0.01);
     assert_eq!(eval_part("pattern(grid)")["scale"], 1.0);
 }
@@ -3131,10 +3388,18 @@ fn material_absent_channels_are_null_on_the_wire() {
                 _ => None,
             })
             .expect("shape");
-        compile_static("t", body, src, None, &std::collections::BTreeMap::new(), &prog)
-            .expect("compile")
+        compile_static(
+            "t",
+            body,
+            src,
+            None,
+            &std::collections::BTreeMap::new(),
+            &prog,
+        )
+        .expect("compile")
     }
-    let src = |m: &str| format!("t = shape {{\n  part a = cube(1)\n  finish a with:material({m})\n}}");
+    let src =
+        |m: &str| format!("t = shape {{\n  part a = cube(1)\n  finish a with:material({m})\n}}");
     let bare = compile_src(&src(""));
     let stated = compile_src(&src("metallic: 0"));
     let mat = |ir: &aitna_core::ir::AssetIR| ir.finishes[0]["material"].clone();

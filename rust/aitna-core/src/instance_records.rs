@@ -121,12 +121,7 @@ pub(crate) fn active() -> bool {
 pub fn collect<T>(f: impl FnOnce() -> T) -> (T, Vec<InstanceRecord>) {
     ACTIVE.with(|a| a.borrow_mut().push(Collector::default()));
     let out = f();
-    let recs = ACTIVE.with(|a| {
-        a.borrow_mut()
-            .pop()
-            .map(|c| c.order)
-            .unwrap_or_default()
-    });
+    let recs = ACTIVE.with(|a| a.borrow_mut().pop().map(|c| c.order).unwrap_or_default());
     (out, recs)
 }
 
@@ -156,10 +151,10 @@ fn join_path(segments: &[Seg]) -> String {
 pub(crate) fn frame_axes(m: &Mat4) -> [[f64; 3]; 4] {
     let m = &m.m;
     [
-        [m[3], m[7], m[11]],  // origin (col 3)
-        [m[0], m[4], m[8]],   // right  (col 0)
-        [m[1], m[5], m[9]],   // up     (col 1)
-        [m[2], m[6], m[10]],  // normal (col 2)
+        [m[3], m[7], m[11]], // origin (col 3)
+        [m[0], m[4], m[8]],  // right  (col 0)
+        [m[1], m[5], m[9]],  // up     (col 1)
+        [m[2], m[6], m[10]], // normal (col 2)
     ]
 }
 
@@ -223,10 +218,7 @@ pub(crate) fn part_scope(name: &str, host: Option<&str>) -> PartScope {
 /// the path law. `None` when no part segment is open or the part recorded no
 /// host. Mirrors the reference's `_qualified_host`.
 fn qualified_host(c: &Collector) -> Option<String> {
-    let k = c
-        .segments
-        .iter()
-        .rposition(|s| matches!(s, Seg::Part(_)))?;
+    let k = c.segments.iter().rposition(|s| matches!(s, Seg::Part(_)))?;
     let host = c.hosts.get(&join_path(&c.segments[..k + 1]))?;
     let mut segs = c.segments[..k].to_vec();
     segs.push(Seg::Part(host.clone()));
@@ -235,7 +227,9 @@ fn qualified_host(c: &Collector) -> Option<String> {
 
 impl Drop for PartScope {
     fn drop(&mut self) {
-        let Some(saved) = self.saved.take() else { return };
+        let Some(saved) = self.saved.take() else {
+            return;
+        };
         ACTIVE.with(|a| {
             if let Some(c) = a.borrow_mut().last_mut() {
                 c.segments = saved;
@@ -248,7 +242,6 @@ impl Drop for PartScope {
 pub(crate) struct CopyScope {
     path: Option<String>,
 }
-
 
 /// Open copy `ordinal` of a distribution. `provider` carries the fields the
 /// distribution knows before the body runs. The record is created on the FIRST
@@ -312,11 +305,7 @@ impl Drop for CopyScope {
 
 /// Record the sub-shape call the innermost open copy instances. A call outside
 /// every distribution records nothing — the IR already names it.
-pub(crate) fn note_call(
-    callee: &str,
-    span: Option<RecordRef>,
-    args: Vec<ArgBinding>,
-) {
+pub(crate) fn note_call(callee: &str, span: Option<RecordRef>, args: Vec<ArgBinding>) {
     if !active() {
         return;
     }

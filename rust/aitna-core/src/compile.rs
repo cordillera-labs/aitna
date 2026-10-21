@@ -28,13 +28,12 @@ use crate::mat4::{DirLaw, Mat4};
 // `sqrt(Σ)`. Both consumers here are wire-visible: `poly_len`'s `plen` rescales
 // an absolute-typed `travel` DOF (`evaluator.py:4676`) and the closure test
 // drives `cyclic` (`evaluator.py:4709`).
-use crate::vecnorm::dist3;
-use crate::seat;
-use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
 use crate::ir::{AnchorNode, AssetIR, PartNode};
+use crate::seat;
 use crate::token::Span;
-
+use crate::vecnorm::dist3;
+use crate::{relations, sem, units};
 
 /// Map a byte offset into `src` to a 1-based `(line, col)` where **`col` counts
 /// CODEPOINTS, not bytes**: a multibyte glyph (`∪`/`∩`/`∖`/`▷`) or a tab is one
@@ -359,9 +358,7 @@ impl<'a> Classifier<'a> {
                     .or_else(|| self.let_stmt.get(id.as_str()))?;
                 self.surface_host_name(st, seen)
             }
-            ExprKind::Clause { word, arg, .. } if word == "on" => {
-                self.surface_host_name(arg, seen)
-            }
+            ExprKind::Clause { word, arg, .. } if word == "on" => self.surface_host_name(arg, seen),
             _ => None,
         }
     }
@@ -525,9 +522,7 @@ impl<'a> Classifier<'a> {
         let mut found = HashMap::new();
         let mut cur = expr;
         while let ExprKind::Pipe(left, right) = &cur.kind {
-            if let (Some(head), ExprKind::Call { pos, .. }) =
-                (call_head_name(right), &right.kind)
-            {
+            if let (Some(head), ExprKind::Call { pos, .. }) = (call_head_name(right), &right.kind) {
                 if matches!(head, "rotx" | "roty" | "rotz") && pos.len() == 1 {
                     let axis = head.chars().last().unwrap();
                     let arg = &pos[0];
@@ -841,7 +836,8 @@ impl<'a> Classifier<'a> {
         put("placement_basis_v", basis_json(placement.basis_v));
         put("scale_kind", opt_str(scale_kind.map(|s| s.to_string())));
 
-        let trip = |refs: Option<[Value; 3]>| refs.unwrap_or([Value::Null, Value::Null, Value::Null]);
+        let trip =
+            |refs: Option<[Value; 3]>| refs.unwrap_or([Value::Null, Value::Null, Value::Null]);
         let [pox, poy, poz] = trip(placement.origin_component_refs);
         put("placement_origin_x_source_ref", pox);
         put("placement_origin_y_source_ref", poy);
@@ -859,25 +855,34 @@ impl<'a> Classifier<'a> {
         put("placement_y_source_ref", pcy);
         put("placement_z_source_ref", pcz);
 
-        put("rotate_x_source_ref", rot.get(&'x').cloned().unwrap_or(Value::Null));
-        put("rotate_y_source_ref", rot.get(&'y').cloned().unwrap_or(Value::Null));
-        put("rotate_z_source_ref", rot.get(&'z').cloned().unwrap_or(Value::Null));
+        put(
+            "rotate_x_source_ref",
+            rot.get(&'x').cloned().unwrap_or(Value::Null),
+        );
+        put(
+            "rotate_y_source_ref",
+            rot.get(&'y').cloned().unwrap_or(Value::Null),
+        );
+        put(
+            "rotate_z_source_ref",
+            rot.get(&'z').cloned().unwrap_or(Value::Null),
+        );
         put("scale_source_ref", scale_ref.unwrap_or(Value::Null));
         let [scx, scy, scz] = trip(scale_comp);
         put("scale_x_source_ref", scx);
         put("scale_y_source_ref", scy);
         put("scale_z_source_ref", scz);
         put("source_ref", ps);
-        put("placement_source_ref", placement.source_ref.unwrap_or(Value::Null));
+        put(
+            "placement_source_ref",
+            placement.source_ref.unwrap_or(Value::Null),
+        );
         extra
     }
 
     /// `_axis_segment_component_refs`: the start/end component refs of an
     /// `axis(segment(a, b))` anchor.
-    fn axis_segment_component_refs(
-        &self,
-        expr: &'a Expr,
-    ) -> (Trip, Trip) {
+    fn axis_segment_component_refs(&self, expr: &'a Expr) -> (Trip, Trip) {
         if call_head_name(expr) == Some("axis") {
             if let ExprKind::Call { pos, .. } = &expr.kind {
                 if let Some(seg) = pos.first() {
@@ -898,10 +903,7 @@ impl<'a> Classifier<'a> {
     }
 
     /// `_frame_component_refs`: origin/normal/up component refs of a `frame(...)`.
-    fn frame_component_refs(
-        &self,
-        expr: &'a Expr,
-    ) -> (Trip, Trip, Trip) {
+    fn frame_component_refs(&self, expr: &'a Expr) -> (Trip, Trip, Trip) {
         if call_head_name(expr) == Some("frame") {
             if let ExprKind::Call { named, .. } = &expr.kind {
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
@@ -1136,7 +1138,10 @@ pub struct Imports<'a> {
 impl<'a> Imports<'a> {
     /// No imports, no resolver in play — the disk-only, unconfined default.
     pub fn empty(resolver: &'a crate::modules::Resolver) -> Imports<'a> {
-        Imports { modules: BTreeMap::new(), resolver }
+        Imports {
+            modules: BTreeMap::new(),
+            resolver,
+        }
     }
 
     /// Resolve every `import` of `program` against `base_dir`, under `resolver`
@@ -1147,23 +1152,35 @@ impl<'a> Imports<'a> {
         base_dir: Option<&std::path::Path>,
         resolver: &'a crate::modules::Resolver,
     ) -> Imports<'a> {
-        let Some(dir) = base_dir else { return Imports::empty(resolver) };
+        let Some(dir) = base_dir else {
+            return Imports::empty(resolver);
+        };
         let mut cache = HashMap::new();
         let mut stack = Vec::new();
         let mut out = BTreeMap::new();
         for st in program {
-            let StmtKind::Import { path: spec, alias } = &st.kind else { continue };
-            let Ok(abs) = crate::modules::resolve_path(spec, dir, resolver.import_root.as_deref()) else { continue };
+            let StmtKind::Import { path: spec, alias } = &st.kind else {
+                continue;
+            };
+            let Ok(abs) = crate::modules::resolve_path(spec, dir, resolver.import_root.as_deref())
+            else {
+                continue;
+            };
             if let Ok(m) = crate::modules::load(&abs, &mut cache, &mut stack, resolver) {
                 out.insert(crate::modules::alias_of(alias.as_deref(), spec), m);
             }
         }
-        Imports { modules: out, resolver }
+        Imports {
+            modules: out,
+            resolver,
+        }
     }
 
     /// Every resolved `(alias, module)` pair, in alias order — the animation
     /// baker registers each one on its own `Env` (`ease: fx.breathe`).
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (&String, &std::rc::Rc<crate::modules::Module>)> {
+    pub(crate) fn iter(
+        &self,
+    ) -> impl Iterator<Item = (&String, &std::rc::Rc<crate::modules::Module>)> {
         self.modules.iter()
     }
 
@@ -1205,7 +1222,16 @@ pub fn compile_static_in<'a>(
     base_dir: Option<&std::path::Path>,
 ) -> Result<AssetIR, String> {
     let resolver = crate::modules::Resolver::default();
-    compile_static_in_with_resolver(shape, body, src, source, param_values, program, base_dir, &resolver)
+    compile_static_in_with_resolver(
+        shape,
+        body,
+        src,
+        source,
+        param_values,
+        program,
+        base_dir,
+        &resolver,
+    )
 }
 
 /// The static compile PLUS the OPT-IN authoring overlay of AF-14: the returned
@@ -1230,7 +1256,14 @@ pub fn compile_static_recorded<'a>(
 ) -> Result<AssetIR, String> {
     let (asset, records) = crate::instance_records::collect(|| {
         compile_static_in_with_resolver(
-            shape, body, src, source, param_values, program, base_dir, resolver,
+            shape,
+            body,
+            src,
+            source,
+            param_values,
+            program,
+            base_dir,
+            resolver,
         )
     });
     let mut asset = asset?;
@@ -1266,7 +1299,13 @@ pub fn compile_static_in_with_resolver<'a>(
     // (`seat_declines`, and `eval_shape` vs `eval_assembly` in the reference).
     let _seat_depth = crate::seat_declines::enter();
     let imports = Imports::load(program, base_dir, resolver);
-    let home = ShapeHome { program, src, source, base_dir, resolver };
+    let home = ShapeHome {
+        program,
+        src,
+        source,
+        base_dir,
+        resolver,
+    };
     let binding: HashMap<String, f64> = param_values.clone().into_iter().collect();
     let mut env = Env::from_body_with_params(body, binding.clone());
     env.add_file_lets(program);
@@ -1346,8 +1385,7 @@ pub fn compile_static_in_with_resolver<'a>(
                             .cloned()
                     })
                     .flatten();
-                let _rec_part =
-                    crate::instance_records::part_scope(name, rec_host.as_deref());
+                let _rec_part = crate::instance_records::part_scope(name, rec_host.as_deref());
                 // A combinator (`mirror(…) of {closure}`) or a direct instance
                 // (`sub(args) |> …`) harvests into `::`-keyed nodes; its parts land
                 // inline (declaration order), the rest is stashed for the merge.
@@ -1365,7 +1403,9 @@ pub fn compile_static_in_with_resolver<'a>(
                         )?)
                     }
                 } else if let Some(inst) = instance_of(value, home, &imports) {
-                    Some(harvest_instance(name, value, &inst, &mut env, body, src, &cls)?)
+                    Some(harvest_instance(
+                        name, value, &inst, &mut env, body, src, &cls,
+                    )?)
                 } else {
                     None
                 };
@@ -1441,7 +1481,8 @@ pub fn compile_static_in_with_resolver<'a>(
                 // tuple-shape filter (`ir.py:560–597`, `try/except: continue`).
                 // Its name still lives in `anchor_src`, so a joint mounting it
                 // still classifies `mount_kind:"anchor"`.
-                if let Ok(node) = compile_anchor(&cls, name, value, st.span, src, source, &mut env) {
+                if let Ok(node) = compile_anchor(&cls, name, value, st.span, src, source, &mut env)
+                {
                     anchors.push(node);
                 }
             }
@@ -1514,7 +1555,10 @@ pub fn compile_static_in_with_resolver<'a>(
         let Some(t) = p.extra.get("placement_target").and_then(Value::as_str) else {
             continue;
         };
-        let k = anchor_kind_map.get(t).map(|k| json!(k)).unwrap_or(Value::Null);
+        let k = anchor_kind_map
+            .get(t)
+            .map(|k| json!(k))
+            .unwrap_or(Value::Null);
         p.extra.insert("placement_anchor_kind".into(), k);
     }
 
@@ -1545,7 +1589,10 @@ pub fn compile_static_in_with_resolver<'a>(
         .filter(|p| p.instance.is_none())
         .map(|p| p.id.clone())
         .collect();
-    if body.iter().any(|st| matches!(&st.kind, StmtKind::Relief { .. })) {
+    if body
+        .iter()
+        .any(|st| matches!(&st.kind, StmtKind::Relief { .. }))
+    {
         for w in env.eval_reliefs(&direct_names, src)? {
             let mesh_v = serde_json::to_value(&w.mesh).map_err(|e| e.to_string())?;
             if let Some(p) = parts
@@ -1570,7 +1617,11 @@ pub fn compile_static_in_with_resolver<'a>(
     let declared_parts: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                ..
+            } => Some(name.as_str()),
             _ => None,
         })
         .collect();
@@ -1581,7 +1632,12 @@ pub fn compile_static_in_with_resolver<'a>(
         // (`evaluator.py:4118`): an `attach beacon(dome_r:0.2) to:… by:foot`
         // subject is an anonymous instance exactly like a `by:` joint's is.
         let of: &Expr = match &st.kind {
-            StmtKind::Joint { name: jname, of, by: Some(_), .. } => {
+            StmtKind::Joint {
+                name: jname,
+                of,
+                by: Some(_),
+                ..
+            } => {
                 if rel.dead_joint_names.contains(jname) {
                     continue;
                 }
@@ -1590,11 +1646,15 @@ pub fn compile_static_in_with_resolver<'a>(
             StmtKind::Attach { subject, .. } => subject,
             _ => continue,
         };
-        let Some(pname) = mount_subjects.get(&idx).cloned() else { continue };
+        let Some(pname) = mount_subjects.get(&idx).cloned() else {
+            continue;
+        };
         if declared_parts.contains(pname.as_str()) || inline_done.contains(&pname) {
             continue;
         }
-        let Some(inst) = instance_of(of, home, &imports) else { continue };
+        let Some(inst) = instance_of(of, home, &imports) else {
+            continue;
+        };
         let h = harvest_instance(&pname, of, &inst, &mut env, body, src, &cls)?;
         parts.extend(h.parts);
         h_joints.extend(h.joints);
@@ -1622,8 +1682,16 @@ pub fn compile_static_in_with_resolver<'a>(
     // `stem` AFTER `stem` was seated onto the vessel, so a lazily-resolving `Env`
     // that had already memoized the un-seated `stem` reports a pivot 0.5 m low.
     let seat_mats = attach_seat_pass(
-        shape, body, src, &mut env, &mut rel, &mut parts, &mut h_joints, &mut skips,
-        &mut inst_ports, &dists,
+        shape,
+        body,
+        src,
+        &mut env,
+        &mut rel,
+        &mut parts,
+        &mut h_joints,
+        &mut skips,
+        &mut inst_ports,
+        &dists,
     )?;
 
     // A seated INSTANCE carries its whole rig to the host: the reference bakes the
@@ -1633,7 +1701,9 @@ pub fn compile_static_in_with_resolver<'a>(
     // runs here, over each seated boundary's own joint ids.
     if !seat_mats.is_empty() {
         for block in &blocks {
-            let Some(mat) = seat_mats.get(&block.st_name) else { continue };
+            let Some(mat) = seat_mats.get(&block.st_name) else {
+                continue;
+            };
             if mat.m == Mat4::IDENT.m {
                 continue;
             }
@@ -1646,7 +1716,13 @@ pub fn compile_static_in_with_resolver<'a>(
 
     // ---- joint layer (C3) ----
     let mut rows = eval_direct_joints(
-        shape, body, &mut env, &rel, &mut skips, &seat_mats, &inst_ports,
+        shape,
+        body,
+        &mut env,
+        &rel,
+        &mut skips,
+        &seat_mats,
+        &inst_ports,
     );
 
     let (part_owner, mut edges) = resolve_joint_membership(
@@ -1702,7 +1778,10 @@ pub fn compile_static_in_with_resolver<'a>(
         // joint NODE itself, not just its `joint-parent` edge, carries this.
         if let Some(ho) = &host_owner {
             let ids: HashSet<&str> = block.joints.iter().map(|(id, _, _)| id.as_str()).collect();
-            for j in h_joints.iter_mut().filter(|j| j.parent.is_none() && ids.contains(j.id.as_str())) {
+            for j in h_joints
+                .iter_mut()
+                .filter(|j| j.parent.is_none() && ids.contains(j.id.as_str()))
+            {
                 j.parent = Some(ho.clone());
             }
         }
@@ -1852,7 +1931,10 @@ fn canonical_material_ids(finishes: Vec<Value>) -> Vec<Value> {
             .unwrap_or_default()
             .to_string();
         let n = seen.len();
-        let tok = seen.entry(minted).or_insert_with(|| format!("m{n}")).clone();
+        let tok = seen
+            .entry(minted)
+            .or_insert_with(|| format!("m{n}"))
+            .clone();
         obj.insert("mid".to_string(), Value::String(tok));
     };
     let mut out = finishes;
@@ -1884,7 +1966,8 @@ fn canonical_material_ids(finishes: Vec<Value>) -> Vec<Value> {
 /// `any(isinstance(s, A.AttachStmt) for s in sd.body)` — one half of the
 /// reference's finish-pass seat-map gate (`evaluator.py:5174`).
 fn has_attach_stmt(body: &[Stmt]) -> bool {
-    body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. }))
+    body.iter()
+        .any(|st| matches!(&st.kind, StmtKind::Attach { .. }))
 }
 
 /// The other half of that gate: `any(isinstance(s, A.JointStmt) and s.by is not
@@ -1930,7 +2013,12 @@ fn py_type_name(v: &Val) -> String {
 /// RESEARCH.md, the by:-inline-axis kernel-divergence entry.
 fn source_handle(v: Val) -> Result<seat::SourceHandle, String> {
     Ok(match v {
-        Val::Frame { origin, normal, up, right } => seat::SourceHandle::Frame(seat::Frame {
+        Val::Frame {
+            origin,
+            normal,
+            up,
+            right,
+        } => seat::SourceHandle::Frame(seat::Frame {
             origin,
             normal,
             up,
@@ -1955,9 +2043,11 @@ fn source_handle(v: Val) -> Result<seat::SourceHandle, String> {
             // `<= 1e-12` would let through.
             #[allow(clippy::neg_cmp_op_on_partial_ord)]
             if !(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2] > 1e-12) {
-                return Err("the `by:` port's face samples a ZERO normal — it has no seat \
+                return Err(
+                    "the `by:` port's face samples a ZERO normal — it has no seat \
                             frame. Name a face with a real outward normal"
-                    .into());
+                        .into(),
+                );
             }
             seat::SourceHandle::Region {
                 frame: seat::Frame {
@@ -2022,9 +2112,17 @@ fn anchor_source_handle(g: &AnchorGeom) -> seat::SourceHandle {
     match *g {
         AnchorGeom::Point(o) => seat::SourceHandle::Point(o),
         AnchorGeom::Axis { origin, dir } => seat::SourceHandle::Axis { origin, dir },
-        AnchorGeom::Frame { origin, normal, up, right } => {
-            seat::SourceHandle::Frame(seat::Frame { origin, normal, up, right })
-        }
+        AnchorGeom::Frame {
+            origin,
+            normal,
+            up,
+            right,
+        } => seat::SourceHandle::Frame(seat::Frame {
+            origin,
+            normal,
+            up,
+            right,
+        }),
         AnchorGeom::Region(_) => seat::SourceHandle::Other(String::new()),
     }
 }
@@ -2050,9 +2148,11 @@ fn region_source_handle(g: &AnchorGeom) -> Result<seat::SourceHandle, String> {
     // through.
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     if !(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2] > 1e-12) {
-        return Err("the `by:` port's face samples a ZERO normal — it has no seat \
+        return Err(
+            "the `by:` port's face samples a ZERO normal — it has no seat \
                     frame. Name a face with a real outward normal"
-            .into());
+                .into(),
+        );
     }
     Ok(seat::SourceHandle::Region {
         frame: seat::Frame {
@@ -2091,8 +2191,18 @@ fn mate_target<'a>(
     // A REGION port IS a Surface: it takes the `at:(u,v)` route below, on the posed
     // face, exactly as `attach post to:w.pad at:(0.5, 0.5)` does in the reference.
     let port_region = match instance_port_geom(to, ports) {
-        Some(AnchorGeom::Frame { origin, normal, up, right }) => {
-            return Ok(seat::MateTarget::Frame(seat::Frame { origin, normal, up, right }))
+        Some(AnchorGeom::Frame {
+            origin,
+            normal,
+            up,
+            right,
+        }) => {
+            return Ok(seat::MateTarget::Frame(seat::Frame {
+                origin,
+                normal,
+                up,
+                right,
+            }))
         }
         Some(AnchorGeom::Axis { origin, dir }) => {
             return Ok(seat::MateTarget::Axis { origin, dir })
@@ -2116,8 +2226,19 @@ fn mate_target<'a>(
         }
     }
     let tv = env.eval(to)?;
-    if let Val::Frame { origin, normal, up, right } = tv {
-        return Ok(seat::MateTarget::Frame(seat::Frame { origin, normal, up, right }));
+    if let Val::Frame {
+        origin,
+        normal,
+        up,
+        right,
+    } = tv
+    {
+        return Ok(seat::MateTarget::Frame(seat::Frame {
+            origin,
+            normal,
+            up,
+            right,
+        }));
     }
     let Val::Geo(g) = &tv else {
         return Ok(seat::MateTarget::Other);
@@ -2201,21 +2322,27 @@ fn statement_attach_mat<'a>(
     // reference reads with `getattr(st, …, None/False)` — hence the `None`s here
     // (`evaluator.py:1085–1087`, `:1117`).
     let (to, by, at, roll, flip) = match &st.kind {
-        StmtKind::Attach { to, by, at, roll, flip, .. } => {
-            (to.as_ref(), by.as_ref(), at.as_ref(), roll.as_ref(), *flip)
-        }
+        StmtKind::Attach {
+            to,
+            by,
+            at,
+            roll,
+            flip,
+            ..
+        } => (to.as_ref(), by.as_ref(), at.as_ref(), roll.as_ref(), *flip),
         StmtKind::Joint { to, by, .. } => (to.as_ref(), by.as_ref(), None, None, false),
         _ => return Err("not an attach or joint-as-mount statement".into()),
     };
     let raw: Option<seat::SourceHandle> = match (source_override, by) {
         (Some(o), _) => Some(o.clone()),
         (None, by) => match by {
-        None => None,
-        // bare `by:foo` — the subject's own port, no host-scope fallback (D9.1)
-        Some(Expr { kind: ExprKind::Name(port), .. }) => {
-            Some(subject_port_raw(subject, ports, port)?)
-        }
-        Some(e) => Some(source_handle(env.eval(e)?)?),
+            None => None,
+            // bare `by:foo` — the subject's own port, no host-scope fallback (D9.1)
+            Some(Expr {
+                kind: ExprKind::Name(port),
+                ..
+            }) => Some(subject_port_raw(subject, ports, port)?),
+            Some(e) => Some(source_handle(env.eval(e)?)?),
         },
     };
     seat::attach_source_frame(raw.as_ref())?; // order-preserving `by:`-sort check
@@ -2280,12 +2407,17 @@ fn distribute_attach<'a>(
         _ => return Err("not an attach or joint-as-mount statement".into()),
     };
     let bare_port: Option<&str> = match by {
-        Some(Expr { kind: ExprKind::Name(p), .. }) => Some(p.as_str()),
+        Some(Expr {
+            kind: ExprKind::Name(p),
+            ..
+        }) => Some(p.as_str()),
         _ => None,
     };
     let n = dist.stamps.len();
     let base = match bare_port {
-        None => Some(statement_attach_mat(st, None, None, None, env, dm, inst_ports)?),
+        None => Some(statement_attach_mat(
+            st, None, None, None, env, dm, inst_ports,
+        )?),
         Some(_) => None,
     };
 
@@ -2307,13 +2439,11 @@ fn distribute_attach<'a>(
         // Variant-port law (D9.3b): the referenced port must exist on EVERY copy
         // with the SAME runtime tag. Diagnostics list ports PER VARIANT — a union
         // would suggest spellings that fail on some copies.
-        let carried: Vec<Option<&AnchorGeom>> =
-            (0..n).map(|i| dist.ports[i].get(port)).collect();
+        let carried: Vec<Option<&AnchorGeom>> = (0..n).map(|i| dist.ports[i].get(port)).collect();
         if carried.iter().any(Option::is_none) {
             let per: Vec<String> = (0..n)
                 .map(|i| {
-                    let names: Vec<&str> =
-                        dist.ports[i].keys().map(String::as_str).collect();
+                    let names: Vec<&str> = dist.ports[i].keys().map(String::as_str).collect();
                     let listed = if names.is_empty() {
                         "(none)".to_string()
                     } else {
@@ -2434,7 +2564,10 @@ fn bare_joint_seats(
     dm: &HashMap<&str, &Expr>,
     ports: &InstPorts,
 ) -> bool {
-    let StmtKind::Joint { kind, on, to, by, .. } = &st.kind else {
+    let StmtKind::Joint {
+        kind, on, to, by, ..
+    } = &st.kind
+    else {
         return false;
     };
     if by.is_some() || on.is_some() || to.is_none() || kind == "travel" {
@@ -2482,15 +2615,23 @@ fn attach_seat_pass(
     // The pass runs for an `attach` OR for a live joint carrying a `by:` slot — the
     // joint-as-mount DESUGAR (`evaluator.py:4199–4232`) registers the SAME seat an
     // `attach` would, so both gates open the same door.
-    let has_attach = body.iter().any(|st| matches!(&st.kind, StmtKind::Attach { .. }));
+    let has_attach = body
+        .iter()
+        .any(|st| matches!(&st.kind, StmtKind::Attach { .. }));
     // A joint opens the seat door when it MAY seat: a `by:` slot always does, and
     // since the one-seating-law a bare non-stacked, non-travel `to:` does too — the
     // per-statement loop below then evaluates the target and decides for real.
     let has_mount_joint = body.iter().any(|st| match &st.kind {
-        StmtKind::Joint { name, by, on, kind, to, .. } => {
+        StmtKind::Joint {
+            name,
+            by,
+            on,
+            kind,
+            to,
+            ..
+        } => {
             !rel.dead_joint_names.contains(name)
-                && (by.is_some()
-                    || (on.is_none() && to.is_some() && kind != "travel"))
+                && (by.is_some() || (on.is_none() && to.is_some() && kind != "travel"))
         }
         _ => false,
     });
@@ -2514,7 +2655,9 @@ fn attach_seat_pass(
     // distribution is a loop here instead. Same wire either way: `Xf(seat, member)`.
     let mut inst_ix: Vec<(String, Vec<usize>)> = Vec::new();
     for (i, p) in parts.iter().enumerate() {
-        let Some(b) = p.instance.clone() else { continue };
+        let Some(b) = p.instance.clone() else {
+            continue;
+        };
         match inst_ix.iter_mut().find(|(n, _)| *n == b) {
             Some((_, v)) => v.push(i),
             None => inst_ix.push((b, vec![i])),
@@ -2525,7 +2668,11 @@ fn attach_seat_pass(
     let declared: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                ..
+            } => Some(name.as_str()),
             _ => None,
         })
         .collect();
@@ -2557,7 +2704,16 @@ fn attach_seat_pass(
         let direct_ix = slot(name);
         if direct_ix.is_none() && !boundary(name) {
             if !declared.contains(name.as_str())
-                && !matches!(&st.kind, StmtKind::Attach { subject: Expr { kind: ExprKind::Name(_), .. }, .. })
+                && !matches!(
+                    &st.kind,
+                    StmtKind::Attach {
+                        subject: Expr {
+                            kind: ExprKind::Name(_),
+                            ..
+                        },
+                        ..
+                    }
+                )
             {
                 // an anonymous instance-call subject whose harvest never ran — the
                 // subject is not a resolvable sub-shape call. C4b.
@@ -2618,7 +2774,9 @@ fn attach_seat_pass(
                     }
                     let prefix = format!("{name}::");
                     for j in h_joints.iter_mut().filter(|j| j.id.starts_with(&prefix)) {
-                        let Some(ti) = tis.get(stamp_copy_index(&j.id)) else { continue };
+                        let Some(ti) = tis.get(stamp_copy_index(&j.id)) else {
+                            continue;
+                        };
                         if ti.m == Mat4::IDENT.m {
                             continue;
                         }
@@ -2641,7 +2799,15 @@ fn attach_seat_pass(
             // The seat DECLINE scope (`seat_report=…` at `evaluator.py:5336`) —
             // a `B-SEAT-APPROX` row is attributed to this part.
             let _report = crate::seat_declines::scope(name.as_str());
-            statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &dm, &*inst_ports)
+            statement_attach_mat(
+                st,
+                direct.as_ref(),
+                ports.as_ref(),
+                None,
+                env,
+                &dm,
+                &*inst_ports,
+            )
         };
         match seated {
             Ok(m) => {
@@ -2669,7 +2835,13 @@ fn attach_seat_pass(
     // Its skip rows are labelled `joint {st.name}` — NOT `attach {name}` — and every
     // message below is wire data, byte-exact.
     for (idx, st) in body.iter().enumerate() {
-        let StmtKind::Joint { name: jname, of, by, .. } = &st.kind else {
+        let StmtKind::Joint {
+            name: jname,
+            of,
+            by,
+            ..
+        } = &st.kind
+        else {
             continue;
         };
         if rel.dead_joint_names.contains(jname) {
@@ -2682,9 +2854,7 @@ fn attach_seat_pass(
         });
         // THE ONE SEATING LAW: a bare `to:<Frame>` seats too. `bare_joint_seats`
         // evaluates the target and applies the four carve-outs.
-        if by.is_none()
-            && !bare_joint_seats(st, body, name.as_deref(), env, &dm, &*inst_ports)
-        {
+        if by.is_none() && !bare_joint_seats(st, body, name.as_deref(), env, &dm, &*inst_ports) {
             continue;
         }
         let seated_name = name.filter(|n| slot(n).is_some() || boundary(n));
@@ -2748,7 +2918,15 @@ fn attach_seat_pass(
             // The same decline scope on the joint-as-mount rung
             // (`evaluator.py:5389`) — one seating law, one report channel.
             let _report = crate::seat_declines::scope(name.as_str());
-            statement_attach_mat(st, direct.as_ref(), ports.as_ref(), None, env, &dm, &*inst_ports)
+            statement_attach_mat(
+                st,
+                direct.as_ref(),
+                ports.as_ref(),
+                None,
+                env,
+                &dm,
+                &*inst_ports,
+            )
         };
         match seated {
             Ok(m) => {
@@ -2769,7 +2947,11 @@ fn attach_seat_pass(
                     if let std::collections::hash_map::Entry::Vacant(e) =
                         rel.attach_parent.entry(name.clone())
                     {
-                        e.insert(if hosts.len() == 1 { Some(hosts[0].clone()) } else { None });
+                        e.insert(if hosts.len() == 1 {
+                            Some(hosts[0].clone())
+                        } else {
+                            None
+                        });
                         rel.attach_parent_order.push(name.clone());
                     }
                 }
@@ -2875,8 +3057,12 @@ fn seat_finish_region(target: &mut Value, seat_mats: &HashMap<String, Mat4>) {
     if arr.first().and_then(Value::as_str) != Some("region") {
         return;
     }
-    let Some(owner) = arr.get(1).and_then(Value::as_str) else { return };
-    let Some(mat) = seat_mats.get(owner).copied() else { return };
+    let Some(owner) = arr.get(1).and_then(Value::as_str) else {
+        return;
+    };
+    let Some(mat) = seat_mats.get(owner).copied() else {
+        return;
+    };
     let seat_pair = |sel: &mut Value| {
         let (Some(p), Some(n)) = (
             sel.get("point").and_then(json_v3),
@@ -2916,8 +3102,16 @@ fn json_v3(v: &Value) -> Option<[f64; 3]> {
 #[derive(Clone, Debug)]
 pub(crate) enum AnchorGeom {
     Point([f64; 3]),
-    Axis { origin: [f64; 3], dir: [f64; 3] },
-    Frame { origin: [f64; 3], normal: [f64; 3], up: [f64; 3], right: [f64; 3] },
+    Axis {
+        origin: [f64; 3],
+        dir: [f64; 3],
+    },
+    Frame {
+        origin: [f64; 3],
+        normal: [f64; 3],
+        up: [f64; 3],
+        right: [f64; 3],
+    },
     /// A REGION port (`Anchor(Surface)`, wire 2.2) — the LIVE surface value, the
     /// same thing the reference's port record holds (`_pose_anchor_value`'s
     /// `G.Xf(mat, v)` arm). A pose wraps it in one more `Geo::Xf`; a consumer
@@ -3005,7 +3199,9 @@ fn pose_anchor_geom(m: &Mat4, g: &AnchorGeom) -> AnchorGeom {
             origin: m.xform_point(origin),
             dir: m.xform_dir(dir, DirLaw::Vector),
         },
-        AnchorGeom::Frame { origin, normal, up, .. } => {
+        AnchorGeom::Frame {
+            origin, normal, up, ..
+        } => {
             let nrm = m.xform_dir(normal, DirLaw::Covector);
             let up = m.xform_dir(up, DirLaw::Vector);
             AnchorGeom::Frame {
@@ -3147,7 +3343,10 @@ fn instance_port_geom(e: &Expr, ports: &InstPorts) -> Option<AnchorGeom> {
         return None;
     };
     if let ExprKind::Name(inst) = &base.kind {
-        if let Some(g) = ports.get(inst.as_str()).and_then(|p| p.get(member.as_str())) {
+        if let Some(g) = ports
+            .get(inst.as_str())
+            .and_then(|p| p.get(member.as_str()))
+        {
             return Some(g.clone());
         }
     }
@@ -3158,14 +3357,23 @@ fn instance_port_geom(e: &Expr, ports: &InstPorts) -> Option<AnchorGeom> {
     ) {
         return None;
     }
-    let AnchorGeom::Frame { origin, normal, up, right } = instance_port_geom(base, ports)? else {
+    let AnchorGeom::Frame {
+        origin,
+        normal,
+        up,
+        right,
+    } = instance_port_geom(base, ports)?
+    else {
         return None;
     };
     Some(match member.as_str() {
         "origin" | "pos" => AnchorGeom::Point(origin),
         "up" => AnchorGeom::Axis { origin, dir: up },
         "right" => AnchorGeom::Axis { origin, dir: right },
-        _ => AnchorGeom::Axis { origin, dir: normal },
+        _ => AnchorGeom::Axis {
+            origin,
+            dir: normal,
+        },
     })
 }
 
@@ -3234,13 +3442,9 @@ fn compile_anchor<'a>(
     // surface errs here, and the caller drops the anchor — the reference emits
     // no node for it either.
     let geom = match call_head_name(value) {
-        Some("point") | Some("axis") | Some("frame") | Some("pivot") => {
-            eval_anchor(value, env)?
-        }
+        Some("point") | Some("axis") | Some("frame") | Some("pivot") => eval_anchor(value, env)?,
         _ => match env.eval(value)? {
-            Val::Geo(g)
-                if matches!(*g, Geo::SurfaceSel { .. } | Geo::SubSurf { .. }) =>
-            {
+            Val::Geo(g) if matches!(*g, Geo::SurfaceSel { .. } | Geo::SubSurf { .. }) => {
                 let ch = chart::surface_chart(&g);
                 if !ch.charted {
                     return Err(format!(
@@ -3322,7 +3526,9 @@ fn compile_anchor<'a>(
         // matcher never sees one; it exists to keep the match exhaustive. Its
         // node shape is the CENTRE FRAME (the subsumption row, §F.0).
         AnchorGeom::Region(_) => {
-            return Err(format!("anchor '{name}': a region anchor emits its node above"))
+            return Err(format!(
+                "anchor '{name}': a region anchor emits its node above"
+            ))
         }
         AnchorGeom::Frame {
             origin,
@@ -3352,15 +3558,17 @@ fn compile_anchor<'a>(
 /// nested) `SubSurf` in the ROOT surface's chart coordinates; a bare Surface is
 /// the identity window.
 fn region_window(g: &Geo) -> (f64, f64, f64, f64) {
-    if let Geo::SubSurf { base: Some(b), u0, u1, v0, v1 } = g {
+    if let Geo::SubSurf {
+        base: Some(b),
+        u0,
+        u1,
+        v0,
+        v1,
+    } = g
+    {
         let (bu0, bu1, bv0, bv1) = region_window(b);
         let (du, dv) = (bu1 - bu0, bv1 - bv0);
-        (
-            bu0 + du * u0,
-            bu0 + du * u1,
-            bv0 + dv * v0,
-            bv0 + dv * v1,
-        )
+        (bu0 + du * u0, bu0 + du * u1, bv0 + dv * v0, bv0 + dv * v1)
     } else {
         (0.0, 1.0, 0.0, 1.0)
     }
@@ -3529,7 +3737,11 @@ fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
 }
 
 /// `evaluator.py::_make_frame`: orthonormal basis from origin + normal (+ up).
-fn make_frame(origin: [f64; 3], normal: [f64; 3], up: Option<[f64; 3]>) -> Result<AnchorGeom, String> {
+fn make_frame(
+    origin: [f64; 3],
+    normal: [f64; 3],
+    up: Option<[f64; 3]>,
+) -> Result<AnchorGeom, String> {
     let n = norm3(normal);
     let reference = up.unwrap_or(if n[2].abs() < 0.9 {
         [0.0, 0.0, 1.0]
@@ -3578,7 +3790,10 @@ struct JointRow<'a> {
 /// A joint `to:` target evaluated to the geometry the pivot/axis read from.
 enum JointTarget {
     Anchor(AnchorGeom),
-    Segment { a: [f64; 3], b: [f64; 3] },
+    Segment {
+        a: [f64; 3],
+        b: [f64; 3],
+    },
     /// A generic geo rail. `exact` is the value's exact curve pieces + carried
     /// transform (spec §3.7.1, `chart::geo_path_pieces`) when the value has
     /// one — `None` for the synthetic `arc()` special case below, which
@@ -3684,7 +3899,10 @@ fn parg(
 /// defaults), so an `arc(...)` joint target reads exactly (spec §3.7.1) rather
 /// than falling to the `ARC_STEPS` polyline.
 #[allow(clippy::type_complexity)]
-fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<(Vec<[f64; 3]>, Option<(Vec<Piece>, Mat4)>), String> {
+fn eval_path_pts(
+    expr: &Expr,
+    env: &mut Env,
+) -> Result<(Vec<[f64; 3]>, Option<(Vec<Piece>, Mat4)>), String> {
     match call_head_name(expr) {
         Some("arc") => {
             let ExprKind::Call { pos, named, .. } = &expr.kind else {
@@ -3719,7 +3937,10 @@ fn eval_path_pts(expr: &Expr, env: &mut Env) -> Result<(Vec<[f64; 3]>, Option<(V
             };
             Ok((vec![eval_v3(&pos[0], env)?, eval_v3(&pos[1], env)?], None))
         }
-        _ => Err(format!("path spine unsupported for {:?}", call_head_name(expr))),
+        _ => Err(format!(
+            "path spine unsupported for {:?}",
+            call_head_name(expr)
+        )),
     }
 }
 
@@ -3785,7 +4006,10 @@ fn eval_joint_target<'a>(
                     "origin" | "pos" => JointTarget::Anchor(AnchorGeom::Point(origin)),
                     "up" => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: up }),
                     "right" => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: right }),
-                    _ => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: normal }),
+                    _ => JointTarget::Anchor(AnchorGeom::Axis {
+                        origin,
+                        dir: normal,
+                    }),
                 });
             }
         }
@@ -3838,10 +4062,7 @@ fn eval_joint_target<'a>(
 fn find_param(body: &[Stmt], id: &str) -> Option<(Option<String>, Option<Domain>)> {
     body.iter().find_map(|s| match &s.kind {
         StmtKind::Param {
-            name,
-            kind,
-            domain,
-            ..
+            name, kind, domain, ..
         } if name == id => Some((kind.clone(), domain.clone())),
         _ => None,
     })
@@ -3945,10 +4166,7 @@ fn shape_channels(body: &[Stmt], rel: &relations::RelationAnalysis) -> Vec<Chann
             None
         };
         // ease LABEL (`elabel.get(name) or None`): a falsy/empty label → None.
-        let ease_v = ease
-            .as_ref()
-            .and_then(ease_label)
-            .filter(|s| !s.is_empty());
+        let ease_v = ease.as_ref().and_then(ease_label).filter(|s| !s.is_empty());
         out.push(ChannelRec {
             name: name.clone(),
             mode: mode.clone().unwrap_or_default(),
@@ -4007,7 +4225,11 @@ fn eval_direct_joints<'a>(
     let all_parts: HashSet<String> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.clone()),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                ..
+            } => Some(name.clone()),
             _ => None,
         })
         .chain(subj.values().cloned())
@@ -4061,14 +4283,12 @@ fn eval_direct_joints<'a>(
         let target_on_sibling = tocl
             .iter()
             .any(|n| all_parts.contains(n) && Some(n) != part.as_ref());
-        let pose_mat: Option<Mat4> = if by_slot.is_some()
-            || target_depends_on_part
-            || target_on_sibling
-        {
-            None
-        } else {
-            part_mat
-        };
+        let pose_mat: Option<Mat4> =
+            if by_slot.is_some() || target_depends_on_part || target_on_sibling {
+                None
+            } else {
+                part_mat
+            };
         let travel = jkind == "travel";
         let (dof_name, dof_expr, dof_kind_raw, dof_domain, dof_default) = match dof {
             Some(Dof::Coupled { name, expr }) => (Some(name.clone()), Some(expr), None, None, None),
@@ -4143,7 +4363,7 @@ fn eval_direct_joints<'a>(
                             axis = chord3(a, b);
                         }
                     }
-                }
+                },
             }
         }
         if *reversed {
@@ -4232,7 +4452,10 @@ fn eval_direct_joints<'a>(
         }
 
         // hinge ratio → radians (a `ratio` hinge is a fraction of a full turn).
-        if jkind == "hinge" && dof_kind.as_deref().is_some_and(|k| units::RATIO_KINDS.contains(&k))
+        if jkind == "hinge"
+            && dof_kind
+                .as_deref()
+                .is_some_and(|k| units::RATIO_KINDS.contains(&k))
         {
             dof_value *= 2.0 * std::f64::consts::PI;
         }
@@ -4264,7 +4487,10 @@ fn eval_direct_joints<'a>(
 }
 
 /// `_attach_ancestors`: the ancestry chain over `attach_parent`.
-fn attach_ancestors(attach_parent: &HashMap<String, Option<String>>, part: &str) -> HashSet<String> {
+fn attach_ancestors(
+    attach_parent: &HashMap<String, Option<String>>,
+    part: &str,
+) -> HashSet<String> {
     let mut out = HashSet::new();
     let mut cur = attach_parent.get(part).and_then(Clone::clone);
     while let Some(c) = cur {
@@ -4324,9 +4550,7 @@ fn resolve_joint_membership(
         .iter()
         .filter_map(|s| match &s.kind {
             StmtKind::Joint {
-                name,
-                on: Some(on),
-                ..
+                name, on: Some(on), ..
             } => match &on.kind {
                 ExprKind::Name(id) => Some((name.clone(), id.clone())),
                 _ => None,
@@ -4336,8 +4560,10 @@ fn resolve_joint_membership(
         .collect();
 
     // parent assignment.
-    let parts: Vec<(String, Option<String>)> =
-        joints.iter().map(|j| (j.name.clone(), j.part.clone())).collect();
+    let parts: Vec<(String, Option<String>)> = joints
+        .iter()
+        .map(|j| (j.name.clone(), j.part.clone()))
+        .collect();
     for j in joints.iter_mut() {
         if let Some(explicit) = onp.get(&j.name) {
             if jnames.contains(explicit.as_str()) && *explicit != j.name {
@@ -4351,10 +4577,7 @@ fn resolve_joint_membership(
             .filter(|(kn, kp)| {
                 kn != &j.name
                     && kp.as_ref().is_some_and(|p| jclo.contains(p))
-                    && !j
-                        .part
-                        .as_ref()
-                        .is_some_and(|jp| closures[kn].contains(jp))
+                    && !j.part.as_ref().is_some_and(|jp| closures[kn].contains(jp))
             })
             .collect();
         // TIE-BREAK: `evaluator.py:4294` selects with Python's `max(cand, key=…)`,
@@ -4377,8 +4600,10 @@ fn resolve_joint_membership(
     }
 
     // tree depth over the joint-parent forest.
-    let joint_parent: HashMap<String, Option<String>> =
-        joints.iter().map(|j| (j.name.clone(), j.parent.clone())).collect();
+    let joint_parent: HashMap<String, Option<String>> = joints
+        .iter()
+        .map(|j| (j.name.clone(), j.parent.clone()))
+        .collect();
     let tree_depth = |name: &str| -> usize {
         let mut d = 0;
         let mut seen = HashSet::new();
@@ -4436,7 +4661,11 @@ fn resolve_joint_membership(
     let declared: HashSet<&str> = body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Named { tag: NamedTag::Part, name, .. } => Some(name.as_str()),
+            StmtKind::Named {
+                tag: NamedTag::Part,
+                name,
+                ..
+            } => Some(name.as_str()),
             _ => None,
         })
         .collect();
@@ -4481,7 +4710,12 @@ fn resolve_joint_membership(
     //     lost), so replay both passes to reconstruct it.
     let mut emitted: HashSet<String> = HashSet::new();
     for st in body {
-        let StmtKind::Named { tag: NamedTag::Part, name, .. } = &st.kind else {
+        let StmtKind::Named {
+            tag: NamedTag::Part,
+            name,
+            ..
+        } = &st.kind
+        else {
             continue;
         };
         if let Some(o) = part_owner.get(name) {
@@ -4630,7 +4864,11 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
                     }
                 }
             }
-            _ if matches!(call_head_name(to), Some("pivot") | Some("frame") | Some("axis")) => {
+            _ if matches!(
+                call_head_name(to),
+                Some("pivot") | Some("frame") | Some("axis")
+            ) =>
+            {
                 let head = call_head_name(to).unwrap();
                 mount_kind = Some(head.to_string());
                 mount_ref = joint_ref.clone();
@@ -4666,9 +4904,10 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
             // (`ir.py:1084–1090`): attribute the base part as the joint `mount`
             // (RC6: `hinge arm to:(pin @ axis)` → mount `pin`, `derived-axis`).
             ExprKind::At(..) => {
-                if let (Some(dkind), Some(bname)) =
-                    (derived_mount_kind(to), cls.resolve_base_name(to, &mut Vec::new()))
-                {
+                if let (Some(dkind), Some(bname)) = (
+                    derived_mount_kind(to),
+                    cls.resolve_base_name(to, &mut Vec::new()),
+                ) {
                     mount_kind = Some(dkind.to_string());
                     mount = Some(bname.to_string());
                     mount_ref = cls
@@ -4848,9 +5087,7 @@ fn finish_target(
             None => (json!(["part", id]), 0),
         },
         ExprKind::Field(base, name) => match &base.kind {
-            ExprKind::Name(b) if name == "front" || name == "back" => {
-                (json!(["side", b, name]), 2)
-            }
+            ExprKind::Name(b) if name == "front" || name == "back" => (json!(["side", b, name]), 2),
             ExprKind::Name(b) => (json!(["subpart", b, name]), 1),
             _ => whole(subject),
         },
@@ -4977,7 +5214,10 @@ fn mark_relief_region(name: &str, reliefs: &[&Stmt], src: &str) -> Option<(Value
             "stamps": [],
         })
     };
-    Some((json!(["region", Value::Null, { "kind": "provenance", "geo": geo }]), 3))
+    Some((
+        json!(["region", Value::Null, { "kind": "provenance", "geo": geo }]),
+        3,
+    ))
 }
 
 /// `_mark_decal_region`: an UN-raised charted mark finished with a material = a
@@ -4994,7 +5234,12 @@ fn mark_decal_region(
     reliefs: &[&Stmt],
     src: &str,
 ) -> (Value, i64) {
-    let empty = || (json!(["region", Value::Null, { "kind": "provenance", "geo": Value::Null }]), 3);
+    let empty = || {
+        (
+            json!(["region", Value::Null, { "kind": "provenance", "geo": Value::Null }]),
+            3,
+        )
+    };
     // the host face's own finish region (`planar` → planarplane, `cylindrical` →
     // lateral, …); its owner becomes the decal region's host part.
     let (host_tgt, _spec) = finish_target(host_on, surfaces, env, reliefs, src);
@@ -5163,11 +5408,16 @@ fn selector_region(
     let owner = owner();
     match region {
         "lateral" => {
-            let ax = named_get("axis").map(|e| sel_vec(e, env)).unwrap_or([0.0, 0.0, 1.0]);
+            let ax = named_get("axis")
+                .map(|e| sel_vec(e, env))
+                .unwrap_or([0.0, 0.0, 1.0]);
             // `facing:inward|outward` filters realized wall faces by axis-relative
             // normal; default outward.
             let facing = match named_get("facing") {
-                Some(Expr { kind: ExprKind::Name(f), .. }) => f.as_str(),
+                Some(Expr {
+                    kind: ExprKind::Name(f),
+                    ..
+                }) => f.as_str(),
                 _ => "outward",
             };
             let sel = json!({
@@ -5210,10 +5460,15 @@ fn selector_region(
         // (`_tube_rail`) so `facing:inward` tells bore from outer. Slice 5c.
         "tubular" => {
             let facing = match named_get("facing") {
-                Some(Expr { kind: ExprKind::Name(f), .. }) => f.as_str(),
+                Some(Expr {
+                    kind: ExprKind::Name(f),
+                    ..
+                }) => f.as_str(),
                 _ => "outward",
             };
-            let caps = on_host.map(|h| tube_caps(h, env)).unwrap_or_else(|| json!([]));
+            let caps = on_host
+                .map(|h| tube_caps(h, env))
+                .unwrap_or_else(|| json!([]));
             let rail = on_host.map(|h| tube_rail(h, env)).unwrap_or(Value::Null);
             let sel = json!({ "kind": "tubular", "caps": caps, "facing": facing, "rail": rail });
             Some((json!(["region", owner, sel]), 3))
@@ -5231,7 +5486,10 @@ fn selector_region(
 fn cap_end<'a>(at: Option<&Expr>, env: &mut Env) -> &'a str {
     match at {
         None => "end",
-        Some(Expr { kind: ExprKind::Name(id), .. }) => {
+        Some(Expr {
+            kind: ExprKind::Name(id),
+            ..
+        }) => {
             if id == "start" || id == "begin" {
                 "start"
             } else {
@@ -5297,7 +5555,11 @@ fn tube_caps(host_expr: &Expr, env: &mut Env) -> Value {
         let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
         let m = {
             let mm = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-            if mm == 0.0 { 1.0 } else { mm }
+            if mm == 0.0 {
+                1.0
+            } else {
+                mm
+            }
         };
         [d[0] / m, d[1] / m, d[2] / m]
     };
@@ -5306,7 +5568,10 @@ fn tube_caps(host_expr: &Expr, env: &mut Env) -> Value {
     let c1 = unit(pts[n - 2], pts[n - 1]);
     json!([
         [[pts[0][0], pts[0][1], pts[0][2]], [c0[0], c0[1], c0[2]]],
-        [[pts[n - 1][0], pts[n - 1][1], pts[n - 1][2]], [c1[0], c1[1], c1[2]]]
+        [
+            [pts[n - 1][0], pts[n - 1][1], pts[n - 1][2]],
+            [c1[0], c1[1], c1[2]]
+        ]
     ])
 }
 
@@ -5318,7 +5583,10 @@ fn tube_rail(host_expr: &Expr, env: &mut Env) -> Value {
     };
     match chart::geo_path_pts(&g) {
         Some(pts) if pts.len() >= 2 => {
-            json!(pts.iter().map(|p| json!([p[0], p[1], p[2]])).collect::<Vec<_>>())
+            json!(pts
+                .iter()
+                .map(|p| json!([p[0], p[1], p[2]]))
+                .collect::<Vec<_>>())
         }
         _ => Value::Null,
     }
@@ -5449,8 +5717,7 @@ fn shape_finishes(
                 None => continue,
             },
         };
-        let (mut target, specificity) =
-            finish_target(subject, &surfaces, env, &reliefs, src);
+        let (mut target, specificity) = finish_target(subject, &surfaces, env, &reliefs, src);
         // `_seat_plane` (`evaluator.py:5041`/`:5067`): compose the owner's world
         // attach seat into a charted plane. Gated on the shape carrying an
         // `attach` at all — `seat_mats` is empty otherwise, exactly like the
@@ -5540,7 +5807,11 @@ fn ns_finish(f: &Geo, ns: &dyn Fn(&str) -> String) -> Geo {
         "subpart" => json!(["subpart", nsv(&arr[1]), arr[2]]),
         "region" => json!([
             "region",
-            if arr[1].is_null() { Value::Null } else { nsv(&arr[1]) },
+            if arr[1].is_null() {
+                Value::Null
+            } else {
+                nsv(&arr[1])
+            },
             arr[2]
         ]),
         _ => target.clone(),
@@ -5610,8 +5881,12 @@ fn imported_shape<'a>(
     head: &'a Expr,
     imports: &'a Imports<'a>,
 ) -> Option<(&'a str, &'a [Stmt], ShapeHome<'a>)> {
-    let ExprKind::Field(base, member) = &head.kind else { return None };
-    let ExprKind::Name(alias) = &base.kind else { return None };
+    let ExprKind::Field(base, member) = &head.kind else {
+        return None;
+    };
+    let ExprKind::Name(alias) = &base.kind else {
+        return None;
+    };
     let m = imports.get(alias)?;
     let body = sibling_shape(&m.nodes, member)?;
     Some((
@@ -5635,7 +5910,11 @@ fn imported_shape<'a>(
 /// Detect an instance: a pipe chain whose base is a `Call` to a sibling shape
 /// (`_resolved_instance_expr` for the direct case). Returns the sub-shape + args
 /// + the pipe transforms to pose it by. `None` for a plain-geometry part.
-fn instance_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a>) -> Option<InstanceRef<'a>> {
+fn instance_of<'a>(
+    value: &'a Expr,
+    home: ShapeHome<'a>,
+    imports: &'a Imports<'a>,
+) -> Option<InstanceRef<'a>> {
     let mut transforms = Vec::new();
     let mut cur = value;
     while let ExprKind::Pipe(l, r) = &cur.kind {
@@ -5847,7 +6126,10 @@ fn make_block(
 ) -> InstanceBlock {
     InstanceBlock {
         st_name: instance_id.to_string(),
-        parts: parts.iter().map(|p| (p.id.clone(), p.owner.clone())).collect(),
+        parts: parts
+            .iter()
+            .map(|p| (p.id.clone(), p.owner.clone()))
+            .collect(),
         joints: joints
             .iter()
             .map(|j| (j.id.clone(), j.parent.clone(), j.part.clone()))
@@ -6049,9 +6331,12 @@ fn harvest_copy(
     let sub_params: Vec<(&str, Option<&str>, Option<&Expr>)> = sub_body
         .iter()
         .filter_map(|s| match &s.kind {
-            StmtKind::Param { name, kind, default, .. } => {
-                Some((name.as_str(), kind.as_deref(), default.as_ref()))
-            }
+            StmtKind::Param {
+                name,
+                kind,
+                default,
+                ..
+            } => Some((name.as_str(), kind.as_deref(), default.as_ref())),
             _ => None,
         })
         .collect();
@@ -6131,7 +6416,14 @@ fn harvest_copy(
 
     // 3. compile the sub-shape to its OWN asset (un-posed, full provenance).
     let sub = compile_static_in_with_resolver(
-        sub_name, sub_body, src, source, &bind, program, home.base_dir, home.resolver,
+        sub_name,
+        sub_body,
+        src,
+        source,
+        &bind,
+        program,
+        home.base_dir,
+        home.resolver,
     )?;
 
     // 3b. the stamping `by:` seat. `extra_mats[0]` is THIS level's layout frame;
@@ -6155,7 +6447,12 @@ fn harvest_copy(
         let m = layout.matmul(&seat::frame_inv(&srcf));
         let (d, n) = match (&handle, sp.contact, &sp.host) {
             (
-                seat::SourceHandle::Region { w_u, w_v, flat: true, .. },
+                seat::SourceHandle::Region {
+                    w_u,
+                    w_v,
+                    flat: true,
+                    ..
+                },
                 Some(c),
                 Some(host),
             ) => (
@@ -6519,7 +6816,12 @@ impl<'a> CombinatorRef<'a> {
 /// `ring` rolls each by its polar angle φ, `radial` keeps θ=0. Curved HOST charts
 /// (cyl/cone/sphere/sweep) stay `uncharted` for now — this tier is FLAT faces only.
 pub(crate) fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
-    let ExprKind::Clause { word, head: inner, arg } = &head.kind else {
+    let ExprKind::Clause {
+        word,
+        head: inner,
+        arg,
+    } = &head.kind
+    else {
         return None;
     };
     if word != "on" {
@@ -6532,7 +6834,11 @@ pub(crate) fn chart_mount_of(head: &Expr) -> Option<(&str, &Expr, &Expr)> {
     Some((name, arg.as_ref(), inner.as_ref()))
 }
 
-fn combinator_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<'a>) -> Option<CombinatorRef<'a>> {
+fn combinator_of<'a>(
+    value: &'a Expr,
+    home: ShapeHome<'a>,
+    imports: &'a Imports<'a>,
+) -> Option<CombinatorRef<'a>> {
     let ExprKind::Clause { word, head, arg } = &value.kind else {
         return None;
     };
@@ -6582,31 +6888,32 @@ fn combinator_of<'a>(value: &'a Expr, home: ShapeHome<'a>, imports: &'a Imports<
     // cycles a LIST of bare expressions, with no binder (`_of_elems`,
     // `evaluator.py:3558`).
     const NO_BINDERS: Binders = &[];
-    let (index_name, binders, elems): (Option<&str>, Binders, Vec<&Expr>) =
-        match &arg.kind {
-            ExprKind::Closure { params, body } => (
-                params.first().map(|(n, _)| n.as_str()),
-                params.as_slice(),
-                vec![&body.result],
-            ),
-            ExprKind::List(items) if !items.is_empty() => {
-                (None, NO_BINDERS, items.iter().collect())
-            }
-            _ => return None,
-        };
+    let (index_name, binders, elems): (Option<&str>, Binders, Vec<&Expr>) = match &arg.kind {
+        ExprKind::Closure { params, body } => (
+            params.first().map(|(n, _)| n.as_str()),
+            params.as_slice(),
+            vec![&body.result],
+        ),
+        ExprKind::List(items) if !items.is_empty() => (None, NO_BINDERS, items.iter().collect()),
+        _ => return None,
+    };
     // Every stamped element must itself instance a sibling shape — or be ANOTHER
     // combinator over one. The reference has no special case for the nested form:
     // `_stamp` just evaluates the body per copy, and a body that is itself a
     // stamping combinator returns its own `Group{rig}`, which the outer level
     // namespaces (`<outer>__<inner>__<member>`) and poses like any other copy
     // (`_stamp_frames`, evaluator.py:2438).
-    if elems
-        .iter()
-        .any(|e| instance_of(e, home, imports).is_none() && combinator_of(e, home, imports).is_none())
-    {
+    if elems.iter().any(|e| {
+        instance_of(e, home, imports).is_none() && combinator_of(e, home, imports).is_none()
+    }) {
         return None;
     }
-    Some(CombinatorRef { head, index_name, params: binders, elems })
+    Some(CombinatorRef {
+        head,
+        index_name,
+        params: binders,
+        elems,
+    })
 }
 
 /// The frame-generating call inside a `place (<frames>)`.
@@ -6952,7 +7259,10 @@ fn split2_axis(expr: &Expr, env: &mut Env) -> Result<(Option<AxisSpec>, Option<A
             return Err(NO_THIRD_AXIS.to_string());
         }
         if items.len() >= 2 {
-            return Ok((Some(axis_item(&items[0], env)?), Some(axis_item(&items[1], env)?)));
+            return Ok((
+                Some(axis_item(&items[0], env)?),
+                Some(axis_item(&items[1], env)?),
+            ));
         }
     }
     if let ExprKind::Range(lo, hi) = &expr.kind {
@@ -6988,8 +7298,7 @@ fn split2_axis(expr: &Expr, env: &mut Env) -> Result<(Option<AxisSpec>, Option<A
 /// `v_spec` instead of erroring (TODO decision 2, RESEARCH.md "an arg-arity
 /// silent-truncation bug hides in TWO places, not one").
 fn first_axis(expr: &Expr, env: &mut Env) -> Result<AxisSpec, String> {
-    const BAD_SHAPE: &str =
-        "charted `linear` walks one axis (u) — `offset:`/`gap:`/`spread:` \
+    const BAD_SHAPE: &str = "charted `linear` walks one axis (u) — `offset:`/`gap:`/`spread:` \
          takes a scalar pitch or a range `lo..hi`, not a nested tuple — to \
          anchor the row off-centre on v use `at:(u, v)`";
     if let ExprKind::Vec(items) = &expr.kind {
@@ -7090,11 +7399,9 @@ fn chart_anchor(comb: &Expr, env: &mut Env) -> Result<(f64, f64), String> {
             let v = env.eval(e)?;
             match &v {
                 Val::Vec(t) if t.len() >= 3 => {
-                    return Err(
-                        "a charted `at:` anchors the chart's (u,v) — a 3-tuple \
+                    return Err("a charted `at:` anchors the chart's (u,v) — a 3-tuple \
                          has no third axis to price; give `at:(u, v)`"
-                            .to_string(),
-                    );
+                        .to_string());
                 }
                 Val::Vec(t) if t.len() == 2 => [t[0], t[1], 0.0],
                 _ => v.v3()?,
@@ -7203,7 +7510,10 @@ fn chart_count(comb: &Expr, env: &mut Env) -> Result<i64, String> {
             return Ok(val_num(env.eval(p)?)?.round_ties_even() as i64);
         }
     }
-    Err(format!("'{}' needs a count", call_head_name(comb).unwrap_or("linear")))
+    Err(format!(
+        "'{}' needs a count",
+        call_head_name(comb).unwrap_or("linear")
+    ))
 }
 
 /// `_chart_layout` LINEAR branch → a single row of (u, av, θ=0) coords. Spacing
@@ -7278,7 +7588,12 @@ fn chart_layout_ring_radial(
 /// (past a bounded edge, or outside a round/holed footprint). A periodic axis
 /// wraps instead of overflowing. Non-fatal — returns the skip string (already
 /// in the `ir.py` `":{head}: {msg}"` wire form) so `chart_stamps` can record it.
-fn layout_overflow(head: &str, comb: &Expr, ch: &chart::Chart, coords: &[(f64, f64, f64)]) -> Option<String> {
+fn layout_overflow(
+    head: &str,
+    comb: &Expr,
+    ch: &chart::Chart,
+    coords: &[(f64, f64, f64)],
+) -> Option<String> {
     const EPS: f64 = 1e-6;
     let axis = |c: f64, dom: chart::Domain| -> (f64, bool) {
         if dom == chart::Domain::Periodic {
@@ -7302,7 +7617,8 @@ fn layout_overflow(head: &str, comb: &Expr, ch: &chart::Chart, coords: &[(f64, f
     if off == 0 {
         return None;
     }
-    let base_hint = "tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range";
+    let base_hint =
+        "tighten the spacing/anchor, shrink the radius, or mount on a hole-free sub-range";
     let hint = if has_named(comb, "spread") || has_named(comb, "gap") {
         format!(
             "a scalar `spread`/`gap` is the per-element PITCH (so N items overrun the \
@@ -7377,7 +7693,10 @@ fn chart_stamps(
     // u/normal basis columns of every stamp with no other visible symptom.
     let ch = chart::surface_chart_facing(&surf, enum_word(comb_call, "facing", "outward"));
     if !ch.charted {
-        return Err(format!("E-CAP: cannot mount on this surface — {}", ch.reason));
+        return Err(format!(
+            "E-CAP: cannot mount on this surface — {}",
+            ch.reason
+        ));
     }
     let coords = chart_mark_coords(head_name, comb_call, &ch, env, skips)?;
     let mut mats = Vec::with_capacity(coords.len());
@@ -7454,7 +7773,11 @@ pub(crate) fn stamp_by_port(head: &Expr) -> Result<Option<&str>, String> {
 
 /// `_stamp_port_frame`'s missing-port diagnostic (`evaluator.py:2562`) — distinct
 /// from `attach`'s, and it names the COPY.
-pub(crate) fn stamp_port_missing<T>(port: &str, idx: usize, anchors: &BTreeMap<String, T>) -> String {
+pub(crate) fn stamp_port_missing<T>(
+    port: &str,
+    idx: usize,
+    anchors: &BTreeMap<String, T>,
+) -> String {
     let avail = if anchors.is_empty() {
         "(none declared)".to_string()
     } else {
@@ -7706,9 +8029,7 @@ fn harvest_comb_level(
             r?;
             // This level's own pose. Set AFTER the inner level, so an inner copy's
             // seat-adjusted pose still wins for ITS path (first write wins).
-            crate::instance_records::set_placement(
-                crate::instance_records::frame_axes(stamp),
-            );
+            crate::instance_records::set_placement(crate::instance_records::frame_axes(stamp));
             continue;
         }
         let inst = instance_of(comb.body_at(idx), home, imports)
@@ -7993,7 +8314,10 @@ fn harvest_chain(
             comb.head,
             comb.params.get(..1).unwrap_or(&[]),
             idx,
-            &crate::instance_records::AuthoringFile { src: home.src.into(), path: None },
+            &crate::instance_records::AuthoringFile {
+                src: home.src.into(),
+                path: None,
+            },
             count.max(0) as usize,
             false,
         );
@@ -8102,7 +8426,11 @@ mod tests {
     fn overlay_resolver_compiles_an_imported_instance_with_no_disk_file() {
         let base = std::path::Path::new("/ws");
         let mut resolver = crate::modules::Resolver::confined(base);
-        resolver.add_overlay(base, "lib/parts", "tank = shape {\n  part body = cyl(0.3, 1.0)\n}\n");
+        resolver.add_overlay(
+            base,
+            "lib/parts",
+            "tank = shape {\n  part body = cyl(0.3, 1.0)\n}\n",
+        );
         let src = "import \"lib/parts\" as p\nmain = shape {\n  part hull = p.tank\n}\n";
         let prog = crate::parser::parse(src).expect("parses");
         let body = match &prog[1].kind {
@@ -8120,7 +8448,11 @@ mod tests {
             &resolver,
         )
         .expect("an overlay-resolved import compiles");
-        assert_eq!(ir.parts.len(), 1, "the imported `tank` instance yields one part");
+        assert_eq!(
+            ir.parts.len(),
+            1,
+            "the imported `tank` instance yields one part"
+        );
     }
 
     /// The degenerate-float errors (÷0, √neg, mod 0) must DEGRADE a part into a
@@ -8151,7 +8483,11 @@ mod tests {
         // a plain reference EvalError, not a builtin-exception message)
         assert_eq!(
             ref_eval_skip(crate::eval::ERR_CHART_COORD_NONFINITE, none, none).as_deref(),
-            Some(format!("EvalError: {}", crate::eval::ERR_CHART_COORD_NONFINITE)).as_deref(),
+            Some(format!(
+                "EvalError: {}",
+                crate::eval::ERR_CHART_COORD_NONFINITE
+            ))
+            .as_deref(),
         );
         // an arbitrary error (an unported construct) stays FATAL — NOT a skip
         assert_eq!(ref_eval_skip("some unported thing", none, none), None);
@@ -8174,7 +8510,10 @@ mod tests {
         // translate @ IDENT (the fix) launders it to +0.0, matching the reference
         let m = Mat4::translate([0.0, 0.0, neg_zero]).matmul(&Mat4::IDENT);
         assert_eq!(m.m[11], 0.0);
-        assert!(m.m[11].is_sign_positive(), "translate @ IDENT must launder -0.0 -> +0.0");
+        assert!(
+            m.m[11].is_sign_positive(),
+            "translate @ IDENT must launder -0.0 -> +0.0"
+        );
     }
 
     /// TODO decision 1 (DECISIONS.md 2026-07-29): bare `grid`/`linear`'s `at:`
@@ -8201,22 +8540,33 @@ mod tests {
             let expr = body
                 .iter()
                 .find_map(|s| match &s.kind {
-                    StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value.clone()),
+                    StmtKind::Named {
+                        tag: NamedTag::Part,
+                        value,
+                        ..
+                    } => Some(value.clone()),
                     _ => None,
                 })
                 .expect("part p");
             let mut env = Env::from_body(&body);
-            let mut mats = super::combinator_stamps(&expr, &mut env, &mut Vec::new())
-                .expect("stamps");
-            let mut pos: Vec<[f64; 3]> = mats.drain(..).map(|m| [m.m[3], m.m[7], m.m[11]]).collect();
+            let mut mats =
+                super::combinator_stamps(&expr, &mut env, &mut Vec::new()).expect("stamps");
+            let mut pos: Vec<[f64; 3]> =
+                mats.drain(..).map(|m| [m.m[3], m.m[7], m.m[11]]).collect();
             pos.sort_by(|a, b| a.partial_cmp(b).unwrap());
             pos
         }
 
         // grid: a 3-axis `at:` shifts every lattice position by the SAME offset.
-        let got = positions("t = shape {\n  part p = grid(rows:2, cols:2, gap:(1,1), at:(10,20,5))\n}");
+        let got =
+            positions("t = shape {\n  part p = grid(rows:2, cols:2, gap:(1,1), at:(10,20,5))\n}");
         let want: Vec<[f64; 3]> = {
-            let mut v = vec![[9.5, 19.5, 5.0], [9.5, 20.5, 5.0], [10.5, 19.5, 5.0], [10.5, 20.5, 5.0]];
+            let mut v = vec![
+                [9.5, 19.5, 5.0],
+                [9.5, 20.5, 5.0],
+                [10.5, 19.5, 5.0],
+                [10.5, 20.5, 5.0],
+            ];
             v.sort_by(|a, b| a.partial_cmp(b).unwrap());
             v
         };
@@ -8241,7 +8591,11 @@ mod tests {
             let expr = body
                 .iter()
                 .find_map(|s| match &s.kind {
-                    StmtKind::Named { tag: NamedTag::Part, value, .. } => Some(value.clone()),
+                    StmtKind::Named {
+                        tag: NamedTag::Part,
+                        value,
+                        ..
+                    } => Some(value.clone()),
                     _ => None,
                 })
                 .expect("part p");
@@ -8255,14 +8609,20 @@ mod tests {
         // origin) positions.
         let got3 = positions("t = shape {\n  part p = grid(rows:2, cols:2, gap:(1,1))\n}");
         let want3: Vec<[f64; 3]> = {
-            let mut v = vec![[-0.5, -0.5, 0.0], [-0.5, 0.5, 0.0], [0.5, -0.5, 0.0], [0.5, 0.5, 0.0]];
+            let mut v = vec![
+                [-0.5, -0.5, 0.0],
+                [-0.5, 0.5, 0.0],
+                [0.5, -0.5, 0.0],
+                [0.5, 0.5, 0.0],
+            ];
             v.sort_by(|a, b| a.partial_cmp(b).unwrap());
             v
         };
         assert_eq!(got3, want3, "grid: at:-absent unchanged");
 
         // linear: a 3-axis `at:` shifts every row position by the SAME offset.
-        let got4 = positions("t = shape {\n  part p = linear(count:3, offset:(1,0,0), at:(0,0,5))\n}");
+        let got4 =
+            positions("t = shape {\n  part p = linear(count:3, offset:(1,0,0), at:(0,0,5))\n}");
         let want4: Vec<[f64; 3]> = {
             let mut v = vec![[0.0, 0.0, 5.0], [1.0, 0.0, 5.0], [2.0, 0.0, 5.0]];
             v.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -8862,11 +9222,7 @@ mod tests {
             ],
         };
         let origin = [0.2, -0.35, 0.9];
-        let posed_origin = [
-            0.3559089962189998,
-            -1.051867976806383,
-            2.5593127317668003,
-        ];
+        let posed_origin = [0.3559089962189998, -1.051867976806383, 2.5593127317668003];
 
         let f = pose_anchor_geom(
             &m,
@@ -8877,7 +9233,13 @@ mod tests {
                 right: [1.0, 0.0, 0.0],
             },
         );
-        let AnchorGeom::Frame { origin: o, normal: n, up: u, right: r } = f else {
+        let AnchorGeom::Frame {
+            origin: o,
+            normal: n,
+            up: u,
+            right: r,
+        } = f
+        else {
             panic!("frame port posed to a non-frame: {f:?}");
         };
         assert_eq!(o, posed_origin, "frame origin is a POINT (full transform)");
@@ -8888,16 +9250,30 @@ mod tests {
         );
         assert_eq!(
             u,
-            [0.051996075453649176, -0.5786103657318296, 0.6204888820962846],
+            [
+                0.051996075453649176,
+                -0.5786103657318296,
+                0.6204888820962846
+            ],
             "frame `up` is a TRUE VECTOR"
         );
         assert_eq!(
             r,
-            [-0.7581029573748184, -0.6690407370533092, -0.5603573843385298],
+            [
+                -0.7581029573748184,
+                -0.6690407370533092,
+                -0.5603573843385298
+            ],
             "frame `right` is RE-DERIVED as up × normal, never transported"
         );
 
-        let a = pose_anchor_geom(&m, &AnchorGeom::Axis { origin, dir: [0.0, 0.6, 0.8] });
+        let a = pose_anchor_geom(
+            &m,
+            &AnchorGeom::Axis {
+                origin,
+                dir: [0.0, 0.6, 0.8],
+            },
+        );
         let AnchorGeom::Axis { origin: o, dir: d } = a else {
             panic!("axis port posed to a non-axis: {a:?}");
         };
@@ -8951,7 +9327,10 @@ mod tests {
 
         assert_eq!(compile_ease("sine").as_deref(), Some("sine"));
         assert_eq!(compile_ease("sine.inOut").as_deref(), Some("sine.inOut"));
-        assert_eq!(compile_ease("bezier(0.4, 0.0, 0.6, 1.0)").as_deref(), Some("bezier"));
+        assert_eq!(
+            compile_ease("bezier(0.4, 0.0, 0.6, 1.0)").as_deref(),
+            Some("bezier")
+        );
     }
 
     /// LANDMINE (RESEARCH "Red-team the FOLD"): a hinge axis is a PSEUDOVECTOR —

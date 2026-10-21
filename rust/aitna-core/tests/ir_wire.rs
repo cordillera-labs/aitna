@@ -27,7 +27,11 @@ fn goldens() -> Vec<(String, String)> {
         }
     }
     out.sort();
-    assert!(out.len() >= 7, "expected the ir_wire goldens, got {}", out.len());
+    assert!(
+        out.len() >= 7,
+        "expected the ir_wire goldens, got {}",
+        out.len()
+    );
     out
 }
 
@@ -226,7 +230,10 @@ fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
                 "k": 0.05}"#,
         ),
         // Both operand slots default to `None` on the dataclass and still ride.
-        ("Smin/empty", r#"{"$": "Smin", "a": null, "b": null, "k": 0.05}"#),
+        (
+            "Smin/empty",
+            r#"{"$": "Smin", "a": null, "b": null, "k": 0.05}"#,
+        ),
         // `offset(x, d)` — a NEGATIVE distance shrinks; the field is a plain float.
         (
             "Offset",
@@ -234,7 +241,10 @@ fn geo_typed_roundtrip_covers_post_freeze_node_kinds() {
                 "child": {"$": "Prim", "kind": "cyl", "params": {"h": 0.6, "r": 0.1}},
                 "distance": -0.02}"#,
         ),
-        ("Offset/empty", r#"{"$": "Offset", "child": null, "distance": 0.0}"#),
+        (
+            "Offset/empty",
+            r#"{"$": "Offset", "child": null, "distance": 0.0}"#,
+        ),
     ];
 
     let mut diffs = Vec::new();

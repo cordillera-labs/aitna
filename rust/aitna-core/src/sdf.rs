@@ -360,8 +360,7 @@ impl Grid {
                     crossings.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
                     for iz in 0..nz {
                         let z = self.origin[2] + iz as f64 * self.voxel;
-                        let w: i32 =
-                            crossings.iter().filter(|c| c.0 > z).map(|c| c.1).sum();
+                        let w: i32 = crossings.iter().filter(|c| c.0 > z).map(|c| c.1).sum();
                         if w > 0 {
                             let i = (iz * ny + iy) * nx + ix;
                             self.data[i] = -self.data[i];
@@ -494,16 +493,8 @@ pub fn smin(a: &Mesh, b: &Mesh, k: f64) -> Mesh {
         Some(bb) => bb,
         None => return a.clone(),
     };
-    let lo = [
-        alo[0].min(blo[0]),
-        alo[1].min(blo[1]),
-        alo[2].min(blo[2]),
-    ];
-    let hi = [
-        ahi[0].max(bhi[0]),
-        ahi[1].max(bhi[1]),
-        ahi[2].max(bhi[2]),
-    ];
+    let lo = [alo[0].min(blo[0]), alo[1].min(blo[1]), alo[2].min(blo[2])];
+    let hi = [ahi[0].max(bhi[0]), ahi[1].max(bhi[1]), ahi[2].max(bhi[2])];
     let ga = Grid::from_mesh_on(a, lo, hi, voxel, band);
     let mut gb = Grid::from_mesh_on(b, lo, hi, voxel, band);
     debug_assert_eq!(ga.dims, gb.dims);
@@ -551,12 +542,14 @@ mod tests {
         // world (0,0,0) is a lattice point; it must sample negative (inside)
         let idx = |p: f64, k: usize| ((p - g.origin[k]) / g.voxel).round() as usize;
         let at = |x: f64, y: f64, z: f64| {
-            g.data[(idx(z, 2) * g.dims[1] as usize + idx(y, 1)) * g.dims[0] as usize
-                + idx(x, 0)]
+            g.data[(idx(z, 2) * g.dims[1] as usize + idx(y, 1)) * g.dims[0] as usize + idx(x, 0)]
         };
         assert!(at(0.0, 0.0, 0.0) < 0.0, "centre must be inside");
         assert!((at(0.0, 0.0, 0.0) + 1.0).abs() < 1e-9, "centre depth is 1");
-        assert!((at(1.5, 0.0, 0.0) - 0.5).abs() < 1e-9, "outside face by 0.5");
+        assert!(
+            (at(1.5, 0.0, 0.0) - 0.5).abs() < 1e-9,
+            "outside face by 0.5"
+        );
     }
 
     #[test]
@@ -567,8 +560,7 @@ mod tests {
         let g = Grid::from_mesh(&m, 0.25, 4);
         let idx = |p: f64, k: usize| ((p - g.origin[k]) / g.voxel).round() as usize;
         let at = |x: f64, y: f64, z: f64| {
-            g.data[(idx(z, 2) * g.dims[1] as usize + idx(y, 1)) * g.dims[0] as usize
-                + idx(x, 0)]
+            g.data[(idx(z, 2) * g.dims[1] as usize + idx(y, 1)) * g.dims[0] as usize + idx(x, 0)]
         };
         // inside the overlap: parity would say OUTSIDE; winding says inside
         assert!(at(0.5, 0.0, 0.0) < 0.0, "overlap must read inside");
@@ -646,11 +638,14 @@ mod tests {
         let probe = Grid::from_mesh(&out, 0.02, 4);
         let idx = |p: f64, k: usize| ((p - probe.origin[k]) / probe.voxel).round() as usize;
         let at = |x: f64, y: f64, z: f64| {
-            probe.data[(idx(z, 2) * probe.dims[1] as usize + idx(y, 1))
-                * probe.dims[0] as usize
+            probe.data[(idx(z, 2) * probe.dims[1] as usize + idx(y, 1)) * probe.dims[0] as usize
                 + idx(x, 0)]
         };
-        assert!(at(1.0, 0.5, 0.75) < 0.0, "slot centre must fill: {}", at(1.0, 0.5, 0.75));
+        assert!(
+            at(1.0, 0.5, 0.75) < 0.0,
+            "slot centre must fill: {}",
+            at(1.0, 0.5, 0.75)
+        );
         // a convex corner does not balloon past 1.5 voxels of drift
         let vox = (0.2f64 * 0.35).max(6.0f64.sqrt() / 150.0);
         let (lo, hi) = aabb(&out).unwrap();
@@ -692,12 +687,18 @@ mod tests {
         // edge and vertex sitting exactly on lattice columns
         let idx = |p: f64, k: usize| ((p - g1.origin[k]) / g1.voxel).round() as usize;
         let at = |x: f64, y: f64, z: f64| {
-            g1.data[(idx(z, 2) * g1.dims[1] as usize + idx(y, 1)) * g1.dims[0] as usize
-                + idx(x, 0)]
+            g1.data[(idx(z, 2) * g1.dims[1] as usize + idx(y, 1)) * g1.dims[0] as usize + idx(x, 0)]
         };
         assert!(at(0.5, 0.5, 0.5) < 0.0, "centre must be inside");
-        assert!(at(0.25, 0.25, 0.25) < 0.0, "corner-adjacent sample must be inside");
+        assert!(
+            at(0.25, 0.25, 0.25) < 0.0,
+            "corner-adjacent sample must be inside"
+        );
         let out = g1.extract(0.0);
-        assert!(volume(&out) > 0.3, "cube survived extraction: vol {}", volume(&out));
+        assert!(
+            volume(&out) > 0.3,
+            "cube survived extraction: vol {}",
+            volume(&out)
+        );
     }
 }

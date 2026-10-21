@@ -70,9 +70,7 @@ fn add_mag(a: &[u32], b: &[u32]) -> Vec<u32> {
     let mut out = Vec::with_capacity(a.len().max(b.len()) + 1);
     let mut carry = 0u64;
     for i in 0..a.len().max(b.len()) {
-        let s = carry
-            + *a.get(i).unwrap_or(&0) as u64
-            + *b.get(i).unwrap_or(&0) as u64;
+        let s = carry + *a.get(i).unwrap_or(&0) as u64 + *b.get(i).unwrap_or(&0) as u64;
         out.push(s as u32);
         carry = s >> 32;
     }
@@ -284,15 +282,24 @@ fn gcd_mag(mut a: Vec<u32>, mut b: Vec<u32>) -> Vec<u32> {
 
 impl Int {
     pub fn zero() -> Int {
-        Int { neg: false, mag: Vec::new() }
+        Int {
+            neg: false,
+            mag: Vec::new(),
+        }
     }
     pub fn one() -> Int {
-        Int { neg: false, mag: vec![1] }
+        Int {
+            neg: false,
+            mag: vec![1],
+        }
     }
     pub fn from_i64(v: i64) -> Int {
         let neg = v < 0;
         let u = v.unsigned_abs();
-        Int { neg, mag: trim(vec![u as u32, (u >> 32) as u32]) }
+        Int {
+            neg,
+            mag: trim(vec![u as u32, (u >> 32) as u32]),
+        }
     }
     pub fn is_zero(&self) -> bool {
         self.mag.is_empty()
@@ -302,7 +309,10 @@ impl Int {
     }
     fn make(neg: bool, mag: Vec<u32>) -> Int {
         let mag = trim(mag);
-        Int { neg: neg && !mag.is_empty(), mag }
+        Int {
+            neg: neg && !mag.is_empty(),
+            mag,
+        }
     }
     pub fn neg(&self) -> Int {
         Int::make(!self.neg, self.mag.clone())
@@ -426,10 +436,17 @@ pub struct Rat {
 
 impl Rat {
     pub fn zero() -> Rat {
-        Rat { n: Int::zero(), d: Int::one() }
+        Rat {
+            n: Int::zero(),
+            d: Int::one(),
+        }
     }
     fn raw(n: Int, d: Int) -> Rat {
-        let (n, d) = if d.is_neg() { (n.neg(), d.neg()) } else { (n, d) };
+        let (n, d) = if d.is_neg() {
+            (n.neg(), d.neg())
+        } else {
+            (n, d)
+        };
         if n.is_zero() {
             return Rat::zero();
         }
@@ -437,7 +454,10 @@ impl Rat {
         if g == Int::one() {
             Rat { n, d }
         } else {
-            Rat { n: n.div_exact(&g), d: d.div_exact(&g) }
+            Rat {
+                n: n.div_exact(&g),
+                d: d.div_exact(&g),
+            }
         }
     }
     /// The EXACT value of an f64 — a float is a dyadic rational, so nothing is
@@ -463,7 +483,10 @@ impl Rat {
         Rat::raw(self.n.mul(&o.d), self.d.mul(&o.n))
     }
     pub fn neg(&self) -> Rat {
-        Rat { n: self.n.neg(), d: self.d.clone() }
+        Rat {
+            n: self.n.neg(),
+            d: self.d.clone(),
+        }
     }
     pub fn sign(&self) -> i32 {
         self.n.sign()
@@ -568,12 +591,7 @@ pub fn face_plane(tri: &[Vec3; 3]) -> Option<PlaneKey> {
     let d = a.mul(&p[0][0]).add(&b.mul(&p[0][1])).add(&c.mul(&p[0][2]));
     // UNDO THE SCALE: `(A·K, B·K, C·K, D)`, then divide out the common factor.
     // `K` is a positive power of two, so the facing sign survives.
-    let mut ints = [
-        a.shl(k as usize),
-        b.shl(k as usize),
-        c.shl(k as usize),
-        d,
-    ];
+    let mut ints = [a.shl(k as usize), b.shl(k as usize), c.shl(k as usize), d];
     // The shift by `k` puts ~50 trailing zero bits on three of the four, and
     // Euclid would grind them all back off. Strip the common power of two
     // first: the canonical form is unique, so the order does not change it.
@@ -672,11 +690,23 @@ fn unproject(key: &PlaneKey, frame: (usize, usize, usize, bool), x: &Rat, y: &Ra
     let mut out = [Rat::zero(), Rat::zero(), Rat::zero()];
     out[i] = u.clone();
     out[j] = v.clone();
-    let co = Rat { n: key[axis].clone(), d: Int::one() };
-    let mut acc = Rat { n: key[3].clone(), d: Int::one() };
+    let co = Rat {
+        n: key[axis].clone(),
+        d: Int::one(),
+    };
+    let mut acc = Rat {
+        n: key[3].clone(),
+        d: Int::one(),
+    };
     for k in 0..3 {
         if k != axis {
-            acc = acc.sub(&Rat { n: key[k].clone(), d: Int::one() }.mul(&out[k]));
+            acc = acc.sub(
+                &Rat {
+                    n: key[k].clone(),
+                    d: Int::one(),
+                }
+                .mul(&out[k]),
+            );
         }
     }
     out[axis] = acc.div(&co);
@@ -686,7 +716,9 @@ fn unproject(key: &PlaneKey, frame: (usize, usize, usize, bool), x: &Rat, y: &Ra
 // -------------------------------------------------------- 2-D primitives --
 
 fn cross3(o: &P2, a: &P2, b: &P2) -> Rat {
-    a.0.sub(&o.0).mul(&b.1.sub(&o.1)).sub(&a.1.sub(&o.1).mul(&b.0.sub(&o.0)))
+    a.0.sub(&o.0)
+        .mul(&b.1.sub(&o.1))
+        .sub(&a.1.sub(&o.1).mul(&b.0.sub(&o.0)))
 }
 
 /// The abscissa of the PROPER crossing of segments `pq` and `rs`, or `None`.
@@ -776,7 +808,14 @@ impl Grid {
         }
         let sx = if x1 > x0 { (x1 - x0) / n as f64 } else { 1.0 };
         let sy = if y1 > y0 { (y1 - y0) / n as f64 } else { 1.0 };
-        let mut g = Grid { n, x0, y0, sx, sy, cells: vec![Vec::new(); n * n] };
+        let mut g = Grid {
+            n,
+            x0,
+            y0,
+            sx,
+            sy,
+            cells: vec![Vec::new(); n * n],
+        };
         for (i, b) in boxes.iter().enumerate() {
             for c in g.cells_of(b.f, 0) {
                 g.cells[c].push(i);
@@ -904,8 +943,16 @@ fn meet_spans(a: &[Span], b: &[Span]) -> Vec<Span> {
     let mut out = Vec::new();
     let (mut i, mut k) = (0usize, 0usize);
     while i < a.len() && k < b.len() {
-        let lo = if a[i].0 > b[k].0 { a[i].0.clone() } else { b[k].0.clone() };
-        let hi = if a[i].1 < b[k].1 { a[i].1.clone() } else { b[k].1.clone() };
+        let lo = if a[i].0 > b[k].0 {
+            a[i].0.clone()
+        } else {
+            b[k].0.clone()
+        };
+        let hi = if a[i].1 < b[k].1 {
+            a[i].1.clone()
+        } else {
+            b[k].1.clone()
+        };
         if lo <= hi {
             out.push((lo, hi));
         }
@@ -986,7 +1033,11 @@ fn boundary_edges(tris: &[[P2; 3]]) -> Vec<Edge> {
             let p = t[i].clone();
             let q = t[(i + 1) % 3].clone();
             let r = t[(i + 2) % 3].clone();
-            let key = if p < q { (p.clone(), q.clone()) } else { (q.clone(), p.clone()) };
+            let key = if p < q {
+                (p.clone(), q.clone())
+            } else {
+                (q.clone(), p.clone())
+            };
             inc.entry(key).or_default().push(((p, q), r));
         }
     }
@@ -1031,7 +1082,9 @@ fn is_breakpoint(
     if left.len() != right.len() || sx.len() != left.len() {
         return true;
     }
-    let (Some(lm), Some(rm)) = (lm, rm) else { return true };
+    let (Some(lm), Some(rm)) = (lm, rm) else {
+        return true;
+    };
     let w = x.sub(lm).div(&rm.sub(lm));
     for k in 0..left.len() {
         for e in 0..2 {
@@ -1066,7 +1119,13 @@ pub fn coincident_region(
     let frame = plane_frame(key);
     let proj = |ts: &[[Vec3; 3]]| -> Vec<[P2; 3]> {
         ts.iter()
-            .map(|t| [project(frame, t[0]), project(frame, t[1]), project(frame, t[2])])
+            .map(|t| {
+                [
+                    project(frame, t[0]),
+                    project(frame, t[1]),
+                    project(frame, t[2]),
+                ]
+            })
             .filter(|t: &[P2; 3]| !cross3(&t[0], &t[1], &t[2]).is_zero())
             .collect()
     };
@@ -1150,7 +1209,9 @@ pub fn coincident_region(
         return None;
     }
 
-    let mids: Vec<Rat> = (0..xs.len() - 1).map(|i| xs[i].add(&xs[i + 1]).half()).collect();
+    let mids: Vec<Rat> = (0..xs.len() - 1)
+        .map(|i| xs[i].add(&xs[i + 1]).half())
+        .collect();
     let secs: Vec<Vec<Span>> = mids
         .iter()
         .map(|m| section(&pa, &pb, &fa, &fb, &ba, &bb, m, bracket(m)))
