@@ -2379,7 +2379,8 @@ where a comparison is a discrete operation on an exact value.
 
 Part 1 of `agent-plans/2026-10-19-zfight-visibility-precision.md` ships the
 number type as a standalone module (`aitna/exact*.py`,
-`rust/aitna-core/src/exact*.rs`). It carries four gaps on purpose.
+`rust/aitna-core/src/exact*.rs`). It carries three gaps on purpose (a
+fourth, the engine's recursion, is CLOSED: see item 2).
 
 1. **A value's field is the compositum of its LEAVES' fields, not the smallest
    field that holds it.** `cospi(2/7)^2 + sinpi(2/7)^2` is `1` in
@@ -2387,11 +2388,9 @@ number type as a standalone module (`aitna/exact*.py`,
    compositum), but a HASH of a canonical element needs one field per value.
    **The exit:** conductor reduction (test each prime of `N` for a subfield)
    when Part 5 groups planes by hash.
-2. **The engine recurses once per tree level.** A tree at `NODE_CAP` needs
-   about 1 MB of stack in a release build and more in a debug build (RESEARCH,
-   "The exact value layer's constructive engine", item 5). **The exit:** an
-   explicit-stack `approx`, if Part 2's trees approach the cap, or if a wasm
-   build with a smaller stack calls the API.
+2. ~~**The engine recurses once per tree level.**~~ **CLOSED 2026-10-20:** the
+   engine and every walk use explicit stacks in both kernels; the deepest
+   trees measured at the cap run on a 16 KB thread (plan §J.5, "Iterative evaluation").
 3. **The algebraic `sqrt` takes a rational only.** `sqrt` of an irrational
    field element is constructive, although it is often algebraic. **The
    exit:** none planned; §C.2's radicals are norms of rational vectors.

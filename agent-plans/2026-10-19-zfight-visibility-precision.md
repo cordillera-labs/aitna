@@ -1148,13 +1148,48 @@ at the cap, by its shape:
 | the same with a `1e-12` gap (1 020 nodes; APART) | 0.08 s | 0.05 s |
 | 204 nested `sin(x)/2 + c` steps (1 022 nodes; APART) | 1.0 s | 0.44 s |
 | 340 nested `cos(x + 1/7)` (1 020 nodes, a fixture case; APART) | 2.6 s | 1.4 s |
+| 1 022 nested `cos(x)` (1 024 nodes, the deepest and slowest tree at the cap; APART) | 79 s | 44 s |
 
 A deep chain is the expensive shape: each level asks its child for about 13
 more bits, so the innermost reads thousands of bits. 2048 would admit a chain
 that costs about 4 times more; a lower cap leaves too little margin over
-Part 2's real trees, which are not yet measured. The deepest tree at the cap
-needs about 1 MB of stack in a Rust release build (measured on a 1 MB thread)
-and more in a debug build (RESEARCH).
+Part 2's real trees, which are not yet measured. Since the iterative
+evaluation below, the two deepest trees measured at the cap run on a 16 KB
+thread (release) and a 64 KB thread (debug).
+
+**Iterative evaluation (2026-10-20, PR #19 review).** The first version of
+the engine recursed once per tree level, and a tree at the cap needed 1 MB of
+Rust stack (Alex: too much). Now no walk in either kernel recurses once per
+tree level. The engine's nodes are state machines (Rust) and generators
+(Python) that make REQUESTS for a child's digits, driven by an explicit stack
+(`exact_real.rs::run`, `exact_real.py::run`); the fold, the node count, the
+degree, the symbolic step (with `lin`), the conversion to the engine, the
+`defs` resolution and the JSON literal reader are post-order passes over an
+explicit stack; the Rust trees also drop without recursion. The request order
+is unchanged, so the fixture `grammar_freeze/exact_cases.json` passes with no
+regold (its numeric integers `A` included), and the corpus differential again
+gives 0 differences in 20 332 pairs. Measured on one machine, in sequence:
+
+| Measurement | Before | After |
+|---|---|---|
+| Rust release stack, 340 nested `cos(x + 1/7)` | needs 512 KB (fails at 256 KB) | passes at 16 KB |
+| Rust release stack, 1 022 nested `cos(x)` | needs 1 MB (fails at 512 KB) | passes at 16 KB |
+| Rust debug stack, 340 nested `cos(x + 1/7)` | needs 2 MB (fails at 1 MB) | passes at 64 KB |
+| Rust debug, 1 022 nested `cos(x)` | OVERFLOWS a 2 MB thread (passes at 8 MB, 232 s) | passes at 64 KB, 266 s |
+| Python, the same two trees | `RecursionError` at the default limit of 1 000; ran with the limit raised to 32 768 | passes with the limit at 100 |
+| Rust release time, 340 / 1 022 nested | 1.57 s / 44.6 s | 1.57 s / 43.2 s |
+| Rust debug time, 340 nested | 9.5 s | 9.2 s |
+| Python time, 340 / 1 022 nested | 2.65 s / 79.1 s | 2.68 s / 86.9 s |
+| The 250 corpus constructive pairs, Python (best of 5 per pair) | median 2.71 ms, max 21.6 ms | median 2.81 ms, max 20.6 ms |
+| The same, Rust release (one run per pair) | median 1.18 ms, max 21.7 ms | median 1.20 ms, max 23.9 ms |
+
+The time did not improve: the cost is the big-integer arithmetic of the
+series, not the call overhead. In Python the generator driver costs about
+10 % on the deepest chain. The committed tests hold the result: the Rust
+fixture runs on a 64 KB thread, a 1 024-node `neg` chain (the deepest tree
+under the cap) is parsed, compared and dropped on a 64 KB thread, and the
+Python suite runs the fixture and that chain with 60 frames of recursion
+left.
 
 **The crate choice: neither.** Each candidate was graded on the operations of
 §C.2, the cost per plane and termination, with the same trees:

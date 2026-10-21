@@ -5544,9 +5544,14 @@ Found while building Part 1 of `agent-plans/2026-10-19-zfight-visibility-precisi
    literal nested more than 128 levels ("recursion limit exceeded"). The
    fixture writes a deep tree as a chain of `"#name"` references, and both
    `from_json` readers resolve them in dependency order without recursion.
-5. **A tree at `NODE_CAP` exhausts a DEBUG Rust stack.** The engine recurses
-   once per tree level (`approx` -> `compute` -> one function per node kind).
-   About 1 000 engine levels pass on a 1 MB thread in a release build and
-   overflow a 2 MB thread in a debug build. Every OTHER walk in `exact.rs`
-   uses an explicit stack (`post_order`). The fixture's deepest case (340
-   nested `cos`, 680 engine levels) passes under `cargo test`'s 2 MB threads.
+5. **A recursive engine needs a stack in proportion to the tree's depth,
+   and so does a recursive DROP.** The first engine recursed once per level
+   and needed 1 MB of release stack (8 MB debug) at the cap. It is now driven
+   by an explicit stack of requests (plan §J.5), and the deepest trees measured
+   at the cap pass on a 16 KB thread (release). Two traps on the way: a Rust `Rc` tree drops
+   recursively by default (`Cr`, `Node` and `Folded` now unlink their
+   children into a work list in `Drop`), and the request ORDER must stay the
+   recursive order, or the digits change (item 3); the fixture's pinned
+   integers `A` caught that at once. The measurement script
+   `tools/measure_exact.py` still recurses in its own helpers and raises the
+   recursion limit for them; the API does not.
