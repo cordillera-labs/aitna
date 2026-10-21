@@ -10,6 +10,53 @@ backlog, oldest entries last.
 
 ---
 
+## 2026-10-21 — what landed since 2026-10-19 (read this first)
+
+This section updates the two thread sections below. It does not re-survey the
+older work: the 2026-08-18 state of play is not re-verified.
+
+**Merged into `main`:**
+- **#19, `B-ZFIGHT` Part 1, the exact number type.** The algebraic tier, the
+  constructive engine (iterative, with no recursion), and EQUAL / APART /
+  UNDECIDED / INEXACT in both kernels. `NODE_CAP` is 256 (ruled by Alex).
+  Nothing calls the module yet.
+- **#20, texture-sort step 2 (IR 5.0)** and round r50 (3 of 3 hard-edge briefs
+  pass; `aitna/eval/FINDINGS.md`). With it: FIELD FIRST (DECISIONS
+  2026-10-21: a number or a colour first in `smoothstep`/`clamp`/`remap` is
+  `E-SORT`), and the fix for a `part cap` that made every `cap … on X` in its
+  shape `E-SORT` (RESEARCH).
+- **#21:** `clamp` and `smoothstep` on an Ease. No IR change: every consumer
+  samples the curve before the wire.
+- **#22:** a survey of every path where a head word can resolve to a user
+  binding (RESEARCH), and two checker fixes toward the evaluators.
+- **#23:** a CALLABLE binding named after a head is `E-SHADOW-HEAD`
+  (`W-SHADOW-HEAD` is removed); easing words are symbol-blind in `ease:`
+  (`W-EASE-WORD`); the `ease: v |> f(…)` E-PARSE names the two spellings
+  that work. DECISIONS 2026-10-21 supersedes the callable part of #22.
+
+**Next work (Alex picks the order):**
+1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** Not blocked. IR 6.0
+   is reserved for it.
+2. **Texture-sort step 3, the `Colour` sort.** An r50 author wanted a sort
+   name for an `(r, g, b)` tuple. Needs its spelling ratified first.
+3. **Smaller items:** the false `W-ANIM-MATERIAL` on an Ease map with an
+   animated bound (TECH_DEBT); the `uv:box` projection mismatch between
+   Blender and the GLB (TECH_DEBT); `aitna realize --json` must carry its
+   skips; the colour cycle in `hazard_bollard`; Q11 / Part 0.2 and the
+   Part 3 redesign of `B-ZFIGHT`.
+
+**Operating notes:**
+- `diag_surface.py` defaults to the DEBUG binary, which is often stale. Run
+  it with `AITNA_RUST_BIN=rust/target/release/aitna`.
+- CI rustfmt-checks only three files (`texbake.rs`, `aitna-wasm/src/realize.rs`,
+  `export_glb_cmd.rs`). Do not run `cargo fmt --all`: it rewrites about 70
+  unrelated files.
+- GitHub runs no PR workflow while the PR has a merge conflict.
+- The IDE doc copies under `ide/src/docs/` sync with
+  `node ide/tools/sync-docs.mjs`.
+
+---
+
 ## 2026-10-19 — the texture-sort thread (a partial update; read for this thread)
 
 This section covers ONE thread. It does not re-survey the rest of the work: the
@@ -105,10 +152,10 @@ table.
    Blender graph; IR 5.0 (six new `TexOp` operations take a major, by the
    asset IR spec's rule); the cheatsheet's hard-mask recipe and the three r49
    docs fixes; the corpus probe `tex_ring_probe`.
+   MERGED 2026-10-21 as #20.
    **Next on this thread:**
-   - **The authoring eval (needs the user):** re-run the wear, rust and
-     camouflage briefs of r49 against the step-2 cheatsheet; the measure is
-     whether a cold author reaches for `smoothstep` to make patches.
+   - ~~**The authoring eval:**~~ DONE as round r50: 3 of 3 hard-edge briefs
+     pass with a `smoothstep` mask (`aitna/eval/FINDINGS.md`).
    - The `wave` direction differs between Blender and the GLB on a face that
      faces ±X under `uv:box` (TECH_DEBT, found in step 2).
    - Step 3 (the `Colour` sort, the closure block) needs its own spelling
@@ -168,8 +215,8 @@ not re-survey the rest of the work.
   `grammar_freeze/exact_cases.json` (in the Python gate as `aitna.test_exact`,
   and `tests/exact_parity.rs`), and `tools/measure_exact.py`. Plan §E Part 1
   lists the judgement calls; §J.5 the measurements. Nothing calls the module
-  yet. **Next:** review of Part 1; then Part 2 (it waits for the texture-sort
-  step 2 track to merge as well).
+  yet. MERGED 2026-10-21 as #19, with the engine made iterative and
+  `NODE_CAP` at 256. **Next:** Part 2 (IR 6.0); nothing blocks it.
 
 ---
 
