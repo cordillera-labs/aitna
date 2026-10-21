@@ -2233,6 +2233,62 @@ mixpart = shape {
         FAIL.append(f"mix tree nodes: raised {type(exc).__name__}: {exc}")
 
 
+def test_ring_tree_nodes():
+    # The step-2 operations (texture-sort plan §2.0): each builds one node,
+    # labelled `aitna_tex_<op>` (`render.py::_tex_op_socket`). `smoothstep` is a
+    # Map Range in SMOOTHSTEP mode over [lo, hi] fed by RGBToBW; `clamp` is a
+    # Clamp node in MINMAX mode fed by RGBToBW; `*`, `+` are Vector Math
+    # MULTIPLY and ADD; `remap` is Vector Math MULTIPLY_ADD with (hi − lo, lo).
+    from aitna.parser_postfreeze import parse as _parse
+    src = """
+ringpart = shape {
+  let n: Texture = pattern(noise, scale: 4)
+  part slab = box((-1, -1, -0.1), (1, 1, 0.1))
+  finish slab with:material(base_colour: mix((0.75, 0.05, 0.04), (0.5, 0.52, 0.55), mask: smoothstep(n, 0.45, 0.55)), roughness: 0.2 + 0.5 * n, metallic: clamp(remap(n, -0.5, 1.5), 0, 1))
+}
+"""
+    try:
+        Rnd.clear_scene()
+        Rnd.BASE_DIR = None
+        Rnd.MAIN_SHAPE = "ringpart"
+        objs, _ = Rnd.build(_parse(src), {})
+        slab = next(o for o in objs if o.name == "slab")
+        mat = next((m for m in slab.data.materials
+                    if m and m.use_nodes and m.name != "aitna_clay"), None)
+        if mat is None:
+            FAIL.append("ring tree nodes: no material on the slab")
+            return
+        nodes = mat.node_tree.nodes
+        by = {n.label: n for n in nodes if n.label.startswith("aitna_tex_")}
+        ss, cl, rm = by.get("aitna_tex_smoothstep"), by.get("aitna_tex_clamp"), by.get("aitna_tex_remap")
+        mul, add = by.get("aitna_tex_mul"), by.get("aitna_tex_add")
+        ss_ok = (ss is not None and ss.bl_idname == "ShaderNodeMapRange"
+                 and ss.interpolation_type == "SMOOTHSTEP"
+                 and abs(ss.inputs["From Min"].default_value - 0.45) < 1e-6
+                 and abs(ss.inputs["From Max"].default_value - 0.55) < 1e-6
+                 and ss.inputs["Value"].links[0].from_node.type == "RGBTOBW")
+        cl_ok = (cl is not None and cl.bl_idname == "ShaderNodeClamp"
+                 and cl.clamp_type == "MINMAX"
+                 and cl.inputs["Value"].links[0].from_node.type == "RGBTOBW")
+        rm_ok = (rm is not None and rm.operation == "MULTIPLY_ADD"
+                 and abs(rm.inputs[1].default_value[0] - 2.0) < 1e-6
+                 and abs(rm.inputs[2].default_value[0] + 0.5) < 1e-6)
+        ring_ok = (mul is not None and mul.operation == "MULTIPLY"
+                   and add is not None and add.operation == "ADD")
+        mix = by.get("aitna_tex_mix")
+        mask_ok = (mix is not None and mix.inputs["Factor"].links[0].from_node
+                   .inputs["Color"].links[0].from_node is ss)
+        if ss_ok and cl_ok and rm_ok and ring_ok and mask_ok:
+            PASS.append("ring tree nodes: smoothstep = MapRange(SMOOTHSTEP) ← RGBToBW, "
+                        "clamp = Clamp(MINMAX), remap = MULTIPLY_ADD, * and + = Vector Math")
+        else:
+            FAIL.append(f"ring tree nodes: smoothstep={ss_ok} clamp={cl_ok} remap={rm_ok} "
+                        f"ring={ring_ok} mask={mask_ok} (labels {sorted(by)})")
+    except Exception as exc:
+        import traceback; traceback.print_exc()
+        FAIL.append(f"ring tree nodes: raised {type(exc).__name__}: {exc}")
+
+
 def test_uv_projection_modes():
     # `uv:generated` and `uv:triplanar` on an IMAGE material: generated samples the
     # image FLAT, triplanar samples BOX with a blend, box samples BOX with none. A
@@ -5502,6 +5558,7 @@ def main():
     test_inline_image_decal()
     test_one_image_two_decodes()
     test_mix_tree_nodes()
+    test_ring_tree_nodes()
     test_uv_projection_modes()
     test_missing_texture_marker()
     test_distributed_marks()

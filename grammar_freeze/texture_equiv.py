@@ -420,9 +420,13 @@ def decode_png(data: bytes) -> tuple[int, int, bytes]:
 #   * a 3-array [r, g, b]                -> that constant colour
 #   * {"$": "TextureDef", ...}           -> a pattern leaf or an image leaf
 #   * {"$": "TexOp", "op": "mix", "args": [a, b, m]}
+#   * {"$": "TexOp", "op": "mul" | "add" | "sub", "args": [a, b]}
+#   * {"$": "TexOp", "op": "smoothstep" | "clamp" | "remap", "args": [t, lo, hi]}
 #
 # `mix(a, b, m)(x, y) = a + L(m) * (b - a)`, per component, with `L` the
-# luminance. Nothing clamps. Every leaf reads the REGION coordinate and its own
+# luminance. `mul`, `add`, `sub` and `remap` (`lo + (hi - lo) * t`) work per
+# component. `smoothstep` and `clamp` read `L(t)` and give a grey; they are the
+# only operations that bound a value. Every leaf reads the REGION coordinate and its own
 # REGION spec (`spec_of(.., metric=False)`): the metric unit of `pitch:` inside
 # a tree is the realizer's job, not this evaluator's. This file reads the JSON
 # form of a tree. The in-memory dataclass form (`G.TexOp`) is not read here: the
@@ -600,7 +604,8 @@ def _embedded_image(spec: str, base_dir):
 
 def build_tree(v, base_dir=None, notes=None, cache=None, depth=0):
     """`texbake::node_from_value_noted`. A node is a tuple: ("const", rgb),
-    ("leaf", spec), ("image", grid, filter) or ("mix", a, b, m). Raises
+    ("leaf", spec), ("image", grid, filter), ("mix", a, b, m), ("mul" | "add" |
+    "sub", a, b) or ("smoothstep" | "clamp" | "remap", t, lo, hi). Raises
     ValueError with the text the Rust builder returns."""
     notes = notes if notes is not None else []
     cache = cache if cache is not None else {}
@@ -619,12 +624,23 @@ def build_tree(v, base_dir=None, notes=None, cache=None, depth=0):
     tag = v.get("$")
     if tag == "TexOp":
         op, args = v.get("op") or "", v.get("args")
-        if op == "mix":
-            if isinstance(args, list) and len(args) == 3:
-                return ("mix",) + tuple(build_tree(a, base_dir, notes, cache, depth + 1)
-                                        for a in args)
-            raise ValueError("the texture operation `mix` takes 3 arguments")
-        raise ValueError(f"unknown texture operation `{op}`")
+        arity = {"mix": 3, "smoothstep": 3, "clamp": 3, "remap": 3,
+                 "mul": 2, "add": 2, "sub": 2}.get(op)
+        if arity is None:
+            raise ValueError(f"unknown texture operation `{op}`")
+        if not (isinstance(args, list) and len(args) == arity):
+            raise ValueError(f"the texture operation `{op}` takes {arity} arguments")
+        if op in ("mix", "mul", "add", "sub"):
+            return (op,) + tuple(build_tree(a, base_dir, notes, cache, depth + 1)
+                                 for a in args)
+        t = build_tree(args[0], base_dir, notes, cache, depth + 1)
+        if not all(isinstance(b, (int, float)) and not isinstance(b, bool)
+                   for b in args[1:]):
+            raise ValueError(f"the bounds of the texture operation `{op}` must be numbers")
+        lo, hi = float(args[1]), float(args[2])
+        if op == "smoothstep" and lo == hi:
+            raise ValueError("the texture operation `smoothstep` needs lo ≠ hi")
+        return (op, t, lo, hi)
     if tag != "TextureDef":
         raise ValueError(f"a texture expression node has the unknown tag `{tag or ''}`")
     image = v.get("image")
@@ -667,7 +683,22 @@ def sample_tree(node, x: float, y: float):
         return _sample(node[1], x, y)
     if k == "image":
         return node[1].sample(node[2], x, y)
+    if k in ("smoothstep", "clamp", "remap"):
+        c, lo, hi = sample_tree(node[1], x, y), node[2], node[3]
+        if k == "remap":
+            return [lo + (hi - lo) * c[0], lo + (hi - lo) * c[1], lo + (hi - lo) * c[2]]
+        v = luminance(c)
+        if k == "clamp":
+            return [min(max(v, lo), hi)] * 3
+        u = min(max((v - lo) / (hi - lo), 0.0), 1.0)
+        return [u * u * (3.0 - 2.0 * u)] * 3
     a, b = sample_tree(node[1], x, y), sample_tree(node[2], x, y)
+    if k == "mul":
+        return [a[0] * b[0], a[1] * b[1], a[2] * b[2]]
+    if k == "add":
+        return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
+    if k == "sub":
+        return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
     return _mix3(a, b, luminance(sample_tree(node[3], x, y)))
 
 
@@ -743,6 +774,15 @@ def _mix(a, b, m):
     return {"$": "TexOp", "op": "mix", "args": [a, b, m]}
 
 
+def _op(op, *args):
+    return {"$": "TexOp", "op": op, "args": list(args)}
+
+
+def _raw(pat, scale):
+    """`pattern(pat, scale: s)`: the colourless leaf with range (0, 1)."""
+    return _leaf(pat, scale, range=[0, 1])
+
+
 def tree_cases() -> list[dict]:
     """The case table. Each case is `name`, `tree`, and `expect_error` (the exact
     text both sides must give) or nothing. Cases that name a file read it from
@@ -770,6 +810,30 @@ def tree_cases() -> list[dict]:
             ca, cb, {"$": "TextureDef", "pattern": "wave", "scale": 8, "range": [0, 1],
                      "colours": []})},
     ]
+    # step 2: the ring operations and the point functions
+    noise, wave = _raw("noise", 4), _raw("wave", 6)
+    cases += [
+        {"name": "mul_scalar_by_colour", "tree": _op("mul", 0.5, _leaf("checker", 4, [ca, cb]))},
+        {"name": "mul_colour_by_scalar_field", "tree": _op("mul", ca, noise)},
+        {"name": "mul_two_scalar_fields", "tree": _op("mul", noise, wave)},
+        {"name": "add_colours", "tree": _op("add", cb, _leaf("voronoi", 3, [ca, cb]))},
+        {"name": "add_scalar_offset", "tree": _op("add", 0.2, _op("mul", 0.5, noise))},
+        {"name": "sub_from_one", "tree": _op("sub", 1, wave)},
+        {"name": "sub_unbounded", "tree": _op("sub", noise, 2.5)},
+        {"name": "smoothstep_hard_mask", "tree": _op("smoothstep", noise, 0.45, 0.55)},
+        {"name": "smoothstep_inverted", "tree": _op("smoothstep", noise, 0.6, 0.4)},
+        {"name": "smoothstep_of_a_colour_tuple", "tree": _op("smoothstep", [1.0, 0.0, 0.0], 0.1, 0.3)},
+        {"name": "smoothstep_of_an_image", "tree": _op("smoothstep", _img(tiny, "linear", "nearest"), 0.2, 0.8)},
+        {"name": "clamp_a_remap", "tree": _op("clamp", _op("remap", noise, -0.5, 1.5), 0, 1)},
+        {"name": "clamp_swapped_bounds", "tree": _op("clamp", noise, 0.7, 0.3)},
+        {"name": "remap_a_colour_leaf", "tree": _op("remap", _leaf("checker", 4, [ca, cb]), 0.2, 0.8)},
+        {"name": "remap_inverts", "tree": _op("remap", wave, 1, 0)},
+        {"name": "mix_by_a_hard_mask", "tree": _mix(ca, cb, _op("smoothstep", noise, 0.45, 0.55))},
+        {"name": "law_range_leaf", "tree": _leaf("wave", 6, range=[0.22, 0.4])},
+        {"name": "law_remap_leaf", "tree": _op("remap", wave, 0.22, 0.4)},
+        {"name": "law_noise_range_leaf", "tree": _leaf("noise", 4, range=[0.35, 0.6])},
+        {"name": "law_noise_remap_leaf", "tree": _op("remap", noise, 0.35, 0.6)},
+    ]
     for dec in ("srgb", "linear"):
         for filt in ("linear", "nearest"):
             cases.append({"name": f"image_tiny_{dec}_{filt}", "tree": _img(tiny, dec, filt)})
@@ -791,8 +855,16 @@ def tree_cases() -> list[dict]:
         {"name": "image_corrupt_marker", "tree": _img("interlaced.png"), "notes": 1},
         {"name": "image_depth4_marker", "tree": _img("palette4.png"), "notes": 1},
         {"name": "error_unknown_op",
-         "tree": {"$": "TexOp", "op": "smoothstep", "args": [0, 1, 0.5]},
-         "expect_error": "unknown texture operation `smoothstep`"},
+         "tree": {"$": "TexOp", "op": "hadamard", "args": [[1, 0, 0], [0, 1, 0]]},
+         "expect_error": "unknown texture operation `hadamard`"},
+        {"name": "error_mul_arity", "tree": _op("mul", 0.5),
+         "expect_error": "the texture operation `mul` takes 2 arguments"},
+        {"name": "error_smoothstep_arity", "tree": _op("smoothstep", 0.5, 0.2),
+         "expect_error": "the texture operation `smoothstep` takes 3 arguments"},
+        {"name": "error_smoothstep_zero_width", "tree": _op("smoothstep", _raw("noise", 4), 0.5, 0.5),
+         "expect_error": "the texture operation `smoothstep` needs lo ≠ hi"},
+        {"name": "error_clamp_bound_not_a_number", "tree": _op("clamp", 0.5, 0, [1, 1, 1]),
+         "expect_error": "the bounds of the texture operation `clamp` must be numbers"},
         {"name": "error_mix_arity", "tree": {"$": "TexOp", "op": "mix", "args": [0, 1]},
          "expect_error": "the texture operation `mix` takes 3 arguments"},
         {"name": "error_jpeg",
@@ -881,21 +953,27 @@ def run_trees(binary: str) -> list[tuple[str, str, str]]:
         verdict, why = grade_tree_case(c, recs.get(c["name"]), py_node, py_err)
         by_name[c["name"]] = (py_node, recs.get(c["name"]))
         out.append((c["name"], verdict, why))
-    # The coherence law (plan §2.7): the leaf and the mix of its colours by the
-    # raw field are equal on EACH side, not only across the two.
-    why = ""
-    try:
-        (pl, rl), (pm, rm) = by_name["coherence_leaf"], by_name["coherence_mix"]
-        for (x, y), a, b in zip(pts, rl["values"], rm["values"]):
-            if max(abs(u - v) for u, v in zip(a, b)) > COHERENCE_TOL:
-                why = f"Rust: leaf and mix differ at ({x}, {y})"
-                break
-            if max(abs(u - v) for u, v in zip(sample_tree(pl, x, y), sample_tree(pm, x, y))) > COHERENCE_TOL:
-                why = f"Python: leaf and mix differ at ({x}, {y})"
-                break
-    except (KeyError, TypeError):
-        why = "a coherence case returned no values"
-    out.append(("coherence_law", "FAIL" if why else "PASS", why))
+    # Two laws, each between two cases that must be equal on EACH side, not
+    # only across the two. The coherence law (plan §2.7): a two-tone leaf is the
+    # mix of its colours by the raw field. The remap law (plan §13): `range:` on
+    # a leaf is `remap` of the raw field.
+    for law, left, right in (("coherence_law", "coherence_leaf", "coherence_mix"),
+                             ("remap_law", "law_range_leaf", "law_remap_leaf"),
+                             ("remap_law_noise", "law_noise_range_leaf", "law_noise_remap_leaf")):
+        why = ""
+        try:
+            (pl, rl), (pm, rm) = by_name[left], by_name[right]
+            for (x, y), a, b in zip(pts, rl["values"], rm["values"]):
+                if max(abs(u - v) for u, v in zip(a, b)) > COHERENCE_TOL:
+                    why = f"Rust: {left} and {right} differ at ({x}, {y})"
+                    break
+                if max(abs(u - v) for u, v in zip(sample_tree(pl, x, y),
+                                                  sample_tree(pm, x, y))) > COHERENCE_TOL:
+                    why = f"Python: {left} and {right} differ at ({x}, {y})"
+                    break
+        except (KeyError, TypeError):
+            why = f"a case of {law} returned no values"
+        out.append((law, "FAIL" if why else "PASS", why))
     return out
 
 
