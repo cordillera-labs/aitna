@@ -1442,6 +1442,19 @@ rig = shape {
 }
 """
 
+# A `part cap` does not capture the `cap` selector: with a host, `cap … on X` IS
+# the selector (the evaluator's `_finish_target` rule), on the part named `cap`
+# and on another part. The old guard on the binding made both E-SORT.
+POS["cap_selector_with_a_part_named_cap"] = """
+rig = shape {
+  let red: Material = material(base_colour: (0.8, 0.2, 0.2))
+  part cap = cyl(0.1, 0.05)
+  part post = disc(0.05) |> extrude(0.4)
+  finish (cap(at: end) on cap) with:red
+  finish (cap(at: end) on post) with:red
+}
+"""
+
 # panel/inset/fracture read every knob BY NAME — a positional (`panel 0.2`, meaning
 # to set depth) is silently dropped by the evaluator, so the checker must reject it.
 NEG["E-ARG panel positional arg is dropped, not depth"] = ("E-ARG", """
@@ -5195,6 +5208,31 @@ plate = shape {
   animate k period: 2
   part body = box((0, 0, 0), (1, 1, 1))
   finish body with:material(roughness: smoothstep(pattern(noise, scale: 4), k, 0.9))
+}
+""")
+LINT["a fn named clamp shadows the head (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+plate = shape {
+  fn clamp(a: Distance, b: Distance) = a + b
+  part body = box((0, 0, 0), (1, 1, 1))
+}
+""")
+# FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value, not a field
+NEG["E-SORT remap of a number"] = ("E-SORT", """
+plate = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: remap(0.5, 0.2, 0.8))
+}
+""")
+NEG["E-SORT clamp of a colour"] = ("E-SORT", """
+plate = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))
+}
+""")
+NEG["E-SORT smoothstep of a number"] = ("E-SORT", """
+plate = shape {
+  part body = box((0, 0, 0), (1, 1, 1))
+  finish body with:material(roughness: smoothstep(0.5, 0.4, 0.6))
 }
 """)
 LINT["a fn named smoothstep shadows the head (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """

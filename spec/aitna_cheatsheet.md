@@ -1536,6 +1536,8 @@ let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave,
 #                        inverts a [0,1] mask. The same word rescales an Ease (§ ease).
 # The FIELD comes first and `lo`, `hi` are numbers: `smoothstep(0.4, 0.6, t)` (the GLSL
 # order) is E-SORT. The pipe form reads left to right: `t |> smoothstep(0.45, 0.55)`.
+# The field is a texture: a plain number or colour first is E-SORT. For a number, write
+# `min(max(x, lo), hi)` or `lo + (hi - lo) * x`; an animated value takes an Ease.
 # smoothstep and clamp read a scalar: an image reads as its luminance, a `colours:`
 # texture is E-SORT. remap keeps a colour a colour. Each result is a Texture for
 # base_colour:, roughness:, metallic: or a bare `with:` (parenthesize an infix

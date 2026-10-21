@@ -1008,7 +1008,11 @@ class Env:
     def _tex_fn(self, name, field, n: A.Call):
         """`smoothstep | clamp | remap (t, lo, hi)` → `TexOp(name, [t, lo, hi])`
         (plan step 2). `field` is the evaluated `t`; `lo` and `hi` are floats.
-        `smoothstep` refuses `lo == hi`: an edge of zero width has no ramp."""
+        `smoothstep` refuses `lo == hi`: an edge of zero width has no ramp. A
+        number or a tuple is one value, not a field, so it is refused (FIELD
+        FIRST, DECISIONS 2026-10-21) — the checker's E-SORT, at evaluation."""
+        if isinstance(field, (int, float, tuple, list)):
+            raise EvalError(f"E-SORT: the field of {name} must be a texture")
         lo, hi = float(self.eval(n.pos[1])), float(self.eval(n.pos[2]))
         if name == "smoothstep" and lo == hi:
             raise EvalError("smoothstep needs lo ≠ hi — an edge of zero width has no ramp")

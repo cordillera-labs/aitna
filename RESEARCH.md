@@ -5581,3 +5581,25 @@ prefix `aitna_tex_` (`render.py::TEX_TREE_PREFIX`), and the extractor tests
 the prefix FIRST and returns the kind `tree`, the record
 `finish.rs::channel` writes for every `TexOp`. `finish.rs::tex_info` (the
 fourth copy of the record, above) does not change: it never sees a tree.
+
+## A `part cap` made every `cap … on X` in its shape `E-SORT` (FIXED 2026-10-21)
+
+Both checkers resolved a call to `cap`/`caps` as the user binding whenever ANY
+binding named `cap` was in scope (`self.lookup(h) is None` in `checker.py`, and
+the matching `matches!(h, "cap" | "caps") && self.lookup(h).is_some()` in
+`sem.rs`). Every other head yields only to a `fn`. So `part cap = cyl(…)` made
+`finish (cap(at: end) on post)` an `E-SORT` ("got Solid"), even with a different
+host. The evaluator never agreed: `_finish_target` reads `cap … on X` by its
+syntax, so it would realize the selector the checker refused. Three of ten
+r49/r50 assets named a part `cap`; the `W-SHADOW-HEAD` lint made each author
+rename it, which hid the defect.
+
+The guard exists for one real case: `faces from cap(normal: …)` on a `let cap`
+is the BINDING, with no host. Both checkers now follow the evaluator rule: with
+a host (`on X`, or a positional for `caps`) the call is the selector; without
+one, a bound `cap` is the binding. The sem boundary cases
+`cap_selector_beside_part_named_cap`, `cap_selector_on_part_named_cap` and
+`cap_binding_without_host` each pin `W-SHADOW-HEAD` as the ONLY code, and
+`finish.rs::a_part_named_cap_does_not_capture_the_cap_selector` pins the
+realized areas. **The lesson:** a lint that fires on a name can hide a
+resolution defect behind the rename it asks for.

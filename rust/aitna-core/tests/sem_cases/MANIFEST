@@ -24,11 +24,15 @@ bevel_smoothed_solid.aitna E-CAP
 bezier_arity.aitna E-ARG
 boolean_surface_solid.aitna E-SORT
 cap_at_enum.aitna E-ARG
+cap_binding_without_host.aitna W-SHADOW-HEAD
+cap_selector_beside_part_named_cap.aitna W-SHADOW-HEAD
+cap_selector_on_part_named_cap.aitna W-SHADOW-HEAD
 carry_part_depends_on_moving_target.aitna I-CARRY
 charted_at_3tuple.aitna E-ARG
 charted_at_let_distance.aitna E-SORT
 charted_grid_3tuple_gap.aitna E-ARG
 charted_linear_3tuple_offset.aitna E-ARG
+clamp_shadow_head.aitna W-SHADOW-HEAD
 combinator_bad_key.aitna E-ARG
 const_one_element_choice.aitna W-CONST
 const_single_value_range.aitna W-CONST
@@ -139,6 +143,7 @@ tex_anim_factor.aitna W-ANIM-MATERIAL
 tex_anim_smoothstep_edge.aitna W-ANIM-MATERIAL
 tex_clamp_arity.aitna E-ARG
 tex_clamp_colour.aitna E-SORT
+tex_clamp_colour_field.aitna E-SORT
 tex_decode_bad_word.aitna E-ARG
 tex_decode_mask_and_base_colour.aitna E-DECODE
 tex_decode_mixed_uses.aitna E-DECODE
@@ -155,8 +160,10 @@ tex_mul_tuple_by_colour.aitna E-SORT
 tex_pitch_in_product_on_spherical_chart.aitna E-TEX-METRIC
 tex_remap_bound_solid.aitna E-SORT
 tex_remap_named.aitna E-ARG
+tex_remap_number_field.aitna E-SORT
 tex_smoothstep_colour.aitna E-SORT
 tex_smoothstep_glsl_order.aitna E-SORT
+tex_smoothstep_number_field.aitna E-SORT
 tex_smoothstep_on_emission.aitna E-TEX-CHANNEL
 tex_smoothstep_zero_width.aitna E-ARG
 texture_bare.aitna E-ARG

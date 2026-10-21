@@ -65,7 +65,7 @@ let rust: Texture = texture(image: "textures/rust.png")
 let scratches: Texture = texture(image: "textures/scratches.png")
 let blotch: Texture = texture(pattern: noise, pitch: 0.08)
 
-let wear: Texture = smoothstep(0.35, 0.7, scratches * blotch)
+let wear: Texture = smoothstep(scratches * blotch, 0.35, 0.7)
 let corrosion: Texture = wear * texture(image: "textures/corrosion_mask.png")
 
 let worn_steel: Material = material(
@@ -134,7 +134,7 @@ spellings. The signatures are the content of this plan.
 | `a * b` | `Scalar × Scalar → Scalar`; `Scalar × Colour → Colour` (the module action); `Colour × Colour → Colour` only after §4 | 2 |
 | `a + b`, `a - b` | `P × P → P` | 2 |
 | `remap(t, lo, hi)` | `Texture{D, P} × ℝ × ℝ → Texture{D, P}`, `lo + (hi − lo)·t` | 2 |
-| `smoothstep(lo, hi, t)` | `ℝ × ℝ × Texture{D, Scalar} → Texture{D, Scalar}` | 2 |
+| `smoothstep(t, lo, hi)` | `Texture{D, Scalar} × ℝ × ℝ → Texture{D, Scalar}` (field first, DECISIONS 2026-10-21) | 2 |
 | `clamp(t, lo, hi)` | `Texture{D, Scalar} × ℝ × ℝ → Texture{D, Scalar}` | 2 |
 
 Each binary operation lifts point by point, and its result domain is the join

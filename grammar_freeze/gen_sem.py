@@ -188,6 +188,19 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: clamp(texture(pattern: checker, scale: 4, colours: [(1, 0, 0), (0, 0, 1)]), 0, 1))\n}\n",
      "E-SORT"),
+    # FIELD FIRST (DECISIONS 2026-10-21): a number or a colour is one value
+    ("tex_remap_number_field",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: remap(0.5, 0.2, 0.8))\n}\n",
+     "E-SORT"),
+    ("tex_clamp_colour_field",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(base_colour: clamp((0.2, 0.4, 0.6), 0, 0.5))\n}\n",
+     "E-SORT"),
+    ("tex_smoothstep_number_field",
+     "d = shape {\n  part p = cube(1)\n"
+     "  finish p with: material(roughness: smoothstep(0.5, 0.4, 0.6))\n}\n",
+     "E-SORT"),
     ("tex_smoothstep_glsl_order",
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: smoothstep(0.4, 0.6, pattern(noise, scale: 4)))\n}\n",
@@ -265,6 +278,27 @@ BOUNDARY = [
      "W-SHADOW-HEAD"),
     ("smoothstep_shadow_head",
      "d = shape {\n  fn smoothstep(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
+     "W-SHADOW-HEAD"),
+    ("clamp_shadow_head",
+     "d = shape {\n  fn clamp(a: Distance, b: Distance) = a + b\n  part p = cube(1)\n}\n",
+     "W-SHADOW-HEAD"),
+    # A `part cap` does not capture the `cap` selector: with its host, `cap … on
+    # X` IS the selector (the evaluator's `_finish_target` rule). The lint is the
+    # ONLY code — the old binding guard added an E-SORT ("got Solid") here.
+    ("cap_selector_beside_part_named_cap",
+     "d = shape {\n  part cap = cyl(0.1, 0.05)\n  part post = cyl(0.05, 0.3)\n"
+     "  surface top = cap(at: end) on post\n"
+     "  finish top with: material(base_colour: (0.8, 0.1, 0.1))\n}\n",
+     "W-SHADOW-HEAD"),
+    ("cap_selector_on_part_named_cap",
+     "d = shape {\n  part cap = cyl(0.1, 0.05)\n  surface top = cap(at: end) on cap\n"
+     "  finish top with: material(base_colour: (0.8, 0.1, 0.1))\n}\n",
+     "W-SHADOW-HEAD"),
+    # without a host, a bound `cap` is that binding, not the selector
+    ("cap_binding_without_host",
+     "d = shape {\n  let cap: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n"
+     "  part a = cube((1, 1, 1)) ∪ cap\n"
+     "  finish (faces from cap(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))\n}\n",
      "W-SHADOW-HEAD"),
     ("tex_pitch_in_product_on_spherical_chart",
      "d = shape {\n  part b = sphere(1)\n"

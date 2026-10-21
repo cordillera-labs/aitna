@@ -3411,7 +3411,12 @@ impl<'a> Env<'a> {
             let m = self.eval(m)?;
             return tex_op("mix", vec![tex_arg(first)?, tex_arg(b)?, tex_arg(m)?]);
         }
-        if h == "remap" && !matches!(first, Val::Num(_) | Val::Vec(_)) && !is_texture_val(&first) {
+        // a number or a tuple is one value, not a field (FIELD FIRST, DECISIONS
+        // 2026-10-21): the checker's E-SORT, at evaluation (`_tex_fn`)
+        if matches!(first, Val::Num(_) | Val::Vec(_)) {
+            return Err(format!("E-SORT: the field of {h} must be a texture"));
+        }
+        if h == "remap" && !is_texture_val(&first) {
             return Err("unsupported head 'remap'".to_string());
         }
         let (Some(lo), Some(hi)) = (rest.first(), rest.get(1)) else {

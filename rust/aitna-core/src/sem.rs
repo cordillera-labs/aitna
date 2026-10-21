@@ -8109,10 +8109,13 @@ impl Sem {
         // word within its scope"): a user `fn` of the same name IS the call, for
         // ANY head — the evaluator resolves `_maybe_fn` before every primitive /
         // combinator / math head, so resolving the builtin here would make the two
-        // front ends disagree about what a program means. `cap`/`caps` keep the
-        // wider guard: a `let cap = …` shadows the selector too.
+        // front ends disagree about what a program means. `cap`/`caps` follow the
+        // evaluator's rule, by syntax: with its host (`cap … on X`, `caps X`) it IS
+        // the selector, whatever `cap` is bound to; without one, a bound `cap` is
+        // that binding (`faces from cap(…)` on a `let cap`).
+        let cap_host = Self::clause(clauses, "on").is_some() || (h == "caps" && !pos.is_empty());
         let shadowed = self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false)
-            || (matches!(h, "cap" | "caps") && self.lookup(h).is_some());
+            || (matches!(h, "cap" | "caps") && !cap_host && self.lookup(h).is_some());
         if !shadowed {
             if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
                 return ty;
@@ -9988,13 +9991,13 @@ impl Sem {
             Some(t) => t,
             None => self.infer(first),
         };
+        // a number or an (r,g,b) colour is ONE value, not a field: the map of it is
+        // a constant (FIELD FIRST, DECISIONS 2026-10-21). Refused after the bounds,
+        // so the GLSL order earns only its own message.
+        let constant = is_numeric(&t0.sort) || t0.sort == VEC;
         let (ok, pay) = Self::tex_payload_of(&t0);
         if !ok {
-            self.err_at(
-                first.span,
-                "E-SORT",
-                format!("the field of {h} must be a texture, a number or a colour (r,g,b)"),
-            );
+            self.err_at(first.span, "E-SORT", format!("the field of {h} must be a texture"));
         } else if pay == Some(TEX_COLOUR) && h != "remap" {
             self.err_at(
                 first.span,
@@ -10006,9 +10009,11 @@ impl Sem {
                 ),
             );
         }
+        let mut order = false;
         for v in pos.iter().skip(1).take(2) {
             let vt = self.infer(v);
             if vt.sort == TEXTURE {
+                order = true;
                 self.err_at(
                     v.span,
                     "E-SORT",
@@ -10024,6 +10029,21 @@ impl Sem {
                     format!("`lo` and `hi` of {h} must be numbers, got {}", vt.sort),
                 );
             }
+        }
+        if constant && !order {
+            let hint = match h {
+                "clamp" => "Write `min(max(x, lo), hi)` for a number.",
+                "remap" => "Write `lo + (hi - lo) * x` for a number.",
+                _ => "A param that varies has its own domain; an animated value takes an Ease (`sine`).",
+            };
+            self.err_at(
+                first.span,
+                "E-SORT",
+                format!(
+                    "the field of {h} must be a texture — a number or a colour (r,g,b) is \
+                     one value, so {h} of it is a constant. {hint}"
+                ),
+            );
         }
         for v in pos.iter().skip(3) {
             self.infer(v);
@@ -10497,7 +10517,7 @@ const RIGID_HEADS: &[&str] = &["move", "rotx", "roty", "rotz", "rotate", "align"
 /// member / fn arg named one of these reads as a call to that head in scope, so
 /// it earns a `W-SHADOW-HEAD` nudge. Frozen from the reference union; kept sorted.
 const OPERATOR_HEADS: &[&str] = &[
-    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "cone",
+    "annulus", "arc", "bevel", "box", "bridge", "cap", "caps", "catmull", "circle", "clamp", "cone",
     "conical", "connect", "cube", "cyl", "cylindrical", "difference", "disc", "edges", "elbow",
     "extrude",
     "faces", "fill", "fracture", "grid", "halfspace", "hull", "inset", "intersect", "linear",

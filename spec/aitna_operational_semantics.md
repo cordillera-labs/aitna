@@ -890,10 +890,15 @@ an operand (`S`, `C`, or `U` for unresolved). The checker types:
 still resolves the sum either way. The `mix` ends follow the `+` row. `t / k` and a unary
 `-t` are `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
 argument and `lo`, `hi` are numbers: a Texture in either bound is `E-SORT`, and an arity
-other than three positionals, or any named argument, is `E-ARG`. `smoothstep` with two
+other than three positionals, or any named argument, is `E-ARG`. The field is a FIELD: a
+number or a Vec3 in first position is one value, so the map of it is a constant, and the
+checker refuses it with `E-SORT` (the evaluator raises the same refusal). A number that
+varies has its own construct: a `param` declares its domain, and an animated value takes an
+Ease. With a Texture in a bound, only the bound error fires, so the GLSL order earns one
+message. `smoothstep` with two
 literal bounds that are equal is `E-ARG`. A pipe inserts the field: `t |> smoothstep(lo,
 hi)` is `smoothstep(t, lo, hi)`. `remap` is one meaning on two sorts: with an Ease first
-argument it is the Ease rescale (§9), with any other first argument the texture remap; an
+argument it is the Ease rescale (§9), with a Texture first argument the texture remap; an
 `Any` first argument types as `Any`. Every result carries `TexTree`, so `E-TEX-CHANNEL`
 applies at `normal:` and `emission:`.
 

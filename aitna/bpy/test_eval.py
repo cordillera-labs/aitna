@@ -6653,9 +6653,15 @@ def test_ring_ops():
         ok(f"ring ops: {head} is TexOp({head}, [t, lo, hi])",
            t.op == head and isinstance(t.args[0], G.TextureDef)
            and t.args[1:] == [0.25, 0.75], f"{t!r}")
-    t = leaf(f"remap(0.5, 0, 0.4)")
-    ok("ring ops: remap of a number stays an op (no fold)",
-       isinstance(t, G.TexOp) and t.args == [0.5, 0.0, 0.4])
+    for head, field in (("remap", "0.5"), ("clamp", "(0.2, 0.4, 0.6)"),
+                        ("smoothstep", "0.5")):
+        raised = ""
+        try:
+            leaf(f"{head}({field}, 0, 0.4)")
+        except E.EvalError as ex:
+            raised = str(ex)
+        ok(f"ring ops: {head} of a constant {field} is refused (field first)",
+           raised == f"E-SORT: the field of {head} must be a texture", raised)
     t = leaf(f"{n} |> smoothstep(0.4, 0.6) |> remap(0.2, 0.8)")
     ok("ring ops: a pipe inserts the field first",
        t.op == "remap" and t.args[0].op == "smoothstep"

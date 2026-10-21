@@ -80,11 +80,7 @@ _OPERATOR_HEADS = (
         "connect", "chain", "map", "place", "scatter",             # combinators
         "move", "rotate", "rotx", "roty", "rotz", "scale",         # transforms
         "segment", "annulus",                                      # anchor/profile ctors
-        # texture composition. `clamp` is left out on purpose: it is a common
-        # name for a mechanical part or port (`anchor clamp`), and the lint would
-        # fire on every such declaration. A `clamp` binding still shadows the head
-        # (declared-wins); it only goes without the warning.
-        "mix", "smoothstep", "remap",
+        "mix", "smoothstep", "clamp", "remap",                     # texture maps
     }
 )
 
@@ -333,6 +329,14 @@ TEX_SCALAR, TEX_COLOUR, TEX_TREE = "TexScalar", "TexColour", "TexTree"
 # The named heads that compose textures (plan §2.0). `*`, `+` and `-` compose
 # them too, as infix operators. The Rust twin is `sem::TEX_OP_HEADS`.
 TEX_OP_HEADS = ("mix", "smoothstep", "clamp", "remap")
+# The `E-SORT` hint for a constant field of a texture map: the spelling that
+# computes the value, or the construct that owns a value that varies.
+_CONST_FIELD_HINT = {
+    "smoothstep": "A param that varies has its own domain; an animated value "
+                  "takes an Ease (`sine`).",
+    "clamp": "Write `min(max(x, lo), hi)` for a number.",
+    "remap": "Write `lo + (hi - lo) * x` for a number.",
+}
 TEXTURE_DECODES = ("srgb", "linear")
 TEXTURE_FILTERS = ("linear", "nearest")
 # `chart` = the surface's OWN parameterization (geometry-following UVs baked from
@@ -5759,22 +5763,32 @@ class Checker:
             self.infer(v)
         if not e.pos:
             return T(TEXTURE, TEX_TREE)
-        ok, pay = self._tex_payload_of(t0 if t0 is not None else self.infer(e.pos[0]))
+        ft = t0 if t0 is not None else self.infer(e.pos[0])
+        # a number or an (r,g,b) colour is ONE value, not a field: the map of it
+        # is a constant (FIELD FIRST, DECISIONS 2026-10-21). Refused below, after
+        # the bounds, so the GLSL order earns only its own message.
+        const = ft.sort in NUMERIC or ft.sort == VEC
+        ok, pay = self._tex_payload_of(ft)
         if not ok:
-            self.err("E-SORT", f"the field of {h} must be a texture, a number or a "
-                     f"colour (r,g,b)", e.pos[0])
+            self.err("E-SORT", f"the field of {h} must be a texture", e.pos[0])
         elif pay == TEX_COLOUR and h != "remap":
             self.err("E-SORT", f"the field of {h} must be a scalar field — a pattern "
                      f"without colours:, pattern(…), an image, or a number; an "
                      f"operation never converts a coloured texture", e.pos[0])
+        order = False
         for v in e.pos[1:3]:
             vt = self.infer(v)
             if vt.sort == TEXTURE:
+                order = True
                 self.err("E-SORT", f"{h} takes the field FIRST and then two numbers — "
                          f"`{h}(t, lo, hi)`; `lo` and `hi` are numbers, not textures", v)
             elif vt.sort not in NUMERIC and vt.sort != "Any":
                 self.err("E-SORT", f"`lo` and `hi` of {h} must be numbers, got "
                          f"{vt.sort}", v)
+        if const and not order:
+            self.err("E-SORT", f"the field of {h} must be a texture — a number or a "
+                     f"colour (r,g,b) is one value, so {h} of it is a constant. "
+                     f"{_CONST_FIELD_HINT[h]}", e.pos[0])
         for v in e.pos[3:]:
             self.infer(v)
         def lit(v):     # a literal or a negated literal, not a constant fold
@@ -7039,10 +7053,15 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)
 
-        if h in ("cap", "caps") and self.lookup(h) is None:
-            # (`self.lookup(h) is None` mirrors the evaluator's `_maybe_fn` guard: a
-            # user `fn cap(…)` / `let cap = …` shadows the selector — `cap` is a common
-            # name — so a bound `cap` is a call, resolved below, not this selector.)
+        if h in ("cap", "caps") and (e.clause_expr.get("on") is not None
+                                     or (h == "caps" and e.pos)
+                                     or self.lookup(h) is None):
+            # The evaluator's rule, by syntax (`_finish_target`): a `cap … on X` or a
+            # `caps X` with its host IS the selector, whatever `cap` is bound to.
+            # Without a host, a bound `cap` is that binding (`faces from cap(…)`
+            # on a `let cap`). A user `fn cap(…)` already returned above through
+            # DECLARED-WINS. (A guard on the binding alone made the checker refuse
+            # `cap(at: end) on x` in a shape with a `part cap` — RESEARCH.)
             # `cap on X at:start|end` / `caps X` — the flat END cap(s) of a profile-
             # along-an-axis solid (loft / open-rail sweep / sector revolve / extrude),
             # named by CONSTRUCTION order, not a geometric normal. Serves mount AND

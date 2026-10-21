@@ -2653,9 +2653,10 @@ third.
 
 - **`W-SHADOW-HEAD` on a part named `cap` (3 of 10 assets over r49 and
   r50).** The lint fires as designed, but `cap` is the natural name for the
-  cap of a can, a post or a button. Triage: drop `cap` from the lint list
-  (as step 2 did for `clamp`), or keep it and accept the rename. Not
-  changed in this round.
+  cap of a can, a post or a button. **Triaged 2026-10-21:** the lint stays,
+  and `clamp` goes back on the list. The rename hid a real defect: a
+  `part cap` made every `cap … on X` in its shape `E-SORT` (RESEARCH, FIXED
+  2026-10-21).
 - **No sort name for a colour (docs).** The jerrycan author wrote
   `: Colour`, then removed it, because the cheatsheet documents no sort for
   an `(r, g, b)` tuple. The `Colour` sort is step 3 of the plan.
