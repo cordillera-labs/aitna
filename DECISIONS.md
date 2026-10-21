@@ -4690,3 +4690,26 @@ raise the same refusal (`_tex_fn`, `tex_head`).
   all-number GLSL-order call check clean with the wrong value.
 - **Open.** `clamp` and `smoothstep` on an Ease (the same lift, over time) need
   both evaluators and a check of the Ease wire form. Not built yet.
+
+## `W-SHADOW-HEAD` fires on a capture, not on a name match (RATIFIED by Alex 2026-10-21)
+
+The lint fires on a binding exactly when the binding captures an operation head
+(`checker.py::_shadow_head`, `sem.rs::flag_binding_shadows`). Two forms capture:
+a `fn` (a call `h(…)` runs it) and a file-scope `shape` (a call `h(…)` instances
+it). The message names which, identically in both kernels.
+
+- **Why only these two.** In call position only a callable binding can replace
+  the built-in. Both evaluators try a shape call first and a user `fn` next
+  (`call()` → `_resolved_subshape_call`, `_maybe_fn`). A `part`, `let`, param,
+  anchor or fn argument is not callable, so `hull(…)` beside `part hull` is
+  still the built-in. The old message, "`hull` reads as a call to that head",
+  was false for these forms.
+- **What it cost.** Three of ten r49/r50 assets renamed a `part cap` for no
+  effect, and `beam_scanner` and `gantry_dolly` warned on `anchor clamp`. The
+  rename also hid a real resolution defect (RESEARCH, the `part cap` entry).
+  The corpus `W_EXPECT` drops seven rows, all non-captures; no corpus asset has a
+  `fn` or `shape` named after a head.
+- **Not covered.** A value binding named after an easing family (`let linear`,
+  `let quad`) captures the bare easing word (`ease: linear`) in both kernels.
+  That is a capture of a value, not of a head, and no lint names it yet
+  (RESEARCH, the capture survey entry).

@@ -1970,9 +1970,12 @@ service_arm = shape {
 Diagnostics have **five tiers**: **error** (blocks; fix it — `E-SORT`, `E-CAP`,
 `E-DOF`, `E-CONSTR`, `E-ANIM` animate-a-geometry-param, …) › **warn** `W-*`
 (legal but usually a mistake — e.g. `W-RANGE`, `W-CONST` single-value param,
-`W-NAME-CONST`/`W-SHADOW-HEAD`/`W-RESULT-NAME` a binding whose name is a built-in
-constant / an operator or combinator head / the `result` block keyword — the
-declaration shadows that builtin in scope, so rename it to what it is,
+`W-NAME-CONST`/`W-RESULT-NAME` a binding whose name is a built-in constant / the
+`result` block keyword — the declaration shadows that builtin in scope, so rename
+it to what it is, `W-SHADOW-HEAD` a `fn` or `shape` named after an operator or
+combinator head — it captures the head, so a call `hull(…)` runs your fn or
+instances your shape (a `part cap`, `let hull` or `anchor clamp` is not callable,
+captures nothing, and is not flagged: `cap(at: end) on X` stays the selector),
 `W-DETACH` an animated param that `move`s a replicated limb — it slides the whole
 limb, mount and all, off the body; pivot it with a `joint`/`anchor` instead) ›
 `E-INSTANCE` a jointed sub-shape instanced in a form that can't replicate its rig

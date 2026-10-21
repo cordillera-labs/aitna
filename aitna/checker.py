@@ -66,8 +66,10 @@ _GEOM_PRIM_HEADS = {
 _GEOM_TOPO_LABELS = {"count", "sides", "rows", "cols"}
 
 # Built-in operator / combinator / selector heads a user CALLS (`hull […]`, `x |> sweep …`,
-# `planar on s …`). A binding whose NAME equals one shadows that head — the name then reads
-# as a call to it — so it earns W-SHADOW-HEAD. (Constant names are the sibling W-NAME-CONST.)
+# `planar on s …`). A `fn` or `shape` whose NAME equals one captures that head — a call
+# `name(…)` then runs the fn or instances the shape — so it earns W-SHADOW-HEAD. Another
+# binding form with that name captures nothing (`_HEAD_CAPTURE`). (Constant names are the
+# sibling W-NAME-CONST.)
 _OPERATOR_HEADS = (
     _GEOM_PRIM_HEADS
     | set(vocab.COMBINATOR_PARAMS) | set(vocab.PIPE_OP_PARAMS)
@@ -83,6 +85,10 @@ _OPERATOR_HEADS = (
         "mix", "smoothstep", "clamp", "remap",                     # texture maps
     }
 )
+
+# The binding forms that CAPTURE a head in call position (W-SHADOW-HEAD), with
+# what the call `name(…)` then does. Every other form is not callable.
+_HEAD_CAPTURE = {"fn": "runs this fn", "shape": "instances this shape"}
 
 # statement type → the word used in a binding-name shadow message ("part 'hull' …")
 _STMT_KIND = {
@@ -952,9 +958,15 @@ class Checker:
     # reasons about a builtin the program never calls. Keeping it as one predicate is
     # the point: it used to be an ad-hoc `lookup(h) is None` guard on `cap` alone, and
     # every other head-keyed rule silently disagreed with the evaluator.
+    # Two binding forms capture a head in call position: a `fn` (the call runs it)
+    # and a file-scope `shape` (the call instances it — the evaluator resolves a
+    # shape call before every other head, `call()` → `_resolved_subshape_call`).
+    # A `part`/`let`/param/anchor is not callable, so it captures nothing there.
     def _head_shadowed(self, name: str) -> bool:
         b = self.lookup(name)
-        if b is not None and b[0] == "fn":
+        if b is not None and b[0] in ("fn", "shape"):
+            return True
+        if b is None and name in self.shape_defs:
             return True
         # AST fallback: the static passes (`check_instances`, `_first_geom_use`, the
         # `_subject_*` port scans) walk a shape body directly, so don't depend on
@@ -973,12 +985,17 @@ class Checker:
         return h in _GEOM_PRIM_HEADS and not self._head_shadowed(h)
 
     def _shadow_head(self, name, node, kind):
-        # W-SHADOW-HEAD: shadows a built-in operator / combinator / selector head.
-        if name in _OPERATOR_HEADS:
-            self.err("W-SHADOW-HEAD",
-                     f"{kind} '{name}' shadows the built-in `{name}` operator — the "
-                     f"declaration wins in scope, so `{name}` reads as a call to that "
-                     f"head here. Rename it to what it is (e.g. `body`, `chassis`).", node)
+        # W-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21): the lint fires on a binding
+        # that CAPTURES a head, not on a name that only matches one. Only the two
+        # forms `_head_shadowed` accepts capture a call `name(…)`: a `fn` runs, a
+        # `shape` instances. A `part`/`let`/param/anchor/arg is not callable, so a
+        # call `name(…)` in its scope still means the built-in (DECISIONS.md).
+        if name not in _OPERATOR_HEADS or kind not in _HEAD_CAPTURE:
+            return
+        self.err("W-SHADOW-HEAD",
+                 f"{kind} '{name}' captures the built-in `{name}` head — in its scope "
+                 f"a call `{name}(…)` {_HEAD_CAPTURE[kind]}, not the built-in. "
+                 f"Rename it to what it is (e.g. `body`, `chassis`).", node)
 
     def _shadow_const(self, name, node, kind):
         # W-NAME-CONST: shadows a built-in constant (pi, tau, …, true/false).
@@ -5500,6 +5517,19 @@ class Checker:
                      f"'{opname}' needs a Planar Surface — a curved patch has no shared plane "
                      f"for 2-D CSG (§9.5)", node)
 
+    def _inf_shape_call(self, e: A.Call, h: str) -> Type:
+        """A call to a local `shape` INSTANCES it, optionally binding its DOF/params
+        per instance: leg(hip: f(driver, i)) — the per-instance (tier-2) form."""
+        drivable = self.shape_sigs.get(h, set())
+        for k, v in e.named.items():
+            if k not in drivable:
+                self.err("E-NAME",
+                         f"'{k}' is not a param/DOF of shape '{h}' "
+                         f"(drivable: {', '.join(sorted(drivable)) or 'none'})", e)
+            self.infer(v)
+        for p in e.pos: self.infer(p)
+        return group_of(ANY)
+
     def _inf_Pipe(self, e: A.Pipe) -> Type:
         # a |> f(args)  ==  f(a, args) — inject left as first positional
         right = e.right
@@ -6095,11 +6125,17 @@ class Checker:
         # here rather than per-head (it used to be an ad-hoc `lookup(h) is None`
         # guard on `cap` alone, because `cap` is a common name — but so is `segment`).
         # W-SHADOW-HEAD supplies the style pressure; the resolution never blocks.
-        if self._head_shadowed(h):
+        # A local `shape` of the same name: the call INSTANCES it (the evaluator's
+        # `call()` resolves `_resolved_subshape_call` before every head). A PIPE does
+        # not: `apply_transform` never instances a shape, so `x |> h` keeps the head.
+        _bound = self.lookup(h)
+        if (_bound is not None and _bound[0] == "shape"
+                and h in self.shape_defs and not getattr(e, "_piped", False)):
+            return self._inf_shape_call(e, h)
+        if self._head_shadowed(h) and (_bound is None or _bound[0] != "shape"):
             for p in e.pos:
                 self.infer(p)
             self._infer_named(e)
-            _bound = self.lookup(h)
             return _bound[1] if _bound is not None else ANY
         # Frame-combinator named args are a closed set (vocab.COMBINATOR_PARAMS) — a
         # typo'd `name:` is otherwise silently dropped by the evaluator. Validate in
@@ -6937,12 +6973,28 @@ class Checker:
                              "cutter`) then `faces from cutter`. An inline expression is a "
                              "different object than the one the boolean used, so it selects "
                              "nothing (§10)", e)
-                st = self.infer(src)
+                # `faces from X(normal: …)` / `(axis: …)`: the filter rides the
+                # operand call, and the operand is the NAME `X` — the evaluator's
+                # `_finish_target` peels the call to `A.Name(X)`. So a bound `X`
+                # is that binding even when `X` is also a head (`let cap`, `part
+                # scale`): resolving the builtin head here refused a program the
+                # evaluators build (RESEARCH, the `faces from` operand entry).
+                if (isinstance(src, A.Call)
+                        and ("normal" in src.named or "axis" in src.named)
+                        and self.lookup(src.head) is not None):
+                    st = self.infer(A.Name(src.line, src.col, id=src.head))
+                    for v in list(src.pos) + list(src.named.values()):
+                        self.infer(v)
+                else:
+                    st = self.infer(src)
                 if st.sort not in (SOLID, "Any", EMPTY):
                     self.err("E-SORT",
                              "`faces from X` needs X a Solid — the operand whose "
                              "contributed faces you want (§10)", e)
-                self._infer_named(e)   # normal:/axis: predicate filter on the set
+                # normal:/axis: predicate filter on the set. Not `_infer_named`: it
+                # re-infers the `from` clause, the operand read above.
+                for v in e.named.values():
+                    self.infer(v)
                 return group_of(T(SURFACE, ONESIDED, EDGES, INCIDENT))
             t = parg(0)
             self._infer_named(e)   # `faces s normal:(…)` — filtered face family (§10)
@@ -7053,15 +7105,16 @@ class Checker:
             for p in e.pos: self.infer(p)
             return T(SURFACE, PLANAR, ONESIDED, EDGES)
 
-        if h in ("cap", "caps") and (e.clause_expr.get("on") is not None
-                                     or (h == "caps" and e.pos)
-                                     or self.lookup(h) is None):
-            # The evaluator's rule, by syntax (`_finish_target`): a `cap … on X` or a
-            # `caps X` with its host IS the selector, whatever `cap` is bound to.
-            # Without a host, a bound `cap` is that binding (`faces from cap(…)`
-            # on a `let cap`). A user `fn cap(…)` already returned above through
-            # DECLARED-WINS. (A guard on the binding alone made the checker refuse
-            # `cap(at: end) on x` in a shape with a `part cap` — RESEARCH.)
+        if h in ("cap", "caps"):
+            # The evaluator's rule: a `cap(…)` call is the selector whatever
+            # `cap` is bound to — a `part`/`let` is not callable. Only a user
+            # `fn cap(…)` replaces it, and that returned above through
+            # DECLARED-WINS. A host-less `cap(…)` is the selector without a host,
+            # which both evaluators refuse. The one place a bound `cap` is the
+            # binding is the operand of `faces from cap(normal: …)`, and the
+            # `faces` branch reads that operand as a name for every head. (A
+            # guard on the binding made the checker refuse `cap(at: end) on x`
+            # in a shape with a `part cap` — RESEARCH.)
             # `cap on X at:start|end` / `caps X` — the flat END cap(s) of a profile-
             # along-an-axis solid (loft / open-rail sweep / sector revolve / extrude),
             # named by CONSTRUCTION order, not a geometric normal. Serves mount AND
@@ -7311,17 +7364,7 @@ class Checker:
                 self._infer_named(e)
                 return b[1]
             if b[0] == "shape":
-                # instancing a sub-shape, optionally binding its DOF/params per
-                # instance: leg(hip: f(driver, i)) — the per-instance (tier-2) form
-                drivable = self.shape_sigs.get(h, set())
-                for k, v in e.named.items():
-                    if k not in drivable:
-                        self.err("E-NAME",
-                                 f"'{k}' is not a param/DOF of shape '{h}' "
-                                 f"(drivable: {', '.join(sorted(drivable)) or 'none'})", e)
-                    self.infer(v)
-                for p in e.pos: self.infer(p)
-                return group_of(ANY)
+                return self._inf_shape_call(e, h)
             for p in e.pos: self.infer(p)
             self._infer_named(e)
             if e.pos:

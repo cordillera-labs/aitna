@@ -5599,7 +5599,74 @@ is the BINDING, with no host. Both checkers now follow the evaluator rule: with
 a host (`on X`, or a positional for `caps`) the call is the selector; without
 one, a bound `cap` is the binding. The sem boundary cases
 `cap_selector_beside_part_named_cap`, `cap_selector_on_part_named_cap` and
-`cap_binding_without_host` each pin `W-SHADOW-HEAD` as the ONLY code, and
+`cap_binding_without_host` each pinned `W-SHADOW-HEAD` as the ONLY code, and
 `finish.rs::a_part_named_cap_does_not_capture_the_cap_selector` pins the
 realized areas. **The lesson:** a lint that fires on a name can hide a
 resolution defect behind the rename it asks for.
+
+**Superseded the same day** by the capture survey below. The `faces from`
+operand rule is not special to `cap`: it holds for every head word. With that
+rule in the `faces` branch, the `cap` guard went away, and a host-less
+`cap(…)` outside that operand is the selector (refused for its missing host,
+as both evaluators refuse it). The three boundary cases are now `CLEAN`.
+
+## Which binding captures a head: the survey, and four checker/evaluator splits (2026-10-21)
+
+`W-SHADOW-HEAD` fired on every binding named after a head, and its message
+said the name "reads as a call to that head". A probe matrix over both checkers
+and both evaluators (head form × binding form; the evaluator verdict read off
+the compiled IR) showed that only two forms capture a call `h(…)`: a `fn`, at
+any scope, and a file-scope `shape`. A `part`, `let`, param, anchor, surface,
+joint, joint DOF, fn argument, closure argument or import alias captures no
+call. The lint now fires on those two forms only (DECISIONS.md).
+
+The survey found two checker defects of the `cap` kind. Both are FIXED, with
+sem boundary cases:
+
+- **A shape named after a head.** Both evaluators instance `cube(k: 0.25)`
+  when a file-scope `cube = shape {…}` exists (`call()` tries
+  `_resolved_subshape_call` first; the Rust twin resolves it in
+  `compile.rs::part_instance`). Both checkers typed the builtin `cube` and
+  refused `k:` with `E-ARG`. A `ring = shape` made `ring(count: 2, …)` a
+  `W-FRAMESET-PART`. The checkers now route the call to the shape-instance
+  rule (`_inf_shape_call`; the `shape_call` test in `infer_call`). A pipe
+  `x |> h` never instances a shape in the evaluator (`apply_transform` has no
+  shape branch), so a piped call keeps the head (`call._piped`, `piped_head`).
+- **The `faces from X(normal: …)` operand.** `_finish_target` peels the call
+  to `A.Name(X)` for every `X`. So a `let cube` or `part scale` is the
+  operand, but both checkers dispatched the builtin first: `cube` gave `E-ARG`
+  on `normal:`, `scale` and `planar` gave `E-SORT`. Case `cap` was the one
+  head with a special guard.
+
+Four splits are LEFT, because the intended rule is not clear. Each is a split
+inside the evaluators, or between the evaluators and GRAMMAR_SPEC §1.4:
+
+1. **A pipe to a transform head.** With a `fn move` (or `scale`, `rotate`,
+   `bevel`, `offset`, `shell`, `align`, `panel`, `fracture`), `x |> move(v)`
+   runs the BUILTIN in both evaluators: `apply_transform` tries `_xf_*` before
+   `_maybe_fn`, and the Rust pipe match has an arm for each. The checkers type
+   the fn. The two evaluators also split: Python has `_xf_inset` and Rust has
+   no `inset` arm, and Python runs a `fn` before the piped build ops while the
+   Rust match runs the builtin `extrude`/`weld`/`thicken`/`loft`/`revolve`/
+   `smoothmin`.
+2. **Syntactic finish and edge targets.** With a `fn cap`/`planar`/`faces`/
+   `caps`, `finish (cap(at: end) on b)` realizes the SELECTOR
+   (`_finish_target` reads syntax), but a mount through `call()` runs the fn.
+   The checkers type the fn everywhere. `bevel(…, on: edges(…))` beside a
+   `fn edges` reads the selector the same way.
+3. **A fn passed as a value.** `let cube = big` or a fn argument that receives
+   a fn: the Python evaluator calls it at `cube(1)` (`_maybe_fn` reads
+   `FnVal` in locals and the cache). The Rust evaluator has no `Val::Fn` and
+   runs the builtin; both checkers type the builtin and accept `big` as a
+   value with no sort error.
+4. **Rust evaluator gaps.** A shape-body `fn ring`/`fn map` with `of { … }`
+   runs the builtin combinator in Rust (the stamp path in `compile.rs`) and the
+   fn in Python. A shape instance inside an expression (`cube(1) ∪ sphere(1)`
+   beside `cube = shape`) instances in Python and runs the builtin in Rust;
+   both checkers now refuse it (`E-SORT`, a Group in a boolean).
+
+One capture of a VALUE is not covered by any lint: a binding named after an
+easing family (`let linear`, `let quad`; also `sine`, `cubic`, …) replaces the
+bare easing word, so `ease: linear` reads the binding (`_inf_Name` and
+`_ev_Name` both try the scope before `_easing.FAMILIES`). It is an `E-SORT`
+unless the binding is itself an Ease.

@@ -561,6 +561,11 @@ struct Sem {
     /// (`body_rides_of_msg`). A depth, not a flag: a piped call's arguments may
     /// contain further pipes.
     piped_call_depth: u32,
+    /// Set by `infer_pipe` for the ONE call it synthesizes, and taken at the top of
+    /// `infer_call` — so a call nested in the piped call's arguments reads `false`.
+    /// The port of the reference's per-node `call._piped`: a pipe never instances a
+    /// local shape (`apply_transform` has no shape branch), a plain call does.
+    piped_head: bool,
     /// Closures whose PROVIDER supplies an ordinal rather than an element
     /// (DECISIONS.md 2026-08-12, "The closure binder names what the PROVIDER
     /// supplies"). Keyed by `expr_id` like `elem_override`, set at the `block_elem`
@@ -674,6 +679,7 @@ impl Sem {
     fn new() -> Sem {
         Sem {
             piped_call_depth: 0,
+            piped_head: false,
             closure_ordinal: HashSet::new(),
             scopes: vec![HashMap::new()],
             shape_sigs: HashMap::new(),
@@ -823,8 +829,12 @@ impl Sem {
     // combinator / math head), so ANY rule keyed off a head name — type dispatch,
     // instancing, geometry-taint, port analysis — must ask this first or it reasons
     // about a builtin the program never calls. Port of `checker._head_shadowed`.
+    // Two binding forms capture a head in call position: a `fn` (the call runs it)
+    // and a file-scope `shape` (the call instances it). A `part`/`let`/param/anchor
+    // is not callable, so it captures nothing there.
     fn head_shadowed(&self, name: &str) -> bool {
-        matches!(self.lookup(name), Some((form, _)) if form == "fn")
+        matches!(self.lookup(name), Some((form, _)) if form == "fn" || form == "shape")
+            || (self.lookup(name).is_none() && self.shape_defs.contains_key(name))
             // AST fallback: the static passes walk a shape body directly, so this must
             // not depend on whether the shape's scope happens to be pushed.
             || self
@@ -3923,13 +3933,22 @@ impl Sem {
         if name.is_empty() {
             return;
         }
-        if OPERATOR_HEADS.contains(&name) {
+        // W-SHADOW-HEAD (RATIFIED by Alex, 2026-10-21) fires on a binding that
+        // CAPTURES a head, not on a name that only matches one: only a `fn` (the call
+        // runs it) and a `shape` (the call instances it) capture a call `name(…)`.
+        // Port of `checker.py::_shadow_head` / `_HEAD_CAPTURE`.
+        let capture = match kind {
+            "fn" => Some("runs this fn"),
+            "shape" => Some("instances this shape"),
+            _ => None,
+        };
+        if let Some(does) = capture.filter(|_| OPERATOR_HEADS.contains(&name)) {
             self.err(
                 "W-SHADOW-HEAD",
                 format!(
-                    "{kind} '{name}' shadows the built-in `{name}` operator — the \
-                     declaration wins in scope, so `{name}` reads as a call to that head \
-                     here. Rename it to what it is (e.g. `body`, `chassis`)."
+                    "{kind} '{name}' captures the built-in `{name}` head — in its scope \
+                     a call `{name}(…)` {does}, not the built-in. Rename it to what it is \
+                     (e.g. `body`, `chassis`)."
                 ),
             );
         }
@@ -7477,6 +7496,7 @@ impl Sem {
                 // `body_rides_of_msg` reads this so a refusal describes the PIPE the
                 // author typed, not a positional slot they cannot see.
                 self.piped_call_depth += 1;
+                self.piped_head = true;
                 let t = self.infer_call(head, &p2, named, &[]);
                 self.piped_call_depth -= 1;
                 t
@@ -7487,6 +7507,7 @@ impl Sem {
                 p2.extend(pos.iter().cloned());
                 match head {
                     Some(Expr { kind: ExprKind::Call { head: h, .. }, .. }) => {
+                        self.piped_head = true;
                         self.infer_call(h, &p2, named, &clauses)
                     }
                     Some(h) => self.infer_call_expr(h, &p2, &[], &clauses),
@@ -7498,6 +7519,7 @@ impl Sem {
             }
             ExprKind::Name(_) => {
                 // `a |> foo` — foo applied to a; resolve foo as a call head.
+                self.piped_head = true;
                 self.infer_call_expr(right, std::slice::from_ref(left), &[], &[])
             }
             _ => {
@@ -7689,6 +7711,8 @@ impl Sem {
         named: &[(String, Expr)],
         clauses: &[(String, Expr)],
     ) -> Type {
+        // Read before any recursion: a call nested in this one's args is not piped.
+        let piped = std::mem::take(&mut self.piped_head);
         // A non-Name head (`(expr)(args)`, `p.fn(args)`) — infer the head as a
         // value/member and the args; no head-string dispatch.
         let h = match &head.kind {
@@ -8109,13 +8133,16 @@ impl Sem {
         // word within its scope"): a user `fn` of the same name IS the call, for
         // ANY head — the evaluator resolves `_maybe_fn` before every primitive /
         // combinator / math head, so resolving the builtin here would make the two
-        // front ends disagree about what a program means. `cap`/`caps` follow the
-        // evaluator's rule, by syntax: with its host (`cap … on X`, `caps X`) it IS
-        // the selector, whatever `cap` is bound to; without one, a bound `cap` is
-        // that binding (`faces from cap(…)` on a `let cap`).
-        let cap_host = Self::clause(clauses, "on").is_some() || (h == "caps" && !pos.is_empty());
-        let shadowed = self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false)
-            || (matches!(h, "cap" | "caps") && !cap_host && self.lookup(h).is_some());
+        // front ends disagree about what a program means. A local `shape` of the
+        // same name also wins: the call INSTANCES it (the evaluator resolves a shape
+        // call before every head) — except through a pipe, which never instances.
+        // A `part`/`let` is not callable, so `cap`/`caps` and every other head stay
+        // the builtin beside one (the `faces from X(normal: …)` operand is the one
+        // place a bound head word is the binding, in the `faces` arm).
+        let shape_call = !piped
+            && self.shape_defs.contains_key(h)
+            && matches!(self.lookup(h), Some((form, _)) if form == "shape");
+        let shadowed = shape_call || self.lookup(h).map(|(form, _)| form == "fn").unwrap_or(false);
         if !shadowed {
             if let Some(ty) = self.infer_builtin_call(h, pos, named, clauses) {
                 return ty;
@@ -8918,7 +8945,27 @@ impl Sem {
                                 .into(),
                         );
                     }
-                    let st = self.infer(src);
+                    // `faces from X(normal: …)` / `(axis: …)`: the filter rides the
+                    // operand call, and the operand is the NAME `X` (the evaluator's
+                    // `_finish_target` peels the call to the name). So a bound `X` is
+                    // that binding even when `X` is also a head (`let cap`, `part
+                    // scale`). Port of the same rule in `checker.py`.
+                    let st = match &src.kind {
+                        ExprKind::Call { head: fh, pos: fp, named: fnm }
+                            if matches!(&fh.kind, ExprKind::Name(id) if self.lookup(id).is_some())
+                                && fnm.iter().any(|(k, _)| k == "normal" || k == "axis") =>
+                        {
+                            let st = self.infer(fh);
+                            for a in fp {
+                                self.infer(a);
+                            }
+                            for (_, v) in fnm {
+                                self.infer(v);
+                            }
+                            st
+                        }
+                        _ => self.infer(src),
+                    };
                     if !matches!(st.sort.as_str(), s if s == SOLID || s == ANY || s == crate::types::EMPTY)
                     {
                         self.err("E-SORT", "`faces from X` needs X a Solid".into());
@@ -14105,27 +14152,84 @@ mod tests {
 
     // ---- W-SHADOW-HEAD / W-NAME-CONST / W-RESULT-NAME (binding-name nudges) ----
 
+    // W-SHADOW-HEAD fires on a binding that CAPTURES a head (RATIFIED by Alex,
+    // 2026-10-21): a `fn` (the call runs it) or a `shape` (the call instances
+    // it). A part, let, arg or joint DOF is not callable, so a name match alone
+    // captures nothing — a call `hull(…)` beside `part hull` is still the builtin.
     #[test]
-    fn member_named_operator_head_is_shadow() {
-        // `hull` is a built-in solid op; a part named it wins in scope.
-        assert_eq!(codes("s = shape {\n  part hull = cube(1)\n}"), vec!["W-SHADOW-HEAD"]);
+    fn member_named_operator_head_captures_nothing() {
+        assert!(codes("s = shape {\n  part hull = cube(1)\n  part b = hull([cube(0.5)])\n}")
+            .is_empty());
+        assert!(codes(
+            "s = shape {\n  part b = cube(1)\n  \
+             anchor clamp = frame(origin: (0, 0, 0.5), normal: (0, 0, 1), up: (0, 1, 0))\n}"
+        )
+        .is_empty());
     }
 
     #[test]
-    fn fn_arg_named_operator_head_is_shadow() {
+    fn fn_and_shape_named_operator_head_capture_it() {
         assert_eq!(
-            codes("fn f(hull: distance): Solid = cyl(hull, hull)"),
+            codes("s = shape {\n  fn hull(a: Solid): Solid = a\n  part b = hull(cube(1))\n}"),
             vec!["W-SHADOW-HEAD"]
+        );
+        assert_eq!(
+            codes("hull = shape {\n  part s = sphere(0.2)\n}\nd = shape {\n  part a = hull()\n}"),
+            vec!["W-SHADOW-HEAD"]
+        );
+        // the message names what the binding captures, identically in both kernels
+        let prog = parse("fn cube(r: distance): Solid = sphere(r)").expect("parses");
+        let hit = check(&prog)
+            .into_iter()
+            .find(|d| d.code == "W-SHADOW-HEAD")
+            .expect("W-SHADOW-HEAD emitted");
+        assert_eq!(
+            hit.msg,
+            "fn 'cube' captures the built-in `cube` head — in its scope a call `cube(…)` \
+             runs this fn, not the built-in. Rename it to what it is (e.g. `body`, `chassis`)."
         );
     }
 
     #[test]
-    fn joint_dof_named_head_is_shadow() {
-        // the DOF handle `round` shadows the `round` operator (coupled DOF form).
+    fn a_shape_named_after_a_head_instances_with_its_params() {
+        // the call INSTANCES the shape (the evaluator resolves a shape call before
+        // every head), so `k:` is a legal key — the builtin `cube` refused it.
+        let src = "cube = shape {\n  param k: ratio in 0..1 = 0.5\n  part s = sphere(0.1 + k)\n}\n\
+                   d = shape {\n  part a = cube(k: 0.25)\n}";
+        assert_eq!(codes(src), vec!["W-SHADOW-HEAD"]);
+        // a pipe never instances a shape: `x |> mirror` stays the builtin head
+        let piped = "mirror = shape {\n  part s = sphere(0.2)\n}\nd = shape {\n  \
+                     part a = cube(1) |> mirror(x)\n}";
+        assert!(!codes(piped).contains(&"E-NAME"), "got {:?}", codes(piped));
+    }
+
+    #[test]
+    fn faces_from_a_head_named_binding_is_the_binding() {
+        // the operand of `faces from X(normal: …)` is the NAME X with a filter, for
+        // every head word — the builtin `cube` refused `normal:` with E-ARG.
+        assert!(codes(
+            "d = shape {\n  let cube: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))\n  \
+             part a = sphere(1) ∪ cube\n  \
+             finish (faces from cube(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))\n}"
+        )
+        .is_empty());
+        // elsewhere a host-less `cap(…)` is the selector beside a `let cap`: refused
+        assert!(codes("d = shape {\n  let cap = sphere(1)\n  part a = cap(normal: (0, 0, 1))\n}")
+            .contains(&"E-SORT"));
+    }
+
+    #[test]
+    fn fn_arg_named_operator_head_captures_nothing() {
+        assert!(codes("fn f(hull: distance): Solid = cyl(hull, hull)").is_empty());
+    }
+
+    #[test]
+    fn joint_dof_named_head_captures_nothing() {
+        // the DOF handle `round` is not callable: `x |> round(…)` stays the builtin.
         let src = "s = shape {\n  param a: angle in 0..1 = 0\n  part b = cyl(1, 2)\n  \
                    anchor pin = axis(segment((0,0,0), (0,0,1)))\n  \
                    joint sw = hinge b to:pin -> round = a\n}";
-        assert!(codes(src).contains(&"W-SHADOW-HEAD"));
+        assert!(!codes(src).contains(&"W-SHADOW-HEAD"));
     }
 
     #[test]
@@ -14154,7 +14258,9 @@ mod tests {
         // runs at "top-level statements", and neither kernel did it. No
         // DECISIONS/DEFERRED entry ever argued for an exemption. Both kernels now
         // run it, so the code matches the documented invariant.
-        assert_eq!(codes("hull = cube(1)"), vec!["W-SHADOW-HEAD"]);
+        // a top-level `hull = …` is a `let`: it captures no head (W-SHADOW-HEAD
+        // fires on a capture, RATIFIED by Alex 2026-10-21), so the battery is clean
+        assert!(codes("hull = cube(1)").is_empty());
         assert_eq!(codes("phi = cube(1)"), vec!["W-NAME-CONST"]);
         // a name that shadows nothing is still clean
         assert!(codes("chassis = cube(1)").is_empty());
@@ -15424,7 +15530,8 @@ mod tests {
     #[test]
     fn a_file_scope_binder_runs_the_shadow_battery() {
         let tail = "s = shape {\n  part p = sphere(0.1)\n}";
-        assert_eq!(codes(&format!("let cube = 0.2\n{tail}")), vec!["W-SHADOW-HEAD"]);
+        // a `let` is not callable: it captures no head, so it stays clean
+        assert!(codes(&format!("let cube = 0.2\n{tail}")).is_empty());
         assert_eq!(
             codes(&format!("fn cube(r: distance): Solid = sphere(r)\n{tail}")),
             vec!["W-SHADOW-HEAD"]
@@ -15434,9 +15541,10 @@ mod tests {
             vec!["W-SHADOW-HEAD"]
         );
         assert_eq!(codes(&format!("let tau = 0.2\n{tail}")), vec!["W-NAME-CONST"]);
-        // the same name inside a shape body already warned — parity, not drift
+        // the same forms inside a shape body: parity, not drift
+        assert!(codes("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}").is_empty());
         assert_eq!(
-            codes("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}"),
+            codes("s = shape {\n  fn cube(r: distance): Solid = sphere(r)\n  part p = cube(0.1)\n}"),
             vec!["W-SHADOW-HEAD"]
         );
         // a name that shadows nothing stays clean at BOTH scopes

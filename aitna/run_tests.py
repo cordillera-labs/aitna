@@ -1445,6 +1445,31 @@ rig = shape {
 # A `part cap` does not capture the `cap` selector: with a host, `cap … on X` IS
 # the selector (the evaluator's `_finish_target` rule), on the part named `cap`
 # and on another part. The old guard on the binding made both E-SORT.
+# A local `shape` named after a head captures the call: `cube(k: …)` INSTANCES
+# the shape (the evaluator resolves a shape call before every head), so its
+# param is a legal key. The checker used to type the builtin `cube` and refuse
+# `k:` with E-ARG while both evaluators built the instance.
+POS["shape_named_cube_instances_with_its_param"] = """
+cube = shape {
+  param k: ratio in 0..1 = 0.5
+  part s = sphere(0.1 + k)
+}
+rig = shape {
+  part a = cube(k: 0.25)
+}
+"""
+
+# `faces from X(normal: …)`: the operand is the NAME X with a face filter, for
+# every head word — the evaluator peels the call to the name. A `let cube`
+# used to make the checker type the builtin `cube` and refuse `normal:`.
+POS["faces_from_a_let_named_after_a_head"] = """
+rig = shape {
+  let cube: Solid = box(min: (-0.5, -0.5, 0.5), max: (0.5, 0.5, 1))
+  part a = sphere(1) ∪ cube
+  finish (faces from cube(normal: (0, 0, 1))) with: material(base_colour: (0, 1, 0))
+}
+"""
+
 POS["cap_selector_with_a_part_named_cap"] = """
 rig = shape {
   let red: Material = material(base_colour: (0.8, 0.2, 0.2))
@@ -2674,9 +2699,21 @@ ring = shape {
   part r = annulus(0.07, 0.32) |> revolve(3.43)
 }
 """)
-LINT["part named after a combinator head shadows it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+LINT["a shape named after a head captures the call (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+hull = shape {
+  part s = sphere(0.2)
+}
 asset = shape {
-  part hull = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
+  part a = hull()
+}
+""")
+LINT["a block-local fn named after a head captures it (W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  fn stack(h: distance): Solid = {
+  fn ring(r: distance): Solid = cyl(r, h)
+  result ring(0.1)
+}
+  part b = stack(0.5)
 }
 """)
 
@@ -2687,22 +2724,6 @@ asset = shape {
 }
 """)
 
-LINT["shadow head as a fn param is caught (recursive W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
-asset = shape {
-  fn f(hull: distance): Solid = cyl(hull, 0.2)
-  part b = f(0.3)
-}
-""")
-
-LINT["shadow head in a block-local let is caught (recursive W-SHADOW-HEAD)"] = ("W-SHADOW-HEAD", """
-asset = shape {
-  fn stack(h: distance): Solid = { 
-  let ring = cyl(0.1, h)
-  result ring
-}
-  part b = stack(0.5)
-}
-""")
 
 LINT["param shadowing a built-in constant (W-NAME-CONST)"] = ("W-NAME-CONST", """
 t = shape {
@@ -3711,6 +3732,44 @@ t = shape {
   fn cube(a: distance): Solid = cyl(0.1, 0.1) |> move((0, 0, a))
   part riser = cube(lift)
   animate lift loop
+}
+""")
+
+# W-SHADOW-HEAD fires on a binding that CAPTURES a head (RATIFIED by Alex,
+# 2026-10-21): a `fn` or a `shape`. A part, let, anchor or fn arg is not callable,
+# so a name match alone captures nothing and stays clean (the NO_LINT cases).
+NO_LINT["a part named after a combinator head captures nothing"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  part hull = loft(quad(0.4, 0.3), quad(0.2, 0.15) |> move((0, 0, 0.5)))
+  part keel = hull([cube(0.1), sphere(0.05) |> move((0, 0, 0.2))])
+}
+""")
+NO_LINT["a part named cap keeps the cap selector"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  part cap = cyl(0.1, 0.05)
+  finish (cap(at: end) on cap) with: material(base_colour: (0.8, 0.1, 0.1))
+}
+""")
+NO_LINT["an anchor named clamp captures nothing"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  part arm = cube(0.2)
+  anchor clamp = frame(origin: (0, 0, 0.1), normal: (0, 0, 1), up: (0, 1, 0))
+}
+""")
+NO_LINT["a fn param named after a head captures nothing"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  fn f(hull: distance): Solid = cyl(hull, 0.2)
+  part b = f(0.3)
+}
+""")
+
+NO_LINT["a block-local let named after a head captures nothing"] = ("W-SHADOW-HEAD", """
+asset = shape {
+  fn stack(h: distance): Solid = { 
+  let ring = cyl(0.1, h)
+  result ring
+}
+  part b = stack(0.5)
 }
 """)
 
@@ -6356,12 +6415,16 @@ h = shape {
                            if d.code.startswith(("W-", "E-"))})
         _tail = "s = shape {\n  part p = sphere(0.1)\n}"
         _sh_cases = [
-            ("let cube = 0.2\n" + _tail,            ["W-SHADOW-HEAD"]),
+            # a `let` is not callable: it captures no head, so it stays clean
+            # (W-SHADOW-HEAD fires on a capture — RATIFIED by Alex, 2026-10-21)
+            ("let cube = 0.2\n" + _tail,            []),
             ("fn cube(r: distance): Solid = sphere(r)\n" + _tail, ["W-SHADOW-HEAD"]),
             ("cube = shape {\n  part p = sphere(0.1)\n}", ["W-SHADOW-HEAD"]),
             ("let tau = 0.2\n" + _tail,             ["W-NAME-CONST"]),
             # the same names inside a shape body already warned — parity, not drift
-            ("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}", ["W-SHADOW-HEAD"]),
+            ("s = shape {\n  let cube = 0.2\n  part p = sphere(cube)\n}", []),
+            ("s = shape {\n  fn cube(r: distance): Solid = sphere(r)\n  part p = cube(0.1)\n}",
+             ["W-SHADOW-HEAD"]),
             # a name that shadows nothing stays clean at BOTH scopes
             ("let wall = 0.2\n" + _tail,            []),
         ]

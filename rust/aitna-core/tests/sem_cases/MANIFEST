@@ -1,3 +1,4 @@
+anchor_named_head_captures_nothing.aitna CLEAN
 anchor_port_closed_shell.aitna E-CAP
 anim_dead_param_unref.aitna W-ANIM-DEAD
 anim_detach_move_replicated.aitna W-DETACH
@@ -9,6 +10,7 @@ anim_over_nonrange_vec.aitna E-SORT
 anim_period_and_rate.aitna E-ANIM
 anim_period_negative.aitna E-CONSTR
 anim_rig_rot_replicated.aitna I-RIG
+arg_named_head_captures_nothing.aitna CLEAN
 arith_material_plus.aitna E-SORT
 arith_solid_plus.aitna E-SORT
 arith_texture_divide.aitna E-SORT
@@ -22,11 +24,13 @@ bare_grid_3tuple_gap.aitna E-ARG
 bare_grid_gap_ratio.aitna E-SORT
 bevel_smoothed_solid.aitna E-CAP
 bezier_arity.aitna E-ARG
+block_let_named_head_captures_nothing.aitna CLEAN
 boolean_surface_solid.aitna E-SORT
 cap_at_enum.aitna E-ARG
-cap_binding_without_host.aitna W-SHADOW-HEAD
-cap_selector_beside_part_named_cap.aitna W-SHADOW-HEAD
-cap_selector_on_part_named_cap.aitna W-SHADOW-HEAD
+cap_binding_without_host.aitna CLEAN
+cap_call_without_host_beside_let_cap.aitna E-SORT
+cap_selector_beside_part_named_cap.aitna CLEAN
+cap_selector_on_part_named_cap.aitna CLEAN
 carry_part_depends_on_moving_target.aitna I-CARRY
 charted_at_3tuple.aitna E-ARG
 charted_at_let_distance.aitna E-SORT
@@ -45,6 +49,8 @@ ease_control_point_out_of_band.aitna W-EASE
 extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
 faces_from_inline_operand.aitna E-BIND
+faces_from_let_named_cube.aitna CLEAN
+faces_from_part_named_scale.aitna CLEAN
 faces_smoothed_solid.aitna E-CAP
 fill_open_path.aitna E-CAP
 finish_uv_bad_mode.aitna E-DELIM
@@ -56,6 +62,7 @@ inset_size_3tuple.aitna E-ARG
 joint_to_region_port.aitna E-SORT
 let_ann_material_texture.aitna E-SORT
 let_ann_texture_solid.aitna E-SORT
+let_named_head_captures_nothing.aitna CLEAN
 loft_topology_mismatch.aitna E-CAP
 map_on_s.aitna E-ARG
 map_over_frameset.aitna E-SORT
@@ -85,6 +92,7 @@ mount_grid_on_holed_flat.aitna E-CAP
 mount_grid_on_solid.aitna E-SORT
 mount_shared_dependency_split_subtrees.aitna I-MOUNT
 noncallable_applied.aitna E-CALL
+part_named_head_captures_nothing.aitna CLEAN
 path_part_circle_sibling.aitna W-PATH-PART
 path_part_polyline_generic.aitna W-PATH-PART
 path_part_rect_sibling.aitna W-PATH-PART
@@ -131,8 +139,11 @@ rotz_distance_angle_arg.aitna E-SORT
 round_curved_surface.aitna E-CAP
 scatter_scale_3tuple.aitna E-ARG
 shadow_const_name.aitna W-NAME-CONST
+shadow_head_by_block_fn.aitna W-SHADOW-HEAD
+shadow_head_by_shape.aitna W-SHADOW-HEAD
 shadow_operator_head.aitna W-SHADOW-HEAD
 shadow_result_keyword.aitna W-RESULT-NAME
+shape_named_cube_instances_with_its_param.aitna W-SHADOW-HEAD
 shell_surface.aitna E-SORT
 smoothstep_shadow_head.aitna W-SHADOW-HEAD
 stamp_by_takes_bare_port_name.aitna E-ARG
