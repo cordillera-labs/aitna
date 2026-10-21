@@ -61,6 +61,47 @@ def _engine_values():
     yield "nested", lambda: R.Mul(R.Exp(R.Sin(q("1/3"))), R.Inv(R.Add(q(2), R.Cos(q(5)))))
 
 
+def _depth():
+    d, f = 0, sys._getframe()
+    while f is not None:
+        d, f = d + 1, f.f_back
+    return d
+
+
+class _low_limit:
+    """Allow only 60 frames of recursion below the caller."""
+
+    def __enter__(self):
+        self.old = sys.getrecursionlimit()
+        sys.setrecursionlimit(_depth() + 60)
+
+    def __exit__(self, *exc):
+        sys.setrecursionlimit(self.old)
+        return False
+
+
+def _small_stack():
+    """The deepest tree under the cap (`cos(3/10)` under 1021 `neg`s, 1024
+    nodes) must pass with only 60 frames of recursion left: no walk recurses
+    once per tree level (the Rust twin runs it on a 64 KB thread). The
+    fixture's cases, `node_cap_deep` among them, run under the same limit in
+    `main`."""
+    defs = {"e0": ["cos", ["rat", "3/10"]]}
+    for i in range(1021):
+        defs[f"e{i + 1}"] = ["neg", f"#e{i}"]
+    try:
+        with _low_limit():
+            o = X.compare(X.from_json("#e1021", defs), X.rat(0))
+    except RecursionError:
+        print("  FAIL  a walk recursed once per tree level")
+        return 1
+    if (o.nodes, o.state, o.sign) != (X.NODE_CAP, X.APART, -1):
+        print(f"  FAIL  small stack: {o}")
+        return 1
+    print("  ok    the deepest trees under the cap need no recursion")
+    return 0
+
+
 def main(argv=None):
     fails = 0
     with open(CASES) as fh:
@@ -72,7 +113,11 @@ def main(argv=None):
         print(f"  FAIL  constants {doc['constants']} != {want_consts}")
         fails += 1
     for c in doc["cases"]:
-        got = _got(c)
+        try:
+            with _low_limit():
+                got = _got(c)
+        except RecursionError:
+            got = "RecursionError: a walk recursed once per tree level"
         if got != c["expect"]:
             fails += 1
             print(f"  FAIL  {c['name']}: {got} != {c['expect']}")
@@ -89,6 +134,7 @@ def main(argv=None):
                 fails += 1
                 print(f"  FAIL  engine {name} at k={k}: {a} vs {coarse}")
     print(f"  ok    engine contract on {sum(1 for _ in _engine_values())} values")
+    fails += _small_stack()
     print("PASS" if not fails else f"FAIL ({fails})")
     return 1 if fails else 0
 

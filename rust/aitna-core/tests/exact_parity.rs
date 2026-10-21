@@ -31,8 +31,42 @@ fn constants_match_the_fixture() {
     assert_eq!(c["SYM_TERM_CAP"].as_u64().unwrap(), exact::SYM_TERM_CAP as u64);
 }
 
+/// The stack every exact walk must fit in, at the node cap. The engine and
+/// every walk use explicit stacks, so the depth of a tree does not grow the
+/// Rust stack; 64 KB is far below a wasm stack (1 MB) and a test thread (2 MB).
+const SMALL_STACK: usize = 64 * 1024;
+
+fn on_small_stack(f: impl FnOnce() + Send + 'static) {
+    std::thread::Builder::new().stack_size(SMALL_STACK).spawn(f).expect("spawn").join().expect("no overflow");
+}
+
 #[test]
 fn every_case_matches_the_python_kernel() {
+    // on a 64 KB thread: the fixture's `node_cap_deep` (340 nested cos) is the
+    // deepest engine tree it holds
+    on_small_stack(every_case);
+}
+
+/// The deepest tree under the cap: `cos(3/10)` under 1021 `neg`s, 1024 nodes
+/// in all. Built, parsed from `defs`, compared and dropped on a 64 KB thread.
+#[test]
+fn the_deepest_tree_under_the_cap_fits_a_small_stack() {
+    on_small_stack(|| {
+        let mut defs = serde_json::Map::new();
+        defs.insert("e0".into(), serde_json::json!(["cos", ["rat", "3/10"]]));
+        for i in 0..1021 {
+            defs.insert(format!("e{}", i + 1), serde_json::json!(["neg", format!("#e{i}")]));
+        }
+        let a = exact::from_json(&Value::String("#e1021".into()), Some(&defs)).unwrap();
+        let b = exact::from_json(&serde_json::json!(["rat", "0"]), None).unwrap();
+        let o = exact::compare(&a, &b).unwrap();
+        assert_eq!(o.nodes, exact::NODE_CAP);
+        assert_eq!(o.state, exact::State::Apart);
+        assert_eq!(o.sign, -1); // cos(0.3) > 0 under an odd number of negations
+    });
+}
+
+fn every_case() {
     let doc = fixture();
     let mut fails = Vec::new();
     for case in doc["cases"].as_array().unwrap() {

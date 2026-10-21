@@ -88,6 +88,19 @@ pub struct Node {
     pub q: Option<BigRational>,
 }
 
+impl Drop for Node {
+    /// Unlink the children into a work list, so a deep tree drops without
+    /// one recursive call per level.
+    fn drop(&mut self) {
+        let mut stack = std::mem::take(&mut self.args);
+        while let Some(c) = stack.pop() {
+            if let Ok(mut inner) = Rc::try_unwrap(c) {
+                stack.append(&mut inner.args);
+            }
+        }
+    }
+}
+
 pub fn rat(q: BigRational) -> Rc<Node> {
     Rc::new(Node { op: Op::Rat, args: vec![], q: Some(q) })
 }
@@ -159,40 +172,69 @@ pub fn from_json(v: &Value, defs: Option<&serde_json::Map<String, Value>>) -> Re
     literal(v, &memo)
 }
 
-/// The `"#name"` references inside one JSON literal, in order.
+/// The `"#name"` references inside one JSON literal, in order (Python
+/// `_refs_of`), by an explicit stack.
 fn refs_of(v: &Value, out: &mut Vec<String>) {
-    if let Some(s) = v.as_str() {
-        if let Some(n) = s.strip_prefix('#') {
-            out.push(n.to_string());
-        }
-    } else if let Some(a) = v.as_array() {
-        for x in a.iter().skip(1) {
-            refs_of(x, out);
+    let mut stack = vec![v];
+    while let Some(x) = stack.pop() {
+        if let Some(s) = x.as_str() {
+            if let Some(n) = s.strip_prefix('#') {
+                out.push(n.to_string());
+            }
+        } else if let Some(a) = x.as_array() {
+            stack.extend(a.iter().skip(1).rev());
         }
     }
 }
 
-/// One JSON literal, with every reference it holds already resolved.
-fn literal(v: &Value, memo: &HashMap<String, Rc<Node>>) -> Result<Rc<Node>, ExactError> {
-    if let Some(s) = v.as_str() {
+/// A literal that needs no child (a reference or a rat), else `None` after
+/// the op and arity are checked (Python `_atom`).
+fn atom(x: &Value, memo: &HashMap<String, Rc<Node>>) -> Result<Option<Rc<Node>>, ExactError> {
+    if let Some(s) = x.as_str() {
         let name = s.strip_prefix('#').ok_or_else(|| ExactError(format!("unknown reference {s:?}")))?;
-        return memo.get(name).cloned().ok_or_else(|| ExactError(format!("unknown reference {s:?}")));
+        return memo.get(name).cloned().map(Some).ok_or_else(|| ExactError(format!("unknown reference {s:?}")));
     }
-    let a = v.as_array().ok_or_else(|| ExactError("not an expression".into()))?;
-    let op = a.first().and_then(|x| x.as_str()).ok_or_else(|| ExactError("not an expression".into()))?;
+    let a = x.as_array().ok_or_else(|| ExactError("not an expression".into()))?;
+    let op = a.first().and_then(|y| y.as_str()).ok_or_else(|| ExactError("not an expression".into()))?;
     let (op, arity) = Op::parse(op).ok_or_else(|| ExactError(format!("bad op {op}")))?;
     if op == Op::Rat {
-        let s = a.get(1).and_then(|x| x.as_str()).ok_or_else(|| ExactError("rat takes one string".into()))?;
+        let s = a.get(1).and_then(|y| y.as_str()).ok_or_else(|| ExactError("rat takes one string".into()))?;
         if a.len() != 2 {
             return err("rat takes one string");
         }
-        return Ok(rat(parse_rat(s)?));
+        return Ok(Some(rat(parse_rat(s)?)));
     }
     if a.len() != arity + 1 {
         return err("bad arity");
     }
-    let args = a[1..].iter().map(|x| literal(x, memo)).collect::<Result<Vec<_>, _>>()?;
-    Ok(node(op, args))
+    Ok(None)
+}
+
+/// One JSON literal, with every reference it holds already resolved, by an
+/// explicit stack of half-built lists (Python `_literal`).
+fn literal(v: &Value, memo: &HashMap<String, Rc<Node>>) -> Result<Rc<Node>, ExactError> {
+    if let Some(n) = atom(v, memo)? {
+        return Ok(n);
+    }
+    let mut stack: Vec<(&Vec<Value>, Vec<Rc<Node>>)> = vec![(v.as_array().expect("checked by atom"), vec![])];
+    loop {
+        let (lst, built) = stack.last_mut().expect("a list");
+        if built.len() == lst.len() - 1 {
+            let (lst, built) = stack.pop().expect("a list");
+            let (op, _) = Op::parse(lst[0].as_str().expect("checked by atom")).expect("checked by atom");
+            let n = node(op, built);
+            match stack.last_mut() {
+                None => return Ok(n),
+                Some((_, parent)) => parent.push(n),
+            }
+            continue;
+        }
+        let child = &lst[1 + built.len()];
+        match atom(child, memo)? {
+            Some(n) => built.push(n),
+            None => stack.push((child.as_array().expect("checked by atom"), vec![])),
+        }
+    }
 }
 
 // ------------------------------------------------------------------ fold --
@@ -241,6 +283,18 @@ pub struct Folded {
     pub args: Vec<Rc<Folded>>,
     pub count: u64,
     pub vkey: Option<FKey>,
+}
+
+impl Drop for Folded {
+    /// As `Node`: no recursive call per level.
+    fn drop(&mut self) {
+        let mut stack = std::mem::take(&mut self.args);
+        while let Some(c) = stack.pop() {
+            if let Ok(mut inner) = Rc::try_unwrap(c) {
+                stack.append(&mut inner.args);
+            }
+        }
+    }
 }
 
 fn leaf(k: KElem) -> Rc<Folded> {
@@ -496,31 +550,45 @@ impl Symbolic {
         Ok(c)
     }
 
+    /// `f` as `r + q pi` with rationals `(r, q)`: a post-order walk through
+    /// `neg`, `add` and `mul` only (Python `_Symbolic.lin`).
     fn lin(f: &Rc<Folded>) -> Result<(BigRational, BigRational), NoSym> {
-        if let Some(k) = &f.k {
-            return k.rational_value().map(|r| (r, BigRational::zero())).ok_or(NoSym);
-        }
-        match f.op {
-            Op::Pi => Ok((BigRational::zero(), BigRational::one())),
-            Op::Neg => {
-                let (r, q) = Symbolic::lin(&f.args[0])?;
-                Ok((-r, -q))
+        let kids = |g: &Folded| {
+            if g.k.is_none() && matches!(g.op, Op::Neg | Op::Add | Op::Mul) {
+                g.args.clone()
+            } else {
+                vec![]
             }
-            Op::Add => {
-                let (r1, q1) = Symbolic::lin(&f.args[0])?;
-                let (r2, q2) = Symbolic::lin(&f.args[1])?;
-                Ok((r1 + r2, q1 + q2))
-            }
-            Op::Mul => {
-                let (r1, q1) = Symbolic::lin(&f.args[0])?;
-                let (r2, q2) = Symbolic::lin(&f.args[1])?;
-                if !q1.is_zero() && !q2.is_zero() {
-                    return Err(NoSym);
+        };
+        let mut val: HashMap<*const Folded, (BigRational, BigRational)> = HashMap::new();
+        for x in post_order(&[f], kids) {
+            let get = |a: &Rc<Folded>| val[&Rc::as_ptr(a)].clone();
+            let v = if let Some(k) = &x.k {
+                k.rational_value().map(|r| (r, BigRational::zero())).ok_or(NoSym)?
+            } else {
+                match x.op {
+                    Op::Pi => (BigRational::zero(), BigRational::one()),
+                    Op::Neg => {
+                        let (r, q) = get(&x.args[0]);
+                        (-r, -q)
+                    }
+                    Op::Add => {
+                        let ((r1, q1), (r2, q2)) = (get(&x.args[0]), get(&x.args[1]));
+                        (r1 + r2, q1 + q2)
+                    }
+                    Op::Mul => {
+                        let ((r1, q1), (r2, q2)) = (get(&x.args[0]), get(&x.args[1]));
+                        if !q1.is_zero() && !q2.is_zero() {
+                            return Err(NoSym);
+                        }
+                        (&r1 * &r2, &r1 * &q2 + &r2 * &q1)
+                    }
+                    _ => return Err(NoSym),
                 }
-                Ok((&r1 * &r2, &r1 * &q2 + &r2 * &q1))
-            }
-            _ => Err(NoSym),
+            };
+            val.insert(Rc::as_ptr(&x), v);
         }
+        Ok(val[&Rc::as_ptr(f)].clone())
     }
 
     fn collect_l(&mut self, roots: &[&Rc<Folded>]) {

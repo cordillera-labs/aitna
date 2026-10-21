@@ -52,12 +52,15 @@ written once. `cospi(x)` is `cos(pi x)`; `cos(x)` takes radians.
 The node count is the size of the folded trees counted as TREES (a shared
 sub-tree counts once per use). It does not depend on how a builder shares
 sub-trees, so two kernels count the same; it also bounds the work of an
-engine that copies sub-trees. A tree at the cap is deep at most `NODE_CAP`
-levels (RESEARCH, "The exact value layer's constructive engine").
+engine that copies sub-trees.
+
+**No walk recurses once per tree level.** Each walk is a post-order pass over
+an explicit stack (`post_order`), and the engine drives its nodes the same way
+(`aitna/exact_real.py`, `run`), so the stack depth does not grow with the tree
+and no recursion limit is raised.
 """
 from __future__ import annotations
 
-import sys
 from fractions import Fraction
 
 from . import exact_field as KF
@@ -124,47 +127,114 @@ def parse_rat(s: str) -> Fraction:
     return Fraction(int(s))
 
 
-class _deep:
-    """Raise Python's recursion limit for one call, and restore it after.
-    Every walk of a tree recurses once per level, a few frames each, so a tree
-    at the node cap needs more than the default 1000 frames."""
+def post_order(roots, kids):
+    """The distinct nodes under `roots` in post-order (children first), by an
+    explicit stack. Every walk of a tree in this module uses it, so the Python
+    stack depth does not grow with the tree; the Rust port's `post_order` is
+    the same walk. `kids(node)` names the children a walk descends into."""
+    seen = set()
+    out = []
+    stack = [(r, False) for r in reversed(roots)]
+    while stack:
+        n, expanded = stack.pop()
+        if expanded:
+            out.append(n)
+            continue
+        if id(n) in seen:
+            continue
+        seen.add(id(n))
+        stack.append((n, True))
+        for c in reversed(kids(n)):
+            if id(c) not in seen:
+                stack.append((c, False))
+    return out
 
-    LIMIT = 1 << 15
 
-    def __enter__(self):
-        self.old = sys.getrecursionlimit()
-        sys.setrecursionlimit(max(self.old, self.LIMIT))
+def _refs_of(v):
+    """The `"#name"` references inside one JSON literal, in order."""
+    out = []
+    stack = [v]
+    while stack:
+        x = stack.pop()
+        if isinstance(x, str):
+            if x.startswith("#"):
+                out.append(x[1:])
+        elif isinstance(x, list):
+            stack.extend(reversed(x[1:]))
+    return out
 
-    def __exit__(self, *exc):
-        sys.setrecursionlimit(self.old)
-        return False
 
-
-def from_json(v, defs=None, _memo=None):
-    """A Node from the nested-list form; `"#name"` reads `defs[name]`."""
-    if _memo is None:
-        with _deep():
-            return from_json(v, defs, {})
-    if isinstance(v, str):
-        if not v.startswith("#") or defs is None or v[1:] not in defs:
-            raise ExactError(f"from_json: unknown reference {v!r}")
-        name = v[1:]
-        if name not in _memo:
-            _memo[name] = None
-            _memo[name] = from_json(defs[name], defs, _memo)
-        if _memo[name] is None:
-            raise ExactError(f"from_json: cyclic reference {v!r}")
-        return _memo[name]
-    if not isinstance(v, list) or not v or not isinstance(v[0], str):
-        raise ExactError(f"from_json: not an expression: {v!r}")
-    op = v[0]
+def _atom(x, memo):
+    """A literal that needs no child (a reference or a rat), else None."""
+    if isinstance(x, str):
+        if not x.startswith("#") or x[1:] not in memo:
+            raise ExactError(f"from_json: unknown reference {x!r}")
+        return memo[x[1:]]
+    if not isinstance(x, list) or not x or not isinstance(x[0], str):
+        raise ExactError(f"from_json: not an expression: {x!r}")
+    op = x[0]
     if op == "rat":
-        if len(v) != 2:
+        if len(x) != 2:
             raise ExactError("rat takes one string")
-        return rat(parse_rat(v[1]))
-    if op not in OPS or OPS[op] != len(v) - 1:
+        return rat(parse_rat(x[1]))
+    if op not in OPS or OPS[op] != len(x) - 1:
         raise ExactError(f"from_json: bad op {op!r}")
-    return Node(op, [from_json(x, defs, _memo) for x in v[1:]])
+    return None
+
+
+def _literal(v, memo):
+    """One JSON literal, with every reference it holds already in `memo`, by
+    an explicit stack of half-built lists."""
+    a = _atom(v, memo)
+    if a is not None:
+        return a
+    stack = [(v, [])]
+    while True:
+        lst, built = stack[-1]
+        if len(built) == len(lst) - 1:
+            stack.pop()
+            n = Node(lst[0], built)
+            if not stack:
+                return n
+            stack[-1][1].append(n)
+            continue
+        child = lst[1 + len(built)]
+        a = _atom(child, memo)
+        if a is not None:
+            built.append(a)
+        else:
+            stack.append((child, []))
+
+
+def from_json(v, defs=None):
+    """A Node from the nested-list form; `"#name"` reads `defs[name]`. The
+    `defs` a value reaches are resolved in dependency order by an explicit
+    stack (the Rust port's `from_json` is the same walk)."""
+    memo = {}
+    state = {}                   # name -> False (open) | True (done)
+    stack = [(r, False) for r in reversed(_refs_of(v))]
+    while stack:
+        name, expanded = stack.pop()
+        if defs is None or name not in defs:
+            raise ExactError(f"from_json: unknown reference '#{name}'")
+        if expanded:
+            memo[name] = _literal(defs[name], memo)
+            state[name] = True
+            continue
+        st = state.get(name)
+        if st is True:
+            continue
+        if st is False:
+            raise ExactError(f"from_json: cyclic reference '#{name}'")
+        state[name] = False
+        stack.append((name, True))
+        for r in reversed(_refs_of(defs[name])):
+            st = state.get(r)
+            if st is False:
+                raise ExactError(f"from_json: cyclic reference '#{r}'")
+            if st is None:
+                stack.append((r, False))
+    return _literal(v, memo)
 
 
 def rat_str(q: Fraction) -> str:
@@ -196,12 +266,10 @@ class _Folder:
         return F.degree <= self.ceiling
 
     def fold(self, n: Node) -> _Folded:
-        hit = self.memo.get(id(n))
-        if hit is not None:
-            return hit[1]
-        out = self._fold(n)
-        self.memo[id(n)] = (n, out)
-        return out
+        for x in post_order([n], lambda m: m.args):
+            if id(x) not in self.memo:
+                self.memo[id(x)] = (x, self._fold(x))
+        return self.memo[id(n)][1]
 
     def _node(self, op, args, vkey=None):
         return _Folded(op=op, args=args, vkey=vkey)
@@ -214,10 +282,11 @@ class _Folder:
         return f.vkey
 
     def _fold(self, n: Node) -> _Folded:
+        """One node, with its children already folded."""
         op = n.op
         if op == "rat":
             return _Folded(k=KF.KElem.rational(n.q))
-        args = [self.fold(a) for a in n.args]
+        args = [self.memo[id(a)][1] for a in n.args]
         ks = [a.k for a in args]
         if op in TRANSCENDENTAL:
             self.reasons.add("transcendental")
@@ -274,28 +343,15 @@ def _join_keys(k1, k2):
     return N, P
 
 
-def _leaf_keys(f: _Folded, out: list, seen: set):
-    if id(f) in seen:
-        return
-    seen.add(id(f))
-    if f.k is not None:
-        out.append((f.k.F.N, f.k.F.P))
-    elif f.vkey is not None:
-        out.append(f.vkey)
-    for a in f.args:
-        _leaf_keys(a, out, seen)
-
-
 def _degree(trees) -> int:
     """The degree of the compositum of every K leaf and every field the
     algebraic tier refused for the ceiling, in both folded trees."""
-    keys = []
-    seen = set()
-    for t in trees:
-        _leaf_keys(t, keys, seen)
     acc = (1, ())
-    for k in keys:
-        acc = _join_keys(acc, k)
+    for f in post_order(trees, lambda g: g.args):
+        if f.k is not None:
+            acc = _join_keys(acc, (f.k.F.N, f.k.F.P))
+        elif f.vkey is not None:
+            acc = _join_keys(acc, f.vkey)
     return KF.degree_of(*acc)
 
 
@@ -338,21 +394,23 @@ class _Symbolic:
     def __init__(self, ceiling):
         self.ceiling = ceiling
         self.memo = {}
-        self.keys = {}          # id(folded) -> structural key
+        self.keys = {}          # id(folded) -> (folded, structural id)
+        self.ids = {}           # structural key -> structural id
         self.atoms = {}         # structural key -> atom id
         self.L = 1
 
     # ---- structure
     def key(self, f):
-        hit = self.keys.get(id(f))
-        if hit is not None:
-            return hit[1]
-        if f.k is not None:
-            k = ("k", f.k.F.N, f.k.F.P, tuple(f.k.terms()))
-        else:
-            k = (f.op,) + tuple(self.key(a) for a in f.args)
-        self.keys[id(f)] = (f, k)
-        return k
+        """The structural id of a sub-tree: equal ids for equal structure."""
+        for x in post_order([f], lambda g: g.args):
+            if id(x) in self.keys:
+                continue
+            if x.k is not None:
+                k = ("k", x.k.F.N, x.k.F.P, tuple(x.k.terms()))
+            else:
+                k = (x.op,) + tuple(self.keys[id(a)][1] for a in x.args)
+            self.keys[id(x)] = (x, self.ids.setdefault(k, len(self.ids)))
+        return self.keys[id(f)][1]
 
     def atom(self, f):
         k = self.key(f)
@@ -423,52 +481,63 @@ class _Symbolic:
         return c
 
     # ---- angles
-    def lin(self, f):
-        """f as r + q*pi with rationals (r, q), else _NoSym."""
-        if f.k is not None:
-            if not f.k.is_rational():
-                raise _NoSym("an irrational angle")
-            return f.k.rational_value(), Fraction(0)
-        if f.op == "pi":
-            return Fraction(0), Fraction(1)
-        if f.op == "neg":
-            r, q = self.lin(f.args[0])
-            return -r, -q
-        if f.op == "add":
-            r1, q1 = self.lin(f.args[0])
-            r2, q2 = self.lin(f.args[1])
-            return r1 + r2, q1 + q2
-        if f.op == "mul":
-            r1, q1 = self.lin(f.args[0])
-            r2, q2 = self.lin(f.args[1])
-            if q1 and q2:
-                raise _NoSym("pi squared in an angle")
-            return r1 * r2, r1 * q2 + r2 * q1
-        raise _NoSym("a non-linear angle")
+    @staticmethod
+    def lin(f):
+        """f as r + q*pi with rationals (r, q), else _NoSym. A post-order
+        walk through `neg`, `add` and `mul` only."""
+        val = {}
+        kids = (lambda g: g.args if g.k is None and g.op in ("neg", "add", "mul") else ())
+        for x in post_order([f], kids):
+            if x.k is not None:
+                if not x.k.is_rational():
+                    raise _NoSym("an irrational angle")
+                v = (x.k.rational_value(), Fraction(0))
+            elif x.op == "pi":
+                v = (Fraction(0), Fraction(1))
+            elif x.op == "neg":
+                r, q = val[id(x.args[0])]
+                v = (-r, -q)
+            elif x.op == "add":
+                (r1, q1), (r2, q2) = val[id(x.args[0])], val[id(x.args[1])]
+                v = (r1 + r2, q1 + q2)
+            elif x.op == "mul":
+                (r1, q1), (r2, q2) = val[id(x.args[0])], val[id(x.args[1])]
+                if q1 and q2:
+                    raise _NoSym("pi squared in an angle")
+                v = (r1 * r2, r1 * q2 + r2 * q1)
+            else:
+                raise _NoSym("a non-linear angle")
+            val[id(x)] = v
+        return val[id(f)]
 
-    def collect_L(self, f, seen):
+    def collect_L(self, roots):
         """L = the lcm of the radian denominators of every expandable angle."""
-        if id(f) in seen:
-            return
-        seen.add(id(f))
-        if f.op in ("cos", "sin"):
-            try:
-                r, _q = self.lin(f.args[0])
-                if r:
-                    self.L = KF._lcm(self.L, r.denominator)
-            except _NoSym:
-                pass
-        for a in f.args:
-            self.collect_L(a, seen)
+        for f in post_order(roots, lambda g: g.args):
+            if f.k is None and f.op in ("cos", "sin"):
+                try:
+                    r, _q = self.lin(f.args[0])
+                    if r:
+                        self.L = KF._lcm(self.L, r.denominator)
+                except _NoSym:
+                    pass
 
     # ---- the walk
+    @staticmethod
+    def _sym_kids(f):
+        """Only through the ring operations: a `cos` reads its argument by
+        `lin`, and an atom is not read inside."""
+        if f.k is None and f.op in ("add", "mul", "neg", "inv"):
+            return f.args
+        return ()
+
     def sym(self, f):
-        hit = self.memo.get(id(f))
-        if hit is not None:
-            return hit[1]
-        out = self._sym(f)
-        self.memo[id(f)] = (f, out)
-        return out
+        for x in post_order([f], self._sym_kids):
+            if id(x) not in self.memo:
+                self.memo[id(x)] = (x, self._sym(x))
+        return self.memo[id(f)][1]
+
+    def _got(self, f):
+        return self.memo[id(f)][1]
 
     def _sym(self, f):
         if f.k is not None:
@@ -478,13 +547,13 @@ class _Symbolic:
         if op == "pi":
             return {((_PI, 1),): KF.KElem.rational(1)}
         if op == "add":
-            return self.add(self.sym(f.args[0]), self.sym(f.args[1]))
+            return self.add(self._got(f.args[0]), self._got(f.args[1]))
         if op == "mul":
-            return self.mul(self.sym(f.args[0]), self.sym(f.args[1]))
+            return self.mul(self._got(f.args[0]), self._got(f.args[1]))
         if op == "neg":
-            return self.neg(self.sym(f.args[0]))
+            return self.neg(self._got(f.args[0]))
         if op == "inv":
-            a = self.sym(f.args[0])
+            a = self._got(f.args[0])
             if len(a) == 1:
                 (m, v), = a.items()
                 return {tuple((x, -e) for x, e in m): self._check(v.inv())}
@@ -511,25 +580,28 @@ class _Symbolic:
         return self.atom(f)
 
     def is_zero_difference(self, fa, fb):
-        seen = set()
-        self.collect_L(fa, seen)
-        self.collect_L(fb, seen)
+        self.collect_L([fa, fb])
         return not self.add(self.sym(fa), self.neg(self.sym(fb)))
 
 
 # --------------------------------------------------------------- numeric --
 
 def _to_cr(f: _Folded, memo) -> R.CR:
-    hit = memo.get(id(f))
-    if hit is not None:
-        return hit[1]
+    for x in post_order([f], lambda g: g.args):
+        if id(x) not in memo:
+            memo[id(x)] = (x, _to_cr_one(x, memo))
+    return memo[id(f)][1]
+
+
+def _to_cr_one(f: _Folded, memo) -> R.CR:
+    """One node, with its children already converted."""
     if f.k is not None:
         try:
             out = f.k.to_cr()
         except ValueError as ex:
             raise ExactError(str(ex))
     else:
-        a = [_to_cr(x, memo) for x in f.args]
+        a = [memo[id(x)][1] for x in f.args]
         op = f.op
         if op == "pi":
             out = R.PI
@@ -559,7 +631,6 @@ def _to_cr(f: _Folded, memo) -> R.CR:
             out = R.Atan2(a[0], a[1])
         else:  # pragma: no cover
             raise ExactError(f"_to_cr: {op}")
-    memo[id(f)] = (f, out)
     return out
 
 
@@ -622,11 +693,6 @@ def compare(a: Node, b: Node, ceiling: int = DEGREE_CEILING,
             node_cap: int = NODE_CAP) -> Outcome:
     """Decide a against b. `ceiling` and `node_cap` default to the normative
     constants; a measurement passes other values."""
-    with _deep():
-        return _compare(a, b, ceiling, node_cap)
-
-
-def _compare(a, b, ceiling, node_cap):
     folder = _Folder(ceiling)
     fa, fb = folder.fold(a), folder.fold(b)
     nodes = fa.count + fb.count
