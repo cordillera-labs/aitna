@@ -5513,3 +5513,28 @@ the other's box. `overlap_pairs` on `solar_concentrator` went from 3.5 s to
 an exact measure must keep the DEGENERATE incidences: touching is meeting.
 Blender's own triangle test is not that predicate, and coincident geometry is
 exactly where it fails. `test_geo.py`'s `check_coaxial_depth` pins the case.
+
+## A `test_eval.py` case that is not in `CASES` never runs, and can be red for months (2026-10-20)
+
+`aitna/bpy/test_eval.py` runs the functions named in its `CASES` tuple, not
+every `test_*` function in the module. `test_mix_head` (texture-sort step 1)
+was written but not added to `CASES`, so it never ran. When step 2 added it, it
+failed at once: it called `eval_shape` without `strict=True`, and an evaluation
+error became a skipped part (an empty list), not the `EvalError` the case
+expected. The fix is in the step-2 commit (both `test_mix_head` and
+`test_ring_ops` pass `strict=True` and are in `CASES`). **The rule:** a new
+case goes into `CASES` in the same edit, and a case that expects an
+`EvalError` evaluates with `strict=True`.
+
+## The `material_equiv` extractor reads a texture-tree node BEFORE the leaf arms (2026-10-20)
+
+`grammar_freeze/material_equiv.py::_texture_info` walks the Blender graph
+back from a BSDF socket and names a leaf by its node type: a Vector Math
+`MULTIPLY_ADD` is a leaf's `range:`, a Map Range is the `dots` threshold.
+Step 2 of the texture sort draws `remap` as a `MULTIPLY_ADD` and `smoothstep`
+as a Map Range (`render.py::_tex_op_socket`), so those arms would misread a
+composed texture as a leaf. Every tree node now carries a label with the
+prefix `aitna_tex_` (`render.py::TEX_TREE_PREFIX`), and the extractor tests
+the prefix FIRST and returns the kind `tree`, the record
+`finish.rs::channel` writes for every `TexOp`. `finish.rs::tex_info` (the
+fourth copy of the record, above) does not change: it never sees a tree.

@@ -2,7 +2,8 @@
 
 **Date:** 2026-10-18
 **Status:** Step 0 and step 1 BUILT, IR 4.0 RELEASED on PR #10 (2026-10-19,
-§12.2); step 2 not started. The sort is RATIFIED (R2, §0), with the
+§12.2); step 2 BUILT, IR 5.0, on branch `worktree-agent-a20ead0651b3841ff`
+(2026-10-20, §12.3). The sort is RATIFIED (R2, §0), with the
 rulings listed in §0. Revised 2026-10-18 after the PR #9 design review (§14).
 Step 0 is DONE in code (2026-10-19, §12). The step 1 survey is DONE (§12.1).
 R18 and the step 1 spellings are RATIFIED (2026-10-19, §0).
@@ -1321,6 +1322,74 @@ Each may be renamed in review.
 - A packed metallic-roughness texture takes a NEAREST sampler if either image
   leaf in it states `filter: nearest`.
 
+### 12.3 Step 2 progress (2026-10-20)
+
+Each item is on branch `worktree-agent-a20ead0651b3841ff`. The evidence for the
+step's priority is round r49 (`aitna/eval/FINDINGS.md`): three of six assets
+were valid but wrong because a `noise` mask averages to its middle value.
+
+| Item | State |
+|---|---|
+| Lifted `*`, `+`, `-` on `Texture` (R5): the payload rules in `_appearance_arith` / `sem.rs::appearance_arith` | DONE, both checkers. `/` and a unary `-` stay `E-SORT` with a hint |
+| `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)`, `remap(t, lo, hi)` | DONE, both checkers (`_inf_tex_fn`, `infer_tex_fn`) and both evaluators (`_tex_fn`, `tex_head`); the pipe form `t \|> smoothstep(lo, hi)` in both evaluators |
+| The `remap` head on two sorts: an Ease first argument is the Ease rescale, any other is the texture remap | DONE, both checkers; the Python evaluator dispatches on the value |
+| `TexOp` `mul`, `add`, `sub`, `smoothstep`, `clamp`, `remap` on the wire; IR 5.0 | DONE. `aitna_asset_ir.md` says a new operation takes a new major, so the wire is 5.0; a 4.0 wire migrates by its header (`migrate_wire`, `AssetIR::migrate`; two frozen 4.0 fixtures) |
+| No constant fold | DONE: every number of a texture expression is its own value node in both evaluators; `0.5 * (0.4 * t)` is two `mul` nodes (tests in `test_ring_ops`, `texture_decode.rs`) |
+| The per-sample sampler (`texbake::TexNode`, `texture_equiv.py`) | DONE: one variant per operation; 21 new tree cases and two `remap` laws in `texture_equiv` |
+| The GLB writer | DONE through `texbake::sample_node`; `tree_const` and `tree_px` read `TexNode::children` |
+| The Blender graph (`render.py::_tex_op_socket`) | DONE and RUN: Vector Math for `*`, `+`, `-`, `remap`; Map Range (SMOOTHSTEP) and Clamp (MINMAX) on `RGBToBW`; every node labelled `aitna_tex_<op>`; `test_geo.py::test_ring_tree_nodes`; an EEVEE render shows hard-edged patches |
+| The decode elaboration (R15) through the new operations | DONE, both `texdecode` twins: an operand inherits the use of its node, the field of `smoothstep`/`clamp` is a SCALAR use |
+| `E-TEX-METRIC`, `W-ANIM-MATERIAL` through the new operations | DONE, both checkers (`k * t` with an animated `k` warns) |
+| The cheatsheet: the operations, a hard-mask recipe, scene-linear colour tuples, the `wave` direction, the shared phase of two leaves | DONE |
+| The corpus probe `tex_ring_probe` and its goldens | DONE |
+
+**Spellings (each may change in review).** `a * b`, `a + b`, `a - b`;
+`smoothstep(t, lo, hi)`, `clamp(t, lo, hi)`, `remap(t, lo, hi)`. The wire
+`op` names are `mul`, `add`, `sub`, `smoothstep`, `clamp`, `remap`.
+
+**Judgement calls a reviewer should check:**
+- **The field comes first in all three functions.** §2.0 wrote
+  `smoothstep(lo, hi, t)` (the GLSL order) beside `remap(t, lo, hi)` and
+  `clamp(t, lo, hi)`. One order for the three, the field first, matches the
+  Ease `remap(e, lo, hi)` and the pipe (`t |> smoothstep(lo, hi)`). The GLSL
+  order is `E-SORT` with a message that names the right order, because a
+  texture in a bound position is detectable.
+- **`*` needs one RESOLVED Scalar factor.** An unresolved factor (an image, a
+  tuple) times a Colour, and two unresolved factors, are `E-SORT`. §2.5 rule 1
+  would let the Colour partner demand Scalar of the other factor, but the
+  sampler then needs a per-node luminance it cannot see on the wire, and the
+  decode walk would need the payload of the partner. `mix((0, 0, 0), c,
+  mask: image)` covers the use.
+- **`S ∘ U = U` for `+`, `-` and the `mix` ends** (step 1 typed `mix(U, S)` as
+  `S`). Because `g` is linear, a Scalar beside an unresolved operand does not
+  fix the payload; the slot does. With this rule every node typed `S` samples
+  a grey triple, so the component product of the sampler IS the module action.
+- **`-` ships with `+`** (§2.0 lists it in step 2; §12 named only `*` and `+`).
+- **`smoothstep` with `lo = hi` is refused** (`E-ARG` for two literals, an
+  evaluation error otherwise); `lo > hi` inverts. `clamp` is
+  `min(max(t, lo), hi)`, Blender's MINMAX, so `lo > hi` gives `hi`.
+- **`clamp` is not in `_OPERATOR_HEADS`**, so a binding named `clamp` (an
+  `anchor clamp` in two corpus mechanisms) does not earn `W-SHADOW-HEAD`. It
+  still shadows the head (declared-wins). `smoothstep` and `remap` are in the
+  list.
+- **`remap` with an `Any` first argument types as `Any`** (a `fn` parameter),
+  not as `Ease`.
+- **IR 5.0 rather than 4.1**, by the spec's rule; no other field changed.
+
+**Gates at the end of step 2** (before → after; each move is the new probe or
+the new cases): Python gate all suites PASS (run_tests 785, test_eval 1044);
+`ir_equiv` 426 → 427, FAIL 0; `mesh_equiv` 1750 → 1752; `material_equiv`
+1738 → 1740; `geo_review` 287 → 288 and the animation tier 284 → 285;
+`texture_equiv` 251 → 277; `anim_equiv` 698, unchanged; `diag_surface` 317
+assets, 0 divergent; `same_source_equiv --strict` clean; `cargo test -p
+aitna-core` 1035 + new; `test_geo.py` all pass except the known
+degenerate-instancing fixture of the `B-ZFIGHT` plan.
+
+**Found during the build (filed):** a procedural pattern under `uv:box` is a
+3-D field in Blender and a per-face 2-D field in the GLB, so a `wave` on a face
+that faces ±X differs (TECH_DEBT). `test_mix_head` in `test_eval.py` never ran
+(RESEARCH).
+
 ---
 
 ## 13. Tests
@@ -1345,7 +1414,7 @@ Each may be renamed in review.
 | The GLB `extras` record for a tree with a path leaf | holds the path and the content digest of the bytes the bake read |
 | The bake cache key | changing each input of §8.3 once (an image file's bytes, a decode, a param, the UVs, the profile) changes the key; moving the source to new lines does not |
 | `layer(base, material(roughness: 0.3), mask: m)` (milestone L) | base colour, alpha, normal and ior are unchanged; only roughness blends |
-| `range:` on a leaf vs `remap` of that leaf | identical bake |
+| `range:` on a leaf vs `remap` of that leaf | identical bake (`texture_equiv` `remap_law`, `texbake` `remap_of_the_raw_field_is_the_range_leaf`) |
 | One mask on `base_color`, `roughness`, `metallic` | aligned transitions; correct G/B packing |
 | A `pitch:` leaf mixed with an image leaf under `uv:box` | accepted; each leaf repeats in its own unit |
 | A `pitch:` leaf under a non-metric `uv:chart` | refused at the `finish`, naming the leaf |
@@ -1353,7 +1422,7 @@ Each may be renamed in review.
 | A two-tone `colors:` pattern on `roughness:`; a grey `noise` on `base_color:` | accepted; reduced by `L`, embedded by `g` |
 | `base_color: 0.5` | `E-SORT`, as today |
 | `smoothstep` over a colour payload | `E-SORT` |
-| `0.5 * t` before step 2 | `E-SORT` |
+| `0.5 * t` before step 2 | `E-SORT`; after step 2, `TexOp("mul", [0.5, t])` (`test_ring_ops`) |
 | `let w: Texture = cube(1)` | `E-SORT` |
 | Grey and saturated image masks | the same scalar in Python, Rust and Blender under R3 |
 | `L(mix(a, b, m))` vs `mix(L a, L b, m)` over the corpus images | equal within one code value (the linearity condition) |

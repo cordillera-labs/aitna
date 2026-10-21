@@ -2277,7 +2277,7 @@ ringpart = shape {
                    and add is not None and add.operation == "ADD")
         mix = by.get("aitna_tex_mix")
         mask_ok = (mix is not None and mix.inputs["Factor"].links[0].from_node
-                   .inputs["Color"].links[0].from_node is ss)
+                   .inputs["Color"].links[0].from_node.name == ss.name)
         if ss_ok and cl_ok and rm_ok and ring_ok and mask_ok:
             PASS.append("ring tree nodes: smoothstep = MapRange(SMOOTHSTEP) ← RGBToBW, "
                         "clamp = Clamp(MINMAX), remap = MULTIPLY_ADD, * and + = Vector Math")
