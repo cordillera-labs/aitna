@@ -1613,6 +1613,38 @@ h = shape {
     ok("ease: reverse flips", abs(ez.reverse(ez.family("quad", "in"))(0.0) - 1.0) < 1e-9)
     ok("ease: remap rescales output",
        abs(ez.remap(ez.family("linear"), 2, 4)(0.5) - 3.0) < 1e-9)
+    # `clamp` and `smoothstep` on an Ease: the texture maps lifted over time
+    # (DECISIONS 2026-10-21). Evaluated from source, the call and the pipe form.
+    # The pinned numbers are the Rust twin's too (`anim.rs`,
+    # `clamp_and_smoothstep_of_an_ease_match_the_reference`).
+    csrc = """
+h = shape {
+  param a: ratio in 0..1 = 0
+  param b: ratio in 0..1 = 0
+  param c: ratio in 0..1 = 0
+  let tame: Ease = back.out |> clamp(0, 1)
+  part body = box((0, 0, 0), (1, 1, 1)) |> move((a, b, c))
+  animate a once period: 2 ease: clamp(back.out, 0, 1)
+  animate b once period: 2 ease: tame
+  animate c once period: 2 ease: smoothstep(sine, 0.2, 0.8)
+}
+"""
+    cn = parse(csrc)
+    csd = next(n for n in cn if isinstance(n, A.ShapeDef))
+    ce = {x["name"]: x.get("ease") for x in E.shape_animations(csd, cn, None)}
+    bo = ez.family("back", "out")
+    ts = [i / 20 for i in range(21)]
+    ok("ease: clamp(back.out, 0, 1) never exceeds 1",
+       all(ce["a"](t) <= 1.0 for t in ts) and max(bo(t) for t in ts) > 1.05)
+    ok("ease: clamp(back.out, 0, 1) is back.out where back.out is inside",
+       all(ce["a"](t) == bo(t) for t in ts if 0.0 <= bo(t) <= 1.0))
+    ok("ease: the pipe form of clamp is the call form",
+       all(ce["b"](t) == ce["a"](t) for t in ts))
+    pins = [(0.1, 0.40882797999999987, 0.0), (0.3, 0.9071322600000001, 0.0003087241547401307),
+            (0.5, None, 0.4999999999999998), (0.6, 1.0, 0.8521178897424413), (0.9, 1.0, 1.0)]
+    ok("ease: clamp and smoothstep samples match the pinned values",
+       all((cv is None or ce["a"](t) == cv) and ce["c"](t) == sv for t, cv, sv in pins),
+       str([(ce["a"](t), ce["c"](t)) for t, _, _ in pins]))
     # `then` is CONTINUOUS: a over first output half, b over second; meets at 0.5,
     # endpoints 0 and 1 (no midpoint jump).
     ch = ez.then(ez.family("sine", "in"), ez.family("sine", "out"))

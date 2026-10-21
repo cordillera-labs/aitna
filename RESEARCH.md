@@ -5603,3 +5603,24 @@ one, a bound `cap` is the binding. The sem boundary cases
 `finish.rs::a_part_named_cap_does_not_capture_the_cap_selector` pins the
 realized areas. **The lesson:** a lint that fires on a name can hide a
 resolution defect behind the rename it asks for.
+
+## The two kernels' `back` family is one ulp apart, so an Ease parity pin is 1e-15, not bit for bit (2026-10-21)
+
+The reference writes the `back` family as `_C3 * t ** 3 - _C1 * t * t`
+(`easing.py`), and the Rust twin writes `C3 * t * t * t - C1 * t * t`
+(`easing.rs`). `t ** 3` is one `pow` call with one rounding; `t * t * t` is
+two products with two roundings. At `t = 0.3`, `back.out` is
+`0.9071322600000001` in Python and `0.9071322600000002` in Rust. The
+animation gates do not see it: the dump rounds every driver value to 9
+decimals (`anim::round9`). A unit test that compares an eased sample across
+the kernels bit for bit fails on this, even when the combinator under test
+(`clamp`, `smoothstep`) adds no rounding of its own. So
+`anim.rs::clamp_and_smoothstep_of_an_ease_match_the_reference` holds its pins
+to 1e-15. The family itself is not changed here: a change moves Rust samples
+and needs the anim ratchet re-baked.
+
+A second surprise from the same work: an `ease:` argument on an `animate`
+line takes no pipe. `ease: back.out |> clamp(0, 1)` is `E-PARSE` ("unexpected
+'|>' after a complete statement"), because the statement ends at the colon
+argument. Bind the curve with `let tame: Ease = back.out |> clamp(0, 1)` and
+write `ease: tame`. The cheatsheet says so in the Ease block.

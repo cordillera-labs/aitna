@@ -41,7 +41,10 @@ distributed_mark_non_disc_quad.aitna E-CAP
 dof_driver_names_sibling_dof.aitna E-DOF-DRIVER
 dof_units_railless_kind.aitna W-DOF-UNITS
 dof_units_undecidable.aitna W-DOF-UNITS
+ease_clamp_arity.aitna E-ARG
+ease_clamp_bound_ease.aitna E-SORT
 ease_control_point_out_of_band.aitna W-EASE
+ease_smoothstep_zero_width.aitna E-ARG
 extrude_nonplanar_surface.aitna E-CAP
 extrude_solid.aitna E-SORT
 faces_from_inline_operand.aitna E-BIND
