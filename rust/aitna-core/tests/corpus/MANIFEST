@@ -285,6 +285,7 @@ eval__programs__tex_flow_probe.aitna ACCEPT
 eval__programs__tex_grain_probe.aitna ACCEPT
 eval__programs__tex_image_probe.aitna ACCEPT
 eval__programs__tex_patterns_probe.aitna ACCEPT
+eval__programs__tex_ring_probe.aitna ACCEPT
 eval__programs__tex_uv_probe.aitna ACCEPT
 eval__programs__tilted_mount.aitna ACCEPT
 eval__programs__tower_crane.aitna ACCEPT

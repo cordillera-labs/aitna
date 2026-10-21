@@ -1735,6 +1735,22 @@ fn tex_image_probe_provenance_matches_postfreeze_golden_byte_exact() {
     );
 }
 
+/// GREEN — texture-sort step 2: the lifted `*`, `+`, `-` and `smoothstep`,
+/// `clamp`, `remap` (`TexOp` mul/add/sub and the point functions), a hard
+/// smoothstep mask on three channels, and the pipe form. Both gates.
+#[test]
+fn tex_ring_probe_full_ir_matches_golden_modulo_provenance() {
+    joint_struct_gate("eval__programs__tex_ring_probe.aitna", "tex_ring_probe");
+}
+#[test]
+fn tex_ring_probe_provenance_matches_postfreeze_golden_byte_exact() {
+    joint_prov_gate(
+        "eval__programs__tex_ring_probe.aitna",
+        "tex_ring_probe",
+        "aitna/eval/programs/tex_ring_probe.aitna",
+    );
+}
+
 /// A BOUND `colours:` list reads the same as a literal one (the texture-sort
 /// plan, step 0). The `texture` arm once matched only a literal `[…]`, so
 /// `colours: tones` reached the wire as `[]` and the pattern lost both tones,
