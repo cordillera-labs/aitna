@@ -1548,7 +1548,10 @@ let worn_red: Material = material(
   base_colour: mix((0.75, 0.05, 0.04), (0.5, 0.52, 0.55), mask: patches),  # paint, bare steel
   roughness: 0.15 + 0.5 * patches,                                          # one mask drives
   metallic: patches)                                                        # all three channels
-# Raise the edge (0.48..0.52 → 0.62..0.66) for less bare steel; widen it for a soft rim.
+# COVERAGE: a noise field is a bell curve around 0.5 (spread about 0.07), so the edge
+# sets how much of the surface the mask covers. Edge at 0.45 → about 75 % · 0.50 →
+# 50 % · 0.55 → 20-25 % · 0.58 → about 10 % · 0.60 → 6-8 % · 0.62 → 3-4 %.
+# Widen the edge for a soft rim.
 let rust: Texture = texture(image:"textures/rust.png")
 # `image:` is EITHER an external path (above — best for a shared texture reused across
 # assets) OR an INLINE base64 data URI (below), which embeds the picture IN the .aitna so
