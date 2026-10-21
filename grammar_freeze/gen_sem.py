@@ -219,6 +219,19 @@ BOUNDARY = [
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: clamp(pattern(noise, scale: 4), 0.5))\n}\n",
      "E-ARG"),
+    # the same maps on an Ease (the lift over time, DECISIONS 2026-10-21)
+    ("ease_smoothstep_zero_width",
+     "d = shape {\n  param k: ratio in 0..1 = 0\n  animate k period: 2 ease: smoothstep(sine, 0.5, 0.5)\n"
+     "  part p = cube(1) |> move((k, 0, 0))\n}\n",
+     "E-ARG"),
+    ("ease_clamp_arity",
+     "d = shape {\n  param k: ratio in 0..1 = 0\n  animate k period: 2 ease: clamp(back.out, 0)\n"
+     "  part p = cube(1) |> move((k, 0, 0))\n}\n",
+     "E-ARG"),
+    ("ease_clamp_bound_ease",
+     "d = shape {\n  param k: ratio in 0..1 = 0\n  animate k period: 2 ease: clamp(back.out, 0, sine)\n"
+     "  part p = cube(1) |> move((k, 0, 0))\n}\n",
+     "E-SORT"),
     ("tex_remap_named",
      "d = shape {\n  part p = cube(1)\n"
      "  finish p with: material(roughness: remap(pattern(noise, scale: 4), 0, 1, lo: 0))\n}\n",

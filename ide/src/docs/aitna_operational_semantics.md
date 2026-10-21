@@ -890,12 +890,18 @@ an operand (`S`, `C`, or `U` for unresolved). The checker types:
 still resolves the sum either way. The `mix` ends follow the `+` row. `t / k` and a unary
 `-t` are `E-SORT`. In `smoothstep`, `clamp` and `remap` the field is the FIRST positional
 argument and `lo`, `hi` are numbers: a Texture in either bound is `E-SORT`, and an arity
-other than three positionals, or any named argument, is `E-ARG`. `smoothstep` with two
+other than three positionals, or any named argument, is `E-ARG`. The field is a FIELD: a
+number or a Vec3 in first position is one value, so the map of it is a constant, and the
+checker refuses it with `E-SORT` (the evaluator raises the same refusal). A number that
+varies has its own construct: a `param` declares its domain, and an animated value takes an
+Ease. With a Texture in a bound, only the bound error fires, so the GLSL order earns one
+message. `smoothstep` with two
 literal bounds that are equal is `E-ARG`. A pipe inserts the field: `t |> smoothstep(lo,
-hi)` is `smoothstep(t, lo, hi)`. `remap` is one meaning on two sorts: with an Ease first
-argument it is the Ease rescale (§9), with any other first argument the texture remap; an
-`Any` first argument types as `Any`. Every result carries `TexTree`, so `E-TEX-CHANNEL`
-applies at `normal:` and `emission:`.
+hi)` is `smoothstep(t, lo, hi)`. Each of the three maps is one meaning on two sorts: the
+sort of the first argument selects the lift. With an Ease first, the map lifts over time
+and the result is an Ease (§9.2); with a Texture first, it lifts over the surface and the
+result is a Texture; an `Any` first argument types as `Any`. A Texture result carries
+`TexTree`, so `E-TEX-CHANNEL` applies at `normal:` and `emission:`.
 
 The evaluator returns `TexOp("mul" | "add" | "sub", [a, b])` and `TexOp("smoothstep" |
 "clamp" | "remap", [t, lo, hi])`, under the same size bound as `mix`. It folds nothing: a
@@ -2301,12 +2307,24 @@ of `t`, so they compose freely):
 ```
 reverse e          : Ease → Ease         e(1−t)  (a forward-then-back curve is `then e (reverse e)`)
 remap   e lo hi    : Ease → Ease         rescale the OUTPUT range to [lo,hi]
+clamp   e lo hi    : Ease → Ease         min(max(e(t), lo), hi): hold the OUTPUT in [lo,hi]
+smoothstep e lo hi : Ease → Ease         u²(3 − 2u), u = clamp((e(t) − lo)/(hi − lo), 0, 1)
 then    e1 e2      : Ease,Ease → Ease     CONTINUOUS: e1 maps output 0→½ over
                                           progress [0,½], e2 maps ½→1 over [½,1]
                                           (meets at ½; monotone 0→1, accel-decel).
                                           NB: named `then`, not `chain` — `chain`
                                           is the geometry chain combinator.
 ```
+
+`remap`, `clamp` and `smoothstep` are the texture point functions of §3.8, lifted over time
+instead of over the surface. The Ease is the FIRST argument, `lo` and `hi` are numbers, and the pipe
+form inserts the Ease (`back.out |> clamp(0, 1)`). Both checkers type them with the
+texture rules for arity and bounds: three positionals and no named argument (else
+`E-ARG`), a bound that is not a number is `E-SORT`, and `smoothstep` with two equal
+literal bounds is `E-ARG`. `clamp(back.out, 0, 1)` removes the overshoot of `back.out` and
+keeps every sample that is already inside `[0, 1]`. On the wire, an Ease is a label only
+(`ChannelRec.ease`, the call head: `clamp`); every consumer samples the curve before the
+wire, so these maps need no IR change.
 
 `pingpong` stays an `animate` **mode** (about the timeline); `mirror` is about the
 curve — the two are kept distinct to avoid overloading one concept.

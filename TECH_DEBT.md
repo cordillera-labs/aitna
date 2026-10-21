@@ -2425,3 +2425,18 @@ record that names the pattern, not its pixels.
 projection (a Texture Coordinate node per axis, as the image path already
 does), or the GLB bakes a 3-D field per face. The plan's mapping law (§2.2)
 names `box` as a pullback with one face per point, which is the 2-D reading.
+
+## `W-ANIM-MATERIAL` reads an Ease map with an animated bound as a texture (2026-10-21)
+
+The lint walks every `let` and every `finish` material for a call whose head
+is `texture`, `pattern` or one of `TEX_OP_HEADS` (`mix`, `smoothstep`, `clamp`,
+`remap`), and fires when an argument refers to an animated param
+(`checker.py::_check_anim_texture`, the `sem.rs` twin). It does not ask the
+sort of the first argument. So `let soft: Ease = smoothstep(sine, k, 0.8)`
+with an animated `k` gets a false `W-ANIM-MATERIAL`. The same was true of
+`remap` on an Ease before `clamp` and `smoothstep` joined it. An `ease:`
+argument written inline is not a root of the walk, so it is not affected. No
+corpus asset binds an Ease map with an animated bound.
+
+**The exit:** skip a map call whose first argument infers to `Ease` in both
+checkers, with a sem boundary case that pins the silence.
