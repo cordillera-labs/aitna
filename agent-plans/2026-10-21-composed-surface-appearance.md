@@ -568,6 +568,23 @@ Alex rules):
   gave it. The per-metre gain of Blender's Bump node is still the
   TECH_DEBT `normal:` entry.
 
+- **OPEN-A, refined (2026-10-22, branch `appearance/bake-dedup`): the GLB
+  writer shares the bake between slots with identical inputs.** `finish.rs`
+  mints one slot per copy of a part, so "one atlas per material" in the GLB
+  writer was one atlas per SLOT. The solar concentrator (36 heliostat copies)
+  baked 40 atlases and encoded each raster again for every slot. The writer
+  now keys a SOLID bake on its exact inputs (the slot's texture records, the
+  texture-space triangles, the image coordinates, the box of each part, the
+  texture size and the area ratio of placed to texture-space triangles). Slots
+  with one key share one `SolidCore`: the same atlas, the same rasters and one
+  PNG per raster. Each slot keeps its own triangle index, so every copy
+  writes its own `TEXCOORD_0` from the shared layout. The layout comes from
+  the first copy in slot-name order, so a rotated copy reads the first
+  copy's placed-frame unwrap. The texture-space geometry is identical, so the
+  surface looks the same; only the texel layout is the first copy's. Copies
+  that differ in texture space (the heliostat mirrors, which carry a per-copy
+  aim) do not share. RESEARCH, "The SOLID bake runs once per distinct input".
+
 ### 14.2 Quality follow-ups (2026-10-22, branch `appearance/quality-followups`)
 
 Three visual defects that steps 1–5 left. Each is built. The IR wire does not change.

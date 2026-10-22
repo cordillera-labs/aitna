@@ -5892,3 +5892,77 @@ the memo on the tree and decal records the same way.
 a pure function of its record, so key the work, not the result. A new per-slot
 raster path needs the same memo, and a corpus asset with many instances of one
 textured part is the test.
+
+## The SOLID bake runs once per distinct input (FIXED 2026-10-22)
+
+`aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 111 to 144 s
+on the head of the appearance stack (`55e28c5`, PRs 27, 29 and 30) and wrote
+12.4 MB. The memo of PR 34 does not reach it: the stack replaced the tile bake
+with a per-texel atlas bake (`atlas.rs`).
+
+**Cause.** `finish.rs` mints one slot per copy of a part. The heliostat shape
+appears 36 times, so the asset has 114 slots. `solid_bakes` made one atlas per
+slot name: 40 atlases of 1024 by 1024 texels. `gltf_material` then encoded the
+PNG of every raster again for every slot. The writer compared PNG bytes only
+after the encode. The non-solid slots (tile bakes) also ran unmemoised in the
+stack, because the memo of PR 34 had not reached the new tile paths.
+
+| stage (release CLI, same machine) | before | after |
+|---|---|---|
+| `solid_bakes` (layout and per-texel bake) | 20 s | 14 s |
+| PNG encode and tile bakes in `gltf_material` | about 97 s | under 10 s |
+| whole export | 117 s | 24 s |
+| GLB size | 12.44 MB | 9.32 MB |
+
+**Fix.** Two memos, both on exact input.
+
+1. `solid_bakes` keys a SOLID bake on: the slot's `tex` records; the UV mode;
+   the texture size; for each part, its ordinal and its texture-space box; for
+   each triangle, its texture-space corners and image coordinates; and the
+   rounded log of the area ratio (placed to texture space). Slots with one
+   key share one `SolidCore` (`Arc`): the layout and the rasters. Each slot
+   keeps its own `(part, triangle)` index, so each copy writes its own UVs.
+2. `TexBank::solid_png` encodes each raster of a `SolidCore` once, keyed on
+   the address of the core. The tile paths that the stack added (the composed
+   base tree, the composed packed map and the tile normal map) use the memo
+   of PR 34 with a key made from the channel records.
+
+**The key is on a grid.** The texture-space map of a copy is the inverse of its
+placement, so two copies of one part differ in the last bits of an f64 (about
+1e-16), and a coordinate that is 0 in one copy is 1e-17 in the next. A key on
+raw bits never matched. The key takes each coordinate on a grid of 2^-24 (about
+6e-8 m): finer than the float32 step of the GLB above 0.5 and far below a
+texel. A pair that straddles a grid line only fails to share. It never shares
+two inputs that differ by more than the grid. The unit of the tile normal map
+is a square root of area sums, so its key takes the float32 value.
+
+**What does not share.** Copies whose texture-space triangles differ do not
+share. In the solar concentrator the reflector carries a per-copy aim (a
+joint pose in the rest mesh), so its texture-space frame is rotated per copy.
+The asset keeps 27 distinct bakes of 40 slots, and the 27 images of 33. That
+rotation is a modelling difference: a position-based field lands differently on
+the rotated mesh, so the bakes must differ.
+
+**What changes in the GLB.** A copy that shares reads the first copy's
+atlas layout. The first copy in slot-name order sets the layout. A rotated copy
+had its own placed-frame unwrap before, and now reads the first copy's. The
+texture-space geometry is identical, so each surface point reads the same
+field value. Only the texel placement changes. The other six slow assets
+(`chipped_fire_extinguisher`, `tex_ring_probe`, `scuffed_deck_plate`,
+`tread_plate`, `pattern_coupons`, `grimy_workbench`) have no repeated part and
+export byte for byte as before.
+
+**Guards.** `copies_of_one_solid_part_bake_one_atlas` counts SOLID bakes and
+PNG encodes for six copies (one bake, one PNG per image).
+`different_solid_parts_do_not_share_a_bake` checks the other side of the key.
+`copies_of_one_textured_material_bake_once` covers the tile path. None reads a
+clock.
+
+**The Blender reference** lays out one atlas per node tree over every polygon
+that reads it (`bake.bake_pending`), so it already bakes a repeated part once.
+It does not repeat the work of the GLB writer.
+
+**The lesson:** a dedup on bytes after the work saves size, not time. Key the
+work on its exact inputs, and when the input is a float derived through an
+inverse, put the key on a grid finer than the output and coarser than the
+rounding noise.

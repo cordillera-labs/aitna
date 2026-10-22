@@ -758,7 +758,17 @@ thread_local! {
     /// The bakes that missed the memo on this thread. The complexity guard in
     /// the tests reads it.
     static BAKE_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// The SOLID bakes (atlas layout plus rasters) run on this thread.
+    static SOLID_BAKES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
+
+#[cfg(test)]
+fn count_solid_bake() {
+    SOLID_BAKES.with(|c| c.set(c.get() + 1));
+}
+
+#[cfg(not(test))]
+fn count_solid_bake() {}
 
 #[cfg(test)]
 fn count_bake() {
@@ -784,6 +794,19 @@ const MAG_LINEAR: u32 = 9729;
 const MAG_NEAREST: u32 = 9728;
 
 impl TexBank {
+    /// The PNG of one raster of a SOLID bake, encoded once for every slot that
+    /// shares the bake. `tag` names the raster inside the bake; the key is the
+    /// address of the shared [`SolidCore`], which lives as long as the export.
+    fn solid_png(
+        &mut self,
+        b: &SolidBake,
+        tag: &str,
+        img: &aitna_core::texbake::Image,
+    ) -> Vec<u8> {
+        let key = format!("solid|{:p}|{tag}", std::sync::Arc::as_ptr(&b.core));
+        self.baked(key, || (img.png(), None, false)).0
+    }
+
     /// The memoised result of one bake.
     ///
     /// `key` must name EVERY input of `make`. A bake is a pure function of its
@@ -1287,10 +1310,25 @@ fn max_tex_coord(mat: &serde_json::Value) -> usize {
 /// which a tile cannot hold. Every part that carries the slot shares one atlas
 /// ([`aitna_core::atlas::Atlas`]), so the glTF material stays one material.
 struct SolidBake {
-    /// The atlas, or `None` when every channel of the slot is a STRIP.
-    atlas: Option<aitna_core::atlas::Atlas>,
+    /// The bake. Slots whose inputs are identical share ONE core (see
+    /// [`solid_bakes`]); each slot keeps its own `index`.
+    core: std::sync::Arc<SolidCore>,
     /// `(part index, triangle index)` → the atlas triangle.
     index: HashMap<(usize, usize), usize>,
+}
+
+impl std::ops::Deref for SolidBake {
+    type Target = SolidCore;
+    fn deref(&self) -> &SolidCore {
+        &self.core
+    }
+}
+
+/// The rasters and the layout of one SOLID bake, shared by every slot with the
+/// same inputs.
+struct SolidCore {
+    /// The atlas, or `None` when every channel of the slot is a STRIP.
+    atlas: Option<aitna_core::atlas::Atlas>,
     base: Option<aitna_core::texbake::Image>,
     /// G = roughness, B = metallic, as glTF packs them; 1.0 where a channel
     /// has no field.
@@ -1463,6 +1501,31 @@ fn uv_units(parts: &[PartOut]) -> HashMap<String, f64> {
         .collect()
 }
 
+/// `v` on a grid of 2^-24 (about 6e-8), as bytes. The texture-space map of a
+/// copy is the inverse of its placement, so two copies of one part differ in
+/// the last bits of an f64 (about 1e-16), and a coordinate that is 0 in one copy
+/// is 1e-17 in the next. The grid folds that noise away. It is finer than the
+/// float32 step of any coordinate above 0.5 and far below a texel, so two
+/// triangles that share a key bake to the same raster. A pair that straddles a
+/// grid line only fails to share; it never shares wrongly.
+fn key_bits(v: f64) -> [u8; 8] {
+    ((v * 16_777_216.0).round() as i64).to_le_bytes()
+}
+
+/// The area of a triangle.
+fn tri_area(p: &[[f64; 3]; 3]) -> f64 {
+    let (a, b) = (
+        [p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]],
+        [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]],
+    );
+    let c = [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ];
+    0.5 * (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt()
+}
+
 /// Lay out and bake every SOLID slot of the asset (see [`SolidBake`]), keyed
 /// by slot name. `texture_size` fixes the atlas size.
 fn solid_bakes(
@@ -1475,6 +1538,13 @@ fn solid_bakes(
         trees: Vec<(&'static str, texbake::TexNode)>,
         tris: Vec<atlas::Tri>,
         index: HashMap<(usize, usize), usize>,
+        /// The exact inputs of the bake, as bytes (see the cache below).
+        key: Vec<u8>,
+        /// Part ordinal of the last triangle, and the ordinal count.
+        last_part: usize,
+        ord: u32,
+        /// Sums of the placed and the texture-space triangle areas.
+        area: (f64, f64),
     }
     let mut accs: BTreeMap<String, Acc> = BTreeMap::new();
     let mut not_solid: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -1519,6 +1589,11 @@ fn solid_bakes(
                                 trees,
                                 tris: Vec::new(),
                                 index: HashMap::new(),
+                                key: format!("{:?}|{}|{texture_size:?}|", slot.tex, slot.uv_mode)
+                                    .into_bytes(),
+                                last_part: usize::MAX,
+                                ord: 0,
+                                area: (0.0, 0.0),
                             },
                         );
                     }
@@ -1538,7 +1613,7 @@ fn solid_bakes(
             let tt = tex_tris[i];
             let acc = accs.get_mut(&slot.name).expect("inserted above");
             acc.index.insert((pi, i), acc.tris.len());
-            acc.tris.push(atlas::Tri {
+            let tri = atlas::Tri {
                 part: pi,
                 pos: t.map(|v| mesh.pos[v as usize]),
                 tex: tt.map(|v| tex_pos[v as usize]),
@@ -1546,13 +1621,52 @@ fn solid_bakes(
                     let c = uvs[3 * i + k];
                     [c[0], 1.0 - c[1]]
                 }),
-            });
+            };
+            if acc.last_part != pi {
+                acc.last_part = pi;
+                acc.ord += 1;
+                acc.key.extend_from_slice(&acc.ord.to_le_bytes());
+                for v in boxes[pi].0.iter().chain(boxes[pi].1.iter()) {
+                    acc.key.extend_from_slice(&key_bits(*v));
+                }
+            }
+            for v in tri.tex.iter().flatten().chain(tri.uv.iter().flatten()) {
+                acc.key.extend_from_slice(&key_bits(*v));
+            }
+            acc.area.0 += tri_area(&tri.pos);
+            acc.area.1 += tri_area(&tri.tex);
+            acc.tris.push(tri);
         }
     }
     let spans: Vec<[f64; 3]> = boxes.iter().map(|b| b.1).collect();
     let mut out = HashMap::new();
-    for (name, acc) in accs {
+    // Slots with identical inputs bake once. A copy of a part has the same
+    // texture-space triangles, the same image coordinates and the same trees
+    // (R13, R18: the texture rides the object space), so the bake is one
+    // function of that key and every copy reads the first copy's rasters and
+    // layout. The key holds the exact bits; the placed-to-texture area ratio,
+    // rounded, keeps a scaled copy (a different texel density) apart.
+    let mut cache: HashMap<Vec<u8>, std::sync::Arc<SolidCore>> = HashMap::new();
+    for (name, mut acc) in accs {
         if acc.tris.is_empty() {
+            continue;
+        }
+        let ratio = if acc.area.1 > 0.0 && acc.area.0 > 0.0 {
+            ((acc.area.0 / acc.area.1).ln() * 1e6).round() as i64
+        } else {
+            i64::MIN
+        };
+        acc.key.extend_from_slice(&ratio.to_le_bytes());
+        for (k, n) in &acc.trees {
+            acc.key.extend_from_slice(format!("{k}={n:?};").as_bytes());
+        }
+        if let Some(core) = cache.get(&acc.key) {
+            let index = if core.atlas.is_some() {
+                acc.index
+            } else {
+                HashMap::new()
+            };
+            out.insert(name, SolidBake { core: core.clone(), index });
             continue;
         }
         // The groups a 1-D strip holds leave the atlas: they ask it for no
@@ -1594,6 +1708,7 @@ fn solid_bakes(
                 strips.insert(group, Strip { img, scale });
             }
         }
+        count_solid_bake();
         let mut lay: Option<atlas::Atlas> = None;
         let (mut base, mut emission, mut mr, mut normal) = (None, None, None, None);
         if !rest.is_empty() {
@@ -1645,22 +1760,21 @@ fn solid_bakes(
             });
             lay = Some(layout);
         }
-        out.insert(
-            name,
-            SolidBake {
-                atlas: lay,
-                index: if rest.is_empty() {
-                    HashMap::new()
-                } else {
-                    acc.index
-                },
-                base,
-                mr,
-                normal,
-                emission,
-                strips,
-            },
-        );
+        let core = std::sync::Arc::new(SolidCore {
+            atlas: lay,
+            base,
+            mr,
+            normal,
+            emission,
+            strips,
+        });
+        let index = if rest.is_empty() {
+            HashMap::new()
+        } else {
+            acc.index
+        };
+        cache.insert(acc.key, core.clone());
+        out.insert(name, SolidBake { core, index });
     }
     out
 }
@@ -1764,13 +1878,17 @@ fn gltf_material(
     });
     let base_const = base_tree.as_ref().and_then(|t| tree_const(&t.node));
     let base_strip = solid
-        .and_then(|b| b.strips.get("base_colour"))
-        .map(|st| (bank.add(st.img.png(), "image/png", false, bin, views), st.scale));
+        .and_then(|b| b.strips.get("base_colour").map(|st| (b, st)))
+        .map(|(b, st)| {
+            let png = bank.solid_png(b, "strip.base_colour", &st.img);
+            (bank.add(png, "image/png", false, bin, views), st.scale)
+        });
     let base_tex = if base_strip.is_some() {
         None
     } else if let Some(img) = solid.and_then(|b| b.base.as_ref()) {
         // The SOLID atlas: one texel per surface point, so the sampler clamps.
-        Some((bank.add(img.png(), "image/png", true, bin, views), None))
+        let png = bank.solid_png(solid.expect("an atlas implies a bake"), "base", img);
+        Some((bank.add(png, "image/png", true, bin, views), None))
     } else if let (true, Some(t)) = (slot.decal.is_empty(), &base_tree) {
         // A tree with no leaf writes the factor alone (`base_const`).
         tree_px(&t.node, texture_size).map(|px| {
@@ -1870,8 +1988,11 @@ fn gltf_material(
     let mr_tree = [rs, ms].into_iter().flatten().any(texbake::is_tree);
     let (mut rough_const, mut metal_const) = (None, None);
     let mr_strip = solid
-        .and_then(|b| b.strips.get("mr"))
-        .map(|st| (bank.add(st.img.png(), "image/png", false, bin, views), st.scale));
+        .and_then(|b| b.strips.get("mr").map(|st| (b, st)))
+        .map(|(b, st)| {
+            let png = bank.solid_png(b, "strip.mr", &st.img);
+            (bank.add(png, "image/png", false, bin, views), st.scale)
+        });
     let mr = if mr_tree {
         let solid_mr = solid.is_some();
         let rt = rs.map(|v| {
@@ -1910,10 +2031,10 @@ fn gltf_material(
             .filter_map(|n| tree_px(n, texture_size))
             .max();
         let key = format!("mrtree|{rs:?}|{ms:?}|{px:?}|{chart}|{}", solid.is_some());
-        let atlas = solid.and_then(|b| b.mr.as_ref());
+        let atlas = solid.and_then(|b| b.mr.as_ref().map(|i| (b, i)));
         let img = match atlas {
             _ if mr_strip.is_some() => None,
-            Some(atlas) => Some((atlas.png(), None, false)),
+            Some((b, atlas)) => Some((bank.solid_png(b, "mr", atlas), None, false)),
             None => px.map(|px| {
                 bank.baked(key, || {
                     (texbake::bake_mr_nodes_tile(rn, mn, px).png(), None, false)
@@ -1926,8 +2047,8 @@ fn gltf_material(
             }
         }
         img
-    } else if let Some(atlas) = solid.and_then(|b| b.mr.as_ref()) {
-        Some((atlas.png(), None, false))
+    } else if let Some((b, atlas)) = solid.and_then(|b| b.mr.as_ref().map(|i| (b, i))) {
+        Some((bank.solid_png(b, "mr", atlas), None, false))
     } else if mr_strip.is_some() {
         None
     } else {
@@ -2042,12 +2163,14 @@ fn gltf_material(
     if let Some(normal_def) = has_tex("normal") {
         let normal_strip = solid.and_then(|b| b.strips.get("normal"));
         let t = if let Some(st) = normal_strip {
-            let i = bank.add(st.img.png(), "image/png", false, bin, views);
+            let png = bank.solid_png(solid.expect("a strip implies a bake"), "strip.normal", &st.img);
+            let i = bank.add(png, "image/png", false, bin, views);
             mat["normalTexture"] = sets.strip_info(i, st.scale);
             extras.insert("normal".into(), normal_def.clone());
             None
         } else if let Some(img) = solid.and_then(|b| b.normal.as_ref()) {
-            Some((bank.add(img.png(), "image/png", true, bin, views), None))
+            let png = bank.solid_png(solid.expect("an atlas implies a bake"), "normal", img);
+            Some((bank.add(png, "image/png", true, bin, views), None))
         } else if let Some(image_spec) = normal_def
             .get("image")
             .and_then(|v| v.as_str())
@@ -2094,10 +2217,14 @@ fn gltf_material(
     if slot.flow.is_none() {
         let strip = solid.and_then(|b| b.strips.get("emission"));
         let atlas = solid
-            .and_then(|b| b.emission.as_ref())
-            .map(|img| (bank.add(img.png(), "image/png", true, bin, views), None));
+            .and_then(|b| b.emission.as_ref().map(|img| (b, img)))
+            .map(|(b, img)| {
+                let png = bank.solid_png(b, "emission", img);
+                (bank.add(png, "image/png", true, bin, views), None)
+            });
         let emissive = if let Some(st) = strip {
-            let i = bank.add(st.img.png(), "image/png", false, bin, views);
+            let png = bank.solid_png(solid.expect("a strip implies a bake"), "strip.emission", &st.img);
+            let i = bank.add(png, "image/png", false, bin, views);
             Some(sets.strip_info(i, st.scale))
         } else {
             atlas
@@ -3340,8 +3467,8 @@ mod texture_export_tests {
     /// Complexity guard for the solar-concentrator regression: N copies of one
     /// part, each with its own slot of the same textured material, must cost
     /// ONE set of bakes, not N. The material reads `uv:chart`, so it takes the
-    /// TILE path; a SOLID slot takes the atlas path, which has its own guard. It counts memo misses, so it does not depend on
-    /// the speed of the machine.
+    /// TILE path; a SOLID slot takes the atlas path, which has its own guard. It
+    /// counts memo misses, so it does not depend on the speed of the machine.
     #[test]
     fn copies_of_one_textured_material_bake_once() {
         let src = "\
@@ -3376,6 +3503,89 @@ mini = shape {
         // (the first copy and the rotated ones chart to different boxes): two
         // bakes.
         assert_eq!(BAKE_MISSES.with(std::cell::Cell::get), 4);
+    }
+
+    /// The glTF document of an export, and the SOLID bakes and PNG encodes it
+    /// cost. The counters are per thread, so the tests do not disturb each
+    /// other.
+    fn solid_cost(src: &str) -> (serde_json::Value, usize, usize) {
+        BAKE_MISSES.with(|c| c.set(0));
+        SOLID_BAKES.with(|c| c.set(0));
+        let out = realize_glb(src, "mini.aitna", "", None, None);
+        let review: serde_json::Value = serde_json::from_str(&out.review()).unwrap();
+        assert!(review.get("error").is_none(), "{review}");
+        let glb = out.glb();
+        let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let doc: serde_json::Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+        (
+            doc,
+            SOLID_BAKES.with(std::cell::Cell::get),
+            BAKE_MISSES.with(std::cell::Cell::get),
+        )
+    }
+
+    const SOLID_SKIN: &str = "\
+let skin: Material = material(
+  base_colour: texture(pattern: grid, scale: 2, colours: [(0.82, 0.9, 0.96), (0.42, 0.58, 0.68)]),
+  metallic: 1,
+  roughness: texture(pattern: noise, scale: 2, range: (0.26, 0.52)),
+  normal: texture(pattern: noise, scale: 2, range: (0, 0.08)))
+
+";
+
+    /// Complexity guard for the SOLID atlas bake: N copies of one part, each
+    /// with its own slot, have the same texture-space triangles and the same
+    /// trees, so they cost ONE atlas bake and ONE PNG per raster (RESEARCH,
+    /// "The SOLID bake runs once per distinct input").
+    #[test]
+    fn copies_of_one_solid_part_bake_one_atlas() {
+        let src = format!(
+            "{SOLID_SKIN}\
+unit = shape {{
+  part slab = cube((0.4, 0.4, 0.05))
+  finish slab with:skin
+}}
+
+mini = shape {{
+  part field = place(ring(count: 6, radius: 2)) of {{ k: index -> unit() }}
+}}
+"
+        );
+        let (doc, bakes, pngs) = solid_cost(&src);
+        let slots = doc["materials"].as_array().unwrap().len();
+        assert!(slots >= 6, "expected one slot per copy, got {slots}");
+        assert_eq!(bakes, 1, "one atlas bake for six copies");
+        // One PNG per raster of the shared bake, and every copy reads those
+        // images: the document holds no more images than the bake encoded.
+        let images = doc["images"].as_array().unwrap().len();
+        assert!(images >= 1, "the material carries a texture");
+        assert_eq!(pngs, images, "one PNG per raster");
+    }
+
+    /// The other side of the key: two parts whose texture-space triangles
+    /// differ must NOT share a bake.
+    #[test]
+    fn different_solid_parts_do_not_share_a_bake() {
+        let src = format!(
+            "{SOLID_SKIN}\
+big = shape {{
+  part slab = cube((0.4, 0.4, 0.05))
+  finish slab with:skin
+}}
+
+small = shape {{
+  part slab = cube((0.4, 0.3, 0.05))
+  finish slab with:skin
+}}
+
+mini = shape {{
+  part a = big()
+  part b = small() |> move((2, 0, 0))
+}}
+"
+        );
+        let (_, bakes, _) = solid_cost(&src);
+        assert_eq!(bakes, 2);
     }
 
     #[test]
