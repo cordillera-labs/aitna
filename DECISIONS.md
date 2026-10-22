@@ -4685,6 +4685,14 @@ These rule the three questions the `B-ZFIGHT` Part 2 build opened
   bounds of the prim through the exact `Xf` chain). **Why:** ruling Q9 says so,
   and the rotation-pivot law ("byte-identical to the manual spelling") then
   holds on the 6.0 wire, not on the lowering only.
+- **Q16 (RULED by Alex 2026-10-22), a joint's exact pivot, axis and rest go
+  BESIDE the f64 fields,** in a record `x`, and the fields hold the lowering.
+  The same rule holds for an `axis` or `frame` anchor node. **Why:** the
+  lowering is unique (correctly rounded), so every rig consumer, the IDE's
+  JavaScript pose port among them, reads one f64 and needs no exact reader.
+  The consumers that need the exact value (the review, a later `B-ZFIGHT`
+  Part) read the record. It is the pattern the `Xf` already uses: the exact
+  chain beside one rounded matrix. The cost is the bytes of the record.
 
 ## The texture maps take a FIELD first; a constant is refused (RATIFIED by Alex 2026-10-21)
 
