@@ -215,7 +215,31 @@ def _switch():
     bp = {p.id: p for p in back.parts}
     check(bp["d"].geo.items[1].child.mat.ops == d.child.mat.ops,
           "an exact frame's chain reads back exactly from the 6.0 wire")
+    # the checker's `where` fold decides a tie as the evaluator does
+    from .checker import check_text
+
+    def where_rest(on):
+        with ir6.forced(on):
+            r = check_text(WHERE_SRC)
+        return [d.code for d in r.diagnostics if d.code == "W-WHERE-REST"]
+
+    check(len(where_rest(False)) == 2 and where_rest(True) == [],
+          "W-WHERE-REST folds exactly ON: 0.1 + 0.2 == 0.3 and sqrt(2)^2 == 2 hold")
     return fails
+
+
+# Two `where` predicates that hold on the exact values and fail on the f64
+# ones; the Rust twin is `exactnum_parity.rs::WHERE_SRC`.
+WHERE_SRC = """
+tie = shape {
+  param a: distance in 0..1 = 0.1
+  param b: distance in 0..1 = 0.2
+  let s = a + b
+  where s == 0.3
+  where sqrt(2) * sqrt(2) == 2
+  part p = cube(s)
+}
+"""
 
 
 def main() -> int:

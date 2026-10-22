@@ -1444,11 +1444,35 @@ impl Sem {
                 lets.insert(name.as_str(), value);
             }
         }
+        // With the IR 6.0 switch ON the predicate folds on the VALUE LAYER
+        // (`_scalar_folder(sd, exact=True)`), so the lint decides a tie as the
+        // evaluator does.
+        let mut xenv: HashMap<&str, Num> = HashMap::new();
+        let exact = crate::ir6::enabled();
+        if exact {
+            for st in body {
+                if let StmtKind::Param { name, default: Some(d), .. } = &st.kind {
+                    if let Some(v) = const_fold_x(d) {
+                        xenv.insert(name.as_str(), v);
+                    }
+                }
+            }
+        }
         for st in body {
             if let StmtKind::Where(e) = &st.kind {
                 let seen: HashSet<&str> = HashSet::new();
-                if let Some(FoldVal::Bool(false)) = scalar_fold(e, &env, &lets, &seen) {
-                    self.err(
+                let folded = if exact {
+                    match scalar_fold_x(e, &xenv, &lets, &seen) {
+                        Some(FoldX::Bool(b)) => Some(FoldVal::Bool(b)),
+                        _ => None,
+                    }
+                } else {
+                    scalar_fold(e, &env, &lets, &seen)
+                };
+                if let Some(FoldVal::Bool(false)) = folded {
+                    // at the `where` statement, as the reference (`err(..., st)`)
+                    self.err_at(
+                        st.span,
                         "W-WHERE-REST",
                         "this `where` constraint is FALSE at the declared rest values (the param \
                          defaults) — the shape you build by default sits OUTSIDE its own design \
@@ -13256,6 +13280,206 @@ fn scalar_fold(
         _ => None,
     }
 }
+// ---- the EXACT `where` fold (`_scalar_folder(sd, exact=True)`) -------------
+
+use crate::exactnum::{Exact, Num};
+
+/// A value the EXACT folder reads off the source: a value-layer number or a
+/// comparison result (the twin of [`FoldVal`]).
+#[derive(Clone)]
+enum FoldX {
+    Num(Num),
+    Bool(bool),
+}
+
+fn foldx_num(v: FoldX) -> Num {
+    match v {
+        FoldX::Num(n) => n,
+        FoldX::Bool(b) => Num::int(b as i64),
+    }
+}
+
+/// A numeric literal on the value layer (`exactnum.lit`).
+fn lit_x(s: &str) -> Option<Num> {
+    Exact::literal(s).ok().map(Num::exact)
+}
+
+/// A built-in constant on the value layer (`exactnum.const`, else its f64).
+fn const_name_x(id: &str) -> Option<Num> {
+    let e = match id {
+        "pi" | "π" => Some(Exact::pi()),
+        "tau" | "τ" => Some(Exact::tau()),
+        "phi" | "φ" => crate::exactnum::sqrt_exact(&Exact::int(5))
+            .and_then(|r| r.add(&Exact::one()).ok())
+            .and_then(|r| r.div(&Exact::int(2)).ok()),
+        // `true` / `false` are `vocab.BOOLS`, the floats 1.0 / 0.0, here too
+        _ => None,
+    };
+    match e {
+        Some(e) => Some(Num::exact(e)),
+        None => const_name_val(id).map(Num::from),
+    }
+}
+
+/// `Sem::const_fold` on the value layer (`_const_x`).
+fn const_fold_x(e: &Expr) -> Option<Num> {
+    match &e.kind {
+        ExprKind::Num(s) => lit_x(s),
+        ExprKind::Name(id) => const_name_x(id),
+        ExprKind::Unary(op, x) if op == "neg" || op == "-" => const_fold_x(x).map(|v| v.neg()),
+        ExprKind::Bin(op, l, r) if matches!(op.as_str(), "+" | "-" | "*" | "/") => {
+            let (a, b) = (const_fold_x(l)?, const_fold_x(r)?);
+            match op.as_str() {
+                "+" => Some(a.add(&b)),
+                "-" => Some(a.sub(&b)),
+                "*" => Some(a.mul(&b)),
+                "/" if !b.is_zero() => Some(a.div(&b)),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+/// A finite value-layer result, else `None` (a Python `ValueError` → `None`).
+fn finite_x(n: Num) -> Option<FoldX> {
+    (!n.f().is_nan()).then_some(FoldX::Num(n))
+}
+
+/// A [`MATH1`] head on the value layer (`exactnum.MATH1`).
+fn math1_x(h: &str, x: Num) -> Option<FoldX> {
+    let ex = x.ex();
+    let exact = |e: Option<Exact>| e.map(|e| FoldX::Num(Num::exact(e)));
+    let lowered = |x: &Num| match math1_eval(h, x.f()) {
+        Some(FoldVal::Num(v)) => Some(FoldX::Num(Num::from(v))),
+        _ => None,
+    };
+    match h {
+        "sin" | "cos" | "tan" => {
+            let e = ex.and_then(|e| match h {
+                "sin" => crate::exactnum::sin_exact(e),
+                "cos" => crate::exactnum::cos_exact(e),
+                _ => crate::exactnum::tan_exact(e),
+            });
+            exact(e).or_else(|| lowered(&x))
+        }
+        "sqrt" => exact(ex.and_then(crate::exactnum::sqrt_exact)).or_else(|| lowered(&x)),
+        "deg" => match ex.and_then(|e| e.mul(&Exact::pi()).and_then(|r| r.div(&Exact::int(180))).ok()) {
+            Some(e) => Some(FoldX::Num(Num::exact(e))),
+            None => finite_x(Num::from(x.f().to_radians())),
+        },
+        "floor" if x.f().is_finite() => finite_x(x.floor()),
+        "ceil" if x.f().is_finite() => finite_x(x.ceil()),
+        "floor" | "ceil" => None,
+        "abs" => finite_x(x.abs()),
+        _ => lowered(&x),
+    }
+}
+
+/// A [`MATH2`] head on the value layer (`exactnum.MATH2`).
+fn math2_x(h: &str, a: Num, b: Num) -> Option<FoldX> {
+    match h {
+        // Python `min` / `max`: the FIRST argument on a tie
+        "min" => Some(FoldX::Num(if b.lt(&a) { b } else { a })),
+        "max" => Some(FoldX::Num(if b.gt(&a) { b } else { a })),
+        "mod" => {
+            if b.is_zero() {
+                return None;
+            }
+            if let (Some(x), Some(y)) = (a.ex(), b.ex()) {
+                if let Ok(r) = x.rem(y) {
+                    return Some(FoldX::Num(Num::exact(r)));
+                }
+            }
+            match math2_eval(h, a.f(), b.f()) {
+                Some(FoldVal::Num(v)) => Some(FoldX::Num(Num::from(v))),
+                _ => None,
+            }
+        }
+        _ => match math2_eval(h, a.f(), b.f()) {
+            Some(FoldVal::Num(v)) => Some(FoldX::Num(Num::from(v))),
+            _ => None,
+        },
+    }
+}
+
+/// [`scalar_fold`] on the value layer: the twin of the Python folder with
+/// `exact=True`. Literals, constants, arithmetic, comparisons and the math
+/// fns are the evaluator's, so W-WHERE-REST decides a tie as the evaluator
+/// does (`B-ZFIGHT` Part 2).
+fn scalar_fold_x(
+    n: &Expr,
+    env: &HashMap<&str, Num>,
+    lets: &HashMap<&str, &Expr>,
+    seen: &HashSet<&str>,
+) -> Option<FoldX> {
+    match &n.kind {
+        ExprKind::Num(s) => lit_x(s).map(FoldX::Num),
+        ExprKind::Name(id) => {
+            let k = id.as_str();
+            if let Some(v) = env.get(k) {
+                return Some(FoldX::Num(v.clone()));
+            }
+            if let Some(v) = const_name_x(k) {
+                return Some(FoldX::Num(v));
+            }
+            if let Some(e) = lets.get(k) {
+                if !seen.contains(k) {
+                    let mut s2 = seen.clone();
+                    s2.insert(k);
+                    return scalar_fold_x(e, env, lets, &s2);
+                }
+            }
+            None
+        }
+        ExprKind::Unary(op, x) if op == "neg" || op == "-" => {
+            Some(FoldX::Num(foldx_num(scalar_fold_x(x, env, lets, seen)?).neg()))
+        }
+        ExprKind::Bin(op, l, r) => {
+            let a = scalar_fold_x(l, env, lets, seen)?;
+            let b = scalar_fold_x(r, env, lets, seen)?;
+            if matches!(a, FoldX::Bool(_)) != matches!(b, FoldX::Bool(_)) {
+                return None;
+            }
+            let (an, bn) = (foldx_num(a), foldx_num(b));
+            let ord = || an.cmp_num(&bn);
+            use std::cmp::Ordering::{Equal, Greater, Less};
+            match op.as_str() {
+                "+" => Some(FoldX::Num(an.add(&bn))),
+                "-" => Some(FoldX::Num(an.sub(&bn))),
+                "*" => Some(FoldX::Num(an.mul(&bn))),
+                "/" => (!bn.is_zero()).then(|| FoldX::Num(an.div(&bn))),
+                "<" => Some(FoldX::Bool(ord() == Some(Less))),
+                ">" => Some(FoldX::Bool(ord() == Some(Greater))),
+                "<=" => Some(FoldX::Bool(matches!(ord(), Some(Less | Equal)))),
+                ">=" => Some(FoldX::Bool(matches!(ord(), Some(Greater | Equal)))),
+                "==" => Some(FoldX::Bool(ord() == Some(Equal))),
+                "!=" => Some(FoldX::Bool(ord() != Some(Equal))),
+                _ => None,
+            }
+        }
+        ExprKind::Call { head, pos, named } if named.is_empty() => {
+            let ExprKind::Name(h) = &head.kind else {
+                return None;
+            };
+            let mut args = Vec::with_capacity(pos.len());
+            for a in pos {
+                args.push(foldx_num(scalar_fold_x(a, env, lets, seen)?));
+            }
+            if MATH1.contains(&h.as_str()) && args.len() == 1 {
+                math1_x(h, args.pop()?)
+            } else if MATH2.contains(&h.as_str()) && args.len() == 2 {
+                let b = args.pop()?;
+                let a = args.pop()?;
+                math2_x(h, a, b)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
 // ---- I-TRAVEL-SEG static geometry (checker.py 2414-2641, pathmath.py) ----
 
 /// `_fold_v3` (checker.py 2414) — a literal 3-vector `(x, y, z)` folded to floats,

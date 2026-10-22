@@ -787,20 +787,29 @@ pub fn angle_wire(v: &Exact) -> Value {
     }
 }
 
-/// `vocab::hash01` on exact inputs (`exactnum.py::hash01`): each input is
-/// quantized on its EXACT value, `round(a * 1000)` ties to even, and the
-/// output `h / 2^32` is an exact rational.
-pub fn hash01_num(args: &[Num]) -> Num {
+/// An integer modulo 2^32 (Python `int & 0xFFFFFFFF`, two's complement).
+fn low32(r: &BigInt) -> u32 {
+    r.mod_floor(&BigInt::from(1u64 << 32)).to_u64().expect("below 2^32") as u32
+}
+
+/// One input of `hash` quantized to milli-units on its f64:
+/// `int(round(a * 1000.0)) & 0xFFFFFFFF` (`vocab._hash01`). A NaN or an
+/// infinity raises, as CPython's `int(round(...))` does.
+fn quant_f64(a: f64) -> Result<u32, String> {
+    let r = (a * 1000.0).round_ties_even();
+    if r.is_nan() {
+        return Err("ValueError: cannot convert float NaN to integer".into());
+    }
+    if r.is_infinite() {
+        return Err("OverflowError: cannot convert float infinity to integer".into());
+    }
+    Ok(low32(&BigInt::from_f64(r).expect("a finite f64")))
+}
+
+/// The FNV-1a mix and the avalanche finalizer of `vocab._hash01`.
+fn hash_mix(xs: &[u32]) -> u32 {
     let mut h: u32 = 2166136261;
-    for a in args {
-        let x: u32 = match &a.x {
-            Some(e) => {
-                let r = e.mul(&Exact::int(1000)).expect("a rational product").round_half_even();
-                let m: BigInt = BigInt::from(1u64 << 32);
-                r.mod_floor(&m).to_u64().unwrap() as u32
-            }
-            None => (a.f * 1000.0).round_ties_even() as i64 as u32,
-        };
+    for &x in xs {
         h = (h ^ x).wrapping_mul(16777619);
     }
     h ^= h >> 15;
@@ -808,7 +817,38 @@ pub fn hash01_num(args: &[Num]) -> Num {
     h ^= h >> 13;
     h = h.wrapping_mul(0x297a_2d39);
     h ^= h >> 16;
-    Num::exact(Exact::Q(BigRational::new(BigInt::from(h), BigInt::from(1u64 << 32))))
+    h
+}
+
+/// `hash(args…)` (`vocab._hash01`; `exactnum.py::hash01` with the IR 6.0
+/// switch ON). OFF, each input is quantized on its f64 and the result is the
+/// f64 `h / 2^32`. ON, an exact input is quantized on its EXACT value,
+/// `round(a * 1000)` ties to even, and the result is the exact rational
+/// `h / 2^32`; an INEXACT input is quantized on its f64.
+pub fn hash01_num(args: &[Num]) -> Result<Num, String> {
+    let on = crate::ir6::enabled();
+    let mut xs = Vec::with_capacity(args.len());
+    for a in args {
+        xs.push(match (&a.x, on) {
+            (Some(e), true) => {
+                let r = e.mul(&Exact::int(1000)).map_err(|_| "hash: an input leaves the exact scope".to_string())?;
+                low32(&r.round_half_even())
+            }
+            _ => quant_f64(a.f)?,
+        });
+    }
+    let h = hash_mix(&xs);
+    if on {
+        Ok(Num::exact(Exact::Q(BigRational::new(BigInt::from(h), BigInt::from(1u64 << 32)))))
+    } else {
+        Ok(Num::from(h as f64 / 4294967296.0))
+    }
+}
+
+/// `rand(lo, hi, seed…)` = `lo + (hi - lo) * hash(seed…)` (`vocab._rand`,
+/// `exactnum.py::rand`), in that order of operations.
+pub fn rand_num(lo: &Num, hi: &Num, seed: &[Num]) -> Result<Num, String> {
+    Ok(lo.add(&hi.sub(lo).mul(&hash01_num(seed)?)))
 }
 
 // ------------------------------------------------------------------ Num --

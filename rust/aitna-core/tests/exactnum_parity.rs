@@ -168,6 +168,78 @@ probe = shape {
 }
 "#;
 
+/// `hash` and `rand` match the reference (`vocab._hash01` / `_rand` OFF,
+/// `exactnum.hash01` / `rand` ON). The values are CPython's.
+#[test]
+fn hash_and_rand_match_the_reference() {
+    use aitna_core::exactnum::Num;
+    let f = |v: f64| Num::from(v);
+    let q = |n: i64, d: i64| Num::exact(Exact::rat(num_rational::BigRational::new(n.into(), d.into())));
+    let off = |args: &[Num]| aitna_core::ir6::forced(false, || XN::hash01_num(args).unwrap().f());
+    assert_eq!(off(&[f(3.0)]), 0.4312838015612215);
+    assert_eq!(off(&[f(0.5), f(2.0)]), 0.7675248018931597);
+    assert_eq!(off(&[f(-1.25)]), 0.13291156548075378);
+    assert_eq!(off(&[f(1e12)]), 0.9433934392873198);
+    // 0.5015 * 1000.0 is 501.49999999999994 in f64: the f64 quantizes to 501
+    assert_eq!(off(&[f(0.5015)]), 0.8581603900529444);
+    let r = aitna_core::ir6::forced(false, || {
+        XN::rand_num(&f(1.0), &f(2.0), &[f(7.0), f(3.0)]).unwrap().f()
+    });
+    assert_eq!(r, 1.3917438830249012);
+    assert!(aitna_core::ir6::forced(false, || XN::hash01_num(&[f(f64::NAN)])).is_err());
+    // ON: an exact input quantizes on its exact value (1003/2000 * 1000 is the
+    // tie 501.5, to even 502), and the result is the exact h / 2^32
+    let on = |args: &[Num]| aitna_core::ir6::forced(true, || XN::hash01_num(args).unwrap());
+    assert_eq!(on(&[q(1003, 2000)]).ex(), q(247441917, 1073741824).ex());
+    assert_eq!(on(&[f(0.5015)]).ex(), q(1842885405, 2147483648).ex());
+    assert_eq!(on(&[q(-5, 4)]).ex(), q(570850827, 4294967296).ex());
+    let r = aitna_core::ir6::forced(true, || XN::rand_num(&q(1, 1), &q(2, 1), &[q(7, 1)]).unwrap());
+    assert_eq!(r.ex(), q(3784442869, 2147483648).ex());
+    // the evaluator calls them: `cube(hash(3))` is a cube of the hash (the
+    // reference writes the same half-size)
+    let src = "h = shape {\n  part p = cube(hash(3))\n}\n";
+    let prog = aitna_core::parse(src).expect("parse");
+    let body = match &prog[0].kind {
+        aitna_core::ast::StmtKind::Shape { body, .. } => body.clone(),
+        _ => panic!("a shape"),
+    };
+    let ir = aitna_core::ir6::forced(false, || {
+        aitna_core::compile::compile_static("h", &body, src, None, &Default::default(), &prog)
+    })
+    .expect("compiles");
+    let wire = ir.to_wire();
+    // a cube of size s is the box of half-size s / 2
+    assert!(wire.contains("0.21564190078061074"), "{wire}");
+}
+
+/// Two `where` predicates that hold on the exact values and fail on the f64
+/// ones (`test_exactnum.py::WHERE_SRC`).
+const WHERE_SRC: &str = r#"
+tie = shape {
+  param a: distance in 0..1 = 0.1
+  param b: distance in 0..1 = 0.2
+  let s = a + b
+  where s == 0.3
+  where sqrt(2) * sqrt(2) == 2
+  part p = cube(s)
+}
+"#;
+
+/// The checker's `where` fold decides a tie as the evaluator does: OFF, the
+/// f64 values (0.30000000000000004, 2.0000000000000004) fail both predicates;
+/// ON, the exact values hold.
+#[test]
+fn the_where_fold_is_exact_with_the_switch_on() {
+    let prog = aitna_core::parse(WHERE_SRC).expect("parse");
+    let count = |on: bool| {
+        aitna_core::ir6::forced(on, || {
+            aitna_core::sem::check(&prog).iter().filter(|d| d.code == "W-WHERE-REST").count()
+        })
+    };
+    assert_eq!(count(false), 2, "OFF: the f64 fold fails both predicates");
+    assert_eq!(count(true), 0, "ON: both predicates hold on the exact values");
+}
+
 fn compile_probe(on: bool) -> aitna_core::ir::AssetIR {
     use aitna_core::ast::StmtKind;
     aitna_core::ir6::forced(on, || {

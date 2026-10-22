@@ -4339,6 +4339,23 @@ impl<'a> Env<'a> {
             //     else     { mod = copysign(0.0, b); }
             // Rust `%` follows the DIVIDEND and `rem_euclid` follows neither, so the
             // branch is reproduced literally — including the signed-zero arm.
+            // `hash(i)` / `hash(i, k)` and `rand(lo, hi, i)` / `rand(lo, hi, i, k)`
+            // (`vocab.MATHV`): deterministic, pure. The evaluator reads the
+            // positional arguments only (`evaluator.py`, the MATHV arm); the
+            // checker owns the arity.
+            "hash" | "rand" => {
+                let mut args = Vec::with_capacity(pos.len());
+                for e in pos {
+                    args.push(self.eval(e)?.as_num()?);
+                }
+                if head == "hash" {
+                    return Ok(Val::Num(crate::exactnum::hash01_num(&args)?));
+                }
+                if args.len() < 2 {
+                    return Err(format!("rand() needs lo and hi, got {} argument(s)", args.len()));
+                }
+                Ok(Val::Num(crate::exactnum::rand_num(&args[0], &args[1], &args[2..])?))
+            }
             "mod" => {
                 let an = self.parg(pos, named, 0, "a")?.as_num()?;
                 let bn = self.parg(pos, named, 1, "b")?.as_num()?;

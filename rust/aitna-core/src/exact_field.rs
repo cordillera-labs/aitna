@@ -783,7 +783,7 @@ fn subfield_candidates(f: &Field) -> Vec<(u64, u64, Vec<u64>)> {
     primes.dedup();
     let mut out = Vec::new();
     for np in 1..=f.n {
-        if f.n % np != 0 || (np != 1 && np % 4 != 0) {
+        if !f.n.is_multiple_of(np) || (np != 1 && !np.is_multiple_of(4)) {
             continue;
         }
         let free: Vec<u64> = primes.iter().copied().filter(|&q| !covered(q, np)).collect();

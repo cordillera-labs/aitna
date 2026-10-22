@@ -17,6 +17,7 @@ from . import modules as _modules
 from . import easing as _easing
 from . import texdecode as _texdecode
 from . import pathmath
+from . import exactnum as _XN
 from .lexer_postfreeze import LexError
 from .parser_postfreeze import ParseError
 from .parser_postfreeze import parse
@@ -2925,27 +2926,43 @@ class Checker:
                      f"about anchors): the rig animates them all at once.",
                      geom[1][1])
 
-    def _scalar_folder(self, sd: A.ShapeDef):
+    def _scalar_folder(self, sd: A.ShapeDef, exact: bool = False):
         """Best-effort literal folder at the shape's REST environment (param
         defaults + `let` values + constants), over arithmetic / comparisons /
         the scalar math fns.  Returns fold(node, seen) -> value | None.
         Shared by W-WHERE-REST and the static-geometry lints (I-TRAVEL-SEG) —
-        one notion of "what the checker can read off the source"."""
+        one notion of "what the checker can read off the source".
+
+        `exact=True` folds on the VALUE LAYER (`B-ZFIGHT` Part 2): a literal
+        is the exact value of its text, a constant is `exactnum.const`, and
+        arithmetic, comparisons and the math fns are the evaluator's
+        (`exactnum.MATH1` / `MATH2`), so the lint decides a tie as the
+        evaluator does. W-WHERE-REST asks for it when the IR 6.0 switch is
+        ON; the static-geometry lints stay f64."""
+        const = self._const_x if exact else self._const
         env = {}
         for st in sd.body:
             if isinstance(st, A.ParamStmt):
-                v = self._const(st.default)
+                v = const(st.default)
                 if v is not None:
                     env[st.name] = v
         lets = {st.name: st.expr for st in sd.body if isinstance(st, A.LetStmt)}
 
+        def num(v):
+            # a comparison result under arithmetic is the integer 1 / 0
+            return _XN.Exact.rat(int(v)) if exact and isinstance(v, bool) else v
+
         def fold(n, seen):
             if isinstance(n, A.Num):
-                return n.val
+                return self._lit_x(n) if exact else n.val
             if isinstance(n, A.Name):
                 if n.id in env:
                     return env[n.id]
                 if n.id in CONSTS:
+                    if exact:
+                        x = _XN.const(n.id)
+                        if x is not None:
+                            return x
                     return CONSTS[n.id]
                 b = vocab.BOOLS.get(n.id)
                 if b is not None:
@@ -2955,11 +2972,12 @@ class Checker:
                 return None
             if isinstance(n, A.Unary) and n.op == "neg":
                 x = fold(n.operand, seen)
-                return None if x is None else -x
+                return None if x is None else -num(x)
             if isinstance(n, A.Bin):
                 a, b = fold(n.left, seen), fold(n.right, seen)
                 if a is None or b is None or isinstance(a, bool) != isinstance(b, bool):
                     return None
+                a, b = num(a), num(b)
                 try:
                     return {
                         "+": lambda: a + b, "-": lambda: a - b,
@@ -2971,11 +2989,12 @@ class Checker:
                 except (KeyError, ZeroDivisionError):
                     return None
             if isinstance(n, A.Call) and not n.named and not n.blocks:
-                fn1 = vocab.MATH1.get(n.head)
-                fn2 = vocab.MATH2.get(n.head)
+                fn1 = (_XN.MATH1 if exact else vocab.MATH1).get(n.head)
+                fn2 = (_XN.MATH2 if exact else vocab.MATH2).get(n.head)
                 args = [fold(a, seen) for a in n.pos]
                 if any(a is None for a in args):
                     return None
+                args = [num(a) for a in args]
                 try:
                     if fn1 is not None and len(args) == 1:
                         return fn1(args[0])
@@ -3230,7 +3249,7 @@ class Checker:
         comparisons / the scalar math fns); a predicate that folds to False is
         almost certainly an authoring bug.  Non-foldable predicates (free
         geometry values, future measured-extent queries) are skipped."""
-        fold = self._scalar_folder(sd)
+        fold = self._scalar_folder(sd, exact=_XN.enabled())
         for st in sd.body:
             if not isinstance(st, A.WhereStmt):
                 continue
@@ -3862,6 +3881,42 @@ class Checker:
         """Is a surface/path coord component a RANGE band — a literal `a..b` or a
         name/expr whose inferred sort is Range (a bound range, §3.6)?"""
         return isinstance(it, A.Range) or self.infer(it).sort == RANGE
+
+    @staticmethod
+    def _lit_x(n):
+        """The exact value of a numeric literal (`exactnum.lit`); a synthesized
+        node with no text is its f64 `val`."""
+        if n.text is None:
+            return n.val
+        return _XN.lit(n.text, n.ratio)
+
+    def _const_x(self, n):
+        """`_const` on the value layer (the exact `where` fold): the same
+        nodes, with exact literals, constants and arithmetic."""
+        if n is None:
+            return None
+        if isinstance(n, A.Num):
+            return self._lit_x(n)
+        if isinstance(n, A.Name):
+            if n.id in CONSTS:
+                x = _XN.const(n.id)
+                return CONSTS[n.id] if x is None else x
+            return vocab.BOOLS.get(n.id)
+        if isinstance(n, A.Unary) and n.op == "neg":
+            x = self._const_x(n.operand)
+            return None if x is None else -x
+        if isinstance(n, A.Bin) and n.op in ("+", "-", "*", "/"):
+            a, b = self._const_x(n.left), self._const_x(n.right)
+            if a is None or b is None:
+                return None
+            if n.op == "/" and not b:
+                return None
+            try:
+                return {"+": lambda: a + b, "-": lambda: a - b,
+                        "*": lambda: a * b, "/": lambda: a / b}[n.op]()
+            except ZeroDivisionError:
+                return None
+        return None
 
     def _const(self, n):
         """Best-effort constant fold of a literal numeric expr; None if not constant."""
