@@ -127,11 +127,11 @@ fn aabb_xform(mat: &Mat4, bb: Option<Aabb>) -> Option<Aabb> {
 
 /// A `Geo::Mat4` node → a `Mat4` (identity if malformed).
 fn as_mat4(node: &Geo) -> Mat4 {
-    if let Geo::Mat4 { m } = node {
+    if let Geo::Mat4 { m, .. } = node {
         if m.len() == 16 {
             let mut arr = [0.0f64; 16];
             arr.copy_from_slice(&m[..16]);
-            return Mat4 { m: arr };
+            return Mat4::of(arr);
         }
     }
     Mat4::IDENT
@@ -189,7 +189,7 @@ pub fn prim_aabb(kind: &str, params: &Value) -> Option<Aabb> {
 /// is unmeasurable (`None`), exactly like the reference's fall-through.
 pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
     match geo {
-        Geo::Prim { kind, params } => prim_aabb(kind, params),
+        Geo::Prim { kind, params, .. } => prim_aabb(kind, params),
         Geo::Xf { mat, child, .. } => {
             let child_bb = child.as_ref().and_then(|c| geo_aabb(c));
             aabb_xform(&as_mat4(mat), child_bb)
@@ -229,7 +229,7 @@ pub fn geo_aabb(geo: &Geo) -> Option<Aabb> {
                 }
             }
         }
-        Geo::Extrude { profile, height } => {
+        Geo::Extrude { profile, height, .. } => {
             let (lo, hi) = profile.as_ref().and_then(|p| geo_aabb(p))?;
             Some((
                 [lo[0], lo[1], 0.0f64.min(*height)],

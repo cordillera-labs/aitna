@@ -425,7 +425,8 @@ pub struct AssetIR {
     #[serde(default)]
     pub source: Option<String>,
     #[serde(default)]
-    pub param_values: BTreeMap<String, f64>,
+    #[serde(serialize_with = "crate::ir::ser_param_values", deserialize_with = "crate::ir::de_param_values")]
+    pub param_values: BTreeMap<String, crate::exactnum::Num>,
     #[serde(default)]
     pub params: Value,
     #[serde(default)]
@@ -454,20 +455,50 @@ pub struct AssetIR {
     pub instance_records: Vec<InstanceRecord>,
 }
 
+/// `param_values` on the wire (`exactnum::param_wire`).
+pub fn ser_param_values<S: serde::Serializer>(
+    v: &BTreeMap<String, crate::exactnum::Num>,
+    s: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeMap;
+    let mut m = s.serialize_map(Some(v.len()))?;
+    for (k, n) in v {
+        m.serialize_entry(k, &crate::exactnum::param_wire(n))?;
+    }
+    m.end()
+}
+
+/// `param_values` read back (`exactnum::param_value`).
+pub fn de_param_values<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<BTreeMap<String, crate::exactnum::Num>, D::Error> {
+    let raw: BTreeMap<String, Value> = serde::Deserialize::deserialize(d)?;
+    raw.into_iter()
+        .map(|(k, v)| crate::exactnum::param_value(&v).map(|n| (k, n)).map_err(serde::de::Error::custom))
+        .collect()
+}
+
 impl AssetIR {
     /// Read the wire, rejecting a wrong major (mirrors `asset_from_json`) and a
     /// `TexOp` whose `op` this reader does not know (texture-sort plan §13: a
     /// loud refusal that names the operation, never a fallback render).
     pub fn from_wire(text: &str) -> Result<AssetIR, String> {
-        let ir: AssetIR = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if ir.aitna_ir != IR_MAJOR {
+        // the IR 6.0 development switch decides the major this reader speaks;
+        // a 6.0 wire is rewritten into the in-memory form first (`wire6::read`)
+        let speaks = crate::ir6::wire_version().0;
+        let mut raw: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if speaks == 6 && raw.get("aitna_ir").and_then(Value::as_u64) == Some(6) {
+            crate::wire6::read(&mut raw)?;
+        }
+        let ir: AssetIR = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        if ir.aitna_ir != speaks {
             let hint = if ir.aitna_ir == 3 || ir.aitna_ir == 4 {
                 format!(" — `AssetIR::migrate` upgrades a {}.x wire", ir.aitna_ir)
             } else {
                 String::new()
             };
             return Err(format!(
-                "from_wire: wire major {}, this reader speaks aitna_ir {IR_MAJOR}.x{hint}",
+                "from_wire: wire major {}, this reader speaks aitna_ir {speaks}.x{hint}",
                 ir.aitna_ir
             ));
         }
@@ -542,7 +573,11 @@ impl AssetIR {
 
     /// [`AssetIR::to_wire`], or the serializer's error.
     pub fn try_to_wire(&self) -> Result<String, String> {
-        let v = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        let mut v = serde_json::to_value(self).map_err(|e| e.to_string())?;
+        // IR 6.0: the exact side records stand in their fields' place
+        if self.aitna_ir == 6 {
+            crate::wire6::emit(&mut v);
+        }
         Ok(crate::pyjson::dumps_pretty(&v) + "\n")
     }
 

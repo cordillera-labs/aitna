@@ -1369,8 +1369,8 @@ fn reflect_mat(side: Geo) -> aitna_core::mat4::Mat4 {
     let Geo::Xf { mat, .. } = side else {
         panic!("mirrored side is not an Xf: {side:?}")
     };
-    let Geo::Mat4 { m } = *mat else { panic!("Xf mat is not a Mat4") };
-    aitna_core::mat4::Mat4 { m: m.try_into().expect("16 entries") }
+    let Geo::Mat4 { m, .. } = *mat else { panic!("Xf mat is not a Mat4") };
+    aitna_core::mat4::Mat4::of(m.try_into().expect("16 entries"))
 }
 
 /// `mirror normal:(v)` accepts ANY plane orientation (Householder, 2026-07-28,
@@ -2089,7 +2089,7 @@ fn group_surface_chart_is_ecap_with_the_map_over_faces_steer() {
     let g = Geo::Group {
         items: vec![Geo::Prim {
             kind: "quad".into(),
-            params: serde_json::json!({"w": 0.2, "h": 0.2}),
+            params: serde_json::json!({"w": 0.2, "h": 0.2}), x: None,
         }],
         rig: None,
         stamps: vec![],

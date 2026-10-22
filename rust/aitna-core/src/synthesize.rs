@@ -476,7 +476,7 @@ pub fn synthesize_source(
     let mut out = synthesize_asset(&asset, part, point, Some(snapped))?;
     let mut env = crate::eval::Env::from_body_with_params(
         &geometry_body,
-        params.clone().into_iter().collect(),
+        params.iter().map(|(k, v)| (k.clone(), crate::exactnum::Num::from(*v))).collect(),
     );
     env.add_file_lets(&program);
     let mut isolable = Vec::new();
