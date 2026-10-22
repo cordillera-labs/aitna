@@ -34,6 +34,7 @@ from aitna.bpy import evaluator as E                 # noqa: E402
 from aitna.bpy import realize as R                   # noqa: E402
 from aitna.bpy import geo as G                       # noqa: E402
 from aitna.bpy import bake as BK                     # noqa: E402
+from aitna import texfield as TF                     # noqa: E402
 from aitna import rigmath as _rigmath                # noqa: E402
 from aitna.bpy import curve as _curve                # noqa: E402
 from aitna import relation_resolution                # noqa: E402
@@ -530,7 +531,7 @@ def _tex_record(t, bdir=None):
     return out
 
 
-def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None):
+def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None, channel=""):
     """The colour socket of a channel that holds a PROCEDURAL leaf: an image of
     Aitna's own field (`bake.py`), never a native pattern node (composed-
     surface-appearance plan §10.2). `kind` is `colour`, `scalar` or `height`.
@@ -543,7 +544,7 @@ def _baked_socket(nt, value, kind, uv_mode, bdir, uv_name=None, decal=None):
     if uv_mode == "decal" and decal is not None:
         return BK.footprint_socket(nt, value, kind, uv_name or _DECAL_UV, decal, bdir,
                                    _load_image, rec)
-    return BK.solid_socket(nt, value, kind, uv_mode, bdir, _load_image, rec)
+    return BK.solid_socket(nt, value, kind, uv_mode, bdir, _load_image, rec, channel)
 
 
 def _rgb_node(nt, c):
@@ -679,7 +680,7 @@ def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None, decal=Non
     map needed). A procedural height is a baked image (`_baked_socket`). Silently
     skips if the texture can't be built."""
     if BK.has_pattern(tex):
-        col = _baked_socket(nt, tex, "height", uv_mode, bdir, uv_name, decal)
+        col = _baked_socket(nt, tex, "height", uv_mode, bdir, uv_name, decal, "normal")
     else:
         col = _tex_color_socket(nt, tex, bdir, uv_mode, uv_name, decode="linear")  # data
     if col is None:
@@ -691,6 +692,9 @@ def _wire_normal_map(nt, bsdf, tex, bdir, uv_mode="box", uv_name=None, decal=Non
         # full strength: the texture's `range:(lo,hi)` is the author's amplitude
         # knob (it remaps the height field), so don't also dampen it here
         bump.inputs["Strength"].default_value = 1.0
+        # a height of 1 is `BUMP_RELIEF_M` metres of relief: the slope is per
+        # metre of the surface, as the GLB's normal map is (`texbake::BUMP_RELIEF_M`)
+        bump.inputs["Distance"].default_value = TF.BUMP_RELIEF_M
     except Exception:
         pass
     nt.links.new(bw.outputs["Val"], bump.inputs["Height"])
@@ -747,7 +751,8 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
             if frame is None:                      # image maps: wired once, not per frame
                 bc = mdef.base_colour
                 if BK.has_pattern(bc):
-                    sock = _baked_socket(nt, bc, "colour", uv_mode, bdir, uv_name, decal)
+                    sock = _baked_socket(nt, bc, "colour", uv_mode, bdir, uv_name, decal,
+                                         "base_colour")
                 elif isinstance(bc, G.TexOp):
                     sock = _tex_tree_color_socket(nt, bc, bdir, uv_mode, uv_name)
                 else:
@@ -766,7 +771,7 @@ def _write_bsdf_channels(nt, bsdf, mdef, bdir, uv_mode, frame, uv_name=None, dec
                     if BK.has_pattern(val):
                         bw = nt.nodes.new("ShaderNodeRGBToBW")
                         nt.links.new(_baked_socket(nt, val, "scalar", uv_mode, bdir,
-                                                   uv_name, decal), bw.inputs["Color"])
+                                                   uv_name, decal, chan), bw.inputs["Color"])
                         s = bw.outputs["Val"]
                     elif isinstance(val, G.TexOp):
                         s = _tex_tree_scalar_socket(nt, val, bdir, uv_mode, uv_name)

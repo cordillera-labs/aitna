@@ -155,6 +155,50 @@ pub fn metric_tile(kind: Kind, pitch: f64) -> Option<(f64, i32, f64)> {
     Some((scale, period, scale * p))
 }
 
+impl TexSpec {
+    /// The leaf as the 2-D reading draws it on a `uv:chart` TILE.
+    ///
+    /// A tile holds the chart unit cell `[0, 1)²` and the sampler repeats it:
+    /// at the wrap of a cylinder wall (the angle `u` closes at 1), and where
+    /// the height `v` runs past 1. A kernel with no period at the leaf scale
+    /// shows a seam there. This function gives the kernel a period of the
+    /// whole unit cell, so the tile repeats with no seam:
+    ///
+    /// | kind | rule |
+    /// |---|---|
+    /// | noise, voronoi, dots | `n = max(1, ⌊scale + ½⌋)` cells per unit; `scale = n`; the lattice wraps modulo `n` |
+    /// | wave | `c = max(1, ⌊scale·10/π² + ½⌋)` whole cycles per unit; `scale = c·π²/10` |
+    /// | checker, grid, gradient | unchanged: the author's own count |
+    ///
+    /// A `checker` with an odd count has two like squares side by side at the
+    /// wrap, and a `gradient` is a ramp; the author chose both. A `pitch:`
+    /// leaf (`metric`) keeps its own metric period and is unchanged.
+    pub fn for_chart(mut self) -> TexSpec {
+        if self.metric || self.period > 0 {
+            return self;
+        }
+        match self.kind {
+            Kind::Noise | Kind::Voronoi | Kind::Dots => {
+                let n = (self.scale + 0.5).floor().clamp(1.0, MAX_CHART_CELLS);
+                self.scale = n;
+                self.period = n as i32;
+            }
+            Kind::Wave => {
+                let c = (self.scale * WAVE_CYCLES + 0.5)
+                    .floor()
+                    .clamp(1.0, MAX_CHART_CELLS);
+                self.scale = c / WAVE_CYCLES;
+            }
+            _ => {}
+        }
+        self
+    }
+}
+
+/// The largest whole cell count [`TexSpec::for_chart`] gives a kernel. The
+/// lattice period shifts left once per octave, so the bound keeps `i32` safe.
+const MAX_CHART_CELLS: f64 = 1_048_576.0;
+
 /// The metric tile length of an IMAGE `pitch:` leaf: one image per `p` metres.
 pub fn image_tile_m(t: &Value) -> Option<f64> {
     t.get("pitch").and_then(Value::as_f64).filter(|p| *p > 0.0)
@@ -1374,6 +1418,22 @@ impl TexNode {
     pub fn has_pattern_leaf(&self) -> bool {
         matches!(self, TexNode::Leaf(_)) || self.children().iter().any(|c| c.has_pattern_leaf())
     }
+
+    /// The tree with each procedural leaf as [`TexSpec::for_chart`] draws it.
+    pub fn for_chart(&self) -> TexNode {
+        let b = |n: &TexNode| Box::new(n.for_chart());
+        match self {
+            TexNode::Const(_) | TexNode::Image(..) => self.clone(),
+            TexNode::Leaf(s) => TexNode::Leaf(s.clone().for_chart()),
+            TexNode::Mix(x, y, m) => TexNode::Mix(b(x), b(y), b(m)),
+            TexNode::Mul(x, y) => TexNode::Mul(b(x), b(y)),
+            TexNode::Add(x, y) => TexNode::Add(b(x), b(y)),
+            TexNode::Sub(x, y) => TexNode::Sub(b(x), b(y)),
+            TexNode::Smoothstep(t, lo, hi) => TexNode::Smoothstep(b(t), *lo, *hi),
+            TexNode::Clamp(t, lo, hi) => TexNode::Clamp(b(t), *lo, *hi),
+            TexNode::Remap(t, lo, hi) => TexNode::Remap(b(t), *lo, *hi),
+        }
+    }
 }
 
 /// The deepest tree [`node_from_value`] accepts. It bounds the recursion of the
@@ -1762,8 +1822,9 @@ pub fn bake_mr_nodes_tile(rough: Option<&TexNode>, metal: Option<&TexNode>, px: 
 
 /// The normal-map tile of a procedural height leaf. The height `h(u, v)` is
 /// read at `v = 1 − (j + ½)/px`, and the bitangent is `+v`, up the image, as a
-/// glTF importer builds it. The slope is per region unit ([`BUMP_GAIN`]).
-pub fn bake_normal_tile(spec: &TexSpec, px: u32) -> Image {
+/// glTF importer builds it. `unit_m` is the length in metres of one unit of
+/// the tile coordinate, so the slope is per metre ([`BUMP_RELIEF_M`]).
+pub fn bake_normal_tile(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     let eps = 0.5 / px as f64;
     let height = |u: f64, v: f64| luminance(sample(spec, u, v));
@@ -1773,35 +1834,43 @@ pub fn bake_normal_tile(spec: &TexSpec, px: u32) -> Image {
             let v = 1.0 - (j as f64 + 0.5) / px as f64;
             let dh_du = (height(u + eps, v) - height(u - eps, v)) / (2.0 * eps);
             let dh_dv = (height(u, v + eps) - height(u, v - eps)) / (2.0 * eps);
-            rgb.extend_from_slice(&normal_rgb(dh_du, dh_dv));
+            rgb.extend_from_slice(&normal_rgb(
+                slope_of(dh_du, unit_m),
+                slope_of(dh_dv, unit_m),
+            ));
         }
     }
     Image { w: px, h: px, rgb }
 }
 
-/// The normal-map slope per unit of height gradient, where the gradient is
-/// measured per UV unit (one unit = one repeat of the baked cell).
-///
-/// The slope must not depend on the bake resolution: the same height field
-/// gives the same normal at 256 px and at 2048 px. The value `2 / 256`
-/// reproduces, at 256 px, the slope the first version of this bake produced,
-/// which differenced across one texel and doubled. The amplitude is therefore
-/// per UV unit, not per metre as Blender's Bump node reads it; TECH_DEBT
-/// records that gap.
-pub const BUMP_GAIN: f64 = 2.0 / 256.0;
+/// The relief of a `normal:` texture, in metres per unit of its height. The
+/// height of a `normal:` leaf is its [`luminance`], so a leaf with
+/// `range: (0, 1)` has a relief of this many metres from the lowest point to
+/// the highest. The slope of the surface is this value times the gradient of
+/// the height per metre. It depends on neither the size of the part nor a bake
+/// resolution. `aitna/texfield.py::BUMP_RELIEF_M` is the twin, and the Blender
+/// reference sets the Bump node `Distance` to it.
+pub const BUMP_RELIEF_M: f64 = 0.002;
 
-/// One glTF tangent-space normal from a height gradient per UV unit. glTF
-/// encodes the unit normal into [0, 1] RGB; a flat point is (128, 128, 255).
-pub fn normal_rgb(dh_du: f64, dh_dv: f64) -> [u8; 3] {
-    let (dx, dy) = (BUMP_GAIN * dh_du, BUMP_GAIN * dh_dv);
-    let length = (dx * dx + dy * dy + 1.0).sqrt();
-    [-dx / length, -dy / length, 1.0 / length].map(|value| linear8(value * 0.5 + 0.5))
+/// The surface slope (rise over run, no unit) of a height gradient `dh` per
+/// unit of a coordinate that is `unit_m` metres long.
+pub fn slope_of(dh: f64, unit_m: f64) -> f64 {
+    BUMP_RELIEF_M * dh / unit_m.max(1e-9)
+}
+
+/// One glTF tangent-space normal from the two slopes of the surface along the
+/// tangent and the bitangent. glTF encodes the unit normal into [0, 1] RGB; a
+/// flat point is (128, 128, 255).
+pub fn normal_rgb(slope_u: f64, slope_v: f64) -> [u8; 3] {
+    let length = (slope_u * slope_u + slope_v * slope_v + 1.0).sqrt();
+    [-slope_u / length, -slope_v / length, 1.0 / length].map(|value| linear8(value * 0.5 + 0.5))
 }
 
 /// Convert an authored procedural height field to a glTF tangent-space normal
 /// texture. The height is the [`luminance`] of the pattern, and the gradient is
-/// a central difference per UV unit, so the result does not depend on `px`.
-pub fn bake_normal(spec: &TexSpec, px: u32) -> Image {
+/// a central difference per UV unit of `unit_m` metres, so the result does not
+/// depend on `px`.
+pub fn bake_normal(spec: &TexSpec, px: u32, unit_m: f64) -> Image {
     let mut rgb = Vec::with_capacity((px * px * 3) as usize);
     let eps = 0.5 / px as f64;
     let height = |u: f64, v: f64| luminance(sample(spec, u, v));
@@ -1811,10 +1880,179 @@ pub fn bake_normal(spec: &TexSpec, px: u32) -> Image {
             let v = (y as f64 + 0.5) / px as f64;
             let dh_du = (height(u + eps, v) - height(u - eps, v)) / (2.0 * eps);
             let dh_dv = (height(u, v + eps) - height(u, v - eps)) / (2.0 * eps);
-            rgb.extend_from_slice(&normal_rgb(dh_du, dh_dv));
+            rgb.extend_from_slice(&normal_rgb(
+                slope_of(dh_du, unit_m),
+                slope_of(dh_dv, unit_m),
+            ));
         }
     }
     Image { w: px, h: px, rgb }
+}
+
+// ---------------------------------------------------------------------------
+// the 1-D STRIP: a fine `wave` grain that an atlas cannot resolve
+// ---------------------------------------------------------------------------
+//
+// An atlas holds a fixed number of texels over the whole part. A `wave` with a
+// `pitch:` of 1.5 mm on a 0.4 m panel needs 48 texels per band, which is more
+// than 12 000 texels across the panel, so the atlas gets about 5 texels per
+// band and the grain bakes soft. A `wave` is a function of ONE coordinate: the
+// local `z` of the solid reading, which is object `X` (`sample3`). The value at
+// a surface point is `F(t)` with `t = x · scale · WAVE_CYCLES` and `F` of period
+// 1. So one row of `STRIP_PX` texels holds every point of every surface, and
+// the writer needs one texture coordinate per corner, `u = t`. The coordinate
+// is an affine function of the position, so the rasterizer interpolates it
+// without error inside a triangle, and the sampler repeats the row.
+//
+// The coordinate `v` makes the tangent frame well defined. It runs along the
+// direction in the face that is perpendicular to `X`, at the same scale, and
+// the rows of the strip are equal, so `v` changes no value.
+
+/// The texels along one period of a strip. A period holds one wave band, so 128
+/// texels give a smooth band and a slope that the 8-bit normal map holds.
+pub const STRIP_PX: u32 = 128;
+
+/// The sub-samples along `t` for each texel of a strip.
+pub const STRIP_SUBSAMPLES: u32 = 4;
+
+impl TexNode {
+    /// The repeat count `1 / pitch` of a tree that a strip can hold, or `None`.
+    /// A tree qualifies when it has a procedural leaf and every leaf is a
+    /// `wave` with a `pitch:` of the same value, and it holds no image leaf. The
+    /// operations of the tree act point by point, so the tree is then a
+    /// function of `t` alone.
+    pub fn strip_scale(&self) -> Option<f64> {
+        fn walk(n: &TexNode, scale: &mut Option<f64>) -> bool {
+            match n {
+                TexNode::Const(_) => true,
+                TexNode::Image(..) => false,
+                TexNode::Leaf(s) => {
+                    if s.kind != Kind::Wave || !s.metric {
+                        return false;
+                    }
+                    match scale {
+                        Some(k) => k.to_bits() == s.scale.to_bits(),
+                        None => {
+                            *scale = Some(s.scale);
+                            true
+                        }
+                    }
+                }
+                _ => n.children().into_iter().all(|c| walk(c, scale)),
+            }
+        }
+        let mut scale = None;
+        walk(self, &mut scale).then_some(scale).flatten()
+    }
+}
+
+/// The length in metres of one strip period for the repeat count `scale`.
+pub fn strip_period_m(scale: f64) -> f64 {
+    1.0 / (scale * WAVE_CYCLES)
+}
+
+/// The tree of a strip at the strip coordinate `t`: the point of `X`-position
+/// `t / (scale · WAVE_CYCLES)` metres.
+fn strip_eval(node: &TexNode, scale: f64, t: f64) -> [f64; 3] {
+    sample_node_at(
+        node,
+        &Sample {
+            uv: [0.0, 0.0],
+            puv: [0.0, 0.0],
+            solid: Some(SolidAt {
+                p: [strip_period_m(scale) * t, 0.0, 0.0],
+                lo: [0.0; 3],
+                span: [1.0; 3],
+            }),
+        },
+    )
+}
+
+/// A strip raster: `STRIP_PX` texels along `t`, all rows equal, from `f(t)`
+/// averaged over [`STRIP_SUBSAMPLES`] sub-samples. A colour slot writes sRGB.
+fn bake_strip_with(color: bool, f: impl Fn(f64) -> [f64; 3]) -> Image {
+    let n = STRIP_PX as usize;
+    let mut row = Vec::with_capacity(n * 3);
+    for i in 0..n {
+        let mut acc = [0.0f64; 3];
+        for s in 0..STRIP_SUBSAMPLES {
+            let t = (i as f64 + (f64::from(s) + 0.5) / f64::from(STRIP_SUBSAMPLES)) / n as f64;
+            let c = f(t);
+            for k in 0..3 {
+                acc[k] += c[k];
+            }
+        }
+        for c in acc {
+            let v = c / f64::from(STRIP_SUBSAMPLES);
+            row.push(if color { srgb(v) } else { linear8(v) });
+        }
+    }
+    let mut rgb = Vec::with_capacity(n * n * 3);
+    for _ in 0..n {
+        rgb.extend_from_slice(&row);
+    }
+    Image {
+        w: STRIP_PX,
+        h: STRIP_PX,
+        rgb,
+    }
+}
+
+/// The strip of a colour or scalar tree (see [`TexNode::strip_scale`]).
+pub fn bake_strip(node: &TexNode, scale: f64, color: bool) -> Image {
+    bake_strip_with(color, |t| strip_eval(node, scale, t))
+}
+
+/// The strip of the packed metallic-roughness texture: G is the luminance of
+/// `rough`, B the luminance of `metal`, and a channel with no tree writes 1.0.
+pub fn bake_strip_mr(rough: Option<&TexNode>, metal: Option<&TexNode>, scale: f64) -> Image {
+    let l = |n: Option<&TexNode>, t: f64| n.map_or(1.0, |n| luminance(strip_eval(n, scale, t)));
+    bake_strip_with(false, |t| [0.0, l(rough, t), l(metal, t)])
+}
+
+/// The normal-map strip of a height tree. The tangent is `+u`, which is `+X`
+/// along the strip; the slope across the strip is zero. The slope along `u` is
+/// per metre of `X`: the central difference of the height over ½ texel each
+/// way, divided by the length of that span in metres ([`BUMP_RELIEF_M`]).
+pub fn bake_strip_normal(node: &TexNode, scale: f64) -> Image {
+    let n = STRIP_PX as usize;
+    let e = 0.5 / n as f64;
+    let m = strip_period_m(scale);
+    let h = |t: f64| luminance(strip_eval(node, scale, t));
+    let mut row = Vec::with_capacity(n * 3);
+    for i in 0..n {
+        let t = (i as f64 + 0.5) / n as f64;
+        let dh = (h(t + e) - h(t - e)) / (2.0 * e);
+        row.extend_from_slice(&normal_rgb(slope_of(dh, m), 0.0));
+    }
+    let mut rgb = Vec::with_capacity(n * n * 3);
+    for _ in 0..n {
+        rgb.extend_from_slice(&row);
+    }
+    Image {
+        w: STRIP_PX,
+        h: STRIP_PX,
+        rgb,
+    }
+}
+
+/// The direction in a face, perpendicular to `X`, that the strip's `v` runs
+/// along: the unit vector `n × X`, or `Y` for a face whose normal is `±X`.
+pub fn strip_dir(n: [f64; 3]) -> [f64; 3] {
+    let (cy, cz) = (n[2], -n[1]);
+    let len = (cy * cy + cz * cz).sqrt();
+    if len > 1e-9 * (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt().max(1e-300) {
+        [0.0, cy / len, cz / len]
+    } else {
+        [0.0, 1.0, 0.0]
+    }
+}
+
+/// The strip coordinate `(u, v)` of a texture-space point `p` on a face with
+/// the `v` direction `dir` ([`strip_dir`]), for the repeat count `scale`.
+pub fn strip_uv(p: [f64; 3], dir: [f64; 3], scale: f64) -> [f64; 2] {
+    let k = scale * WAVE_CYCLES;
+    [p[0] * k, (p[0] * dir[0] + p[1] * dir[1] + p[2] * dir[2]) * k]
 }
 
 // ---------------------------------------------------------------------------
@@ -1859,8 +2097,161 @@ mod tests {
         s.base = [0.5; 3];
         s.accent = [0.5; 3];
         s.two_tone = true;
-        let map = super::bake_normal(&s, 8);
+        let map = super::bake_normal(&s, 8, 1.0);
         assert_eq!(&map.rgb[0..3], &[128, 128, 255]);
+    }
+
+    /// The jump of the tile between two points that straddle its edge, against
+    /// the largest jump of the same gap inside the cell.
+    fn seam(s: &TexSpec) -> (f64, f64) {
+        let d = 2.0f64.powi(-12);
+        let (mut across, mut inside) = (0.0f64, 0.0f64);
+        for k in 0..193 {
+            let t = (f64::from(k) + 0.37) / 193.0;
+            let lum = |x: f64, y: f64| luminance(sample(s, x, y));
+            across = across
+                .max((lum(1.0 - d, t) - lum(d, t)).abs())
+                .max((lum(t, 1.0 - d) - lum(t, d)).abs());
+            let x = 0.05 + 0.9 * t;
+            inside = inside
+                .max((lum(x - d, t) - lum(x + d, t)).abs())
+                .max((lum(t, x - d) - lum(t, x + d)).abs());
+        }
+        (across, inside)
+    }
+
+    #[test]
+    fn a_chart_tile_repeats_with_no_seam() {
+        // Without `for_chart` the random kinds and the wave show a seam at the
+        // edge of the tile. With it the jump across the edge is no larger than
+        // a small multiple of the largest jump inside the cell.
+        let mut raw_seams = 0;
+        for (pat, scale) in [
+            ("noise", 8.0),
+            ("noise", 7.4),
+            ("voronoi", 7.0),
+            ("voronoi", 10.6),
+            ("dots", 6.4),
+            ("dots", 3.5),
+            ("wave", 3.0),
+            ("wave", 4.6),
+        ] {
+            let raw = spec(pat, scale);
+            let (a, i) = seam(&raw);
+            if a > 4.0 * i + 1e-9 {
+                raw_seams += 1;
+            }
+            let (a, i) = seam(&raw.for_chart());
+            assert!(a <= 4.0 * i + 1e-9, "{pat} {scale}: across {a}, inside {i}");
+        }
+        assert!(raw_seams >= 6, "the test must see the raw seams: {raw_seams}");
+    }
+
+    #[test]
+    fn for_chart_gives_the_kernel_a_whole_period() {
+        let n = spec("noise", 7.4).for_chart();
+        assert_eq!((n.scale, n.period), (7.0, 7));
+        let v = spec("voronoi", 0.2).for_chart();
+        assert_eq!((v.scale, v.period), (1.0, 1));
+        let w = spec("wave", 4.6).for_chart();
+        assert!((w.scale * WAVE_CYCLES - 5.0).abs() < 1e-12, "{}", w.scale);
+        // the author's own count stays
+        assert_eq!(spec("checker", 7.0).for_chart().scale, 7.0);
+        assert_eq!(spec("grid", 5.5).for_chart().scale, 5.5);
+        // a `pitch:` leaf keeps its metric period
+        let p = spec_from_def(
+            &json!({"pattern": "noise", "pitch": 0.07, "colours": []}),
+            false,
+        )
+        .unwrap();
+        let q = p.clone().for_chart();
+        assert_eq!((q.scale, q.period), (p.scale, p.period));
+    }
+
+    #[test]
+    fn the_normal_slope_is_per_metre() {
+        // One height ramp over one UV unit. The same ramp over a shorter unit
+        // rises faster per metre, so its slope is larger.
+        let s = spec("gradient", 1.0);
+        let at = |unit_m: f64| {
+            let m = bake_normal(&s, 64, unit_m);
+            let i = (32 * 64 + 16) * 3;
+            (i32::from(m.rgb[i]) - 128).abs()
+        };
+        let (big, small) = (at(0.05), at(0.005));
+        assert!(small > 5 * big.max(1), "{small} vs {big}");
+        let flat = bake_normal(&s, 64, 1.0);
+        assert!((i32::from(flat.rgb[(32 * 64 + 16) * 3]) - 128).abs() <= 1);
+    }
+
+    fn wave_tree(pitch: f64) -> TexNode {
+        let leaf = spec_from_def_in(
+            &json!({"pattern": "wave", "pitch": pitch, "colours": []}),
+            false,
+            false,
+        )
+        .unwrap();
+        TexNode::Leaf(leaf)
+    }
+
+    #[test]
+    fn a_strip_holds_the_wave_at_every_surface_point() {
+        let node = wave_tree(0.0015);
+        let scale = node.strip_scale().expect("a pitch wave is a strip");
+        let img = bake_strip(&node, scale, false);
+        let TexNode::Leaf(spec) = &node else {
+            unreachable!()
+        };
+        // the strip texel under the coordinate of a surface point holds the
+        // solid value there, up to the width of a texel
+        for x in [0.0, 0.1234, -0.0771, 0.33333] {
+            let p = [x, 0.07, -0.2];
+            let want = luminance(sample3(spec, solid_coord(spec, p, [0.0; 3], [1.0; 3])));
+            let uv = strip_uv(p, strip_dir([0.0, 1.0, 0.0]), scale);
+            let t = uv[0].rem_euclid(1.0);
+            let i = ((t * f64::from(STRIP_PX)) as usize).min(STRIP_PX as usize - 1);
+            let got = f64::from(img.rgb[i * 3 + 1]) / 255.0;
+            assert!((got - want).abs() < 0.03, "x {x}: strip {got}, solid {want}");
+        }
+    }
+
+    #[test]
+    fn only_a_pitch_wave_tree_is_a_strip() {
+        assert!(wave_tree(0.01).strip_scale().is_some());
+        let scale_wave = TexNode::Leaf(spec("wave", 6.0));
+        assert!(
+            scale_wave.strip_scale().is_none(),
+            "a scale: leaf reads the box of the part"
+        );
+        let noise = spec_from_def_in(
+            &json!({"pattern": "noise", "pitch": 0.01, "colours": []}),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(TexNode::Leaf(noise).strip_scale().is_none());
+        let two = TexNode::Mix(
+            Box::new(wave_tree(0.01)),
+            Box::new(wave_tree(0.02)),
+            Box::new(TexNode::Const([0.5; 3])),
+        );
+        assert!(two.strip_scale().is_none(), "two pitches have two periods");
+    }
+
+    #[test]
+    fn the_strip_normal_slope_is_per_metre_of_x() {
+        // The steepest texel of the strip holds the steepest slope of `band`
+        // (1.5 per period), times the relief, per metre of X.
+        let node = wave_tree(0.0015);
+        let scale = node.strip_scale().unwrap();
+        let img = bake_strip_normal(&node, scale);
+        let steepest = (0..STRIP_PX as usize)
+            .map(|i| (i32::from(img.rgb[i * 3]) - 128).abs())
+            .max()
+            .unwrap();
+        let slope = BUMP_RELIEF_M * 1.5 / strip_period_m(scale);
+        let want = (slope / (1.0 + slope * slope).sqrt() * 127.5).round() as i32;
+        assert!((steepest - want).abs() <= 4, "{steepest} vs {want}");
     }
 
     #[test]
@@ -1869,7 +2260,7 @@ mod tests {
         // ramp's ends, every resolution must encode the same normal.
         let s = spec("gradient", 1.0);
         let centre = |px: u32| {
-            let map = super::bake_normal(&s, px);
+            let map = super::bake_normal(&s, px, 0.01);
             let i = ((px / 2) * px + px / 4) as usize * 3;
             [map.rgb[i], map.rgb[i + 1], map.rgb[i + 2]]
         };

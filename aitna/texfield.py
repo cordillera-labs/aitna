@@ -35,6 +35,13 @@ M32 = 0xFFFFFFFF
 TAU = math.tau
 PI = math.pi
 
+# The relief of a `normal:` texture, in metres per unit of its height
+# (`texbake::BUMP_RELIEF_M`). The height of a `normal:` leaf is its luminance, so
+# a leaf with `range: (0, 1)` has a peak-to-peak relief of this many metres. The
+# surface slope is this value times the gradient of the height per metre of the
+# surface; it does not depend on the size of the part or on a bake resolution.
+BUMP_RELIEF_M = 0.002
+
 
 # ======================================================================= ops ==
 
@@ -577,6 +584,103 @@ def spec_of(tdef: dict, metric: bool = True) -> dict:
     return {"kind": pat, "scale": scale, "base": base, "accent": accent,
             "two_tone": two_tone, "range": rng, "period": period, "tile_m": tile_m,
             "metric": bool(pitch)}
+
+
+# The largest whole cell count `for_chart` gives a kernel (`texbake::MAX_CHART_CELLS`).
+MAX_CHART_CELLS = 1048576.0
+
+
+def for_chart(spec: dict) -> dict:
+    """The leaf as the 2-D reading draws it on a `uv:chart` TILE
+    (`texbake::TexSpec::for_chart`).
+
+    A tile holds the chart unit cell and the sampler repeats it, at the wrap of
+    a cylinder wall and where the height runs past 1. A kernel with no period
+    at the leaf scale shows a seam there, so this gives the kernel a period of
+    the whole unit cell: noise, voronoi and dots take `n = max(1, floor(scale +
+    1/2))` cells and wrap their lattice modulo `n`; wave takes a whole number of
+    cycles. checker, grid and gradient keep the author's count, and a `pitch:`
+    leaf (`metric`) keeps its own metric period."""
+    if spec.get("metric") or spec.get("period", 0) > 0:
+        return spec
+    out = dict(spec)
+    k = spec["kind"]
+    if k in ("noise", "voronoi", "dots"):
+        n = min(max(math.floor(spec["scale"] + 0.5), 1.0), MAX_CHART_CELLS)
+        out["scale"], out["period"] = float(n), int(n)
+    elif k == "wave":
+        c = min(max(math.floor(spec["scale"] * WAVE_CYCLES + 0.5), 1.0), MAX_CHART_CELLS)
+        out["scale"] = c / WAVE_CYCLES
+    return out
+
+
+def chart_tree(node):
+    """The tree with each procedural leaf as `for_chart` draws it
+    (`texbake::TexNode::for_chart`)."""
+    k = node[0]
+    if k == "leaf":
+        return ("leaf", for_chart(node[1]))
+    if k in ("const", "image"):
+        return node
+    return (k,) + tuple(chart_tree(c) if isinstance(c, tuple) else c for c in node[1:])
+
+
+# ============================================================== the strip ==
+# A fine `wave` grain that an atlas cannot resolve is a function of ONE
+# coordinate, so a strip of `STRIP_PX` texels holds it (`texbake`, "the 1-D
+# STRIP"). The text is the Rust module's; these are the twins.
+
+STRIP_PX = 128               # `texbake::STRIP_PX`
+STRIP_SUBSAMPLES = 4         # `texbake::STRIP_SUBSAMPLES`
+
+
+def strip_scale(node):
+    """The repeat count `1 / pitch` of a tree that a strip can hold, or None
+    (`texbake::TexNode::strip_scale`): a tree with a procedural leaf in which
+    every leaf is a `wave` with the same `pitch:`, and no image leaf."""
+    scales = []
+
+    def walk(n):
+        k = n[0]
+        if k == "const":
+            return True
+        if k == "image":
+            return False
+        if k == "leaf":
+            sp = n[1]
+            if sp["kind"] != "wave" or not sp.get("metric"):
+                return False
+            scales.append(sp["scale"])
+            return True
+        return all(walk(c) for c in n[1:] if isinstance(c, tuple))
+
+    if not walk(node) or not scales:
+        return None
+    return scales[0] if all(x == scales[0] for x in scales) else None
+
+
+def strip_period_m(scale):
+    """The length in metres of one strip period (`texbake::strip_period_m`)."""
+    return 1.0 / (scale * WAVE_CYCLES)
+
+
+def strip_dir(n):
+    """The direction in a face, perpendicular to `X`, that the strip's V runs
+    along: `n × X` normalized, or `Y` for a face whose normal is `±X`
+    (`texbake::strip_dir`)."""
+    cy, cz = n[2], -n[1]
+    ln = math.sqrt(cy * cy + cz * cz)
+    nn = math.sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2])
+    if ln > 1e-9 * max(nn, 1e-300):
+        return (0.0, cy / ln, cz / ln)
+    return (0.0, 1.0, 0.0)
+
+
+def strip_uv(p, d, scale):
+    """The strip coordinate `(u, v)` of a texture-space point `p` on a face with
+    the V direction `d` (`texbake::strip_uv`)."""
+    k = scale * WAVE_CYCLES
+    return (p[0] * k, (p[0] * d[0] + p[1] * d[1] + p[2] * d[2]) * k)
 
 
 def luminance(c):

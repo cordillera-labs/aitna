@@ -814,6 +814,155 @@ def solid_cases() -> list[dict]:
     return cases
 
 
+STRIP_UV_POINTS = [[0.1, 0.2, 0.3, 0, 1, 0], [-0.07, 0.4, 0.1, 0, 0, 1],
+                   [0.2, 0.1, 0.5, 1, 0, 0], [0.3, 0.3, 0.3, 0.5, 0.5, 0.7],
+                   [0.0123, -0.2, 0.9, 0, -1, 0]]
+
+
+def strip_cases() -> list[dict]:
+    """The 1-D STRIP table (`texbake::TexNode::strip_scale`): trees that a strip
+    holds and trees that it does not. `expect_strip` is the repeat count's
+    presence. The points are those of the solid table, so the Rust record also
+    grades the SOLID sample of each tree."""
+    ca, cb = [0.9, 0.2, 0.1], [0.05, 0.4, 0.7]
+    pw = lambda pitch, **kw: {"$": "TextureDef", "pattern": "wave", "pitch": pitch,
+                              "colours": kw.pop("colours", []), **kw}
+    cases = [
+        ("strip_wave_two_tone", pw(0.0015, colours=[ca, cb]), True),
+        ("strip_wave_range", pw(0.006, range=[0, 0.4]), True),
+        ("strip_wave_in_a_tree", _mix(pw(0.01, colours=[ca, cb]), 0.2,
+                                      {**pw(0.01), "range": [0, 1]}), True),
+        ("strip_noise_is_not", {"$": "TextureDef", "pattern": "noise", "pitch": 0.01,
+                                "colours": []}, False),
+        ("strip_wave_scale_is_not", _leaf("wave", 6), False),
+        ("strip_two_pitches_are_not", _mix(pw(0.01), pw(0.02), 0.5), False),
+        ("strip_with_an_image_is_not", _mix(pw(0.01), _img(_tiny_uri()), 0.5), False),
+    ]
+    return [{"name": n, "tree": t, "solid": SOLID_BOX, "strip": True, "expect_strip": e,
+             "strip_uv": STRIP_UV_POINTS} for n, t, e in cases]
+
+
+def _normal_rgb(sx: float, sy: float) -> list[int]:
+    """`texbake::normal_rgb`: the glTF tangent-space normal of two slopes."""
+    ln = math.sqrt(sx * sx + sy * sy + 1.0)
+    return [_linear8(v * 0.5 + 0.5) for v in (-sx / ln, -sy / ln, 1.0 / ln)]
+
+
+def grade_strip(case: dict, rec: dict, py_node) -> tuple[str, str]:
+    """(verdict, why) for the strip part of one case."""
+    want = TF.strip_scale(py_node)
+    got = rec.get("strip_scale")
+    if (want is None) != (got is None) or (want is None) != (not case["expect_strip"]):
+        return "FAIL", f"strip scale: Python {want!r}, Rust {got!r}, expected {case['expect_strip']}"
+    if want is None:
+        return "PASS", ""
+    if got != want:
+        return "FAIL", f"strip scale: Python {want!r}, Rust {got!r}"
+    n, ss = TF.STRIP_PX, TF.STRIP_SUBSAMPLES
+    period = TF.strip_period_m(want)
+    zero, one = [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]
+
+    def at(t):
+        return sample_tree3(py_node, [period * t, 0.0, 0.0], zero, one)
+
+    col, nrm = [], []
+    e = 0.5 / n
+    for i in range(n):
+        acc = [0.0, 0.0, 0.0]
+        for s in range(ss):
+            c = at((i + (s + 0.5) / ss) / n)
+            acc = [a + b for a, b in zip(acc, c)]
+        col += [_srgb(v / ss) for v in acc]
+        t = (i + 0.5) / n
+        dh = (TF.luminance(at(t + e)) - TF.luminance(at(t - e))) / (2.0 * e)
+        nrm += _normal_rgb(TF.BUMP_RELIEF_M * dh / period, 0.0)
+    for what, py_row, key in (("colour", col, "strip_rgb"), ("normal", nrm, "strip_normal_rgb")):
+        rust_row = base64.b64decode(rec[key])
+        worst = max(abs(a - b) for a, b in zip(py_row, rust_row))
+        if len(rust_row) != len(py_row) or worst > 1:
+            return "FAIL", f"the {what} strip differs by {worst} code values"
+    for q, uv in zip(case["strip_uv"], rec.get("strip_uv", [])):
+        ref = TF.strip_uv(q[:3], TF.strip_dir(q[3:]), want)
+        if max(abs(a - b) for a, b in zip(ref, uv)) > 1e-9:
+            return "FAIL", f"the strip coordinate of {q} differs: Python {ref}, Rust {uv}"
+    return "PASS", ""
+
+
+def chart_cases() -> list[dict]:
+    """The `uv:chart` TILE table: each leaf as `texbake::TexNode::for_chart`
+    draws it, graded point by point against the Python twin
+    (`texfield.chart_tree`). Whole and fractional scales, every kind that takes
+    a period, a kind that does not, and a tree."""
+    ca, cb = [0.9, 0.2, 0.1], [0.05, 0.4, 0.7]
+    cases = []
+    for pat, scale in (("noise", 8), ("noise", 7.4), ("voronoi", 7.6), ("dots", 6.2),
+                       ("wave", 3.7), ("wave", 0.2), ("checker", 4), ("grid", 5.5),
+                       ("gradient", 2), ("noise", 0.3)):
+        cases.append({"name": f"chart_{pat}_{scale}", "tree": _leaf(pat, scale, [ca, cb]),
+                      "chart": True})
+    cases.append({"name": "chart_tree",
+                  "tree": _mix(_leaf("voronoi", 5.3, [ca, cb]), 0.2, _raw("noise", 9.6)),
+                  "chart": True})
+    cases.append({"name": "chart_pitch_unchanged",
+                  "tree": {"$": "TextureDef", "pattern": "noise", "pitch": 0.07, "colours": []},
+                  "chart": True})
+    return cases
+
+
+# The chart seam test. A `uv:chart` tile holds the unit cell and the sampler
+# repeats it, so the surface shows `f(frac u, frac v)`. Across the cell edge the
+# repeat joins `f(1 - d, v)` to `f(d, v)`. The test measures the jump of the
+# luminance over a gap of `2d` ACROSS the edge, and the largest jump over the
+# same gap INSIDE the cell. A continuous field jumps the same amount in both
+# places. A seam jumps by a multiple.
+SEAM_D = 2.0 ** -12
+SEAM_FACTOR = 4.0          # the seam jump may be at most this many interior jumps
+SEAM_ROWS = 193            # sample lines along the seam, and in the interior
+
+
+def seam_ratio(spec: dict) -> tuple[float, float, float]:
+    """`(across, inside, ratio)` for one leaf spec, over both axes of the tile."""
+    lum = TF.luminance
+    d = SEAM_D
+    across = inside = 0.0
+    for k in range(SEAM_ROWS):
+        t = (k + 0.37) / SEAM_ROWS
+        for a, b in (((1.0 - d, t), (d, t)), ((t, 1.0 - d), (t, d))):
+            across = max(across, abs(lum(_sample(spec, *a)) - lum(_sample(spec, *b))))
+        x = 0.05 + 0.9 * t
+        for a, b in (((x - d, t), (x + d, t)), ((t, x - d), (t, x + d))):
+            inside = max(inside, abs(lum(_sample(spec, *a)) - lum(_sample(spec, *b))))
+    return across, inside, across / max(inside, 1e-12)
+
+
+def seam_cases() -> list[tuple[str, str, str]]:
+    """Grade the seam test: `[(name, verdict, why)]`. Each kind that takes a
+    period must repeat with no seam at a whole and at a fractional scale. The
+    checker has an edge at every cell, so the jump measure does not apply to
+    it: an even checker must alternate across the repeat."""
+    out = []
+    for pat, scale in (("noise", 8), ("noise", 7.4), ("voronoi", 7), ("voronoi", 10.6),
+                       ("dots", 6.4), ("dots", 9.3), ("dots", 3.5), ("wave", 3),
+                       ("wave", 4.6)):
+        spec = TF.for_chart(spec_of({"pattern": pat, "scale": scale, "colours": []}))
+        across, inside, ratio = seam_ratio(spec)
+        ok = across <= SEAM_FACTOR * inside + 1e-9
+        out.append((f"chart_seam_{pat}_{scale}", "PASS" if ok else "FAIL",
+                    "" if ok else f"the jump across the edge is {across:.4g}, "
+                    f"{ratio:.1f} times the interior jump {inside:.4g}"))
+    # An even checker alternates across the repeat: its last cell and the first
+    # cell of the next tile differ. An odd checker does not (the author's own
+    # count, left as it is).
+    for n, alternates in ((8, True), (7, False)):
+        spec = TF.for_chart(spec_of({"pattern": "checker", "scale": n, "colours": []}))
+        a = _sample(spec, 1.0 - SEAM_D, 0.3)
+        b = _sample(spec, SEAM_D, 0.3)
+        ok = (a != b) == alternates
+        out.append((f"chart_checker_alternates_{n}", "PASS" if ok else "FAIL",
+                    "" if ok else f"the cells across the repeat are {'equal' if a == b else 'unequal'}"))
+    return out
+
+
 def grade_tree_case(case: dict, rec: dict | None, py_node, py_err: str | None):
     """(verdict, why) for one case. `rec` is the Rust record for it."""
     want_err = case.get("expect_error")
@@ -843,7 +992,7 @@ def grade_tree_case(case: dict, rec: dict | None, py_node, py_err: str | None):
         return "FAIL", f"a point sample differs by {worst:.3g} (limit {VALUE_TOL})"
     if "notes" in case and len(rec.get("notes", [])) != case["notes"]:
         return "FAIL", f"{len(rec.get('notes', []))} note(s) from Rust, wanted {case['notes']}"
-    if solid:
+    if solid or "rgb" not in rec:
         return "PASS", ""
     raster = base64.b64decode(rec["rgb"])
     ref = bake_tree(py_node, rec["w"], True)
@@ -871,34 +1020,57 @@ def run_trees(binary: str) -> list[tuple[str, str, str]]:
         c["px"] = 0
         c["color"] = True
     cases += solid
+    chart = chart_cases()
+    for c in chart:
+        c["points"] = pts
+        c["px"] = 0
+        c["color"] = True
+    cases += chart
+    strip = strip_cases()
+    for c in strip:
+        c["points"] = _solid_points()
+        c["px"] = 0
+        c["color"] = True
+    cases += strip
     with tempfile.TemporaryDirectory() as td:
         path = os.path.join(td, "cases.json")
         with open(path, "w") as fh:
             json.dump({"base_dir": FIXTURE_DIR,
                        "cases": [{k: c[k] for k in ("name", "tree", "points", "px", "color",
-                                                     "solid") if k in c}
+                                                     "solid", "chart", "strip", "strip_uv") if k in c}
                                  for c in cases]}, fh)
         proc = subprocess.run([binary, "textures", "--tree", path], cwd=REPO,
                               capture_output=True, text=True, timeout=600)
     try:
-        recs = {r["name"]: r for r in json.loads(proc.stdout.strip())["cases"]}
+        doc = json.loads(proc.stdout.strip())
+        recs = {r["name"]: r for r in doc["cases"]}
     except (json.JSONDecodeError, KeyError, ValueError):
         return [(c["name"], "FAIL", f"no usable Rust output: {(proc.stderr or proc.stdout)[:200]}")
                 for c in cases]
     out = []
+    # The relief of a `normal:` height: one constant, two definitions.
+    got = doc.get("bump_relief_m")
+    out.append(("bump_relief_m", "PASS" if got == TF.BUMP_RELIEF_M else "FAIL",
+                "" if got == TF.BUMP_RELIEF_M else
+                f"Rust {got!r} metres per unit of height, Python {TF.BUMP_RELIEF_M!r}"))
     by_name = {}
     for c in cases:
         py_node = py_err = None
         notes: list[str] = []
         try:
             py_node = build_tree(c["tree"], FIXTURE_DIR, notes)
+            if c.get("chart"):
+                py_node = TF.chart_tree(py_node)
             if "notes" in c and len(notes) != c["notes"]:
                 py_err = f"{len(notes)} note(s) from Python, wanted {c['notes']}"
         except ValueError as e:
             py_err = str(e)
         verdict, why = grade_tree_case(c, recs.get(c["name"]), py_node, py_err)
+        if c.get("strip") and verdict == "PASS":
+            verdict, why = grade_strip(c, recs[c["name"]], py_node)
         by_name[c["name"]] = (py_node, recs.get(c["name"]))
         out.append((c["name"], verdict, why))
+    out += seam_cases()
     # Two laws, each between two cases that must be equal on EACH side, not
     # only across the two. The coherence law (plan §2.7): a two-tone leaf is the
     # mix of its colours by the raw field. The remap law (plan §13): `range:` on
@@ -1281,6 +1453,15 @@ def selftest() -> list[str]:
     bad["values"][3][1] += 1e-6
     if grade_tree_case(case, bad, node, None)[0] != "FAIL":
         fails.append("the tree grader accepts a point sample that is off by 1e-6")
+
+    # The seam test must SEE a seam: the same leaves without the period
+    # (`for_chart` left out) show one, and with it show none.
+    for pat, scale in (("noise", 7.4), ("voronoi", 7), ("dots", 6.4), ("wave", 4.6)):
+        raw = spec_of({"pattern": pat, "scale": scale, "colours": []})
+        across, inside, _ = seam_ratio(raw)
+        if across <= SEAM_FACTOR * inside + 1e-9:
+            fails.append(f"the chart seam test misses the seam of {pat} at scale {scale} "
+                         f"(across {across:.4g}, inside {inside:.4g})")
 
     # The PNG decoder must reject what it cannot read, rather than return
     # plausible pixels.

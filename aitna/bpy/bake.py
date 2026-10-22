@@ -274,15 +274,16 @@ def _bake_kind(kind):
     return kind
 
 
-def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record):
+def solid_socket(nt, value, kind, uv_mode, bdir, load_image, record, channel=""):
     """A SOLID channel: an image node over the `aitna_bake` UV map, and a pending
-    bake (`bake_pending`). Returns the image's colour socket."""
+    bake (`bake_pending`). `channel` names the material channel, which the strip
+    rule groups by (`_split_strips`). Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
     node_tree = tree_of(value, bdir, load_image, decode)
     img = _new_image(f"aitna_bake_{kind}", 4, kind == "colour")
     node = _image_node(nt, img, BAKE_UV, "EXTEND", record)
     _JOBS.append({"image": img, "tree": node_tree, "kind": kind, "uv_mode": uv_mode,
-                  "group": nt.as_pointer()})
+                  "group": nt.as_pointer(), "channel": channel, "node": node})
     return node.outputs["Color"]
 
 
@@ -292,7 +293,9 @@ def chart_socket(nt, value, kind, bdir, load_image, record):
     reads the procedural coordinate `v = 1 − (j + ½)/px` and the image row `j`.
     Returns the image's colour socket."""
     decode = "srgb" if kind == "colour" else "linear"
-    node_tree = tree_of(value, bdir, load_image, decode)
+    # each procedural leaf takes a period of the whole unit cell, so the
+    # repeat shows no seam (`texbake::TexSpec::for_chart`)
+    node_tree = TF.chart_tree(tree_of(value, bdir, load_image, decode))
     px = tile_px(node_tree)
     ss = 1 if px >= 1024 else 2
     idx = (np.arange(px * ss) + 0.5) / (px * ss)
@@ -626,6 +629,11 @@ def bake_pending(objs, pixels=True):
                              "verts": [int(loop_vert[li]) for li in loops]})
         if not recs:
             continue
+        strips, gjobs = _split_strips(gjobs, parts)
+        if strips:
+            _write_strips(strips, recs, polys, meshes, parts)
+        if not gjobs:
+            continue
         dens = [0.0] * len(parts)
         for pi, pr in enumerate(parts):
             dens[pi] = max((density(j["tree"], pr["span"]) for j in gjobs), default=1.0)
@@ -642,6 +650,85 @@ def bake_pending(objs, pixels=True):
                      and m.node_tree.as_pointer() == group), "?")
         out.append({"material": name, "size": n, "charts": nch, "folds": folds})
     return out
+
+
+# ============================================================== the strip ==
+# A fine `wave` grain that the atlas cannot resolve is a function of ONE
+# coordinate, so a strip of `STRIP_PX` texels holds it. The twin of
+# `texbake`, "the 1-D STRIP", and of `realize.rs::strip_groups`.
+
+STRIP_PX = TF.STRIP_PX
+STRIP_SUBSAMPLES = TF.STRIP_SUBSAMPLES
+STRIP_UV = "aitna_strip"
+# channel group → its channels: roughness and metallic share one glTF texture
+STRIP_GROUPS = (("base_colour", ("base_colour",)), ("mr", ("roughness", "metallic")),
+                ("normal", ("normal",)), ("emission", ("emission",)))
+
+
+def _split_strips(gjobs, parts):
+    """`(strips, rest)`: the channel groups a strip holds, as `(jobs, scale)`,
+    and the jobs the atlas keeps. A group is a strip when every tree of it is a
+    `wave` tree of one `pitch:` (`texfield.strip_scale`) while the atlas cannot
+    resolve it: the texels its trees ask for over the longest axis of a part
+    pass the largest atlas side."""
+    cap = FIXED_PX or AUTO_MAX_PX
+    strips = []
+    for _group, keys in STRIP_GROUPS:
+        jobs = [j for j in gjobs if j.get("channel") in keys]
+        if not jobs:
+            continue
+        scales = [TF.strip_scale(j["tree"]) for j in jobs]
+        if scales[0] is None or any(sc != scales[0] for sc in scales):
+            continue
+        bites = False
+        for pr in parts:
+            longest = max(float(np.max(pr["span"])), 1e-6)
+            if max(density(j["tree"], pr["span"]) for j in jobs) * longest > cap:
+                bites = True
+        if bites:
+            strips.append((jobs, scales[0]))
+    taken = {id(j) for jobs, _ in strips for j in jobs}
+    return strips, [j for j in gjobs if id(j) not in taken]
+
+
+def _strip_array(job, scale):
+    """The strip raster of a job: `(STRIP_PX, STRIP_PX, 3)` linear, all rows
+    equal. Each texel averages `STRIP_SUBSAMPLES` samples along `t`
+    (`texbake::bake_strip`)."""
+    n, ss = STRIP_PX, STRIP_SUBSAMPLES
+    t = (np.arange(n * ss) + 0.5) / (n * ss)
+    zeros, ones = np.zeros_like(t), np.ones_like(t)
+    x = TF.strip_period_m(scale) * t
+    c = _eval(job["tree"], (zeros, zeros), (zeros, zeros),
+              ([x, zeros, zeros], [zeros] * 3, [ones] * 3))
+    c = c.reshape(n, ss, 3).mean(axis=1)
+    if job["kind"] != "colour":
+        c = np.repeat(_lum(c)[:, None], 3, axis=1)
+    return np.repeat(c[None, :, :], n, axis=0)
+
+
+def _write_strips(strips, recs, polys, meshes, parts):
+    """Fill the strip images, repeat them through one UV map per repeat count
+    (`aitna_strip_0`, …) and write that map on the polygons of the material."""
+    names = {}
+    for jobs, scale in strips:
+        names.setdefault(scale, f"{STRIP_UV}_{len(names)}")
+    for jobs, scale in strips:
+        for j in jobs:
+            _write_image(j["image"], _strip_array(j, scale))
+            node = j["node"]
+            node.extension = "REPEAT"
+            node.inputs["Vector"].links[0].from_node.uv_map = names[scale]
+    for (oi, _), r in zip(polys, recs):
+        me = meshes[oi].data
+        tex = parts[r["part"]]["tex"]
+        ps = [tex[v] for v in r["verts"]]
+        e1, e2 = ps[1] - ps[0], ps[2] - ps[0]
+        d = TF.strip_dir(tuple(np.cross(e1, e2)))
+        for scale, name in names.items():
+            uvl = me.uv_layers.get(name) or me.uv_layers.new(name=name)
+            for li, p in zip(r["loops"], ps):
+                uvl.data[li].uv = TF.strip_uv(p, d, scale)
 
 
 def _bake_group(gjobs, recs, corner, parts, n):

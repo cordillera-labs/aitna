@@ -90,6 +90,10 @@ pub struct Atlas {
     pub corner_uv: Vec<[[f64; 2]; 3]>,
     /// The number of charts.
     pub charts: usize,
+    /// The factor `λ` on the texel density the trees asked for. At `λ ≥ 1` the
+    /// atlas holds the whole ask. Below 1 the atlas size cap shrank every chart
+    /// by this factor, and a fine grain bakes soft by the same factor.
+    pub scale: f64,
     /// The number of triangles that overlapped their group in its plane and
     /// took a new chart.
     pub folds: usize,
@@ -403,6 +407,7 @@ impl Atlas {
             size: n,
             corner_uv,
             charts: charts.len(),
+            scale: lam,
             folds,
             cover,
         }
@@ -468,15 +473,16 @@ impl Atlas {
 
     /// The tangent-space NORMAL map of a height field `h(tri, p_tex, uv)` over
     /// the atlas: glTF RGB per texel. The tangent is `+u`; the bitangent is
-    /// the direction of `−v` (up the image), as a glTF importer builds it. The
-    /// slope is per unit of the part's bbox-normalized coordinate, times
-    /// [`texbake::BUMP_GAIN`], as [`texbake::bake_normal`] measures it per
-    /// unit of the region coordinate. `span[p]` is part `p`'s texture-space
-    /// bounding-box span.
+    /// the direction of `−v` (up the image), as a glTF importer builds it.
+    ///
+    /// The slope is per METRE of the placed surface ([`texbake::BUMP_RELIEF_M`]):
+    /// at each texel the two central differences of `h` run over a step of
+    /// ½ texel each way, and each divides by the length in metres of that step
+    /// in the placed frame (`Tri::pos`). So the slope depends on neither the
+    /// atlas size nor the size of the part.
     pub fn bake_normal(
         &self,
         tris: &[Tri],
-        span: &[[f64; 3]],
         h: impl Fn(&Tri, [f64; 3], [f64; 2]) -> f64,
     ) -> Image {
         let n = self.size as usize;
@@ -495,24 +501,23 @@ impl Atlas {
                 let p = [i as f64 + 0.5, j as f64 + 0.5];
                 let at = |q: [f64; 2]| {
                     let l = bary(&px, a, q);
-                    (interp3(&tri.tex, l), interp2(&tri.uv, l))
+                    (
+                        interp3(&tri.tex, l),
+                        interp2(&tri.uv, l),
+                        interp3(&tri.pos, l),
+                    )
                 };
                 let e = 0.5;
                 let d = |dq: [f64; 2]| {
-                    let (p1, u1) = at([p[0] + dq[0], p[1] + dq[1]]);
-                    let (p0, u0) = at([p[0] - dq[0], p[1] - dq[1]]);
-                    let dh = (h(tri, p1, u1) - h(tri, p0, u0)) / (2.0 * e);
-                    // the bbox-normalized length of one texel step
-                    let sp = span[tri.part];
-                    let mut g2 = 0.0;
+                    let (p1, u1, w1) = at([p[0] + dq[0], p[1] + dq[1]]);
+                    let (p0, u0, w0) = at([p[0] - dq[0], p[1] - dq[1]]);
+                    let dh = h(tri, p1, u1) - h(tri, p0, u0);
+                    let mut len2 = 0.0;
                     for k in 0..3 {
-                        if sp[k] > 1e-12 {
-                            let v = (p1[k] - p0[k]) / (2.0 * e) / sp[k];
-                            g2 += v * v;
-                        }
+                        len2 += (w1[k] - w0[k]) * (w1[k] - w0[k]);
                     }
-                    if g2 > 0.0 {
-                        dh / g2.sqrt()
+                    if len2 > 1e-24 {
+                        texbake::slope_of(dh, len2.sqrt())
                     } else {
                         0.0
                     }
@@ -767,5 +772,29 @@ mod tests {
             (c[0] - 2.0).abs() < 0.05 && (c[1] - 1.0).abs() < 0.05,
             "{c:?}"
         );
+    }
+
+    #[test]
+    fn the_normal_slope_is_per_metre_whatever_the_atlas_and_the_part() {
+        // A height ramp of 1 per metre along X on a quad of 2 m and on a quad
+        // of 0.2 m, each at two atlas sizes: one slope everywhere,
+        // `BUMP_RELIEF_M · 1`. The old gain read the slope per bbox unit.
+        let want = texbake::normal_rgb(texbake::BUMP_RELIEF_M * 1.0, 0.0);
+        let mut seen = Vec::new();
+        for (len, size) in [(2.0, 256), (2.0, 512), (0.2, 256), (0.2, 512)] {
+            let tris = quad(0, [0.0, 0.0, 0.0], [len, 0.0, 0.0], [0.0, len, 0.0]);
+            let at = Atlas::layout(&tris, &[100.0], Some(size), 1024);
+            let img = at.bake_normal(&tris, |_, p, _| p[0]);
+            let i = ((at.size / 2) * at.size + at.size / 2) as usize * 3;
+            seen.push([img.rgb[i], img.rgb[i + 1], img.rgb[i + 2]]);
+        }
+        for s in &seen {
+            for k in 0..3 {
+                assert!(
+                    (i32::from(s[k]) - i32::from(want[k])).abs() <= 1,
+                    "{seen:?} vs {want:?}"
+                );
+            }
+        }
     }
 }
