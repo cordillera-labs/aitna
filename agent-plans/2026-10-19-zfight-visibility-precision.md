@@ -788,8 +788,11 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   instances of ONE instancing operator (`radial`, `linear`, `grid`, scatter),
   decided from the exact instance transforms; later, pairs from distinct
   generating planes, after Part 3. Boolean residue shares its operand's plane,
-  so neither step needs a tolerance. Its inputs are §J.1. Still to design: the
-  message, the exposure test, and the cost on the corpus.
+  so neither step needs a tolerance. Its inputs are §J.1 and §J.7.2 (the
+  exposure test reads the pair only, so a third part or a sealed cavity gives a
+  false positive; probes `covered_bottoms`, `sealed_cavity`; and the within-part
+  rule reads the mesh, not the solid; probe `welded_slab_stack`). Still to
+  design: the message, the exposure test, and the cost on the corpus.
 - ~~**Q13.**~~ RULED 2026-10-21 (Alex) as recommended (DECISIONS, "The exact value layer's wire form and its frames"). Found by the Part 2 build. How does the 6.0 wire spell an
   INEXACT value? Change 5 lists an `inexact` node. The build writes a bare
   JSON number instead, at every position, because no exact expression can
@@ -1605,12 +1608,122 @@ the `on` expected failures of `strut_caps`, `flush_spindle_wheel` and
 `shared_edge_rails`, and the reference `strut_caps` entry. The `off` entries retire
 with the release commit, which deletes the switch.
 
-**Unresolved.** (1) The 14 other known `B-ZFIGHT` pins (`align_probe`,
-`block_and_tackle`, `sphere_grid_probe`, `strider_mech` and the `mixed-precision`
-rows) stay pinned with the switch ON and were not classified here. (2) The
-cross-part rule asks exposure of the PAIR only: row 10 reports the bottom plane
-z = 0.06, where the `base_slab` is a third part under both. That is the
-exposure rule of `review.rs`, shared by both kernels and not a divergence, but it
-makes the review fire on faces that sit on a third part. (3) The
-release re-pin of `KNOWN_DIVERGENCES` must not delete rows 5 to 9 as "gone": the
-defect is still there, and the probes now hold it.
+**Unresolved.** (1) The release re-pin of `KNOWN_DIVERGENCES` must not delete
+rows 5 to 9 as "gone": the defect is still there, and the probes now hold it.
+(2) The 14 other known pins are classified below (J.7.1). (3) The exposure rule
+reads the PAIR only: row 10 reports the bottom plane z = 0.06, where the
+`base_slab` is a third part under both. J.7.2 files it as an input to Part 0.2.
+
+#### J.7.1 The 14 other `B-ZFIGHT` pins (2026-10-22)
+
+These pins stay with the switch ON: `align_probe`, `block_and_tackle`,
+`booster_tile`, `draped_cable` (2), `iris_hatch`, `sphere_grid_probe` (5),
+`strider_mech` (2) and `tower_crane`. The other known pins are not `B-ZFIGHT`
+(`conveyor_curved` `B-EMPTY` ×8, `gantry_arm` and `tower_crane` `B-FLOAT`) and
+are out of scope. The method is the one of J.7: the exact coordinates come from
+the 6.0 wire's `rat` records, and the mesh facts come from `aitna.coplanar` on the
+vertex streams of each side (`ref` is the Blender reference). The truth is the
+verdict for a viewer OUTSIDE the parts, which is what "exposed to view" means.
+
+| # | Asset | Pair | Exact truth | ref | off | on | Cause and class |
+|---|---|---|---|---|---|---|---|
+| 11 | `align_probe` | `stud_centred` + `stud_flat` | z-fight. Two coaxial cylinders of equal radius, so the smooth side surfaces are ONE surface. A quarter turn maps the 32-gon onto itself, so the facet planes are equal. Overlap z in [0, 0.06], visible above the slab top z = 0.05 | ok (40 planes) | FN | FN | The facet vertices are float `cos`/`sin`: the turned cylinder's planes differ by 7e-18 and key apart. Probe `quarter_turn_studs`. **Part 3 scope: facet planes (J.7.3 item 1)** |
+| 12 | `block_and_tackle` | `hook` + `lower_block` | The faces ARE coincident: the shank cap and the cavity floor lie in z = -1.4 - 0.11 = -1.51, both face up, gap 0. The cavity is SEALED (a closed shell), so NO viewer sees them. **Visible truth: silent** | FP | ok by chance | ok by chance | ref: the pair-only exposure test calls the cavity air (J.7.2). Rust: `hook` is a union (float32, z = -1.5099999904632568), `lower_block` is plain float64 (z = -1.51): mixed precision keys two planes. Curing the mixed precision turns Rust into a false positive. Probe `sealed_cavity`. **Part 0.2 / Q11** |
+| 13 | `booster_tile` | `base_plate` + `border_recess` | z-fight. Plate top z = 3/100; ring top z = 3/200 + 3/200 = 3/100; co-facing, overlap over \|x\| in [0.42, 0.45], gap 0 | ok | FN | FN | Mixed precision: the union part is float32 (0.029999999329447746), the plain part float64 (0.03). Probe `mixed_precision_tops`. **Part 3, booster (J.7.3 item 2)** |
+| 14 | `draped_cable` | `clamps` + `post_left` | z-fight. Clamp cap z = 9/10 + 1/50 = 23/25; bracket arm top z = 23/25; co-facing; the cap overlaps the arm strip (area 0.00115), gap 0 | ok | FN | FN | Mixed precision: the union `post_left` is float32 (0.9200000166893005), the group `clamps` float64 (0.92). **Part 3, boolean (item 2)** |
+| 15 | `draped_cable` | `clamps` + `post_right` | z-fight, as 14 | ok | FN | FN | as 14 |
+| 16 | `iris_hatch` | `blade_ring` + `rim` | NO z-fight. A bevelled flat lies inside r = 0.4545; the rim starts at r = 0.46; the regions are 0.0055 apart | ok | FP | FP | The Rust realizer leaves the bottom flat of one of the six leaves out to r = 0.46 (24 vertices on z = 0), so a sliver of 0.00012 overlaps. A geometry difference between the realizers, not a plane question. The old pin `region-boundary` is the wrong reason. Probe `bevel_leaf_ring`. **mesh_equiv, not a Part** |
+| 17 to 21 | `sphere_grid_probe` | `grid_studs` 10+11, 10+8, 10+9, 11+8, 8+9 | z-fight. The first and the last row sit on the poles, where all four columns land at one point turned by a quarter turn; the square stud maps onto itself, so the four studs are one solid four times. The truth is 12 pairs (6 per pole) | ok (12) | FN (7) | FN (7) | The chart frames are lowered floats (Q12); the -z pole keeps 1 of its 6 pairs. Probe `pole_studs`. **Needs the exact charted frame (DEFERRED) before Part 3 (item 3)** |
+| 22 | `strider_mech` | `legs__0__shin` + `legs__0__shin_bone` | z-fight. `shin` is `shin_bone ∪ foot_pad`, so it contains the bone: the box faces x = -0.229 and x = 0.331 are in both parts, gap 0 | ok | FN | FN | Mixed precision (float32 against float64: 2e-9 apart). **Part 3, boolean (item 2)** |
+| 23 | `strider_mech` | `legs__1__shin` + `legs__1__shin_bone` | z-fight, as 22 | ok | FN | FN | as 22 |
+| 24 | `tower_crane` | `base_static` (within one part) | NO z-fight. The part is a union of welded stacked slabs and pads; the solid has no internal face | FP | ok | ok | Blender's union leaves a doubled -Z face in z = 0.28 (a seam of the stack). The within-part rule reads the mesh, not the solid. Probe `welded_slab_stack`. **Part 0.2 (the within-part rule must read the solid) or a reference fix; not Part 3** |
+
+Over the 24 rows the reference is wrong in rows 5 to 8, 12 and 24, and right in
+the other 18. Rust ON is wrong in rows 5 to 11, 13 to 23 (row 12 and row 24 are
+right, row 12 by chance). Rust OFF is wrong in rows 1 to 4, 11, 13 to 23. Read
+the table row by row, not as a score: the classes differ. No row is "no ground
+truth yet": every face has a defined truth. Rows 11, 17 to 21 and the facets of
+row 1 have a truth that today's value layer cannot REACH, which is what Part 3
+and the charted frame are for.
+
+#### J.7.2 Input to Part 0.2 and Q11: the exposure test (filed 2026-10-22)
+
+**The issue.** The cross-part rule asks whether a point just outside the shared
+region is air for the TWO parts. It does not ask whether a viewer can see the
+point. Two cases follow, both shared by the reference and the port:
+
+1. **A third part covers the faces.** `conveyor_tee` (row 10): the bottoms of
+   `junction_cap` and of `out_rail_a` lie in z = 0.06 on `base_slab`. The review
+   reports the plane `(0, 0, -1)` at offset -0.06. The same applies to a stud
+   whose side lies inside a slab (`align_probe`, row 11, below z = 0.05).
+   Probe `covered_bottoms`: two blocks on a slab with coincident bottoms; the
+   reference and Rust OFF and ON all fire, and the truth is silence.
+2. **A sealed cavity of the same part.** `block_and_tackle` (row 12): the shank
+   cap lies on the floor of a closed shell. Probe `sealed_cavity`: the reference
+   fires; Rust is silent only by the vertex rounding of row 9.
+
+**What Part 0.2 / Q11 must decide.** (a) The exposure test needs a visibility
+model of the whole scene, or at least of the parts that touch the region, not of
+the pair. Section C.3's visibility models already take a consumer; the test must
+say whether "exposed" means "outside the union of ALL solids" (case 1) and
+"reachable from infinity" (case 2). (b) The fix changes the corpus counts in
+both directions: it retires false positives like rows 10 and 12 and it must keep
+`conveyor_tee`'s cleats against the rails (rows 2 to 4), which ARE visible. (c)
+It interacts with the within-part rule: the doubled-face test uses the same
+exposure test. (d) Curing the mixed precision (Part 3) turns row 12 into a Rust
+false positive, so the two must land together or the table above moves. Both
+probes pin today's behaviour with a strict expected failure that points here.
+
+#### J.7.3 What the 14 rows change in the scope of Part 3
+
+Part 3 (plane provenance, direction ruled 2026-10-20) carries a plane id per
+face through placement and booleans. The rows show five things its current design
+does not carry:
+
+1. **Facet planes of tessellated curved prims (rows 11 and 1).** §C.6 lists "prim
+   facets at the segment resolution of a curved prim" as faces with NO generating
+   plane. That is too weak. The smooth cylinders coincide exactly and the facets of
+   an `n`-gon coincide after a quarter turn. The facet plane of a cylinder needs
+   an exact form in the cyclotomic field of its segment count (`exact_field`
+   already holds `Q(zeta_N)`), composed with the exact chain. Without it, every
+   rotated copy of a cylinder is "inexact provenance" and the review is blind to
+   it. Decide the segment count as part of the denotation (the resolution plan).
+2. **Booleans and the stored precision (rows 13, 14, 15, 22, 23).** The design says
+   a boolean face inherits the plane of its input face. The comparison must be
+   between exact plane VALUES, because the faces of a union and of a plain part
+   come from different kernels and hold different floats (mixed precision). A
+   plane ID equal on both sides would not work: `shin` and `shin_bone` have two
+   generating prims with equal planes. So Part 3 needs a canonical plane VALUE,
+   not only an id. A plane that survives a bevel (row 9: the flat keeps the plane
+   of the input face) must be listed as inherited: §C.6 names the bevel as
+   "no generating plane" for the chamfers only.
+3. **Charted placement (rows 17 to 21).** A stud placed by `grid ... on surface`
+   has a frame from a chart. Charts are a lowering (Q12), and the second half of
+   Q15 is parked. Part 3 cannot give such a face an exact plane until the charted
+   frame is exact. This is a NEW dependency of Part 3 on a parked item
+   (DEFERRED, "An exact frame for `@ (u, v)` on a prim face"). Without it the
+   pole studs stay inexact provenance.
+4. **Regions, not only planes (row 16).** Part 3 makes the PLANE exact. The overlap
+   of two coplanar faces is still computed from the mesh regions. Row 16 is a
+   wrong region (the realizer's bevelled flat), so an exact plane does not help.
+   The region of a face with inexact provenance stays a mesh fact, and the
+   realizer's geometry must be right. This is a limit of the design, not a gap.
+5. **The strut frame (rows 5 to 8).** `align_z` takes an `acos`. The plane needs
+   Part 1's constructive reals, or the strut frame becomes an exact construction
+   (a rotation that takes `z` to `d` built from `d` and the length by field
+   operations and one `sqrt`, with no `acos`). The second is cheaper and is a
+   change to the language's `connect`, not to Part 3.
+
+None of the 14 rows removes a Part. Items 1 and 3 widen Part 3 (a cyclotomic
+facet plane, a dependency on the exact charted frame). Items 2 and 4 change its
+interface (a plane VALUE, and a region that stays mesh-level). Rows 12 and 24 move
+work to Part 0.2.
+
+**The probes of J.7.1 and J.7.2.** Seven new probes join the five of J.7:
+`mixed_precision_tops` (13, 14, 15, 22, 23), `quarter_turn_studs` (11),
+`pole_studs` (17 to 21), `covered_bottoms` and `sealed_cavity` (J.7.2, 12),
+`bevel_leaf_ring` (16) and `welded_slab_stack` (24). `grammar_freeze/zfight_probes.py`
+holds `RELEASED = False`. The 6.0 release commit sets it to `True`: the `off`
+column is not run, and `check()` names every `off` entry the commit must delete.
+The rows whose only wrong side was `off` (`twin_cylinders`, `cleat_flush_rail`)
+then pass with no other edit.

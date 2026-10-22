@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-zfight_probes — the `B-ZFIGHT` verdicts of five reduced probes, graded against
+zfight_probes — the `B-ZFIGHT` verdicts of twelve reduced probes, graded against
 the EXACT TRUTH of each probe instead of against the other kernel.
 
 WHY THIS EXISTS. `geo_review_equiv` grades the Rust review against the Blender
@@ -9,7 +9,7 @@ the IR 6.0 switch ON the exact value layer exposed ten such disagreements, and
 the measurement in the plan (`agent-plans/2026-10-19-zfight-visibility-
 precision.md`, section J.7) shows the reference is wrong in some and the port is
 wrong in others. This instrument records what is TRUE for each probe, from the
-denotation, and then grades three sides against it:
+denotation, and then grades three sides against it (two after the 6.0 release, see RELEASED):
 
   ref   the Blender reference, baked into `zfight_probes/reference.json`
   off   the Rust review with `AITNA_IR6` unset (the 5.x path)
@@ -44,6 +44,16 @@ import subprocess
 import sys
 import tempfile
 
+# THE ONE PLACE THE 6.0 RELEASE COMMIT EDITS. While the IR 6.0 switch exists the
+# Rust review runs twice: `off` (the 5.x path, `AITNA_IR6` unset) and `on`
+# (`AITNA_IR6=1`). The release commit deletes the switch, so the Rust review has
+# ONE path, which is the `on` path. Set RELEASED = True in that commit. The `off`
+# column then disappears: it is not run, its entries are not read, and the rows
+# whose only wrong side was `off` (`twin_cylinders`, `cleat_flush_rail`) pass
+# with no other edit. The release commit must also delete every `off` entry
+# below, and `check()` refuses a RELEASED run that still carries one.
+RELEASED = False
+
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROBE_DIR = os.path.join(REPO, "grammar_freeze", "zfight_probes")
 REFERENCE_PATH = os.path.join(PROBE_DIR, "reference.json")
@@ -62,6 +72,55 @@ VERTEX_ROUNDING = (
 PART3 = ("Part 3 (plane provenance) with the exact vertex lowering of section "
          "J.7; the review then compares the generating plane, not the float "
          "stream")
+MIXED_PRECISION = (
+    "a part that meets the boolean kernel is stored in float32 and a plain part in "
+    "float64, so one exact plane (z = 3/100) holds the two float values 0.03 and "
+    "0.029999999329447746. The Rust review keys two planes. The reference stores "
+    "every part in float32 and keys one."
+)
+PART3_BOOL = ("Part 3: a boolean result face inherits the plane of its input face, "
+              "and the review compares exact plane VALUES, not stored floats")
+PART3_FACET = ("Part 3 with a widened scope (section J.7): the facet of a "
+               "tessellated curved prim needs an exact plane in the cyclotomic "
+               "field of its segment count, and a turn composes with it")
+CHART_NOISE = (
+    "the layout frames of `grid ... on surface` come from a chart, which the exact "
+    "value layer lowers to floats (Q12). The four studs of a pole are one solid "
+    "four times, but their frames differ in the last place, and the -z pole keeps "
+    "only 1 of its 6 coincident pairs."
+)
+PART3_CHART = ("an exact charted frame (DEFERRED, \"An exact frame for `@ (u, v)` "
+               "on a prim face\"), then Part 3; Part 3 alone does not reach it")
+THIRD_PART = (
+    "the two bottoms lie on a slab, a THIRD part, which covers them. The "
+    "exposure test reads the two parts only, so the point below the faces counts "
+    "as air."
+)
+PART02 = "Part 0.2 / Q11: the exposure test (plan section J.7, input 2)"
+FRAGILE = (
+    "Rust is silent here by the vertex rounding of section J.7 row 9: the pin cap "
+    "is z = -0.10999999999999999 and the floor z = -0.11. An exact vertex lowering "
+    "would make Rust fire as well, and then its entry belongs in the false "
+    "positive list."
+)
+BEVEL_GROUP = (
+    "the Rust realizer leaves the bottom flat of one leaf of the ring group out "
+    "to r = 0.46, where a bevelled flat reaches 0.4545 (24 vertices on z = 0 at "
+    "r = 0.46 for one of the six leaves). The faces then overlap the rim over a "
+    "sliver of 0.00012. This is a geometry difference between the realizers, not "
+    "a plane question."
+)
+BEVEL_EXIT = ("a mesh_equiv fix of the realizer, not a Part: the bevelled flat of "
+              "a leaf in a ring group must stay inside r = 0.4545")
+
+
+def _pairs(*groups):
+    return sorted(sorted([f"grid_studs__{a}__stud", f"grid_studs__{b}__stud"])
+                  for g in groups for i, a in enumerate(g) for b in g[i + 1:])
+
+
+POLE_PAIRS = _pairs((0, 1, 2, 3), (8, 9, 10, 11))
+POLE_RUST = sorted(_pairs((0, 1, 2, 3)) + _pairs((9, 11)))
 
 # probe -> {"truth": pairs, "ref"/"off"/"on": None | {class, observed, cause, exit}}
 EXPECT: dict[str, dict] = {
@@ -144,6 +203,78 @@ EXPECT: dict[str, dict] = {
             "exit": PART3,
         },
     },
+    "mixed_precision_tops": {
+        "truth": [["plate", "ring"]],
+        "ref": None,
+        "off": {"class": "FN", "observed": [], "cause": MIXED_PRECISION,
+                "exit": PART3_BOOL},
+        "on": {"class": "FN", "observed": [], "cause": MIXED_PRECISION,
+               "exit": PART3_BOOL},
+    },
+    "quarter_turn_studs": {
+        "truth": [["turned", "upright"]],
+        "ref": None,
+        "off": None,
+        "on": {
+            "class": "FN", "observed": [],
+            "cause": "the facet vertices of a 32-gon are float `cos` and `sin`; a "
+                     "quarter turn maps vertex k to vertex k - 8 only up to the "
+                     "last place, so the facet planes of the two cylinders differ "
+                     "by 7e-18. The 5.x path fires on this probe by chance.",
+            "exit": PART3_FACET,
+        },
+    },
+    "pole_studs": {
+        "truth": POLE_PAIRS,
+        "ref": None,
+        "off": {"class": "FN", "observed": POLE_RUST, "cause": CHART_NOISE,
+                "exit": PART3_CHART},
+        "on": {"class": "FN", "observed": POLE_RUST, "cause": CHART_NOISE,
+               "exit": PART3_CHART},
+    },
+    "covered_bottoms": {
+        "truth": [],
+        "ref": {"class": "FP", "observed": [["low", "tall"]], "cause": THIRD_PART,
+                "exit": PART02},
+        "off": {"class": "FP", "observed": [["low", "tall"]], "cause": THIRD_PART,
+                "exit": PART02},
+        "on": {"class": "FP", "observed": [["low", "tall"]], "cause": THIRD_PART,
+               "exit": PART02},
+    },
+    "sealed_cavity": {
+        "truth": [],
+        "ref": {
+            "class": "FP", "observed": [["box_shell", "pin"]],
+            "cause": "the cap lies on the floor of a SEALED cavity, which no "
+                     "viewer sees. The exposure test treats the cavity air as air "
+                     "for the two parts, so the reference fires. " + FRAGILE,
+            "exit": PART02,
+        },
+        "off": None,
+        "on": None,
+    },
+    "bevel_leaf_ring": {
+        "truth": [],
+        "ref": None,
+        "off": {"class": "FP", "observed": [["blade_ring", "rim"]],
+                "cause": BEVEL_GROUP, "exit": BEVEL_EXIT},
+        "on": {"class": "FP", "observed": [["blade_ring", "rim"]],
+               "cause": BEVEL_GROUP, "exit": BEVEL_EXIT},
+    },
+    "welded_slab_stack": {
+        "truth": [],
+        "ref": {
+            "class": "FP", "observed": [["base_static"]],
+            "cause": "Blender's union of the welded stack leaves a doubled -Z face "
+                     "in z = 0.28 (a seam of the stack). The solid has no such "
+                     "face; the within-part rule reads the mesh, not the solid "
+                     "(RESEARCH, the `mesh-not-solid` entry).",
+            "exit": "the within-part rule of Part 0.2 (it must read the solid, or "
+                    "the reference must heal the seam); not Part 3",
+        },
+        "off": None,
+        "on": None,
+    },
 }
 
 
@@ -162,9 +293,10 @@ def zfight_pairs(advisories) -> list[list[str]]:
 
 def rust_verdict(binary: str, name: str, ir6: bool) -> list[list[str]]:
     env = dict(os.environ)
-    env.pop("AITNA_IR6", None)
-    if ir6:
-        env["AITNA_IR6"] = "1"
+    if not RELEASED:                 # after the release the switch does not exist
+        env.pop("AITNA_IR6", None)
+        if ir6:
+            env["AITNA_IR6"] = "1"
     out = subprocess.run([binary, "review", "--json", "--tier=standard", rel(name)],
                          cwd=REPO, capture_output=True, text=True, env=env,
                          check=False, timeout=600)
@@ -244,18 +376,23 @@ def check() -> int:
     names = probes()
     if set(names) != set(EXPECT):
         bad.append(f"probe files {names} and EXPECT {sorted(EXPECT)} differ")
+    sides_run = ("ref", "on") if RELEASED else ("ref", "off", "on")
     for n in names:
         if n not in EXPECT:
             continue
+        if RELEASED and EXPECT[n].get("off") is not None:
+            bad.append(f"{n} [off]: RELEASED is True, so the `off` column is gone; "
+                       f"delete this EXPECT entry")
         grade("ref", n, ref.get(n), bad)
-        grade("off", n, rust_verdict(binary, n, False), bad)
+        if not RELEASED:
+            grade("off", n, rust_verdict(binary, n, False), bad)
         grade("on", n, rust_verdict(binary, n, True), bad)
     for n in names:
         row = EXPECT.get(n)
         if row:
             sides = " ".join(f"{s}={'ok' if row[s] is None else row[s]['class']}"
-                             for s in ("ref", "off", "on"))
-            print(f"  {n:22s} truth {row['truth']}  {sides}")
+                             for s in sides_run)
+            print(f"  {n:22s} truth {len(row['truth'])} pair(s)  {sides}")
     if bad:
         print("zfight_probes FAILED:", file=sys.stderr)
         for b in bad:

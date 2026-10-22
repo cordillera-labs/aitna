@@ -5842,3 +5842,33 @@ reference is wrong". Compute the exact coordinates from the wire's `x` records
 (`rat` strings) first. The exit is Part 3 (the face carries its generating plane)
 or an exact vertex lowering for the exact prims; a tolerance breaks the
 parity in the other direction (plan section D, item 3).
+
+## Seven more ways a review divergence is not "float noise" (2026-10-22)
+
+Measured with `grammar_freeze/zfight_probes.py` (twelve probes) and plan section
+J.7.1. The 14 `B-ZFIGHT` pins that stay with `AITNA_IR6=1` are not one class.
+
+- **The exposure test reads two parts.** A bottom face on a slab, or a pin cap on
+  the floor of a sealed shell, counts as exposed. `block_and_tackle`'s pin cap
+  and `conveyor_tee`'s block bottoms are the two cases. Rust is silent on the
+  cavity only by vertex rounding: an exact vertex lowering would make it fire.
+  Cure the mixed precision and the exposure test together.
+- **Mixed precision hides real coincidences.** A union result is float32 and a
+  plain part is float64, so `booster_tile`, `draped_cable`, `strider_mech` and
+  `block_and_tackle` hold one exact plane as two floats in Rust. The reference
+  stores everything as float32 and finds them. `strider_mech`'s `shin` contains
+  its `shin_bone`, so the coincidence is also a real modelling redundancy.
+- **A quarter turn does not map a float 32-gon onto itself.** `align_probe`'s
+  coaxial studs have equal smooth surfaces and equal facet planes in exact
+  arithmetic. The float `cos` and `sin` of the vertices differ by 7e-18, so the
+  facet planes key apart.
+- **A grid on a sphere stacks four studs at each pole.** `sphere_grid_probe`
+  places 12 studs on 2 points. The chart frames are floats, so Rust finds 7 of
+  the 12 coincident pairs.
+- **`iris_hatch` is a geometry difference.** The old pin `region-boundary` is the
+  wrong reason: the Rust bottom flat of one leaf reaches r = 0.46, where a
+  bevelled flat reaches 0.4545. Do not look for a tolerance.
+- **`tower_crane` is a reference artefact.** Blender's union of stacked slabs
+  leaves a doubled -Z face in z = 0.28. The solid has none.
+- **The strut caps are six pairs, not two.** All the struts of one span share the
+  end-cap plane. The reference and the port report 1 of 6 (ON), the 5.x path 5 of 6.

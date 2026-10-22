@@ -1,0 +1,12 @@
+# Two coaxial cylinders of equal radius, one turned a quarter turn about the
+# shared axis and moved along it. The smooth side surfaces are one surface. Each
+# is a 32-gon, and a quarter turn maps the 32-gon onto itself, so the side facets
+# lie in the same planes: co-facing, gap exactly zero, overlapping over
+# z in [0.03, 0.06]. The two parts z-fight. The facet vertices are float
+# `cos` and `sin` values, and a quarter turn does not map them onto each other
+# bit for bit.
+# Reduction of `align_probe` (`stud_centred`, `stud_flat`).
+quarter_turn_studs = shape {
+  part upright = cyl(0.04, 0.12)
+  part turned = cyl(0.04, 0.12) |> rotz(pi / 2) |> move((0, 0, 0.03))
+}
