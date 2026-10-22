@@ -1,0 +1,11 @@
+# A bar turned a quarter turn lies flush with the outer face of a rail. The bar
+# face and the rail face lie in y = 11/100, point the same way and overlap in
+# x in [-0.22, -0.18], z in [0.06, 0.0775]. The gap is exactly zero, so the two
+# parts z-fight. The rail offset is an expression, as in the asset: f64
+# arithmetic puts the rail face one unit in the last place off y = 0.11.
+# Reduction of `conveyor_tee` (`left_cleats__2__cleat`, `left_rail_b`).
+cleat_flush_rail = shape {
+  let rail_y: distance = 0.25 - 0.28 * 0.5 - 0.025 * 0.5
+  part cleat = cube((0.22, 0.04, 0.035)) |> rotz(pi / 2) |> move((-0.2, 0, 0.06))
+  part rail = cube((0.5, 0.025, 0.04)) |> move((-0.25, rail_y, 0.08))
+}

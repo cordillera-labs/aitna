@@ -5811,6 +5811,68 @@ kernel divergence (7 shapes on the first run).
   the constructor (`evaluator.exact_target_expr`); `telescoping_mast` reads
   its rails from a `fn`.
 
+## The exact value layer does not make the vertices exact (2026-10-22)
+
+Measured on `zfight/review-divergences`, with `grammar_freeze/zfight_probes.py`
+and plan section J.7. With `AITNA_IR6=1` the matrix of a node is the exact
+rounding of its chain. A vertex is still TWO roundings: the realizer multiplies
+the f64 matrix by an f64 local vertex. The review reads a plane exactly from
+those floats, so it reads the last-place noise as geometry.
+
+- **A shared edge fires.** `conveyor_tee`'s `junction_cap` face is y = 7/50. The
+  `out_rail_a` face is y = 61/400 − 1/80 = 7/50. The realizer stores
+  0.1525 + (−0.0125) = 0.13999999999999999. The rail then overlaps the cap by a
+  sliver, and the review fires on faces that share one line (a false positive).
+- **A flush end is missed.** `bench_grinder`'s shaft cap is x = 23/100. The wheel
+  face is x = 43/200 + 3/200 = 23/100. The realizer stores
+  0.215 + 0.015 = 0.22999999999999998. The two faces are no longer one plane, and
+  the review is silent on a real z-fight (a false negative). The bevel is not the
+  cause: its input vertex already holds that value.
+- **The switch ON is not "more correct" than OFF.** On `truss_probe` the OFF path
+  fires on 5 of the 6 strut pairs by chance of the noise, and the ON path fires on
+  1. The exact truth is 6: every strut of one span has the same end-cap plane
+  whatever its thickness. The strut frame (`align_z`, an `acos`) has no exact
+  form, so no switch can reach it.
+- **The Blender reference is not the truth either.** Its f32 store hides the
+  1-ulp sliver (`shared_edge_rails`), and it is blind to the strut caps because
+  float32 witness noise keys the thick and the thin cap apart.
+
+Do not read a `geo_review_equiv` difference as "the port is wrong" or "the
+reference is wrong". Compute the exact coordinates from the wire's `x` records
+(`rat` strings) first. The exit is Part 3 (the face carries its generating plane)
+or an exact vertex lowering for the exact prims; a tolerance breaks the
+parity in the other direction (plan section D, item 3).
+
+## Seven more ways a review divergence is not "float noise" (2026-10-22)
+
+Measured with `grammar_freeze/zfight_probes.py` (twelve probes) and plan section
+J.7.1. The 14 `B-ZFIGHT` pins that stay with `AITNA_IR6=1` are not one class.
+
+- **The exposure test reads two parts.** A bottom face on a slab, or a pin cap on
+  the floor of a sealed shell, counts as exposed. `block_and_tackle`'s pin cap
+  and `conveyor_tee`'s block bottoms are the two cases. Rust is silent on the
+  cavity only by vertex rounding: an exact vertex lowering would make it fire.
+  Cure the mixed precision and the exposure test together.
+- **Mixed precision hides real coincidences.** A union result is float32 and a
+  plain part is float64, so `booster_tile`, `draped_cable`, `strider_mech` and
+  `block_and_tackle` hold one exact plane as two floats in Rust. The reference
+  stores everything as float32 and finds them. `strider_mech`'s `shin` contains
+  its `shin_bone`, so the coincidence is also a real modelling redundancy.
+- **A quarter turn does not map a float 32-gon onto itself.** `align_probe`'s
+  coaxial studs have equal smooth surfaces and equal facet planes in exact
+  arithmetic. The float `cos` and `sin` of the vertices differ by 7e-18, so the
+  facet planes key apart.
+- **A grid on a sphere stacks four studs at each pole.** `sphere_grid_probe`
+  places 12 studs on 2 points. The chart frames are floats, so Rust finds 7 of
+  the 12 coincident pairs.
+- **`iris_hatch` is a geometry difference.** The old pin `region-boundary` is the
+  wrong reason: the Rust bottom flat of one leaf reaches r = 0.46, where a
+  bevelled flat reaches 0.4545. Do not look for a tolerance.
+- **`tower_crane` is a reference artefact.** Blender's union of stacked slabs
+  leaves a doubled -Z face in z = 0.28. The solid has none.
+- **The strut caps are six pairs, not two.** All the struts of one span share the
+  end-cap plane. The reference and the port report 1 of 6 (ON), the 5.x path 5 of 6.
+
 ## The exact chain stops at the Rust realizer; the kernel keeps a per-triangle reference (2026-10-22)
 
 Found by the `B-ZFIGHT` Part 3 survey (plan §K.1, §K.2). Two facts that a
