@@ -18,7 +18,8 @@ THE SLICE is the textured assets of `tools/render_parity_REPORT.md`, less the
 two whose GLB has a defect outside textures (`hazard_bollard`: a `finish … with:
 […]` cycle on a `map` part is absent from the GLB; `rusted_oil_drum`: an inward
 revolve the importer culls; TECH_DEBT has both), plus `rp_plain`, the untextured
-scene check, `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall) and
+scene check, `tread_plate` (a plate with five cuts: the texture-space map through
+the EXACT boolean), `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall) and
 `rp_bump_large` (the strength of `normal:` on a 1.2 m part).
 """
 import os
@@ -38,6 +39,7 @@ import numpy as np                          # noqa: E402  (bundled with Blender)
 from aitna.bpy import parity as P           # noqa: E402
 
 PROGRAMS = os.path.join(REPO, "aitna", "eval", "programs")
+GALLERY = os.path.join(REPO, "aitna", "gallery")
 TOOLS = os.path.join(REPO, "tools", "render_parity_assets")
 
 SLICE = [
@@ -49,7 +51,7 @@ SLICE = [
     "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",
     "rusty_water_tank", "rusty_water_tank_v2", "woodland_camo_jerrycan",
-    "worn_tool_chest")]
+    "worn_tool_chest")] + [os.path.join(GALLERY, "tread_plate.aitna")]
 
 # The gate's render: smaller and with fewer EEVEE samples than the measurement
 # (`tools/render_parity.py`, 1024 px and 64 samples), to fit in the test matrix on

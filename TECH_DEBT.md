@@ -2487,15 +2487,6 @@ constant tilt, not a bump. The corpus case (`brushed_steel_panel`) is exact on t
 and wrong on its 20 mm edge faces. **Exit:** none in core glTF; a profile with
 `KHR_texture_transform` or a vertex-tangent attribute can carry the factor.
 
-## The Blender reference of `tread_plate` shows banding (2026-10-22)
-
-`aitna/gallery/tread_plate.aitna` is outside the render-parity slice. Its Blender
-render shows diagonal banding and a flat plate, and its GLB shows the grain
-(`/tmp/.../appearance2/images/tread_plate_close.png`, outside git). The GLB bump now
-agrees with the reference's relief (ΔE00 6.43 to 2.60 mean), and the residual is the
-banding. Not diagnosed. **Exit:** find the cause (suspect the atlas of a plate with
-many cut faces) and add the asset to the slice.
-
 ## A DISTRIBUTED decal's own procedural pattern reads the SOLID field in Blender (2026-10-21)
 
 A decal with several marks writes its BSDF with `uv_mode="box"`

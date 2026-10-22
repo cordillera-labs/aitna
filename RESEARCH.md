@@ -5797,13 +5797,24 @@ field with a wrong coordinate still looks like a random field.
 `worn_tool_chest` (`box ∖ pockets`) showed it once both realizers drew one field:
 long streaks in Blender, a smooth field in the GLB (ΔE00 p95 6.3).
 
-**The repair:** `_boolean` fits ONE affine map `aitna_tex = T·(co, 1)` on each
-operand before the modifier (`_tex_affine`, exact to 1e-7). When the two maps
-agree — every operand in one part's modelling frame, or under one placement —
-the result takes `T` again on every vertex (`_set_tex_affine`). Two different
-maps keep the solver's values; no corpus asset has that case. The Rust realizer
-has no such bug: it keeps a texture map per triangle (`Mesh::texture_space`).
+**The repair:** `_boolean` reads both operands before the modifier: one affine
+map `aitna_tex = T·(co, 1)` per operand (`_tex_affine`) and a snapshot of the
+positions and values (`_tex_snapshot`). When the two maps agree, the result takes
+`T` again on every vertex (`_set_tex_affine`). When they differ, `_restore_tex`
+sets each result vertex from the operand vertex at the same position (operand `a`
+first). A vertex made by the cut takes the map of `a`, else of `b`. The Rust
+realizer has no such bug: it keeps a texture map per triangle
+(`Mesh::texture_space`).
 
+**The tolerance (2026-10-22, `tread_plate`).** The first repair fitted the maps to
+1e-7 and kept the solver's values when the fits differed. A position and a value
+are float32 in Blender, so two fits of ONE identity map differ by 3.5e-7. The
+plate (four embossed pips, one engraved slot) met this on its first cut. It then
+had no single map, and each later cut scrambled it again: 43 of 67 vertices
+carried a value up to 0.85 m from their position. The reference drew a flat
+region with chevron banding (ΔE00 close view 2.54 mean, 7.57 p95). The check is
+`_TEX_TOL` = 1e-5, and the per-vertex route removes the dependence on the
+operands agreeing. `test_geo.py::test_boolean_texture_space` pins both.
 
 ## Perlin noise is zero at its lattice points, so a raw `noise` tile hides half its seam (2026-10-22)
 

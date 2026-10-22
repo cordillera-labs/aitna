@@ -5511,7 +5511,65 @@ sc = shape {
         FAIL.append(f"tex-space raised {type(exc).__name__}: {exc}")
 
 
+def test_boolean_texture_space():
+    # R13/R18: a cut keeps `aitna_tex`. `tread_plate` (a plate, four embossed
+    # pips and one engraved slot) lost it, because two fits of ONE identity map
+    # differ by 4e-7 in float32 and the 1e-7 tolerance called them two maps.
+    # Every later cut then met a plate with no single map. The reference drew a
+    # flat region with banding. Second case: the operands carry DIFFERENT maps.
+    import bpy as _bpy
+    try:
+        def tex_err(o, want):
+            a = Rz._tex_attr(o)
+            worst = 0.0
+            for v, d in zip(o.data.vertices, a.data):
+                w = want(v.co)
+                worst = max(worst, max(abs(w[i] - d.vector[i]) for i in range(3)))
+            return worst
+
+        Rnd.clear_scene(); Rnd.BASE_DIR = None; Rnd.MAIN_SHAPE = "tread"
+        objs, _ = Rnd.build(parse(open(os.path.join(
+            os.path.dirname(__file__), "..", "gallery", "tread_plate.aitna")).read()), {})
+        plate = [o for o in objs if o.name.startswith("plate")]
+        if len(plate) != 1:
+            FAIL.append(f"boolean-tex: expected one plate, got {[o.name for o in objs]}")
+            return
+        e = tex_err(plate[0], lambda c: tuple(c))
+        if e > 1e-5:
+            FAIL.append(f"boolean-tex: tread_plate `aitna_tex` is {e:.3g} from the "
+                        "vertex position after five cuts (want 0)")
+        else:
+            PASS.append("boolean texture space: tread_plate keeps the identity map through five cuts")
+
+        def cube(name, loc, size, shift):
+            _bpy.ops.mesh.primitive_cube_add(size=size, location=loc)
+            o = _bpy.context.active_object
+            o.name = name
+            Rz._ensure_tex(o)
+            a = Rz._tex_attr(o)
+            for v, d in zip(o.data.vertices, a.data):
+                d.vector = (v.co.x + shift, v.co.y, v.co.z)
+            return o
+        a = cube("ta", (0, 0, 0), 2.0, 0.0)
+        b = cube("tb", (0.5, 0.5, 0.5), 1.0, 10.0)
+        Rz._boolean(a, b, "union")
+        # a vertex of `a` keeps shift 0; a vertex of `b` keeps shift 10; a cut vertex takes a's map
+        bad = 0
+        for v, d in zip(a.data.vertices, Rz._tex_attr(a).data):
+            sh = d.vector[0] - v.co.x
+            if not (abs(sh) < 1e-4 or abs(sh - 10.0) < 1e-4):
+                bad += 1
+        if bad:
+            FAIL.append(f"boolean-tex: {bad} vertices of a cut of two DIFFERENT maps "
+                        "carry neither operand's map")
+        else:
+            PASS.append("boolean texture space: two different maps stay per operand through a cut")
+    except Exception as exc:
+        FAIL.append(f"boolean-tex raised {type(exc).__name__}: {exc}")
+
+
 def main():
+    test_boolean_texture_space()
     test_texture_space_follows_placement()
     test_charted_marks()
     test_relief_fuzz()
