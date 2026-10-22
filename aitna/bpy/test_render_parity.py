@@ -18,7 +18,8 @@ THE SLICE is the textured assets of `tools/render_parity_REPORT.md`, less the
 two whose GLB has a defect outside textures (`hazard_bollard`: a `finish … with:
 […]` cycle on a `map` part is absent from the GLB; `rusted_oil_drum`: an inward
 revolve the importer culls; TECH_DEBT has both), plus `rp_plain`, the untextured
-scene check.
+scene check, `rp_chart_seams` (a random pattern under `uv:chart` on a tall wall) and
+`rp_bump_large` (the strength of `normal:` on a 1.2 m part).
 """
 import os
 import sys
@@ -42,6 +43,8 @@ TOOLS = os.path.join(REPO, "tools", "render_parity_assets")
 SLICE = [
     os.path.join(TOOLS, "rp_plain.aitna"),
     os.path.join(TOOLS, "rp_box_patterns.aitna"),
+    os.path.join(TOOLS, "rp_chart_seams.aitna"),
+    os.path.join(TOOLS, "rp_bump_large.aitna"),
 ] + [os.path.join(PROGRAMS, f"{n}.aitna") for n in (
     "tex_patterns_probe", "tex_ring_probe", "brushed_steel_panel", "camo_supply_crate",
     "checker_tile_floor", "chipped_fire_extinguisher", "grimy_workbench",
