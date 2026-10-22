@@ -12,6 +12,7 @@ from dataclasses import dataclass, field, fields as _dc_fields, replace as _dc_r
 from typing import List, Optional, Tuple
 import math
 from .. import fmath
+from .. import exactnum as _N
 
 Vec = Tuple[float, float, float]
 
@@ -20,20 +21,62 @@ Vec = Tuple[float, float, float]
 #  Mat4 — minimal column-vector affine matrix (row-major 4×4 as 16 floats)     #
 # --------------------------------------------------------------------------- #
 class Mat4:
-    __slots__ = ("m",)
+    """A row-major 4x4 affine matrix.
 
-    def __init__(self, m=None):
-        self.m = m if m is not None else [
-            1.0, 0.0, 0.0, 0.0,
-            0.0, 1.0, 0.0, 0.0,
-            0.0, 0.0, 1.0, 0.0,
-            0.0, 0.0, 0.0, 1.0,
-        ]
+    **The exact form (`B-ZFIGHT` Part 2, changes 3 and 4).** With the IR 6.0
+    switch ON, a matrix built from exact parameters carries them: `x` holds
+    the 16 entries as exact values (`aitna/exactnum.py`), and `ops` holds the
+    CHAIN of factors that built it, in order (`("translate", v)`,
+    `("scale", v)`, `("rot", axis, turns)`, `("axis_angle", axis, turns)`,
+    `("mat", x[:12])`). `m` is then the LOWERING of `x`: each entry rounded
+    once to f64, so every float consumer reads the same bits in each kernel.
+    A product of two exact matrices is exact (its chain is the two chains in
+    order); a product with an inexact matrix is inexact (`x` and `ops` are
+    None) and computes in f64, as before. With the switch OFF, `x` and `ops`
+    are always None."""
+
+    __slots__ = ("m", "x", "ops")
+
+    def __init__(self, m=None, x=None, ops=None):
+        if m is None:
+            if x is None:
+                m = [
+                    1.0, 0.0, 0.0, 0.0,
+                    0.0, 1.0, 0.0, 0.0,
+                    0.0, 0.0, 1.0, 0.0,
+                    0.0, 0.0, 0.0, 1.0,
+                ]
+                if _N.enabled():
+                    x, ops = _XI, ()
+            else:
+                m = [float(e) for e in x]
+        elif x is None and _N.enabled():
+            # a matrix given entry by entry is INEXACT: its entries are
+            # lowered. The exact matrices are the constructors below, a closed
+            # list (the first scope of `B-ZFIGHT` Part 2): translate, scale,
+            # rot, axis_angle, reflect, and the products and inverses of them.
+            if any(type(e) is _N.Exact for e in m):
+                m = [float(e) for e in m]
+        self.m = m
+        self.x = x
+        self.ops = ops
+
+    @staticmethod
+    def _exact(x, ops) -> "Mat4":
+        return Mat4([float(e) for e in x], x, ops)
+
+    def _e(self, *vs):
+        """The entries to compute with: the exact `x` when this matrix and
+        every value in `vs` are exact, else the f64 `m`."""
+        if self.x is not None and all(_N.all_exact(v) for v in vs):
+            return self.x
+        return self.m
 
     def linear_det(self) -> float:
         """Determinant of the 3x3 linear part. det < 0 = the transform REFLECTS
-        (improper); the sign every pseudovector transform needs (see xform_dir)."""
-        m = self.m
+        (improper); the sign every pseudovector transform needs (see xform_dir).
+        Exact on an exact matrix, so its sign is decided exactly."""
+        m = self.x if self.x is not None else self.m
         return (m[0] * (m[5] * m[10] - m[6] * m[9])
                 - m[1] * (m[4] * m[10] - m[6] * m[8])
                 + m[2] * (m[4] * m[9] - m[5] * m[8]))
@@ -66,15 +109,19 @@ class Mat4:
         The companion rule for anything not covered here: RE-DERIVE from
         transformed geometry (mesh normals, frame handedness via a fresh
         cross product) instead of transforming a stored copy — re-derivation
-        is immune to the law question by construction."""
-        m = self.m
+        is immune to the law question by construction.
+
+        Exact when the matrix and `v` are exact."""
+        m = self._e(v)
         x, y, z = v
         if law == "covector":
             # inverse-transpose of the linear part, via the cofactor matrix:
             # M^-T = cof(M) / det(M); the 1/det factor only rescales (callers
             # that need unit normals normalize), but keep it so the vector-law
             # equality holds exactly on isometries.
-            det = self.linear_det() or 1.0
+            det = (m[0] * (m[5] * m[10] - m[6] * m[9])
+                   - m[1] * (m[4] * m[10] - m[6] * m[8])
+                   + m[2] * (m[4] * m[9] - m[5] * m[8])) or 1.0
             c00 = m[5] * m[10] - m[6] * m[9]
             c01 = m[6] * m[8] - m[4] * m[10]
             c02 = m[4] * m[9] - m[5] * m[8]
@@ -97,18 +144,48 @@ class Mat4:
     @staticmethod
     def translate(v: Vec) -> "Mat4":
         x, y, z = v
-        return Mat4([1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1])
+        if _N.enabled() and _N.all_exact(v):
+            x, y, z = (_N.Exact.rat(c) if type(c) is int else c for c in v)
+            o, l = _N.ZERO, _N.ONE
+            return Mat4._exact((l, o, o, x, o, l, o, y, o, o, l, z, o, o, o, l),
+                               (("translate", (x, y, z)),))
+        return Mat4([1, 0, 0, float(x), 0, 1, 0, float(y), 0, 0, 1, float(z), 0, 0, 0, 1]
+                    if _N.enabled() else [1, 0, 0, x, 0, 1, 0, y, 0, 0, 1, z, 0, 0, 0, 1])
 
     @staticmethod
     def scale(v) -> "Mat4":
-        if isinstance(v, (int, float)):
-            x = y = z = float(v)
+        if isinstance(v, _N.NUM_TYPES):
+            if _N.enabled() and _N.all_exact((v,)):
+                x = y = z = v
+            else:
+                x = y = z = float(v)
         else:
             x, y, z = v
+        if _N.enabled() and _N.all_exact((x, y, z)):
+            x, y, z = (_N.Exact.rat(c) if type(c) is int else c for c in (x, y, z))
+            o, l = _N.ZERO, _N.ONE
+            return Mat4._exact((x, o, o, o, o, y, o, o, o, o, z, o, o, o, o, l),
+                               (("scale", (x, y, z)),))
+        if _N.enabled():
+            x, y, z = float(x), float(y), float(z)
         return Mat4([x, 0, 0, 0, 0, y, 0, 0, 0, 0, z, 0, 0, 0, 0, 1])
 
     @staticmethod
     def rot(axis: str, a: float) -> "Mat4":
+        if _N.enabled():
+            t = _N.turns_of(a)
+            cs = _N.cos_sin_turns(t) if t is not None else None
+            if cs is not None:
+                c, s = cs
+                o, l = _N.ZERO, _N.ONE
+                if axis == "x":
+                    x = (l, o, o, o, o, c, -s, o, o, s, c, o, o, o, o, l)
+                elif axis == "y":
+                    x = (c, o, s, o, o, l, o, o, -s, o, c, o, o, o, o, l)
+                else:
+                    x = (c, -s, o, o, s, c, o, o, o, o, l, o, o, o, o, l)
+                return Mat4._exact(x, (("rot", axis, t),))
+            a = float(a)
         c, s = fmath.cos(a), fmath.sin(a)
         if axis == "x":
             return Mat4([1, 0, 0, 0, 0, c, -s, 0, 0, s, c, 0, 0, 0, 0, 1])
@@ -118,6 +195,27 @@ class Mat4:
 
     @staticmethod
     def axis_angle(axis: Vec, a: float) -> "Mat4":
+        if _N.enabled():
+            t = _N.turns_of(a)
+            cs = _N.cos_sin_turns(t) if t is not None else None
+            if cs is not None and _N.all_exact(axis):
+                ax = tuple(_N.Exact.rat(c) if type(c) is int else c for c in axis)
+                n2 = ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]
+                n = _N.sqrt(n2) if n2 else _N.ONE
+                if type(n) is _N.Exact:
+                    x, y, z = ax[0] / n, ax[1] / n, ax[2] / n
+                    if _N.all_exact((x, y, z)):
+                        c, s = cs
+                        t1 = 1 - c
+                        o, l = _N.ZERO, _N.ONE
+                        e = (t1 * x * x + c, t1 * x * y - s * z, t1 * x * z + s * y, o,
+                             t1 * x * y + s * z, t1 * y * y + c, t1 * y * z - s * x, o,
+                             t1 * x * z - s * y, t1 * y * z + s * x, t1 * z * z + c, o,
+                             o, o, o, l)
+                        if _N.all_exact(e):
+                            return Mat4._exact(e, (("axis_angle", ax, t),))
+            axis = tuple(float(c) for c in axis)
+            a = float(a)
         x, y, z = axis
         n = math.sqrt(x * x + y * y + z * z) or 1.0
         x, y, z = x / n, y / n, z / n
@@ -130,7 +228,40 @@ class Mat4:
             0, 0, 0, 1,
         ])
 
+    @staticmethod
+    def reflect(n) -> "Mat4":
+        """The EXACT reflection in the plane through the origin with normal
+        `n` (an exact vector, not zero): H = I − 2nnᵀ/(n·n). It is rational on
+        a rational normal, so it needs no square root. The switch ON only; its
+        chain factor is `("mat", H[:12])`."""
+        n = tuple(_N.Exact.rat(c) if type(c) is int else c for c in n)
+        n2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]
+        o, l = _N.ZERO, _N.ONE
+        e = []
+        for i in range(3):
+            for j in range(3):
+                e.append((l if i == j else o) - 2 * n[i] * n[j] / n2)
+            e.append(o)
+        e += [o, o, o, l]
+        if not _N.all_exact(e):
+            return Mat4([float(v) for v in e])
+        e = tuple(e)
+        return Mat4._exact(e, (("mat", e[:12]),))
+
     def __matmul__(self, o: "Mat4") -> "Mat4":
+        if self.x is not None and o.x is not None:
+            a, b = self.x, o.x
+            r = []
+            for i in range(4):
+                for j in range(4):
+                    acc = _N.ZERO
+                    for k in range(4):
+                        p, q = a[i * 4 + k], b[k * 4 + j]
+                        if p and q:
+                            acc = acc + p * q
+                    r.append(acc)
+            if _N.all_exact(r):
+                return Mat4._exact(tuple(r), self.ops + o.ops)
         a, b = self.m, o.m
         r = [0.0] * 16
         for i in range(4):
@@ -144,16 +275,22 @@ class Mat4:
         (mirror reflection, ring/radial rotation, linear/grid translation, chain
         rotation+translation) — used to conjugate a seat through a copy's stamp map.
         NOT valid under non-uniform scale (Rᵀ ≠ R⁻¹ there)."""
-        m = self.m
+        m = self.x if self.x is not None else self.m
         # rows of Rᵀ = columns of R
         r0, r1, r2 = m[0], m[4], m[8]
         r3, r4, r5 = m[1], m[5], m[9]
         r6, r7, r8 = m[2], m[6], m[10]
         tx, ty, tz = m[3], m[7], m[11]
-        return Mat4([r0, r1, r2, -(r0 * tx + r1 * ty + r2 * tz),
-                     r3, r4, r5, -(r3 * tx + r4 * ty + r5 * tz),
-                     r6, r7, r8, -(r6 * tx + r7 * ty + r8 * tz),
-                     0.0, 0.0, 0.0, 1.0])
+        e = [r0, r1, r2, -(r0 * tx + r1 * ty + r2 * tz),
+             r3, r4, r5, -(r3 * tx + r4 * ty + r5 * tz),
+             r6, r7, r8, -(r6 * tx + r7 * ty + r8 * tz),
+             0.0, 0.0, 0.0, 1.0]
+        if self.x is not None:
+            e[12:] = [_N.ZERO, _N.ZERO, _N.ZERO, _N.ONE]
+            if _N.all_exact(e):
+                return Mat4._exact(tuple(e), (("mat", tuple(e[:12])),))
+            e = [float(v) for v in e]
+        return Mat4(e)
 
     def inverse(self) -> "Mat4":
         """TRUE affine inverse (adjugate of the 3×3 linear part + translation).
@@ -161,7 +298,7 @@ class Mat4:
         rebased through a pipeline pose (Mi → A·Mi·A⁻¹) stops being orthogonal
         the moment A carries non-uniform scale, and ortho_inverse's Rᵀ shortcut
         silently produces a wrong seat there."""
-        m = self.m
+        m = self.x if self.x is not None else self.m
         a, b, c = m[0], m[1], m[2]
         d, e, f = m[4], m[5], m[6]
         g, h, i = m[8], m[9], m[10]
@@ -178,13 +315,19 @@ class Mat4:
         ih = (b * g - a * h) / det
         ii = (a * e - b * d) / det
         tx, ty, tz = m[3], m[7], m[11]
-        return Mat4([ia, ib, ic, -(ia * tx + ib * ty + ic * tz),
-                     id_, ie, if_, -(id_ * tx + ie * ty + if_ * tz),
-                     ig, ih, ii, -(ig * tx + ih * ty + ii * tz),
-                     0.0, 0.0, 0.0, 1.0])
+        out = [ia, ib, ic, -(ia * tx + ib * ty + ic * tz),
+               id_, ie, if_, -(id_ * tx + ie * ty + if_ * tz),
+               ig, ih, ii, -(ig * tx + ih * ty + ii * tz),
+               0.0, 0.0, 0.0, 1.0]
+        if self.x is not None:
+            out[12:] = [_N.ZERO, _N.ZERO, _N.ZERO, _N.ONE]
+            if _N.all_exact(out):
+                return Mat4._exact(tuple(out), (("mat", tuple(out[:12])),))
+            out = [float(v) for v in out]
+        return Mat4(out)
 
     def xform_point(self, p: Vec) -> Vec:
-        m = self.m
+        m = self._e(p)
         x, y, z = p
         return (
             m[0] * x + m[1] * y + m[2] * z + m[3],
@@ -197,6 +340,10 @@ class Mat4:
         return [m[0:4], m[4:8], m[8:12], m[12:16]]
 
 
+_XI = tuple(_N.Exact.rat(1) if i in (0, 5, 10, 15) else _N.Exact.rat(0)
+            for i in range(16))
+
+
 # --------------------------------------------------------------------------- #
 #  Geo IR nodes                                                                #
 # --------------------------------------------------------------------------- #
@@ -204,6 +351,11 @@ class Mat4:
 class Prim:
     kind: str                       # box/cyl/cone/sphere/prism/disc/quad/annulus/sector/plane
     params: dict = field(default_factory=dict)
+    # the EXACT value of each param that is exact (`B-ZFIGHT` Part 2, the IR 6.0
+    # switch ON): `params` holds its f64 lowering, which every consumer reads;
+    # the 6.0 wire writes this value in its place. None with the switch OFF.
+    x: Optional[dict] = field(default=None, compare=False, repr=False,
+                              metadata={"wire": False})
 
 
 @dataclass
@@ -300,6 +452,10 @@ class Smin:                          # binary smooth-minimum (organic field blen
 class Extrude:
     profile: "GeoNode" = None       # a planar Prim (quad/disc/annulus/sector/...)
     height: float = 0.1
+    # {"height": Exact} when the height is exact (the IR 6.0 switch ON; see
+    # `Prim.x`). `height` holds its lowering.
+    x: Optional[dict] = field(default=None, compare=False, repr=False,
+                              metadata={"wire": False})
 
 
 @dataclass
@@ -307,6 +463,10 @@ class Revolve:
     profile: "GeoNode" = None
     angle: float = 2 * math.pi
     axis: str = "z"
+    # {"angle": Exact} when the angle is exact (see `Prim.x`); the 6.0 wire
+    # writes it in TURNS when it is a rational turn.
+    x: Optional[dict] = field(default=None, compare=False, repr=False,
+                              metadata={"wire": False})
 
 
 # --------------------------------------------------------------------------- #
