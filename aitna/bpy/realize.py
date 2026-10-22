@@ -1890,6 +1890,28 @@ def _sdf_close(obj, radius):
     return obj
 
 
+def _orient_closed_lathe(obj):
+    """A lathe that closes denotes a SOLID, and a solid winds OUTWARD whatever
+    the meridian direction or the rotation sense (RESEARCH, "A revolved solid
+    winds outward"). SCREW gives the winding of the meridian direction times
+    the rotation sense, so a meridian traced bottom-outward-up comes out
+    inward. Flip ALL faces when the signed volume is negative: a global flip,
+    not recalc. A lathe that stays open is a sheet and keeps the SCREW winding.
+    Wire edges (a meridian edge ON the axis) carry no face and do not count."""
+    if obj is None or not obj.data.polygons:
+        return obj
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bm.edges.ensure_lookup_table()
+    if all(len(e.link_faces) in (0, 2) for e in bm.edges) and bm.calc_volume(signed=True) < 0.0:
+        bmesh.ops.reverse_faces(bm, faces=bm.faces)
+        bm.normal_update()
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    bm.free()
+    return obj
+
+
 def _orient_outward(obj):
     """Make a mesh that denotes a SOLID outward-wound. The smin node tree's
     FieldToGrid re-bake hands GridToMesh a plain float grid, and the mesh comes
@@ -2403,6 +2425,7 @@ def _realize_dispatch(g, mat: G.Mat4 = None):
             bm.to_mesh(obj.data)
             bm.free()
             obj.data.update()
+        _orient_closed_lathe(obj)
         _xform_mesh(obj, mat)
         return obj
 
