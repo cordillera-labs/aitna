@@ -823,7 +823,7 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   on a prim face reads a chart, and a chart is f64 in the first scope. It waits
   until the charts move into an exact tier (DEFERRED, "An exact frame for
   `@ (u, v)` on a prim face", which gives the trigger).
-- **Q16. OPEN (recommendation taken, 2026-10-22).** Found by the exact-joint
+- ~~**Q16.**~~ RULED 2026-10-22 (Alex): (b), as built (DECISIONS, "The exact value layer's wire form and its frames"). Found by the exact-joint
   build. Where does the exact pivot, axis and rest of a joint go on the 6.0
   wire? (a) in place of the f64 fields, as a prim's params and a `Mat4`
   chain do; (b) BESIDE them, in a record `x`, with the fields holding the
