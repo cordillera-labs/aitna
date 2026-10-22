@@ -628,6 +628,8 @@ def lower(v):
         return tuple(lower(x) for x in v)
     if isinstance(v, list):
         return [lower(x) for x in v]
+    if isinstance(v, dict):
+        return {k: lower(x) for k, x in v.items()}
     return v
 
 

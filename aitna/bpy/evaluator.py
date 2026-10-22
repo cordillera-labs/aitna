@@ -7275,11 +7275,13 @@ def build_manifest(sd: A.ShapeDef, params: Dict[str, float] = None,
                 "domain": list(dom) if isinstance(dom, (tuple, list)) else dom,
                 "default": m["default"]}
 
-    return {
+    # the manifest is JSON data for a consuming engine: every number is its
+    # lowering (an explicit lowering point of the exact value layer)
+    return XN.lower({
         "shape": sd.name,
         "rigged": len(joints) > 0,
         "params": {n: _pmeta(m) for n, m in shape_params(sd, program, base_dir).items()},
         "channels": channels,
         "drivers": {p: sorted(js) for p, js in drivers.items()},
         "joints": [_jrow(j) for j in joints],
-    }
+    })
