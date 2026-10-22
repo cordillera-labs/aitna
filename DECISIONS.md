@@ -4663,6 +4663,29 @@ These rule open questions of `agent-plans/2026-10-19-zfight-visibility-precision
   operation on an exact value, and `eval_bin` evaluates it as the reference
   does.
 
+## The exact value layer's wire form and its frames (RULED by Alex 2026-10-21)
+
+These rule the three questions the `B-ZFIGHT` Part 2 build opened
+(`agent-plans/2026-10-19-zfight-visibility-precision.md` §F, Q13 to Q15).
+
+- **Q13, an inexact value on the 6.0 wire is a bare JSON number.** The
+  `inexact` node leaves the closed node set. **Why:** no exact expression can
+  hold an inexact leaf (an operation with an inexact operand is inexact), so a
+  tagged `["inexact", f]` would stand only where a bare number already says the
+  same. A reader tells the two apart by the JSON type: a number is an f64, a
+  list headed by a node name is exact.
+- **Q14, one canonical form: a value is written in its smallest field.** Before
+  a producer writes an irrational value, it reduces each coefficient to the
+  smallest field of the family that holds it, so equal values write equal
+  bytes whatever field they were computed in. **Why:** the 6.0 wire must not
+  depend on the construction path of a value, and Part 5 needs the same
+  reduction to hash a plane.
+- **Q15, a frame the IR names exactly stays exact.** First the stamp `Frame`
+  binder (its matrix is exact already), then `@` on a prim face (the exact
+  bounds of the prim through the exact `Xf` chain). **Why:** ruling Q9 says so,
+  and the rotation-pivot law ("byte-identical to the manual spelling") then
+  holds on the 6.0 wire, not on the lowering only.
+
 ## The texture maps take a FIELD first; a constant is refused (RATIFIED by Alex 2026-10-21)
 
 `smoothstep(t, lo, hi)`, `clamp(t, lo, hi)` and `remap(t, lo, hi)` are scalar

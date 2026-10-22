@@ -672,7 +672,7 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   5. **The chain is not normalized.** Two adjacent translations stay two
      factors; the identity is the empty chain `[]`; an inverse or a
      reflection is one `mat` factor of 12 exact entries.
-  6. **The wire's `inexact` node is a bare JSON number** (OPEN Q13).
+  6. **The wire's `inexact` node is a bare JSON number** (Q13, RULED).
 - **Part 3 — plane provenance through placement and booleans. NEEDS A
   REDESIGN before it can be ratified** (round 2, finding 4). Each planar face
   of a prim, extrude cap, sweep end and loft cap gets its generating plane,
@@ -756,7 +756,7 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   generating planes, after Part 3. Boolean residue shares its operand's plane,
   so neither step needs a tolerance. Its inputs are §J.1. Still to design: the
   message, the exposure test, and the cost on the corpus.
-- **Q13 (OPEN, found by the Part 2 build).** How does the 6.0 wire spell an
+- ~~**Q13.**~~ RULED 2026-10-21 (Alex) as recommended (DECISIONS, "The exact value layer's wire form and its frames"). Found by the Part 2 build. How does the 6.0 wire spell an
   INEXACT value? Change 5 lists an `inexact` node. The build writes a bare
   JSON number instead, at every position, because no exact expression can
   hold an inexact leaf (an operation with an inexact operand is inexact), so
@@ -764,7 +764,7 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   says the same. **Recommendation:** keep the bare number and drop `inexact`
   from the node set; a reader tells the two apart by the JSON type (a number
   is an f64, a list headed by a node name is exact).
-- **Q14 (OPEN, found by the Part 2 build).** The canonical wire form of an
+- ~~**Q14.**~~ RULED 2026-10-21 (Alex) as recommended (DECISIONS, "The exact value layer's wire form and its frames"). Found by the Part 2 build. The canonical wire form of an
   irrational value depends on the field the value was computed in: the field
   is the compositum of its leaves and is not reduced (the Part 1 TECH_DEBT), so
   `sqrt(2)` and `2 cospi(1/4)` are equal but write different bytes. Both
@@ -773,7 +773,7 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   each coefficient to the smallest field that holds it before the 6.0 release,
   so that equal values write equal bytes; the reduction is the same one Part 5
   needs to hash a plane.
-- **Q15 (OPEN, found by the Part 2 build).** Ruling Q9 says a frame the IR
+- ~~**Q15.**~~ RULED 2026-10-21 (Alex) as recommended (DECISIONS, "The exact value layer's wire form and its frames"). Found by the Part 2 build. Ruling Q9 says a frame the IR
   names exactly (an `@` anchor on a prim face, a stamp frame) stays exact. The
   first scope makes every frame VALUE inexact (a `Frame` binder, an anchor,
   `f.origin`, `@ center`), because the Rust `Val::Frame` holds f64 arrays and
