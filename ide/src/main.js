@@ -3414,8 +3414,11 @@ const IR6_ON = new URLSearchParams(globalThis.location?.search || "").get("ir6")
 function spawnClient(c) {
   c.gen += 1;
   const gen = c.gen;
-  const w = new Worker(new URL("./core-worker.js", import.meta.url),
-    IR6_ON ? { type: "module", name: "ir6" } : { type: "module" });
+  // Two spellings, because Vite bundles a worker only when its options are a
+  // static literal.
+  const w = IR6_ON
+    ? new Worker(new URL("./core-worker.js", import.meta.url), { type: "module", name: "ir6" })
+    : new Worker(new URL("./core-worker.js", import.meta.url), { type: "module" });
   w.onmessage = (ev) => {
     const msg = ev.data || {};
     const pending = c.pending.get(msg.id);
