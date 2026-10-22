@@ -869,7 +869,7 @@ the bevel strips and corners are new.)
 The questions below were opened by the Part 3 survey and design (§K,
 2026-10-22). None is ruled.
 
-- **Q17. The verdict for a merged kernel face.** A kernel coplanar face can
+- **Q17.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The verdict for a merged kernel face.** A kernel coplanar face can
   hold triangles of two DIFFERENT exact planes (the kernel groups within its
   own tolerance). (a) Give each exact plane its own `face_id` and let the
   kernel keep the two faces apart: the kernel output changes at those faces
@@ -880,7 +880,7 @@ The questions below were opened by the Part 3 survey and design (§K,
   a layer on `face_id` does not change the kernel output (RESEARCH, "The
   kernel's `face_id` can carry a second triangle layer"), and the resolution
   routine is the same one the Blender reference uses (D8).
-- **Q18. Facet planes.** The side facets of `cyl`, `cone`, `sphere` and
+- **Q18.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **Facet planes.** The side facets of `cyl`, `cone`, `sphere` and
   `revolve` depend on the segment count, not on the denotation of a curved
   surface. (a) INEXACT. (b) EXACT with a `facet` flag: the plane is exact in
   `K` for the normative segment count, and the message says that the two
@@ -889,7 +889,7 @@ The questions below were opened by the Part 3 survey and design (§K,
   consumer (§J.7 row 1), and so do a 32-gon and its quarter turn (§J.7.1 row
   11; §J.7.3 item 1 reaches the same conclusion). Different tessellations of
   one curved surface stay with the parked Q5.
-- **Q19. The exact vertex lowering.** A leaf vertex whose local position and
+- **Q19.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The exact vertex lowering.** A leaf vertex whose local position and
   matrix are exact is lowered ONCE from its exact image
   (`Mat4::xform_point_x`, then the correctly rounded lowering), so equal
   exact coordinates give equal floats and the rounding keeps their order.
@@ -900,14 +900,14 @@ The questions below were opened by the Part 3 survey and design (§K,
   only. In (b), a value is rational or it is not, so two vertices with one
   exact value take one path. Measure the cost of `K` arithmetic per vertex
   (§J.4: 36 µs per sparse multiply in Python) before (a).
-- **Q20. The in-plane region residue.** Two faces on one exact plane can
+- **Q20.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The in-plane region residue.** Two faces on one exact plane can
   touch along a line in the denotation (§J.7 row 10) while their realized
   triangles overlap by a sliver. **Recommendation:** decide the region
   EXACTLY when both faces are exact leaf polygons (D6); otherwise read the
   realized triangles in the exact plane's frame, and do not fire on an
   overlap whose width is below the stated realizer error of Q24. Report such
   an overlap in the review's details as mesh-level, with its width.
-- **Q21. The Blender reference: test only, or stamp and verify.** The ruling
+- **Q21.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The Blender reference: test only, or stamp and verify.** The ruling
   says the reference tests each output face against the candidate planes.
   (a) Test each final face against every plane of the leaves behind its
   `aitna_prov` id. (b) Test each LEAF face against its leaf's planes, where the
@@ -916,19 +916,19 @@ The questions below were opened by the Part 3 survey and design (§K,
   final face against its stamped plane. **Recommendation: (b).** It is the
   ruled test, applied where the test is tight. The candidate set of (a) is
   every copy of a `mirror` or `radial` leaf, which makes ambiguity common.
-- **Q22. The `align_z` snap band.** `eval.rs::align_z` and
+- **Q22.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The `align_z` snap band.** `eval.rs::align_z` and
   `aitna/bpy/evaluator.py::_align_z` return the identity when the unit span direction
   has `z > 0.99999`. Inside that band the realized strut axis is `+Z`, not the
   span, so the strut does not reach its end frames. An exact cap plane from
   the span would then disagree with the mesh. **Recommendation:** make the
   branch exact (`d` parallel to `+Z` or `−Z`), in both kernels, as a defect
   fix with its own regold, before Part 3 builds the strut planes.
-- **Q23. The `extrude` and `shell` second sheet.** Today both caps of an
+- **Q23.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The `extrude` and `shell` second sheet.** Today both caps of an
   extrude, and both skins of a shell, carry the profile's provenance id.
   **Recommendation:** the plane layer gives the second sheet its own plane
   record (the profile plane moved by `h` along the unit normal, exact when
   `|N|²` is rational), and the provenance layer stays as it is.
-- **Q24. The stated realizer error.** §C.6 and Q20 widen a mesh-level
+- **Q24.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The stated realizer error.** §C.6 and Q20 widen a mesh-level
   comparison by a realizer error, and each kernel must state its value.
   **Recommendation:** Rust: the kernel's export tolerance
   (`max(tolerance, f32::EPSILON · bbox scale)`, `manifold_meshgl.rs`
@@ -936,7 +936,7 @@ The questions below were opened by the Part 3 survey and design (§K,
   of `realize.py::_clean_coincident` (`1e-6`, or `_COARSE_WELD = 5e-5` when it
   is gated) plus one f32 step. Each value is a constant beside the code that
   causes it, and the review reads it from there.
-- **Q25. The landing order with Part 0.2** (§J.7.2 item (d), §K.7). Carrying
+- **Q25.** RULED 2026-10-22 (Alex): the recommendation below (DECISIONS, "Rulings on `B-ZFIGHT` Part 3"). **The landing order with Part 0.2** (§J.7.2 item (d), §K.7). Carrying
   the plane value through a union cures the mixed precision of §J.7.1 rows 13
   to 15, 22 and 23, and turns row 12 (`block_and_tackle`, a sealed cavity) into
   a Rust false positive. **Recommendation:** slice 3.3 (the kernel carry) lands

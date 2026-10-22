@@ -4831,3 +4831,33 @@ an `E-SORT` in both checkers and an absent ease in the Python evaluator.
   value is one operand), and both parsers name the two spellings that parse:
   `ease: (back.out |> clamp(0, 1))` and `ease: clamp(back.out, 0, 1)`
   (`parser_postfreeze.pipe_after_clause_msg`, `parser.rs::PipeAfterClause`).
+
+## Rulings on `B-ZFIGHT` Part 3, plane provenance (RATIFIED by Alex 2026-10-22)
+
+Alex approved the recommendations of Q17 to Q25 in
+`agent-plans/2026-10-19-zfight-visibility-precision.md` (§F, design in §K).
+The plan holds the reasons.
+
+- **Q17.** A kernel coplanar face that holds two exact planes gets one MERGED
+  record of candidate planes, and the review resolves each triangle against
+  them. The face is not split, so the kernel output does not change.
+- **Q18.** The side facets of `cyl`, `cone`, `sphere` and a full `revolve`
+  carry exact planes in `Q(ζ_N)` of the segment count, flagged as facets.
+  Different tessellations stay parked with Q5.
+- **Q19.** The realizer lowers each RATIONAL leaf vertex once from its exact
+  value first; the cost of irrational vertices is measured before they follow.
+- **Q20.** The in-plane region is decided exactly for exact leaf polygons.
+  Elsewhere an overlap narrower than the stated realizer error (Q24) does not
+  fire and is reported as mesh-level.
+- **Q21.** The Blender reference stamps the plane at the leaf (`aitna_plane`)
+  and verifies it at review time.
+- **Q22.** The `align_z` near-vertical snap is a defect: it is made exact in
+  both kernels, with its own regold, before strut cap planes are built.
+- **Q23.** The second sheet of an `extrude` or `shell` gets its own plane
+  record; `prov` does not change.
+- **Q24.** The stated realizer error is, in Rust, the kernel export tolerance
+  plus one f32 step, and in Blender, the `_clean_coincident` weld radius plus
+  one f32 step.
+- **Q25.** The slice that carries planes through the kernel lands with or after
+  the Part 0.2 exposure test, so a sealed cavity does not become a Rust false
+  positive.
