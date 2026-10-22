@@ -99,6 +99,114 @@ def frame_x(v):
     return getattr(v, "x", None) if isinstance(v, XFrame) else None
 
 
+class XTup(tuple):
+    """An anchor VALUE `("axis", pivot, dir)` or `("segment", a, b)` whose two
+    vectors are EXACT (`B-ZFIGHT` Part 2, exact joint pivots). The tuple holds
+    the f64 values every consumer reads, computed as before; `x` holds the
+    exact pair. Only the joint layer (`_eval_direct_joints`) and the anchor
+    node (`ir.compile_ir`) read `x`. A transform builds a plain tuple, so the
+    exactness does not spread past them."""
+
+    @staticmethod
+    def of(t, x):
+        out = XTup(t)
+        out.x = x
+        return out
+
+
+def tup_x(v):
+    """The exact pair of an `axis` / `segment` value, or None."""
+    return getattr(v, "x", None) if isinstance(v, XTup) else None
+
+
+def plain_anchor(v, expr=None):
+    """An anchor value as a PORT record holds it: the f64 values only. A port
+    rides an instance VALUE, and the Rust port record (`compile::PortRec`)
+    holds f64, so a port is INEXACT in the first scope. The Rust record reads
+    the sub-shape's ANCHOR NODE, whose fields are the lowering of an exact
+    `axis(...)` anchor (ruling Q16), so that anchor gives its lowering here."""
+    tx = tup_x(v)
+    if tx is not None:
+        if exact_anchor_expr(expr):
+            return (v[0], XN.lower(tx[0]), XN.lower(tx[1]))
+        return tuple(v)
+    if isinstance(v, XFrame):
+        return tuple(v)
+    if isinstance(v, tuple) and len(v) == 3 and all(isinstance(c, XN.NUM_TYPES) for c in v):
+        return XN.lower(v)
+    return v
+
+
+def exact_anchor_expr(expr) -> bool:
+    """Does an ANCHOR statement's expression carry an exact `axis` record?
+    Only the constructor `axis(...)` does (the Rust `compile_anchor` reads the
+    constructor; a `fn` result is not one)."""
+    return isinstance(expr, A.Call) and expr.head == "axis"
+
+
+def resolve_to_expr(e, dm):
+    """A joint target through its `let` / anchor name bindings
+    (`compile::resolve_to_expr`)."""
+    seen = set()
+    while isinstance(e, A.Name) and e.id not in seen:
+        seen.add(e.id)
+        nxt = dm.get(e.id)
+        if nxt is None:
+            break
+        e = nxt
+    return e
+
+
+def exact_target_expr(e, dm) -> bool:
+    """Does a joint target's EXPRESSION admit an exact `axis` / `segment`
+    value? The Rust joint layer reads them off the constructors only
+    (`compile::eval_joint_target_both`): `segment(...)`, `axis(...)` and a
+    frame selector (`f.normal`, `.axis`, `.up`, `.right`). An exact FRAME value
+    is exact from any expression."""
+    r = resolve_to_expr(e, dm)
+    if isinstance(r, A.Call):
+        return r.head in ("segment", "axis")
+    return isinstance(r, A.FieldAcc) and r.name in ("normal", "axis", "up", "right")
+
+
+def _xmid_chord(a, b):
+    """The exact midpoint and chord of two exact points, or None."""
+    mid = tuple((a[k] + b[k]) / 2 for k in range(3))
+    d = tuple(b[k] - a[k] for k in range(3))
+    if all(type(c) is XN.Exact for c in mid + d):
+        return mid, d
+    return None
+
+
+def _xdot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _xlen(v):
+    """|v| when it is exact (the square root of a rational square), else None."""
+    n2 = _xdot(v, v)
+    if type(n2) is not XN.Exact:
+        return None
+    L = XN.sqrt(n2)
+    return L if type(L) is XN.Exact else None
+
+
+def _xpose_point(mat, p):
+    # an INEXACT matrix poses inexactly, even where its f64 entries are the
+    # integers 0 and 1 (the Rust `Mat4` holds f64 only)
+    if mat.x is None:
+        return None
+    out = mat.xform_point(p)
+    return out if all(type(c) is XN.Exact for c in out) else None
+
+
+def _xpose_dir(mat, v, law):
+    if mat.x is None:
+        return None
+    out = mat.xform_dir(v, law)
+    return out if all(type(c) is XN.Exact for c in out) else None
+
+
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
 VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
@@ -448,12 +556,12 @@ class Env:
         # frame origin (a joint anchor); `f.origin` → the point.
         if isinstance(base, tuple) and len(base) == 5 and base[0] == "frame":
             _, o, nrm, up, right = base
-            if n.name in ("normal", "axis"):
-                return ("axis", o, nrm)
-            if n.name == "up":
-                return ("axis", o, up)
-            if n.name == "right":
-                return ("axis", o, right)
+            bx = frame_x(base)
+            sel = {"normal": 1, "axis": 1, "up": 2, "right": 3}.get(n.name)
+            if sel is not None:
+                t = ("axis", o, base[1 + sel])
+                # an exact frame gives an exact axis (exact joint pivots)
+                return XTup.of(t, (bx[0], bx[sel])) if bx is not None else t
             if n.name in ("origin", "pos"):
                 fx = frame_x(base)
                 return fx[0] if fx is not None else o
@@ -1361,8 +1469,14 @@ class Env:
         return self._v3(self.eval(n.pos[0]))
 
     def _call_segment(self, n: A.Call):
-        a = self._v3(self.eval(n.pos[0]))
-        b = self._v3(self.eval(n.pos[1]))
+        ra, rb = self.eval(n.pos[0]), self.eval(n.pos[1])
+        a = self._v3(ra)
+        b = self._v3(rb)
+        if XN.enabled():
+            # exact endpoints give an exact segment (exact joint pivots)
+            xa, xb = XN._ex3(self._v3x(ra)), XN._ex3(self._v3x(rb))
+            if xa is not None and xb is not None:
+                return XTup.of(("segment", a, b), (xa, xb))
         return ("segment", a, b)
 
     def _call_path(self, n: A.Call):
@@ -1386,8 +1500,18 @@ class Env:
             _, a, b = s
             d = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
             mid = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2)
+            sx = tup_x(s)
+            xmd = _xmid_chord(*sx) if sx is not None else None
+            if xmd is not None:
+                return XTup.of(("axis", mid, d), xmd)
             return ("axis", mid, d)
         v = self._v3(s) if isinstance(s, tuple) else (0.0, 0.0, 1.0)
+        if XN.enabled() and isinstance(s, tuple) and len(s) == 3 \
+                and not isinstance(s[0], str):
+            xv = XN._ex3(s)
+            if xv is not None:
+                z = XN.ZERO
+                return XTup.of(("axis", (0.0, 0.0, 0.0), v), ((z, z, z), xv))
         return ("axis", (0.0, 0.0, 0.0), v)
 
     # A FRAME value is ("frame", origin, normal, up, right): a point of attachment
@@ -2508,6 +2632,8 @@ class Env:
             law = "pseudovector" if j.get("kind") == "hinge" else "vector"
             new_axis = mat.xform_dir(j["axis"], law)
             nj["axis"] = new_axis
+            jx = j.get("x")
+            nx = {}
             if j.get("path_pieces") is not None:  # a travel curve rides the pose too
                 # the pieces bake through the pose exactly as the polyline used
                 # to ride it point by point (`curve.transform_pieces`). A pose
@@ -2520,6 +2646,18 @@ class Env:
                     w = [mat.xform_point(p) for p in _curve.sample_pieces(pcs)]
                     baked = [G.Line(a, b) for a, b in zip(w, w[1:])]
                 nj["path_pieces"] = baked
+            if jx:
+                # the exact record rides the same laws (`B-ZFIGHT` Part 2)
+                if "pivot" in jx:
+                    px = _xpose_point(mat, jx["pivot"])
+                    if px is not None:
+                        nx["pivot"] = px
+                if "axis" in jx:
+                    ax = _xpose_dir(mat, jx["axis"], law)
+                    if ax is not None:
+                        nx["axis"] = ax
+                if "rest" in jx:
+                    nx["rest"] = jx["rest"]
             if j.get("kind") == "slide":
                 old_len = math.sqrt(sum(c * c for c in j["axis"]))
                 new_len = math.sqrt(sum(c * c for c in new_axis))
@@ -2529,6 +2667,16 @@ class Env:
                     dom = j.get("domain")
                     if dom is not None:
                         nj["domain"] = (dom[0] * k, dom[1] * k)
+                    # the exact stretch |M a| / |a|, when both lengths are exact
+                    rx = nx.pop("rest", None)
+                    if rx is not None and "axis" in jx and "axis" in nx:
+                        lo, ln = _xlen(jx["axis"]), _xlen(nx["axis"])
+                        kx = ln / lo if lo is not None and ln is not None else None
+                        rx = rx * kx if type(kx) is XN.Exact else None
+                        if type(rx) is XN.Exact:
+                            nx["rest"] = rx
+            if jx is not None:
+                _set_joint_x(nj, nx.get("pivot"), nx.get("axis"), nx.get("rest"))
             posed.append(nj)
         parts = [(name, self._apply_mat(geo, mat, True)) for name, geo in rig.parts]
         anchors = {k: self._pose_anchor_value(v, mat) for k, v in rig.anchors.items()}
@@ -5612,6 +5760,53 @@ def _mark_poly_2d(m, cx, cy, frame=None):
             for sx, sy in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
 
 
+def _joint_target_x(raw, posed, mat, tup_ok=True):
+    """The EXACT `(pivot, axis)` a joint reads off its target value `raw`
+    (`B-ZFIGHT` Part 2): an exact frame gives (origin, normal), an exact axis
+    (pivot, dir), an exact segment (midpoint, chord). `posed` says the target
+    rides the subject's seat `mat` (`_pose_anchor`), with the laws of
+    `_apply_mat`: a point is a point, an axis direction a vector, a frame
+    normal a covector. Any other target, or an inexact step, is
+    `(None, None)`."""
+    fx = frame_x(raw)
+    tx = tup_x(raw) if tup_ok else None
+    if fx is not None:
+        o, d, law = fx[0], fx[1], "covector"
+    elif tx is not None and raw[0] == "axis":
+        (o, d), law = tx, "vector"
+    elif tx is not None and raw[0] == "segment":
+        a, b = tx
+        if posed:
+            a, b = _xpose_point(mat, a), _xpose_point(mat, b)
+            if a is None or b is None:
+                return None, None
+        md = _xmid_chord(a, b)
+        return md if md is not None else (None, None)
+    else:
+        return None, None
+    if posed:
+        o, d = _xpose_point(mat, o), _xpose_dir(mat, d, law)
+        if o is None or d is None:
+            return None, None
+    return o, d
+
+
+def _set_joint_x(row, pivx, axx, restx):
+    """Write the exact record of a joint row and lower its f64 fields from it:
+    `row["x"]` is `{"pivot", "axis", "rest"}` with the exact members only."""
+    x = {}
+    if pivx is not None:
+        x["pivot"] = pivx
+        row["pivot"] = XN.lower(pivx)
+    if axx is not None:
+        x["axis"] = axx
+        row["axis"] = XN.lower(axx)
+    if restx is not None:
+        x["rest"] = restx
+        row["dof_value"] = float(restx)
+    row["x"] = x or None
+
+
 def _joint_target_seats(st: A.JointStmt, val) -> bool:
     """Does a BARE joint (no `by:`) seat its subject on this target value?
 
@@ -6344,13 +6539,22 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             return env._apply_mat(val, part_mat)
 
         pivot, axis = (0.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        # the EXACT pivot, axis and rest (`B-ZFIGHT` Part 2, IR 6.0 switch ON):
+        # computed beside the f64 ones, and the row's f64 values become their
+        # lowering at the end. None = INEXACT. The Rust twin is
+        # `compile::eval_direct_joints`.
+        on = XN.enabled()
+        z, one = XN.ZERO, XN.ONE
+        pivx, axx = ((z, z, z), (z, z, one)) if on else (None, None)
+        restx = z if on else None
         travel = st.jkind == "travel"
         path = None
         path_pieces = None
         av = None
         if st.to is not None and not travel:
             try:
-                av = _pose_anchor(env.eval(st.to))
+                raw = env.eval(st.to)
+                av = _pose_anchor(raw)
                 if not isinstance(av, tuple) and env._is_surface_value(av):
                     # runtime backstop (checker.py's `check_joint` refuses a
                     # LITERAL `to:<region-anchor-name>` statically; this catches
@@ -6363,6 +6567,10 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     print(f"  ! joint '{st.name}': {msg}")
                     EVAL_SKIPS.append((sd.name, f"joint {st.name}", msg))
                 elif isinstance(av, tuple) and av:
+                    if on and av[0] in ("axis", "frame", "segment"):
+                        pivx, axx = _joint_target_x(
+                            raw, av is not raw, part_mat,
+                            exact_target_expr(st.to, dm))
                     if av[0] == "axis":
                         pivot, axis = av[1], av[2]
                     elif av[0] == "frame":
@@ -6395,6 +6603,7 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                         pivot = ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2,
                                  (a[2] + b[2]) / 2)
                         axis = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+                        pivx = axx = None        # a rail's chord is INEXACT
             except EvalError:
                 pass
         if st.reversed:
@@ -6403,11 +6612,16 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             # sense. Carried on the axis vector, so the pseudovector law (D6)
             # preserves the chosen sense through later mirrors/mates.
             axis = tuple(-c for c in axis)
+            if axx is not None:
+                axx = tuple(-c for c in axx)
         dof_value, drivers = 0.0, set()
         dof_node = st.dof_expr if st.dof_expr is not None else st.dof_default
         if dof_node is not None:
             try:
-                dof_value = float(env.eval(dof_node))
+                dv = env.eval(dof_node)
+                dof_value = float(dv)
+                if on:
+                    restx = XN.exact_or_none(dv)
             except EvalError as e:
                 # a joint whose DOF expr fails to evaluate silently FREEZES —
                 # this must be loud (a frozen rig looks like an animation bug),
@@ -6426,6 +6640,11 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
             if st.jkind == "slide" and dof_units == "fraction":
                 alen = math.sqrt(sum(c * c for c in axis))
                 dof_value *= alen                # fraction of the rail → distance
+                if restx is not None:
+                    xl = _xlen(axx) if axx is not None else None
+                    restx = restx * xl if xl is not None else None
+                    if type(restx) is not XN.Exact:
+                        restx = None
         if travel and st.to is not None:
             try:
                 rail = _pose_anchor(env.eval(st.to))
@@ -6446,9 +6665,11 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                     plen = env._path_length(rail, path)
                     if plen > 1e-12:
                         dof_value /= plen
+                        restx = None             # a path length is INEXACT
                 s = env._path_at(rail, path, dof_value)
                 if s is not None:
                     pivot, axis = s[0], s[1]
+                    pivx = axx = None            # a path sample is INEXACT
         if st.dof_expr is not None:
             drivers = refgraph.ref_closure(sd, st.dof_expr) & pnames
         dof_kind, dom = st.dof_kind or None, st.dof_domain
@@ -6465,6 +6686,8 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
         # `sin(phase)*k`, a constant `= 0`) stays raw — only an explicit `ratio` scales.
         if st.jkind == "hinge" and dof_kind in _units.RATIO_KINDS:
             dof_value *= 2 * math.pi
+            if restx is not None:
+                restx = restx * XN.TAU
         domain = None
         _dr = _domain_range(env, dom)
         if _dr is not None:
@@ -6482,6 +6705,8 @@ def _eval_direct_joints(sd: A.ShapeDef, env: Env,
                "dof_value": dof_value, "drivers": drivers,
                "dof_kind": dof_kind, "domain": domain, "cyclic": cyclic,
                "dof_units": dof_units}
+        if on:
+            _set_joint_x(row, pivx, axx, restx)
         if path_pieces is not None:
             row["path_pieces"] = path_pieces
         out.append(row)
@@ -7090,7 +7315,7 @@ def eval_anchors(sd: A.ShapeDef, params: Dict[str, float],
             # surface cannot collide. Posed per copy like every handle
             # (`_pose_anchor_value` wraps a surface value in an Xf).
             try:
-                out[st.name] = env.eval(st.expr)
+                out[st.name] = plain_anchor(env.eval(st.expr), st.expr)
             except EvalError:
                 if isinstance(st, A.AnchorStmt):
                     raise

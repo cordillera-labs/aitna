@@ -212,6 +212,95 @@ fn hash_and_rand_match_the_reference() {
     assert!(wire.contains("0.21564190078061074"), "{wire}");
 }
 
+/// Exact joint pivots, axes and rests (ruling Q16); the twin of
+/// `test_exactnum.py::JOINT_SRC`, pinning the same records.
+const JOINT_SRC: &str = r#"knuckle = shape {
+  param bend: angle in 0..tau = 0.1
+  part link = box((0, -0.05, -0.05), (0.3, 0.05, 0.05))
+  anchor ax = axis(segment((0.1, 0, 0.3), (0.1, 0.2, 0.3)))
+  joint flex = hinge link to:ax -> b = bend
+}
+
+exact_joint_probe = shape {
+  param drive: ratio in 0..1 = 0.3
+  param turn: ratio in 0..1 = 0.125
+  part base = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  part car = cube((0.2, 0.1, 0.1))
+  part lid = box((0, 0, 0), (0.4, 0.4, 0.02))
+  part arm = cube((0.1, 0.1, 0.3))
+  part flap = cube((0.1, 0.02, 0.1))
+  anchor rail = segment((0.1, 0, 0), (0.4, 0, 0))
+  anchor seat = frame(origin: (0.2, 0.1, 0.7), normal: (0, 0, 1))
+  let hinge_f = pivot((0.25, 0, 0.1), about: (1, 1, 0))
+  joint ride = slide car to:rail -> p = drive
+  joint open = hinge lid to:hinge_f.normal reversed -> o = turn
+  joint lean = hinge arm to:seat.up -> l: angle in 0..pi rest: pi / 4
+  joint wag = hinge flap to:axis((0, 1, 0)) -> w: angle in 0..1 rest: 0.3
+  part left = knuckle(bend: 0.2) |> move((0.1, 0.2, 0.3))
+  part pair = mirror(axis: x) of { knuckle(bend: 0.3) }
+}
+"#;
+
+const JOINT_X: &[(&str, &str)] = &[
+    ("ride", r#"{"axis": [["rat", "3/10"], ["rat", "0"], ["rat", "0"]], "pivot": [["rat", "1/4"], ["rat", "0"], ["rat", "0"]], "rest": ["rat", "9/100"]}"#),
+    ("open", r#"{"axis": [["mul", ["rat", "-1/2"], ["sqrt", ["rat", "2"]]], ["mul", ["rat", "-1/2"], ["sqrt", ["rat", "2"]]], ["rat", "0"]], "pivot": [["rat", "1/4"], ["rat", "0"], ["rat", "1/10"]], "rest": ["mul", ["rat", "1/4"], ["pi"]]}"#),
+    ("pair::1__flex", r#"{"axis": [["rat", "0"], ["rat", "-1/5"], ["rat", "0"]], "pivot": [["rat", "-1/10"], ["rat", "1/10"], ["rat", "3/10"]], "rest": ["rat", "3/10"]}"#),
+];
+
+const ANCHOR_X: &str = r#"{"axis": [["rat", "0"], ["rat", "0"], ["rat", "1"]], "origin": [["rat", "1/5"], ["rat", "1/10"], ["rat", "7/10"]], "right": [["rat", "0"], ["rat", "-1"], ["rat", "0"]], "up": [["rat", "1"], ["rat", "0"], ["rat", "0"]]}"#;
+
+/// A JSON value as CPython's `json.dumps(v, sort_keys=True)` writes it.
+fn py_dumps(v: &Value) -> String {
+    aitna_core::pyjson::dumps_compact(v)
+}
+
+#[test]
+fn joints_carry_exact_pivots_axes_and_rests() {
+    use aitna_core::ast::StmtKind;
+    let prog = aitna_core::parse(JOINT_SRC).expect("parse");
+    let body = prog
+        .iter()
+        .find_map(|st| match &st.kind {
+            StmtKind::Shape { name, body } if name == "exact_joint_probe" => Some(body.clone()),
+            _ => None,
+        })
+        .expect("shape");
+    let compile = |on: bool| -> Value {
+        aitna_core::ir6::forced(on, || {
+            let ir = aitna_core::compile::compile_static(
+                "exact_joint_probe",
+                &body,
+                JOINT_SRC,
+                None,
+                &Default::default(),
+                &prog,
+            )
+            .expect("compiles");
+            serde_json::from_str(&ir.to_wire()).expect("json")
+        })
+    };
+    let (off, on) = (compile(false), compile(true));
+    let joint = |w: &Value, id: &str| -> Value {
+        w["joints"].as_array().unwrap().iter().find(|j| j["id"] == id).cloned().expect(id)
+    };
+    for j in off["joints"].as_array().unwrap() {
+        assert!(j.get("x").is_none(), "OFF: no exact record on {}", j["id"]);
+    }
+    for (id, want) in JOINT_X {
+        assert_eq!(py_dumps(&joint(&on, id)["x"]), *want, "ON: joint {id}");
+    }
+    assert_eq!(joint(&off, "ride")["axis"][0], 0.30000000000000004);
+    assert_eq!(joint(&on, "ride")["axis"][0], 0.3);
+    let seat = on["anchors"].as_array().unwrap().iter().find(|a| a["id"] == "seat").unwrap();
+    assert_eq!(py_dumps(&seat["x"]), ANCHOR_X);
+    // a 6.0 wire with exact records reads back and writes the same bytes
+    let wire = serde_json::to_string(&on).unwrap();
+    let again = aitna_core::ir6::forced(true, || {
+        aitna_core::ir::AssetIR::from_wire(&wire).expect("reads").to_wire()
+    });
+    assert_eq!(serde_json::from_str::<Value>(&again).unwrap(), on);
+}
+
 /// Two `where` predicates that hold on the exact values and fail on the f64
 /// ones (`test_exactnum.py::WHERE_SRC`).
 const WHERE_SRC: &str = r#"

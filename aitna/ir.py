@@ -220,6 +220,10 @@ class JointNode:
     path_pieces: Optional[List[Any]] = None
     source_ref: Optional[SourceRef] = None
     mount_source_ref: Optional[SourceRef] = None
+    # IR 6.0 (`B-ZFIGHT` Part 2): the EXACT pivot, axis and rest, beside their
+    # lowering in `pivot` / `axis` / `rest` (ruling Q16). The exact members
+    # only; None when none is exact. The wire writes it as `x` on 6.0 only.
+    x: Optional[dict] = None
 
 
 @dataclass
@@ -262,6 +266,9 @@ class AnchorNode:
     axis_end_y_source_ref: Optional[SourceRef] = None
     axis_end_z_source_ref: Optional[SourceRef] = None
     source_ref: Optional[SourceRef] = None
+    # IR 6.0: the EXACT origin / axis / up / right of an `axis` or `frame`
+    # anchor, beside their lowering (ruling Q16). The wire writes `x` on 6.0.
+    x: Optional[dict] = None
 
 
 @dataclass
@@ -878,10 +885,14 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             val = env.eval(st.expr)
         except Exception:
             continue
+        vx = E.tup_x(val) if E.exact_anchor_expr(st.expr) else None
+        fx = E.frame_x(val)
         if isinstance(val, tuple) and len(val) == 3 and val and val[0] == "axis":
             direct_anchors.append(AnchorNode(
                 id=st.name, kind="axis",
-                origin=_vec(val[1]), axis=_vec(val[2]),
+                origin=_vec(_XN.lower(vx[0]) if vx else val[1]),
+                axis=_vec(_XN.lower(vx[1]) if vx else val[2]),
+                x={"origin": vx[0], "axis": vx[1]} if vx else None,
                 axis_start_x_source_ref=(axis_start_refs or [None, None, None])[0],
                 axis_start_y_source_ref=(axis_start_refs or [None, None, None])[1],
                 axis_start_z_source_ref=(axis_start_refs or [None, None, None])[2],
@@ -895,6 +906,8 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 id=st.name, kind="frame",
                 origin=_vec(val[1]), axis=_vec(val[2]),
                 up=_vec(val[3]), right=_vec(val[4]),
+                x=({"origin": fx[0], "axis": fx[1], "up": fx[2], "right": fx[3]}
+                   if fx else None),
                 origin_x_source_ref=(origin_refs or [None, None, None])[0],
                 origin_y_source_ref=(origin_refs or [None, None, None])[1],
                 origin_z_source_ref=(origin_refs or [None, None, None])[2],
@@ -1205,6 +1218,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 axis_end_y_source_ref=local.axis_end_y_source_ref,
                 axis_end_z_source_ref=local.axis_end_z_source_ref,
                 source_ref=local.source_ref,
+                x=local.x,
             ))
 
     parts = []
@@ -1345,6 +1359,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
                 source_ref=local.source_ref,
                 mount_source_ref=local.mount_source_ref,
+                x=j.get("x"),
             ))
             continue
         st = joint_stmt.get(j["name"])
@@ -1489,6 +1504,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
             path_pieces=list(j["path_pieces"]) if j.get("path_pieces") is not None else None,
             source_ref=_local_ref(j["name"], joint_src) or _local_ref(j["name"], part_src),
             mount_source_ref=mount_ref,
+            x=j.get("x"),
         ))
 
     drivers: Dict[str, List[str]] = {}
@@ -1690,6 +1706,12 @@ def asset_to_json(ir: AssetIR) -> dict:
     def rec(x):
         d = {}
         for f in dataclasses.fields(x):
+            if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
+                # the exact record: on the 6.0 wire only, and only when it is
+                # exact (ruling Q16)
+                if x.x and ir6.enabled():
+                    d["x"] = _exact_record_wire(x.x)
+                continue
             d[f.name] = wire(getattr(x, f.name))
         return d
 
@@ -1789,11 +1811,34 @@ def _instance_record_from_json(d: dict) -> InstanceRecord:
     )
 
 
+# The exact record of a joint or an anchor on the 6.0 wire (ruling Q16): an
+# object whose members are an exact scalar (`rest`) or a list of three exact
+# expressions (`pivot`, `axis`, `origin`, `up`, `right`).
+_EXACT_RECORD_SCALARS = ("rest",)
+
+
+def _exact_record_wire(xr: dict) -> dict:
+    return {k: (_XN.to_wire(v) if k in _EXACT_RECORD_SCALARS
+                else [_XN.to_wire(c) for c in v])
+            for k, v in sorted(xr.items())}
+
+
+def _exact_record_from_wire(v) -> dict:
+    if not isinstance(v, dict):
+        raise ValueError(f"asset_from_json: an exact record is an object, got {v!r}")
+    return {k: (_XN.from_wire(e) if k in _EXACT_RECORD_SCALARS
+                else tuple(_XN.from_wire(c) for c in e))
+            for k, e in v.items()}
+
+
 def _rec_from(cls, d: dict):
     names = {f.name for f in dataclasses.fields(cls)}
     vals = {}
     for k, v in d.items():
         if k not in names:
+            continue
+        if k == "x" and cls in (JointNode, AnchorNode):
+            vals[k] = _exact_record_from_wire(v) if v is not None else None
             continue
         if k in ("source_ref", "mount_source_ref", "placement_source_ref",
                  "origin_x_source_ref", "origin_y_source_ref", "origin_z_source_ref",

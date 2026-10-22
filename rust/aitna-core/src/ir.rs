@@ -220,6 +220,12 @@ pub struct JointNode {
     /// sampling of spec §3.7.1 (`curve::sample_pieces`).
     #[serde(default)]
     pub path_pieces: Option<Vec<crate::geo::Piece>>,
+    /// IR 6.0 (`B-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
+    /// `rest`, beside their lowering in the fields above, in its wire form
+    /// (`{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, the exact
+    /// members only). `None` with the switch OFF and when nothing is exact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<Value>,
     /// Mount + provenance detail (`mount_*`, `*_source_ref`) carried verbatim.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
@@ -255,6 +261,10 @@ pub struct AnchorNode {
     pub region_v0: Option<f64>,
     #[serde(default)]
     pub region_v1: Option<f64>,
+    /// IR 6.0 (ruling Q16): the EXACT `origin` / `axis` / `up` / `right` of an
+    /// `axis` or `frame` anchor, in its wire form; `None` when inexact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<Value>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
 }

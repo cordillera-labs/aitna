@@ -575,6 +575,42 @@ fn exact_product(a: &XMat, b: &XMat) -> Option<Mat4> {
 }
 
 /// The exact determinant of the linear part (`geo.py::Mat4.linear_det`).
+impl Mat4 {
+    /// [`Mat4::xform_dir`] of an exact direction on an exact matrix, or `None`
+    /// when the matrix is inexact or a step leaves the scope (`geo.py`'s
+    /// `xform_dir`, whose `det or 1.0` makes an exact zero determinant INEXACT
+    /// for the covector law).
+    pub fn xform_dir_x(&self, v: &[Exact; 3], law: DirLaw) -> Option<[Exact; 3]> {
+        let m = self.xe()?;
+        let [x, y, z] = v;
+        let lin = |a: &Exact, b: &Exact, c: &Exact| -> Option<Exact> {
+            a.mul(x).ok()?.add(&b.mul(y).ok()?).ok()?.add(&c.mul(z).ok()?).ok()
+        };
+        let cof = |a: usize, b: usize, c: usize, d: usize| -> Option<Exact> {
+            m[a].mul(&m[b]).ok()?.sub(&m[c].mul(&m[d]).ok()?).ok()
+        };
+        if law == DirLaw::Covector {
+            let det = exact_det(m)?;
+            if det.is_zero() {
+                return None;
+            }
+            let (c00, c01, c02) = (cof(5, 10, 6, 9)?, cof(6, 8, 4, 10)?, cof(4, 9, 5, 8)?);
+            let (c10, c11, c12) = (cof(2, 9, 1, 10)?, cof(0, 10, 2, 8)?, cof(1, 8, 0, 9)?);
+            let (c20, c21, c22) = (cof(1, 6, 2, 5)?, cof(2, 4, 0, 6)?, cof(0, 5, 1, 4)?);
+            return Some([
+                lin(&c00, &c01, &c02)?.div(&det).ok()?,
+                lin(&c10, &c11, &c12)?.div(&det).ok()?,
+                lin(&c20, &c21, &c22)?.div(&det).ok()?,
+            ]);
+        }
+        let out = [lin(&m[0], &m[1], &m[2])?, lin(&m[4], &m[5], &m[6])?, lin(&m[8], &m[9], &m[10])?];
+        if law == DirLaw::Pseudovector && exact_det(m)?.sign() < 0 {
+            return Some([out[0].neg(), out[1].neg(), out[2].neg()]);
+        }
+        Some(out)
+    }
+}
+
 fn exact_det(e: &[Exact]) -> Option<Exact> {
     let f = |a: usize, b: usize, c: usize, d: usize| -> Option<Exact> {
         e[a].mul(&e[b]).ok()?.sub(&e[c].mul(&e[d]).ok()?).ok()

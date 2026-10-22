@@ -14,6 +14,7 @@
 //! Joints/instances/charts/channels are later layers.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::rc::Rc;
 
 use serde_json::{json, Map, Value};
 
@@ -32,7 +33,7 @@ use crate::vecnorm::dist3;
 use crate::seat;
 use crate::{relations, sem, units};
 use crate::eval::{Env, Val};
-use crate::exactnum::Num;
+use crate::exactnum::{self as XN, Num};
 use crate::ir::{AnchorNode, AssetIR, PartNode};
 use crate::token::Span;
 
@@ -3019,11 +3020,13 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
     let a0 = [j.axis[0], j.axis[1], j.axis[2]];
     let pivot = m.xform_point([j.pivot[0], j.pivot[1], j.pivot[2]]);
     let axis = m.xform_dir(a0, law);
+    let mut stretch = false;
     if j.kind == "slide" {
         let (ol, nl) = (norm(&j.axis), norm(&axis));
         if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
             let k = nl / ol;
             j.rest *= k;
+            stretch = true;
             if let Some(d) = &j.domain {
                 j.domain = Some(vec![d[0] * k, d[1] * k]);
             }
@@ -3031,6 +3034,11 @@ fn pose_joint_node(m: &Mat4, j: &mut JointNode) {
     }
     j.pivot = pivot.to_vec();
     j.axis = axis.to_vec();
+    // the exact record rides the same laws (`_pose_rig`)
+    if let Some(jx) = JointX::from_wire(j.x.as_ref()) {
+        let nx = pose_joint_x(std::slice::from_ref(m), law, &jx, stretch);
+        set_joint_node_x(j, &nx);
+    }
     if let Some(pcs) = &j.path_pieces {
         let baked = curve::transform_pieces(pcs, m).unwrap_or_else(|| {
             let w: Vec<[f64; 3]> = curve::sample_pieces(pcs)
@@ -3287,9 +3295,9 @@ fn compile_anchor<'a>(
     // constructor heads keep the `eval_anchor` fast path below. An uncharted
     // surface errs here, and the caller drops the anchor — the reference emits
     // no node for it either.
-    let geom = match call_head_name(value) {
+    let (geom, gx) = match call_head_name(value) {
         Some("point") | Some("axis") | Some("frame") | Some("pivot") => {
-            eval_anchor(value, env)?
+            eval_anchor_both(value, env)?
         }
         _ => match env.eval(value)? {
             Val::Geo(g)
@@ -3317,6 +3325,7 @@ fn compile_anchor<'a>(
                     region_u1: Some(u1),
                     region_v0: Some(v0),
                     region_v1: Some(v1),
+                    x: None,
                     extra,
                 });
             }
@@ -3328,17 +3337,39 @@ fn compile_anchor<'a>(
                 origin,
                 normal,
                 up,
-                right, ..
-            } => AnchorGeom::Frame {
-                origin,
-                normal,
-                up,
                 right,
-            },
-            Val::Vec(t) if t.len() == 3 => AnchorGeom::Point([t[0], t[1], t[2]]),
-            Val::Num(n) => AnchorGeom::Point([n.f(), n.f(), n.f()]),
+                x,
+            } => (
+                AnchorGeom::Frame {
+                    origin,
+                    normal,
+                    up,
+                    right,
+                },
+                x.map(XAnchor::Frame),
+            ),
+            Val::Vec(t) if t.len() == 3 => (AnchorGeom::Point([t[0], t[1], t[2]]), None),
+            Val::Num(n) => (AnchorGeom::Point([n.f(), n.f(), n.f()]), None),
             other => return Err(format!("anchor value is not a point or frame: {other:?}")),
         },
+    };
+    // the exact record of an `axis` / `frame` anchor (ruling Q16); the node's
+    // f64 fields are its lowering
+    let (geom, ax_rec) = match (geom, gx) {
+        (AnchorGeom::Axis { .. }, Some(XAnchor::Axis { o, d })) => (
+            AnchorGeom::Axis { origin: XN::lower3(&o), dir: XN::lower3(&d) },
+            Some(json!({ "origin": x3_wire(&o), "axis": x3_wire(&d) })),
+        ),
+        (g @ AnchorGeom::Frame { .. }, Some(XAnchor::Frame(f))) => (
+            g,
+            Some(json!({
+                "origin": x3_wire(&f[0]),
+                "axis": x3_wire(&f[1]),
+                "up": x3_wire(&f[2]),
+                "right": x3_wire(&f[3]),
+            })),
+        ),
+        (g, _) => (g, None),
     };
 
     let node = match geom {
@@ -3355,6 +3386,7 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
+            x: None,
             extra,
         },
         AnchorGeom::Axis { origin, dir } => AnchorNode {
@@ -3370,6 +3402,7 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
+            x: ax_rec.clone(),
             extra,
         },
         // A region anchor returns its node in the Surface arm above, so this
@@ -3396,6 +3429,7 @@ fn compile_anchor<'a>(
             region_u1: None,
             region_v0: None,
             region_v1: None,
+            x: ax_rec,
             extra,
         },
     };
@@ -3425,6 +3459,14 @@ fn region_window(g: &Geo) -> (f64, f64, f64, f64) {
 /// ported from `evaluator.py::_call_axis`/`_call_segment`/`_call_frame`/
 /// `_call_pivot`/`_make_frame`).
 fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
+    eval_anchor_both(expr, env).map(|(g, _)| g)
+}
+
+/// [`eval_anchor`] with the EXACT companion of an `axis` or `frame` value
+/// (`B-ZFIGHT` Part 2, the twin of `evaluator.py`'s `XTup` / `XFrame`): the
+/// geometry keeps its f64 values, computed as before. The companion is
+/// `None` with the switch OFF.
+fn eval_anchor_both(expr: &Expr, env: &mut Env) -> Result<(AnchorGeom, Option<XAnchor>), String> {
     match call_head_name(expr) {
         Some("point") => {
             let ExprKind::Call { pos, .. } = &expr.kind else {
@@ -3434,13 +3476,16 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
             // lone-arg form (`point((x,y,z))` / `point(pos)`) stays on `eval_v3`.
             // Mirrors `_call_point` (evaluator.py) and the `"point"` eval head.
             if pos.len() == 3 {
-                Ok(AnchorGeom::Point([
-                    eval_num(&pos[0], env)?,
-                    eval_num(&pos[1], env)?,
-                    eval_num(&pos[2], env)?,
-                ]))
+                Ok((
+                    AnchorGeom::Point([
+                        eval_num(&pos[0], env)?,
+                        eval_num(&pos[1], env)?,
+                        eval_num(&pos[2], env)?,
+                    ]),
+                    None,
+                ))
             } else {
-                Ok(AnchorGeom::Point(eval_v3(&pos[0], env)?))
+                Ok((AnchorGeom::Point(eval_v3(&pos[0], env)?), None))
             }
         }
         Some("axis") => {
@@ -3454,21 +3499,41 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
                 let ExprKind::Call { pos: sp, .. } = &arg.kind else {
                     unreachable!()
                 };
-                let a = eval_v3(&sp[0], env)?;
-                let b = eval_v3(&sp[1], env)?;
+                let (a, xa) = eval_v3_both(&sp[0], env)?;
+                let (b, xb) = eval_v3_both(&sp[1], env)?;
                 let dir = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
                 let mid = [
                     (a[0] + b[0]) / 2.0,
                     (a[1] + b[1]) / 2.0,
                     (a[2] + b[2]) / 2.0,
                 ];
-                Ok(AnchorGeom::Axis { origin: mid, dir })
+                let x = match (xa, xb) {
+                    (Some(xa), Some(xb)) => xmid_chord(&xa, &xb).map(|(o, d)| XAnchor::Axis { o, d }),
+                    _ => None,
+                };
+                Ok((AnchorGeom::Axis { origin: mid, dir }, x))
             } else {
-                let dir = eval_v3(arg, env)?;
-                Ok(AnchorGeom::Axis {
-                    origin: [0.0, 0.0, 0.0],
-                    dir,
-                })
+                // `_call_axis`: an exact plain 3-vector gives an exact axis
+                // through the origin
+                let v = env.eval(arg)?;
+                let x = match &v {
+                    Val::Vec(t) if t.len() == 3 && crate::ir6::enabled() => {
+                        ex3n(&[t.num(0), t.num(1), t.num(2)]).map(|d| XAnchor::Axis { o: zero3x(), d })
+                    }
+                    _ => None,
+                };
+                let dir = match v {
+                    Val::Vec(t) if t.len() == 3 => [t[0], t[1], t[2]],
+                    Val::Num(n) => [n.f(), n.f(), n.f()],
+                    other => return Err(format!("expected a 3-vector, got {other:?}")),
+                };
+                Ok((
+                    AnchorGeom::Axis {
+                        origin: [0.0, 0.0, 0.0],
+                        dir,
+                    },
+                    x,
+                ))
             }
         }
         Some("frame") => {
@@ -3492,6 +3557,7 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
                 None => None,
             };
             make_frame_x_or_f64(&origin, &normal, up.as_ref())
+                .map(|(g, x)| (g, x.map(|x| XAnchor::Frame(Rc::new(x)))))
         }
         Some("pivot") => {
             let ExprKind::Call { pos, named, .. } = &expr.kind else {
@@ -3510,6 +3576,7 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
                 None => z_axis3(),
             };
             make_frame_x_or_f64(&origin, &normal, None)
+                .map(|(g, x)| (g, x.map(|x| XAnchor::Frame(Rc::new(x)))))
         }
         _ => {
             // A `@`-derived surface/mark anchor (`cap on P @ center`, `planar on P @
@@ -3521,15 +3588,19 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
                     origin,
                     normal,
                     up,
-                    right, ..
-                } => Ok(AnchorGeom::Frame {
-                    origin,
-                    normal,
-                    up,
                     right,
-                }),
-                Val::Vec(t) if t.len() == 3 => Ok(AnchorGeom::Point([t[0], t[1], t[2]])),
-                Val::Num(n) => Ok(AnchorGeom::Point([n.f(), n.f(), n.f()])),
+                    x,
+                } => Ok((
+                    AnchorGeom::Frame {
+                        origin,
+                        normal,
+                        up,
+                        right,
+                    },
+                    x.map(XAnchor::Frame),
+                )),
+                Val::Vec(t) if t.len() == 3 => Ok((AnchorGeom::Point([t[0], t[1], t[2]]), None)),
+                Val::Num(n) => Ok((AnchorGeom::Point([n.f(), n.f(), n.f()]), None)),
                 other => Err(format!("anchor value is not a point or frame: {other:?}")),
             }
         }
@@ -3565,20 +3636,199 @@ fn z_axis3() -> [Num; 3] {
 /// An anchor frame: EXACT when its inputs and every step are (ruling Q15,
 /// `exactnum::make_frame_x`; the node holds the lowering), else [`make_frame`]
 /// of the lowered inputs, as before.
-fn make_frame_x_or_f64(o: &[Num; 3], n: &[Num; 3], up: Option<&[Num; 3]>) -> Result<AnchorGeom, String> {
+fn make_frame_x_or_f64(
+    o: &[Num; 3],
+    n: &[Num; 3],
+    up: Option<&[Num; 3]>,
+) -> Result<(AnchorGeom, Option<crate::exactnum::XFrame>), String> {
     use crate::exactnum::lower3;
     if crate::ir6::enabled() {
         if let Ok(Some(x)) = crate::exactnum::make_frame_x(o, n, up) {
-            return Ok(AnchorGeom::Frame {
-                origin: lower3(&x[0]),
-                normal: lower3(&x[1]),
-                up: lower3(&x[2]),
-                right: lower3(&x[3]),
-            });
+            return Ok((
+                AnchorGeom::Frame {
+                    origin: lower3(&x[0]),
+                    normal: lower3(&x[1]),
+                    up: lower3(&x[2]),
+                    right: lower3(&x[3]),
+                },
+                Some(x),
+            ));
         }
     }
     let f = |v: &[Num; 3]| [v[0].f(), v[1].f(), v[2].f()];
-    make_frame(f(o), f(n), up.map(f))
+    make_frame(f(o), f(n), up.map(f)).map(|g| (g, None))
+}
+
+// ---- exact joint pivots, axes and rests (`B-ZFIGHT` Part 2, ruling Q16) ----
+
+type X3 = [crate::exactnum::Exact; 3];
+
+/// The EXACT companion of an anchor value: an `axis` (pivot, dir) or a frame
+/// (`evaluator.py`'s `XTup` / `XFrame`).
+#[derive(Clone, Debug)]
+// A short-lived value of the anchor evaluator; boxing the axis buys nothing.
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum XAnchor {
+    Axis { o: X3, d: X3 },
+    Frame(Rc<crate::exactnum::XFrame>),
+}
+
+/// The EXACT companion of a joint target (`_joint_target_x`): a line through
+/// `o` along `d` that rides a pose by the point law and `law`, or a segment.
+#[derive(Clone, Debug)]
+enum XTarget {
+    Line { o: X3, d: X3, law: DirLaw },
+    Segment { a: X3, b: X3 },
+}
+
+/// The exact record of a joint row: the exact members only.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct JointX {
+    pivot: Option<X3>,
+    axis: Option<X3>,
+    rest: Option<crate::exactnum::Exact>,
+}
+
+fn zero3x() -> X3 {
+    use crate::exactnum::Exact;
+    [Exact::zero(), Exact::zero(), Exact::zero()]
+}
+
+fn ex3n(v: &[Num; 3]) -> Option<X3> {
+    Some([v[0].ex()?.clone(), v[1].ex()?.clone(), v[2].ex()?.clone()])
+}
+
+fn x3_wire(v: &X3) -> Value {
+    json!([v[0].to_wire(), v[1].to_wire(), v[2].to_wire()])
+}
+
+fn x3_from_wire(v: &Value) -> Option<X3> {
+    use crate::exactnum::Exact;
+    let a = v.as_array()?;
+    if a.len() != 3 {
+        return None;
+    }
+    Some([
+        Exact::from_wire(&a[0]).ok()?,
+        Exact::from_wire(&a[1]).ok()?,
+        Exact::from_wire(&a[2]).ok()?,
+    ])
+}
+
+/// `_xmid_chord`: the exact midpoint and chord of two exact points.
+fn xmid_chord(a: &X3, b: &X3) -> Option<(X3, X3)> {
+    use crate::exactnum::Exact;
+    let two = Exact::int(2);
+    let m = |k: usize| a[k].add(&b[k]).ok()?.div(&two).ok();
+    let d = |k: usize| b[k].sub(&a[k]).ok();
+    Some(([m(0)?, m(1)?, m(2)?], [d(0)?, d(1)?, d(2)?]))
+}
+
+/// `_xlen`: |v| when it is exact (the square root of a rational square).
+fn xlen(v: &X3) -> Option<crate::exactnum::Exact> {
+    let n2 = v[0].mul(&v[0]).ok()?.add(&v[1].mul(&v[1]).ok()?).ok()?.add(&v[2].mul(&v[2]).ok()?).ok()?;
+    crate::exactnum::sqrt_exact(&n2)
+}
+
+/// `eval_v3` with the exact vector beside it (`_v3` / `_v3x`), one evaluation.
+fn eval_v3_both(expr: &Expr, env: &mut Env) -> Result<([f64; 3], Option<X3>), String> {
+    let on = crate::ir6::enabled();
+    match env.eval(expr)? {
+        Val::Vec(t) if t.len() == 3 => {
+            let x = if on { ex3n(&[t.num(0), t.num(1), t.num(2)]) } else { None };
+            Ok(([t[0], t[1], t[2]], x))
+        }
+        Val::Num(n) => {
+            let x = if on { n.ex().map(|e| [e.clone(), e.clone(), e.clone()]) } else { None };
+            Ok(([n.f(), n.f(), n.f()], x))
+        }
+        other => Err(format!("expected a 3-vector, got {other:?}")),
+    }
+}
+
+/// `_joint_target_x`: the exact (pivot, axis) of a target, posed by `m` when
+/// the target rides the subject's seat.
+fn joint_target_x(t: &XTarget, m: Option<&Mat4>) -> Option<(X3, X3)> {
+    match t {
+        XTarget::Line { o, d, law } => match m {
+            Some(m) => Some((m.xform_point_x(o)?, m.xform_dir_x(d, *law)?)),
+            None => Some((o.clone(), d.clone())),
+        },
+        XTarget::Segment { a, b } => match m {
+            Some(m) => xmid_chord(&m.xform_point_x(a)?, &m.xform_point_x(b)?),
+            None => xmid_chord(a, b),
+        },
+    }
+}
+
+impl JointX {
+    /// The wire form (`_exact_record_wire`), or `None` when nothing is exact.
+    fn wire(&self) -> Option<Value> {
+        let mut o = Map::new();
+        if let Some(a) = &self.axis {
+            o.insert("axis".into(), x3_wire(a));
+        }
+        if let Some(p) = &self.pivot {
+            o.insert("pivot".into(), x3_wire(p));
+        }
+        if let Some(r) = &self.rest {
+            o.insert("rest".into(), r.to_wire());
+        }
+        (!o.is_empty()).then_some(Value::Object(o))
+    }
+
+    fn from_wire(v: Option<&Value>) -> Option<JointX> {
+        let v = v?;
+        Some(JointX {
+            pivot: v.get("pivot").and_then(x3_from_wire),
+            axis: v.get("axis").and_then(x3_from_wire),
+            rest: v.get("rest").and_then(|e| crate::exactnum::Exact::from_wire(e).ok()),
+        })
+    }
+}
+
+/// `_pose_rig`'s exact arm over a sequence of matrices: the pivot by the point
+/// law, the axis by `law`, and a SLIDE's rest stretched by the exact
+/// |M a| / |a| when the f64 lengths say the pose stretches it (`stretch`).
+fn pose_joint_x(mats: &[Mat4], law: DirLaw, jx: &JointX, stretch: bool) -> JointX {
+    let pivot = jx.pivot.as_ref().and_then(|p| {
+        let mut acc = p.clone();
+        for m in mats {
+            acc = m.xform_point_x(&acc)?;
+        }
+        Some(acc)
+    });
+    let axis = jx.axis.as_ref().and_then(|a| {
+        let mut acc = a.clone();
+        for m in mats {
+            acc = m.xform_dir_x(&acc, law)?;
+        }
+        Some(acc)
+    });
+    let rest = match (&jx.rest, stretch) {
+        (Some(r), false) => Some(r.clone()),
+        (Some(r), true) => (|| {
+            let (lo, ln) = (xlen(jx.axis.as_ref()?)?, xlen(axis.as_ref()?)?);
+            r.mul(&ln.div(&lo).ok()?).ok()
+        })(),
+        (None, _) => None,
+    };
+    JointX { pivot, axis, rest }
+}
+
+/// `_set_joint_x` on a joint node: lower the f64 fields from the exact
+/// record and write it.
+fn set_joint_node_x(j: &mut JointNode, jx: &JointX) {
+    if let Some(p) = &jx.pivot {
+        j.pivot = XN::lower3(p).to_vec();
+    }
+    if let Some(a) = &jx.axis {
+        j.axis = XN::lower3(a).to_vec();
+    }
+    if let Some(r) = &jx.rest {
+        j.rest = r.lower();
+    }
+    j.x = jx.wire();
 }
 
 /// A single scalar component (reference `float(val)`; mirrors `Val::as_f64`) —
@@ -3653,6 +3903,8 @@ struct JointRow<'a> {
     /// carries (`curve::baked_pieces`). Never a sampled polyline.
     path_pieces: Option<Vec<Piece>>,
     parent: Option<String>,
+    /// The exact record (`B-ZFIGHT` Part 2); the default with the switch OFF.
+    x: JointX,
 }
 
 /// A joint `to:` target evaluated to the geometry the pivot/axis read from.
@@ -3822,6 +4074,20 @@ fn eval_joint_target<'a>(
     dm: &HashMap<&'a str, &'a Expr>,
     ports: &InstPorts,
 ) -> Result<JointTarget, String> {
+    eval_joint_target_both(to, env, dm, ports).map(|(t, _)| t)
+}
+
+/// [`eval_joint_target`] with the EXACT companion of the target
+/// (`_joint_target_x`): an exact frame (origin, normal: the covector law), an
+/// exact axis (pivot, dir: the vector law), an exact segment. `None` for every
+/// other target, for a port (a port record is INEXACT), and with the switch
+/// OFF.
+fn eval_joint_target_both<'a>(
+    to: &'a Expr,
+    env: &mut Env,
+    dm: &HashMap<&'a str, &'a Expr>,
+    ports: &InstPorts,
+) -> Result<(JointTarget, Option<XTarget>), String> {
     // `<inst>.<port>` (and `<inst>.<port>.<basis member>`) — a rigged instance's own
     // mount handle (`_ev_FieldAcc`, `evaluator.py:283`). It resolves off the instance
     // VALUE, so it is checked before the `let`-binding resolution below: a port name
@@ -3840,7 +4106,7 @@ fn eval_joint_target<'a>(
         if let AnchorGeom::Region(_) = g {
             return Err(REGION_JOINT_TARGET_MSG.to_string());
         }
-        return Ok(JointTarget::Anchor(g));
+        return Ok((JointTarget::Anchor(g), None));
     }
     let e = resolve_to_expr(to, dm);
     // A frame-basis selector used as a joint axis — `pf.normal`/`.axis`/`.up`/
@@ -3854,18 +4120,29 @@ fn eval_joint_target<'a>(
             "normal" | "axis" | "up" | "right" | "origin" | "pos"
         ) {
             let base_e = resolve_to_expr(base, dm);
-            if let Ok(AnchorGeom::Frame {
-                origin,
-                normal,
-                up,
-                right,
-            }) = eval_anchor(base_e, env)
+            if let Ok((
+                AnchorGeom::Frame {
+                    origin,
+                    normal,
+                    up,
+                    right,
+                },
+                fx,
+            )) = eval_anchor_both(base_e, env)
             {
+                // an exact frame's selector is an exact axis (`_ev_FieldAcc`)
+                let fx = match fx {
+                    Some(XAnchor::Frame(f)) => Some(f),
+                    _ => None,
+                };
+                let line = |i: usize| {
+                    fx.as_ref().map(|f| XTarget::Line { o: f[0].clone(), d: f[i].clone(), law: DirLaw::Vector })
+                };
                 return Ok(match member.as_str() {
-                    "origin" | "pos" => JointTarget::Anchor(AnchorGeom::Point(origin)),
-                    "up" => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: up }),
-                    "right" => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: right }),
-                    _ => JointTarget::Anchor(AnchorGeom::Axis { origin, dir: normal }),
+                    "origin" | "pos" => (JointTarget::Anchor(AnchorGeom::Point(origin)), None),
+                    "up" => (JointTarget::Anchor(AnchorGeom::Axis { origin, dir: up }), line(2)),
+                    "right" => (JointTarget::Anchor(AnchorGeom::Axis { origin, dir: right }), line(3)),
+                    _ => (JointTarget::Anchor(AnchorGeom::Axis { origin, dir: normal }), line(1)),
                 });
             }
         }
@@ -3876,19 +4153,31 @@ fn eval_joint_target<'a>(
                 unreachable!()
             };
             if pos.len() >= 2 {
-                return Ok(JointTarget::Segment {
-                    a: eval_v3(&pos[0], env)?,
-                    b: eval_v3(&pos[1], env)?,
-                });
+                let (a, xa) = eval_v3_both(&pos[0], env)?;
+                let (b, xb) = eval_v3_both(&pos[1], env)?;
+                let x = match (xa, xb) {
+                    (Some(a), Some(b)) => Some(XTarget::Segment { a, b }),
+                    _ => None,
+                };
+                return Ok((JointTarget::Segment { a, b }, x));
             }
             Err("segment(): needs 2 points".into())
         }
         Some("arc") => {
             let (pts, exact) = eval_path_pts(e, env)?;
-            Ok(JointTarget::Path { pts, exact })
+            Ok((JointTarget::Path { pts, exact }, None))
         }
-        _ => match eval_anchor(e, env) {
-            Ok(a) => Ok(JointTarget::Anchor(a)),
+        _ => match eval_anchor_both(e, env) {
+            Ok((a, ax)) => {
+                let x = match ax {
+                    Some(XAnchor::Axis { o, d }) => Some(XTarget::Line { o, d, law: DirLaw::Vector }),
+                    Some(XAnchor::Frame(f)) => {
+                        Some(XTarget::Line { o: f[0].clone(), d: f[1].clone(), law: DirLaw::Covector })
+                    }
+                    None => None,
+                };
+                Ok((JointTarget::Anchor(a), x))
+            }
             // GENERIC GEO RAIL. The reference does not head-match at all here —
             // it evaluates `st.to` and asks `_geo_path_pts` for a spine
             // (`evaluator.py:4634` for hinge/slide, `:4670` for travel). Head
@@ -3904,7 +4193,7 @@ fn eval_joint_target<'a>(
                 Ok(Val::Geo(g)) => match chart::geo_path_pts(&g) {
                     Some(pts) if !pts.is_empty() => {
                         let exact = chart::geo_path_pieces(&g);
-                        Ok(JointTarget::Path { pts, exact })
+                        Ok((JointTarget::Path { pts, exact }, None))
                     }
                     _ => Err(anchor_err),
                 },
@@ -4170,6 +4459,16 @@ fn eval_direct_joints<'a>(
         // pivot/axis from the target (non-travel); seats empty → pose = identity.
         let mut pivot = [0.0, 0.0, 0.0];
         let mut axis = [0.0, 0.0, 1.0];
+        // the EXACT pivot, axis and rest (`B-ZFIGHT` Part 2, the twin of
+        // `_eval_direct_joints`): computed beside the f64 ones, which become
+        // their lowering at the end. `None` = INEXACT.
+        let on = crate::ir6::enabled();
+        let mut pivx: Option<X3> = on.then(zero3x);
+        let mut axx: Option<X3> = on.then(|| {
+            let z = XN::Exact::zero;
+            [z(), z(), XN::Exact::one()]
+        });
+        let mut restx: Option<XN::Exact> = on.then(XN::Exact::zero);
         // A BARE joint whose target evaluates FRAME-sorted seated its subject, so
         // the target is host-frame truth exactly as a `by:` target is
         // (`_joint_target_seats`, `evaluator.py`).
@@ -4182,7 +4481,14 @@ fn eval_direct_joints<'a>(
             }
         };
         if to.is_some() && !travel {
-            match eval_joint_target(to.as_ref().unwrap(), env, &dm, ports).map(pose) {
+            let both = eval_joint_target_both(to.as_ref().unwrap(), env, &dm, ports);
+            // the exact target, posed exactly when the f64 target is posed
+            let mut tx: Option<(X3, X3)> = None;
+            if let Ok((t, Some(x))) = &both {
+                let posed = !(bare_rung && joint_target_seats(t)) && pose_mat.is_some();
+                tx = joint_target_x(x, if posed { pose_mat.as_ref() } else { None });
+            }
+            match both.map(|(t, _)| pose(t)) {
                 // A REGION port target (ratified 2026-08-01): LOUD, unlike every
                 // other `eval_joint_target` failure below, which stays a silent
                 // default pivot/axis (the pre-existing, unrelated behavior).
@@ -4194,10 +4500,16 @@ fn eval_direct_joints<'a>(
                     JointTarget::Anchor(AnchorGeom::Axis { origin, dir }) => {
                         pivot = origin;
                         axis = dir;
+                        if on {
+                            (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
+                        }
                     }
                     JointTarget::Anchor(AnchorGeom::Frame { origin, normal, .. }) => {
                         pivot = origin;
                         axis = normal;
+                        if on {
+                            (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
+                        }
                     }
                     // A REGION never reaches here — `eval_joint_target` refuses it.
                     JointTarget::Anchor(AnchorGeom::Point(_))
@@ -4205,6 +4517,9 @@ fn eval_direct_joints<'a>(
                     JointTarget::Segment { a, b } => {
                         pivot = mid3(a, b);
                         axis = chord3(a, b);
+                        if on {
+                            (pivx, axx) = tx.clone().map_or((None, None), |(p, a)| (Some(p), Some(a)));
+                        }
                     }
                     JointTarget::Path { pts, exact } => {
                         // The CHORD of a generic geo rail: first point to
@@ -4221,6 +4536,9 @@ fn eval_direct_joints<'a>(
                         if let Some((a, b)) = chord {
                             pivot = mid3(a, b);
                             axis = chord3(a, b);
+                            // a rail's chord is INEXACT
+                            pivx = None;
+                            axx = None;
                         }
                     }
                 }
@@ -4228,12 +4546,18 @@ fn eval_direct_joints<'a>(
         }
         if *reversed {
             axis = [-axis[0], -axis[1], -axis[2]];
+            axx = axx.map(|a| [a[0].neg(), a[1].neg(), a[2].neg()]);
         }
 
         let mut dof_value = 0.0;
         if let Some(node) = dof_expr.or(dof_default) {
             match env.eval(node) {
-                Ok(Val::Num(n)) => dof_value = n.f(),
+                Ok(Val::Num(n)) => {
+                    dof_value = n.f();
+                    if on {
+                        restx = n.ex().cloned();
+                    }
+                }
                 // A joint whose DOF expr fails to evaluate silently FREEZES at 0
                 // (`evaluator.py:4650–4656`) — the reference makes that LOUD by
                 // recording an EVAL_SKIPS row, which `ir.py:315–319` wraps as
@@ -4252,6 +4576,10 @@ fn eval_direct_joints<'a>(
             dof_units = Some(u);
             if jkind == "slide" && u == "fraction" {
                 dof_value *= (axis[0] * axis[0] + axis[1] * axis[1] + axis[2] * axis[2]).sqrt();
+                restx = match (restx, axx.as_ref().and_then(xlen)) {
+                    (Some(r), Some(l)) => r.mul(&l).ok(),
+                    _ => None,
+                };
             }
         }
 
@@ -4272,6 +4600,7 @@ fn eval_direct_joints<'a>(
                     let plen = curve::path_length(exact.clone()).unwrap_or_else(|| poly_len(&pts));
                     if plen > 1e-12 {
                         dof_value /= plen;
+                        restx = None; // a path length is INEXACT
                     }
                 }
                 let sample = curve::path_sample_at(exact.clone(), dof_value)
@@ -4279,6 +4608,9 @@ fn eval_direct_joints<'a>(
                 if let Some((p, a)) = sample {
                     pivot = p;
                     axis = a;
+                    // a path sample is INEXACT
+                    pivx = None;
+                    axx = None;
                 }
                 path_pieces = curve::baked_pieces(exact, &pts);
                 path = Some(pts);
@@ -4315,6 +4647,18 @@ fn eval_direct_joints<'a>(
         if jkind == "hinge" && dof_kind.as_deref().is_some_and(|k| units::RATIO_KINDS.contains(&k))
         {
             dof_value *= 2.0 * std::f64::consts::PI;
+            restx = restx.and_then(|r| r.mul(&XN::Exact::tau()).ok());
+        }
+
+        // `_set_joint_x`: the f64 values are the lowering of the exact ones
+        if let Some(p) = &pivx {
+            pivot = XN::lower3(p);
+        }
+        if let Some(a) = &axx {
+            axis = XN::lower3(a);
+        }
+        if let Some(r) = &restx {
+            dof_value = r.lower();
         }
 
         let domain = domain_range(&dom, env);
@@ -4338,6 +4682,7 @@ fn eval_direct_joints<'a>(
             cyclic,
             path_pieces,
             parent: None,
+            x: JointX { pivot: pivx, axis: axx, rest: restx },
         });
     }
     out
@@ -4827,6 +5172,7 @@ fn emit_joint<'a>(cls: &Classifier<'a>, j: &JointRow<'a>, env: &mut Env) -> Join
         cyclic: j.cyclic,
         drivers: j.drivers.iter().cloned().collect(),
         path_pieces: j.path_pieces.clone(),
+        x: j.x.wire(),
         extra,
     }
 }
@@ -6342,16 +6688,20 @@ fn harvest_copy(
         let axis = pose_dir(&mats, a0, law);
         let mut rest = sj.rest;
         let mut domain = sj.domain.clone();
+        let mut stretch = false;
         if sj.kind == "slide" {
             let (ol, nl) = (norm(&sj.axis), norm(&axis));
             if ol > 1e-12 && (nl - ol).abs() > 1e-12 {
                 let k = nl / ol;
                 rest = sj.rest * k;
+                stretch = true;
                 if let Some(d) = &domain {
                     domain = Some(vec![d[0] * k, d[1] * k]);
                 }
             }
         }
+        // the exact record rides the instance pose (`_pose_rig`, per pipe)
+        let jx = JointX::from_wire(sj.x.as_ref()).map(|jx| pose_joint_x(&mats, law, &jx, stretch));
         // a travel curve rides the instance pose too: the pieces bake through
         // it exactly as the polyline used to ride it point by point. A pose that
         // cannot be baked — a curved piece under a non-similarity, §E.6 — falls
@@ -6406,8 +6756,12 @@ fn harvest_copy(
             cyclic: sj.cyclic,
             drivers: drivers.into_iter().collect(),
             path_pieces,
+            x: None,
             extra: jextra,
         });
+        if let Some(jx) = &jx {
+            set_joint_node_x(joints.last_mut().expect("just pushed"), jx);
+        }
     }
     let _ = st_name; // edges (incl. part-owner) are built once per boundary by the caller.
 

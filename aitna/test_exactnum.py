@@ -242,11 +242,91 @@ tie = shape {
 """
 
 
+# Exact joint pivots, axes and rests (ruling Q16); the Rust twin is
+# `exactnum_parity.rs::JOINT_SRC`, and both pin the same records.
+JOINT_SRC = """knuckle = shape {
+  param bend: angle in 0..tau = 0.1
+  part link = box((0, -0.05, -0.05), (0.3, 0.05, 0.05))
+  anchor ax = axis(segment((0.1, 0, 0.3), (0.1, 0.2, 0.3)))
+  joint flex = hinge link to:ax -> b = bend
+}
+
+exact_joint_probe = shape {
+  param drive: ratio in 0..1 = 0.3
+  param turn: ratio in 0..1 = 0.125
+  part base = box((-0.5, -0.5, 0), (0.5, 0.5, 0.1))
+  part car = cube((0.2, 0.1, 0.1))
+  part lid = box((0, 0, 0), (0.4, 0.4, 0.02))
+  part arm = cube((0.1, 0.1, 0.3))
+  part flap = cube((0.1, 0.02, 0.1))
+  anchor rail = segment((0.1, 0, 0), (0.4, 0, 0))
+  anchor seat = frame(origin: (0.2, 0.1, 0.7), normal: (0, 0, 1))
+  let hinge_f = pivot((0.25, 0, 0.1), about: (1, 1, 0))
+  joint ride = slide car to:rail -> p = drive
+  joint open = hinge lid to:hinge_f.normal reversed -> o = turn
+  joint lean = hinge arm to:seat.up -> l: angle in 0..pi rest: pi / 4
+  joint wag = hinge flap to:axis((0, 1, 0)) -> w: angle in 0..1 rest: 0.3
+  part left = knuckle(bend: 0.2) |> move((0.1, 0.2, 0.3))
+  part pair = mirror(axis: x) of { knuckle(bend: 0.3) }
+}
+"""
+
+JOINT_X = {
+    'ride': '{"axis": [["rat", "3/10"], ["rat", "0"], ["rat", "0"]], "pivot": [["rat", "1/4"], ["rat", "0"], ["rat", "0"]], "rest": ["rat", "9/100"]}',
+    'open': '{"axis": [["mul", ["rat", "-1/2"], ["sqrt", ["rat", "2"]]], ["mul", ["rat", "-1/2"], ["sqrt", ["rat", "2"]]], ["rat", "0"]], "pivot": [["rat", "1/4"], ["rat", "0"], ["rat", "1/10"]], "rest": ["mul", ["rat", "1/4"], ["pi"]]}',
+    'pair::1__flex': '{"axis": [["rat", "0"], ["rat", "-1/5"], ["rat", "0"]], "pivot": [["rat", "-1/10"], ["rat", "1/10"], ["rat", "3/10"]], "rest": ["rat", "3/10"]}',
+}
+
+ANCHOR_X = '{"axis": [["rat", "0"], ["rat", "0"], ["rat", "1"]], "origin": [["rat", "1/5"], ["rat", "1/10"], ["rat", "7/10"]], "right": [["rat", "0"], ["rat", "-1"], ["rat", "0"]], "up": [["rat", "1"], ["rat", "0"], ["rat", "0"]]}'
+
+
+def _joints():
+    from .parser_postfreeze import parse
+    from . import ir as IR
+    from . import ast as A
+    fails = 0
+
+    def check(ok, msg):
+        nonlocal fails
+        print(f"  {'ok  ' if ok else 'FAIL'}  {msg}")
+        fails += 0 if ok else 1
+
+    nodes = parse(JOINT_SRC)
+    sd = [n for n in nodes if isinstance(n, A.ShapeDef)][-1]
+    wires = {}
+    for on in (False, True):
+        with ir6.forced(on):
+            wires[on] = IR.asset_to_json(IR.compile_ir(sd, {}, program=nodes))
+    off = {j["id"]: j for j in wires[False]["joints"]}
+    on = {j["id"]: j for j in wires[True]["joints"]}
+    check(all("x" not in j for j in off.values())
+          and all("x" not in a for a in wires[False]["anchors"]),
+          "OFF: no joint or anchor carries an exact record")
+    for jid, want in JOINT_X.items():
+        check(json.dumps(on[jid].get("x"), sort_keys=True) == want,
+              f"ON: joint {jid} carries its exact pivot, axis and rest")
+    check(off["ride"]["axis"][0] == 0.30000000000000004 and on["ride"]["axis"][0] == 0.3,
+          "ON: the f64 axis is the lowering of the exact chord (0.4 - 0.1 = 3/10)")
+    anc = {a["id"]: a for a in wires[True]["anchors"]}
+    check(json.dumps(anc["seat"].get("x"), sort_keys=True) == ANCHOR_X,
+          "ON: a frame anchor carries its exact record")
+    check("x" not in on["left::flex"] or "pivot" in on["left::flex"]["x"],
+          "ON: an exact instance pose keeps the pivot exact")
+    with ir6.forced(True):
+        back = IR.asset_from_json(json.loads(json.dumps(wires[True])))
+        again = IR.asset_to_json(back)
+    check(json.dumps(again, sort_keys=True) == json.dumps(wires[True], sort_keys=True),
+          "the exact joint records read back and write the same bytes")
+    return fails
+
+
 def main() -> int:
     print("== exact value layer: the parity fixture ==")
     fails = _fixture()
     print("== the IR 6.0 development switch ==")
     fails += _switch()
+    print("== exact joint pivots, axes and rests ==")
+    fails += _joints()
     print(f"\n{'ALL PASS' if not fails else f'{fails} FAILURE(S)'}")
     return 1 if fails else 0
 
