@@ -5410,7 +5410,7 @@ def test_closed_solids_wound_outward():
     #   1. synthetic lathes, every meridian direction x rotation sense x profile kind;
     #   2. every corpus asset that revolves, built fresh by this realizer;
     #   3. the Blender-baked mesh_equiv goldens, whole corpus (a record, not a build).
-    # Check 1 is the discriminator: with `_orient_closed_lathe` removed, the
+    # Check 1 is the discriminator: with `_orient_lathe` removed, the
     # bottom-up meridian and the filled-profile cases fail.
     import glob
     import json
@@ -5446,6 +5446,35 @@ def test_closed_solids_wound_outward():
                     PASS.append(f"outward lathe [{label}]: closed={closed} volume {vol:.4f}")
         except Exception as exc:
             FAIL.append(f"outward lathe [{label}]: raised {type(exc).__name__}: {exc}")
+
+    # OPEN lathes: the front is `theta_hat x d(meridian)` (op-sem 3.4), whatever
+    # the sign of the angle. An upward meridian faces outward, a downward one
+    # inward. Every facet must agree.
+    import bmesh as _bmesh
+    for mname, mer, want in (("up", "[(1, 0, 0), (1, 0, 1)]", 1),
+                             ("down", "[(1, 0, 1), (1, 0, 0)]", -1)):
+        for ang in ("tau", "-tau", "pi", "-pi"):
+            label = f"open front, meridian {mname}, angle {ang}"
+            try:
+                src = f"w = shape {{\n  part p = polyline({mer}) |> revolve({ang})\n}}\n"
+                Rnd.clear_scene()
+                objs, _ = Rnd.build(_parse_src(src), {})
+                ob = [o for o in objs if getattr(o, "data", None) is not None
+                      and hasattr(o.data, "polygons") and o.data.polygons][0]
+                bm = _bmesh.new()
+                bm.from_mesh(ob.data)
+                bm.normal_update()
+                vote = sum(1 if (f.calc_center_median().x * f.normal.x
+                                 + f.calc_center_median().y * f.normal.y) > 0 else -1
+                           for f in bm.faces)
+                n = len(bm.faces)
+                bm.free()
+                if vote == want * n:
+                    PASS.append(f"{label}: all {n} facets face the spec front")
+                else:
+                    FAIL.append(f"{label}: facet vote {vote} of {n}, want {want * n}")
+            except Exception as exc:
+                FAIL.append(f"{label}: raised {type(exc).__name__}: {exc}")
 
     root = os.path.join(HERE, "..")
     revolvers = []
