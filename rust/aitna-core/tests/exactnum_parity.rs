@@ -168,32 +168,31 @@ probe = shape {
 }
 "#;
 
-/// `hash` and `rand` match the reference (`vocab._hash01` / `_rand` OFF,
-/// `exactnum.hash01` / `rand` ON). The values are CPython's.
+/// `hash` and `rand` match the reference (`exactnum.hash01` / `rand`). The
+/// values are CPython's.
 #[test]
 fn hash_and_rand_match_the_reference() {
     use aitna_core::exactnum::Num;
     let f = |v: f64| Num::from(v);
     let q = |n: i64, d: i64| Num::exact(Exact::rat(num_rational::BigRational::new(n.into(), d.into())));
-    let off = |args: &[Num]| aitna_core::ir6::forced(false, || XN::hash01_num(args).unwrap().f());
+    // an INEXACT input quantizes on its f64; the result lowers exactly
+    let off = |args: &[Num]| XN::hash01_num(args).unwrap().f();
     assert_eq!(off(&[f(3.0)]), 0.4312838015612215);
     assert_eq!(off(&[f(0.5), f(2.0)]), 0.7675248018931597);
     assert_eq!(off(&[f(-1.25)]), 0.13291156548075378);
     assert_eq!(off(&[f(1e12)]), 0.9433934392873198);
     // 0.5015 * 1000.0 is 501.49999999999994 in f64: the f64 quantizes to 501
     assert_eq!(off(&[f(0.5015)]), 0.8581603900529444);
-    let r = aitna_core::ir6::forced(false, || {
-        XN::rand_num(&f(1.0), &f(2.0), &[f(7.0), f(3.0)]).unwrap().f()
-    });
+    let r = XN::rand_num(&f(1.0), &f(2.0), &[f(7.0), f(3.0)]).unwrap().f();
     assert_eq!(r, 1.3917438830249012);
-    assert!(aitna_core::ir6::forced(false, || XN::hash01_num(&[f(f64::NAN)])).is_err());
-    // ON: an exact input quantizes on its exact value (1003/2000 * 1000 is the
+    assert!(XN::hash01_num(&[f(f64::NAN)]).is_err());
+    // an exact input quantizes on its exact value (1003/2000 * 1000 is the
     // tie 501.5, to even 502), and the result is the exact h / 2^32
-    let on = |args: &[Num]| aitna_core::ir6::forced(true, || XN::hash01_num(args).unwrap());
+    let on = |args: &[Num]| XN::hash01_num(args).unwrap();
     assert_eq!(on(&[q(1003, 2000)]).ex(), q(247441917, 1073741824).ex());
     assert_eq!(on(&[f(0.5015)]).ex(), q(1842885405, 2147483648).ex());
     assert_eq!(on(&[q(-5, 4)]).ex(), q(570850827, 4294967296).ex());
-    let r = aitna_core::ir6::forced(true, || XN::rand_num(&q(1, 1), &q(2, 1), &[q(7, 1)]).unwrap());
+    let r = XN::rand_num(&q(1, 1), &q(2, 1), &[q(7, 1)]).unwrap();
     assert_eq!(r.ex(), q(3784442869, 2147483648).ex());
     // the evaluator calls them: `cube(hash(3))` is a cube of the hash (the
     // reference writes the same half-size)
@@ -203,13 +202,11 @@ fn hash_and_rand_match_the_reference() {
         aitna_core::ast::StmtKind::Shape { body, .. } => body.clone(),
         _ => panic!("a shape"),
     };
-    let ir = aitna_core::ir6::forced(false, || {
-        aitna_core::compile::compile_static("h", &body, src, None, &Default::default(), &prog)
-    })
-    .expect("compiles");
+    let ir = aitna_core::compile::compile_static("h", &body, src, None, &Default::default(), &prog)
+        .expect("compiles");
     let wire = ir.to_wire();
-    // a cube of size s is the box of half-size s / 2
-    assert!(wire.contains("0.21564190078061074"), "{wire}");
+    // a cube of size s is the box of half-size s / 2: hash(3) = 1852349823 / 2^32
+    assert!(wire.contains("1852349823/8589934592"), "{wire}");
 }
 
 /// Exact joint pivots, axes and rests (ruling Q16); the twin of
@@ -265,39 +262,29 @@ fn joints_carry_exact_pivots_axes_and_rests() {
             _ => None,
         })
         .expect("shape");
-    let compile = |on: bool| -> Value {
-        aitna_core::ir6::forced(on, || {
-            let ir = aitna_core::compile::compile_static(
-                "exact_joint_probe",
-                &body,
-                JOINT_SRC,
-                None,
-                &Default::default(),
-                &prog,
-            )
-            .expect("compiles");
-            serde_json::from_str(&ir.to_wire()).expect("json")
-        })
-    };
-    let (off, on) = (compile(false), compile(true));
+    let ir = aitna_core::compile::compile_static(
+        "exact_joint_probe",
+        &body,
+        JOINT_SRC,
+        None,
+        &Default::default(),
+        &prog,
+    )
+    .expect("compiles");
+    let on: Value = serde_json::from_str(&ir.to_wire()).expect("json");
     let joint = |w: &Value, id: &str| -> Value {
         w["joints"].as_array().unwrap().iter().find(|j| j["id"] == id).cloned().expect(id)
     };
-    for j in off["joints"].as_array().unwrap() {
-        assert!(j.get("x").is_none(), "OFF: no exact record on {}", j["id"]);
-    }
     for (id, want) in JOINT_X {
-        assert_eq!(py_dumps(&joint(&on, id)["x"]), *want, "ON: joint {id}");
+        assert_eq!(py_dumps(&joint(&on, id)["x"]), *want, "joint {id}");
     }
-    assert_eq!(joint(&off, "ride")["axis"][0], 0.30000000000000004);
+    // the lowering of the exact chord 0.4 - 0.1 = 3/10 (not 0.30000000000000004)
     assert_eq!(joint(&on, "ride")["axis"][0], 0.3);
     let seat = on["anchors"].as_array().unwrap().iter().find(|a| a["id"] == "seat").unwrap();
     assert_eq!(py_dumps(&seat["x"]), ANCHOR_X);
     // a 6.0 wire with exact records reads back and writes the same bytes
     let wire = serde_json::to_string(&on).unwrap();
-    let again = aitna_core::ir6::forced(true, || {
-        aitna_core::ir::AssetIR::from_wire(&wire).expect("reads").to_wire()
-    });
+    let again = aitna_core::ir::AssetIR::from_wire(&wire).expect("reads").to_wire();
     assert_eq!(serde_json::from_str::<Value>(&again).unwrap(), on);
 }
 
@@ -314,24 +301,19 @@ tie = shape {
 }
 "#;
 
-/// The checker's `where` fold decides a tie as the evaluator does: OFF, the
-/// f64 values (0.30000000000000004, 2.0000000000000004) fail both predicates;
-/// ON, the exact values hold.
+/// The checker's `where` fold decides a tie as the evaluator does: the f64
+/// values (0.30000000000000004, 2.0000000000000004) would fail both
+/// predicates; the exact values hold.
 #[test]
-fn the_where_fold_is_exact_with_the_switch_on() {
+fn the_where_fold_is_exact() {
     let prog = aitna_core::parse(WHERE_SRC).expect("parse");
-    let count = |on: bool| {
-        aitna_core::ir6::forced(on, || {
-            aitna_core::sem::check(&prog).iter().filter(|d| d.code == "W-WHERE-REST").count()
-        })
-    };
-    assert_eq!(count(false), 2, "OFF: the f64 fold fails both predicates");
-    assert_eq!(count(true), 0, "ON: both predicates hold on the exact values");
+    let count = aitna_core::sem::check(&prog).iter().filter(|d| d.code == "W-WHERE-REST").count();
+    assert_eq!(count, 0, "both predicates hold on the exact values");
 }
 
-fn compile_probe(on: bool) -> aitna_core::ir::AssetIR {
+fn compile_probe() -> aitna_core::ir::AssetIR {
     use aitna_core::ast::StmtKind;
-    aitna_core::ir6::forced(on, || {
+    {
         let prog = aitna_core::parse(PROBE).expect("parse");
         let body = prog
             .iter()
@@ -349,29 +331,25 @@ fn compile_probe(on: bool) -> aitna_core::ir::AssetIR {
             &prog,
         )
         .expect("probe compiles")
-    })
+    }
 }
 
-/// The IR 6.0 development switch end to end (`aitna/test_exactnum.py::_switch`):
-/// OFF emits 5.x; ON emits 6.0 with exact chains and exact prim params, decides
-/// `floor(0.3 / 0.1)` on the exact value, and a 6.0 wire reads back and writes
-/// the same bytes.
+/// The IR 6.0 wire end to end (`aitna/test_exactnum.py::_switch`): exact
+/// chains and exact prim params, `floor(0.3 / 0.1)` decided on the exact
+/// value, and a 6.0 wire that reads back and writes the same bytes.
 #[test]
-fn the_switch_emits_and_reads_ir_6() {
-    let off = compile_probe(false);
-    assert_eq!(off.aitna_ir, aitna_core::ir::IR_MAJOR);
-    let on = compile_probe(true);
+fn the_compiler_emits_and_reads_ir_6() {
+    let on = compile_probe();
     assert_eq!((on.aitna_ir, on.aitna_ir_minor), (6, 0));
-    let wire = aitna_core::ir6::forced(true, || on.to_wire());
+    assert_eq!(aitna_core::ir::IR_MAJOR, 6);
+    let wire = on.to_wire();
     let v: Value = serde_json::from_str(&wire).unwrap();
     let a = &v["parts"][0]["geo"];
     assert_eq!(a["mat"]["x"][0][0], "translate", "{a}");
     assert_eq!(a["child"]["mat"]["x"][0], serde_json::json!(["rot", "z", ["turns", ["rat", "1/8"]]]));
     assert_eq!(a["child"]["child"]["params"]["max"][1], serde_json::json!(["rat", "3/10"]));
-    // floor(0.3 / 0.1) = 3 exactly: the height is 3/10 (OFF: 2/10)
+    // floor(0.3 / 0.1) = 3 exactly: the height is 3/10 (the f64 quotient gives 2/10)
     assert_eq!(v["parts"][1]["geo"]["params"]["h"], serde_json::json!(["rat", "3/10"]));
-    let off_wire: Value = serde_json::from_str(&off.to_wire()).unwrap();
-    assert_eq!(off_wire["parts"][1]["geo"]["params"]["h"], serde_json::json!(0.2));
     // ruling Q15: a frame the IR names exactly stays exact
     let part = |id: &str| v["parts"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()["geo"].clone();
     let d = part("d");
@@ -385,11 +363,11 @@ fn the_switch_emits_and_reads_ir_6() {
     let g = part("g");
     assert_eq!(g["mat"]["x"], serde_json::json!([["translate", ["rat", "2/5"], ["rat", "0"], ["rat", "0"]]]), "about: center is exact: {g}");
     // the 6.0 wire reads back to the same exact values and writes the same bytes
-    let again = aitna_core::ir6::forced(true, || {
-        aitna_core::ir::AssetIR::from_wire(&wire).expect("a 6.0 reader reads 6.0").to_wire()
-    });
+    let again = aitna_core::ir::AssetIR::from_wire(&wire).expect("a 6.0 reader reads 6.0").to_wire();
     assert_eq!(again, wire);
-    // each reader refuses the other major
-    assert!(aitna_core::ir6::forced(false, || aitna_core::ir::AssetIR::from_wire(&wire)).is_err());
-    assert!(aitna_core::ir6::forced(true, || aitna_core::ir::AssetIR::from_wire(&off.to_wire())).is_err());
+    // the 6.0 reader refuses a 5.x header; `AssetIR::migrate` upgrades it
+    let mut old = v.clone();
+    old["aitna_ir"] = serde_json::json!(5);
+    assert!(aitna_core::ir::AssetIR::from_wire(&serde_json::to_string(&old).unwrap()).is_err());
+    assert_eq!(aitna_core::ir::AssetIR::migrate(&old).unwrap()["aitna_ir"], 6);
 }

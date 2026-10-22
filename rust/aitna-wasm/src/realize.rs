@@ -247,7 +247,7 @@ fn parse_profile(name: Option<&str>) -> Result<&'static Profile, RealizeOut> {
 }
 
 /// The binding through `compile::params_from_json`: a rational STRING is
-/// exact with the IR 6.0 switch ON, a JSON number is INEXACT (ruling Q9).
+/// exact, a JSON number is INEXACT (ruling Q9).
 fn parse_params(params_json: &str) -> Result<aitna_core::compile::Params, RealizeOut> {
     aitna_core::compile::params_from_json(params_json).map_err(|e| fail(format!("params: {e}")))
 }

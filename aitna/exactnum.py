@@ -3,9 +3,8 @@
 `agent-plans/2026-10-19-zfight-visibility-precision.md` Part 2 makes each
 numeric value its EXACT design value (DECISIONS, "The value layer is EXACT; a
 float is a lowering"). This module is the Python kernel's number type; the
-Rust twin is `rust/aitna-core/src/exactnum.rs`. The development switch
-(`aitna/ir6.py`) turns it on: with the switch OFF, nothing mints an `Exact`
-and the evaluator computes in f64 as before.
+Rust twin is `rust/aitna-core/src/exactnum.rs`. IR 6.0 released it
+(`B-ZFIGHT` Part 2): every numeric literal mints an `Exact`.
 
 **The first scope is the algebraic tier** (plan §C.2), with `pi` as one formal
 symbol. An `Exact` is a polynomial in `pi`
@@ -37,7 +36,7 @@ same value store the same float, whatever algorithm each uses.
 
 `Exact` does NOT subclass `float`: a consumer that needs a float calls
 `float(x)`, which is the explicit lowering point. `repr`, `str` and `format`
-print the lowering, so a message reads the same with the switch ON or OFF.
+print the lowering, so a message reads the same or OFF.
 """
 from __future__ import annotations
 
@@ -48,16 +47,10 @@ from . import exact as X
 from . import exact_field as KF
 from . import exact_real as R
 from . import fmath
-from . import ir6
 
 DEGREE_CEILING = X.DEGREE_CEILING
 
 KElem = KF.KElem
-
-
-def enabled() -> bool:
-    """True when the value layer is exact (the IR 6.0 switch is ON)."""
-    return ir6.enabled()
 
 
 class _Inexact(Exception):
@@ -590,11 +583,8 @@ def isnum(v) -> bool:
 
 
 def num(v):
-    """Mint a value-layer number from an int or a Fraction: an Exact when the
-    switch is ON, an f64 when it is OFF (the 5.x behaviour)."""
-    if enabled():
-        return Exact.rat(v)
-    return float(v)
+    """Mint a value-layer number from an int or a Fraction: an Exact."""
+    return Exact.rat(v)
 
 
 def lit(text: str, ratio: bool = False):
@@ -902,7 +892,7 @@ def rand(lo, hi, *seed):
     return lo + (hi - lo) * hash01(*seed)
 
 
-# the exact twins of `vocab.MATH1` / `MATH2` / `MATHV` (the switch ON). An
+# the exact twins of `vocab.MATH1` / `MATH2` / `MATHV`. An
 # inverse trigonometric function leaves the first scope: it lowers its
 # argument (an explicit lowering point) and returns an INEXACT f64. `min`,
 # `max` and `mod` read an Exact through its comparisons and its arithmetic.
@@ -921,8 +911,8 @@ def param_value(v):
     STRING (`"1/10"`, `"3"`) is exact; an int is exact; an f64 is INEXACT."""
     if isinstance(v, str):
         q = X.parse_rat(v)
-        return Exact.rat(q) if enabled() else float(q)
-    if type(v) is int and enabled():
+        return Exact.rat(q)
+    if type(v) is int:
         return Exact.rat(v)
     return v
 

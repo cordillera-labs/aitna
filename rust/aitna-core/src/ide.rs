@@ -41,7 +41,12 @@ pub fn geo_hash(ir: &AssetIR) -> String {
         .map(|p| serde_json::json!([p.id, p.geo]))
         .collect();
     let mats: Vec<serde_json::Value> = ir.finishes.clone();
-    format!("{}{}", h24(&serde_json::Value::Array(geo)), h24(&serde_json::Value::Array(mats)))
+    // hash the 6.0 WIRE form (`ir.geo_to_json`): the exact side records stand
+    // in their fields' place
+    let (mut geo, mut mats) = (serde_json::Value::Array(geo), serde_json::Value::Array(mats));
+    crate::wire6::emit(&mut geo);
+    crate::wire6::emit(&mut mats);
+    format!("{}{}", h24(&geo), h24(&mats))
 }
 
 fn h24(v: &serde_json::Value) -> String {
@@ -166,7 +171,9 @@ pub fn ir_envelope(
     let ir = crate::compile::compile_static_with_params(
         name, body, src, Some(path), params, program, base_dir, resolver,
     )?;
-    let asset = serde_json::to_value(&ir).map_err(|e| e.to_string())?;
+    let mut asset = serde_json::to_value(&ir).map_err(|e| e.to_string())?;
+    // the 6.0 wire form, as the service writes it (`ir.asset_to_json`)
+    crate::wire6::emit(&mut asset);
     let hash = geo_hash(&ir);
     let drops = structured_drops(&ir.skips, src);
     Ok(serde_json::json!({

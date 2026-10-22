@@ -44,6 +44,15 @@ use serde_json::Value;
 // one: a new operation takes a new major. No other field changes, so a 4.0
 // wire IS a 5.0 wire under a new header; [`AssetIR::migrate`] upgrades 3.x and
 // 4.x alike.
+// v6 (`B-ZFIGHT` Part 2, the exact value layer; DECISIONS "The value layer is
+// EXACT; a float is a lowering"): an exact value is a tagged expression over
+// the closed node set of opsem §7.1 (`crate::wire6`). A `Mat4` writes its
+// CHAIN of factors (`x`) in place of `m`, a prim's params, an extrude's height
+// and a revolve's angle write their exact values, `param_values` writes a
+// rational string, and a joint or an anchor carries its exact record `x`
+// beside its lowering (ruling Q16). MAJOR because `Xf` changes meaning. A 5.x
+// wire IS valid 6.0 content (every number is an INEXACT f64, a `Mat4` keeps
+// `m`), so [`AssetIR::migrate`] changes only its header.
 // v3 (DECISIONS "The wire carries pieces only; the canonical sampler is spec
 // text", 2026-08-02): `JointNode.path` — a sampled polyline — is GONE, replaced
 // by `JointNode.path_pieces`, the travel rail's EXACT curve in world space. A v2
@@ -52,8 +61,9 @@ use serde_json::Value;
 // v2 (DECISIONS 8c88f54): `finishes` carries EVERY finish — the shape's OWN
 // direct/composition-site finishes plus the propagated instanced ones — so a v1
 // decoder that re-derived direct finishes must reject a v2 wire.
-pub const IR_MAJOR: u32 = 5;
+pub const IR_MAJOR: u32 = 6;
 /// Wire minor — an additive optional field bumps this.
+/// 6.0: BREAKING — the exact value layer above.
 /// 5.0: BREAKING — the six `TexOp` operations above.
 /// 4.0: BREAKING — the five texture-sort changes above (R16).
 /// 3.2: a SOLITARY relief's `MeshData` carries per-face `spans`, and a
@@ -223,7 +233,7 @@ pub struct JointNode {
     /// IR 6.0 (`B-ZFIGHT` Part 2, ruling Q16): the EXACT `pivot` / `axis` /
     /// `rest`, beside their lowering in the fields above, in its wire form
     /// (`{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, the exact
-    /// members only). `None` with the switch OFF and when nothing is exact.
+    /// members only). `None` when nothing is exact.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub x: Option<Value>,
     /// Mount + provenance detail (`mount_*`, `*_source_ref`) carried verbatim.
@@ -493,16 +503,15 @@ impl AssetIR {
     /// `TexOp` whose `op` this reader does not know (texture-sort plan §13: a
     /// loud refusal that names the operation, never a fallback render).
     pub fn from_wire(text: &str) -> Result<AssetIR, String> {
-        // the IR 6.0 development switch decides the major this reader speaks;
         // a 6.0 wire is rewritten into the in-memory form first (`wire6::read`)
-        let speaks = crate::ir6::wire_version().0;
+        let speaks = IR_MAJOR;
         let mut raw: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
-        if speaks == 6 && raw.get("aitna_ir").and_then(Value::as_u64) == Some(6) {
+        if raw.get("aitna_ir").and_then(Value::as_u64) == Some(u64::from(speaks)) {
             crate::wire6::read(&mut raw)?;
         }
         let ir: AssetIR = serde_json::from_value(raw).map_err(|e| e.to_string())?;
         if ir.aitna_ir != speaks {
-            let hint = if ir.aitna_ir == 3 || ir.aitna_ir == 4 {
+            let hint = if (3..=5).contains(&ir.aitna_ir) {
                 format!(" — `AssetIR::migrate` upgrades a {}.x wire", ir.aitna_ir)
             } else {
                 String::new()
@@ -521,10 +530,11 @@ impl AssetIR {
         Ok(ir)
     }
 
-    /// A 3.x or 4.x wire `v`, upgraded to the current wire (5.0). The twin of
-    /// `ir.migrate_wire`. A 4.x wire gets the new header and nothing else: 5.0
-    /// only added `TexOp` operations, so every 4.0 value means the same in 5.0.
-    /// A 3.x wire takes the 4.0 changes first:
+    /// A 3.x, 4.x or 5.x wire `v`, upgraded to the current wire (6.0). The twin
+    /// of `ir.migrate_wire`. A 4.x or 5.x wire gets the new header and nothing
+    /// else: 5.0 only added `TexOp` operations, and a 5.x wire is valid 6.0
+    /// content (every number is an INEXACT f64, a `Mat4` keeps `m`). A 3.x wire
+    /// takes the 4.0 changes first:
     ///
     /// - the header becomes the current one;
     /// - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -539,17 +549,18 @@ impl AssetIR {
     /// - no `Xf` gets a `place` mark: 3.x did not record placement, so a
     ///   migrated file reads every transform as modelling, as the 3.x reader did.
     ///
-    /// Readers still refuse a 3.x or 4.x wire at the header (R16); migration is
-    /// an explicit call. A wire that is not 3.x or 4.x is an error.
+    /// Readers still refuse a 3.x, 4.x or 5.x wire at the header (R16);
+    /// migration is an explicit call. A wire that is not 3.x, 4.x or 5.x is an
+    /// error.
     pub fn migrate(v: &Value) -> Result<Value, String> {
         let major = v.get("aitna_ir").and_then(Value::as_u64);
-        if major != Some(3) && major != Some(4) {
+        if !matches!(major, Some(3..=5)) {
             return Err(format!(
-                "migrate: wire major {}; this migration reads 3.x and 4.x only",
+                "migrate: wire major {}; this migration reads 3.x, 4.x and 5.x only",
                 v.get("aitna_ir").unwrap_or(&Value::Null)
             ));
         }
-        let mut out = if major == Some(4) {
+        let mut out = if major != Some(3) {
             v.clone()
         } else {
             migrate_node(v, None)

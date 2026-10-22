@@ -30,7 +30,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import ast as A
 from . import exactnum as _XN
-from . import ir6
 from .bpy import geo as G
 
 # The frame-basis selectors (`_ev_FieldAcc`, evaluator.py): each names ONE axis of
@@ -78,8 +77,18 @@ _BASIS_SELECTORS = ("normal", "axis", "up", "right")
 # that holds one: a new operation takes a new major (`aitna_asset_ir.md`,
 # "Texture and material values"). No other field changes, so a 4.0 wire IS a
 # 5.0 wire under a new header, and `migrate_wire` upgrades 3.x and 4.x alike.
-IR_MAJOR = 5
-IR_MINOR = 0   # 5.0: BREAKING — the six `TexOp` operations above.
+# v6 (`B-ZFIGHT` Part 2, the exact value layer; DECISIONS "The value layer is
+# EXACT; a float is a lowering"): an exact value is a tagged expression over the
+# closed node set of opsem §7.1. A `Mat4` writes its CHAIN of factors (`x`) in
+# place of its entries (`m`), a prim's params, an extrude's height and a
+# revolve's angle write their exact values, `param_values` writes a rational
+# string, and a joint or an anchor carries its exact record `x` beside its
+# lowering (ruling Q16). MAJOR because `Xf` changes meaning: a 5.x reader would
+# read no matrix. A 5.x wire IS valid 6.0 content (every number is an INEXACT
+# f64 and a `Mat4` keeps `m`), so `migrate_wire` changes only its header.
+IR_MAJOR = 6
+IR_MINOR = 0   # 6.0: BREAKING — the exact value layer above.
+#              5.0: BREAKING — the six `TexOp` operations above.
 #              4.0: BREAKING — the five texture-sort changes above (R16).
 #              3.2: additive — a SOLITARY relief's `MeshData` carries per-face
 #              `spans`, and a relief-sugar finish TARGET carries the relief
@@ -412,7 +421,7 @@ def geo_to_json(v: Any) -> Any:
         # switch ON): its lowering. The exact positions are below.
         return float(v)
     if isinstance(v, G.Mat4):
-        if v.ops is not None and ir6.enabled():
+        if v.ops is not None:
             # IR 6.0: an exact matrix is its CHAIN of factors; each consumer
             # lowers it (plan Part 2, changes 3 to 5)
             return {"$": "Mat4", "x": [_XN.factor_wire(f) for f in v.ops]}
@@ -435,7 +444,7 @@ def geo_to_json(v: Any) -> Any:
                 continue
             out[f.name] = geo_to_json(getattr(v, f.name))
         xr = getattr(v, "x", None)
-        if xr and ir6.enabled() and isinstance(v, _EXACT_FIELDS):
+        if xr and isinstance(v, _EXACT_FIELDS):
             _write_exact(v, xr, out)
         return out
     if isinstance(v, dict):
@@ -491,28 +500,29 @@ def _read_exact(obj, raw: dict):
 def _mat_from_chain(chain) -> "G.Mat4":
     """The exact `Mat4` of a 6.0 chain: the product of its factors, in order,
     lowered once (each consumer's lowering; plan Part 2, change 5)."""
-    with ir6.forced(True):
-        out = G.Mat4()
-        for n in chain:
-            f = _XN.factor_from_wire(n)
-            k = f[0]
-            if k == "translate":
-                m = G.Mat4.translate(f[1])
-            elif k == "scale":
-                m = G.Mat4.scale(f[1])
-            elif k == "rot":
-                m = G.Mat4.rot(f[1], _XN.TAU * _XN.Exact.rat(f[2]))
-            elif k == "axis_angle":
-                m = G.Mat4.axis_angle(f[1], _XN.TAU * _XN.Exact.rat(f[2]))
-            else:
-                e = f[1] + (_XN.ZERO, _XN.ZERO, _XN.ZERO, _XN.ONE)
-                m = G.Mat4._exact(e, (f,))
-            if m.x is None:
-                raise ValueError(f"geo_from_json: a Mat4 factor {n!r} is not exact")
-            out = out @ m
-        if out.x is None:
-            raise ValueError("geo_from_json: a Mat4 chain left the exact scope")
-        return out
+    out = G.Mat4()
+    for n in chain:
+        f = _XN.factor_from_wire(n)
+        k = f[0]
+        if k == "translate":
+            m = G.Mat4.translate(f[1])
+        elif k == "scale":
+            m = G.Mat4.scale(f[1])
+        elif k == "rot":
+            m = G.Mat4.rot(f[1], _XN.TAU * _XN.Exact.rat(f[2]))
+        elif k == "axis_angle":
+            m = G.Mat4.axis_angle(f[1], _XN.TAU * _XN.Exact.rat(f[2]))
+        else:
+            e = f[1] + (_XN.ZERO, _XN.ZERO, _XN.ZERO, _XN.ONE)
+            m = G.Mat4._exact(e, (f,))
+        if m.x is None:
+            raise ValueError(f"geo_from_json: a Mat4 factor {n!r} is not exact")
+        out = out @ m
+    if out.x is None:
+        raise ValueError("geo_from_json: a Mat4 chain left the exact scope")
+    return out
+
+
 
 
 def geo_from_json(v: Any) -> Any:
@@ -1639,10 +1649,11 @@ _SLOT_DECODE = {"base_colour": "srgb", "emission": "srgb",
 
 
 def migrate_wire(data: dict) -> dict:
-    """A 3.x or 4.x wire `data`, upgraded to the current wire (5.0). A new dict;
-    `data` is not changed. A 4.x wire gets the new header and nothing else: 5.0
-    only added `TexOp` operations, so every 4.0 value means the same in 5.0. A
-    3.x wire takes the 4.0 changes first:
+    """A 3.x, 4.x or 5.x wire `data`, upgraded to the current wire (6.0). A new
+    dict; `data` is not changed. A 4.x or 5.x wire gets the new header and
+    nothing else: 5.0 only added `TexOp` operations, and a 5.x wire is valid
+    6.0 content (every number is an INEXACT f64, a `Mat4` keeps `m`). A 3.x wire
+    takes the 4.0 changes first:
 
     - The header becomes the current one.
     - R10: each `MaterialDef.base_color` becomes `base_colour`, and each
@@ -1659,14 +1670,14 @@ def migrate_wire(data: dict) -> dict:
       the 3.x reader did (the grain of a placed copy follows the world, not the
       copy; R13).
 
-    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x or 4.x wire at the
-    header (R16); migration is an explicit call. A wire that is not 3.x or 4.x
-    raises."""
+    A 3.x wire holds no `TexOp`. Readers still REFUSE a 3.x, 4.x or 5.x wire at
+    the header (R16); migration is an explicit call. A wire that is not 3.x, 4.x
+    or 5.x raises."""
     major = data.get("aitna_ir")
-    if major not in (3, 4) or isinstance(major, bool):
+    if major not in (3, 4, 5) or isinstance(major, bool):
         raise ValueError(f"migrate_wire: wire major {major!r}; "
-                         f"this migration reads 3.x and 4.x only")
-    if major == 4:
+                         f"this migration reads 3.x, 4.x and 5.x only")
+    if major in (4, 5):
         out = copy.deepcopy(data)
         out["aitna_ir"], out["aitna_ir_minor"] = IR_MAJOR, IR_MINOR
         return out
@@ -1709,22 +1720,19 @@ def asset_to_json(ir: AssetIR) -> dict:
             if f.name == "x" and isinstance(x, (JointNode, AnchorNode)):
                 # the exact record: on the 6.0 wire only, and only when it is
                 # exact (ruling Q16)
-                if x.x and ir6.enabled():
+                if x.x:
                     d["x"] = _exact_record_wire(x.x)
                 continue
             d[f.name] = wire(getattr(x, f.name))
         return d
 
-    major, minor = ir6.wire_version()
-    six = major == 6
     out = {
-        "aitna_ir": major,
-        "aitna_ir_minor": minor,
+        "aitna_ir": IR_MAJOR,
+        "aitna_ir_minor": IR_MINOR,
         "shape": ir.shape,
         "source": ir.source,
         # IR 6.0: an exact parameter value is a rational STRING (ruling Q9)
-        "param_values": {k: (_XN.param_wire(v) if six else float(v))
-                         for k, v in ir.param_values.items()},
+        "param_values": {k: _XN.param_wire(v) for k, v in ir.param_values.items()},
         "params": geo_to_json(ir.params),
         "channels": [rec(c) for c in ir.channels],
         "drivers": {k: list(v) for k, v in sorted(ir.drivers.items())},
@@ -1872,10 +1880,10 @@ def _rec_from(cls, d: dict):
 
 def asset_from_json(data: dict) -> AssetIR:
     major = data.get("aitna_ir")
-    speaks = ir6.wire_version()[0]
+    speaks = IR_MAJOR
     if major != speaks or isinstance(major, bool):
         hint = (f" — `migrate_wire` upgrades a {major}.x wire"
-                if major in (3, 4) else "")
+                if major in (3, 4, 5) else "")
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
             f"{speaks}.x (a different major is a breaking change){hint}")

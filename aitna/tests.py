@@ -38,7 +38,7 @@ Three layers:
                                                 Rust port, case for case)
   3e. exact layer    — aitna.test_exactnum    (the value layer's numbers and
                                                 their lowering == the Rust
-                                                port; the IR 6.0 switch)
+                                                port; the IR 6.0 wire)
   4. geometry B-*    — aitna.bpy.test_geo      (RUNS IN BLENDER: carry/zfight/hidden)
 Exit code is nonzero if any layer fails.
 """
@@ -79,7 +79,7 @@ SUITES = (
     ("aitna.test_rigmath", "rigmath (pure pose core)", None),
     ("aitna.test_coplanar", "B-ZFIGHT exact kernel (differential)", []),
     ("aitna.test_exact", "exact comparison API (parity fixture)", []),
-    ("aitna.test_exactnum", "exact value layer + IR 6.0 switch (parity fixture)", None),
+    ("aitna.test_exactnum", "exact value layer + IR 6.0 wire (parity fixture)", None),
     ("aitna.library_compat", "library compatibility",
      lambda argv: ["--with-blender"] if "--lib-geo" in argv else []),
 )
