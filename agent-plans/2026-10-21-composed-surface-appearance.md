@@ -518,6 +518,56 @@ the default frame and `uv:box` already determine it. So steps 1–5 are a
 realizer change under the current IR, and step 12 carries only the new
 constructs.
 
+### 14.1 Steps 1–5 progress (2026-10-21, branch `appearance/solid-parity`)
+
+Built under the current wire (IR 5.0, no new field), as §14 says it can be.
+
+1. **Spec and twin.** Operational semantics § appearance holds the reading
+   table, the default frame, the units and one definition per kernel in ℝ³
+   and ℝ². `aitna/texfield.py` is the ONE Python definition, behind an OPS
+   object: Python floats for one point, Blender's numpy for an array. The
+   two paths agree to the last bit, measured on 500 random points per kernel.
+   `texture_equiv` grades 32 SOLID cases against the Rust twin.
+2. **Kernels.** `texbake::sample3` and `solid_coord`, and a tree samples a
+   `texbake::Sample` (`sample_node_at`).
+3. **Unwrap and bake.** `aitna_core::atlas`; the GLB writer bakes each SOLID
+   slot once, on one atlas over all its parts (`realize.rs::SolidBake`).
+4. **Blender.** `aitna/bpy/bake.py` bakes the same field on the same method
+   of unwrap and reads it through an Image node. The native pattern nodes no
+   longer reach a render: a `uv:chart` leaf reads a baked tile, a decal leaf a
+   baked footprint. The image node carries the analytic record that
+   `material_equiv` used to read off the native graph (`_tex_record`).
+5. **Gate.** `aitna/bpy/test_render_parity.py`, in the full matrix.
+
+**Decisions taken in the build, each the recommended option** (OPEN until
+Alex rules):
+
+- **OPEN-A: one atlas per MATERIAL, not per part.** §10.1 says "a per-part
+  atlas". A per-part raster needs one glTF material per (material, part),
+  which splits the material partition (`mid`), the by-name runtime contract
+  and the Blender material cache. *Recommendation, built:* one atlas per
+  material over every part that carries it, each part at its own texel
+  density. §8.2 of the texture-sort plan already groups an atlas by `mid`.
+- **OPEN-B: a fold opens a new chart; it is not reported as a defect.** The
+  separating-axis test that detects a fold is also the cure: the triangle
+  that overlaps goes to a new chart, so no two surface points share a texel.
+  A report under "A diagnostic code names a DEFECT CLASS" would name a defect
+  the asset does not have. *Recommendation, built:* the export review's
+  `texture_bake.atlases[]` records `charts` and `folds` per material, and no
+  `W-` code exists. A future code would name a fold the unwrap cannot
+  resolve; none exists now.
+- **OPEN-C: the atlas cap and a fine `pitch:` on a large part.** The atlas
+  follows the smallest length scale up to `AUTO_MAX_PX` (1024). A wave of
+  1.5 mm pitch on a 0.3 m panel then gets about 5 texels per band, where
+  the old metric TILE repeated one sharp band. Parity holds (both realizers
+  read one raster), and the look softens. *Recommendation:* a periodic leaf
+  that alone fills a channel keeps a metric tile on a second UV set, as
+  before; a profile raises the cap. Not built.
+- **OPEN-D: the bump gain.** The atlas normal map keeps `BUMP_GAIN` per unit
+  of the bbox-normalized coordinate, so a box face keeps the slope the tile
+  gave it. The per-metre gain of Blender's Bump node is still the
+  TECH_DEBT `normal:` entry.
+
 ## How this file retires
 
 Each ruling goes to `DECISIONS.md`. The texture-sort plan gains a dated

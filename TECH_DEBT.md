@@ -2409,7 +2409,16 @@ fourth, the engine's recursion, is CLOSED: see item 2).
    chain (DEFERRED, "The measurements that can revise the `B-ZFIGHT`
    constants").
 
-## A procedural pattern under `uv:box` is a 3-D field in Blender and a per-face 2-D field in the GLB (2026-10-20)
+## ~~A procedural pattern under `uv:box` is a 3-D field in Blender and a per-face 2-D field in the GLB (2026-10-20)~~ — CLOSED 2026-10-21
+
+**Closed by steps 1–5 of `agent-plans/2026-10-21-composed-surface-appearance.md`
+(§14.1).** A procedural leaf under `uv:box`, `uv:generated` and `uv:triplanar`
+is SOLID in both realizers: one Aitna-owned field of the texture-space position
+(operational semantics § appearance, "The pattern kernels"), baked per texel on
+a unique unwrap (`aitna_core::atlas`, `aitna/bpy/bake.py`). The render-parity
+gate (`aitna/bpy/test_render_parity.py`) holds every asset of its slice under
+mean ΔE00 ≤ 1 and p95 ≤ 2. The text below is the record of the gap.
+
 
 Found while the cheatsheet gained the `wave` direction (texture-sort plan, step 2;
 round r49 asked which way the bands run). Blender samples a procedural pattern
@@ -2444,6 +2453,42 @@ cylinder wall onto one square, so the GLB shows mirrored patches and hard seams
 `agent-plans/2026-10-21-composed-surface-appearance.md` proposes a solid
 reading for a procedural leaf under `uv:box`, one Aitna-owned function in both
 realizers, and a per-part bake on a unique unwrap (its steps 1–5).
+
+## The 2-D reading under `uv:chart` repeats the unit cell (2026-10-21)
+
+Under `uv:chart` both realizers bake ONE cell `[0, 1)²` of a procedural leaf and
+repeat it (`texbake::bake_node_tile`, `bake.py::chart_socket`), so a leaf shows
+`f(frac u, frac v)`. A cylinder wall closes at `u = 1`, so `u` has no seam. `v` is
+scaled by the circumference and can pass 1: a whole `scale:` of `checker` or
+`grid` repeats with no seam there, and `noise`, `voronoi` and `dots` show a seam
+at each whole `v`, because their 2-D lattice has no period at a `scale:`. Before
+2026-10-21 the Blender reference drew the unbounded field and the GLB drew the
+tile; now both draw the tile, so the two agree and the seam is in both.
+
+**The exit:** bake a `uv:chart` slot per texel on the atlas too, with the leaf
+reading the chart coordinate (the sample's `uv` view), or give the random kinds a
+period at a whole `scale:`.
+
+## A DISTRIBUTED decal's own procedural pattern reads the SOLID field in Blender (2026-10-21)
+
+A decal with several marks writes its BSDF with `uv_mode="box"`
+(`render.py::build_decal_material`, the per-pixel object-space union), so a
+procedural leaf on the decal material takes the SOLID bake. The GLB's composite
+(`texbake::bake_decal_stack`) reads the leaf in the 2-D footprint coordinate of
+each mark. No corpus asset puts a procedural pattern on a distributed decal.
+
+**The exit:** bake the distributed decal's pattern over each footprint, as
+`bake.py::footprint_socket` does for one mark.
+
+## A textured `emission:` reaches the GLB and not the Blender render (2026-10-21)
+
+`render.py::_write_bsdf_channels` wires an emission COLOUR only; a texture on
+`emission:` leaves the sockets at their factory default. The GLB writes the
+texture as `emissiveTexture` (on a SOLID slot, from the atlas). The render-parity
+slice holds no textured emission. This predates the solid bake.
+
+**The exit:** wire a textured emission in the reference through the same baked
+image (`bake.solid_socket`) and a white Emission Color, with the strength.
 
 ## The GLB ships an inward-wound `revolve` single-sided, so a glTF viewer culls it (2026-10-21)
 

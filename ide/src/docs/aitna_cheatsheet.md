@@ -1480,9 +1480,11 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # gradient · voronoi (cellular — cast/hammered) · wave (parallel bands — brushed/banded).
 # DIRECTION: a `wave` changes along ONE axis, the X of its texture space, so its bands
 # are slices of constant X (about `scale` bands across the region). Under uv:box (the
-# default) that is the part's own X: the bands run along Y on a top face and along Z on
-# a front face. A face that faces ±X shows no bands in Blender (the GLB export bakes
-# bands along Y there — TECH_DEBT). Under uv:chart on a cylinder wall, X is the angle
+# default) a pattern is SOLID: a field of the part's own position, the same in the
+# Blender render and in the GLB. A wave's X is the part's X: the bands run along Y on a
+# top face and along Z on a front face, and a face that faces ±X shows ONE value (a
+# slice of constant X). A solid pattern has no seam on a curved wall and no mirrored
+# patch on the far side. Under uv:chart on a cylinder wall, X is the angle
 # around the axis: the bands run PARALLEL to the axis, `scale` of them around the wall.
 # On a flat face under uv:chart, X is the face's own u (world X projected into the
 # face; world Y on a face that faces ±X).
@@ -1515,9 +1517,8 @@ let mask: Texture = pattern(wave, scale:8)
 # reduced to its luminance), and a bare `finish p with: mix(…)` paints `base_colour:`.
 # On `normal:` or `emission:` a composed texture (any `mix` or operation below) is
 # `E-TEX-CHANNEL` (not realized yet). The tree is at most 16 deep and 256 nodes.
-# The GLB export bakes the whole tree over the part's region, so a `pitch:` leaf
-# INSIDE a composed texture repeats 1/pitch times per region there, not per metre
-# (W-TEX-UNITS).
+# Under uv:box a `pitch:` leaf inside a composed texture is metric like any other
+# leaf: both realizers bake the whole tree at each surface point.
 let worn: Texture = mix((0.55, 0.57, 0.6), (0.45, 0.2, 0.1), mask: pattern(wave, scale:8))
 # Texture ARITHMETIC, point by point. `*`, `+`, `-` take textures, numbers and colours.
 #   a * b   needs one SCALAR factor: a number, a colourless pattern, `pattern(…)` or a
@@ -1600,13 +1601,17 @@ asset = shape {
                                            #   main axis; triplanar = box with the seams blended
                                            #   (glTF/GLB cannot blend: W-UV-TRIPLANAR); generated =
                                            #   one flat (x, y) projection on every face. A
-                                           #   procedural pattern looks the same in all three.
+                                           #   procedural pattern is SOLID in all three: a
+                                           #   field of the part's position, with no seam.
   finish (cylindrical(axis:(0,0,1)) on tank) with:grid uv:chart  # chart = the region's OWN surface UVs:
                                            #   geometry-following, seam-correct wrap around a wall,
                                            #   square tiles (metric tier = any flat face/cap + cylinder
                                            #   wall). Falls back to box on tubes/boolean faces. Prefer
                                            #   uv:chart for a checker/grid/image that should ride the
-                                           #   surface; box for a world-space material look.
+                                           #   surface; box for a material look (wood, noise, rust).
+                                           #   Under uv:chart a pattern tiles its [0,1] cell: a whole
+                                           #   `scale:` of checker/grid has no seam; noise/voronoi/
+                                           #   dots show one at each whole chart coordinate.
   finish hull.front with:painted           # a named double_sided side
   finish (planar(normal:(0,0,1)) on hull) with:steel       # a flat face, by normal
   # TWO selectors on ONE primitive paint DISJOINT face sets (they don't compete):
