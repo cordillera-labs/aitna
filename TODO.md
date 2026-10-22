@@ -35,12 +35,14 @@ older work: the 2026-08-18 state of play is not re-verified.
   that work. DECISIONS 2026-10-21 supersedes the callable part of #22.
 
 **Next work (Alex picks the order):**
-0. **Render parity: solid textures (ruling first).** The measurement
+0. **Composed surface appearance (rulings first).** The measurement
    (`tools/render_parity_REPORT.md`) shows that 12 of 14 textured assets
    render visibly different in Blender and in the GLB. The causes are the
    projection and the pattern function; bake size is not visible. The plan
-   `agent-plans/2026-10-21-solid-texture-and-render-parity.md` asks rulings
-   S1–S7.
+   `agent-plans/2026-10-21-composed-surface-appearance.md` covers the fix
+   and the whole layered-material feature (solid patterns with a frame, a
+   pattern library, geometry fields, material `mix`/`layer`). It asks
+   rulings S1–S11. Its steps 1–5 close the parity gap with no new syntax.
 1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** Not blocked. IR 6.0
    is reserved for it.
 2. **Texture-sort step 3, the `Colour` sort.** An r50 author wanted a sort

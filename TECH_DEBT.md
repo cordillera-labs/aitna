@@ -2441,9 +2441,9 @@ native nodes, and the GLB draws `texbake::sample`, so `noise`, `voronoi` and
 projection is itself the defect: `box_project` maps the +X and −X groups of a
 cylinder wall onto one square, so the GLB shows mirrored patches and hard seams
 (`rusty_water_tank`). **The exit is revised:** the plan
-`agent-plans/2026-10-21-solid-texture-and-render-parity.md` proposes a solid
-texture for every procedural leaf, one Aitna-owned function in both realizers,
-and a bake on a unique unwrap.
+`agent-plans/2026-10-21-composed-surface-appearance.md` proposes a solid
+reading for a procedural leaf under `uv:box`, one Aitna-owned function in both
+realizers, and a per-part bake on a unique unwrap (its steps 1–5).
 
 ## The GLB ships an inward-wound `revolve` single-sided, so a glTF viewer culls it (2026-10-21)
 
