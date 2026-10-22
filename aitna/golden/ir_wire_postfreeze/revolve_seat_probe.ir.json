@@ -52,7 +52,7 @@
       "attach_parent": null,
       "geo": {
         "$": "Extrude",
-        "height": 0.02,
+        "height": -0.02,
         "profile": {
           "$": "Revolve",
           "angle": 6.283185307179586,
@@ -251,7 +251,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 36,
+        "end_col": 37,
         "end_line": 29,
         "kind": "part",
         "line": 29,
@@ -346,7 +346,7 @@
       "attach_parent": null,
       "geo": {
         "$": "Extrude",
-        "height": 0.02,
+        "height": -0.02,
         "profile": {
           "$": "Xf",
           "child": {
@@ -424,7 +424,7 @@
       "scale_z_source_ref": null,
       "source_ref": {
         "col": 3,
-        "end_col": 51,
+        "end_col": 56,
         "end_line": 36,
         "kind": "part",
         "line": 36,
