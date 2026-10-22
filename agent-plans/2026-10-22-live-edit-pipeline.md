@@ -1,8 +1,8 @@
 # Live-edit pipeline — a new render less than 1 s after a source edit
 
 **Date:** 2026-10-22
-**Status:** DRAFT, unratified. Nothing here is built. §8 lists the rulings
-needed.
+**Status:** RATIFIED 2026-10-22: Alex ruled P1–P5 (§8), with P1 amended
+(DECISIONS, "The live-edit pipeline target and order"). Nothing is built yet.
 
 ---
 
@@ -13,12 +13,16 @@ editing in the IDE has a reasonable UX. The rough target is **less than 1 s
 from a source edit to the new render**. Incremental compilation may become
 necessary.
 
-The operational target this plan proposes (ruling P1):
+The operational target (ruling P1, as amended by Alex 2026-10-22):
 
-- **Measured in the IDE**, on the wasm build in the browser, from the last
-  keystroke to the first frame that shows the new mesh.
-- **At the 95th percentile of the corpus** on a reference machine, with a
-  separate, stated budget for the heavy classes in §2.
+- **Measured in the IDE**, on the wasm build in the browser, from the END of
+  the edit debounce (the moment the IDE starts the recompile) to the first
+  frame that shows the new mesh. The 400 ms debounce is UX timing, not part
+  of the target.
+- **At the 95th percentile of the corpus,** with a separate, stated budget
+  for the heavy classes in §2.
+- **On a self-hosted runner as the reference machine:** `phobos` first;
+  `zebes` is the alternative. The ratchet of §4 step 1 runs there.
 
 ## 2. Where the time goes today
 
@@ -42,10 +46,10 @@ programs fall in three classes:
   review 6.8 s, textures 14 s, export 167 s. A bisect is in progress; the
   asset was fast when it was added (2026-08-10).
 
-The browser is slower than these numbers. The wasm build is single-threaded,
-and the IDE adds a debounce: `main.js` waits 400 ms after a keystroke before
-it recompiles (`compileTimer = setTimeout(recompile, 400)`). That is 40 % of
-the target before any work starts.
+The browser is slower than these numbers: the wasm build is single-threaded.
+The IDE also waits 400 ms after a keystroke before it recompiles
+(`main.js`, `compileTimer = setTimeout(recompile, 400)`). That debounce is
+outside the target (P1).
 
 The appearance stack (#27, #29, #30) replaces the texture tile bake with a
 per-texel atlas bake. Its cost per asset is not yet measured against this
@@ -99,9 +103,9 @@ Each step is measured against §1 before the next one starts.
    a heavy-class budget worse fails it. Measure the appearance stack's bake
    here.
 2. **Cheap wins.**
-   - Cut the 400 ms debounce, and cancel an in-flight build when a new edit
-     arrives (a generation counter checked between stages; terminating a
-     worker reloads the wasm, which is slow).
+   - Cancel an in-flight build when a new edit arrives (a generation counter
+     checked between stages; terminating a worker reloads the wasm, which is
+     slow). The debounce is outside the target, so it stays a UX setting.
    - **Progressive render:** show the mesh untextured as soon as realize
      finishes, then the textures. Bake a preview raster first: the
      render-parity measurement found the bake size invisible at normal view,
@@ -161,11 +165,11 @@ parallel build must equal a clean serial build bit for bit.
 
 | ID | Question | Recommendation |
 |---|---|---|
-| **P1** | The target: p95 of the corpus, in the browser, keystroke to first frame, < 1 s on a reference machine; heavy classes (SDF, large bakes) get their own stated budgets. | YES. Name the reference machine. |
-| **P2** | Analysis runs beside the render on one exact arithmetic; no second float arithmetic (§3.1). | YES. |
-| **P3** | A blocking defect found after the render started: the preview keeps the last good render marked stale; a file export is withheld. | YES. |
-| **P4** | Parallelism by a pool of workers first; wasm threads only if the host can set cross-origin isolation headers. | YES. |
-| **P5** | Order: instrument, cheap wins, stage caches, parallel workers, heavy kernels, then query-based incremental compilation only if needed (§4). | YES. |
+| **P1** | The target: p95 of the corpus, in the browser, keystroke to first frame, < 1 s on a reference machine; heavy classes (SDF, large bakes) get their own stated budgets. | RULED, amended: from the end of the debounce; reference machine `phobos` (or `zebes`). |
+| **P2** | Analysis runs beside the render on one exact arithmetic; no second float arithmetic (§3.1). | RULED (YES). |
+| **P3** | A blocking defect found after the render started: the preview keeps the last good render marked stale; a file export is withheld. | RULED (YES). |
+| **P4** | Parallelism by a pool of workers first; wasm threads only if the host can set cross-origin isolation headers. | RULED (YES). |
+| **P5** | Order: instrument, cheap wins, stage caches, parallel workers, heavy kernels, then query-based incremental compilation only if needed (§4). | RULED (YES). |
 
 ## How this file retires
 
