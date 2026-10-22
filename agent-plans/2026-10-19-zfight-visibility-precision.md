@@ -8,7 +8,10 @@ ratified. Part 0.1 SHIPPED** (#13, with the
 follow-up #14). **Part 1 is IMPLEMENTED, not ratified** (2026-10-20, branch
 `worktree-agent-acdd5805cb7f00110`): the number type in both kernels, its
 constants and its parity fixture, as a standalone module that nothing calls
-yet (§E Part 1, §J.5). **Part 0.2 is BLOCKED** until the within-part rule is designed
+yet (§E Part 1, §J.5). **Part 2 is IMPLEMENTED behind the IR 6.0
+development switch, OFF by default, not released** (2026-10-21, branch
+`zfight/part2-exact-values`; §E Part 2, §J.6): the release commit that turns
+6.0 on and regolds is prepared, not made (ruling S9). **Part 0.2 is BLOCKED** until the within-part rule is designed
 to meet the goal of a useful authoring lint (Alex, 2026-10-19; §D.2); its direction is ruled (Q11). Revised
 after design review round 1 (PR #11; §H) and round 2 (PR #15; §I), and with
 the measurements of §J. Do not implement a Part without checking this line
@@ -617,6 +620,59 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   candidates were for a SHADOW (no room in Rust's `Val` types; a silent loss
   through a Python `float` subclass). Under the ratified approach they become
   the type swap and the explicit lowering points of item 1.
+
+  **IMPLEMENTED 2026-10-21 behind the IR 6.0 development switch, not
+  released** (branch `zfight/part2-exact-values`; §J.6 has the measurements).
+  The switch is `aitna/ir6.py` / `aitna_core::ir6` (`AITNA_IR6=1`), OFF by
+  default, after the 4.0 build order: with it OFF both kernels compute in f64
+  and emit 5.x, byte-identical to every golden. Unlike the 4.0 switch it
+  governs the value layer AND the wire, because an exact value layer under a
+  5.x wire would change the bits of the 5.x goldens. The RELEASE commit that
+  turns 6.0 on and regolds is NOT made: ruling S9 lets other 6.0 constructs
+  join it. `tools/ir6_release_regold.sh` is the prepared regold; §J.6 lists
+  every golden it changes and why. `spec/aitna_operational_semantics.md` §7.1
+  is the normative text of the switch-ON behaviour.
+
+  The modules: `aitna/exactnum.py` and `rust/aitna-core/src/exactnum.rs` (the
+  number `Exact` / `Num`, its lowering, its canonical wire form),
+  `rust/aitna-core/src/wire6.rs` (the `$x` side records and the 6.0 rewrite),
+  the exact `Mat4` in `aitna/bpy/geo.py` and `rust/aitna-core/src/mat4.rs`.
+  The fixture: `grammar_freeze/exact_lowering_cases.json` (62 cases,
+  `grammar_freeze/gen_exact_lowering.py`), graded by `aitna/test_exactnum.py`
+  (in the Python gate) and `rust/aitna-core/tests/exactnum_parity.rs`. With
+  the switch ON, `grammar_freeze/ir_equiv` gives 432 / 432 shapes byte-exact
+  between the kernels.
+
+  **What the build decided beyond the plan text** (judgement calls, not
+  ratified):
+  1. **The number is a polynomial in `π` over `K`,** not `K` alone: `π` is
+     the one formal symbol that §C.2 already proves decidable (Lindemann), so
+     `pi / 4`, `deg(45)` and `2 * pi * r` stay exact and their turns are
+     read off the `π` coefficient. Division is exact only by one term `c π^m`.
+  2. **The first scope is closed and the same in both kernels.** The value
+     layer (literals, constants, arithmetic, `sqrt`, trigonometry of `r π`,
+     the discrete operations, indices, counts, parameter values), the
+     transform constructors (`move`, `scale`, `rot*`, `rotate`, `mirror`'s
+     reflection), the layouts (`linear`, `ring`/`radial`, `grid`, `map`),
+     prim params, extrude heights and revolve angles. EVERYTHING else lowers
+     at an explicit point: `_v3` / `v3()`, a frame VALUE (a binder, an
+     anchor, `f.origin`), a chart coordinate (`_axis_positions`), a
+     `connect` endpoint, an AABB anchor, a seat. The Python evaluator is duck
+     typed, so an exact value reaches more code than the Rust port reaches;
+     each place where that made the kernels disagree became an explicit
+     lowering point (RESEARCH, "An exact value in a duck-typed kernel").
+  3. **A geo node holds the lowering, and the exact value rides in a side
+     record (`x`, `$x`).** Every realizer, chart and review keeps reading
+     floats; only the 6.0 codec reads the record. A `Mat4` keeps its 16
+     exact entries AND its chain: the entries compose exactly, the chain is
+     what the wire carries.
+  4. **A matrix given entry by entry is INEXACT.** The exact matrices are a
+     closed list of constructors and their products and inverses, so the
+     Python port cannot become exact where the Rust port is not.
+  5. **The chain is not normalized.** Two adjacent translations stay two
+     factors; the identity is the empty chain `[]`; an inverse or a
+     reflection is one `mat` factor of 12 exact entries.
+  6. **The wire's `inexact` node is a bare JSON number** (OPEN Q13).
 - **Part 3 — plane provenance through placement and booleans. NEEDS A
   REDESIGN before it can be ratified** (round 2, finding 4). Each planar face
   of a prim, extrude cap, sweep end and loft cap gets its generating plane,
@@ -700,6 +756,31 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   generating planes, after Part 3. Boolean residue shares its operand's plane,
   so neither step needs a tolerance. Its inputs are §J.1. Still to design: the
   message, the exposure test, and the cost on the corpus.
+- **Q13 (OPEN, found by the Part 2 build).** How does the 6.0 wire spell an
+  INEXACT value? Change 5 lists an `inexact` node. The build writes a bare
+  JSON number instead, at every position, because no exact expression can
+  hold an inexact leaf (an operation with an inexact operand is inexact), so
+  a tagged `["inexact", f]` would only appear where a bare number already
+  says the same. **Recommendation:** keep the bare number and drop `inexact`
+  from the node set; a reader tells the two apart by the JSON type (a number
+  is an f64, a list headed by a node name is exact).
+- **Q14 (OPEN, found by the Part 2 build).** The canonical wire form of an
+  irrational value depends on the field the value was computed in: the field
+  is the compositum of its leaves and is not reduced (the Part 1 TECH_DEBT), so
+  `sqrt(2)` and `2 cospi(1/4)` are equal but write different bytes. Both
+  kernels build the same field for the same program, so the 6.0 wire is
+  deterministic and the kernels agree (432 / 432). **Recommendation:** reduce
+  each coefficient to the smallest field that holds it before the 6.0 release,
+  so that equal values write equal bytes; the reduction is the same one Part 5
+  needs to hash a plane.
+- **Q15 (OPEN, found by the Part 2 build).** Ruling Q9 says a frame the IR
+  names exactly (an `@` anchor on a prim face, a stamp frame) stays exact. The
+  first scope makes every frame VALUE inexact (a `Frame` binder, an anchor,
+  `f.origin`, `@ center`), because the Rust `Val::Frame` holds f64 arrays and
+  an exact frame needs the exact AABB of a posed prim in both kernels.
+  **Recommendation:** make frames exact as the next step of the scope, in this
+  order: the stamp `Frame` binder (its matrix is exact already), then `@` on a
+  prim face (the exact `_prim_aabb` through the exact `Xf` chain).
 
 ## G. Angle-unit suffixes (a language-surface question, 2026-10-19)
 
@@ -1228,3 +1309,97 @@ remains), and adds only `num-bigint` and its siblings to the build.
 `realistic` was not timed at 340 levels, so the two engines are not compared
 on the deep shape; the corpus does not contain it.
 
+
+### J.6 Part 2 as built: parity, reach, ties, cost and the regold (2026-10-21)
+
+**Parity.** With the IR 6.0 switch ON, `grammar_freeze/ir_equiv` gives 432 /
+432 shapes byte-exact between the two kernels (the same count as OFF), and the
+62 cases of `grammar_freeze/exact_lowering_cases.json` give identical
+canonical forms, lowerings, signs, floors, rounds, results and chain lowerings
+in both kernels. `mesh_equiv_gate` (release) passes OFF and ON.
+
+**Reach** (Python, the 432 corpus shapes, the 6.0 wires):
+
+| Node | Exact | All |
+|---|---|---|
+| `Prim` (every numeric param exact) | 4 630 (96 %) | 4 818 |
+| `Mat4` (an exact chain) | 4 310 (70 %) | 6 122 |
+| `Extrude.height` | 410 (87 %) | 474 |
+| `Revolve.angle` | 11 (100 %) | 11 |
+
+The factors of the exact chains: 3 623 `translate`, 1 175 `rot`, 175 `scale`,
+24 `axis_angle`, 1 `mat`. The inexact matrices are the charted layouts, the
+seats, the scatter and the frame-derived poses (frames are outside the first
+scope; Q15).
+
+**Ties (ruling Q7).** Each corpus shape was compiled OFF and ON, and the 6.0
+wire was lowered back to 5.x for the comparison. No shape changes structure.
+227 shapes are byte-identical; 205 differ only at the rounding of the
+lowering: the largest change is 1.8e-15 (`banked_racetrack`, a joint pivot),
+and the typical change is the exact zero of `cos(π/2)` replacing `6.1e-17`. No
+value moves by more than 1e-9. **No tie changes an output.** The build met
+one candidate on the way, `orbital_ring`: a charted `linear` with
+`spread:(1/16, 0)` lays a pod exactly on a sample vertex of its rail when the
+chart coordinate is exact, and the exact and the f64 coordinates pick
+different neighbouring segments. Chart coordinates are a lowering in the first
+scope (`_axis_positions`), so the release does not carry this change; it
+returns when charts move into an exact tier. The language-level probe
+`floor(0.3 / 0.1)` is 2 OFF and 3 ON (`aitna/test_exactnum.py`); no corpus
+asset reaches such a tie (§J.4).
+
+**Cost** (best of 3, one machine, under load from other jobs):
+
+| Kernel | OFF | ON | Ratio |
+|---|---|---|---|
+| Python evaluator, `compile_ir` of 432 shapes | 11.27 s | 12.65 s | 1.12× |
+| Rust release CLI, `compile --json` of the corpus | 0.81 s | 1.01 s | 1.24× |
+
+The slowest Python shapes: `stamp_seal` 3.43 → 3.55 s, `dist_mark_probe`
+3.10 → 3.18 s, `control_pedestal` 1.19 → 1.17 s, `block_and_tackle` 0.37 →
+0.44 s, `solar_concentrator` 0.30 → 0.44 s (1.4×), `cooling_towers` 0.10 →
+0.23 s (2.3×, the largest ratio: its ring frames are in `Q(ζ_N)` fields). The
+§J.4 risk did not occur: the relief arrangement and every chart stay on floats
+(Q12), and 96 % of the prims and most coefficients are rationals, which stay
+`Fraction` / `BigRational`.
+
+**The gates with the switch ON** (what the release commit meets):
+
+- Python, suite by suite: `run_tests` 822 / 822, `test_eval` 1 071 / 1 071,
+  `test_ir`, `test_import_guard`, `test_arrange`, `test_fmath`, `test_coplanar`,
+  `test_exact`, `test_exactnum`, `library_compat` pass. `test_ir_wire` fails
+  its 13 goldens (6.0 != 5.0), its reader rule (a 6.0 reader accepts the
+  "next" major 6) and its 5 migration checks (`migrate_wire` writes 5.x);
+  `test_ir_wire_postfreeze` fails its 92 goldens, and then stops at its
+  path-migration check (a 6.0 reader refuses a 5.x golden); `test_rigmath`
+  fails the 4 `ide/test/fixtures/` port fixtures. Blender: `test_geo` 191 / 192
+  (the same radial seeds 11, 23, 35, 39 as OFF; §B), `test_rig_parity` passes.
+- Rust `cargo test -p aitna-core --no-fail-fast`: 876 passed, 190 failed:
+  `eval_geo` 171 (the post-freeze goldens), `review` unit tests 13 (their test
+  wires are 5.x), `wire_migration` 2, `ir_wire` 1, `ide_envelope_equiv` 1, and
+  `rotation_pivot` 2. The two `rotation_pivot` cases compare `about: center`
+  and `rotate(a, F)` with the hand-written `move |> rot |> move`: the lowered
+  matrices are equal, but the hand-written pivot is exact and the measured one
+  (an AABB centre, a frame origin) is not, so the 6.0 chains differ. The
+  rotation-pivot law ("byte-identical to the manual spelling") then holds on
+  the lowering only, until frames and AABB anchors are exact (Q15).
+- `same_source_equiv --strict` and `clippy -D warnings` pass ON and OFF.
+
+**The regold of the release commit** (`tools/ir6_release_regold.sh`; measured
+by running it in a copy of the tree):
+
+| Golden | Files | Why it changes |
+|---|---|---|
+| `aitna/golden/ir_wire/` | 13 of 13 | the 6.0 header and the exact encodings; 10 lower back to the same 5.x bytes, and 3 also re-round values (`corkscrew` 46 values, `spectrum_ring` 80, `hazard_bollard` 1; at most 2.2e-15) |
+| `aitna/golden/ir_wire_postfreeze/` | 92 of 92 | the same; 73 lower back to the same 5.x bytes, 19 re-round values (`truss_probe` 96, `spectrum_ring` 80, `raw_stamp_probe` 70, `dist_mark_probe` 40, and 15 more with 1 to 19 values each; at most 2.2e-15) |
+| `ide/test/fixtures/` | 4 | `belt_curve`, `hinge_walker`, `rail_slider`, `rail_traveler`: the JS port's copy of the compiled IR |
+
+No other golden changes: `rigmath_golden.json`, `fmath_golden.json`, the AST and
+conformance corpora, `grammar_freeze/exact_cases.json` and the ratchet
+baselines of `ir_equiv`, `mesh_equiv` and the Blender gates keep their bytes
+and counts. Besides the regold, the code half of the release must (1) set
+`IR_MAJOR = 6` in both kernels and delete the switch, (2) make `migrate_wire`
+/ `AssetIR::migrate` read a 5.x wire (a 5.x wire is valid 6.0 content: every
+number is an INEXACT f64 and a `Mat4` keeps `m`; only the header changes), (3)
+rewrite the `review.rs` test wires and the `rotation_pivot` expectations, and
+(4) teach the IDE's JavaScript to read a chain, or route it through
+`aitna-wasm` (TECH_DEBT, "The exact value layer's Part 2", item 4).

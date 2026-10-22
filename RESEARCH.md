@@ -5726,3 +5726,36 @@ Two Rust paths defeated that, and the reference has neither:
 **The lesson:** an `expr_id` key is safe only for a node the checker infers in
 place. Before a new per-node mark, grep for `.clone()` of the marked subtree and
 for a second `infer` of the same statement field.
+
+## The exact value layer: four things that bit the Part 2 build (2026-10-21)
+
+The `B-ZFIGHT` Part 2 build (`aitna/exactnum.py`, `rust/aitna-core/src/exactnum.rs`,
+the IR 6.0 switch) met four traps. Each one cost a kernel divergence that
+`grammar_freeze/ir_equiv` with `AITNA_IR6=1` found.
+
+- **An exact value in a duck-typed kernel goes further than in a typed one.**
+  The Python `Exact` supports `+ - * /` and comparisons, so it flows into code
+  that the Rust port reads through `as_f64()`: the chart layout's
+  `_axis_positions` computed `lo + (hi - lo) * j / div` exactly in Python and in
+  f64 in Rust, and `connect` read exact frame positions. The two kernels then
+  round differently. The fix is an explicit lowering point in Python
+  (`exactnum.lower`) at the boundary of the first scope, never a wider Rust
+  scope by accident. **The rule:** the exact scope is a closed list
+  (`spec/aitna_operational_semantics.md` §7.1); a site outside it lowers on
+  entry in BOTH kernels. `ir_equiv` with the switch ON is the check.
+- **The negation of an exact zero lowers to `+0.0`.** `-0` in source is the
+  exact `0`, whose lowering is `+0.0`; the f64 path gives `-0.0`. The Rust
+  `Num::neg` first negated the cached f64 and wrote `-0.0` (`align_probe`'s
+  `frame(origin: (-0, -0, 0.4))`). The lowering of `-x` is `-(lowering of x)`
+  except at zero.
+- **A tagged tuple looks like an exact expression.** On the 6.0 wire an exact
+  value is a list headed by a node name, and a finish `target` is a list
+  headed by a string too (`["region", part, {...}]`). The first `wire6::emit`
+  skipped every list headed by a string, so a prim inside a finish target kept
+  its `$x` record on the wire. Walk every list; decode an exact expression
+  only at the positions that hold one.
+- **`Mat4()` is the exact identity when the switch is ON.** The reference
+  composes a stamp as `translate(pos) @ Mat4()` and a mirror's first copy as
+  `Mat4()`; the Rust port used the f64 constant `Mat4::IDENT` there, and an
+  exact product with it is inexact. `Mat4::ident()` is the value-layer identity;
+  `Mat4::IDENT` stays for the realizer and the review, which compute in f64.

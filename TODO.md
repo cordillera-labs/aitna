@@ -188,6 +188,13 @@ not re-survey the rest of the work.
 - **FIXED:** the `coincident_region` contradiction on `tower_crane/yellow_super`
   (plan §J.1) was a kernel bug in both kernels; #16. No shipped advisory
   changed.
+- **BUILT 2026-10-21 behind the IR 6.0 switch (`AITNA_IR6=1`, OFF by
+  default), not released:** Part 2, the exact value layer, in both kernels
+  (branch `zfight/part2-exact-values`; plan §E Part 2, §J.6; spec §7.1). ON,
+  432 / 432 shapes are byte-exact between the kernels and no corpus tie
+  changes an output; Python costs 1.12×, Rust 1.24×. NEXT: the IR 6.0
+  release commit (with any S9 constructs; `tools/ir6_release_regold.sh`),
+  and the open Q13 to Q15.
 - **Ruled 2026-10-20:** Q10. The value layer is EXACT and a float is a lowering
   (DECISIONS). Measured (plan §J.4): no language-level tie in the corpus;
   rationals cost about 9.4× in Python, almost all in the relief arrangement;

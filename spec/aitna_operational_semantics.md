@@ -2125,6 +2125,96 @@ both the rest magnitude and the DOF domain stretch with the geometry; a **HINGE'
 angle is scale-invariant** (only its pivot moves). The factor is read off the axis
 (|posed axis| / |axis|), i.e. the stretch along the slide's own direction.
 
+### 7.1 Exact values
+
+**Status.** This section is normative for the IR 6.0 development switch ON
+(`AITNA_IR6=1`; `aitna/ir6.py`, `aitna_core::ir6`). It becomes the only
+behaviour at the IR 6.0 release commit. With the switch OFF, every number is an
+f64 and the wire is 5.x. The design is `agent-plans/2026-10-19-zfight-visibility-precision.md`,
+Part 2; the direction is DECISIONS, "The value layer is EXACT; a float is a
+lowering".
+
+**The number.** A numeric value is EXACT or INEXACT. An exact value is a
+polynomial in `π`, `x = Σ c_k π^k`, whose coefficients are rationals or elements
+of the number field `K = ℚ(ζ_N)(√p₁, …)` of `aitna/exact_field.py` (the canonical
+basis is the one that module documents). An inexact value is an f64. The
+kernels are `aitna/exactnum.py` and `rust/aitna-core/src/exactnum.rs`.
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `DEGREE_CEILING` | 512 | a coefficient whose field degree is above it is not formed: the operation is INEXACT |
+| `P_BITS`, `EVAL_BITS`, `NODE_CAP`, `PRE_BITS`, `SYM_TERM_CAP`, `TRIAL_BOUND`, `LOWER_BOUND_CAP` | as `aitna/exact.py` | the comparison API (the plan's Part 1 table) |
+
+**What is exact (the first scope).**
+
+- A numeric literal is the exact value of its source text (`0.1` is `1/10`,
+  `20%` is `1/5`).
+- `pi`, `tau`, `phi`, `true` and `false` are exact. `euler`, `plastic`,
+  `supergolden` and `varpi` are INEXACT.
+- `+`, `-`, `*` of two exact values are exact. `/` is exact when the divisor is
+  one term `c π^m` and every power of the dividend is at least `m`.
+- `sqrt` of a nonnegative rational is exact (its squarefree part is factored by
+  trial division below `TRIAL_BOUND`). `deg(x)` is `x π / 180`. `sin`, `cos`,
+  `tan` of `r π` (`r` rational) are exact. Every other function lowers its
+  argument and returns an INEXACT f64.
+- A copy index, a count, an omitted parameter default (`0`) and the result of
+  `floor` and `ceil` are exact integers. A `param_values` entry is exact when
+  it is a rational STRING (`"1/10"`) or an integer; an f64 entry is INEXACT.
+- An operation with an INEXACT operand is INEXACT: it lowers the exact
+  operand and computes in f64.
+
+**Discrete operations decide on the exact value.** A comparison, `floor`,
+`ceil`, a count (`int(round(x))`, round half to even), `min`, `max` and `mod`
+decide on the exact values of exact operands. With an INEXACT operand they decide
+on the f64 of the lowered operand. A program whose f64 arithmetic decided
+differently changes meaning (ruling Q7): `floor(0.3 / 0.1)` is `3`.
+
+**The lowering** of an exact value is its correctly rounded f64: round to
+nearest, ties to even; a value that rounds above the largest finite f64 is
+`±inf`; the exact zero lowers to `+0.0`. The result is unique, so two kernels
+store the same float.
+
+**Exact geometry.** A matrix built by `move`, `scale`, `rotx`/`roty`/`rotz`,
+`rotate` (about an exact axis) or the reflection of `mirror` carries its exact
+entries and its CHAIN of factors when every parameter is exact. An angle is
+exact when it is a rational multiple of `π`, and it is stored in TURNS
+(`rotz(pi/4)` is the turn `1/8`). The layouts `linear`, `ring`/`radial`, `grid`
+and `map` lay exact frames. A product of two exact matrices is exact, and its
+chain is the two chains in order; a product with an inexact matrix is INEXACT.
+A prim's params, an extrude's height and a revolve's angle keep their exact
+values. Every other geometric value is INEXACT in the first scope: a frame
+VALUE (a binder, an anchor, `f.origin`), a chart coordinate and everything a
+chart samples, a seat, an AABB anchor (`@ center`).
+
+**The wire (IR 6.0).** An exact value is a tagged expression over the closed
+node set `rat`, `turns`, `pi`, `sqrt`, `cospi`, `sinpi`, `add`, `mul`, `neg`,
+`inv`. A `rat` is `["rat", "n/d"]`: two decimal integer strings, reduced, with
+a positive denominator (`"n"` when the denominator is 1). A producer writes ONE
+canonical form: a rational is one `rat`; otherwise the value is the left-nested
+`add` of its terms, by ascending power of `π` and then by the field basis
+`(mask, e)`, and a term is the left-nested `mul` of `["rat", q]`,
+`["cospi", ["rat", 2e/N]]` (when `e ≠ 0`), `["sqrt", ["rat", p]]` for each prime
+of the mask, ascending, and `k` times `["pi"]`. An exact angle at an angle
+position (a `rot` factor, a revolve's angle, a sector's `a0`/`a1`) is
+`["turns", ["rat", t]]` when it is a rational turn. An INEXACT value is a JSON
+number. The exact positions are:
+
+- `Mat4`: `{"$": "Mat4", "x": [factor, …]}`, the chain, in place of `m`. A
+  factor is `["translate", e, e, e]`, `["scale", e, e, e]`,
+  `["rot", "x"|"y"|"z", ["turns", ["rat", t]]]`,
+  `["axis_angle", e, e, e, ["turns", ["rat", t]]]` or `["mat", e × 12]` (rows
+  0 to 2). A reader multiplies the factors exactly, in order, and lowers each
+  entry once.
+- `Prim.params`, `Extrude.height`, `Revolve.angle`: the exact value in place of
+  the f64.
+- `param_values`: the rational string of an exact rational.
+
+Every other number on the wire is the lowering of its value. A 6.0 reader
+accepts only 6.x; a 5.x reader accepts only 5.x. The parity fixture
+`grammar_freeze/exact_lowering_cases.json` pins the canonical forms, the
+lowering and the chains in both kernels (`aitna/test_exactnum.py`,
+`rust/aitna-core/tests/exactnum_parity.rs`).
+
 ---
 
 ## 8. Diagnostics contract
