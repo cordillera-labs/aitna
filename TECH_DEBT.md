@@ -7,6 +7,35 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
+## An open `revolve` sheet winds against the spec front (2026-10-21)
+
+A closed lathe winds outward in both realizers (RESEARCH, "A revolved solid
+winds OUTWARD"). An OPEN lathe, a sheet whose meridian does not reach the axis
+at both ends, keeps the `SCREW` winding. That winding is `∂meridian × ∂angle`.
+The spec front of a revolved sheet is `∂angle × ∂meridian`
+(`spec/aitna_operational_semantics.md` §3.4), so an open lathe faces the
+opposite side. `turned_vase::vase_body` is the corpus witness. Its GLB volume
+is still negative, and a glTF viewer culls its outer surface, because the
+writer marks no material `doubleSided`.
+
+**Why it stays:** `thicken` of a lathed sheet is `Extrude`, and `Offset` of a
+curved sheet rides the vertex normal. Both read the side, so a flip moves
+geometry, not only a winding. Alex ruled on closed solids only.
+
+**The exit:** flip the open lathe to the spec front in both realizers, then
+re-measure the geometry of `dish_sensor_bowl_v2` and `cooling_towers`. Or mark
+the material of any open part `doubleSided` in the GLB writer.
+
+**Closes two entries on PR #25.** The closed-lathe part of "The GLB ships an
+inward-wound `revolve` single-sided" is fixed in the realizers, not in the GLB
+writer. Mark that entry closed for `rusted_oil_drum`, `chalice`,
+`turbine_intake` and `inner_rib_pipe`, and keep the open-lathe residue above.
+The paragraph "`aitna export glb` does not refuse" is closed as a warning: the
+export reports `W-FINISH-DROPPED` on stderr and in the review `advisories`.
+The pre-join array cycle itself is still not ported.
+
+---
+
 ## The gate sweeps realize the flat corpus copies too, then never grade them
 
 Found while building the `--timing-table` per-asset evidence for the harness-perf

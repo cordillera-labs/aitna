@@ -2331,27 +2331,57 @@ every `cyl`, depending on which way it guessed.
 Do not derive this from the source; it is operator behavior. Re-measure by
 dumping `bm.verts` for a small segment count if Blender's version changes.
 
-## The reference's `revolve` leaves the lathed body wound INWARD — the goldens record a NEGATIVE volume
+## A revolved solid winds OUTWARD, like every other arm — the lathe orients a closed result by signed volume (2026-10-21)
 
-The `Revolve` arm of `realize.py` drives the Blender `SCREW` modifier and never
-calls `recalc_face_normals` afterwards, unlike almost every other arm. So a
-lathed body's winding is whatever the meridian direction and the rotation sense
-produce. For the corpus idiom — a meridian traced from the axis outward and up,
-revolved by `+tau` — that is an INWARD winding, and the divergence-theorem
-volume is NEGATIVE.
+This entry replaces an older one that ruled the opposite. The older entry said
+the `Revolve` arm of `realize.py` keeps the winding of the Blender `SCREW`
+modifier, that this winding is INWARD for a meridian traced bottom-outward-up,
+and that the goldens must record the negative volume. Alex overturned that rule
+on 2026-10-21. A closed solid winds outward in every arm, as the spec requires
+(`spec/aitna_operational_semantics.md`, `OneSided` and the right-hand rule).
 
-`aitna/golden/mesh_equiv/` records those negative volumes, because a golden
-records what the reference denotes. Measured on
-`aitna/eval/programs/turned_vase.aitna::vase_body`: the Rust port matches the
-reference vertex for vertex and quad for quad (8688 vertices, 17280 triangles,
-positions equal to printed precision) — the ONLY difference was the sign, and it
-came from the port helpfully orienting the result outward.
+**Why the old rule existed.** The mesh differential grades the port against the
+goldens. The reference lathe never recalculated normals, so the port copied the
+inward winding to match. Copying a defect to keep a gate green is the wrong
+direction. The consumers that read winding then inherited the defect. The GLB
+writer copies the winding and marks no material `doubleSided`, so a glTF viewer
+culled the outer surface of `rusted_oil_drum::body` (volume −0.2304).
 
-So `realize::bm_revolve` deliberately does NOT orient outward. Four corpus parts
-depend on it (`turned_vase`, `chalice`, `turbine_intake`, `inner_rib_pipe`). If
-a future change makes the realizer normalize winding globally, these four move
-from PASS to FAIL and the fix is NOT to re-bake the goldens — it is to keep the
-lathe's own winding.
+**The rule now.** Both realizers orient a CLOSED lathe by the sign of its
+divergence-theorem volume: `realize.py::_orient_closed_lathe` and
+`realize::bm_revolve` (through `is_closed_surface` and `Mesh::orient_outward`)
+flip every face when the volume is negative. The test does not depend on the
+meridian direction or the rotation sense, so it holds for `+tau`, `-tau`, a
+meridian traced downward, a filled profile and a capped sector. It is a global
+flip, not `recalc_face_normals`, so a cavity island keeps its relative sign
+(see the island entry below). "Closed" means every edge that carries a face
+carries exactly two. A wire edge (a meridian edge ON the axis) does not count.
+
+**An OPEN lathe is not changed.** A sheet that stays open keeps the `SCREW`
+winding, which is `∂meridian × ∂angle`. The spec front for a revolved sheet is
+the opposite, `∂angle × ∂meridian` (§3.4). The two disagree, so an open lathe
+such as `turned_vase::vase_body` still faces inward. No selector reads it: the
+charts take their normal from the construction. The consumers that do read mesh
+normals (`Offset` of a curved sheet, the GLB writer) see the inward side. The
+gap is carried in TECH_DEBT ("An open `revolve` sheet winds against the spec
+front"). It is not changed here because `thicken` of a lathed sheet is
+`Extrude`, and flipping the side moves its geometry, not only its winding.
+
+**What depended on the old winding.** Nothing that reads the denotation.
+`planar(normal:(0,0,1)) on body` charts the bounding-box face of the host
+(`chart.rs::planar_on_solid`), so the bungs of `rusted_oil_drum` do not move.
+`facing:inward | outward` on a lathe reads the construction. The goldens that
+moved are the metric vectors of the lathed parts: the volume changed sign, and
+nothing else changed.
+
+**How the gate guards it.** `rust/aitna-core/tests/winding_gate.rs` realizes
+every corpus part and fails on a closed part with negative volume. It also
+fails if it sees fewer than five closed lathes. `test_closed_solids_wound_outward`
+in `aitna/bpy/test_geo.py` builds synthetic lathes in every direction and
+sense, builds every corpus asset that revolves, and scans the Blender goldens.
+Both checks were run with the orientation removed and failed on the five corpus
+lathes (`chalice::cup`, `inner_rib_pipe::pipe_body`, `rusted_oil_drum::body`,
+`sensor_dome::dome_body`, `turbine_intake::lip`).
 
 A second trap sits beside it: `_open_profile_obj` drops a repeated closing point
 AND links the wrap edge, so a meridian whose first point equals its last lathes a
