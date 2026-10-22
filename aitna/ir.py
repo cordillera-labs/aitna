@@ -29,6 +29,8 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import ast as A
+from . import exactnum as _XN
+from . import ir6
 from .bpy import geo as G
 
 # The frame-basis selectors (`_ev_FieldAcc`, evaluator.py): each names ONE axis of
@@ -398,7 +400,15 @@ def geo_to_json(v: Any) -> Any:
     type in "$". Unknown object types raise — no silent junk on the wire."""
     if v is None or isinstance(v, (bool, int, float, str)):
         return v
+    if type(v) is _XN.Exact:
+        # an exact value at a position the wire does not carry exact (IR 6.0
+        # switch ON): its lowering. The exact positions are below.
+        return float(v)
     if isinstance(v, G.Mat4):
+        if v.ops is not None and ir6.enabled():
+            # IR 6.0: an exact matrix is its CHAIN of factors; each consumer
+            # lowers it (plan Part 2, changes 3 to 5)
+            return {"$": "Mat4", "x": [_XN.factor_wire(f) for f in v.ops]}
         return {"$": "Mat4", "m": [float(x) for x in v.m]}
     # An unstated MaterialDef channel holds `None` (`∅`), and the wire writes the
     # `null` (texture-sort plan §6). A consumer reads it through `G.complete`.
@@ -417,6 +427,9 @@ def geo_to_json(v: Any) -> Any:
             if f.metadata.get("wire") == "nondefault" and getattr(v, f.name) == f.default:
                 continue
             out[f.name] = geo_to_json(getattr(v, f.name))
+        xr = getattr(v, "x", None)
+        if xr and ir6.enabled() and isinstance(v, _EXACT_FIELDS):
+            _write_exact(v, xr, out)
         return out
     if isinstance(v, dict):
         return {str(k): geo_to_json(x) for k, x in v.items()}
@@ -425,6 +438,74 @@ def geo_to_json(v: Any) -> Any:
     if isinstance(v, (list, tuple)):
         return [geo_to_json(x) for x in v]
     raise TypeError(f"geo_to_json: unencodable {type(v).__name__}: {v!r}")
+
+
+# The geo nodes that carry exact fields on the IR 6.0 wire (`B-ZFIGHT` Part 2):
+# a prim's params, an extrude's height and a revolve's angle. Each holds its
+# lowering in the field and its exact value in `x`; the 6.0 wire writes the
+# exact value in the field's place. A `Mat4` carries its chain (above).
+_EXACT_FIELDS = (G.Prim, G.Extrude, G.Revolve)
+_ANGLE_PARAMS = {("sector", "a0"), ("sector", "a1")}
+
+
+def _write_exact(v, xr: dict, out: dict):
+    if isinstance(v, G.Prim):
+        params = dict(out["params"])
+        for k, e in xr.items():
+            params[k] = _XN.param_wire_value(e, angle=(v.kind, k) in _ANGLE_PARAMS)
+        out["params"] = params
+    elif isinstance(v, G.Extrude):
+        out["height"] = _XN.to_wire(xr["height"])
+    elif isinstance(v, G.Revolve):
+        out["angle"] = _XN.angle_wire(xr["angle"])
+
+
+def _read_exact(obj, raw: dict):
+    """Lower the exact fields of a 6.0 node read from `raw`, keeping the exact
+    values in `obj.x`."""
+    if isinstance(obj, G.Prim):
+        params, xr = {}, {}
+        for k, val in (raw.get("params") or {}).items():
+            low, ex = _XN.param_from_wire(val)
+            params[k] = low if ex is not None else geo_from_json(val)
+            if ex is not None:
+                xr[k] = ex
+        if xr:
+            obj.params, obj.x = params, xr
+    elif isinstance(obj, (G.Extrude, G.Revolve)):
+        name = "height" if isinstance(obj, G.Extrude) else "angle"
+        val = raw.get(name)
+        if _XN.is_wire_exact(val):
+            e = _XN.from_wire(val)
+            setattr(obj, name, float(e))
+            obj.x = {name: e}
+
+
+def _mat_from_chain(chain) -> "G.Mat4":
+    """The exact `Mat4` of a 6.0 chain: the product of its factors, in order,
+    lowered once (each consumer's lowering; plan Part 2, change 5)."""
+    with ir6.forced(True):
+        out = G.Mat4()
+        for n in chain:
+            f = _XN.factor_from_wire(n)
+            k = f[0]
+            if k == "translate":
+                m = G.Mat4.translate(f[1])
+            elif k == "scale":
+                m = G.Mat4.scale(f[1])
+            elif k == "rot":
+                m = G.Mat4.rot(f[1], _XN.TAU * _XN.Exact.rat(f[2]))
+            elif k == "axis_angle":
+                m = G.Mat4.axis_angle(f[1], _XN.TAU * _XN.Exact.rat(f[2]))
+            else:
+                e = f[1] + (_XN.ZERO, _XN.ZERO, _XN.ZERO, _XN.ONE)
+                m = G.Mat4._exact(e, (f,))
+            if m.x is None:
+                raise ValueError(f"geo_from_json: a Mat4 factor {n!r} is not exact")
+            out = out @ m
+        if out.x is None:
+            raise ValueError("geo_from_json: a Mat4 chain left the exact scope")
+        return out
 
 
 def geo_from_json(v: Any) -> Any:
@@ -438,6 +519,8 @@ def geo_from_json(v: Any) -> Any:
     if isinstance(v, dict):
         tag = v.get("$")
         if tag == "Mat4":
+            if "x" in v:
+                return _mat_from_chain(v["x"])
             return G.Mat4(list(v["m"]))
         if tag is not None:
             cls = _GEO_TYPES.get(tag)
@@ -454,10 +537,12 @@ def geo_from_json(v: Any) -> Any:
                 obj.args = list(obj.args)           # three numbers decode as a tuple
             if isinstance(obj, G.Finish) and isinstance(obj.target, list):
                 obj.target = tuple(obj.target)      # target is a tagged tuple by contract
+            if isinstance(obj, _EXACT_FIELDS):
+                _read_exact(obj, v)
             return obj
         return {k: geo_from_json(x) for k, x in v.items()}
     if isinstance(v, list):
-        if v and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in v):
+        if v and all(isinstance(x, _XN.NUM_TYPES) and not isinstance(x, bool) for x in v):
             return tuple(v)
         return [geo_from_json(x) for x in v]
     raise ValueError(f"geo_from_json: unexpected {type(v).__name__}")
@@ -822,7 +907,7 @@ def compile_ir(sd: A.ShapeDef, params: Optional[Dict[str, float]] = None, progra
                 source_ref=anchor_src.get(st.name),
             ))
         elif isinstance(val, tuple) and len(val) == 3 \
-                and all(isinstance(c, (int, float)) for c in val):
+                and all(isinstance(c, _XN.NUM_TYPES) for c in val):
             direct_anchors.append(AnchorNode(
                 id=st.name, kind="point",
                 origin=_vec(val),
@@ -1608,12 +1693,16 @@ def asset_to_json(ir: AssetIR) -> dict:
             d[f.name] = wire(getattr(x, f.name))
         return d
 
+    major, minor = ir6.wire_version()
+    six = major == 6
     out = {
-        "aitna_ir": IR_MAJOR,
-        "aitna_ir_minor": IR_MINOR,
+        "aitna_ir": major,
+        "aitna_ir_minor": minor,
         "shape": ir.shape,
         "source": ir.source,
-        "param_values": {k: float(v) for k, v in ir.param_values.items()},
+        # IR 6.0: an exact parameter value is a rational STRING (ruling Q9)
+        "param_values": {k: (_XN.param_wire(v) if six else float(v))
+                         for k, v in ir.param_values.items()},
         "params": geo_to_json(ir.params),
         "channels": [rec(c) for c in ir.channels],
         "drivers": {k: list(v) for k, v in sorted(ir.drivers.items())},
@@ -1738,12 +1827,13 @@ def _rec_from(cls, d: dict):
 
 def asset_from_json(data: dict) -> AssetIR:
     major = data.get("aitna_ir")
-    if major != IR_MAJOR:
+    speaks = ir6.wire_version()[0]
+    if major != speaks or isinstance(major, bool):
         hint = (f" — `migrate_wire` upgrades a {major}.x wire"
                 if major in (3, 4) else "")
         raise ValueError(
             f"asset_from_json: wire major {major!r}, this reader speaks aitna_ir "
-            f"{IR_MAJOR}.x (a different major is a breaking change){hint}")
+            f"{speaks}.x (a different major is a breaking change){hint}")
     # MINOR is forward-compatible: a higher wire minor just carries additive
     # optional fields this reader may not use — accepted, unknown keys ignored by
     # the decoders below. (No check needed; documented for the contract.)
