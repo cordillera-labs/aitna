@@ -1,13 +1,17 @@
 # Composed surface appearance — solid textures, a pattern library, geometry fields and material layers
 
 **Date:** 2026-10-21
-**Status:** MEASURED and DESIGNED, unratified. The evidence is
+**Status:** RATIFIED 2026-10-21: Alex ruled S1–S11 (§13) as proposed
+(DECISIONS, "Composed surface appearance: a channel reads the surface
+sample"). Steps 1–5 (§14) are in progress. Earlier status: MEASURED and
+DESIGNED. The evidence is
 `tools/render_parity_REPORT.md`. Alex set the scope on 2026-10-21: plan the
 whole feature, with `Frame` support for solid patterns from the start, a
 standard pattern library, material `mix`, and geometry fields. This plan
 reopens R7, R12 and milestone L of the texture-sort plan
 (`2026-10-18-texture-sort-and-mapping-law.md`) and proposes an amendment to
-R2. Nothing here is ratified. Do not build from it before §13 has rulings.
+R2. The rulings of §13 are now made; the spellings marked ILLUSTRATIVE are
+still not proposals.
 
 Spellings in this file are of two kinds. A spelling marked **PROPOSED** is a
 recommendation that waits on a ruling. A spelling marked **ILLUSTRATIVE** only

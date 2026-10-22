@@ -41,10 +41,12 @@ older work: the 2026-08-18 state of play is not re-verified.
    projection and the pattern function; bake size is not visible. The plan
    `agent-plans/2026-10-21-composed-surface-appearance.md` covers the fix
    and the whole layered-material feature (solid patterns with a frame, a
-   pattern library, geometry fields, material `mix`/`layer`). It asks
-   rulings S1–S11. Its steps 1–5 close the parity gap with no new syntax.
-1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** Not blocked. IR 6.0
-   is reserved for it.
+   pattern library, geometry fields, material `mix`/`layer`). S1–S11 are
+   RATIFIED (2026-10-21). Steps 1–5 close the parity gap with no new syntax
+   and are in progress.
+1. **`B-ZFIGHT` Part 2, the exact value layer (IR 6.0).** In progress
+   (2026-10-21). IR 6.0 is reserved for it; the composed-appearance wire
+   constructs join it if they are ready first (S9).
 2. **Texture-sort step 3, the `Colour` sort.** An r50 author wanted a sort
    name for an `(r, g, b)` tuple. Needs its spelling ratified first.
 3. **Smaller items:** the false `W-ANIM-MATERIAL` on an Ease map with an
