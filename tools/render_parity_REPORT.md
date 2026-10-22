@@ -169,3 +169,33 @@ animated lid at the scene frame); the EXACT boolean scrambled the reference's
 texture-space attribute (`worn_tool_chest`, RESEARCH); and the bake takes 2 × 2
 sub-samples at every size, because a narrow `smoothstep` mask aliased
 differently in the two rasters (`chipped_fire_extinguisher`).
+
+## After the quality follow-ups (2026-10-22)
+
+Branch `appearance/quality-followups` (composed-surface-appearance plan §14.2): a
+bump slope per metre, a seamless `uv:chart` tile and a 1-D strip for a fine `wave`.
+Same scene and size as above. A → B, ΔE00 mean / p95; the criterion is mean ≤ 1,
+p95 ≤ 2. "Before" is the measurement of that branch's parent. The three assets
+marked † are new in the slice; their "before" was measured with the parent's code on
+the same probe files.
+
+| asset | normal, before | normal, after | close, before | close, after |
+|---|---|---|---|---|
+| rp_chart_seams † | 0.23 / 0.73 | 0.23 / 0.73 | 0.28 / 0.78 | 0.28 / 0.78 |
+| rp_bump_large † | 0.75 / 2.44 (FAIL) | 0.27 / 0.92 | 2.04 / 6.45 (FAIL) | 0.40 / 1.01 |
+| rp_bump_small † (not in the gate) | 0.25 / 0.92 | 0.26 / 0.92 | 0.24 / 0.90 | 0.28 / 0.92 |
+| brushed_steel_panel | 0.60 / 1.27 | 0.67 / 1.48 | 0.64 / 1.35 | 0.42 / 1.02 |
+| tread_plate (not in the gate) | 4.34 / 14.43 | 1.90 / 6.13 | 6.43 / 20.64 | 2.60 / 7.81 |
+
+The other 22 rows of the slice are unchanged to within 0.03 mean ΔE00 (the gate prints
+all 30 rows). `rp_chart_seams` is equal in both columns on purpose: A and B drew the
+same seam before the fix, so ΔE00 could not see it; the seam test of `texture_equiv`
+measures it, and the images show it. `tread_plate` still fails: its Blender render
+shows banding that is not a bump (TECH_DEBT).
+
+Images (outside git), each a 2 × 2 sheet: top row before (A | B), bottom row after (A | B):
+`/tmp/claude-1337/claude-1000/-home-sonic-Projects-Alex-aitna/87578ef1-4ef5-405c-a85c-35cb1bf71d65/scratchpad/appearance2/images/`
+(`brushed_zoom.png` is a 3× crop of the fine grain; `rp_chart_seams_normal.png` shows
+the voronoi seam at v = 1 and its removal; `rp_bump_small_close.png` and
+`rp_bump_large_close.png` show one height field on a 0.12 m and a 1.2 m part).
+The relief sheets (`sheet_*.png` in the parent folder) show `R` = 0.0005, 0.002, 0.008, 0.03.
