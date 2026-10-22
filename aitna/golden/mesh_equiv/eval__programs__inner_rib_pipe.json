@@ -183,7 +183,7 @@
       ],
       "ref_tris": 384,
       "ref_verts": 192,
-      "volume": -0.752582676
+      "volume": 0.752582676
     }
   },
   "shape": "inner_rib_pipe"
