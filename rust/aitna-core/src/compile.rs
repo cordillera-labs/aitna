@@ -1968,7 +1968,7 @@ fn py_type_name(v: &Val) -> String {
 /// RESEARCH.md, the by:-inline-axis kernel-divergence entry.
 fn source_handle(v: Val) -> Result<seat::SourceHandle, String> {
     Ok(match v {
-        Val::Frame { origin, normal, up, right } => seat::SourceHandle::Frame(seat::Frame {
+        Val::Frame { origin, normal, up, right, .. } => seat::SourceHandle::Frame(seat::Frame {
             origin,
             normal,
             up,
@@ -2154,7 +2154,7 @@ fn mate_target<'a>(
         }
     }
     let tv = env.eval(to)?;
-    if let Val::Frame { origin, normal, up, right } = tv {
+    if let Val::Frame { origin, normal, up, right, .. } = tv {
         return Ok(seat::MateTarget::Frame(seat::Frame { origin, normal, up, right }));
     }
     let Val::Geo(g) = &tv else {
@@ -3312,7 +3312,7 @@ fn compile_anchor<'a>(
                 origin,
                 normal,
                 up,
-                right,
+                right, ..
             } => AnchorGeom::Frame {
                 origin,
                 normal,
@@ -3461,21 +3461,21 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
             };
             let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
             let origin = match g("origin") {
-                Some(e) => eval_v3(e, env)?,
+                Some(e) => eval_v3x(e, env)?,
                 None => match pos.first() {
-                    Some(e) => eval_v3(e, env)?,
-                    None => [0.0, 0.0, 0.0],
+                    Some(e) => eval_v3x(e, env)?,
+                    None => zero3(),
                 },
             };
             let normal = match g("normal") {
-                Some(e) => eval_v3(e, env)?,
-                None => [0.0, 0.0, 1.0],
+                Some(e) => eval_v3x(e, env)?,
+                None => z_axis3(),
             };
             let up = match g("up") {
-                Some(e) => Some(eval_v3(e, env)?),
+                Some(e) => Some(eval_v3x(e, env)?),
                 None => None,
             };
-            make_frame(origin, normal, up)
+            make_frame_x_or_f64(&origin, &normal, up.as_ref())
         }
         Some("pivot") => {
             let ExprKind::Call { pos, named, .. } = &expr.kind else {
@@ -3483,17 +3483,17 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
             };
             let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
             let origin = match pos.first() {
-                Some(e) => eval_v3(e, env)?,
+                Some(e) => eval_v3x(e, env)?,
                 None => match g("origin") {
-                    Some(e) => eval_v3(e, env)?,
-                    None => [0.0, 0.0, 0.0],
+                    Some(e) => eval_v3x(e, env)?,
+                    None => zero3(),
                 },
             };
             let normal = match g("about").or_else(|| g("normal")) {
-                Some(e) => eval_v3(e, env)?,
-                None => [0.0, 0.0, 1.0],
+                Some(e) => eval_v3x(e, env)?,
+                None => z_axis3(),
             };
-            make_frame(origin, normal, None)
+            make_frame_x_or_f64(&origin, &normal, None)
         }
         _ => {
             // A `@`-derived surface/mark anchor (`cap on P @ center`, `planar on P @
@@ -3505,7 +3505,7 @@ fn eval_anchor(expr: &Expr, env: &mut Env) -> Result<AnchorGeom, String> {
                     origin,
                     normal,
                     up,
-                    right,
+                    right, ..
                 } => Ok(AnchorGeom::Frame {
                     origin,
                     normal,
@@ -3527,6 +3527,42 @@ fn eval_v3(expr: &Expr, env: &mut Env) -> Result<[f64; 3], String> {
         Val::Num(n) => Ok([n.f(), n.f(), n.f()]),
         other => Err(format!("expected a 3-vector, got {other:?}")),
     }
+}
+
+/// [`eval_v3`] keeping each exact component exact.
+fn eval_v3x(expr: &Expr, env: &mut Env) -> Result<[Num; 3], String> {
+    match env.eval(expr)? {
+        Val::Vec(t) if t.len() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
+        Val::Num(n) => Ok([n.clone(), n.clone(), n]),
+        other => Err(format!("expected a 3-vector, got {other:?}")),
+    }
+}
+
+fn zero3() -> [Num; 3] {
+    [Num::int(0), Num::int(0), Num::int(0)]
+}
+
+fn z_axis3() -> [Num; 3] {
+    [Num::int(0), Num::int(0), Num::int(1)]
+}
+
+/// An anchor frame: EXACT when its inputs and every step are (ruling Q15,
+/// `exactnum::make_frame_x`; the node holds the lowering), else [`make_frame`]
+/// of the lowered inputs, as before.
+fn make_frame_x_or_f64(o: &[Num; 3], n: &[Num; 3], up: Option<&[Num; 3]>) -> Result<AnchorGeom, String> {
+    use crate::exactnum::lower3;
+    if crate::ir6::enabled() {
+        if let Ok(Some(x)) = crate::exactnum::make_frame_x(o, n, up) {
+            return Ok(AnchorGeom::Frame {
+                origin: lower3(&x[0]),
+                normal: lower3(&x[1]),
+                up: lower3(&x[2]),
+                right: lower3(&x[3]),
+            });
+        }
+    }
+    let f = |v: &[Num; 3]| [v[0].f(), v[1].f(), v[2].f()];
+    make_frame(f(o), f(n), up.map(f))
 }
 
 /// A single scalar component (reference `float(val)`; mirrors `Val::as_f64`) —

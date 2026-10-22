@@ -13,6 +13,7 @@
 use serde_json::Value;
 
 use crate::geo::Geo;
+use crate::exactnum::Exact;
 use crate::mat4::{Mat4, Vec3};
 
 /// An axis-aligned box: `(min, max)`.
@@ -313,4 +314,153 @@ pub fn geo_axis(geo: &Geo) -> Option<(Vec3, Vec3)> {
             .or_else(|| b.as_deref().and_then(geo_axis)),
         _ => None,
     }
+}
+
+// ---- the EXACT bounds (ruling Q15): the twin of `Env._geo_aabb_x` -----------
+
+/// Exact axis-aligned bounds.
+pub type XAabb = ([Exact; 3], [Exact; 3]);
+
+fn xmin(a: &Exact, b: &Exact) -> Option<Exact> {
+    // Python `min(a, b)`: `b` only when `b < a`
+    Some(if b.cmp_exact(a)? < 0 { b.clone() } else { a.clone() })
+}
+
+fn xmax(a: &Exact, b: &Exact) -> Option<Exact> {
+    Some(if b.cmp_exact(a)? > 0 { b.clone() } else { a.clone() })
+}
+
+fn xunion(a: &XAabb, b: &XAabb) -> Option<XAabb> {
+    let lo = [xmin(&a.0[0], &b.0[0])?, xmin(&a.0[1], &b.0[1])?, xmin(&a.0[2], &b.0[2])?];
+    let hi = [xmax(&a.1[0], &b.1[0])?, xmax(&a.1[1], &b.1[1])?, xmax(&a.1[2], &b.1[2])?];
+    Some((lo, hi))
+}
+
+fn xpts(pts: &[[Exact; 3]]) -> Option<XAabb> {
+    let mut lo = pts.first()?.clone();
+    let mut hi = lo.clone();
+    for p in &pts[1..] {
+        for i in 0..3 {
+            lo[i] = xmin(&lo[i], &p[i])?;
+            hi[i] = xmax(&hi[i], &p[i])?;
+        }
+    }
+    Some((lo, hi))
+}
+
+/// `Env._prim_aabb_x`: a prim's bounds from its exact params.
+fn prim_aabb_x(kind: &str, params: &Value, x: &Option<Value>) -> Option<XAabb> {
+    let g = |name: &str, num: i64, den: i64| -> Option<Exact> {
+        if let Some(w) = x.as_ref().and_then(|x| x.get(name)) {
+            return Exact::from_wire(w).ok();
+        }
+        if params.get(name).is_some() {
+            return None;
+        }
+        Some(Exact::rat(num_rational::BigRational::new(num.into(), den.into())))
+    };
+    let z = Exact::zero;
+    let two = Exact::int(2);
+    let half = |v: &Exact| v.div(&two).ok();
+    match kind {
+        "box" => {
+            let rd = |k: &str| -> Option<[Exact; 3]> {
+                let a = x.as_ref()?.get(k)?.as_array()?;
+                Some([Exact::from_wire(&a[0]).ok()?, Exact::from_wire(&a[1]).ok()?, Exact::from_wire(&a[2]).ok()?])
+            };
+            Some((rd("min")?, rd("max")?))
+        }
+        "quad" => {
+            let (w, h) = (g("w", 1, 1)?, g("h", 1, 1)?);
+            let (hw, hh) = (half(&w)?, half(&h)?);
+            Some(([hw.neg(), hh.neg(), z()], [hw, hh, z()]))
+        }
+        "cyl" | "prism" | "cone" | "sphere" | "disc" | "ngon" | "annulus" | "sector" => {
+            let r = match kind {
+                "cone" => xmax(&g("r0", 1, 2)?, &g("r1", 0, 1)?)?,
+                "annulus" => g("outer", 1, 2)?,
+                _ => g("r", 1, 2)?,
+            };
+            match kind {
+                "cyl" | "prism" | "cone" => {
+                    let hh = half(&g("h", 1, 1)?)?;
+                    Some(([r.neg(), r.neg(), hh.neg()], [r.clone(), r, hh]))
+                }
+                "sphere" => Some(([r.neg(), r.neg(), r.neg()], [r.clone(), r.clone(), r])),
+                _ => Some(([r.neg(), r.neg(), z()], [r.clone(), r, z()])),
+            }
+        }
+        _ => None,
+    }
+}
+
+/// `Env._geo_aabb_x`: the EXACT bounds of a closed subset of geo nodes, or
+/// `None` (the caller then takes [`geo_aabb`]).
+pub fn geo_aabb_x(geo: &Geo) -> Option<XAabb> {
+    match geo {
+        Geo::Prim { kind, params, x } => prim_aabb_x(kind, params, x),
+        Geo::Xf { mat, child, .. } => {
+            let (lo, hi) = geo_aabb_x(child.as_ref()?)?;
+            let Geo::Mat4 { m, x } = mat.as_ref() else { return None };
+            let mut arr = [0.0f64; 16];
+            arr.copy_from_slice(&m[..16]);
+            let mat4 = Mat4 { m: arr, x: x.clone() };
+            mat4.x.as_ref()?;
+            let mut pts = Vec::with_capacity(8);
+            for a in [&lo[0], &hi[0]] {
+                for b in [&lo[1], &hi[1]] {
+                    for c in [&lo[2], &hi[2]] {
+                        pts.push(mat4.xform_point_x(&[a.clone(), b.clone(), c.clone()])?);
+                    }
+                }
+            }
+            xpts(&pts)
+        }
+        Geo::Bevel { child, .. } => geo_aabb_x(child.as_ref()?),
+        Geo::Group { items, .. } | Geo::Weld { items, .. } => {
+            let mut out = geo_aabb_x(items.first()?)?;
+            for it in &items[1..] {
+                out = xunion(&out, &geo_aabb_x(it)?)?;
+            }
+            Some(out)
+        }
+        Geo::Op { op, a, b } => {
+            let ba = geo_aabb_x(a.as_ref()?);
+            if op == "diff" {
+                return ba;
+            }
+            let (ba, bb) = (ba?, geo_aabb_x(b.as_ref()?)?);
+            if op == "intersect" {
+                let lo = [xmax(&ba.0[0], &bb.0[0])?, xmax(&ba.0[1], &bb.0[1])?, xmax(&ba.0[2], &bb.0[2])?];
+                let hi = [xmin(&ba.1[0], &bb.1[0])?, xmin(&ba.1[1], &bb.1[1])?, xmin(&ba.1[2], &bb.1[2])?];
+                if (0..3).any(|i| lo[i].cmp_exact(&hi[i]).is_some_and(|s| s > 0)) {
+                    return None;
+                }
+                return Some((lo, hi));
+            }
+            xunion(&ba, &bb)
+        }
+        Geo::Smin { a, b, .. } | Geo::Loft { a, b } => {
+            xunion(&geo_aabb_x(a.as_ref()?)?, &geo_aabb_x(b.as_ref()?)?)
+        }
+        Geo::Extrude { profile, x, .. } => {
+            let (lo, hi) = geo_aabb_x(profile.as_ref()?)?;
+            let h = Exact::from_wire(x.as_ref()?).ok()?;
+            let z = Exact::zero();
+            Some(([lo[0].clone(), lo[1].clone(), xmin(&z, &h)?], [hi[0].clone(), hi[1].clone(), xmax(&z, &h)?]))
+        }
+        _ => None,
+    }
+}
+
+/// `Env._geo_centroid_x`: the EXACT centroid of exact bounds (for `about:
+/// center` and `solid @ center`), or `None`.
+pub fn geo_centroid_x(geo: &Geo) -> Option<[Exact; 3]> {
+    if !crate::ir6::enabled() {
+        return None;
+    }
+    let (lo, hi) = geo_aabb_x(geo)?;
+    let two = Exact::int(2);
+    let c = |i: usize| lo[i].add(&hi[i]).ok()?.div(&two).ok();
+    Some([c(0)?, c(1)?, c(2)?])
 }

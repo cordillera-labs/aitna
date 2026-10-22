@@ -12,6 +12,9 @@ case:
     when the result leaves the first scope (then `f64` is the f64 of the
     lowered operands);
   * `trig`: compute cos, sin and the turns of an exact angle in radians;
+  * `equal_bytes`: write equal values computed in different fields in ONE
+    canonical form, the coefficient reduced to its smallest field (Q14);
+  * `refused`: refuse a node outside the closed set, `inexact` included (Q13);
   * `chains`: read a 6.0 `Mat4` chain, lower it to 16 f64 (`m`): the
     lowering that each consumer of the 6.0 wire performs (plan Part 2,
     change 5); and write it back in its canonical form (`canon`).
@@ -172,6 +175,31 @@ CHAINS = [
 ]
 
 
+# Ruling Q14: equal values computed in different fields write ONE canonical
+# form. Each group lists expressions of one value.
+EQUAL_BYTES = [
+    ("sqrt2", "sqrt 2 from a radicand and from cos(pi/4) in Q(zeta_8)",
+     [sqrt("2"), mul(r("2"), cospi("1/4")), add(cospi("1/4"), sinpi("1/4"))]),
+    ("sqrt5", "sqrt 5 from a radicand and from cos(2 pi / 5) in Q(zeta_20)",
+     [sqrt("5"), add(mul(r("4"), cospi("2/5")), r("1"))]),
+    ("half_sqrt3", "sqrt(3)/2 as a radicand, as sin(pi/3) and as cos(pi/6)",
+     [mul(r("1/2"), sqrt("3")), sinpi("1/3"), cospi("1/6")]),
+    ("sqrt6", "sqrt 6 as one radicand, as sqrt 2 sqrt 3, and from two cyclotomic fields",
+     [sqrt("6"), mul(sqrt("2"), sqrt("3")), mul(mul(r("2"), cospi("1/4")), mul(r("2"), cospi("1/6")))]),
+    ("phi", "the golden ratio from sqrt 5 and as 2 cos(pi/5)",
+     [mul(add(r("1"), sqrt("5")), r("1/2")), mul(r("2"), cospi("1/5"))]),
+    ("pi_sqrt2", "a pi term whose coefficient is reduced",
+     [mul(sqrt("2"), PI), mul(mul(r("2"), cospi("1/4")), PI)]),
+]
+
+# Ruling Q13: a node outside the closed set is refused (an INEXACT value is a
+# bare JSON number, never a node).
+REFUSED = [
+    ("inexact_node", "the `inexact` node left the set (Q13)", ["inexact", 0.5]),
+    ("unknown_node", "an unknown node", ["exp", r("1")]),
+]
+
+
 def _hex(f):
     return float.hex(float(f))
 
@@ -229,6 +257,12 @@ def _chain_case(name, why, chain):
             "canon": [N.factor_wire(f) for f in m.ops]}
 
 
+def _equal_case(name, why, exprs):
+    canons = [N.to_wire(N.from_wire(e)) for e in exprs]
+    assert all(c == canons[0] for c in canons), (name, canons)
+    return {"name": name, "why": why, "exprs": exprs, "canon": canons[0]}
+
+
 def build():
     with ir6.forced(True):
         return {
@@ -240,6 +274,8 @@ def build():
             "ops": [_op_case(*o) for o in OPS],
             "trig": [_trig_case(*t) for t in TRIG],
             "chains": [_chain_case(*c) for c in CHAINS],
+            "equal_bytes": [_equal_case(*c) for c in EQUAL_BYTES],
+            "refused": [{"name": n, "why": w, "expr": e} for n, w, e in REFUSED],
         }
 
 

@@ -78,6 +78,27 @@ class ChartedMark:
                                anchors=None, variants=None, thetas=None, theta=th))
         return out
 
+class XFrame(tuple):
+    """A Frame VALUE `("frame", origin, normal, up, right)` whose components are
+    the f64 LOWERING of an EXACT frame (ruling Q15, `B-ZFIGHT` Part 2). `x`
+    holds the exact `(origin, normal, up, right)`. Every consumer reads the
+    tuple's floats; only the consumers of the first scope read `x` (`_v3x`,
+    `.origin`, `rotate(a, F)`). A transform of the frame builds a plain tuple,
+    so the exactness does not spread past them."""
+
+    @staticmethod
+    def of(x):
+        o, nrm, up, right = x
+        t = XFrame(("frame", XN.lower(o), XN.lower(nrm), XN.lower(up), XN.lower(right)))
+        t.x = x
+        return t
+
+
+def frame_x(v):
+    """The exact `(origin, normal, up, right)` of a Frame value, or None."""
+    return getattr(v, "x", None) if isinstance(v, XFrame) else None
+
+
 # bindings that produce a VALUE (resolvable by name); the rest (animate/joint/…)
 # share a name with a param but aren't value-resolvable and must not shadow it.
 VALUE_DEFS = (A.ParamStmt, A.LetStmt, A.FnStmt, A.PartStmt,
@@ -434,7 +455,8 @@ class Env:
             if n.name == "right":
                 return ("axis", o, right)
             if n.name in ("origin", "pos"):
-                return o
+                fx = frame_x(base)
+                return fx[0] if fx is not None else o
         # `sub.anchor` — a rigged instance's own named mount handle (`anchor NAME =
         # …` in the sub-shape). Rides the value: for a stamped/distributed subject
         # each copy carries its own posed anchor; on a bare instance this is the
@@ -634,7 +656,8 @@ class Env:
                 ax = self._geo_axis(base)
                 if ax is not None:
                     return self._make_frame(ax[0], ax[1])
-            return self._make_frame(self._geo_centroid(base), (0.0, 0.0, 1.0))
+            z, one = self._sx(0), self._sx(1)
+            return self._make_frame(self._geo_centroid_x(base), (z, z, one))
         base = self.eval(n.base)
         # `<mark> @ (u%,v%)` — anchor a charted mark in its host chart (§3.9); OR
         # `<mark> @ (linear/grid/ring/radial …)` — DISTRIBUTE it across the chart.
@@ -922,6 +945,9 @@ class Env:
         if not XN.enabled():
             return self._v3(val)
         if isinstance(val, tuple):
+            fx = frame_x(val)
+            if fx is not None:
+                return fx[0]
             if val and val[0] in ("frame", "axis"):
                 return self._v3x(val[1])
             if len(val) != 3:
@@ -1385,6 +1411,18 @@ class Env:
         return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 
     def _make_frame(self, origin, normal, up=None):
+        # an exact origin, normal and up give an EXACT frame (ruling Q15,
+        # `exactnum.make_frame_x`); otherwise the f64 frame of the lowered
+        # inputs, as before
+        if XN.enabled():
+            try:
+                x = XN.make_frame_x(origin, normal, up)
+            except XN.FrameError:
+                x = None          # the f64 path below raises the message
+            if x is not None:
+                return XFrame.of(x)
+            origin, normal = XN.lower(origin), XN.lower(normal)
+            up = XN.lower(up) if up is not None else None
         n = self._norm3(normal)
         ref = up if up is not None else (
             (0.0, 0.0, 1.0) if abs(n[2]) < 0.9 else (1.0, 0.0, 0.0))
@@ -1875,6 +1913,109 @@ class Env:
             return bb
         return None
 
+    # ---- the EXACT bounds (ruling Q15): a closed subset of `_geo_aabb` --------
+    # A prim with exact params, an exact `Xf`, a bevel, a group, a weld, a
+    # boolean, a smooth-min, a loft and an extrude with an exact height. Any
+    # other node, or an inexact part, gives None and the caller takes the f64
+    # bounds. The Rust twin is `geom::geo_aabb_x`.
+    @staticmethod
+    def _prim_aabb_x(p):
+        x = p.x or {}
+        k = p.kind
+
+        def g(name, default):
+            v = x.get(name)
+            if v is not None:
+                return v
+            return XN.Exact.rat(default) if name not in p.params else None
+        z = XN.ZERO
+        if k == "box":
+            lo, hi = x.get("min"), x.get("max")
+            if lo is None or hi is None:
+                return None
+            return (tuple(lo), tuple(hi))
+        if k in ("cyl", "prism", "cone", "sphere", "disc", "ngon", "annulus",
+                 "sector", "quad"):
+            if k == "cone":
+                r0, r1 = g("r0", 0.5), g("r1", 0)
+                if r0 is None or r1 is None:
+                    return None
+                r = max(r0, r1)
+            elif k == "annulus":
+                r = g("outer", 0.5)
+            elif k == "quad":
+                w, h = g("w", 1), g("h", 1)
+                if w is None or h is None:
+                    return None
+                return ((-w / 2, -h / 2, z), (w / 2, h / 2, z))
+            else:
+                r = g("r", 0.5)
+            if r is None:
+                return None
+            if k in ("cyl", "prism", "cone"):
+                h = g("h", 1)
+                if h is None:
+                    return None
+                return ((-r, -r, -h / 2), (r, r, h / 2))
+            if k == "sphere":
+                return ((-r, -r, -r), (r, r, r))
+            return ((-r, -r, z), (r, r, z))
+        return None
+
+    def _geo_aabb_x(self, geo):
+        if isinstance(geo, G.Prim):
+            return self._prim_aabb_x(geo)
+        if isinstance(geo, G.Xf):
+            bb = self._geo_aabb_x(geo.child)
+            if bb is None or geo.mat.x is None:
+                return None
+            (x0, y0, z0), (x1, y1, z1) = bb
+            pts = [geo.mat.xform_point((a, b, c)) for a in (x0, x1)
+                   for b in (y0, y1) for c in (z0, z1)]
+            if not all(XN.all_exact(q) for q in pts):
+                return None
+            return self._pts_aabb(pts)
+        if isinstance(geo, G.Bevel):
+            return self._geo_aabb_x(geo.child)
+        if isinstance(geo, (G.Group, G.Weld)):
+            bbs = [self._geo_aabb_x(it) for it in geo.items]
+            if not bbs or any(b is None for b in bbs):
+                return None
+            out = bbs[0]
+            for b in bbs[1:]:
+                out = self._aabb_union(out, b)
+            return out
+        if isinstance(geo, G.Op):
+            a = self._geo_aabb_x(geo.a)
+            if geo.op == "diff":
+                return a
+            b = self._geo_aabb_x(geo.b)
+            if a is None or b is None:
+                return None
+            return self._aabb_intersect(a, b) if geo.op == "intersect" else self._aabb_union(a, b)
+        if isinstance(geo, (G.Smin, G.Loft)):
+            a, b = self._geo_aabb_x(geo.a), self._geo_aabb_x(geo.b)
+            return None if a is None or b is None else self._aabb_union(a, b)
+        if isinstance(geo, G.Extrude):
+            pb = self._geo_aabb_x(geo.profile)
+            h = (geo.x or {}).get("height")
+            if pb is None or h is None:
+                return None
+            (x0, y0, _), (x1, y1, _) = pb
+            return ((x0, y0, min(XN.ZERO, h)), (x1, y1, max(XN.ZERO, h)))
+        return None
+
+    def _geo_centroid_x(self, geo):
+        """The EXACT centroid of exact bounds (ruling Q15) for the consumers of
+        the first scope (`about: center`, `solid @ center`), else the f64
+        `_geo_centroid`. Every other reader takes `_geo_centroid`."""
+        if XN.enabled():
+            bb = self._geo_aabb_x(geo)
+            if bb is not None:
+                (x0, y0, z0), (x1, y1, z1) = bb
+                return ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)
+        return self._geo_centroid(geo)
+
     def _geo_centroid(self, geo):
         bb = self._geo_aabb(geo)
         if bb is None:
@@ -2073,21 +2214,25 @@ class Env:
         return None
 
     def _call_frame(self, n: A.Call):
-        o = (self._v3(self.eval(n.named["origin"])) if "origin" in n.named
-             else (self._v3(self.eval(n.pos[0])) if n.pos else (0.0, 0.0, 0.0)))
-        nrm = self._v3(self.eval(n.named["normal"])) if "normal" in n.named \
-            else (0.0, 0.0, 1.0)
-        up = self._v3(self.eval(n.named["up"])) if "up" in n.named else None
+        # exact components stay exact: a `frame(...)` of exact literals is an
+        # exact frame (ruling Q15)
+        z, one = self._sx(0), self._sx(1)
+        o = (self._v3x(self.eval(n.named["origin"])) if "origin" in n.named
+             else (self._v3x(self.eval(n.pos[0])) if n.pos else (z, z, z)))
+        nrm = self._v3x(self.eval(n.named["normal"])) if "normal" in n.named \
+            else (z, z, one)
+        up = self._v3x(self.eval(n.named["up"])) if "up" in n.named else None
         return self._make_frame(o, nrm, up)
 
     def _call_pivot(self, n: A.Call):
         # `pivot (p) about:(v)` — sugar for `frame origin:(p) normal:(v)`.
-        o = (self._v3(self.eval(n.pos[0])) if n.pos
-             else (self._v3(self.eval(n.named["origin"])) if "origin" in n.named
-                   else (0.0, 0.0, 0.0)))
-        nrm = self._v3(self.eval(n.named["about"])) if "about" in n.named \
-            else (self._v3(self.eval(n.named["normal"])) if "normal" in n.named
-                  else (0.0, 0.0, 1.0))
+        z, one = self._sx(0), self._sx(1)
+        o = (self._v3x(self.eval(n.pos[0])) if n.pos
+             else (self._v3x(self.eval(n.named["origin"])) if "origin" in n.named
+                   else (z, z, z)))
+        nrm = self._v3x(self.eval(n.named["about"])) if "about" in n.named \
+            else (self._v3x(self.eval(n.named["normal"])) if "normal" in n.named
+                  else (z, z, one))
         return self._make_frame(o, nrm, None)
 
     # =================== paths ===================
@@ -2632,7 +2777,7 @@ class Env:
                 raise EvalError("`about: center` measures the piped subject's own "
                                 "centroid — this subject carries no geometry to "
                                 "measure; give an explicit point instead")
-            return self._geo_centroid(subj)
+            return self._geo_centroid_x(subj)
         return self._v3x(self.eval(ab))
 
     def _rot_about(self, subj, call, rmat, pivot=None):
@@ -2671,8 +2816,10 @@ class Env:
             if "about" in call.named:
                 raise EvalError("`rotate(angle, <frame>)` already pivots about "
                                 "the frame's origin — drop `about:`")
-            rmat = G.Mat4.axis_angle(self._v3x(axv[2]), a)
-            return self._rot_about(subj, call, rmat, pivot=self._v3x(axv[1]))
+            fx = frame_x(axv)
+            nrm, org = (fx[1], fx[0]) if fx is not None else (axv[2], axv[1])
+            rmat = G.Mat4.axis_angle(self._v3x(nrm), a)
+            return self._rot_about(subj, call, rmat, pivot=self._v3x(org))
         axis = self._v3x(axv)
         return self._rot_about(subj, call, G.Mat4.axis_angle(axis, a))
 
@@ -3080,10 +3227,13 @@ class Env:
         right)` VALUE a `of { f: Frame -> … }` closure reads — `f.origin`/`.normal`/
         `.up`/`.right` resolve against this tuple in `_ev_FieldAcc`. Basis columns
         follow `_frame_mat`: col0=right, col1=up, col2=normal, col3=origin."""
-        # a frame VALUE is INEXACT in the first scope of `B-ZFIGHT` Part 2 (the
-        # lowering of an exact stamp frame; TECH_DEBT, "frame values are
-        # inexact")
-        m = f.mat().m
+        mat = f.mat()
+        # an exact stamp frame gives an EXACT frame value (ruling Q15)
+        if mat.x is not None:
+            e = mat.x
+            return XFrame.of(((e[3], e[7], e[11]), (e[2], e[6], e[10]),
+                              (e[1], e[5], e[9]), (e[0], e[4], e[8])))
+        m = mat.m
         return ("frame",
                 (m[3], m[7], m[11]),      # origin (translation column)
                 (m[2], m[6], m[10]),      # normal (col 2)

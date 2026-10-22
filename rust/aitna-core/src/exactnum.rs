@@ -480,7 +480,12 @@ impl Exact {
         for (k, c) in self.terms() {
             let basis: Vec<BasisTerm> = match &c {
                 Coef::Q(v) => vec![((0, 0), v.clone(), None)],
-                Coef::K(e) => e.c.iter().map(|(key, v)| (*key, v.clone(), Some(e.f.clone()))).collect(),
+                // ruling Q14: the coefficient in its SMALLEST field, so equal
+                // values write equal bytes (`exact_field::reduce`)
+                Coef::K(e) => {
+                    let e = KF::reduce(e);
+                    e.c.iter().map(|(key, v)| (*key, v.clone(), Some(e.f.clone()))).collect()
+                }
             };
             for ((mask, ex), v, f) in basis {
                 let mut node = rat_node(&v);
@@ -1078,6 +1083,83 @@ impl NumVec {
     pub fn nums(&self) -> Vec<Num> {
         (0..self.f.len()).map(|i| self.num(i)).collect()
     }
+}
+
+
+// --------------------------------------------------------------- frames --
+
+/// An exact frame `[origin, normal, up, right]` (ruling Q15).
+pub type XFrame = [[Exact; 3]; 4];
+
+/// `up` parallel to `normal` in [`make_frame_x`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FrameParallel;
+
+fn ex3(v: &[Num; 3]) -> Option<[Exact; 3]> {
+    Some([v[0].ex()?.clone(), v[1].ex()?.clone(), v[2].ex()?.clone()])
+}
+
+fn dot3x(a: &[Exact; 3], b: &[Exact; 3]) -> Option<Exact> {
+    a[0].mul(&b[0]).ok()?.add(&a[1].mul(&b[1]).ok()?).ok()?.add(&a[2].mul(&b[2]).ok()?).ok()
+}
+
+fn cross3x(a: &[Exact; 3], b: &[Exact; 3]) -> Option<[Exact; 3]> {
+    let m = |i: usize, j: usize, k: usize, l: usize| -> Option<Exact> {
+        a[i].mul(&b[j]).ok()?.sub(&a[k].mul(&b[l]).ok()?).ok()
+    };
+    Some([m(1, 2, 2, 1)?, m(2, 0, 0, 2)?, m(0, 1, 1, 0)?])
+}
+
+fn unit3x(v: &[Exact; 3]) -> Option<[Exact; 3]> {
+    let n2 = dot3x(v, v)?;
+    let l = if n2.is_zero() { Exact::one() } else { sqrt_exact(&n2)? };
+    Some([v[0].div(&l).ok()?, v[1].div(&l).ok()?, v[2].div(&l).ok()?])
+}
+
+/// The EXACT frame of `_make_frame` (`exactnum.py::make_frame_x`, the
+/// normative steps), `Ok(None)` when an input or a step leaves the first
+/// scope, `Err` when `up` is parallel to `normal`.
+pub fn make_frame_x(
+    origin: &[Num; 3],
+    normal: &[Num; 3],
+    up: Option<&[Num; 3]>,
+) -> Result<Option<XFrame>, FrameParallel> {
+    let (Some(o), Some(nv)) = (ex3(origin), ex3(normal)) else { return Ok(None) };
+    let uv = match up {
+        Some(u) => match ex3(u) {
+            Some(u) => Some(u),
+            None => return Ok(None),
+        },
+        None => None,
+    };
+    let Some(n) = unit3x(&nv) else { return Ok(None) };
+    let reference = match &uv {
+        Some(u) => u.clone(),
+        None if n[2].lower().abs() < 0.9 => [Exact::zero(), Exact::zero(), Exact::one()],
+        None => [Exact::one(), Exact::zero(), Exact::zero()],
+    };
+    let Some(c) = cross3x(&reference, &n) else { return Ok(None) };
+    if uv.is_some() {
+        let a = |e: &Exact| if e.sign() < 0 { e.neg() } else { e.clone() };
+        let s = a(&c[0]).add(&a(&c[1])).and_then(|s| s.add(&a(&c[2])));
+        let Ok(s) = s else { return Ok(None) };
+        if s.lower() < 1e-9 {
+            return Err(FrameParallel);
+        }
+    }
+    let Some(right) = unit3x(&c) else { return Ok(None) };
+    let Some(u) = cross3x(&n, &right) else { return Ok(None) };
+    Ok(Some([o, n, u, right]))
+}
+
+/// The lowering of an exact 3-vector.
+pub fn lower3(v: &[Exact; 3]) -> [f64; 3] {
+    [v[0].lower(), v[1].lower(), v[2].lower()]
+}
+
+/// An exact 3-vector as value-layer numbers.
+pub fn nums3(v: &[Exact; 3]) -> [Num; 3] {
+    [Num::exact(v[0].clone()), Num::exact(v[1].clone()), Num::exact(v[2].clone())]
 }
 
 #[cfg(test)]

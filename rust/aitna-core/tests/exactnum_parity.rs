@@ -139,11 +139,32 @@ fn the_chains_lower_as_the_fixture_says() {
     }
 }
 
+/// Ruling Q14: equal values computed in different fields write one canonical
+/// form; ruling Q13: a node outside the closed set (`inexact` included) is
+/// refused.
+#[test]
+fn equal_values_write_equal_bytes_and_the_set_is_closed() {
+    let data = fixture();
+    for c in data["equal_bytes"].as_array().unwrap() {
+        let name = c["name"].as_str().unwrap();
+        for e in c["exprs"].as_array().unwrap() {
+            let w = Exact::from_wire(e).unwrap_or_else(|err| panic!("{name}: {err}")).to_wire();
+            assert_eq!(w, c["canon"], "{name}: {e}");
+        }
+    }
+    for c in data["refused"].as_array().unwrap() {
+        assert!(Exact::from_wire(&c["expr"]).is_err(), "{}: accepted", c["name"]);
+    }
+}
+
 const PROBE: &str = r#"
 probe = shape {
   param w: distance in 0.1..2 = 0.3
   part a = box((0, 0, 0), (w, 0.1 + 0.2, 1)) |> rotz(pi / 4) |> move((0.1, 0.2, 0.3))
   part b = cyl(0.1, floor(w / 0.1) / 10)
+  part d = ring(count: 4, radius: 1) of { f: Frame -> cube(0.1) |> move(f.origin) }
+  part e = cube(0.2) |> rotate(pi / 2, frame(origin: (0.2, 0, 0), normal: (0, 1, 0)))
+  part g = cube(0.2) |> move((0.4, 0, 0)) |> rotz(pi / 3, about: center)
 }
 "#;
 
@@ -190,6 +211,18 @@ fn the_switch_emits_and_reads_ir_6() {
     assert_eq!(v["parts"][1]["geo"]["params"]["h"], serde_json::json!(["rat", "3/10"]));
     let off_wire: Value = serde_json::from_str(&off.to_wire()).unwrap();
     assert_eq!(off_wire["parts"][1]["geo"]["params"]["h"], serde_json::json!(0.2));
+    // ruling Q15: a frame the IR names exactly stays exact
+    let part = |id: &str| v["parts"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()["geo"].clone();
+    let d = part("d");
+    assert_eq!(
+        d["items"][1]["child"]["mat"]["x"],
+        serde_json::json!([["translate", ["rat", "0"], ["rat", "1"], ["rat", "0"]]]),
+        "a stamp Frame binder is exact (move(f.origin) of ring copy 1): {d}"
+    );
+    let e = part("e");
+    assert_eq!(e["child"]["mat"]["x"][0][0], "axis_angle", "rotate(a, frame(...)) is exact: {e}");
+    let g = part("g");
+    assert_eq!(g["mat"]["x"], serde_json::json!([["translate", ["rat", "2/5"], ["rat", "0"], ["rat", "0"]]]), "about: center is exact: {g}");
     // the 6.0 wire reads back to the same exact values and writes the same bytes
     let again = aitna_core::ir6::forced(true, || {
         aitna_core::ir::AssetIR::from_wire(&wire).expect("a 6.0 reader reads 6.0").to_wire()

@@ -260,6 +260,10 @@ pub enum Val {
         normal: [f64; 3],
         up: [f64; 3],
         right: [f64; 3],
+        /// The EXACT `[origin, normal, up, right]` when the frame is exact
+        /// (ruling Q15, `evaluator.py::XFrame`); the four arrays above are its
+        /// lowering. A transform of the frame drops it.
+        x: Option<Rc<[[Exact; 3]; 4]>>,
     },
     /// A `G.FrameSet` (`_frames_for`): the per-copy placement frames a stamping
     /// combinator lays down, carried as each frame's composed `Frame.mat()`
@@ -321,6 +325,7 @@ impl Val {
         match self {
             Val::Num(n) => Ok([n.clone(), n.clone(), n.clone()]),
             Val::Vec(t) if t.len() == 3 => Ok([t.num(0), t.num(1), t.num(2)]),
+            Val::Frame { x: Some(x), .. } => Ok(crate::exactnum::nums3(&x[0])),
             _ => {
                 let [x, y, z] = self.v3()?;
                 Ok([Num::from(x), Num::from(y), Num::from(z)])
@@ -1334,7 +1339,7 @@ impl<'a> Env<'a> {
                                 origin: *origin,
                                 normal: *normal,
                                 up: *up,
-                                right: *right,
+                                right: *right, x: None,
                             })
                         }
                         Some(crate::compile::AnchorGeom::Region(g)) => {
@@ -1358,7 +1363,11 @@ impl<'a> Env<'a> {
                 // reference's tagged `("axis", o, n)` triple, which has no `Val`
                 // counterpart yet and stays on the `to:`-only special case.
                 if matches!(member.as_str(), "origin" | "pos") {
-                    if let Ok(Val::Frame { origin, .. }) = self.eval(base) {
+                    if let Ok(Val::Frame { origin, x, .. }) = self.eval(base) {
+                        // an exact frame gives its exact origin (ruling Q15)
+                        if let Some(x) = x {
+                            return Ok(Val::Vec(NumVec::from_nums(crate::exactnum::nums3(&x[0]).to_vec())));
+                        }
                         return Ok(Val::Vec(NumVec::from(origin.to_vec())));
                     }
                 }
@@ -1414,7 +1423,7 @@ impl<'a> Env<'a> {
                                     origin: o,
                                     normal: n,
                                     up: tv,
-                                    right: tu,
+                                    right: tu, x: None,
                                 });
                             }
                         }
@@ -1431,7 +1440,15 @@ impl<'a> Env<'a> {
                             return Ok(make_frame_val(o, d));
                         }
                     }
-                    return Ok(make_frame_val(crate::geom::geo_centroid(g), [0.0, 0.0, 1.0]));
+                    // the exact centroid of exact bounds (ruling Q15)
+                    let c = match crate::geom::geo_centroid_x(g) {
+                        Some(c) => crate::exactnum::nums3(&c),
+                        None => {
+                            let c = crate::geom::geo_centroid(g);
+                            [Num::from(c[0]), Num::from(c[1]), Num::from(c[2])]
+                        }
+                    };
+                    return make_frame_num(&c, &[Num::int(0), Num::int(0), Num::int(1)], None);
                 }
                 return Err(
                     "`@ centroid`/`@ axis` on a non-geo value is outside the chart slice".into(),
@@ -1546,7 +1563,7 @@ impl<'a> Env<'a> {
                 origin: o,
                 normal: n,
                 up: tv,
-                right: tu,
+                right: tu, x: None,
             }));
         }
         Err("surface @ — give a point `(u,v)` or a sub-range `(a..b,c..d)`".into())
@@ -3196,7 +3213,10 @@ impl<'a> Env<'a> {
                 "origin" => return Ok(Some(f3([0.0, 0.0, 0.0]))),
                 "center" | "centre" => {
                     return match subj {
-                        Val::Geo(g) => Ok(Some(f3(crate::geom::geo_centroid(g)))),
+                        Val::Geo(g) => Ok(Some(match crate::geom::geo_centroid_x(g) {
+                            Some(c) => crate::exactnum::nums3(&c),
+                            None => f3(crate::geom::geo_centroid(g)),
+                        })),
                         _ => Err("`about: center` measures the piped subject's own \
                                   centroid — this subject carries no geometry to \
                                   measure; give an explicit point instead"
@@ -3278,15 +3298,20 @@ impl<'a> Env<'a> {
                 // joint gives a frame — as the composed T(o)·R(n̂,a)·T(−o)
                 // (`_xf_rotate`, evaluator.py; opsem §3.2).
                 let axv = self.eval(&pos[1])?;
-                if let Val::Frame { origin, normal, .. } = axv {
+                if let Val::Frame { origin, normal, x, .. } = axv {
                     if named.iter().any(|(k, _)| k == "about") {
                         return Err("`rotate(angle, <frame>)` already pivots about \
                                     the frame's origin — drop `about:`"
                             .into());
                     }
                     let f3 = |p: [f64; 3]| [Num::from(p[0]), Num::from(p[1]), Num::from(p[2])];
-                    let rmat = Mat4::axis_angle_n(&f3(normal), &a);
-                    self.rot_about(subj, named, rmat, Some(f3(origin)))
+                    // an exact frame rotates about its exact axis line (ruling Q15)
+                    let (nrm, org) = match &x {
+                        Some(x) => (crate::exactnum::nums3(&x[1]), crate::exactnum::nums3(&x[0])),
+                        None => (f3(normal), f3(origin)),
+                    };
+                    let rmat = Mat4::axis_angle_n(&nrm, &a);
+                    self.rot_about(subj, named, rmat, Some(org))
                 } else {
                     let rmat = Mat4::axis_angle_n(&axv.v3x()?, &a);
                     self.rot_about(subj, named, rmat, None)
@@ -3476,7 +3501,7 @@ impl<'a> Env<'a> {
             // child, so it is a resting pose, not tree membership.
             "align" => {
                 let tgt = self.eval(&pos[0])?;
-                let Val::Frame { origin, normal, up, right } = tgt else {
+                let Val::Frame { origin, normal, up, right, .. } = tgt else {
                     return Err(
                         "E-SORT: `align` needs a Frame (e.g. `surf @ (u,v)`, `pivot`, \
                          `part @ center`); for a plain translate use `move`"
@@ -4346,21 +4371,24 @@ impl<'a> Env<'a> {
             // name through the environment. Note the two heads default their origin
             // in OPPOSITE order (`frame` prefers `origin:`, `pivot` prefers pos[0]).
             "frame" | "pivot" => {
+                // exact components stay exact: a frame of exact literals is an
+                // exact frame (ruling Q15, `_call_frame` / `_call_pivot`)
                 let g = |k: &str| named.iter().find(|(n, _)| n == k).map(|(_, e)| e);
+                let zero = || [Num::int(0), Num::int(0), Num::int(0)];
                 let origin = if head == "frame" {
                     match g("origin") {
-                        Some(e) => self.eval(e)?.v3()?,
+                        Some(e) => self.eval(e)?.v3x()?,
                         None => match pos.first() {
-                            Some(e) => self.eval(e)?.v3()?,
-                            None => [0.0, 0.0, 0.0],
+                            Some(e) => self.eval(e)?.v3x()?,
+                            None => zero(),
                         },
                     }
                 } else {
                     match pos.first() {
-                        Some(e) => self.eval(e)?.v3()?,
+                        Some(e) => self.eval(e)?.v3x()?,
                         None => match g("origin") {
-                            Some(e) => self.eval(e)?.v3()?,
-                            None => [0.0, 0.0, 0.0],
+                            Some(e) => self.eval(e)?.v3x()?,
+                            None => zero(),
                         },
                     }
                 };
@@ -4370,15 +4398,15 @@ impl<'a> Env<'a> {
                     g("about").or_else(|| g("normal"))
                 };
                 let normal = match nkey {
-                    Some(e) => self.eval(e)?.v3()?,
-                    None => [0.0, 0.0, 1.0],
+                    Some(e) => self.eval(e)?.v3x()?,
+                    None => [Num::int(0), Num::int(0), Num::int(1)],
                 };
                 // `pivot` never takes an `up:` — it is always the default reference.
                 let up = match (head == "frame").then(|| g("up")).flatten() {
-                    Some(e) => Some(self.eval(e)?.v3()?),
+                    Some(e) => Some(self.eval(e)?.v3x()?),
                     None => None,
                 };
-                make_frame_val_up(origin, normal, up)
+                make_frame_num(&origin, &normal, up.as_ref())
             }
             // A PBR material (`_call_material`): a MaterialDef geo node. Colour
             // channels broadcast a scalar / hold a vec (or a Texture); scalar
@@ -4747,13 +4775,26 @@ fn stamp_head_kind(head: &Expr) -> Option<(&str, bool)> {
 /// → the `("frame", origin, normal, up, right)` value a `of { f: Frame -> … }`
 /// binder reads. Basis columns of the row-major matrix: col0 = right, col1 = up,
 /// col2 = normal, col3 = origin.
-fn frame_value(m: &Mat4) -> Val {
-    let m = &m.m;
+fn frame_value(mat: &Mat4) -> Val {
+    // an exact stamp frame gives an EXACT frame value (ruling Q15)
+    if let Some(e) = mat.xe() {
+        let c = |a: usize, b: usize, d: usize| [e[a].clone(), e[b].clone(), e[d].clone()];
+        let x = [c(3, 7, 11), c(2, 6, 10), c(1, 5, 9), c(0, 4, 8)];
+        let l = crate::exactnum::lower3;
+        return Val::Frame {
+            origin: l(&x[0]),
+            normal: l(&x[1]),
+            up: l(&x[2]),
+            right: l(&x[3]),
+            x: Some(Rc::new(x)),
+        };
+    }
+    let m = &mat.m;
     Val::Frame {
         origin: [m[3], m[7], m[11]],
         normal: [m[2], m[6], m[10]],
         up: [m[1], m[5], m[9]],
-        right: [m[0], m[4], m[8]],
+        right: [m[0], m[4], m[8]], x: None,
     }
 }
 
@@ -5482,8 +5523,29 @@ fn make_frame_val_up(
         origin,
         normal: n,
         up,
-        right,
+        right, x: None,
     })
+}
+
+/// `_make_frame` on value-layer vectors: the EXACT frame when the inputs and
+/// every step are exact (ruling Q15, `exactnum::make_frame_x`), its lowering
+/// in the four arrays and the exact frame in `x`; else the f64 frame of the
+/// lowered inputs, as before.
+pub(crate) fn make_frame_num(o: &[Num; 3], n: &[Num; 3], up: Option<&[Num; 3]>) -> Result<Val, String> {
+    use crate::exactnum::lower3;
+    if crate::ir6::enabled() {
+        if let Ok(Some(x)) = crate::exactnum::make_frame_x(o, n, up) {
+            return Ok(Val::Frame {
+                origin: lower3(&x[0]),
+                normal: lower3(&x[1]),
+                up: lower3(&x[2]),
+                right: lower3(&x[3]),
+                x: Some(Rc::new(x)),
+            });
+        }
+    }
+    let f = |v: &[Num; 3]| [v[0].f(), v[1].f(), v[2].f()];
+    make_frame_val_up(f(o), f(n), up.map(f))
 }
 
 /// `_frame_mat` (`evaluator.py:1027`): the frame's basis as COLUMNS

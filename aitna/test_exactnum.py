@@ -79,7 +79,20 @@ def _fixture():
         if [N.factor_wire(f) for f in m.ops] != c["canon"]:
             print(f"  FAIL  chain {c['name']} does not write back as its canonical form")
             fails += 1
-    n = len(data["values"]) + len(data["ops"]) + len(data["trig"]) + len(data["chains"])
+    for c in data["equal_bytes"]:
+        for e in c["exprs"]:
+            if N.to_wire(N.from_wire(e)) != c["canon"]:
+                print(f"  FAIL  equal bytes {c['name']}: {e} writes {N.to_wire(N.from_wire(e))}")
+                fails += 1
+    for c in data["refused"]:
+        try:
+            N.from_wire(c["expr"])
+            print(f"  FAIL  refused {c['name']}: the reader accepted {c['expr']}")
+            fails += 1
+        except N.WireError:
+            pass
+    n = (len(data["values"]) + len(data["ops"]) + len(data["trig"]) + len(data["chains"])
+         + len(data["equal_bytes"]) + len(data["refused"]))
     print(f"  {'ok  ' if not fails else 'FAIL'}  the parity fixture ({n} cases)")
     return fails
 
@@ -92,6 +105,9 @@ probe = shape {
   part a = box((0, 0, 0), (w, 0.1 + 0.2, 1)) |> rotz(pi / 4) |> move((0.1, 0.2, 0.3))
   part b = ring(count: 6, radius: 1.2) of { cyl(0.05, n / 10) }
   part c = mirror(normal: (1, 1, 0)) of { cyl(0.1, 0.2) |> move((1, 0, 0)) }
+  part d = ring(count: 4, radius: 1) of { f: Frame -> cube(0.1) |> move(f.origin) }
+  part e = cube(0.2) |> rotate(pi / 2, frame(origin: (0.2, 0, 0), normal: (0, 1, 0)))
+  part g = cube(0.2) |> move((0.4, 0, 0)) |> rotz(pi / 3, about: center)
 }
 """
 
@@ -183,6 +199,22 @@ def _switch():
     c = parts["c"].geo.items[1]
     check(c.mat.ops is not None and c.mat.ops[0][0] == "mat",
           "ON: mirror(normal:(1, 1, 0)) is the exact reflection")
+    # ruling Q15: a frame the IR names exactly stays exact
+    d = parts["d"].geo.items[1]          # copy 1 of the ring: f.origin = (0, 1, 0)
+    check(d.child.mat.ops == (("translate", (N.Exact.rat(0), N.Exact.rat(1), N.Exact.rat(0))),),
+          "ON: a stamp Frame binder is exact (move(f.origin) of a ring copy)")
+    e = parts["e"].geo
+    check(e.mat.ops is not None and e.child.mat.ops[0][0] == "axis_angle",
+          "ON: rotate(a, frame(...)) of exact literals is an exact chain")
+    g = parts["g"].geo
+    check(g.mat.ops == (("translate", (N.Exact.rat(N.Fraction(2, 5)), N.Exact.rat(0),
+                                        N.Exact.rat(0))),),
+          "ON: about: center of an exact prim is the exact centroid")
+    with ir6.forced(True):
+        back = IR.asset_from_json(json.loads(json.dumps(on_wire)))
+    bp = {p.id: p for p in back.parts}
+    check(bp["d"].geo.items[1].child.mat.ops == d.child.mat.ops,
+          "an exact frame's chain reads back exactly from the 6.0 wire")
     return fails
 
 

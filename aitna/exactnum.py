@@ -758,7 +758,9 @@ def cos_sin_turns(t: Fraction):
 
 # ----------------------------------------------------------------- wire --
 # An exact value on the IR 6.0 wire is a tagged expression over the closed
-# node set of the plan (Part 2, change 5), written in ONE canonical form:
+# node set of the plan (Part 2, change 5), written in ONE canonical form (each
+# irrational coefficient first reduced to its smallest field, ruling Q14; an
+# INEXACT value is a bare JSON number, ruling Q13):
 #
 #   a rational        ["rat", "n/d"]   (reduced, d > 0; "n" when d = 1)
 #   otherwise         the left-nested `add` of the terms, in order of the
@@ -790,6 +792,9 @@ def to_wire(e: "Exact"):
         if type(c) is Fraction:
             basis = [((0, 0), c, None)]
         else:
+            # ruling Q14: the coefficient in its SMALLEST field, so equal
+            # values write equal bytes (`exact_field.reduce`)
+            c = KF.reduce(c)
             basis = [(key, q, c.F) for key, q in c.terms()]
         for (mask, ex), q, F in basis:
             node = rat_node(q)
@@ -1009,3 +1014,67 @@ def param_from_wire(v):
             low, exact = tuple(low), tuple(exact)
         return low, (exact if anyx and allx else None)
     return v, None
+
+
+# --------------------------------------------------------------- frames --
+
+class FrameError(ValueError):
+    """`up` parallel to `normal`: the in-plane basis is degenerate."""
+
+
+def _ex3(v):
+    if v is None or len(v) != 3:
+        return None
+    out = tuple(exact_or_none(c) for c in v)
+    return out if all(c is not None for c in out) else None
+
+
+def _dot(a, b):
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+
+
+def _cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0])
+
+
+def _unit(v):
+    n2 = _dot(v, v)
+    if type(n2) is not Exact:
+        return None
+    L = sqrt(n2) if n2 else ONE
+    if type(L) is not Exact:
+        return None
+    out = tuple(c / L for c in v)
+    return out if all(type(c) is Exact for c in out) else None
+
+
+def make_frame_x(origin, normal, up=None):
+    """The EXACT frame `(origin, normal, up, right)` of `Env._make_frame` (ruling
+    Q15), or None when an input or a step leaves the first scope. The steps are
+    the f64 ones: n = normal / |normal|; the reference is `up`, else +Z when
+    |n.z| < 0.9, else +X; right = (ref x n) / |ref x n|; up = n x right. The
+    tests against 0.9 and 1e-9 read the lowering. The Rust twin is
+    `exactnum::make_frame_x`."""
+    o, nv = _ex3(origin), _ex3(normal)
+    uv = _ex3(up) if up is not None else None
+    if o is None or nv is None or (up is not None and uv is None):
+        return None
+    n = _unit(nv)
+    if n is None:
+        return None
+    if uv is not None:
+        ref = uv
+    else:
+        ref = (ZERO, ZERO, ONE) if abs(float(n[2])) < 0.9 else (ONE, ZERO, ZERO)
+    c = _cross(ref, n)
+    if not all(type(x) is Exact for x in c):
+        return None
+    if uv is not None and float(abs(c[0]) + abs(c[1]) + abs(c[2])) < 1e-9:
+        raise FrameError("frame `up:` is parallel to `normal:`")
+    right = _unit(c)
+    if right is None:
+        return None
+    u = _cross(n, right)
+    if not all(type(x) is Exact for x in u):
+        return None
+    return (o, n, u, right)
