@@ -568,6 +568,54 @@ Alex rules):
   gave it. The per-metre gain of Blender's Bump node is still the
   TECH_DEBT `normal:` entry.
 
+### 14.2 Quality follow-ups (2026-10-22, branch `appearance/quality-followups`)
+
+Three visual defects that steps 1–5 left. Each is built. The IR wire does not change.
+
+**OPEN-D, closed: the bump slope is per metre.** One unit of `normal:` height is
+`R = BUMP_RELIEF_M = 0.002` m of relief (`texfield.BUMP_RELIEF_M`, `texbake::BUMP_RELIEF_M`;
+`texture_equiv` grades the equality). The surface slope is `R·∂h/∂s` per metre of the
+placed surface, so it depends on neither the size of the part nor the atlas size.
+The atlas path differences `h` over half a texel each way and divides by the metres of that
+step in the placed frame. A tile path divides by the metres of one UV unit: `tile_m` for a
+`pitch:` leaf, else the area-weighted mean over the slot (`realize.rs::uv_units`). The
+Blender Bump node takes Strength 1 and Distance `R`.
+*Evidence for the value.* Before the change the reference used Distance 1 (a slope `dh/dm`)
+and the GLB used `0.0078·dh/dbbox`, so the reference slope was `128/L` times the GLB slope for a part of size `L`.
+`rp_bump_large` (a 1.2 m part) failed the gate at ΔE00 2.04 mean, 6.45 p95. I rendered the
+reference at `R` = 0.0005, 0.002, 0.008 and 0.03 on `rp_bump_small`, `rp_bump_large` and
+`brushed_steel_panel`. At 0.0005 the grain is faint. At 0.002 a `range: (0, 1)` noise of
+12 mm cells reads as a visible grain, and the corpus ranges (0.25 to 2.2) give slopes of
+0.02 to 0.9. At 0.008 it is strong, and at 0.03 it saturates. The old GLB look at a 0.4 m
+part is `R ≈ 0.02`; the old reference is `R = 1`. Both saturate the fine recipes. I chose
+0.002. **OPEN (recommendation built):** Alex may want another `R`; it is one constant in
+two files.
+
+**Chart seams, closed.** `TexSpec::for_chart` gives `noise`, `voronoi` and `dots` a whole
+number of cells and a lattice period equal to it, and `wave` a whole number of cycles
+(operational semantics, "The chart tile"). The tile repeats with no seam in the closed
+direction (the angle) and in the open direction past 1. The plan's wording "non-periodic
+over the open coordinate" is not built: a flat face never leaves `[0, 1)²`, and a wall
+taller than its circumference repeats the cell, seamless, every circumference.
+**OPEN (recommendation built):** a taller tile (K whole units) would remove that repeat at the
+cost of the chart extent in the writer and in the reference. `checker` and `grid` keep the
+author's count. The test measures the jump across the edge against the jump inside the cell
+(`texture_equiv.seam_cases`, `texbake::tests::a_chart_tile_repeats_with_no_seam`) and the
+selftest proves that it fails without the period.
+
+**OPEN-C, closed for `wave`: the 1-D strip.** The plan's recommendation was a metric tile on
+a second UV set. A 2-D tile cannot hold a 3-D solid field. Only a field of one coordinate has
+an exact lower-dimension form, and the solid `wave` is one (`q_z`, object X). So a channel
+group whose trees are all `wave` leaves with one `pitch:` is held by a 128-texel strip with a
+REPEAT sampler on its own `TEXCOORD_k`, when the texels it asks for over the longest axis of a
+part pass the atlas side (`realize.rs::strip_groups`; the Blender twin is
+`bake.py::_split_strips`). The texel density follows the smallest length scale of the tree
+(`atlas::density`: 48 texels per band). The brushed-steel GLB shrinks from 343 KB to 39 KB.
+Limits, each recorded in TECH_DEBT: a tilted face gets a strip normal that is too strong by
+`1/|w_∥|`; a `scale:` wave, `noise`, `voronoi`, `dots`, `checker` and `grid` have no strip
+(they are 3-D fields), so their grain bakes soft when the atlas cap bites. The export review
+now records `density_held` per atlas and the list of strips. The cap stays 1024.
+
 ## How this file retires
 
 Each ruling goes to `DECISIONS.md`. The texture-sort plan gains a dated

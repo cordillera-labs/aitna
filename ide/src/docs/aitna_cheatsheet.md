@@ -1447,7 +1447,9 @@ and a `finish` block reads as the paint list.
 # roughness/metallic may ALSO take a grayscale Texture (channel-valued — a worn/patchy
 # PBR surface); `normal:<tex>` is a bump. Use `range:(lo,hi)` to remap a scalar-driving
 # texture's [0,1] output (a worn roughness that stays in 0.35..0.6, not the full swing);
-# on `normal:` that range IS the bump amplitude. The keys are spelled `colour`:
+# on `normal:` that range IS the bump amplitude: a height of 1.0 is 2 mm of relief, in
+# metres of the surface, so the SAME texture bumps a small part and a large part alike.
+# The keys are spelled `colour`:
 # `base_color:` and `colors:` are `E-ARG`, and the message names the new key.
 let steel: Material = material(base_colour:(0.55,0.58,0.62), metallic:1.0, roughness:0.3)
 let scuffed: Material = material(base_colour:(0.6,0.62,0.65), metallic:0.9,
@@ -1487,7 +1489,9 @@ let glow:  Material = material(base_colour:(0.9,0.4,0.1), emission:(1,0.4,0.1), 
 # patch on the far side. Under uv:chart on a cylinder wall, X is the angle
 # around the axis: the bands run PARALLEL to the axis, `scale` of them around the wall.
 # On a flat face under uv:chart, X is the face's own u (world X projected into the
-# face; world Y on a face that faces ±X).
+# face; world Y on a face that faces ±X). A `uv:chart` pattern repeats with no seam:
+# noise, voronoi and dots round `scale:` to a whole number of cells per chart unit
+# (a wave to whole cycles). A fine `pitch:` wave on a large part stays sharp in the GLB.
 # PHASE: a pattern is a function of the texture coordinate alone, so two leaves with
 # the same pattern and the same `scale:` (or `pitch:`) on one region line up exactly
 # (a gloss checker over a colour checker). One mask with two ends says it in one place:

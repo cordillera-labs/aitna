@@ -1043,12 +1043,43 @@ kinds the range REPLACES the grey ends and is not applied again (R14).
 sample (plan §10.1). The GLB writer and the Blender reference unwrap each material on its
 parts with one method (`atlas::Atlas`, `aitna/bpy/bake.py`), bake the same field into
 the atlas, and sample it through the atlas coordinate. A tree that reads only `uv` (image
-leaves) keeps the image's own tile. A decal bakes its footprint rectangle. Under `uv:chart`
-the 2-D reading bakes the unit cell `[0, 1)²` once and repeats it, so a leaf shows
-`f(frac u, frac v)`: a whole
-`scale:` of `checker` or `grid` repeats with no seam, and a random kind shows a seam at a
-whole chart coordinate (TECH_DEBT, "The 2-D reading under `uv:chart` repeats the unit
-cell").
+leaves) keeps the image's own tile. A decal bakes its footprint rectangle.
+
+*The chart tile.* Under `uv:chart` the 2-D reading bakes the unit cell `[0, 1)²` once and
+the sampler repeats it. One chart unit is ONE metric length: the longer side of a flat
+face, or the circumference of a cylinder wall. A flat face stays inside `[0, 1)²`. A wall
+closes at `u = 1` and can pass `v = 1`. So the repeat must have no seam. For `noise`,
+`voronoi` and `dots` the realizer takes `n = max(1, ⌊scale + ½⌋)` cells per unit, sets
+`scale = n` and wraps the lattice index modulo `n`. For `wave` it takes
+`c = max(1, ⌊scale·10/π² + ½⌋)` whole cycles and sets `scale = c·π²/10`.
+`checker`, `grid` and `gradient` keep the author's count: an odd `checker` count puts two
+like squares side by side at the wrap. A `pitch:` leaf keeps its metric tile.
+(`texbake::TexSpec::for_chart`, `texfield.for_chart`.) A wall taller than its
+circumference repeats the cell every circumference, with no seam.
+
+*The height of `normal:`.* The bump channel reads the luminance of the leaf as a height
+`h`. One unit of `h` is `R = BUMP_RELIEF_M` metres of relief (`texfield.BUMP_RELIEF_M`,
+`texbake::BUMP_RELIEF_M`; `R = 0.002`). So a leaf with `range: (0, 1)` stands 2 mm from
+its lowest point to its highest. The slope of the surface along a direction of arc length
+`s` (in metres of the placed surface) is `R·∂h/∂s`. The slope does not depend on the size
+of the part, on the atlas size, or on a bake resolution; `scale:` and `pitch:` only set the
+gradient of `h`. The Blender reference sets the Bump node to Strength 1 and Distance `R`.
+The GLB writes the tangent-space normal `(−R·∂h/∂s_T, −R·∂h/∂s_B, 1)/‖·‖`.
+
+*The strip.* A tree whose leaves are all `wave` leaves with one `pitch:` p is a function
+of `t = x·10/(π²·p)` alone, where `x` is the texture-space X (the wave kernel above). An
+atlas holds a fixed number of texels over the whole part and cannot resolve a fine pitch
+on a large part. When the texels that the tree asks for over the longest axis of a part
+pass the largest atlas side (`atlas::density`, 1024 texels unless `--texture-size` fixes
+it), the realizer holds the channel group in a 1-D strip of 128 texels per period instead.
+The GLB writes one extra `TEXCOORD_k` with `u = t` and a `v` along the face direction
+perpendicular to X, and the texture names `texCoord: k` with a REPEAT sampler. Blender
+reads the same coordinate through a UV map. The channel groups are `base_colour`, the pair
+`roughness` and `metallic` (they share one glTF texture), `normal` and `emission`. The
+strip normal is exact where the face normal is perpendicular to X; on a tilted face the GLB
+slope is larger by `1/|w_∥|`. (`texbake::TexNode::strip_scale`, `realize.rs::strip_groups`,
+`bake.py::_split_strips`.) Any other tree whose grain the atlas cannot resolve bakes soft,
+and the export review records `density_held < 1` for the atlas.
 
 **Spacing is the combinator's OWN parameter, reinterpreted in the chart** — `on S` does
 not add a universal control. The two families differ:

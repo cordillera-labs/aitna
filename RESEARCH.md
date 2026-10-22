@@ -5804,3 +5804,26 @@ the result takes `T` again on every vertex (`_set_tex_affine`). Two different
 maps keep the solver's values; no corpus asset has that case. The Rust realizer
 has no such bug: it keeps a texture map per triangle (`Mesh::texture_space`).
 
+
+## Perlin noise is zero at its lattice points, so a raw `noise` tile hides half its seam (2026-10-22)
+
+The 2-D gradient noise is 0 at every integer lattice point. A `noise` leaf at a whole
+`scale:` therefore has equal VALUES at `u = 0` and `u = s`, and only its slope jumps. The
+seam test of `uv:chart` must compare against the jump inside the cell, not against zero.
+`voronoi` and `dots` have no such zero: they show the seam at any scale. A checker has
+an edge at every cell, so a jump measure cannot grade it (use the parity of the cells).
+
+## A bump slope needs three numbers, and two of them hid in the gain (2026-10-22)
+
+The old normal map read `0.0078·dh/d(bbox unit)`. Blender's Bump node (Strength 1,
+Distance 1) reads `dh/d(metre)`. The GLB slope over the reference slope is `0.0078/L` for a part of size `L`, so the two
+realizers agreed only on a part of 8 mm. The render-parity gate missed it because its slice
+held one bump asset with a grain near one pixel. Set the three numbers together: the
+height unit (`BUMP_RELIEF_M`), the length unit (metres), and the Bump `Distance`.
+
+## A strip needs a V coordinate, or the tangent frame is undefined (2026-10-22)
+
+A glTF viewer derives the tangent from the UV derivatives. A strip with `v` constant has no
+`dp/dv`, so the normal map is read in an arbitrary frame. The strip writes `v` along the
+in-face direction perpendicular to X (`texbake::strip_dir`), at the same scale as `u`.
+The rows of the strip are equal, so `v` changes no value.

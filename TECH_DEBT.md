@@ -1629,11 +1629,11 @@ exit:
   procedural Bump node, never a tangent-space normal map. The GLB writer now
   bakes the height to a `normalTexture` (`texbake::bake_normal` for a pattern,
   `realize.rs::normal_from_height_image` for an image), with two gaps:
-  - **Amplitude basis.** The slope is `texbake::BUMP_GAIN · dh/du`, a gradient
-    per UV unit at a fixed gain, so it does not depend on the bake resolution.
-    Blender's Bump node reads the gradient per METRE, so the GLB relief and the
-    reference relief agree only for one region size. Exit: a metric bake that
-    divides by the region extent `E` (texture-sort plan §2.4, §8.1).
+  - ~~**Amplitude basis.**~~ CLOSED 2026-10-22. The slope is now per metre:
+    `texbake::BUMP_RELIEF_M · dh/ds` (composed-surface-appearance plan §14.2).
+    A tile path divides by the metres of one UV unit. For a chart or a box
+    image the unit is the slot mean, so a slot that holds faces of different
+    sizes gets the mean slope.
   - **Green-channel sign.** The writer encodes `(-dh/du, -dh/dv, 1)` with `v`
     increasing down the image. Nobody has checked that against glTF's +Y-up
     tangent convention in a viewer, so the relief may read inverted along `v`.
@@ -1656,8 +1656,7 @@ exit:
     lengths), both bake over the region and the review says `W-TEX-SPACE`.
   - `gradient` has no period, and a decal footprint must not tile, so both
     keep the region bake.
-  - The bump slope is per UV unit (the `normal:` entry above), so on a tile it
-    is per tile length: constant across parts now, but still not per metre.
+  - The bump slope on a tile is per metre (CLOSED 2026-10-22).
 * **`uv:triplanar` and `uv:generated` — CLOSED 2026-10-19.** Both realizers
   now implement them. They differ from `box` only for an IMAGE leaf (a
   procedural samples one 3-D field in every mode), so only an image material
@@ -2465,9 +2464,37 @@ at each whole `v`, because their 2-D lattice has no period at a `scale:`. Before
 2026-10-21 the Blender reference drew the unbounded field and the GLB drew the
 tile; now both draw the tile, so the two agree and the seam is in both.
 
-**The exit:** bake a `uv:chart` slot per texel on the atlas too, with the leaf
-reading the chart coordinate (the sample's `uv` view), or give the random kinds a
-period at a whole `scale:`.
+**CLOSED 2026-10-22.** The tile gives the random kinds a whole period and `wave` whole
+cycles (`TexSpec::for_chart`). What remains: a wall taller than its circumference
+repeats the cell every circumference (a taller tile would remove it), and a `checker` with
+an odd count has two like squares at the wrap.
+
+## A fine grain that is not a `wave` bakes soft when the atlas cap bites (2026-10-22)
+
+The atlas holds at most 1024 texels a side. A `noise`, `voronoi`, `dots`, `checker` or
+`grid` leaf, or a `scale:` wave, with a fine grain on a large part gets fewer than the
+texels it asks for (`density_held < 1` in the review's `texture_bake.atlases`). Only a
+`pitch:` wave has a strip (plan §14.2). The other kinds are 3-D fields, and no 2-D tile
+holds them exactly. **Exit:** a per-profile cap above 1024, or a tile per axis-aligned
+plane for the periodic kinds (`checker`, `grid`). Not built.
+
+## The strip normal of a `wave` is too strong on a tilted face (2026-10-22)
+
+The strip normal map holds the slope along the strip direction as if the face were
+perpendicular to X. On a face with normal `n` the true slope is smaller by
+`|w_∥| = √(1 − (w·n)²)`; the Blender reference is exact. A face whose normal is ±X shows a
+constant tilt, not a bump. The corpus case (`brushed_steel_panel`) is exact on the face
+and wrong on its 20 mm edge faces. **Exit:** none in core glTF; a profile with
+`KHR_texture_transform` or a vertex-tangent attribute can carry the factor.
+
+## The Blender reference of `tread_plate` shows banding (2026-10-22)
+
+`aitna/gallery/tread_plate.aitna` is outside the render-parity slice. Its Blender
+render shows diagonal banding and a flat plate, and its GLB shows the grain
+(`/tmp/.../appearance2/images/tread_plate_close.png`, outside git). The GLB bump now
+agrees with the reference's relief (ΔE00 6.43 to 2.60 mean), and the residual is the
+banding. Not diagnosed. **Exit:** find the cause (suspect the atlas of a plate with
+many cut faces) and add the asset to the slice.
 
 ## A DISTRIBUTED decal's own procedural pattern reads the SOLID field in Blender (2026-10-21)
 
