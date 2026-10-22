@@ -32,7 +32,7 @@
 //! goes through `libm` (ruling Q-e), and the one lossy step here — the f64 →
 //! f32 position cast glTF requires — is IEEE round-to-nearest on every target.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::path::Path;
 
 use aitna_core::anim::{
@@ -246,11 +246,10 @@ fn parse_profile(name: Option<&str>) -> Result<&'static Profile, RealizeOut> {
     })
 }
 
-fn parse_params(params_json: &str) -> Result<BTreeMap<String, f64>, RealizeOut> {
-    if params_json.trim().is_empty() {
-        return Ok(BTreeMap::new());
-    }
-    serde_json::from_str(params_json).map_err(|e| fail(format!("params: {e}")))
+/// The binding through `compile::params_from_json`: a rational STRING is
+/// exact with the IR 6.0 switch ON, a JSON number is INEXACT (ruling Q9).
+fn parse_params(params_json: &str) -> Result<aitna_core::compile::Params, RealizeOut> {
+    aitna_core::compile::params_from_json(params_json).map_err(|e| fail(format!("params: {e}")))
 }
 
 /// The `--clip NAME=chan,chan` list, as JSON: `[{"name": "walk", "channels":
@@ -310,7 +309,7 @@ fn fail(msg: String) -> RealizeOut {
 fn realize_envelope(
     src: &str,
     path: &str,
-    params: &BTreeMap<String, f64>,
+    params: &aitna_core::compile::Params,
     clip_specs: &[(String, Vec<String>)],
     base_dir: Option<&Path>,
     resolver: &aitna_core::modules::Resolver,
@@ -343,7 +342,7 @@ fn realize_envelope(
     // strategy is abort, so a panic traps at the JS call site instead — the
     // IDE's try/catch around the call is the containment there.
     let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        aitna_core::compile::compile_static_in_with_resolver(
+        aitna_core::compile::compile_static_with_params(
             name,
             body,
             src,

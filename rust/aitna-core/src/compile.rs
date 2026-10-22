@@ -1232,13 +1232,13 @@ pub fn compile_static_recorded<'a>(
     body: &'a [Stmt],
     src: &str,
     source: Option<&str>,
-    param_values: &BTreeMap<String, f64>,
+    param_values: &Params,
     program: &'a [Stmt],
     base_dir: Option<&std::path::Path>,
     resolver: &'a crate::modules::Resolver,
 ) -> Result<AssetIR, String> {
     let (asset, records) = crate::instance_records::collect(|| {
-        compile_static_in_with_resolver(
+        compile_static_with_params(
             shape, body, src, source, param_values, program, base_dir, resolver,
         )
     });
@@ -1273,6 +1273,22 @@ pub fn compile_static_in_with_resolver<'a>(
 /// INEXACT; a rational STRING crosses it exact (ruling Q9,
 /// [`crate::exactnum::param_value`]).
 pub type Params = BTreeMap<String, Num>;
+
+/// The `{ name: value, … }` binding an API entry point receives (the CLI
+/// `--params`, the wasm `params_json`), as a [`Params`]: each value through
+/// [`crate::exactnum::param_value`], so a rational STRING (`"1/10"`) is exact
+/// with the IR 6.0 switch ON and a JSON number is INEXACT (ruling Q9). An
+/// empty string is the empty binding.
+pub fn params_from_json(text: &str) -> Result<Params, String> {
+    if text.trim().is_empty() {
+        return Ok(Params::new());
+    }
+    let map: BTreeMap<String, serde_json::Value> =
+        serde_json::from_str(text).map_err(|e| e.to_string())?;
+    map.iter()
+        .map(|(k, v)| Ok((k.clone(), crate::exactnum::param_value(v).map_err(|e| format!("{k}: {e}"))?)))
+        .collect()
+}
 
 /// [`compile_static_in_with_resolver`] over a value-layer binding — the entry
 /// every recursive sub-shape compile uses, so an exact argument stays exact

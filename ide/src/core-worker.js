@@ -27,6 +27,9 @@
 //   op "instance_records" { source, path, params, overlays }
 //   op "version"  {}
 //
+//   `params` values are JSON numbers (INEXACT) or rational strings ("1/10",
+//   exact with the IR 6.0 switch ON; `aitna_core::compile::params_from_json`).
+//
 //   `overlays` is `{ "<path>": "<source>", … }` — the workspace map (see
 //   `getOverlays()` in main.js). wasm has no filesystem, so this map IS the
 //   file system: an `import` of a path the map does not carry is a genuine
@@ -50,6 +53,10 @@ function ensureInit() {
   if (!initPromise) {
     initPromise = import("./wasm/aitna_wasm.js").then(async (mod) => {
       await mod.default(); // fetches aitna_wasm_bg.wasm relative to this worker module
+      // The IR 6.0 DEVELOPMENT SWITCH (`aitna_core::ir6`): main.js names the
+      // worker "ir6" when the page URL carries `?ir6=1`. The release commit
+      // deletes this line with the switch.
+      if (self.name === "ir6" && mod.ir6_set) mod.ir6_set(true);
       wasmMod = mod;
       return mod;
     });
@@ -157,7 +164,8 @@ self.onmessage = async (ev) => {
         JSON.stringify(msg.overlays || {}));
     } else if (op === "version") {
       self.postMessage({ id, ok: true, value: { version: mod.version(),
-        realize_arity: mod.realize_glb_with_overlays.length } });
+        realize_arity: mod.realize_glb_with_overlays.length,
+        ir6: mod.ir6_enabled ? mod.ir6_enabled() : false } });
       return;
     } else {
       self.postMessage({ id, ok: false, error: `unknown op ${op}` });

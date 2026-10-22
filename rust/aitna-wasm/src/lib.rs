@@ -126,6 +126,20 @@ fn parse_reject_json(src: &str, e: &aitna_core::parser::ParseError) -> serde_jso
     })
 }
 
+/// Set the IR 6.0 DEVELOPMENT SWITCH (`aitna_core::ir6`) for this module.
+/// The wasm build reads no environment, so the switch is OFF until the host
+/// calls this. The IDE calls it when the page URL carries `?ir6=1`.
+#[wasm_bindgen]
+pub fn ir6_set(on: bool) {
+    aitna_core::ir6::set_enabled(on);
+}
+
+/// True when the IR 6.0 switch is ON in this module.
+#[wasm_bindgen]
+pub fn ir6_enabled() -> bool {
+    aitna_core::ir6::enabled()
+}
+
 /// The core version string.
 #[wasm_bindgen]
 pub fn version() -> String {
@@ -346,11 +360,7 @@ pub fn ir_wire(
     params_json: &str,
     overlays_json: &str,
 ) -> Result<String, JsError> {
-    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
-        std::collections::BTreeMap::new()
-    } else {
-        serde_json::from_str(params_json).map_err(|e| JsError::new(&e.to_string()))?
-    };
+    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let mut env = match aitna_core::parse(src) {
         Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
@@ -393,11 +403,7 @@ pub fn instance_records(
     params_json: &str,
     overlays_json: &str,
 ) -> Result<String, JsError> {
-    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
-        std::collections::BTreeMap::new()
-    } else {
-        serde_json::from_str(params_json).map_err(|e| JsError::new(&e.to_string()))?
-    };
+    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let mut env = match aitna_core::parse(src) {
         Err(e) => serde_json::json!({ "error": format!("parse: {}", e.message()) }),
@@ -539,11 +545,7 @@ pub fn synthesize(
                 .map_err(|error| JsError::new(&format!("normal must be [x, y, z]: {error}")))?,
         )
     };
-    let params: std::collections::BTreeMap<String, f64> = if params_json.trim().is_empty() {
-        Default::default()
-    } else {
-        serde_json::from_str(params_json).map_err(|error| JsError::new(&error.to_string()))?
-    };
+    let params = aitna_core::compile::params_from_json(params_json).map_err(|e| JsError::new(&e))?;
     let (resolver, base_dir) = workspace(path, overlays_json)?;
     let (candidates, picked_shape) = aitna_core::synthesize::synthesize_source(
         src,

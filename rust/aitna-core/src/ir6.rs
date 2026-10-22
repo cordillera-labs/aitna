@@ -8,8 +8,8 @@
 //!
 //! The switch governs the VALUE LAYER and the WIRE together. The release
 //! commit deletes this module and makes the ON behaviour the only behaviour.
-//! The wasm build reads no environment, so there the switch is OFF unless a
-//! caller forces it.
+//! The wasm build reads no environment, so there the switch is OFF unless the
+//! host calls [`set_enabled`] (the wasm export `ir6_set`).
 
 use std::cell::Cell;
 
@@ -35,6 +35,13 @@ pub fn enabled() -> bool {
             v
         }
     })
+}
+
+/// Set the switch for this thread, in place of the environment. The wasm
+/// host calls it once, before the first compile (the export `ir6_set`); a
+/// wasm module runs on one thread, so this is the whole module.
+pub fn set_enabled(on: bool) {
+    ENV.with(|c| c.set(Some(on)));
 }
 
 /// Run `f` with the switch set on this thread (tests only).

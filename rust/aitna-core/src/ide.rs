@@ -18,7 +18,6 @@
 //! reproduce `service.py::_geo_hash` byte for byte, down to CPython's
 //! `json.dumps` presentation ([`crate::pyjson::dumps_compact`]).
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use crate::ast::{Stmt, StmtKind};
@@ -158,13 +157,13 @@ pub fn ir_envelope(
     src: &str,
     path: &str,
     want_shape: Option<&str>,
-    params: &BTreeMap<String, f64>,
+    params: &crate::compile::Params,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
 ) -> Result<serde_json::Value, String> {
     let (name, body) = pick_shape(program, path, want_shape)?;
-    let ir = crate::compile::compile_static_in_with_resolver(
+    let ir = crate::compile::compile_static_with_params(
         name, body, src, Some(path), params, program, base_dir, resolver,
     )?;
     let asset = serde_json::to_value(&ir).map_err(|e| e.to_string())?;
@@ -190,7 +189,7 @@ pub fn instance_records_envelope(
     src: &str,
     path: &str,
     want_shape: Option<&str>,
-    params: &BTreeMap<String, f64>,
+    params: &crate::compile::Params,
     program: &[Stmt],
     base_dir: Option<&Path>,
     resolver: &crate::modules::Resolver,
