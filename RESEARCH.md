@@ -5810,3 +5810,35 @@ kernel divergence (7 shapes on the first run).
   way. So an exact axis or segment is exact only when the resolved target IS
   the constructor (`evaluator.exact_target_expr`); `telescoping_mast` reads
   its rails from a `fn`.
+
+## The exact value layer does not make the vertices exact (2026-10-22)
+
+Measured on `zfight/review-divergences`, with `grammar_freeze/zfight_probes.py`
+and plan section J.7. With `AITNA_IR6=1` the matrix of a node is the exact
+rounding of its chain. A vertex is still TWO roundings: the realizer multiplies
+the f64 matrix by an f64 local vertex. The review reads a plane exactly from
+those floats, so it reads the last-place noise as geometry.
+
+- **A shared edge fires.** `conveyor_tee`'s `junction_cap` face is y = 7/50. The
+  `out_rail_a` face is y = 61/400 − 1/80 = 7/50. The realizer stores
+  0.1525 + (−0.0125) = 0.13999999999999999. The rail then overlaps the cap by a
+  sliver, and the review fires on faces that share one line (a false positive).
+- **A flush end is missed.** `bench_grinder`'s shaft cap is x = 23/100. The wheel
+  face is x = 43/200 + 3/200 = 23/100. The realizer stores
+  0.215 + 0.015 = 0.22999999999999998. The two faces are no longer one plane, and
+  the review is silent on a real z-fight (a false negative). The bevel is not the
+  cause: its input vertex already holds that value.
+- **The switch ON is not "more correct" than OFF.** On `truss_probe` the OFF path
+  fires on 5 of the 6 strut pairs by chance of the noise, and the ON path fires on
+  1. The exact truth is 6: every strut of one span has the same end-cap plane
+  whatever its thickness. The strut frame (`align_z`, an `acos`) has no exact
+  form, so no switch can reach it.
+- **The Blender reference is not the truth either.** Its f32 store hides the
+  1-ulp sliver (`shared_edge_rails`), and it is blind to the strut caps because
+  float32 witness noise keys the thick and the thin cap apart.
+
+Do not read a `geo_review_equiv` difference as "the port is wrong" or "the
+reference is wrong". Compute the exact coordinates from the wire's `x` records
+(`rat` strings) first. The exit is Part 3 (the face carries its generating plane)
+or an exact vertex lowering for the exact prims; a tolerance breaks the
+parity in the other direction (plan section D, item 3).

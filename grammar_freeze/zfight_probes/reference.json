@@ -1,0 +1,28 @@
+{
+  "_": "Blender reference B-ZFIGHT verdicts of the probes. Bake with: PYTHONPATH=. python3 grammar_freeze/zfight_probes.py --bake-reference (needs Blender).",
+  "blender": [
+    "5.2.2 LTS"
+  ],
+  "verdicts": {
+    "cleat_flush_rail": [
+      [
+        "cleat",
+        "rail"
+      ]
+    ],
+    "flush_spindle_wheel": [
+      [
+        "spindle",
+        "wheel"
+      ]
+    ],
+    "shared_edge_rails": [],
+    "strut_caps": [],
+    "twin_cylinders": [
+      [
+        "far",
+        "near"
+      ]
+    ]
+  }
+}

@@ -324,7 +324,10 @@ DIVERGENCE_REASONS = {
         "reference stores the sheave z-min as f32(-1.58) = -1.5800000429153442 "
         "and the block z-max, through the f32 `shell`, as -1.2739999294281006, "
         "so it reads -1.399999976158142 > -1.4000000357627869 and fires). "
-        "Neither kernel is wrong, and neither "
+        "For the B-CARRY tie neither kernel is wrong. For the B-ZFIGHT rows, "
+        "one side IS often wrong against the exact truth, and the pin does "
+        "not say which: `grammar_freeze/zfight_probes.py` grades reduced "
+        "probes against the denotation (plan section J.7). Neither "
         "answer is a thing to chase with a tolerance; the exit is the "
         "symbolic/analytic plane (the resolution-invariance plan, rider 7).",
     "region-boundary":

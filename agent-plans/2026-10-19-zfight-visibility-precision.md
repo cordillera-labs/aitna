@@ -1484,7 +1484,9 @@ vertex stream; Blender reads f32) moves. 8 known divergences go STALE and 2
 new ones appear (`bench_grinder`, `conveyor_tee`). The build at `a5b4b8d`,
 before the exact joints, gives the same 2, so the cause is the value layer,
 not the joints. The Blender reference does not move ON. The release re-pins
-the table (`tools/ir6_release_regold.sh`, item 9).
+the table (`tools/ir6_release_regold.sh`, item 9). Section J.7 grades the ten
+against the exact truth: the class is not one defect, and the re-pin must keep
+the rows the probes hold.
 
 **The regold of the release commit** (`tools/ir6_release_regold.sh`; measured
 by running it in a copy of the tree):
@@ -1507,3 +1509,108 @@ rewrite the `review.rs` test wires as 6.0, and (4) re-pin the `weld_probe`
 digest of `rust/aitna-wasm/tests/realize_glb.rs`. The `rotation_pivot`
 expectations need no change since Q15, and the IDE's JavaScript reads no
 exact position (TECH_DEBT, "The exact value layer's Part 2", item 4).
+
+### J.7 The ten review divergences against the exact truth (2026-10-22)
+
+Branch `zfight/review-divergences`, from `zfight/part2-exact-values`. Section J.6
+said the ten divergences are the `f64-exactness` class and that no side is wrong.
+That is not true of every row. For each case the truth is computed from the
+denotation: the 6.0 wire's `rat` records give the exact coordinates (a rational
+`translate`, a quarter turn, a prim size), and the plane, the facing and the
+overlap follow. The truth of the strut caps follows from one argument: every
+member of one span has the same unit normal, the same midpoint and the same
+length, so the end-cap plane `n · p = n · bot` does not depend on the thickness.
+The columns are the `B-ZFIGHT` verdict of the Blender reference (`ref`), the Rust
+review with the switch OFF (`off`) and ON (`on`). `ok` is the true verdict,
+`FN` a false negative, `FP` a false positive.
+
+| # | Asset | Pair | Exact truth | ref | off | on | Cause |
+|---|---|---|---|---|---|---|---|
+| 1 | `conveyor_straight` | `roller_far` + `roller_near` | z-fight. Equal cylinders on one axis, side planes equal, gap 0 over x in [-0.28, 0.28] | ok | FN | ok | OFF: the `roty(pi/2)` cosine 6e-17 splits the planes. ON: removed |
+| 2 | `conveyor_tee` | `left_cleats__2__cleat` + `left_rail_b` | z-fight. Both +y faces in y = 11/100, overlap x in [-0.22, -0.18], z in [0.06, 0.0775], gap 0 | ok | FN | ok | OFF: path noise (0.10999999999999999 against 0.11000000000000001). ON: removed |
+| 3 | `conveyor_tee` | `left_rail_b` + `right_cleats__6__cleat` | z-fight, the same as 2 on the cleat at x in [-0.32, -0.28] | ok | FN | ok | as 2 |
+| 4 | `conveyor_tee` | `right_cleats__6__cleat` + `right_rail_a` | z-fight, both -y faces in y = -11/100 | ok | FN | ok | as 2 |
+| 5 | `truss_probe` | `a_default` + `b_cyl` | z-fight. The end caps of one span share the plane `n · p = n · bot` for any thickness; the vertices lie within 2e-16 of it | FN | ok | FN | ref: float32 witness noise keys the caps apart. ON: the strut frame has no exact form (`align_z` takes an `acos`) |
+| 6 | `truss_probe` | `a_default` + `c_unknown` | z-fight, as 5 | FN | ok | FN | as 5 |
+| 7 | `truss_probe` | `b_cyl` + `d_bare` | z-fight, as 5 | FN | ok | FN | as 5 |
+| 8 | `truss_probe` | `c_unknown` + `d_bare` | z-fight, as 5 | FN | ok | FN | as 5 |
+| 9 | `bench_grinder` | `spindle` + `wheel` | z-fight. Shaft cap x = 23/100; wheel face x = 43/200 + 3/200 = 23/100; the cap lies inside the face; gap 0 | ok | ok | FN | ON: the wheel face is 0.215 + 0.015 = 0.22999999999999998 in f64 |
+| 10 | `conveyor_tee` | `junction_cap` + `out_rail_a` and `out_rail_b` | NO z-fight. `junction_cap` y max = 7/50, `out_rail_a` y min = 61/400 - 1/80 = 7/50; the faces share one line, shared area 0 | ok | ok | FP | ON: the rail face is 0.1525 - 0.0125 = 0.13999999999999999; the sliver has area > 0 |
+
+Row 10 holds two pairs, so the ten cases are 8 stale pins plus 2 new assets (3
+new advisories). The pair `b_cyl` + `c_unknown` of `truss_probe` is a true
+z-fight that ALL three sides miss; it is not a divergence, so no pin names it.
+Rows 5 to 8 also show that the OFF path fires by chance of the noise: it reports
+5 of the 6 pairs of the strut, the ON path 1 of 6 (`a_default` + `d_bare`, which have
+the same size), the reference 1 of 6, and the truth is 6 of 6.
+
+**Classification.**
+
+- **Rows 1 to 4: no defect that survives the switch.** The reference is right.
+  Rust OFF is a false negative from f64 path noise, which the ON path removes.
+  The four pins retire with the release commit, as J.6 says.
+- **Rows 5 to 8: a false negative in the reference AND in Rust ON.** Both sides
+  are wrong in the same way for two different reasons. The pins hide this.
+  Rust OFF is right only by chance. No tolerance can fix it. The exit is Part 3:
+  the cap carries the plane the construction meant, and the plane of an
+  `align_z` frame needs a constructive-real form (Part 1) because it takes an
+  `acos`.
+- **Rows 9 and 10: Rust ON is wrong, the reference is right.** The new rows are
+  not the `f64-exactness` class of two kernels rounding apart. They are one
+  defect of the ON path: Part 2 makes the matrix exact, but the realizer applies
+  the f64 matrix to f64 local vertices. A vertex is two roundings, and the
+  review reads a plane exactly from those floats. The Blender f32 store hides the
+  1-ulp error in both cases, by accident. The defect is not in a review rule and
+  not at a tolerance boundary: the two faces ARE coincident (row 9) or ARE NOT
+  overlapping (row 10) in the denotation.
+- **No row is "no ground truth yet".** Every face in the ten cases has an exact
+  plane (a box face, a cylinder cap, a strut cap). The side faces of a cylinder
+  (row 1) are facets at the segment resolution, and they are coincident because
+  both cylinders use one tessellation.
+
+**What the fix needs, and why it is not built here.** The cheap candidates were
+tested against the design. (a) A tolerance in the review breaks the parity in the
+other direction (section D, item 3) and the exact rule is ratified. (b) Rounding
+once the product of the EXACT matrix and the LOWERED local vertex fixes rows 9 and
+10, but it is a heuristic: the lowered local vertex has its own error, and it does
+not reach the cylinder, the bevel or the strut frame. (c) An exact vertex lowering
+`round(M · p)` needs `p` exact. The box corners are rationals, but the cylinder
+facets are `cos` and `sin` of `2 pi k / n`. So the exit is Part 3 plus an exact
+vertex lowering for the exact prims, and it needs the ruling of Part 3's
+redesign. The tests are written and expect the failure.
+
+**The tests.** `grammar_freeze/zfight_probes/` holds five reduced probes, each with
+its exact coordinates in the header: `twin_cylinders` (row 1), `cleat_flush_rail`
+(rows 2 to 4), `strut_caps` (rows 5 to 8), `flush_spindle_wheel` (row 9) and
+`shared_edge_rails` (row 10). `grammar_freeze/zfight_probes.py --check` grades the
+reference (committed in `reference.json`, baked with Blender 5.2.2), Rust OFF and
+Rust ON against the truth. A wrong side carries a STRICT expected-failure entry
+with its class, its cause and the Part that retires it: the check fails when the
+verdict changes, in either direction. `rust/aitna-cli/tests/zfight_probe_gate.rs`
+runs it in `cargo test`. The result today:
+
+| Probe | truth | ref | off | on |
+|---|---|---|---|---|
+| `twin_cylinders` | z-fight | ok | FN | ok |
+| `cleat_flush_rail` | z-fight | ok | FN | ok |
+| `strut_caps` | z-fight | FN | ok | FN |
+| `flush_spindle_wheel` | z-fight | ok | FN | FN |
+| `shared_edge_rails` | silent | ok | FP | FP |
+
+The OFF column differs from the assets in two probes. `bench_grinder` fires OFF
+by chance (23 of its 48 wheel vertices hold x = 0.23), and the reduced wheel does
+not. The `shared_edge_rails` rail is one ulp off with the switch OFF as well as ON.
+Part 3 owns
+the `on` expected failures of `strut_caps`, `flush_spindle_wheel` and
+`shared_edge_rails`, and the reference `strut_caps` entry. The `off` entries retire
+with the release commit, which deletes the switch.
+
+**Unresolved.** (1) The 14 other known `B-ZFIGHT` pins (`align_probe`,
+`block_and_tackle`, `sphere_grid_probe`, `strider_mech` and the `mixed-precision`
+rows) stay pinned with the switch ON and were not classified here. (2) The
+cross-part rule asks exposure of the PAIR only: row 10 reports the bottom plane
+z = 0.06, where the `base_slab` is a third part under both. That is the
+exposure rule of `review.rs`, shared by both kernels and not a divergence, but it
+makes the review fire on faces that sit on a third part. (3) The
+release re-pin of `KNOWN_DIVERGENCES` must not delete rows 5 to 9 as "gone": the
+defect is still there, and the probes now hold it.
