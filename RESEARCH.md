@@ -5838,3 +5838,57 @@ A glTF viewer derives the tangent from the UV derivatives. A strip with `v` cons
 `dp/dv`, so the normal map is read in an arbitrary frame. The strip writes `v` along the
 in-face direction perpendicular to X (`texbake::strip_dir`), at the same scale as `u`.
 The rows of the strip are equal, so `v` changes no value.
+
+## The export bakes once per slot, not once per texture (FIXED 2026-10-22)
+
+`aitna export glb aitna/eval/programs/solar_concentrator.aitna` took 167 s on a
+release build (152 parts, 19 168 triangles). It took 6 s before the texture
+export of PR #7. The IDE worker limit is 30 s, so the IDE timed out on it. The
+time was all in `build_glb`: compile, realize and finishes took 0.06 s, and the
+animation bake took 0.8 s.
+
+**Cause.** The heliostat shape appears 36 times. Each copy owns three slots
+(`pad_concrete`, `galvanized` and `mirror_skin`) with the same records as the
+other copies but distinct slot names, so `finish.rs` mints 114 slots.
+`gltf_material` bakes every procedural channel of every slot. The 72 textured
+copy slots cost about 2.3 s each, and that sum is the 167 s. A slot bakes a
+1024 by 1024 normal map, a packed roughness and metallic map or a base colour
+raster, each with a noise or grid field. `TexBank` already deduped the finished
+PNGs on their bytes, so the GLB carries 8 images. The dedup ran AFTER the bake
+and so saved size, not time.
+
+**Bisect** (release CLI, same asset, one machine):
+
+| commit | what it adds | export time |
+|---|---|---|
+| `e928435` (before PR #7) | no procedural bake of a scalar channel | 7.8 s |
+| `3e28de8` | auto bake resolution | 5.8 s |
+| `024d0c6` | procedural normal bake, not yet wired to the slot | 5.9 s |
+| `f060627` | packed roughness and metallic bake at the auto size | 34.5 s |
+| `01d5616` | same code, plus formatting and CI | 37.2 s |
+| `8008099` | `finish.rs` passes `normal:` into the slot, so the normal map bakes | 166.3 s |
+| `03f3dd3` (PR #7 merge) | | 192.3 s |
+| `7c9bb4b` (main, 2026-10-21) | | 166.3 s |
+
+Two steps made it slow. `f060627` bakes the packed map per slot (6 s to 34 s).
+`8008099` bakes the normal map per slot (37 s to 166 s). The GLB grew from
+1.45 MB to 7.9 MB at the same two steps, because each distinct raster is
+embedded. The head of the appearance stack (`55e28c5`, PRs 27, 29 and 30)
+takes 111 s and writes 12.4 MB. The stack does not fix this.
+
+**Fix.** `TexBank::baked` memoises the PNG of a bake on the exact input
+(`{spec:?}`, size, colour flag) for the base colour raster, the normal map and
+the packed map. The second slot with the same texture reads the first slot's
+PNG. The export takes 7.5 s and the GLB is byte identical (7 880 424 bytes).
+Of the 7.5 s that remain, 6.4 s are the distinct bakes. The complexity guard is
+`copies_of_one_textured_material_bake_once` in `aitna-wasm/src/realize.rs`. It
+counts memo misses, so it does not depend on machine speed.
+
+**Not covered.** The decal, flow and composed-tree (`TexOp`) bakes still run per
+slot. No corpus asset repeats one of them across many slots. When one does, key
+the memo on the tree and decal records the same way.
+
+**The lesson:** a dedup after a bake saves bytes, not time. A procedural bake is
+a pure function of its record, so key the work, not the result. A new per-slot
+raster path needs the same memo, and a corpus asset with many instances of one
+textured part is the test.

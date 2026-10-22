@@ -749,7 +749,28 @@ struct TexBank {
     /// plan R6). Only then does the document carry the two NEAREST samplers, so
     /// an asset with no such leaf keeps its bytes.
     uses_nearest: bool,
+    /// Baked PNG bytes by the exact bake input (see [`TexBank::baked`]).
+    memo: HashMap<String, MemoRaster>,
 }
+
+#[cfg(test)]
+thread_local! {
+    /// The bakes that missed the memo on this thread. The complexity guard in
+    /// the tests reads it.
+    static BAKE_MISSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+fn count_bake() {
+    BAKE_MISSES.with(|c| c.set(c.get() + 1));
+}
+
+#[cfg(not(test))]
+fn count_bake() {}
+
+/// One memoised bake: the PNG bytes, plus the two facts the packed
+/// metallic-roughness bake returns beside its raster.
+type MemoRaster = (Vec<u8>, Option<f64>, bool);
 
 /// glTF's sampler wrap modes. REPEAT is the default a texture with no sampler
 /// takes, and it is what a tiled pattern needs. CLAMP_TO_EDGE is what a RAMP
@@ -763,6 +784,41 @@ const MAG_LINEAR: u32 = 9729;
 const MAG_NEAREST: u32 = 9728;
 
 impl TexBank {
+    /// The memoised result of one bake.
+    ///
+    /// `key` must name EVERY input of `make`. A bake is a pure function of its
+    /// input, so a second slot with the same procedural texture reads the first
+    /// slot's PNG instead of baking it again. The `by_png` dedup below already
+    /// collapsed such rasters to one image; this removes the work that ran
+    /// before the dedup could see them (RESEARCH, "The export bakes once per
+    /// slot, not once per texture").
+    fn baked(&mut self, key: String, make: impl FnOnce() -> MemoRaster) -> MemoRaster {
+        self.memo
+            .entry(key)
+            .or_insert_with(|| {
+                count_bake();
+                make()
+            })
+            .clone()
+    }
+
+    /// [`TexBank::baked`] for a bake that can decline. A decline (`None`) is
+    /// not stored, so the next slot tries again, and it is not a bake in the
+    /// miss count: it rasterised nothing.
+    fn baked_opt(
+        &mut self,
+        key: String,
+        make: impl FnOnce() -> Option<MemoRaster>,
+    ) -> Option<MemoRaster> {
+        if let Some(hit) = self.memo.get(&key) {
+            return Some(hit.clone());
+        }
+        let made = make()?;
+        count_bake();
+        self.memo.insert(key, made.clone());
+        Some(made)
+    }
+
     /// Append one image and return its `textures[]` index.
     fn add(
         &mut self,
@@ -1669,11 +1725,10 @@ fn gltf_material(
         }
         let clamp = spec.kind == texbake::Kind::Gradient;
         let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
-        let img = texbake::bake_tile(&spec, px, color);
-        Some((
-            bank.add(img.png(), "image/png", clamp, bin, views),
-            spec.tile_m,
-        ))
+        let (png, _, _) = bank.baked(format!("bake|{spec:?}|{px}|{color}"), || {
+            (texbake::bake_tile(&spec, px, color).png(), None, false)
+        });
+        Some((bank.add(png, "image/png", clamp, bin, views), spec.tile_m))
     };
 
     // A flush DECAL composites: each layer's colour inside its own footprint,
@@ -1719,8 +1774,11 @@ fn gltf_material(
     } else if let (true, Some(t)) = (slot.decal.is_empty(), &base_tree) {
         // A tree with no leaf writes the factor alone (`base_const`).
         tree_px(&t.node, texture_size).map(|px| {
-            let img = texbake::bake_node_tile(&t.node, px, true);
-            (bank.add(img.png(), "image/png", false, bin, views), None)
+            let key = format!("basetree|{:?}|{px}|{chart}", tree_of("base_colour"));
+            let (png, _, _) = bank.baked(key, || {
+                (texbake::bake_node_tile(&t.node, px, true).png(), None, false)
+            });
+            (bank.add(png, "image/png", false, bin, views), None)
         })
     } else if slot.decal.is_empty() {
         raster("base_colour", true, bank, bin, views)
@@ -1851,10 +1909,16 @@ fn gltf_material(
             .flatten()
             .filter_map(|n| tree_px(n, texture_size))
             .max();
-        let img = match solid.and_then(|b| b.mr.as_ref()) {
+        let key = format!("mrtree|{rs:?}|{ms:?}|{px:?}|{chart}|{}", solid.is_some());
+        let atlas = solid.and_then(|b| b.mr.as_ref());
+        let img = match atlas {
             _ if mr_strip.is_some() => None,
-            Some(atlas) => Some((atlas.clone(), None, false)),
-            None => px.map(|px| (texbake::bake_mr_nodes_tile(rn, mn, px), None, false)),
+            Some(atlas) => Some((atlas.png(), None, false)),
+            None => px.map(|px| {
+                bank.baked(key, || {
+                    (texbake::bake_mr_nodes_tile(rn, mn, px).png(), None, false)
+                })
+            }),
         };
         for (key, t, v) in [("roughness", rt, rs), ("metallic", mt, ms)] {
             if let (Some(t), true) = (t, v.is_some_and(texbake::is_tree)) {
@@ -1863,11 +1927,17 @@ fn gltf_material(
         }
         img
     } else if let Some(atlas) = solid.and_then(|b| b.mr.as_ref()) {
-        Some((atlas.clone(), None, false))
+        Some((atlas.png(), None, false))
     } else if mr_strip.is_some() {
         None
     } else {
-        bake_metallic_roughness(rs, ms, base_dir, texture_size, chart)
+        // The key is the two channel records and the size: an image leaf in a
+        // record names its file, and one name is one file for the whole export.
+        let key = format!("mr|{rs:?}|{ms:?}|{texture_size:?}|{chart}");
+        bank.baked_opt(key, || {
+            bake_metallic_roughness(rs, ms, base_dir, texture_size, chart)
+                .map(|(img, tile, mixed)| (img.png(), tile, mixed))
+        })
     };
     if mr.as_ref().is_some_and(|(_, _, mixed)| *mixed) {
         sets.mixed_space_slots.push(slot.name.clone());
@@ -1882,9 +1952,9 @@ fn gltf_material(
                 && d.get("filter").and_then(serde_json::Value::as_str) == Some("nearest")
         });
     let mr_clamp = solid.is_some_and(|b| b.mr.is_some());
-    let mr_tex = mr.map(|(img, tile, _)| {
+    let mr_tex = mr.map(|(png, tile, _)| {
         (
-            bank.add_filtered(img.png(), "image/png", mr_clamp, mr_nearest, bin, views),
+            bank.add_filtered(png, "image/png", mr_clamp, mr_nearest, bin, views),
             tile,
         )
     });
@@ -1999,11 +2069,13 @@ fn gltf_material(
         } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
             let spec = if chart { spec.for_chart() } else { spec };
             let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
-            let img = texbake::bake_normal_tile(&spec, px, spec.tile_m.unwrap_or(uv_unit));
-            Some((
-                bank.add(img.png(), "image/png", false, bin, views),
-                spec.tile_m,
-            ))
+            // The unit is a sqrt of area sums, so two copies of one part
+            // differ in its last f64 bits. The key takes the float32 value.
+            let unit = spec.tile_m.unwrap_or(uv_unit);
+            let (png, _, _) = bank.baked(format!("normal|{spec:?}|{px}|{:x}", (unit as f32).to_bits()), || {
+                (texbake::bake_normal_tile(&spec, px, unit).png(), None, false)
+            });
+            Some((bank.add(png, "image/png", false, bin, views), spec.tile_m))
         } else {
             None
         };
@@ -3263,6 +3335,47 @@ mod texture_export_tests {
         let img = image::load_from_memory(&packed.png()).unwrap().to_rgb8();
         assert_eq!(img.get_pixel(3, 2).0, [0, 79, 194]);
         std::fs::remove_dir_all(path).unwrap();
+    }
+
+    /// Complexity guard for the solar-concentrator regression: N copies of one
+    /// part, each with its own slot of the same textured material, must cost
+    /// ONE set of bakes, not N. The material reads `uv:chart`, so it takes the
+    /// TILE path; a SOLID slot takes the atlas path, which has its own guard. It counts memo misses, so it does not depend on
+    /// the speed of the machine.
+    #[test]
+    fn copies_of_one_textured_material_bake_once() {
+        let src = "\
+let skin: Material = material(
+  base_colour: texture(pattern: grid, scale: 2, colours: [(0.82, 0.9, 0.96), (0.42, 0.58, 0.68)]),
+  metallic: 1,
+  roughness: texture(pattern: noise, scale: 2, range: (0.26, 0.52)),
+  normal: texture(pattern: noise, scale: 2, range: (0, 0.08)))
+
+unit = shape {
+  part slab = cube((0.4, 0.4, 0.05))
+  finish (planar(normal: (0, 0, 1)) on slab) with:skin uv:chart
+}
+
+mini = shape {
+  part field = place(ring(count: 6, radius: 2)) of { k: index -> unit() }
+}
+";
+        BAKE_MISSES.with(|c| c.set(0));
+        let out = realize_glb(src, "mini.aitna", "", None, None);
+        let review: serde_json::Value = serde_json::from_str(&out.review()).unwrap();
+        assert!(review.get("error").is_none(), "{review}");
+        let glb = out.glb();
+        let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let doc: serde_json::Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+        // One slot per copy: the guard is only meaningful if the copies do not
+        // share a slot already.
+        let slots = doc["materials"].as_array().unwrap().len();
+        assert!(slots >= 6, "expected one slot per copy, got {slots}");
+        // base colour and packed roughness-metallic: one bake each. The normal
+        // map reads the metres per UV unit, which takes two values on the ring
+        // (the first copy and the rotated ones chart to different boxes): two
+        // bakes.
+        assert_eq!(BAKE_MISSES.with(std::cell::Cell::get), 4);
     }
 
     #[test]
