@@ -2348,7 +2348,7 @@ writer copies the winding and marks no material `doubleSided`, so a glTF viewer
 culled the outer surface of `rusted_oil_drum::body` (volume −0.2304).
 
 **The rule now.** Both realizers orient a CLOSED lathe by the sign of its
-divergence-theorem volume: `realize.py::_orient_closed_lathe` and
+divergence-theorem volume: `realize.py::_orient_lathe` and
 `realize::bm_revolve` (through `is_closed_surface` and `Mesh::orient_outward`)
 flip every face when the volume is negative. The test does not depend on the
 meridian direction or the rotation sense, so it holds for `+tau`, `-tau`, a
@@ -2357,31 +2357,40 @@ flip, not `recalc_face_normals`, so a cavity island keeps its relative sign
 (see the island entry below). "Closed" means every edge that carries a face
 carries exactly two. A wire edge (a meridian edge ON the axis) does not count.
 
-**An OPEN lathe is not changed.** A sheet that stays open keeps the `SCREW`
-winding, which is `∂meridian × ∂angle`. The spec front for a revolved sheet is
-the opposite, `∂angle × ∂meridian` (§3.4). The two disagree, so an open lathe
-such as `turned_vase::vase_body` still faces inward. No selector reads it: the
-charts take their normal from the construction. The consumers that do read mesh
-normals (`Offset` of a curved sheet, the GLB writer) see the inward side. The
-gap is carried in TECH_DEBT ("An open `revolve` sheet winds against the spec
-front"). It is not changed here because `thicken` of a lathed sheet is
-`Extrude`, and flipping the side moves its geometry, not only its winding.
+**An OPEN lathe winds to the spec FRONT.** A sheet that stays open has the front
+`∂p₁ × ∂p₂` (op-sem §3.4): `p₁` is the sweep angle, right-hand about +Z, and `p₂`
+is the meridian parameter, so the front is `θ̂ × ∂meridian` whatever the sign of
+`angle`. An upward meridian faces outward. A downward meridian faces inward and
+up, which is the interior of a bowl traced rim to floor. Measured on Blender 5.2:
+`SCREW` winds a NEGATIVE angle that way and a POSITIVE angle the other way, so
+`_orient_lathe` flips an open lathe when `angle > 0`. `bm_revolve` flips the same
+case. Alex ruled this on 2026-10-21 (DECISIONS, "A sheet winds to its FRONT").
+
+**A sheet op grows along the front.** `thicken(t)` is `SOLIDIFY` with `offset = 1`,
+so the slab grows along the face normal, and `offset` of a curved sheet rides the
+vertex normal. After this change the normal is the front. A thickened open lathe
+that grew to the old side grows to the other side now. An author who wants the old
+side writes a negative value. Four corpus calls did that (TECH_DEBT).
 
 **What depended on the old winding.** Nothing that reads the denotation.
 `planar(normal:(0,0,1)) on body` charts the bounding-box face of the host
 (`chart.rs::planar_on_solid`), so the bungs of `rusted_oil_drum` do not move.
 `facing:inward | outward` on a lathe reads the construction. The goldens that
 moved are the metric vectors of the lathed parts: the volume changed sign, and
-nothing else changed.
+nothing else changed. The consumers of the OPEN side were the four `thicken`
+calls named above.
 
 **How the gate guards it.** `rust/aitna-core/tests/winding_gate.rs` realizes
-every corpus part and fails on a closed part with negative volume. It also
+every corpus part that holds a `Revolve` and fails on a closed part with negative volume. It also
 fails if it sees fewer than five closed lathes. `test_closed_solids_wound_outward`
 in `aitna/bpy/test_geo.py` builds synthetic lathes in every direction and
-sense, builds every corpus asset that revolves, and scans the Blender goldens.
-Both checks were run with the orientation removed and failed on the five corpus
-lathes (`chalice::cup`, `inner_rib_pipe::pipe_body`, `rusted_oil_drum::body`,
-`sensor_dome::dome_body`, `turbine_intake::lip`).
+sense (closed and open), checks that every facet of an open lathe faces the
+spec front, builds every corpus asset that revolves, and scans the Blender
+goldens. The Rust unit test `a_lathe_winds_by_the_spec_front_in_every_direction_and_sense`
+checks the same in `bm_revolve`. Each check was run with its orientation removed
+and failed: the closed checks on the five corpus lathes (`chalice::cup`,
+`inner_rib_pipe::pipe_body`, `rusted_oil_drum::body`, `sensor_dome::dome_body`,
+`turbine_intake::lip`), the open checks on every positive-angle case.
 
 A second trap sits beside it: `_open_profile_obj` drops a repeated closing point
 AND links the wrap edge, so a meridian whose first point equals its last lathes a

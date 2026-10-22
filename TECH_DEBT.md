@@ -7,32 +7,24 @@ debt we are carrying on purpose, with the reason and the eventual exit.
 
 ---
 
-## An open `revolve` sheet winds against the spec front (2026-10-21)
+## ~~An open `revolve` sheet winds against the spec front~~ — CLOSED 2026-10-21
 
-A closed lathe winds outward in both realizers (RESEARCH, "A revolved solid
-winds OUTWARD"). An OPEN lathe, a sheet whose meridian does not reach the axis
-at both ends, keeps the `SCREW` winding. That winding is `∂meridian × ∂angle`.
-The spec front of a revolved sheet is `∂angle × ∂meridian`
-(`spec/aitna_operational_semantics.md` §3.4), so an open lathe faces the
-opposite side. `turned_vase::vase_body` is the corpus witness. Its GLB volume
-is still negative, and a glTF viewer culls its outer surface, because the
-writer marks no material `doubleSided`.
+An open lathe kept the `SCREW` winding, `∂meridian × ∂angle`, which is the
+opposite of the spec front for a positive angle (`spec/aitna_operational_semantics.md`
+§3.4). Alex ruled on 2026-10-21: "a sheet op grows along the front; inward is a
+negative value" (DECISIONS, "A sheet winds to its FRONT"). Both realizers now wind
+an open lathe `θ̂ × ∂meridian` (`realize.py::_orient_lathe`,
+`realize::bm_revolve`), so `turned_vase::vase_body` faces outward in the GLB.
 
-**Why it stays:** `thicken` of a lathed sheet is `Extrude`, and `Offset` of a
-curved sheet rides the vertex normal. Both read the side, so a flip moves
-geometry, not only a winding. Alex ruled on closed solids only.
+The four `thicken` calls on an open lathe in the corpus grew to the old side. Each
+now writes a negative value on the same line: `revolve_seat_probe` (`wall`,
+`frustum_wall`), `facing_probe` (`wall`) and `dish_sensor_bowl_v2` (`bowl_wall`).
 
-**The exit:** flip the open lathe to the spec front in both realizers, then
-re-measure the geometry of `dish_sensor_bowl_v2` and `cooling_towers`. Or mark
-the material of any open part `doubleSided` in the GLB writer.
-
-**Closes two entries on PR #25.** The closed-lathe part of "The GLB ships an
-inward-wound `revolve` single-sided" is fixed in the realizers, not in the GLB
-writer. Mark that entry closed for `rusted_oil_drum`, `chalice`,
-`turbine_intake` and `inner_rib_pipe`, and keep the open-lathe residue above.
-The paragraph "`aitna export glb` does not refuse" is closed as a warning: the
-export reports `W-FINISH-DROPPED` on stderr and in the review `advisories`.
-The pre-join array cycle itself is still not ported.
+**Closes two entries on PR #25.** The entry "The GLB ships an inward-wound
+`revolve` single-sided" is closed for every corpus lathe, closed and open. The
+paragraph "`aitna export glb` does not refuse" is closed as a warning: the
+export reports `W-FINISH-DROPPED` on stderr and in the review `advisories`. The
+pre-join array cycle itself is still not ported.
 
 ---
 
