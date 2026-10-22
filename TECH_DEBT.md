@@ -2455,28 +2455,26 @@ exact value layer behind the IR 6.0 switch (`spec/aitna_operational_semantics.md
 
 1. **Frame values are exact in part only.** Ruling Q15 made the stamp
    `Frame` binder, `frame(...)` / `pivot(...)` of exact inputs, and
-   `solid @ center` / `about: center` exact (spec §7.1, "Exact frames"). An
-   anchor NODE, a chart coordinate (`@ (u, v)` on a prim face, so the second
-   half of Q15), a seat and every other frame consumer still read the
-   lowering. **The exit:** an exact chart for the planar faces first (a
-   `planar` chart of an exact prim is affine in `(u, v)`), then the anchor
-   nodes.
-2. **Joint pivots, axes and rests are lowerings.** The joint layer
-   (`compile.rs`, `eval_joints` in `aitna/ir.py`) reads its pivot and axis from
-   anchors (`axis`, `segment`, `point`) and frames, and the 6.0 wire writes
-   them as f64. An exact pivot needs the anchor nodes of item 1 exact, an
-   exact side record on the joint node, and the JS pose port
-   (`ide/src/pose.mjs`) to read it. **The exit:** with item 1; it changes the
-   rig golden, so it belongs in the release regold.
-3. **The IDE with the switch ON is not checked in a browser.** The wasm
-   export `ir6_set` turns the switch ON (`?ir6=1` on the IDE URL names the
-   workers `ir6`), and a host test pins the export
-   (`rust/aitna-wasm/tests/ir6.rs`). The wasm32 build compiles; the bundle was
-   not generated, because the local `wasm-bindgen` CLI (0.2.126) does not match
-   `Cargo.lock` (0.2.129). **The exit:** the release commit, which deletes the
-   switch, the export and the URL flag, and runs `npm test` on the bundle.
-4. **The IDE's JavaScript reads no exact value.** It reads the joints (f64 on
-   the 6.0 wire) and `part.geo.$` only; geometry goes through `aitna-wasm`,
-   which reads the 6.0 wire itself. A JS consumer of `Mat4.m` would meet `x`
-   (the chain) on a 6.0 wire. **The exit:** none until a JS consumer reads a
-   matrix; it then calls into `aitna-wasm`.
+   `solid @ center` / `about: center` exact, and the exact-joint build added
+   `axis(...)`, `segment(...)` and frame selectors (spec §7.1). A chart
+   coordinate (`@ (u, v)` on a prim face, the second half of Q15), a seat and
+   an instance PORT still read the lowering. **The exit:** DEFERRED, "An exact
+   frame for `@ (u, v)` on a prim face", for the chart; a port, when the Rust
+   port record (`compile::PortRec`) carries an exact companion.
+2. **An axis or a segment from a `fn` is INEXACT.** The Rust joint layer reads
+   an exact axis or segment off its constructor (`eval_joint_target_both`);
+   a `fn` result reaches it as a geo path, so the Python evaluator lowers it
+   too (`evaluator.exact_target_expr`). `telescoping_mast` is such a case.
+   **The exit:** an exact `segment` value in the Rust evaluator (`eval.rs`).
+3. **The IDE switch is a URL flag.** The wasm export `ir6_set` turns the
+   switch ON, and `?ir6=1` on the IDE URL names the workers `ir6`
+   (`rust/aitna-wasm/tests/ir6.rs` pins the export). The browser check of
+   2026-10-22 (plan §J.6) compiled, realized, posed and exported five
+   examples OFF and ON with equal results within the lowering. **The exit:**
+   the release commit, which deletes the switch, the export and the flag.
+4. **The IDE's JavaScript reads no exact value.** It reads a joint's
+   lowering (`pivot` / `axis` / `rest`, beside the exact record `x`) and
+   `part.geo.$` only; geometry goes through `aitna-wasm`, which reads the 6.0
+   wire itself. A JS consumer of `Mat4.m` would meet `x` (the chain) on a 6.0
+   wire. **The exit:** none until a JS consumer reads a matrix; it then calls
+   into `aitna-wasm`.

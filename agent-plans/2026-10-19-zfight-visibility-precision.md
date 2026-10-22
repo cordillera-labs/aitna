@@ -653,7 +653,8 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   `about: center` are exact frames, which closes the `rotation_pivot`
   mismatch with the switch ON. The second half of Q15, `@ (u, v)` on a prim
   face, is NOT built: it reads a chart, and charts are a lowering in the first
-  scope (TECH_DEBT, "The exact value layer's Part 2", item 1).
+  scope. It is PARKED in DEFERRED ("An exact frame for `@ (u, v)` on a prim
+  face"), with its trigger.
 
   **The pre-release items, BUILT 2026-10-22:** the API entry points take a
   rational-string parameter (`compile::params_from_json`, read by the CLI
@@ -662,8 +663,19 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   `W-WHERE-REST` folds on the value layer; and the Rust evaluator calls
   `hash` and `rand` (`exactnum::hash01_num` / `rand_num`), which it did not
   call before. The IDE's JavaScript needs no change: it reads no exact
-  position. Still OPEN before the release: joint pivots, axes and rests exact
-  on the wire (they read anchors; TECH_DEBT item 2).
+  position.
+
+  **Exact joint pivots, axes and rests, BUILT 2026-10-22** (Q16 below, its
+  recommendation taken): an `axis(...)` / `segment(...)` value of exact points
+  and a selector of an exact frame carry their exact pair (`XTup`,
+  `compile::XAnchor`); a joint row computes its exact pivot, axis and rest
+  beside the f64 ones (a frame, axis or segment target, posed exactly by the
+  seat; the exact rest, scaled for a ratio slide and a ratio hinge), and an
+  instance pose carries the record by the pseudovector law. The joint and
+  anchor nodes keep the lowering in their fields and carry the exact values in
+  `x` on the 6.0 wire. The JavaScript pose port reads the lowering. With the
+  switch ON, 432 / 432 shapes are byte-exact between the kernels. Nothing in
+  the Part 2 scope is open before the release commit.
 
   **What the build decided beyond the plan text** (judgement calls, not
   ratified):
@@ -803,6 +815,23 @@ plane: inexact provenance, reported. Part 2's survey counts both cases.
   **Recommendation:** make frames exact as the next step of the scope, in this
   order: the stamp `Frame` binder (its matrix is exact already), then `@` on a
   prim face (the exact `_prim_aabb` through the exact `Xf` chain).
+
+- ~~**Q15, second half.**~~ PARKED 2026-10-22: an exact frame for `@ (u, v)`
+  on a prim face reads a chart, and a chart is f64 in the first scope. It waits
+  until the charts move into an exact tier (DEFERRED, "An exact frame for
+  `@ (u, v)` on a prim face", which gives the trigger).
+- **Q16. OPEN (recommendation taken, 2026-10-22).** Found by the exact-joint
+  build. Where does the exact pivot, axis and rest of a joint go on the 6.0
+  wire? (a) in place of the f64 fields, as a prim's params and a `Mat4`
+  chain do; (b) BESIDE them, in a record `x`, with the fields holding the
+  lowering. (a) makes every rig consumer an exact reader: the rig math, the
+  glTF export, the review and the IDE's JavaScript pose port, which would need
+  a correctly rounded lowering of `cospi`, `sqrt` and `π` in JavaScript.
+  **Recommendation (built): (b).** The lowering is unique (correctly rounded),
+  so every consumer reads the same f64 with no exact reader, and the record
+  serves the consumers that need the exact value (the review, a later
+  `B-ZFIGHT` Part). The cost is the bytes of the record. The same rule holds
+  for an `axis` or `frame` anchor node.
 
 ## G. Angle-unit suffixes (a language-surface question, 2026-10-19)
 
@@ -1420,6 +1449,42 @@ passed, 191 failed: `eval_geo` 171, `review` unit tests 13, `wire_migration`
 time budget, as OFF), and one more than before, `aitna-wasm`'s
 `realize_glb` byte pin of `weld_probe` (the GLB moves with the 9 values the
 lowering re-rounds). `rotation_pivot` passes ON (ruling Q15).
+
+**The exact joints, and the browser check (2026-10-22).** Reach on the 432
+corpus shapes with the switch ON: of 570 joints, 369 have an exact pivot and
+axis (65 %), 472 an exact rest (83 %), 291 all three (51 %); 177 of the 248
+`axis` / `frame` anchors carry an exact record (71 %). `ir_equiv` ON stays
+432 / 432 byte-exact. The ON regold preview in a copy of the tree changes the
+same files as before (13 + 92 IR goldens, the 4 IDE fixtures, which now carry
+the joint records); on the regolded files `node ide/test/pose-conformance.mjs`,
+`test_rigmath` and `test_rig_parity` pass, and `rigmath_golden.json` keeps its
+bytes.
+
+The IDE browser check: the wasm bundle built with `wasm-bindgen` 0.2.129, the
+production bundle (`vite build`), `wasm-smoke.mjs` (all checks pass), and
+`npm run test:unit` (50 / 50). In headless Chromium, five examples (hexapod and
+solar_concentrator with joints, gyro_gimbal, iris_hatch, chalice) compiled,
+realized and posed with the switch OFF and with `?ir6=1`: the asset is 5.0
+OFF and 6.0 ON, all 84 joints carry the exact record ON, the posed part counts
+are equal, the mesh signatures are equal, and the largest joint difference is
+2.7e-15. The GLB export (the release CLI, OFF against ON): the BIN chunks of
+iris_hatch and chalice are byte-equal; hexapod, gyro_gimbal and
+solar_concentrator differ in vertex order only (the vertex sets agree within
+8.7e-16, the accessor bounds within 2.7e-15), and the JSON chunks differ in
+the length of re-rounded numbers. solar_concentrator does not finish a browser
+build inside the 30 s worker budget, OFF or ON, and `main`'s bundle does not
+either (the wasm realize takes about 200 s on this machine with `main` and
+with this branch); the browser regression suite's solar test times out for the
+same reason.
+
+**The geometry review with the switch ON.** `geo_review_equiv_gate` fails ON
+(2 / 2 tiers): the Rust review's f64 vertices are the exact lowering, so the
+documented `f64-exactness` class (exact coplanarity over each kernel's own
+vertex stream; Blender reads f32) moves. 8 known divergences go STALE and 2
+new ones appear (`bench_grinder`, `conveyor_tee`). The build at `a5b4b8d`,
+before the exact joints, gives the same 2, so the cause is the value layer,
+not the joints. The Blender reference does not move ON. The release re-pins
+the table (`tools/ir6_release_regold.sh`, item 9).
 
 **The regold of the release commit** (`tools/ir6_release_regold.sh`; measured
 by running it in a copy of the tree):

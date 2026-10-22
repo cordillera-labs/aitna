@@ -2206,9 +2206,26 @@ exactly:
 
 The consumers that read the exact frame are `move(f.origin)`, a frame's
 `.origin`, a vector position and `rotate(a, F)`; every other consumer reads
-the lowering. Every other geometric value is INEXACT in the first scope: an
-anchor node, a chart coordinate and everything a chart samples (`@ (u, v)` on
-a prim face), a seat, and a joint's pivot, axis and rest.
+the lowering.
+
+**Exact joints and anchors (ruling Q16, recommendation taken).** An
+`axis(segment(a, b))`, an `axis(v)` and a `segment(a, b)` of exact points, and
+a selector (`.normal`, `.axis`, `.up`, `.right`) of an exact frame, carry
+their exact pair beside their f64 values. The joint layer reads them off these
+constructors and off an exact frame value; a `fn` result that is an axis or a
+segment is INEXACT. A joint's EXACT pivot and axis come from its target: a
+frame gives (origin, normal), an axis (pivot, direction), a segment (midpoint,
+chord), and no target the exact defaults `(0, 0, 0)` and `+Z`. A target that
+rides the subject's seat is posed exactly by the laws of the pose (a point, a
+vector, a frame normal as a covector), and `reversed` negates the axis. A
+joint's EXACT rest is the exact value of its DOF, times `|axis|` for a ratio
+slide and `2π` for a ratio hinge. A rail chord, a path sample, a path length,
+a port of an instance and an inexact step are INEXACT. An instance pose
+carries the exact values by the same laws (a hinge axis is a pseudovector,
+and a slide stretch is the exact `|M a| / |a|`). The node's `pivot`, `axis`
+and `rest` are the lowering of the exact values. Every other geometric value
+is INEXACT in the first scope: a chart coordinate and everything a chart
+samples (`@ (u, v)` on a prim face), and a seat.
 
 **The checker folds on the value layer.** With the switch ON, `W-WHERE-REST`
 folds a `where` predicate at the rest values with the exact literals,
@@ -2246,6 +2263,12 @@ positions are:
 - `Prim.params`, `Extrude.height`, `Revolve.angle`: the exact value in place of
   the f64.
 - `param_values`: the rational string of an exact rational.
+- `JointNode.x`, BESIDE the lowering in `pivot` / `axis` / `rest`:
+  `{"pivot": [e, e, e], "axis": [e, e, e], "rest": e}`, with the exact members
+  only and absent when none is exact. `AnchorNode.x` of an `axis` or `frame`
+  anchor: `{"origin", "axis"}` or `{"origin", "axis", "up", "right"}`. A
+  consumer that computes in f64 (the rig math, the JavaScript pose port) reads
+  the lowering.
 
 Every other number on the wire is the lowering of its value. A 6.0 reader
 accepts only 6.x; a 5.x reader accepts only 5.x. The parity fixture

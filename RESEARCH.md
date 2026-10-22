@@ -5784,3 +5784,29 @@ met three traps. Each one was a kernel divergence or a lost diagnostic.
   evaluator's constant table (`eval.rs::const_num`) makes them exact and can
   decide a tie the other way. The fold's table is the checker's, not the
   evaluator's (`sem.rs::const_name_x`).
+
+## Exact joint pivots: three things that bit the build (2026-10-22)
+
+`grammar_freeze/ir_equiv` with `AITNA_IR6=1` found each of these as a
+kernel divergence (7 shapes on the first run).
+
+- **A Python f64 `Mat4` can transform an exact direction exactly.**
+  `G.Mat4.translate((0.0, 0.0, z))` keeps the integers `1` and `0` in its
+  linear part, so `xform_dir` of an exact vector returns `Exact` values
+  although the matrix is INEXACT (`m.x is None`). The Rust `Mat4` holds f64
+  only, so its exact transform needs `x`. An exactness test must ask the
+  matrix (`mat.x is not None`), not the types of the result
+  (`_xpose_point`, `_xpose_dir`).
+- **The Rust port record reads the ANCHOR NODE.** A `to:inst.port` target
+  reads `compile::PortRec`, which the Rust port builds from the sub-shape's
+  `AnchorNode` fields. Those fields are the lowering of an exact anchor, so the
+  Python port record must hold the same lowering, not the f64 value the
+  evaluator computed (`evaluator.plain_anchor`). `hydraulic_ram` moved by one
+  ulp until it did.
+- **The Rust joint layer is syntax-driven; the Python one is value-driven.**
+  The Rust `eval_joint_target` resolves `let` and anchor names to the
+  constructor and matches its head; a `fn` that returns a `segment` evaluates
+  to a geo path there. Python sees the same `("segment", a, b)` value either
+  way. So an exact axis or segment is exact only when the resolved target IS
+  the constructor (`evaluator.exact_target_expr`); `telescoping_mast` reads
+  its rails from a `fn`.
