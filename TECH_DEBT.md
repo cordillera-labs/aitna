@@ -1522,6 +1522,13 @@ one. None is a silent gap.
 cycle needs the realizer to keep an array's copies apart long enough to paint
 them, which is a realizer change, not a finish one.
 
+**`aitna export glb` does not refuse (found 2026-10-21).** The refusal above
+holds for `aitna materials`. The GLB writer exports the part anyway, with
+`aitna_default`, and exits 0 with no message. `hazard_bollard`'s
+`finish bands with:[hazard_yellow, hazard_black]` on a `map` part renders white
+in the GLB for this reason (`tools/render_parity_REPORT.md`, item 5). Until the
+pre-join cycle is ported, the export must at least report the dropped finish.
+
 ## The GLB writes SCALAR PBR only; a procedural pattern rides in `extras` (2026-08-06)
 
 `rust/aitna-wasm/src/realize.rs::gltf_material` emits `baseColorFactor`,
@@ -2425,6 +2432,37 @@ record that names the pattern, not its pixels.
 projection (a Texture Coordinate node per axis, as the image path already
 does), or the GLB bakes a 3-D field per face. The plan's mapping law (§2.2)
 names `box` as a pullback with one face per point, which is the 2-D reading.
+
+**Measured 2026-10-21** (`tools/render_parity_REPORT.md`). The projection is
+one of TWO visible causes. The other is the pattern function: Blender draws its
+native nodes, and the GLB draws `texbake::sample`, so `noise`, `voronoi` and
+`dots` differ in layout and in look on every face. Each cause alone scores ꟻLIP
+0.10–0.66 where an asset has visible texture. On a curved part the 2-D box
+projection is itself the defect: `box_project` maps the +X and −X groups of a
+cylinder wall onto one square, so the GLB shows mirrored patches and hard seams
+(`rusty_water_tank`). **The exit is revised:** the plan
+`agent-plans/2026-10-21-solid-texture-and-render-parity.md` proposes a solid
+texture for every procedural leaf, one Aitna-owned function in both realizers,
+and a bake on a unique unwrap.
+
+## The GLB ships an inward-wound `revolve` single-sided, so a glTF viewer culls it (2026-10-21)
+
+`realize::bm_revolve` keeps the reference's winding on purpose (RESEARCH, "The
+reference's `revolve` leaves the lathed body wound INWARD"). The meridian idiom
+gives an INWARD winding. The GLB writer copies that winding and marks no
+material `doubleSided`, so a glTF consumer culls the outer surface. The body of
+`rusted_oil_drum` has signed volume −0.2304 in its GLB, and the Blender glTF
+importer renders the drum see-through (`tools/render_parity_REPORT.md`,
+item 5). The four corpus parts in that RESEARCH entry (`turned_vase`,
+`chalice`, `turbine_intake`, `inner_rib_pipe`) take the same path; the GLB of
+`turned_vase` measures −0.0159. No gate
+reads the GLB's winding: `mesh_equiv` grades the realized mesh, which is
+correct to keep inward.
+
+**The exit:** the GLB writer orients each closed part outward (a negative
+signed volume flips every triangle) at export, after the realizer. The realized
+mesh and its goldens do not change. A part that is not closed keeps its
+winding, and the writer marks its material `doubleSided`.
 
 ## `W-ANIM-MATERIAL` reads an Ease map with an animated bound as a texture (2026-10-21)
 
