@@ -550,6 +550,9 @@ fn realize_envelope(
         "requested_size": texture_size,
         "auto_max": aitna_core::texbake::AUTO_MAX_PX,
     });
+    if !report.atlases.is_empty() {
+        review["texture_bake"]["atlases"] = serde_json::json!(report.atlases);
+    }
     review["target"] = serde_json::json!({
         "profile": prof.name,
         "note": prof.note,
@@ -929,10 +932,12 @@ fn bake_metallic_roughness(
                     return (texbake::luminance(p) + 0.5).clamp(0.0, 255.0) as u8;
                 }
                 if let Some(pat) = pat {
+                    // the tile convention (`texbake::bake_tile`): row `y`
+                    // is the region row `v = 1 − (y + ½)/height`.
                     let c = texbake::sample(
                         pat,
                         (x as f64 + 0.5) / width as f64,
-                        (y as f64 + 0.5) / height as f64,
+                        1.0 - (y as f64 + 0.5) / height as f64,
                     );
                     return (texbake::luminance(c) * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
                 }
@@ -990,8 +995,9 @@ struct TreeChannel {
 /// Build one channel value as a tree, and record what the review must say
 /// about it in `sets`. A build error (`W-TEX-TREE`) gives the missing-texture
 /// marker for the whole channel, never a flat colour. A `pitch:` leaf is
-/// `W-TEX-UNITS`: the bake samples the region coordinate, so the leaf repeats
-/// `1 / pitch` times across the region, not once per `pitch` metres. (A leaf
+/// `W-TEX-UNITS` on a TILE (`solid` false): the tile samples the region
+/// coordinate, so the leaf repeats `1 / pitch` times across the region, not
+/// once per `pitch` metres. A SOLID bake ([`SolidBake`]) reads metres. (A leaf
 /// reaches this function alone only as the partner of a tree in the packed
 /// metallic-roughness texture, which bakes on the tree's grid.)
 fn tree_channel(
@@ -999,6 +1005,7 @@ fn tree_channel(
     label: &str,
     base_dir: Option<&Path>,
     sets: &mut MetricSets,
+    solid: bool,
 ) -> TreeChannel {
     use aitna_core::texbake;
     let has_pitch = texbake::tree_leaves(v).iter().any(|l| {
@@ -1006,7 +1013,8 @@ fn tree_channel(
             .and_then(serde_json::Value::as_f64)
             .is_some_and(|p| p != 0.0)
     });
-    if has_pitch {
+    // A SOLID bake reads metres for a `pitch:` leaf, so only a tile reports.
+    if has_pitch && !solid {
         sets.tex_units_slots.push(label.to_string());
     }
     match texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
@@ -1171,6 +1179,210 @@ fn max_tex_coord(mat: &serde_json::Value) -> usize {
     .unwrap_or(0) as usize
 }
 
+/// One SOLID material's per-texel bake (composed-surface-appearance plan
+/// §10.1, ruling S10). A slot is SOLID when it reads `box`, `generated` or
+/// `triplanar`, carries no decal and no `flow:`, and one of its channels holds
+/// a procedural leaf: such a leaf reads the texture-space POSITION (ruling S1),
+/// which a tile cannot hold. Every part that carries the slot shares one atlas
+/// ([`aitna_core::atlas::Atlas`]), so the glTF material stays one material.
+struct SolidBake {
+    atlas: aitna_core::atlas::Atlas,
+    /// `(part index, triangle index)` → the atlas triangle.
+    index: HashMap<(usize, usize), usize>,
+    base: Option<aitna_core::texbake::Image>,
+    /// G = roughness, B = metallic, as glTF packs them; 1.0 where a channel
+    /// has no field.
+    mr: Option<aitna_core::texbake::Image>,
+    normal: Option<aitna_core::texbake::Image>,
+    emission: Option<aitna_core::texbake::Image>,
+}
+
+/// The channel keys a slot can texture, in the order the bake reads them.
+const SOLID_CHANNELS: [&str; 5] = ["base_colour", "roughness", "metallic", "normal", "emission"];
+
+/// The trees of a slot's textured channels, when the slot is SOLID (see
+/// [`SolidBake`]); `None` otherwise. A tree whose build fails is left out: the
+/// channel then takes the tile path, which reports it (`W-TEX-TREE`).
+fn solid_trees(
+    slot: &aitna_core::finish::Slot,
+    base_dir: Option<&Path>,
+) -> Option<Vec<(&'static str, aitna_core::texbake::TexNode)>> {
+    use aitna_core::texbake;
+    if slot.uv_mode == "chart" || !slot.decal.is_empty() || slot.flow.is_some() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for key in SOLID_CHANNELS {
+        let Some((_, v)) = slot.tex.iter().find(|(k, _)| k == key) else {
+            continue;
+        };
+        if let Ok(b) = texbake::node_from_value_with(v, base_dir, Some(&decode_jpeg)) {
+            out.push((key, b.node));
+        }
+    }
+    let solid = out.iter().any(|(_, n)| n.has_pattern_leaf());
+    solid.then_some(out)
+}
+
+/// Lay out and bake every SOLID slot of the asset (see [`SolidBake`]), keyed
+/// by slot name. `texture_size` fixes the atlas size.
+fn solid_bakes(
+    parts: &[PartOut],
+    base_dir: Option<&Path>,
+    texture_size: Option<u32>,
+) -> HashMap<String, SolidBake> {
+    use aitna_core::{atlas, texbake};
+    struct Acc {
+        trees: Vec<(&'static str, texbake::TexNode)>,
+        tris: Vec<atlas::Tri>,
+        index: HashMap<(usize, usize), usize>,
+    }
+    let mut accs: BTreeMap<String, Acc> = BTreeMap::new();
+    let mut not_solid: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let mut boxes: Vec<([f64; 3], [f64; 3])> = vec![([0.0; 3], [0.0; 3]); parts.len()];
+    for (pi, p) in parts.iter().enumerate() {
+        let (Some(mesh), Some(pm)) = (&p.mesh, &p.mats) else {
+            continue;
+        };
+        if pm.slots.is_empty() {
+            continue;
+        }
+        let tex_space = mesh.texture_space();
+        let (tex_pos, tex_tris): (&[[f64; 3]], &[[u32; 3]]) = match &tex_space {
+            Some((p, t)) => (p, t),
+            None => (&mesh.pos, &mesh.tris),
+        };
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for q in tex_pos {
+            for k in 0..3 {
+                lo[k] = lo[k].min(q[k]);
+                hi[k] = hi[k].max(q[k]);
+            }
+        }
+        boxes[pi] = (lo, [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]]);
+        let mut boxuv: Option<Vec<[f64; 2]>> = None;
+        let mut genuv: Option<Vec<[f64; 2]>> = None;
+        for (i, &t) in mesh.tris.iter().enumerate() {
+            let si = pm.tri_slot.get(i).copied().unwrap_or(0) as usize;
+            let Some(slot) = pm.slots.get(si) else {
+                continue;
+            };
+            if not_solid.contains(&slot.name) {
+                continue;
+            }
+            if !accs.contains_key(&slot.name) {
+                match solid_trees(slot, base_dir) {
+                    Some(trees) => {
+                        accs.insert(
+                            slot.name.clone(),
+                            Acc {
+                                trees,
+                                tris: Vec::new(),
+                                index: HashMap::new(),
+                            },
+                        );
+                    }
+                    None => {
+                        not_solid.insert(slot.name.clone());
+                        continue;
+                    }
+                }
+            }
+            // the image coordinate of an image leaf: the projection of the
+            // slot's mode, as column and row from the top of the file.
+            let uvs = if slot.uv_mode == "generated" {
+                genuv.get_or_insert_with(|| texbake::generated_uv(tex_pos, tex_tris))
+            } else {
+                boxuv.get_or_insert_with(|| texbake::box_uv(tex_pos, tex_tris))
+            };
+            let tt = tex_tris[i];
+            let acc = accs.get_mut(&slot.name).expect("inserted above");
+            acc.index.insert((pi, i), acc.tris.len());
+            acc.tris.push(atlas::Tri {
+                part: pi,
+                pos: t.map(|v| mesh.pos[v as usize]),
+                tex: tt.map(|v| tex_pos[v as usize]),
+                uv: [0, 1, 2].map(|k| {
+                    let c = uvs[3 * i + k];
+                    [c[0], 1.0 - c[1]]
+                }),
+            });
+        }
+    }
+    let spans: Vec<[f64; 3]> = boxes.iter().map(|b| b.1).collect();
+    let mut out = HashMap::new();
+    for (name, acc) in accs {
+        if acc.tris.is_empty() {
+            continue;
+        }
+        let mut density = vec![0.0f64; parts.len()];
+        for t in &acc.tris {
+            if density[t.part] == 0.0 {
+                density[t.part] = acc
+                    .trees
+                    .iter()
+                    .map(|(_, n)| atlas::density(n, spans[t.part]))
+                    .fold(0.0, f64::max);
+            }
+        }
+        let lay = atlas::Atlas::layout(&acc.tris, &density, texture_size, texbake::AUTO_MAX_PX);
+        let tree = |key: &str| {
+            acc.trees
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, n)| n)
+                .filter(|n| n.has_leaf())
+        };
+        let at = |n: &texbake::TexNode, t: &atlas::Tri, p: [f64; 3], uv: [f64; 2]| {
+            let (lo, span) = boxes[t.part];
+            texbake::sample_node_at(
+                n,
+                &texbake::Sample {
+                    uv,
+                    puv: uv,
+                    solid: Some(texbake::SolidAt { p, lo, span }),
+                },
+            )
+        };
+        let colour = |key: &str| {
+            tree(key).map(|n| {
+                let lin = lay.bake_linear(&acc.tris, |t, p, uv| at(n, t, p, uv));
+                atlas::encode(&lin, lay.size, true)
+            })
+        };
+        let base = colour("base_colour");
+        let emission = colour("emission");
+        let (rn, mn) = (tree("roughness"), tree("metallic"));
+        let mr = (rn.is_some() || mn.is_some()).then(|| {
+            let lin = lay.bake_linear(&acc.tris, |t, p, uv| {
+                let l = |n: Option<&texbake::TexNode>| {
+                    n.map_or(1.0, |n| texbake::luminance(at(n, t, p, uv)))
+                };
+                [0.0, l(rn), l(mn)]
+            });
+            atlas::encode(&lin, lay.size, false)
+        });
+        let normal = tree("normal").map(|n| {
+            lay.bake_normal(&acc.tris, &spans, |t, p, uv| {
+                texbake::luminance(at(n, t, p, uv))
+            })
+        });
+        out.insert(
+            name,
+            SolidBake {
+                atlas: lay,
+                index: acc.index,
+                base,
+                mr,
+                normal,
+                emission,
+            },
+        );
+    }
+    out
+}
+
 #[allow(clippy::too_many_arguments)]
 fn gltf_material(
     slot: &aitna_core::finish::Slot,
@@ -1181,6 +1393,7 @@ fn gltf_material(
     prof: &Profile,
     texture_size: Option<u32>,
     sets: &mut MetricSets,
+    solid: Option<&SolidBake>,
 ) -> serde_json::Value {
     use aitna_core::texbake;
     let pbr = &slot.pbr;
@@ -1223,7 +1436,7 @@ fn gltf_material(
         let spec = texbake::spec_from_def(def, false)?;
         let clamp = spec.kind == texbake::Kind::Gradient;
         let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
-        let img = texbake::bake(&spec, px, color);
+        let img = texbake::bake_tile(&spec, px, color);
         Some((
             bank.add(img.png(), "image/png", clamp, bin, views),
             spec.tile_m,
@@ -1251,13 +1464,23 @@ fn gltf_material(
         }
     }
     let mut tree_records: Vec<(&str, serde_json::Value)> = Vec::new();
-    let base_tree = tree_of("base_colour")
-        .map(|v| tree_channel(v, &format!("{}.base_colour", slot.name), base_dir, sets));
+    let base_tree = tree_of("base_colour").map(|v| {
+        tree_channel(
+            v,
+            &format!("{}.base_colour", slot.name),
+            base_dir,
+            sets,
+            solid.is_some(),
+        )
+    });
     let base_const = base_tree.as_ref().and_then(|t| tree_const(&t.node));
-    let base_tex = if let (true, Some(t)) = (slot.decal.is_empty(), &base_tree) {
+    let base_tex = if let Some(img) = solid.and_then(|b| b.base.as_ref()) {
+        // The SOLID atlas: one texel per surface point, so the sampler clamps.
+        Some((bank.add(img.png(), "image/png", true, bin, views), None))
+    } else if let (true, Some(t)) = (slot.decal.is_empty(), &base_tree) {
         // A tree with no leaf writes the factor alone (`base_const`).
         tree_px(&t.node, texture_size).map(|px| {
-            let img = texbake::bake_node(&t.node, px, true);
+            let img = texbake::bake_node_tile(&t.node, px, true);
             (bank.add(img.png(), "image/png", false, bin, views), None)
         })
     } else if slot.decal.is_empty() {
@@ -1348,8 +1571,25 @@ fn gltf_material(
     let mr_tree = [rs, ms].into_iter().flatten().any(texbake::is_tree);
     let (mut rough_const, mut metal_const) = (None, None);
     let mr = if mr_tree {
-        let rt = rs.map(|v| tree_channel(v, &format!("{}.roughness", slot.name), base_dir, sets));
-        let mt = ms.map(|v| tree_channel(v, &format!("{}.metallic", slot.name), base_dir, sets));
+        let solid_mr = solid.is_some();
+        let rt = rs.map(|v| {
+            tree_channel(
+                v,
+                &format!("{}.roughness", slot.name),
+                base_dir,
+                sets,
+                solid_mr,
+            )
+        });
+        let mt = ms.map(|v| {
+            tree_channel(
+                v,
+                &format!("{}.metallic", slot.name),
+                base_dir,
+                sets,
+                solid_mr,
+            )
+        });
         rough_const = rt.as_ref().and_then(|t| tree_const(&t.node));
         metal_const = mt.as_ref().and_then(|t| tree_const(&t.node));
         let rn = rt
@@ -1365,13 +1605,18 @@ fn gltf_material(
             .flatten()
             .filter_map(|n| tree_px(n, texture_size))
             .max();
-        let img = px.map(|px| (texbake::bake_mr_nodes(rn, mn, px), None, false));
+        let img = match solid.and_then(|b| b.mr.as_ref()) {
+            Some(atlas) => Some((atlas.clone(), None, false)),
+            None => px.map(|px| (texbake::bake_mr_nodes_tile(rn, mn, px), None, false)),
+        };
         for (key, t, v) in [("roughness", rt, rs), ("metallic", mt, ms)] {
             if let (Some(t), true) = (t, v.is_some_and(texbake::is_tree)) {
                 tree_records.push((key, t.record));
             }
         }
         img
+    } else if let Some(atlas) = solid.and_then(|b| b.mr.as_ref()) {
+        Some((atlas.clone(), None, false))
     } else {
         bake_metallic_roughness(rs, ms, base_dir, texture_size)
     };
@@ -1382,13 +1627,15 @@ fn gltf_material(
     // leaf in the pack states `filter: nearest`. A tree bake samples each leaf
     // through its own filter, so its raster takes the LINEAR sampler.
     let mr_nearest = !mr_tree
+        && solid.is_none_or(|b| b.mr.is_none())
         && [rs, ms].into_iter().flatten().any(|d| {
             d.get("image").is_some_and(|i| !i.is_null())
                 && d.get("filter").and_then(serde_json::Value::as_str) == Some("nearest")
         });
+    let mr_clamp = solid.is_some_and(|b| b.mr.is_some());
     let mr_tex = mr.map(|(img, tile, _)| {
         (
-            bank.add_filtered(img.png(), "image/png", false, mr_nearest, bin, views),
+            bank.add_filtered(img.png(), "image/png", mr_clamp, mr_nearest, bin, views),
             tile,
         )
     });
@@ -1406,6 +1653,9 @@ fn gltf_material(
         // A tree bake decodes each image leaf with its own decode, so the
         // embedded raster already holds the values the slot reads.
         if mr_tree && (key == "roughness" || key == "metallic") {
+            continue;
+        }
+        if solid.is_some() {
             continue;
         }
         if let Some(def) = has_tex(key) {
@@ -1467,7 +1717,9 @@ fn gltf_material(
         mat["pbrMetallicRoughness"]["metallicRoughnessTexture"] = sets.texture_info(t);
     }
     if let Some(normal_def) = has_tex("normal") {
-        let t = if let Some(image_spec) = normal_def
+        let t = if let Some(img) = solid.and_then(|b| b.normal.as_ref()) {
+            Some((bank.add(img.png(), "image/png", true, bin, views), None))
+        } else if let Some(image_spec) = normal_def
             .get("image")
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty())
@@ -1486,7 +1738,7 @@ fn gltf_material(
                 })
         } else if let Some(spec) = texbake::spec_from_def(normal_def, false) {
             let px = texture_size.unwrap_or_else(|| texbake::auto_resolution(&spec));
-            let img = texbake::bake_normal(&spec, px);
+            let img = texbake::bake_normal_tile(&spec, px);
             Some((
                 bank.add(img.png(), "image/png", false, bin, views),
                 spec.tile_m,
@@ -1507,7 +1759,10 @@ fn gltf_material(
     // colour, so `material_pbr` records nothing. The raster still carries the
     // author's intent, so it rides here with a white factor.
     if slot.flow.is_none() {
-        if let Some(t) = raster("emission", true, bank, bin, views) {
+        let atlas = solid
+            .and_then(|b| b.emission.as_ref())
+            .map(|img| (bank.add(img.png(), "image/png", true, bin, views), None));
+        if let Some(t) = atlas.or_else(|| raster("emission", true, bank, bin, views)) {
             mat["emissiveTexture"] = sets.texture_info(t);
             mat["emissiveFactor"] = serde_json::json!([1.0, 1.0, 1.0]);
             if let Some((_, d)) = slot.tex.iter().find(|(k, _)| k == "emission") {
@@ -1702,6 +1957,9 @@ fn build_glb(
         name: "aitna_default".into(),
         flow_tex: false,
     }];
+    // The SOLID slots bake once, per texel, on one atlas over every part that
+    // carries them (`SolidBake`), before any material is written.
+    let solid = solid_bakes(parts, base_dir, texture_size);
 
     // ---- the joint tree: one node per joint, RAW id as the name (the rig
     // manifest's by-name contract), rest TRS on the node.
@@ -1730,7 +1988,7 @@ fn build_glb(
         }
     }
 
-    for p in parts {
+    for (pi, p) in parts.iter().enumerate() {
         let Some(mesh) = &p.mesh else { continue };
         // One primitive per material slot, in `material_index` order. A part the
         // finish pass declined keeps ONE primitive on the neutral default.
@@ -1778,6 +2036,7 @@ fn build_glb(
                             prof,
                             texture_size,
                             &mut metric_sets,
+                            solid.get(&slot.name),
                         );
                         emissive_strength_used |= mat.get("extensions").is_some();
                         mat_mid.push(MatRec {
@@ -1913,7 +2172,18 @@ fn build_glb(
                 let charted = dec.is_none()
                     && chart.is_some()
                     && pm.is_some_and(|pm| pm.slots[si].uv_mode == "chart");
+                let atlas = pm.and_then(|pm| solid.get(&pm.slots[si].name));
                 for &t in tris {
+                    // A SOLID slot reads its atlas, which is in glTF's own
+                    // convention (`aitna_core::atlas`): no `1 − v`.
+                    if let Some(ai) = atlas.and_then(|b| b.index.get(&(pi, t))) {
+                        let b = atlas.expect("an index implies the bake");
+                        for c in b.atlas.corner_uv[*ai] {
+                            bin.extend_from_slice(&(c[0] as f32).to_le_bytes());
+                            bin.extend_from_slice(&(c[1] as f32).to_le_bytes());
+                        }
+                        continue;
+                    }
                     for k in 0..3 {
                         let uv = match (dec, &frame, charted, chart) {
                             (Some(d), Some(fr), _, _) => texbake::normalize_decal_uv(
@@ -2124,6 +2394,19 @@ fn build_glb(
     report.decode_slots = metric_sets.decode_slots;
     report.tex_units_slots = metric_sets.tex_units_slots;
     report.tree_notes = metric_sets.tree_notes;
+    let mut atlases: Vec<serde_json::Value> = solid
+        .iter()
+        .map(|(name, b)| {
+            serde_json::json!({
+                "material": name,
+                "size": b.atlas.size,
+                "charts": b.atlas.charts,
+                "folds": b.atlas.folds,
+            })
+        })
+        .collect();
+    atlases.sort_by(|a, b| a["material"].as_str().cmp(&b["material"].as_str()));
+    report.atlases = atlases;
     if emissive_strength_used || report.emissive_strength {
         // Declared USED, not required: a viewer that ignores it still shows the
         // emissive colour, only unscaled.
@@ -2395,6 +2678,9 @@ struct ExportReport {
     /// `(slot.channel, why)` for every composed texture the bake could not
     /// build as authored (`W-TEX-TREE`).
     tree_notes: Vec<(String, String)>,
+    /// One record per SOLID atlas: the material, the size, the charts and the
+    /// folds the unwrap opened a chart for (`SolidBake`).
+    atlases: Vec<serde_json::Value>,
 }
 
 /// Lower the APPEARANCE clip into `KHR_animation_pointer` channels.

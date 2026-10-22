@@ -161,9 +161,10 @@ fn native_export_handles_source_relative_pbr_images_from_another_directory() {
     };
     let mr = get_png(&pbr["pbrMetallicRoughness"]["metallicRoughnessTexture"]);
     assert_eq!(&mr[..8], &[137, 80, 78, 71, 13, 10, 26, 10]);
-    // Image-backed MR retains source resolution; explicitly sized procedure
-    // rasters do NOT upsample a low-res 4x4 source without a paired pattern.
-    assert_eq!(u32::from_be_bytes(mr[16..20].try_into().unwrap()), 4);
+    // The procedural base colour makes the slot SOLID (composed-surface-
+    // appearance plan §10.1): every channel, the image-backed MR included,
+    // bakes per texel on the one atlas of the fixed size, through TEXCOORD_0.
+    assert_eq!(u32::from_be_bytes(mr[16..20].try_into().unwrap()), 512);
     let color = get_png(&pbr["pbrMetallicRoughness"]["baseColorTexture"]);
     assert_eq!(u32::from_be_bytes(color[16..20].try_into().unwrap()), 512);
     let normal = get_png(&pbr["normalTexture"]);

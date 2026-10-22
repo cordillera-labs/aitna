@@ -1719,6 +1719,66 @@ pub fn bake_mr_nodes(rough: Option<&TexNode>, metal: Option<&TexNode>, px: u32) 
     bake_mr_with(r, m, px)
 }
 
+// ---------------------------------------------------------------------------
+// the TILE a glTF sampler repeats
+// ---------------------------------------------------------------------------
+//
+// A glTF texture coordinate runs DOWN the image, and the GLB writer stores
+// `v_gltf = 1 − v` for a region coordinate `v` that runs up (an image leaf then
+// shows its top row at the top of the region, as in Blender). So raster row `j`
+// is the region row `v = 1 − (j + ½)/px`. An image leaf reads the file row
+// `1 − v`, which is row `j` itself. A procedural leaf reads `(u, v)`. The bakes
+// above write row `j` at `y = (j + ½)/px` for both, so a GLB that embeds them
+// shows a procedural leaf at `(u, 1 − v)`: the mirror RESEARCH records. These
+// TILE bakes are the ones the writer embeds.
+
+/// The sample of a tile texel at `(x, y)`: the image coordinate `(x, y)` and
+/// the procedural coordinate `(x, 1 − y)`.
+fn tile_sample(x: f64, y: f64) -> Sample {
+    Sample {
+        uv: [x, y],
+        puv: [x, 1.0 - y],
+        solid: None,
+    }
+}
+
+/// The tile of a procedural leaf: [`bake`] with row `j` at `v = 1 − (j + ½)/px`.
+pub fn bake_tile(spec: &TexSpec, px: u32, color: bool) -> Image {
+    bake_with(px, color, |x, y| sample(spec, x, 1.0 - y))
+}
+
+/// The tile of a tree: [`bake_node`] with each procedural leaf at
+/// `v = 1 − (j + ½)/px` and each image leaf at its own row.
+pub fn bake_node_tile(node: &TexNode, px: u32, color: bool) -> Image {
+    bake_with(px, color, |x, y| sample_node_at(node, &tile_sample(x, y)))
+}
+
+/// The packed metallic-roughness tile of two trees ([`bake_mr_nodes`]).
+pub fn bake_mr_nodes_tile(rough: Option<&TexNode>, metal: Option<&TexNode>, px: u32) -> Image {
+    let r = rough.map(|n| move |x: f64, y: f64| sample_node_at(n, &tile_sample(x, y)));
+    let m = metal.map(|n| move |x: f64, y: f64| sample_node_at(n, &tile_sample(x, y)));
+    bake_mr_with(r, m, px)
+}
+
+/// The normal-map tile of a procedural height leaf. The height `h(u, v)` is
+/// read at `v = 1 − (j + ½)/px`, and the bitangent is `+v`, up the image, as a
+/// glTF importer builds it. The slope is per region unit ([`BUMP_GAIN`]).
+pub fn bake_normal_tile(spec: &TexSpec, px: u32) -> Image {
+    let mut rgb = Vec::with_capacity((px * px * 3) as usize);
+    let eps = 0.5 / px as f64;
+    let height = |u: f64, v: f64| luminance(sample(spec, u, v));
+    for j in 0..px {
+        for i in 0..px {
+            let u = (i as f64 + 0.5) / px as f64;
+            let v = 1.0 - (j as f64 + 0.5) / px as f64;
+            let dh_du = (height(u + eps, v) - height(u - eps, v)) / (2.0 * eps);
+            let dh_dv = (height(u, v + eps) - height(u, v - eps)) / (2.0 * eps);
+            rgb.extend_from_slice(&normal_rgb(dh_du, dh_dv));
+        }
+    }
+    Image { w: px, h: px, rgb }
+}
+
 /// The normal-map slope per unit of height gradient, where the gradient is
 /// measured per UV unit (one unit = one repeat of the baked cell).
 ///

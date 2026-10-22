@@ -1123,11 +1123,10 @@ fn a_procedural_material_keeps_one_slot_in_every_projection() {
 //  `pitch:` is METRIC in the GLB (TECH_DEBT: "`pitch:` on a box projection")    //
 // --------------------------------------------------------------------------- //
 
-/// A 1 m and a 2 m part share one `pitch:` material. The roughness texture
-/// reads metric set 1, and on both parts that set spans (part size ÷ tile)
-/// across a face, so the grain repeats every `pitch` metres on each. Before,
-/// the bake normalized by each part's box, so the 2 m part showed the same
-/// number of repeats, each twice as long.
+/// A 1 m and a 2 m part share one `pitch:` material. The SOLID bake reads
+/// metres (composed-surface-appearance plan §5.4), so on BOTH parts each texel
+/// holds the field one cell every 0.1 m: the texel under each triangle's centroid
+/// is the field at that centroid, on any part size.
 #[test]
 fn a_pitch_grain_repeats_per_metre_on_parts_of_any_size() {
     let src = "pm = shape {\n  \
@@ -1142,30 +1141,32 @@ fn a_pitch_grain_repeats_per_metre_on_parts_of_any_size() {
         .unwrap()
         .iter()
         .find(|m| !m["pbrMetallicRoughness"]["metallicRoughnessTexture"].is_null())
-        .expect("a textured material");
-    assert_eq!(mat["pbrMetallicRoughness"]["metallicRoughnessTexture"]["texCoord"], 1);
-    // checker: 2 cells per tile, so the tile is 2 × 0.1 = 0.2 m
-    let tile = 0.2;
-    for (name, size) in [("small", 1.0), ("large", 2.0)] {
-        let node = glb.doc["nodes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|n| n["name"] == name)
-            .expect("the part node");
-        let mesh = &glb.doc["meshes"][node["mesh"].as_u64().unwrap() as usize];
-        let acc = mesh["primitives"][0]["attributes"]["TEXCOORD_1"]
-            .as_u64()
-            .expect("metric set 1") as usize;
-        let uv = read_f32(&glb, acc);
-        let us: Vec<f32> = uv.iter().step_by(2).copied().collect();
-        let span = us.iter().cloned().fold(f32::MIN, f32::max)
-            - us.iter().cloned().fold(f32::MAX, f32::min);
-        assert!(
-            (span as f64 - size / tile).abs() < 1e-4,
-            "{name}: u spans {span} tiles, want {}",
-            size / tile
-        );
+        .expect("a textured material")
+        .clone();
+    let pbr = &mat["pbrMetallicRoughness"];
+    assert!(pbr["metallicRoughnessTexture"]["texCoord"].is_null(), "one atlas, TEXCOORD_0");
+    let t = pbr["metallicRoughnessTexture"]["index"].as_u64().unwrap() as usize;
+    let tree = serde_json::json!({"$": "TextureDef", "pattern": "checker", "pitch": 0.1,
+                                  "colours": []});
+    for part in ["small", "large"] {
+        let mut hits = 0;
+        for (p, uv) in centroids(&glb, part) {
+            // a centroid within 4 mm of a cell edge is a mixed texel
+            let near_edge = p.iter().any(|c| {
+                let f = (c / 0.1 + 0.5).rem_euclid(1.0);
+                !(0.04..=0.96).contains(&f)
+            });
+            if near_edge {
+                continue;
+            }
+            let want = (aitna_core::texbake::luminance(solid_value(&tree, p, [0.0; 3], [1.0; 3]))
+                * 255.0
+                + 0.5) as u8;
+            let got = texel(&glb, t, uv)[1];
+            assert!((want as i32 - got as i32).abs() <= 2, "{part} at {p:?}: {got} vs {want}");
+            hits += 1;
+        }
+        assert!(hits > 0, "{part}: no centroid away from a cell edge");
     }
 }
 
@@ -1312,10 +1313,13 @@ fn a_mix_on_base_color_bakes_through_the_tree_sampler() {
     let t = mat["pbrMetallicRoughness"]["baseColorTexture"]["index"]
         .as_u64()
         .unwrap() as usize;
-    let (w, h, rgb) = texture_pixels(&glb, t);
-    assert_eq!(w, h);
-    let node = aitna_core::texbake::node_from_value(tree, None).unwrap();
-    assert_eq!(rgb, aitna_core::texbake::bake_node(&node, w, true).rgb);
+    // a SOLID bake: the texel under each triangle's centroid holds the tree
+    // at that centroid (the unit box is its own texture-space bbox).
+    for (p, uv) in centroids(&glb, "a") {
+        let c = solid_value(tree, p, [0.0; 3], [1.0; 3]);
+        let want = c.map(aitna_core::texbake::srgb);
+        close_u8(texel(&glb, t, uv), want, 3, "the base colour at a centroid");
+    }
 }
 
 /// One mask on `roughness:` and `metallic:` gives G and B transitions at the
@@ -1488,27 +1492,27 @@ fn the_extras_record_holds_the_tree_and_a_digest_for_a_path_leaf() {
     assert_eq!(leaf["digest"], format!("sha256:{hex}"));
 }
 
-/// A `pitch:` leaf inside a tree bakes over the region, not per metre, and the
-/// review says so with `W-TEX-UNITS`. A `pitch:` leaf alone does not.
+/// A `pitch:` leaf inside a tree under `uv:box` bakes per metre on the SOLID
+/// atlas, so the review does not report `W-TEX-UNITS`; a leaf alone does not
+/// either.
 #[test]
-fn a_pitch_leaf_in_a_tree_reports_w_tex_units() {
-    let src = "pt = shape {\n  \
-               part a = box((0, 0, 0), (1, 1, 1))\n  \
-               finish a with:material(roughness: mix(0.2, 0.8, \
-               mask: pattern(checker, pitch: 0.1)))\n}\n";
-    let (_, review) = realize_src(src, "pt", None);
-    assert!(
-        advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
-        "{review}"
-    );
-    let src = "pl = shape {\n  \
-               part a = box((0, 0, 0), (1, 1, 1))\n  \
-               finish a with:material(roughness: texture(pattern: checker, pitch: 0.1))\n}\n";
-    let (_, review) = realize_src(src, "pl", None);
-    assert!(
-        !advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
-        "{review}"
-    );
+fn a_pitch_leaf_in_a_solid_tree_is_metric_and_not_reported() {
+    for src in [
+        "pt = shape {\n  \
+         part a = box((0, 0, 0), (1, 1, 1))\n  \
+         finish a with:material(roughness: mix(0.2, 0.8, \
+         mask: pattern(checker, pitch: 0.1)))\n}\n",
+        "pt = shape {\n  \
+         part a = box((0, 0, 0), (1, 1, 1))\n  \
+         finish a with:material(roughness: texture(pattern: checker, pitch: 0.1))\n}\n",
+    ] {
+        let (_, review) = realize_src(src, "pt", None);
+        assert!(
+            !advisory_codes(&review).contains(&"W-TEX-UNITS".to_string()),
+            "{review}"
+        );
+        assert!(review["texture_bake"]["atlases"].is_array(), "{review}");
+    }
 }
 
 // --------------------------------------------------------------------------- //
@@ -1545,47 +1549,102 @@ fn span(v: &[f32], stride: usize, offset: usize) -> f32 {
     it().fold(f32::MIN, f32::max) - it().fold(f32::MAX, f32::min)
 }
 
-fn assert_close(a: &[f32], b: &[f32], what: &str) {
-    assert_eq!(a.len(), b.len(), "{what}: lengths");
-    for (i, (x, y)) in a.iter().zip(b).enumerate() {
-        assert!((x - y).abs() < 1e-5, "{what}: value {i}: {x} vs {y}");
+
+/// One triangle of a part as the GLB writes it: the centroid in Aitna's Z-up
+/// object space and the centroid of its `TEXCOORD_0`.
+fn centroids(glb: &Glb, part: &str) -> Vec<([f64; 3], [f64; 2])> {
+    let pos = part_attr(glb, part, "POSITION");
+    let uv = part_attr(glb, part, "TEXCOORD_0");
+    (0..pos.len() / 9)
+        .map(|t| {
+            let mut p = [0.0f64; 3];
+            let mut u = [0.0f64; 2];
+            for k in 0..3 {
+                let c = 3 * t + k;
+                // glTF Y-up back to Z-up: (x, y, z) -> (x, -z, y)
+                let (x, y, z) = (pos[3 * c] as f64, pos[3 * c + 1] as f64, pos[3 * c + 2] as f64);
+                p[0] += x / 3.0;
+                p[1] += -z / 3.0;
+                p[2] += y / 3.0;
+                u[0] += uv[2 * c] as f64 / 3.0;
+                u[1] += uv[2 * c + 1] as f64 / 3.0;
+            }
+            (p, u)
+        })
+        .collect()
+}
+
+/// The texel of texture `t` under the glTF coordinate `uv` (nearest).
+fn texel(glb: &Glb, t: usize, uv: [f64; 2]) -> [u8; 3] {
+    let (w, h, rgb) = texture_pixels(glb, t);
+    let i = ((uv[0] * w as f64) as usize).min(w as usize - 1);
+    let j = ((uv[1] * h as f64) as usize).min(h as usize - 1);
+    let o = (j * w as usize + i) * 3;
+    [rgb[o], rgb[o + 1], rgb[o + 2]]
+}
+
+/// The SOLID field of `tree` at the point `p` of a part whose texture-space
+/// bounding box is `lo` + `span`, as the bake reads it.
+fn solid_value(tree: &Value, p: [f64; 3], lo: [f64; 3], span: [f64; 3]) -> [f64; 3] {
+    let node = aitna_core::texbake::node_from_value(tree, None).unwrap();
+    aitna_core::texbake::sample_node_at(
+        &node,
+        &aitna_core::texbake::Sample {
+            uv: [0.0; 2],
+            puv: [0.0; 2],
+            solid: Some(aitna_core::texbake::SolidAt { p, lo, span }),
+        },
+    )
+}
+
+fn close_u8(a: [u8; 3], b: [u8; 3], tol: i32, what: &str) {
+    for k in 0..3 {
+        assert!(
+            (a[k] as i32 - b[k] as i32).abs() <= tol,
+            "{what}: {a:?} vs {b:?}"
+        );
     }
 }
 
+/// The packed metallic-roughness texture of the one authored material.
+fn mr_texture(glb: &Glb) -> usize {
+    the_material(glb)["pbrMetallicRoughness"]["metallicRoughnessTexture"]["index"]
+        .as_u64()
+        .expect("a packed texture") as usize
+}
+
 /// One sub-shape instanced at scale 1 and at scale 2. The instance pose is a
-/// placement, so both copies read the same texture-space positions: the same
-/// box UVs and the same metric UVs. On the scale-2 copy the same UV range
-/// covers twice the surface, so its grain is twice the size (R13).
+/// placement, so both copies read the same texture-space positions (R13): the
+/// texel under each triangle's centroid holds the same value on both copies,
+/// and on the scale-2 copy that value covers twice the surface.
 #[test]
 fn a_scale_two_instance_shows_twice_the_grain() {
     let src = "blk = shape {\n  \
                part body = box((0, 0, 0), (1, 1, 1))\n}\n\n\
                sc = shape {\n  \
-               let grain: Material = material(roughness: texture(pattern: checker, pitch: 0.1))\n  \
+               let grain: Material = material(roughness: texture(pattern: noise, pitch: 0.3))\n  \
                part one = blk()\n  \
                part two = blk() |> scale(2) |> move((3, 0, 0))\n  \
                finish one with:grain\n  \
                finish two with:grain\n}\n";
     let (glb, _) = realize_src(src, "sc", None);
-    let uv1 = part_attr(&glb, "one", "TEXCOORD_0");
-    let uv2 = part_attr(&glb, "two", "TEXCOORD_0");
-    assert_close(&uv1, &uv2, "TEXCOORD_0");
-    let m1 = part_attr(&glb, "one", "TEXCOORD_1");
-    let m2 = part_attr(&glb, "two", "TEXCOORD_1");
-    assert_close(&m1, &m2, "TEXCOORD_1");
-    // checker: 2 cells per tile, so the tile is 0.2 m. The 1 m box spans 5
-    // tiles in texture space on both copies, while the scale-2 copy is 2 m wide.
-    assert!((span(&m2, 2, 0) - 5.0).abs() < 1e-4, "{}", span(&m2, 2, 0));
+    let t = mr_texture(&glb);
+    let (a, b) = (centroids(&glb, "one"), centroids(&glb, "two"));
+    assert_eq!(a.len(), b.len());
+    for ((pa, ua), (pb, ub)) in a.iter().zip(&b) {
+        for k in 0..3 {
+            let want = 2.0 * pa[k] + if k == 0 { 3.0 } else { 0.0 };
+            assert!((pb[k] - want).abs() < 1e-5, "the copy is placed at scale 2");
+        }
+        close_u8(texel(&glb, t, *ua), texel(&glb, t, *ub), 3, "the same grain point");
+    }
     let p2 = part_attr(&glb, "two", "POSITION");
-    assert!(
-        (span(&p2, 3, 0) - 2.0).abs() < 1e-5,
-        "the copy is placed at scale 2"
-    );
+    assert!((span(&p2, 3, 0) - 2.0).abs() < 1e-5, "the copy is placed at scale 2");
 }
 
 /// A MODELLING scale inside the part's definition makes new geometry in the
-/// same frame: the grain keeps its size along the longer face, so the metric
-/// set spans (size ÷ tile) there (R13).
+/// same frame: the field keeps its metric size along the longer face (R13), so
+/// each texel holds the `pitch:` field at its own point.
 #[test]
 fn a_modelling_scale_keeps_the_grain_size() {
     let src = "ms = shape {\n  \
@@ -1593,79 +1652,75 @@ fn a_modelling_scale_keeps_the_grain_size() {
                part long = cube(1) |> scale((2, 1, 1))\n  \
                finish long with:grain\n}\n";
     let (glb, _) = realize_src(src, "ms", None);
-    let m = part_attr(&glb, "long", "TEXCOORD_1");
-    // the tile is 0.2 m: 2 m along x is 10 tiles
-    assert!(
-        (span(&m, 2, 0) - 10.0).abs() < 1e-4,
-        "u spans {}",
-        span(&m, 2, 0)
-    );
+    let t = mr_texture(&glb);
+    let tree = serde_json::json!({"$": "TextureDef", "pattern": "checker", "pitch": 0.1,
+                                  "colours": []});
+    let mut hits = 0;
+    for (p, uv) in centroids(&glb, "long") {
+        let near_edge = p.iter().any(|c| {
+            let f = (c / 0.1 + 0.5).rem_euclid(1.0);
+            !(0.04..=0.96).contains(&f)
+        });
+        if near_edge {
+            continue;
+        }
+        let want = (aitna_core::texbake::luminance(solid_value(&tree, p, [0.0; 3], [1.0; 3]))
+            * 255.0
+            + 0.5) as u8;
+        let got = texel(&glb, t, uv)[1];
+        assert!((want as i32 - got as i32).abs() <= 2, "{p:?}: {got} vs {want}");
+        hits += 1;
+    }
+    assert!(hits > 0);
 }
 
 /// A stamped `linear` row is one mesh, but each copy reads its own texture
-/// space, so all three copies get the same UVs: identical grain, not three
-/// windows of one grain stretched across the row.
+/// space, so all three copies show the same grain: the texel under each
+/// triangle's centroid is the same on every copy.
 #[test]
-fn every_copy_of_a_stamped_row_gets_the_same_uvs() {
+fn every_copy_of_a_stamped_row_gets_the_same_grain() {
     let src = "rw = shape {\n  \
-               let grain: Material = material(roughness: texture(pattern: checker, scale: 4))\n  \
+               let grain: Material = material(roughness: texture(pattern: noise, scale: 4))\n  \
                part row = linear(count:3, offset:(2, 0, 0)) of { box((0, 0, 0), (1, 0.5, 0.25)) }\n  \
                finish row with:grain\n}\n";
     let (glb, _) = realize_src(src, "rw", None);
-    let uv = part_attr(&glb, "row", "TEXCOORD_0");
-    assert_eq!(uv.len() % 3, 0);
-    let n = uv.len() / 3;
-    assert_close(&uv[..n], &uv[n..2 * n], "copy 0 vs copy 1");
-    assert_close(&uv[..n], &uv[2 * n..], "copy 0 vs copy 2");
-    // each copy fills the whole box span on its own
-    assert!((span(&uv[..n], 2, 0) - 1.0).abs() < 1e-5);
+    let t = mr_texture(&glb);
+    let c = centroids(&glb, "row");
+    assert_eq!(c.len() % 3, 0);
+    let n = c.len() / 3;
+    for i in 0..n {
+        let v0 = texel(&glb, t, c[i].1);
+        close_u8(v0, texel(&glb, t, c[n + i].1), 3, "copy 0 vs copy 1");
+        close_u8(v0, texel(&glb, t, c[2 * n + i].1), 3, "copy 0 vs copy 2");
+    }
+    // the grain varies over a copy, so equal texels are not a flat raster.
+    let vals: Vec<u8> = (0..n).map(|i| texel(&glb, t, c[i].1)[1]).collect();
+    assert!(vals.iter().max() > vals.iter().min(), "{vals:?}");
 }
 
-/// A `mirror` copy shows the mirror image of the original's grain: the copy's
-/// corner at the reflected position carries the original corner's UV.
+/// A `mirror` copy shows the mirror image of the original's grain: the texel
+/// under a reflected triangle's centroid equals the original's.
 #[test]
-fn a_mirror_copy_gets_the_mirror_image_uvs() {
+fn a_mirror_copy_shows_the_mirror_image_grain() {
     let src = "mr = shape {\n  \
-               let grain: Material = material(roughness: texture(pattern: checker, scale: 4))\n  \
+               let grain: Material = material(roughness: texture(pattern: noise, scale: 4))\n  \
                part pair = mirror(axis:x) of { box((0.5, 0, 0), (1.5, 0.3, 0.2)) }\n  \
                finish pair with:grain\n}\n";
     let (glb, _) = realize_src(src, "mr", None);
-    let uv = part_attr(&glb, "pair", "TEXCOORD_0");
-    let pos = part_attr(&glb, "pair", "POSITION");
-    let corners = pos.len() / 3;
-    assert_eq!(uv.len(), 2 * corners);
-    let p = |c: usize| [pos[3 * c], pos[3 * c + 1], pos[3 * c + 2]];
-    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-5);
-    // the reflection about the YZ plane; glTF Y-up keeps the x axis
-    let refl = |c: usize| {
-        let q = p(c);
-        [-q[0], q[1], q[2]]
-    };
-    let tris = corners / 3;
+    let t = mr_texture(&glb);
+    let c = centroids(&glb, "pair");
     let mut mirrored = 0;
-    for t in 0..tris {
-        // the reflected copy is the half at x < 0
-        if (0..3).any(|k| p(3 * t + k)[0] > 0.0) {
+    for (p, uv) in &c {
+        if p[0] > 0.0 {
             continue;
         }
-        mirrored += 1;
-        let s = (0..tris)
-            .find(|&s| (0..3).all(|k| (0..3).any(|j| near(refl(3 * t + k), p(3 * s + j)))))
+        let want = [-p[0], p[1], p[2]];
+        let (_, ou) = c
+            .iter()
+            .find(|(q, _)| (0..3).all(|k| (q[k] - want[k]).abs() < 1e-5))
             .expect("every mirrored triangle has an original");
-        for k in 0..3 {
-            let c = 3 * t + k;
-            let j = (0..3).find(|&j| near(refl(c), p(3 * s + j))).unwrap();
-            let o = 3 * s + j;
-            assert!(
-                (uv[2 * c] - uv[2 * o]).abs() < 1e-5
-                    && (uv[2 * c + 1] - uv[2 * o + 1]).abs() < 1e-5,
-                "corner {c}: ({}, {}) vs the original's ({}, {})",
-                uv[2 * c],
-                uv[2 * c + 1],
-                uv[2 * o],
-                uv[2 * o + 1]
-            );
-        }
+        close_u8(texel(&glb, t, *uv), texel(&glb, t, *ou), 3, "a reflected centroid");
+        mirrored += 1;
     }
     assert_eq!(mirrored, 12, "the reflected box has 12 triangles");
 }

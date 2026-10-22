@@ -64,8 +64,9 @@ jobs:
           auto=widths('evidence/auto.glb')
           fixed=widths('evidence/1024.glb')
           assert auto and fixed, (auto,fixed)
-          assert 256 in auto, auto
-          assert any(px>256 for px in auto), auto
+          # a SOLID atlas per material (composed-surface-appearance plan
+          # §10.1): between atlas::MIN_PX and texbake::AUTO_MAX_PX.
+          assert all(256 <= px <= 1024 for px in auto), auto
           assert set(fixed)=={1024},fixed
           print('Auto:',auto,'Fixed:',fixed)
           PY
